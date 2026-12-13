@@ -311,3 +311,49 @@ fn a_list_under_a_resting_pointer_keeps_one_highlight() {
     settle(&mut h, 3);
     assert_eq!(index(h.state()), Some(2));
 }
+
+/// A bar menu opened under a resting pointer lights no row there: the cursor stays on the
+/// current value, the one highlight. Once the pointer moves over a row, that row takes it.
+#[test]
+fn a_bar_menu_under_a_resting_pointer_keeps_one_highlight() {
+    use ac2_scene::stim_bar::BarMenu;
+    use ac2_ui::state::{BarEdit, BarMsg, Msg};
+    if !have_gpu("a_bar_menu_under_a_resting_pointer_keeps_one_highlight") {
+        return;
+    }
+    let _rig = Rig::start();
+    let mut h = harness(options());
+    step_until(&mut h, "live frames", live);
+    let index = |a: &App| match &a.state.overlay {
+        Overlay::Bar(BarEdit::Menu { index, .. }) => Some(*index),
+        _ => None,
+    };
+    let open = |h: &mut Harness<'_, App>| {
+        h.state_mut()
+            .dispatch(Msg::Bar(BarMsg::Menu(BarMenu::Signal)));
+        step_until(h, "the signal menu", |a| index(a).is_some());
+    };
+    open(&mut h);
+    let current = index(h.state()).expect("open");
+    let white = ac2_scene::stim_bar::signal_menu()
+        .iter()
+        .position(|(_, n)| *n == "White")
+        .expect("listed");
+    assert_ne!(current, white, "the rig starts on another signal");
+    let row = h.get_by_label("White").rect();
+    h.key_press(Key::Escape);
+    step_until(&mut h, "closed", |a| index(a).is_none());
+    // The pointer comes to rest where the White row will be, then the menu opens.
+    h.event(Event::PointerMoved(row.center()));
+    settle(&mut h, 2);
+    open(&mut h);
+    settle(&mut h, 3);
+    assert_eq!(
+        index(h.state()),
+        Some(current),
+        "a resting pointer moves no cursor"
+    );
+    h.event(Event::PointerMoved(row.center() + egui::vec2(4.0, 0.0)));
+    settle(&mut h, 3);
+    assert_eq!(index(h.state()), Some(white));
+}

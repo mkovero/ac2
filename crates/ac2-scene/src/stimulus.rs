@@ -421,9 +421,9 @@ pub fn elsewhere_chip(e: &Elsewhere) -> String {
     }
 }
 
-/// The stop's tip with more than one rig: it stops them all.
+/// The stop's tip with more than one rig: it stops every generator of each.
 pub fn stop_every_rig_tip(stop: &str) -> String {
-    format!("{stop} stops every rig's stimulus")
+    format!("{stop} stops every generator of every rig")
 }
 
 #[cfg(test)]

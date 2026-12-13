@@ -17,11 +17,18 @@ use crate::format;
 use crate::stimulus::{Elsewhere, SignalKind};
 use crate::top_bar::Tone;
 
+mod gens;
+mod narrow;
 mod source;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_gens;
+mod texts;
 mod values;
+pub use gens::*;
 pub use source::*;
+pub use texts::*;
 pub use values::*;
 
 /// The generator of the rig shown, as the badge says it.
@@ -169,6 +176,10 @@ pub struct BarInputs<'a> {
     pub run: Option<(&'a str, Option<&'a str>)>,
     /// The rigs not shown that are armed or playing.
     pub elsewhere: &'a [Elsewhere],
+    /// The other armed or playing generators of the rig shown: the bar shows one
+    /// generator (the focused measurement's, else the selected one's, else this client's
+    /// ad-hoc one), these get a chip each.
+    pub others: &'a [OtherGen<'a>],
     /// The stop-anywhere key.
     pub stop_key: &'a str,
     /// A window has the keys and the mouse: nothing in the bar takes either.
@@ -261,48 +272,13 @@ pub struct StimBar {
     pub hint_tip: String,
     /// `(text, playing)` per rig not shown, armed or playing.
     pub chips: Vec<(String, bool)>,
+    /// A chip per other armed or playing generator of the rig shown.
+    pub gen_chips: Vec<GenChip>,
+    /// The generator chips as one `+N` on a narrow bar ([`Self::narrowed`]).
+    pub gen_more: Option<MoreChip>,
     /// `■ Stop: Shift+Esc` while anything is live.
     pub stop: Option<String>,
     pub stop_tip: String,
-}
-
-impl StimBar {
-    /// The steps [`Self::narrowed`] takes.
-    pub const STEPS: usize = 6;
-
-    /// The bar for less room, `step` 0 being all of it: the key hint goes first, then the
-    /// outputs' names give way to their numbers, then the band; past those the max level
-    /// goes (the + still stops at it), the source shortens to the measurement's name,
-    /// and the stop to `■ Stop` (its hover has the key). The badge, the signal, a sine's
-    /// frequency and the level never go: they are what sounds.
-    pub fn narrowed(&self, step: usize) -> StimBar {
-        let mut n = self.clone();
-        if step >= 1 {
-            n.hint = None;
-        }
-        if step >= 2 {
-            n.outputs.tip = format!("{} · {}", n.outputs.text, n.outputs.tip);
-            n.outputs.text = n.outputs_short.clone();
-        }
-        if step >= 3 && matches!(n.second, Some((Second::Band, _))) && n.typing_none() {
-            n.second = None;
-        }
-        if step >= 4 {
-            n.max = None;
-            if let (Some(f), Some(short)) = (&mut n.source, &n.source_short) {
-                f.tip = format!("{} · {}", f.text, f.tip);
-                f.text.clone_from(short);
-            }
-        }
-        if step >= 5 && n.stop.is_some() {
-            n.stop = Some(SHORT_STOP.into());
-        }
-        n
-    }
-
-    fn typing_none(&self) -> bool {
-        self.second.as_ref().is_none_or(|(_, f)| f.typing.is_none())
-    }
 }
 
 /// The stop where the bar has no room for its key.
@@ -313,21 +289,88 @@ pub fn signal_menu() -> [(SignalKind, &'static str); 4] {
     SignalKind::ALL.map(|k| (k, k.menu_name()))
 }
 
-/// The outputs menu's rows: every output of the open stream by name, ticked when the
-/// stimulus plays on it.
+/// What an output of a stream whose outputs are graph ports (JACK) was connected to at
+/// open: only the stimulus outputs and the loopback output reach the device, so another
+/// one ticked plays into nothing until the stream is opened with it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputNote {
+    Stimulus,
+    Loopback,
+    NotConnected,
+}
+
+impl OutputNote {
+    pub fn text(self) -> &'static str {
+        match self {
+            OutputNote::Stimulus => "stimulus output",
+            OutputNote::Loopback => "loopback",
+            OutputNote::NotConnected => "not connected at open",
+        }
+    }
+}
+
+/// The open stream's outputs connected at open, on a backend whose outputs are graph ports.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Connected<'a> {
+    pub stimulus: &'a [u16],
+    pub loopback: Option<u16>,
+}
+
+/// A row of the outputs menu.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OutputRow {
+    pub channel: u16,
+    /// As the bar names it.
+    pub name: String,
+    /// The shown generator plays on it.
+    pub ticked: bool,
+    pub note: Option<OutputNote>,
+    /// Another generator plays on it: the row is greyed and not tickable, this its hover
+    /// (`out 3 plays Pink PA's generator`).
+    pub owner: Option<String>,
+}
+
+/// The outputs menu's rows: every output of the open stream by name, in order, ticked
+/// when the shown generator plays on it. `connected`: on a graph-port backend, what was
+/// connected at open; `owned`: outputs another generator plays on, by its measurement's
+/// name (`None`: an ad-hoc generator). An output the shown generator plays on is its own,
+/// ticked, never greyed.
 pub fn output_rows(
     channels: &[u16],
     labels: &[OutputSetup],
     ticked: &[u16],
-) -> Vec<(u16, String, bool)> {
+    connected: Option<Connected<'_>>,
+    owned: &[(u16, Option<&str>)],
+) -> Vec<OutputRow> {
     channels
         .iter()
         .map(|&c| {
-            (
-                c,
-                crate::rig::stimulus_outputs(&[c], labels),
-                ticked.contains(&c),
-            )
+            let name = crate::rig::stimulus_outputs(&[c], labels);
+            let ticked = ticked.contains(&c);
+            let owner = owned
+                .iter()
+                .find(|(o, _)| *o == c)
+                .filter(|_| !ticked)
+                .map(|(_, by)| match by {
+                    Some(n) => format!("{name} plays {n}'s generator"),
+                    None => format!("{name} plays an {ADHOC}"),
+                });
+            let note = connected.map(|k| {
+                if k.loopback == Some(c) {
+                    OutputNote::Loopback
+                } else if k.stimulus.contains(&c) {
+                    OutputNote::Stimulus
+                } else {
+                    OutputNote::NotConnected
+                }
+            });
+            OutputRow {
+                channel: c,
+                name,
+                ticked,
+                note,
+                owner,
+            }
         })
         .collect()
 }
@@ -350,13 +393,21 @@ fn badge(i: &BarInputs<'_>) -> (String, Tone, bool) {
         BarLink::NotConnected => ("NOT CONNECTED".to_owned(), Tone::Dim, false),
         BarLink::NoStream if !s.live() => ("NO STREAM".to_owned(), Tone::Dim, false),
         _ => {
-            let (tone, filled) = match s {
-                StimState::Off | StimState::Stopping => (Tone::Dim, false),
-                StimState::Arming | StimState::Armed => (Tone::Warn, true),
-                StimState::FirePending | StimState::Firing => (Tone::Fault, true),
+            let (tone, filled) = match state_tone(s) {
+                Some(t) => (t, true),
+                None => (Tone::Dim, false),
             };
             (s.badge().to_owned(), tone, filled)
         }
+    }
+}
+
+/// The state's colour, through the one mapping the list's rows share ([`gen_tone`]).
+fn state_tone(s: StimState) -> Option<Tone> {
+    match s {
+        StimState::Off | StimState::Stopping => None,
+        StimState::Arming | StimState::Armed => gen_tone(true, false),
+        StimState::FirePending | StimState::Firing => gen_tone(true, true),
     }
 }
 
@@ -393,6 +444,26 @@ fn keys_text<'a>(i: &BarInputs<'a>) -> Option<&'a str> {
         StimKeys::Run => Some(RUN_KEYS),
         StimKeys::ElsewhereArmed => Some(ELSEWHERE_ARMED_KEYS),
         StimKeys::ElsewherePlaying => Some(ELSEWHERE_PLAYING_KEYS),
+    }
+}
+
+/// A hover's longest line.
+const TIP_CHARS: usize = 80;
+
+/// The key hint's hover: what Space does, and how a level is typed while it can be, where
+/// the one line has room for both. The hint itself stays short so a narrow bar keeps it.
+fn hint_tip(next: Option<(&str, &str)>, level: bool, level_key: &str) -> String {
+    let level = level.then(|| type_level(level_key));
+    match (next.map(|(long, _)| long), level) {
+        (Some(n), Some(l)) => {
+            let both = format!("{n} · {l}");
+            if both.chars().count() <= TIP_CHARS {
+                both
+            } else {
+                n.to_owned()
+            }
+        }
+        (n, l) => n.map(str::to_owned).or(l).unwrap_or_default(),
     }
 }
 
@@ -442,8 +513,17 @@ pub const FREQ_TIP: &str = "click and type (997, 1k) · the wheel steps third oc
 pub const BAND_TIP: &str = "click and type the corners (100-10k, 100-, -10k, full)";
 pub const PERIOD_TIP: &str = "click and type samples (a power of two) · the wheel doubles";
 pub const SWEEP_TIP: &str = "the sweep measurement's settings · its dialog edits them";
-pub const LEVEL_TIP: &str = "click and type · − and + (or ↓ and ↑) step 1 dB";
+pub const LEVEL_TIP: &str = "− and + (or ↓ and ↑) step 1 dB";
 pub const OUTPUTS_TIP: &str = "where the stimulus plays · click for the outputs";
+
+/// How a level is typed: `L or click: type a level`.
+pub fn type_level(key: &str) -> String {
+    if key == NO_KEY {
+        "click: type a level".to_owned()
+    } else {
+        format!("{key} or click: type a level")
+    }
+}
 
 /// A field's tip with the key that reaches it from anywhere: `… (L)`.
 fn keyed_tip(tip: &str, key: &str) -> String {
@@ -564,7 +644,7 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
         } else if i.run_levels {
             Locked::Bursts.text().to_owned()
         } else {
-            keyed_tip(LEVEL_TIP, i.level_key)
+            format!("{} · {LEVEL_TIP}", type_level(i.level_key))
         },
         settable,
         i.typing,
@@ -583,7 +663,7 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
         (None, Some(s)) if i.state == StimState::Firing => Some(running(s)),
         _ => None,
     };
-    let live = i.state.live() || !i.elsewhere.is_empty() || running_run;
+    let live = i.state.live() || !i.elsewhere.is_empty() || !i.others.is_empty() || running_run;
     let shows_settings = !matches!(i.plays, Plays::Detection);
     StimBar {
         rig: i.rig.map(str::to_owned),
@@ -603,11 +683,7 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
                     | StimKeys::ElsewhereArmed
                     | StimKeys::ElsewherePlaying
             ),
-        edge: match i.state {
-            StimState::Arming | StimState::Armed if connected => Some(Tone::Warn),
-            StimState::FirePending | StimState::Firing if connected => Some(Tone::Fault),
-            _ => None,
-        },
+        edge: state_tone(i.state).filter(|_| connected),
         signal: Field {
             editable: free_signal && matches!(i.plays, Plays::Generator { .. }),
             ..signal
@@ -657,12 +733,14 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
         running,
         fire: (i.keys == StimKeys::Armed && connected && !i.window).then_some(FIRE),
         hint: keys_text(i).filter(|_| !i.window).map(str::to_owned),
-        hint_tip: i.next.map_or_else(String::new, |(long, _)| long.to_owned()),
+        hint_tip: hint_tip(i.next, settable && shows_settings, i.level_key),
         chips: i
             .elsewhere
             .iter()
             .map(|e| (crate::stimulus::elsewhere_chip(e), e.firing))
             .collect(),
+        gen_chips: gen_chips(i.others),
+        gen_more: None,
         stop: live.then(|| crate::chrome::stop_label(i.stop_key)),
         stop_tip: if i.rig.is_some() {
             crate::stimulus::stop_every_rig_tip(i.stop_key)
@@ -670,118 +748,4 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
             crate::chrome::stop_tip(i.stop_key)
         },
     }
-}
-
-/// Why the bar's settings cannot be changed now, said when a key asks for one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Locked {
-    NotConnected,
-    /// A lease under this client's name that this run of the app did not arm (an earlier
-    /// connection's) is armed or playing: only its stop is offered.
-    Elsewhere,
-    /// A sweep or dynamics run plays what it was armed with.
-    Run,
-    /// A sweep or dynamics run is set up (armed, not yet playing): its signal holds.
-    Plan,
-    /// A dynamics run is set up: it plays its bursts at their own levels on its own
-    /// outputs.
-    Bursts,
-    /// The sweep view with nothing armed: the measurement's own settings.
-    Sweep,
-    /// The outputs menu with no stream open: there are no outputs to list.
-    NoStream,
-    /// The second field of a signal that has none to type (a sweep).
-    Nothing,
-}
-
-impl Locked {
-    pub fn text(self) -> &'static str {
-        match self {
-            Locked::NotConnected => "not connected",
-            Locked::Elsewhere => "armed or playing elsewhere under this name: Space stops it first",
-            Locked::Run => "a run plays: its settings hold until it ends",
-            Locked::Plan => "a sweep or dynamics run is set up: its signal holds until it ends",
-            Locked::Bursts => {
-                "a dynamics run is set up: it plays its bursts at their own levels on its own \
-                 outputs"
-            }
-            Locked::Sweep => "the sweep measurement's settings: its dialog edits them",
-            Locked::NoStream => "no audio I/O open: its outputs are listed once it is",
-            Locked::Nothing => "nothing to type for this signal",
-        }
-    }
-}
-
-/// Unticking the last output: the stimulus plays somewhere or is not armed at all.
-pub const LAST_OUTPUT: &str = "the stimulus needs an output: tick another first";
-
-/// The sweep view with no sweep measurement.
-pub const NO_SWEEP: &str = "Sweep · no sweep measurement";
-/// The signal while a loopback detection's burst sounds.
-pub const DETECTION: &str = "Loopback detection";
-
-/// Enter with nothing armed.
-pub const NOT_ARMED: &str = "not armed: Space arms first";
-/// Enter on a stimulus armed under this client's name by an earlier connection: this
-/// connection holds no lease to fire it under.
-pub const ARMED_ELSEWHERE: &str = "armed elsewhere under this name: Space disarms";
-/// Enter on a stimulus playing under this client's name, not started by this run of the app.
-pub const PLAYING_ELSEWHERE: &str = "playing elsewhere under this name: Space stops";
-
-/// The toast once a dynamics run is armed: the bar names no run, so the toast does.
-pub fn armed_dynamics_toast(plays: &str, name: &str) -> String {
-    format!("armed: {plays} · Enter plays the run of {name} · Esc stops")
-}
-
-/// The toast once a sweep run plays: `sweep playing: 2 × 3.5 s · Esc stops (and discards
-/// it)`.
-pub fn sweep_started(repeats: u8, seconds: f64) -> String {
-    format!(
-        "sweep playing: {repeats} × {} s · {RUN_KEYS}",
-        format::fixed(seconds, 1)
-    )
-}
-
-/// The toast once a dynamics run plays.
-pub fn dynamics_started(name: &str, longest_s: f64) -> String {
-    format!(
-        "dynamics run playing: {name} · at most {} · {RUN_KEYS}",
-        format::duration(longest_s)
-    )
-}
-
-/// The lease was lost: the daemon took the stimulus back (expired, taken over).
-pub fn lease_lost(why: &str) -> String {
-    format!("stimulus lease lost: {why}")
-}
-
-/// The daemon refused a stimulus request, or it could not be sent.
-pub fn refused(why: &str) -> String {
-    format!("stimulus: {why}")
-}
-
-/// Enter on a sweep whose level or outputs changed while armed: the daemon refused them as
-/// the measurement's settings, so no run was sent and nothing played.
-pub fn sweep_settings_refused(name: &str, why: &str) -> String {
-    format!("{name} not run: its new settings were refused ({why}); still armed")
-}
-
-/// A re-sweep asked for while this app's stop is on its way.
-pub const RESWEEP_AFTER_STOP: &str =
-    "stopping… arms the re-sweep once the stop is done (Esc cancels)";
-/// The sweep has played and the daemon works out its result.
-pub const SWEEP_ANALYSING: &str = "sweep recorded: analysing";
-
-/// The sweep run failed in the daemon.
-pub fn sweep_failed(why: &str) -> String {
-    format!("sweep failed: {why}")
-}
-
-/// What plays and where, for a dynamics run's toast: `sine 1000 Hz −14.0 dBFS → out 1`.
-pub fn plays(signal: &Signal, level: Dbfs, outputs: &str) -> String {
-    format!(
-        "{} {} → {outputs}",
-        crate::stimulus::signal_name(signal),
-        level_text(level)
-    )
 }

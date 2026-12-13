@@ -76,6 +76,11 @@ pub fn off_text(why: LockOff) -> &'static str {
     }
 }
 
+/// `bin lock does not apply: input of another rig`.
+fn does_not_apply(why: &str) -> String {
+    format!("bin lock does not apply: {why}")
+}
+
 /// Why it cannot be told, after `on bin? can't tell — `.
 pub fn unknown_text(why: LockUnknown) -> &'static str {
     match why {
@@ -95,12 +100,19 @@ fn left_out(name: &str, why: LockOff) -> String {
 }
 
 /// The sine typed at `typed` with the lock `on_bin`, as it plays when `fired`.
-pub fn shown(typed: Hz, on_bin: bool, fired: Option<&Fired<'_>>) -> LockShown {
+/// `remote_only`: spectra run and every one is on another rig's input, so stopped the lock
+/// already reads as it will once fired (the daemon finds no own-clock spectrum to lock to).
+pub fn shown(typed: Hz, on_bin: bool, fired: Option<&Fired<'_>>, remote_only: bool) -> LockShown {
     let typed_text = format::freq_exact(typed.0);
     let Some(f) = fired else {
+        let state = match (on_bin, remote_only) {
+            (false, _) => AS_TYPED.to_owned(),
+            (true, false) => LOCK_ON.to_owned(),
+            (true, true) => does_not_apply(off_text(LockOff::RemoteInput)),
+        };
         return LockShown {
             freq: typed_text,
-            state: (if on_bin { LOCK_ON } else { AS_TYPED }).into(),
+            state,
             tip: LOCK_TIP.into(),
         };
     };
@@ -139,10 +151,7 @@ pub fn shown(typed: Hz, on_bin: bool, fired: Option<&Fired<'_>>) -> LockShown {
                 BinLock::DoesNotApply { why } => Some(*why),
                 BinLock::Applies | BinLock::CantTell { .. } => None,
             });
-            format!(
-                "bin lock does not apply: {}",
-                why.map_or("no spectrum to lock to", off_text)
-            )
+            does_not_apply(why.map_or("no spectrum to lock to", off_text))
         }
     };
     let mut tip = format!("typed {typed_text}");
@@ -206,7 +215,12 @@ mod tests {
     fn every_state_reads_as_the_design_says() {
         let typed = Hz(1000.0);
         let applies = [named("Spectrum", BinLock::Applies)];
-        let on = shown(typed, true, Some(&fired(1000.49, Some(65_536), &applies)));
+        let on = shown(
+            typed,
+            true,
+            Some(&fired(1000.49, Some(65_536), &applies)),
+            false,
+        );
         assert_eq!(on.line(), "1000.49 Hz · on bin");
         assert!(
             on.tip
@@ -221,7 +235,13 @@ mod tests {
             },
         )];
         assert_eq!(
-            shown(typed, true, Some(&fired(1000.49, Some(65_536), &cant))).line(),
+            shown(
+                typed,
+                true,
+                Some(&fired(1000.49, Some(65_536), &cant)),
+                false
+            )
+            .line(),
             "1000.49 Hz · on bin? can't tell — no loopback"
         );
         let other = [named(
@@ -231,15 +251,15 @@ mod tests {
             },
         )];
         assert_eq!(
-            shown(typed, true, Some(&fired(1000.0, None, &other))).line(),
+            shown(typed, true, Some(&fired(1000.0, None, &other)), false).line(),
             "1000 Hz · bin lock does not apply: input on another clock"
         );
         assert_eq!(
-            shown(typed, false, Some(&fired(1000.0, None, &[]))).line(),
+            shown(typed, false, Some(&fired(1000.0, None, &[])), false).line(),
             "1000 Hz · as typed"
         );
         assert_eq!(
-            shown(typed, true, Some(&fired(1000.0, None, &[]))).line(),
+            shown(typed, true, Some(&fired(1000.0, None, &[])), false).line(),
             "1000 Hz · no spectrum running, played as typed"
         );
         let own = Fired {
@@ -247,11 +267,11 @@ mod tests {
             ..fired(1000.0, None, &[])
         };
         assert_eq!(
-            shown(typed, true, Some(&own)).line(),
+            shown(typed, true, Some(&own), false).line(),
             "1000 Hz · played as typed · spectra keep their own sine"
         );
         assert!(
-            shown(typed, true, Some(&own))
+            shown(typed, true, Some(&own), false)
                 .tip
                 .contains("measured with its own sine"),
         );
@@ -261,15 +281,39 @@ mod tests {
                 why: LockOff::FitOffBin,
             },
         )];
-        let s = shown(typed, true, Some(&fired(1000.0, None, &fit)));
+        let s = shown(typed, true, Some(&fired(1000.0, None, &fit)), false);
         assert_eq!(
             s.line(),
             "1000 Hz · bin lock does not apply: fitted frequency kept off the bin (another \
              clock or a moving acoustic path)"
         );
         assert!(s.tip.contains("until the sine is fired again"), "{}", s.tip);
-        assert_eq!(shown(typed, true, None).line(), "1000 Hz · bin lock on");
-        assert_eq!(shown(typed, false, None).line(), "1000 Hz · as typed");
+        assert_eq!(
+            shown(typed, true, None, false).line(),
+            "1000 Hz · bin lock on"
+        );
+        assert_eq!(
+            shown(typed, false, None, false).line(),
+            "1000 Hz · as typed"
+        );
+        // Stopped with every running spectrum on another rig's input: the lock says what it
+        // will say once fired, not `bin lock on`; turned off it is as typed either way.
+        assert_eq!(
+            shown(typed, true, None, true).line(),
+            "1000 Hz · bin lock does not apply: input of another rig"
+        );
+        assert_eq!(shown(typed, false, None, true).line(), "1000 Hz · as typed");
+        let remote = [named(
+            "Remote mic",
+            BinLock::DoesNotApply {
+                why: LockOff::RemoteInput,
+            },
+        )];
+        assert_eq!(
+            shown(typed, true, Some(&fired(1000.0, None, &remote)), false).state,
+            shown(typed, true, None, true).state,
+            "the same sentence firing and stopped"
+        );
     }
 
     #[test]
@@ -288,6 +332,7 @@ mod tests {
             Hz(1000.0),
             true,
             Some(&fired(1000.49, Some(65_536), &locks)),
+            false,
         );
         assert_eq!(s.state, ON_BIN);
         assert!(

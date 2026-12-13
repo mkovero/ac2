@@ -145,7 +145,7 @@ pub(crate) fn played(g: &Generator, lease: Rev, known: &Known) -> Option<LockSho
         fs: None,
         spectra_running: known.spectra_running,
     });
-    Some(bin_lock::shown(freq, on_bin, fired.as_ref()))
+    Some(bin_lock::shown(freq, on_bin, fired.as_ref(), false))
 }
 
 fn signal_text(s: &GeneratorSettings) -> String {

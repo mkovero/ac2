@@ -53,6 +53,11 @@ impl AppState {
                 self.bar_signal(kind, out);
             }
             BarMsg::Output(c) => self.toggle_stim_output(c, out),
+            BarMsg::MenuHover(i) => {
+                if let Overlay::Bar(BarEdit::Menu { index, .. }) = &mut self.overlay {
+                    *index = i;
+                }
+            }
             BarMsg::Level(db) => self.step_level_unlocked(f64::from(db), out),
             BarMsg::Wheel(f, steps) => self.bar_wheel(f, steps, out),
             BarMsg::Leave => {
@@ -189,6 +194,17 @@ impl AppState {
         self.open_stream()
             .map(|o| (0..o.config.output_channels).collect())
             .unwrap_or_default()
+    }
+
+    /// What the open stream connected at open, on a backend whose outputs are graph ports
+    /// (JACK): the outputs menu notes each output by it. `None` elsewhere: every output is
+    /// a device channel.
+    pub fn bar_connected(&self) -> Option<ac2_scene::stim_bar::Connected<'_>> {
+        let o = self.open_stream()?;
+        (o.backend == ac2_proto::model::BackendKind::Jack).then(|| ac2_scene::stim_bar::Connected {
+            stimulus: &o.config.stimulus_outputs,
+            loopback: o.config.loopback.as_ref().map(|l| l.output),
+        })
     }
 
     /// A signal picked from the menu: the sine, the period and the band as they were last
@@ -747,6 +763,7 @@ impl AppState {
                 .as_ref()
                 .map(|p| (p.step.as_str(), p.remaining.as_deref())),
             elsewhere: &elsewhere,
+            others: &[],
             stop_key: &stop_key,
             window: st.window_over_panes(),
             sweep_idle,

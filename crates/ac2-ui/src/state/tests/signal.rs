@@ -365,3 +365,44 @@ fn the_command_toggles_the_lock() {
         Some("as typed")
     );
 }
+
+/// Stopped with the lock on and every running spectrum on another rig's input, the bar
+/// says what it will say firing (no spectrum on this rig's clock to lock to), not `bin lock
+/// on`; with a spectrum on this rig's own input it says `bin lock on`.
+#[test]
+fn a_stopped_lock_reads_as_firing_when_every_spectrum_is_another_rigs() {
+    use ac2_proto::model::{MeasKind, REMOTE_BASE, RemoteInput};
+    let mut t = T::new();
+    t.pink_at(-20.0);
+    t.st.rig.stimulus.generator = SignalKind::Sine;
+    let lock = |t: &T| t.st.stim_bar().lock.expect("a sine's lock").text;
+    assert_eq!(lock(&t), "bin lock on");
+    let on_remote = |s: &mut State| {
+        if let Some(o) = &mut s.stream.open {
+            o.config.input_channels.push(REMOTE_BASE);
+            o.config.remote_inputs = vec![RemoteInput {
+                slot: 0,
+                rig: RigId(7),
+                rig_name: "ketunkolo".into(),
+                channel: 3,
+            }];
+        }
+        for m in &mut s.measurements {
+            if let MeasKind::Spectrum { config } = &mut m.config.kind {
+                config.input = REMOTE_BASE;
+                m.running = true;
+            }
+        }
+    };
+    t.remirror(on_remote);
+    assert_eq!(lock(&t), "bin lock does not apply: input of another rig");
+    // The spectrum back on this rig's own input.
+    t.remirror(|s| {
+        for m in &mut s.measurements {
+            if let MeasKind::Spectrum { config } = &mut m.config.kind {
+                config.input = 0;
+            }
+        }
+    });
+    assert_eq!(lock(&t), "bin lock on");
+}

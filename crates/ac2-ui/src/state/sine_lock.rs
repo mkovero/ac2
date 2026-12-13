@@ -57,7 +57,15 @@ impl AppState {
                 .iter()
                 .any(|m| m.running && matches!(m.config.kind, MeasKind::Spectrum { .. })),
         });
-        ac2_scene::bin_lock::shown(freq, on_bin, fired.as_ref())
+        // Stopped, the lock reads as it will once fired: with every running spectrum on
+        // another rig's input there is no spectrum on this rig's clock to lock to.
+        let mut spectra = names.iter().filter_map(|m| match &m.config.kind {
+            MeasKind::Spectrum { config } if m.running => Some(config.input),
+            _ => None,
+        });
+        let remote_only = spectra.clone().next().is_some()
+            && spectra.all(|input| self.remote_input(input).is_some());
+        ac2_scene::bin_lock::shown(freq, on_bin, fired.as_ref(), remote_only)
     }
 
     /// The bar's lock item clicked, or the palette's command: the sine's lock turned on or

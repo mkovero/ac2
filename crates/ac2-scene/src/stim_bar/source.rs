@@ -33,10 +33,7 @@ pub fn source(s: BarSource<'_>) -> Option<Field> {
         BarSource::Rig => return None,
         BarSource::Meas(n) => (
             n.to_owned(),
-            format!(
-                "{n}'s stimulus: an edit here is stored with {n}, and Space arms it. Armed or \
-                 playing, the bar stays with it whatever pane is focused."
-            ),
+            format!("{n}'s stimulus: an edit here is stored with it, and Space arms it"),
         ),
         BarSource::Unset(n) => (
             format!("{n} · rig settings"),

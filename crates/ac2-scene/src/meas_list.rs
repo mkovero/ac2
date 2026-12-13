@@ -75,6 +75,8 @@ pub struct MeasItem<'a> {
     /// A transfer function across two rigs: its short cue ([`crate::cross_rig::list_cue`]),
     /// so a stop by the clocks shows with its pane closed.
     pub cue: Option<String>,
+    /// Its generator `(armed, firing)`: the row's background says it.
+    pub generator: (bool, bool),
 }
 
 /// What the list highlights on a row.
@@ -95,6 +97,8 @@ pub struct MeasRow {
     pub text: String,
     pub hidden: bool,
     pub mark: Mark,
+    /// The background its generator's state gives it: playing red, armed orange.
+    pub gen_tone: Option<crate::top_bar::Tone>,
 }
 
 /// The row of `item`. `selected`: the selected measurement; `active`: the keys act on the
@@ -198,6 +202,7 @@ pub fn meas_row(item: &MeasItem<'_>, selected: Option<MeasId>, active: bool) -> 
         text,
         hidden: item.hidden,
         mark,
+        gen_tone: gen_tone::row_tone(item),
     }
 }
 
@@ -801,6 +806,7 @@ fn mark_compared(r: &mut TreeRow) {
 }
 
 mod asks;
+mod gen_tone;
 pub use asks::{
     CANCEL, Choice, DELETE, DeleteChoices, KEEP, MoveChoices, delete_choices, delete_confirm,
     delete_refused, move_choices, owned_words,
