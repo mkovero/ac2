@@ -65,6 +65,9 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    both calls). The on-disk checks need pupu's own files,
    so both calls run on pupu; if `bin/ac2 status` there does not reach the daemon locally,
    give both `--remote 192.168.9.27` (its key pinned on pupu with `ac2 auth pair`).
+   Before each stop, note which `ac2:out_*` are connected to physical ports
+   (`jack_lsp -c`): a stream opened afterwards connects only its loopback output and the
+   outputs named with `stream open --stimulus <outputs>`, so reopen with exactly those.
    Then swap: on ketunkolo `pkill -x ac2-ui`; on pupu `systemctl --user stop ac2d` (SIGTERM: clean
    shutdown flushes the autosave and SPL logs), then `cp -f bin.new/* bin/` on both (`cp`, not a
    directory swap, keeps `ac2-jack-dut` in pupu's `bin/` for `tools/crosscheck`).
@@ -72,7 +75,8 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    `~/.config/systemd/user/ac2d.service`: `--listen tcp://0.0.0.0 --name pupu --max-level -20`).
    Check `journalctl --user -u ac2d -n 30`: "autosave restored … no audio I/O opened" is
    normal.
-   `--max-level -20` is the **hard bound**: the system max level in force can be lowered (or
+   `--max-level -20` is the **bound** the daemon starts with (`ac2 gen bound <DBFS> --confirm
+   <DBFS>` changes it until the next restart, never on disk; agents do not raise it): the system max level in force can be lowered (or
    raised again up to −20) from any client — Settings › Audio I/O, or
    `bin/ac2 --remote 192.168.9.27 gen ceiling -60dbfs` — and is kept in
    `~/.config/ac2/rig.json`, so a restart comes up at min(kept, bound). A restart with a

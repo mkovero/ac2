@@ -20,6 +20,28 @@ Items found by measuring the master rack across two rigs; the fixes landed in ba
   `lease_held` until the process gets SIGTERM. The test
   `cmd/gen_/hold.rs::until_stopped_ends_on_gen_stop_from_another_client` sends the stop from
   the holding client itself, so it does not cover this. Not fixed (operator 2026-12-13).
+- **A remote input is named by its number in sweep and dynamics results** ("Input 32769"):
+  trace names, CSV source lines, the app's plates and the daemon's audit line. Its mic name
+  and calibration curve are read from this rig's own input table too (`control/sweeps.rs`),
+  so the level of a sweep on a remote mic is not to be trusted yet.
+- **Sweep and dynamics on a remote input: placement by the clock is checked at the start
+  only.** A relation lost during the run ends it only when it shows as a gap, slip or switch
+  of the column. Not proven with sound: the fake rigs share no air, so the tests show the
+  window and alignment on a local input read through the joined feed.
+- **The status line keeps the link offset the stream opened with** after late frames widened
+  it (ketunkolo 2026-12-13 18:36 UTC: widened to 10.7 ms in the log, "link offset 9 ms" shown).
+- **`session load` replaces the open stream's remote inputs with the session's without a
+  word; `session export` re-homes the working session to the exported `.ac2session` name**
+  (rack run 2026-12-13). Whether either is intended is the operator's to say.
+- **Trace capture's "no longer renewed" rule** does not look at a math trace's stale operand,
+  and with programme as the reference a pause longer than the averaging span refuses the
+  capture.
+- **An uncabled loopback between generator runs** reads "needs a stimulus" in `status`, not
+  "returns nothing"; the app shows neither.
+- **A raised bound (`ac2 gen bound`) reaches an open stream only when audio I/O is reopened**
+  (operator's choice 2026-12-13); levels above the earlier bound are limited until then.
+- **JACK ports are taken by position among all physical ports**: a second client with
+  physical ports would shift "output k". Not live on the rigs (only `system` has them).
 
 ## Programme metering (design `programme-meter.md`)
 
