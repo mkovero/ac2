@@ -75,7 +75,7 @@ impl Control {
             }
         };
         rt.open.replay = replay;
-        rt.link_spares(&self.spare_links);
+        rt.restore_links(&self.spare_links, &self.output_links);
         let s = Stream {
             epoch,
             open: Some(rt.open.clone()),
@@ -190,12 +190,64 @@ impl Control {
         }
     }
 
-    /// Remembers what feeds `rt`'s spare inputs before the daemon closes it. A stream that
-    /// cannot say (its host gone) leaves the last reading in place.
+    /// Remembers what feeds `rt`'s spare inputs, and the links made outside ac2 from its
+    /// outputs, before the daemon closes it. A stream that cannot say (its host gone) leaves
+    /// the last reading in place.
     pub(super) fn keep_spare_links(&mut self, rt: &Runtime) {
         if let Some(l) = rt.spare_links() {
             self.spare_links = l;
         }
+        if let Some(l) = rt.foreign_output_links() {
+            self.output_links = l;
+        }
+    }
+
+    /// `stream.output_enable`: enables or disables one output of the open stream. Disabling
+    /// an output a generator is armed, firing or fading on is refused naming it: the toggle
+    /// steps, so it never happens under a signal, and stopping the generator first fades it.
+    pub(super) fn stream_output_enable(
+        &mut self,
+        output: u16,
+        enabled: bool,
+    ) -> Result<ReplyBody, ProtoError> {
+        let Some(n) = self.stream.as_ref().map(|rt| rt.output_channels) else {
+            return Err(refused("no open stream: open the audio I/O first"));
+        };
+        if output >= n {
+            return Err(invalid(format!(
+                "output {} is not an output of the stream ({n} outputs)",
+                output + 1
+            )));
+        }
+        if !enabled {
+            self.check_muted();
+            self.check_free_output(output)?;
+        }
+        let Some(rt) = self.stream.as_mut() else {
+            return Err(refused("no open stream: open the audio I/O first"));
+        };
+        if rt.set_output_enabled(output, enabled) {
+            self.publish_stream();
+        }
+        Ok(ReplyBody::Stream(self.store.state().stream.clone()))
+    }
+
+    /// The open stream's link state read again at the keepalive's pace: a link made or
+    /// removed outside ac2 shows without anything relinked.
+    pub(super) fn check_links(&mut self) {
+        if self.stream.as_mut().is_some_and(Runtime::refresh_links) {
+            self.publish_stream();
+        }
+    }
+
+    /// Commits the open stream as it stands now, same epoch.
+    fn publish_stream(&mut self) {
+        let Some(rt) = &self.stream else {
+            return;
+        };
+        let mut s = self.store.state().stream.clone();
+        s.open = Some(rt.open.clone());
+        self.commit(Change::Stream(s));
     }
 
     /// Reopens the stream with the same configuration, every generator disarmed: a device
@@ -237,7 +289,7 @@ impl Control {
         match rt {
             Ok(mut rt) => {
                 rt.open.replay = replay;
-                rt.link_spares(&self.spare_links);
+                rt.restore_links(&self.spare_links, &self.output_links);
                 let s = Stream {
                     epoch,
                     open: Some(rt.open.clone()),

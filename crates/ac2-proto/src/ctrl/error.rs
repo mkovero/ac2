@@ -115,12 +115,20 @@ pub enum ErrorDetail {
     },
     /// `refused` from `gen.arm`, `gen.settings`, `meas.update` of a stimulus, `sweep.run` or
     /// `dynamics.run`: `output` is claimed by another armed or firing generator, `owner`.
-    /// Outputs are owned, never summed.
+    /// Outputs are owned, never summed. From `stream.output_enable` disabling an output:
+    /// `owner` is armed, firing or fading on it.
     OutputOwned {
         /// The output (zero-based).
         output: u16,
         /// The generator holding it.
         owner: crate::model::GenKey,
+    },
+    /// `refused` from `gen.arm`, `gen.settings`, `meas.update` of a stimulus, `sweep.run` or
+    /// `dynamics.run`: `output` is disabled (`stream.output_enable`), so nothing may play on
+    /// it.
+    OutputDisabled {
+        /// The output (zero-based).
+        output: u16,
     },
     /// `refused`: the client's key is authorized as a viewer, and the command is not one a
     /// viewer may send.

@@ -1,5 +1,7 @@
 //! The open audio I/O: one duplex stream, its generator handle and the capture fan-out.
 
+mod outputs;
+
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
 
@@ -40,14 +42,12 @@ pub(crate) struct Runtime {
     /// Output channels each generator slot is routed to, with their trims, by slot.
     routes: Vec<Vec<GenRoute>>,
     /// Outputs a slot left that may still carry its fade-out: each stays claimed for the
-    /// generator that left it, and connected, until the callback has taken the slot's new
-    /// routes, which it does only once the fade has ended.
+    /// generator that left it until the callback has taken the slot's new routes, which it
+    /// does only once the fade has ended.
     fading: Vec<Fading>,
     pub(crate) gen_handle: GeneratorHandle,
-    /// Connections of the stream's outputs to the device's physical outputs (JACK).
+    /// Links of the stream's outputs to the device's physical outputs (JACK).
     patch: Option<Arc<dyn GraphPatch>>,
-    /// The outputs last connected through `patch`.
-    connected: Option<Vec<u16>>,
     pub(crate) history: Option<HistoryReader>,
     pub(crate) fanout: Fanout,
     /// The stream's callback load and xruns, for the health meter.
@@ -117,7 +117,7 @@ pub(crate) fn validate(cfg: &StreamConfig) -> Result<(), ProtoError> {
             )));
         }
     }
-    Ok(())
+    outputs::validate(cfg)
 }
 
 /// The remote inputs and the remote channels among `input_channels` name the same slots,
@@ -195,6 +195,10 @@ impl Runtime {
         let (gen_handle, port) =
             generator(cfg.output_channels).map_err(|e| invalid(e.to_string()))?;
         gen_handle.set_max_level(limits.now);
+        // Before the stream starts: a disabled output never carries a sample.
+        for o in 0..cfg.output_channels {
+            gen_handle.set_output_enabled(o, cfg.enabled_outputs.contains(&o));
+        }
         let req = DuplexRequest {
             input_device: conv::device_selector(&cfg.input_device),
             output_device: conv::device_selector(&cfg.output_device),
@@ -235,6 +239,7 @@ impl Runtime {
                     port: s.port.clone(),
                 })
                 .collect(),
+            links: None,
         };
         tracing::info!(
             "stream open: {} in / {} out @ {} Hz on {:?}/{:?} ({:?}), epoch {}",
@@ -250,7 +255,7 @@ impl Runtime {
         let marks = marks.filter(|_| lossless);
         let fanout = Fanout::spawn(stream, epoch, to_control, fps, lossless, marks)
             .map_err(|e| internal(format!("cannot start fan-out: {e}")))?;
-        let mut rt = Self {
+        Ok(Self {
             epoch,
             open,
             sample_rate: n.sample_rate,
@@ -260,20 +265,17 @@ impl Runtime {
             fading: Vec::new(),
             gen_handle,
             patch,
-            connected: None,
             history,
             fanout,
             health,
             remote: None,
-        };
-        rt.connect_outputs();
-        Ok(rt)
+        })
     }
 
     /// Routes generator `key`'s slot `slot` to `routes` on the running stream (the whole
-    /// slot fades out and back in if audible, so a trim or an output never steps) and
-    /// connects the outputs that now carry a stimulus. The outputs it leaves stay claimed
-    /// for `key` and connected until the fade has ended ([`Self::settle`]).
+    /// slot fades out and back in if audible, so a trim or an output never steps). The
+    /// outputs it leaves stay claimed for `key` until the fade has ended
+    /// ([`Self::settle`]). Routing never links or unlinks an output in the host's graph.
     pub(crate) fn set_routes(
         &mut self,
         key: GenKey,
@@ -303,21 +305,16 @@ impl Runtime {
                 outputs: left,
             });
         }
-        self.connect_outputs();
         Ok(())
     }
 
     /// Lets go of the outputs whose fade has ended (their slot's routes are in force on the
-    /// callback) and disconnects them; whether any was let go.
+    /// callback); whether any was let go.
     pub(crate) fn settle(&mut self) -> bool {
         let h = &self.gen_handle;
         let n = self.fading.len();
         self.fading.retain(|f| !h.routes_settled(f.slot));
-        let ended = self.fading.len() != n;
-        if ended {
-            self.connect_outputs();
-        }
-        ended
+        self.fading.len() != n
     }
 
     /// How long a wait for a slot's fade may last: twice the fade, and two device periods
@@ -335,7 +332,7 @@ impl Runtime {
     /// The fades on `outputs` given up on: the callback stood still past their bound (its
     /// rendered frames did not move, so no fade can end; a slow callback is never cut). Each
     /// slot fading on one of them is cut (silent at once when the callback resumes, so the
-    /// outputs' next owner starts alone), and its outputs are let go and disconnected.
+    /// outputs' next owner starts alone), and its outputs are let go.
     pub(crate) fn cut_fading(&mut self, outputs: &[u16]) {
         let slots: Vec<Slot> = self
             .fading
@@ -354,7 +351,6 @@ impl Runtime {
             self.gen_handle.cut(*s);
         }
         self.fading.retain(|f| !slots.contains(&f.slot));
-        self.connect_outputs();
     }
 
     /// The routes generator slot `slot` was last given.
@@ -363,50 +359,6 @@ impl Runtime {
             .get(usize::from(slot.index()))
             .cloned()
             .unwrap_or_default()
-    }
-
-    /// Outputs the operator chose to carry the stimulus: the union of every slot's routes,
-    /// the outputs still fading out of a slot, and the loopback output of the stream. On a
-    /// backend whose outputs are graph ports (JACK) these, and only these, are connected to
-    /// the physical playback ports of the same number; connections the daemon made for
-    /// outputs no longer chosen are removed, so an output is disconnected only once nothing
-    /// sounds on it, never under a fade.
-    fn connect_outputs(&mut self) {
-        let Some(patch) = &self.patch else {
-            return;
-        };
-        let mut chosen: Vec<u16> = self
-            .routes
-            .iter()
-            .flatten()
-            .map(|r| r.output)
-            .chain(self.fading.iter().flat_map(|f| f.outputs.iter().copied()))
-            .chain(self.open.config.loopback.map(|l| l.output))
-            .collect();
-        chosen.sort_unstable();
-        chosen.dedup();
-        if self.connected.as_ref() == Some(&chosen) {
-            return;
-        }
-        match patch.connect_only(&chosen) {
-            Ok(st) => {
-                for l in &st.links {
-                    tracing::info!("output {} connected: {} → {}", l.output + 1, l.from, l.to);
-                }
-                for o in &st.unmatched {
-                    tracing::warn!(
-                        "output {} has no physical playback port to connect to",
-                        o + 1
-                    );
-                }
-                // Only a clean result is kept: an output with no port to connect to is tried
-                // again at the next change, once the host may have one.
-                if st.unmatched.is_empty() {
-                    self.connected = Some(chosen);
-                }
-            }
-            Err(e) => tracing::warn!("cannot connect the stimulus outputs: {e}"),
-        }
     }
 
     /// What feeds the spare inputs now; `None` where the host cannot say.
@@ -424,33 +376,51 @@ impl Runtime {
         }
     }
 
-    /// Connects `links` to the spare inputs of this stream: a reopen registers new ports,
-    /// and what the operator routed into the old ones would otherwise be lost.
-    pub(crate) fn link_spares(&self, links: &[SpareLink]) {
-        let Some(patch) = &self.patch else {
+    /// Connects `spares` to the spare inputs of this stream and `outputs` (links made
+    /// outside ac2) to its outputs, then links the enabled outputs: a reopen registers new
+    /// ports, and what the operator routed to the old ones would otherwise be lost. The
+    /// carried links go first, so one to an output's own playback port stays someone
+    /// else's, never taken as ac2's.
+    pub(crate) fn restore_links(&mut self, spares: &[SpareLink], outputs: &[(u16, Vec<String>)]) {
+        let Some(patch) = self.patch.clone() else {
             return;
         };
-        let links: Vec<SpareLink> = links
+        let links: Vec<SpareLink> = spares
             .iter()
             .filter(|l| self.open.spare_ports.iter().any(|s| s.input == l.channel))
             .cloned()
             .collect();
-        if links.is_empty() {
-            return;
-        }
-        let problems = patch.link_spares(&links);
-        for p in &problems {
-            tracing::warn!("spare input not connected again: {p}");
-        }
-        if problems.is_empty() {
-            for l in &links {
-                tracing::info!(
-                    "spare input {} connected again from {}",
-                    l.channel + 1,
-                    l.sources.join(", ")
-                );
+        if !links.is_empty() {
+            let problems = patch.link_spares(&links);
+            for p in &problems {
+                tracing::warn!("spare input not connected again: {p}");
+            }
+            if problems.is_empty() {
+                for l in &links {
+                    tracing::info!(
+                        "spare input {} connected again from {}",
+                        l.channel + 1,
+                        l.sources.join(", ")
+                    );
+                }
             }
         }
+        let outputs: Vec<(u16, Vec<String>)> = outputs
+            .iter()
+            .filter(|(o, _)| *o < self.output_channels)
+            .cloned()
+            .collect();
+        for p in patch.link_outputs(&outputs) {
+            tracing::warn!("output link made outside ac2 not made again: {p}");
+        }
+        for (o, ports) in &outputs {
+            tracing::info!(
+                "output {} linked again to {} (made outside ac2)",
+                o + 1,
+                ports.join(", ")
+            );
+        }
+        self.sync_links();
     }
 
     /// Fades out, stops the stream and its threads.
@@ -503,6 +473,7 @@ mod tests {
                 })
                 .collect(),
             link_offset: None,
+            enabled_outputs: Vec::new(),
         }
     }
 

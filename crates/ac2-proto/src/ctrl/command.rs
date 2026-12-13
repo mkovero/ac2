@@ -139,6 +139,17 @@ pub enum Command {
         /// Rows to upsert, one per channel; a `None` label clears it.
         outputs: Vec<OutputSetup>,
     },
+    /// Enable or disable one output of the open stream, kept with the stream (and so in the
+    /// rig's resume). Disabled, it is written zeros and, on a graph host (JACK), ac2's link
+    /// to its playback port is removed; links made outside ac2 stay. Disabling an output a
+    /// generator is armed, firing or fading on is refused naming it (`OutputOwned`).
+    #[serde(rename = "stream.output_enable")]
+    StreamOutputEnable {
+        /// Output (zero-based).
+        output: u16,
+        /// Enabled.
+        enabled: bool,
+    },
 
     // -- gen (Q6 lease) -----------------------------------------------------------------
     /// Acquire a stimulus lease: never exclusive, every client instance holds its own. A

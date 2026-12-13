@@ -123,6 +123,7 @@ fn capture_only(cfg: &StreamConfig) -> StreamConfig {
     StreamConfig {
         output_channels: 0,
         loopback: None,
+        enabled_outputs: Vec::new(),
         ..cfg.clone()
     }
 }
@@ -236,6 +237,7 @@ impl Control {
             | Command::StreamStatus
             | Command::StreamInputs { .. }
             | Command::StreamOutputs { .. }
+            | Command::StreamOutputEnable { .. }
             | Command::GenAcquire
             | Command::GenArm(..)
             | Command::GenFire { .. }

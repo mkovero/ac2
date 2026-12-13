@@ -80,6 +80,7 @@ impl Command {
             | Self::StreamClose
             | Self::StreamInputs { .. }
             | Self::StreamOutputs { .. }
+            | Self::StreamOutputEnable { .. }
             | Self::GenAcquire
             | Self::GenArm { .. }
             | Self::GenFire { .. }

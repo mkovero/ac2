@@ -147,6 +147,9 @@ impl SlotShared {
 pub(crate) struct OutputShared {
     /// One per generator slot; empty for a silent output.
     slots: Box<[SlotShared]>,
+    /// Per output: the operator enabled it. A disabled output is written zeros whatever is
+    /// routed to it; read once per output per chunk, so a flag, never a lock.
+    enabled: Box<[AtomicBool]>,
     /// Zero of the gate clock: the callback reads `origin.elapsed()` once per block.
     pub(crate) origin: Instant,
     /// Moved by every stop of all slots: as each slot's own epoch, for all of them.
@@ -169,10 +172,26 @@ pub(crate) struct OutputShared {
 }
 
 impl OutputShared {
+    /// Whether output `c` may carry anything; outputs beyond the stream's never do.
+    #[inline]
+    pub(crate) fn output_on(&self, c: usize) -> bool {
+        self.enabled
+            .get(c)
+            .is_some_and(|e| e.load(Ordering::Relaxed))
+    }
+
+    /// Enables or disables output `c`; outside the stream, nothing.
+    pub(crate) fn set_output_on(&self, c: usize, on: bool) {
+        if let Some(e) = self.enabled.get(c) {
+            e.store(on, Ordering::Release);
+        }
+    }
+
     /// Shared state for `slots` generator slots, all silent.
     pub(crate) fn new(slots: u16) -> Self {
         Self {
             slots: (0..slots).map(|_| SlotShared::default()).collect(),
+            enabled: (0..slots).map(|_| AtomicBool::new(true)).collect(),
             origin: Instant::now(),
             epoch: AtomicU64::new(0),
             shutdown: AtomicBool::new(false),

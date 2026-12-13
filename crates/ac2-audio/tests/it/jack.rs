@@ -11,6 +11,7 @@
 
 use std::time::{Duration, Instant};
 
+use ac2_audio::OutputLink;
 use ac2_audio::generator::WhiteNoise;
 use ac2_audio::{
     AudioError, Backend, BackendKind, BlockFlags, BlockHeader, ClockRelation, DuplexRequest,
@@ -221,9 +222,9 @@ fn generator_loopback_through_graph_has_constant_offset() {
     assert_eq!(s.stop(Duration::from_millis(500)), StopOutcome::FadedOut);
 }
 
-/// The output patch connects exactly the chosen outputs to the physical playback ports of
-/// the same number, never removes a connection it did not make, and a routing change needs
-/// no reopen: a port connection made by someone else survives it.
+/// The output patch links exactly the enabled outputs to the physical playback ports of the
+/// same number, never removes a link it did not make nor takes one as its own, and a change
+/// needs no reopen: a port connection made by someone else survives it.
 #[test]
 fn graph_patch_connects_chosen_outputs_only() {
     if std::env::var_os("AC2_JACK_DUMMY").is_none() {
@@ -267,17 +268,19 @@ fn graph_patch_connects_chosen_outputs_only() {
     // Nothing is connected at open.
     assert!(!linked(&ours(0), &playback[0]) && !linked(&ours(1), &playback[1]));
 
-    let st = patch.connect_only(&[0, 7]).expect("patch");
-    assert_eq!(st.unmatched, [7], "the stream has no output 8");
-    assert_eq!(st.links.len(), 1);
+    let st = patch.sync(&[0]).expect("patch");
     assert_eq!(
-        (st.links[0].from.as_str(), st.links[0].to.as_str()),
-        (ours(0).as_str(), playback[0].as_str())
+        st[0].link,
+        OutputLink::Ours {
+            port: playback[0].clone(),
+            others: vec![]
+        }
     );
+    assert_eq!(st[1].link, OutputLink::NotLinked);
     assert!(linked(&ours(0), &playback[0]));
     assert!(
         !linked(&ours(1), &playback[1]),
-        "never an output not chosen"
+        "never an output not enabled"
     );
 
     // The operator patches output 2 by hand and records output 1 and 2 (graph loopback
@@ -304,11 +307,12 @@ fn graph_patch_connects_chosen_outputs_only() {
     assert!(level_of(&first, 0) > 0.05, "plays on output 1");
     assert_eq!(level_of(&first, 1), 0.0);
 
-    // Re-routing to output 2: no reopen, so every connection is still there.
+    // Output 1 disabled, output 2 enabled: its own link goes, the manual ones stay, and
+    // the manual link to output 2's own port is not taken as ac2's.
     g.set_routes(Slot::FIRST, &[Route::unity(1)])
         .expect("routes");
-    let st = patch.connect_only(&[1]).expect("patch");
-    assert_eq!(st.links.len(), 1);
+    let st = patch.sync(&[1]).expect("patch");
+    assert!(matches!(st[1].link, OutputLink::Others { .. }), "{st:?}");
     assert!(
         !linked(&ours(0), &playback[0]),
         "its own connection is removed"
@@ -319,13 +323,13 @@ fn graph_patch_connects_chosen_outputs_only() {
     assert_eq!(level_of(&second, 0), 0.0);
     assert!(level_of(&second, 1) > 0.05, "plays on output 2");
 
-    // The manual connection was not the patch's: dropping output 2 leaves it alone.
-    patch.connect_only(&[]).expect("patch");
+    // The manual connection was not the patch's: disabling output 2 leaves it alone.
+    patch.sync(&[]).expect("patch");
     assert!(linked(&ours(1), &playback[1]));
     g.stop(Slot::FIRST);
     assert_eq!(s.stop(Duration::from_millis(500)), StopOutcome::FadedOut);
     assert!(
-        patch.connect_only(&[0]).is_err(),
+        patch.sync(&[0]).is_err(),
         "a closed stream is never patched"
     );
 }

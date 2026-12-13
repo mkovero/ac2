@@ -209,6 +209,11 @@ pub struct StreamConfig {
     /// value below that least is raised to it. Used only while `remote_inputs` is not
     /// empty.
     pub link_offset: Option<Seconds>,
+    /// Outputs the operator enabled (zero-based, ascending, each below `output_channels`).
+    /// Only an enabled output may carry a generator; a disabled one is written zeros
+    /// whatever is routed to it. On a graph host (JACK) enabling links the output to the
+    /// physical playback port of its number. The loopback output is an output like any.
+    pub enabled_outputs: Vec<u16>,
 }
 
 /// An open stream.
@@ -248,6 +253,9 @@ pub struct OpenStream {
     pub stated_latency: Option<StatedLatency>,
     /// The spare inputs captured, with the port each one is: what the operator routes into.
     pub spare_ports: Vec<SparePort>,
+    /// How each output is linked in the host's graph (JACK), as of the latest reading;
+    /// `None` on a backend whose outputs are the device's channels themselves.
+    pub links: Option<Vec<OutputLinks>>,
 }
 
 impl OpenStream {
@@ -271,6 +279,41 @@ impl OpenStream {
             ..self.config.clone()
         }
     }
+}
+
+/// How one output of a stream is linked in the host's graph.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum OutputLink {
+    /// ac2 linked it to the physical playback port of its number, `port`, because it is
+    /// enabled; ac2 removes that link when it is disabled.
+    Ours {
+        /// The playback port (`system:playback_3`).
+        port: String,
+        /// Every other port it is linked to, by others; ac2 never removes these.
+        others: Vec<String>,
+    },
+    /// Linked only by others (a spare input, another client, a link made by hand); ac2
+    /// never removes these, and carries them to the new ports at a reopen.
+    Others {
+        /// The ports it is linked to.
+        ports: Vec<String>,
+    },
+    /// Not linked: disabled, or enabled and its link removed outside ac2 (ac2 does not make
+    /// it again until the output is disabled and enabled).
+    NotLinked,
+    /// Not linked, and the device has no playback port of its number.
+    NoPort,
+}
+
+/// One output's link state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OutputLinks {
+    /// Output (zero-based).
+    pub output: u16,
+    /// How it is linked.
+    pub link: OutputLink,
 }
 
 /// A spare input of an open stream.

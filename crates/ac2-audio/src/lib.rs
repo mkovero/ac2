@@ -43,6 +43,7 @@ pub mod history;
 pub mod level;
 mod load;
 pub mod output;
+pub mod patch;
 pub mod replay;
 pub mod stamp;
 pub mod stream;
@@ -86,8 +87,9 @@ pub use jack_host::{libjack_error_for_test, libjack_guarded_for_test};
 pub use level::{Gain, LevelError, MaxLevel};
 pub use load::{LoadTotals, StreamHealth};
 pub use output::{FADE_SECONDS, OutputSource, OutputState, OutputStats, OutputTick};
+pub use patch::{OutputLink, OutputLinks};
 pub use replay::{FrameSource, OpenSource, ReplayBackend, ReplayConfig, ReplayMark, ReplaySpeed};
 pub use stamp::{ClockPair, HostClocks, StampClock, SystemPair, SystemRead};
 #[cfg(target_os = "linux")]
 pub use stamp::{MAX_BRACKET_NS, bracket_host_clocks};
-pub use stream::{DuplexStream, GraphPatch, PatchLink, PatchState, SpareLink, StopOutcome};
+pub use stream::{DuplexStream, GraphPatch, SpareLink, StopOutcome};

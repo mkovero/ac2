@@ -1731,7 +1731,10 @@
      "input": 0
     },
     "remote_inputs": [],
-    "link_offset": null
+    "link_offset": null,
+    "enabled_outputs": [
+     1
+    ]
    },
    "resume_not_stored": null,
    "resume_progress": {
@@ -1947,7 +1950,10 @@
      "input": 0
     },
     "remote_inputs": [],
-    "link_offset": null
+    "link_offset": null,
+    "enabled_outputs": [
+     1
+    ]
    },
    "resume_not_stored": null,
    "resume_progress": {
@@ -2084,7 +2090,10 @@
      "input": 0
     },
     "remote_inputs": [],
-    "link_offset": null
+    "link_offset": null,
+    "enabled_outputs": [
+     1
+    ]
    },
    "resume_not_stored": null,
    "resume_progress": {
@@ -2219,7 +2228,10 @@
      "input": 0
     },
     "remote_inputs": [],
-    "link_offset": null
+    "link_offset": null,
+    "enabled_outputs": [
+     1
+    ]
    },
    "resume_not_stored": "Read-only file system (os error 30)",
    "resume_progress": {
@@ -2353,7 +2365,10 @@
      "input": 0
     },
     "remote_inputs": [],
-    "link_offset": null
+    "link_offset": null,
+    "enabled_outputs": [
+     1
+    ]
    },
    "resume_not_stored": null,
    "resume_progress": {

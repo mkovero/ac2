@@ -902,6 +902,7 @@ fn a_capture_only_stream_is_resumed_as_it_was() {
     resume(&mut c, true);
     let capture = StreamConfig {
         output_channels: 0,
+        enabled_outputs: Vec::new(),
         loopback: None,
         ..full()
     };

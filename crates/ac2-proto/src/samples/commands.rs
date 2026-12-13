@@ -558,6 +558,10 @@ pub fn commands() -> Vec<Command> {
             base: Rev(38),
             on: true,
         },
+        Command::StreamOutputEnable {
+            output: 2,
+            enabled: true,
+        },
     ])
     .collect()
 }

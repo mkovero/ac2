@@ -170,6 +170,7 @@ impl Control {
             health: crate::health::Health::new(),
             audio_recovery: None,
             spare_links: Vec::new(),
+            output_links: Vec::new(),
             jobs: BTreeMap::new(),
             kept: kept::Kept::default(),
             results_due: Instant::now(),

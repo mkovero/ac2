@@ -80,6 +80,12 @@ impl Control {
                 ack(self.store.rev())
             }
             Command::StreamStatus => Ok(ReplyBody::Stream(self.store.state().stream.clone())),
+            Command::StreamOutputEnable { output, enabled } => {
+                let mark = self.stream_mark();
+                let r = self.stream_output_enable(output, enabled);
+                self.resume_follow(mark);
+                r
+            }
 
             Command::GenAcquire => self.gen_acquire(peer),
             Command::GenArm(_) => Err(internal(

@@ -17,6 +17,7 @@ impl Command {
             Self::StreamDetectLoopback { .. } => "stream.detect_loopback",
             Self::StreamOpen { .. } => "stream.open",
             Self::StreamClose => "stream.close",
+            Self::StreamOutputEnable { .. } => "stream.output_enable",
             Self::StreamStatus => "stream.status",
             Self::StreamInputs { .. } => "stream.inputs",
             Self::StreamOutputs { .. } => "stream.outputs",
@@ -168,6 +169,7 @@ impl Command {
             | Self::StreamClose
             | Self::StreamInputs { .. }
             | Self::StreamOutputs { .. }
+            | Self::StreamOutputEnable { .. }
             | Self::GenAcquire
             | Self::GenArm { .. }
             | Self::GenFire { .. }

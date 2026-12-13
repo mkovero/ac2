@@ -795,6 +795,10 @@
     },
     "link_offset": null,
     "loopback": null,
+    "enabled_outputs": [
+      0,
+      1
+    ],
     "output_channels": 2,
     "output_device": {
       "type": "default"
@@ -825,7 +829,7 @@
       "rig": "18446744073709551557"
     }
   ],
-  "version": 18,
+  "version": 20,
   "resume_at_start": false,
   "resume_stream": null
 }

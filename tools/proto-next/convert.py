@@ -47,7 +47,10 @@ wrong path (`~` under `sudo -u` is the invoking user's home), and the files left
 be set aside by the new daemon. A directory with every file already converted prints
 `<dir>: <n> already converted`. Covers, per file:
 
-- rig.json (rig settings) 11, 12, 13, 14, 15 or 16 -> 17. 11 or 12 -> 13: `monitor_session` ->
+- rig.json (rig settings) 11 to 19 -> 20 (each older format through 17 and 18, below).
+  18 or 19 -> 20: a meter's stimulus becomes the spec its generator plays (the signal and
+  level, routed at 0 dB trim to its outputs), and every output of a stored stream is
+  enabled. 11, 12, 13, 14, 15 or 16 -> 17. 11 or 12 -> 13: `monitor_session` ->
   `monitor_stream`; a band transfer's bands tagged by `type`, not `status`; a paired rig without `data` (its data
   endpoint is the port after `ctrl`); a pane layout's `levels` and `plates` written out
   where missing (none set, every plate at its default place and size); every rig id (a
@@ -219,24 +222,26 @@ def electrical_loading(node):
 
 
 def convert_rig(doc):
-    """The rig settings document in format 18; raises ValueError on another version."""
+    """The rig settings document in format 20; raises ValueError on another version."""
     if doc.get("format") != RIG_FORMAT:
         raise ValueError(f"not {RIG_FORMAT}")
     version = doc.get("version")
-    if version == 18:
+    if version == 20:
         return None
+    if version in (18, 19):
+        return rig_18_to_20(doc)
     if version == 17:
-        return rig_17_to_18(doc)
+        return rig_18_to_20(rig_17_to_18(doc))
     if version == 16:
-        return rig_17_to_18(rig_16_to_17(doc))
+        return rig_18_to_20(rig_17_to_18(rig_16_to_17(doc)))
     if version == 15:
-        return rig_17_to_18(rig_16_to_17(rig_15_to_16(doc)))
+        return rig_18_to_20(rig_17_to_18(rig_16_to_17(rig_15_to_16(doc))))
     if version == 14:
-        return rig_17_to_18(rig_16_to_17(rig_15_to_16(rig_14_to_15(doc))))
+        return rig_18_to_20(rig_17_to_18(rig_16_to_17(rig_15_to_16(rig_14_to_15(doc)))))
     if version == 13:
-        return rig_17_to_18(rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(doc)))))
+        return rig_18_to_20(rig_17_to_18(rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(doc))))))
     if version == 12:
-        return rig_17_to_18(rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(rig_12_to_13(doc))))))
+        return rig_18_to_20(rig_17_to_18(rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(rig_12_to_13(doc)))))))
     if version != 11:
         raise ValueError(f"format version {version!r}; this converter reads 11 to 17")
     out = {}
@@ -253,7 +258,7 @@ def convert_rig(doc):
     rig_ids(out.get("monitor_stream"))
     dmx_snaps(out.get("meters"))
     out["version"] = 12
-    return rig_17_to_18(rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(rig_12_to_13(out))))))
+    return rig_18_to_20(rig_17_to_18(rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(rig_12_to_13(out)))))))
 
 
 def rig_12_to_13(doc):
@@ -377,6 +382,51 @@ def rig_17_to_18(doc):
     out["resume_at_start"] = False
     out["resume_stream"] = None
     out["version"] = 18
+    return out
+
+
+def stimulus_as_spec(st):
+    """A meter's stimulus as the spec its generator plays (format 19): the signal with its
+    level, routed at 0 dB trim to each of its outputs. `None` and a spec stay as they are."""
+    if not isinstance(st, dict) or "routes" in st:
+        return st
+    old = st["signal"]
+    kind = old["type"]
+    if kind in ("white", "pink", "periodic_pink"):
+        colour = {"type": kind}
+        if "period" in old:
+            colour["period"] = old["period"]
+        signal = {"type": "noise", "colour": colour, "band": st.get("band"), "level": st["level"]}
+    elif kind == "sine":
+        signal = {
+            "type": "sine",
+            "freq": old["freq"],
+            "on_bin": old.get("on_bin", True),
+            "level": st["level"],
+        }
+    else:
+        raise ValueError(f"a stimulus signal of type {kind!r}")
+    return {"signal": signal, "routes": [{"output": o, "trim": 0.0} for o in st["outputs"]]}
+
+
+def rig_18_to_20(doc):
+    """Format 18 or 19 -> 20: a meter's stimulus the spec its generator plays (18 -> 19),
+    and every output of a stored stream (`monitor_stream`, `resume_stream`) enabled, as
+    every output played before outputs could be disabled (19 -> 20)."""
+    out = dict(doc)
+    if isinstance(out.get("meters"), list):
+        out["meters"] = [
+            {**m, "config": {**m["config"], "stimulus": stimulus_as_spec(m["config"].get("stimulus"))}}
+            if isinstance(m, dict) and isinstance(m.get("config"), dict) and "stimulus" in m["config"]
+            else m
+            for m in out["meters"]
+        ]
+    for key in ("monitor_stream", "resume_stream"):
+        st = out.get(key)
+        if isinstance(st, dict):
+            n = st.get("output_channels")
+            out[key] = {**st, "enabled_outputs": list(range(n)) if isinstance(n, int) else []}
+    out["version"] = 20
     return out
 
 

@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 125`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 126`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -194,6 +194,7 @@ from the store.
 | `stream.detect_loopback` | `lease_token`, `backend`, `input_device`, `output_device`, `output: u16`, `level: Dbfs` | `loopback_detection` | L, acts |
 | `stream.open` | `config: StreamConfig` | `stream` | |
 | `stream.close` | — | `ack` | |
+| `stream.output_enable` | `output: u16`, `enabled: bool` | `stream` | |
 | `stream.status` | — | `stream` | read |
 | `stream.inputs` | `inputs: [InputSetup]` (upserted by channel), `pairs: [Pair]` (the whole list) | `inputs` (`inputs`: the whole setup, `pairs`) | |
 | `stream.outputs` | `outputs: [OutputSetup]` (upserted by channel; `label: nil` clears) | `outputs` (every label) | |
@@ -426,7 +427,9 @@ periods the arm is taken while the old slot still fades (the new one sounds once
 ended), and only if the audio rendered nothing meanwhile is the old slot cut (silent when the
 audio resumes, every output it plays stepping); an edit or run naming it is refused with
 `output_owned`. A trim, a route removed or a route added fades the whole slot out and back in
-on the new routes. Until runs share the rig, `sweep.run` and `dynamics.run` are `refused` while
+on the new routes. An output not in the stream's `enabled_outputs` takes no generator: the
+same commands naming it are `refused` with detail `output_disabled` {`output`}. Arming,
+firing or routing never links or unlinks an output in the host's graph. Until runs share the rig, `sweep.run` and `dynamics.run` are `refused` while
 another generator fires, and while a run plays no other generator arms, fires or changes.
 The spectra read a sine as the tone (§3.2 harmonics, the bin lock) only while exactly one
 sine fires; every generator's start and stop is an edge to every transfer.
@@ -501,6 +504,18 @@ nil}. Labels name the rig's outputs (`Main L`, `Sub`) for every client; they are
 the rig settings (not in sessions) by channel number, whatever the device. A label is 1–32
 characters, no control characters, no surrounding space (`invalid` otherwise); `nil` clears
 it. `state.outputs` lists the labelled outputs, sorted by channel.
+
+**Enabled outputs (`stream.output_enable`).** Each output of the open stream is enabled or
+disabled by the operator, the same on every backend; the set is the stream's
+`enabled_outputs`, kept with it (a reopen keeps it, the rig's resume stores it). A disabled
+output is written zeros whatever is routed to it; an enabled one may carry a generator. On a
+graph host (JACK) enabling links `ac2:out_k` to the k-th physical playback port unless it is
+linked there already, and disabling removes only a link ac2 made; links made outside ac2 are
+never removed, and a link of ac2's that someone removed is not made again until the output is
+disabled and enabled. The reply is the `stream`. `refused` with no stream open, and with
+detail `output_owned` {`output`, `owner`} when disabling an output a generator is armed,
+firing or fading on (stop it first: nothing is cut); an output not in the stream is
+`invalid`.
 
 **Rig monitor, OSC and Art-Net cues (`osc.*`, `artnet.*`, `rig.*`).** The `rig` entity (`Rig`) holds what belongs
 to the daemon's machine rather than to a session: `rev` (the rev of its last settings change),
@@ -1623,7 +1638,8 @@ one; at least one local input is required, the loopback input must be local, slo
 rig/channel pairs are unique, an input of this rig is `invalid` ("that input is on this
 rig"), a remote rig at another rate or replaying is `refused`), `link_offset` (s \| nil:
 how long the joined feed waits for remote audio; nil = two remote periods, one of this
-rig's and 2 ms, at most 0.5 s). A remote input carries the stream's measurements like a
+rig's and 2 ms, at most 0.5 s), `enabled_outputs` ([u16]: outputs enabled, ascending, each below
+`output_channels`; see `stream.output_enable`). A remote input carries the stream's measurements like a
 local one, except calibration (`refused`: set on the rig the input is on); a recording
 takes it from the joined feed, its gaps marked; a transfer function with one channel on a remote rig averages only while the two
 rigs' clocks agree (`remote.transfers`, §4.1). `OpenStream` adds `backend` (the one used),
@@ -1640,7 +1656,13 @@ later recoveries, nil after a `stream.open`), `stated_latency` (`StatedLatency` 
 `driver_buffering`: {`input_frames`, `output_frames`} \| nil, the ASIO 2.3 buffering inside
 the driver, part of the two, nil when the driver does not report it}; ASIO only),
 `spare_ports` ([{`input`: u16, `port`: string}]: each spare input captured and the full
-name of its port in the host's graph, e.g. `ac2:in_19`; empty without spares). JACK ports
+name of its port in the host's graph, e.g. `ac2:in_19`; empty without spares), `links`
+([`OutputLinks` {`output`, `link`: `OutputLink`}] \| nil: how each output is linked in the
+host's graph as last read, nil on a backend whose outputs are device channels;
+`OutputLink` tagged by `state`: `ours` {`port`, `others`: [string]} linked by ac2 to its
+playback port, `others` {`ports`} linked only outside ac2, `not_linked`, `no_port`). Links
+made outside ac2 from the outputs are carried to the new ports at a reopen, like the spare
+inputs' sources. JACK ports
 are named by input channel (`in_19` is input 19). On its own reopen (a new `stream.open`
 on the same daemon, a device change) the daemon reads what is connected to the spare
 ports before closing and connects it again to the new ones; after the JACK server or the

@@ -177,3 +177,30 @@ fn a_cut_slot_still_fired_fades_back_in_on_its_new_routes() {
     let p = peak(out[2 * FADE..].iter().map(|f| f[0]));
     assert!((p - 0.05).abs() < 0.0005, "back on 0: {p}");
 }
+
+#[test]
+fn a_disabled_output_is_written_zeros_whatever_is_routed() {
+    let (mut handle, port) = generator(3).expect("outputs");
+    handle.set_ceiling_rms(1.0).expect("ceiling");
+    handle.set_output_enabled(1, false);
+    handle
+        .set_routes(S0, &[Route::unity(0), Route::unity(1)])
+        .expect("routes");
+    play(&mut handle, S0, Sine::new(1000.0, RATE, 0.05));
+    let (mut r, parts) = renderer(OutputSource::Generator(port), -6.0);
+    let out = run_blocks(&mut r, 0, 4800);
+    assert!(peak(out.iter().map(|f| f[0])) > 0.04, "output 0 sounds");
+    assert!(out.iter().all(|f| f[1] == 0.0), "output 1 is disabled");
+    let mut h = vec![f32::NAN; 4800];
+    parts
+        .history
+        .as_ref()
+        .expect("history")
+        .read(0, &mut h)
+        .expect("read");
+    assert!(h.iter().all(|x| *x == 0.0), "its reference is silence too");
+    // Enabled again, it carries the slot from the next chunk on.
+    handle.set_output_enabled(1, true);
+    let out = run_blocks(&mut r, 4800, 4800);
+    assert!(peak(out.iter().map(|f| f[1])) > 0.04);
+}

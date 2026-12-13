@@ -50,7 +50,7 @@ explicit, visible setting per output, never implied by a generator's routes.
    again at the keepalive's pace. Links made outside ac2 from the outputs are read before a
    stream closes and made again on the new ports at a reopen (as the spare inputs' sources
    are), before ac2 links the enabled outputs, so they stay someone else's.
-10. **Wire** (PROTO 125). Command `stream.output_enable { output, enabled }` (reply: the
+10. **Wire** (PROTO 126). Command `stream.output_enable { output, enabled }` (reply: the
     stream). `OpenStream::links: Option<Vec<OutputLinks>>`, `None` without a graph; per output
     `OutputLink::{Ours { port, others }, Others { ports }, NotLinked, NoPort}`.
 11. **CLI and app.** `ac2 stream status` lists each output (`out 3 · enabled · linked to

@@ -343,6 +343,9 @@ pub(crate) struct Control {
     /// connected again to each stream it opens: the operator's routing into spare ports
     /// would otherwise end with every reopen.
     spare_links: Vec<ac2_audio::SpareLink>,
+    /// Links made outside ac2 from the stream's outputs, read before the daemon last closed
+    /// a stream: linked again to the next one's ports.
+    output_links: Vec<(u16, Vec<String>)>,
     jobs: BTreeMap<MeasId, JobHandle>,
     /// What each stopped measurement's job left for `trace.capture`.
     kept: kept::Kept,
@@ -493,6 +496,7 @@ impl Control {
             self.check_dynamics_deadline(now);
             if now >= self.ka.due {
                 self.check_limited();
+                self.check_links();
                 self.send_ka();
                 self.ka.due = now + self.s.keepalive;
                 if let Some(e) = self.notify.ping(now) {

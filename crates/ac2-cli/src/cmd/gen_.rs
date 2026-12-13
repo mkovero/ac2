@@ -514,6 +514,7 @@ pub(crate) mod tests {
                 loopback: None,
                 remote_inputs: Vec::new(),
                 link_offset: None,
+                enabled_outputs: (0..2).collect(),
             },
         })
         .await?;

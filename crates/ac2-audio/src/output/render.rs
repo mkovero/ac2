@@ -455,13 +455,18 @@ impl OutputRenderer {
             for slot in self.slots.iter_mut() {
                 limited = limited.saturating_add(render_slot(slot, n, lim));
             }
-            for ((f, &o), &t) in self
+            for (c, ((f, &o), &t)) in self
                 .feed
                 .iter_mut()
                 .zip(self.owner.iter())
                 .zip(self.trim.iter())
+                .enumerate()
             {
-                *f = if o != NO_OWNER && t > 0.0 && self.slots[usize::from(o)].sounding {
+                *f = if o != NO_OWNER
+                    && t > 0.0
+                    && self.slots[usize::from(o)].sounding
+                    && sh.output_on(c)
+                {
                     o
                 } else {
                     NO_OWNER

@@ -22,6 +22,7 @@ pub fn stream() -> StreamConfig {
     StreamConfig {
         input_channels: vec![0, 1, 2, 3],
         output_channels: 2,
+        enabled_outputs: (0..2).collect(),
         sample_rate_hz: Some(48_000),
         buffer_frames: Some(256),
         ..ac2_ui::sim::demo_stream()

@@ -139,6 +139,30 @@ impl StreamDialog {
                 .as_ref()
                 .and_then(|o| o.config.link_offset)
                 .filter(|_| !self.remote.is_empty()),
+            // A reopen on the same output device keeps the outputs enabled that it still
+            // has. A stream on another device starts with only the outputs marked S here
+            // enabled (the loopback's among them): its output k is another speaker, and
+            // the operator named those in this dialog.
+            enabled_outputs: self
+                .open
+                .as_ref()
+                .filter(|o| o.output_device == out_dev.id)
+                .map_or_else(
+                    || {
+                        let mut s = stimulus.clone();
+                        s.sort_unstable();
+                        s.dedup();
+                        s
+                    },
+                    |o| {
+                        o.config
+                            .enabled_outputs
+                            .iter()
+                            .copied()
+                            .filter(|&k| k < self.out_count)
+                            .collect()
+                    },
+                ),
         };
         let roles = DeviceRoles {
             outputs: self.out_count,

@@ -58,6 +58,7 @@ pub(super) fn stream_config() -> StreamConfig {
         }),
         remote_inputs: Vec::new(),
         link_offset: None,
+        enabled_outputs: vec![1],
     }
 }
 

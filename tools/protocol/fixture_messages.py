@@ -102,6 +102,7 @@ RIG = {
         "loopback": {"output": 1, "input": 0},
         "remote_inputs": [],
         "link_offset": None,
+        "enabled_outputs": [1],
     },
     "resume_not_stored": None,
     "resume_progress": {
@@ -670,6 +671,7 @@ def requests():
                     "loopback": {"output": 1, "input": 0},
                     "remote_inputs": [KETUNKOLO_INPUT],
                     "link_offset": 0.02,
+                    "enabled_outputs": [1],
                 }
             },
         ),
@@ -1017,6 +1019,7 @@ def requests():
         ),
         req(120, "meas.visible", {"meas": 4, "visible": False}),
         req(121, "rig.resume_stream_at_start", {"base": 38, "on": True}),
+        req(122, "stream.output_enable", {"output": 2, "enabled": True}),
     ]
 
 

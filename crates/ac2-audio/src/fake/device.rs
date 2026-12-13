@@ -9,9 +9,8 @@ use crate::backend::{
     SampleFormat, SparePort, StaticLatency,
 };
 use crate::error::{AudioError, Operation, Unsupported};
-use crate::stream::{
-    DuplexStream, GraphPatch, PatchLink, PatchState, Plumbing, SpareLink, StreamParts,
-};
+use crate::patch::OutputLinks;
+use crate::stream::{DuplexStream, GraphPatch, Plumbing, SpareLink, StreamParts};
 
 use super::config::{FakeConfig, FakeConfigError, FakeDrive, FakeEndpoints, Pace};
 use super::outage::{Outage, OutageKind};
@@ -31,32 +30,86 @@ pub struct FakeBackend {
     graph: Arc<Graph>,
 }
 
-/// The simulated host graph, for a test of what the daemon connects: off until
-/// [`FakeBackend::patch_graph`], as the device's own channels need no connections.
+/// The simulated host graph, for a test of what the daemon links: off until
+/// [`FakeBackend::patch_graph`], as the device's own channels need no connections. Every
+/// output `k` has a playback port `fake:playback_{k+1}`; a stream opened anew starts with no
+/// links, as fresh JACK ports do.
 #[derive(Debug, Default)]
 struct Graph {
     on: AtomicBool,
-    /// The outputs connected by the latest `connect_only`, ascending.
-    connected: Mutex<Vec<u16>>,
+    /// The latest stream's output count, links and book.
+    now: Mutex<GraphNow>,
+}
+
+#[derive(Debug, Default)]
+struct GraphNow {
+    outputs: u16,
+    /// Ports each output is linked to.
+    links: std::collections::BTreeMap<u16, Vec<String>>,
+    book: crate::patch::PatchBook,
+}
+
+fn playback_port(k: u16) -> String {
+    format!("fake:playback_{}", k + 1)
+}
+
+impl GraphNow {
+    fn seen(&self) -> Vec<crate::patch::Seen> {
+        (0..self.outputs)
+            .map(|k| crate::patch::Seen {
+                output: k,
+                own_port: Some(playback_port(k)),
+                linked: self.links.get(&k).cloned().unwrap_or_default(),
+            })
+            .collect()
+    }
+
+    fn link(&mut self, k: u16, port: &str) {
+        let l = self.links.entry(k).or_default();
+        if !l.iter().any(|p| p == port) {
+            l.push(port.to_owned());
+        }
+    }
+
+    fn unlink(&mut self, k: u16, port: &str) {
+        if let Some(l) = self.links.get_mut(&k) {
+            l.retain(|p| p != port);
+        }
+    }
 }
 
 impl GraphPatch for Graph {
-    fn connect_only(&self, outputs: &[u16]) -> Result<PatchState, AudioError> {
-        let mut now = outputs.to_vec();
-        now.sort_unstable();
-        now.dedup();
-        *locked(&self.connected) = now.clone();
-        Ok(PatchState {
-            links: now
-                .into_iter()
-                .map(|o| PatchLink {
-                    output: o,
-                    from: format!("fake:out_{}", o + 1),
-                    to: format!("fake:playback_{}", o + 1),
-                })
-                .collect(),
-            unmatched: Vec::new(),
-        })
+    fn sync(&self, enabled: &[u16]) -> Result<Vec<OutputLinks>, AudioError> {
+        let mut g = locked(&self.now);
+        let seen = g.seen();
+        g.book.observe(&seen);
+        let plan = g.book.plan(enabled, &seen);
+        for (k, p) in &plan.disconnect {
+            g.unlink(*k, p);
+        }
+        for (k, p) in &plan.connect {
+            g.link(*k, p);
+        }
+        g.book.done(enabled, &plan, &[]);
+        let seen = g.seen();
+        Ok(g.book.links(&seen))
+    }
+
+    fn output_links(&self) -> Result<Vec<OutputLinks>, AudioError> {
+        let mut g = locked(&self.now);
+        let seen = g.seen();
+        g.book.observe(&seen);
+        Ok(g.book.links(&seen))
+    }
+
+    fn link_outputs(&self, links: &[(u16, Vec<String>)]) -> Vec<String> {
+        let mut g = locked(&self.now);
+        for (k, ports) in links {
+            for p in ports {
+                g.link(*k, p);
+            }
+        }
+        Vec::new()
     }
 
     fn spare_links(&self) -> Result<Vec<SpareLink>, AudioError> {
@@ -99,16 +152,32 @@ impl FakeBackend {
     }
 
     /// Streams opened from now on have their outputs in a simulated host graph, as on JACK:
-    /// the stream's owner connects them ([`DuplexStream::graph_patch`]) and
-    /// [`FakeBackend::connected_outputs`] says what it connected last.
+    /// the stream's owner links them ([`DuplexStream::graph_patch`]) and
+    /// [`FakeBackend::connected_outputs`] says which reach their playback port.
     pub fn patch_graph(&self) {
         self.graph.on.store(true, Ordering::Release);
     }
 
-    /// The outputs the latest stream's owner connected in the simulated graph, ascending;
-    /// empty before any connection or without [`FakeBackend::patch_graph`].
+    /// The outputs of the latest stream linked to their own playback port, by anyone,
+    /// ascending; empty without [`FakeBackend::patch_graph`].
     pub fn connected_outputs(&self) -> Vec<u16> {
-        locked(&self.graph.connected).clone()
+        let g = locked(&self.graph.now);
+        g.links
+            .iter()
+            .filter(|(k, l)| l.contains(&playback_port(**k)))
+            .map(|(k, _)| *k)
+            .collect()
+    }
+
+    /// Someone outside ac2 links output `output` of the latest stream to `port`, as with
+    /// the host's own tools.
+    pub fn link_by_hand(&self, output: u16, port: &str) {
+        locked(&self.graph.now).link(output, port);
+    }
+
+    /// Someone outside ac2 removes the link of output `output` to `port`.
+    pub fn unlink_by_hand(&self, output: u16, port: &str) {
+        locked(&self.graph.now).unlink(output, port);
     }
 
     /// The driver resets itself to run at `sample_rate` and `block_frames` from now on, as
@@ -183,6 +252,7 @@ impl FakeBackend {
     ) -> Result<(DuplexStream, FakeDriver), AudioError> {
         request.validate()?;
         self.outage.admit()?;
+        let outputs = request.output_channels;
         let c = &self.current();
         for (selector, direction) in [
             (&request.input_device, Direction::Input),
@@ -276,11 +346,13 @@ impl FakeBackend {
             // Simulated: nothing to drain in wall-clock time.
             drain: Duration::ZERO,
             guard: Box::new(()),
-            patch: self
-                .graph
-                .on
-                .load(Ordering::Acquire)
-                .then(|| Arc::clone(&self.graph) as Arc<dyn GraphPatch>),
+            patch: self.graph.on.load(Ordering::Acquire).then(|| {
+                *locked(&self.graph.now) = GraphNow {
+                    outputs,
+                    ..GraphNow::default()
+                };
+                Arc::clone(&self.graph) as Arc<dyn GraphPatch>
+            }),
         });
         stream.set_stamp_clock(Arc::new(sim.stamp_clock()));
         Ok((stream, FakeDriver { sim: Box::new(sim) }))

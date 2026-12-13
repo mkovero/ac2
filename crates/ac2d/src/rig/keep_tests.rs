@@ -289,6 +289,7 @@ fn open_stream() -> ac2_proto::model::StreamConfig {
         loopback: None,
         remote_inputs: Vec::new(),
         link_offset: None,
+        enabled_outputs: vec![0],
     }
 }
 

@@ -525,6 +525,14 @@ impl GeneratorHandle {
         self.shared.epoch.fetch_add(1, Ordering::AcqRel);
     }
 
+    /// Enables or disables `output` from the next chunk on. A disabled output is written
+    /// zeros whatever slot is routed to it, and the loopback reference taken from it is
+    /// silent too. Every output starts enabled; the owner sets the operator's choice before
+    /// the stream opens. The switch steps: the caller makes sure nothing sounds there.
+    pub fn set_output_enabled(&self, output: u16, on: bool) {
+        self.shared.set_output_on(usize::from(output), on);
+    }
+
     /// Sets `slot`'s gain; the callback ramps to it rather than stepping.
     pub fn set_gain(&self, slot: Slot, gain: Gain) {
         if let Some(s) = self.shared.slot(slot) {

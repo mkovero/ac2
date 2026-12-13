@@ -15,6 +15,7 @@ use crate::output::{
     OutputRenderer, OutputShared, OutputState, OutputStats, OutputTick, RendererConfig,
     RendererParts,
 };
+use crate::patch::OutputLinks;
 use crate::stamp::StampClock;
 
 /// Keeps a backend's stream objects alive; dropping it stops the callbacks.
@@ -69,26 +70,6 @@ pub enum StopOutcome {
     TimedOut,
 }
 
-/// One connection a [`GraphPatch`] holds: a stream output and the physical port it feeds.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PatchLink {
-    /// Stream output channel, zero-based.
-    pub output: u16,
-    /// The stream's port (`ac2:out_1`).
-    pub from: String,
-    /// The physical playback port it is connected to (`system:playback_1`).
-    pub to: String,
-}
-
-/// What [`GraphPatch::connect_only`] left in place.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PatchState {
-    /// Connections the patch holds now.
-    pub links: Vec<PatchLink>,
-    /// Outputs asked for that have no physical playback port of the same number.
-    pub unmatched: Vec<u16>,
-}
-
 /// What feeds one spare input: the graph ports connected to it, as the host names them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SpareLink {
@@ -101,17 +82,25 @@ pub struct SpareLink {
 /// The stream's ports in the host's graph, on a backend whose stream channels are ports
 /// (JACK) rather than the device's channels themselves.
 ///
-/// Outputs: stream output `k` goes to the `k`-th physical playback port, in the order the
-/// device listing names them. Only connections the patch made itself are ever removed; a
-/// connection someone else made is left alone.
+/// Outputs: stream output `k` is linked to the `k`-th physical playback port, in the order
+/// the device listing names them, only while the operator has it enabled. Only links the
+/// patch made itself are ever removed, and one someone else removed is never made again
+/// ([`crate::patch`]).
 ///
 /// Spare inputs: the operator connects them with the host's own tools. A reopen registers
 /// new ports, so what fed them is read before the old stream closes and connected again to
-/// the new one.
+/// the new one; links made outside ac2 from the outputs are carried the same way.
 pub trait GraphPatch: Send + Sync {
-    /// Connects exactly the outputs in `outputs` (zero-based) to their physical playback
-    /// ports, and removes the patch's own connections of every other output.
-    fn connect_only(&self, outputs: &[u16]) -> Result<PatchState, AudioError>;
+    /// Links the outputs in `enabled` (zero-based) to their physical playback ports and
+    /// removes the patch's own links of every other output; every output's link state.
+    fn sync(&self, enabled: &[u16]) -> Result<Vec<OutputLinks>, AudioError>;
+
+    /// Every output's link state now, changing nothing.
+    fn output_links(&self) -> Result<Vec<OutputLinks>, AudioError>;
+
+    /// Links each listed output to the ports with it, as links made outside ac2 (never
+    /// removed by it). Returns what could not be linked, one line each.
+    fn link_outputs(&self, links: &[(u16, Vec<String>)]) -> Vec<String>;
 
     /// What is connected to each spare input now (spares with nothing connected left out).
     fn spare_links(&self) -> Result<Vec<SpareLink>, AudioError>;

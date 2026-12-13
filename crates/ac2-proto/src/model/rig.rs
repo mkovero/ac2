@@ -258,6 +258,7 @@ mod tests {
                 loopback: None,
                 remote_inputs: Vec::new(),
                 link_offset: None,
+                enabled_outputs: vec![0, 1],
             }),
             resume_not_stored: Some("Read-only file system (os error 30)".into()),
             resume_progress: ResumeProgress::Waiting {

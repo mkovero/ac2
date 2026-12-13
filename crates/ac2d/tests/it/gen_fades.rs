@@ -3,8 +3,7 @@
 //! has ended, so an arm by another generator waits for it and is then taken (at the bound
 //! with no cut on a device that runs, with a cut on one that stood still) or refused (while
 //! a detection plays, by a stop, a lease end, a session load or a stream close, or as the
-//! second arm on one output); a session load waits for the fades;
-//! the graph connections follow every slot's outputs and drop one only after its fade.
+//! second arm on one output); a session load waits for the fades.
 //! Against the real daemon on a fake rig whose three outputs each loop back to an input of
 //! their own, measured on the raw capture of those inputs.
 #![allow(clippy::unwrap_used)]
@@ -30,7 +29,7 @@ const LOOP_IN: [u16; 3] = [0, 2, 3];
 /// Peak of a sine at −20 dBFS (full scale is a sine of peak 1).
 const A20: f32 = 0.1;
 
-fn rig() -> FakeBackend {
+pub(crate) fn rig() -> FakeBackend {
     FakeBackend::new(FakeConfig {
         sample_rate: FS,
         block_frames: BLOCK,
@@ -46,17 +45,17 @@ fn rig() -> FakeBackend {
     .unwrap()
 }
 
-struct Rig {
-    h: Handle,
-    c: Client,
-    d: FakeDriver,
-    backend: FakeBackend,
+pub(crate) struct Rig {
+    pub(crate) h: Handle,
+    pub(crate) c: Client,
+    pub(crate) d: FakeDriver,
+    pub(crate) backend: FakeBackend,
     rec: tempfile::TempDir,
 }
 
 /// A daemon on [`rig`] (its graph patched when `patch`), its stream open on every input and
 /// output with the loopback on output 0.
-fn start(name: &str, patch: bool) -> Rig {
+pub(crate) fn start(name: &str, patch: bool) -> Rig {
     init_log();
     let backend = rig();
     if patch {
@@ -71,6 +70,7 @@ fn start(name: &str, patch: bool) -> Rig {
         config: StreamConfig {
             input_channels: vec![0, 1, 2, 3],
             output_channels: 3,
+            enabled_outputs: (0..3).collect(),
             loopback: Some(LoopbackRoute {
                 output: 0,
                 input: 0,
@@ -88,7 +88,7 @@ fn start(name: &str, patch: bool) -> Rig {
     }
 }
 
-fn sine(hz: f64, routes: &[(u16, f64)]) -> StimSpec {
+pub(crate) fn sine(hz: f64, routes: &[(u16, f64)]) -> StimSpec {
     StimSpec {
         signal: StimSignal::Sine {
             freq: Hz(hz),
@@ -106,7 +106,7 @@ fn sine(hz: f64, routes: &[(u16, f64)]) -> StimSpec {
 }
 
 /// A transfer measurement keeping `s` as its stimulus.
-fn with_stim(c: &mut Client, name: &str, s: StimSpec) -> MeasId {
+pub(crate) fn with_stim(c: &mut Client, name: &str, s: StimSpec) -> MeasId {
     let mut config = transfer(name);
     config.stimulus = Some(s);
     c.measurement(Command::MeasCreate { config }).id
@@ -119,11 +119,11 @@ fn restim(c: &mut Client, meas: MeasId, s: StimSpec) {
     c.update_ok(meas, config);
 }
 
-fn arm(token: LeaseToken, meas: MeasId) -> Command {
+pub(crate) fn arm(token: LeaseToken, meas: MeasId) -> Command {
     arm_meas_cmd(token, meas)
 }
 
-fn fire(c: &mut Client, token: LeaseToken, meas: MeasId) {
+pub(crate) fn fire(c: &mut Client, token: LeaseToken, meas: MeasId) {
     c.ok(Command::GenFire {
         lease_token: token,
         r#gen: GenKey::Meas { meas },
@@ -658,51 +658,4 @@ fn a_waiting_arm_is_taken_ahead_of_a_later_arm() {
     let reply = reply_driving(&r.c, &mut r.d, waiting);
     assert!(reply.result.is_ok(), "{:?}", reply.result);
     shutdown_driving(r.h, Some(r.d));
-}
-
-/// On a backend whose outputs are graph ports the connected outputs are the loopback's and
-/// every slot's, and an output a slot left stays connected until its fade has ended.
-#[test]
-fn graph_connections_follow_every_slot_and_drop_after_the_fade() {
-    let mut r = start("fades-graph", true);
-    assert_eq!(
-        r.backend.connected_outputs(),
-        vec![0],
-        "the loopback always"
-    );
-    let tok = r.c.acquire();
-    let a = with_stim(&mut r.c, "A", sine(1000.0, &[(1, 0.0)]));
-    let b = with_stim(&mut r.c, "B", sine(250.0, &[(0, 0.0)]));
-    r.c.ok(arm(tok, a));
-    r.c.ok(arm(tok, b));
-    assert_eq!(r.backend.connected_outputs(), vec![0, 1]);
-    fire(&mut r.c, tok, a);
-    run(&mut r.d, 0.1);
-
-    // A moves from output 2 to 3: 2 stays connected through the fade.
-    restim(&mut r.c, a, sine(1000.0, &[(2, 0.0)]));
-    assert_eq!(r.backend.connected_outputs(), vec![0, 1, 2]);
-    run(&mut r.d, 0.1);
-    wait_connected(&r.backend, &[0, 2]);
-
-    // B disarmed: the loopback output stays; A's stopped, 3 goes after its fade.
-    r.c.ok(Command::GenStop {
-        which: GenWhich::All,
-    });
-    assert_eq!(r.backend.connected_outputs(), vec![0, 2]);
-    run(&mut r.d, 0.1);
-    wait_connected(&r.backend, &[0]);
-    shutdown_driving(r.h, Some(r.d));
-}
-
-fn wait_connected(b: &FakeBackend, want: &[u16]) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    while b.connected_outputs() != want {
-        assert!(
-            Instant::now() < deadline,
-            "connected {:?}, not {want:?}",
-            b.connected_outputs()
-        );
-        std::thread::sleep(Duration::from_millis(2));
-    }
 }

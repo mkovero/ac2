@@ -1,5 +1,5 @@
 {
-  "proto_version": 124,
+  "proto_version": 126,
   "value": {
     "grids": [
       {
@@ -490,6 +490,10 @@
           "config": {
             "backend": "fake",
             "buffer_frames": 256,
+            "enabled_outputs": [
+              0,
+              1
+            ],
             "input_channels": [
               0,
               1,

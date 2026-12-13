@@ -245,6 +245,30 @@ pub(super) fn stream() -> Stream {
                 }),
             }),
             spare_ports: vec![],
+            // As a graph host (JACK) reports them: every state once.
+            links: Some(vec![
+                crate::model::OutputLinks {
+                    output: 0,
+                    link: crate::model::OutputLink::NotLinked,
+                },
+                crate::model::OutputLinks {
+                    output: 1,
+                    link: crate::model::OutputLink::Ours {
+                        port: "system:playback_2".into(),
+                        others: vec!["ac2:in_19".into()],
+                    },
+                },
+                crate::model::OutputLinks {
+                    output: 2,
+                    link: crate::model::OutputLink::Others {
+                        ports: vec!["system:playback_3".into()],
+                    },
+                },
+                crate::model::OutputLinks {
+                    output: 3,
+                    link: crate::model::OutputLink::NoPort,
+                },
+            ]),
         }),
         stopped: Some(AudioStopped {
             since: WallNs(1_789_999_500_000_000_000),

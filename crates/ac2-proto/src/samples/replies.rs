@@ -497,5 +497,10 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
                 filled: Some(0.25),
             }),
         }),
+        Err(ProtoError {
+            code: ErrorCode::Refused,
+            msg: "output 4 is disabled: enable it first".into(),
+            detail: Some(ErrorDetail::OutputDisabled { output: 3 }),
+        }),
     ]
 }

@@ -261,8 +261,17 @@ impl Control {
         }
     }
 
-    /// None of `outputs` is owned by a generator armed other than `key`.
+    /// None of `outputs` is disabled, nor owned by a generator armed other than `key`.
     pub(super) fn check_owned(&self, key: GenKey, outputs: &[u16]) -> Result<(), ProtoError> {
+        if let Some(rt) = &self.stream
+            && let Some(&o) = outputs.iter().find(|&&o| !rt.output_enabled(o))
+        {
+            return Err(perr_detail(
+                ErrorCode::Refused,
+                format!("output {} is disabled: enable it first", o + 1),
+                ErrorDetail::OutputDisabled { output: o },
+            ));
+        }
         for &o in outputs {
             if let Some(owner) = self.generator.owner_of(o, key) {
                 return Err(perr_detail(
@@ -277,6 +286,35 @@ impl Control {
             }
         }
         Ok(())
+    }
+
+    /// No generator is armed, firing or fading on `output`: it may be disabled.
+    pub(super) fn check_free_output(&self, output: u16) -> Result<(), ProtoError> {
+        let fading = self.stream.as_ref().and_then(|rt| {
+            rt.fading()
+                .iter()
+                .find(|f| f.outputs.contains(&output))
+                .map(|f| f.key)
+        });
+        let owner = self
+            .generator
+            .voices
+            .iter()
+            .find(|v| v.plays.claims(output))
+            .map(|v| v.key)
+            .or(fading);
+        match owner {
+            Some(owner) => Err(perr_detail(
+                ErrorCode::Refused,
+                format!(
+                    "output {} is played by {}: stop it first",
+                    output + 1,
+                    self.gen_name(owner)
+                ),
+                ErrorDetail::OutputOwned { output, owner },
+            )),
+            None => Ok(()),
+        }
     }
 
     /// The first of `outputs` still fading out of a slot other than generator `key`'s own,

@@ -13,7 +13,6 @@
 //! remedy, telling a PipeWire desktop without pipewire-jack apart from a machine with no
 //! audio server at all.
 
-use std::collections::BTreeMap;
 use std::ffi::{CStr, c_char};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Once, Weak};
@@ -34,9 +33,8 @@ use crate::error::{AudioError, Operation, Unavailability, Unsupported};
 use crate::events::{BackendEvents, EventLatch};
 use crate::load::LoadTimer;
 use crate::output::{OutputRenderer, OutputStamp};
-use crate::stream::{
-    DuplexStream, GraphPatch, PatchLink, PatchState, Plumbing, SpareLink, StreamParts,
-};
+use crate::patch::{OutputLinks, PatchBook, Seen};
+use crate::stream::{DuplexStream, GraphPatch, Plumbing, SpareLink, StreamParts};
 
 mod callbacks;
 use callbacks::{Active, guarded};
@@ -519,7 +517,7 @@ impl Backend for JackBackend {
             client: Arc::downgrade(&active),
             ours: out_names,
             playback,
-            made: Mutex::new(BTreeMap::new()),
+            book: Mutex::new(PatchBook::default()),
             spares: spares.clone(),
         };
 
@@ -615,59 +613,95 @@ struct JackPatch {
     ours: Vec<String>,
     /// Physical playback ports in the order the device listing names them.
     playback: Vec<String>,
-    /// Connections this patch made, by output channel.
-    made: Mutex<BTreeMap<u16, (String, String)>>,
+    /// What this patch did to the outputs' links.
+    book: Mutex<PatchBook>,
     /// The stream's spare inputs.
     spares: Vec<SparePort>,
 }
 
-impl GraphPatch for JackPatch {
-    fn connect_only(&self, outputs: &[u16]) -> Result<PatchState, AudioError> {
-        let active = self
-            .client
+impl JackPatch {
+    fn active(&self) -> Result<Arc<Active>, AudioError> {
+        self.client
             .upgrade()
-            .ok_or_else(|| backend_err(Operation::Connect, "the stream is closed"))?;
+            .ok_or_else(|| backend_err(Operation::Connect, "the stream is closed"))
+    }
+
+    /// What each of our output ports is linked to now.
+    fn seen(&self, c: &jack::Client) -> Vec<Seen> {
+        self.ours
+            .iter()
+            .enumerate()
+            .map(|(k, from)| Seen {
+                output: k as u16,
+                own_port: self.playback.get(k).cloned(),
+                linked: c
+                    .port_by_name(from)
+                    .map(|p| p.get_connections())
+                    .unwrap_or_default(),
+            })
+            .collect()
+    }
+}
+
+impl GraphPatch for JackPatch {
+    fn sync(&self, enabled: &[u16]) -> Result<Vec<OutputLinks>, AudioError> {
+        let active = self.active()?;
         let c = active.as_client();
-        let mut made = self
-            .made
+        let mut book = self
+            .book
             .lock()
             .map_err(|_| backend_err(Operation::Connect, "patch state poisoned"))?;
-        let mut state = PatchState::default();
-        // Our own connections of outputs no longer chosen go first.
-        let dropped: Vec<u16> = made
-            .keys()
-            .copied()
-            .filter(|k| !outputs.contains(k))
-            .collect();
-        for k in dropped {
-            if let Some((from, to)) = made.remove(&k) {
-                // Already gone (the operator removed it) is fine.
-                let _ = c.disconnect_ports_by_name(&from, &to);
+        let seen = self.seen(c);
+        book.observe(&seen);
+        let plan = book.plan(enabled, &seen);
+        for (k, to) in &plan.disconnect {
+            // Already gone (the operator removed it) is fine.
+            let _ = c.disconnect_ports_by_name(&self.ours[usize::from(*k)], to);
+        }
+        let mut failed = Vec::new();
+        let mut problem = None;
+        for (k, to) in &plan.connect {
+            let from = &self.ours[usize::from(*k)];
+            if let Err(e) = c.connect_ports_by_name(from, to) {
+                failed.push(*k);
+                problem.get_or_insert_with(|| format!("{from} → {to}: {e}"));
             }
         }
-        for &k in outputs {
-            let (Some(from), Some(to)) = (
-                self.ours.get(usize::from(k)),
-                self.playback.get(usize::from(k)),
-            ) else {
-                state.unmatched.push(k);
+        book.done(enabled, &plan, &failed);
+        if let Some(p) = problem {
+            return Err(backend_err(Operation::Connect, p));
+        }
+        Ok(book.links(&self.seen(c)))
+    }
+
+    fn output_links(&self) -> Result<Vec<OutputLinks>, AudioError> {
+        let active = self.active()?;
+        let mut book = self
+            .book
+            .lock()
+            .map_err(|_| backend_err(Operation::Connect, "patch state poisoned"))?;
+        let seen = self.seen(active.as_client());
+        book.observe(&seen);
+        Ok(book.links(&seen))
+    }
+
+    fn link_outputs(&self, links: &[(u16, Vec<String>)]) -> Vec<String> {
+        let Ok(active) = self.active() else {
+            return vec!["the stream is closed".into()];
+        };
+        let c = active.as_client();
+        let mut problems = Vec::new();
+        for (k, ports) in links {
+            let Some(from) = self.ours.get(usize::from(*k)) else {
                 continue;
             };
-            let connected = c
-                .port_by_name(from)
-                .is_some_and(|p| p.is_connected_to(to).unwrap_or(false));
-            if !connected {
-                c.connect_ports_by_name(from, to)
-                    .map_err(|e| backend_err(Operation::Connect, format!("{from} → {to}: {e}")))?;
-                made.insert(k, (from.clone(), to.clone()));
+            for to in ports {
+                if let Err(e) = c.connect_ports_by_name(from, to) {
+                    problems.push(format!("{from} → {to}: {e}"));
+                }
             }
-            state.links.push(PatchLink {
-                output: k,
-                from: from.clone(),
-                to: to.clone(),
-            });
         }
-        Ok(state)
+        problems
     }
 
     fn spare_links(&self) -> Result<Vec<SpareLink>, AudioError> {

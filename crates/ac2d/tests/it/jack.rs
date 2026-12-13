@@ -163,6 +163,7 @@ fn chosen_outputs_reach_playback_and_connections_survive_routing() {
             loopback: None,
             remote_inputs: Vec::new(),
             link_offset: None,
+            enabled_outputs: (0..2).collect(),
         },
     });
     let rec = Recorder::start(["ac2:out_1", "ac2:out_2"]);
@@ -258,6 +259,7 @@ fn spare_input_sources_survive_a_reopen() {
                 loopback: None,
                 remote_inputs: Vec::new(),
                 link_offset: None,
+                enabled_outputs: Vec::new(),
             },
         });
         s.open.expect("open").spare_ports

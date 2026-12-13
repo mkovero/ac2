@@ -599,6 +599,7 @@ mod tests {
             }),
             remote_inputs: Vec::new(),
             link_offset: None,
+            enabled_outputs: (0..2).collect(),
         }
     }
 
@@ -652,6 +653,7 @@ mod tests {
             driver_reset: None,
             stated_latency: None,
             spare_ports: Vec::new(),
+            links: None,
         };
         assert_eq!(
             at_start_text(&rig, Some(&open)).as_deref(),

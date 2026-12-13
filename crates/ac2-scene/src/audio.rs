@@ -2,8 +2,8 @@
 //! bar and the `ac2 status` line all say the same thing (`docs/design/audio-recovery.md`).
 
 use ac2_proto::model::{
-    AudioStopped, ClockSource, DriverResetReason, OpenStream, Recovery, SparePort, StatedLatency,
-    StopCause,
+    AudioStopped, ClockSource, DriverResetReason, OpenStream, OutputLink, Recovery, SparePort,
+    StatedLatency, StopCause,
 };
 use ac2_proto::units::WallNs;
 
@@ -267,6 +267,46 @@ pub fn spare_port_text(p: &SparePort) -> String {
     format!("in {} · {}", p.input + 1, p.port)
 }
 
+/// Each output of open stream `o`, one line each, as the stream status lists them:
+/// `out 3 · enabled · linked to system:playback_3 · loopback`. On a graph host (JACK) the
+/// line says how the output is linked; elsewhere each output is a device channel and only
+/// its state is said. A disabled output is written silence whatever links it.
+pub fn output_lines(o: &OpenStream) -> Vec<String> {
+    (0..o.config.output_channels)
+        .map(|k| {
+            let on = o.config.enabled_outputs.contains(&k);
+            let mut t = format!(
+                "out {} · {}",
+                k + 1,
+                if on { "enabled" } else { "disabled" }
+            );
+            let link = o
+                .links
+                .as_ref()
+                .and_then(|l| l.iter().find(|l| l.output == k))
+                .map(|l| &l.link);
+            match link {
+                Some(OutputLink::Ours { port, others }) => {
+                    t.push_str(&format!(" · linked to {port}"));
+                    if !others.is_empty() {
+                        t.push_str(&format!(", by others to {}", others.join(", ")));
+                    }
+                }
+                Some(OutputLink::Others { ports }) => {
+                    t.push_str(&format!(" · linked by others to {}", ports.join(", ")));
+                }
+                Some(OutputLink::NotLinked) if on => t.push_str(" · not linked"),
+                Some(OutputLink::NoPort) if on => t.push_str(" · no playback port"),
+                _ => {}
+            }
+            if o.config.loopback.is_some_and(|l| l.output == k) {
+                t.push_str(" · loopback");
+            }
+            t
+        })
+        .collect()
+}
+
 /// The line for open stream `o`.
 pub fn stream_line(o: &OpenStream) -> StreamLine {
     let rate = rate_text(o.sample_rate_hz);
@@ -404,6 +444,7 @@ mod tests {
                 loopback: None,
                 remote_inputs: Vec::new(),
                 link_offset: None,
+                enabled_outputs: (0..2).collect(),
             },
             backend: BackendKind::Asio,
             input_device: DeviceId("Fireface USB".into()),
@@ -418,7 +459,58 @@ mod tests {
             driver_reset: None,
             stated_latency: None,
             spare_ports: vec![],
+            links: None,
         }
+    }
+
+    #[test]
+    fn each_output_says_whether_it_is_enabled_and_how_it_is_linked() {
+        let mut o = open(48_000, 256);
+        o.config.output_channels = 5;
+        o.config.enabled_outputs = vec![0, 1, 3, 4];
+        o.config.loopback = Some(ac2_proto::model::LoopbackRoute {
+            output: 4,
+            input: 1,
+        });
+        assert_eq!(
+            output_lines(&o),
+            [
+                "out 1 · enabled",
+                "out 2 · enabled",
+                "out 3 · disabled",
+                "out 4 · enabled",
+                "out 5 · enabled · loopback"
+            ]
+        );
+        let link = |output, link| ac2_proto::model::OutputLinks { output, link };
+        o.links = Some(vec![
+            link(
+                0,
+                OutputLink::Ours {
+                    port: "system:playback_1".into(),
+                    others: vec!["ac2:in_19".into()],
+                },
+            ),
+            link(1, OutputLink::NotLinked),
+            link(
+                2,
+                OutputLink::Others {
+                    ports: vec!["system:playback_3".into()],
+                },
+            ),
+            link(3, OutputLink::NoPort),
+            link(4, OutputLink::NotLinked),
+        ]);
+        assert_eq!(
+            output_lines(&o),
+            [
+                "out 1 · enabled · linked to system:playback_1, by others to ac2:in_19",
+                "out 2 · enabled · not linked",
+                "out 3 · disabled · linked by others to system:playback_3",
+                "out 4 · enabled · no playback port",
+                "out 5 · enabled · not linked · loopback"
+            ]
+        );
     }
 
     #[test]
