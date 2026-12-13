@@ -518,6 +518,8 @@ pub enum Msg {
     Delete(bool),
     /// Mouse on a question's answers: one taken, or `None` (cancel).
     Choose(Option<usize>),
+    /// The pointer moved onto answer `.0` of a question: the highlight follows it.
+    ChooseHover(usize),
     /// Mouse or touch on the Sessions dialog.
     Sessions(sessions_impl::SessionsMsg),
     /// A group's arrow in the measurement tree: folds or unfolds it.
@@ -611,6 +613,8 @@ pub enum FormMsg {
     List(usize),
     /// Line `.0` of the open list picked.
     ListPick(usize),
+    /// The pointer moved onto line `.0` of the open list: the cursor follows it.
+    ListHover(usize),
     Submit,
     /// Closes the dialog without touching the stimulus.
     Cancel,

@@ -841,7 +841,8 @@ fn channel_list_offers_what_the_field_can_name() {
         Some(Dbfs(-50.0)),
     );
     let at = |f: &Form, id| f.fields.iter().position(|x| x.id == id).expect("field");
-    // The first measurement row: every input but the reference, the cursor on its pick.
+    // The first measurement row: every input but the reference, the cursor on the list's
+    // first line (the top of used last), not on the field's pick (input 2) below.
     let i = at(&f, FieldId::Measurement);
     f.open_list(i, &[7, 0, 3]);
     let l = f.list.clone().expect("list");
@@ -853,11 +854,10 @@ fn channel_list_offers_what_the_field_can_name() {
         [(Some(7), true), (Some(3), true), (Some(1), false)]
     );
     assert_eq!(l.rows.len(), 2 + 11);
-    assert_eq!(l.rows[l.cursor].channel, Some(1));
+    assert_eq!(f.channel(FieldId::Measurement), Some(1));
+    assert_eq!(l.cursor, 0);
     assert_eq!(f.keys_hint(), OPEN_KEYS);
-    // ↑ twice from the first of all: onto the first used-last line, and no further.
-    f.list_move(-1);
-    f.list_move(-1);
+    // ↑ from the first line goes no further.
     f.list_move(-1);
     f.list_pick(None);
     assert!(f.list.is_none());

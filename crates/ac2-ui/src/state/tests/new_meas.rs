@@ -98,8 +98,9 @@ fn ctrl_m_lists_every_kind_with_its_own_key() {
     assert!(!l[4].contains("Shift+S"), "{}", l[4]);
 }
 
+/// The chooser opens on its top row whatever pane is focused: the list reads from the top.
 #[test]
-fn the_focused_pane_picks_the_kind_highlighted() {
+fn the_chooser_opens_on_its_top_row_whatever_pane_is_focused() {
     let mut t = T::new();
     let at = |t: &mut T| {
         t.key("Ctrl+M");
@@ -110,20 +111,19 @@ fn the_focused_pane_picks_the_kind_highlighted() {
     };
     let sp = t.pane(PaneKind::Spectrum);
     t.drop_meas(sp, MeasId(2));
-    assert_eq!(at(&mut t), 1, "spectrum");
+    assert_eq!(at(&mut t), 0, "spectrum");
     t.conn(mirror(four()));
     t.drop_meas(sp, MeasId(4));
-    assert_eq!(at(&mut t), 2, "an RTA on the spectrum pane");
-    t.go(PaneKind::Spl);
-    assert_eq!(at(&mut t), 3, "SPL meter");
-    t.go(PaneKind::Distortion);
-    assert_eq!(at(&mut t), 4, "sweep");
-    t.go(PaneKind::Transfer);
-    assert_eq!(at(&mut t), 0, "transfer");
-    t.go(PaneKind::Programme);
-    assert_eq!(at(&mut t), 9, "the Programme meter");
-    t.go(PaneKind::Dynamics);
-    assert_eq!(at(&mut t), 5, "dynamics");
+    assert_eq!(at(&mut t), 0, "an RTA on the spectrum pane");
+    for k in [
+        PaneKind::Spl,
+        PaneKind::Distortion,
+        PaneKind::Programme,
+        PaneKind::Dynamics,
+    ] {
+        t.go(k);
+        assert_eq!(at(&mut t), 0, "{k:?}");
+    }
 }
 
 /// The Alignment row opens what Alt+M opens: the math dialog, its operator on align.

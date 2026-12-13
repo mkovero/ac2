@@ -69,8 +69,8 @@ kind's settings (created, started and selected on **Enter**, on a screen of its 
 cannot make now says why. *Spatial average* opens the math dialog filled in for
 [the average](#the-average-spatial-average) of every transfer measurement. Its last row, *Programme meter*, makes no measurement: **Enter** opens its form
 (the pair or inputs to meter, and the rig's programme-meter settings), whose **Enter** opens a
-[Programme pane](#programme-pane) beside the focused one; **Ctrl+M** on a Programme pane
-starts on that row. The palette (**Ctrl+K**) also has
+[Programme pane](#programme-pane) beside the focused one. The list opens on its top row
+that can be made now, whatever pane is focused. The palette (**Ctrl+K**) also has
 *New transfer…*, *New spectrum…*, *New RTA…*, *New SPL meter…* directly, and
 *Close audio I/O*; **Delete** (or **Backspace**) deletes the
 selected measurement after asking. Until there is a session or a measurement, the transfer
@@ -3683,8 +3683,10 @@ dialog:
 **Space** on an input or output field (or a click on it) opens its **list**: everything the
 field can name, one line each, inputs with their live meters. With eight or more to choose
 from, the (up to five) the session's measurements *used last* come first, then *all* in
-channel order. **↑/↓** move, **Enter** or **Space** picks, **Esc** closes the list and
-leaves the dialog open. Every dialog that picks an input has it: transfer, spectrum, RTA,
+channel order. The cursor starts on the first line; the field's value is the one the field
+shows. **↑/↓** move, **Enter** or **Space** picks, **Esc** closes the list and
+leaves the dialog open. A list or chooser opened under a resting pointer lights no line
+there; once the pointer moves over a line, the cursor goes to it. Every dialog that picks an input has it: transfer, spectrum, RTA,
 SPL, sweep, dynamics, the Programme meter's input rows. An input reads as the Inputs list
 names it: a side of a named pair by the pair and its side (*11 · Ref L*), a spare input with
 no mic named as spare (*11 · spare input 11*). An output reads as the stimulus bar names it:

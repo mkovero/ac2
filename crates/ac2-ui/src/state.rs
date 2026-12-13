@@ -625,6 +625,13 @@ impl AppState {
             }
             Msg::ToggleMeasShown(id) => self.toggle_meas_hidden(id, None, out),
             Msg::Choose(pick) => self.choose(pick, out),
+            Msg::ChooseHover(i) => {
+                if let Overlay::Choose(c) = &mut self.overlay
+                    && i < c.choices.len()
+                {
+                    c.index = i;
+                }
+            }
             Msg::Sessions(m) => self.sessions_msg(m, out),
             Msg::RenameTrace(id) => {
                 if self.rig.selected_trace != Some(id) {

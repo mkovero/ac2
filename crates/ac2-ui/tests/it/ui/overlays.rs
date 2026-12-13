@@ -265,3 +265,49 @@ fn startup_first_frame() {
     // device or file wait) takes the bound out at once.
     assert!(app < Duration::from_secs(1), "{app:?}");
 }
+
+/// A list opened under a resting pointer lights no row there: the cursor stays on the top
+/// row, the one highlight. Once the pointer moves over a row, that row takes the cursor.
+#[test]
+fn a_list_under_a_resting_pointer_keeps_one_highlight() {
+    use ac2_ui::keys::CommandId;
+    use ac2_ui::state::Msg;
+    if !have_gpu("a_list_under_a_resting_pointer_keeps_one_highlight") {
+        return;
+    }
+    let _rig = Rig::start();
+    let mut h = harness(options());
+    step_until(&mut h, "live frames", live);
+    let index = |a: &App| match &a.state.overlay {
+        Overlay::Choose(c) => Some(c.index),
+        _ => None,
+    };
+    let open = |h: &mut Harness<'_, App>| {
+        h.state_mut()
+            .dispatch(Msg::Command(CommandId::NewMeasurement));
+        step_until(h, "the chooser", |a| index(a).is_some());
+    };
+    open(&mut h);
+    assert_eq!(index(h.state()), Some(0));
+    let third = match &h.state().state.overlay {
+        Overlay::Choose(c) => c.choices[2].label.clone(),
+        _ => unreachable!(),
+    };
+    let row = h.get_by_label(&third).rect();
+    h.key_press(Key::Escape);
+    step_until(&mut h, "closed", |a| index(a).is_none());
+    // The pointer comes to rest where the third row will be, then the list opens.
+    h.event(Event::PointerMoved(row.center()));
+    settle(&mut h, 2);
+    open(&mut h);
+    settle(&mut h, 3);
+    assert_eq!(
+        index(h.state()),
+        Some(0),
+        "a resting pointer moves no cursor"
+    );
+    // It moves over the row: the cursor follows.
+    h.event(Event::PointerMoved(row.center() + egui::vec2(4.0, 0.0)));
+    settle(&mut h, 3);
+    assert_eq!(index(h.state()), Some(2));
+}

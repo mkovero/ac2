@@ -112,7 +112,6 @@ impl Form {
             return;
         }
         self.focus_field(i);
-        let current = self.fields[i].channel_value();
         let mut rows: Vec<ListRow> = Vec::new();
         if opts.len() >= RECENT_FROM {
             for r in recent {
@@ -128,21 +127,17 @@ impl Form {
                 }
             }
         }
-        let first = rows.len();
         rows.extend(opts.into_iter().map(|(channel, name)| ListRow {
             channel,
             name,
             recent: false,
         }));
-        let cursor = rows
-            .iter()
-            .skip(first)
-            .position(|r| r.channel == current)
-            .map_or(0, |at| first + at);
+        // The list reads from the top (the inputs used last, when listed): the cursor starts
+        // on its first row, not on the field's value further down.
         self.list = Some(ChannelList {
             field: i,
             rows,
-            cursor,
+            cursor: 0,
             inputs: !is_output(self.fields[i].id),
         });
     }

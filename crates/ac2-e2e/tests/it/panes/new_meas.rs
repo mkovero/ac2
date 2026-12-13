@@ -155,7 +155,7 @@ fn ctrl_m_makes_a_spectrum_from_an_empty_daemon() -> R {
     d.send(Msg::SelectMeas(tf_meas));
     assert_eq!(crate::common::visible(&d.st), panes);
 
-    // The spectrum pane focused: Spectrum highlighted; Esc closes.
+    // The spectrum pane focused: the top row still highlighted; Esc closes.
     d.send(Msg::SelectMeas(sp));
     let spane =
         d.st.layout
@@ -163,7 +163,7 @@ fn ctrl_m_makes_a_spectrum_from_an_empty_daemon() -> R {
             .ok_or("spectrum pane")?;
     d.send(Msg::FocusPane(spane));
     d.key("Ctrl+M");
-    assert_eq!(chooser(&d.st).map(|c| c.index), Some(1));
+    assert_eq!(chooser(&d.st).map(|c| c.index), Some(0));
     d.key("Escape");
     assert_eq!(d.st.overlay, Overlay::None);
 
