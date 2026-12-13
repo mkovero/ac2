@@ -3,6 +3,24 @@
 Work found in use, not yet scheduled into a phase. Newest first. When an item lands, move it
 to `backlog-done.md` as one line with the commit.
 
+## Master-rack chain run (2026-12-11), open after the feature freeze
+
+Items found by measuring the master rack across two rigs; the fixes landed in batches deployed
+2026-12-13 (`docs/rigs/pupu.md` *Deploy log*). Open:
+
+- **Held until the freeze ends (operator):** edit the open stream instead of retyping it
+  (`stream add-remote-in`, `stream add-spare`, keeping loopback, mics and remotes).
+- **Held as features:** the generator signal as a reference input without a cable; a
+  measurement's stimulus playing on a paired rig; absolute level in dBu from a known input
+  full scale; level-stepped measurement; crosstalk measurement; noise / dynamic range readout;
+  response vs level; polarity self-check of a rig's own DA→AD path.
+- **`ac2 gen … --until-stopped` does not end on `ac2 gen stop` from another process**
+  (e78f692a, ketunkolo, twice): the stop fades the output out and disarms it, but the holding
+  CLI keeps running silently and keeps the stimulus lease, so every later `gen` is refused
+  `lease_held` until the process gets SIGTERM. The test
+  `cmd/gen_/hold.rs::until_stopped_ends_on_gen_stop_from_another_client` sends the stop from
+  the holding client itself, so it does not cover this. Not fixed (operator 2026-12-13).
+
 ## Programme metering (design `programme-meter.md`)
 
 - **Programme pane polish.** The goniometer frames arrive with the session's input meters whether or not a
@@ -142,6 +160,9 @@ Targets: laptops with integrated GPUs on battery, and a Pi 4 class daemon for SP
   max 0.10); 200 runs at load 40–130 did not repeat it; no capture-discontinuity warning.
   Next: log `eff_avg` and the block count the low-frequency stage averaged when the band
   check fails.
+
+- **ac2d `transfer::a_retried_delay_find_runs_once`**: failed once in a local run under load;
+  6/6 alone.
 
 ## Parked
 
