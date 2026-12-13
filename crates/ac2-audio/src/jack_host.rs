@@ -626,18 +626,22 @@ impl JackPatch {
             .ok_or_else(|| backend_err(Operation::Connect, "the stream is closed"))
     }
 
-    /// What each of our output ports is linked to now.
-    fn seen(&self, c: &jack::Client) -> Vec<Seen> {
+    /// What each of our output ports is linked to now. One of our own ports not found means
+    /// the server is going (or gone): an error, never "linked to nothing", so a reading taken
+    /// while the server dies does not stand in for the links the operator had.
+    fn seen(&self, c: &jack::Client) -> Result<Vec<Seen>, AudioError> {
         self.ours
             .iter()
             .enumerate()
-            .map(|(k, from)| Seen {
-                output: k as u16,
-                own_port: self.playback.get(k).cloned(),
-                linked: c
-                    .port_by_name(from)
-                    .map(|p| p.get_connections())
-                    .unwrap_or_default(),
+            .map(|(k, from)| {
+                let port = c.port_by_name(from).ok_or_else(|| {
+                    backend_err(Operation::Connect, format!("our port {from} is gone"))
+                })?;
+                Ok(Seen {
+                    output: k as u16,
+                    own_port: self.playback.get(k).cloned(),
+                    linked: port.get_connections(),
+                })
             })
             .collect()
     }
@@ -651,7 +655,7 @@ impl GraphPatch for JackPatch {
             .book
             .lock()
             .map_err(|_| backend_err(Operation::Connect, "patch state poisoned"))?;
-        let seen = self.seen(c);
+        let seen = self.seen(c)?;
         book.observe(&seen);
         let plan = book.plan(enabled, &seen);
         for (k, to) in &plan.disconnect {
@@ -671,7 +675,7 @@ impl GraphPatch for JackPatch {
         if let Some(p) = problem {
             return Err(backend_err(Operation::Connect, p));
         }
-        Ok(book.links(&self.seen(c)))
+        Ok(book.links(&self.seen(c)?))
     }
 
     fn output_links(&self) -> Result<Vec<OutputLinks>, AudioError> {
@@ -680,7 +684,7 @@ impl GraphPatch for JackPatch {
             .book
             .lock()
             .map_err(|_| backend_err(Operation::Connect, "patch state poisoned"))?;
-        let seen = self.seen(active.as_client());
+        let seen = self.seen(active.as_client())?;
         book.observe(&seen);
         Ok(book.links(&seen))
     }
