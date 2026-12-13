@@ -2,6 +2,7 @@
 
 mod daemon;
 mod gen_;
+mod gen_meas;
 mod input;
 mod kinds;
 mod levels;

@@ -9,6 +9,7 @@ use proptest::prelude::*;
 
 mod cal;
 mod capture;
+mod r#gen;
 mod help;
 mod kinds;
 mod levels;
@@ -196,7 +197,7 @@ fn plan_examples_parse() {
 
     assert!(matches!(
         ok(&["gen", "stop"]).cmd,
-        Cmd::Gen { cmd: GenCmd::Stop }
+        Cmd::Gen { cmd: GenCmd::Stop { ref meas } } if meas.is_empty()
     ));
 
     let c = ok(&[

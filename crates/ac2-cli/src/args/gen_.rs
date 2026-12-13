@@ -4,6 +4,8 @@ use clap::{Args, Subcommand, ValueEnum};
 
 use ac2_scene::unit_text::{Channels, Freq, LevelDbfs, SampleCount, Time};
 
+use super::MeasRef;
+
 /// `gen …`.
 #[derive(Debug, Subcommand)]
 pub enum GenCmd {
@@ -35,8 +37,39 @@ pub enum GenCmd {
         #[command(flatten)]
         opts: GenOpts,
     },
-    /// Fade out and disarm whatever is playing (any client, no lease needed).
-    Stop,
+    /// Arm a measurement's generator: its stored stimulus, or a sweep or dynamics
+    /// measurement's run. Returns at once; the generator stays armed in the daemon with its
+    /// outputs reserved until stopped (`ac2 gen stop M`).
+    Arm {
+        /// The measurement, by id or name.
+        meas: MeasRef,
+    },
+    /// Fire a measurement's generator (armed first if it is not), and hold the foreground
+    /// while it plays: a fired generator needs its client alive, so it fades back to armed
+    /// when this command ends without stopping it (killed, or the connection lost). Keys:
+    /// Enter holds (armed, silent) and fires again; Esc, q or Ctrl-C stop it. With `--for`
+    /// or `--until-stopped` no keys are read. `--detach` returns at once instead.
+    Fire {
+        /// The measurement, by id or name.
+        meas: MeasRef,
+        /// How it is held.
+        #[command(flatten)]
+        hold: FireOpts,
+    },
+    /// Arm a measurement's generator and fire it from the keyboard: Enter fires and holds
+    /// in turn; Esc, q or Ctrl-C stop it and leave every other generator as it is.
+    Run {
+        /// The measurement, by id or name.
+        meas: MeasRef,
+    },
+    /// Fade out and disarm the generators of the measurements named (any client, no lease
+    /// needed); with none named, every generator and a loopback detection's burst.
+    Stop {
+        /// Measurements, by id or name.
+        meas: Vec<MeasRef>,
+    },
+    /// Every armed or firing generator: whose, what it plays, level, outputs, state.
+    List,
     /// Show the system max level, or set it (any client). Lowering applies at once: a
     /// stimulus armed or playing above it is stopped. Raising needs `--yes` and nothing
     /// armed or playing; it never goes above the daemon's `--max-level` bound.
@@ -110,4 +143,27 @@ pub struct GenOpts {
     /// are read and end of input does not stop it.
     #[arg(long)]
     pub until_stopped: bool,
+}
+
+/// How `gen fire` holds the generator it fired.
+#[derive(Debug, Clone, Args)]
+pub struct FireOpts {
+    /// Stop it after this long, e.g. `10s`, `2min`; no keys are read. Ctrl-C, SIGTERM or
+    /// `ac2 gen stop` end it sooner. With `--detach` the daemon stops it at that time.
+    #[arg(
+        long = "for",
+        value_name = "DURATION",
+        conflicts_with = "until_stopped"
+    )]
+    pub for_: Option<Time>,
+    /// Hold until Ctrl-C, SIGTERM, `ac2 gen stop` or a lost lease; no keys are read and end
+    /// of input does not stop it.
+    #[arg(long, conflicts_with = "detach")]
+    pub until_stopped: bool,
+    /// Return at once and leave the generator playing with no client attached. Without
+    /// `--for` it plays until stopped (`ac2 gen stop M`, a chip in the app, a stream
+    /// closing, a session load); with `--for` the daemon stops it at that time. A daemon
+    /// restart never resumes it.
+    #[arg(long)]
+    pub detach: bool,
 }

@@ -6,7 +6,8 @@ use std::future::Future;
 use std::time::Duration;
 
 use ac2_client::{Client, LeaseLost, StimulusLease};
-use ac2_proto::model::{GenAction, GenKey, GeneratorSettings};
+use ac2_proto::model::{GenAction, GenKey, Generator, GeneratorSettings};
+use ac2_proto::units::Rev;
 use serde_json::json;
 
 use super::{say, say_firing, signal_text};
@@ -24,10 +25,77 @@ pub(crate) enum Until {
 
 /// Why the hold ended without an error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Ended {
+pub(crate) enum Ended {
     Elapsed,
     Signal,
     GenStop,
+}
+
+/// How an ended hold is said: its JSON reason and its words.
+pub(crate) fn ended_words(outcome: &Result<Ended, CliError>) -> (&'static str, &'static str) {
+    match outcome {
+        Ok(Ended::Elapsed) => ("elapsed", "time up"),
+        Ok(Ended::Signal) => ("signal", "signal"),
+        Ok(Ended::GenStop) => ("gen_stop", "stopped by `gen stop`"),
+        Err(_) => ("error", "error"),
+    }
+}
+
+/// Whether generator `own`, fired at generator rev `fired`, no longer fires in `g`, and
+/// why: `None` while it fires or while `g` is older than the fire. Another client's stop,
+/// a chip in the app, or the daemon's own stop all end a hold.
+pub(crate) fn ended_in(g: &Generator, own: GenKey, fired: Rev) -> Option<Result<Ended, CliError>> {
+    if g.rev.0 < fired.0 || g.gen_of(own).is_some_and(|o| o.firing) {
+        return None;
+    }
+    Some(match g.last_action.as_ref().map(|a| a.action) {
+        Some(GenAction::Stop) => Ok(Ended::GenStop),
+        Some(GenAction::CeilingLowered) => Err(CliError::Refused(
+            "stopped: the system max level was lowered below its level".into(),
+        )),
+        _ => Err(CliError::Refused(
+            "stopped: the generator no longer fires".into(),
+        )),
+    })
+}
+
+/// Whether generator `own`, armed at generator rev `armed`, is armed no more in `g`, and
+/// why: another client's stop, or the daemon's.
+pub(crate) fn disarmed_in(
+    g: &Generator,
+    own: GenKey,
+    armed: Rev,
+) -> Option<Result<Ended, CliError>> {
+    if g.rev.0 < armed.0 || g.gen_of(own).is_some() {
+        return None;
+    }
+    Some(match g.last_action.as_ref().map(|a| a.action) {
+        Some(GenAction::Stop) => Ok(Ended::GenStop),
+        _ => Err(CliError::Refused(
+            "stopped: the generator is armed no more".into(),
+        )),
+    })
+}
+
+/// [`disarmed_in`] read off the mirrored state as it changes.
+pub(crate) fn disarmed_view(
+    view: &mut tokio::sync::watch::Receiver<std::sync::Arc<ac2_client::MirrorView>>,
+    own: GenKey,
+    armed: Rev,
+) -> Option<Result<Ended, CliError>> {
+    let v = view.borrow_and_update();
+    disarmed_in(&v.state.as_ref()?.generator, own, armed)
+}
+
+/// [`ended_in`] read off the mirrored state as it changes; an error when the connection
+/// closed.
+pub(crate) fn ended_view(
+    view: &mut tokio::sync::watch::Receiver<std::sync::Arc<ac2_client::MirrorView>>,
+    own: GenKey,
+    fired: Rev,
+) -> Option<Result<Ended, CliError>> {
+    let v = view.borrow_and_update();
+    ended_in(&v.state.as_ref()?.generator, own, fired)
 }
 
 /// Arms, fires and holds until `until`, `quit` resolving (the process's signals), a
@@ -58,12 +126,7 @@ pub(crate) async fn unattended(
     let lost = lease.lost().is_some();
     let end = lease.end().await;
     if !lost {
-        let (reason, why) = match outcome {
-            Ok(Ended::Elapsed) => ("elapsed", "time up"),
-            Ok(Ended::Signal) => ("signal", "signal"),
-            Ok(Ended::GenStop) => ("gen_stop", "stopped by `gen stop`"),
-            Err(_) => ("error", "error"),
-        };
+        let (reason, why) = ended_words(&outcome);
         say(
             out,
             false,
@@ -83,11 +146,23 @@ async fn fire_and_hold(
     out: &mut Out<'_>,
     until: Until,
 ) -> Result<Ended, CliError> {
-    let mut view = c.watch();
+    let view = c.watch();
     let g = lease.fire().await?;
-    let fired = g.rev;
-    say_firing(c, lease, &g, what, out, false).await?;
     let own = GenKey::Adhoc { lease: lease.id() };
+    say_firing(c, own, &g, what, out, false).await?;
+    hold(lease, view, own, g.rev, out, until).await
+}
+
+/// Holds generator `own`, fired at generator rev `fired` under `lease`, until `until`, a
+/// stop from anywhere (read off `view`, a mirror from before the fire) or the lease's loss.
+pub(crate) async fn hold(
+    lease: &mut StimulusLease,
+    mut view: tokio::sync::watch::Receiver<std::sync::Arc<ac2_client::MirrorView>>,
+    own: GenKey,
+    fired: Rev,
+    out: &mut Out<'_>,
+    until: Until,
+) -> Result<Ended, CliError> {
     let elapsed = async {
         match until {
             Until::Elapsed(d) => tokio::time::sleep(d).await,
@@ -107,24 +182,8 @@ async fn fire_and_hold(
                 if changed.is_err() {
                     return Err(CliError::NotRunning("the connection to the daemon closed".into()));
                 }
-                // Ours no longer firing in a state at least as new as the fire: someone
-                // stopped it, or the daemon did.
-                let stopped = view.borrow_and_update().state.as_ref().and_then(|st| {
-                    let g = &st.generator;
-                    let off = g.rev.0 >= fired.0 && !g.gen_of(own).is_some_and(|o| o.firing);
-                    off.then(|| g.last_action.as_ref().map(|a| a.action))
-                });
-                match stopped {
-                    None => {}
-                    Some(Some(GenAction::Stop)) => return Ok(Ended::GenStop),
-                    Some(Some(GenAction::CeilingLowered)) => {
-                        return Err(CliError::Refused(
-                            "stopped: the system max level was lowered below its level".into(),
-                        ));
-                    }
-                    Some(_) => {
-                        return Err(CliError::Refused("stopped: the generator no longer fires".into()));
-                    }
+                if let Some(ended) = ended_view(&mut view, own, fired) {
+                    return ended;
                 }
             }
         }

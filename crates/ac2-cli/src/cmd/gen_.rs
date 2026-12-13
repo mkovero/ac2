@@ -1,5 +1,5 @@
-//! `gen <signal>` (foreground, holds the lease), `gen stop` (universal) and `gen ceiling`
-//! (the system max level).
+//! `gen <signal>` (foreground, holds the lease), `gen ceiling` (the system max level);
+//! a measurement's generator by name (`gen arm | fire | run | stop | list`) in [`meas`].
 //!
 //! Safety: the level is a required typed dBFS value, checked against the daemon's ceiling
 //! before the lease is even acquired. The command acquires and *arms* (arming does not
@@ -13,8 +13,8 @@ use std::io::IsTerminal;
 
 use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
 use ac2_proto::model::{
-    BandLimit, BinLock, FilterOrder, GenKey, GenWhich, Generator, GeneratorSettings, MeasKind,
-    Signal, State, StimSignal,
+    BandLimit, BinLock, FilterOrder, GenKey, Generator, GeneratorSettings, MeasKind, Signal, State,
+    StimSignal,
 };
 use ac2_proto::units::{MeasId, Rev, Samples};
 use ac2_proto::{Command, ReplyBody};
@@ -34,11 +34,18 @@ use hold::{Until, unattended};
 use std::time::Duration;
 
 mod hold;
+mod meas;
 
 /// The settings `gen` would send, validated without a daemon.
 pub fn settings(cmd: &GenCmd) -> Result<Option<GeneratorSettings>, CliError> {
     let (signal, opts): (Signal, &GenOpts) = match cmd {
-        GenCmd::Stop | GenCmd::Ceiling { .. } | GenCmd::Bound { .. } => return Ok(None),
+        GenCmd::Stop { .. }
+        | GenCmd::Ceiling { .. }
+        | GenCmd::Bound { .. }
+        | GenCmd::Arm { .. }
+        | GenCmd::Fire { .. }
+        | GenCmd::Run { .. }
+        | GenCmd::List => return Ok(None),
         GenCmd::Pink(o) => (Signal::Pink, o),
         GenCmd::White(o) => (Signal::White, o),
         GenCmd::Sine {
@@ -119,12 +126,17 @@ impl Known {
     }
 }
 
-/// The sine `lease`'s own generator fires as the daemon plays it: `1000.49 Hz · on bin`,
-/// `1000 Hz · as typed`, `1000 Hz · no spectrum running, played as typed`; `None` for any
-/// other signal.
-pub(crate) fn played(g: &Generator, lease: Rev, known: &Known) -> Option<LockShown> {
-    let own = g.gen_of(GenKey::Adhoc { lease })?;
-    let Some(StimSignal::Sine { freq, on_bin, .. }) = own.kind.spec().map(|s| s.signal) else {
+/// The sine generator `key` fires (`signal`: what it plays) as the daemon plays it:
+/// `1000.49 Hz · on bin`, `1000 Hz · as typed`, `1000 Hz · no spectrum running, played as
+/// typed`; `None` for any other signal.
+pub(crate) fn played(
+    g: &Generator,
+    key: GenKey,
+    signal: Option<StimSignal>,
+    known: &Known,
+) -> Option<LockShown> {
+    let own = g.gen_of(key)?;
+    let Some(StimSignal::Sine { freq, on_bin, .. }) = signal else {
         return None;
     };
     let locks: Vec<(String, BinLock)> = g
@@ -348,18 +360,11 @@ pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<()
     if let GenCmd::Bound { level, confirm } = cmd {
         return bound(cli, *level, *confirm, out).await;
     }
+    if let Some(r) = meas::run(cli, cmd, out).await {
+        return r;
+    }
     let Some(settings) = settings(cmd)? else {
-        let c = connect(cli, false).await?;
-        let r = c
-            .call(Command::GenStop {
-                which: GenWhich::All,
-            })
-            .await?;
-        let rev = expect_body!("gen.stop", r, ReplyBody::Generator(g) => g.rev)?;
-        out.emit(&json!({ "stopped": true, "rev": rev }), || {
-            "stopped: output faded out and disarmed".to_owned()
-        })?;
-        return Ok(());
+        return Err(CliError::Usage("not a generator signal".into()));
     };
     let until = match gen_opts(cmd) {
         Some(o) if o.until_stopped => Some(Until::Stopped),
@@ -371,9 +376,9 @@ pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<()
         }
         _ => None,
     };
-    // An unattended hold learns that another client stopped its generator only from the
-    // mirrored state, so it mirrors; the keyed mode reads keys, not state.
-    let c = connect(cli, until.is_some()).await?;
+    // A hold learns that another client stopped its generator only from the mirrored
+    // state, so it mirrors, keyed or not.
+    let c = connect(cli, true).await?;
     let st = c.snapshot().await?.state;
     let ceiling = st.generator.ceiling;
     if settings.level.0 > ceiling.0 {
@@ -391,7 +396,9 @@ pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<()
     let Some(until) = until else {
         let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
         let keys = input()?;
-        return foreground(&c, lease, settings, out, keys).await;
+        let what = signal_text(&settings);
+        let target = Target::Adhoc(settings);
+        return foreground(&c, lease, &target, &what, out, keys, false).await;
     };
     // Spawned so the signal handlers are in place before anything is armed: a SIGTERM
     // during the arm or the fire then stops cleanly instead of killing the process.
@@ -407,30 +414,88 @@ fn gen_opts(cmd: &GenCmd) -> Option<&GenOpts> {
     match cmd {
         GenCmd::Pink(o) | GenCmd::White(o) => Some(o),
         GenCmd::PeriodicPink { opts, .. } | GenCmd::Sine { opts, .. } => Some(opts),
-        GenCmd::Stop | GenCmd::Ceiling { .. } | GenCmd::Bound { .. } => None,
+        _ => None,
     }
 }
 
-async fn foreground(
+/// What a keyed or held generator command plays: its own ad-hoc spec, or a measurement's
+/// generator.
+pub(crate) enum Target {
+    Adhoc(GeneratorSettings),
+    Meas(MeasId),
+}
+
+impl Target {
+    fn key(&self, lease: &StimulusLease) -> GenKey {
+        match self {
+            Self::Adhoc(_) => lease.own_key(),
+            Self::Meas(meas) => GenKey::Meas { meas: *meas },
+        }
+    }
+
+    /// Armed (again): silent, what it holds; the generator rev of the arm.
+    async fn arm(&self, c: &Client, lease: &StimulusLease, out: &Out<'_>) -> Result<Rev, CliError> {
+        let g = match self {
+            Self::Adhoc(settings) => lease.arm(settings.clone()).await?,
+            Self::Meas(meas) => meas::arm_on(c, lease, *meas, &out.notices).await?,
+        };
+        Ok(g.rev)
+    }
+
+    async fn fire(&self, lease: &StimulusLease) -> Result<Generator, CliError> {
+        Ok(lease.fire_gen(self.key(lease)).await?)
+    }
+}
+
+/// Arms `target` (unless `firing`: then it was fired already) and reads keys: Enter fires
+/// and holds in turn; Esc, q, Ctrl-C or end of input stop it. A stop from anywhere else,
+/// a lost lease or an error end it too; its generator is then stopped and the lease
+/// released (another client's generator plays on).
+pub(crate) async fn foreground(
     c: &Client,
     mut lease: StimulusLease,
-    settings: GeneratorSettings,
+    target: &Target,
+    what: &str,
     out: &mut Out<'_>,
     (term, mut rx): (Option<RawTerm>, mpsc::UnboundedReceiver<Input>),
+    firing: bool,
 ) -> Result<(), CliError> {
-    lease.arm(settings.clone()).await?;
-    let what = signal_text(&settings);
     let raw = term.is_some();
-    say(
-        out,
-        raw,
-        "armed",
-        &format!("ARMED  {what}\nEnter: fire / hold   Esc, q, Ctrl-C: stop"),
-        json!({ "settings": settings, "client_id": c.client_id() }),
-    );
+    let key = target.key(&lease);
+    let mut view = c.watch();
+    // The generator rev of the fire it holds while firing; of the arm while armed.
+    let mut fired: Option<Rev> = None;
+    let mut armed = Rev(0);
+    if firing {
+        let g = target.fire(&lease).await?;
+        fired = Some(g.rev);
+        say_firing(c, key, &g, what, out, raw).await?;
+        if !out.json {
+            say(
+                out,
+                raw,
+                "keys",
+                "Enter: hold / fire   Esc, q, Ctrl-C: stop",
+                json!({}),
+            );
+        }
+    } else {
+        armed = target.arm(c, &lease, out).await?;
+        let extra = match target {
+            Target::Adhoc(settings) => json!({ "settings": settings, "client_id": c.client_id() }),
+            Target::Meas(meas) => json!({ "meas": meas, "client_id": c.client_id() }),
+        };
+        say(
+            out,
+            raw,
+            "armed",
+            &format!("ARMED  {what}\nEnter: fire / hold   Esc, q, Ctrl-C: stop"),
+            extra,
+        );
+    }
     let quit = quit_signal();
     tokio::pin!(quit);
-    let mut firing = false;
+    let mut by_other = false;
     let outcome: Result<(), CliError> = loop {
         tokio::select! {
             _ = &mut quit => break Ok(()),
@@ -439,22 +504,44 @@ async fn foreground(
                 say(out, raw, "lost", &format!("LEASE LOST: {msg}"), json!({ "reason": msg }));
                 break Err(CliError::Refused(format!("stimulus lease lost: {msg}")));
             }
+            changed = view.changed() => {
+                if changed.is_err() {
+                    break Err(CliError::NotRunning("the connection to the daemon closed".into()));
+                }
+                let ended = match fired {
+                    Some(f) => hold::ended_view(&mut view, key, f),
+                    None => hold::disarmed_view(&mut view, key, armed),
+                };
+                if let Some(ended) = ended {
+                    by_other = ended.is_ok();
+                    break ended.map(drop);
+                }
+            }
             i = rx.recv() => match i {
                 None | Some(Input::Eof) | Some(Input::Key(Key::Quit)) => break Ok(()),
                 Some(Input::Key(Key::Enter)) => {
-                    firing = !firing;
                     // Holding re-arms what was armed: silent, the same settings.
-                    let r = if firing { lease.fire().await } else { lease.arm(settings.clone()).await };
-                    match r {
-                        // A sine says what the daemon plays it at, and whether on a bin.
-                        // The spectra as they run at this fire, not as when the sine was asked.
-                        Ok(g) if firing => {
-                            if let Err(e) = say_firing(c, &lease, &g, &what, out, raw).await {
-                                break Err(e);
+                    if fired.is_none() {
+                        match target.fire(&lease).await {
+                            // A sine says what the daemon plays it at, and whether on a bin,
+                            // by the spectra as they run at this fire.
+                            Ok(g) => {
+                                fired = Some(g.rev);
+                                if let Err(e) = say_firing(c, key, &g, what, out, raw).await {
+                                    break Err(e);
+                                }
                             }
+                            Err(e) => break Err(e),
                         }
-                        Ok(_) => say(out, raw, "holding", "HOLD   armed, not emitting", json!({})),
-                        Err(e) => break Err(e.into()),
+                    } else {
+                        fired = None;
+                        match target.arm(c, &lease, out).await {
+                            Ok(rev) => {
+                                armed = rev;
+                                say(out, raw, "holding", "HOLD   armed, not emitting", json!({}));
+                            }
+                            Err(e) => break Err(e),
+                        }
                     }
                 }
             },
@@ -464,13 +551,13 @@ async fn foreground(
     let end = lease.end().await;
     drop(term);
     if !lost {
-        say(
-            out,
-            false,
-            "stopped",
-            "stopped: output faded out, disarmed, lease released",
-            json!({}),
-        );
+        let text = if by_other {
+            "stopped (stopped by `gen stop`): output faded out, disarmed, lease released"
+        } else {
+            "stopped: output faded out, disarmed, lease released"
+        };
+        let reason = if by_other { "gen_stop" } else { "quit" };
+        say(out, false, "stopped", text, json!({ "reason": reason }));
     }
     outcome?;
     end.map_err(CliError::from)
@@ -480,15 +567,24 @@ async fn foreground(
 /// spectra as they run at this fire, not as when the sine was asked.
 async fn say_firing(
     c: &Client,
-    lease: &StimulusLease,
+    own: GenKey,
     g: &Generator,
     what: &str,
     out: &mut Out<'_>,
     raw: bool,
 ) -> Result<(), CliError> {
-    let known = Known::of(&c.snapshot().await?.state);
-    let own = GenKey::Adhoc { lease: lease.id() };
-    match played(g, lease.id(), &known) {
+    let st = c.snapshot().await?.state;
+    let known = Known::of(&st);
+    let signal = match own {
+        GenKey::Adhoc { .. } => g.gen_of(own).and_then(|o| o.kind.spec()).map(|s| s.signal),
+        GenKey::Meas { meas } => st
+            .measurements
+            .iter()
+            .find(|m| m.id == meas)
+            .and_then(|m| m.config.stimulus.as_ref())
+            .map(|s| s.signal),
+    };
+    match played(g, own, signal, &known) {
         Some(l) => say(
             out,
             raw,
@@ -505,279 +601,4 @@ async fn say_firing(
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
-    use std::sync::Arc;
-    use std::time::{Duration, Instant};
-
-    use ac2_client::{ClientConfig, Endpoints};
-    use ac2_proto::model::{DeviceSelector, Generator, SpecResolution, StreamConfig};
-    use ac2_proto::units::Dbfs;
-
-    use super::*;
-    use ac2_scene::unit_text::{Channels, LevelDbfs};
-
-    pub(crate) type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
-
-    pub(crate) fn generator(c: &Client) -> Option<Generator> {
-        c.watch()
-            .borrow()
-            .state
-            .as_ref()
-            .map(|s| s.generator.clone())
-    }
-
-    pub(crate) async fn until(what: &str, mut f: impl FnMut() -> bool) -> R {
-        let end = Instant::now() + Duration::from_secs(10);
-        while !f() {
-            if Instant::now() > end {
-                return Err(format!("timed out waiting for {what}").into());
-            }
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        Ok(())
-    }
-
-    /// The daemon on its simulated rig (no audio leaves the process), a stream open on
-    /// both outputs.
-    pub(crate) async fn daemon() -> R<(ac2d::Handle, Client)> {
-        let listen = ac2d::Listen::apart();
-        let backend = Arc::new(ac2d::fake_rig()?);
-        let mut config = ac2d::DaemonConfig::new(backend, listen, -10.0);
-        // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
-        config.system_clock =
-            ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
-                maxerror_us: 1000,
-            });
-        config.rtc = ac2d::RtcSource::Following(ac2d::FollowingRtc::new(0, 0));
-        let h = ac2d::Daemon::start(config)?;
-        let ep = Endpoints {
-            ctrl: h.ctrl_endpoint().to_owned(),
-            data: h.data_endpoint().to_owned(),
-        };
-        let c = Client::connect(ClientConfig::new(ep, "gen-test")).await?;
-        c.wait_synced(Duration::from_secs(5)).await?;
-        c.call(Command::StreamOpen {
-            config: StreamConfig {
-                backend: None,
-                input_device: DeviceSelector::Default,
-                output_device: DeviceSelector::Default,
-                input_channels: vec![0],
-                spare_inputs: 0,
-                output_channels: 2,
-                sample_rate_hz: None,
-                buffer_frames: None,
-                loopback: None,
-                remote_inputs: Vec::new(),
-                link_offset: None,
-                stimulus_outputs: Vec::new(),
-            },
-        })
-        .await?;
-        Ok((h, c))
-    }
-
-    /// A bin of the shortest FFT among several spectra is a bin of each of them, as the
-    /// analyzer judges it: every length the daemon takes and the multi-resolution
-    /// spectrum's longest window are powers of two, so the shorter's bins are among the
-    /// longer's.
-    #[test]
-    fn a_bin_of_the_shortest_fft_is_a_bin_of_every_longer_one() {
-        use ac2_core::harmonics::is_on_bin;
-        use ac2_proto::model::{SpectrumConfig, nearest_bin};
-        let lens: Vec<u32> = (0..32)
-            .map(|k| 1u32 << k)
-            .filter(|n| SpectrumConfig::fft_len_ok(*n))
-            .collect();
-        assert_eq!(lens.first(), Some(&SpectrumConfig::MIN_FFT_LEN));
-        assert_eq!(lens.last(), Some(&SpectrumConfig::MAX_FFT_LEN));
-        for fs in [8000.0, 44_100.0, 48_000.0, 88_200.0, 96_000.0, 192_000.0] {
-            let all: Vec<SpecResolution> = lens
-                .iter()
-                .map(|&fft_len| SpecResolution::Fixed { fft_len })
-                .chain([SpecResolution::MULTI])
-                .collect();
-            assert!(SpecResolution::MULTI.sine_fft_len(fs).is_power_of_two());
-            assert_eq!(SpecResolution::shared_sine_fft_len([], fs), None);
-            for shortest in &all {
-                // This one with every one at least as long.
-                let n = shortest.sine_fft_len(fs);
-                let with: Vec<SpecResolution> = all
-                    .iter()
-                    .copied()
-                    .filter(|r| r.sine_fft_len(fs) >= n)
-                    .collect();
-                assert_eq!(
-                    SpecResolution::shared_sine_fft_len(with.iter().rev().copied(), fs),
-                    Some(n)
-                );
-                for f in [19.9, 997.0, 1000.0, 12_345.678, 0.45 * fs] {
-                    let bin = nearest_bin(f, fs, n);
-                    assert_eq!(bin, shortest.nearest_bin(f, fs));
-                    for r in &with {
-                        assert!(
-                            is_on_bin(bin, fs, r.sine_fft_len(fs)),
-                            "{f} Hz at {fs}: bin {bin} of {n} points is off the bins of {r:?}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[tokio::test(flavor = "multi_thread")]
-    async fn arm_enter_fires_quit_stops_and_releases() -> R {
-        let (_h, c) = daemon().await?;
-        let opts = GenOpts {
-            outputs: Channels(vec![0, 1]),
-            level: LevelDbfs(Dbfs(-30.0)),
-            hp: None,
-            lp: None,
-            slope: SlopeArg::Db24,
-            for_: None,
-            until_stopped: false,
-        };
-        let settings = settings(&GenCmd::Pink(opts))?.ok_or("no settings")?;
-        let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
-        let (tx, rx) = mpsc::unbounded_channel();
-        let mut buf = Vec::new();
-        let mut out = Out::new(true, &mut buf);
-        let drive = async {
-            until("armed", || {
-                generator(&c).is_some_and(|g| g.generators.iter().any(|o| o.armed))
-            })
-            .await?;
-            // Arming alone never emits.
-            assert!(generator(&c).is_some_and(|g| !g.firing()));
-            tx.send(Input::Key(Key::Enter))?;
-            until("firing", || generator(&c).is_some_and(|g| g.firing())).await?;
-            tx.send(Input::Key(Key::Quit))?;
-            R::Ok(())
-        };
-        let (ran, drove) =
-            tokio::join!(foreground(&c, lease, settings, &mut out, (None, rx)), drive);
-        drove?;
-        ran?;
-        // Stopped, disarmed and released.
-        until("released", || {
-            generator(&c).is_some_and(|g| g.generators.is_empty() && g.leases.is_empty())
-        })
-        .await?;
-        let text = String::from_utf8(buf)?;
-        let events: Vec<String> = text
-            .lines()
-            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-            .filter_map(|v| v["event"].as_str().map(str::to_owned))
-            .collect();
-        assert_eq!(events, ["armed", "firing", "stopped"]);
-        Ok(())
-    }
-
-    /// `gen sine` armed, fired and quit on `c`: what it printed.
-    async fn fire_sine(c: &Client, as_typed: bool, json: bool) -> R<String> {
-        let opts = GenOpts {
-            outputs: Channels(vec![0]),
-            level: LevelDbfs(Dbfs(-30.0)),
-            hp: None,
-            lp: None,
-            slope: SlopeArg::Db24,
-            for_: None,
-            until_stopped: false,
-        };
-        let cmd = GenCmd::Sine {
-            freq: ac2_scene::unit_text::Freq(ac2_proto::units::Hz(1000.0)),
-            as_typed,
-            opts,
-        };
-        let settings = settings(&cmd)?.ok_or("no settings")?;
-        let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
-        let (tx, rx) = mpsc::unbounded_channel();
-        let mut buf = Vec::new();
-        let mut out = Out::new(json, &mut buf);
-        let drive = async {
-            until("armed", || {
-                generator(c).is_some_and(|g| g.generators.iter().any(|o| o.armed))
-            })
-            .await?;
-            tx.send(Input::Key(Key::Enter))?;
-            until("firing", || generator(c).is_some_and(|g| g.firing())).await?;
-            tx.send(Input::Key(Key::Quit))?;
-            R::Ok(())
-        };
-        let (ran, drove) =
-            tokio::join!(foreground(c, lease, settings, &mut out, (None, rx)), drive);
-        drove?;
-        ran?;
-        until("released", || {
-            generator(c).is_some_and(|g| g.leases.is_empty())
-        })
-        .await?;
-        Ok(String::from_utf8(buf)?)
-    }
-
-    /// `gen sine` locks by default: the daemon plays it on the nearest bin of the running
-    /// spectrum, and the firing line says so; with no spectrum, or `--as-typed`, it plays
-    /// the frequency typed and says why.
-    #[tokio::test(flavor = "multi_thread")]
-    async fn a_sine_fires_on_a_bin_unless_as_typed() -> R {
-        use ac2_proto::model::{MeasConfig, MeasKind, MeasScope, Played, SpectrumConfig};
-        let (_h, c) = daemon().await?;
-        let text = fire_sine(&c, false, false).await?;
-        assert!(
-            text.contains("FIRING sine 1000 Hz at −30.0 dBFS on out 1: 1000 Hz · no spectrum running, played as typed"),
-            "{text}"
-        );
-
-        let r = c
-            .call(Command::MeasCreate {
-                config: MeasConfig {
-                    scope: MeasScope::Session,
-                    name: "fft".into(),
-                    kind: MeasKind::Spectrum {
-                        config: SpectrumConfig {
-                            resolution: SpecResolution::Fixed { fft_len: 4096 },
-                            ..SpectrumConfig::on_input(0)
-                        },
-                    },
-                    stimulus: None,
-                },
-            })
-            .await?;
-        let id = expect_body!("meas.create", r, ReplyBody::Measurement(m) => m.id)?;
-        c.call(Command::MeasStart { meas: id }).await?;
-        let fs = c
-            .snapshot()
-            .await?
-            .state
-            .stream
-            .open
-            .ok_or("no stream")?
-            .sample_rate_hz;
-        let bin = (1000.0 * 4096.0 / f64::from(fs)).round() * f64::from(fs) / 4096.0;
-        let text = fire_sine(&c, false, true).await?;
-        let firing: serde_json::Value = text
-            .lines()
-            .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
-            .find(|v| v["event"] == "firing")
-            .ok_or("no firing line")?;
-        let played: Played = serde_json::from_value(firing["played"].clone())?;
-        assert_eq!(
-            played,
-            Played {
-                freq: ac2_proto::units::Hz(bin),
-                bins_of: Some(4096)
-            }
-        );
-        let text = fire_sine(&c, false, false).await?;
-        assert!(
-            text.contains(&format!(
-                ": {} · on bin",
-                ac2_scene::format::freq_exact(bin)
-            )),
-            "{text}"
-        );
-
-        let text = fire_sine(&c, true, false).await?;
-        assert!(text.contains(": 1000 Hz · as typed"), "{text}");
-        Ok(())
-    }
-}
+pub(crate) mod tests;
