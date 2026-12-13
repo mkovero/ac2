@@ -264,7 +264,7 @@ impl Control {
     }
 
     /// Injected faults: a stop of the output path's own overtakes the fire just issued on
-    /// `slot`, or an output limit tightened far below it.
+    /// `slot`, an output limit tightened far below it, or its gate deadline passing at once.
     #[cfg(feature = "fault-injection")]
     pub(super) fn overtake_fault(&self, slot: ac2_audio::Slot) {
         if crate::fault::take_overtake_fire(self.s.incarnation)
@@ -277,6 +277,16 @@ impl Control {
             && let Ok(tiny) = ac2_audio::MaxLevel::from_peak_db(-90.0)
         {
             rt.gen_handle.set_max_level(tiny);
+        }
+        if crate::fault::take_trip_fire(self.s.incarnation)
+            && let Some(rt) = &self.stream
+        {
+            // Not now: a fire whose deadline passed before the callback took it is dropped,
+            // never tripped. The callback's next block takes it; a later one trips it.
+            rt.gen_handle.refresh(
+                slot,
+                std::time::Instant::now() + std::time::Duration::from_millis(30),
+            );
         }
     }
 

@@ -335,6 +335,14 @@ impl Handle {
         fault::clamp_next_fire(self.incarnation);
     }
 
+    /// Moves the gate deadline of the generator's next fire to 30 ms after it is issued, as
+    /// a lease lapsing right after it would: the output path takes the fire, then trips the
+    /// slot, and the daemon must take the trip as the firing client gone.
+    #[cfg(feature = "fault-injection")]
+    pub fn trip_next_fire(&self) {
+        fault::trip_next_fire(self.incarnation);
+    }
+
     /// A handle that can request shutdown from elsewhere.
     pub fn stopper(&self) -> Stopper {
         Stopper(self.tx.clone())

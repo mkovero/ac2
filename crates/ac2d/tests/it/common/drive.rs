@@ -74,3 +74,36 @@ pub fn handed_on(ka: &Sub, end: u64) {
     })
     .unwrap_or_else(|| panic!("audio up to {end} never arrived"));
 }
+
+/// Sends `cmd` without waiting for its reply; its request id.
+pub fn send_cmd(c: &mut Client, cmd: Command) -> RequestId {
+    let id = c.next_id();
+    c.send(&Request::new(id, cmd));
+    id
+}
+
+/// The reply to `id`, the device run one block at a time meanwhile: for a reply that waits
+/// on the audio (a fade, a stream's close).
+pub fn reply_driving(c: &Client, d: &mut FakeDriver, id: RequestId) -> Reply {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(r) = c.recv(Duration::from_millis(2)) {
+            if r.id == id {
+                return r;
+            }
+            continue;
+        }
+        assert!(Instant::now() < deadline, "no reply to {id:?}");
+        d.run_blocks(1);
+    }
+}
+
+/// `cmd` answered, the device run meanwhile ([`reply_driving`]).
+pub fn call_driving(
+    c: &mut Client,
+    d: &mut FakeDriver,
+    cmd: Command,
+) -> Result<ReplyBody, ProtoError> {
+    let id = send_cmd(c, cmd);
+    reply_driving(c, d, id).result
+}

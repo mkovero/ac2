@@ -124,9 +124,11 @@ impl Control {
         }
         // A sweep and a programme's bursts are sines: a run's peak is its level's RMS
         // times √2, as when it fires.
-        if !self.s.max_level.admits_peak(
-            ac2_core::generator::dbfs_to_rms(run.level.0) * std::f64::consts::SQRT_2,
-        ) {
+        if !self
+            .s
+            .max_level
+            .admits_peak(ac2_core::generator::dbfs_to_rms(run.level.0) * std::f64::consts::SQRT_2)
+        {
             return Err(refused("the run's peak would exceed the output limit"));
         }
         if run.outputs.is_empty() {

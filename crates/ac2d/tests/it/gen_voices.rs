@@ -40,6 +40,7 @@ fn backend() -> FakeBackend {
 
 struct Rig {
     h: Handle,
+    backend: FakeBackend,
     d: FakeDriver,
     a: Client,
     b: Client,
@@ -93,7 +94,15 @@ fn start(name: &str, expiry: Option<Duration>) -> Rig {
     };
     let (m0, m2) = (meter(IN0), meter(IN2));
     let d = driver(&backend);
-    Rig { h, d, a, b, m0, m2 }
+    Rig {
+        h,
+        backend,
+        d,
+        a,
+        b,
+        m0,
+        m2,
+    }
 }
 
 impl Rig {
@@ -527,5 +536,78 @@ fn every_slot_busy_then_one_stopped_arms_again_at_once() {
     let (r0, r2) = r.levels();
     near(r0, -22.0);
     near(r2, -26.0);
+    r.shutdown();
+}
+
+/// A slot whose gate passes while it sounds latches silent: the trip ends the lease that
+/// fired it and returns its measurement's generator to armed with its claims; a refresh
+/// reopens nothing, and only a new fire plays.
+#[test]
+fn a_tripped_slot_stays_silent_until_a_new_fire() {
+    let mut r = start("voices-trip", None);
+    let la = acquire(&mut r.a);
+    let lb = acquire(&mut r.b);
+    let meas = with_stim(&mut r.a, "main", &noise(-20.0, 0));
+    r.a.arm_meas(la.token, meas);
+    r.h.trip_next_fire();
+    fire(&mut r.a, la, GenKey::Meas { meas }).unwrap();
+    // The callback takes the fire, then its gate passes.
+    r.d.run_blocks(1);
+    std::thread::sleep(Duration::from_millis(80));
+    r.d.run_blocks(1);
+    let (p0, _) = r.peaks();
+    assert_eq!(p0, f32::NEG_INFINITY);
+    // The trip ended the lease that fired it: its token is stale.
+    let e =
+        r.a.call(Command::GenRefresh {
+            lease_token: la.token,
+        })
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::LeaseRequired, "{e:?}");
+    assert_eq!(
+        state_of(&mut r.a, GenKey::Meas { meas }),
+        Some((true, false))
+    );
+    // Another lease's refresh reopens nothing.
+    r.b.ok(Command::GenRefresh {
+        lease_token: lb.token,
+    });
+    let (p0, _) = r.peaks();
+    assert_eq!(p0, f32::NEG_INFINITY);
+    // Still claimed while armed.
+    owned(
+        &arm(&mut r.b, lb, noise(-26.0, 0)).unwrap_err(),
+        0,
+        GenKey::Meas { meas },
+    );
+    fire(&mut r.b, lb, GenKey::Meas { meas }).unwrap();
+    let (r0, _) = r.levels();
+    near(r0, -20.0);
+    r.shutdown();
+}
+
+/// A session load while generators fire ends every generator and every lease: nothing is
+/// armed after it, and every output is free.
+#[test]
+fn a_session_load_while_firing_ends_every_generator_and_lease() {
+    let mut r = start("voices-load", None);
+    let la = acquire(&mut r.a);
+    let lb = acquire(&mut r.b);
+    let meas = with_stim(&mut r.a, "main", &noise(-20.0, 0));
+    r.a.arm_meas(la.token, meas);
+    fire(&mut r.a, la, GenKey::Meas { meas }).unwrap();
+    arm_fire(&mut r.b, lb, noise(-26.0, 1));
+    let (r0, r2) = r.levels();
+    near(r0, -20.0);
+    near(r2, -26.0);
+    call_driving(&mut r.a, &mut r.d, Command::FileNew { discard: true }).unwrap();
+    let g = r.a.state().generator;
+    assert!(g.generators.is_empty(), "{g:?}");
+    assert!(g.leases.is_empty(), "{g:?}");
+    // The stream reopened: its new device run from here. The meters went with the
+    // session.
+    r.d = driver(&r.backend);
+    let la = acquire(&mut r.a);
+    arm_fire(&mut r.a, la, noise(-26.0, 0));
     r.shutdown();
 }

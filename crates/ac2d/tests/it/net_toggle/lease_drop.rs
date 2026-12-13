@@ -3,7 +3,7 @@
 
 use super::*;
 
-use ac2_proto::model::{GeneratorSettings, Signal};
+use ac2_proto::model::{GenKey, GeneratorSettings, Signal, StimSpec};
 use ac2_proto::units::{Dbfs, Hz};
 
 fn tone() -> GeneratorSettings {
@@ -145,4 +145,80 @@ async fn revoking_its_key_ends_a_network_apps_lease() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_failed_listener_ends_a_network_apps_lease() {
     cut_network_app_loses_its_lease(Cut::Failed).await;
+}
+
+/// A network app's key revoked while it fires a measurement's generator: the generator
+/// fades back to armed with its claims, as for any client that vanished; the audit names
+/// the app.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn revoking_its_key_returns_its_measurement_generator_to_armed() {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let laptop = KeyPair::generate().unwrap();
+    let mut cfg = settings_config(realtime_rig(), dir.path(), &laptop, None);
+    cfg.lease_expiry = Duration::from_secs(600);
+    let h = Daemon::start(cfg).unwrap();
+    let ctx = Context::new().unwrap();
+    let port = turn_on(&mut Client::connect(&ctx, h.ctrl_endpoint()), &h);
+    let local = mirror(&h, "local-test").await;
+    local
+        .call(Command::StreamOpen {
+            config: stream(false),
+        })
+        .await
+        .unwrap();
+    let mut config = transfer("main");
+    config.stimulus = Some(StimSpec::of(&tone()));
+    let meas = match local.call(Command::MeasCreate { config }).await.unwrap() {
+        ac2_proto::ReplyBody::Measurement(m) => m.id,
+        r => panic!("{r:?}"),
+    };
+    let key = GenKey::Meas { meas };
+
+    let mut cc = ac2_client::ClientConfig::new(
+        ac2_client::Endpoints {
+            ctrl: format!("tcp://127.0.0.1:{port}"),
+            data: format!("tcp://127.0.0.1:{}", port + 1),
+        },
+        "laptop",
+    );
+    cc.curve = Some(CurveClient {
+        keys: laptop,
+        server_key: h.server_public_key().unwrap(),
+    });
+    let remote = ac2_client::Client::connect(cc).await.unwrap();
+    remote.wait_synced(Duration::from_secs(5)).await.unwrap();
+    let lease = remote
+        .acquire_lease(ac2_client::OnDrop::StopAndRelease)
+        .await
+        .unwrap();
+    lease.arm_meas(meas).await.unwrap();
+    lease.fire_gen(key).await.unwrap();
+    let poll = Poll::new(T, 20);
+    mirror_until(&local, poll, "the remote app's generator", |s| {
+        s.generator
+            .gen_of(key)
+            .is_some_and(|g| g.firing)
+            .then_some(())
+    })
+    .await;
+    local
+        .call(Command::AuthRevoke {
+            name: "laptop".into(),
+        })
+        .await
+        .unwrap();
+    let last = mirror_until(&local, poll, "back to armed", |s| {
+        s.generator
+            .gen_of(key)
+            .is_some_and(|g| g.armed && !g.firing)
+            .then(|| s.generator.last_action.clone())
+    })
+    .await;
+    let last = last.expect("audited");
+    assert_eq!(last.action, ac2_proto::model::GenAction::Expiry);
+    assert_eq!(last.client.map(|c| c.0), Some("laptop".to_owned()));
+    drop(lease);
+    drop(remote);
+    h.shutdown();
 }
