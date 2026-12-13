@@ -143,3 +143,59 @@ async fn gen_bound_needs_the_value_twice_and_says_until_when() -> R {
     }
     Ok(())
 }
+
+/// A held generator stopped by `gen stop` from another client says so, releases its lease
+/// and ends as on any other stop; the next generator then gets the lease.
+#[tokio::test(flavor = "multi_thread")]
+async fn gen_until_stopped_ends_on_gen_stop_from_another_client() -> R {
+    let f = fake()?;
+    ok_json(
+        &f,
+        &["stream", "open", "--backend", "fake", "--in", "1", "--json"],
+    )
+    .await?;
+    let watcher = f.client().await?;
+    let held = ac2(
+        &f,
+        &[
+            "gen",
+            "pink",
+            "--out",
+            "1",
+            "--level",
+            "-40dbfs",
+            "--until-stopped",
+        ],
+    );
+    let stop = async {
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !watcher
+            .view()
+            .state
+            .as_ref()
+            .is_some_and(|s| s.generator.firing())
+        {
+            assert!(std::time::Instant::now() < end, "never fired");
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        ok_json(&f, &["gen", "stop", "--json"]).await
+    };
+    let (held, stopped) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        tokio::join!(held, stop)
+    })
+    .await
+    .map_err(|_| "the held generator never ended")?;
+    assert_eq!(stopped?["stopped"], true);
+    let held = held?;
+    assert_eq!(held.code, 0, "{} {}", held.stdout, held.stderr);
+    assert!(
+        held.stdout.contains(
+            "stopped (stopped by `gen stop`): output faded out, disarmed, lease released"
+        ),
+        "{}",
+        held.stdout
+    );
+    let dump = ok_json(&f, &["state", "dump"]).await?;
+    assert_eq!(dump["state"]["generator"]["leases"], json!([]), "{dump}");
+    Ok(())
+}

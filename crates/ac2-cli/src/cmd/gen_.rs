@@ -364,7 +364,19 @@ pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<()
         })?;
         return Ok(());
     };
-    let c = connect(cli, false).await?;
+    let until = match gen_opts(cmd) {
+        Some(o) if o.until_stopped => Some(Until::Stopped),
+        Some(GenOpts { for_: Some(t), .. }) if t.0.0 > 0.0 => {
+            Some(Until::Elapsed(Duration::from_secs_f64(t.0.0)))
+        }
+        Some(GenOpts { for_: Some(_), .. }) => {
+            return Err(CliError::Usage("--for needs a duration above zero".into()));
+        }
+        _ => None,
+    };
+    // An unattended hold learns that another client stopped its generator only from the
+    // mirrored state, so it mirrors; the keyed mode reads keys, not state.
+    let c = connect(cli, until.is_some()).await?;
     let st = c.snapshot().await?.state;
     let ceiling = st.generator.ceiling;
     if settings.level.0 > ceiling.0 {
@@ -379,16 +391,6 @@ pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<()
             "no audio I/O open; open it with `ac2 stream open`".into(),
         ));
     }
-    let until = match gen_opts(cmd) {
-        Some(o) if o.until_stopped => Some(Until::Stopped),
-        Some(GenOpts { for_: Some(t), .. }) if t.0.0 > 0.0 => {
-            Some(Until::Elapsed(Duration::from_secs_f64(t.0.0)))
-        }
-        Some(GenOpts { for_: Some(_), .. }) => {
-            return Err(CliError::Usage("--for needs a duration above zero".into()));
-        }
-        _ => None,
-    };
     let Some(until) = until else {
         let lease = c.acquire_lease(force, OnDrop::StopAndRelease).await?;
         let keys = input()?;
