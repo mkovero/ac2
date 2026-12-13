@@ -287,6 +287,11 @@ fn audio(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
         } else {
             n.to_string()
         };
+        let out = if n == 0 {
+            out
+        } else {
+            out + &crate::output::stimulus_text(&o.config, &st.outputs)
+        };
         rows.push(Row::new(["out", &out]));
     }
     rows.push(clock_row(i, o));
@@ -470,7 +475,12 @@ fn rigs(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
 /// A remote input under its rig: `in 1 streaming · 1 late in last hour · 0 slips` (its
 /// mark as the app colours it: a late frame is a fault there too); placed on arrival is said (the normal placing, by capture time, is not, but
 /// for `-v`); a link not up says why no audio comes.
-fn input_line(r: &RemoteState, x: &RemoteInput, link: &RemoteLink, verbose: bool) -> Line {
+pub(crate) fn input_line(
+    r: &RemoteState,
+    x: &RemoteInput,
+    link: &RemoteLink,
+    verbose: bool,
+) -> Line {
     let name = format!("in {}", u32::from(x.channel) + 1);
     let state = br::input_state(r, x, &|_| None);
     let trouble = state.tone.is_problem();

@@ -469,6 +469,8 @@ pub enum Msg {
     ShowRig(ac2_proto::units::RigId),
     /// A rig's fold arrow in the measurement list clicked: its branch folds or unfolds.
     FoldRig(ac2_proto::units::RigId),
+    /// The Inputs list's fold arrow clicked: the list folds to its title line or unfolds.
+    FoldInputs,
     /// Mouse wheel / pinch on a frequency axis.
     Zoom {
         about_hz: f64,
@@ -514,6 +516,8 @@ pub enum Msg {
     Delete(bool),
     /// Mouse on a question's answers: one taken, or `None` (cancel).
     Choose(Option<usize>),
+    /// The pointer moved onto answer `.0` of a question: the highlight follows it.
+    ChooseHover(usize),
     /// Mouse or touch on the Sessions dialog.
     Sessions(sessions_impl::SessionsMsg),
     /// A group's arrow in the measurement tree: folds or unfolds it.
@@ -607,6 +611,8 @@ pub enum FormMsg {
     List(usize),
     /// Line `.0` of the open list picked.
     ListPick(usize),
+    /// The pointer moved onto line `.0` of the open list: the cursor follows it.
+    ListHover(usize),
     Submit,
     /// Closes the dialog without touching the stimulus.
     Cancel,

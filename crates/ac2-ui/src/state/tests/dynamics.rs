@@ -107,7 +107,7 @@ pub(super) fn pane_with_run() -> (T, PaneId) {
 #[test]
 fn the_chooser_opens_the_dynamics_form_and_it_creates_without_playing() {
     let mut t = T::new();
-    t.st.open_new_measurement(t.st.layout.focus, &t.keys.clone());
+    t.st.open_new_measurement(&t.keys.clone());
     let Overlay::Choose(c) = &t.st.overlay else {
         panic!("no chooser");
     };

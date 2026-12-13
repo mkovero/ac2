@@ -437,6 +437,18 @@ fn pupu_reads_at_a_glance() {
     assert!(widest(&t) <= PAGE, "{}", widest(&t));
 }
 
+/// The out row names the stimulus outputs as the stimulus bar does.
+#[test]
+fn the_out_row_names_the_stimulus_outputs() {
+    let mut st = pupu();
+    let o = st.stream.open.as_mut().expect("open");
+    o.config.stimulus_outputs = vec![4, 5];
+    o.config.loopback = None;
+    st.outputs.clear();
+    let t = page("pupu", &st, false);
+    assert!(t.contains("  out     6 · stimulus out 5, 6\n"), "{t}");
+}
+
 #[test]
 fn pupu_verbose_adds_identifiers_and_the_long_words() {
     let t = page("pupu", &pupu(), true);

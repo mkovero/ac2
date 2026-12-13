@@ -29,6 +29,42 @@ const EDIT_SIZE: egui::Vec2 = egui::vec2(18.0, 16.0);
 /// dragged: a click that wobbles a little stays a click.
 pub(crate) const ROW_DRAG_START: f32 = 6.0;
 
+/// A fold arrow before a heading named `name`: pointing right when `folded`, down when
+/// not; its hover tip and accessible label say what a click does (`Unfold Inputs`).
+pub(in crate::view) fn fold_arrow(
+    ui: &mut egui::Ui,
+    folded: bool,
+    name: &str,
+    ch: &Chrome,
+) -> egui::Response {
+    let what = if folded { "Unfold" } else { "Fold" };
+    let (rect, r) = ui.allocate_exact_size(egui::vec2(EYE_W, 22.0), egui::Sense::click());
+    let label = format!("{what} {name}");
+    r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
+    // Drawn, not a glyph: the arrow characters are missing from the UI font.
+    let c = egui::pos2(rect.center().x, rect.min.y + 9.0);
+    let color = if r.hovered() { ch.text } else { ch.dim };
+    let points = if folded {
+        vec![
+            c + egui::vec2(-2.5, -4.5),
+            c + egui::vec2(3.5, 0.0),
+            c + egui::vec2(-2.5, 4.5),
+        ]
+    } else {
+        vec![
+            c + egui::vec2(-4.5, -2.5),
+            c + egui::vec2(4.5, -2.5),
+            c + egui::vec2(0.0, 3.5),
+        ]
+    };
+    ui.painter().add(egui::Shape::convex_polygon(
+        points,
+        color,
+        egui::Stroke::NONE,
+    ));
+    r.on_hover_text(label)
+}
+
 /// One row of the measurement tree: a header (its fold arrow, its tag and name over its
 /// state) or a row under it (its tree line, its dot when it has a curve to show or hide,
 /// its name over what it is). `reveal`: the tree scrolls the row into view. Pressed and
@@ -71,34 +107,7 @@ pub(super) fn tree_row(
             let depth = f32::from(row.depth);
             if let (Some(folded), Some(fold)) = (row.collapsed, fold) {
                 ui.add_space(INDENT * depth);
-                let what = if folded { "Unfold" } else { "Fold" };
-                let (rect, r) =
-                    ui.allocate_exact_size(egui::vec2(EYE_W, 22.0), egui::Sense::click());
-                let label = format!("{what} {}", row.name);
-                r.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &label));
-                // Drawn, not a glyph: the arrow characters are missing from the UI font.
-                let c = egui::pos2(rect.center().x, rect.min.y + 9.0);
-                let color = if r.hovered() { ch.text } else { ch.dim };
-                let points = if folded {
-                    vec![
-                        c + egui::vec2(-2.5, -4.5),
-                        c + egui::vec2(3.5, 0.0),
-                        c + egui::vec2(-2.5, 4.5),
-                    ]
-                } else {
-                    vec![
-                        c + egui::vec2(-4.5, -2.5),
-                        c + egui::vec2(4.5, -2.5),
-                        c + egui::vec2(0.0, 3.5),
-                    ]
-                };
-                ui.painter().add(egui::Shape::convex_polygon(
-                    points,
-                    color,
-                    egui::Stroke::NONE,
-                ));
-                let r = r.on_hover_text(label);
-                if r.clicked() {
+                if fold_arrow(ui, folded, &row.name, ch).clicked() {
                     click = Some(fold);
                 }
             } else if !under {

@@ -279,11 +279,7 @@ fn main() -> ExitCode {
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("ac2")
         .with_app_id("ac2")
-        .with_inner_size(
-            opts.prefs
-                .window
-                .map_or([1280.0, 800.0], |w| [w.width as f32, w.height as f32]),
-        )
+        .with_inner_size(ac2_ui::prefs::WindowPrefs::start_size(opts.prefs.window))
         .with_min_inner_size([
             ac2_ui::prefs::WindowPrefs::MIN.0 as f32,
             ac2_ui::prefs::WindowPrefs::MIN.1 as f32,

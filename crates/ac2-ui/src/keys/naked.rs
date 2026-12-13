@@ -147,6 +147,7 @@ pub fn acts_on_naked(c: CommandId) -> bool {
         | C::HideGroup
         | C::MoveTrace
         | C::ToggleGroup
+        | C::FoldInputs
         | C::InputSetup
         | C::Calibrations
         | C::InputMics

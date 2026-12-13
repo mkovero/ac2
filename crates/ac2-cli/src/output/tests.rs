@@ -231,3 +231,52 @@ fn a_pair_with_a_remote_side_reads_each_sides_kind() {
     let text = inputs(&s, WallNs(0));
     assert_eq!(text, "in 1 + pupu in 2 · L digital · R line · pair · dBFS");
 }
+
+/// `stream status` ends the output line with the stimulus outputs and the loopback route,
+/// and says each remote input as `status` does under its rig.
+#[test]
+fn stream_status_names_stimulus_outputs_and_each_remote_input() {
+    let st = ac2_proto::samples::state();
+    let t = stream(&st.stream, Some(&st));
+    assert!(
+        t.contains("output hw:UMC1820 × 2 · stimulus Main L · loopback out 2 → in 1\n"),
+        "{t}"
+    );
+    let mut st = with_remote(
+        Some(InputKind::Line),
+        CalStatus::Uncalibrated,
+        ac2_proto::model::RemoteAudio::Streaming,
+    );
+    let mut rig = ac2_proto::samples::state()
+        .remote
+        .rigs
+        .first()
+        .cloned()
+        .expect("a sample rig");
+    rig.rig = ac2_proto::units::RigId(7);
+    rig.link = ac2_proto::model::RemoteLink::Up;
+    rig.name = "pupu".into();
+    st.remote.rigs = vec![rig];
+    let o = st.stream.open.as_mut().expect("open");
+    o.config.stimulus_outputs.clear();
+    o.config.loopback = None;
+    let t = stream(&st.stream, Some(&st));
+    assert!(t.contains("× 2 · no stimulus output\n"), "{t}");
+    let remote: Vec<_> = t.lines().filter(|l| l.starts_with("  remote ")).collect();
+    assert_eq!(remote.len(), 1, "{t}");
+    assert!(remote[0].starts_with("  remote pupu in 2 "), "{t}");
+    // Without the state (`stream open`): numbers, and no remote lines.
+    assert!(!stream(&st.stream, None).contains("remote"), "{t}");
+}
+
+/// `trace show` dates a trace in UTC to the second.
+#[test]
+fn trace_show_dates_the_trace() {
+    let mut t = ac2_proto::samples::state().traces[0].clone();
+    t.created_at = WallNs(1_797_185_512_000_000_000);
+    let text = trace_meta(&t);
+    assert!(
+        text.contains("\n  created     2026-12-13 18:11:52 UTC"),
+        "{text}"
+    );
+}

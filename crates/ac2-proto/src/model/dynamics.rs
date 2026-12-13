@@ -311,7 +311,9 @@ pub struct DynamicsInput {
     pub input: u16,
     /// Its name at the run.
     pub name: String,
-    /// The processor's envelope delay.
+    /// The envelope delay at the carrier: how much later the level step's envelope rises on
+    /// the input than on the reference. Not the arrival a sweep or the delay finder gives: a
+    /// filter in the path delays the carrier's envelope differently from the impulse's peak.
     pub delay: Seconds,
     /// Baseline gain at the pilot (output re reference).
     pub g0: Db,

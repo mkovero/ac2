@@ -263,6 +263,7 @@ commands! {
     HideGroup => "hide_group", "Show/hide measurement", [Global];
     MoveTrace => "move_trace", "Move trace…", [Global];
     ToggleGroup => "toggle_group", "Fold/unfold measurement", [Global];
+    FoldInputs => "fold_inputs", "Fold/unfold inputs", [Global];
     InputSetup => "input_setup", "Input setup…", [Global];
     Calibrations => "calibrations", "Calibrations…", [Global];
     InputMics => "input_mics", "Set input mics…", [Global];

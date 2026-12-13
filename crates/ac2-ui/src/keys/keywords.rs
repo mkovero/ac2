@@ -195,6 +195,7 @@ impl CommandId {
             C::NextColour | C::PrevColour => &["color"],
             C::HideGroup => &["visible", "hide"],
             C::ToggleGroup => &["collapse", "expand"],
+            C::FoldInputs => &["collapse", "expand", "meters", "sidebar"],
             C::InputSetup => &["inputs", "channels", "names"],
             C::Calibrations => &["calibration", "cal", "mic", "microphone", "sensitivity"],
             C::InputMics => &["microphone", "mic", "calibration"],

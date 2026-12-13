@@ -117,6 +117,18 @@ pub fn input_name(channel: u16, mic: Option<&str>, device_name: Option<&str>) ->
     )
 }
 
+/// An input of a named pair, named as the Inputs list marks its side: `Ref L`, `Ref R`.
+pub fn pair_side_name(pair: &str, right: bool) -> String {
+    let mark = if right { PAIR_MARKS.1 } else { PAIR_MARKS.0 };
+    format!("{pair} {mark}")
+}
+
+/// A spare input (a port held open for a connection made later) with no name of its own:
+/// `spare input 11`. Its port's name is the stream's, not what is plugged into it.
+pub fn spare_input_name(channel: u16) -> String {
+    format!("spare input {}", u32::from(channel) + 1)
+}
+
 /// What an output is called: the backend's name, else `Output N`.
 pub fn output_name(channel: u16, device_name: Option<&str>) -> String {
     device_name
@@ -314,6 +326,12 @@ mod tests {
         assert_eq!(output_name(1, None), "Output 2");
         assert_eq!(output_name(1, Some("playback_2")), "playback_2");
         assert_eq!(channel_choice(1, "Room mic"), "2 · Room mic");
+        assert_eq!(pair_side_name("Ref", false), "Ref L");
+        assert_eq!(pair_side_name("Ref", true), "Ref R");
+        assert_eq!(
+            channel_choice(10, &spare_input_name(10)),
+            "11 · spare input 11"
+        );
     }
 
     #[test]

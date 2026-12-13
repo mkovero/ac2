@@ -13,7 +13,7 @@ use super::top_bar::key_hint;
 mod sidebar;
 mod tree_row;
 pub(super) use sidebar::sidebar;
-pub(super) use tree_row::ROW_DRAG_START;
+pub(super) use tree_row::{ROW_DRAG_START, fold_arrow};
 
 fn dot(ui: &mut egui::Ui, c: Color32) {
     let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());

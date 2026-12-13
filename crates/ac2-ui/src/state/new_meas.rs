@@ -6,24 +6,13 @@ use super::*;
 use ac2_scene::new_meas::{NewKind, new_choices};
 
 impl AppState {
-    /// Opens the chooser, the kind pane `p` shows highlighted. A kind that cannot be made
-    /// now is listed with the reason its own command would give.
-    pub(super) fn open_new_measurement(&mut self, p: PaneId, keymap: &Keymap) {
-        let preselect = match self.layout.kind(p) {
-            PaneKind::Transfer | PaneKind::Walk => NewKind::Transfer,
-            PaneKind::Spectrum => match self.pane_meas(p).map(|m| &m.config.kind) {
-                Some(MeasKind::Rta { .. }) => NewKind::Rta,
-                _ => NewKind::Spectrum,
-            },
-            PaneKind::Spl => NewKind::Spl,
-            PaneKind::Programme => NewKind::Programme,
-            PaneKind::Distortion => NewKind::Sweep,
-            PaneKind::Dynamics => NewKind::Dynamics,
-        };
+    /// Opens the chooser, its top row that can be made highlighted. A kind that cannot be
+    /// made now is listed with the reason its own command would give.
+    pub(super) fn open_new_measurement(&mut self, keymap: &Keymap) {
         // Each kind's own key, where bound: the direct route next time.
         let key = |k: NewKind| kind_command(k).and_then(|c| keymap.label(c, Scope::Global));
         let blocked = |k: NewKind| self.new_refusal(k, keymap);
-        let q = new_choices(preselect, key, blocked);
+        let q = new_choices(key, blocked);
         self.overlay = Overlay::Choose(Box::new(ChoicePrompt {
             purpose: ChoicePurpose::NewMeasurement,
             label: q.title.clone(),
@@ -51,7 +40,7 @@ impl AppState {
         let none_yet = self.daemon().is_some_and(|s| s.measurements.is_empty());
         if none_yet && self.overlay == Overlay::None {
             let keymap = self.keys.clone();
-            self.open_new_measurement(self.layout.focus, &keymap);
+            self.open_new_measurement(&keymap);
         }
     }
 

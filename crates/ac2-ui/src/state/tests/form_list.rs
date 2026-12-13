@@ -108,3 +108,54 @@ fn a_new_transfers_name_follows_its_input_until_typed() {
     assert_eq!(form(&t).channel(FieldId::Measurement), Some(0));
     assert_eq!(form(&t).text(FieldId::Name), "FOH");
 }
+
+/// A dialog's lists name an input of a named pair by the pair and its side, a spare input
+/// with no mic as spare, and an output as the stimulus bar does (the rig's label, else
+/// `out N`), never by the backend's port.
+#[test]
+fn the_dialog_lists_name_pairs_spares_and_outputs_as_the_bar_does() {
+    let mut t = T::fresh();
+    let mut s = daemon_state();
+    let open = s.stream.open.as_mut().expect("stream");
+    open.config.input_channels = vec![0, 1, 2, 3, 10];
+    open.config.output_channels = 6;
+    open.spare_ports = vec![ac2_proto::model::SparePort {
+        input: 10,
+        port: "ac2:in_11".into(),
+    }];
+    s.pairs = vec![ac2_proto::model::Pair {
+        left: 2,
+        right: 3,
+        name: Some("Ref".into()),
+    }];
+    s.outputs = vec![ac2_proto::model::OutputSetup {
+        channel: 0,
+        label: Some("Main L".into()),
+    }];
+    t.connect(s);
+    let inputs: Vec<String> =
+        t.st.stream_input_names()
+            .into_iter()
+            .map(|(_, n)| n)
+            .collect();
+    assert_eq!(
+        &inputs[2..],
+        ["3 · Ref L", "4 · Ref R", "11 · spare input 11"]
+    );
+    let outputs: Vec<String> =
+        t.st.stream_output_names()
+            .into_iter()
+            .map(|(_, n)| n)
+            .collect();
+    assert_eq!(outputs[0], "Main L");
+    assert_eq!(outputs[5], "out 6");
+    // The transfer dialog's hints: a line-level path has no mic.
+    t.st.apply(Msg::Command(CommandId::NewTransfer), &t.keys);
+    let hints: Vec<&str> = form(&t)
+        .fields
+        .iter()
+        .filter(|f| matches!(f.id, FieldId::Reference | FieldId::Measurement))
+        .map(|f| f.hint.as_str())
+        .collect();
+    assert_eq!(hints, ["the reference", "the measured input"]);
+}

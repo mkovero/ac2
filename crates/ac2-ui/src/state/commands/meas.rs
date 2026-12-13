@@ -213,7 +213,7 @@ impl AppState {
                 Ok(f) => self.overlay = Overlay::Form(Box::new(f)),
                 Err(why) => self.warn(why),
             },
-            C::NewMeasurement => self.open_new_measurement(self.layout.focus, keymap),
+            C::NewMeasurement => self.open_new_measurement(keymap),
             // A spectrograph draws no trace colour, only its colour map: there the same key
             // steps what the pane shows in colour.
             C::NextColour | C::PrevColour if self.layout.focused().shows_spectrograph() => {

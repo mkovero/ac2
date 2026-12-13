@@ -96,10 +96,10 @@ pub struct NewChoices {
     pub hint: String,
 }
 
-/// The chooser, `preselect` highlighted (unless it cannot be made now: then the first that
-/// can). `key` gives a kind's own key; `blocked`, why it cannot be made now.
+/// The chooser, its first row that can be made now highlighted: the list reads from the
+/// top, whatever pane is focused. `key` gives a kind's own key; `blocked`, why it cannot be
+/// made now.
 pub fn new_choices(
-    preselect: NewKind,
     key: impl Fn(NewKind) -> Option<String>,
     blocked: impl Fn(NewKind) -> Option<String>,
 ) -> NewChoices {
@@ -110,18 +110,10 @@ pub fn new_choices(
             blocked: blocked(*k),
         })
         .collect();
-    let at = NewKind::ALL
+    let default = choices
         .iter()
-        .position(|k| *k == preselect)
+        .position(|c| c.blocked.is_none())
         .unwrap_or(0);
-    let default = if choices[at].blocked.is_none() {
-        at
-    } else {
-        choices
-            .iter()
-            .position(|c| c.blocked.is_none())
-            .unwrap_or(at)
-    };
     NewChoices {
         title: TITLE.to_owned(),
         lines: vec![
@@ -234,7 +226,6 @@ mod tests {
     #[test]
     fn rows_name_every_kind_with_its_key_and_reason() {
         let q = new_choices(
-            NewKind::Spectrum,
             |k| match k {
                 NewKind::Sweep => Some("Shift+S".to_owned()),
                 NewKind::Alignment => Some("Alt+M".to_owned()),
@@ -261,7 +252,7 @@ mod tests {
                  measurement",
             ]
         );
-        assert_eq!(q.default, 1);
+        assert_eq!(q.default, 0, "the top row, whatever is focused");
         assert_eq!(q.choices[6].blocked.as_deref(), Some("no curves"));
         assert_eq!(q.title, "New measurement");
     }
@@ -269,7 +260,6 @@ mod tests {
     #[test]
     fn alignment_and_the_meter_say_why_they_are_blocked() {
         let q = new_choices(
-            NewKind::Programme,
             |_| None,
             |k| match k {
                 NewKind::Alignment => Some("an alignment needs two transfer curves".to_owned()),
@@ -285,10 +275,9 @@ mod tests {
             q.choices[9].blocked.as_deref(),
             Some("no inputs in the stream to meter")
         );
-        // The meter preselected but blocked: the first row that can be made.
         assert_eq!(q.default, 0);
-        let open = new_choices(NewKind::Programme, |_| None, |_| None);
-        assert_eq!(open.default, 9);
+        let open = new_choices(|_| None, |_| None);
+        assert_eq!(open.default, 0);
         assert_eq!(
             open.hint,
             "↑/↓ choose · Enter opens its settings · Esc cancels"
@@ -298,7 +287,6 @@ mod tests {
     #[test]
     fn the_spatial_average_row_is_dimmed_with_its_reason_and_numbers_its_name() {
         let q = new_choices(
-            NewKind::Transfer,
             |_| None,
             |k| (k == NewKind::SpatialAverage).then(|| SPATIAL_AVERAGE_NEEDS.to_owned()),
         );
@@ -323,13 +311,12 @@ mod tests {
     }
 
     #[test]
-    fn a_blocked_preselection_yields_to_the_first_that_can_be_made() {
+    fn a_blocked_top_row_yields_to_the_first_that_can_be_made() {
         let q = new_choices(
-            NewKind::Math,
             |_| None,
-            |k| (k == NewKind::Math).then(|| "no".to_owned()),
+            |k| (k == NewKind::Transfer).then(|| "no".to_owned()),
         );
-        assert_eq!(q.default, 0);
+        assert_eq!(q.default, 1);
         assert_eq!(empty_list("Ctrl+M"), "none — Ctrl+M: New measurement…");
         assert_eq!(
             last_pane_stays(Some("N"), "Ctrl+M"),

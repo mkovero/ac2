@@ -515,6 +515,48 @@ fn layout_window_and_hold_round_trip() {
     }
 }
 
+/// A folded Inputs list is remembered across restarts; unfolded, the default, writes
+/// nothing.
+#[test]
+fn the_inputs_fold_round_trips() {
+    assert!(!UiPrefs::default().to_toml().contains("inputs_folded"));
+    let p = UiPrefs {
+        inputs_folded: true,
+        ..UiPrefs::default()
+    };
+    let text = p.to_toml();
+    assert!(text.contains("inputs_folded = true"), "{text}");
+    assert_eq!(UiPrefs::from_toml(&text), Ok(p));
+}
+
+/// A window remembered at the smallest size is a window manager's placing, not the
+/// operator's: the file keeps it readable, the app starts at the default size.
+#[test]
+fn a_window_saved_at_the_minimum_starts_at_the_default_size() {
+    let (w, h) = WindowPrefs::MIN;
+    let p = UiPrefs {
+        window: Some(WindowPrefs {
+            width: w,
+            height: h,
+            pos: Some((10, 20)),
+        }),
+        ..UiPrefs::default()
+    };
+    let read = UiPrefs::from_toml(&p.to_toml()).expect("prefs");
+    assert_eq!(read.window, p.window);
+    assert_eq!(WindowPrefs::start_size(read.window), [1280.0, 800.0]);
+    assert_eq!(WindowPrefs::start_size(None), [1280.0, 800.0]);
+    let wide = WindowPrefs {
+        width: w + 1,
+        height: h,
+        pos: None,
+    };
+    assert_eq!(
+        WindowPrefs::start_size(Some(wide)),
+        [(w + 1) as f32, h as f32]
+    );
+}
+
 /// A layout that is not a pane tree — tables of panes by kind, a pane twice in the tree,
 /// an unknown view, a ratio not a number, two entries of one pane — is dropped: the rest
 /// of the file stays and the app starts with one pane.

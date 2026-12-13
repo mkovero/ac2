@@ -9,6 +9,7 @@ use proptest::prelude::*;
 
 mod cal;
 mod capture;
+mod help;
 mod kinds;
 mod levels;
 mod meas_stim;
@@ -207,7 +208,9 @@ fn plan_examples_parse() {
     else {
         panic!("not meas new");
     };
-    assert_eq!(n.kind, MeasKindArg::Tf);
+    let MeasNewCmd::Tf(n) = n else {
+        panic!("not tf: {n:?}");
+    };
     assert_eq!(n.reference, Some(InputChannel::Local(0)));
     assert_eq!(
         n.measurement,
@@ -457,7 +460,7 @@ fn other_commands_parse() {
     ]);
     assert!(matches!(
         c.cmd,
-        Cmd::Meas { cmd: MeasCmd::New(ref n) } if n.fast_lf == Some(Time(Seconds(1.0)))
+        Cmd::Meas { cmd: MeasCmd::New(MeasNewCmd::Tf(ref n)) } if n.fast_lf == Some(Time(Seconds(1.0)))
     ));
     ok(&["delay", "track", "main-l", "on"]);
     ok(&["spl", "watch", "--meas", "foh"]);

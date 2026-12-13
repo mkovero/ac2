@@ -344,6 +344,17 @@ impl AppState {
         self.prefs_dirty = true;
     }
 
+    /// The sidebar's Inputs list is folded to its title line.
+    pub fn inputs_folded(&self) -> bool {
+        self.prefs.inputs_folded
+    }
+
+    /// Folds or unfolds the Inputs list; this app's, remembered in the prefs.
+    pub(super) fn toggle_inputs_fold(&mut self) {
+        self.prefs.inputs_folded = !self.prefs.inputs_folded;
+        self.prefs_dirty = true;
+    }
+
     /// Another rig's row as a drop, from its list as last read: none for a rig the rig
     /// shown is not paired with, whose list is not read.
     pub(super) fn other_row_drop(&self, rig: RigId, key: TreeKey) -> Option<RowDrop> {

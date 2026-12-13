@@ -232,6 +232,22 @@ pub struct WindowPrefs {
 impl WindowPrefs {
     /// Smallest window the app lays out.
     pub const MIN: (u32, u32) = (720, 480);
+    /// Size of a window with nothing remembered.
+    pub const DEFAULT: (u32, u32) = (1280, 800);
+
+    /// Whether this is the smallest window: a window manager places a window there, the
+    /// operator hardly ever does, so it is not a size to remember.
+    pub fn is_min(&self) -> bool {
+        (self.width, self.height) == Self::MIN
+    }
+
+    /// The window's size at start: the one remembered, unless none or the smallest.
+    pub fn start_size(saved: Option<Self>) -> [f32; 2] {
+        let (w, h) = saved
+            .filter(|w| !w.is_min())
+            .map_or(Self::DEFAULT, |w| (w.width, w.height));
+        [w as f32, h as f32]
+    }
 }
 
 /// Bounds of the SPL meter's display hold, ms.
@@ -315,6 +331,8 @@ pub struct UiPrefs {
     pub rigs: Vec<RememberedRig>,
     /// Rigs whose branch of the measurement list is folded: only their heading is listed.
     pub folded_rigs: BTreeSet<RigId>,
+    /// The sidebar's Inputs list is folded: only its title line is listed.
+    pub inputs_folded: bool,
     /// Zero-based stimulus outputs per rig and output device id: two rigs both have a
     /// `jack:system`, wired to different speakers.
     pub outputs: BTreeMap<(RigId, String), Vec<u16>>,
@@ -455,6 +473,7 @@ impl Default for UiPrefs {
         Self {
             rigs: Vec::new(),
             folded_rigs: BTreeSet::new(),
+            inputs_folded: false,
             outputs: BTreeMap::new(),
             stimulus: BTreeMap::new(),
             sessions: BTreeMap::new(),

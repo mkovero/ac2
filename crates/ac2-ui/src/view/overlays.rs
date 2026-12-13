@@ -106,7 +106,10 @@ fn choose(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
     let p = p.as_ref().clone();
     backdrop(ctx);
     let mut msg = None;
-    egui::Area::new(egui::Id::new("ac2-choose"))
+    let mut hover = None;
+    let id = egui::Id::new("ac2-choose");
+    let moved = pointer_moved_over(ctx, egui::LayerId::new(egui::Order::Foreground, id));
+    egui::Area::new(id)
         .order(egui::Order::Foreground)
         .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 90.0))
         .show(ctx, |ui| {
@@ -134,12 +137,17 @@ fn choose(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
                         text = text.strong();
                     }
                     // Full width to click, text read from the left edge like a list.
-                    let r = ui.add(
+                    let r = ui.add(rest_unlit(
                         egui::Button::selectable(i == p.index, text)
                             .min_size(egui::vec2(ui.available_width(), 24.0)),
-                    );
+                        i == p.index,
+                        moved,
+                    ));
                     if r.clicked() {
                         msg = Some(Some(i));
+                    }
+                    if moved && r.hovered() && i != p.index {
+                        hover = Some(i);
                     }
                     if let Some(why) = &c.blocked {
                         ui.label(
@@ -166,6 +174,41 @@ fn choose(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
         });
     if let Some(m) = msg {
         app.dispatch(Msg::Choose(m));
+    } else if let Some(i) = hover {
+        app.dispatch(Msg::ChooseHover(i));
+    }
+}
+
+/// Whether the pointer has moved over the list on layer `layer` since it opened (it was not
+/// drawn the frame before). A list opened under a resting pointer lights no row there: a
+/// second highlight beside the cursor's would read as two choices. Once the pointer moves,
+/// the row under it takes the cursor, and there is one highlight again.
+fn pointer_moved_over(ctx: &egui::Context, layer: egui::LayerId) -> bool {
+    let opened = !ctx.memory(|m| m.areas().visible_last_frame(&layer));
+    let over = ctx.memory(|m| m.area_rect(layer.id)).is_some_and(|r| {
+        ctx.input(|i| {
+            i.pointer.delta() != egui::Vec2::ZERO
+                && i.pointer.hover_pos().is_some_and(|p| r.contains(p))
+        })
+    });
+    let key = layer.id.with("pointer moved");
+    ctx.data_mut(|d| {
+        let moved = d.get_temp_mut_or_default::<bool>(key);
+        if opened {
+            *moved = false;
+        }
+        *moved |= over && !opened;
+        *moved
+    })
+}
+
+/// A list row that paints no hover fill until the pointer has `moved` over the list (the
+/// cursor's own row, `on`, keeps its highlight).
+fn rest_unlit(b: egui::Button<'_>, on: bool, moved: bool) -> egui::Button<'_> {
+    if on || moved {
+        b
+    } else {
+        b.fill(Color32::TRANSPARENT).stroke(egui::Stroke::NONE)
     }
 }
 
@@ -451,7 +494,7 @@ fn form(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
     if let (Some(l), Some(at)) = (&f.list, list_at)
         && let Some(row) = channel_list(ctx, ch, l, at, &meters)
     {
-        msg = Some(FormMsg::ListPick(row));
+        msg = Some(row);
     }
     if let Some(m) = msg {
         app.dispatch(Msg::Form(m));
@@ -460,16 +503,19 @@ fn form(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
 
 /// The open list of a dialog's channel field, hung under the field's value: one line per
 /// channel, inputs with their meters, the cursor's line highlighted and kept in view. The
-/// line clicked, if any.
+/// line clicked, else the line the moved pointer is on, if any.
 fn channel_list(
     ctx: &egui::Context,
     ch: &Chrome,
     l: &crate::forms::ChannelList,
     at: egui::Rect,
     meters: &std::collections::BTreeMap<u16, ac2_scene::meter::MeterReading>,
-) -> Option<usize> {
+) -> Option<FormMsg> {
     let mut clicked = None;
-    egui::Area::new(egui::Id::new("ac2-form-list"))
+    let mut hover = None;
+    let id = egui::Id::new("ac2-form-list");
+    let moved = pointer_moved_over(ctx, egui::LayerId::new(egui::Order::Tooltip, id));
+    egui::Area::new(id)
         .order(egui::Order::Tooltip)
         .fixed_pos(at.left_bottom() + egui::vec2(0.0, 2.0))
         .show(ctx, |ui| {
@@ -493,8 +539,13 @@ fn channel_list(
                             ui.horizontal(|ui| {
                                 let on = i == l.cursor;
                                 let text = RichText::new(r.name.as_str()).color(ch.text);
-                                let b =
-                                    ui.add_sized([170.0, 20.0], egui::Button::selectable(on, text));
+                                let b = ui.add_sized(
+                                    [170.0, 20.0],
+                                    rest_unlit(egui::Button::selectable(on, text), on, moved),
+                                );
+                                if moved && b.hovered() && !on {
+                                    hover = Some(i);
+                                }
                                 // Brought into view when the cursor moves to it, not
                                 // every frame: the wheel can still scroll away from it.
                                 let seen = egui::Id::new("ac2-form-list-cursor");
@@ -518,6 +569,8 @@ fn channel_list(
             });
         });
     clicked
+        .map(FormMsg::ListPick)
+        .or(hover.map(FormMsg::ListHover))
 }
 
 /// The candidate list of an ambiguous delay finding, over the top of the transfer pane. No

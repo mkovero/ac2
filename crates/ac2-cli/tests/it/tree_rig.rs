@@ -74,15 +74,13 @@ async fn owners_from_the_cli() {
     let (code, text) = run(&ep, &["meas", "start", "Genelec 1 m"]).await;
     assert_ne!(code, 0);
     assert!(text.contains("sweep.run plays it"), "{text}");
-    let (code, text) = run(
-        &ep,
-        &[
-            "meas", "new", "spl", "--input", "1", "--level", "-50dbfs", "--name", "x",
-        ],
-    )
-    .await;
-    assert_ne!(code, 0);
-    assert!(text.contains("--level applies to a sweep"), "{text}");
+    // A level is a sweep's: an SPL meter has no `--level` to give.
+    use clap::Parser as _;
+    let e = ac2_cli::Cli::try_parse_from([
+        "ac2", "meas", "new", "spl", "--input", "1", "--level", "-50dbfs", "--name", "x",
+    ])
+    .expect_err("refused");
+    assert_eq!(e.kind(), clap::error::ErrorKind::UnknownArgument, "{e}");
 
     // An import lands in the imported group; `trace move` files it under a measurement.
     let dir = tempfile::tempdir().unwrap();

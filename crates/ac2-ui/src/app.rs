@@ -415,7 +415,8 @@ impl App {
     }
 
     /// The rigs held when the app last ran, connected again: the one started with keeps
-    /// its remembered id and name; with none started, the first takes the first rig's place.
+    /// its remembered id and name; with none started, this computer's rig (else the first)
+    /// takes the shown rig's place.
     fn reconnect(
         &mut self,
         ctx: &egui::Context,
@@ -424,6 +425,17 @@ impl App {
         started_addr: Option<&crate::prefs::RigAddr>,
     ) {
         let mut first_free = !started;
+        let mut rigs = rigs;
+        // The app is opened at the computer it runs on: this computer's rig is the one shown
+        // first, wherever it stands among the remembered ones.
+        if first_free
+            && let Some(i) = rigs
+                .iter()
+                .position(|r| r.addr == crate::prefs::RigAddr::Local)
+        {
+            let here = rigs.remove(i);
+            rigs.insert(0, here);
+        }
         for r in rigs {
             // One address is one daemon: a remembered rig at the address started with is
             // that rig, whatever else was remembered with it (its advert's host name, a
@@ -548,11 +560,14 @@ impl App {
             let (w, h) = (r.width().round(), r.height().round());
             let min = crate::prefs::WindowPrefs::MIN;
             if w >= min.0 as f32 && h >= min.1 as f32 {
-                self.window = Some(crate::prefs::WindowPrefs {
+                let seen = crate::prefs::WindowPrefs {
                     width: w as u32,
                     height: h as u32,
                     pos: outer.map(|o| (o.min.x.round() as i32, o.min.y.round() as i32)),
-                });
+                };
+                if !seen.is_min() {
+                    self.window = Some(seen);
+                }
             }
         }
     }

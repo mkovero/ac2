@@ -756,11 +756,12 @@ impl Analysis for Transfer {
                 self.finder
                     .track(enabled, held(self.delay_samples, self.nudged_samples));
             }
-            JobCmd::Reset => {
+            // Averages over blocks of two stimuli describe neither, so a new stimulus
+            // starts them over as a reset does, and their fill counts from it.
+            JobCmd::Reset | JobCmd::Stimulus => {
                 self.mtw.reset_averages();
                 self.renewal.start_over();
             }
-            JobCmd::Stimulus => self.renewal.start_over(),
             JobCmd::Cal(cal) => self.set_correction(cal.correction.as_deref()),
             JobCmd::Clocks(gate) => self.set_gate(gate),
             JobCmd::Smoothing {

@@ -17,6 +17,16 @@ fn config(args: &[&str]) -> Result<MeasConfig, CliError> {
     meas_config(&n, None)
 }
 
+/// A flag of another kind is clap's refusal, with the kind's own usage line.
+fn foreign(e: &CliError, flag: &str, kind: &str) {
+    let e = e.to_string();
+    assert!(
+        e.contains(&format!("unexpected argument '--{flag}'")),
+        "{e}"
+    );
+    assert!(e.contains(&format!("ac2 meas new {kind}")), "{e}");
+}
+
 #[test]
 fn a_sweep_takes_lf_harmonics_by_name() {
     use ac2_proto::model::LfHarmonics;
@@ -53,10 +63,7 @@ fn a_sweep_takes_lf_harmonics_by_name() {
         "fine",
     ])
     .expect_err("refused");
-    assert!(
-        e.to_string().contains("--lf-harmonics applies to a sweep"),
-        "{e}"
-    );
+    foreign(&e, "lf-harmonics", "tf");
 }
 
 #[test]
@@ -114,7 +121,7 @@ fn spectrum_and_rta_take_an_average_and_meas_set_changes_it() {
         "exp:1s",
     ])
     .expect_err("refused");
-    assert!(e.to_string().contains("tf averages over --blocks"), "{e}");
+    foreign(&e, "average", "tf");
 
     let avg = |a| MeasSet {
         average: Some(a),
@@ -268,11 +275,7 @@ fn tf_and_sweep_take_a_resolution_and_meas_set_changes_it() {
     ));
     let e = config(&["rta", "--name", "r", "--input", "1", "--resolution", "1/48"])
         .expect_err("refused");
-    assert!(
-        e.to_string()
-            .contains("--resolution applies to tf, sweep and spectrum"),
-        "{e}"
-    );
+    foreign(&e, "resolution", "rta");
     let e = tf(&["--resolution", "multi"]).expect_err("refused");
     assert!(e.to_string().contains("a spectrum's"), "{e}");
     // The bins are a tf's: a sweep, a spectrum and `meas set` on a sweep refuse them.
@@ -427,10 +430,10 @@ fn spectrum_level_defaults_by_resolution_and_meas_set_changes_it() {
         SpecLevel::Tone
     );
     let e = level(&["--level", "-20dbfs"]).expect_err("refused");
-    assert!(e.to_string().contains("tone|density"), "{e}");
+    assert!(e.to_string().contains("ac2 meas new spectrum"), "{e}");
     let e =
         config(&["rta", "--name", "r", "--input", "1", "--level", "density"]).expect_err("refused");
-    assert!(e.to_string().contains("applies to a spectrum"), "{e}");
+    foreign(&e, "level", "rta");
 
     let fixed = config(&["spectrum", "--name", "s", "--input", "1"]).expect("spectrum");
     let level_of = |m: &MeasConfig| match &m.kind {
@@ -526,10 +529,7 @@ fn smoothing_flags() {
         other => panic!("{other:?}"),
     }
     let e = config(&["rta", "--input", "2", "--name", "r", "--smooth", "3"]);
-    assert!(
-        matches!(&e, Err(CliError::Usage(m)) if m.contains("already are fractional-octave")),
-        "{e:?}"
-    );
+    foreign(&e.expect_err("refused"), "smooth", "rta");
     assert!(config(&["spl", "--input", "2", "--name", "s", "--smooth", "3"]).is_err());
     assert!(
         config(&[
@@ -544,4 +544,36 @@ fn smoothing_flags() {
         ])
         .is_err()
     );
+}
+
+/// `meas new <kind> --help` as clap renders it.
+fn help(args: &[&str]) -> String {
+    let e = Cli::try_parse_from(["ac2", "meas", "new"].iter().chain(args)).expect_err("help");
+    assert_eq!(e.kind(), clap::error::ErrorKind::DisplayHelp, "{e}");
+    e.to_string()
+}
+
+#[test]
+fn meas_new_help_lists_only_the_kinds_own_flags() {
+    let tf = help(&["tf", "--help"]);
+    assert!(tf.contains("--blocks"), "{tf}");
+    assert!(!tf.contains("--bursts"), "{tf}");
+    let dynamics = help(&["dynamics", "--help"]);
+    assert!(dynamics.contains("--bursts"), "{dynamics}");
+    assert!(!dynamics.contains("--blocks"), "{dynamics}");
+    // The kinds listed one line each, in the chooser's words.
+    let kinds = help(&["--help"]);
+    use ac2_scene::new_meas::NewKind;
+    for k in [
+        NewKind::Transfer,
+        NewKind::Spectrum,
+        NewKind::Rta,
+        NewKind::Spl,
+        NewKind::Sweep,
+        NewKind::Dynamics,
+    ] {
+        assert!(kinds.contains(k.what()), "{kinds}");
+    }
+    let e = config(&["dynamics", "--name", "d", "--blocks", "4"]).expect_err("refused");
+    foreign(&e, "blocks", "dynamics");
 }

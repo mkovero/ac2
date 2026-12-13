@@ -225,6 +225,35 @@ fn a_remote_first_rig_starts_this_computers_ac2d_once() {
     drop(h);
 }
 
+/// Another computer's rig remembered first, this computer's second: the app opens on this
+/// computer's rig, the other held beside it.
+#[test]
+fn this_computers_rig_is_shown_first_though_remembered_second() {
+    let s = Setup::new(Stub::Serves);
+    let mut p = prefs();
+    let elsewhere = remote(ELSEWHERE).config.endpoints;
+    p.rigs = vec![
+        RememberedRig {
+            id: ac2_proto::units::RigId(0x51),
+            name: "the other rig".into(),
+            addr: RigAddr::Endpoints {
+                ctrl: elsewhere.ctrl,
+                data: elsewhere.data,
+            },
+        },
+        remembered_here().rigs.remove(0),
+    ];
+    let h = harness(s.options(Named::None, None, p));
+    let app = h.state();
+    assert_eq!(app.state.rigs().count(), 2);
+    assert_eq!(app.state.rig.addr, Some(RigAddr::Local));
+    assert_eq!(app.state.rig.name, "ac2 on this computer");
+    assert_eq!(
+        app.watched_daemons(),
+        [(Kind::Local, Some(app.state.rig.slot))]
+    );
+}
+
 #[test]
 fn start_ac2d_off_starts_none() {
     let s = Setup::new(Stub::Serves);

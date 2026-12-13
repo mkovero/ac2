@@ -283,29 +283,18 @@ impl AppState {
         out
     }
 
-    /// The names of the open stream's outputs: the device's channel name, else `Output N`.
+    /// The names of the open stream's outputs, as the stimulus bar names them: the rig's
+    /// label, else `out N`. One output reads the same in the bar and every dialog.
     pub fn stream_output_names(&self) -> Vec<(u16, String)> {
         let Some(o) = self.open_stream() else {
             return Vec::new();
         };
-        let device_names = self
-            .rig
-            .devices
-            .iter()
-            .flatten()
-            .filter(|b| b.kind == o.backend)
-            .flat_map(|b| &b.devices)
-            .find(|d| d.id == o.output_device)
-            .and_then(|d| d.output.as_ref())
-            .and_then(|i| i.channel_names.clone());
+        let labels = self
+            .daemon()
+            .map(|s| s.outputs.as_slice())
+            .unwrap_or_default();
         (0..o.config.output_channels)
-            .map(|c| {
-                let name = device_names
-                    .as_ref()
-                    .and_then(|n| n.get(usize::from(c)).cloned())
-                    .unwrap_or_else(|| format!("Output {}", c + 1));
-                (c, name)
-            })
+            .map(|c| (c, ac2_scene::rig::stimulus_outputs(&[c], labels)))
             .collect()
     }
 
@@ -318,20 +307,42 @@ impl AppState {
             .collect()
     }
 
-    /// The open stream's inputs by name alone (mic, device channel name or `Input N`).
+    /// The open stream's inputs by name alone: a named pair's side (`Ref L`), else the mic,
+    /// else `spare input N` for a spare port, else the device channel name or `Input N`.
     pub fn stream_input_labels(&self) -> Vec<(u16, String)> {
         let Some(o) = self.open_stream() else {
             return Vec::new();
         };
         let device_names = self.input_channel_names();
-        o.config
-            .input_channels
+        let captured = &o.config.input_channels;
+        let pairs = self
+            .daemon()
+            .map(|s| s.pairs.as_slice())
+            .unwrap_or_default();
+        // A pair the Inputs list draws as one row: both sides captured.
+        let side_of_pair = |c: u16| {
+            pairs.iter().find_map(|p| {
+                let name = p.name.as_deref()?;
+                if !(captured.contains(&p.left) && captured.contains(&p.right)) {
+                    return None;
+                }
+                (p.left == c || p.right == c)
+                    .then(|| ac2_scene::meter::pair_side_name(name, p.right == c))
+            })
+        };
+        captured
             .iter()
             .map(|&c| {
                 if let Some(n) = self.remote_input_name(c) {
                     return (c, n);
                 }
+                if let Some(n) = side_of_pair(c) {
+                    return (c, n);
+                }
                 let mic = self.input_setup(c).mic().map(str::to_owned);
+                if mic.is_none() && o.spare_ports.iter().any(|s| s.input == c) {
+                    return (c, ac2_scene::meter::spare_input_name(c));
+                }
                 let dev = device_names
                     .as_ref()
                     .and_then(|n| n.get(usize::from(c)).cloned());

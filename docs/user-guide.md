@@ -69,8 +69,8 @@ kind's settings (created, started and selected on **Enter**, on a screen of its 
 cannot make now says why. *Spatial average* opens the math dialog filled in for
 [the average](#the-average-spatial-average) of every transfer measurement. Its last row, *Programme meter*, makes no measurement: **Enter** opens its form
 (the pair or inputs to meter, and the rig's programme-meter settings), whose **Enter** opens a
-[Programme pane](#programme-pane) beside the focused one; **Ctrl+M** on a Programme pane
-starts on that row. The palette (**Ctrl+K**) also has
+[Programme pane](#programme-pane) beside the focused one. The list opens on its top row
+that can be made now, whatever pane is focused. The palette (**Ctrl+K**) also has
 *New transfer…*, *New spectrum…*, *New RTA…*, *New SPL meter…* directly, and
 *Close audio I/O*; **Delete** (or **Backspace**) deletes the
 selected measurement after asking. Until there is a session or a measurement, the transfer
@@ -184,7 +184,8 @@ measurement's saved layout keeps only its own rig's panes (a pane of its own tha
 draws another rig's curve is kept whole), so a session saved on one rig opens the same on
 any rig.
 
-The rigs held are remembered and connected again at the next start, and so is each pane
+The rigs held are remembered and connected again at the next start (this computer's rig,
+when one is held, is the one shown), and so is each pane
 set on another rig: it is kept by the rig's id, not its address, so the rig reached on
 another address (a new IP, network mode turned on) takes its panes back. Until it is
 connected the pane reads *pupu not connected*. A closed rig connected again shows its panes'
@@ -1074,6 +1075,10 @@ per side marked **L** and **R**: *Main L + Main R · line · pair (in 3, 4)*, *S
 digital · pair (in 5, 6)*. A **REF** / **MEAS** mark shows what the running sweep, else the
 selected measurement, uses.
 
+The arrow before **Inputs** folds the list to its title line, which counts the inputs it
+hides (*Inputs (10)*); a second click, or the palette's *Fold/unfold inputs*, unfolds it.
+The fold is this app's, kept in `ui.toml` across restarts.
+
 Under the bars, a line per side (marked **L** / **R** on a pair) with its max since the
 reset, then, under Type I, Type II or VU, a line per side with this frame's true peak:
 
@@ -1374,6 +1379,9 @@ while armed **▶ Fire: Enter** (amber, as
 armed is; a click plays what is armed: the mouse's fire is here, far from the badge, so a
 double click on the badge never arms and plays, and a gap keeps it apart from Stop) and
 **■ Stop stimulus: Shift+Esc** (red; a click stops) while anything is armed or playing.
+
+A level is in dBFS where 0 dBFS is a full-scale sine, so a sine at −20 dBFS peaks 20 dB below
+full scale; noise has the RMS of that sine.
 
 | State | Badge | Edge along the bar's top |
 |---|---|---|
@@ -1732,7 +1740,9 @@ maximised / full screen / panes only), each pane's measurement by name, its view
 step, the level axis ranges set on it by hand (`[layout.panes.levels]`), its display settings
 (`[layout.panes.display]`, [below](#display-settings-are-each-panes)), and the window's size
 and position (the frequency axis is kept with the measurement's panes in the session, [Zoom,
-pan and the level axis](#zoom-pan-and-the-level-axis)). The next start restores them without arming anything. A measurement
+pan and the level axis](#zoom-pan-and-the-level-axis)). The next start restores them without arming anything; a
+window left at the smallest size (720 × 480, where a window manager may place it) opens at
+1280 × 800 instead. A measurement
 that is gone leaves its pane on its usual choice; one the daemon loses while the app runs
 (restart, reopened or salvaged session) comes back to its pane and selection as soon as one
 of that name exists again. A layout from an older version is dropped (one pane); a window
@@ -3672,9 +3682,14 @@ dialog:
 **Space** on an input or output field (or a click on it) opens its **list**: everything the
 field can name, one line each, inputs with their live meters. With eight or more to choose
 from, the (up to five) the session's measurements *used last* come first, then *all* in
-channel order. **↑/↓** move, **Enter** or **Space** picks, **Esc** closes the list and
-leaves the dialog open. Every dialog that picks an input has it: transfer, spectrum, RTA,
-SPL, sweep, dynamics, the Programme meter's input rows.
+channel order. The cursor starts on the first line; the field's value is the one the field
+shows. **↑/↓** move, **Enter** or **Space** picks, **Esc** closes the list and
+leaves the dialog open. A list or chooser opened under a resting pointer lights no line
+there; once the pointer moves over a line, the cursor goes to it. Every dialog that picks an input has it: transfer, spectrum, RTA,
+SPL, sweep, dynamics, the Programme meter's input rows. An input reads as the Inputs list
+names it: a side of a named pair by the pair and its side (*11 · Ref L*), a spare input with
+no mic named as spare (*11 · spare input 11*). An output reads as the stimulus bar names it:
+its label, else *out 6*.
 
 1. **Enter** makes the measurement and **plays nothing**. It opens on a screen of its own,
    one sweep pane with the focus; the panes before stay with the measurement they belong
@@ -3864,6 +3879,9 @@ ac2 trace export "Run 1" --csv vca.csv
   `attack 2dB`, `settle 0.5`, `overshoot`, `release τ`, `recov 2dB`, `recov 0.5`, `THD atk`,
   `THD set`, `thump end`, `drift`. A time reads `≤1 period`, `can't tell` or `no GR` where
   there is nothing to time; a level under its floor reads `≤ floor`.
+- Above the table each measured input's line gives its envelope delay at the carrier. The
+  envelope delay at the carrier is not the arrival a sweep or the delay finder gives: a
+  filter in the path delays 1 kHz's envelope differently from the impulse's peak.
 - `--rests-from` replays a stored run's rests instead of adapting them, so a before / after
   pair plays an identical programme and its rows compare one to one.
 - The CSV export holds the whole step table (every harmonic window and thump) and each
@@ -5566,6 +5584,7 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | Edit measurement… | `meas_edit` |
 | Previous colour | `meas_colour_prev` |
 | Fold/unfold measurement | `toggle_group` |
+| Fold/unfold inputs | `fold_inputs` |
 | Input setup… | `input_setup` |
 | Calibrations… | `calibrations` |
 | Set input mics… | `input_mics` |

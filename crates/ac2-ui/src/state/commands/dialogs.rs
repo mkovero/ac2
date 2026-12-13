@@ -31,6 +31,14 @@ impl AppState {
                     f.list_pick(Some(row));
                 }
             }
+            FormMsg::ListHover(row) => {
+                if let Overlay::Form(f) = &mut self.overlay
+                    && let Some(l) = &mut f.list
+                    && row < l.rows.len()
+                {
+                    l.cursor = row;
+                }
+            }
             FormMsg::Cycle(i, d) => {
                 if let Overlay::Form(f) = &mut self.overlay {
                     f.focus_field(i);

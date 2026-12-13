@@ -4,7 +4,7 @@ use ac2_proto::model::*;
 
 use crate::CliError;
 use crate::args::*;
-use ac2_scene::unit_text::{InputChannel, SampleCount};
+use ac2_scene::unit_text::{InputChannel, InputChannels, SampleCount};
 
 pub(super) fn weighting(w: WeightArg) -> Weighting {
     match w {
@@ -95,114 +95,25 @@ pub(crate) fn window(w: WindowArg) -> Window {
 
 /// Builds the measurement configuration of `meas new`, checking the kind's required inputs.
 /// `st`: the daemon's state when an input named is another rig's ([`super::inputs::state_if`]).
-pub fn meas_config(n: &MeasNew, st: Option<&State>) -> Result<MeasConfig, CliError> {
-    let need = |c: &Option<InputChannel>, flag: &str| match c {
+pub fn meas_config(n: &MeasNewCmd, st: Option<&State>) -> Result<MeasConfig, CliError> {
+    let usage = |m: &str| CliError::Usage(m.into());
+    let need = |c: &Option<InputChannel>, kind: &str, flag: &str| match c {
         Some(c) => super::inputs::resolve(c, st),
-        None => Err(CliError::Usage(format!("{:?} needs --{flag}", n.kind))),
+        None => Err(CliError::Usage(format!("{kind} needs --{flag}"))),
     };
-    let refuse = |c: &Option<InputChannel>, flag: &str| match c {
-        Some(_) => Err(CliError::Usage(format!(
-            "--{flag} does not apply to {:?}",
-            n.kind
-        ))),
-        None => Ok(()),
-    };
-    let meas_inputs = || match &n.measurement {
+    let meas_inputs = |c: &Option<InputChannels>, kind: &str| match c {
         Some(c) => super::inputs::resolve_list(c, st),
-        None => Err(CliError::Usage(format!("{:?} needs --meas", n.kind))),
+        None => Err(CliError::Usage(format!("{kind} needs --meas"))),
     };
-    let sweep_only = [
-        ("out", n.outputs.is_some()),
-        (
-            "level",
-            matches!(n.level, Some(ac2_scene::unit_text::MeasLevel::Stimulus(_))),
-        ),
-        ("duration", n.duration.is_some()),
-        ("repeats", n.repeats.is_some()),
-        ("gate", n.gate.is_some()),
-        ("tail", n.tail.is_some()),
-        ("lf-harmonics", n.lf_harmonics.is_some()),
-    ];
-    let dynamics_only = [
-        ("carrier", n.carrier.is_some()),
-        ("onset", n.onset.is_some()),
-        ("pilot", n.pilot.is_some()),
-        ("bursts", n.bursts.is_some()),
-        ("durations", n.durations.is_some()),
-        ("rest-max", n.rest_max.is_some()),
-    ];
-    if n.kind != MeasKindArg::Dynamics
-        && let Some((flag, _)) = dynamics_only.iter().find(|(_, given)| *given)
-    {
-        return Err(CliError::Usage(format!(
-            "--{flag} applies to a dynamics measurement, not {:?}",
-            n.kind
-        )));
-    }
-    if n.kind != MeasKindArg::Sweep
-        && let Some((flag, _)) = sweep_only
-            .iter()
-            .find(|(f, given)| *given && !(n.kind == MeasKindArg::Dynamics && *f == "out"))
-    {
-        let hint = if *flag == "level" && n.kind == MeasKindArg::Spectrum {
-            " (a spectrum takes --level tone|density)"
-        } else {
-            ""
-        };
-        return Err(CliError::Usage(format!(
-            "--{flag} applies to a sweep, not {:?}{hint}",
-            n.kind
-        )));
-    }
-    if n.kind != MeasKindArg::Spectrum
-        && let Some(ac2_scene::unit_text::MeasLevel::Spectrum(l)) = n.level
-    {
-        return Err(CliError::Usage(format!(
-            "--level {} applies to a spectrum, not {:?}",
-            ac2_scene::format::spec_level(l),
-            n.kind
-        )));
-    }
-    if n.resolution.is_some()
-        && !matches!(
-            n.kind,
-            MeasKindArg::Tf | MeasKindArg::Sweep | MeasKindArg::Spectrum
-        )
-    {
-        return Err(CliError::Usage(format!(
-            "--resolution applies to tf, sweep and spectrum, not {:?}",
-            n.kind
-        )));
-    }
-    if n.average.is_some() && !matches!(n.kind, MeasKindArg::Spectrum | MeasKindArg::Rta) {
-        return Err(CliError::Usage(format!(
-            "--average applies to spectrum and rta, not {:?}{}",
-            n.kind,
-            if n.kind == MeasKindArg::Tf {
-                " (tf averages over --blocks)"
-            } else {
-                ""
-            }
-        )));
-    }
-    let kind = match n.kind {
-        MeasKindArg::Dynamics => {
-            refuse(&n.input, "input")?;
-            if n.smooth.is_some() || n.start {
-                return Err(CliError::Usage(
-                    "a dynamics measurement has no smoothing and no job to start: `ac2 \
-                     dynamics run` plays it"
-                        .into(),
-                ));
-            }
-            let usage = |m: &str| CliError::Usage(m.into());
+    let (kind, peak, stim) = match n {
+        MeasNewCmd::Dynamics(n) => {
             let carrier = n
                 .carrier
                 .map(|c| c.0)
                 .ok_or_else(|| usage("dynamics needs --carrier, e.g. 1khz"))?;
             let config = DynamicsConfig {
-                reference_input: need(&n.reference, "ref")?,
-                measurement_inputs: meas_inputs()?,
+                reference_input: need(&n.reference, "dynamics", "ref")?,
+                measurement_inputs: meas_inputs(&n.measurement, "dynamics")?,
                 outputs: n
                     .outputs
                     .as_ref()
@@ -233,197 +144,139 @@ pub fn meas_config(n: &MeasNew, st: Option<&State>) -> Result<MeasConfig, CliErr
                 ),
             };
             config.check_inputs().map_err(CliError::Usage)?;
-            MeasKind::Dynamics { config }
+            (MeasKind::Dynamics { config }, None, None)
         }
-        MeasKindArg::Sweep => {
-            refuse(&n.input, "input")?;
-            if n.smooth.is_some() || n.start {
-                return Err(CliError::Usage(
-                    "a sweep measurement has no smoothing and no job to start: `ac2 sweep run` \
-                     plays it"
-                        .into(),
-                ));
-            }
-            MeasKind::Sweep {
-                config: super::ir::sweep_config(&super::ir::SweepFlags {
-                    reference: need(&n.reference, "ref")?,
-                    mics: meas_inputs()?,
-                    outputs: n
-                        .outputs
-                        .as_ref()
-                        .map(|o| o.0.clone())
-                        .ok_or_else(|| CliError::Usage("sweep needs --out".into()))?,
-                    level: match n.level {
-                        Some(ac2_scene::unit_text::MeasLevel::Stimulus(l)) => l,
-                        Some(ac2_scene::unit_text::MeasLevel::Spectrum(_)) => {
-                            return Err(CliError::Usage(
-                                "a sweep's --level is its RMS level, e.g. -50dbfs; tone and \
-                                 density are a spectrum's"
-                                    .into(),
-                            ));
-                        }
-                        None => {
-                            return Err(CliError::Usage(
-                                "sweep needs --level: a sweep has no default level".into(),
-                            ));
-                        }
-                    },
-                    from: n.from.0,
-                    to: n.to.0,
-                    duration: n.duration.map_or(
-                        ac2_proto::units::Seconds(ac2_proto::model::EssSpec::DEFAULT_DURATION_S),
-                        |d| d.0,
-                    ),
-                    repeats: n.repeats.unwrap_or(1),
-                    gate: n.gate.map(|g| g.0),
-                    tail: n.tail.map(|t| t.0),
-                    lf_harmonics: n.lf_harmonics.unwrap_or_default().into(),
-                    resolution: n
-                        .resolution
-                        .map(ResolutionArg::columns)
-                        .transpose()
-                        .map_err(CliError::Usage)?
-                        .unwrap_or_default(),
-                })?,
-            }
+        MeasNewCmd::Sweep(n) => {
+            let config = super::ir::sweep_config(&super::ir::SweepFlags {
+                reference: need(&n.reference, "sweep", "ref")?,
+                mics: meas_inputs(&n.measurement, "sweep")?,
+                outputs: n
+                    .outputs
+                    .as_ref()
+                    .map(|o| o.0.clone())
+                    .ok_or_else(|| usage("sweep needs --out"))?,
+                level: n
+                    .level
+                    .map(|l| l.0)
+                    .ok_or_else(|| usage("sweep needs --level: a sweep has no default level"))?,
+                from: n.from.0,
+                to: n.to.0,
+                duration: n.duration.map_or(
+                    ac2_proto::units::Seconds(ac2_proto::model::EssSpec::DEFAULT_DURATION_S),
+                    |d| d.0,
+                ),
+                repeats: n.repeats.unwrap_or(1),
+                gate: n.gate.map(|g| g.0),
+                tail: n.tail.map(|t| t.0),
+                lf_harmonics: n.lf_harmonics.unwrap_or_default().into(),
+                resolution: n
+                    .resolution
+                    .map(ResolutionArg::columns)
+                    .transpose()
+                    .map_err(CliError::Usage)?
+                    .unwrap_or_default(),
+            })?;
+            (MeasKind::Sweep { config }, None, None)
         }
-        MeasKindArg::Tf => {
-            refuse(&n.input, "input")?;
+        MeasNewCmd::Tf(n) => {
             if n.blocks == 0 {
-                return Err(CliError::Usage("--blocks must be at least 1".into()));
+                return Err(usage("--blocks must be at least 1"));
             }
-            MeasKind::Transfer {
-                config: TransferConfig {
-                    reference_input: need(&n.reference, "ref")?,
-                    measurement_input: match meas_inputs()?.as_slice() {
-                        [one] => *one,
-                        _ => {
-                            return Err(CliError::Usage(
-                                "a tf measurement reads one --meas input".into(),
-                            ));
-                        }
-                    },
-                    averaging: TfAveraging::Fifo { blocks: n.blocks },
-                    resolution: n
-                        .resolution
-                        .map(ResolutionArg::transfer)
-                        .transpose()
-                        .map_err(CliError::Usage)?
-                        .unwrap_or_default(),
-                    smoothing: n
-                        .smooth
-                        .map(|f| {
-                            smoothing(f).map(|fraction| Smoothing {
-                                fraction,
-                                mode: if n.smooth_magnitude_only {
-                                    SmoothingMode::Magnitude
-                                } else {
-                                    SmoothingMode::MagnitudePhase
-                                },
-                            })
-                        })
-                        .transpose()?,
-                    depth: match n.fast_lf {
-                        None => DepthPolicy::EqualConfidence,
-                        Some(t) if t.0.0 > 0.0 => DepthPolicy::FastLf { max_settle_s: t.0 },
-                        Some(_) => {
-                            return Err(CliError::Usage("--fast-lf must be longer than 0".into()));
-                        }
-                    },
-                    lf_window: if n.long_lf {
-                        LfWindow::Long
-                    } else {
-                        LfWindow::Standard
-                    },
-                    peak: PeakMode::Off,
+            let config = TransferConfig {
+                reference_input: need(&n.reference, "tf", "ref")?,
+                measurement_input: match meas_inputs(&n.measurement, "tf")?.as_slice() {
+                    [one] => *one,
+                    _ => return Err(usage("a tf measurement reads one --meas input")),
                 },
-            }
-        }
-        k => {
-            refuse(&n.reference, "ref")?;
-            if n.measurement.is_some() {
-                return Err(CliError::Usage(format!(
-                    "--meas does not apply to {:?}",
-                    n.kind
-                )));
-            }
-            let input = need(&n.input, "input")?;
-            if n.smooth_magnitude_only {
-                return Err(CliError::Usage(format!(
-                    "--smooth-magnitude-only applies to tf, not {:?}",
-                    n.kind
-                )));
-            }
-            if n.smooth.is_some() && k != MeasKindArg::Spectrum {
-                return Err(CliError::Usage(format!(
-                    "--smooth applies to tf and spectrum, not {:?}{}",
-                    n.kind,
-                    if k == MeasKindArg::Rta {
-                        " (RTA bands already are fractional-octave)"
-                    } else {
-                        ""
-                    }
-                )));
-            }
-            match k {
-                MeasKindArg::Spectrum => {
-                    let resolution = spec_resolution(n.resolution, Some(n.fft))?;
-                    MeasKind::Spectrum {
-                        config: SpectrumConfig {
-                            resolution,
-                            window: window(n.window),
-                            smoothing: n.smooth.map(smoothing).transpose()?,
-                            averaging: n.average.map_or(SpecAveraging::Off, |a| a.0),
-                            level: match n.level {
-                                Some(ac2_scene::unit_text::MeasLevel::Spectrum(l)) => l,
-                                _ => SpecLevel::default_for(resolution),
+                averaging: TfAveraging::Fifo { blocks: n.blocks },
+                resolution: n
+                    .resolution
+                    .map(ResolutionArg::transfer)
+                    .transpose()
+                    .map_err(CliError::Usage)?
+                    .unwrap_or_default(),
+                smoothing: n
+                    .smooth
+                    .map(|f| {
+                        smoothing(f).map(|fraction| Smoothing {
+                            fraction,
+                            mode: if n.smooth_magnitude_only {
+                                SmoothingMode::Magnitude
+                            } else {
+                                SmoothingMode::MagnitudePhase
                             },
-                            ..SpectrumConfig::on_input(input)
-                        },
-                    }
-                }
-                MeasKindArg::Rta => {
-                    if n.from.0.0 >= n.to.0.0 {
-                        return Err(CliError::Usage("--from must be below --to".into()));
-                    }
-                    MeasKind::Rta {
-                        config: RtaConfig {
-                            f_lo: n.from.0,
-                            f_hi: n.to.0,
-                            weighting: weighting(n.weight.unwrap_or(WeightArg::Z)),
-                            averaging: n.average.map_or(SpecAveraging::Off, |a| a.0),
-                            ..RtaConfig::on_input(input, band_fraction(n.fraction)?)
-                        },
-                    }
-                }
-                _ => MeasKind::Spl {
-                    config: SplConfig::on_input(
-                        input,
-                        weighting(n.weight.unwrap_or(WeightArg::A)),
-                        time_weighting(n.time),
-                    ),
+                        })
+                    })
+                    .transpose()?,
+                depth: match n.fast_lf {
+                    None => DepthPolicy::EqualConfidence,
+                    Some(t) if t.0.0 > 0.0 => DepthPolicy::FastLf { max_settle_s: t.0 },
+                    Some(_) => return Err(usage("--fast-lf must be longer than 0")),
                 },
+                lf_window: if n.long_lf {
+                    LfWindow::Long
+                } else {
+                    LfWindow::Standard
+                },
+                peak: PeakMode::Off,
+            };
+            (MeasKind::Transfer { config }, n.peak, Some(&n.live))
+        }
+        MeasNewCmd::Spectrum(n) => {
+            let input = need(&n.input, "spectrum", "input")?;
+            let resolution = spec_resolution(n.resolution, Some(n.fft))?;
+            let config = SpectrumConfig {
+                resolution,
+                window: window(n.window),
+                smoothing: n.smooth.map(smoothing).transpose()?,
+                averaging: n.average.map_or(SpecAveraging::Off, |a| a.0),
+                level: n
+                    .level
+                    .map_or_else(|| SpecLevel::default_for(resolution), spec_level),
+                ..SpectrumConfig::on_input(input)
+            };
+            (MeasKind::Spectrum { config }, n.peak, Some(&n.live))
+        }
+        MeasNewCmd::Rta(n) => {
+            let input = need(&n.input, "rta", "input")?;
+            if n.from.0.0 >= n.to.0.0 {
+                return Err(usage("--from must be below --to"));
             }
+            let config = RtaConfig {
+                f_lo: n.from.0,
+                f_hi: n.to.0,
+                weighting: weighting(n.weight.unwrap_or(WeightArg::Z)),
+                averaging: n.average.map_or(SpecAveraging::Off, |a| a.0),
+                ..RtaConfig::on_input(input, band_fraction(n.fraction)?)
+            };
+            (MeasKind::Rta { config }, n.peak, Some(&n.live))
+        }
+        MeasNewCmd::Spl(n) => {
+            let config = SplConfig::on_input(
+                need(&n.input, "spl", "input")?,
+                weighting(n.weight.unwrap_or(WeightArg::A)),
+                time_weighting(n.time),
+            );
+            (MeasKind::Spl { config }, None, Some(&n.live))
         }
     };
     let mut kind = kind;
-    if let Some(p) = n.peak {
-        let Some(mode) = kind.peak_mut() else {
-            return Err(CliError::Usage(format!(
-                "--peak applies to tf, spectrum and rta, not {:?}",
-                n.kind
-            )));
-        };
+    if let Some(p) = peak
+        && let Some(mode) = kind.peak_mut()
+    {
         *mode = p.into();
     }
-    if n.name.trim().is_empty() {
-        return Err(CliError::Usage("--name must not be empty".into()));
+    if n.name().trim().is_empty() {
+        return Err(usage("--name must not be empty"));
     }
-    let stimulus = super::meas_stim::stimulus(&n.stim)?;
+    let stimulus = match stim {
+        Some(live) => super::meas_stim::stimulus(&live.stim)?,
+        None => None,
+    };
     super::meas_stim::fits(&kind, stimulus.as_ref())?;
     Ok(MeasConfig {
         scope: ac2_proto::model::MeasScope::Session,
-        name: n.name.clone(),
+        name: n.name().to_owned(),
         kind,
         stimulus,
     })

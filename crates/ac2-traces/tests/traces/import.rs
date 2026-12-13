@@ -164,6 +164,12 @@ fn ac2_csv_round_trips_bit_for_bit() {
     let csv = export_csv(&t);
     assert!(csv.starts_with("# ac2 trace export v7\n# name: Main L, pre EQ\n"));
     assert!(csv.contains("# delay_ms: 12\n"));
+    t.meta.created_at = ac2_proto::units::WallNs(1_797_185_512_000_000_000);
+    let csv = export_csv(&t);
+    assert!(
+        csv.contains("# created_ns: 1797185512000000000\n# created: 2026-12-13T18:11:52Z\n"),
+        "{csv}"
+    );
     assert!(csv.contains("freq_hz,mag_db,phase_deg,coherence\n"));
     let back = import(csv.as_bytes(), ImportFormat::Auto, ImportRole::Trace).unwrap();
     assert_eq!(back.format, ImportFormat::Ac2Csv);
