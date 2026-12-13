@@ -193,9 +193,14 @@ def _open_config(st: dict) -> dict | None:
 
 
 def _named_outputs(stream_open: list) -> set[int]:
-    """The outputs `stream_open` enables (`--enable`), zero-based."""
+    """The outputs `stream_open` enables, zero-based: those of `--enable` and the
+    `--loopback-out` output, which carries the reference and which a fresh open enables too.
+    One disabled by hand on the open stream is enabled, or reported, like any other."""
     args = list(map(str, stream_open))
-    return _channels(args[args.index("--enable") + 1]) if "--enable" in args else set()
+    out = _channels(args[args.index("--enable") + 1]) if "--enable" in args else set()
+    if "--loopback-out" in args:
+        out |= _channels(args[args.index("--loopback-out") + 1])
+    return out
 
 
 def _stream_fits(st: dict, stream_open: list) -> bool:

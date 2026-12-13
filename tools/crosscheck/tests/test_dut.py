@@ -358,6 +358,10 @@ def test_a_stream_without_the_enabled_outputs_is_reopened():
     assert _missing_enabled(st, want) == [4]
     cfg["enabled_outputs"] = [0, 1, 4]
     assert _missing_enabled(st, want) == []
+    # The loopback's output disabled by hand: enabled again like a named one.
+    cfg["enabled_outputs"] = [4]
+    assert _missing_enabled(st, want) == [1]
+    assert _missing_enabled(st, ["stream", "open", "--loopback-out", "3"]) == [2]
     cfg["output_channels"] = 2
     assert not _stream_fits(st, want)
 
