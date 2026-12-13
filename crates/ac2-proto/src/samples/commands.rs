@@ -561,6 +561,10 @@ pub fn commands() -> Vec<Command> {
             rig_id: crate::units::RigId(0x6b65_7475),
             shared: true,
         },
+        Command::GenCeilingBound(crate::GenCeilingBoundArgs {
+            ceiling_bound: Dbfs(-6.0),
+            confirm: Dbfs(-6.0),
+        }),
     ])
     .collect()
 }

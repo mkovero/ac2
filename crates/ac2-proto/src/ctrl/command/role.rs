@@ -87,6 +87,7 @@ impl Command {
             | Self::GenRefresh { .. }
             | Self::GenRelease { .. }
             | Self::GenCeiling { .. }
+            | Self::GenCeilingBound { .. }
             | Self::OscTarget { .. }
             | Self::OscTest { .. }
             | Self::ArtnetTarget { .. }

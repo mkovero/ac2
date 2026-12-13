@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 129`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 130`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -205,6 +205,7 @@ from the store.
 | `gen.release` | `lease_token` | `generator` | L |
 | `gen.stop` | `which: GenWhich` | `generator` | universal |
 | `gen.ceiling` | `ceiling: Dbfs`, `confirm_raise: bool` | `generator` | any client |
+| `gen.ceiling_bound` | `ceiling_bound: Dbfs`, `confirm: Dbfs` | `generator` | any client |
 | `osc.target` | `base: Rev` (`rig.rev`), `addr: "ip:port" \| nil` | `ack` (`rig` event) | |
 | `osc.test` | `msg: OscMessage` | `ack` (`rig` event: the sent count) | |
 | `rig.monitor_at_start` | `base: Rev` (`rig.rev`), `on: bool` | `ack` (`rig` event) | |
@@ -443,9 +444,10 @@ asked again is answered with it.
 maximum: `gen.arm`, `gen.fire`, `gen.settings`, `sweep.run`, `dynamics.run` and `stream.detect_loopback` above it are
 `refused`, and the output path limits every sample to 6 × the ceiling's RMS in amplitude
 (+15.6 dB of crest; at most full scale) on the running stream at once; generators already
-refuse a level whose own crest would pass it. `generator.ceiling_bound` is the hard upper bound fixed at
-daemon start (`ac2d --max-level`); `gen.ceiling` above it, above 0 dBFS or not finite is
-`invalid`. Any client may change it (no lease):
+refuse a level whose own crest would pass it. `generator.ceiling_bound` is the hard upper bound:
+the daemon starts with `ac2d --max-level` (`generator.ceiling_bound_at_start`);
+`gen.ceiling` above it, above 0 dBFS or not finite is `invalid`. Any client may change it
+(no lease):
 
 - **Lowering** applies at once. A stimulus armed or playing at a level above the new
   maximum, and a sweep or dynamics run with any level above it, is stopped and disarmed
@@ -467,6 +469,20 @@ daemon start (`ac2d --max-level`); `gen.ceiling` above it, above 0 dBFS or not f
   (`reason`; `restart_takes`, the level the file holds as read whole or last written, or
   nil when the daemon read none there) until a write of the rig settings holds the level in
   force.
+
+**Bound of the system max level (`gen.ceiling_bound`).** Sets `generator.ceiling_bound` for
+this run of the daemon only: it is never written anywhere, and a restart returns to `ac2d
+--max-level` (`generator.ceiling_bound_at_start`, which differs from `ceiling_bound` while a
+change is in force). Any client may change it (no lease). The value is given twice:
+`refused` unless `confirm` equals `ceiling_bound`; `invalid` when not finite or above
+0 dBFS (full scale is the one upper stop). A raise leaves `generator.ceiling` where it is
+(raise it with `gen.ceiling` afterwards); a lowering below `generator.ceiling` first lowers
+that as `gen.ceiling` does (stops what plays above it, a `ceiling_lowered` event, kept in the
+rig settings), then the bound. Each change is a `generator` event and a line in the daemon's
+audit log naming the client, the old and the new bound. Every stream opened afterwards
+opens with the new bound's output limit; a stream already open keeps the limit it opened
+with as its upper limit (an open stream's limit is only ever tightened), so it limits a level
+above the old bound until it is reopened.
 
 **Output labels (`stream.outputs`).** `OutputSetup` = {`channel`: u16 (zero-based), `label`: string |
 nil}. Labels name the rig's outputs (`Main L`, `Sub`) for every client; they are kept with
@@ -2797,7 +2813,8 @@ since it opened: a level path gone wrong, counted at the keepalive pace), `bin_l
 firing sine's, §3.2 `GeneratorSettings`),
 `ceiling`, `ceiling_not_stored` (`CeilingNotStored` \| nil:
 {`reason`: str, `restart_takes`: Dbfs \| nil}; set while `ceiling` is in force for this run
-only), `ceiling_bound`, `last_action` {`action`: acquire
+only), `ceiling_bound`, `ceiling_bound_at_start` (the bound the daemon started with, `ac2d
+--max-level`), `last_action` {`action`: acquire
 \| force \| arm \| fire \| set \| stop \| release \| expiry \| ceiling_lowered \|
 ceiling_raised \| loopback_burst, `client`, `gen`: GenKey \| nil (the generator acted on;
 nil for a lease, the max level or a detection), `at`}), `calibrations` (`CalEntry`:

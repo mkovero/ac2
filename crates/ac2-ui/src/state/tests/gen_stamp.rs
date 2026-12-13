@@ -37,6 +37,7 @@ pub(super) fn gen_reply(settings: Option<GeneratorSettings>, firing: bool) -> Bo
         ceiling: Dbfs(0.0),
         ceiling_not_stored: None,
         ceiling_bound: Dbfs(0.0),
+        ceiling_bound_at_start: Dbfs(0.0),
         last_action: None,
     };
     g.set_owner(Some(ClientId("c1".into())));

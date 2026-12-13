@@ -28,6 +28,7 @@ impl Command {
             Self::GenRelease { .. } => "gen.release",
             Self::GenStop { .. } => "gen.stop",
             Self::GenCeiling { .. } => "gen.ceiling",
+            Self::GenCeilingBound { .. } => "gen.ceiling_bound",
             Self::OscTarget { .. } => "osc.target",
             Self::OscTest { .. } => "osc.test",
             Self::ArtnetTarget { .. } => "artnet.target",
@@ -177,6 +178,7 @@ impl Command {
             | Self::GenRelease { .. }
             | Self::GenStop { .. }
             | Self::GenCeiling { .. }
+            | Self::GenCeilingBound { .. }
             | Self::OscTarget { .. }
             | Self::OscTest { .. }
             | Self::ArtnetTarget { .. }

@@ -1021,6 +1021,7 @@ def requests():
         req(120, "meas.visible", {"meas": 4, "visible": False}),
         req(121, "rig.resume_stream_at_start", {"base": 38, "on": True}),
         req(122, "rig.shared_clock", {"rig_id": 0x6B657475, "shared": True}),
+        req(123, "gen.ceiling_bound", {"ceiling_bound": -6.0, "confirm": -6.0}),
     ]
 
 

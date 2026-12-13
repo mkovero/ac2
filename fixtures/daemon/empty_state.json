@@ -1,5 +1,5 @@
 {
-  "proto_version": 129,
+  "proto_version": 130,
   "value": {
     "autosave": {
       "log_failures": [],
@@ -29,6 +29,7 @@
       "bin_lock": [],
       "ceiling": -10.0,
       "ceiling_bound": -10.0,
+      "ceiling_bound_at_start": -10.0,
       "ceiling_not_stored": null,
       "detecting": false,
       "generators": [],

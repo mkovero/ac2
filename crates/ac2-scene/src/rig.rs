@@ -25,15 +25,27 @@ pub const RAISE_WHERE: &str = "ac2 gen ceiling <dBFS> --yes, or Settings › Aud
 /// ceiling <dBFS> --yes, or Settings › Audio I/O`. Whether a level below the bound was set
 /// by an operator or is the quiet start is not in the state, so the line does not say.
 /// A level in force that the rig settings could not keep reads `−30.0 dBFS · for this run
-/// only: not stored · …`.
+/// only: not stored · …`. A bound changed since the daemon started (`gen.ceiling_bound`)
+/// says so in place of `ac2d --max-level`, which it no longer is: `−10.0 dBFS · the rig's
+/// bound, changed from −20.0 dBFS until ac2d restarts`.
 pub fn ceiling_line(g: &Generator) -> String {
+    let changed = (g.ceiling_bound != g.ceiling_bound_at_start).then(|| {
+        format!(
+            "changed from {} until ac2d restarts",
+            format::dbfs(g.ceiling_bound_at_start.0)
+        )
+    });
     if g.ceiling.0 >= g.ceiling_bound.0 {
-        format!("{} · the rig's bound (ac2d --max-level)", level_in_force(g))
+        match changed {
+            Some(c) => format!("{} · the rig's bound, {c}", level_in_force(g)),
+            None => format!("{} · the rig's bound (ac2d --max-level)", level_in_force(g)),
+        }
     } else {
         format!(
-            "{} · below the rig's bound {} (ac2d --max-level) · raise: {RAISE_WHERE}",
+            "{} · below the rig's bound {} ({}) · raise: {RAISE_WHERE}",
             level_in_force(g),
-            format::dbfs(g.ceiling_bound.0)
+            format::dbfs(g.ceiling_bound.0),
+            changed.as_deref().unwrap_or("ac2d --max-level")
         )
     }
 }
@@ -310,6 +322,7 @@ mod tests {
             ceiling: Dbfs(ceiling),
             ceiling_not_stored: None,
             ceiling_bound: Dbfs(bound),
+            ceiling_bound_at_start: Dbfs(bound),
             last_action: action.map(|action| GenAudit {
                 action,
                 client: Some(ClientId("laptop".into())),
@@ -317,6 +330,24 @@ mod tests {
                 at: WallNs(0),
             }),
         }
+    }
+
+    #[test]
+    fn a_changed_bound_says_until_when() {
+        let mut g = generator(-10.0, -10.0, None);
+        g.ceiling_bound_at_start = Dbfs(-20.0);
+        assert_eq!(
+            ceiling_line(&g),
+            "\u{2212}10.0 dBFS · the rig's bound, changed from \u{2212}20.0 dBFS until ac2d \
+             restarts"
+        );
+        g.ceiling = Dbfs(-30.0);
+        assert_eq!(
+            ceiling_line(&g),
+            "\u{2212}30.0 dBFS · below the rig's bound \u{2212}10.0 dBFS (changed from \
+             \u{2212}20.0 dBFS until ac2d restarts) · raise: ac2 gen ceiling <dBFS> --yes, or \
+             Settings › Audio I/O"
+        );
     }
 
     #[test]

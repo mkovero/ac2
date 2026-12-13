@@ -181,9 +181,12 @@ pub struct Generator {
     /// Set while `ceiling` is in force for this run only: a lowering the rig settings file
     /// could not keep (a lower level is always taken). Cleared once the file holds it.
     pub ceiling_not_stored: Option<CeilingNotStored>,
-    /// The hard upper bound of `ceiling`, fixed when the daemon started (`ac2d
-    /// --max-level`): `ceiling` never exceeds it.
+    /// The hard upper bound of `ceiling`: `ceiling` never exceeds it. The daemon starts with
+    /// `ceiling_bound_at_start`; `gen.ceiling_bound` changes it until the daemon restarts.
     pub ceiling_bound: Dbfs,
+    /// The bound the daemon started with (`ac2d --max-level`); differs from `ceiling_bound`
+    /// once `gen.ceiling_bound` changed that.
+    pub ceiling_bound_at_start: Dbfs,
     /// Last audited action.
     pub last_action: Option<GenAudit>,
     /// Whether the bin lock applies to each running spectrum the firing sine is locked to

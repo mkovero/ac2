@@ -655,6 +655,7 @@ pub(super) fn generator() -> Generator {
         ceiling: Dbfs(-6.0),
         ceiling_not_stored: None,
         ceiling_bound: Dbfs(-3.0),
+        ceiling_bound_at_start: Dbfs(-6.0),
         last_action: Some(GenAudit {
             action: GenAction::Fire,
             client: Some(ClientId("alice".into())),

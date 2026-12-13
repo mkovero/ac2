@@ -10,6 +10,7 @@ mod bin_lock;
 mod bin_streams;
 mod calibration;
 mod ceiling;
+mod ceiling_bound;
 mod chain;
 mod client;
 mod client_commands;

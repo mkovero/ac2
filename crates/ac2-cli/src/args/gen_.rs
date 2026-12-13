@@ -48,6 +48,23 @@ pub enum GenCmd {
         #[arg(long)]
         yes: bool,
     },
+    /// Show the bound of the system max level, or set it until the daemon restarts (any
+    /// client); a restart returns to `--max-level`. The new bound is typed twice, the second
+    /// time as `--confirm`. Raising it leaves the max level where it is (raise that with
+    /// `gen ceiling`); lowering it below the max level lowers that too.
+    Bound {
+        /// New bound, e.g. `-10dbfs`, at most 0 dBFS; without it the bound is shown.
+        #[arg(allow_hyphen_values = true, value_name = "DBFS", requires = "confirm")]
+        level: Option<LevelDbfs>,
+        /// The new bound again.
+        #[arg(
+            long,
+            allow_hyphen_values = true,
+            value_name = "DBFS",
+            requires = "level"
+        )]
+        confirm: Option<LevelDbfs>,
+    },
 }
 
 /// Butterworth slope of the noise band limits.

@@ -73,6 +73,7 @@ pub(crate) struct Gen {
     pub(crate) ceiling: Dbfs,
     pub(crate) ceiling_not_stored: Option<CeilingNotStored>,
     pub(crate) ceiling_bound: Dbfs,
+    pub(crate) ceiling_bound_at_start: Dbfs,
     pub(crate) last_action: Option<GenAudit>,
 }
 
@@ -94,6 +95,7 @@ impl Gen {
             ceiling,
             ceiling_not_stored: None,
             ceiling_bound,
+            ceiling_bound_at_start: ceiling_bound,
             last_action: None,
         }
     }
@@ -185,6 +187,7 @@ impl Gen {
             ceiling: self.ceiling,
             ceiling_not_stored: self.ceiling_not_stored.clone(),
             ceiling_bound: self.ceiling_bound,
+            ceiling_bound_at_start: self.ceiling_bound_at_start,
             last_action: self.last_action.clone(),
             bin_lock: self.bin_lock.clone(),
         }

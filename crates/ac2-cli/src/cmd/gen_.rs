@@ -8,7 +8,7 @@
 //! lease expiry fades the output out. `--for` and `--until-stopped` replace only the keys
 //! (fire at once, stop on time or on a signal), every other check stays.
 
-use ac2_proto::GenCeilingArgs;
+use ac2_proto::{GenCeilingArgs, GenCeilingBoundArgs};
 use std::io::IsTerminal;
 
 use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
@@ -38,7 +38,7 @@ mod hold;
 /// The settings `gen` would send, validated without a daemon.
 pub fn settings(cmd: &GenCmd) -> Result<Option<(GeneratorSettings, bool)>, CliError> {
     let (signal, opts): (Signal, &GenOpts) = match cmd {
-        GenCmd::Stop | GenCmd::Ceiling { .. } => return Ok(None),
+        GenCmd::Stop | GenCmd::Ceiling { .. } | GenCmd::Bound { .. } => return Ok(None),
         GenCmd::Pink(o) => (Signal::Pink, o),
         GenCmd::White(o) => (Signal::White, o),
         GenCmd::Sine {
@@ -244,22 +244,7 @@ async fn ceiling(
     let c = connect(cli, false).await?;
     let g = c.snapshot().await?.state.generator;
     let Some(LevelDbfs(to)) = level else {
-        let change = rig::ceiling_change(&g);
-        out.emit(
-            &json!({
-                "ceiling": g.ceiling.0,
-                "bound": g.ceiling_bound.0,
-                "changed": change,
-            }),
-            || {
-                let mut s = format!("system max level {}", rig::ceiling_line(&g));
-                if let Some(ch) = &change {
-                    s.push_str(&format!(" ({ch})"));
-                }
-                s
-            },
-        )?;
-        return Ok(());
+        return show_ceiling(&g, out);
     };
     if to.0 > g.ceiling.0 && !yes {
         return Err(CliError::Refused(format!(
@@ -294,9 +279,77 @@ async fn ceiling(
     Ok(())
 }
 
+/// The system max level in force with its bound (`gen ceiling`, `gen bound`).
+fn show_ceiling(g: &Generator, out: &mut Out<'_>) -> Result<(), CliError> {
+    let change = rig::ceiling_change(g);
+    out.emit(
+        &json!({
+            "ceiling": g.ceiling.0,
+            "bound": g.ceiling_bound.0,
+            "bound_at_start": g.ceiling_bound_at_start.0,
+            "changed": change,
+        }),
+        || {
+            let mut s = format!("system max level {}", rig::ceiling_line(g));
+            if let Some(ch) = &change {
+                s.push_str(&format!(" ({ch})"));
+            }
+            s
+        },
+    )?;
+    Ok(())
+}
+
+/// `gen bound [LEVEL --confirm LEVEL]`.
+async fn bound(
+    cli: &Cli,
+    level: Option<LevelDbfs>,
+    confirm: Option<LevelDbfs>,
+    out: &mut Out<'_>,
+) -> Result<(), CliError> {
+    let c = connect(cli, false).await?;
+    let g = c.snapshot().await?.state.generator;
+    let (Some(LevelDbfs(to)), Some(LevelDbfs(confirm))) = (level, confirm) else {
+        return show_ceiling(&g, out);
+    };
+    let (r, warnings) = c
+        .call_warned(Command::GenCeilingBound(GenCeilingBoundArgs {
+            ceiling_bound: to,
+            confirm,
+        }))
+        .await?;
+    super::osc::note_warnings(&c, &warnings, out).await;
+    let now = expect_body!("gen.ceiling_bound", r, ReplyBody::Generator(g) => g)?;
+    let stopped = g.armed_or_firing() && !now.armed_or_firing();
+    out.emit(
+        &json!({
+            "ceiling": now.ceiling.0,
+            "bound": now.ceiling_bound.0,
+            "bound_at_start": now.ceiling_bound_at_start.0,
+            "previous_bound": g.ceiling_bound.0,
+            "stopped": stopped,
+        }),
+        || {
+            let mut s = format!("system max level {}", rig::ceiling_line(&now));
+            if stopped {
+                s.push_str("; the stimulus above it was stopped");
+            }
+            // An open stream's output limit is fixed when it opens and only ever tightened.
+            if now.ceiling_bound.0 > g.ceiling_bound.0 {
+                s.push_str("\nan open stream keeps the earlier bound until audio I/O is reopened");
+            }
+            s
+        },
+    )?;
+    Ok(())
+}
+
 pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<(), CliError> {
     if let GenCmd::Ceiling { level, yes } = cmd {
         return ceiling(cli, *level, *yes, out).await;
+    }
+    if let GenCmd::Bound { level, confirm } = cmd {
+        return bound(cli, *level, *confirm, out).await;
     }
     let Some((settings, force)) = settings(cmd)? else {
         let c = connect(cli, false).await?;
@@ -355,7 +408,7 @@ fn gen_opts(cmd: &GenCmd) -> Option<&GenOpts> {
     match cmd {
         GenCmd::Pink(o) | GenCmd::White(o) => Some(o),
         GenCmd::PeriodicPink { opts, .. } | GenCmd::Sine { opts, .. } => Some(opts),
-        GenCmd::Stop | GenCmd::Ceiling { .. } => None,
+        GenCmd::Stop | GenCmd::Ceiling { .. } | GenCmd::Bound { .. } => None,
     }
 }
 

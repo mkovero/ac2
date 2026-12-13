@@ -46,3 +46,18 @@ pub struct GenCeilingArgs {
     /// The operator confirmed a raise (ignored for a lowering).
     pub confirm_raise: bool,
 }
+
+/// Arguments of `gen.ceiling_bound`: set the hard upper bound of the system maximum level
+/// (`generator.ceiling_bound`) for this run of the daemon; a restart returns to `ac2d
+/// --max-level` (`generator.ceiling_bound_at_start`). The value is given twice, so a slip of
+/// one argument cannot move the bound: `refused` unless `confirm` equals `ceiling_bound`;
+/// `invalid` when not finite or above 0 dBFS. Raising it leaves `generator.ceiling` where it
+/// is; lowering it below `generator.ceiling` lowers that as `gen.ceiling` does. Audited.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GenCeilingBoundArgs {
+    /// New bound, dBFS RMS.
+    pub ceiling_bound: Dbfs,
+    /// The same value again.
+    pub confirm: Dbfs,
+}

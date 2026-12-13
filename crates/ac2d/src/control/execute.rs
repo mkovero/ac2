@@ -6,7 +6,7 @@ use ac2_proto::{
     SimRunArgs, WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkRedoArgs, WalkSkipArgs,
     WalkSwapArgs,
 };
-use ac2_proto::{GenArmArgs, GenCeilingArgs, GenSettingsArgs};
+use ac2_proto::{GenArmArgs, GenCeilingArgs, GenCeilingBoundArgs, GenSettingsArgs};
 use std::time::Instant;
 
 use ac2_audio::Slot;
@@ -121,6 +121,10 @@ impl Control {
                 ceiling,
                 confirm_raise,
             }) => self.gen_ceiling(peer, ceiling, confirm_raise),
+            Command::GenCeilingBound(GenCeilingBoundArgs {
+                ceiling_bound,
+                confirm,
+            }) => self.gen_ceiling_bound(peer, ceiling_bound, confirm),
             Command::StreamOutputs { outputs } => self.stream_outputs(outputs),
             Command::ServerInfo => Ok(ReplyBody::Server(self.server_info(peer))),
             Command::ServerNetwork {

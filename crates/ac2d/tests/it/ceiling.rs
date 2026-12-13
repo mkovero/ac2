@@ -77,9 +77,9 @@ fn lowered_unstored(c: &mut Client, dbfs: f64) -> CeilingNotStored {
 }
 
 /// Loopback input meter: a levels subscription that remembers how far it has read.
-struct Meter {
-    sub: Sub,
-    seen_end: u64,
+pub(super) struct Meter {
+    pub(super) sub: Sub,
+    pub(super) seen_end: u64,
 }
 
 impl Meter {
@@ -97,7 +97,7 @@ impl Meter {
 
     /// Runs `seconds` of audio; the loopback input's sample peak (dBFS) over exactly that
     /// span.
-    fn peak(&mut self, d: &mut FakeDriver, seconds: f64) -> f32 {
+    pub(super) fn peak(&mut self, d: &mut FakeDriver, seconds: f64) -> f32 {
         let before = end_sample(d);
         while self.seen_end < before {
             self.next();

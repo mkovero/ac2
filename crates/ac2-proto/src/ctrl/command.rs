@@ -12,7 +12,7 @@ mod spl;
 mod walk;
 
 pub use delay::{DelayFindArgs, DelayInsertArgs, DelayNudgeArgs, DelaySetArgs, DelayTrackArgs};
-pub use generator::{GenArmArgs, GenCeilingArgs, GenSettingsArgs};
+pub use generator::{GenArmArgs, GenCeilingArgs, GenCeilingBoundArgs, GenSettingsArgs};
 pub use import::{CalCurveImportArgs, CalSplElectricalArgs, TraceImportArgs, TraceTargetArgs};
 pub use meas::{MeasCoherenceMaskArgs, MeasPhaseReferenceArgs, MeasPolarityArgs, MeasVisibleArgs};
 pub use run::{DynamicsEnvelopeArgs, DynamicsRunArgs, SweepRunArgs};
@@ -187,6 +187,9 @@ pub enum Command {
     /// Set the system maximum level ([`GenCeilingArgs`]).
     #[serde(rename = "gen.ceiling")]
     GenCeiling(GenCeilingArgs),
+    /// Set the bound of the system maximum level for this run ([`GenCeilingBoundArgs`]).
+    #[serde(rename = "gen.ceiling_bound")]
+    GenCeilingBound(GenCeilingBoundArgs),
 
     // -- rig / osc / artnet -------------------------------------------------------------
     /// Set where OSC cues go (`rig.osc_target`), or stop sending (`None`). Kept by the

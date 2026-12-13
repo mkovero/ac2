@@ -244,6 +244,7 @@ impl Control {
             | Command::GenRelease { .. }
             | Command::GenStop { .. }
             | Command::GenCeiling(..)
+            | Command::GenCeilingBound(..)
             | Command::OscTarget { .. }
             | Command::OscTest { .. }
             | Command::ArtnetTarget { .. }

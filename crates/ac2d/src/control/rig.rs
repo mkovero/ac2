@@ -3,8 +3,8 @@
 //!
 //! The system max level protects ears and speakers, so the asymmetry is deliberate: any
 //! client may lower it and that applies at once, while raising it takes an explicit
-//! confirmation and a silent generator, never goes above the bound the daemon was started
-//! with, and leaves an audit line naming the client.
+//! confirmation and a silent generator, never goes above the rig's bound (`--max-level`,
+//! or what `gen.ceiling_bound` set for this run), and leaves an audit line naming the client.
 
 use ac2_proto::event::Change;
 use ac2_proto::model::{
@@ -64,7 +64,7 @@ impl Control {
         if new > bound {
             return Err(invalid(format!(
                 "{new:.1} dBFS is above this rig's bound {bound:.1} dBFS (ac2d --max-level; \
-                 only a restart with a higher --max-level raises the bound)"
+                 gen.ceiling_bound raises the bound until a restart)"
             )));
         }
         if new == old {
@@ -180,6 +180,54 @@ impl Control {
                 GenAction::CeilingLowered
             },
             Some(client),
+        );
+        self.commit_generator(g)
+    }
+
+    /// `gen.ceiling_bound`: the bound for this run only. It is never written anywhere, so a
+    /// restart returns to `--max-level`, the bound the unit that started the daemon states.
+    pub(super) fn gen_ceiling_bound(
+        &mut self,
+        client: &Peer,
+        bound: Dbfs,
+        confirm: Dbfs,
+    ) -> Result<ReplyBody, ProtoError> {
+        let new = bound.0;
+        if !new.is_finite() {
+            return Err(invalid("the bound must be finite"));
+        }
+        if new > 0.0 {
+            return Err(invalid(format!(
+                "{new:.1} dBFS is above full scale: the bound is at most 0.0 dBFS"
+            )));
+        }
+        if confirm != bound {
+            return Err(refused(format!(
+                "the bound {new:.1} dBFS and its confirmation {:.1} dBFS differ: nothing changed",
+                confirm.0
+            )));
+        }
+        let level = crate::stimulus::peak_limit(new).map_err(|e| invalid(e.to_string()))?;
+        let old = self.s.ceiling_bound;
+        if new == old {
+            return Ok(ReplyBody::Generator(self.store.state().generator.clone()));
+        }
+        if self.s.ceiling_dbfs > new {
+            // Below the bound before the bound moves: a level above the bound is never in
+            // force, and the lowering stops what plays above it as any lowering does.
+            self.gen_ceiling(client, bound, false)?;
+        }
+        self.s.ceiling_bound = new;
+        // What every stream opens with from here on, as the start-up bound was.
+        self.s.bound_level = level;
+        let mut g = self.generator.clone();
+        g.ceiling_bound = bound;
+        tracing::info!(
+            target: crate::AUDIT_TARGET,
+            "system max level bound from {old:.1} to {new:.1} dBFS by {} until ac2d restarts \
+             (--max-level {:.1} dBFS)",
+            client.id().0,
+            g.ceiling_bound_at_start.0
         );
         self.commit_generator(g)
     }

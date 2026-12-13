@@ -79,3 +79,67 @@ async fn gen_ceiling_shows_lowers_and_raises_only_with_yes() -> R {
     );
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gen_bound_needs_the_value_twice_and_says_until_when() -> R {
+    let f = fake()?;
+    // The daemon's ceiling and bound are −10 dBFS.
+    let r = ac2(&f, &["gen", "bound"]).await?;
+    assert_eq!(r.code, 0);
+    assert!(
+        r.stdout
+            .contains("system max level \u{2212}10.0 dBFS · the rig's bound (ac2d --max-level)"),
+        "{}",
+        r.stdout
+    );
+    let r = ac2(&f, &["gen", "bound", "-3dbfs"]).await;
+    assert!(
+        !matches!(r, Ok(ref o) if o.code == 0),
+        "no confirmation: a usage error"
+    );
+    let r = ac2(&f, &["gen", "bound", "-3dbfs", "--confirm", "-30dbfs"]).await?;
+    assert_ne!(r.code, 0, "the two values differ: refused");
+    let v = ok_json(&f, &["gen", "bound", "--json"]).await?;
+    assert_eq!(v["bound"].as_f64(), Some(-10.0), "nothing changed");
+    let v = ok_json(
+        &f,
+        &["gen", "bound", "-3dbfs", "--confirm", "-3dbfs", "--json"],
+    )
+    .await?;
+    assert_eq!(
+        (
+            v["ceiling"].as_f64(),
+            v["bound"].as_f64(),
+            v["bound_at_start"].as_f64(),
+            v["previous_bound"].as_f64()
+        ),
+        (Some(-10.0), Some(-3.0), Some(-10.0), Some(-10.0))
+    );
+    let reopen = "an open stream keeps the earlier bound until audio I/O is reopened";
+    assert!(!format!("{v}").contains(reopen), "not in JSON");
+    let r = ac2(&f, &["gen", "bound", "-2dbfs", "--confirm", "-2dbfs"]).await?;
+    assert_eq!(r.code, 0);
+    assert!(r.stdout.contains(reopen), "a raise says so: {}", r.stdout);
+    let r = ac2(&f, &["gen", "bound", "-3dbfs", "--confirm", "-3dbfs"]).await?;
+    assert_eq!(r.code, 0);
+    assert!(
+        !r.stdout.contains(reopen),
+        "a lowering does not: {}",
+        r.stdout
+    );
+    ok_json(&f, &["gen", "ceiling", "-3dbfs", "--yes", "--json"]).await?;
+    for cmd in [["gen", "bound"], ["gen", "ceiling"]] {
+        let r = ac2(&f, &cmd).await?;
+        assert_eq!(r.code, 0);
+        assert!(!r.stdout.contains(reopen), "{}", r.stdout);
+        assert!(
+            r.stdout.contains(
+                "system max level \u{2212}3.0 dBFS · the rig's bound, changed from \
+                 \u{2212}10.0 dBFS until ac2d restarts"
+            ),
+            "{}",
+            r.stdout
+        );
+    }
+    Ok(())
+}
