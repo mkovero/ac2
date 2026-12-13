@@ -162,8 +162,9 @@ fn several_inputs_open_side_by_side() {
         rows(&t)[..5],
         [
             "Meter: inputs side by side",
-            "Input 1: 3 · Input 3",
-            "Input 2: 4 · Input 4",
+            // A named pair's inputs read by the pair and their side.
+            "Input 1: 3 · Main L",
+            "Input 2: 4 · Main R",
             "Input 3: 1 · Input 1",
             "Input 4: none",
         ]

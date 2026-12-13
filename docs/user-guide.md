@@ -3685,7 +3685,10 @@ field can name, one line each, inputs with their live meters. With eight or more
 from, the (up to five) the session's measurements *used last* come first, then *all* in
 channel order. **↑/↓** move, **Enter** or **Space** picks, **Esc** closes the list and
 leaves the dialog open. Every dialog that picks an input has it: transfer, spectrum, RTA,
-SPL, sweep, dynamics, the Programme meter's input rows.
+SPL, sweep, dynamics, the Programme meter's input rows. An input reads as the Inputs list
+names it: a side of a named pair by the pair and its side (*11 · Ref L*), a spare input with
+no mic named as spare (*11 · spare input 11*). An output reads as the stimulus bar names it:
+its label, else *out 6*.
 
 1. **Enter** makes the measurement and **plays nothing**. It opens on a screen of its own,
    one sweep pane with the focus; the panes before stay with the measurement they belong

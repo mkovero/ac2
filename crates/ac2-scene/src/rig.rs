@@ -455,6 +455,9 @@ mod tests {
         );
         assert_eq!(stimulus_outputs(&[0, 2], &labels), "Main L, out 3");
         assert_eq!(stimulus_outputs(&[1, 2], &labels), "out 2, 3");
+        // One output alone: the name the stimulus bar and the dialogs give it.
+        assert_eq!(stimulus_outputs(&[0], &labels), "Main L");
+        assert_eq!(stimulus_outputs(&[5], &labels), "out 6");
     }
 
     #[test]
