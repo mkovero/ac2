@@ -2914,13 +2914,11 @@ aside for a minute after they jumped: coasting, the inputs taken by count)}, `re
 a rate step), `spread` (`StampSpread`, as in `stamp_watch`: the relation's stamps about the
 tracked phase, both rigs' scatter in one), `step_bound` (Seconds \| nil: a stamp counts
 towards a step beyond ± this, the servo's gate or 2.5 spreads, whichever is wider; nil before
-the servo judged a stamp), `lag` (Seconds \| nil: how far the servo's placement can be off
-the stamps' own line now: the larger of a bound, the largest over the cross-rate windows
-begun since the last full reset of |window rate − servo rate| × window span, and a
-measurement, the mean of the last 20 stamps about the tracked phase, either sign; a rate
+the servo judged a stamp), `lag` (Seconds \| nil: a bound, not a measurement, on how far the
+servo's placement can be off the stamps' own line now: the largest, over the cross-rate
+windows begun since the last full reset, of |window rate − servo rate| × window span; a rate
 step is followed over minutes and carried as this phase lag meanwhile, so a delay measured
-across the rigs is uncertain by it, on top of the spread; nil while no window counts and
-under 5 stamps were taken since the servo started or a step)}; rates the servo's, the rig against this one, ppm; `phase_sd` s, the larger of
+across the rigs is uncertain by it, on top of the spread; nil while no window counts)}; rates the servo's, the rig against this one, ppm; `phase_sd` s, the larger of
 the servo's modelled phase sd and its measured stamp scatter)},
 `bytes_per_s`, `window` (bytes of frames the link may have in flight)}], one per rig the
 stream's remote inputs are on),

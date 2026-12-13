@@ -144,12 +144,6 @@ impl Spread {
         format!("{spread}, steps told beyond {bound}")
     }
 }
-/// Stamps the mean about the tracked phase is taken over ([`RelationSpread::off_s`]): their
-/// noise about their own line averaged down by over four, and the mean no more than ten
-/// seconds behind a level that grows.
-const OFF_S: usize = 20;
-/// The fewest of them that make a mean.
-const OFF_LEAST: usize = 5;
 
 /// The relation's spread and the stamp it last accounted.
 #[derive(Debug, Clone)]
@@ -170,10 +164,6 @@ pub(super) struct RelationSpread {
     history: LeastSpread<HISTORY_S>,
     /// The servo's gate on the last stamp it took, s: the step bound's floor.
     gate_s: Option<f64>,
-    /// The last [`OFF_S`] stamps the servo took, each about the tracked phase, s, oldest at
-    /// `off_at`.
-    off: [Option<f64>; OFF_S],
-    off_at: usize,
     /// Tests that judge the gate alone pin the spread.
     #[cfg(test)]
     pub(super) pinned: Option<Spread>,
@@ -193,8 +183,6 @@ impl RelationSpread {
             logged: None,
             history: LeastSpread::new(),
             gate_s: None,
-            off: [None; OFF_S],
-            off_at: 0,
             #[cfg(test)]
             pinned: None,
             #[cfg(test)]
@@ -213,7 +201,6 @@ impl RelationSpread {
         self.logged = None;
         self.history.reset();
         self.gate_s = None;
-        self.off = [None; OFF_S];
     }
 
     pub(super) fn spread(&self) -> Spread {
@@ -256,8 +243,6 @@ impl RelationSpread {
         self.last = Some(index);
         if let Some(i) = taken {
             self.gate_s = Some(i.gate_s);
-            self.off[self.off_at] = Some(i.about_phase_s);
-            self.off_at = (self.off_at + 1) % OFF_S;
         }
         // Past a day of gap every block is forgotten anyway.
         let cap = (KEPT_BLOCKS * BLOCK_S) as u64;
@@ -303,24 +288,11 @@ impl RelationSpread {
         self.delayed = [None; DELAY];
         // The servo reacquires from here: the last gate was drawn about a phase given up.
         self.gate_s = None;
-        self.off = [None; OFF_S];
     }
 
     /// The servo started over: its gates before say nothing of the next stamp's.
     pub(super) fn servo_reset(&mut self) {
         self.gate_s = None;
-        self.off = [None; OFF_S];
-    }
-
-    /// How far the tracked phase lies from the last [`OFF_S`] stamps, s: the mean of those
-    /// stamps about it, either sign taken as distance. While the servo follows a rate
-    /// change it takes the stamps' growing level for wander of their path and trails them;
-    /// one stamp's noise hides that, their mean does not. Only stamps the servo took are in
-    /// it: a level grown past the gate is the step rule's to tell. `None` under [`OFF_LEAST`]
-    /// stamps since the servo last started or a step.
-    pub(super) fn off_s(&self) -> Option<f64> {
-        let (n, sum) = (self.off.iter().flatten()).fold((0usize, 0.0), |(n, s), v| (n + 1, s + v));
-        (n >= OFF_LEAST).then(|| (sum / n as f64).abs())
     }
 
     /// Stamps waiting to be figured.

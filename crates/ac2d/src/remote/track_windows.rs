@@ -16,8 +16,7 @@
 //! bounds after every reset they would re-acquire at each swing of a loaded host's stamps
 //! (120 µs within 40 s reads 3 ppm), every re-acquire being such a reset: for as long as the
 //! load lasts, the inputs handed to the count path and back each time. A step under the
-//! widening in those ten minutes is followed by the servo's own loop, the stamps' mean about
-//! the tracked phase stated meanwhile as how far the placement lies off them.
+//! widening in those ten minutes is followed by the servo's own loop.
 
 use std::cell::Cell;
 
