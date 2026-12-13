@@ -14,7 +14,7 @@ pub(super) fn layout_calls(r: &[(RigId, Request)]) -> Vec<(RigId, MeasId, Option
     r.iter()
         .filter_map(|(rig, q)| match q {
             Request::Call {
-                cmd: Command::MeasLayout { meas, layout },
+                cmd: Command::MeasLayout { meas, layout, .. },
                 ..
             } => Some((*rig, *meas, layout.clone())),
             _ => None,

@@ -486,7 +486,7 @@ fn a_new_meter_opens_on_a_screen_of_its_own() {
         r.iter().any(|x| matches!(
             x,
             Request::Call {
-                cmd: Command::MeasLayout { meas, layout: Some(_) },
+                cmd: Command::MeasLayout { meas, layout: Some(_), .. },
                 ..
             } if *meas == MeasId(9)
         )),

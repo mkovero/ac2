@@ -4070,7 +4070,9 @@ are not in the log, so set them again to judge. A log of an older version is lis
 refused and stays in the old folder as plain CSV.
 
 A session holds the measurements and traces (slots, display edits, sweep distortion and
-IRs) and each SPL meter's per-second log (a running meter is not an unsaved change). Not
+IRs) and each SPL meter's per-second log (a running meter is not an unsaved change, nor
+the first screen the app lays out and keeps on a measurement that had no panes of its own:
+panes the operator changes are). Not
 **calibrations**: they describe the machine's hardware and stay in its calibration store.
 An `.ac2session` is a compressed archive of a session folder with a checksum; the daemon
 refuses one that is damaged, larger than 1 GiB, or unpacks to more than 4 GiB, and one the

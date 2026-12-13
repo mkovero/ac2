@@ -260,7 +260,17 @@ impl Control {
         });
     }
 
-    fn is_dirty(&self) -> bool {
+    /// The working state's content now counts as saved, its origin and save time kept: on
+    /// disk with the working state's other bookkeeping, so a restart reads it the same.
+    pub(super) fn take_as_saved(&mut self) {
+        let p = Persist {
+            saved_hash: self.content_hash(),
+            ..self.working.clone()
+        };
+        self.set_working(p);
+    }
+
+    pub(super) fn is_dirty(&self) -> bool {
         self.content_hash() != self.working.saved_hash
     }
 

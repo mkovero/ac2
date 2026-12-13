@@ -237,6 +237,7 @@ fn archives_round_trip_in_checked_chunks() {
     c.ok(Command::MeasLayout {
         meas: meter.id,
         layout: Some(layout.clone()),
+        automatic: false,
     });
     let before = traces(c);
     let (t, bytes) = download(c, None);
@@ -642,6 +643,67 @@ fn a_restart_keeps_the_session_unsaved_changes_and_recovery_copy() {
     std::thread::sleep(Duration::from_millis(10));
     let w = working(&mut c);
     assert_eq!((w.origin, w.dirty), (None, true));
+    h.shutdown();
+}
+
+/// A client's automatic first layout on a saved session leaves it saved, through a restart,
+/// and the autosave keeps the layout; on an unsaved one it changes nothing of that; a
+/// layout an operator changed is unsaved as any edit.
+#[test]
+fn an_automatic_first_layout_leaves_a_saved_session_saved() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = start("first-layout", dir.path(), true);
+    let (mut c, _sub) = connect(&h, &[]);
+    let m = c.measurement(Command::MeasCreate {
+        config: transfer("main"),
+    });
+    save(&mut c, "show", false).unwrap();
+    let saved = working(&mut c);
+    assert!(!saved.dirty);
+    let layout = ac2_proto::samples::pane_layout();
+    c.ok(Command::MeasLayout {
+        meas: m.id,
+        layout: Some(layout.clone()),
+        automatic: true,
+    });
+    let w = working(&mut c);
+    assert!(
+        !w.dirty,
+        "the client's first screen is no change of the operator's"
+    );
+    assert_eq!(
+        (w.origin, w.saved_at),
+        (saved.origin.clone(), saved.saved_at)
+    );
+    drop(c);
+    h.shutdown();
+
+    let h = start("first-layout2", dir.path(), true);
+    let (mut c, _sub) = connect(&h, &[]);
+    let s = c.snapshot(Command::StateSnapshot);
+    let kept = s.state.measurements.iter().find(|x| x.id == m.id);
+    assert_eq!(
+        kept.and_then(|x| x.layout.clone()),
+        Some(layout),
+        "autosaved"
+    );
+    assert!(!working(&mut c).dirty, "saved after the restart too");
+    c.ok(Command::MeasLayout {
+        meas: m.id,
+        layout: None,
+        automatic: false,
+    });
+    assert!(working(&mut c).dirty, "the operator's layout change");
+    save(&mut c, "show", true).unwrap();
+    // On unsaved changes the automatic layout is one of them: still unsaved.
+    import(&mut c, "rew_export.txt");
+    c.ok(Command::MeasLayout {
+        meas: m.id,
+        layout: Some(ac2_proto::samples::pane_layout()),
+        automatic: true,
+    });
+    assert!(working(&mut c).dirty);
+    drop(c);
     h.shutdown();
 }
 

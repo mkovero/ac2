@@ -626,6 +626,7 @@ fn awaiting_pick_reaches_the_walk_pane_and_marks_the_capture_unsettled() {
         layout: Some(PaneLayout::Pane {
             pane: Box::new(pane),
         }),
+        automatic: false,
     });
     for _ in 0..6 {
         r.frame(0.5, 0);

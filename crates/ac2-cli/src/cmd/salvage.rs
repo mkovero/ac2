@@ -274,6 +274,7 @@ async fn restore(
             .call(Command::MeasLayout {
                 meas: id,
                 layout: Some(l),
+                automatic: false,
             })
             .await
         {

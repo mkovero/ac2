@@ -389,6 +389,9 @@ pub(crate) struct Control {
     working: working::Persist,
     /// The working state the last `file.new` / `file.load` replaced with unsaved changes.
     replaced_working: Option<working::Recover>,
+    /// The change being committed is a client's automatic first layout on a working state
+    /// with no unsaved changes: it is taken as saved ([`Self::commit`]).
+    layout_keeps_clean: bool,
     /// Other rigs' inputs the working session names that the open stream lacked when it
     /// was loaded, on the slots they were moved to (`load_inputs`).
     unplaced_inputs: Vec<ac2_proto::model::RemoteInput>,
@@ -811,7 +814,11 @@ impl Control {
             Err(e) => tracing::error!("event not encodable: {e}"),
         }
         if saved {
-            self.working_changed();
+            if std::mem::take(&mut self.layout_keeps_clean) {
+                self.take_as_saved();
+            } else {
+                self.working_changed();
+            }
             self.autosave_changed();
         }
         self.sim_after(sim_stops);

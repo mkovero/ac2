@@ -277,6 +277,7 @@ fn salvage(
     cli.call(Command::MeasLayout {
         meas: id,
         layout: Some(layout.clone()),
+        automatic: false,
     })?;
     until_kiosk(desk, kiosk, "TF 1's panes again", |s| {
         s.meas(id).and_then(|m| m.layout.as_ref()) == Some(&layout)

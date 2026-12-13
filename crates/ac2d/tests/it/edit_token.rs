@@ -175,6 +175,7 @@ fn commits_that_leave_the_configuration_leave_the_token() {
         Command::MeasLayout {
             meas: m.id,
             layout: Some(layout.clone()),
+            automatic: false,
         },
         "its panes",
     );

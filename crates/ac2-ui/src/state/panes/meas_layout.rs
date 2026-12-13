@@ -282,6 +282,8 @@ impl AppState {
             }
             let mut has_own = own.is_some();
             let mut store = false;
+            // The first screen alone is no operator's change (`meas.layout` `automatic`).
+            let mut automatic = false;
             match own {
                 Some(l) if !self.on_screen(&l) => self.show_layout(&l),
                 Some(_) => {}
@@ -295,6 +297,7 @@ impl AppState {
                     {
                         has_own = true;
                         store = true;
+                        automatic = true;
                     }
                 }
             }
@@ -304,18 +307,20 @@ impl AppState {
             {
                 // A pane is added to the measurement's own layout only: panes it is merely
                 // shown on are whatever happened to be open, not its to grow.
-                if !has_own {
-                    store |= self.show_first_screen(id);
+                if !has_own && self.show_first_screen(id) {
+                    store = true;
+                    automatic = true;
                 }
                 if !self.screen_holds(r.curve) {
                     self.pane_for_curve(id, r.curve, kind);
                     store = true;
+                    automatic = false;
                 }
             }
             if let Some(id) = owner
                 && store
             {
-                self.store_layout(id, out);
+                self.store_layout_as(id, automatic, out);
             }
             return;
         }
@@ -462,6 +467,12 @@ impl AppState {
     /// Panes none of which shows `id` are no layout of its: nothing is sent, and they are
     /// not its own panes any more.
     pub(in crate::state) fn store_layout(&mut self, id: MeasId, out: &mut Vec<Request>) {
+        self.store_layout_as(id, false, out);
+    }
+
+    /// [`Self::store_layout`], `automatic` when the panes are the first screen this app
+    /// laid out for a measurement without a layout.
+    fn store_layout_as(&mut self, id: MeasId, automatic: bool, out: &mut Vec<Request>) {
         // The panes on screen are another rig's while this one is in the background.
         if self.others.visiting.is_some() {
             return;
@@ -479,7 +490,7 @@ impl AppState {
             return;
         }
         let l = self.pane_layout();
-        self.store_given(id, l, out);
+        self.store_given_as(id, l, automatic, out);
     }
 
     /// Layout `l` sent as measurement `id`'s, held until the call in flight for it is
@@ -488,6 +499,18 @@ impl AppState {
         &mut self,
         id: MeasId,
         l: PaneLayout,
+        out: &mut Vec<Request>,
+    ) {
+        self.store_given_as(id, l, false, out);
+    }
+
+    /// [`Self::store_given`], `automatic` for this app's first screen of a measurement
+    /// without a layout. One held behind a call in flight goes as any other write.
+    fn store_given_as(
+        &mut self,
+        id: MeasId,
+        l: PaneLayout,
+        automatic: bool,
         out: &mut Vec<Request>,
     ) {
         // Whatever is due for a rig in the background waits until it is shown: what the
@@ -511,7 +534,7 @@ impl AppState {
             self.rig.layout_queue.queued.insert(id, l);
             return;
         }
-        self.send_layout(id, l, out);
+        self.send_layout(id, l, automatic, out);
     }
 
     /// Some pane on screen shows measurement `id`: one of a kind that draws it, showing it.
@@ -607,7 +630,7 @@ impl AppState {
         self.focus_pane(p);
     }
 
-    fn send_layout(&mut self, id: MeasId, l: PaneLayout, out: &mut Vec<Request>) {
+    fn send_layout(&mut self, id: MeasId, l: PaneLayout, automatic: bool, out: &mut Vec<Request>) {
         let Some(m) = self.meas(id) else {
             return;
         };
@@ -640,6 +663,7 @@ impl AppState {
             Command::MeasLayout {
                 meas: id,
                 layout: Some(l),
+                automatic,
             },
             what,
         );

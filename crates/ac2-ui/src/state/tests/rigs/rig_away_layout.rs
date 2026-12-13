@@ -28,7 +28,7 @@ pub(super) fn pupu_edited_away(t: &mut T) -> (MeasId, PaneLayout, PaneLayout) {
 fn settle_shown(t: &mut T, r: &[(RigId, Request)]) {
     for (rig, q) in r {
         let Request::Call {
-            cmd: Command::MeasLayout { meas, layout },
+            cmd: Command::MeasLayout { meas, layout, .. },
             what,
         } = q
         else {

@@ -357,6 +357,7 @@ async fn saved_as(version: u32, into: &Path) -> PathBuf {
     r.c.call(Command::MeasLayout {
         meas: tf.id,
         layout: Some(layout),
+        automatic: false,
     })
     .await
     .unwrap();

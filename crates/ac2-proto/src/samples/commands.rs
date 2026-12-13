@@ -360,6 +360,7 @@ pub fn commands() -> Vec<Command> {
         Command::MeasLayout {
             meas: MeasId(1),
             layout: Some(pane_layout()),
+            automatic: true,
         },
         Command::StreamControlPanel {
             backend: BackendKind::Asio,

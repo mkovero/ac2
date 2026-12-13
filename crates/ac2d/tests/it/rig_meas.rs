@@ -535,6 +535,7 @@ fn a_loaded_measurements_pane_references_follow_its_new_number() {
     c.ok(Command::MeasLayout {
         meas: MeasId(3),
         layout,
+        automatic: false,
     });
     save(&mut c, "s");
     drop(c);

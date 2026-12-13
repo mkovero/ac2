@@ -49,7 +49,7 @@ pub(super) fn layout_calls(r: &[Request]) -> Vec<(MeasId, Option<PaneLayout>)> {
     r.iter()
         .filter_map(|r| match r {
             Request::Call {
-                cmd: Command::MeasLayout { meas, layout },
+                cmd: Command::MeasLayout { meas, layout, .. },
                 ..
             } => Some((*meas, layout.clone())),
             _ => None,
