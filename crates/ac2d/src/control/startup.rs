@@ -213,6 +213,7 @@ impl Control {
             replay_marks: None,
             working: working::Persist::untitled(),
             replaced_working: None,
+            unplaced_inputs: Vec::new(),
             transfers: transfer::Transfers::new(s.transfers.clone()),
             file_jobs: file_jobs::FileJobs::default(),
             sims: sim::Sims::default(),

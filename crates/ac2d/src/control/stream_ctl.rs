@@ -116,6 +116,7 @@ impl Control {
             }
         }
         self.remote_attach();
+        self.place_remembered_inputs();
         let Some(fs) = self.stream.as_ref().map(|r| f64::from(r.sample_rate)) else {
             return;
         };

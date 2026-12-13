@@ -12,7 +12,7 @@
 //! slots are never cut.
 use std::time::{Duration, Instant};
 
-use ac2_audio::FADE_SECONDS;
+use ac2_audio::{FADE_SECONDS, Slot};
 use ac2_proto::model::{ArmWhat, GenKey};
 use ac2_proto::units::{LeaseToken, Rev};
 use ac2_proto::{ProtoError, ReplyBody};
@@ -49,6 +49,9 @@ pub(super) struct WaitingArm {
     /// The frames the callback had rendered when it began to wait: the same at the bound
     /// means the device stood still all along.
     frames: u64,
+    /// The loopback detection running when it began to wait, its burst cut by this arm:
+    /// only one begun later refuses it.
+    detection: Option<u64>,
 }
 
 /// A `file.load`, `file.new` or `file.recover` read and waiting for the generators it
@@ -69,6 +72,8 @@ pub(super) enum WaitEnd {
     SessionLoad,
     StreamClosed,
     Detection,
+    /// `gen.stop` named its generator.
+    Stopped,
 }
 
 impl WaitEnd {
@@ -79,6 +84,7 @@ impl WaitEnd {
             Self::SessionLoad => "a session was loaded",
             Self::StreamClosed => "the audio stream closed",
             Self::Detection => "a loopback detection began",
+            Self::Stopped => "its generator was stopped (gen.stop)",
         };
         refused(format!(
             "{cause} while this arm waited for its outputs to fade: nothing was armed"
@@ -125,6 +131,7 @@ impl Control {
                 outputs,
             }) => {
                 let frames = self.frames_rendered();
+                let detection = self.pending.detecting.as_ref().map(|d| d.token);
                 self.pending.arms.push(WaitingArm {
                     reply,
                     token,
@@ -134,6 +141,7 @@ impl Control {
                     outputs,
                     began: now,
                     frames,
+                    detection,
                 });
             }
             Err(e) => self.answer(&reply.route, &reply.client, reply.id, Err(e), now),
@@ -145,12 +153,12 @@ impl Control {
     /// bound passed.
     pub(super) fn fades_tick(&mut self, now: Instant) {
         self.settle_fades();
-        if self.pending.arms.is_empty() {
-            return;
+        if let Some(d) = self.pending.detecting.as_ref().map(|d| d.token) {
+            // Taken now it would cut a burst begun after it was sent; the burst it cut as
+            // it came is ending.
+            self.end_waits_by(|a| a.detection != Some(d), WaitEnd::Detection);
         }
-        if self.pending.detecting.is_some() {
-            // Taken now it would cut a burst begun after it was sent.
-            self.end_waits(|_| true, WaitEnd::Detection);
+        if self.pending.arms.is_empty() {
             return;
         }
         let bound = self.fade_bound();
@@ -225,13 +233,23 @@ impl Control {
     /// Refuses every waiting arm `which` picks by the lease it was sent under, naming what
     /// ended it.
     pub(super) fn end_waits(&mut self, which: impl Fn(Rev) -> bool, end: WaitEnd) {
+        self.end_waits_by(|a| which(a.lease), end);
+    }
+
+    /// Refuses every waiting arm of a generator in `keys`: a stop that names it is the
+    /// operator's last word on it.
+    pub(super) fn end_gen_waits(&mut self, keys: &[GenKey]) {
+        self.end_waits_by(|a| keys.contains(&a.key), WaitEnd::Stopped);
+    }
+
+    fn end_waits_by(&mut self, which: impl Fn(&WaitingArm) -> bool, end: WaitEnd) {
         if self.pending.arms.is_empty() {
             return;
         }
         let now = Instant::now();
         let (gone, kept) = std::mem::take(&mut self.pending.arms)
             .into_iter()
-            .partition(|a| which(a.lease));
+            .partition(|a| which(a));
         self.pending.arms = kept;
         for a in gone {
             self.answer_arm(a, Err(end.refusal()), now);
@@ -242,10 +260,13 @@ impl Control {
     /// handed back when there is nothing to wait for. They are stopped here, so the loop
     /// serves everything else while they fade.
     pub(super) fn load_waits(&mut self, token: u64, done: FileDone) -> Option<FileDone> {
-        let Some(client) = self.file_jobs.replacing(token, &done) else {
+        let Some((client, role, pending)) = self.file_jobs.replacing(token, &done) else {
             return Some(done);
         };
-        if !(self.generator_active() || self.any_fading_claim()) {
+        // A load that will be refused stops nothing: it is answered now.
+        let commits = self.load_would_commit(client, role, pending, &done);
+        let client = client.clone();
+        if !commits || !(self.generator_active() || self.any_fading_claim()) {
             return Some(done);
         }
         self.abort_runs(
@@ -282,6 +303,37 @@ impl Control {
         }
         let l = self.pending.load.take().expect("checked above");
         self.file_done_now(l.token, l.done);
+    }
+
+    /// `Some` (output, the generator whose fade it waits for) when one of `outputs` is named
+    /// by an arm already waiting, of another generator than the one on `own`: the output is
+    /// that arm's once the fade ends, so a later claimant waits behind it or is refused.
+    pub(super) fn waited_on(&self, outputs: &[u16], own: Option<Slot>) -> Option<(u16, GenKey)> {
+        let me = own.and_then(|s| {
+            self.generator
+                .voices
+                .iter()
+                .find(|v| v.slot == s)
+                .map(|v| v.key)
+                .or_else(|| self.out.slots.get(&s).map(|o| o.key))
+        });
+        self.pending
+            .arms
+            .iter()
+            .filter(|a| Some(a.key) != me)
+            .find_map(|a| {
+                let output = *outputs.iter().find(|x| a.outputs.contains(x))?;
+                let its = self
+                    .generator
+                    .voice(a.key)
+                    .map(|v| v.slot)
+                    .or_else(|| self.left_slot_of(a.key));
+                let owner = match self.left_fade(&a.outputs, its) {
+                    Ok(Some((_, k))) => k,
+                    _ => a.key,
+                };
+                Some((output, owner))
+            })
     }
 
     /// When the loop must look at the fades next: while an arm or a load waits.

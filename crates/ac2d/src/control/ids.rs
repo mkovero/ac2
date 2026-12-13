@@ -4,6 +4,7 @@
 use ac2_proto::units::{DynamicsId, MeasId, SweepId, WalkId};
 
 /// The next id of each kind.
+#[derive(Clone)]
 pub(super) struct Ids {
     fanout: u64,
     meas: u32,

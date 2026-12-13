@@ -384,13 +384,17 @@ impl Control {
     }
 
     /// Prepares a session about to replace the working one: refuses a rig meter in it and
-    /// renumbers the measurements whose ids rig meters hold.
-    pub(super) fn prepare_load(&mut self, data: &mut SessionData) -> Result<(), ProtoError> {
+    /// renumbers the measurements whose ids rig meters hold, from `ids`.
+    pub(super) fn prepare_load(
+        &self,
+        data: &mut SessionData,
+        ids: &mut super::ids::Ids,
+    ) -> Result<(), ProtoError> {
         for m in &data.measurements {
             check_session_scope(m)?;
         }
         let taken: BTreeSet<MeasId> = self.rig.meas.saved.iter().map(|m| m.id).collect();
-        let map = remap_ids(data, &taken, &mut self.ids);
+        let map = remap_ids(data, &taken, ids);
         // A file may hold traces of one slot holder in the same slot (rig meters' captures
         // filed under the imported group as it was written): the first keeps it.
         ac2_traces::meta::unique_slots(data.traces.iter_mut().map(|t| &mut t.meta));

@@ -7,14 +7,21 @@
 //! slot no input of the stream and no other measurement holds: it reads nothing, as a
 //! local input the stream does not capture, and never the input that now sits in its old
 //! slot.
+//!
+//! An input moved to such a slot because the stream lacked it is remembered with the working
+//! session: saved with it again under its rig and input, and placed on that input's slot,
+//! every reference moving along, once audio I/O opens with it.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ac2_proto::ProtoError;
+use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::layout::{DynamicsSide, PaneContent, RigRef};
 use ac2_proto::model::{
     MeasKind, MeasScope, PaneLayout, REMOTE_BASE, RemoteInput, TraceSource, remote_slot,
 };
+use ac2_proto::units::Rev;
 use ac2_traces::session::Session as SessionData;
 
 use super::Control;
@@ -23,12 +30,16 @@ use crate::util::invalid;
 impl Control {
     /// Moves `data`'s remote input references onto the open stream's slots (module docs).
     /// With no stream open (nor one stopped and being reopened) nothing moves: the stream
-    /// that opens next decides what a slot is.
-    pub(super) fn place_remote_inputs(&self, data: &mut SessionData) -> Result<(), ProtoError> {
+    /// that opens next decides what a slot is. The inputs of the saved table the stream
+    /// lacks, on the slots they moved to.
+    pub(super) fn place_remote_inputs(
+        &self,
+        data: &mut SessionData,
+    ) -> Result<Vec<RemoteInput>, ProtoError> {
         let open = match (&self.stream, self.recovery_config()) {
             (Some(rt), _) => &rt.open.config.remote_inputs,
             (None, Some(c)) => &c.remote_inputs,
-            (None, None) => return Ok(()),
+            (None, None) => return Ok(Vec::new()),
         };
         // The rig meters stay through a load, and so do the slots they name.
         let mut held = BTreeSet::new();
@@ -41,13 +52,136 @@ impl Control {
         let mut named = BTreeSet::new();
         each_channel(data, &mut |c| named.extend(remote_slot(*c)));
         let map = slot_map(&data.remote_inputs, open, &named, &held)?;
+        let unplaced = data
+            .remote_inputs
+            .iter()
+            .filter(|x| {
+                !open
+                    .iter()
+                    .any(|o| o.rig == x.rig && o.channel == x.channel)
+            })
+            .filter_map(|x| {
+                map.get(&x.slot)
+                    .map(|&slot| RemoteInput { slot, ..x.clone() })
+            })
+            .collect();
         each_channel(data, &mut |c| {
             if let Some(to) = remote_slot(*c).and_then(|s| map.get(&s)) {
                 *c = REMOTE_BASE + to;
             }
         });
         data.remote_inputs = open.clone();
-        Ok(())
+        Ok(unplaced)
+    }
+
+    /// The remote input table a session is saved with: the open stream's, and each input
+    /// remembered from a load on a slot the stream does not use.
+    pub(super) fn remote_table(&self) -> Vec<RemoteInput> {
+        let mut t = self
+            .stream
+            .as_ref()
+            .map(|rt| rt.open.config.remote_inputs.clone())
+            .unwrap_or_default();
+        let extra: Vec<RemoteInput> = self
+            .unplaced_inputs
+            .iter()
+            .filter(|u| !t.iter().any(|o| o.slot == u.slot))
+            .cloned()
+            .collect();
+        t.extend(extra);
+        t
+    }
+
+    /// Audio I/O just opened: each remembered input it has takes its slot there, every
+    /// reference the working state holds to it moving along, so its measurements read it.
+    pub(super) fn place_remembered_inputs(&mut self) {
+        let Some(rt) = &self.stream else {
+            return;
+        };
+        let open = &rt.open.config.remote_inputs;
+        let mut map = BTreeMap::new();
+        self.unplaced_inputs.retain(|u| {
+            match open
+                .iter()
+                .find(|o| o.rig == u.rig && o.channel == u.channel)
+            {
+                Some(o) => {
+                    map.insert(u.slot, o.slot);
+                    false
+                }
+                None => true,
+            }
+        });
+        if map.is_empty() {
+            return;
+        }
+        tracing::info!(
+            "{} remote input(s) the loaded session named are in the stream now",
+            map.len()
+        );
+        self.move_live_slots(&map);
+    }
+
+    /// Moves every reference of the working state to a slot `map` names onto the slot it
+    /// maps to: measurements and their panes, stored traces and walks.
+    fn move_live_slots(&mut self, map: &BTreeMap<u16, u16>) {
+        let changed = Cell::new(false);
+        let mut mv = |c: &mut u16| {
+            if let Some(to) = remote_slot(*c).and_then(|s| map.get(&s)) {
+                *c = REMOTE_BASE + to;
+                changed.set(true);
+            }
+        };
+        for mut m in self.store.state().measurements.clone() {
+            kind_channels(&mut m.config.kind, &mut mv);
+            let config = changed.replace(false);
+            if let Some(l) = &mut m.layout {
+                layout_channels(l, &mut mv);
+            }
+            if config {
+                // Its job reads another input: frames of the old one are not its.
+                m.config_rev = Rev(self.store.rev().0 + 1);
+            }
+            if changed.replace(false) || config {
+                self.commit(Change::Measurement(Patch::Set(m)));
+            }
+        }
+        for mut t in self.store.state().traces.clone() {
+            if let TraceSource::Sweep {
+                reference_input,
+                measurement_input,
+                ..
+            } = &mut t.source
+            {
+                mv(reference_input);
+                mv(measurement_input);
+            }
+            let id = t.id;
+            if changed.replace(false) {
+                self.commit(Change::Trace(Patch::Set(t)));
+            }
+            if let Some(d) = self.traces.dynamics(id) {
+                let mut d = d.clone();
+                mv(&mut d.info.reference_input);
+                for i in &mut d.inputs {
+                    mv(&mut i.input);
+                }
+                if changed.replace(false) {
+                    self.traces.set_dynamics(id, Some(Box::new(d)));
+                }
+            }
+        }
+        for mut w in self.store.state().walks.clone() {
+            for m in &mut w.mics {
+                mv(&mut m.input);
+            }
+            for p in &mut w.points {
+                mv(&mut p.mic.input);
+            }
+            if changed.replace(false) {
+                self.commit(Change::Walk(Patch::Set(w)));
+            }
+        }
     }
 }
 
