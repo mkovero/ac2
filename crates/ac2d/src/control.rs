@@ -389,6 +389,9 @@ pub(crate) struct Control {
     working: working::Persist,
     /// The working state the last `file.new` / `file.load` replaced with unsaved changes.
     replaced_working: Option<working::Recover>,
+    /// Other rigs' inputs the working session names that the open stream lacked when it
+    /// was loaded, on the slots they were moved to (`load_inputs`).
+    unplaced_inputs: Vec<ac2_proto::model::RemoteInput>,
     /// Session archives being uploaded or downloaded.
     transfers: transfer::Transfers,
     /// File operations whose disk work runs on a worker, by token.

@@ -14,7 +14,7 @@ use ac2_proto::event::{Change, Patch};
 use ac2_proto::grid::GridDef;
 use ac2_proto::model::{
     ClientRole, CurveRef, Delay, ImportFormat, ImportRole, MeasKind, MeasScope, Measurement,
-    Polarity, Salvage, SalvageRefusal, SessionFile, SessionOrigin, SessionRef, Stream,
+    Polarity, RemoteInput, Salvage, SalvageRefusal, SessionFile, SessionOrigin, SessionRef, Stream,
     SweepFailure, TraceKind, TraceOwner,
 };
 use ac2_proto::units::{Db, MeasId, Rev, Seconds, StreamEpoch, TraceId, TransferId, WallNs};
@@ -155,11 +155,7 @@ impl Control {
             traces,
             walks: self.store.state().walks.clone(),
             plans: self.store.state().walk_plans.clone(),
-            remote_inputs: self
-                .stream
-                .as_ref()
-                .map(|rt| rt.open.config.remote_inputs.clone())
-                .unwrap_or_default(),
+            remote_inputs: self.remote_table(),
         })
     }
 
@@ -475,7 +471,7 @@ impl Control {
         ids: &mut super::ids::Ids,
     ) -> Result<Checked, ProtoError> {
         self.prepare_load(data, ids)?;
-        self.place_remote_inputs(data)?;
+        let unplaced = self.place_remote_inputs(data)?;
         drop_unheld_references(data);
         let grids = check_session(data)?;
         let meas: Vec<MeasId> = data.measurements.iter().map(|m| m.id).collect();
@@ -498,6 +494,7 @@ impl Control {
         Ok(Checked {
             grids,
             epoch,
+            unplaced,
         })
     }
 
@@ -548,8 +545,13 @@ impl Control {
         // Everything is checked before anything changes: a refused load leaves the state
         // as it was.
         let mut ids = self.ids.clone();
-        let Checked { mut grids, epoch } = self.load_checks(&mut data, &mut ids)?;
+        let Checked {
+            mut grids,
+            epoch,
+            unplaced,
+        } = self.load_checks(&mut data, &mut ids)?;
         self.ids = ids;
+        self.unplaced_inputs = unplaced;
         let mark = self.stream_mark();
 
         // Disarmed, no owner; a sweep run in progress is discarded.
@@ -729,6 +731,8 @@ struct Checked {
     grids: HashMap<MeasId, GridDef>,
     /// The stream epoch it starts.
     epoch: StreamEpoch,
+    /// Its remote inputs the open stream lacks ([`Control::place_remote_inputs`]).
+    unplaced: Vec<RemoteInput>,
 }
 
 /// Drops each phase reference of `data` that does not name a curve with a phase the file

@@ -147,3 +147,52 @@ fn a_load_keeps_the_open_stream_and_finds_remote_inputs_by_rig_and_input() {
     assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 1);
     h.shutdown();
 }
+
+/// A measurement on another rig's input the open stream lacks at load keeps which input it
+/// was: saved again, it still names rig B's input 6; and once the stream opens with that
+/// input, on whatever slot, the measurement reads it.
+#[test]
+fn an_input_the_stream_lacked_at_load_is_remembered() {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = config(manual_rig(), inproc(&unique("load-remote-remember")));
+    cfg.session_dir = Some(dir.path().join("sessions"));
+    let h = Daemon::start(cfg).unwrap();
+    let (mut c, _) = connect(&h, &[]);
+
+    c.ok(Command::StreamOpen {
+        config: with(vec![remote(0, B, 4), remote(1, B, 5)]),
+    });
+    c.ok(Command::MeasCreate {
+        config: spectrum("b6", REMOTE_BASE + 1),
+    });
+    save(&mut c, "saved");
+
+    // Loaded over a stream without B in 6: the measurement reads nothing (slot 2), and a
+    // save keeps B in 6 under that slot.
+    let lacking = with(vec![remote(0, C, 0), remote(1, B, 4)]);
+    c.ok(Command::StreamOpen {
+        config: lacking.clone(),
+    });
+    load(&mut c, "saved");
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 2);
+    save(&mut c, "again");
+    let having = with(vec![remote(0, B, 5), remote(1, C, 0)]);
+    c.ok(Command::StreamOpen { config: having });
+    load(&mut c, "again");
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE);
+
+    // Loaded over the lacking stream again, then B in 6 added on a new slot: the
+    // measurement moves there.
+    c.ok(Command::StreamOpen { config: lacking });
+    load(&mut c, "saved");
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 2);
+    let added = with(vec![remote(0, C, 0), remote(1, B, 4), remote(3, B, 5)]);
+    c.ok(Command::StreamOpen { config: added });
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 3);
+    // Placed, it is saved as the stream's input.
+    save(&mut c, "placed");
+    load(&mut c, "placed");
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 3);
+    h.shutdown();
+}
