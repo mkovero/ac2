@@ -342,9 +342,9 @@ def test_a_failed_patch_runs_no_ac2_stage(monkeypatch, tmp_path):
 
 
 def test_a_stream_without_the_enabled_outputs_is_reopened():
-    """The daemon refuses to play on an output not enabled: an open stream missing one of
-    `--enable` is reopened as the rig's `stream_open` says."""
-    from crosscheck.stages import _channels, _stream_fits
+    """A stream without the outputs or the loopback is opened anew; one missing only enabled
+    outputs fits, the missing ones listed to enable on it."""
+    from crosscheck.stages import _channels, _missing_enabled, _stream_fits
 
     assert _channels("2,5") == {1, 4}
     assert _channels("1-3,6") == {0, 1, 2, 5}
@@ -352,7 +352,69 @@ def test_a_stream_without_the_enabled_outputs_is_reopened():
     cfg = {"output_channels": 6, "loopback": {"output": 1, "input": 1}, "enabled_outputs": [1, 4]}
     st = {"stream": {"open": {"config": cfg}}}
     assert _stream_fits(st, want)
+    assert _missing_enabled(st, want) == []
     cfg["enabled_outputs"] = [1]
-    assert not _stream_fits(st, want)
-    cfg["enabled_outputs"] = [0, 1, 4]
     assert _stream_fits(st, want)
+    assert _missing_enabled(st, want) == [4]
+    cfg["enabled_outputs"] = [0, 1, 4]
+    assert _missing_enabled(st, want) == []
+    cfg["output_channels"] = 2
+    assert not _stream_fits(st, want)
+
+
+class _FakeAc2:
+    """`ac2` answering `status` from a list of states, one per call, recording each run."""
+
+    def __init__(self, states):
+        self.states = list(states)
+        self.runs = []
+
+    def status(self):
+        return self.states.pop(0) if len(self.states) > 1 else self.states[0]
+
+    def run(self, *args, json_out=True, **_):
+        self.runs.append(list(args))
+
+
+def _open_state(enabled, links=None):
+    cfg = {"output_channels": 6, "loopback": {"output": 1, "input": 1}, "enabled_outputs": enabled,
+           "remote_inputs": [{"rig": "pupu"}]}
+    return {"stream": {"open": {"config": cfg, "links": links}}}
+
+
+def _stream_ctx(ac2):
+    want = ["stream", "open", "--outputs", "6", "--loopback-out", "2", "--enable", "2,5"]
+    return SimpleNamespace(ac2=ac2, rig={"ac2": {"stream_open": want}})
+
+
+def test_missing_enabled_outputs_are_enabled_not_reopened():
+    """The open stream fits but for an enabled output: `stream enable` on it, never a fresh
+    `stream open`, which would drop the remote inputs, the link offset and the spares."""
+    from crosscheck.stages import ensure_stream
+
+    ac2 = _FakeAc2([_open_state([1]), _open_state([1, 4])])
+    st = ensure_stream(_stream_ctx(ac2))
+    assert ac2.runs == [["stream", "enable", "5"]]
+    assert st["stream"]["open"]["config"]["enabled_outputs"] == [1, 4]
+
+
+def test_a_named_output_enabled_but_not_linked_fails_clearly():
+    """On JACK an enabled output whose link was removed outside ac2 plays into nothing: the
+    crosscheck stops, naming it, instead of recording silence."""
+    from crosscheck.stages import ensure_stream
+
+    def link(k, state):
+        if state == "ours":
+            return {"output": k, "link": {"state": "ours", "port": f"system:playback_{k + 1}", "others": []}}
+        return {"output": k, "link": {"state": state}}
+
+    held = [link(0, "not_linked"), link(1, "ours"), link(2, "not_linked"), link(4, "not_linked")]
+    ac2 = _FakeAc2([_open_state([1, 4], held)])
+    with pytest.raises(RuntimeError, match=r"output 5 is enabled but not linked") as e:
+        ensure_stream(_stream_ctx(ac2))
+    assert "output 1 " not in str(e.value) and "output 3 " not in str(e.value), "only named outputs"
+    assert ac2.runs == []
+    ok = [link(1, "ours"), link(4, "ours")]
+    assert ensure_stream(_stream_ctx(_FakeAc2([_open_state([1, 4], ok)])))
+    # Without a graph (Core Audio, ASIO) there is nothing to check.
+    assert ensure_stream(_stream_ctx(_FakeAc2([_open_state([1, 4], None)])))

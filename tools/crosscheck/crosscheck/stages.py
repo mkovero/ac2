@@ -188,22 +188,59 @@ def _channels(spec: str) -> set[int]:
     return out
 
 
+def _open_config(st: dict) -> dict | None:
+    return ((st.get("stream") or {}).get("open") or {}).get("config")
+
+
+def _named_outputs(stream_open: list) -> set[int]:
+    """The outputs `stream_open` enables (`--enable`), zero-based."""
+    args = list(map(str, stream_open))
+    return _channels(args[args.index("--enable") + 1]) if "--enable" in args else set()
+
+
 def _stream_fits(st: dict, stream_open: list) -> bool:
-    """True when the open stream has the outputs, the enabled outputs and the loopback
-    `stream_open` asks for. A restarted ac2d with a rig monitor reopens capture-only (no
-    outputs, no loopback): open, but it cannot play a sweep; and the daemon refuses to play
-    on an output that is not enabled."""
-    cfg = ((st.get("stream") or {}).get("open") or {}).get("config")
+    """True when the open stream has the outputs and the loopback `stream_open` asks for. A
+    restarted ac2d with a rig monitor reopens capture-only (no outputs, no loopback): open,
+    but it cannot play a sweep. The enabled outputs are not part of the fit: a missing one is
+    enabled on the open stream ([`_missing_enabled`]), which keeps its remote inputs, link
+    offset and spare inputs where a fresh open would drop them."""
+    cfg = _open_config(st)
     if not cfg:
         return False
     args = list(map(str, stream_open))
     if "--outputs" in args and cfg.get("output_channels", 0) < int(args[args.index("--outputs") + 1]):
         return False
-    if "--enable" in args and not _channels(args[args.index("--enable") + 1]) <= set(
-        cfg.get("enabled_outputs") or []
-    ):
-        return False
     return not ("--loopback-out" in args and not cfg.get("loopback"))
+
+
+def _missing_enabled(st: dict, stream_open: list) -> list[int]:
+    """The outputs `stream_open` enables that the open stream has disabled, zero-based,
+    ascending: the daemon refuses to play on an output that is not enabled."""
+    have = set((_open_config(st) or {}).get("enabled_outputs") or [])
+    return sorted(_named_outputs(stream_open) - have)
+
+
+def _unplayable(st: dict, stream_open: list) -> list[str]:
+    """Why a named, enabled output would play into nothing: on JACK its link of ac2's was
+    removed outside ac2 (ac2 does not make it again until the output is disabled and
+    enabled), or the device has no playback port of its number. Empty without a graph."""
+    links = ((st.get("stream") or {}).get("open") or {}).get("links")
+    if not links:
+        return []
+    why = []
+    named = _named_outputs(stream_open)
+    for l in links:
+        k = l.get("output")
+        state = (l.get("link") or {}).get("state")
+        if k not in named:
+            continue
+        if state == "not_linked":
+            why.append(f"output {k + 1} is enabled but not linked to its playback port (its link was "
+                       f"removed outside ac2): `ac2 stream disable {k + 1}` then `ac2 stream enable "
+                       f"{k + 1}` links it again, or link it by hand")
+        elif state == "no_port":
+            why.append(f"output {k + 1} is enabled but the device has no playback port of its number")
+    return why
 
 
 def ensure_stream(ctx: Ctx, deadline: float = 30.0):
@@ -216,9 +253,17 @@ def ensure_stream(ctx: Ctx, deadline: float = 30.0):
             if time.monotonic() - t0 > deadline:
                 raise
             time.sleep(1.0)
-    if not _stream_fits(st, ctx.rig["ac2"]["stream_open"]):
-        ctx.ac2.run(*ctx.rig["ac2"]["stream_open"], json_out=False)
+    want = ctx.rig["ac2"]["stream_open"]
+    if not _stream_fits(st, want):
+        ctx.ac2.run(*want, json_out=False)
         st = ctx.ac2.status() or {}
+    missing = _missing_enabled(st, want)
+    if missing:
+        ctx.ac2.run("stream", "enable", ",".join(str(k + 1) for k in missing), json_out=False)
+        st = ctx.ac2.status() or {}
+    why = _unplayable(st, want)
+    if why:
+        raise RuntimeError("the stream cannot play the crosscheck: " + "; ".join(why))
     return st
 
 
