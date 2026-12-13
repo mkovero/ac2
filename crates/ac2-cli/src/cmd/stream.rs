@@ -127,6 +127,7 @@ pub(crate) async fn stream(cli: &Cli, cmd: &StreamCmd, out: &mut Out<'_>) -> Res
                 loopback,
                 remote_inputs,
                 link_offset: o.link_offset.map(|t| t.0),
+                stimulus_outputs: o.stimulus.as_ref().map(|c| c.0.clone()).unwrap_or_default(),
             };
             let (r, warnings) = c.call_warned(Command::StreamOpen { config }).await?;
             let s = expect_body!("stream.open", r, ReplyBody::Stream(s) => s)?;

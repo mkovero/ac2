@@ -24,6 +24,7 @@ fn open(inputs: Vec<u16>, loopback: Option<LoopbackRoute>) -> OpenStream {
             loopback,
             remote_inputs: Vec::new(),
             link_offset: None,
+            stimulus_outputs: Vec::new(),
         },
         backend: BackendKind::Fake,
         input_device: DeviceId("card".into()),

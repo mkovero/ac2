@@ -888,7 +888,8 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
 - **Roles**: **R** *reference* (the loopback return, one input; a line or digital input, so
   **R** on a mic row drops the mic name); **S** *stimulus* (the outputs the stimulus plays
   on; this app's choice, remembered per rig and device; applied at once when the open stream has
-  the output). **Space** puts a row in or out of the stream.
+  the output; on JACK connected to the playback ports when Enter opens the stream, at no other
+  moment). **Space** puts a row in or out of the stream.
 - **Pairs**: *pair* (or **Shift+P**) on one input picks it, *pair* on a second input makes
   the pair: the lower input is left, the higher right, and both go in the stream. *pair*
   on the picked row again drops the pick; *pair* on either row of a pair

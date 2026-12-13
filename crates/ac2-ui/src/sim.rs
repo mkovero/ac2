@@ -37,6 +37,7 @@ pub fn demo_stream() -> StreamConfig {
         }),
         remote_inputs: Vec::new(),
         link_offset: None,
+        stimulus_outputs: Vec::new(),
     }
 }
 

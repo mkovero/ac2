@@ -143,6 +143,7 @@ pub(crate) fn stream(inputs: Vec<u16>, remote: Vec<RemoteInput>) -> StreamConfig
         loopback: None,
         remote_inputs: remote,
         link_offset: None,
+        stimulus_outputs: Vec::new(),
     }
 }
 

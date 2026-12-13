@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 125`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 126`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -866,11 +866,12 @@ network off too (a link is an outgoing connection).
 The stream carries every output it opened: arming routes the generator to
 `settings.outputs` without reopening the stream (same stream epoch; running measurements,
 and on JACK every port connection, stay). Re-routing while firing fades out, switches and
-fades back in. On JACK the daemon connects the outputs the operator chose for the stimulus
-(the generator's outputs and the stream's loopback output), and only those, to the
-physical playback ports of the same number as the device listing names them (output 1 →
-the first playback port), removes the connections it made for outputs no longer chosen,
-never touches connections made by anyone else, and connects again after any reopen.
+fades back in. Arming, firing and re-routing make no port connection. On JACK the daemon
+connects only when the stream opens (and reopens as opened): the stream's
+`stimulus_outputs` and its loopback output, and only those, to the physical playback ports
+of the same number as the device listing names them (output 1 → the first playback port);
+it removes the connections it made for outputs no longer chosen and never touches
+connections made by anyone else.
 
 #### Measurements (`meas.*`)
 
@@ -1594,7 +1595,9 @@ one; at least one local input is required, the loopback input must be local, slo
 rig/channel pairs are unique, an input of this rig is `invalid` ("that input is on this
 rig"), a remote rig at another rate or replaying is `refused`), `link_offset` (s \| nil:
 how long the joined feed waits for remote audio; nil = two remote periods, one of this
-rig's and 2 ms, at most 0.5 s). A remote input carries the stream's measurements like a
+rig's and 2 ms, at most 0.5 s), `stimulus_outputs` ([u16], zero-based: on a backend whose
+outputs are graph ports (JACK) these and the loopback output are connected to the physical
+playback ports when the stream opens, and at no other moment). A remote input carries the stream's measurements like a
 local one, except calibration (`refused`: set on the rig the input is on); a recording
 takes it from the joined feed, its gaps marked; a transfer function with one channel on a remote rig averages only while the two
 rigs' clocks agree (`remote.transfers`, §4.1). `OpenStream` adds `backend` (the one used),

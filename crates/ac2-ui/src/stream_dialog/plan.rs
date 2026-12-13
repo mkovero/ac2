@@ -139,6 +139,7 @@ impl StreamDialog {
                 .as_ref()
                 .and_then(|o| o.config.link_offset)
                 .filter(|_| !self.remote.is_empty()),
+            stimulus_outputs: stimulus.clone(),
         };
         let roles = DeviceRoles {
             outputs: self.out_count,

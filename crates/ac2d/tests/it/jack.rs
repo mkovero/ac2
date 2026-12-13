@@ -108,6 +108,14 @@ impl Recorder {
         [0, 1].map(|i| f32::from_bits(self.peaks[i].load(Ordering::Relaxed)))
     }
 
+    /// Removes the connection `a` → `b`, as an operator unpatching by hand.
+    fn disconnect(&self, a: &str, b: &str) {
+        self._client
+            .as_client()
+            .disconnect_ports_by_name(a, b)
+            .unwrap();
+    }
+
     fn linked(&self, a: &str, b: &str) -> bool {
         self._client
             .as_client()
@@ -116,11 +124,12 @@ impl Recorder {
     }
 }
 
-/// On JACK the daemon connects the outputs the operator chose for the stimulus (and only
-/// those) to the physical playback ports, and arming or re-routing never reopens the stream:
-/// a recorder patched to our output ports once keeps hearing them.
+/// On JACK the daemon connects the stream's stimulus outputs (and only those) to the
+/// physical playback ports when the stream opens, and at no other moment: arming, firing
+/// and re-routing the generator never connect a port, so an output the operator unpatched
+/// by hand stays unpatched, and a recorder patched to our output ports keeps hearing them.
 #[test]
-fn chosen_outputs_reach_playback_and_connections_survive_routing() {
+fn stimulus_outputs_connect_at_open_only() {
     use ac2_proto::model::{DeviceSelector, GeneratorSettings, Signal, StreamConfig};
     use ac2_proto::units::{Dbfs, Hz};
     if std::env::var_os("AC2_JACK_DUMMY").is_none() {
@@ -163,12 +172,17 @@ fn chosen_outputs_reach_playback_and_connections_survive_routing() {
             loopback: None,
             remote_inputs: Vec::new(),
             link_offset: None,
+            stimulus_outputs: vec![0],
         },
     });
     let rec = Recorder::start(["ac2:out_1", "ac2:out_2"]);
     assert!(
-        !rec.linked("ac2:out_1", &phys(0)) && !rec.linked("ac2:out_2", &phys(1)),
-        "nothing reaches playback before the operator chooses"
+        rec.linked("ac2:out_1", &phys(0)),
+        "the stimulus output is connected at open"
+    );
+    assert!(
+        !rec.linked("ac2:out_2", &phys(1)),
+        "never an output not marked as stimulus"
     );
     // A JACK rig with no level stored starts quiet (−50 dBFS); the dummy server's playback
     // leads nowhere, so the test raises it to the bound as an operator would.
@@ -187,14 +201,6 @@ fn chosen_outputs_reach_playback_and_connections_survive_routing() {
         outputs,
     };
     c.arm(l.lease_token, tone(vec![0]));
-    assert!(
-        rec.linked("ac2:out_1", &phys(0)),
-        "the chosen output is connected"
-    );
-    assert!(
-        !rec.linked("ac2:out_2", &phys(1)),
-        "never an output not chosen"
-    );
     c.fire_ok(l.lease_token);
     let p = rec.peaks(Duration::from_millis(400));
     assert!(
@@ -202,15 +208,23 @@ fn chosen_outputs_reach_playback_and_connections_survive_routing() {
         "the recorder hears output 1: {p:?}"
     );
 
-    // Re-route: the daemon moves its own connection; the recorder's stay.
+    // The operator unpatches output 1 by hand; re-routing and firing connect nothing.
+    rec.disconnect("ac2:out_1", &phys(0));
     c.set_ok(l.lease_token, tone(vec![1]));
+    c.set_ok(l.lease_token, tone(vec![0, 1]));
     std::thread::sleep(Duration::from_millis(100));
-    assert!(!rec.linked("ac2:out_1", &phys(0)));
-    assert!(rec.linked("ac2:out_2", &phys(1)));
+    assert!(
+        !rec.linked("ac2:out_1", &phys(0)),
+        "unpatched stays unpatched"
+    );
+    assert!(
+        !rec.linked("ac2:out_2", &phys(1)),
+        "routing connects nothing"
+    );
     let p = rec.peaks(Duration::from_millis(400));
     assert!(
-        p[0] == 0.0 && p[1] > 0.03,
-        "the recorder hears output 2: {p:?}"
+        p[0] > 0.03 && p[1] > 0.03,
+        "the recorder hears both outputs: {p:?}"
     );
     let snap = c.snapshot(Command::StateSnapshot);
     assert_eq!(snap.state.stream.epoch, s.epoch, "no reopen");
@@ -258,6 +272,7 @@ fn spare_input_sources_survive_a_reopen() {
                 loopback: None,
                 remote_inputs: Vec::new(),
                 link_offset: None,
+                stimulus_outputs: Vec::new(),
             },
         });
         s.open.expect("open").spare_ports

@@ -696,6 +696,7 @@ impl Control {
             loopback: None,
             remote_inputs: Vec::new(),
             link_offset: None,
+            stimulus_outputs: Vec::new(),
         };
         let replay = ReplayInfo {
             name: name.clone(),

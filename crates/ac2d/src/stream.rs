@@ -262,7 +262,7 @@ impl Runtime {
     }
 
     /// Routes the generator to `routes` on the running stream (it fades through silence if
-    /// audible) and connects the outputs that now carry the stimulus.
+    /// audible); no port is connected: that happens only at open.
     pub(crate) fn set_routes(&mut self, routes: &[GenRoute]) -> Result<(), ProtoError> {
         if self.routes == routes {
             return Ok(());
@@ -271,25 +271,25 @@ impl Runtime {
             .set_routes(Slot::FIRST, &audio_routes(routes)?)
             .map_err(|e| invalid(e.to_string()))?;
         self.routes = routes.to_vec();
-        self.connect_outputs();
         Ok(())
     }
 
-    /// Outputs the operator chose to carry the stimulus: the generator's routes and the
-    /// loopback output of the stream. On a backend whose outputs are graph ports (JACK)
-    /// these, and only these, are connected to the physical playback ports of the same
-    /// number; connections the daemon made for outputs no longer chosen are removed.
+    /// Outputs the operator chose to carry the stimulus when opening the stream, and its
+    /// loopback output. On a backend whose outputs are graph ports (JACK) these, and only
+    /// these, are connected to the physical playback ports of the same number; connections
+    /// the daemon made for outputs no longer chosen are removed. Called at open only.
     fn connect_outputs(&self) {
         let Some(patch) = &self.patch else {
             return;
         };
-        let mut chosen: Vec<u16> = self.routes.iter().map(|r| r.output).collect();
+        let mut chosen = self.open.config.stimulus_outputs.clone();
         if let Some(l) = self.open.config.loopback
             && !chosen.contains(&l.output)
         {
             chosen.push(l.output);
         }
         chosen.sort_unstable();
+        chosen.dedup();
         match patch.connect_only(&chosen) {
             Ok(st) => {
                 for l in &st.links {
@@ -400,6 +400,7 @@ mod tests {
                 })
                 .collect(),
             link_offset: None,
+            stimulus_outputs: Vec::new(),
         }
     }
 

@@ -60,12 +60,13 @@ them. JACK gives every port one clock, exact sample indices and the server's sho
 
 The daemon connects JACK ports itself. The stream's inputs come from the capture ports of
 the same number (input 1 = the first capture port in the device list). Outputs are
-connected only when you choose them for the stimulus: arming the generator on `--out 1,2`
-connects `ac2:out_1` and `ac2:out_2` to the first and second playback ports, and the
-stream's loopback output is connected when the stream opens. Other outputs are never
-connected, connections the daemon did not make (a recorder, a patch to another program)
-are left alone, and changing the generator's outputs never reopens the stream, so they
-stay.
+connected only when the stream opens, and only those marked for the stimulus (**S** in the
+app's stream dialog, `ac2 stream open --stimulus 1,2`) and the loopback output: `ac2:out_1`
+and `ac2:out_2` to the first and second playback ports. Arming, firing or re-routing the
+generator connects nothing, so an output you unpatch by hand stays unpatched. Other outputs
+are never connected, connections the daemon did not make (a recorder, a patch to another
+program) are left alone, and changing the generator's outputs never reopens the stream, so
+they stay.
 
 When JACK cannot be used, `ac2 devices`, the app's Settings › Audio I/O and the daemon log say
 why and what to do: *PipeWire is running but its JACK library isn't in use: install

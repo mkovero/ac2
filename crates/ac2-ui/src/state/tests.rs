@@ -116,6 +116,7 @@ fn daemon_state() -> State {
             loopback: None,
             remote_inputs: Vec::new(),
             link_offset: None,
+            stimulus_outputs: Vec::new(),
         },
         backend: BackendKind::CoreAudio,
         input_device: DeviceId("fake:loop".into()),

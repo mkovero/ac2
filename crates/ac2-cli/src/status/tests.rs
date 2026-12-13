@@ -69,6 +69,7 @@ fn open_stream(input_channels: Vec<u16>, outputs: u16) -> OpenStream {
             }),
             remote_inputs: Vec::new(),
             link_offset: None,
+            stimulus_outputs: Vec::new(),
         },
         backend: BackendKind::Jack,
         input_device: DeviceId("jack".into()),

@@ -102,6 +102,7 @@ RIG = {
         "loopback": {"output": 1, "input": 0},
         "remote_inputs": [],
         "link_offset": None,
+        "stimulus_outputs": [0],
     },
     "resume_not_stored": None,
     "resume_progress": {
@@ -670,6 +671,7 @@ def requests():
                     "loopback": {"output": 1, "input": 0},
                     "remote_inputs": [KETUNKOLO_INPUT],
                     "link_offset": 0.02,
+                    "stimulus_outputs": [0],
                 }
             },
         ),

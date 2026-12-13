@@ -300,6 +300,11 @@ pub struct StreamOpen {
     /// Input channel the loopback returns on.
     #[arg(long, requires = "loopback_out", value_parser = this_rig_input)]
     pub loopback_in: Option<Channel>,
+    /// Output channels carrying the stimulus, e.g. `1,2`: on JACK these and the loopback
+    /// output are connected to the physical playback ports when the stream opens, and at no
+    /// other moment (default: none).
+    #[arg(long = "stimulus", value_name = "CHANNELS")]
+    pub stimulus: Option<Channels>,
     /// Mic on an input, e.g. `3=M30` (repeatable): the input setup calibrations match on.
     #[arg(long = "mic", value_name = "IN=NAME")]
     pub mics: Vec<MicAssign>,

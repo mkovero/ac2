@@ -213,6 +213,7 @@ fn an_input_only_device_plays_on_another_output_device() {
     );
     assert_eq!(config.output_channels, 2);
     assert_eq!(config.loopback.map(|l| l.output), Some(0));
+    assert_eq!(config.stimulus_outputs, [0], "the S-marked output is sent");
     let roles =
         t.st.prefs
             .sessions

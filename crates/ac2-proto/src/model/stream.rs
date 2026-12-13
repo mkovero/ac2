@@ -209,6 +209,10 @@ pub struct StreamConfig {
     /// value below that least is raised to it. Used only while `remote_inputs` is not
     /// empty.
     pub link_offset: Option<Seconds>,
+    /// Outputs carrying the stimulus (zero-based). On a backend whose outputs are graph ports
+    /// (JACK) these and the loopback output are connected to the physical playback ports at
+    /// open, and at no other moment.
+    pub stimulus_outputs: Vec<u16>,
 }
 
 /// An open stream.

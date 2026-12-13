@@ -1,5 +1,5 @@
 {
-  "proto_version": 125,
+  "proto_version": 126,
   "value": {
     "grids": [
       {
@@ -492,11 +492,11 @@
           "peaks": {
             "lafmax": {
               "judgement": "no_limit",
-              "since": "now-18718612"
+              "since": "now-33797101"
             },
             "lcpeak": {
               "judgement": "no_limit",
-              "since": "now-18718612"
+              "since": "now-33797101"
             }
           },
           "started_at": null,
@@ -504,31 +504,31 @@
             {
               "duration": 60.0,
               "judgement": "no_limit",
-              "since": "now-18718612",
+              "since": "now-33797101",
               "weighting": "a"
             },
             {
               "duration": 300.0,
               "judgement": "no_limit",
-              "since": "now-18718612",
+              "since": "now-33797101",
               "weighting": "a"
             },
             {
               "duration": 600.0,
               "judgement": "no_limit",
-              "since": "now-18718612",
+              "since": "now-33797101",
               "weighting": "a"
             },
             {
               "duration": 1800.0,
               "judgement": "no_limit",
-              "since": "now-18718612",
+              "since": "now-33797101",
               "weighting": "a"
             },
             {
               "duration": 3600.0,
               "judgement": "no_limit",
-              "since": "now-18718612",
+              "since": "now-33797101",
               "weighting": "a"
             }
           ]
@@ -539,11 +539,11 @@
           "peaks": {
             "lafmax": {
               "judgement": "no_limit",
-              "since": "now-15325069"
+              "since": "now-25962672"
             },
             "lcpeak": {
               "judgement": "no_limit",
-              "since": "now-15325069"
+              "since": "now-25962672"
             }
           },
           "started_at": null,
@@ -551,31 +551,31 @@
             {
               "duration": 60.0,
               "judgement": "not_calibrated",
-              "since": "now-15325069",
+              "since": "now-25962672",
               "weighting": "a"
             },
             {
               "duration": 300.0,
               "judgement": "no_limit",
-              "since": "now-15325069",
+              "since": "now-25962672",
               "weighting": "a"
             },
             {
               "duration": 600.0,
               "judgement": "no_limit",
-              "since": "now-15325069",
+              "since": "now-25962672",
               "weighting": "a"
             },
             {
               "duration": 1800.0,
               "judgement": "no_limit",
-              "since": "now-15325069",
+              "since": "now-25962672",
               "weighting": "a"
             },
             {
               "duration": 3600.0,
               "judgement": "no_limit",
-              "since": "now-15325069",
+              "since": "now-25962672",
               "weighting": "a"
             }
           ]
@@ -611,12 +611,13 @@
             },
             "remote_inputs": [],
             "sample_rate_hz": 48000,
-            "spare_inputs": 0
+            "spare_inputs": 0,
+            "stimulus_outputs": []
           },
           "driver_change": null,
           "driver_reset": null,
           "input_device": "fake",
-          "opened_at": "now-56849894",
+          "opened_at": "now-78378702",
           "output_device": "fake",
           "replay": null,
           "sample_rate_hz": 48000,
@@ -645,7 +646,7 @@
           "type": "name"
         },
         "recover": null,
-        "saved_at": "now-4886135"
+        "saved_at": "now-6521463"
       }
     },
     "traces": []
