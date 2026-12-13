@@ -512,6 +512,7 @@ pub fn apply_change(s: &mut State, c: Change) {
         Change::SimMap(r) => s.sim_map = r,
         Change::SimFit(f) => s.sim_fit = f,
         Change::Server(v) => s.server = v,
+        Change::Results(v) => s.results = v,
     }
 }
 

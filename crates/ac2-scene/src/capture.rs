@@ -6,7 +6,8 @@
 pub enum Outcome<'a> {
     /// Stored as a trace in the slot.
     Captured,
-    /// Not stored, in the daemon's words (`TF 3: no result to capture yet`) or the link's.
+    /// Not stored, with why ([`crate::capture_refusal`]: `TF 3: no result to capture yet`)
+    /// or in the daemon's or the link's words.
     NotStored(&'a str),
 }
 

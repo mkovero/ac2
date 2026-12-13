@@ -195,6 +195,11 @@ pub(super) enum DelayMode {
 }
 
 impl CrossTf {
+    /// The other rig.
+    pub(super) fn rig(&self) -> RigId {
+        self.rig
+    }
+
     pub(super) fn new(rig: RigId, side: RemoteSide, slot: u16) -> Self {
         Self {
             rig,

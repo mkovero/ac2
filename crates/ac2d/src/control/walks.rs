@@ -247,8 +247,10 @@ impl Control {
                 walk,
             };
             let traces: Vec<TraceId> = done.iter().map(|d| d.1).collect();
-            match self.trace_capture(p.mic.meas, name, None, Some(position)) {
-                Ok(ReplyBody::Trace(t)) => done.push((i, t.id, capture_context(&t))),
+            match self.trace_capture(p.mic.meas, name, None, Some(position), false) {
+                Ok(ReplyBody::Captured(c)) => {
+                    done.push((i, c.trace.id, capture_context(&c.trace)));
+                }
                 Ok(_) => {
                     self.drop_captures(&traces);
                     return Err(internal("a capture answered no trace"));

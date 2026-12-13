@@ -358,7 +358,8 @@ fn transfer_magnitude_delay_timing_and_ir() {
     assert_eq!(st.nudged_samples, 1.0);
     // A capture records the applied delay and draws where the live curve is: the step is
     // its display nudge.
-    let stepped = c.trace(Command::TraceCapture {
+    let stepped = c.captured(Command::TraceCapture {
+        require_settled: false,
         meas: MeasId(1),
         name: "stepped".into(),
         slot: None,

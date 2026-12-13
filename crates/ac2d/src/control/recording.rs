@@ -487,7 +487,8 @@ impl Control {
             | Change::Sim(_)
             | Change::SimMap(_)
             | Change::SimFit(_)
-            | Change::Server(_) => return,
+            | Change::Server(_)
+            | Change::Results(_) => return,
         };
         let at_sample = self.stream.as_ref().map_or(0, |r| {
             r.fanout.latest.load(std::sync::atomic::Ordering::Acquire)

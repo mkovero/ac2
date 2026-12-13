@@ -1053,6 +1053,24 @@ def events():
             },
         },
         {"kind": "server", "rev": 99, "payload": {"status": "off", "ctrl": None, "port": None, "fingerprint": None}},
+        {
+            "kind": "results",
+            "rev": 117,
+            "payload": [
+                {"meas": 1, "status": {"type": "current"}},
+                {"meas": 2, "status": {"type": "nothing", "why": {"type": "reference_silent", "input": 0}}},
+                {
+                    "meas": 3,
+                    "status": {
+                        "type": "old",
+                        "renewed_at": 1790000000000000000,
+                        "why": {"type": "clocks_apart", "rig": 0x0FEDCBA987654321},
+                    },
+                },
+                {"meas": 4, "status": {"type": "old", "renewed_at": 1790000000000000000, "why": None}},
+            ],
+        },
+        {"kind": "results", "rev": 118, "payload": []},
         {"kind": "measurement", "rev": 43, "payload": {"type": "set", "value": measurement()}},
         {"kind": "measurement", "rev": 44, "payload": {"type": "deleted", "value": 3}},
         {"kind": "delay", "rev": 104, "payload": {"type": "set", "value": delay()}},

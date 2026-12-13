@@ -104,6 +104,7 @@ pub fn commands() -> Vec<Command> {
             meas: MeasId(1),
             name: "Main L".into(),
             slot: Some(3),
+            require_settled: true,
         },
         Command::TraceList,
         Command::TraceGet { trace: TraceId(7) },

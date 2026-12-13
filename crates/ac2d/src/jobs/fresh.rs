@@ -3,6 +3,12 @@
 //! held while the reference is silent, a remote input is missing or the rigs' clocks part)
 //! must not be stored as if it were current.
 
+use std::sync::atomic::AtomicU64;
+use std::sync::{Mutex, PoisonError};
+
+use ac2_proto::model::{NoResult, ResultAge};
+use ac2_proto::units::RigId;
+
 use crate::remote::ColumnMarks;
 
 /// Renewals a running result may miss before a capture refuses it. A live reference with
@@ -24,17 +30,8 @@ pub(crate) enum Side {
     Measurement,
 }
 
-impl Side {
-    fn name(self) -> &'static str {
-        match self {
-            Side::Reference => "reference",
-            Side::Measurement => "measurement",
-        }
-    }
-}
-
-/// Why there is no current result to capture, as far as the daemon can tell: the one place
-/// a refusal's reason is named and worded.
+/// Why there is no current result to capture, as far as a job can tell; the wire names the
+/// input ([`Stall::reason`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Stall {
     ReferenceSilent,
@@ -46,25 +43,23 @@ pub(crate) enum Stall {
     RemoteUnplaced(Side),
     /// The clocks of the two rigs are not judged to agree.
     ClocksApart,
-    /// The measurement runs, but no audio stream is open to feed it.
-    NoStream,
 }
 
 impl Stall {
-    pub(crate) fn describe(self) -> String {
+    /// As the wire says it, for a transfer whose reference and measurement inputs are
+    /// `pair`, between this rig and `rig` where the daemon follows it as such.
+    pub(crate) fn reason(self, pair: (u16, u16), rig: Option<RigId>) -> NoResult {
+        let input = |s: Side| match s {
+            Side::Reference => pair.0,
+            Side::Measurement => pair.1,
+        };
         match self {
-            Stall::ReferenceSilent => "the reference input is silent".to_owned(),
-            Stall::ReferenceWeak => "the reference input is too weak".to_owned(),
-            Stall::Clipping => "an input clips".to_owned(),
-            Stall::RemoteMissing(s) => {
-                format!("the {} input's remote audio is not arriving", s.name())
-            }
-            Stall::RemoteUnplaced(s) => format!(
-                "the {} input's remote audio is not held to this rig's clock",
-                s.name()
-            ),
-            Stall::ClocksApart => "the clocks of the two rigs do not agree".to_owned(),
-            Stall::NoStream => "no audio stream is open".to_owned(),
+            Stall::ReferenceSilent => NoResult::ReferenceSilent { input: pair.0 },
+            Stall::ReferenceWeak => NoResult::ReferenceWeak { input: pair.0 },
+            Stall::Clipping => NoResult::Clipping,
+            Stall::RemoteMissing(s) => NoResult::RemoteMissing { input: input(s) },
+            Stall::RemoteUnplaced(s) => NoResult::RemoteUnplaced { input: input(s) },
+            Stall::ClocksApart => NoResult::ClocksApart { rig },
         }
     }
 
@@ -135,25 +130,56 @@ impl Freshness {
     }
 }
 
-/// `trace.capture`'s refusal when `name` has no result at all.
-pub(crate) fn no_result(name: &str, stall: Option<Stall>) -> String {
-    match stall {
-        Some(s) => format!("{name}: no result to capture yet ({})", s.describe()),
-        None => format!("{name}: no result to capture yet"),
+impl Verdict {
+    /// As the wire says it (see [`Stall::reason`] for `pair` and `rig`).
+    pub(crate) fn status(self, pair: (u16, u16), rig: Option<RigId>) -> Judged {
+        let why = |s: Option<Stall>| s.map(|s| s.reason(pair, rig));
+        match self {
+            Verdict::Current => Judged::Current,
+            Verdict::Nothing(s) => Judged::Nothing(why(s).unwrap_or(NoResult::NotMeasuredYet)),
+            Verdict::Old { age_s, stall } => Judged::Old(ResultAge {
+                age_s: age_s as f32,
+                why: why(stall),
+            }),
+        }
     }
 }
 
-/// `trace.capture`'s refusal of a result by its freshness; `None`: it may be stored.
-pub(crate) fn refusal(name: &str, f: &Freshness) -> Option<String> {
-    match f.verdict() {
-        Verdict::Current => None,
-        Verdict::Nothing(stall) => Some(no_result(name, stall)),
-        Verdict::Old { age_s, stall } => {
-            let why = stall.map_or(String::new(), |s| format!(": {}", s.describe()));
-            Some(format!(
-                "{name}: no current result to capture (the newest is {age_s:.1} s old{why})"
-            ))
-        }
+/// A [`Verdict`] in the wire's terms.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Judged {
+    Current,
+    Nothing(NoResult),
+    Old(ResultAge),
+}
+
+/// What a job thread leaves for the control thread after each pass: its result generation
+/// and how current its result is, read by the control thread on its own schedule so the
+/// state follows the verdict without a message per block.
+#[derive(Debug, Default)]
+pub(crate) struct Shared {
+    /// The analysis's result generation, as of its last drain.
+    pub(crate) generation: AtomicU64,
+    verdict: Mutex<Option<Verdict>>,
+}
+
+impl Shared {
+    /// After a pass: `fresh` the analysis's freshness, `generation` its result generation.
+    /// An analysis that keeps no freshness has a current result once it formed one.
+    pub(crate) fn note(&self, fresh: Option<Freshness>, generation: Option<u64>) {
+        let v = match (fresh, generation) {
+            (Some(f), _) => Some(f.verdict()),
+            (None, Some(g)) if g > 0 => Some(Verdict::Current),
+            (None, Some(_)) => Some(Verdict::Nothing(None)),
+            (None, None) => None,
+        };
+        *self.verdict.lock().unwrap_or_else(PoisonError::into_inner) = v;
+    }
+
+    /// The verdict of the last pass; `None` before the first, or for an analysis with no
+    /// result to capture.
+    pub(crate) fn verdict(&self) -> Option<Verdict> {
+        *self.verdict.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -222,6 +248,11 @@ mod tests {
     use super::*;
 
     const FS: f64 = 48_000.0;
+    const PAIR: (u16, u16) = (3, 256);
+
+    fn judged(f: &Freshness) -> Judged {
+        f.verdict().status(PAIR, None)
+    }
 
     fn renewal() -> Renewal {
         Renewal::new(bound(4800, 0))
@@ -257,9 +288,11 @@ mod tests {
         let late = 48_000 + 180 * 48_000;
         let f = r.freshness(late, FS);
         assert_eq!(
-            refusal("main", &f).expect("refused"),
-            "main: no current result to capture (the newest is 180.0 s old: the reference \
-             input is silent)"
+            judged(&f),
+            Judged::Old(ResultAge {
+                age_s: 180.0,
+                why: Some(NoResult::ReferenceSilent { input: 3 })
+            })
         );
     }
 
@@ -267,10 +300,17 @@ mod tests {
     fn a_renewal_after_the_stall_makes_it_current_again() {
         let mut r = renewal();
         r.block(48_000, true, None);
-        r.block(480_000, false, Some(Stall::RemoteMissing(Side::Reference)));
+        r.block(
+            480_000,
+            false,
+            Some(Stall::RemoteMissing(Side::Measurement)),
+        );
         assert!(matches!(
-            r.freshness(480_000, FS).verdict(),
-            Verdict::Old { .. }
+            judged(&r.freshness(480_000, FS)),
+            Judged::Old(ResultAge {
+                why: Some(NoResult::RemoteMissing { input: 256 }),
+                ..
+            })
         ));
         r.block(481_000, true, None);
         assert_eq!(r.freshness(481_000, FS).verdict(), Verdict::Current);
@@ -285,8 +325,8 @@ mod tests {
         let f = r.freshness(49_000, FS);
         assert_eq!(f.verdict(), Verdict::Nothing(Some(Stall::ReferenceSilent)));
         assert_eq!(
-            refusal("main", &f).expect("refused"),
-            "main: no result to capture yet (the reference input is silent)"
+            judged(&f),
+            Judged::Nothing(NoResult::ReferenceSilent { input: 3 })
         );
         r.block(50_000, true, None);
         assert_eq!(r.freshness(50_000, FS).verdict(), Verdict::Current);
@@ -296,15 +336,18 @@ mod tests {
     fn a_held_result_is_dated_by_its_own_audio() {
         let r = renewal();
         let f = r.held(Some(48_000), 48_000 + 600 * 48_000, FS, Stall::ClocksApart);
+        let rig = Some(RigId(9));
         assert_eq!(
-            refusal("x", &f).expect("refused"),
-            "x: no current result to capture (the newest is 600.0 s old: the clocks of the \
-             two rigs do not agree)"
+            f.verdict().status(PAIR, rig),
+            Judged::Old(ResultAge {
+                age_s: 600.0,
+                why: Some(NoResult::ClocksApart { rig })
+            })
         );
         let none = r.held(None, 96_000, FS, Stall::ClocksApart);
         assert_eq!(
-            refusal("x", &none).expect("refused"),
-            "x: no result to capture yet (the clocks of the two rigs do not agree)"
+            none.verdict().status(PAIR, rig),
+            Judged::Nothing(NoResult::ClocksApart { rig })
         );
     }
 
@@ -317,11 +360,33 @@ mod tests {
 
     #[test]
     fn no_reason_is_invented() {
-        assert_eq!(no_result("m", None), "m: no result to capture yet");
         let f = Renewal::new(bound(4800, 0)).freshness(10, FS);
+        assert_eq!(judged(&f), Judged::Nothing(NoResult::NotMeasuredYet));
+        let mut r = renewal();
+        r.block(48_000, true, None);
+        r.block(48_000 * 60, false, None);
         assert_eq!(
-            refusal("m", &f).expect("refused"),
-            "m: no result to capture yet"
+            judged(&r.freshness(48_000 * 60, FS)),
+            Judged::Old(ResultAge {
+                age_s: 59.0,
+                why: None
+            })
         );
+    }
+
+    #[test]
+    fn the_shared_verdict_is_the_last_pass() {
+        let s = Shared::default();
+        assert_eq!(s.verdict(), None);
+        s.note(None, Some(0));
+        assert_eq!(s.verdict(), Some(Verdict::Nothing(None)));
+        s.note(None, Some(3));
+        assert_eq!(s.verdict(), Some(Verdict::Current));
+        let mut r = renewal();
+        r.block(48_000, false, Some(Stall::Clipping));
+        s.note(Some(r.freshness(48_000, FS)), Some(3));
+        assert_eq!(s.verdict(), Some(Verdict::Nothing(Some(Stall::Clipping))));
+        s.note(None, None);
+        assert_eq!(s.verdict(), None);
     }
 }

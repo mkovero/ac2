@@ -286,7 +286,8 @@ impl Rig {
     }
 
     fn capture(&mut self, meas: MeasId, name: &str) -> TraceMeta {
-        self.c.trace(Command::TraceCapture {
+        self.c.captured(Command::TraceCapture {
+            require_settled: false,
             meas,
             name: name.into(),
             slot: None,

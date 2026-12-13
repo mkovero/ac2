@@ -219,6 +219,16 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
         Ok(ReplyBody::DelayFinding(refused_finding())),
         Ok(ReplyBody::Delay(delay())),
         Ok(ReplyBody::Trace(trace_meta())),
+        Ok(ReplyBody::Captured(CapturedTrace {
+            trace: trace_meta(),
+            filled: Some(0.5),
+            settled: false,
+        })),
+        Ok(ReplyBody::Captured(CapturedTrace {
+            trace: trace_meta(),
+            filled: None,
+            settled: false,
+        })),
         Ok(ReplyBody::Traces(vec![
             trace_meta(),
             imported_trace_meta(),
@@ -458,6 +468,33 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
             code: ErrorCode::Refused,
             msg: "the reference is the loopback's input: play on output 3 too".into(),
             detail: Some(ErrorDetail::LoopbackNotClaimed { output: 2 }),
+        }),
+        Err(ProtoError {
+            code: ErrorCode::Invalid,
+            msg: "Main L: no result to capture yet".into(),
+            detail: Some(ErrorDetail::NoResult {
+                meas: MeasId(1),
+                why: NoResult::RemoteUnplaced { input: 256 },
+            }),
+        }),
+        Err(ProtoError {
+            code: ErrorCode::Invalid,
+            msg: "Main L: no current result to capture".into(),
+            detail: Some(ErrorDetail::ResultOld {
+                meas: MeasId(1),
+                age: ResultAge {
+                    age_s: 12.5,
+                    why: Some(NoResult::RemoteMissing { input: 257 }),
+                },
+            }),
+        }),
+        Err(ProtoError {
+            code: ErrorCode::Invalid,
+            msg: "Main L: the average is not settled".into(),
+            detail: Some(ErrorDetail::NotSettled {
+                meas: MeasId(1),
+                filled: Some(0.25),
+            }),
         }),
     ]
 }

@@ -149,6 +149,7 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
         Command::MeasStart { meas },
         Command::MeasReset { meas },
         Command::TraceCapture {
+            require_settled: false,
             meas,
             name: "x".into(),
             slot: None,

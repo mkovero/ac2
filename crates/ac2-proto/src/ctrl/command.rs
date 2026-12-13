@@ -419,6 +419,9 @@ pub enum Command {
         name: String,
         /// Slot 1…9 to put the trace in (taken from any trace holding it).
         slot: Option<u8>,
+        /// Refuse ([`crate::ErrorDetail::NotSettled`]) and store nothing unless the frame
+        /// taken is a settled average; judged on the same frame that would be stored.
+        require_settled: bool,
     },
     /// List trace metadata.
     #[serde(rename = "trace.list")]

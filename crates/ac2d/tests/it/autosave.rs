@@ -75,7 +75,8 @@ pub(super) fn capture(h: &Handle, backend: &ac2_audio::FakeBackend, c: &mut Clie
     }
     tf.frame(T, |f| matches!(f.data, ac2_proto::FrameData::Tf(_)))
         .expect("tf frame");
-    c.trace(Command::TraceCapture {
+    c.captured(Command::TraceCapture {
+        require_settled: false,
         meas: MeasId(1),
         name: "kept".into(),
         slot: Some(1),
@@ -656,7 +657,8 @@ fn a_refused_measurement_costs_only_itself() {
     let (mut c, _sub) = connect(&h, &[b"evt"]);
     let kept = capture(&h, &backend, &mut c);
     let kept_data = trace_data(&mut c, kept.id);
-    let orphan = c.trace(Command::TraceCapture {
+    let orphan = c.captured(Command::TraceCapture {
+        require_settled: false,
         meas: MeasId(1),
         name: "orphan".into(),
         slot: Some(2),

@@ -20,6 +20,52 @@
   }
  },
  {
+  "kind": "results",
+  "rev": 117,
+  "payload": [
+   {
+    "meas": 1,
+    "status": {
+     "type": "current"
+    }
+   },
+   {
+    "meas": 2,
+    "status": {
+     "type": "nothing",
+     "why": {
+      "type": "reference_silent",
+      "input": 0
+     }
+    }
+   },
+   {
+    "meas": 3,
+    "status": {
+     "type": "old",
+     "renewed_at": 1790000000000000000,
+     "why": {
+      "type": "clocks_apart",
+      "rig": 1147797409030816545
+     }
+    }
+   },
+   {
+    "meas": 4,
+    "status": {
+     "type": "old",
+     "renewed_at": 1790000000000000000,
+     "why": null
+    }
+   }
+  ]
+ },
+ {
+  "kind": "results",
+  "rev": 118,
+  "payload": []
+ },
+ {
   "kind": "measurement",
   "rev": 43,
   "payload": {

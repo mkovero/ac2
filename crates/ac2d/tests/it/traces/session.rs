@@ -7,7 +7,8 @@ use ac2_proto::DelaySetArgs;
 fn session_save_load_round_trip() {
     let mut r = rig("sessions");
     let c = &mut r.c;
-    let a = c.trace(Command::TraceCapture {
+    let a = c.captured(Command::TraceCapture {
+        require_settled: false,
         meas: MeasId(1),
         name: "pre".into(),
         slot: Some(3),
@@ -160,7 +161,8 @@ fn session_save_load_round_trip() {
     );
     let mut d = driver(&r.backend);
     settle(&mut d, c, &r.sub, tok, 0);
-    let fresh = c.trace(Command::TraceCapture {
+    let fresh = c.captured(Command::TraceCapture {
+        require_settled: false,
         meas: MeasId(1),
         name: "post".into(),
         slot: None,
@@ -248,7 +250,8 @@ fn mic_curve_on_a_stored_trace() {
     const CURVE: &str = "* test mic\n20 0\n1000 0\n4000 0\n8000 6\n24000 6\n";
     let mut r = rig("trace-mic");
     let c = &mut r.c;
-    let raw = c.trace(Command::TraceCapture {
+    let raw = c.captured(Command::TraceCapture {
+        require_settled: false,
         meas: MeasId(1),
         name: "before cal".into(),
         slot: None,
@@ -314,7 +317,8 @@ fn mic_curve_on_a_stored_trace() {
         &csv[..1200]
     );
     // A capture taken now has the curve in its columns: no second correction.
-    let with = c.trace(Command::TraceCapture {
+    let with = c.captured(Command::TraceCapture {
+        require_settled: false,
         meas: MeasId(1),
         name: "after cal".into(),
         slot: None,

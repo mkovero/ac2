@@ -13,7 +13,8 @@ fn owners_capture_move_and_delete() {
     let c = &mut r.c;
     let main = TraceOwner::Meas { meas: MeasId(1) };
     let cap = |c: &mut Client, meas: MeasId, name: &str| {
-        c.trace(Command::TraceCapture {
+        c.captured(Command::TraceCapture {
+            require_settled: false,
             meas,
             name: name.into(),
             slot: None,

@@ -9,7 +9,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -402,8 +402,8 @@ pub(crate) struct Stopped {
 pub(crate) struct JobHandle {
     tx: Sender<JobMsg>,
     thread: Option<JoinHandle<()>>,
-    /// The analysis's [`Analysis::result_generation`], as of its last drain.
-    results: Arc<AtomicU64>,
+    /// The analysis's [`Analysis::result_generation`] and verdict, as of its last drain.
+    results: Arc<fresh::Shared>,
     /// Id of this job at the fan-out.
     pub(crate) fanout_id: u64,
 }
@@ -430,6 +430,11 @@ impl JobHandle {
         self.tx.send(JobMsg::CaptureTrace(tx)).map_err(|_| None)?;
         self.wake();
         rx.recv_timeout(CAPTURE_WAIT).map_err(|_| None)?
+    }
+
+    /// How current its result was at its last pass.
+    pub(crate) fn verdict(&self) -> Option<fresh::Verdict> {
+        self.results.verdict()
     }
 
     /// A handle another job can ask for this job's current result with.
@@ -473,7 +478,7 @@ impl Drop for JobHandle {
 pub(crate) struct Probe {
     tx: Sender<JobMsg>,
     thread: std::thread::Thread,
-    results: Arc<AtomicU64>,
+    results: Arc<fresh::Shared>,
 }
 
 impl Probe {
@@ -489,7 +494,7 @@ impl Probe {
     /// The job's result generation as of its last drain of audio and commands: unchanged,
     /// it has nothing new to answer a request with.
     pub(crate) fn results(&self) -> u64 {
-        self.results.load(Ordering::Acquire)
+        self.results.generation.load(Ordering::Acquire)
     }
 }
 
@@ -531,7 +536,7 @@ pub(crate) fn spawn(
     let (tx, rx) = std::sync::mpsc::channel::<JobMsg>();
     let queue = Arc::new(Queue::default());
     let q = Arc::clone(&queue);
-    let results = Arc::new(AtomicU64::new(0));
+    let results = Arc::new(fresh::Shared::default());
     let r = Arc::clone(&results);
     let per_period = analysis.frame_hop();
     let thread = std::thread::Builder::new()
@@ -572,7 +577,7 @@ fn run(
     rx: &Receiver<JobMsg>,
     queue: &Queue,
     em: &Emitter,
-    results: &AtomicU64,
+    results: &fresh::Shared,
 ) {
     let publish = Duration::from_secs_f64(1.0 / f64::from(em.env.fps.max(1)));
     // Results on a device-period grid are already spaced by the analysis, a whole number
@@ -691,8 +696,9 @@ fn run(
             }
         }
         if let Some(g) = a.result_generation() {
-            results.store(g, Ordering::Release);
+            results.generation.store(g, Ordering::Release);
         }
+        results.note(a.freshness(), a.result_generation());
         if let Some(end) = taken
             && let Some(n) = a.frames_needed().filter(|&n| n > 0)
         {

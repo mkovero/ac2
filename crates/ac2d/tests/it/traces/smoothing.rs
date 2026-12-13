@@ -71,7 +71,8 @@ fn live_smoothing_and_resmoothed_captures() {
     };
 
     // The capture shows what the live curve showed…
-    let a = c.trace(Command::TraceCapture {
+    let a = c.captured(Command::TraceCapture {
+        require_settled: false,
         meas: MeasId(1),
         name: "a".into(),
         slot: Some(1),
@@ -128,7 +129,8 @@ fn live_smoothing_and_resmoothed_captures() {
 
     // A second capture of the same result; their average uses the unsmoothed columns and
     // starts with the smoothing the inputs share.
-    let b = c.trace(Command::TraceCapture {
+    let b = c.captured(Command::TraceCapture {
+        require_settled: false,
         meas: MeasId(1),
         name: "b".into(),
         slot: Some(2),

@@ -132,8 +132,19 @@ pub(super) fn handle(
                 for i in items {
                     let r = match capture(&c, i.meas, slot, i.name, i.replace).await {
                         Ok(t) => Ok(Box::new(t)),
-                        // The daemon's refusal names the measurement and why, in its words.
-                        Err(ClientError::Daemon(e)) => Err(e.msg),
+                        // The daemon's refusal names why typed where it is the result's;
+                        // otherwise in its words.
+                        Err(ClientError::Daemon(e)) => Err(e
+                            .detail
+                            .as_ref()
+                            .and_then(|d| {
+                                let named = ac2_scene::capture_refusal::Named {
+                                    name: &i.label,
+                                    pair: i.pair,
+                                };
+                                ac2_scene::capture_refusal::capture_refusal(named, d)
+                            })
+                            .unwrap_or(e.msg)),
                         Err(e) => Err(e.to_string()),
                     };
                     results.push((i.label, r));
@@ -554,12 +565,13 @@ pub(super) async fn capture(
 ) -> Result<TraceMeta, ClientError> {
     let r = c
         .call(Command::TraceCapture {
+            require_settled: false,
             meas,
             name,
             slot: Some(slot),
         })
         .await?;
-    let t = expect_body!("trace.capture", r, ReplyBody::Trace(t) => t)?;
+    let t = expect_body!("trace.capture", r, ReplyBody::Captured(c) => c.trace)?;
     // Only once the new trace is stored (a refused capture keeps the slot's old one), and
     // only if the new one displaced it: the daemon's state, read after the capture on the
     // same channel, shows it without the slot and still the same curve's. One moved or

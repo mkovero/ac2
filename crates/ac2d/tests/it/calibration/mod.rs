@@ -115,13 +115,14 @@ fn spec_peak(f: &SpecFrame) -> (usize, f32) {
 
 async fn capture(c: &Client, meas: u32, name: &str) -> TraceMeta {
     c.call(Command::TraceCapture {
+        require_settled: false,
         meas: MeasId(meas),
         name: name.into(),
         slot: None,
     })
     .await
     .unwrap()
-    .trace()
+    .captured()
 }
 
 async fn set_curve(c: &Client, mic: &str, curve: CurveChoice) {

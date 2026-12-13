@@ -84,10 +84,12 @@ impl DataSnapshot {
 
 /// One measurement of a [`Request::Capture`]: `meas` stored as `name` (its name in the
 /// toast is `label`), then deleting `replace` if the new capture displaced it from the slot.
+/// `pair` is a transfer's reference and measurement inputs, for the wording of a refusal.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CaptureItem {
     pub meas: MeasId,
     pub label: String,
+    pub pair: Option<(u16, u16)>,
     pub name: String,
     pub replace: Option<TraceId>,
 }

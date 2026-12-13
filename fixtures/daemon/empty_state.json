@@ -1,5 +1,5 @@
 {
-  "proto_version": 123,
+  "proto_version": 124,
   "value": {
     "autosave": {
       "log_failures": [],
@@ -53,6 +53,7 @@
       "standing": [],
       "transfers": []
     },
+    "results": [],
     "rig": {
       "artnet": {
         "last_error": null,

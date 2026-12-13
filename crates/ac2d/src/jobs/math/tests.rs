@@ -13,7 +13,9 @@ use ac2_proto::units::{
     DaemonIncarnation, MeasId, Rev, SampleIndex, Seconds, StreamEpoch, TraceId, WallNs,
 };
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
+
+use crate::jobs::fresh::Shared;
 
 use super::*;
 use crate::jobs::{Live, Probe};
@@ -529,9 +531,9 @@ fn hand_off(j: &mut MathJob, start: u64) {
 }
 
 /// A probe whose result generation the test sets (its job thread is never asked).
-fn probe() -> (Probe, Arc<AtomicU64>) {
+fn probe() -> (Probe, Arc<Shared>) {
     let (tx, _rx) = std::sync::mpsc::channel();
-    let results = Arc::new(AtomicU64::new(0));
+    let results = Arc::new(Shared::default());
     let p = Probe {
         tx,
         thread: std::thread::current(),
@@ -585,7 +587,7 @@ fn a_live_operand_paces_the_result_by_its_own_results() {
     }
     assert_eq!(j.generation, first);
     // The operand forms a result: the next hand-off makes one here.
-    results.store(1, Ordering::Release);
+    results.generation.store(1, Ordering::Release);
     hand_off(&mut j, 10 * 256);
     assert_eq!(j.generation, first + 1);
     hand_off(&mut j, 11 * 256);
@@ -601,7 +603,7 @@ fn a_live_operand_paces_the_result_by_its_own_results() {
 /// forms no result from that sample on. The new results formed here, with the sample of each.
 fn paced(period: u64, phase: [u64; 3], blocks: u64, stalls_at: u64) -> Vec<u64> {
     let probes = Arc::new(Probes::default());
-    let counters: Vec<Arc<AtomicU64>> = (1..=3)
+    let counters: Vec<Arc<Shared>> = (1..=3)
         .map(|m| {
             let (p, results) = probe();
             probes.set(MeasId(m), Some(p));
@@ -618,7 +620,8 @@ fn paced(period: u64, phase: [u64; 3], blocks: u64, stalls_at: u64) -> Vec<u64> 
         let end = (b + 1) * 256;
         for (k, c) in counters.iter().enumerate() {
             let until = if k == 2 { end.min(stalls_at) } else { end };
-            c.store(until.saturating_sub(phase[k]) / period, Ordering::Release);
+            c.generation
+                .store(until.saturating_sub(phase[k]) / period, Ordering::Release);
         }
         let before = j.generation;
         hand_off(&mut j, b * 256);

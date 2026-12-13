@@ -417,7 +417,40 @@ pub fn state() -> State {
         sim_map: Some(super::sim::sim_map_state()),
         sim_fit: Some(super::sim::sim_fit_kept()),
         server: server_summary(),
+        results: meas_results(),
     }
+}
+
+/// `State.results`: one measurement of each kind of status.
+pub fn meas_results() -> Vec<MeasResult> {
+    vec![
+        MeasResult {
+            meas: MeasId(1),
+            status: ResultStatus::Current,
+        },
+        MeasResult {
+            meas: MeasId(2),
+            status: ResultStatus::Nothing {
+                why: NoResult::ReferenceSilent { input: 0 },
+            },
+        },
+        MeasResult {
+            meas: MeasId(3),
+            status: ResultStatus::Old {
+                renewed_at: WallNs(1_790_000_000_000_000_000),
+                why: Some(NoResult::ClocksApart {
+                    rig: Some(RigId(0x0FED_CBA9_8765_4321)),
+                }),
+            },
+        },
+        MeasResult {
+            meas: MeasId(4),
+            status: ResultStatus::Old {
+                renewed_at: WallNs(1_790_000_000_000_000_000),
+                why: None,
+            },
+        },
+    ]
 }
 
 /// [`server_info`] in short, as `State.server` has it.
