@@ -55,13 +55,6 @@ pub(crate) struct DataRefusals {
     pub(crate) data: Refused,
 }
 
-impl DataRefusals {
-    /// Either connection's refusal: a client missing either is not served in full.
-    pub(crate) fn any(&self) -> Option<DataRefusal> {
-        self.sync.get().or_else(|| self.data.get())
-    }
-}
-
 impl From<DataRefusal> for ClientError {
     fn from(r: DataRefusal) -> Self {
         match r {
@@ -76,22 +69,116 @@ mod tests {
 
     #[test]
     fn held_until_served() {
-        let r = DataRefusals::default();
-        assert_eq!(r.any(), None);
+        let r = Refused::default();
+        assert_eq!(r.get(), None);
         for limit in [0, 8, u8::MAX] {
             let why = DataRefusal::TooManyConnections { limit };
-            r.data.set(why);
-            assert_eq!(r.any(), Some(why));
-            r.data.clear();
-            assert_eq!(r.any(), None);
+            r.set(why);
+            assert_eq!(r.get(), Some(why));
+            r.clear();
+            assert_eq!(r.get(), None);
         }
-        r.sync.set(DataRefusal::TooManyConnections { limit: 8 });
         assert!(matches!(
-            ClientError::from(
-                r.any()
-                    .unwrap_or(DataRefusal::TooManyConnections { limit: 0 })
-            ),
+            ClientError::from(DataRefusal::TooManyConnections { limit: 8 }),
             ClientError::DataRefused { limit: 8 }
         ));
+    }
+    /// Refused, then served: the refusal is over at the next question, though no consumer
+    /// drained in between, and the frame read to find that out reaches the next drain.
+    #[test]
+    #[allow(clippy::unwrap_used)]
+    fn a_refusal_ends_when_traffic_comes_without_a_drain() {
+        use std::sync::Arc;
+        use std::time::{Duration, Instant};
+
+        use ac2_proto::frame::FrameData;
+        use ac2_proto::units::MeasId;
+        use ac2_proto::{CodedFrame, FlowNotice, Subscription, encode_key, encode_notice, samples};
+        use ac2_zmq::{Context, SocketType};
+
+        use crate::data::{DataState, Latest};
+        use crate::mirror::Mirror;
+
+        let ctx = Context::new().unwrap();
+        let router = ctx.socket(SocketType::Router).unwrap();
+        router.bind("inproc://refused-then-served").unwrap();
+        let sock = ctx.socket(SocketType::Dealer).unwrap();
+        sock.set_routing_id(b"app").unwrap();
+        let monitor = sock.monitor().unwrap();
+        sock.connect("inproc://refused-then-served").unwrap();
+        let refusals = Arc::<DataRefusals>::default();
+        let mut d = DataState::new(
+            sock,
+            monitor,
+            1 << 20,
+            Arc::default(),
+            true,
+            refusals.clone(),
+        )
+        .unwrap();
+        d.subscribe(Subscription::Meas(MeasId(1))).unwrap();
+        while router
+            .recv_timeout(Duration::from_millis(100))
+            .unwrap()
+            .is_some()
+        {}
+        let send = |body: Vec<Vec<u8>>| {
+            let mut parts = vec![b"app".to_vec()];
+            parts.extend(body);
+            router.send(&parts).unwrap();
+        };
+        // Each message is in the DEALER's queue before it is looked for.
+        let queued = |d: &DataState| {
+            assert!(d.socket().wait_readable(Duration::from_secs(5)).unwrap());
+        };
+        let view = Mirror::new(true).view();
+        let why = DataRefusal::TooManyConnections { limit: 8 };
+
+        send(encode_notice(FlowNotice::Refused { reason: why }).unwrap());
+        queued(&d);
+        let e = d
+            .drain(&view, Instant::now(), 0, &mut Latest::default())
+            .unwrap_err();
+        assert!(matches!(e, ClientError::DataRefused { limit: 8 }), "{e}");
+        assert_eq!(refusals.data.get(), Some(why));
+        assert_eq!(
+            d.refusal(&view, Instant::now(), 0),
+            Some(why),
+            "nothing came"
+        );
+
+        let mut fr = samples::chains()
+            .into_iter()
+            .find(|(n, _)| *n == "tf")
+            .unwrap()
+            .1[0]
+            .clone();
+        if let FrameData::Tf(t) = &mut fr.data {
+            t.meas = MeasId(1);
+        }
+        send(encode_key(&CodedFrame::from_frame(&fr).unwrap()).unwrap());
+        queued(&d);
+        assert_eq!(d.refusal(&view, Instant::now(), 0), None);
+        assert_eq!(refusals.data.get(), None);
+        let mut out = Latest::default();
+        d.drain(&view, Instant::now(), 0, &mut out).unwrap();
+        assert_eq!(out.arrivals.len(), 1, "the frame the question read");
+
+        send(encode_notice(FlowNotice::Refused { reason: why }).unwrap());
+        queued(&d);
+        assert_eq!(
+            d.refusal(&view, Instant::now(), 0),
+            None,
+            "not drained: unseen"
+        );
+        d.drain(&view, Instant::now(), 0, &mut Latest::default())
+            .unwrap_err();
+        send(vec![b"ka".to_vec()]);
+        queued(&d);
+        assert_eq!(
+            d.refusal(&view, Instant::now(), 0),
+            None,
+            "a keepalive serves"
+        );
     }
 }

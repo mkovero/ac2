@@ -64,6 +64,16 @@ pub enum RigDown {
     /// The rig said it turned its network off before the link went: on purpose, not a
     /// fault. The app keeps trying, and connects once it is back on.
     NetworkOff,
+    /// The daemon answers but refuses this app's data connection: its key already holds
+    /// `limit` live ones there (every ac2 run of this user shares the key). The app tries
+    /// again after `retry_s` seconds.
+    Refused { limit: u8, retry_s: u64 },
+}
+
+/// What a rig refusing this app's data connection reads as, after its name, everywhere the
+/// link's state is said.
+pub fn rig_refused(limit: u8, retry_s: u64) -> String {
+    format!("refused: {limit} connections with this key already live · retrying in {retry_s} s")
 }
 
 /// The rigs drop-down's row closing the rig shown.
@@ -78,6 +88,9 @@ pub fn rig_row(name: &str, down: Option<RigDown>) -> String {
         Some(RigDown::Unreachable) => format!("{name} · {RIG_UNREACHABLE}"),
         Some(RigDown::NotAuthorized) => format!("{name} · {RIG_NOT_AUTHORIZED}"),
         Some(RigDown::NetworkOff) => format!("{name} · {}", crate::network::RIG_NETWORK_OFF),
+        Some(RigDown::Refused { limit, retry_s }) => {
+            format!("{name} · {}", rig_refused(limit, retry_s))
+        }
     }
 }
 
@@ -95,6 +108,7 @@ pub fn rig_pane_down(rig: &str, down: RigDown) -> String {
             format!("{rig} {RIG_NOT_AUTHORIZED} · Settings › Connection says what to add")
         }
         RigDown::NetworkOff => format!("{rig} {}", crate::network::RIG_NETWORK_OFF),
+        RigDown::Refused { limit, retry_s } => format!("{rig} {}", rig_refused(limit, retry_s)),
     }
 }
 

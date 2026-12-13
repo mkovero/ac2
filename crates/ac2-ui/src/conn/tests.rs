@@ -208,3 +208,17 @@ fn same_picture_takes_a_meters_nan_for_itself() {
     }
     assert!(!same_picture(&a.frame, &b.frame));
 }
+
+/// Refusals in a row double the pause up to its cap; a session that was served, or that
+/// ended otherwise, starts it over.
+#[test]
+fn refusals_in_a_row_back_off_and_a_served_session_starts_over() {
+    let s = Duration::from_secs;
+    let mut b = RefusedBackoff::default();
+    let row: Vec<Duration> = (0..7).map(|_| b.refused(false)).collect();
+    assert_eq!(row, [s(2), s(4), s(8), s(16), s(32), s(32), s(32)]);
+    assert_eq!(b.refused(true), s(2), "served before this refusal");
+    assert_eq!(b.refused(false), s(4));
+    b.ended();
+    assert_eq!(b.refused(false), s(2), "a session that ended otherwise");
+}

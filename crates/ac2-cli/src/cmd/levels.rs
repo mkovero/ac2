@@ -496,8 +496,12 @@ async fn one_frame(
     c.subscribe(Subscription::InputMeters)?;
     let end = Instant::now() + WAIT;
     let mut got = None;
+    let mut refusal = crate::refused::Refusal::default();
     while Instant::now() < end {
-        let latest = c.latest()?;
+        let Some(latest) = refusal.take(c.latest())? else {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            continue;
+        };
         if let Some(l) = latest.get(&Topic::StreamLevels)
             && let FrameData::StreamLevels(f) = &l.frame.data
             && f.meta.ballistic == ballistic
@@ -509,10 +513,10 @@ async fn one_frame(
     }
     let _ = c.unsubscribe(Subscription::InputMeters);
     got.ok_or_else(|| {
-        CliError::Usage(format!(
+        refusal.or(CliError::Usage(format!(
             "no meter frame in {} s: is the audio running? (ac2 stream status)",
             WAIT.as_secs()
-        ))
+        )))
     })
 }
 

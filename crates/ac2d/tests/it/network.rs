@@ -97,9 +97,11 @@ fn curve_authorized_ok_unauthorized_refused_on_both_sockets() {
 
 /// A ninth live data connection of one key is told it is refused, once; a connection that
 /// did not pass CURVE and ZAP is sent nothing at all, the refusal included, whether its key
-/// is unknown or is the full key's own with a server key that is not this daemon's.
+/// is unknown or is the full key's own with a server key that is not this daemon's. Their
+/// silence counts only because the daemon answers a later connection meanwhile: it is
+/// alive and reading, so nothing it would have sent them is still on its way.
 #[test]
-fn only_an_authenticated_connection_is_told_it_is_refused() {
+fn slow_only_an_authenticated_connection_is_told_it_is_refused() {
     use ac2_proto::{DataMessage, DataRefusal, FlowNotice};
     init_log();
     let dir = tempfile::tempdir().unwrap();
@@ -132,7 +134,7 @@ fn only_an_authenticated_connection_is_told_it_is_refused() {
     let refused = DataMessage::Flow(FlowNotice::Refused {
         reason: DataRefusal::TooManyConnections { limit: 8 },
     });
-    assert_eq!(ninth.next(Duration::from_secs(3)), Some(refused));
+    assert_eq!(ninth.next(Duration::from_secs(3)), Some(refused.clone()));
 
     let stranger = CurveClient {
         keys: KeyPair::generate().unwrap(),
@@ -149,6 +151,15 @@ fn only_an_authenticated_connection_is_told_it_is_refused() {
     ];
     for k in &knocks {
         assert_eq!(k.next(Duration::from_millis(700)), None, "sent nothing");
+    }
+    let tenth = Sub::connect_with(&ctx, &data, &[b"ka"], Some(&ok), None);
+    assert_eq!(
+        tenth.next(Duration::from_secs(3)),
+        Some(refused),
+        "a connection after the knocks is answered"
+    );
+    for k in &knocks {
+        assert_eq!(k.next(Duration::from_millis(100)), None, "still nothing");
     }
     assert_eq!(ninth.next(Duration::from_millis(300)), None, "told once");
     h.shutdown();

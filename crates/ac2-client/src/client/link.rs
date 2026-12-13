@@ -72,6 +72,12 @@ impl Client {
     /// client is then served in part or not at all, and a wait for frames or keepalives
     /// reports [`ClientError::DataRefused`]. Cleared once the connection is served.
     pub fn data_refused(&self) -> Option<DataRefusal> {
-        self.inner.core.io.data_refused()
+        if let Some(r) = self.inner.core.io.sync_refused() {
+            return Some(r);
+        }
+        let view = self.view();
+        self.lock_data()
+            .ok()?
+            .refusal(&view, Instant::now(), crate::io::wall_ns())
     }
 }

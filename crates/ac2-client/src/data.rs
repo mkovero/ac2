@@ -34,8 +34,8 @@ use ac2_proto::flow::{FLOW_TOPIC, frame_charge, outside_window};
 use ac2_proto::frame::{FrameStamp, MAX_PARTS};
 use ac2_proto::units::{DaemonIncarnation, StreamEpoch};
 use ac2_proto::{
-    CodedFrame, DataRequest, DataUp, FlowNotice, Frame, GridId, Subscription, Topic, WireFrame,
-    decode_notice, decode_wire, encode_data_request,
+    CodedFrame, DataRefusal, DataRequest, DataUp, FlowNotice, Frame, GridId, Subscription, Topic,
+    WireFrame, decode_notice, decode_wire, encode_data_request,
 };
 use ac2_zmq::{Monitor, MonitorEvent, Part, Socket};
 
@@ -113,6 +113,8 @@ pub(crate) struct DataState {
     heard: Instant,
     /// Where the daemon's refusal of this connection is held ([`crate::refusal`]).
     refusals: Arc<DataRefusals>,
+    /// Arrivals read by [`DataState::refusal`], handed to the next drain.
+    carried: Vec<Arrival>,
 }
 
 /// Silence on the data DEALER after which the daemon is told everything again. A daemon
@@ -305,6 +307,7 @@ impl DataState {
             record,
             heard: Instant::now(),
             refusals,
+            carried: Vec::new(),
         })
     }
 
@@ -438,6 +441,24 @@ impl DataState {
         Ok(())
     }
 
+    /// The daemon's standing refusal of this connection, after reading what is queued: only a
+    /// drain sees the traffic that ends a refusal, and a caller asking why it is not served
+    /// may have no consumer draining. What the read applied stays kept for the next drain,
+    /// its arrivals included.
+    pub(crate) fn refusal(
+        &mut self,
+        view: &MirrorView,
+        now: Instant,
+        now_wall_ns: i128,
+    ) -> Option<DataRefusal> {
+        self.refusals.data.get()?;
+        let mut read = Latest::default();
+        // Any failure of the read leaves the refusal as it stood, which is the answer.
+        let _ = self.drain(view, now, now_wall_ns, &mut read);
+        self.carried = read.arrivals;
+        self.refusals.data.get()
+    }
+
     /// Drains the DEALER into `out`: applies every message in order, builds the values of
     /// the newest frame per topic, and recomputes age and STALE of every kept frame at
     /// `now`, the instant the drain began; each frame read is stamped with its own read
@@ -459,6 +480,7 @@ impl DataState {
         }
         let mut read = 0;
         out.arrivals.clear();
+        out.arrivals.append(&mut self.carried);
         while read < DRAIN_LIMIT {
             let Some(parts) = self.sock.try_recv_parts()? else {
                 break;

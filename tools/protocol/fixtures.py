@@ -264,6 +264,17 @@ def check():
             ok(False, f"bad data request {bad} accepted")
         except p.DecodeError:
             pass
+    refused = {"kind": "too_many_connections", "limit": 8}
+    for bad in ({"type": ["refused"]}, {"type": {"a": 1}},
+                {"type": "refused", "reason": {**refused, "kind": ["too_many_connections"]}},
+                {"type": "refused", "reason": {**refused, "limit": True}},
+                {"type": "refused", "reason": {**refused, "limit": 256}},
+                {"type": "refused", "reason": {**refused, "x": 1}}):
+        try:
+            p.decode_notice(p.msgpack.packb({"v": p.PROTO_VERSION, "msg": bad}))
+            ok(False, f"bad notice {bad} accepted")
+        except p.DecodeError:
+            pass
 
     # 4. Grid ids: Rust-encoded definitions hash to the same ids here.
     rust_grids = [p.msgpack.unpackb(b, raw=False) for b in p.read_container(os.path.join(FIX, "rust_grids.bin"))]

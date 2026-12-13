@@ -254,6 +254,14 @@ pub fn bar(i: &BarInputs<'_>) -> Bar {
             None,
         )),
         BarLink::Failed {
+            down: RigDown::Refused { limit, retry_s },
+            ..
+        } => Some((
+            LinkTone::Warn,
+            format!("{place} · {}", crate::chrome::rig_refused(limit, retry_s)),
+            None,
+        )),
+        BarLink::Failed {
             error,
             down: RigDown::Unreachable,
         } => Some((

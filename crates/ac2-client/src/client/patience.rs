@@ -75,9 +75,9 @@ impl CallCore {
             let v = live.view.borrow().clone();
             let silent = v.silent_for(Instant::now());
             if silent >= live.dead_after {
-                // A refused data connection is served nothing, keepalives included: the
-                // daemon said why, which is what the silence is.
-                if let Some(r) = self.io.data_refused() {
+                // The silence is the keepalive connection's; refused, it is served nothing,
+                // keepalives included: the daemon said why, which is what the silence is.
+                if let Some(r) = self.io.sync_refused() {
                     return Err(r.into());
                 }
                 // Keepalives come on the data port: a daemon whose ctrl port answered and

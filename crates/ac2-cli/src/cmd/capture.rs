@@ -175,9 +175,10 @@ async fn wait_until(
     mut tick: impl FnMut(Option<Fill>),
 ) -> Result<Option<Fill>, CliError> {
     let end = Instant::now() + limit;
+    let mut refusal = crate::refused::Refusal::default();
     loop {
         let turn = Instant::now();
-        c.latest_into(l)?;
+        let read = refusal.take(c.latest_into(l))?.is_some();
         let f = l
             .get(topic)
             .and_then(|tf| Fill::of(tf, Want::now(c, snap, m)));
@@ -187,6 +188,10 @@ async fn wait_until(
         tick(f);
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
+            // Refused to the end with nothing read meanwhile: that is the answer.
+            if !read && let Some(e) = refusal.standing() {
+                return Err(e);
+            }
             return Ok(f);
         }
         // Also wakes on the daemon's keepalive, so the stale flag and the timeout are seen

@@ -105,8 +105,12 @@ async fn newest_fit(c: &Client, m: &Measurement) -> Result<AlignState, CliError>
     c.subscribe(Subscription::Topic(topic))?;
     let end = Instant::now() + WAIT;
     let mut newest = None;
+    let mut refusal = crate::refused::Refusal::default();
     while Instant::now() < end {
-        let latest = c.latest()?;
+        let Some(latest) = refusal.take(c.latest())? else {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            continue;
+        };
         if let Some(FrameData::Tf(f)) = latest.get(&topic).map(|f| &f.frame.data)
             && let Some(st) = f.meta.math.as_ref().and_then(|x| x.align.as_deref())
         {
@@ -120,10 +124,10 @@ async fn newest_fit(c: &Client, m: &Measurement) -> Result<AlignState, CliError>
     }
     let _ = c.unsubscribe(Subscription::Topic(topic));
     newest.ok_or_else(|| {
-        CliError::Usage(format!(
+        refusal.or(CliError::Usage(format!(
             "no frame from {} in {} s: is it running? (ac2 meas start)",
             m.config.name,
             WAIT.as_secs()
-        ))
+        )))
     })
 }

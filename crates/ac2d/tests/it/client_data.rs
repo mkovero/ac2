@@ -258,6 +258,16 @@ async fn slow_a_client_past_its_keys_data_connections_is_told_why() {
         });
         cc
     };
+    // A held client's drain that failed ends its task with the error; one still draining
+    // when the test is done with it is stopped.
+    async fn stop(task: tokio::task::JoinHandle<ClientError>) {
+        assert!(
+            !task.is_finished(),
+            "a held client stopped draining: {:?}",
+            task.await
+        );
+        task.abort();
+    }
     // Each held client drains its data connection, as a consumer does: all eight are live.
     let mut held = Vec::new();
     for _ in 0..4 {
@@ -266,7 +276,9 @@ async fn slow_a_client_past_its_keys_data_connections_is_told_why() {
         let drains = c.clone();
         let task = tokio::spawn(async move {
             loop {
-                drains.latest().unwrap();
+                if let Err(e) = drains.latest() {
+                    return e;
+                }
                 tokio::time::sleep(Duration::from_millis(100)).await;
             }
         });
@@ -300,7 +312,7 @@ async fn slow_a_client_past_its_keys_data_connections_is_told_why() {
 
     // One client goes, and its connections fall quiet past the daemon's 5 s.
     let (gone, task) = held.pop().unwrap();
-    task.abort();
+    stop(task).await;
     drop(gone);
     tokio::time::sleep(Duration::from_secs(6)).await;
     let next = Client::connect(config()).await.unwrap();
@@ -312,7 +324,7 @@ async fn slow_a_client_past_its_keys_data_connections_is_told_why() {
     }
     assert_eq!(next.data_refused(), None);
     for (_, task) in held {
-        task.abort();
+        stop(task).await;
     }
     h.shutdown();
 }

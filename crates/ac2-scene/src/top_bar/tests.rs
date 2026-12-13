@@ -246,6 +246,23 @@ fn link_trouble_takes_the_segment_over() {
             format!("remote: ac2pi-0ab1c6 · turned its network off · retrying{after}")
         )
     );
+    // Refused for want of a free connection: the short reason and when it tries again.
+    assert_eq!(
+        says(BarLink::Failed {
+            error: "the daemon refused this client's data connection: …",
+            down: RigDown::Refused {
+                limit: 8,
+                retry_s: 8
+            }
+        }),
+        (
+            LinkTone::Warn,
+            format!(
+                "remote: ac2pi-0ab1c6 · refused: 8 connections with this key already live · \
+                 retrying in 8 s{after}"
+            )
+        )
+    );
     assert_eq!(
         says(BarLink::Failed {
             error: "the daemon refused this app's key",

@@ -173,9 +173,10 @@ impl Io {
         })
     }
 
-    /// The daemon's standing refusal of either data connection, if any.
-    pub(crate) fn data_refused(&self) -> Option<DataRefusal> {
-        self.refusals.any()
+    /// The daemon's standing refusal of the connection events and keepalives come on, if
+    /// any: drained by the I/O thread, so never stale.
+    pub(crate) fn sync_refused(&self) -> Option<DataRefusal> {
+        self.refusals.sync.get()
     }
 
     #[cfg(test)]
@@ -240,7 +241,7 @@ struct Worker {
     refused: Arc<AtomicU32>,
     /// See [`Io::network_off`].
     network_off: Arc<AtomicBool>,
-    /// See [`Io::data_refused`].
+    /// See [`Io::sync_refused`].
     refusals: Arc<DataRefusals>,
 }
 

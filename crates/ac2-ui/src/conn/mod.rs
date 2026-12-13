@@ -536,8 +536,12 @@ enum Next {
     Reconnect,
     /// The rig said it turned its network off: the link is down on purpose.
     NetworkOff,
-    /// The daemon refused a data connection of this app: said as the reason, retried.
-    Refused(ac2_proto::DataRefusal),
+    /// The daemon refused a data connection of this app: said as the reason, retried;
+    /// `served`: frames came in the session before.
+    Refused {
+        reason: ac2_proto::DataRefusal,
+        served: bool,
+    },
     Exit,
 }
 
@@ -564,6 +568,7 @@ async fn run(target: Target, mut ctl: mpsc::UnboundedReceiver<Ctl>, out: Out) {
     // The rig turned its network off and has not answered since: every failed attempt
     // reads as that, not as a fault, until it answers again.
     let mut off = false;
+    let mut refused = pacing::RefusedBackoff::default();
     loop {
         out.send(ConnEvent::Connecting {
             target: target.describe.clone(),
@@ -579,7 +584,16 @@ async fn run(target: Target, mut ctl: mpsc::UnboundedReceiver<Ctl>, out: Out) {
                     _ if off => RigDown::NetworkOff,
                     _ => RigDown::Unreachable,
                 };
-                if wait_retry(&target, &mut ctl, &out, (why, down), &mut wants).await {
+                if wait_retry(
+                    &target,
+                    &mut ctl,
+                    &out,
+                    (why, down),
+                    RETRY_EVERY,
+                    &mut wants,
+                )
+                .await
+                {
                     continue;
                 }
                 return;
@@ -591,7 +605,16 @@ async fn run(target: Target, mut ctl: mpsc::UnboundedReceiver<Ctl>, out: Out) {
                 } else {
                     RigDown::Unreachable
                 };
-                if wait_retry(&target, &mut ctl, &out, (why, down), &mut wants).await {
+                if wait_retry(
+                    &target,
+                    &mut ctl,
+                    &out,
+                    (why, down),
+                    RETRY_EVERY,
+                    &mut wants,
+                )
+                .await
+                {
                     continue;
                 }
                 return;
@@ -606,7 +629,11 @@ async fn run(target: Target, mut ctl: mpsc::UnboundedReceiver<Ctl>, out: Out) {
             rig_id: w.rig_id,
             name: w.name,
         });
-        match session(client, &mut ctl, &out, &mut wants).await {
+        let next = session(client, &mut ctl, &out, &mut wants).await;
+        if !matches!(next, Next::Refused { .. }) {
+            refused.ended();
+        }
+        match next {
             Next::Reconnect => continue,
             Next::NetworkOff => {
                 off = true;
@@ -616,6 +643,7 @@ async fn run(target: Target, mut ctl: mpsc::UnboundedReceiver<Ctl>, out: Out) {
                     &mut ctl,
                     &out,
                     (why, RigDown::NetworkOff),
+                    RETRY_EVERY,
                     &mut wants,
                 )
                 .await
@@ -623,10 +651,13 @@ async fn run(target: Target, mut ctl: mpsc::UnboundedReceiver<Ctl>, out: Out) {
                     return;
                 }
             }
-            Next::Refused(r) => {
-                let why = ac2_client::ClientError::from(r).to_string();
-                let down = (why, RigDown::Unreachable);
-                if !wait_retry(&target, &mut ctl, &out, down, &mut wants).await {
+            Next::Refused { reason, served } => {
+                let pause = refused.refused(served);
+                let ac2_proto::DataRefusal::TooManyConnections { limit } = reason;
+                let retry_s = pause.as_secs();
+                let why = ac2_scene::chrome::rig_refused(limit, retry_s);
+                let down = (why, RigDown::Refused { limit, retry_s });
+                if !wait_retry(&target, &mut ctl, &out, down, pause, &mut wants).await {
                     return;
                 }
             }
@@ -635,21 +666,22 @@ async fn run(target: Target, mut ctl: mpsc::UnboundedReceiver<Ctl>, out: Out) {
     }
 }
 
-/// Reports the failure and waits [`RETRY_EVERY`]; `false` when the UI is shutting down.
+/// Reports the failure and waits `pause`; `false` when the UI is shutting down.
 async fn wait_retry(
     target: &Target,
     ctl: &mut mpsc::UnboundedReceiver<Ctl>,
     out: &Out,
     (error, down): (String, RigDown),
+    pause: Duration,
     wants: &mut Wants,
 ) -> bool {
     out.send(ConnEvent::Failed {
         target: target.describe.clone(),
         error,
         down,
-        retry_in: RETRY_EVERY,
+        retry_in: pause,
     });
-    let deadline = tokio::time::sleep(RETRY_EVERY);
+    let deadline = tokio::time::sleep(pause);
     tokio::pin!(deadline);
     loop {
         tokio::select! {
@@ -810,8 +842,8 @@ async fn session(
                 if client.network_turned_off() {
                     break Next::NetworkOff;
                 }
-                if let Some(r) = client.data_refused() {
-                    break Next::Refused(r);
+                if let Some(reason) = client.data_refused() {
+                    break Next::Refused { reason, served: poll.last_new.is_some() };
                 }
                 // The transport may still look connected (a half-open TCP connection after
                 // the link dropped), so libzmq would never reconnect by itself: drop the
@@ -889,8 +921,8 @@ async fn session(
                 }
                 // A refused connection is served nothing: what is shown would go stale
                 // without a word, so the link says why and connects again.
-                if let Some(r) = client.data_refused() {
-                    break Next::Refused(r);
+                if let Some(reason) = client.data_refused() {
+                    break Next::Refused { reason, served: poll.last_new.is_some() };
                 }
             },
             () = client.data_changed(), if clock.watch => {

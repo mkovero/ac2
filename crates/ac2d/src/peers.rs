@@ -821,7 +821,9 @@ impl Peers {
         if !self.told.first(rid) {
             return;
         }
-        let limit = u8::try_from(MAX_PEERS_PER_KEY).unwrap_or(u8::MAX);
+        // The notice carries the limit in a byte.
+        const _: () = assert!(MAX_PEERS_PER_KEY <= u8::MAX as usize);
+        let limit = MAX_PEERS_PER_KEY as u8;
         let reason = DataRefusal::TooManyConnections { limit };
         let (Some(parts), Ok(to)) = (
             notice_parts(FlowNotice::Refused { reason }),

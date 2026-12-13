@@ -323,3 +323,37 @@ impl DataPoll {
             .is_some_and(|t| now.saturating_duration_since(t) < ACTIVE_HOLD)
     }
 }
+
+/// The longest pause before connecting again after the daemon refused this app's data
+/// connection.
+pub(super) const REFUSED_PAUSE_MAX: Duration = Duration::from_secs(32);
+
+/// The pause after each refusal of this app's data connection. Every try the daemon
+/// admits holds two of the key's connections until it hears nothing from them for a few
+/// seconds, so trying at a fixed rate could keep the key full for the other runs it is
+/// shared with: the pause doubles with each refusal in a row, up to [`REFUSED_PAUSE_MAX`],
+/// and starts over after a session that was served.
+#[derive(Debug, Default)]
+pub(super) struct RefusedBackoff {
+    in_a_row: u32,
+}
+
+impl RefusedBackoff {
+    /// A session ended refused, after frames were served in it or not: the pause before
+    /// the next try.
+    pub(super) fn refused(&mut self, served: bool) -> Duration {
+        if served {
+            self.in_a_row = 0;
+        }
+        let pause = RETRY_EVERY
+            .saturating_mul(1 << self.in_a_row.min(16))
+            .min(REFUSED_PAUSE_MAX);
+        self.in_a_row = self.in_a_row.saturating_add(1);
+        pause
+    }
+
+    /// A session ended for another reason: refusals are no longer in a row.
+    pub(super) fn ended(&mut self) {
+        self.in_a_row = 0;
+    }
+}

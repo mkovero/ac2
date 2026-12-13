@@ -177,6 +177,7 @@ async fn live_until(
     let mut tick = tokio::time::interval(REDRAW);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut last_key: Option<Vec<u64>> = None;
+    let mut refusal = crate::refused::LiveRefusal::new(ac2_client::DEAD_AFTER);
     let quit = quit_signal();
     tokio::pin!(quit);
     let result = loop {
@@ -193,9 +194,10 @@ async fn live_until(
                 if until.is_some_and(|u| Instant::now() >= u) {
                     break Ok(());
                 }
-                let latest = match c.latest() {
-                    Ok(l) => l,
-                    Err(e) => break Err(e.into()),
+                let latest = match refusal.take(c.latest(), Instant::now()) {
+                    Ok(Some(l)) => l,
+                    Ok(None) => continue,
+                    Err(e) => break Err(e),
                 };
                 let view = render(&c.view(), &latest);
                 if tty {

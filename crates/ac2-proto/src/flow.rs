@@ -293,6 +293,60 @@ mod tests {
         }
     }
 
+    /// A refusal reason is decoded as strictly as the notice around it: a field it does
+    /// not have, a `limit` that is not a byte (a bool, 256) and a `kind` that is not text
+    /// are refused, as the Python decoder refuses them.
+    #[test]
+    fn a_refusal_reason_with_anything_else_is_refused() {
+        #[derive(Serialize)]
+        struct Body<L, K> {
+            v: u16,
+            msg: Msg<L, K>,
+        }
+        #[derive(Serialize)]
+        struct Msg<L, K> {
+            #[serde(rename = "type")]
+            t: &'static str,
+            reason: Reason<L, K>,
+        }
+        #[derive(Serialize)]
+        struct Reason<L, K> {
+            kind: K,
+            limit: L,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            x: Option<u8>,
+        }
+        fn body<L: Serialize, K: Serialize>(kind: K, limit: L, x: Option<u8>) -> Vec<u8> {
+            rmp_serde::to_vec_named(&Body {
+                v: PROTO_VERSION,
+                msg: Msg {
+                    t: "refused",
+                    reason: Reason { kind, limit, x },
+                },
+            })
+            .unwrap()
+        }
+        let kind = "too_many_connections";
+        assert_eq!(
+            decode_notice(&body(kind, 8u8, None)).unwrap(),
+            FlowNotice::Refused {
+                reason: DataRefusal::TooManyConnections { limit: 8 }
+            }
+        );
+        for bad in [
+            body(kind, 8u8, Some(1)),
+            body(kind, true, None),
+            body(kind, 256u16, None),
+            body([kind], 8u8, None),
+        ] {
+            assert!(
+                matches!(decode_notice(&bad), Err(CtrlError::Malformed(_))),
+                "{:?}",
+                decode_notice(&bad)
+            );
+        }
+    }
+
     #[test]
     fn charges_and_classes() {
         assert_eq!(frame_charge(10), FRAME_CHARGE_MIN);

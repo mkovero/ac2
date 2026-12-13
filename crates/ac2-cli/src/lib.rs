@@ -8,6 +8,7 @@
 pub mod args;
 mod cmd;
 mod output;
+mod refused;
 pub mod selftest;
 mod status;
 mod watch;

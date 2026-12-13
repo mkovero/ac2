@@ -105,16 +105,22 @@ def decode_notice(body: bytes) -> dict:
     if not isinstance(r, dict) or r.get("v") != PROTO_VERSION or set(r) != {"v", "msg"}:
         raise DecodeError("notice: version or shape")
     m = r["msg"]
-    if not isinstance(m, dict) or m.get("type") not in NOTICES:
+    # A tag that is not text (a list, a map: unhashable) is no notice either.
+    t = m.get("type") if isinstance(m, dict) else None
+    if not isinstance(t, str) or t not in NOTICES:
         raise DecodeError("notice: type")
-    if set(m) != NOTICES[m["type"]] | {"type"}:
-        raise DecodeError(f"notice: {m['type']!r} fields")
-    if m["type"] == "refused":
+    if set(m) != NOTICES[t] | {"type"}:
+        raise DecodeError(f"notice: {t!r} fields")
+    if t == "refused":
         why = m["reason"]
         kind = why.get("kind") if isinstance(why, dict) else None
-        if kind not in _DATA_REFUSALS or set(why) != _DATA_REFUSALS[kind] | {"kind"}:
+        if not isinstance(kind, str) or kind not in _DATA_REFUSALS:
             raise DecodeError("notice: refusal reason")
-        if not isinstance(why["limit"], int) or not 0 <= why["limit"] <= 255:
+        if set(why) != _DATA_REFUSALS[kind] | {"kind"}:
+            raise DecodeError("notice: refusal reason fields")
+        # A bool is an int to Python, never to the Rust decoder's u8.
+        limit = why["limit"]
+        if not isinstance(limit, int) or isinstance(limit, bool) or not 0 <= limit <= 255:
             raise DecodeError("notice: refusal limit")
     return m
 
