@@ -99,7 +99,10 @@ Short orientation; read this instead of the whole of `PLAN.md`. Versions live in
   interface, such as a USB mic, resampled on the taking rig by a clock servo on the capture
   stamps; the rig's heading, pane caption, Connection page and `ac2 status` read *TRACKED
   +7.3 ppm*. Stage 2 (*LOCKED*, a transfer function's delay trimming the resampler) and the
-  rig acceptance are open.
+  rig acceptance are open. The operator may state that a paired rig shares this rig's sample
+  clock (`ac2 auth peer-shared-clock`, Settings › Connection): that pair's timing is then not
+  judged. The link offset widens by itself when remote frames come late, and a cross-rig
+  transfer function says its remote input's gaps.
 - Open hardware gates (1.0): duplex check and 1 h run on macOS (Windows: done in a VM,
   a real PC and the panel/unplug cases pending, `asio.md` §4c–d), keyboard-only speaker
   tuning per OS, clean install → first measurement < 2 min per OS, signing certificates.
