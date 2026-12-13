@@ -109,8 +109,9 @@ impl Control {
         Ok(())
     }
 
-    /// What arming `run` checks: a finite level under the max, outputs of the stream listed
-    /// once each, and the loopback's output when the reference is its input.
+    /// What arming `run` checks: a finite level under the max, its peak within the output
+    /// limit, outputs of the stream listed once each, and the loopback's output when the
+    /// reference is its input.
     fn check_run(&self, run: &RunOf) -> Result<(), ProtoError> {
         if !run.level.0.is_finite() {
             return Err(invalid("the run's level must be finite"));
@@ -120,6 +121,13 @@ impl Control {
                 "{:.1} dBFS is above the global maximum {:.1} dBFS",
                 run.level.0, self.s.ceiling_dbfs
             )));
+        }
+        // A sweep and a programme's bursts are sines: a run's peak is its level's RMS
+        // times √2, as when it fires.
+        if !self.s.max_level.admits_peak(
+            ac2_core::generator::dbfs_to_rms(run.level.0) * std::f64::consts::SQRT_2,
+        ) {
+            return Err(refused("the run's peak would exceed the output limit"));
         }
         if run.outputs.is_empty() {
             return Err(invalid("no output channels"));

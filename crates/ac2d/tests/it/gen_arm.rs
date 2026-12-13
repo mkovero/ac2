@@ -422,3 +422,24 @@ fn a_stored_trim_plays_and_a_bad_one_is_refused() {
     near(m.level(&mut d, 0.3).1, -26.0, "still as stored");
     shutdown_driving(h, Some(d));
 }
+
+/// Arming a run admits its peak (level × √2) as its fire does: a sweep at the global
+/// maximum of 0 dBFS peaks exactly at full scale, the output limit there, and arms.
+#[test]
+fn a_run_at_the_maximum_arms_with_its_peak_at_the_limit() {
+    init_log();
+    let backend = manual_rig();
+    let mut cfg = steady_config(backend.clone(), inproc("arm-run-peak"));
+    cfg.max_level_dbfs = 0.0;
+    let h = Daemon::start(cfg).unwrap();
+    let (mut c, _sub) = connect(&h, &[b"evt"]);
+    c.ok(Command::StreamOpen {
+        config: stream(true),
+    });
+    let d = driver(&backend);
+    let token = c.acquire();
+    let top = crate::sweep::create(&mut c, "top", crate::sweep::request(0.0));
+    let g = c.arm_meas(token, top);
+    assert!(g.armed_or_firing(), "{g:?}");
+    shutdown_driving(h, Some(d));
+}
