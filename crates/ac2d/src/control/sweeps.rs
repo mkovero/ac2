@@ -82,19 +82,28 @@ impl Control {
         }
         req.check_inputs().map_err(|e| invalid(e.to_string()))?;
         let reference = req.reference_input;
-        let idx = |input: u16, what: &str| {
-            block_index(&rt.input_map, input).ok_or_else(|| {
+        // A remote measured input is read from the joined feed, whose columns start with
+        // this rig's own, so the reference keeps its local column.
+        let joined = self.job_map(rt, &req.measurement_inputs, false)?;
+        let map = joined.as_deref().unwrap_or(&rt.input_map);
+        let idx = |map: &[u16], input: u16, what: &str| {
+            block_index(map, input).ok_or_else(|| {
                 invalid(format!(
                     "{what} input {} is not captured by the stream",
                     input + 1
                 ))
             })
         };
-        let ref_idx = idx(reference, "reference")?;
+        let ref_idx = idx(&rt.input_map, reference, "reference")?;
         let mic_idx = req
             .measurement_inputs
             .iter()
-            .map(|&m| idx(m, "measurement"))
+            .map(|&m| idx(map, m, "measurement"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let remote = self
+            .clock_placed(&req.measurement_inputs)?
+            .into_iter()
+            .map(|(ch, name)| idx(map, ch, "measurement").map(|i| (i, name)))
             .collect::<Result<Vec<_>, _>>()?;
         // The names are checked before anything plays.
         let (names, positions): (Vec<String>, Vec<Option<_>>) = match walk {
@@ -164,7 +173,7 @@ impl Control {
         let lead = (sweep::LEAD_S * fs).round() as usize;
         let period = timing.period_samples(fs);
         let total = lead + usize::from(req.repeats) * period;
-        let recorder = jobs::sweep::Recorder::new(
+        let mut recorder = jobs::sweep::Recorder::new(
             id,
             ref_idx,
             mic_idx,
@@ -174,6 +183,13 @@ impl Control {
             req.repeats,
             self.s.to_self.clone(),
         );
+        if joined.is_some() {
+            // The joined feed hands on audio held back by the link offset, older than any
+            // sample the train can reach: the recording starts where the capture stands
+            // now, before the train is handed to the output.
+            let from = rt.fanout.latest.load(std::sync::atomic::Ordering::Acquire);
+            recorder = recorder.joined(from, remote);
+        }
         let fid = self.ids.fanout();
         let (job, tx) = jobs::spawn(
             format!("ac2d-sweep-{}", id.0),
@@ -182,7 +198,11 @@ impl Control {
             Box::new(recorder),
         )
         .map_err(|e| internal(format!("cannot start the recorder: {e}")))?;
-        rt.fanout.attach(fid, tx);
+        if joined.is_some() {
+            rt.fanout.attach_joined(fid, tx);
+        } else {
+            rt.fanout.attach(fid, tx);
+        }
 
         // Then the train, under the lease gate like any stimulus.
         let deadline = Instant::now() + self.s.lease_expiry;

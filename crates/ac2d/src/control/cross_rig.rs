@@ -19,7 +19,7 @@ use super::{Control, DelaySource};
 use crate::conv;
 use crate::jobs::JobCmd;
 use crate::jobs::cross_rig::{ClockGate, CrossEvent, GATE_LAG_S};
-use crate::util::{invalid, wall_ns};
+use crate::util::{invalid, refused, wall_ns};
 
 /// How long a settled relock and a slip are said on the pane.
 const SHOWN_FOR: Duration = Duration::from_secs(60);
@@ -480,6 +480,36 @@ impl Control {
                 j.send(JobCmd::Clocks(g));
             }
         }
+    }
+
+    /// The remote inputs among `inputs`, each with its name, once every one is placed on this
+    /// rig's clock as a transfer across the rigs needs it to run ([`runs`]): a run sets the
+    /// remote audio against this rig's reference sample by sample, so audio placed on
+    /// arrival, or across clocks that drift apart, would move or smear what it measures.
+    pub(super) fn clock_placed(&self, inputs: &[u16]) -> Result<Vec<(u16, String)>, ProtoError> {
+        let mut placed = Vec::new();
+        for &ch in inputs {
+            let Some(r) = self.remote_input(ch) else {
+                continue;
+            };
+            let name = format!("{} In {}", r.rig_name, r.channel + 1);
+            let anchor = self
+                .store
+                .state()
+                .remote
+                .inputs
+                .iter()
+                .find(|i| i.slot == r.slot)
+                .and_then(|i| i.anchor);
+            let rel = self.remote.watches.get(&r.rig).map(|w| w.clock.relation);
+            if !rel.is_some_and(|rel| runs(&rel, anchor)) {
+                return Err(refused(format!(
+                    "remote input {name} is not placed by the clock yet"
+                )));
+            }
+            placed.push((ch, name));
+        }
+        Ok(placed)
     }
 
     /// The cross-rig entries of the `remote` entity.

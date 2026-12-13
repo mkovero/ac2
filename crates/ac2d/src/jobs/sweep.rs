@@ -32,6 +32,10 @@ pub(crate) struct Recorder {
     reference: Vec<f32>,
     measurements: Vec<Vec<f32>>,
     end: Option<u64>,
+    /// The first sample to record: 0 records from the first block on.
+    from: u64,
+    /// Measured columns carrying another rig's audio, with their names.
+    remote: Vec<(usize, String)>,
     reported: u8,
     done: bool,
     to: Sender<ControlMsg>,
@@ -61,10 +65,20 @@ impl Recorder {
             reference: Vec::with_capacity(total),
             measurements,
             end: None,
+            from: 0,
+            remote: Vec::new(),
             reported: 0,
             done: false,
             to,
         }
+    }
+
+    /// Records from sample `from` on, with `remote` (column, name) read from the joined feed:
+    /// a remote sample missing or moved within the train would deconvolve to a wrong IR.
+    pub(crate) fn joined(mut self, from: u64, remote: Vec<(usize, String)>) -> Self {
+        self.from = from;
+        self.remote = remote;
+        self
     }
 
     fn finish(&mut self, result: Result<Recording, String>) {
@@ -101,9 +115,19 @@ impl Analysis for Recorder {
             return;
         }
         self.end = Some(b.end_sample());
+        if b.end_sample() <= self.from {
+            return;
+        }
+        if let Some((_, name)) = self.remote.iter().find(|(c, _)| b.marks.breaks(*c)) {
+            self.finish(Err(format!(
+                "remote input {name}: audio was lost during the sweep; play the sweep again"
+            )));
+            return;
+        }
         let n = usize::from(b.channels).max(1);
         let want = self.total - self.reference.len();
-        for frame in b.data.chunks(n).take(want) {
+        let skip = usize::try_from(self.from.saturating_sub(b.start_sample)).unwrap_or(usize::MAX);
+        for frame in b.data.chunks(n).skip(skip).take(want) {
             self.reference.push(frame[self.ref_idx]);
             for (m, &i) in self.measurements.iter_mut().zip(&self.mic_idx) {
                 m.push(frame[i]);
@@ -254,5 +278,62 @@ mod tests {
              (frames lost, or the capture path's delay changed), in the seconds up to sample \
              128; play the sweep again"
         );
+    }
+
+    fn recorded(rx: &std::sync::mpsc::Receiver<ControlMsg>) -> Option<Result<Recording, String>> {
+        rx.try_iter().find_map(|m| match m {
+            ControlMsg::SweepRecorded { result, .. } => Some(*result),
+            _ => None,
+        })
+    }
+
+    /// The joined feed starts with audio held back by the link offset: the recording still
+    /// starts at the sample it was anchored to and runs its whole length from there.
+    #[test]
+    fn a_joined_recording_starts_at_its_anchor() {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut r = Recorder::new(SweepId(1), 1, vec![0, 2], 1000, 100, 400, 2, tx)
+            .joined(500, vec![(2, "rig-b In 2".into())]);
+        let mut s = 37;
+        while s < 1600 {
+            r.push(&block(s, 128, BlockFlags::NONE));
+            s += 128;
+        }
+        let rec = recorded(&rx).expect("recorded").expect("ok");
+        assert_eq!(rec.reference.len(), 1000);
+        assert_eq!(rec.reference[0], -500.0);
+        assert_eq!(rec.reference[999], -1499.0);
+        assert_eq!(rec.measurements[0][0], 500.0);
+    }
+
+    /// A remote sample missing or a move of the remote map ends the run, naming the input;
+    /// a mark on audio before the anchor or on a column not recorded does not.
+    #[test]
+    fn a_break_of_the_remote_column_ends_the_recording() {
+        for slip in [false, true] {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let mut r = Recorder::new(SweepId(1), 0, vec![1, 2], 1000, 100, 400, 1, tx)
+                .joined(256, vec![(2, "rig-b In 2".into())]);
+            let mut early = block(0, 128, BlockFlags::NONE);
+            early.marks.gap_span(2, 0..10);
+            r.push(&early);
+            r.push(&block(128, 128, BlockFlags::NONE));
+            let mut other = block(256, 128, BlockFlags::NONE);
+            other.marks.gap_span(1, 0..10);
+            r.push(&other);
+            assert!(recorded(&rx).is_none());
+            let mut broken = block(384, 128, BlockFlags::NONE);
+            if slip {
+                broken.marks.slip(2, 3);
+            } else {
+                broken.marks.gap_span(2, 5..9);
+            }
+            r.push(&broken);
+            let err = recorded(&rx).expect("ended").expect_err("failed");
+            assert_eq!(
+                err,
+                "remote input rig-b In 2: audio was lost during the sweep; play the sweep again"
+            );
+        }
     }
 }

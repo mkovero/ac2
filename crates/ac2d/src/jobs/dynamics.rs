@@ -32,6 +32,10 @@ pub(crate) struct Recorder {
     reference: Vec<f32>,
     inputs: Vec<Vec<f32>>,
     end: Option<u64>,
+    /// The first sample to analyse: 0 analyses from the first block on.
+    from: u64,
+    /// Measured columns carrying another rig's audio, with their names.
+    remote: Vec<(usize, String)>,
     phase: Phase,
     to: Sender<ControlMsg>,
 }
@@ -55,9 +59,20 @@ impl Recorder {
             reference: Vec::new(),
             inputs,
             end: None,
+            from: 0,
+            remote: Vec::new(),
             phase: Phase::Waiting,
             to,
         }
+    }
+
+    /// Analyses from sample `from` on, with `remote` (column, name) read from the joined
+    /// feed: an edge or a release time measured across a remote sample missing or moved would
+    /// be wrong.
+    pub(crate) fn joined(mut self, from: u64, remote: Vec<(usize, String)>) -> Self {
+        self.from = from;
+        self.remote = remote;
+        self
     }
 
     fn finish(&mut self, result: Result<ac2_core::dynamics::DynamicsResult, Failure>) {
@@ -107,12 +122,21 @@ impl Analysis for Recorder {
             return;
         }
         self.end = Some(b.end_sample());
+        if b.end_sample() <= self.from {
+            return;
+        }
+        if let Some((_, name)) = self.remote.iter().find(|(c, _)| b.marks.breaks(*c)) {
+            let why = format!("remote input {name}: audio was lost while recording; run it again");
+            self.finish(Err((DynamicsFailure::Dropout, why)));
+            return;
+        }
         let n = usize::from(b.channels).max(1);
         self.reference.clear();
         for v in &mut self.inputs {
             v.clear();
         }
-        for frame in b.data.chunks(n) {
+        let skip = usize::try_from(self.from.saturating_sub(b.start_sample)).unwrap_or(usize::MAX);
+        for frame in b.data.chunks(n).skip(skip) {
             self.reference.push(frame[self.ref_idx]);
             for (v, &i) in self.inputs.iter_mut().zip(&self.in_idx) {
                 v.push(frame[i]);

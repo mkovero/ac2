@@ -133,19 +133,28 @@ impl Control {
                 self.s.ceiling_dbfs
             )));
         }
-        let idx = |input: u16, what: &str| {
-            block_index(&rt.input_map, input).ok_or_else(|| {
+        // A remote measured input is read from the joined feed, whose columns start with
+        // this rig's own, so the reference keeps its local column.
+        let joined = self.job_map(rt, &req.measurement_inputs, false)?;
+        let map = joined.as_deref().unwrap_or(&rt.input_map);
+        let idx = |map: &[u16], input: u16, what: &str| {
+            block_index(map, input).ok_or_else(|| {
                 invalid(format!(
                     "{what} input {} is not captured by the stream",
                     input + 1
                 ))
             })
         };
-        let ref_idx = idx(req.reference_input, "reference")?;
+        let ref_idx = idx(&rt.input_map, req.reference_input, "reference")?;
         let in_idx = req
             .measurement_inputs
             .iter()
-            .map(|&i| idx(i, "measured"))
+            .map(|&i| idx(map, i, "measured"))
+            .collect::<Result<Vec<_>, _>>()?;
+        let remote = self
+            .clock_placed(&req.measurement_inputs)?
+            .into_iter()
+            .map(|(ch, name)| idx(map, ch, "measured").map(|i| (i, name)))
             .collect::<Result<Vec<_>, _>>()?;
         if req.outputs.is_empty() {
             return Err(invalid("no output channels"));
@@ -188,7 +197,7 @@ impl Control {
         // The job first: it must hear the linearity check from its first period.
         let id = self.ids.dynamics();
         let analyser = core::Analyser::new(&programme, in_idx.len());
-        let job = jobs::dynamics::Recorder::new(
+        let mut job = jobs::dynamics::Recorder::new(
             id,
             ref_idx,
             in_idx,
@@ -196,6 +205,13 @@ impl Control {
             release,
             self.s.to_self.clone(),
         );
+        if joined.is_some() {
+            // The joined feed hands on audio held back by the link offset, older than any
+            // sample the programme can reach: the analysis starts where the capture stands
+            // now, before the programme is handed to the output, as on this rig's own feed.
+            let from = rt.fanout.latest.load(std::sync::atomic::Ordering::Acquire);
+            job = job.joined(from, remote);
+        }
         let fid = self.ids.fanout();
         let (job, tx) = jobs::spawn(
             format!("ac2d-dynamics-{}", id.0),
@@ -204,7 +220,11 @@ impl Control {
             Box::new(job),
         )
         .map_err(|e| internal(format!("cannot start the analysis: {e}")))?;
-        rt.fanout.attach(fid, tx);
+        if joined.is_some() {
+            rt.fanout.attach_joined(fid, tx);
+        } else {
+            rt.fanout.attach(fid, tx);
+        }
 
         let deadline = Instant::now() + self.s.lease_expiry;
         if let Some(l) = &mut self.out.lease {

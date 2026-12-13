@@ -1,0 +1,364 @@
+//! Sweep and dynamics runs measuring a remote input, between two in-process daemons on
+//! real-time fake devices: refused until the input is placed by the clock relation, then
+//! read from the joined feed (this rig's own columns with it, held back as long), and failed
+//! with the input named when its audio is lost during the run.
+#![allow(clippy::unwrap_used)]
+
+use std::time::{Duration, Instant};
+
+use ac2_proto::Command;
+use ac2_proto::model::{
+    DynamicsConfig, DynamicsFailure, DynamicsOnset, DynamicsRun, DynamicsStatus, EssSpec,
+    LfHarmonics, LoopbackRoute, MeasConfig, MeasKind, MeasScope, PeerRelation, REMOTE_BASE,
+    RemoteInput, Resolution, RigPeer, StreamConfig, SweepConfig, SweepFailure, SweepRun,
+    SweepStatus, SystemClock,
+};
+use ac2_proto::units::{Dbfs, Hz, LeaseToken, MeasId, RigId, Seconds};
+use ac2_zmq::{Context, KeyPair};
+
+use crate::common::*;
+use crate::remote_inputs::{Net, client, remote, rig_with_clock};
+
+const T: Duration = Duration::from_secs(30);
+const SYNCED: SystemClock = SystemClock::Synced { maxerror_us: 100 };
+const NAME: &str = "rig-b In 2";
+
+struct Pair {
+    _dir: tempfile::TempDir,
+    a: ac2d::Handle,
+    b: ac2d::Handle,
+    ca: Client,
+    cb: Client,
+    b_id: RigId,
+}
+
+/// Rig A takes rig B's input 2 as remote slot 0 beside its own inputs 1 and 2, its output 1
+/// looped back into input 1.
+fn pair() -> Pair {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let app = KeyPair::generate().unwrap();
+    let a_keys = KeyPair::generate().unwrap();
+    let rig = |name, keys| {
+        rig_with_clock(
+            dir.path(),
+            name,
+            &app,
+            keys,
+            None,
+            Net::Any,
+            realtime_rig(),
+            SYNCED,
+        )
+    };
+    let b = rig("rig-b", None);
+    let a = rig("rig-a", Some(&a_keys));
+    let ctx = Context::new().unwrap();
+    let (mut cb, b_id) = client(&ctx, &b, &app);
+    let (mut ca, a_id) = client(&ctx, &a, &app);
+    cb.ok(Command::StreamOpen {
+        config: stream(false),
+    });
+    cb.ok(Command::AuthAdmitRig {
+        key: a_keys.public.to_z85(),
+        rig_id: a_id,
+        name: "rig-a".into(),
+    });
+    ca.ok(Command::RigPair {
+        peer: RigPeer {
+            rig: b_id,
+            name: "rig-b".into(),
+            ctrl: net_endpoints(&b).0.as_str().to_owned(),
+            key: b.server_public_key().unwrap().to_z85(),
+            shared_clock: false,
+        },
+    });
+    ca.ok(Command::StreamOpen {
+        config: StreamConfig {
+            input_channels: vec![0, 1, REMOTE_BASE],
+            loopback: Some(LoopbackRoute {
+                output: 0,
+                input: 0,
+            }),
+            remote_inputs: vec![RemoteInput {
+                slot: 0,
+                rig: b_id,
+                rig_name: "rig-b".into(),
+                channel: 1,
+            }],
+            ..stream(false)
+        },
+    });
+    Pair {
+        _dir: dir,
+        a,
+        b,
+        ca,
+        cb,
+        b_id,
+    }
+}
+
+/// The pair stated on one clock, and the remote input placed: a run may measure it.
+fn placed(p: &mut Pair) {
+    p.ca.ok(Command::RigSharedClock {
+        rig_id: p.b_id,
+        shared: true,
+    });
+    let t0 = Instant::now();
+    loop {
+        let r = remote(&mut p.ca);
+        let shared = r
+            .rigs
+            .first()
+            .is_some_and(|r| r.clock.relation == PeerRelation::SharedClock);
+        if shared && r.inputs.first().is_some_and(|i| i.anchor.is_some()) {
+            return;
+        }
+        assert!(t0.elapsed() < T, "placed: {r:#?}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn sweep_meas(c: &mut Client, inputs: Vec<u16>) -> MeasId {
+    c.measurement(Command::MeasCreate {
+        config: MeasConfig {
+            scope: MeasScope::Session,
+            name: "across".into(),
+            kind: MeasKind::Sweep {
+                config: SweepConfig {
+                    reference_input: 0,
+                    measurement_inputs: inputs,
+                    outputs: vec![0],
+                    level: Dbfs(-20.0),
+                    sweep: EssSpec::with_fades(Hz(100.0), Hz(5000.0), Seconds(1.0)),
+                    repeats: 2,
+                    gate: None,
+                    tail: None,
+                    lf_harmonics: LfHarmonics::Standard,
+                    resolution: Resolution::FortyEighth,
+                },
+            },
+            stimulus: None,
+        },
+    })
+    .id
+}
+
+fn dynamics_meas(c: &mut Client, inputs: Vec<u16>) -> MeasId {
+    c.measurement(Command::MeasCreate {
+        config: MeasConfig {
+            scope: MeasScope::Session,
+            name: "VCA across".into(),
+            kind: MeasKind::Dynamics {
+                config: DynamicsConfig {
+                    reference_input: 0,
+                    measurement_inputs: inputs,
+                    outputs: vec![0],
+                    carrier: Hz(1000.0),
+                    onset: DynamicsOnset::Zero,
+                    pilot: Dbfs(-33.0),
+                    bursts: vec![Dbfs(-20.0)],
+                    durations: vec![Seconds(0.01), Seconds(0.1)],
+                    rest_max: Seconds(4.0),
+                },
+            },
+            stimulus: None,
+        },
+    })
+    .id
+}
+
+fn sweep_run(c: &mut Client, token: LeaseToken, meas: MeasId) -> Result<SweepRun, String> {
+    c.arm_meas(token, meas);
+    c.call(Command::SweepRun(ac2_proto::SweepRunArgs {
+        lease_token: token,
+        meas,
+        name: None,
+    }))
+    .map(|r| r.sweep())
+    .map_err(|e| e.msg)
+}
+
+fn dynamics_run(c: &mut Client, token: LeaseToken, meas: MeasId) -> Result<DynamicsRun, String> {
+    c.arm_meas(token, meas);
+    c.call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
+        lease_token: token,
+        meas,
+        name: None,
+        rests_from: None,
+    }))
+    .map(|r| r.dynamics())
+    .map_err(|e| e.msg)
+}
+
+/// Refreshes the lease until `ended` reads the run's end from the state, once `during` ran.
+fn until_ended<R>(
+    c: &mut Client,
+    token: LeaseToken,
+    mut during: impl FnMut(),
+    mut ended: impl FnMut(&ac2_proto::model::State) -> Option<R>,
+) -> R {
+    let t0 = Instant::now();
+    loop {
+        let _ = c.call(Command::GenRefresh { lease_token: token });
+        during();
+        if let Some(r) = ended(&c.state()) {
+            return r;
+        }
+        assert!(
+            t0.elapsed() < Duration::from_secs(90),
+            "the run never ended"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn sweep_end(s: &ac2_proto::model::State) -> Option<SweepStatus> {
+    s.sweep
+        .as_ref()
+        .map(|r| r.status.clone())
+        .filter(|st| matches!(st, SweepStatus::Done { .. } | SweepStatus::Failed { .. }))
+}
+
+fn dynamics_end(s: &ac2_proto::model::State) -> Option<DynamicsStatus> {
+    s.dynamics
+        .as_ref()
+        .filter(|r| !r.active())
+        .map(|r| r.status.clone())
+}
+
+/// Refused until the remote input is placed by the clock; then a sweep reads it from the
+/// joined feed, where this rig's own input, held back as long, still shows the acoustic
+/// path's delay: the recording holds the whole train, aligned. The remote input's trace is
+/// its own. A run on this rig's inputs alone is untouched by the remote input.
+#[test]
+fn slow_a_sweep_measures_a_remote_input_placed_by_the_clock() {
+    let mut p = pair();
+    let token = p.ca.acquire();
+    let meas = sweep_meas(&mut p.ca, vec![1, REMOTE_BASE]);
+    let e = sweep_run(&mut p.ca, token, meas).unwrap_err();
+    assert_eq!(
+        e,
+        format!("remote input {NAME} is not placed by the clock yet")
+    );
+    placed(&mut p);
+    // The lease lapsed while the clock was placed.
+    let token = p.ca.acquire();
+
+    let run = sweep_run(&mut p.ca, token, meas).unwrap();
+    assert_eq!(run.measurement_inputs, vec![1, REMOTE_BASE]);
+    let st = until_ended(&mut p.ca, token, || {}, sweep_end);
+    let SweepStatus::Done { traces } = st else {
+        panic!("{st:?}");
+    };
+    assert_eq!(traces.len(), 2);
+    let local = p.ca.trace_data(Command::TraceGet { trace: traces[0] });
+    let want = f64::from(ACOUSTIC_DELAY) / f64::from(FS);
+    assert!(
+        (local.meta.delay.0 - want).abs() < 1.5 / f64::from(FS),
+        "{} s",
+        local.meta.delay.0
+    );
+    let theirs = p.ca.trace_data(Command::TraceGet { trace: traces[1] });
+    assert!(theirs.sweep.is_some(), "{:?}", theirs.meta);
+
+    let local_only = sweep_meas(&mut p.ca, vec![1]);
+    sweep_run(&mut p.ca, token, local_only).unwrap();
+    let st = until_ended(&mut p.ca, token, || {}, sweep_end);
+    assert!(matches!(st, SweepStatus::Done { .. }), "{st:?}");
+    p.a.shutdown();
+    p.b.shutdown();
+}
+
+/// The remote rig's stream closes during the sweep: its samples never arrive, and the run
+/// fails naming the input, with no trace.
+#[test]
+fn slow_a_sweep_fails_when_the_remote_input_loses_audio() {
+    let mut p = pair();
+    placed(&mut p);
+    let token = p.ca.acquire();
+    let meas = sweep_meas(&mut p.ca, vec![REMOTE_BASE]);
+    sweep_run(&mut p.ca, token, meas).unwrap();
+    let mut closed = false;
+    let cb = &mut p.cb;
+    let st = until_ended(
+        &mut p.ca,
+        token,
+        || {
+            if !closed {
+                cb.ok(Command::StreamClose);
+                closed = true;
+            }
+        },
+        sweep_end,
+    );
+    assert_eq!(
+        st,
+        SweepStatus::Failed {
+            reason: SweepFailure::Dropout,
+            msg: format!(
+                "remote input {NAME}: audio was lost during the sweep; play the sweep again"
+            ),
+        }
+    );
+    p.a.shutdown();
+    p.b.shutdown();
+}
+
+/// A dynamics run is refused until the remote input is placed, then analyses it from the
+/// joined feed; the remote rig's stream closing during a run fails it naming the input.
+#[test]
+fn slow_a_dynamics_run_analyses_a_remote_input_and_fails_on_its_loss() {
+    let mut p = pair();
+    let token = p.ca.acquire();
+    let meas = dynamics_meas(&mut p.ca, vec![1, REMOTE_BASE]);
+    let e = dynamics_run(&mut p.ca, token, meas).unwrap_err();
+    assert_eq!(
+        e,
+        format!("remote input {NAME} is not placed by the clock yet")
+    );
+    placed(&mut p);
+    // The lease lapsed while the clock was placed.
+    let token = p.ca.acquire();
+
+    let run = dynamics_run(&mut p.ca, token, meas).unwrap();
+    assert_eq!(run.measurement_inputs, vec![1, REMOTE_BASE]);
+    // The remote input hears nothing of this rig's programme (the fake rigs share no air):
+    // the run ends on the analysis's verdict about its linearity check, not on lost audio.
+    let st = until_ended(&mut p.ca, token, || {}, dynamics_end);
+    assert!(
+        matches!(
+            st,
+            DynamicsStatus::Failed {
+                reason: DynamicsFailure::PilotNotBelowThreshold,
+                ..
+            }
+        ),
+        "{st:?}"
+    );
+
+    dynamics_run(&mut p.ca, token, meas).unwrap();
+    let mut closed = false;
+    let cb = &mut p.cb;
+    let st = until_ended(
+        &mut p.ca,
+        token,
+        || {
+            if !closed {
+                cb.ok(Command::StreamClose);
+                closed = true;
+            }
+        },
+        dynamics_end,
+    );
+    assert_eq!(
+        st,
+        DynamicsStatus::Failed {
+            reason: DynamicsFailure::Dropout,
+            msg: format!("remote input {NAME}: audio was lost while recording; run it again"),
+        }
+    );
+    p.a.shutdown();
+    p.b.shutdown();
+}
