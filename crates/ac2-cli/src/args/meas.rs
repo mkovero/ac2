@@ -312,6 +312,16 @@ pub enum MeasCmd {
         #[arg(value_enum)]
         scope: super::ScopeArg,
     },
+    /// A spectrum's reading of the generator's sine, as the app's harmonics plate shows
+    /// it: the fundamental, each harmonic re it, THD and THD+N in their band, and the fit.
+    /// The next reading by default; the generator fires a sine into the spectrum's input.
+    Harmonics {
+        /// Id or name of a running spectrum.
+        meas: MeasRef,
+        /// Live view, refreshed with each frame.
+        #[arg(long)]
+        watch: bool,
+    },
     /// Start a measurement.
     Start {
         /// Id or name.

@@ -14,6 +14,7 @@ mod discover;
 mod dynamics;
 mod eq;
 mod gen_;
+mod harmonics;
 mod inputs;
 mod ir;
 mod leq;

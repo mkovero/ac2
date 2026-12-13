@@ -338,6 +338,26 @@ pub fn rows(h: &SpecHarmonics, scale: LevelScale, top_hz: f64) -> Vec<HarmonicRo
     out
 }
 
+/// The plate's rows for the reading `h` of a curve drawn `smoothed` or not: [`rows`], the
+/// head saying so when the curve is smoothed.
+pub fn plate_rows(
+    h: &SpecHarmonics,
+    scale: LevelScale,
+    top_hz: f64,
+    smoothed: bool,
+) -> Vec<HarmonicRow> {
+    let mut rows = rows(h, scale, top_hz);
+    if smoothed
+        && matches!(h.reading, HarmonicReading::Read { .. })
+        && let Some(head) = rows.first_mut()
+    {
+        // The rows are read from the spectrum before its display smoothing, so they are no
+        // point of the smoothed curve beside them.
+        head.text.push_str(" · levels unsmoothed");
+    }
+    rows
+}
+
 /// Each live curve's reading of the sine, in `traces` order, with its marks while
 /// `marks` (T) draws marks at all and there is a level axis `ym` to put them on.
 pub(crate) fn harmonics_of(
@@ -392,18 +412,15 @@ pub(crate) fn harmonics_of(
             } else {
                 t.name.clone()
             };
-            let mut rows = rows(h, t.scale, t.freqs.last().copied().unwrap_or(f64::INFINITY));
-            if matches!(h.reading, HarmonicReading::Read { .. })
-                && matches!(
+            let rows = plate_rows(
+                h,
+                t.scale,
+                t.freqs.last().copied().unwrap_or(f64::INFINITY),
+                matches!(
                     t.quantity,
                     Quantity::SmoothedTone(_) | Quantity::SmoothedDensity(_)
-                )
-                && let Some(head) = rows.first_mut()
-            {
-                // The rows are read from the spectrum before its display smoothing, so they
-                // are no point of the smoothed curve beside them.
-                head.text.push_str(" · levels unsmoothed");
-            }
+                ),
+            );
             Some(SpectrumHarmonics {
                 name,
                 rows,

@@ -1,4 +1,4 @@
-//! `ac2 meas new|list|set|eq|layout|start|stop|rm`.
+//! `ac2 meas new|list|set|eq|layout|harmonics|start|stop|rm`.
 
 use ac2_client::{Client, expect_body};
 use ac2_proto::model::*;
@@ -25,7 +25,8 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
         let c = connect(cli, true).await?;
         return watch::meas_list(&c, out).await;
     }
-    let c = connect(cli, false).await?;
+    // A reading of frames needs the mirrored state they are read against.
+    let c = connect(cli, matches!(cmd, MeasCmd::Harmonics { .. })).await?;
     match cmd {
         MeasCmd::New(n) => {
             let named = [&n.reference, &n.input].into_iter().flatten();
@@ -170,6 +171,9 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
             let st = super::inputs::state_naming_meas(&c, &m).await?;
             let names = super::inputs::names(st.as_ref());
             out.emit(&m, || output::measurement(&m, None, &names))?;
+        }
+        MeasCmd::Harmonics { meas, watch } => {
+            super::harmonics::harmonics(&c, meas, *watch, out).await?;
         }
         MeasCmd::Eq { cmd } => super::eq::meas_eq(&c, cmd, out).await?,
         MeasCmd::Scope { meas, scope } => super::osc::meas_scope(&c, meas, *scope, out).await?,

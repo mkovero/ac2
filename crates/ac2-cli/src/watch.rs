@@ -25,6 +25,7 @@ use crate::cmd::rate;
 use crate::output::{self, Out};
 
 mod bands;
+pub(crate) mod harmonics;
 mod leq;
 
 pub use bands::bands;
