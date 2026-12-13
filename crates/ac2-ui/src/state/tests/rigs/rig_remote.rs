@@ -400,7 +400,7 @@ fn a_remote_input_reads_its_rigs_kind_and_calibration() {
     assert_eq!(l.detail, "line · set on pupu");
     assert_eq!(
         l.extra,
-        ac2_scene::spl::cal_text(line, false, now, Default::default())
+        ac2_scene::cal::readout_state(line, None, now, Default::default())
     );
     assert!(!l.extra.contains("uncalibrated"), "{l:?}");
     assert_eq!(label, "pupu in 2 · line");
@@ -418,12 +418,12 @@ fn a_remote_input_reads_its_rigs_kind_and_calibration() {
     remote_declared(&mut t, Some(mic), verified, RemoteAudio::Streaming);
     let (l, label) = remote_cal_line(&t);
     assert_eq!(l.title, "MM1 34804 · pupu in 2");
-    assert_eq!(l.detail, "mic · set on pupu");
+    assert_eq!(l.detail, "mic · no curve applied · set on pupu");
     assert_eq!(
         l.extra,
-        ac2_scene::spl::cal_text(verified, false, now, Default::default())
+        ac2_scene::cal::readout_state(verified, None, now, Default::default())
     );
-    assert_eq!(label, "MM1 34804 · pupu in 2 · mic");
+    assert_eq!(label, "MM1 34804 · pupu in 2 · no curve applied · mic");
 
     remote_declared(
         &mut t,
@@ -470,4 +470,31 @@ fn the_calibration_page_refuses_changes_on_a_remote_input() {
     assert!(!v.start_electrical(&st));
     assert_eq!(v.error, refused);
     assert!(v.edit.is_none() && !v.typing(), "{v:?}");
+}
+
+/// A remote stream channel the stream does not carry names no rig: the page says it is not
+/// in the audio I/O, and refuses a change in those words, never naming an invented rig.
+#[test]
+fn a_remote_channel_not_in_the_stream_names_no_rig() {
+    let mut t = two_mirrored();
+    with_remote(&mut t, RemoteLink::Up, RemoteAudio::Streaming);
+    let gone = REMOTE_BASE + 1;
+    t.remirror(|s| {
+        if let Some(o) = s.stream.open.as_mut() {
+            o.config.input_channels.push(gone);
+        }
+    });
+    let st = t.st.daemon().cloned().expect("state");
+    let l = crate::cal_view::line_texts(&st, WallNs(0), Default::default())
+        .into_iter()
+        .find(|l| l.line == crate::cal_view::CalLine::Input(gone))
+        .expect("the channel is listed");
+    assert_eq!(l.title, "remote input 2");
+    assert_eq!(l.detail, words::NOT_IN_STREAM);
+    assert_eq!(l.extra, ac2_scene::format::NO_VALUE);
+    let mut v = crate::cal_view::CalView::new(&st, Some(gone));
+    assert!(!v.start_mic_name(&st));
+    assert_eq!(v.error.as_deref(), Some(words::NOT_IN_STREAM));
+    assert!(!v.start_acoustic(&st));
+    assert_eq!(v.error.as_deref(), Some(words::NOT_IN_STREAM));
 }

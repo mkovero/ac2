@@ -249,15 +249,22 @@ pub fn pair_name(left: &str, right: &str) -> String {
     format!("{left} + {right}")
 }
 
-/// A pair's row label: the pair's name, the kind of both inputs, `pair`, and both input
-/// numbers (the name of a pair never says them both): `Main L + Main R · line · pair (in 3,
-/// 4)`, `Stereo bus · digital · pair (in 5, 6)`.
-pub fn pair_label(left: u16, right: u16, name: &str, kind: InputRole) -> String {
+/// A pair's row label: the pair's name, the kind of both inputs, `pair`, and both inputs
+/// (the name of a pair never says them both): `Main L + Main R · line · pair (in 3, 4)`,
+/// `Stereo bus · digital · pair (in 5, 6)`. `sides`: each side's stream channel with its
+/// name, which names a side on another rig (`pupu in 2`; its stream channel number is no
+/// input of any rig). `kind`: `None` when the sides' kinds are not one known kind (a side
+/// on another rig is what that rig declares), and then none is claimed.
+pub fn pair_label(sides: [(u16, &str); 2], name: &str, kind: Option<InputRole>) -> String {
+    let side = |(c, n): (u16, &str)| match ac2_proto::model::remote_slot(c) {
+        Some(_) => n.to_owned(),
+        None => (u32::from(c) + 1).to_string(),
+    };
+    let kind = kind.map_or_else(String::new, |k| format!(" · {}", k.name()));
     format!(
-        "{name} · {} · pair (in {}, {})",
-        kind.name(),
-        u32::from(left) + 1,
-        u32::from(right) + 1
+        "{name}{kind} · pair (in {}, {})",
+        side(sides[0]),
+        side(sides[1])
     )
 }
 
@@ -349,12 +356,21 @@ mod tests {
         );
         assert_eq!(pair_name("Main L", "Main R"), "Main L + Main R");
         assert_eq!(
-            pair_label(2, 3, &pair_name("Main L", "Main R"), InputRole::Line),
+            pair_label(
+                [(2, "Main L"), (3, "Main R")],
+                &pair_name("Main L", "Main R"),
+                Some(InputRole::Line)
+            ),
             "Main L + Main R · line · pair (in 3, 4)"
         );
         assert_eq!(
-            pair_label(4, 5, "Stereo bus", InputRole::Digital),
+            pair_label([(4, ""), (5, "")], "Stereo bus", Some(InputRole::Digital)),
             "Stereo bus · digital · pair (in 5, 6)"
+        );
+        let remote = ac2_proto::model::REMOTE_BASE + 1;
+        assert_eq!(
+            pair_label([(2, "Main L"), (remote, "pupu in 2")], "Main", None),
+            "Main · pair (in 3, pupu in 2)"
         );
         assert_eq!(PAIR_MARKS, ("L", "R"));
         assert_eq!(DBFS, "dBFS");

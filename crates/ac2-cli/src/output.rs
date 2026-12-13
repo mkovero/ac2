@@ -7,10 +7,9 @@ use ac2_proto::GridDef;
 use ac2_proto::model::layout::{EntryRef, PaneContent, PaneEntry, RigRef};
 use ac2_proto::model::{
     Autosave, AutosaveState, Availability, BackendInfo, CalEntry, CalState, CalStatus,
-    DelayReference, DepthPolicy, InputKind, LfWindow, LineCalEntry, MeasKind, Measurement, Mic,
-    Pair, PeakMode, Polarity, RecordingEnd, RecordingFile, RecordingRun, SessionFile,
-    SmoothingFraction, SmoothingMode, State, Stream, TimingState, TimingStatus, TraceData,
-    TraceMeta, TraceSource, remote_slot,
+    DelayReference, DepthPolicy, LfWindow, MeasKind, Measurement, Mic, PeakMode, Polarity,
+    RecordingEnd, RecordingFile, RecordingRun, SessionFile, SmoothingFraction, SmoothingMode,
+    Stream, TimingState, TimingStatus, TraceData, TraceMeta, TraceSource,
 };
 use ac2_proto::units::{MeasId, WallNs};
 use ac2_scene::format;
@@ -19,7 +18,12 @@ use serde::Serialize;
 
 use ac2_scene::remote_inputs::StreamInputNames;
 
+mod inputs;
 mod trace_out;
+pub(crate) use inputs::{
+    input_channels, input_kind_text, pair_kind, reference_long, reference_short,
+};
+pub use inputs::{inputs, inputs_json, kind_word, line_calibration, line_calibrations};
 pub use trace_out::{trace_columns, trace_meta, traces};
 
 /// Output sink.
@@ -698,218 +702,6 @@ pub fn mics(m: &[Mic]) -> String {
         }
     }
     t.to_string()
-}
-
-/// The channels the input table lists: every input with a setup row, and every input the
-/// open stream captures.
-fn input_channels(s: &State) -> Vec<u16> {
-    let mut ch: Vec<u16> = s.inputs.iter().map(|i| i.channel).collect();
-    if let Some(o) = &s.stream.open {
-        ch.extend(o.config.input_channels.iter().copied());
-    }
-    ch.sort_unstable();
-    ch.dedup();
-    ch
-}
-
-/// What an input carries, in the words the app's rows use: `mic`, `line`, `digital`.
-pub fn kind_word(k: &InputKind) -> &'static str {
-    match k {
-        InputKind::Mic { .. } => "mic",
-        InputKind::Line => "line",
-        InputKind::Digital => "digital",
-    }
-}
-
-/// The kind with the mic's name when it has one: `mic MM1`, `mic`, `line`, `digital`.
-fn kind_text(k: &InputKind) -> String {
-    match k.mic() {
-        Some(m) => format!("mic {m}"),
-        None => kind_word(k).to_owned(),
-    }
-}
-
-/// The name of the rig a remote input is on, as the app names it.
-fn rig_of(s: &State, i: &ac2_proto::cal::StreamInput<'_>) -> String {
-    i.remote().map_or_else(
-        || "its rig".to_owned(),
-        |r| ac2_scene::between_rigs::rig_name(&s.remote, r),
-    )
-}
-
-/// What an input carries ([`kind_text`]). Another rig's input is what that rig declares:
-/// `not declared on <rig>` when it declared nothing, `not heard from <rig> yet` before this
-/// rig knows that rig's stream; never this rig's default for its own undeclared inputs.
-fn input_kind_text(s: &State, ch: u16) -> String {
-    let i = ac2_proto::cal::stream_input(s, ch);
-    if !i.is_remote() {
-        return kind_text(&ac2_proto::cal::input_kind(&s.inputs, ch));
-    }
-    let rig = rig_of(s, &i);
-    match i.kind() {
-        Some(k) => kind_text(k),
-        None if i.heard() => format!("not declared on {rig}"),
-        None => format!("not heard from {rig} yet"),
-    }
-}
-
-/// [`reference_text`] of another rig's input, from what that rig applies (its calibration
-/// state in the app's Audio I/O words): a calibrated line input in dBu, a mic's curve and
-/// calibration state, anything else `dBFS`; nothing before that rig is heard.
-fn remote_reference_text(i: &ac2_proto::cal::StreamInput<'_>, now: WallNs) -> String {
-    if !i.heard() {
-        return format::NO_VALUE.to_owned();
-    }
-    let offset = ac2_scene::time::ClockOffset(0);
-    let state = ac2_scene::spl::cal_text(i.status, false, now, offset);
-    match (i.kind(), i.status) {
-        (Some(InputKind::Mic { .. }), _) => {
-            format!("{} · {state}", ac2_scene::cal::curve_state(&i.curve))
-        }
-        (_, CalStatus::Uncalibrated) => "dBFS".to_owned(),
-        _ => state,
-    }
-}
-
-/// What an input's numbers are referred to: a mic's curve and sensitivity calibration in
-/// the app's words; a line input `dBFS` until its line calibration gives dBu (a console feed
-/// metered in dBFS is complete as it is, so it is not called uncalibrated); digital `dBFS`.
-/// Another rig's input: as that rig refers it ([`remote_reference_text`]).
-fn reference_text(s: &State, ch: u16, now: WallNs) -> String {
-    use ac2_proto::cal::Sensitivity;
-    let i = ac2_proto::cal::stream_input(s, ch);
-    if i.is_remote() {
-        return remote_reference_text(&i, now);
-    }
-    let u = ac2_proto::cal::state_input_use(s, ch);
-    let offset = ac2_scene::time::ClockOffset(0);
-    match (u.kind, &u.sensitivity) {
-        (InputKind::Mic { .. }, sens) => format!(
-            "{} · {}",
-            ac2_scene::cal::curve_state(&u.curve),
-            ac2_scene::cal::sensitivity_state(sens, now, offset)
-        ),
-        (_, sens @ Sensitivity::Line(_)) => ac2_scene::cal::sensitivity_state(sens, now, offset),
-        (InputKind::Line | InputKind::Digital, _) => "dBFS".to_owned(),
-    }
-}
-
-/// A pair's line: `in 3+4 · line · pair Main · dBFS`; the sides' references when they differ.
-fn pair_line(s: &State, p: &Pair, now: WallNs) -> String {
-    let kind = ac2_proto::cal::input_kind(&s.inputs, p.left);
-    let name = p
-        .name
-        .as_deref()
-        .map_or_else(|| "pair".to_owned(), |n| format!("pair {n}"));
-    let (l, r) = (
-        reference_text(s, p.left, now),
-        reference_text(s, p.right, now),
-    );
-    let reference = if l == r { l } else { format!("L {l} · R {r}") };
-    let names = StreamInputNames::of(s);
-    let sides = match (remote_slot(p.left), remote_slot(p.right)) {
-        (None, None) => format!("{}+{}", names.name(p.left), names.name(p.right)),
-        _ => format!("{} + {}", names.name(p.left), names.name(p.right)),
-    };
-    format!("in {sides} · {} · {name} · {reference}", kind_text(&kind))
-}
-
-/// One line per input, a pair on one line, in the app's words (`ac2_scene::cal`): `in 1 ·
-/// mic MM1 · 90° · verified · 94.0 dB SPL at 1.00 kHz · 3 h ago`, `in 3 · line · dBFS`,
-/// `in 3+4 · line · pair Main · dBu · full scale +13.0 dBu · just now`, `in 5 · digital ·
-/// dBFS`. The age is on this machine's clock.
-pub fn inputs(s: &State, now: WallNs) -> String {
-    let mut lines: Vec<String> = Vec::new();
-    let mut shown: Vec<u16> = Vec::new();
-    for ch in input_channels(s) {
-        if shown.contains(&ch) {
-            continue;
-        }
-        match s.pairs.iter().find(|p| p.left == ch || p.right == ch) {
-            Some(p) => {
-                shown.extend([p.left, p.right]);
-                lines.push(pair_line(s, p, now));
-            }
-            None => lines.push(format!(
-                "{} · {} · {}",
-                input_label(&StreamInputNames::of(s), ch),
-                input_kind_text(s, ch),
-                reference_text(s, ch, now)
-            )),
-        }
-    }
-    lines.join("\n")
-}
-
-/// Line calibrations, one per line: `in 3 · +13.0 dBu at full scale · 3 h ago · <device>`.
-pub fn line_calibrations(l: &[LineCalEntry], now: WallNs) -> String {
-    if l.is_empty() {
-        return "none".to_owned();
-    }
-    l.iter()
-        .map(|e| {
-            format!(
-                "{} · {} dBu at full scale · {} · {}",
-                input_label(&StreamInputNames::new(&[], None), e.key.channel),
-                format::signed(ac2_proto::cal::dbu_fs(e.line.v_fs.0).0, 1),
-                format::ago(ac2_scene::time::age_s(
-                    e.line.calibrated_at,
-                    now,
-                    ac2_scene::time::ClockOffset(0)
-                )),
-                e.key.device.0
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
-/// A line calibration just taken: `in 3: 0 dBFS = +13.0 dBu (1.550 V at −9.0 dBFS)`.
-pub fn line_calibration(e: &LineCalEntry) -> String {
-    format!(
-        "{}: 0 dBFS = {} dBu ({} at {})",
-        input_label(&StreamInputNames::new(&[], None), e.key.channel),
-        format::signed(ac2_proto::cal::dbu_fs(e.line.v_fs.0).0, 1),
-        format::volts(e.line.volts.0),
-        format::dbfs(e.line.measured.0)
-    )
-}
-
-/// [`inputs`] as JSON rows.
-pub fn inputs_json(s: &State) -> serde_json::Value {
-    let remote = s
-        .stream
-        .open
-        .as_ref()
-        .map_or(&[][..], |o| o.config.remote_inputs.as_slice());
-    let rows: Vec<serde_json::Value> = input_channels(s)
-        .into_iter()
-        .map(|ch| {
-            // Another rig's input carries what that rig declares and applies: no kind when
-            // it declared none, never this rig's default row.
-            let i = ac2_proto::cal::stream_input(s, ch);
-            let own = (!i.is_remote()).then(|| ac2_proto::cal::input_setup(&s.inputs, ch));
-            let row = own.as_ref().or(i.setup);
-            // The number stays the stream channel's, as every JSON number does; another
-            // rig's input is also named as the CLI takes it.
-            let remote = remote_slot(ch)
-                .and_then(|sl| remote.iter().find(|x| x.slot == sl))
-                .map(|x| format!("{}:{}", x.rig_name, u32::from(x.channel) + 1));
-            serde_json::json!({
-                "input": u32::from(ch) + 1,
-                "remote": remote,
-                "kind": row.map(|r| &r.kind),
-                "mic": row.and_then(|r| r.kind.mic()),
-                "curve": row.and_then(|r| r.kind.curve()),
-                "pair": row.and_then(|r| r.pair),
-                "curve_text": ac2_scene::cal::curve_state(&i.curve),
-                "curve_applied": i.curve.applied(),
-                "sensitivity": i.calibration,
-                "cal": i.status,
-            })
-        })
-        .collect();
-    serde_json::Value::Array(rows)
 }
 
 /// Calibration state of a calibrated readout, in words (`ac2-scene` wording); `offset` is

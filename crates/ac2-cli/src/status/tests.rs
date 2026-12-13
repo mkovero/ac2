@@ -2,10 +2,10 @@ use super::*;
 use ac2_proto::model::{
     Anchor, AudioStopped, Autosave, BackendKind, CalEntry, CalKey, CalMethod, ClockBasis, Clocks,
     CrossRigTransfer, CrossRule, CurveChoice, DamagedFile, DeviceClock, DeviceId, DeviceSelector,
-    Drift, ElectricalConnection, InputSetup, LoopbackRoute, Mic, MicCurveRef, MinuteCount,
-    NotLockedReason, OpenStream, Pair, PairSide, PeerClock, Recovery, RemoteAudio, RemoteRig,
-    RemoteSide, SampleClock, SensitivitySource, SetAsideCause, SplCal, StandingRig, StandingStream,
-    StateFile, StopCause, StreamConfig, StrictReason, SystemClock, WindowBound,
+    Drift, ElectricalConnection, InputKind, InputSetup, LoopbackRoute, Mic, MicCurveRef,
+    MinuteCount, NotLockedReason, OpenStream, Pair, PairSide, PeerClock, Recovery, RemoteAudio,
+    RemoteRig, RemoteSide, SampleClock, SensitivitySource, SetAsideCause, SplCal, StandingRig,
+    StandingStream, StateFile, StopCause, StreamConfig, StrictReason, SystemClock, WindowBound,
 };
 use ac2_proto::units::{
     ClientId, DaemonIncarnation, Db, DbSpl, Dbfs, Hz, MvPerPa, Rev, RigId, Seconds, StreamEpoch,
@@ -13,6 +13,7 @@ use ac2_proto::units::{
 };
 
 mod load;
+mod remote_inputs;
 
 const S: u64 = 1_000_000_000;
 const NOW: WallNs = WallNs(1_790_000_000 * S);
@@ -254,6 +255,10 @@ fn pupu() -> State {
     }
     let mut input = ac2_proto::samples::remote_state().inputs[0].clone();
     input.slot = 0;
+    // The Pi's own setup row of the input the stream takes (its input 1).
+    if let Some(x) = input.setup.as_mut() {
+        x.channel = 0;
+    }
     input.audio = RemoteAudio::Streaming;
     input.anchor = Some(Anchor::SystemTime);
     input.late_frames_hour = 1;

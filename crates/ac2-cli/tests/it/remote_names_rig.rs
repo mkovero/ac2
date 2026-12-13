@@ -185,7 +185,24 @@ async fn a_remote_input_is_named_as_the_cli_shows_it() {
     assert!(e.contains("channel above 256"), "{e}");
     // What an input carries is set on the rig it is on.
     let e = unparsed(&["stream", "inputs", "--kind", "ketunkolo:11=mic"]);
-    assert!(e.contains("set it on ketunkolo"), "{e}");
+    assert!(e.contains("set on ketunkolo"), "{e}");
+    // So is its calibration and its curve: refused before this rig's tables are read, in
+    // the words the app's Calibration page refuses them with.
+    let set_on = ac2_scene::remote_inputs::set_on_rig("ketunkolo");
+    for args in [
+        &["cal", "spl", "--channel", "ketunkolo:11"][..],
+        &["cal", "electrical", "--channel", "ketunkolo:11"],
+        &["cal", "line", "--channel", "ketunkolo:11"],
+        &["cal", "use", "ketunkolo:11", "90°"],
+        &["stream", "inputs", "--mic", "ketunkolo:11=MM1"],
+        &["stream", "inputs", "--pair", "1,ketunkolo:11"],
+    ] {
+        let e = unparsed(args);
+        assert!(
+            e.contains(&format!("ketunkolo in 11 is ketunkolo's input: {set_on}")),
+            "{args:?}: {e}"
+        );
+    }
 
     h.shutdown();
 }

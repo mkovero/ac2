@@ -240,22 +240,38 @@ pub fn asking_this_rig(rig: &str) -> String {
     format!("asking {rig} for its key…")
 }
 
-/// A change on a remote input refused: its setup and calibration are its own rig's.
-pub fn set_on(rig: &str) -> String {
-    format!("set on {rig}: show {rig} (the rig drop-down) to change it")
+/// Where a remote input's setup and calibration are made: on its own rig, against that
+/// rig's device. Every client says it in these words.
+pub fn set_on_rig(rig: &str) -> String {
+    format!("set on {rig}")
 }
 
-/// What rig `rig` says is on its input, as this rig's Calibration page shows it: that rig's
-/// kind (`line`, `mic`) with the curve it applies, and where it is set, since that rig
-/// calibrated it on its own device and only it can change it. `heard`: this rig has that
+/// A change on a remote input refused in the app, with where to go to make it.
+pub fn set_on(rig: &str) -> String {
+    format!(
+        "{}: show {rig} (the rig drop-down) to change it",
+        set_on_rig(rig)
+    )
+}
+
+/// A remote stream channel the open stream does not carry: no rig's setup applies to it.
+pub const NOT_IN_STREAM: &str = "not in the audio I/O";
+
+/// What another rig says is on its input, as this rig's Calibration page shows it: that
+/// rig's kind (`line`, `mic`) with its curve part (`curve 90°`, `no curve applied`), and
+/// where it is set, since that rig calibrated it on its own device and only it can change
+/// it. `rig`: `None` when the stream does not carry the channel. `heard`: this rig has that
 /// rig's word on the input; until then nothing is claimed of it, not even the default mic
 /// an undeclared input of this rig would be.
 pub fn cal_page_kind(
-    rig: &str,
+    rig: Option<&str>,
     role: Option<InputRole>,
     curve: Option<&str>,
     heard: bool,
 ) -> String {
+    let Some(rig) = rig else {
+        return NOT_IN_STREAM.to_owned();
+    };
     if !heard {
         return format!("not heard from {rig} yet");
     }
@@ -263,8 +279,8 @@ pub fn cal_page_kind(
         return format!("not declared on {rig}");
     };
     match curve {
-        Some(c) => format!("{} · curve {c} · set on {rig}", r.name()),
-        None => format!("{} · set on {rig}", r.name()),
+        Some(c) => format!("{} · {c} · {}", r.name(), set_on_rig(rig)),
+        None => format!("{} · {}", r.name(), set_on_rig(rig)),
     }
 }
 
@@ -408,20 +424,21 @@ mod tests {
     #[test]
     fn the_calibration_page_reads_a_remote_input_as_its_rig_declares_it() {
         assert_eq!(
-            cal_page_kind("pupu", Some(InputRole::Line), None, true),
+            cal_page_kind(Some("pupu"), Some(InputRole::Line), None, true),
             "line · set on pupu"
         );
         assert_eq!(
-            cal_page_kind("pupu", Some(InputRole::Mic), Some("90°"), true),
+            cal_page_kind(Some("pupu"), Some(InputRole::Mic), Some("curve 90°"), true),
             "mic · curve 90° · set on pupu"
         );
         assert_eq!(
-            cal_page_kind("pupu", None, None, true),
+            cal_page_kind(Some("pupu"), None, None, true),
             "not declared on pupu"
         );
         assert_eq!(
-            cal_page_kind("pupu", None, None, false),
+            cal_page_kind(Some("pupu"), None, None, false),
             "not heard from pupu yet"
         );
+        assert_eq!(cal_page_kind(None, None, None, true), NOT_IN_STREAM);
     }
 }

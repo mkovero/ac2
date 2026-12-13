@@ -164,14 +164,15 @@ impl AppState {
                     let name = p.name.clone().unwrap_or_else(|| {
                         ac2_scene::meter::pair_name(&name_of(c), &name_of(p.right))
                     });
+                    // A side may be another rig's input, its kind what that rig declares: one
+                    // kind is claimed only when both sides are known to be it.
+                    let role = role_of(c).filter(|r| role_of(p.right) == Some(*r));
                     InputRow {
                         channel: c,
-                        // A pair is of this rig's own inputs, whose kind is always known.
                         label: ac2_scene::meter::pair_label(
-                            c,
-                            p.right,
+                            [(c, &name_of(c)), (p.right, &name_of(p.right))],
                             &name,
-                            role_of(c).unwrap_or(InputRole::Mic),
+                            role,
                         ),
                         used,
                         reading: reading(c),

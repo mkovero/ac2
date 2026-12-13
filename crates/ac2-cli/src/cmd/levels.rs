@@ -247,7 +247,7 @@ fn inputs_json(st: &State, f: &StreamLevelsFrame) -> Vec<serde_json::Value> {
         .map(|(i, &ch)| match column(st, f, ch) {
             Column::Local { ch, reads } => json!({
                 "input": u32::from(ch) + 1,
-                "kind": kind_word(&cal::input_kind(&st.inputs, ch)),
+                "kind": cal::stream_input(st, ch).kind().map(kind_word),
                 "ballistic": reads,
                 "ppm": level_json(f.ppm[i]),
                 "true_peak": level_json(f.true_peak[i]),
@@ -301,7 +301,10 @@ fn inputs_table(st: &State, f: &StreamLevelsFrame) -> String {
         let row = match column(st, f, ch) {
             Column::Local { ch, reads } => [
                 (u32::from(ch) + 1).to_string(),
-                kind_word(&cal::input_kind(&st.inputs, ch)).to_owned(),
+                cal::stream_input(st, ch)
+                    .kind()
+                    .map_or(ac2_scene::format::NO_VALUE, kind_word)
+                    .to_owned(),
                 reads.word().to_owned(),
                 level_text(f.ppm[i], reads.unit()),
                 level_text(f.true_peak[i], "dBTP"),

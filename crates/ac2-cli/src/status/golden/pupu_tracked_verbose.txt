@@ -59,6 +59,8 @@ INPUTS
   5+6                        line            pair   dBFS
   7                          mic                    uncalibrated
   8                          mic                    uncalibrated
-  ac2 on ac2pi-0ab1c6 in 1   mic                    uncalibrated
+  ac2 on ac2pi-0ab1c6 in 1   mic M30 #1234          0° · 94.0 dB SPL at 1.00 kHz · 11 d ago
+                             verified · 94.0 dB SPL at 1.00 kHz · 11 d ago
+                             94.0 dB SPL at 1.00 kHz · read −26.5 dBFS
 
 AUTOSAVE   saving…

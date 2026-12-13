@@ -8,17 +8,20 @@
 mod layout;
 
 use ac2_proto::Welcome;
-use ac2_proto::cal::state_input_use;
 use ac2_proto::frame::DaemonHealth;
 use ac2_proto::model::{
-    AutosaveState, ClockRelation, ClockTrust, CrossTfState, InputKind, PeerClock, PeerRelation,
-    RemoteInput, RemoteLink, RemoteState, State, StopWhy, Stream, TrackingMode, remote_slot,
+    AutosaveState, ClockRelation, ClockTrust, CrossTfState, PeerClock, PeerRelation, RemoteInput,
+    RemoteLink, RemoteState, State, StopWhy, Stream, TrackingMode, remote_slot,
 };
 use ac2_proto::units::WallNs;
 use ac2_scene::across;
 use ac2_scene::between_rigs as br;
 use ac2_scene::format;
 use ac2_scene::time::ClockOffset;
+
+// The input list reads each stream channel as `stream inputs` does: another rig's input by
+// what that rig declares and applies, never this rig's table.
+use crate::output::{input_channels, input_kind_text, pair_kind, reference_long, reference_short};
 
 pub use layout::{Line, Row, Section, render};
 
@@ -539,54 +542,6 @@ fn measurements(i: &Input<'_>) -> Section {
     }
 }
 
-/// The channels the input list names: every input with a setup row, and every input the
-/// open stream captures.
-fn input_channels(s: &State) -> Vec<u16> {
-    let mut ch: Vec<u16> = s.inputs.iter().map(|i| i.channel).collect();
-    if let Some(o) = &s.stream.open {
-        ch.extend(o.config.input_channels.iter().copied());
-    }
-    ch.sort_unstable();
-    ch.dedup();
-    ch
-}
-
-/// What a mic is, and a mic's curve and sensitivity in short; a line input `dBFS`, or its
-/// line calibration.
-fn reference_short(s: &State, ch: u16, now: WallNs) -> String {
-    use ac2_proto::cal::Sensitivity;
-    let u = state_input_use(s, ch);
-    let sens = ac2_scene::cal::sensitivity_short(&u.sensitivity, now, ClockOffset(0));
-    match (u.kind, &u.sensitivity) {
-        (InputKind::Mic { .. }, _) => match ac2_scene::cal::curve_short(&u.curve) {
-            Some(c) => format!("{c} · {sens}"),
-            None => sens,
-        },
-        (_, Sensitivity::Line(_)) => sens,
-        (InputKind::Line | InputKind::Digital, _) => "dBFS".to_owned(),
-    }
-}
-
-/// The calibration in full, for `-v`: whose it is and how it was taken, the chain an
-/// electrical calibration rests on included. Nothing for an input without one.
-fn reference_long(s: &State, ch: u16, now: WallNs) -> Vec<String> {
-    let u = state_input_use(s, ch);
-    let Some(e) = u.sensitivity.entry() else {
-        return Vec::new();
-    };
-    vec![
-        ac2_scene::cal::sensitivity_state(&u.sensitivity, now, ClockOffset(0)),
-        ac2_scene::cal::method_detail(e),
-    ]
-}
-
-fn kind_text(k: &InputKind) -> String {
-    match k.mic() {
-        Some(m) => format!("mic {m}"),
-        None => crate::output::kind_word(k).to_owned(),
-    }
-}
-
 fn inputs(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
     let s = i.state;
     let mut rows = Vec::new();
@@ -597,9 +552,9 @@ fn inputs(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
             if shown.contains(&ch) {
                 continue;
             }
-            let kind = kind_text(&ac2_proto::cal::input_kind(&s.inputs, ch));
             let row = match s.pairs.iter().find(|p| p.left == ch || p.right == ch) {
                 Some(p) => {
+                    let kind = pair_kind(s, p);
                     shown.extend([p.left, p.right]);
                     let label = match (remote_slot(p.left), remote_slot(p.right)) {
                         (None, None) => format!("{}+{}", name(p.left), name(p.right)),
@@ -629,6 +584,7 @@ fn inputs(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
                     row
                 }
                 None => {
+                    let kind = input_kind_text(s, ch);
                     let mut row =
                         Row::new([name(ch), kind, String::new(), reference_short(s, ch, i.now)]);
                     if i.verbose {

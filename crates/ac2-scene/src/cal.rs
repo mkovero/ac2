@@ -29,14 +29,19 @@ pub fn labels(curves: &[MicCurveRef]) -> String {
         .join(", ")
 }
 
+/// Another rig's mic on which that rig applies no curve: why not is that rig's to say.
+const NOT_APPLIED: &str = "no curve applied";
+
 /// The curve field of an input setup row: `90°`, `off`, `choose: 0°, 90°`,
-/// `90° — not stored for MM1 34804`, `no curve stored for MM1 34804`, `—` without a mic.
+/// `90° — not stored for MM1 34804`, `no curve stored for MM1 34804`, `no curve applied` on
+/// another rig's mic, `—` without a mic.
 pub fn curve_state(u: &CurveUse<'_>) -> String {
     match u {
         CurveUse::NoMic => format::NO_VALUE.into(),
         CurveUse::NoneStored { mic } => format!("no curve stored for {mic}"),
         CurveUse::NotChosen { stored, .. } => format!("choose: {}", labels(stored)),
         CurveUse::Off { .. } => "off".into(),
+        CurveUse::NotApplied { .. } => NOT_APPLIED.into(),
         CurveUse::Missing { mic, label } => format!("{label} — not stored for {mic}"),
         CurveUse::Applied { curve, .. } => curve.label.clone(),
     }
@@ -51,6 +56,7 @@ pub fn curve_row(u: &CurveUse<'_>) -> String {
         CurveUse::NoneStored { .. } => "no curve stored".into(),
         CurveUse::NotChosen { stored, .. } => format!("choose a curve: {}", labels(stored)),
         CurveUse::Off { .. } => "curve off".into(),
+        CurveUse::NotApplied { .. } => NOT_APPLIED.into(),
         CurveUse::Missing { label, .. } => format!("curve {label} not stored"),
         CurveUse::Applied { curve, .. } => format!("curve {}", curve.label),
     }
@@ -64,6 +70,7 @@ pub fn curve_short(u: &CurveUse<'_>) -> Option<String> {
         CurveUse::NoneStored { .. } => Some("no curve stored".into()),
         CurveUse::NotChosen { .. } => Some("curve not chosen".into()),
         CurveUse::Off { .. } => Some("curve off".into()),
+        CurveUse::NotApplied { .. } => Some(NOT_APPLIED.into()),
         CurveUse::Missing { label, .. } => Some(format!("{label} not stored")),
         CurveUse::Applied { curve, .. } => Some(curve.label.clone()),
     }
@@ -82,6 +89,7 @@ pub fn curve_note(applied: bool, u: &CurveUse<'_>) -> Option<String> {
         (true, _) => Some("mic curve".into()),
         (false, CurveUse::NoMic | CurveUse::Applied { .. }) => None,
         (false, CurveUse::Off { .. }) => Some("mic curve off".into()),
+        (false, CurveUse::NotApplied { .. }) => Some("no mic curve applied".into()),
         (false, CurveUse::NoneStored { mic }) => Some(format!("no mic curve stored for {mic}")),
         (false, CurveUse::NotChosen { .. }) => Some("mic curve not chosen".into()),
         (false, CurveUse::Missing { mic, label }) => {
@@ -328,11 +336,74 @@ pub fn sensitivity_state(s: &Sensitivity<'_>, client_now: WallNs, offset: ClockO
             u32::from(e.key.channel) + 1,
             tail(e)
         ),
-        Sensitivity::Line(e) => format!(
-            "{} · {}",
-            line_scale(ac2_proto::cal::dbu_fs(e.line.v_fs.0)),
-            format::ago(time::age_s(e.line.calibrated_at, client_now, offset))
+        Sensitivity::Line(e) => line_state(
+            ac2_proto::cal::dbu_fs(e.line.v_fs.0),
+            e.line.calibrated_at,
+            client_now,
+            offset,
         ),
+    }
+}
+
+/// A line calibration's state: `dBu · full scale +13.0 dBu · 3 h ago`.
+fn line_state(dbu_fs: Dbu, at: WallNs, client_now: WallNs, offset: ClockOffset) -> String {
+    format!(
+        "{} · {}",
+        line_scale(dbu_fs),
+        format::ago(time::age_s(at, client_now, offset))
+    )
+}
+
+/// The readout state `status` with the sensitivity calibration `entry` behind it, in
+/// [`sensitivity_state`]'s words: what another rig relays of its input (no line
+/// calibration entry, only its full scale) reads as this rig's own input reads in the same
+/// state. A sensitivity state without its entry says what the state alone can.
+pub fn readout_state(
+    status: CalStatus,
+    entry: Option<&CalEntry>,
+    client_now: WallNs,
+    offset: ClockOffset,
+) -> String {
+    match (status, entry) {
+        (
+            CalStatus::Line {
+                calibrated_at,
+                dbu_fs,
+            },
+            _,
+        ) => line_state(dbu_fs, calibrated_at, client_now, offset),
+        (CalStatus::Verified { .. }, Some(e)) => {
+            sensitivity_state(&Sensitivity::Verified(e), client_now, offset)
+        }
+        (CalStatus::OtherMicOrInput { .. }, Some(e)) => {
+            sensitivity_state(&Sensitivity::OtherMicOrInput(e), client_now, offset)
+        }
+        (s, _) => crate::spl::cal_text(s, false, client_now, offset),
+    }
+}
+
+/// [`readout_state`] in short, in [`sensitivity_short`]'s words.
+pub fn readout_short(
+    status: CalStatus,
+    entry: Option<&CalEntry>,
+    client_now: WallNs,
+    offset: ClockOffset,
+) -> String {
+    match (status, entry) {
+        (
+            CalStatus::Line {
+                calibrated_at,
+                dbu_fs,
+            },
+            _,
+        ) => line_state(dbu_fs, calibrated_at, client_now, offset),
+        (CalStatus::Verified { .. }, Some(e)) => {
+            sensitivity_short(&Sensitivity::Verified(e), client_now, offset)
+        }
+        (CalStatus::OtherMicOrInput { .. }, Some(e)) => {
+            sensitivity_short(&Sensitivity::OtherMicOrInput(e), client_now, offset)
+        }
+        (s, _) => crate::spl::cal_text(s, false, client_now, offset),
     }
 }
 
@@ -355,10 +426,11 @@ pub fn sensitivity_short(s: &Sensitivity<'_>, client_now: WallNs, offset: ClockO
             u32::from(e.key.channel) + 1,
             age(e.spl.calibrated_at)
         ),
-        Sensitivity::Line(e) => format!(
-            "{} · {}",
-            line_scale(ac2_proto::cal::dbu_fs(e.line.v_fs.0)),
-            age(e.line.calibrated_at)
+        Sensitivity::Line(e) => line_state(
+            ac2_proto::cal::dbu_fs(e.line.v_fs.0),
+            e.line.calibrated_at,
+            client_now,
+            offset,
         ),
     }
 }
@@ -550,6 +622,38 @@ mod tests {
         assert_eq!(
             sensitivity_short(&Sensitivity::Uncalibrated, now, off),
             "uncalibrated"
+        );
+        // Another rig's input relays its state and entry: the same state reads the same.
+        let line = ac2_proto::model::LineCalEntry {
+            key: ac2_proto::model::LineCalKey {
+                device: DeviceId("hw:A".into()),
+                channel: 2,
+            },
+            line: ac2_proto::model::LineCal {
+                volts: ac2_proto::units::Volts(1.228),
+                measured: Dbfs(-9.0),
+                v_fs: ac2_proto::units::Volts(3.46),
+                calibrated_at: WallNs(0),
+            },
+        };
+        for x in [
+            Sensitivity::Uncalibrated,
+            Sensitivity::Verified(&e),
+            Sensitivity::OtherMicOrInput(&e),
+            Sensitivity::Line(&line),
+        ] {
+            assert_eq!(
+                readout_state(x.status(), x.entry(), now, off),
+                sensitivity_state(&x, now, off)
+            );
+            assert_eq!(
+                readout_short(x.status(), x.entry(), now, off),
+                sensitivity_short(&x, now, off)
+            );
+        }
+        assert_eq!(
+            curve_state(&CurveUse::NotApplied { mic: "ECM" }),
+            "no curve applied"
         );
         assert_eq!(stated_sensitivity(15.0), "15.0 mV/Pa (−36.5 dBV/Pa)");
         assert_eq!(

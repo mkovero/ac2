@@ -1,4 +1,5 @@
 use super::*;
+use ac2_proto::model::{InputKind, State};
 
 #[test]
 fn autosave_line() {
@@ -140,8 +141,10 @@ fn a_remote_input_prints_its_rigs_kind_and_calibration() {
     };
     let s = with_remote(Some(InputKind::Line), line, RemoteAudio::Streaming);
     let (l, j) = remote_row(&s, now);
-    let state = ac2_scene::spl::cal_text(line, false, now, ac2_scene::time::ClockOffset(0));
-    assert_eq!(l, format!("in pupu in 2 · line · {state}"));
+    assert_eq!(
+        l,
+        "in pupu in 2 · line · dBu · full scale +18.0 dBu · 2 h ago"
+    );
     assert!(!l.contains("mic"), "{l}");
     assert_eq!(j["remote"], "pupu:2");
     assert_eq!(j["kind"]["type"], "line", "{j}");
@@ -166,12 +169,14 @@ fn a_remote_input_prints_its_rigs_kind_and_calibration() {
     };
     let s = with_remote(Some(mic), verified, RemoteAudio::Streaming);
     let (l, j) = remote_row(&s, now);
-    let state = ac2_scene::spl::cal_text(verified, false, now, ac2_scene::time::ClockOffset(0));
+    // That rig applies no curve on its mic: said so, not read as no mic.
     assert!(
-        l.ends_with(&format!("· mic MM1 34804 · — · {state}")),
+        l.starts_with("in pupu in 2 · mic MM1 34804 · no curve applied · "),
         "{l}"
     );
+    assert!(!l.contains("uncalibrated"), "{l}");
     assert_eq!(j["mic"], "MM1 34804");
+    assert_eq!(j["curve_text"], "no curve applied", "{j}");
     assert_eq!(j["cal"]["type"], "verified", "{j}");
 
     let s = with_remote(None, CalStatus::Uncalibrated, RemoteAudio::Streaming);
@@ -182,4 +187,47 @@ fn a_remote_input_prints_its_rigs_kind_and_calibration() {
     let s = with_remote(None, CalStatus::Uncalibrated, RemoteAudio::Waiting);
     let (l, _) = remote_row(&s, now);
     assert_eq!(l, "in pupu in 2 · not heard from pupu yet · —");
+}
+
+/// A remote stream channel the stream does not carry names no rig: it is not in the audio
+/// I/O, and nothing of any rig's setup is claimed for it.
+#[test]
+fn a_remote_channel_not_in_the_stream_names_no_rig() {
+    use ac2_proto::model::{REMOTE_BASE, RemoteAudio};
+    let mut s = with_remote(
+        Some(InputKind::Line),
+        CalStatus::Uncalibrated,
+        RemoteAudio::Streaming,
+    );
+    if let Some(o) = s.stream.open.as_mut() {
+        o.config.input_channels.push(REMOTE_BASE + 1);
+    }
+    let (l, j) = remote_row(&s, WallNs(0));
+    assert_eq!(l, "in remote input 2 · not in the audio I/O · —");
+    assert!(!l.contains("its rig") && !l.contains("pupu"), "{l}");
+    assert_eq!(j["kind"], serde_json::Value::Null, "{j}");
+}
+
+/// A pair with a side on another rig: each side's kind as its rig declares it, the remote
+/// side named by its rig.
+#[test]
+fn a_pair_with_a_remote_side_reads_each_sides_kind() {
+    use ac2_proto::model::{REMOTE_BASE, RemoteAudio};
+    let mut s = with_remote(
+        Some(InputKind::Line),
+        CalStatus::Uncalibrated,
+        RemoteAudio::Streaming,
+    );
+    s.inputs = vec![ac2_proto::model::InputSetup {
+        channel: 0,
+        kind: InputKind::Digital,
+        pair: None,
+    }];
+    s.pairs = vec![ac2_proto::model::Pair {
+        left: 0,
+        right: REMOTE_BASE,
+        name: None,
+    }];
+    let text = inputs(&s, WallNs(0));
+    assert_eq!(text, "in 1 + pupu in 2 · L digital · R line · pair · dBFS");
 }

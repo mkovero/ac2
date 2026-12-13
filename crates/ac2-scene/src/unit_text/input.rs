@@ -176,7 +176,11 @@ fn on_its_rig(s: &str, c: &InputChannel) -> UnitError {
         InputChannel::Remote { rig, .. } => rig.as_str(),
         InputChannel::Local(_) => "its rig",
     };
-    UnitError(format!("{s:?}: {c} is {rig}'s input: set it on {rig}"))
+    // The app refuses a change on another rig's input in the same words.
+    UnitError(format!(
+        "{s:?}: {c} is {rig}'s input: {}",
+        crate::remote_inputs::set_on_rig(rig)
+    ))
 }
 
 /// This rig's input by number; another rig's is refused, naming the rig to set it on.
@@ -269,7 +273,7 @@ mod tests {
         assert_eq!(this_rig_inputs("1-2,4"), Ok(Channels(vec![0, 1, 3])));
         let e = this_rig_input("ketunkolo:2").expect_err("remote").0;
         assert!(
-            e.ends_with("ketunkolo in 2 is ketunkolo's input: set it on ketunkolo"),
+            e.ends_with("ketunkolo in 2 is ketunkolo's input: set on ketunkolo"),
             "{e}"
         );
         assert!(this_rig_inputs("1,ketunkolo in 2").is_err());

@@ -3,7 +3,8 @@
 //! applies, because that rig calibrated it on its own device with its own mic, and this
 //! rig's tables (keyed by this rig's device) can never speak for it.
 
-use super::{CurveUse, DEFAULT_KIND, state_input_use};
+use super::input_use::DEFAULT_KIND;
+use super::{CurveUse, state_input_use};
 use crate::model::{
     CalEntry, CalStatus, InputKind, InputSetup, MeterFace, RemoteAudio, RemoteInput,
     RemoteInputStatus, State, remote_slot,
@@ -42,7 +43,7 @@ pub struct StreamInput<'a> {
     /// The sensitivity calibration its owner applies.
     pub calibration: Option<&'a CalEntry>,
     /// The mic curve. A remote rig says only which curve it applies, not why none does, so
-    /// a remote input without one reads [`CurveUse::NoMic`].
+    /// a remote mic without one reads [`CurveUse::NotApplied`].
     pub curve: CurveUse<'a>,
     /// What its meters read in.
     pub face: MeterFace,
@@ -144,7 +145,14 @@ pub fn stream_input(s: &State, channel: u16) -> StreamInput<'_> {
             face: MeterFace::Dbfs,
         };
     };
-    let status = s.remote.inputs.iter().find(|r| r.slot == slot);
+    // The daemon publishes a reopened stream's config and the remote statuses in two
+    // changes, so for a moment a slot's status may still be the input that held it before.
+    // A status carries its slot and, once declared, the source's channel in its setup, not
+    // its rig: one naming another channel is not this input's.
+    let status =
+        s.remote.inputs.iter().find(|r| {
+            r.slot == slot && r.setup.as_ref().is_none_or(|x| x.channel == input.channel)
+        });
     let setup = status.and_then(|r| r.setup.as_ref());
     let cal = status.map_or(CalStatus::Uncalibrated, |r| r.cal_status);
     let calibration = status.and_then(|r| r.calibration.as_ref());
@@ -153,7 +161,8 @@ pub fn stream_input(s: &State, channel: u16) -> StreamInput<'_> {
         status.and_then(|r| r.curve.as_ref()),
     ) {
         (Some(mic), Some(curve)) => CurveUse::Applied { mic, curve },
-        _ => CurveUse::NoMic,
+        (Some(mic), None) => CurveUse::NotApplied { mic },
+        (None, _) => CurveUse::NoMic,
     };
     StreamInput {
         channel,
@@ -353,6 +362,18 @@ mod tests {
         assert_eq!(i.mic(), Some("MM1 34804"));
         assert_eq!(i.status, CalStatus::Uncalibrated);
         assert_eq!(i.face, MeterFace::Dbfs);
+        assert_eq!(i.curve, CurveUse::NotApplied { mic: "MM1 34804" });
+    }
+
+    #[test]
+    fn a_status_of_another_channel_on_the_slot_is_not_this_inputs() {
+        // The slot held pupu's input 4 before the reopen; its status is not yet replaced.
+        let mut s = with_remote(Some(line_row(3)), CalStatus::Uncalibrated, None, None);
+        s.remote.inputs[0].audio = RemoteAudio::Streaming;
+        let i = stream_input(&s, REMOTE_BASE);
+        assert!(matches!(i.owner, InputOwner::Remote { status: None, .. }));
+        assert_eq!(i.kind(), None);
+        assert!(!i.heard());
     }
 
     #[test]

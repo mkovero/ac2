@@ -142,11 +142,19 @@ fn input_no(c: u16) -> u32 {
     u32::from(c) + 1
 }
 
-/// The name of the rig a remote stream channel's input is on.
-fn rig_of(s: &State, i: &cal::StreamInput<'_>) -> String {
-    i.remote().map_or_else(
-        || "its rig".to_owned(),
-        |r| ac2_scene::between_rigs::rig_name(&s.remote, r),
+/// The name of the rig a remote stream channel's input is on; `None` when the stream does
+/// not carry the channel (no rig is known for it).
+fn rig_of(s: &State, i: &cal::StreamInput<'_>) -> Option<String> {
+    i.remote()
+        .map(|r| ac2_scene::between_rigs::rig_name(&s.remote, r))
+}
+
+/// Why nothing on remote stream channel `i` is changed here: it is set on its rig, or it is
+/// not in the stream at all.
+fn remote_refusal(s: &State, i: &cal::StreamInput<'_>) -> String {
+    rig_of(s, i).map_or_else(
+        || ac2_scene::remote_inputs::NOT_IN_STREAM.to_owned(),
+        |rig| ac2_scene::remote_inputs::set_on(&rig),
     )
 }
 
@@ -200,7 +208,7 @@ impl CalView {
         if !i.is_remote() {
             return false;
         }
-        self.error = Some(ac2_scene::remote_inputs::set_on(&rig_of(s, &i)));
+        self.error = Some(remote_refusal(s, &i));
         true
     }
 
@@ -475,9 +483,9 @@ impl CalView {
         let e = self.edit.as_ref()?;
         let text = e.text.trim().to_owned();
         let r = match &e.kind {
-            EditKind::MicName(c) if cal::stream_input(s, *c).is_remote() => Err(
-                ac2_scene::remote_inputs::set_on(&rig_of(s, &cal::stream_input(s, *c))),
-            ),
+            EditKind::MicName(c) if cal::stream_input(s, *c).is_remote() => {
+                Err(remote_refusal(s, &cal::stream_input(s, *c)))
+            }
             EditKind::MicName(c) => {
                 let mut row = cal::input_setup(&s.inputs, *c);
                 let mic = (!text.is_empty()).then(|| text.clone());
@@ -664,8 +672,8 @@ pub fn line_texts(
 }
 
 /// A remote input's line, read-only: named as everywhere else (its rig's mic, the rig and
-/// that rig's input), what that rig says is on it, and the calibration that rig applies,
-/// in the words of the Audio I/O page's row.
+/// that rig's input), what that rig says is on it with its curve, and the calibration that
+/// rig applies, in the words this page gives this rig's own inputs.
 fn remote_line(
     s: &State,
     c: u16,
@@ -673,23 +681,23 @@ fn remote_line(
     offset: ac2_scene::time::ClockOffset,
     line: CalLine,
 ) -> LineText {
+    use ac2_scene::remote_inputs as words;
     let i = cal::stream_input(s, c);
     let rig = rig_of(s, &i);
-    let channel = i.remote().map_or(c, |r| r.channel);
-    let curve = i.curve.applied();
     let role = i
         .kind()
         .map(|k| crate::stream_dialog::kind_role(crate::prefs::KindPref::of(k)));
+    let curve = i.mic().map(|_| ac2_scene::cal::curve_row(&i.curve));
+    let title = match (&rig, i.remote()) {
+        (Some(rig), Some(r)) => words::remote_name(rig, r.channel, i.mic()),
+        _ => words::StreamInputNames::of(s).name(c),
+    };
+    let heard = i.heard();
     LineText {
-        title: ac2_scene::remote_inputs::remote_name(&rig, channel, i.mic()),
-        detail: ac2_scene::remote_inputs::cal_page_kind(
-            &rig,
-            role,
-            curve.map(|c| c.label.as_str()),
-            i.heard(),
-        ),
-        extra: if i.heard() {
-            ac2_scene::spl::cal_text(i.status, curve.is_some(), now, offset)
+        title,
+        detail: words::cal_page_kind(rig.as_deref(), role, curve.as_deref(), heard),
+        extra: if heard {
+            ac2_scene::cal::readout_state(i.status, i.calibration, now, offset)
         } else {
             ac2_scene::format::NO_VALUE.to_owned()
         },
