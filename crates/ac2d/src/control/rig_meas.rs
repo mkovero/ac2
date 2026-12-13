@@ -180,6 +180,7 @@ impl Control {
             sacn_target: self.store.state().rig.sacn_target,
             levels: self.store.state().rig.levels,
             peers: self.store.state().remote.peers.clone(),
+            output_links: self.output_links.stored(),
         }
     }
 

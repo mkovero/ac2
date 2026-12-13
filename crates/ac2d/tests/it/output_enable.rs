@@ -14,7 +14,7 @@ use ac2_proto::{Command, ErrorCode, ErrorDetail, ReplyBody};
 use crate::common::*;
 use crate::gen_fades::{arm, fire, sine, start, with_stim};
 
-fn enable(c: &mut Client, output: u16, enabled: bool) -> Stream {
+pub(crate) fn enable(c: &mut Client, output: u16, enabled: bool) -> Stream {
     match c
         .call(Command::StreamOutputEnable { output, enabled })
         .unwrap()
@@ -111,7 +111,7 @@ fn a_reopen_keeps_the_enabled_outputs() {
     shutdown_driving(r.h, Some(r.d));
 }
 
-fn wait_connected(b: &FakeBackend, want: &[u16]) {
+pub(crate) fn wait_connected(b: &FakeBackend, want: &[u16]) {
     let deadline = Instant::now() + Duration::from_secs(5);
     while b.connected_outputs() != want {
         assert!(
@@ -123,7 +123,7 @@ fn wait_connected(b: &FakeBackend, want: &[u16]) {
     }
 }
 
-fn link_of(c: &mut Client, output: u16) -> OutputLink {
+pub(crate) fn link_of(c: &mut Client, output: u16) -> OutputLink {
     let s = c.state().stream;
     let links = s.open.unwrap().links.unwrap();
     links.into_iter().find(|l| l.output == output).unwrap().link
@@ -234,7 +234,7 @@ fn a_reopen_carries_links_made_outside() {
 }
 
 /// Waits, driving the audio, until the keepalive's reading shows output `output` as `want`.
-fn until_link(r: &mut crate::gen_fades::Rig, output: u16, want: &OutputLink) {
+pub(crate) fn until_link(r: &mut crate::gen_fades::Rig, output: u16, want: &OutputLink) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while link_of(&mut r.c, output) != *want {
         assert!(
@@ -261,15 +261,18 @@ fn until_link_still(c: &mut Client, output: u16, want: &OutputLink) {
 }
 
 /// Audio taken well after the reading the client has seen: the reading counts as the
-/// graph's state, the host having lived on past it.
-fn audio_after(r: &mut crate::gen_fades::Rig) {
+/// graph's state, the host having lived on past it. Returns once a keepalive reports that
+/// audio taken in, so the daemon's record of when audio last came is certain to be past it.
+pub(crate) fn audio_after(r: &mut crate::gen_fades::Rig) {
+    let ka = Sub::connect(r.h.context(), r.h.data_endpoint(), &[b"ka"]);
     std::thread::sleep(Duration::from_millis(300));
     run(&mut r.d, 0.1);
+    handed_on(&ka, end_sample(&r.d));
 }
 
 /// Output 1's link of ac2's removed by hand and output 2 linked by hand to a spare input,
 /// read by the keepalive and confirmed by the audio after it.
-fn remove_and_link_by_hand(r: &mut crate::gen_fades::Rig) {
+pub(crate) fn remove_and_link_by_hand(r: &mut crate::gen_fades::Rig) {
     wait_connected(&r.backend, &[0, 1, 2]);
     r.backend.unlink_by_hand(1, "fake:playback_2");
     r.backend.link_by_hand(2, "fake:in_9");
@@ -278,7 +281,7 @@ fn remove_and_link_by_hand(r: &mut crate::gen_fades::Rig) {
     audio_after(r);
 }
 
-fn ours_and_in_9() -> OutputLink {
+pub(crate) fn ours_and_in_9() -> OutputLink {
     OutputLink::Ours {
         port: "fake:playback_3".into(),
         others: vec!["fake:in_9".into()],
@@ -344,21 +347,50 @@ fn a_reading_after_the_last_audio_holds_nothing() {
 fn another_output_device_has_its_own_record() {
     use ac2_proto::model::{DeviceId, DeviceSelector};
     let mut r = start("enable-device", true);
+    r.backend.second_output();
+    remove_and_link_by_hand(&mut r);
+    let first = r.c.state().stream.open.unwrap().config;
+    let other = StreamConfig {
+        output_device: DeviceSelector::Id {
+            id: DeviceId(ac2_audio::fake::FAKE_SECOND_OUTPUT_ID.into()),
+        },
+        ..first.clone()
+    };
+    let s = r.c.stream(Command::StreamOpen { config: other });
+    assert_eq!(
+        s.open.unwrap().output_device.0,
+        ac2_audio::fake::FAKE_SECOND_OUTPUT_ID
+    );
+    r.d = driver(&r.backend);
+    assert_eq!(r.backend.connected_outputs(), [0, 1, 2]);
+    assert!(matches!(link_of(&mut r.c, 2), OutputLink::Ours { others, .. } if others.is_empty()));
+    r.c.ok(Command::StreamOpen { config: first });
+    r.d = driver(&r.backend);
+    assert_eq!(r.backend.connected_outputs(), [0, 2]);
+    assert_eq!(link_of(&mut r.c, 2), ours_and_in_9());
+    shutdown_driving(r.h, Some(r.d));
+}
+
+/// The record belongs to the device the stream opened, however the client named it: opened
+/// as the default and then by its id, the output held stays held and the link made by hand
+/// is made again.
+#[test]
+fn the_default_device_named_by_its_id_keeps_its_record() {
+    use ac2_proto::model::{DeviceId, DeviceSelector};
+    let mut r = start("enable-device-id", true);
     remove_and_link_by_hand(&mut r);
     let default = r.c.state().stream.open.unwrap().config;
+    assert_eq!(default.output_device, DeviceSelector::Default);
     let named = StreamConfig {
         output_device: DeviceSelector::Id {
             id: DeviceId(ac2_audio::fake::FAKE_DEVICE_ID.into()),
         },
-        ..default.clone()
+        ..default
     };
     r.c.ok(Command::StreamOpen { config: named });
     r.d = driver(&r.backend);
-    assert_eq!(r.backend.connected_outputs(), [0, 1, 2]);
-    assert!(matches!(link_of(&mut r.c, 2), OutputLink::Ours { others, .. } if others.is_empty()));
-    r.c.ok(Command::StreamOpen { config: default });
-    r.d = driver(&r.backend);
     assert_eq!(r.backend.connected_outputs(), [0, 2]);
+    assert_eq!(link_of(&mut r.c, 1), OutputLink::NotLinked);
     assert_eq!(link_of(&mut r.c, 2), ours_and_in_9());
     shutdown_driving(r.h, Some(r.d));
 }

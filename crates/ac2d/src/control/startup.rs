@@ -21,6 +21,8 @@ use crate::state::Store;
 
 impl Control {
     pub(crate) fn new(s: Setup) -> Self {
+        // The monotonic clock counts from here, before any stream: no stamp reads 0.
+        crate::util::mono_ns();
         let (mut cal, contents) = match &s.cal_store {
             Some(p) => CalStore::open(p),
             None => (CalStore::memory(), calstore::Contents::default()),
@@ -170,7 +172,7 @@ impl Control {
             health: crate::health::Health::new(),
             audio_recovery: None,
             spare_links: Vec::new(),
-            output_links: crate::stream::LinkRecords::default(),
+            output_links: crate::stream::LinkRecords::from_stored(&saved.output_links),
             jobs: BTreeMap::new(),
             kept: kept::Kept::default(),
             results_due: Instant::now(),

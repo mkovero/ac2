@@ -301,7 +301,9 @@ pub(crate) struct Fanout {
     pub(crate) meters: Arc<InputMeters>,
     /// One past the newest captured sample.
     pub(crate) latest: Arc<AtomicU64>,
-    /// Wall clock of the newest block taken, ns; 0 before the first.
+    /// When the fan-out took the newest block, on the monotonic clock
+    /// ([`crate::util::mono_ns`]), at most its pop: 0 before the first. Stored before
+    /// [`Self::latest`], so a reader that sees a block's end in `latest` sees its time here.
     pub(crate) last_audio: Arc<AtomicU64>,
     /// How busy the fan-out and its jobs are, and what they lost.
     pub(crate) load: Arc<FanoutLoad>,
@@ -760,9 +762,10 @@ fn run(
             }
         }
         if let Some(b) = batch.last() {
-            latest.store(b.end_sample(), Ordering::Release);
             last_audio = (now, b.wall_ns);
-            cfg.last_audio.store(b.wall_ns, Ordering::Release);
+            cfg.last_audio
+                .store(crate::util::mono_ns_at(now), Ordering::Release);
+            latest.store(b.end_sample(), Ordering::Release);
             // Read by audio time, so the reading keeps pace with the audio however the
             // stream is stepped.
             if let Some((w, next)) = &mut clock

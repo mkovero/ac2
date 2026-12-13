@@ -106,6 +106,7 @@ fn file_with_meters(s: &Seeded, meters: Value) -> Value {
         "artnet_fade": 2.5,
         "sacn_target": null,
         "levels": LevelsSettings::default(),
+        "output_links": [],
         "peers": [{
             "rig": PEER_RIG,
             "name": "rig-b",

@@ -24,6 +24,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use super::{RigMeter, RigSettings};
+use crate::stream::StoredLinks;
 
 pub(super) const FORMAT: &str = "ac2-rig-settings";
 pub(crate) const VERSION: u32 = 20;
@@ -47,6 +48,7 @@ struct Out<'a> {
     sacn_target: Option<SacnTarget>,
     levels: LevelsSettings,
     peers: &'a [RigPeer],
+    output_links: &'a [StoredLinks],
 }
 
 /// `s` as the file's bytes.
@@ -67,6 +69,7 @@ pub(super) fn write(s: &RigSettings) -> serde_json::Result<Vec<u8>> {
         sacn_target: s.sacn_target,
         levels: s.levels,
         peers: &s.peers,
+        output_links: &s.output_links,
     })
 }
 
@@ -86,6 +89,7 @@ pub(super) struct Sections {
     pub(super) sacn_target: Option<Option<SacnTarget>>,
     pub(super) levels: Option<LevelsSettings>,
     pub(super) peers: Option<Vec<RigPeer>>,
+    pub(super) output_links: Option<Vec<StoredLinks>>,
 }
 
 impl Sections {
@@ -105,6 +109,7 @@ impl Sections {
             sacn_target: self.sacn_target.or(other.sacn_target),
             levels: self.levels.or(other.levels),
             peers: self.peers.or(other.peers),
+            output_links: self.output_links.or(other.output_links),
         }
     }
 
@@ -124,6 +129,7 @@ impl Sections {
             ("sacn_target", self.sacn_target.is_none()),
             ("levels", self.levels.is_none()),
             ("peers", self.peers.is_none()),
+            ("output_links", self.output_links.is_none()),
         ]
         .into_iter()
         .filter_map(|(k, unread)| unread.then_some(k))
@@ -149,6 +155,7 @@ impl Sections {
             sacn_target: self.sacn_target.flatten(),
             levels: self.levels.unwrap_or_default(),
             peers: self.peers.unwrap_or_default(),
+            output_links: self.output_links.unwrap_or_default(),
         }
     }
 }
@@ -208,6 +215,9 @@ pub(super) fn read(text: &[u8]) -> Result<Read, String> {
         }),
         levels: r.section("levels", |l: &LevelsSettings| l.check()),
         peers: r.section("peers", |p: &Vec<RigPeer>| crate::control::check_peers(p)),
+        output_links: r.section("output_links", |l: &Vec<StoredLinks>| {
+            crate::stream::check_stored_links(l)
+        }),
     };
     let mut lost = r.lost;
     lost.extend(

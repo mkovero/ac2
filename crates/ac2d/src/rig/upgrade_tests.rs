@@ -92,6 +92,7 @@ fn expected(old: &Value) -> RigSettings {
         sacn_target: f(&old["sacn_target"]),
         levels: f(&old["levels"]),
         peers: f(&old["peers"]),
+        output_links: Vec::new(),
     }
 }
 

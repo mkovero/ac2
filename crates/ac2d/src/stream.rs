@@ -1,8 +1,9 @@
 //! The open audio I/O: one duplex stream, its generator handle and the capture fan-out.
 
+mod link_record;
 mod outputs;
 
-pub(crate) use outputs::LinkRecords;
+pub(crate) use link_record::{LinkRecords, StoredLinks, check_stored as check_stored_links};
 
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -51,7 +52,9 @@ pub(crate) struct Runtime {
     /// Links of the stream's outputs to the device's physical outputs (JACK).
     patch: Option<Arc<dyn GraphPatch>>,
     /// The outputs' link readings that no audio has yet flowed after.
-    link_readings: outputs::Pending,
+    link_readings: link_record::Pending,
+    /// The recorded links made outside ac2 that the open could not make again.
+    remake: link_record::Remake,
     pub(crate) history: Option<HistoryReader>,
     pub(crate) fanout: Fanout,
     /// The stream's callback load and xruns, for the health meter.
@@ -278,7 +281,8 @@ impl Runtime {
             fanout,
             health,
             remote: None,
-            link_readings: outputs::Pending::default(),
+            link_readings: link_record::Pending::default(),
+            remake: link_record::Remake::default(),
         })
     }
 
@@ -422,22 +426,35 @@ impl Runtime {
             self.sync_links();
             return;
         };
-        let record = records.entry(&device);
-        let outputs: Vec<(u16, Vec<String>)> = record
-            .foreign
-            .iter()
-            .filter(|(o, _)| **o < self.output_channels)
-            .map(|(o, p)| (*o, p.clone()))
-            .collect();
-        let enabled = &self.open.config.enabled_outputs;
-        record.held.retain(|o| enabled.contains(o));
-        let held: Vec<u16> = record.held.iter().copied().collect();
+        let (held, outputs) = records.for_open(
+            &device,
+            &self.open.config.enabled_outputs,
+            self.output_channels,
+        );
         let done = patch.link_outputs(&outputs);
         for p in &done.problems {
-            tracing::warn!("output link made outside ac2 not made again: {p}");
+            tracing::warn!("output link made outside ac2 not made again (tried again): {p}");
         }
         for (o, port) in &done.made {
             tracing::info!("output {} linked again to {port} (made outside ac2)", o + 1);
+        }
+        // A link that already stands is neither made nor a problem: only those still
+        // missing are tried again.
+        let now = patch.output_links().unwrap_or_default();
+        for (o, ports) in outputs {
+            let linked: Vec<&String> = now
+                .iter()
+                .filter(|l| l.output == o)
+                .flat_map(|l| match &l.link {
+                    ac2_audio::OutputLink::Ours { others, .. } => others.iter().collect(),
+                    ac2_audio::OutputLink::Others { ports } => ports.iter().collect(),
+                    _ => Vec::new(),
+                })
+                .collect();
+            let missing: Vec<String> = ports.into_iter().filter(|p| !linked.contains(&p)).collect();
+            if !missing.is_empty() {
+                self.remake.failed(o, missing);
+            }
         }
         for o in &held {
             tracing::info!(

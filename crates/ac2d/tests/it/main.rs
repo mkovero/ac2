@@ -58,6 +58,7 @@ mod net_toggle;
 mod network;
 mod osc;
 mod output_enable;
+mod output_links;
 mod power_cut;
 mod publish;
 mod recording;

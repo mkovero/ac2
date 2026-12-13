@@ -1,6 +1,7 @@
 //! Small helpers: clocks, randomness, typed errors.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::OnceLock;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError};
 
@@ -22,6 +23,22 @@ pub(crate) fn wall_ns() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_nanos()).unwrap_or(u64::MAX))
+}
+
+/// Where [`mono_ns`] counts from: the first time anything in the daemon asks.
+static MONO_ORIGIN: OnceLock<Instant> = OnceLock::new();
+
+/// The daemon's monotonic clock, nanoseconds: for ordering events in this process (a link
+/// reading and the audio after it), which a step of the wall clock must never reorder. Never
+/// shown or stored.
+pub(crate) fn mono_ns() -> u64 {
+    mono_ns_at(Instant::now())
+}
+
+/// `t` on [`mono_ns`]'s scale; an instant before the origin reads 0, the earliest.
+pub(crate) fn mono_ns_at(t: Instant) -> u64 {
+    let origin = *MONO_ORIGIN.get_or_init(Instant::now);
+    u64::try_from(t.saturating_duration_since(origin).as_nanos()).unwrap_or(u64::MAX)
 }
 
 fn random_bytes<const N: usize>() -> [u8; N] {

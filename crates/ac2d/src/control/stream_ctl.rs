@@ -193,14 +193,41 @@ impl Control {
         }
     }
 
-    /// Remembers what feeds `rt`'s spare inputs, and takes its outputs' confirmed link
-    /// readings into the record, before the daemon closes it. A stream that cannot say what
-    /// feeds its spares (its host gone) leaves the last reading in place.
+    /// Remembers what feeds `rt`'s spare inputs, and takes its outputs' link readings into
+    /// the record (a last one taken now, counted once the audio passes it), before the
+    /// daemon closes it. A stream that cannot say what feeds its spares (its host gone)
+    /// leaves the last reading in place.
     pub(super) fn keep_spare_links(&mut self, rt: &mut Runtime) {
         if let Some(l) = rt.spare_links() {
             self.spare_links = l;
         }
-        rt.confirm_links(&mut self.output_links);
+        rt.confirm_links_at_close(&mut self.output_links);
+        self.store_link_records();
+    }
+
+    /// Writes the output devices' link records into the rig settings when they changed, so
+    /// a restart (the host graph still up) applies them as this run would. A failed write is
+    /// tried again at the next keepalive; said once until one succeeds.
+    pub(super) fn store_link_records(&mut self) {
+        if !self.output_links.take_changed() {
+            return;
+        }
+        match self.persist_rig(&self.rig_settings_now()) {
+            Ok(()) => {
+                if self.output_links.stored_again() {
+                    tracing::info!("output link records stored again");
+                }
+            }
+            Err(e) => {
+                if self.output_links.not_stored() {
+                    tracing::warn!(
+                        "output link records not stored ({}): a restart applies the ones \
+                         stored before",
+                        e.msg
+                    );
+                }
+            }
+        }
     }
 
     /// `stream.output_enable`: enables or disables one output of the open stream. Disabling
@@ -232,22 +259,26 @@ impl Control {
                 self.output_links.release(&device, output);
             }
             self.publish_stream();
+            self.store_link_records();
         }
         Ok(ReplyBody::Stream(self.store.state().stream.clone()))
     }
 
     /// The open stream's link state read again at the keepalive's pace: a link made or
-    /// removed outside ac2 shows without anything relinked. The readings audio has flowed
-    /// after since go into the output device's record.
+    /// removed outside ac2 shows without anything relinked. The recorded links the open
+    /// could not make are tried again first; the readings audio has flowed after since go
+    /// into the output device's record, and the record into the rig settings if it changed
+    /// (also after a stream stopped, whose last confirmed readings went in then).
     pub(super) fn check_links(&mut self) {
-        let Some(rt) = self.stream.as_mut() else {
-            return;
-        };
-        let changed = rt.refresh_links();
-        rt.confirm_links(&mut self.output_links);
-        if changed {
-            self.publish_stream();
+        if let Some(rt) = self.stream.as_mut() {
+            rt.retry_links();
+            let changed = rt.refresh_links();
+            rt.confirm_links(&mut self.output_links);
+            if changed {
+                self.publish_stream();
+            }
         }
+        self.store_link_records();
     }
 
     /// Commits the open stream as it stands now, same epoch.

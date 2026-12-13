@@ -39,10 +39,12 @@ const _: () = assert!(VERSION == PREVIOUS + 1);
 /// carries a generator. Before, every output of a stream could sound, so a stored stream
 /// (the monitor's and the one to resume) comes over with every output enabled, the
 /// loopback's among them: it reopens sounding where it sounded. A stream entry the step
-/// cannot make sense of is left as it is, for the section reader to report as damage;
-/// every other section is left as it is.
+/// cannot make sense of is left as it is, for the section reader to report as damage. The
+/// output devices' link records start empty: before, nothing was recorded. Every other
+/// section is left as it is.
 fn v19_to_20(doc: &mut Map<String, Value>) {
     doc.insert("version".into(), Value::from(VERSION));
+    doc.insert("output_links".into(), Value::Array(Vec::new()));
     for key in ["monitor_stream", "resume_stream"] {
         if let Some(Value::Object(st)) = doc.get_mut(key)
             && let Some(n) = st.get("output_channels").and_then(Value::as_u64)

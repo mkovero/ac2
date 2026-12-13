@@ -121,6 +121,10 @@ pub(crate) struct RigSettings {
     pub(crate) levels: LevelsSettings,
     /// The rigs this one may take audio from (`rig.pair`, `rig.unpair`).
     pub(crate) peers: Vec<RigPeer>,
+    /// Per output device, the outputs whose link of ac2's was removed outside ac2 and the
+    /// links made outside ac2: a restart with the host graph still up applies them as the
+    /// run before would have.
+    pub(crate) output_links: Vec<crate::stream::StoredLinks>,
 }
 
 /// Where the rig settings live.
