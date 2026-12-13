@@ -1,6 +1,6 @@
 //! The harmonics plate, end to end: a sine fired as `ac2 gen sine` fires it or chosen in
-//! the app, read by a spectrum of the app's making and shown on its pane's plate; gone
-//! when the sine stops.
+//! the app, read by a spectrum of the app's making and shown on its pane's plate; without
+//! a sine the plate reads the level over the band.
 
 use super::new_spectrum;
 use crate::harness::{Cli, R, measuring};
@@ -31,6 +31,14 @@ fn plate(s: &AppState, p: PaneId) -> Option<String> {
     sc.harmonic_list
 }
 
+/// The plate reads the band's level, unweighted and A-weighted (settled or not).
+fn band_rows(t: &str) -> bool {
+    let rows: Vec<&str> = t.lines().collect();
+    rows.len() == 2
+        && rows[0].starts_with("20 Hz – 20 kHz  ")
+        && rows[1].starts_with("A-weighted  ")
+}
+
 /// From an empty daemon, a spectrum on its own pane and a sine from another client
 /// through the simulated room (no real audio). 1.5 kHz is a bin centre of every
 /// power-of-two FFT at 48 kHz, so the plate says *on bin* and reads a fundamental.
@@ -41,7 +49,12 @@ fn a_fired_sine_shows_the_harmonics_plate_until_it_stops() -> R {
     d.key("Alt+2");
     let p = d.st.layout.focus;
     d.drop_meas(p, spectrum);
-    assert_eq!(plate(&d.st, p), None, "no sine, no plate");
+    // Without a sine the plate reads the band's level, once the average has filled.
+    d.until("the band's level on the plate", |s| {
+        plate(s, p).is_some_and(|t| band_rows(&t) && !t.contains("settling"))
+    })?;
+    let text = plate(&d.st, p).unwrap_or_default();
+    assert!(text.lines().all(|l| l.ends_with(" dBFS")), "{text}");
     let cli = Cli::connect(daemon.endpoints())?;
     let lease = cli.lease(GeneratorSettings {
         signal: Signal::Sine {
@@ -59,7 +72,9 @@ fn a_fired_sine_shows_the_harmonics_plate_until_it_stops() -> R {
     let text = plate(&d.st, p).unwrap_or_default();
     assert!(text.starts_with("sine 1500 Hz · on bin\n"), "{text}");
     drop(lease);
-    d.until("the plate gone with the sine", |s| plate(s, p).is_none())?;
+    d.until("the band's level back with the sine gone", |s| {
+        plate(s, p).is_some_and(|t| band_rows(&t))
+    })?;
     Ok(())
 }
 
@@ -141,6 +156,8 @@ fn a_sine_chosen_at_the_first_arm_is_fired_on_a_bin_of_the_running_spectrum() ->
     let head = format!("sine {} · on bin\n", ac2_scene::format::freq_exact(bin));
     assert!(text.starts_with(&head), "{text}");
     d.stop()?;
-    d.until("the plate gone with the sine", |s| plate(s, p).is_none())?;
+    d.until("the band's level back with the sine gone", |s| {
+        plate(s, p).is_some_and(|t| band_rows(&t))
+    })?;
     Ok(())
 }
