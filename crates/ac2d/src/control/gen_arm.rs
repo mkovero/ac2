@@ -389,7 +389,7 @@ impl Control {
     /// A change that failed after its routes moved: the routes it found put back, and the
     /// failure reported with whatever putting them back could not do, so a client never
     /// takes the outputs for the ones it asked for or for the old ones when neither holds.
-    fn routes_back(
+    pub(super) fn routes_back(
         &mut self,
         slot: Slot,
         key: GenKey,

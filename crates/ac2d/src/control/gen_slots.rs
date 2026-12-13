@@ -411,10 +411,10 @@ impl Control {
         source: Box<dyn ac2_audio::SignalSource>,
         level: SourceLevel,
     ) -> Result<Generation, ProtoError> {
-        let slot = self
+        let (slot, before) = self
             .generator
             .voice(key)
-            .map(|v| v.slot)
+            .map(|v| (v.slot, v.plays.routes()))
             .ok_or_else(|| internal("the run's generator is not armed"))?;
         let routes = super::gen_model::Plays::run_routes(outputs);
         self.check_claims(&routes, Some(slot))?;
@@ -447,8 +447,10 @@ impl Control {
                 Ok(generation)
             }
             Err(e) => {
+                // The generator stays armed on the outputs it states: the claim goes back
+                // to them, so the handle never routes outputs the state does not name.
                 self.silence_slot(slot, key);
-                Err(e)
+                Err(self.routes_back(slot, key, &before, e))
             }
         }
     }
