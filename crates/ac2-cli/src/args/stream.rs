@@ -301,9 +301,9 @@ pub struct StreamOpen {
     /// Output channels of the stream.
     #[arg(long = "outputs", value_name = "N", default_value_t = 2)]
     pub outputs: u16,
-    /// Outputs to enable, e.g. `1-4` (default: none). Only an enabled output carries a
-    /// generator; a disabled one is silent. On JACK enabling links the output to the
-    /// playback port of its number. The loopback output must be enabled too.
+    /// Outputs to enable, e.g. `1-4` (default: none but the loopback output, which the
+    /// daemon enables by itself). Only an enabled output carries a generator; a disabled
+    /// one is silent. On JACK enabling links the output to the playback port of its number.
     #[arg(long, value_name = "CHANNELS")]
     pub enable: Option<Channels>,
     /// Sample rate, e.g. `48khz` (default: the device's rate).

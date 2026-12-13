@@ -87,6 +87,11 @@ pub(crate) fn with_remote_inputs(cfg: &StreamConfig, remote: &[RemoteInput]) -> 
     c
 }
 
+/// What every stream opens with beyond what was asked: the loopback output enabled.
+pub(crate) fn normalise(cfg: &mut StreamConfig) {
+    outputs::enable_loopback(cfg);
+}
+
 /// Checks a stream configuration without a device.
 pub(crate) fn validate(cfg: &StreamConfig) -> Result<(), ProtoError> {
     if local_inputs(cfg).is_empty() {

@@ -24,7 +24,10 @@ explicit, visible setting per output, never implied by a generator's routes.
 4. **The generator never links or unlinks.** Arming, firing, a route change, a fade's end: none
    touches the graph.
 5. **The loopback output is an output like any other**: it must be enabled to carry the
-   reference.
+   reference. Naming it enables it: every open (`stream.open` from any client, a resume, a
+   session's reopen) adds the loopback output to the enabled set before the config is
+   checked (`stream::normalise`), so a fresh open never leaves the transfer and the timing
+   check without their reference. It can still be disabled by hand afterwards.
 6. **Refusals.** `gen.arm`, `gen.settings`, `meas.update` of an armed stimulus, `sweep.run` and
    `dynamics.run` naming a disabled output are refused with
    `ErrorDetail::OutputDisabled { output }`. Disabling an output that a generator is armed,
@@ -35,7 +38,7 @@ explicit, visible setting per output, never implied by a generator's routes.
    output nothing sounds on, and the step of the flag is inaudible. Stopping the generator
    (Esc, `gen.stop`) is the fade.
 7. **Open and reopen.** A new `stream.open` enables only the outputs it names (CLI
-   `stream open --enable 1-4`). The app's stream dialog compares the new stream's backend and
+   `stream open --enable 1-4`) and the loopback output (5). The app's stream dialog compares the new stream's backend and
    output device with the open stream's (with none open, with the rig's stored stream): the
    same ones keep the enabled outputs the new stream still has, as the daemon has them when
    Enter is pressed, and an output newly marked S stays disabled, which the dialog says; on

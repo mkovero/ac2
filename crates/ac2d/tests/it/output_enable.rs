@@ -394,3 +394,36 @@ fn a_detection_on_a_disabled_output_is_refused_naming_it() {
     assert!(e.msg.contains("output 3 is disabled"), "{}", e.msg);
     shutdown_driving(r.h, Some(r.d));
 }
+
+/// Naming the loopback enables its output, whatever the open names: the reference hears only
+/// what that output plays, so a fresh open never leaves the transfer and the timing check
+/// without it.
+#[test]
+fn the_loopback_output_opens_enabled() {
+    let h = ac2d::Daemon::start(config(manual_rig(), inproc("enable-loopback"))).unwrap();
+    let (mut c, _sub) = connect(&h, &[]);
+    let s = c.stream(Command::StreamOpen {
+        config: StreamConfig {
+            enabled_outputs: Vec::new(),
+            ..stream(true)
+        },
+    });
+    assert_eq!(enabled(&s), [0]);
+    let s = c.stream(Command::StreamOpen {
+        config: StreamConfig {
+            enabled_outputs: vec![1],
+            ..stream(true)
+        },
+    });
+    assert_eq!(enabled(&s), [0, 1]);
+    // Without a loopback nothing is added.
+    let s = c.stream(Command::StreamOpen {
+        config: StreamConfig {
+            enabled_outputs: Vec::new(),
+            ..stream(false)
+        },
+    });
+    assert_eq!(enabled(&s), [] as [u16; 0]);
+    drop(c);
+    h.shutdown();
+}

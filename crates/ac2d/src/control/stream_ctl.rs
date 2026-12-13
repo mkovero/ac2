@@ -42,9 +42,10 @@ impl Control {
     pub(super) fn open_stream(
         &mut self,
         client: &Peer,
-        config: StreamConfig,
+        mut config: StreamConfig,
         replay: Option<ac2_proto::model::ReplayInfo>,
     ) -> Result<Stream, ProtoError> {
+        stream::normalise(&mut config);
         stream::validate(&config)?;
         let backend = self.backend_for(config.backend)?;
         let blocked = Instant::now();

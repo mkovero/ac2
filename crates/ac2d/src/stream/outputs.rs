@@ -31,6 +31,19 @@ pub(super) fn validate(cfg: &StreamConfig) -> Result<(), ProtoError> {
     Ok(())
 }
 
+/// Adds the loopback output to the enabled outputs: the reference hears only what that output
+/// plays, so a loopback named on a disabled output would leave every transfer and the
+/// timing check without a reference, silently. Kept ascending; a set given out of order is
+/// left for [`validate`] to refuse.
+pub(super) fn enable_loopback(cfg: &mut StreamConfig) {
+    let Some(l) = cfg.loopback else { return };
+    let set = &mut cfg.enabled_outputs;
+    if l.output < cfg.output_channels && !set.contains(&l.output) {
+        let at = set.iter().position(|&o| o > l.output).unwrap_or(set.len());
+        set.insert(at, l.output);
+    }
+}
+
 /// What a reopen carries over from the closed stream's output links: the new stream's ports
 /// are new, so the graph would otherwise forget them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -256,6 +269,27 @@ mod tests {
             vec![(0, vec!["ac2:in_9".into()]), (2, vec!["x:in".into()])]
         );
         assert_eq!(c.held, vec![1, 2], "a disabled output is not held");
+    }
+
+    #[test]
+    fn the_loopback_output_is_enabled_with_the_stream() {
+        let with = |enabled: Vec<u16>, output: u16| {
+            let mut c = cfg(enabled);
+            c.loopback = Some(ac2_proto::model::LoopbackRoute { output, input: 0 });
+            enable_loopback(&mut c);
+            c.enabled_outputs
+        };
+        assert_eq!(with(vec![], 1), [1]);
+        assert_eq!(with(vec![0, 3], 2), [0, 2, 3]);
+        assert_eq!(with(vec![2], 2), [2], "named already");
+        assert_eq!(
+            with(vec![], 4),
+            [] as [u16; 0],
+            "not an output: validate says so"
+        );
+        let mut none = cfg(vec![3]);
+        enable_loopback(&mut none);
+        assert_eq!(none.enabled_outputs, [3]);
     }
 
     #[test]
