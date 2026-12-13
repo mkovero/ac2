@@ -290,7 +290,20 @@ impl Control {
         let ready = self.ready_sound(v.slot, &settings, at_played(signal, played))?;
         let deadline = self.refresh_deadline(lease);
         self.claim_slot(v.slot, key, &spec.routes)?;
-        self.play(v.slot, key, ready, &settings, deadline)?;
+        if let Err(e) = self.play(v.slot, key, ready, &settings, deadline) {
+            if v.firing
+                && self
+                    .out
+                    .slots
+                    .get(&v.slot)
+                    .and_then(|o| o.generation)
+                    .is_none()
+            {
+                // The failure silenced the slot it fired on: nothing sounds any more.
+                self.firing_lost(key);
+            }
+            return Err(e);
+        }
         let mut g = self.generator.clone();
         if let Some(v) = g.voice_mut(key) {
             v.firing = true;
