@@ -679,6 +679,12 @@ pub fn utc(ns: u64) -> String {
     )
 }
 
+/// A wall time in UTC to the second: `2026-12-13 18:11:52`.
+pub fn utc_seconds(ns: u64) -> String {
+    let secs = ns / 1_000_000_000;
+    format!("{}:{:02}", utc(ns), secs % 60)
+}
+
 /// Sensitivity calibrations table: what 0 dBFS is, how it was found and how sure.
 pub fn calibrations(c: &[CalEntry]) -> String {
     let mut t = table(&[

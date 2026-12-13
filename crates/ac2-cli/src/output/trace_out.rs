@@ -164,7 +164,7 @@ pub fn trace_meta(t: &TraceMeta) -> String {
         _ => String::new(),
     };
     format!(
-        "trace {} {:?}{}\n  under       {}\n  kind        {}\n  source      {}\n  time base   {}{epoch}\n  delay       {}{reference}\n  from arrival {}\n  polarity    {}\n  offset      {}\n  smoothing   {smoothing}\n  depth       {depth}\n  LF window   {lf_window}\n  cal         {cal}\n  mic         {mic}\n  shown       {}{}\n  created     {} ns{notes}",
+        "trace {} {:?}{}\n  under       {}\n  kind        {}\n  source      {}\n  time base   {}{epoch}\n  delay       {}{reference}\n  from arrival {}\n  polarity    {}\n  offset      {}\n  smoothing   {smoothing}\n  depth       {depth}\n  LF window   {lf_window}\n  cal         {cal}\n  mic         {mic}\n  shown       {}{}\n  created     {} UTC{notes}",
         t.id,
         t.edit.name,
         t.edit
@@ -183,7 +183,7 @@ pub fn trace_meta(t: &TraceMeta) -> String {
         format::db_readout(t.edit.offset.0),
         yes(t.edit.visible),
         if t.edit.locked { ", locked" } else { "" },
-        t.created_at.0
+        super::utc_seconds(t.created_at.0)
     )
 }
 

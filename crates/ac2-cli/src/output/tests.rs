@@ -268,3 +268,15 @@ fn stream_status_names_stimulus_outputs_and_each_remote_input() {
     // Without the state (`stream open`): numbers, and no remote lines.
     assert!(!stream(&st.stream, None).contains("remote"), "{t}");
 }
+
+/// `trace show` dates a trace in UTC to the second.
+#[test]
+fn trace_show_dates_the_trace() {
+    let mut t = ac2_proto::samples::state().traces[0].clone();
+    t.created_at = WallNs(1_797_185_512_000_000_000);
+    let text = trace_meta(&t);
+    assert!(
+        text.contains("\n  created     2026-12-13 18:11:52 UTC"),
+        "{text}"
+    );
+}

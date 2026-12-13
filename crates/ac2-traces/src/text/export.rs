@@ -144,6 +144,19 @@ fn source_text(s: &TraceSource) -> String {
     }
 }
 
+/// A wall time in UTC, ISO 8601 to the second: `2026-12-13T18:11:52Z`.
+fn iso_utc(ns: u64) -> String {
+    let secs = ns / 1_000_000_000;
+    let (y, m, d) = ac2_proto::spl_log::civil_from_days(i64::try_from(secs / 86_400).unwrap_or(0));
+    let rem = secs % 86_400;
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        (rem % 3600) / 60,
+        rem % 60
+    )
+}
+
 /// Shortest decimal that reads back as exactly `v`; `nan` for a gap.
 fn num32(v: f32) -> String {
     if v.is_nan() {
@@ -230,6 +243,7 @@ pub fn export_csv(t: &StoredTrace) -> String {
         );
     }
     line("created_ns", m.created_at.0.to_string());
+    line("created", iso_utc(m.created_at.0));
     line(
         "note",
         "columns are as measured; offset, polarity, nudge, smoothing and a mic curve applied \
