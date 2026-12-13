@@ -4,23 +4,21 @@
 use crate::state::*;
 
 impl AppState {
-    /// A new transfer form's default name: the reference → the measurement input's name.
+    /// A new transfer form's default name: the reference → the measurement input's name,
+    /// following the measurement input picked until the name is typed in.
     fn name_transfer(&self, f: &mut Form) {
-        let mic = f.channel(crate::forms::FieldId::Measurement).and_then(|c| {
-            self.stream_input_labels()
-                .into_iter()
-                .find(|(ch, _)| *ch == c)
-                .map(|(_, l)| l)
-        });
         let ms = self.measurements();
-        let taken: Vec<&str> = ms.iter().map(|m| m.config.name.as_str()).collect();
+        let taken = ms.iter().map(|m| m.config.name.clone()).collect();
         let n = ms
             .iter()
             .filter(|m| matches!(m.config.kind, MeasKind::Transfer { .. }))
             .count()
             + 1;
-        let name = ac2_scene::new_meas::transfer_name(mic.as_deref(), &taken, n);
-        f.set_text(crate::forms::FieldId::Name, &name);
+        f.propose_transfer_name(crate::forms::NameProposal {
+            labels: self.stream_input_labels(),
+            taken,
+            n,
+        });
     }
 
     /// Opens what edits `m`: the form that made it, on its settings; an SPL meter's

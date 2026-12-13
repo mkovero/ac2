@@ -72,3 +72,39 @@ fn a_new_sweep_plays_on_the_stimulus_outputs() {
     t.type_key("Shift+S", "S");
     assert_eq!(form(&t).sweep_outputs(), [0, 1]);
 }
+
+/// A new transfer's proposed name follows the measurement input picked, by key or from the
+/// list, until the operator types a name of their own.
+#[test]
+fn a_new_transfers_name_follows_its_input_until_typed() {
+    let mut t = T::new();
+    t.st.apply(Msg::Command(CommandId::NewTransfer), &t.keys);
+    assert_eq!(form(&t).text(FieldId::Name), "Reference → Input 2");
+    let at = |t: &T, id| {
+        form(t)
+            .fields
+            .iter()
+            .position(|x| x.id == id)
+            .expect("field")
+    };
+    let m = at(&t, FieldId::Measurement);
+    t.st.apply(Msg::Form(FormMsg::Cycle(m, -1)), &t.keys);
+    assert_eq!(form(&t).channel(FieldId::Measurement), Some(0));
+    assert_eq!(form(&t).text(FieldId::Name), "Reference → Input 1");
+    t.st.apply(Msg::Form(FormMsg::List(m)), &t.keys);
+    let row = form(&t)
+        .list
+        .as_ref()
+        .and_then(|l| l.rows.iter().position(|r| r.channel == Some(1)))
+        .expect("input 2 listed");
+    t.st.apply(Msg::Form(FormMsg::ListPick(row)), &t.keys);
+    assert_eq!(form(&t).channel(FieldId::Measurement), Some(1));
+    assert_eq!(form(&t).text(FieldId::Name), "Reference → Input 2");
+
+    let n = at(&t, FieldId::Name);
+    t.st.apply(Msg::Form(FormMsg::Focus(n)), &t.keys);
+    t.text("FOH");
+    t.st.apply(Msg::Form(FormMsg::Cycle(m, -1)), &t.keys);
+    assert_eq!(form(&t).channel(FieldId::Measurement), Some(0));
+    assert_eq!(form(&t).text(FieldId::Name), "FOH");
+}

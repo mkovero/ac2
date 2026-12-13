@@ -380,6 +380,18 @@ pub struct Form {
     /// The open stream's sample rate and device period: what the FFT size field's hint is
     /// stated at.
     stream: Option<(u32, u32)>,
+    /// A new transfer's proposed name, made again from its measurement input at each pick
+    /// until the operator types in the Name field.
+    name_proposal: Option<Box<NameProposal>>,
+}
+
+/// What a new transfer's name is proposed from: the stream's inputs by name, the names
+/// already taken, and its number among the transfers.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct NameProposal {
+    pub labels: Vec<(u16, String)>,
+    pub taken: Vec<String>,
+    pub n: usize,
 }
 
 impl Form {
@@ -517,6 +529,36 @@ impl Form {
         }
         self.reference_moved();
         crate::ir_import_dialog::rehint(self, self.focus);
+        self.name_again();
+    }
+
+    /// Proposes a new transfer's name from `p`, and again at each pick until the Name
+    /// field is typed in.
+    pub(crate) fn propose_transfer_name(&mut self, p: NameProposal) {
+        self.name_proposal = Some(Box::new(p));
+        self.name_again();
+    }
+
+    fn name_again(&mut self) {
+        let Some(p) = &self.name_proposal else {
+            return;
+        };
+        let mic = self.channel(FieldId::Measurement).and_then(|c| {
+            p.labels
+                .iter()
+                .find(|(ch, _)| *ch == c)
+                .map(|(_, l)| l.as_str())
+        });
+        let taken: Vec<&str> = p.taken.iter().map(String::as_str).collect();
+        let name = ac2_scene::new_meas::transfer_name(mic, &taken, p.n);
+        self.set_text(FieldId::Name, &name);
+    }
+
+    /// The operator's own text in the focused field: a proposed name stops following.
+    fn typed_in(&mut self) {
+        if self.fields.get(self.focus).map(|f| f.id) == Some(FieldId::Name) {
+            self.name_proposal = None;
+        }
     }
 
     /// ←/→ on the focused choice or channel: the next or previous option, stopping at the
@@ -604,6 +646,7 @@ impl Form {
             }
             t.push_str(s);
             self.error = None;
+            self.typed_in();
         }
     }
 
@@ -621,6 +664,7 @@ impl Form {
                 t.pop();
             }
             self.error = None;
+            self.typed_in();
         }
     }
 }

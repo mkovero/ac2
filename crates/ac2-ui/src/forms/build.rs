@@ -24,6 +24,7 @@ impl Form {
             headings: Vec::new(),
             averaging: AVERAGING.to_vec(),
             stream: None,
+            name_proposal: None,
         }
     }
 
