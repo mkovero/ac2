@@ -3868,6 +3868,9 @@ ac2 trace export "Run 1" --csv vca.csv
   `attack 2dB`, `settle 0.5`, `overshoot`, `release τ`, `recov 2dB`, `recov 0.5`, `THD atk`,
   `THD set`, `thump end`, `drift`. A time reads `≤1 period`, `can't tell` or `no GR` where
   there is nothing to time; a level under its floor reads `≤ floor`.
+- Above the table each measured input's line gives its envelope delay at the carrier. The
+  envelope delay at the carrier is not the arrival a sweep or the delay finder gives: a
+  filter in the path delays 1 kHz's envelope differently from the impulse's peak.
 - `--rests-from` replays a stored run's rests instead of adapting them, so a before / after
   pair plays an identical programme and its rows compare one to one.
 - The CSV export holds the whole step table (every harmonic window and thump) and each

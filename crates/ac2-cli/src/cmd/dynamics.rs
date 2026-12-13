@@ -408,10 +408,10 @@ pub(crate) fn step_table(
     for input in &d.inputs {
         let _ = writeln!(
             s,
-            "in {} {}: delay {}, gain at pilot {:+.2} dB",
+            "in {} {}: envelope delay at the carrier {}, gain at pilot {:+.2} dB",
             names.name(input.input),
             input.name,
-            duration(input.delay.0),
+            ac2_scene::format::delay(input.delay.0),
             input.g0.0
         );
     }
@@ -642,5 +642,23 @@ mod tests {
         assert_eq!(rows.len(), 2, "{text}");
         assert!(rows.iter().all(|r| r.contains("no GR")), "{text}");
         Ok(())
+    }
+
+    /// Each input's head line says its delay is the envelope's at the carrier, to the
+    /// finder's and sweep's precision (a third decimal where there is one).
+    #[test]
+    fn the_head_line_says_envelope_delay_at_the_carrier() {
+        let d = ac2_proto::samples::dynamics_data();
+        let mut t = DynamicsTable {
+            info: d.info,
+            inputs: d.inputs,
+        };
+        t.inputs[0].delay = ac2_proto::units::Seconds(0.007_515);
+        let names = ac2_scene::remote_inputs::StreamInputNames::new(&[], None);
+        let text = step_table(TraceId(3), &t, &names);
+        assert!(
+            text.contains(": envelope delay at the carrier 7.515 ms, gain at pilot"),
+            "{text}"
+        );
     }
 }
