@@ -196,3 +196,111 @@ fn an_input_the_stream_lacked_at_load_is_remembered() {
     assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 3);
     h.shutdown();
 }
+
+/// A remembered input whose slot a later stream gives another input moves off it: its
+/// measurement reads nothing, not that input; a measurement then made on that input stays
+/// with it when the remembered input appears on another slot; and a save in between keeps
+/// the remembered input under its rig and input.
+#[test]
+fn a_remembered_input_leaves_a_slot_the_stream_gives_another_input() {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = config(manual_rig(), inproc(&unique("load-remote-repark")));
+    cfg.session_dir = Some(dir.path().join("sessions"));
+    let h = Daemon::start(cfg).unwrap();
+    let (mut c, _) = connect(&h, &[]);
+    const A: RigId = RigId(0xa);
+
+    c.ok(Command::StreamOpen {
+        config: with(vec![remote(0, B, 0)]),
+    });
+    c.ok(Command::MeasCreate {
+        config: spectrum("b", REMOTE_BASE),
+    });
+    save(&mut c, "saved");
+
+    // Over a stream of rig A's input only, B in 1 is remembered on free slot 1.
+    c.ok(Command::StreamOpen {
+        config: with(vec![remote(0, A, 0)]),
+    });
+    load(&mut c, "saved");
+    assert_eq!(input_of(&mut c, "b"), REMOTE_BASE + 1);
+
+    // The stream now gives slot 1 to rig C's input 5: B in 1 moves to a slot nothing holds.
+    let with_c = with(vec![remote(0, A, 0), remote(1, C, 4)]);
+    c.ok(Command::StreamOpen {
+        config: with_c.clone(),
+    });
+    let b = input_of(&mut c, "b");
+    assert_eq!(b, REMOTE_BASE + 2);
+    assert!(!with_c.input_channels.contains(&b));
+    c.ok(Command::MeasCreate {
+        config: spectrum("c5", REMOTE_BASE + 1),
+    });
+    save(&mut c, "parked");
+
+    // B in 1 appears on slot 3: its measurement moves there, C in 5's stays.
+    let all = with(vec![remote(0, A, 0), remote(1, C, 4), remote(3, B, 0)]);
+    c.ok(Command::StreamOpen { config: all });
+    assert_eq!(input_of(&mut c, "b"), REMOTE_BASE + 3);
+    assert_eq!(input_of(&mut c, "c5"), REMOTE_BASE + 1);
+
+    // The save made while it was moved off named B in 1 by rig and input.
+    load(&mut c, "parked");
+    assert_eq!(input_of(&mut c, "b"), REMOTE_BASE + 3);
+    assert_eq!(input_of(&mut c, "c5"), REMOTE_BASE + 1);
+    h.shutdown();
+}
+
+/// Two remembered inputs, one placed on the slot where the other waits: the one waiting
+/// moves to a free slot, never reading the placed one, and the two never share a slot;
+/// placed on each other's slots, they swap.
+#[test]
+fn remembered_inputs_never_share_a_slot() {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = config(manual_rig(), inproc(&unique("load-remote-chain")));
+    cfg.session_dir = Some(dir.path().join("sessions"));
+    let h = Daemon::start(cfg).unwrap();
+    let (mut c, _) = connect(&h, &[]);
+
+    c.ok(Command::StreamOpen {
+        config: with(vec![remote(0, B, 4), remote(1, B, 5)]),
+    });
+    c.ok(Command::MeasCreate {
+        config: spectrum("b5", REMOTE_BASE),
+    });
+    c.ok(Command::MeasCreate {
+        config: spectrum("b6", REMOTE_BASE + 1),
+    });
+    save(&mut c, "saved");
+
+    let lacking = with(vec![remote(0, C, 0)]);
+    c.ok(Command::StreamOpen {
+        config: lacking.clone(),
+    });
+    load(&mut c, "saved");
+    assert_eq!(input_of(&mut c, "b5"), REMOTE_BASE + 1);
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 2);
+
+    // B in 5 lands on slot 2, where B in 6 waits: B in 6 moves past it.
+    c.ok(Command::StreamOpen {
+        config: with(vec![remote(0, C, 0), remote(2, B, 4)]),
+    });
+    assert_eq!(input_of(&mut c, "b5"), REMOTE_BASE + 2);
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 3);
+    c.ok(Command::StreamOpen {
+        config: with(vec![remote(0, C, 0), remote(2, B, 4), remote(4, B, 5)]),
+    });
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 4);
+
+    // Waiting on slots 1 and 2, each placed on the other's.
+    c.ok(Command::StreamOpen { config: lacking });
+    load(&mut c, "saved");
+    c.ok(Command::StreamOpen {
+        config: with(vec![remote(0, C, 0), remote(1, B, 5), remote(2, B, 4)]),
+    });
+    assert_eq!(input_of(&mut c, "b5"), REMOTE_BASE + 2);
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 1);
+    h.shutdown();
+}

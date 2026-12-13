@@ -10,7 +10,9 @@
 //!
 //! An input moved to such a slot because the stream lacked it is remembered with the working
 //! session: saved with it again under its rig and input, and placed on that input's slot,
-//! every reference moving along, once audio I/O opens with it.
+//! every reference moving along, once audio I/O opens with it. Until then, a stream that
+//! gives its slot to another input moves it to a slot nothing holds, so its measurements
+//! never read that input nor take that input's measurements along when they move.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -94,11 +96,14 @@ impl Control {
 
     /// Audio I/O just opened: each remembered input it has takes its slot there, every
     /// reference the working state holds to it moving along, so its measurements read it.
+    /// One it lacks whose slot it gives another input moves to a slot nothing holds and
+    /// stays remembered: its measurements must read nothing, never that input, and the
+    /// measurements made on that input must not follow it when it appears later.
     pub(super) fn place_remembered_inputs(&mut self) {
         let Some(rt) = &self.stream else {
             return;
         };
-        let open = &rt.open.config.remote_inputs;
+        let open = rt.open.config.remote_inputs.clone();
         let mut map = BTreeMap::new();
         self.unplaced_inputs.retain(|u| {
             match open
@@ -112,14 +117,92 @@ impl Control {
                 None => true,
             }
         });
+        let placed = map.len();
+        if self
+            .unplaced_inputs
+            .iter()
+            .any(|u| open.iter().any(|o| o.slot == u.slot))
+        {
+            // The whole map is known before anything moves, so a slot freed by one move and
+            // taken by another never carries both inputs' references.
+            let mut used = self.live_slots();
+            used.extend(open.iter().map(|o| o.slot));
+            used.extend(self.unplaced_inputs.iter().map(|u| u.slot));
+            used.extend(map.values().copied());
+            for u in &mut self.unplaced_inputs {
+                if !open.iter().any(|o| o.slot == u.slot) {
+                    continue;
+                }
+                let Some(n) = fresh_slot(&used) else {
+                    tracing::warn!(
+                        "no free remote input slot to move {} input {} off slot {}",
+                        u.rig_name,
+                        u32::from(u.channel) + 1,
+                        u.slot
+                    );
+                    continue;
+                };
+                used.insert(n);
+                map.insert(u.slot, n);
+                u.slot = n;
+            }
+        }
         if map.is_empty() {
             return;
         }
-        tracing::info!(
-            "{} remote input(s) the loaded session named are in the stream now",
-            map.len()
-        );
+        if placed > 0 {
+            tracing::info!(
+                "{placed} remote input(s) the loaded session named are in the stream now"
+            );
+        }
+        if map.len() > placed {
+            tracing::info!(
+                "{} remembered remote input(s) moved off a slot the stream gives another input",
+                map.len() - placed
+            );
+        }
         self.move_live_slots(&map);
+    }
+
+    /// Every remote input slot a reference of the working state names: measurements and
+    /// their panes, stored traces and walks.
+    fn live_slots(&self) -> BTreeSet<u16> {
+        let mut used = BTreeSet::new();
+        let mut add = |c: &mut u16| used.extend(remote_slot(*c));
+        let st = self.store.state();
+        for m in &st.measurements {
+            let mut m = m.clone();
+            kind_channels(&mut m.config.kind, &mut add);
+            if let Some(l) = &mut m.layout {
+                layout_channels(l, &mut add);
+            }
+        }
+        for t in &st.traces {
+            if let TraceSource::Sweep {
+                reference_input,
+                measurement_input,
+                ..
+            } = &t.source
+            {
+                add(&mut reference_input.clone());
+                add(&mut measurement_input.clone());
+            }
+            if let Some(d) = self.traces.dynamics(t.id) {
+                add(&mut d.info.reference_input.clone());
+                for i in &d.inputs {
+                    add(&mut i.input.clone());
+                }
+            }
+        }
+        for w in &st.walks {
+            for m in &w.mics {
+                add(&mut m.input.clone());
+            }
+            for p in &w.points {
+                add(&mut p.mic.input.clone());
+            }
+        }
+        used
     }
 
     /// Moves every reference of the working state to a slot `map` names onto the slot it
@@ -223,6 +306,14 @@ fn slot_map(
         next = n.checked_add(1);
     }
     Ok(map)
+}
+
+/// A slot not in `used`: past every slot in it, else the lowest free one.
+fn fresh_slot(used: &BTreeSet<u16>) -> Option<u16> {
+    let top = used.last().map_or(0, |&t| t.saturating_add(1));
+    (top..REMOTE_BASE)
+        .chain(0..top.min(REMOTE_BASE))
+        .find(|s| !used.contains(s))
 }
 
 /// Calls `f` on every stream channel `data` names: measurements, their panes, SPL logs,
