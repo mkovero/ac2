@@ -198,17 +198,20 @@ fn a_current_file_loads_whole_and_round_trips() {
     assert_eq!(std::fs::read(dir.path().join("rig.json")).unwrap(), written);
 }
 
-/// The seeded settings in the version 18 shape: the meter keeps no stimulus, so only the
-/// version differs.
+/// The seeded settings in the version 19 shape: the monitor stream names no stimulus
+/// outputs, and the version differs.
 fn previous_file(s: &Seeded) -> Value {
     let mut file = file_with_meters(s, json!([meter_json(s)]));
     file["version"] = json!(VERSION - 1);
+    if let Some(m) = file["monitor_stream"].as_object_mut() {
+        m.remove("stimulus_outputs");
+    }
     file
 }
 
 /// A file of the previous format version is upgraded at start: everything in it in
 /// force, the max level the same, the meter metering and shown, the resume off, the
-/// original kept beside it as `rig.json.v18`; nothing reported damaged, and the next start changes nothing.
+/// original kept beside it as `rig.json.v19`; nothing reported damaged, and the next start changes nothing.
 #[test]
 fn the_previous_version_is_upgraded_and_the_original_kept() {
     let dir = tempfile::tempdir().unwrap();
@@ -258,7 +261,7 @@ fn the_previous_version_is_upgraded_and_the_original_kept() {
     assert!(
         names
             .iter()
-            .all(|n| n == "rig.json.v18" || n == "rig.json.prev"),
+            .all(|n| n == "rig.json.v19" || n == "rig.json.prev"),
         "{names:?}"
     );
 }

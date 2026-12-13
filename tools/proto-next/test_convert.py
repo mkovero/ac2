@@ -416,6 +416,7 @@ def without_freq(node):
 def rig_16(new):
     """`new` as a 110 daemon wrote it: no meter keeps whether it is shown."""
     v16 = dict(new)
+    v16["monitor_stream"] = {k: v for k, v in new["monitor_stream"].items() if k != "stimulus_outputs"}
     v16["meters"] = [{k: v for k, v in m.items() if k != "visible"} for m in new["meters"]]
     v16["version"] = 16
     return v16
@@ -505,7 +506,7 @@ class Rig12(unittest.TestCase):
         before = json.dumps(v14, sort_keys=True)
         out = convert.convert_rig(v14)
         self.assertEqual(json.dumps(v14, sort_keys=True), before)
-        self.assertEqual(out["version"], 18)
+        self.assertEqual(out["version"], 20)
         for p in panes(out["meters"]):
             self.assertEqual(p["spectrum_view"], "spectrum")
             self.assertIs(p["sweep_reference"], True)
@@ -516,18 +517,22 @@ class Rig12(unittest.TestCase):
         self.assertIn("spectrograph_3d", [p["spectrum_view"] for p in panes(new["meters"])])
 
     def test_a_rig_file_without_meters_steps_its_version_alone(self):
-        for version in (14, 15, 16, 17):
+        for version in (14, 15, 16, 17, 18, 19):
             doc = {"format": convert.RIG_FORMAT, "version": version, "peers": []}
             self.assertEqual(
                 convert.convert_rig(doc),
-                {**doc, "version": 18, "resume_at_start": False, "resume_stream": None},
+                {
+                    **doc,
+                    "version": 20,
+                    **({"resume_at_start": False, "resume_stream": None} if version < 18 else {}),
+                },
             )
 
     def test_another_version_is_refused(self):
         with self.assertRaises(ValueError):
             convert.convert_rig({"format": convert.RIG_FORMAT, "version": 10})
         with self.assertRaises(ValueError):
-            convert.convert_rig({"format": convert.RIG_FORMAT, "version": 19})
+            convert.convert_rig({"format": convert.RIG_FORMAT, "version": 21})
 
 
 class Backups(unittest.TestCase):

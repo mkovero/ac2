@@ -429,18 +429,27 @@
         "name": "FOH SPL",
         "scope": "rig",
         "stimulus": {
-          "band": {
-            "highpass": null,
-            "lowpass": 10000.0,
-            "order": "fourth"
-          },
-          "level": -22.0,
-          "outputs": [
-            2,
-            3
+          "routes": [
+            {
+              "output": 2,
+              "trim": 0.0
+            },
+            {
+              "output": 3,
+              "trim": 0.0
+            }
           ],
           "signal": {
-            "type": "pink"
+            "band": {
+              "highpass": null,
+              "lowpass": 10000.0,
+              "order": "fourth"
+            },
+            "colour": {
+              "type": "pink"
+            },
+            "level": -22.0,
+            "type": "noise"
           }
         }
       },
@@ -841,5 +850,5 @@
   "resume_at_start": false,
   "resume_stream": null,
   "sacn_target": null,
-  "version": 18
+  "version": 19
 }

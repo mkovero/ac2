@@ -47,7 +47,8 @@ wrong path (`~` under `sudo -u` is the invoking user's home), and the files left
 be set aside by the new daemon. A directory with every file already converted prints
 `<dir>: <n> already converted`. Covers, per file:
 
-- rig.json (rig settings) 11, 12, 13, 14, 15 or 16 -> 17. 11 or 12 -> 13: `monitor_session` ->
+- rig.json (rig settings) 11 to 19 -> 20 (18 -> 19: a rig meter's stimulus the spec its
+  generator plays; 19 -> 20: a stream to open gains `stimulus_outputs: []`). 11 or 12 -> 13: `monitor_session` ->
   `monitor_stream`; a band transfer's bands tagged by `type`, not `status`; a paired rig without `data` (its data
   endpoint is the port after `ctrl`); a pane layout's `levels` and `plates` written out
   where missing (none set, every plate at its default place and size); every rig id (a
@@ -219,12 +220,22 @@ def electrical_loading(node):
 
 
 def convert_rig(doc):
-    """The rig settings document in format 18; raises ValueError on another version."""
+    """The rig settings document in format 20; raises ValueError on another version."""
     if doc.get("format") != RIG_FORMAT:
         raise ValueError(f"not {RIG_FORMAT}")
     version = doc.get("version")
-    if version == 18:
+    if version == 20:
         return None
+    if version == 19:
+        return rig_19_to_20(doc)
+    if version == 18:
+        return rig_19_to_20(rig_18_to_19(doc))
+    return rig_19_to_20(rig_18_to_19(convert_rig_to_18(doc)))
+
+
+def convert_rig_to_18(doc):
+    """`doc`, of format 11 to 17, in format 18."""
+    version = doc.get("version")
     if version == 17:
         return rig_17_to_18(doc)
     if version == 16:
@@ -238,7 +249,7 @@ def convert_rig(doc):
     if version == 12:
         return rig_17_to_18(rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(rig_12_to_13(doc))))))
     if version != 11:
-        raise ValueError(f"format version {version!r}; this converter reads 11 to 17")
+        raise ValueError(f"format version {version!r}; this converter reads 11 to 19")
     out = {}
     for key, value in doc.items():
         out["monitor_stream" if key == "monitor_session" else key] = value
@@ -377,6 +388,51 @@ def rig_17_to_18(doc):
     out["resume_at_start"] = False
     out["resume_stream"] = None
     out["version"] = 18
+    return out
+
+
+def stimulus_as_spec(st):
+    """A rig meter's stimulus of format 18 (`signal`, `level`, `band`, `outputs`) as the
+    spec its generator plays (`signal` carrying the level, and the band of a noise; `routes`
+    at 0 dB trim), as the daemon's own step does; `None` and a spec are left as they are,
+    and one that cannot be read too (the daemon reports that meter as damaged)."""
+    if not isinstance(st, dict) or "routes" in st:
+        return st
+    old, level, outputs = st.get("signal"), st.get("level"), st.get("outputs")
+    if not isinstance(old, dict) or not isinstance(level, (int, float)) or not isinstance(outputs, list):
+        return st
+    kind = old.get("type")
+    if kind in ("white", "pink", "periodic_pink"):
+        colour = {"type": kind, **({"period": old["period"]} if "period" in old else {})}
+        signal = {"type": "noise", "colour": colour, "band": st.get("band"), "level": level}
+    elif kind == "sine" and "freq" in old:
+        signal = {"type": "sine", "freq": old["freq"], "on_bin": old.get("on_bin", True), "level": level}
+    else:
+        return st
+    return {"signal": signal, "routes": [{"output": o, "trim": 0.0} for o in outputs]}
+
+
+def rig_18_to_19(doc):
+    """Format 18 -> 19: a rig meter's stimulus is the spec its generator plays."""
+    out = dict(doc)
+    if isinstance(doc.get("meters"), list):
+        out["meters"] = [
+            {**m, "config": {**m["config"], "stimulus": stimulus_as_spec(m["config"].get("stimulus"))}}
+            if isinstance(m, dict) and isinstance(m.get("config"), dict)
+            else m
+            for m in doc["meters"]
+        ]
+    out["version"] = 19
+    return out
+
+
+def rig_19_to_20(doc):
+    """Format 19 -> 20: a stream to open names no stimulus output (`stimulus_outputs: []`)."""
+    out = dict(doc)
+    for key in ("monitor_stream", "resume_stream"):
+        if isinstance(doc.get(key), dict):
+            out[key] = {**doc[key], "stimulus_outputs": []}
+    out["version"] = 20
     return out
 
 
