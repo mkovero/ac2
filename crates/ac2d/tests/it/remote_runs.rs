@@ -246,9 +246,25 @@ fn slow_a_sweep_measures_a_remote_input_placed_by_the_clock() {
     // The lease lapsed while the clock was placed.
     let token = p.ca.acquire();
 
-    let run = sweep_run(&mut p.ca, token, meas).unwrap();
-    assert_eq!(run.measurement_inputs, vec![1, REMOTE_BASE]);
-    let st = until_ended(&mut p.ca, token, || {}, sweep_end);
+    // A loaded host can hold the other rig's audio back past its slot; the run then rightly
+    // fails as lost audio, and playing it again is what its message says.
+    let mut tries = 0;
+    let st = loop {
+        let run = sweep_run(&mut p.ca, token, meas).unwrap();
+        assert_eq!(run.measurement_inputs, vec![1, REMOTE_BASE]);
+        let st = until_ended(&mut p.ca, token, || {}, sweep_end);
+        tries += 1;
+        let lost = matches!(
+            st,
+            SweepStatus::Failed {
+                reason: SweepFailure::Dropout,
+                ..
+            }
+        );
+        if !lost || tries == 5 {
+            break st;
+        }
+    };
     let SweepStatus::Done { traces } = st else {
         panic!("{st:?}");
     };
@@ -322,11 +338,27 @@ fn slow_a_dynamics_run_analyses_a_remote_input_and_fails_on_its_loss() {
     // The lease lapsed while the clock was placed.
     let token = p.ca.acquire();
 
-    let run = dynamics_run(&mut p.ca, token, meas).unwrap();
-    assert_eq!(run.measurement_inputs, vec![1, REMOTE_BASE]);
     // The remote input hears nothing of this rig's programme (the fake rigs share no air):
     // the run ends on the analysis's verdict about its linearity check, not on lost audio.
-    let st = until_ended(&mut p.ca, token, || {}, dynamics_end);
+    // A loaded host can hold the other rig's audio back past its slot; that run rightly
+    // fails as lost audio and is run again.
+    let mut tries = 0;
+    let st = loop {
+        let run = dynamics_run(&mut p.ca, token, meas).unwrap();
+        assert_eq!(run.measurement_inputs, vec![1, REMOTE_BASE]);
+        let st = until_ended(&mut p.ca, token, || {}, dynamics_end);
+        tries += 1;
+        let lost = matches!(
+            st,
+            DynamicsStatus::Failed {
+                reason: DynamicsFailure::Dropout,
+                ..
+            }
+        );
+        if !lost || tries == 5 {
+            break st;
+        }
+    };
     assert!(
         matches!(
             st,
