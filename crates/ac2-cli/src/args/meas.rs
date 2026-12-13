@@ -314,13 +314,26 @@ pub enum MeasCmd {
     },
     /// A spectrum's reading of the generator's sine, as the app's harmonics plate shows
     /// it: the fundamental, each harmonic re it, THD and THD+N in their band, and the fit.
-    /// The next reading by default; the generator fires a sine into the spectrum's input.
+    /// The next settled reading by default; the generator fires a sine into the spectrum's
+    /// input.
     Harmonics {
         /// Id or name of a running spectrum.
         meas: MeasRef,
         /// Live view, refreshed with each frame.
         #[arg(long)]
         watch: bool,
+        /// How long the reading may take to settle, e.g. `30s` (a long average settles
+        /// slowly); still settling after it is an error.
+        #[arg(
+            long,
+            value_name = "TIME",
+            default_value = "10s",
+            conflicts_with = "watch"
+        )]
+        wait: Time,
+        /// With `--watch`: quit after this long, e.g. `10s` (scripts).
+        #[arg(long = "for", value_name = "TIME", requires = "watch")]
+        duration: Option<Time>,
     },
     /// Start a measurement.
     Start {

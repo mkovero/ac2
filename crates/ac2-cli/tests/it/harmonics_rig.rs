@@ -73,6 +73,47 @@ async fn harmonics_reads_the_generators_sine() {
     assert!(j["thd_n_percent"].as_f64().unwrap() >= 0.0, "{j}");
     assert!(j["text"][0].as_str().unwrap().starts_with("sine 1"), "{j}");
 
+    // A wait too short for any frame is an error naming `--wait`, not a silent exit 0.
+    let (code, text) = ac2(&ep, false, &["meas", "harmonics", "Spec", "--wait", "1ms"])
+        .await
+        .text();
+    assert_ne!(code, 0, "{text}");
+    assert!(text.contains("--wait"), "{text}");
+
+    // A long average is still settling after a short wait: said as an error.
+    for args in [
+        &["meas", "new", "spectrum", "--input", "1", "--name", "Slow"][..],
+        &["meas", "set", "Slow", "--average", "exp:60s"][..],
+        &["meas", "start", "Slow"][..],
+    ] {
+        let (code, text) = ac2(&ep, true, args).await.text();
+        assert_eq!(code, 0, "{args:?}: {text}");
+    }
+    let (code, text) = ac2(&ep, false, &["meas", "harmonics", "Slow", "--wait", "2s"])
+        .await
+        .text();
+    assert_ne!(code, 0, "{text}");
+    assert!(text.contains("Slow is still settling after"), "{text}");
+    assert!(text.contains("--wait"), "{text}");
+
+    // The live view starts at once, a line per new frame until `--for` ends it.
+    let run = ac2(
+        &ep,
+        true,
+        &["meas", "harmonics", "Slow", "--watch", "--for", "500ms"],
+    )
+    .await;
+    assert_eq!(run.code, 0, "{} {}", run.stdout, run.stderr);
+    let views: Vec<serde_json::Value> = run
+        .stdout
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert!(!views.is_empty(), "{}", run.stdout);
+    for v in &views {
+        assert!(v["frame"].is_null() || v["name"] == "Slow", "{v}");
+    }
+
     // Not a spectrum, or not running: refused.
     let (code, text) = ac2(&ep, false, &["meas", "harmonics", "Tf"]).await.text();
     assert_ne!(code, 0, "{text}");

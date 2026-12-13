@@ -90,6 +90,10 @@ pub fn sine_line(h: &SpecHarmonics) -> String {
     )
 }
 
+/// What a spectrum without a reading says: the daemon reads a spectrum only while the
+/// generator fires a sine.
+pub const NO_SINE_TEXT: &str = "not read: the generator is not firing a sine";
+
 /// Why a spectrum has no reading, in words.
 pub fn unreadable_text(r: HarmonicUnreadable) -> &'static str {
     match r {

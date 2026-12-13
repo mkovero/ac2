@@ -172,8 +172,22 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
             let names = super::inputs::names(st.as_ref());
             out.emit(&m, || output::measurement(&m, None, &names))?;
         }
-        MeasCmd::Harmonics { meas, watch } => {
-            super::harmonics::harmonics(&c, meas, *watch, out).await?;
+        MeasCmd::Harmonics {
+            meas,
+            watch,
+            wait,
+            duration,
+        } => {
+            let secs =
+                |t: &ac2_scene::unit_text::Time| std::time::Duration::from_secs_f64(t.0.0.max(0.0));
+            if *watch {
+                let until = duration
+                    .as_ref()
+                    .map(|t| std::time::Instant::now() + secs(t));
+                super::harmonics::watch(&c, meas, until, out).await?;
+            } else {
+                super::harmonics::once(&c, meas, secs(wait), out).await?;
+            }
         }
         MeasCmd::Eq { cmd } => super::eq::meas_eq(&c, cmd, out).await?,
         MeasCmd::Scope { meas, scope } => super::osc::meas_scope(&c, meas, *scope, out).await?,

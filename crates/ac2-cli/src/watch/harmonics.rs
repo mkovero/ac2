@@ -1,33 +1,43 @@
 //! `meas harmonics`: a spectrum's reading of the generator's sine, in the rows of the app's
 //! harmonics plate.
 
+use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
+
 use super::*;
 use ac2_proto::frame::{HarmonicReading, SpecHarmonics, ThdnReading, ThdnUnreadable};
 use ac2_proto::grid::GridId;
-use ac2_proto::model::LevelScale;
+use ac2_proto::model::{LevelScale, Measurement, State};
 use ac2_scene::distortion::percent;
-use ac2_scene::spectrum::harmonics::{fit_note, plate_rows};
+use ac2_scene::spectrum::harmonics::{NO_SINE_TEXT, fit_note, plate_rows};
 
-/// The spectrum a reading is of, as it is named.
+/// The spectrum a reading is of, as it is named now.
 #[derive(Debug, Clone)]
 pub(crate) struct Shown {
     pub meas: MeasId,
     pub name: String,
     /// Its input, as the CLI names stream channels.
     pub input: String,
-    /// The grid of its frames and that grid's highest column, Hz: how many harmonic rows a
-    /// reading without levels keeps in place.
-    pub top: Option<(GridId, f64)>,
 }
 
 impl Shown {
-    /// The highest column of the grid `g` frames are on; without it known, half `rate`.
-    fn top_hz(&self, g: Option<GridId>, rate: Option<u32>) -> f64 {
-        match self.top {
-            Some((id, hz)) if Some(id) == g => hz,
-            _ => rate.map_or(f64::INFINITY, |r| f64::from(r) / 2.0),
-        }
+    /// `m` as `st` names it; `None` unless it is a spectrum.
+    pub(crate) fn of(st: &State, m: &Measurement) -> Option<Self> {
+        let MeasKind::Spectrum { config } = &m.config.kind else {
+            return None;
+        };
+        Some(Self {
+            meas: m.id,
+            name: m.config.name.clone(),
+            input: StreamInputNames::of(st).name(config.input),
+        })
     }
+}
+
+/// The highest frequency a spectrum at `rate` reaches, for a grid not yet known: how many
+/// harmonic rows a reading without levels keeps in place.
+pub(crate) fn half_rate(rate: Option<u32>) -> f64 {
+    rate.map_or(f64::INFINITY, |r| f64::from(r) / 2.0)
 }
 
 /// The plate's rows of `h` (and the fit's note), its fundamental in `scale`; without a
@@ -39,7 +49,7 @@ pub(crate) fn lines(
     smoothed: bool,
 ) -> Vec<String> {
     let Some(h) = h else {
-        return vec![NO_SINE.to_owned()];
+        return vec![NO_SINE_TEXT.to_owned()];
     };
     let mut out: Vec<String> = plate_rows(h, scale, top_hz, smoothed)
         .into_iter()
@@ -48,10 +58,6 @@ pub(crate) fn lines(
     out.extend(fit_note(h));
     out
 }
-
-/// What a frame without a reading says: the daemon reads a spectrum only while the
-/// generator fires a sine.
-pub(crate) const NO_SINE: &str = "not read: the generator is not firing a sine";
 
 /// The numbers of `h` as JSON: the wire's reading (Hz, dB re the fundamental, the
 /// fundamental in `scale`), THD and THD+N also as percent, and the plate's text.
@@ -93,18 +99,17 @@ pub(crate) fn settling(h: &SpecHarmonics) -> bool {
         )
 }
 
-/// The reading of the newest `spec` frame of `s`: text lines under a head naming it, and
-/// JSON; `None` before the first frame.
+/// The reading of a `spec` frame of `s`, its spectrum reaching `top_hz`: text lines under
+/// a head naming it, and JSON; `None` for a frame of another kind.
 pub(crate) fn reading(
     s: &Shown,
     tf: &TopicFrame,
-    rate: Option<u32>,
+    top_hz: f64,
 ) -> Option<(Vec<String>, serde_json::Value)> {
     let FrameData::Spec(f) = &tf.frame.data else {
         return None;
     };
     let h = f.meta.harmonics.as_deref();
-    let top = s.top_hz(tf.frame.stamp.grid_id, rate);
     let smoothed = f.meta.smoothing.is_some();
     let mut lines = vec![format!(
         "{} · in {} · age {}",
@@ -112,8 +117,8 @@ pub(crate) fn reading(
         s.input,
         age_text(tf)
     )];
-    lines.extend(self::lines(h, f.meta.scale, top, smoothed));
-    let mut j = json_of(h, f.meta.scale, top, smoothed);
+    lines.extend(self::lines(h, f.meta.scale, top_hz, smoothed));
+    let mut j = json_of(h, f.meta.scale, top_hz, smoothed);
     j["meas"] = json!(s.meas.0);
     j["name"] = json!(s.name);
     j["input"] = json!(s.input);
@@ -123,34 +128,96 @@ pub(crate) fn reading(
     Some((lines, j))
 }
 
-/// `meas harmonics --watch`: the reading of each new frame.
-pub async fn harmonics(c: &Client, s: &Shown, out: &mut Out<'_>) -> Result<(), CliError> {
+/// The highest column of each grid seen, fetched once per grid in the background (the
+/// live view draws without waiting on the daemon); `None` while it is asked.
+type Tops = Arc<Mutex<HashMap<GridId, Option<f64>>>>;
+
+/// The highest column of grid `g`, asking the daemon for it the first time.
+fn top_of(tops: &Tops, c: &Client, g: GridId) -> Option<f64> {
+    let mut map = tops.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(top) = map.get(&g) {
+        return *top;
+    }
+    map.insert(g, None);
+    let (c, tops) = (c.clone(), Arc::clone(tops));
+    tokio::spawn(async move {
+        if let Ok(def) = c.grid(g).await {
+            let top = def.centres().last().copied();
+            tops.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(g, top);
+        }
+    });
+    None
+}
+
+/// `meas harmonics --watch`: the reading of each new frame of spectrum `meas`, named as
+/// the state names it now, until quit or `until`.
+pub async fn harmonics(
+    c: &Client,
+    meas: MeasId,
+    until: Option<Instant>,
+    out: &mut Out<'_>,
+) -> Result<(), CliError> {
     let topic = Topic::Data {
-        meas: s.meas,
+        meas,
         stream: Stream::Spec,
     };
-    live(c, out, &[Subscription::Topic(topic)], |view, latest| {
-        let mut lines = Vec::new();
-        if !latest.responding {
-            lines.push(NOT_RESPONDING.to_owned());
-        }
-        let key = now_secs_key(latest, &topic);
-        let rate = view.state.as_deref().and_then(rate);
-        match latest.get(&topic).and_then(|tf| reading(s, tf, rate)) {
-            Some((l, json)) => {
-                lines.extend(l);
-                View { lines, json, key }
+    let tops = Tops::default();
+    let asker = c.clone();
+    live_until(
+        c,
+        out,
+        &[Subscription::Topic(topic)],
+        until,
+        |view, latest| {
+            let mut lines = Vec::new();
+            if !latest.responding {
+                lines.push(NOT_RESPONDING.to_owned());
             }
-            None => {
-                lines.push(format!("{}: waiting for a frame …", s.name));
+            let key = now_secs_key(latest, &topic);
+            let waiting = |mut lines: Vec<String>, what: &str| {
+                lines.push(format!("{what}: waiting for a frame …"));
                 View {
                     lines,
                     json: json!({ "topic": topic.to_string(), "frame": null }),
-                    key,
+                    key: key.clone(),
                 }
+            };
+            let Some(st) = view.state.as_deref() else {
+                return waiting(lines, &format!("measurement {}", meas.0));
+            };
+            let Some(s) = st
+                .measurements
+                .iter()
+                .find(|m| m.id == meas)
+                .and_then(|m| Shown::of(st, m))
+            else {
+                lines.push(format!("measurement {} is gone", meas.0));
+                return View {
+                    lines,
+                    json: json!({ "meas": meas.0, "gone": true }),
+                    key,
+                };
+            };
+            let Some(tf) = latest.get(&topic) else {
+                return waiting(lines, &s.name);
+            };
+            let top = tf
+                .frame
+                .stamp
+                .grid_id
+                .and_then(|g| top_of(&tops, &asker, g))
+                .unwrap_or_else(|| half_rate(rate(st)));
+            match reading(&s, tf, top) {
+                Some((l, json)) => {
+                    lines.extend(l);
+                    View { lines, json, key }
+                }
+                None => waiting(lines, &s.name),
             }
-        }
-    })
+        },
+    )
     .await
 }
 
@@ -254,7 +321,7 @@ mod tests {
         assert!(!settling(&h));
         h.reading = HarmonicReading::Settling;
         assert!(settling(&h));
-        assert_eq!(lines(None, LevelScale::Dbfs, 2500.0, false), [NO_SINE]);
+        assert_eq!(lines(None, LevelScale::Dbfs, 2500.0, false), [NO_SINE_TEXT]);
         let j = json_of(None, LevelScale::Dbfs, 2500.0, false);
         assert!(j["harmonics"].is_null(), "{j}");
     }
