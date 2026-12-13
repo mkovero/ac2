@@ -255,6 +255,15 @@ impl SlotRender {
         self.route_changes.peek().is_ok_and(|n| *n != self.routing)
     }
 
+    /// Silent from this block with no fade, its fire forgotten: a slot the control side cut
+    /// (it stood still past its fade's bound) never finishes that fade when the device
+    /// resumes, and its queued routing is taken at once.
+    fn cut(&mut self) {
+        self.env_pos = 0;
+        self.env_target = 0;
+        self.fired = false;
+    }
+
     fn state(&self) -> OutputState {
         match (self.env_pos, self.env_target) {
             (0, 0) => OutputState::Silent,
@@ -364,6 +373,12 @@ impl OutputRenderer {
         let now_ns = sh.now_ns();
         let mut blocked = false;
         for (i, (slot, ss)) in self.slots.iter_mut().zip(sh.slots()).enumerate() {
+            // Read plainly first: a block with nothing cut writes no shared cache line. The
+            // swap's acquire sees the stop epoch the cut moved before it set the flag, so
+            // the clock below already holds the source stopped.
+            if ss.cut.load(Ordering::Relaxed) && ss.cut.swap(false, Ordering::AcqRel) {
+                slot.cut();
+            }
             let clock = BlockClock {
                 epoch: ss.epoch.load(Ordering::Acquire),
                 global,

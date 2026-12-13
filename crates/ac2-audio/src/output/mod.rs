@@ -111,6 +111,9 @@ pub(crate) struct SlotShared {
     /// Generation of the latest fire the callback dropped; 0 for none. Taken by the control
     /// side.
     pub(crate) dropped: AtomicU64,
+    /// The slot is cut: from its next block it renders zeros with no fade, and its queued
+    /// routing takes effect at once. Taken by the callback.
+    pub(crate) cut: AtomicBool,
     pub(crate) gain_bits: AtomicU32,
     state: AtomicU8,
 }
@@ -122,6 +125,7 @@ impl Default for SlotShared {
             deadline_ns: AtomicU64::new(0),
             tripped: AtomicBool::new(false),
             dropped: AtomicU64::new(0),
+            cut: AtomicBool::new(false),
             gain_bits: AtomicU32::new(Gain::UNITY.to_bits()),
             state: AtomicU8::new(OutputState::Silent.to_u8()),
         }

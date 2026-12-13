@@ -494,6 +494,36 @@ impl GeneratorHandle {
         self.shared.epoch.fetch_add(1, Ordering::AcqRel);
     }
 
+    /// Makes `slot` unable to sound again, with no fade: its stop epoch moves (so neither
+    /// its source nor a fire issued before this call ever plays) and from the callback's
+    /// next block it renders zeros and takes its queued routing at once. For a stream whose
+    /// callback stood still past a fade's bound: a fade that never ran must not finish over
+    /// a later owner's start once the device resumes. A click on resume is the cost; a
+    /// running device needs [`stop`](Self::stop), which fades.
+    pub fn cut(&self, slot: Slot) {
+        if let Some(ss) = self.shared.slot(slot) {
+            ss.deadline_ns.store(0, Ordering::Release);
+            ss.epoch.fetch_add(1, Ordering::AcqRel);
+            ss.cut.store(true, Ordering::Release);
+        }
+    }
+
+    /// Whether the callback has taken every routing queued for `slot`
+    /// ([`set_routes`](Self::set_routes)): it takes one only once the slot is silent, so a
+    /// settled slot no longer sounds on the outputs its routes left. A slot the generator
+    /// does not have is settled.
+    pub fn routes_settled(&self, slot: Slot) -> bool {
+        self.slots
+            .get(usize::from(slot.0))
+            .is_none_or(|c| c.route_changes.slots() == c.route_changes.buffer().capacity())
+    }
+
+    /// Frames the callback has rendered since the stream opened: a count that stands still
+    /// while time passes is a callback that does not run.
+    pub fn frames_rendered(&self) -> u64 {
+        self.shared.frames_rendered.load(Ordering::Relaxed)
+    }
+
     /// Sets `slot`'s gain; the callback ramps to it rather than stepping.
     pub fn set_gain(&self, slot: Slot, gain: Gain) {
         if let Some(s) = self.shared.slot(slot) {

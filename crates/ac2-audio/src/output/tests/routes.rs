@@ -108,3 +108,80 @@ fn the_history_is_the_trimmed_loopback_channel() {
     );
     assert!(peak(h.iter().copied()) > 0.024);
 }
+
+#[test]
+fn routes_settle_only_once_the_fade_out_ended() {
+    let (mut handle, port) = slot0(&[0]);
+    play(&mut handle, S0, Sine::new(1000.0, RATE, 0.05));
+    let (mut r, _parts) = renderer(OutputSource::Generator(port), -6.0);
+    run_blocks(&mut r, 0, 2048);
+    assert!(handle.routes_settled(S0), "nothing queued");
+    assert_eq!(handle.frames_rendered(), 2048);
+
+    handle.stop(S0);
+    handle.set_routes(S0, &[]).expect("release");
+    assert!(!handle.routes_settled(S0), "queued");
+    run_blocks(&mut r, 2048, FADE / 2);
+    assert!(!handle.routes_settled(S0), "mid-fade");
+    assert_eq!(handle.state(S0), OutputState::FadingOut);
+    run_blocks(&mut r, 2048 + FADE as u64 / 2, FADE);
+    assert!(handle.routes_settled(S0), "after the fade");
+    assert_eq!(handle.state(S0), OutputState::Silent);
+    assert_eq!(
+        handle.frames_rendered(),
+        2048 + FADE as u64 / 2 + FADE as u64
+    );
+}
+
+#[test]
+fn a_cut_slot_resumes_silent_and_its_output_goes_to_the_next_owner() {
+    let (a, b) = (Slot::new(0), Slot::new(1));
+    let (mut handle, port) = generator(3).expect("outputs");
+    handle.set_ceiling_rms(1.0).expect("ceiling");
+    handle.set_routes(b, &[Route::unity(0)]).expect("routes");
+    play(&mut handle, b, Sine::new(1000.0, RATE, 0.05));
+    let (mut r, _parts) = renderer(OutputSource::Generator(port), -6.0);
+    run_blocks(&mut r, 0, 2048);
+    assert_eq!(handle.state(b), OutputState::Active);
+
+    // The device stands still: B is stopped and lets 0 go, A takes 0, and B is cut before
+    // any block ran its fade.
+    handle.stop(b);
+    handle.set_routes(b, &[]).expect("release");
+    handle.set_routes(a, &[Route::unity(0)]).expect("take");
+    play(&mut handle, a, Sine::new(250.0, RATE, 0.02));
+    handle.cut(b);
+    assert!(!handle.routes_settled(b), "nothing ran yet");
+
+    // Resumed: B renders nothing, its routing is taken at once, and A fades in on 0.
+    let out = run_blocks(&mut r, 2048, 3 * FADE);
+    assert!(handle.routes_settled(b));
+    assert_eq!(handle.state(b), OutputState::Silent);
+    assert_eq!(handle.state(a), OutputState::Active);
+    assert!(
+        peak(out.iter().map(|f| f[0])) <= 0.02 + 1e-6,
+        "only A's samples on 0"
+    );
+    let p = peak(out[2 * FADE..].iter().map(|f| f[0]));
+    assert!((p - 0.02).abs() < 0.0005, "A on 0: {p}");
+
+    // The cut slot plays again only on a source queued and fired after the cut.
+    handle.set_routes(b, &[Route::unity(2)]).expect("routes");
+    play(&mut handle, b, Sine::new(500.0, RATE, 0.03));
+    let out = run_blocks(&mut r, 2048 + 3 * FADE as u64, 3 * FADE);
+    let p = peak(out[2 * FADE..].iter().map(|f| f[2]));
+    assert!((p - 0.03).abs() < 0.0005, "B on 2: {p}");
+}
+
+#[test]
+fn a_cut_drops_a_fire_issued_before_it() {
+    let (mut handle, port) = slot0(&[0]);
+    let g = queue(&mut handle, S0, Sine::new(1000.0, RATE, 0.05));
+    handle.fire(S0, g, None).expect("fire");
+    handle.cut(S0);
+    let (mut r, _parts) = renderer(OutputSource::Generator(port), -6.0);
+    let out = run_blocks(&mut r, 0, 3 * FADE);
+    assert!(out.iter().all(|f| f[0] == 0.0), "nothing sounds");
+    assert_eq!(handle.take_dropped(S0), Some(g));
+    assert_eq!(handle.state(S0), OutputState::Silent);
+}
