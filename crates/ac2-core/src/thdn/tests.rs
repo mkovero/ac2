@@ -432,3 +432,31 @@ fn lobe_sum_and_fit_agree_on_a_bin() {
         db(lobe)
     );
 }
+
+/// A 10 kHz sine off its bin whose 2nd harmonic lies on the band's 20 kHz edge, with noise:
+/// THD and THD+N count the same share of that harmonic, so THD never reads above THD+N.
+#[test]
+fn a_harmonic_on_the_band_edge_counts_alike_in_thd_and_thdn() {
+    let (f, a) = (10_000.0, 10f64.powf(-3.0 / 20.0));
+    let h2 = a * 10f64.powf(-68.0 / 20.0);
+    let sigma = a * 10f64.powf(-95.0 / 20.0);
+    let mut rig = Rig::new(Averaging::Fifo { frames: 8 }).tone(f);
+    let rows = [f, a, 0.3, 2.0 * f, h2, 1.1];
+    let sine = tones(&rows);
+    let mut rng = Rng(0x1234_5678_9abc_def1);
+    feed(&mut rig, 0, 4.0, |i| sine(i) + sigma * rng.gauss());
+    let thdn = rig.reading().expect("read").ratio;
+    let spectrum = rig.spectrum.average().expect("spectrum");
+    let h = crate::harmonics::read_harmonics(&spectrum, Window::Hann, f, 9).expect("harmonics");
+    assert!(h.harmonics[0].resolved, "{:?}", h.harmonics[0]);
+    assert!(h.thd <= thdn, "THD {} dB, THD+N {} dB", db(h.thd), db(thdn));
+    // The harmonic is most of the residual: the two agree but for the noise.
+    assert!(
+        db(thdn) - db(h.thd) < 0.5,
+        "THD {} dB, THD+N {} dB",
+        db(h.thd),
+        db(thdn)
+    );
+    // Only part of the harmonic's lobe lies in the band.
+    assert!(db(h.thd) < -68.1, "{} dB", db(h.thd));
+}

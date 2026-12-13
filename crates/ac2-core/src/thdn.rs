@@ -82,6 +82,16 @@ pub fn band(fs: f64) -> (f64, f64) {
     (BAND_LO_HZ, BAND_HI_HZ.min(0.5 * fs))
 }
 
+/// The bins of an `n`-point transform at `fs` a THD or THD+N reading sums: those whose
+/// centre lies in [`band`]. Both readings take this one rule, so a harmonic whose lobe
+/// straddles a band edge (the 2nd of 10 kHz on 20 kHz) counts in each by the same share,
+/// and the harmonics never add up to more than the residual holding them.
+pub fn band_bins(fs: f64, n: usize) -> std::ops::RangeInclusive<usize> {
+    let df = fs / n as f64;
+    let (lo, hi) = band(fs);
+    (lo / df).ceil() as usize..=(hi / df).floor() as usize
+}
+
 /// Why a fitted sine is not steady.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unsteady {
@@ -506,9 +516,8 @@ impl ThdnAnalyzer {
 
         // Band residual and the part beside the sine, the gain applied per bin.
         let df = fs / self.cfg.n as f64;
-        let (lo, hi) = band(fs);
-        let first = (lo / df).ceil() as usize;
-        let last = ((hi / df).floor() as usize).min(self.power.len() - 1);
+        let bins = band_bins(fs, self.cfg.n);
+        let (first, last) = (*bins.start(), (*bins.end()).min(self.power.len() - 1));
         let c = f_fit / df;
         let (mut band_power, mut close) = (0.0, 0.0);
         for k in first..=last {
