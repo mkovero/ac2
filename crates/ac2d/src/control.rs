@@ -343,9 +343,10 @@ pub(crate) struct Control {
     /// connected again to each stream it opens: the operator's routing into spare ports
     /// would otherwise end with every reopen.
     spare_links: Vec<ac2_audio::SpareLink>,
-    /// The outputs' links read when a stream last closed (links made outside ac2, outputs
-    /// whose link of ac2's was removed): carried to the next one's ports.
-    output_links: crate::stream::CarriedLinks,
+    /// Per output device, the links made outside ac2 and the outputs whose link of ac2's
+    /// was removed outside ac2 (held), from readings audio flowed after: applied to every
+    /// stream opened on that device, never rebuilt at a close.
+    output_links: crate::stream::LinkRecords,
     jobs: BTreeMap<MeasId, JobHandle>,
     /// What each stopped measurement's job left for `trace.capture`.
     kept: kept::Kept,

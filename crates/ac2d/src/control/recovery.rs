@@ -200,7 +200,7 @@ impl Control {
         if self.stream.as_ref().is_none_or(|r| r.epoch != epoch) {
             return;
         }
-        let Some(rt) = self.stream.take() else {
+        let Some(mut rt) = self.stream.take() else {
             return;
         };
         tracing::warn!(
@@ -209,10 +209,9 @@ impl Control {
             cause_text(cause)
         );
         let open = rt.open.clone();
-        // The host may be gone with the audio: the outputs' links as read before the audio
-        // stopped, so the reopen carries what a reopen of the daemon's own carries and not
-        // what a dying host showed after.
-        self.keep_output_links(&rt, crate::stream::LinkRead::Before(since));
+        // The host may be gone with the audio: only the link readings audio flowed after go
+        // into the record, never what a dying host showed after its last audio.
+        rt.confirm_links(&mut self.output_links);
         self.wind_down(ac2_proto::model::RecordingEnd::AudioStopped);
         let output_stopped = self.disarm_for_outage();
         if output_stopped {

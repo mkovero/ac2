@@ -174,8 +174,8 @@ impl Control {
         let recovering = self.audio_recovery.take().is_some();
         let rt = self.stream.take();
         let had = rt.is_some() || recovering;
-        if let Some(rt) = rt {
-            self.keep_spare_links(&rt);
+        if let Some(mut rt) = rt {
+            self.keep_spare_links(&mut rt);
             recovery::close_bounded(rt, recovery::CLOSE_BOUND);
         }
         if had {
@@ -193,26 +193,14 @@ impl Control {
         }
     }
 
-    /// Remembers what feeds `rt`'s spare inputs, and its outputs' links, before the daemon
-    /// closes it. A stream that cannot say (its host gone) leaves the last reading in place.
-    pub(super) fn keep_spare_links(&mut self, rt: &Runtime) {
+    /// Remembers what feeds `rt`'s spare inputs, and takes its outputs' confirmed link
+    /// readings into the record, before the daemon closes it. A stream that cannot say what
+    /// feeds its spares (its host gone) leaves the last reading in place.
+    pub(super) fn keep_spare_links(&mut self, rt: &mut Runtime) {
         if let Some(l) = rt.spare_links() {
             self.spare_links = l;
         }
-        self.keep_output_links(rt, stream::LinkRead::Now);
-    }
-
-    /// Remembers `rt`'s outputs' links, read as `read` says, for the next stream. A stream
-    /// without a graph (a replay) knows nothing of the graph's links: what the last stream
-    /// with one carried stays for the next. Links not known on a graph host hold no output.
-    pub(super) fn keep_output_links(&mut self, rt: &Runtime, read: stream::LinkRead) {
-        if !rt.has_graph() {
-            return;
-        }
-        match rt.carried_links(read) {
-            Some(l) => self.output_links = l,
-            None => self.output_links.held.clear(),
-        }
+        rt.confirm_links(&mut self.output_links);
     }
 
     /// `stream.output_enable`: enables or disables one output of the open stream. Disabling
@@ -240,15 +228,24 @@ impl Control {
             return Err(refused("no open stream: open the audio I/O first"));
         };
         if rt.set_output_enabled(output, enabled) {
+            if !enabled && let Some(device) = rt.link_device() {
+                self.output_links.release(&device, output);
+            }
             self.publish_stream();
         }
         Ok(ReplyBody::Stream(self.store.state().stream.clone()))
     }
 
     /// The open stream's link state read again at the keepalive's pace: a link made or
-    /// removed outside ac2 shows without anything relinked.
+    /// removed outside ac2 shows without anything relinked. The readings audio has flowed
+    /// after since go into the output device's record.
     pub(super) fn check_links(&mut self) {
-        if self.stream.as_mut().is_some_and(Runtime::refresh_links) {
+        let Some(rt) = self.stream.as_mut() else {
+            return;
+        };
+        let changed = rt.refresh_links();
+        rt.confirm_links(&mut self.output_links);
+        if changed {
             self.publish_stream();
         }
     }
@@ -280,14 +277,14 @@ impl Control {
         // The stimulus source goes with the old stream; the reopened one plays none. Stopped
         // while the stream is still ours, so each generator fades out before the close.
         self.disarm_for_outage();
-        let Some(rt) = self.stream.take() else {
+        let Some(mut rt) = self.stream.take() else {
             return Err(invalid("no open stream"));
         };
         let config = rt.open.config.clone();
         let replay = rt.open.replay.clone();
         let last_open = rt.open.clone();
         self.wind_down(ac2_proto::model::RecordingEnd::StreamReopened);
-        self.keep_spare_links(&rt);
+        self.keep_spare_links(&mut rt);
         recovery::close_bounded(rt, recovery::CLOSE_BOUND);
         let rt = Runtime::open(
             &*backend,

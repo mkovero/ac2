@@ -301,6 +301,8 @@ pub(crate) struct Fanout {
     pub(crate) meters: Arc<InputMeters>,
     /// One past the newest captured sample.
     pub(crate) latest: Arc<AtomicU64>,
+    /// Wall clock of the newest block taken, ns; 0 before the first.
+    pub(crate) last_audio: Arc<AtomicU64>,
     /// How busy the fan-out and its jobs are, and what they lost.
     pub(crate) load: Arc<FanoutLoad>,
     pub(crate) sample_rate: u32,
@@ -381,8 +383,10 @@ impl Fanout {
         let m = Arc::clone(&meters);
         let l = Arc::clone(&latest);
         let load = Arc::new(FanoutLoad::new(Instant::now()));
+        let last_audio = Arc::new(AtomicU64::new(0));
         let cfg = Config {
             load: Arc::clone(&load),
+            last_audio: Arc::clone(&last_audio),
             epoch,
             rate,
             sample_rate: n.sample_rate,
@@ -409,6 +413,7 @@ impl Fanout {
             thread: Some(thread),
             meters,
             latest,
+            last_audio,
             load,
             sample_rate,
             answers,
@@ -534,6 +539,8 @@ impl Wait {
 
 struct Config {
     load: Arc<FanoutLoad>,
+    /// [`Fanout::last_audio`].
+    last_audio: Arc<AtomicU64>,
     epoch: StreamEpoch,
     rate: f64,
     sample_rate: u32,
@@ -755,6 +762,7 @@ fn run(
         if let Some(b) = batch.last() {
             latest.store(b.end_sample(), Ordering::Release);
             last_audio = (now, b.wall_ns);
+            cfg.last_audio.store(b.wall_ns, Ordering::Release);
             // Read by audio time, so the reading keeps pace with the audio however the
             // stream is stepped.
             if let Some((w, next)) = &mut clock

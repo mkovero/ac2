@@ -54,19 +54,37 @@ explicit, visible setting per output, never implied by a generator's routes.
    could sound. The original is kept as `rig.json.v19`. Sessions do not hold the stream: the
    session format is unchanged.
 9. **Links changed outside ac2.** A link of ac2's that someone removes is not made again: the
-   output shows *enabled, not linked* until it is disabled and enabled. The link state is read
-   again at the keepalive's pace. At a reopen (a daemon-initiated one, a recovery, or a new
-   `stream.open` on the same backend and output device) the new ports would start unlinked,
-   so the daemon carries two things across: the links made outside ac2 from the outputs, made
-   again on the new ports (as the spare inputs' sources are) before ac2 links the enabled
-   outputs, so they stay someone else's; and the enabled outputs that were not linked to their
-   playback port, which stay unlinked on the new ports. Both are read from the graph when the
-   daemon closes the stream itself, and from the newest keepalive reading taken before the
-   audio stopped when it stopped (the host may be gone, and a dying host shows our ports
-   linked to nothing, or gone, which is no reading) or the graph cannot be read. The held
-   outputs are used up by the open that restores them; a stream without a graph (a replay)
-   leaves what the last stream with one carried for the next. An output enabled on the new
-   stream that was not enabled on the old is linked as usual.
+   output shows *enabled, not linked* until it is disabled and enabled. A reopen's new ports
+   start unlinked, so the daemon keeps a **record per output device** (backend and output
+   device; the last eight devices used): the outputs *held* (enabled, ac2's link removed by
+   hand) and the links made outside ac2 from each output. Every open with a graph applies
+   the record of its device (a client's `stream.open`, a resume, a session's reopen, a
+   recovery, a reopen after a replay): the foreign links are made again on the new ports
+   first (as the spare inputs' sources are), so they stay someone else's; the held outputs
+   are left unlinked; then ac2 links the other enabled outputs. A stream on another device
+   uses that device's record; going back finds the first one as it was. A stream without a
+   graph (a replay, a capture-only one) neither reads nor changes any record.
+
+   The record is never rebuilt at a close nor used up at an open; it changes only by
+   evidence and by the operator:
+   - **Held grows** when a link reading shows an enabled output whose link of ac2's stood at
+     the stream's previous reading and is gone, its playback port still there (an output
+     ac2 never linked, or whose playback port vanished, is not held).
+   - **Held shrinks** only when the operator disables the output (enabled again, it is
+     linked), or opens a stream on the device with that output disabled.
+   - **Foreign links** of the outputs a reading covers are replaced by what it shows.
+   - **Confirmation.** A reading changes the record only once audio has flowed after it: the
+     newest block taken at least 200 ms after the reading (a block's wall stamp is when the
+     fan-out took it, up to a hand-off and a device period after its capture). A host
+     dying with the audio shows our ports linked to nothing, or gone, after its last audio;
+     such a reading changes nothing. Readings are checked at each keepalive and when the
+     stream closes or stops.
+   - **Polling limit.** Links are read at the keepalive's pace, and the stream's ports are
+     not read again at a close. A change made less than one keepalive (plus the 200 ms) before
+     the audio stops or the daemon closes the stream is not seen: the next stream makes the
+     link again (or does not re-make a foreign link), as the record had it.
+
+   An output enabled on the new stream that was not enabled on the old is linked as usual.
 10. **Wire** (PROTO 126). Command `stream.output_enable { output, enabled }` (reply: the
     stream). `OpenStream::links: Option<Vec<OutputLinks>>`, `None` without a graph; per output
     `OutputLink::{Ours { port, others }, Others { ports }, NotLinked, NoPort}`.

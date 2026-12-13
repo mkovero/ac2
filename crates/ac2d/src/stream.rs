@@ -2,7 +2,7 @@
 
 mod outputs;
 
-pub(crate) use outputs::{CarriedLinks, LinkRead};
+pub(crate) use outputs::LinkRecords;
 
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -50,8 +50,8 @@ pub(crate) struct Runtime {
     pub(crate) gen_handle: GeneratorHandle,
     /// Links of the stream's outputs to the device's physical outputs (JACK).
     patch: Option<Arc<dyn GraphPatch>>,
-    /// The outputs' link readings, stamped, the one before the newest kept.
-    link_readings: outputs::LinkReadings,
+    /// The outputs' link readings that no audio has yet flowed after.
+    link_readings: outputs::Pending,
     pub(crate) history: Option<HistoryReader>,
     pub(crate) fanout: Fanout,
     /// The stream's callback load and xruns, for the health meter.
@@ -278,7 +278,7 @@ impl Runtime {
             fanout,
             health,
             remote: None,
-            link_readings: outputs::LinkReadings::default(),
+            link_readings: outputs::Pending::default(),
         })
     }
 
@@ -386,21 +386,18 @@ impl Runtime {
         }
     }
 
-    /// Connects `spares` to the spare inputs of this stream and the carried links made
-    /// outside ac2 to its outputs, then links the enabled outputs: a reopen registers new
-    /// ports, and what the operator routed to the old ones would otherwise be lost. The
-    /// carried links go first, so one to an output's own playback port stays someone
-    /// else's, never taken as ac2's; an output whose link of ac2's was removed outside ac2
-    /// stays unlinked on the same device, as it was.
-    ///
-    /// The held outputs are used up here: they describe the stream closed before this one,
-    /// and a later close that cannot read the graph must not hold them again. A stream
-    /// without a graph (a replay) leaves `carried` whole for the next one that has one.
-    pub(crate) fn restore_links(&mut self, spares: &[SpareLink], carried: &mut CarriedLinks) {
+    /// Connects `spares` to the spare inputs of this stream and, from the output device's
+    /// record in `records`, the links made outside ac2 to its outputs, then links the
+    /// enabled outputs: a reopen registers new ports, and what the operator routed to the
+    /// old ones would otherwise be lost. The recorded links go first, so one to an output's
+    /// own playback port stays someone else's, never taken as ac2's; an output whose link of
+    /// ac2's was removed outside ac2 (held) stays unlinked, as it was. A held output this
+    /// stream opens disabled is released: enabled later, it is linked. A stream without a
+    /// graph (a replay) or without outputs neither reads nor changes the record.
+    pub(crate) fn restore_links(&mut self, spares: &[SpareLink], records: &mut LinkRecords) {
         let Some(patch) = self.patch.clone() else {
             return;
         };
-        let held_before = std::mem::take(&mut carried.held);
         let links: Vec<SpareLink> = spares
             .iter()
             .filter(|l| self.open.spare_ports.iter().any(|s| s.input == l.channel))
@@ -421,12 +418,20 @@ impl Runtime {
                 }
             }
         }
-        let outputs: Vec<(u16, Vec<String>)> = carried
+        let Some(device) = self.link_device() else {
+            self.sync_links();
+            return;
+        };
+        let record = records.entry(&device);
+        let outputs: Vec<(u16, Vec<String>)> = record
             .foreign
             .iter()
-            .filter(|(o, _)| *o < self.output_channels)
-            .cloned()
+            .filter(|(o, _)| **o < self.output_channels)
+            .map(|(o, p)| (*o, p.clone()))
             .collect();
+        let enabled = &self.open.config.enabled_outputs;
+        record.held.retain(|o| enabled.contains(o));
+        let held: Vec<u16> = record.held.iter().copied().collect();
         let done = patch.link_outputs(&outputs);
         for p in &done.problems {
             tracing::warn!("output link made outside ac2 not made again: {p}");
@@ -434,21 +439,13 @@ impl Runtime {
         for (o, port) in &done.made {
             tracing::info!("output {} linked again to {port} (made outside ac2)", o + 1);
         }
-        let here = (self.open.backend, self.open.config.output_device.clone());
-        if carried.device.as_ref() == Some(&here) {
-            let held: Vec<u16> = held_before
-                .iter()
-                .copied()
-                .filter(|&o| self.output_enabled(o))
-                .collect();
-            for o in &held {
-                tracing::info!(
-                    "output {} stays unlinked: its link was removed outside ac2",
-                    o + 1
-                );
-            }
-            patch.hold(&held);
+        for o in &held {
+            tracing::info!(
+                "output {} stays unlinked: its link was removed outside ac2",
+                o + 1
+            );
         }
+        patch.hold(&held);
         self.sync_links();
     }
 

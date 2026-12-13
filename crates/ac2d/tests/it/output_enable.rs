@@ -217,6 +217,11 @@ fn a_reopen_carries_links_made_outside() {
     let mut r = start("enable-carry", true);
     enable(&mut r.c, 2, false);
     r.backend.link_by_hand(2, "fake:in_9");
+    let by_hand = OutputLink::Others {
+        ports: vec!["fake:in_9".into()],
+    };
+    until_link(&mut r, 2, &by_hand);
+    audio_after(&mut r);
     r.c.ok(Command::FileNew { discard: true });
     assert_eq!(
         link_of(&mut r.c, 2),
@@ -241,16 +246,53 @@ fn until_link(r: &mut crate::gen_fades::Rig, output: u16, want: &OutputLink) {
     }
 }
 
+/// Waits, the audio standing still, until the keepalive's reading shows output `output` as
+/// `want`: no audio flows after that reading.
+fn until_link_still(c: &mut Client, output: u16, want: &OutputLink) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while link_of(c, output) != *want {
+        assert!(
+            Instant::now() < deadline,
+            "output {} never {want:?}",
+            output + 1
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Audio taken well after the reading the client has seen: the reading counts as the
+/// graph's state, the host having lived on past it.
+fn audio_after(r: &mut crate::gen_fades::Rig) {
+    std::thread::sleep(Duration::from_millis(300));
+    run(&mut r.d, 0.1);
+}
+
+/// Output 1's link of ac2's removed by hand and output 2 linked by hand to a spare input,
+/// read by the keepalive and confirmed by the audio after it.
+fn remove_and_link_by_hand(r: &mut crate::gen_fades::Rig) {
+    wait_connected(&r.backend, &[0, 1, 2]);
+    r.backend.unlink_by_hand(1, "fake:playback_2");
+    r.backend.link_by_hand(2, "fake:in_9");
+    until_link(r, 1, &OutputLink::NotLinked);
+    until_link(r, 2, &ours_and_in_9());
+    audio_after(r);
+}
+
+fn ours_and_in_9() -> OutputLink {
+    OutputLink::Ours {
+        port: "fake:playback_3".into(),
+        others: vec!["fake:in_9".into()],
+    }
+}
+
 /// ac2's link removed by hand stays removed through a reopen of the daemon's own: the new
-/// ports are not linked behind the operator's back. Disabled and enabled, it is linked again.
+/// ports are not linked behind the operator's back, also through a reopen that never
+/// delivered a block. Disabled and enabled, it is linked again, also after the next reopen.
 /// A link made by hand to an enabled output is carried, ac2's own link beside it.
 #[test]
 fn a_reopen_does_not_make_again_a_link_removed_by_hand() {
     let mut r = start("enable-held", true);
-    wait_connected(&r.backend, &[0, 1, 2]);
-    r.backend.unlink_by_hand(1, "fake:playback_2");
-    r.backend.link_by_hand(2, "fake:in_9");
-    // Read at the close: no keepalive needed in between.
+    remove_and_link_by_hand(&mut r);
     r.c.ok(Command::FileNew { discard: true });
     r.d = driver(&r.backend);
     assert_eq!(r.backend.connected_outputs(), [0, 2]);
@@ -262,22 +304,62 @@ fn a_reopen_does_not_make_again_a_link_removed_by_hand() {
             others: vec!["fake:in_9".into()],
         }
     );
-    // And again: still held, still carried.
+    // And again, the stream between never stepped: still held, still carried.
     r.c.ok(Command::FileNew { discard: true });
     r.d = driver(&r.backend);
     assert_eq!(r.backend.connected_outputs(), [0, 2]);
     assert_eq!(link_of(&mut r.c, 1), OutputLink::NotLinked);
+    r.c.ok(Command::FileNew { discard: true });
+    r.d = driver(&r.backend);
+    assert_eq!(r.backend.connected_outputs(), [0, 2]);
     enable(&mut r.c, 1, false);
     enable(&mut r.c, 1, true);
     assert_eq!(r.backend.connected_outputs(), [0, 1, 2]);
-    until_link(
-        &mut r,
-        2,
-        &OutputLink::Ours {
-            port: "fake:playback_3".into(),
-            others: vec!["fake:in_9".into()],
+    until_link(&mut r, 2, &ours_and_in_9());
+    // Released for good: the next reopen links it.
+    r.c.ok(Command::FileNew { discard: true });
+    r.d = driver(&r.backend);
+    assert_eq!(r.backend.connected_outputs(), [0, 1, 2]);
+    shutdown_driving(r.h, Some(r.d));
+}
+
+/// A reading taken after the last audio is no evidence: a host dying with the audio shows
+/// our ports linked to nothing. The output is linked on the next stream.
+#[test]
+fn a_reading_after_the_last_audio_holds_nothing() {
+    let mut r = start("enable-dying", true);
+    wait_connected(&r.backend, &[0, 1, 2]);
+    run(&mut r.d, 0.1);
+    r.backend.unlink_by_hand(1, "fake:playback_2");
+    until_link_still(&mut r.c, 1, &OutputLink::NotLinked);
+    r.c.ok(Command::FileNew { discard: true });
+    r.d = driver(&r.backend);
+    assert_eq!(r.backend.connected_outputs(), [0, 1, 2]);
+    shutdown_driving(r.h, Some(r.d));
+}
+
+/// Each output device has its own record: an output held on one is linked on another, and
+/// held again back on the first.
+#[test]
+fn another_output_device_has_its_own_record() {
+    use ac2_proto::model::{DeviceId, DeviceSelector};
+    let mut r = start("enable-device", true);
+    remove_and_link_by_hand(&mut r);
+    let default = r.c.state().stream.open.unwrap().config;
+    let named = StreamConfig {
+        output_device: DeviceSelector::Id {
+            id: DeviceId(ac2_audio::fake::FAKE_DEVICE_ID.into()),
         },
-    );
+        ..default.clone()
+    };
+    r.c.ok(Command::StreamOpen { config: named });
+    r.d = driver(&r.backend);
+    assert_eq!(r.backend.connected_outputs(), [0, 1, 2]);
+    assert!(matches!(link_of(&mut r.c, 2), OutputLink::Ours { others, .. } if others.is_empty()));
+    r.c.ok(Command::StreamOpen { config: default });
+    r.d = driver(&r.backend);
+    assert_eq!(r.backend.connected_outputs(), [0, 2]);
+    assert_eq!(link_of(&mut r.c, 2), ours_and_in_9());
     shutdown_driving(r.h, Some(r.d));
 }
 
@@ -288,9 +370,7 @@ fn a_reopen_does_not_make_again_a_link_removed_by_hand() {
 fn a_replay_between_keeps_what_was_linked_by_hand() {
     use ac2_proto::model::{RecordingRef, ReplayPace};
     let mut r = start("enable-replay", true);
-    wait_connected(&r.backend, &[0, 1, 2]);
-    r.backend.unlink_by_hand(1, "fake:playback_2");
-    r.backend.link_by_hand(2, "fake:in_9");
+    remove_and_link_by_hand(&mut r);
     let live = r.c.state().stream.open.unwrap().config;
     crate::gen_fades::record(&mut r.c, "detour");
     run(&mut r.d, 0.2);
@@ -316,14 +396,27 @@ fn a_replay_between_keeps_what_was_linked_by_hand() {
     shutdown_driving(r.h, Some(r.d));
 }
 
-/// A reopen after the audio stopped (the driver reset itself) keeps the enabled set, the
-/// output whose link of ac2's was removed by hand unlinked, and the links made by hand.
-#[test]
-fn a_recovery_reopen_keeps_the_set_and_what_was_removed_by_hand() {
+/// Waits until the stream is as `ok` says.
+fn wait_stream(c: &mut Client, what: &str, ok: &dyn Fn(&Stream) -> bool) -> Stream {
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let s = c.state().stream;
+        if ok(&s) {
+            return s;
+        }
+        assert!(Instant::now() < deadline, "{what}: {s:?}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// A daemon on a device running in real time, outputs 0 and 1 enabled; output 1's link of
+/// ac2's removed by hand and output 0 linked by hand to a spare input, read by the keepalive
+/// and the audio run on past that reading. The stream as it then stands.
+fn recovery_rig(name: &str) -> (ac2d::Handle, Client, FakeBackend, Stream) {
     init_log();
     let backend = realtime_rig();
     backend.patch_graph();
-    let h = ac2d::Daemon::start(config(backend.clone(), inproc("enable-recovery"))).unwrap();
+    let h = ac2d::Daemon::start(config(backend.clone(), inproc(name))).unwrap();
     let (mut c, _sub) = connect(&h, &[]);
     c.ok(Command::StreamOpen {
         config: StreamConfig {
@@ -343,31 +436,22 @@ fn a_recovery_reopen_keeps_the_set_and_what_was_removed_by_hand() {
     }
     backend.unlink_by_hand(1, "fake:playback_2");
     backend.link_by_hand(0, "fake:in_9");
-    // The recovery reads the links as the last keepalive saw them.
-    let wait = |c: &mut Client, what: &str, ok: &dyn Fn(&Stream) -> bool| -> Stream {
-        let deadline = Instant::now() + Duration::from_secs(15);
-        loop {
-            let s = c.state().stream;
-            if ok(&s) {
-                return s;
-            }
-            assert!(Instant::now() < deadline, "{what}: {s:?}");
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    };
     let before =
-        wait(&mut c, "the keepalive's reading", &|s| {
+        wait_stream(&mut c, "the keepalive's reading", &|s| {
             s.open.as_ref().and_then(|o| o.links.as_ref()).is_some_and(|l| {
             l[1].link == OutputLink::NotLinked
                 && matches!(&l[0].link, OutputLink::Ours { others, .. } if !others.is_empty())
         })
         });
-    backend.driver_reset(FS, BLOCK);
-    let after = wait(&mut c, "the stream reopened", &|s| {
-        s.epoch != before.epoch && s.stopped.is_none() && s.open.is_some()
-    });
-    assert_eq!(enabled(&after), [0, 1], "the set kept");
-    let links = after.open.unwrap().links.unwrap();
+    // The record takes the reading once audio has flowed well past it.
+    std::thread::sleep(Duration::from_millis(400));
+    (h, c, backend, before)
+}
+
+/// Output 1 unlinked and output 0 linked to its playback port and, by hand, the spare input.
+fn assert_held_and_carried(s: Stream, backend: &FakeBackend) {
+    assert_eq!(enabled(&s), [0, 1], "the set kept");
+    let links = s.open.unwrap().links.unwrap();
     assert_eq!(links[1].link, OutputLink::NotLinked, "{links:?}");
     assert_eq!(
         links[0].link,
@@ -377,6 +461,34 @@ fn a_recovery_reopen_keeps_the_set_and_what_was_removed_by_hand() {
         }
     );
     assert_eq!(backend.connected_outputs(), [0]);
+}
+
+/// A reopen after the audio stopped (the driver reset itself) keeps the enabled set, the
+/// output whose link of ac2's was removed by hand unlinked, and the links made by hand.
+#[test]
+fn a_recovery_reopen_keeps_the_set_and_what_was_removed_by_hand() {
+    let (h, mut c, backend, before) = recovery_rig("enable-recovery");
+    backend.driver_reset(FS, BLOCK);
+    let after = wait_stream(&mut c, "the stream reopened", &|s| {
+        s.epoch != before.epoch && s.stopped.is_none() && s.open.is_some()
+    });
+    assert_held_and_carried(after, &backend);
+    drop(c);
+    h.shutdown();
+}
+
+/// A recovery reopen that opens but never delivers a block stops in turn; the attempt after
+/// it still leaves the output held: nothing read on the silent stream releases it.
+#[test]
+fn slow_a_recovery_reopen_that_never_delivers_keeps_the_held_output() {
+    let (h, mut c, backend, before) = recovery_rig("enable-recovery-silent");
+    backend.open_silent(1);
+    backend.driver_reset(FS, BLOCK);
+    // The reset's reopen is silent and stops in turn; the attempt after it delivers.
+    let after = wait_stream(&mut c, "the stream reopened after the silent one", &|s| {
+        s.epoch.0 >= before.epoch.0 + 2 && s.stopped.is_none() && s.open.is_some()
+    });
+    assert_held_and_carried(after, &backend);
     drop(c);
     h.shutdown();
 }
