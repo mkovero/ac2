@@ -88,9 +88,9 @@ fn the_same_device_keeps_its_set_and_says_a_new_s_mark_enables_nothing() {
 }
 
 /// The loopback's output marked S is not said to stay disabled: naming the loopback enables
-/// it, so the daemon enables it on Enter. Another output newly marked S still is.
+/// it, so the daemon enables it on Enter, and the page says so.
 #[test]
-fn the_loopback_output_is_not_said_to_stay_disabled() {
+fn the_loopback_output_disabled_here_is_said_to_be_enabled() {
     let mut t = T::new();
     dialog_over(&mut t, open_on(BackendKind::Fake, vec![1]));
     let reference = dialog(&t)
@@ -104,7 +104,11 @@ fn the_loopback_output_is_not_said_to_stay_disabled() {
     );
     assert!(dialog(&t).inputs[reference].reference);
     mark_s(&mut t, 0);
-    assert_eq!(dialog(&t).enable_note(), None, "output 1 is the loopback's");
+    assert_eq!(
+        dialog(&t).enable_note().as_deref(),
+        Some("The loopback's output 1 will be enabled: it carries the reference."),
+        "output 1 is the loopback's"
+    );
     let r = t.st.apply(Msg::Stream(StreamMsg::Submit), &t.keys);
     let cfg = opened(&r).expect("stream.open").0.clone();
     assert_eq!(cfg.loopback.map(|l| l.output), Some(0));
@@ -147,10 +151,13 @@ fn with_no_stream_open_the_stored_stream_decides() {
     let mut t = T::new();
     dialog_over(&mut t, stored(BackendKind::Fake));
     mark_s(&mut t, 0);
-    // Output 1 is the loopback's (an input is the reference): the daemon enables it on Enter,
-    // so the page says nothing of it.
+    // Output 1 is the loopback's (an input is the reference), disabled in the stored set:
+    // the daemon enables it on Enter, which the page says.
     assert!(dialog(&t).inputs.iter().any(|r| r.reference && r.in_stream));
-    assert_eq!(dialog(&t).enable_note(), None);
+    assert_eq!(
+        dialog(&t).enable_note().as_deref(),
+        Some("The loopback's output 1 will be enabled: it carries the reference.")
+    );
     assert_eq!(enter_enabled(&mut t), [1], "the stored stream's set");
 
     let mut t = T::new();

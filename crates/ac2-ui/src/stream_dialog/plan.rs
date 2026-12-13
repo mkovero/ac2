@@ -49,7 +49,8 @@ impl StreamDialog {
 
     /// Why an output marked S stays disabled in the stream Enter opens: the same device
     /// keeps its enabled outputs, so the mark alone enables nothing there. The loopback's
-    /// output is left out: naming the loopback enables it, so the daemon enables it on Enter.
+    /// output is the exception: naming the loopback enables it, so the daemon enables it on
+    /// Enter, and one this device has disabled is said to be enabled again.
     pub fn enable_note(&self) -> Option<String> {
         let kept = self.kept_outputs()?;
         let loopback = self.loopback_output();
@@ -60,7 +61,13 @@ impl StreamDialog {
             .map(|o| o.channel)
             .filter(|&k| Some(k) != loopback)
             .collect();
-        ac2_scene::audio::marked_but_disabled(&off)
+        let again = loopback
+            .filter(|l| !kept.contains(l))
+            .map(ac2_scene::audio::loopback_enabled);
+        match (ac2_scene::audio::marked_but_disabled(&off), again) {
+            (Some(a), Some(b)) => Some(format!("{a} {b}")),
+            (a, b) => a.or(b),
+        }
     }
 
     /// The output the loopback Enter names plays on: the first output marked S, once an input

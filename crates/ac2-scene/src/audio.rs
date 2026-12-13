@@ -329,6 +329,16 @@ pub fn marked_but_disabled(outputs: &[u16]) -> Option<String> {
     ))
 }
 
+/// The stream dialog's note on the loopback's output `output` (zero-based) when the operator
+/// disabled it on this device: naming the loopback enables its output, so the stream Enter
+/// opens enables it again.
+pub fn loopback_enabled(output: u16) -> String {
+    format!(
+        "The loopback's output {} will be enabled: it carries the reference.",
+        output + 1
+    )
+}
+
 /// The line for open stream `o`.
 pub fn stream_line(o: &OpenStream) -> StreamLine {
     let rate = rate_text(o.sample_rate_hz);
@@ -498,6 +508,14 @@ mod tests {
         assert!(
             marked_but_disabled(&[0, 2, 3])
                 .is_some_and(|t| t.starts_with("Outputs 1, 3 and 4 are marked S but stay disabled"))
+        );
+    }
+
+    #[test]
+    fn the_loopback_output_enabled_again_is_named() {
+        assert_eq!(
+            loopback_enabled(4),
+            "The loopback's output 5 will be enabled: it carries the reference."
         );
     }
 
