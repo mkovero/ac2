@@ -142,6 +142,8 @@ struct Panel {
     opened: AtomicU64,
     /// Driver resets so far; a stream running when one happens ends.
     resets: AtomicU64,
+    /// Streams still to open that never deliver a block.
+    silent_opens: AtomicU64,
 }
 
 fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -205,6 +207,12 @@ impl FakeBackend {
     /// and buffer size ([`Self::driver_reset`]), or nothing.
     pub fn script_panel(&self, change: Option<(u32, u32)>) {
         *locked(&self.panel.on_open) = change;
+    }
+
+    /// The next `n` streams opened in [`FakeDrive::Thread`] mode open but never deliver a
+    /// block, as a server that takes the client and never runs its callback.
+    pub fn open_silent(&self, n: u64) {
+        self.panel.silent_opens.store(n, Ordering::Release);
     }
 
     /// [`Backend::control_panel`] calls so far.
@@ -476,7 +484,15 @@ impl Backend for FakeBackend {
             FakeDrive::Thread(pace) => {
                 stream.set_delivery(Delivery::Device);
                 let outage = Arc::clone(&self.outage);
-                let c = self.current();
+                let mut c = self.current();
+                let silent = self.panel.silent_opens.fetch_update(
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                    |n| n.checked_sub(1),
+                );
+                if silent.is_ok() {
+                    c.stop_after_blocks = Some(0);
+                }
                 let panel = Arc::clone(&self.panel);
                 let guard = spawn_driver(driver, pace, &c, outage, panel).map_err(|e| {
                     AudioError::Backend {
