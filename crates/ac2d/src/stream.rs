@@ -9,9 +9,7 @@ use ac2_audio::{
 };
 use ac2_proto::ErrorCode;
 use ac2_proto::ProtoError;
-use ac2_proto::model::{
-    OpenStream, REMOTE_BASE, RemoteInput, Route as GenRoute, StreamConfig, remote_slot,
-};
+use ac2_proto::model::{OpenStream, REMOTE_BASE, Route as GenRoute, StreamConfig, remote_slot};
 use ac2_proto::units::{StreamEpoch, WallNs};
 
 use crate::control::ControlMsg;
@@ -56,17 +54,6 @@ pub(crate) fn local_inputs(cfg: &StreamConfig) -> Vec<u16> {
         .copied()
         .filter(|&c| remote_slot(c).is_none())
         .collect()
-}
-
-/// `cfg` taking `remote` as its remote inputs in place of its own: the local inputs stay,
-/// the remote channels become `remote`'s, in its order.
-pub(crate) fn with_remote_inputs(cfg: &StreamConfig, remote: &[RemoteInput]) -> StreamConfig {
-    let mut c = cfg.clone();
-    c.input_channels.retain(|&ch| remote_slot(ch).is_none());
-    c.input_channels
-        .extend(remote.iter().map(RemoteInput::stream_channel));
-    c.remote_inputs = remote.to_vec();
-    c
 }
 
 /// Checks a stream configuration without a device.

@@ -92,9 +92,13 @@ feed's marks, which a replay stamps back on its blocks (raw-capture.md, *Replay*
   the stream's incarnation ends and returns when B captures it again. A B session replaying a
   recording (`SampleClock::Synthetic`) is refused as a source (*ketunkolo is replaying a
   recording*).
-- **Session file** (format bump): remote inputs with slot, rig id, name and channel. A session
-  loaded while that rig is unreachable opens with the input *waiting for ketunkolo*;
-  measurements on it show *no audio from ketunkolo* and resume when it answers.
+- **Session file** (format bump): remote inputs with slot, rig id, name and channel. A load
+  never changes the open audio I/O (only opening or reopening it does): each remote input the
+  session names is looked up by rig and input in the open stream, and its measurements take
+  the slot it has there; one the stream lacks reads nothing, as a local input the stream does
+  not capture. With no stream open the slots stay as saved. An input whose rig is
+  unreachable waits (*waiting for ketunkolo*); measurements on it show *no audio from
+  ketunkolo* and resume when it answers.
 
 ## 2. The stream
 

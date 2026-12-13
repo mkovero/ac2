@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
-    CurveRef, Delay, ImportFormat, ImportRole, MeasKind, MeasScope, Measurement, Polarity,
-    RemoteInput, Salvage, SalvageRefusal, SessionFile, SessionOrigin, SessionRef, Stream,
-    StreamConfig, SweepFailure, TraceKind, TraceOwner,
+    CurveRef, Delay, ImportFormat, ImportRole, MeasKind, MeasScope, Measurement, Polarity, Salvage,
+    SalvageRefusal, SessionFile, SessionOrigin, SessionRef, Stream, SweepFailure, TraceKind,
+    TraceOwner,
 };
 use ac2_proto::units::{Db, MeasId, Rev, Seconds, StreamEpoch, TraceId, TransferId, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
@@ -465,43 +465,6 @@ impl Control {
         }))
     }
 
-    /// The stream configuration a load of `remote` reopens on: the open (or stopped)
-    /// stream's, its remote inputs replaced by the loaded ones, since the loaded
-    /// measurements name their channels. `None` when nothing changes: the same remote inputs,
-    /// a replay (it plays a recording, not inputs), or no stream to take them.
-    fn config_after_load(
-        &self,
-        remote: &[RemoteInput],
-    ) -> Result<Option<StreamConfig>, ProtoError> {
-        let now = match &self.stream {
-            Some(rt) if rt.open.replay.is_some() => {
-                if !remote.is_empty() {
-                    tracing::info!("session load: a replay takes no remote inputs");
-                }
-                return Ok(None);
-            }
-            Some(rt) => &rt.open.config,
-            None => match self.recovery_config() {
-                Some(c) => c,
-                None => {
-                    if !remote.is_empty() {
-                        tracing::warn!(
-                            "session load: no open stream to take its {} remote inputs",
-                            remote.len()
-                        );
-                    }
-                    return Ok(None);
-                }
-            },
-        };
-        if now.remote_inputs == remote {
-            return Ok(None);
-        }
-        let next = crate::stream::with_remote_inputs(now, remote);
-        crate::stream::validate(&next)?;
-        Ok(Some(next))
-    }
-
     /// Replaces every session measurement and every trace with `data`, disarmed (module
     /// docs); the rig meters go on ([`super::rig_meas`]). Returns the new stream epoch.
     pub(super) fn replace_session(
@@ -512,12 +475,12 @@ impl Control {
         // Everything is checked before anything changes: a refused load leaves the state
         // as it was.
         self.prepare_load(&mut data)?;
+        self.place_remote_inputs(&mut data)?;
         drop_unheld_references(&mut data);
         let mut grids = check_session(&data)?;
         let ids: Vec<MeasId> = data.measurements.iter().map(|m| m.id).collect();
         super::walks::check_walks(&data.walks, &data.plans, &ids)?;
         let mark = self.stream_mark();
-        let config = self.config_after_load(&data.remote_inputs)?;
         // A new epoch, newer than every epoch the loaded traces were captured in.
         // `check_session` bounds those, so only a rig whose own epoch ran out is refused.
         let newest = data
@@ -565,17 +528,15 @@ impl Control {
         }
         self.traces.clear();
 
-        if let Some(rt) = &mut self.stream {
-            if let Some(c) = config {
-                rt.open.config = c;
-            }
-            // The stream reopens without generator routes: nothing is armed after a load.
-            // A device that fails to reopen leaves the stream open with its audio stopped
-            // and being reopened (`reopen_at`); the saved state still loads.
+        if self.stream.is_some() {
+            // The stream reopens on the inputs it had (a load never changes the audio I/O),
+            // without generator routes: nothing is armed after a load. A device that fails
+            // to reopen leaves the stream open with its audio stopped and being reopened
+            // (`reopen_at`); the saved state still loads.
             match self.reopen_at(epoch) {
-                // A client's load reopened the stream with the session's remote inputs: the
-                // stream to resume moves with it. One that did not reopen never opened as
-                // loaded, and the stored stream stays.
+                // A client's load reopened the stream in a new epoch: the stream to resume
+                // follows it as after any client's reopen. One that did not reopen keeps the
+                // stored stream.
                 Ok(_) if client.is_some() => self.resume_follow(mark),
                 Ok(_) => {}
                 Err(e) => {
@@ -585,7 +546,7 @@ impl Control {
         } else if self.audio_recovery.is_some() {
             // The stream's audio is stopped: it stays open and keeps being reopened, now in
             // the loaded state's epoch.
-            self.rebase_recovery(epoch, config);
+            self.rebase_recovery(epoch);
         } else {
             self.commit(Change::Stream(Stream {
                 epoch,

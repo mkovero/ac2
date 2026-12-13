@@ -699,10 +699,10 @@ fn a_refused_replay_keeps_the_stored_stream() {
     h.shutdown();
 }
 
-/// A client's session load on the stream the resume reopened moves the stored stream:
-/// the resumed stream is the stored one.
+/// A client's session load saved with other remote inputs, on the stream the resume
+/// reopened, leaves that stream and the stored one as they were.
 #[test]
-fn a_session_load_on_a_resumed_stream_moves_the_stored_stream() {
+fn a_session_load_on_a_resumed_stream_keeps_the_stored_stream() {
     let dir = tempfile::tempdir().unwrap();
     let (h, _backend) = start("resume-load-resumed-1", dir.path());
     let (mut c, _sub) = connect(&h, &[]);
@@ -735,7 +735,7 @@ fn a_session_load_on_a_resumed_stream_moves_the_stored_stream() {
     });
     let st = c.state();
     let stored = st.rig.resume_stream.clone().unwrap();
-    assert_eq!(stored.remote_inputs.len(), 1, "{stored:?}");
+    assert_eq!(stored, local);
     assert_eq!(st.rig.resume_stream, Some(open_now(&mut c)));
     assert_eq!(on_disk(dir.path()), Some(stored));
     drop(c);
@@ -786,10 +786,10 @@ fn slow_a_device_preview_defers_the_resume() {
     h.shutdown();
 }
 
-/// A client's session load that gives the open stream other remote inputs moves the
-/// stored stream with it.
+/// A client's session load saved with other remote inputs leaves the open stream, and so
+/// the stored stream, as they were.
 #[test]
-fn a_session_load_moves_the_stored_stream() {
+fn a_session_load_keeps_the_stored_stream() {
     let dir = tempfile::tempdir().unwrap();
     let (h, _backend) = start("resume-load", dir.path());
     let (mut c, _sub) = connect(&h, &[]);
@@ -819,6 +819,14 @@ fn a_session_load_moves_the_stored_stream() {
     session(&mut c, true, "remote");
     session(&mut c, false, "local");
     let st = c.state();
+    assert_eq!(
+        st.rig.resume_stream.as_ref().unwrap().remote_inputs.len(),
+        1
+    );
+    assert_eq!(st.rig.resume_stream, Some(open_now(&mut c)));
+    c.ok(Command::StreamOpen { config: full() });
+    session(&mut c, false, "remote");
+    let st = c.state();
     assert!(
         st.rig
             .resume_stream
@@ -826,13 +834,6 @@ fn a_session_load_moves_the_stored_stream() {
             .unwrap()
             .remote_inputs
             .is_empty()
-    );
-    assert_eq!(st.rig.resume_stream, Some(open_now(&mut c)));
-    session(&mut c, false, "remote");
-    let st = c.state();
-    assert_eq!(
-        st.rig.resume_stream.as_ref().unwrap().remote_inputs.len(),
-        1
     );
     assert_eq!(st.rig.resume_stream, Some(open_now(&mut c)));
     assert_eq!(on_disk(dir.path()), st.rig.resume_stream);

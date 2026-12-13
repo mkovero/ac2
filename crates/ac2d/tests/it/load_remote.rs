@@ -1,0 +1,149 @@
+//! A session load and the open stream's inputs from other rigs: the load leaves the open
+//! audio I/O as it is, and a measurement on another rig's input finds that input by rig and
+//! input in the open stream, whatever its slot there; one the stream lacks reads nothing.
+//! The rigs are not paired: their inputs wait for them, and the slots are what is tested.
+#![allow(clippy::unwrap_used)]
+
+use crate::common;
+
+use ac2_proto::Command;
+use ac2_proto::model::{
+    MeasConfig, MeasKind, MeasScope, REMOTE_BASE, RemoteInput, SessionRef, SpectrumConfig,
+    StreamConfig,
+};
+use ac2_proto::units::RigId;
+use ac2d::Daemon;
+use common::*;
+
+const B: RigId = RigId(0xb);
+const C: RigId = RigId(0xc);
+
+fn remote(slot: u16, rig: RigId, channel: u16) -> RemoteInput {
+    RemoteInput {
+        slot,
+        rig,
+        rig_name: format!("rig-{:x}", rig.0),
+        channel,
+    }
+}
+
+/// This rig's input 1 and `remote`.
+fn with(remote: Vec<RemoteInput>) -> StreamConfig {
+    let mut input_channels = vec![0];
+    input_channels.extend(remote.iter().map(RemoteInput::stream_channel));
+    StreamConfig {
+        input_channels,
+        sample_rate_hz: Some(FS),
+        remote_inputs: remote,
+        ..stream(false)
+    }
+}
+
+fn spectrum(name: &str, input: u16) -> MeasConfig {
+    MeasConfig {
+        scope: MeasScope::Session,
+        name: name.into(),
+        kind: MeasKind::Spectrum {
+            config: SpectrumConfig::on_input(input),
+        },
+        stimulus: None,
+    }
+}
+
+fn save(c: &mut Client, name: &str) {
+    c.ok(Command::FileSave {
+        session: SessionRef::Name { name: name.into() },
+        overwrite: true,
+    });
+}
+
+fn load(c: &mut Client, name: &str) {
+    c.ok(Command::FileLoad {
+        session: SessionRef::Name { name: name.into() },
+        discard: true,
+    });
+}
+
+/// The open stream's configuration, if one is open.
+fn open(c: &mut Client) -> Option<StreamConfig> {
+    c.state().stream.open.map(|o| o.config)
+}
+
+/// The input of the spectrum measurement named `name`.
+fn input_of(c: &mut Client, name: &str) -> u16 {
+    let s = c.state();
+    let m = s
+        .measurements
+        .iter()
+        .find(|m| m.config.name == name)
+        .unwrap_or_else(|| panic!("no measurement {name}"));
+    match &m.config.kind {
+        MeasKind::Spectrum { config } => config.input,
+        k => panic!("{name} is {k:?}"),
+    }
+}
+
+/// Saved on rig B's inputs 5 and 6 (slots 0 and 1), loaded over a stream holding rig B's
+/// input 1, rig B's input 5 and rig C's input 1 (slots 0, 1, 2): the stream stays; the
+/// measurement on B in 5 reads slot 1, where B in 5 is now; the one on B in 6, which the
+/// stream lacks, names a slot no input of the stream holds, never B in 5's old slot 0.
+#[test]
+fn a_load_keeps_the_open_stream_and_finds_remote_inputs_by_rig_and_input() {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = config(manual_rig(), inproc(&unique("load-remote")));
+    cfg.session_dir = Some(dir.path().join("sessions"));
+    let h = Daemon::start(cfg).unwrap();
+    let (mut c, _) = connect(&h, &[]);
+
+    save(&mut c, "empty");
+    let saved = with(vec![remote(0, B, 4), remote(1, B, 5)]);
+    c.ok(Command::StreamOpen {
+        config: saved.clone(),
+    });
+    c.ok(Command::MeasCreate {
+        config: spectrum("b5", REMOTE_BASE),
+    });
+    c.ok(Command::MeasCreate {
+        config: spectrum("b6", REMOTE_BASE + 1),
+    });
+    c.ok(Command::MeasCreate {
+        config: spectrum("local", 0),
+    });
+    save(&mut c, "saved");
+
+    // An empty session over the stream leaves it open on its inputs.
+    load(&mut c, "empty");
+    assert_eq!(
+        open(&mut c).map(|o| o.remote_inputs),
+        Some(saved.remote_inputs)
+    );
+
+    let now = with(vec![remote(0, B, 0), remote(1, B, 4), remote(2, C, 0)]);
+    c.ok(Command::StreamOpen {
+        config: now.clone(),
+    });
+    load(&mut c, "saved");
+    let after = open(&mut c).expect("the stream stays open");
+    assert_eq!(after.remote_inputs, now.remote_inputs);
+    assert_eq!(after.input_channels, now.input_channels);
+    assert_eq!(input_of(&mut c, "b5"), REMOTE_BASE + 1);
+    assert_eq!(input_of(&mut c, "local"), 0);
+    let b6 = input_of(&mut c, "b6");
+    assert_eq!(b6, REMOTE_BASE + 3);
+    assert!(!after.input_channels.contains(&b6));
+
+    // Loaded again over the same stream: the same slots.
+    load(&mut c, "saved");
+    assert_eq!(input_of(&mut c, "b5"), REMOTE_BASE + 1);
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 3);
+
+    // With no stream open, nothing says which input a slot is: the measurements keep the
+    // slots they were saved with, and no stream opens.
+    c.ok(Command::StreamClose);
+    load(&mut c, "saved");
+    assert_eq!(open(&mut c), None);
+    assert_eq!(input_of(&mut c, "b5"), REMOTE_BASE);
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 1);
+    h.shutdown();
+}

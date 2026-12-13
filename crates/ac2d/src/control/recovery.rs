@@ -470,16 +470,12 @@ impl Control {
     }
 
     /// A session file loaded while the audio is stopped: the stopped stream shows the
-    /// load's `epoch`, comes back without generator routes like any loaded session, and on
-    /// `config` when the load changed it (its remote inputs).
-    pub(super) fn rebase_recovery(&mut self, epoch: StreamEpoch, config: Option<StreamConfig>) {
+    /// load's `epoch` and comes back without generator routes like any loaded session.
+    pub(super) fn rebase_recovery(&mut self, epoch: StreamEpoch) {
         let Some(r) = self.audio_recovery.as_mut() else {
             return;
         };
         r.epoch = epoch;
-        if let Some(c) = config {
-            r.open.config = c;
-        }
         if let Some(st) = self.store.state().stream.stopped.clone() {
             self.commit_stopped(st.recovery);
         }
