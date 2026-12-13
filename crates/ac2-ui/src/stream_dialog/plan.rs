@@ -48,16 +48,29 @@ impl StreamDialog {
     }
 
     /// Why an output marked S stays disabled in the stream Enter opens: the same device
-    /// keeps its enabled outputs, so the mark alone enables nothing there.
+    /// keeps its enabled outputs, so the mark alone enables nothing there. The loopback's
+    /// output is left out: naming the loopback enables it, so the daemon enables it on Enter.
     pub fn enable_note(&self) -> Option<String> {
         let kept = self.kept_outputs()?;
+        let loopback = self.loopback_output();
         let off: Vec<u16> = self
             .outputs
             .iter()
             .filter(|o| o.stimulus && o.channel < self.out_count && !kept.contains(&o.channel))
             .map(|o| o.channel)
+            .filter(|&k| Some(k) != loopback)
             .collect();
         ac2_scene::audio::marked_but_disabled(&off)
+    }
+
+    /// The output the loopback Enter names plays on: the first output marked S, once an input
+    /// in the stream is the reference.
+    fn loopback_output(&self) -> Option<u16> {
+        self.inputs.iter().find(|r| r.reference && r.in_stream)?;
+        self.outputs
+            .iter()
+            .find(|o| o.stimulus && o.channel < self.out_count)
+            .map(|o| o.channel)
     }
 
     /// Enter: what to open, or why not (in plain words).
