@@ -50,13 +50,11 @@ fn arm_fire_level_stop() {
             Request::StimArm {
                 settings,
                 meas: None,
-                force,
             },
         ] => {
             assert_eq!(settings.level, Dbfs(-20.0));
             assert_eq!(settings.signal, Signal::Pink);
             assert_eq!(settings.outputs, vec![0]);
-            assert!(!force);
         }
         other => panic!("{other:?}"),
     }

@@ -59,8 +59,7 @@ impl Section {
             | C::LevelDownCoarse
             | C::StimulusLevel
             | C::StimulusSignal
-            | C::StimulusOutputs
-            | C::StimulusTakeOver => Section::Stimulus,
+            | C::StimulusOutputs => Section::Stimulus,
             C::NextInTree
             | C::PrevInTree
             | C::NextTrace

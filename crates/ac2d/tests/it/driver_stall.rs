@@ -86,10 +86,7 @@ fn start(name: &str) -> (ac2d::Handle, Client, Client, LeaseToken, Arc<Knobs>) {
     a.ok(Command::StreamOpen {
         config: stream(false),
     });
-    let tok = a
-        .ok(Command::GenAcquire { force: false })
-        .lease()
-        .lease_token;
+    let tok = a.ok(Command::GenAcquire).lease().lease_token;
     knobs.slow.store(true, Ordering::SeqCst);
     (h, a, b, tok, knobs)
 }

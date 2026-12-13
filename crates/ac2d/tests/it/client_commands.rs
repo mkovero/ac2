@@ -103,7 +103,7 @@ async fn traces_and_sessions() {
     .unwrap();
     let meas = MeasId(1);
     c.call(Command::MeasStart { meas }).await.unwrap();
-    let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
+    let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
     lease
         .arm(GeneratorSettings {
             signal: Signal::Pink,

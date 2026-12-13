@@ -24,8 +24,8 @@ use super::{
 use crate::route::Peer;
 use crate::sweep;
 use crate::util::{internal, invalid, refused, wall_ns};
-use ac2_audio::Slot;
 use ac2_proto::model::DynamicsFailure;
+use ac2_proto::model::GenKey;
 use ac2_proto::model::TraceOwner;
 use ac2_proto::units::MeasId;
 use ac2_traces::meta;
@@ -39,7 +39,7 @@ impl Control {
         name: Option<String>,
     ) -> Result<ReplyBody, ProtoError> {
         self.check_lease(Instant::now());
-        self.lease_check(client, token)?;
+        let lease = self.lease_check(client, token)?;
         let m = self.meas(meas)?;
         let MeasKind::Sweep { config } = &m.config.kind else {
             return Err(invalid(format!(
@@ -205,58 +205,33 @@ impl Control {
         }
 
         // Then the train, under the lease gate like any stimulus.
-        let deadline = Instant::now() + self.s.lease_expiry;
-        if let Some(l) = &mut self.out.lease {
-            l.deadline = deadline;
-        }
-        let Some(rt) = self.stream.as_mut() else {
-            return Err(refused("no open stream to play into"));
-        };
-        let play = (|| {
-            rt.set_routes(&Plays::run_routes(&req.outputs))?;
-            let train =
-                SweepTrain::new(sweeps, timing.sweep_samples(), timing.post_roll_samples(fs));
-            let generation = rt
-                .gen_handle
-                .set_source(
-                    Slot::FIRST,
-                    Box::new(train),
-                    crate::stimulus::fixed_level(level.0, crest),
-                )
-                .map_err(|e| internal(e.to_string()))?;
-            super::generator::start_output(&mut rt.gen_handle, generation, deadline)
-                .map(|starts| (starts, generation))
-        })();
-        let generation = match play {
-            Ok((starts, generation)) => {
-                if starts {
-                    self.generator_edge(crate::jobs::finder::GeneratorEdge::Started);
-                }
-                generation
-            }
-            Err(e) => {
+        let key = GenKey::Meas { meas };
+        let train = SweepTrain::new(sweeps, timing.sweep_samples(), timing.post_roll_samples(fs));
+        if let Err(e) = self.play_run(
+            key,
+            lease,
+            &req.outputs,
+            Box::new(train),
+            crate::stimulus::fixed_level(level.0, crest),
+        ) {
+            if let Some(rt) = &self.stream {
                 rt.fanout.detach(fid);
-                drop(job);
-                self.stop_output();
-                return Err(e);
             }
-        };
-        // The train is no level-controlled generator: a later fire builds its own source.
-        self.out.level = None;
-        self.out.source = None;
-        self.out.tone_ctl = None;
-        self.out.generation = Some(generation);
-        #[cfg(feature = "fault-injection")]
-        self.overtake_fault();
+            drop(job);
+            return Err(e);
+        }
 
         let mut g = self.generator.clone();
-        g.firing = true;
-        g.plays = Some(Plays::Run {
-            level,
-            outputs: req.outputs.clone(),
-            carrier: None,
-        });
-        self.audit(&mut g, GenAction::Fire, Some(client));
+        if let Some(v) = g.voice_mut(key) {
+            v.firing = true;
+            v.fired_by = Some(lease);
+            v.plays = Plays::Run {
+                level,
+                outputs: req.outputs.clone(),
+                carrier: None,
+            };
+        }
+        self.audit(&mut g, GenAction::Fire, Some(client), Some(key));
         self.commit_gen(g);
 
         let run = SweepRun {
@@ -407,14 +382,7 @@ impl Control {
         // The train has played out: silence the source and disarm before the (longer)
         // analysis. Staying armed would leave a sweep source one Enter away from playing
         // again without the operator having armed it.
-        self.stop_output();
-        let mut g = self.generator.clone();
-        if g.firing || g.armed {
-            g.firing = false;
-            g.armed = false;
-            self.audit(&mut g, GenAction::Stop, None);
-            self.commit_gen(g);
-        }
+        self.end_run_voice();
         let rec = match result {
             Ok(r) => r,
             Err(msg) => {

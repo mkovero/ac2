@@ -64,10 +64,7 @@ async fn slow_leq_set_watch_and_export() {
     c.call(Command::MeasStart { meas: m.id }).await.unwrap();
 
     // The tone, and the calibration against it.
-    let lease = c
-        .acquire_lease(false, OnDrop::StopAndRelease)
-        .await
-        .unwrap();
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await.unwrap();
     lease
         .arm(GeneratorSettings {
             signal: Signal::Sine {

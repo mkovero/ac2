@@ -238,40 +238,12 @@ fn what_plays_is_the_daemons_for_a_stimulus_not_armed_here() {
         (b.signal.text.as_str(), b.level.text.as_str()),
         ("White", "−30.0 dBFS")
     );
-    assert_eq!(b.held.as_deref(), Some("held by c2"));
-    assert!(!b.level.editable && !b.signal.editable);
     let mut t = T::new();
     play(&mut t, false);
     let b = t.st.stim_bar();
     assert_eq!(
         (b.signal.text.as_str(), b.level.text.as_str()),
         ("Pink", "−20.0 dBFS")
-    );
-}
-
-/// The take-over acts only on another client's stimulus: on this app's own, playing or
-/// stopping, it arms nothing.
-#[test]
-fn the_take_over_needs_another_clients_stimulus() {
-    let take = |t: &mut T| {
-        t.st.apply(Msg::Command(CommandId::StimulusTakeOver), &t.keys)
-    };
-    let mut t = T::new();
-    play(&mut t, true);
-    mirror_mine(&mut t, true, true);
-    assert!(take(&mut t).is_empty());
-    t.key("Space");
-    assert!(take(&mut t).is_empty());
-    let mut t = T::new();
-    t.pink_at(-20.0);
-    t.remirror(|s| {
-        s.generator.set_owner(Some(ClientId("c2".into())));
-        s.generator.set_armed(true);
-    });
-    let r = take(&mut t);
-    assert!(
-        matches!(r.as_slice(), [Request::StimArm { force: true, .. }]),
-        "{r:?}"
     );
 }
 

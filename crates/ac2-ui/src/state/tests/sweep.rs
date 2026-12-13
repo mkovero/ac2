@@ -129,12 +129,7 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
     let settings = r
         .iter()
         .find_map(|x| match x {
-            Request::StimArm {
-                settings,
-                meas,
-                force,
-            } => {
-                assert!(!force);
+            Request::StimArm { settings, meas } => {
                 assert_eq!(*meas, Some(MeasId(5)), "the sweep's own generator");
                 Some(settings.clone())
             }
@@ -639,12 +634,8 @@ fn space_on_the_sweep_view_re_sweeps_with_the_same_parameters() {
             Request::StimArm {
                 settings,
                 meas: Some(_),
-                force,
             },
-        ] => {
-            assert!(!force);
-            settings.clone()
-        }
+        ] => settings.clone(),
         other => panic!("{other:?}"),
     };
     assert_eq!(settings.level, Dbfs(-50.0));

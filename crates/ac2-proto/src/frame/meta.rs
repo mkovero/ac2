@@ -10,8 +10,8 @@ use crate::model::{
     TimingState, TimingStatus, Unresolved, Weighting, Window,
 };
 use crate::units::{
-    ClientId, DaemonIncarnation, Db, Dbfs, Dbtp, Hz, Lufs, Rev, SampleIndex, Samples, Seconds,
-    StreamEpoch, WallNs,
+    DaemonIncarnation, Db, Dbfs, Dbtp, Hz, Lufs, Rev, SampleIndex, Samples, Seconds, StreamEpoch,
+    WallNs,
 };
 
 use super::{ArrayDesc, FrameKind, ProtectionFlags, SpecHarmonics};
@@ -653,13 +653,9 @@ pub struct TimingMeta {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GenSummary {
-    /// Owner.
-    pub owner: Option<ClientId>,
-    /// The owner is connected on the rig's own host ([`crate::model::Generator::owner_local`]).
-    pub owner_local: bool,
-    /// Armed.
+    /// Any generator armed.
     pub armed: bool,
-    /// Firing.
+    /// Any generator firing, or a detection's burst playing.
     pub firing: bool,
 }
 

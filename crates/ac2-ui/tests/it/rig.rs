@@ -313,8 +313,6 @@ impl Inner {
             last_ka: Some(now),
             connected: now,
             generator: Some(GenSummary {
-                owner: g.owner().cloned(),
-                owner_local: g.owner_local(),
                 armed: g.armed(),
                 firing: g.firing(),
             }),

@@ -23,7 +23,8 @@ impl AppState {
                 }
                 self.rig.stimulus.phase = StimPhase::Armed;
                 // The lease this arm took: the mirror's states of any other are not ours.
-                self.rig.due.lease.lease = gen_mirror::holder(&taken).map(|l| l.lease);
+                let lease = gen_mirror::own_lease(&taken, self.my_client_id()).map(|l| l.lease);
+                self.rig.due.lease.lease = lease;
                 self.send_change_made_meanwhile(out);
                 self.reply_taken(&taken);
                 // The bar shows what is armed; a dynamics run's name is said nowhere else.
@@ -102,7 +103,7 @@ impl AppState {
                 let releasing = std::mem::take(&mut self.rig.sweep.releasing);
                 let pending = std::mem::take(&mut self.rig.sweep.arm_after_stop);
                 match self.rig.sweep.plan.take() {
-                    Some(plan) if pending => self.arm_sweep(plan, false, out),
+                    Some(plan) if pending => self.arm_sweep(plan, out),
                     plan => {
                         self.rig.sweep.plan = plan;
                         self.end_sweep_mode();

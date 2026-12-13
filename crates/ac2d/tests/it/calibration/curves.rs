@@ -54,7 +54,7 @@ async fn two_curves_of_one_mic_switched_on_an_input() {
     let st = state_until(&c, |s| s.mics.first().is_some_and(|m| m.curves.len() == 2)).await;
     assert_eq!(st.inputs[0].curve(), label("0°"));
 
-    let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
+    let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
     fire(&lease, Signal::Pink).await;
     let grid_f = |k: i32| 1000.0 * 2f64.powf(f64::from(k) / 48.0);
     // Columns at 5, 8, 12.5 and 16 kHz (k_min = −336).

@@ -211,39 +211,6 @@ fn the_rig_remembers_its_level_and_signal() {
     assert_eq!(sent, [Dbfs(-10.0)]);
 }
 
-/// Another client's stimulus: the fields are its own and take no key; Take over is the
-/// way in.
-#[test]
-fn a_stimulus_held_elsewhere_takes_no_edit() {
-    let mut t = T::new();
-    t.remirror(|s| {
-        s.generator.set_owner(Some(ClientId("c2".into())));
-        s.generator.set_armed(true);
-    });
-    t.type_key("L", "l");
-    assert_eq!(t.st.overlay, Overlay::None);
-    assert_eq!(t.last_toast(), ac2_scene::stim_bar::Locked::Held.text());
-    // Neither the keys, the buttons nor the wheel step a level that is not this app's.
-    let before = t.st.rig.stimulus.level;
-    t.st.toasts.list.clear();
-    let mut r =
-        t.st.apply(Msg::Command(CommandId::LevelUp), &t.keys.clone());
-    assert_eq!(t.last_toast(), ac2_scene::stim_bar::Locked::Held.text());
-    r.extend(bar(&mut t, BarMsg::Level(1)));
-    r.extend(bar(&mut t, BarMsg::Wheel(BarField::Level, 2)));
-    t.st.rig.stimulus.generator = SignalKind::Sine;
-    r.extend(bar(&mut t, BarMsg::Wheel(BarField::Freq, 2)));
-    assert!(r.is_empty(), "{r:?}");
-    assert_eq!(t.st.rig.stimulus.level, before);
-    assert_eq!(
-        t.st.rig.stimulus.sine.freq,
-        ac2_scene::stimulus::DEFAULT_SINE.freq
-    );
-    let b = t.st.stim_bar();
-    assert_eq!(b.take_over, Some("Take over"));
-    assert!(!b.level.editable);
-}
-
 /// With a window open, the bar takes no click.
 #[test]
 fn a_window_open_leaves_the_bar_inert() {
@@ -526,7 +493,7 @@ fn another_clients_sweep_shows_its_own_sweep_or_none() {
     assert_eq!(b.signal.text, "Sweep");
     assert_eq!(b.level.text, "−30.0 dBFS");
     assert_eq!(b.outputs.text, "out 2");
-    assert!(!format!("{b:?}").contains("Sweep 1"), "{b:?}");
+    assert!(b.source.is_none(), "{b:?}");
     t.remirror(|s| {
         theirs(s);
         s.sweep = Some(SweepRun {
@@ -540,7 +507,7 @@ fn another_clients_sweep_shows_its_own_sweep_or_none() {
     });
     let b = t.st.stim_bar();
     assert_eq!(b.signal.text, "Sweep · Their run");
-    assert!(!format!("{b:?}").contains("Sweep 1"), "{b:?}");
+    assert!(b.source.is_none(), "{b:?}");
     assert!(format!("{b:?}").contains("× 3"), "{b:?}");
 }
 

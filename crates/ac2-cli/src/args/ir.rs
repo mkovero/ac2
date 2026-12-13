@@ -143,9 +143,6 @@ pub struct IrCaptureArgs {
     /// Name of the stored run (default: `Run <number>`).
     #[arg(long)]
     pub name: Option<String>,
-    /// Take the stimulus lease over from another client.
-    #[arg(long)]
-    pub force: bool,
 }
 
 /// `sweep …`.
@@ -164,9 +161,6 @@ pub struct SweepRunArgs {
     /// Name of the stored run (default: `Run <number>`).
     #[arg(long)]
     pub name: Option<String>,
-    /// Take the stimulus lease over from another client.
-    #[arg(long)]
-    pub force: bool,
 }
 
 /// Trace averaging method.

@@ -502,7 +502,7 @@ impl AppState {
             self.fire_sweep(out);
             return;
         }
-        self.space_sweep(false, keymap, out);
+        self.space_sweep(keymap, out);
         if self.rig.stimulus.phase == StimPhase::Arming
             && self.rig.sweep.plan.as_ref().map(|p| p.meas) == meas
         {

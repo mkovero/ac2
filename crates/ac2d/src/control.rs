@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 
 use ac2_audio::{Backend, MaxLevel};
 use ac2_core::generator::{
-    BandLimit as CoreBandLimit, Generator as CoreGenerator, GeneratorConfig, LevelControl,
-    Signal as CoreSignal, dbfs_to_rms,
+    BandLimit as CoreBandLimit, Generator as CoreGenerator, GeneratorConfig, Signal as CoreSignal,
+    dbfs_to_rms,
 };
 use ac2_core::sweep::{SweepAnalysis, SweepError, SweepSpec};
 use ac2_proto::event::{Change, Patch};
@@ -57,8 +57,10 @@ mod file_jobs;
 mod file_ops;
 mod files;
 mod gen_arm;
+mod gen_feed;
 mod gen_lease;
 mod gen_model;
+mod gen_slots;
 mod generator;
 mod ids;
 mod kept;
@@ -273,12 +275,6 @@ pub(crate) fn fresh_generator(
     gen_model::Gen::new(ceiling, ceiling_bound).wire(Rev(0))
 }
 
-struct Lease {
-    token: LeaseToken,
-    owner: Peer,
-    deadline: Instant,
-}
-
 /// What the current generator source was built from: a change rebuilds it, a level change
 /// alone ramps the running one.
 #[derive(Clone, Copy, PartialEq)]
@@ -399,21 +395,12 @@ pub(crate) struct Control {
     next_run: HashMap<MeasId, u32>,
 }
 
-/// The stimulus output: who may drive it, its source and level, and the ceiling. The lease
-/// gate is the handle's, on slot 0.
+/// The generators' output path as the control side holds it: the slots in use and their
+/// sources, the tone the spectra were told; the lease gates are the handle's, per slot.
 struct Output {
-    lease: Option<Lease>,
-    /// The generation of the source last handed to slot 0: a fire names it, and a dropped
-    /// fire of it means the slot never started.
-    generation: Option<ac2_audio::Generation>,
-    /// The playing source's level control and crest factor: a level raised on it must keep
-    /// its peak (level × crest) within the output limit, as a new source must.
-    level: Option<(LevelControl, f64)>,
-    source: Option<SourceKey>,
+    slots: gen_slots::SlotTable,
     /// The firing sine the spectrum jobs were last told.
     tone: Option<crate::jobs::SineTone>,
-    /// The playing sine's frequency control: the bin lock retunes it in place.
-    tone_ctl: Option<ac2_core::generator::ToneControl>,
     /// The spectra whose fit read the sine off its bin since it last fired.
     lock_off: HashSet<MeasId>,
 }
@@ -464,8 +451,9 @@ impl Control {
             {
                 self.autosave_write();
             }
-            self.check_lease(now);
             self.check_muted();
+            self.check_lease(now);
+            self.retry_releases();
             self.transfers.tick(now);
             self.check_dynamics_deadline(now);
             if now >= self.ka.due {
@@ -514,8 +502,8 @@ impl Control {
             if let Some(d) = self.s.server.network.due() {
                 wake = wake.min(d);
             }
-            if let Some(l) = &self.out.lease {
-                wake = wake.min(l.deadline);
+            if let Some(d) = self.next_lease_deadline() {
+                wake = wake.min(d);
             }
             if let Some(p) = &self.preview {
                 wake = wake.min(p.deadline);
@@ -555,12 +543,7 @@ impl Control {
                 Ok(ControlMsg::DeviceChanged { epoch }) => {
                     if self.stream.as_ref().is_some_and(|r| r.epoch == epoch) {
                         tracing::warn!("device or configuration change: reopening the audio I/O");
-                        let routes = self
-                            .stream
-                            .as_ref()
-                            .map(|r| r.routes.clone())
-                            .unwrap_or_default();
-                        if let Err(e) = self.reopen(&routes) {
+                        if let Err(e) = self.reopen() {
                             tracing::error!("reopen after device change failed: {}", e.msg);
                         }
                     }
@@ -724,7 +707,7 @@ impl Control {
         self.end_recording(ac2_proto::model::RecordingEnd::DaemonShutdown);
         // A preview still opening past the wait is dropped when its open returns.
         let _ = self.close_preview();
-        self.stop_output();
+        self.stop_everything(None);
         self.stop_all_jobs();
         self.audio_recovery = None;
         if let Some(rt) = self.stream.take() {

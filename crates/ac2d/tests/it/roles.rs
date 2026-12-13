@@ -239,10 +239,8 @@ fn a_viewer_takes_no_lease_and_stops_the_output() {
     });
     laptop.ok(Command::MeasStart { meas: MeasId(1) });
     let mut d = driver(&backend);
-    for force in [false, true] {
-        let e = phone.call(Command::GenAcquire { force }).unwrap_err();
-        assert!(is_view_only(&e), "{e:?}");
-    }
+    let e = phone.call(Command::GenAcquire).unwrap_err();
+    assert!(is_view_only(&e), "{e:?}");
     let token = laptop.acquire();
     laptop.arm_fire(token, tone());
     let e = phone
@@ -503,7 +501,7 @@ async fn the_client_learns_its_new_role_and_refuses_what_it_may_not_send() {
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    match c.call(Command::GenAcquire { force: false }).await {
+    match c.call(Command::GenAcquire).await {
         Err(ac2_client::ClientError::Daemon(e)) => assert!(is_view_only(&e), "{e:?}"),
         other => panic!("a viewer's acquire: {other:?}"),
     }
@@ -518,7 +516,7 @@ async fn the_client_learns_its_new_role_and_refuses_what_it_may_not_send() {
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    c.call(Command::GenAcquire { force: false }).await.unwrap();
+    c.call(Command::GenAcquire).await.unwrap();
     drop(c);
     rig.h.shutdown();
 }

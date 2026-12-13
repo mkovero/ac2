@@ -52,7 +52,6 @@ pub fn acts_on_naked(c: CommandId) -> bool {
         | C::StimulusSignal
         | C::StimulusOutputs
         | C::SineLock
-        | C::StimulusTakeOver
         | C::FocusPane1
         | C::FocusPane2
         | C::FocusPane3

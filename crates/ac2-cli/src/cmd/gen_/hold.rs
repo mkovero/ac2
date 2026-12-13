@@ -154,11 +154,10 @@ mod tests {
             hp: None,
             lp: None,
             slope: SlopeArg::Db24,
-            force: false,
             for_: None,
             until_stopped: false,
         };
-        Ok(settings(&GenCmd::Pink(opts))?.ok_or("no settings")?.0)
+        Ok(settings(&GenCmd::Pink(opts))?.ok_or("no settings")?)
     }
 
     fn events(buf: Vec<u8>) -> R<Vec<serde_json::Value>> {
@@ -182,7 +181,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn for_fires_at_once_and_stops_and_releases_when_the_time_is_up() -> R {
         let (_h, c) = daemon().await?;
-        let lease = c.acquire_lease(false, OnDrop::StopAndRelease).await?;
+        let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
         let mut buf = Vec::new();
         let mut out = Out::new(true, &mut buf);
         let wait = Duration::from_millis(300);
@@ -215,7 +214,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn until_stopped_ends_on_gen_stop_from_another_client() -> R {
         let (_h, c) = daemon().await?;
-        let lease = c.acquire_lease(false, OnDrop::StopAndRelease).await?;
+        let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
         let mut buf = Vec::new();
         let mut out = Out::new(true, &mut buf);
         let stop = async {
@@ -249,7 +248,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn until_stopped_ends_on_a_signal() -> R {
         let (_h, c) = daemon().await?;
-        let lease = c.acquire_lease(false, OnDrop::StopAndRelease).await?;
+        let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
         let mut buf = Vec::new();
         let mut out = Out::new(false, &mut buf);
         let (tx, rx) = oneshot::channel::<()>();

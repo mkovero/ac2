@@ -46,7 +46,7 @@ async fn slow_windows_go_over_and_recover_and_survive() {
 
     // Uncalibrated: dBFS values, limits not judged. The tone reaches input 1 at
     // −20 dBFS × 0.5 = −26 dBFS.
-    let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
+    let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
     set_level(&lease, -20.0).await;
     let f = leq_until(&c, "uncalibrated tone over 5 s", |f| {
         f.elapsed[0] >= 5.0 && (f.leq[0] + 26.02).abs() < 0.1
@@ -293,7 +293,7 @@ async fn slow_a_filling_window_goes_over_when_its_budget_is_spent() {
     .unwrap();
     c.call(Command::MeasStart { meas: M }).await.unwrap();
     c.subscribe(Subscription::Meas(M)).unwrap();
-    let lease = c.acquire_lease(false, OnDrop::Release).await.unwrap();
+    let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
     set_level(&lease, -20.0).await;
     leq_until(&c, "the tone", |f| (f.leq[0] + 26.02).abs() < 0.1).await;
     calibrate(&c).await;

@@ -1,14 +1,23 @@
-//! The daemon's generator state as this app reads it. The daemon holds one lease and
-//! plays one generator under it, so the first of each list is the one.
+//! The daemon's generator state as this app reads it. This app arms one generator at a
+//! time, so the first generator listed is the one its bar shows.
 
 use ac2_proto::model::{
     BandLimit, GenKey, GenKind, GenState, Generator, LeaseInfo, MeasKind, Signal, State,
 };
-use ac2_proto::units::Dbfs;
+use ac2_proto::units::{ClientId, Dbfs};
 
-/// The lease the generator is held under.
-pub(crate) fn holder(g: &Generator) -> Option<&LeaseInfo> {
-    g.leases.first()
+/// This client's lease: the newest under its name, since a reconnect's acquire ends the
+/// one before.
+pub(crate) fn own_lease<'a>(g: &'a Generator, me: Option<&ClientId>) -> Option<&'a LeaseInfo> {
+    g.leases
+        .iter()
+        .filter(|l| Some(&l.client) == me)
+        .max_by_key(|l| l.lease)
+}
+
+/// Lease `lease` is among the generator's.
+pub(crate) fn has_lease(g: &Generator, lease: Option<ac2_proto::units::Rev>) -> bool {
+    lease.is_some_and(|id| g.leases.iter().any(|l| l.lease == id))
 }
 
 /// The generator armed or firing.

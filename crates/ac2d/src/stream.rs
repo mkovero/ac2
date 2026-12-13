@@ -29,8 +29,6 @@ pub(crate) struct Runtime {
     /// The source tap and the joined feed as set up on this stream; `None` until they are.
     pub(crate) remote: Option<crate::remote::RemoteRun>,
     pub(crate) output_channels: u16,
-    /// Output channels the generator is routed to, with their trims.
-    pub(crate) routes: Vec<GenRoute>,
     pub(crate) gen_handle: GeneratorHandle,
     /// Connections of the stream's outputs to the device's physical outputs (JACK).
     patch: Option<Arc<dyn GraphPatch>>,
@@ -164,14 +162,13 @@ pub(crate) struct Limits {
 }
 
 impl Runtime {
-    /// Opens the stream with the generator routed to `routes`; silent until a source is set
-    /// and started. The stream carries every output of the stream, so a later routing
-    /// change ([`Self::set_routes`]) never reopens it.
+    /// Opens the stream with every generator slot unrouted and silent. The stream carries
+    /// every output of the stream, so a later routing change ([`Self::set_routes`]) never
+    /// reopens it.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn open(
         backend: &dyn Backend,
         cfg: &StreamConfig,
-        routes: &[GenRoute],
         limits: Limits,
         epoch: StreamEpoch,
         to_control: Sender<ControlMsg>,
@@ -179,14 +176,8 @@ impl Runtime {
         marks: Option<Arc<crate::remote::replay::ReplayMarks>>,
     ) -> Result<Self, ProtoError> {
         validate(cfg)?;
-        let (mut gen_handle, port) =
+        let (gen_handle, port) =
             generator(cfg.output_channels).map_err(|e| invalid(e.to_string()))?;
-        // Every slot starts unrouted; a stream without outputs has no slot to route.
-        if !routes.is_empty() {
-            gen_handle
-                .set_routes(Slot::FIRST, &audio_routes(routes)?)
-                .map_err(|e| invalid(e.to_string()))?;
-        }
         gen_handle.set_max_level(limits.now);
         let req = DuplexRequest {
             input_device: conv::device_selector(&cfg.input_device),
@@ -249,7 +240,6 @@ impl Runtime {
             sample_rate: n.sample_rate,
             input_map: local_inputs(cfg),
             output_channels: cfg.output_channels,
-            routes: routes.to_vec(),
             gen_handle,
             patch,
             history,
@@ -261,17 +251,16 @@ impl Runtime {
         Ok(rt)
     }
 
-    /// Routes the generator to `routes` on the running stream (it fades through silence if
-    /// audible); no port is connected: that happens only at open.
-    pub(crate) fn set_routes(&mut self, routes: &[GenRoute]) -> Result<(), ProtoError> {
-        if self.routes == routes {
+    /// Routes generator slot `slot` to `routes` on the running stream (it fades through
+    /// silence if audible); no port is connected: that happens only at open.
+    pub(crate) fn set_routes(&mut self, slot: Slot, routes: &[GenRoute]) -> Result<(), ProtoError> {
+        let routes = audio_routes(routes)?;
+        if self.gen_handle.routes(slot) == routes.as_slice() {
             return Ok(());
         }
         self.gen_handle
-            .set_routes(Slot::FIRST, &audio_routes(routes)?)
-            .map_err(|e| invalid(e.to_string()))?;
-        self.routes = routes.to_vec();
-        Ok(())
+            .set_routes(slot, &routes)
+            .map_err(|e| invalid(e.to_string()))
     }
 
     /// Outputs the operator chose to carry the stimulus when opening the stream, and its

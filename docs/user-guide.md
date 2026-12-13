@@ -1366,12 +1366,11 @@ Left to right, for the rig shown (its name first when the app holds several rigs
 | **− level +** | `−50.0 dBFS`, then `max −10.0 dBFS`; + is greyed at the max | − and + step 1 dB; a click on the level types it; the wheel steps it | **L** types it; **↓/↑** step 1 dB from anywhere |
 | **outputs** | `out 1, 2`, or the outputs' names | a click opens the list: a tick per output, the last one stays ticked | — |
 | running time | `0:42` while it sounds; during a run its step and time left | — | — |
-| `held by alice` and **Take over** | while another client holds the generator; its settings, which take no edit | *Take over* arms this view's stimulus in its place | — |
 
 At the right end, dim, what the keys do now (`Space arms`, `Space disarms`,
 `Space or Enter stops`, `Esc stops (and discards it)`), a chip per background rig whose
-stimulus is armed or playing (**▶ kettu −24 dBFS** playing, *kettu armed −24 dBFS* armed,
-with *· held by alice* when another client holds it), while armed **▶ Fire: Enter** (amber, as
+stimulus is armed or playing (**▶ kettu −24 dBFS** playing, *kettu armed −24 dBFS* armed),
+while armed **▶ Fire: Enter** (amber, as
 armed is; a click plays what is armed: the mouse's fire is here, far from the badge, so a
 double click on the badge never arms and plays, and a gap keeps it apart from Stop) and
 **■ Stop stimulus: Shift+Esc** (red; a click stops) while anything is armed or playing.
@@ -1402,7 +1401,7 @@ changes under it: the warning says so and the fallback waits until it stops. Cha
 playing, a field takes effect at once, and the daemon fades across a change of signal,
 band or outputs. The level steps (−/+, **↓/↑**, the wheel; the wheel raises at most 1 dB per tenth of a
 second however fast or long it is turned, and lowers as far as it is turned) only change the generator's
-own level: not with no rig connected, another client holding the stimulus, a run playing
+own level: not with no rig connected, a run playing
 or the sweep view showing its measurement's level; each says why. A max level lowered
 while armed or playing brings the level down at once; idle, the lowered level is what the
 rig remembers. Lowered under an armed sweep's level, Enter refuses the sweep (*… is above
@@ -5542,7 +5541,6 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | Key hints | `key_hints` |
 | Warning toasts | `warning_toasts` |
 | Stimulus outputs menu | `stimulus_outputs` |
-| Take over stimulus | `stimulus_take_over` |
 | Transfer stack | `transfer_stack` |
 | Theme | `cycle_theme` |
 | Clear compare | `clear_compare` |

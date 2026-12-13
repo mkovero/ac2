@@ -108,7 +108,7 @@ impl Rig {
         outputs: Vec<u16>,
     ) -> R<(Client, StimulusLease)> {
         let c = self.client().await?;
-        let lease = c.acquire_lease(false, OnDrop::StopAndRelease).await?;
+        let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
         set_tone(&lease, signal, level, outputs).await?;
         Ok((c, lease))
     }

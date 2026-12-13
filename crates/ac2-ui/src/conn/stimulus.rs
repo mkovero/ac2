@@ -6,7 +6,6 @@ pub(super) enum StimOp {
     Arm {
         settings: GeneratorSettings,
         meas: Option<MeasId>,
-        force: bool,
     },
     Settings(GeneratorSettings),
     Fire,
@@ -37,7 +36,7 @@ pub(super) async fn stimulus_task(
             op = ops.recv() => {
                 let Some(op) = op else { break };
                 let ev = match op {
-                    StimOp::Arm { settings, meas, force } => arm(&client, &mut lease, settings, meas, force).await,
+                    StimOp::Arm { settings, meas } => arm(&client, &mut lease, settings, meas).await,
                     StimOp::Settings(settings) => answer(StimCall::Set, StimEvent::Set, match &lease {
                         Some(l) => l.settings(settings).await,
                         None => Err(no_lease()),
@@ -168,26 +167,50 @@ pub(super) async fn arm(
     lease: &mut Option<StimulusLease>,
     settings: GeneratorSettings,
     meas: Option<MeasId>,
-    force: bool,
 ) -> StimEvent {
     if lease.is_none() {
-        match client.acquire_lease(force, OnDrop::StopAndRelease).await {
+        match client.acquire_lease(OnDrop::StopAndRelease).await {
             Ok(l) => *lease = Some(l),
             Err(e) => return failed(StimCall::Arm, &e),
         }
     }
     let r = match lease.as_ref() {
-        Some(l) => match meas {
-            Some(m) => l.arm_meas(m).await,
-            None => l.arm(settings).await,
-        },
+        Some(l) => arm_alone(client, l, settings, meas).await,
         None => Err(no_lease()),
     };
     answer(StimCall::Arm, StimEvent::Armed, r)
 }
 
-/// Runs a loopback detection under the lease: the held one, else one taken for it (never by
-/// force) and released after.
+/// The arm of measurement `meas`'s generator, else of this lease's own playing `settings`.
+/// The app arms one generator at a time: its previous one, under another key, is stopped
+/// first, so the bar's one generator is the only one this app leaves armed.
+async fn arm_alone(
+    client: &Client,
+    l: &StimulusLease,
+    settings: GeneratorSettings,
+    meas: Option<MeasId>,
+) -> Result<ac2_proto::model::Generator, ClientError> {
+    let key = meas.map_or_else(
+        || l.own_key(),
+        |meas| ac2_proto::model::GenKey::Meas { meas },
+    );
+    if let Some(previous) = l.armed().filter(|k| *k != key) {
+        client
+            .call(Command::GenStop {
+                which: ac2_proto::model::GenWhich::Gens {
+                    gens: vec![previous],
+                },
+            })
+            .await?;
+    }
+    match meas {
+        Some(m) => l.arm_meas(m).await,
+        None => l.arm(settings).await,
+    }
+}
+
+/// Runs a loopback detection under the lease: the held one, else one taken for it and
+/// released after.
 pub(super) async fn detect(
     client: &Client,
     lease: &mut Option<StimulusLease>,
@@ -196,7 +219,7 @@ pub(super) async fn detect(
     let taken = if lease.is_none() {
         Some(
             client
-                .acquire_lease(false, OnDrop::StopAndRelease)
+                .acquire_lease(OnDrop::StopAndRelease)
                 .await
                 .map_err(|e| e.to_string())?,
         )
