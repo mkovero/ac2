@@ -343,9 +343,13 @@ cut, so the next arm plays alone when the device runs again. A route-set change 
 firing generator fades its whole slot out and back in. A session load waits, bounded the
 same way, for the generators it stops to fade out before it replaces the session; a
 stream close fades every generator before it closes. A generator's level is admitted at its arm, every edit and every fire: at
-most the max level, and its peak (level × the signal's crest) within the output limit. For
-now a sweep or dynamics run plays alone: its arm and its run are `refused` unless every other
-generator is stopped, and while a run plays no generator arms or fires. An arm is `refused`
+most the max level, and its peak (level × the signal's crest) within the output limit. A
+sweep or dynamics run plays beside the other generators, each on its own outputs: a run's
+arm claims exactly the outputs its run lists, and stopping, arming, editing or firing any
+other generator leaves the run playing. One run plays at a time: `sweep.run` /
+`dynamics.run` is `refused`, naming the run, while another sweep or dynamics run is under
+way; a second run may be armed meanwhile. A run's generator is armed again only once its
+run has ended (`refused` while it plays). An arm is `refused`
 without an open stream; a spec with no routes, or a `trim`
 above 0 dB or not finite, is `invalid`. A run is checked at the arm as at its run: its level
 under the maximum, its outputs those of the stream, and, when its reference input is the
@@ -2160,9 +2164,12 @@ run plays the measurement as it is when it starts: an edit while its generator i
 what plays.
 
 - Refused (`refused`) above the ceiling, or while the measurement's generator is not armed
-  by the caller (`not_armed`: arm it with `gen.arm{what: meas}` first, as any generator is
-  armed before it plays), while anything fires, while a loopback detection or another sweep
-  runs, or without an open stream; with detail `loopback_not_claimed` when the reference is
+  (`not_armed`: arm it with `gen.arm{what: meas}` first, as any generator is armed before it
+  plays), while a loopback detection plays or another sweep or dynamics run is under way
+  (one run at a time; the message names it), or without an open stream; with
+  `output_owned` when the measurement's outputs changed since the arm and one of the new
+  ones is another generator's (the run is refused, the arm and its claims kept; an accepted
+  change moves the claims, the outputs left free once faded out); with detail `loopback_not_claimed` when the reference is
   the loopback's input and the loopback's output is not among `outputs`. `invalid`: not a
   sweep measurement, inputs not captured, outputs not in the stream, sweep parameters the
   generator refuses at the stream's rate.
@@ -2178,8 +2185,11 @@ what plays.
   active mic curve (`mic`, `mic_curve`), as every measurement on that input does. One input's
   refused analysis fails the whole run (`msg` names the input). While it plays
   its generator is `firing`, of kind `run` at the sweep's level; once the recording is in it is
-  disarmed (`last_action` `stop` by the daemon; the lease stays with its holder), so the next
-  sweep or stimulus needs an explicit arm.
+  disarmed (`last_action` `stop` by the daemon; the lease stays with its holder), its outputs
+  free once faded out, so the next sweep or stimulus needs an explicit arm. Other generators
+  play, arm, fire and change beside it on their own outputs; a stop of its generator, the end
+  of the lease that ran it (after which its generator is armed again with its claims) and a
+  closed stream abort it.
 - Progress and outcome are the `sweep` entity (§4.1), `SweepRun`: `id`, `meas`, `owner`,
   `name`,
   `reference_input`, `measurement_inputs`, `outputs`, `level`, `sweep`, `sweep_duration`
@@ -2237,15 +2247,17 @@ an A/B pair plays an identical programme. The generator's level is the highest b
 (crest factor √2), checked against the ceiling at every run. `name` nil names the trace
 `Run <number>`.
 
-- Refused (`refused`) above the ceiling, while the measurement's generator is not armed by
-  the caller (`not_armed`), while anything fires, while a loopback detection, a sweep or
-  another dynamics run plays, or without an open stream; `loopback_not_claimed` as for a
-  sweep. `invalid`: not a dynamics measurement, inputs not captured,
+- Refused (`refused`) above the ceiling, while the measurement's generator is not armed
+  (`not_armed`), while a loopback detection plays or another sweep or dynamics run is under
+  way (one run at a time), or without an open stream; `loopback_not_claimed` and
+  `output_owned` as for a sweep. `invalid`: not a dynamics measurement, inputs not captured,
   outputs not in the stream, a carrier the stream's rate cannot play (period below 12
   samples), `rests_from` not a dynamics trace or with another step count.
 - While it plays its generator is `firing`, `run` at the highest level (the measurement
-  names the carrier), and `gen.arm`, `gen.fire` and `gen.settings` are `refused`; stop, release, lease expiry
-  and a closed stream abort it with the ordinary fade-out. When the last rest is in, the
+  names the carrier); other generators arm, fire and change beside it on their own outputs.
+  A stop of its generator (or of all), the end of the lease that ran it (expiry, release, a
+  gate trip) and a closed stream abort it with the ordinary fade-out; after a lease's end
+  its generator is armed again with its claims. When the last rest is in, the
   generator is disarmed (as after a sweep) and one trace of `kind: dynamics` is stored, owned
   by the measurement (source `dynamics` {`meas`, `meas_name`, `run`, `number` — the
   measurement's run counter, as for a sweep run —, `epoch`}), `cal`
