@@ -1319,8 +1319,12 @@ accident:
 - the **level** starts at −50 dBFS (or the rig's max level, if that is lower) and nothing
   asks for it before the first arm: the bar always shows what Space would play, at what
   level and where;
-- one client holds the stimulus at a time (a refreshed lease); if it disappears the daemon
-  fades the output out within 1.5 s;
+- each measurement has a generator of its own, and several play at once on outputs of
+  their own (an output has one generator, never a sum: one playing on an output refuses
+  another there, naming whose it is). **Arming** reserves the outputs and outlives the client
+  that armed it; a **fired** generator plays only while the client that fired it is alive
+  (a refreshed lease): if that client disappears the daemon fades it back to armed within
+  1.5 s. The one exception is a generator fired detached (`ac2 gen fire M --detach`);
 - the rig's [system max level](#system-max-level) caps it, never above `ac2d --max-level`
   (default −10 dBFS RMS);
 - closing a rig or quitting the app stops and releases what each rig holds, all at once;
@@ -1358,6 +1362,40 @@ sweep or dynamics measurement plays its own and keeps none.
 …` store one (level and outputs are required: there is no default level; a sine,
 `--stim sine --stim-freq 1khz`, is stored with its bin lock on unless `--stim-as-typed`);
 `ac2 meas set … --no-stim` clears it.
+
+### Generators by measurement from the command line
+
+`ac2 gen` plays a measurement's generator by its name, beside whatever else plays:
+
+- `ac2 gen arm M` arms it (its stored stimulus, or a sweep or dynamics measurement's run),
+  says the signal, level and outputs, and returns: the generator stays armed with its
+  outputs reserved until stopped. If the outputs still fade out of a generator that just
+  left them, it says it waits for the fade.
+- `ac2 gen fire M` fires it (arming it first) and holds the foreground: Enter holds it
+  (armed, silent) and fires it again; Esc, q or Ctrl-C stop it. With `--for 10s` or
+  `--until-stopped` no keys are read: it ends on the time, a signal (Ctrl-C, SIGTERM),
+  `ac2 gen stop` from anywhere or a lost lease. Only its own generator stops; every other
+  plays on. A fired generator needs its client alive: if the `ac2` process is killed or its
+  connection is lost, the daemon fades the generator back to armed.
+- `ac2 gen fire M --detach` returns at once and leaves the generator playing with no client
+  attached: with `--for` the daemon stops it at that time, without it plays **until
+  stopped** (`ac2 gen stop M`, the app's chip, a stream closing or reopening, a session
+  load). It still plays under the max level, its outputs and the output limit; a restart of
+  the daemon never resumes it.
+- `ac2 gen run M` arms it and fires it from the keyboard: Enter fires and holds in turn;
+  Esc, q or Ctrl-C stop that generator only and leave the others as they are.
+- `ac2 gen stop` stops every generator (and a loopback detection's burst);
+  `ac2 gen stop A B` stops only those measurements' generators and says which; a
+  measurement with nothing armed is said as such.
+- `ac2 gen list` shows each armed or firing generator: whose (the measurement, or the
+  ad-hoc generator of `ac2 gen pink | sine | …`), what it plays (a sine as played, with its
+  bin-lock word; `sweep run`, `dynamics run`), level, outputs and armed or firing (detached,
+  with the time left); `--json` gives the generator state's `generators` and `leases` as they
+  are.
+
+A sweep or dynamics measurement's generator plays only its run: `gen fire` and `gen run`
+refuse it and name `ac2 sweep run M` or `ac2 dynamics run M`. The tone and the edges of a
+transfer measurement follow the generator that owns the loopback's output.
 
 ### The stimulus bar
 
@@ -5722,7 +5760,8 @@ documents each command.
 | `ac2 session new / save / save-as / load / recover / salvage / export / import / list / rename / delete / status` | the working state and saved sessions ([Sessions](#sessions)) |
 | `ac2 meas new / list / set / start / stop / rm`, `ac2 meas layout clear` | transfer (`tf`), `spectrum`, `rta`, `spl` and `sweep` measurements (math traces are listed too); `rm` of one that owns traces needs `--keep-traces` (moved to Imported) or `--delete-traces`; `layout clear` removes a measurement's own panes. An input (`--ref`, `--meas`, `--in`) is this rig's number, 1-based, or a remote input of the open stream as `RIG:IN` (`ketunkolo:11`, also `ketunkolo in 11`), the paired rig's name and its input as given to `stream open --remote-in`; the text output names remote inputs the same way |
 | `ac2 math new / set` | math traces: `"A / B"`, `--op div\|mul\|add\|sub --a A --b B`, `--op avg --of A,B,C` |
-| `ac2 gen pink / white / periodic-pink / sine`, `ac2 gen stop` | the generator in the foreground (Enter fires, Esc stops); `--for 10s` fires at once and stops after that long, `--until-stopped` fires at once and holds until Ctrl-C, SIGTERM, `ac2 gen stop` or a lost lease — for scripts: neither reads keys (end of input does not stop it), exit 0 on time up, a signal or `gen stop`; `stop` from any client; `sine` is played on the nearest FFT bin of the running spectra (the bin lock) and the firing line says at what frequency and whether on a bin (`1000.49 Hz · on bin`, `1000 Hz · no spectrum running, played as typed`); `--as-typed` plays the frequency typed |
+| `ac2 gen arm / fire / run / stop / list M` | a measurement's generator by name ([Generators by measurement from the command line](#generators-by-measurement-from-the-command-line)): `arm` returns with it armed; `fire` holds the foreground (keys, or `--for` / `--until-stopped`), a killed `ac2` lets the daemon fade it back to armed; `fire --detach` returns at once and the generator plays with no client until `gen stop M` or the `--for` time; `stop` with no names stops everything; `list` (`--json`) shows each generator |
+| `ac2 gen pink / white / periodic-pink / sine`, `ac2 gen stop` | the generator in the foreground (Enter fires, Esc stops); `--for 10s` fires at once and stops after that long, `--until-stopped` fires at once and holds until Ctrl-C, SIGTERM, `ac2 gen stop` or a lost lease — for scripts: neither reads keys (end of input does not stop it), exit 0 on time up, a signal or `gen stop`; `stop` from any client; the quit stops its own generator only; `sine` is played on the nearest FFT bin of the running spectra (the bin lock) and the firing line says at what frequency and whether on a bin (`1000.49 Hz · on bin`, `1000 Hz · no spectrum running, played as typed`); `--as-typed` plays the frequency typed |
 | `ac2 gen ceiling [LEVEL] [--yes]` | the system max level: shown with its bound and who changed it; a lower level applies at once, a higher one needs `--yes` and nothing armed |
 | `ac2 meas harmonics <meas> [--wait TIME] [--watch [--for TIME]]` | a running spectrum's reading of the generator's sine, the rows of the app's harmonics plate ([Harmonics of a sine](#harmonics-of-a-sine)): the fundamental, each harmonic re it, THD and THD+N in their band, and the fit. The next settled reading within `--wait` (default 10 s; still settling then is an error: a long average needs a longer wait), or with `--watch` each new frame (`--for` quits after that long); without a reading it says why and exits 0. `--json`: the frame's reading as sent (Hz, dB re the fundamental, the fundamental in the spectrum's unit), THD and THD+N also in percent, and the rows as text |
 | `ac2 meas noise <meas> [--wait TIME] [--watch [--for TIME]]` | a running spectrum's level over the audio band, unweighted and A-weighted, the rows of the app's plate while no sine is read ([Level over the band](#level-over-the-band)), under a head naming the spectrum, its input, averaging and window. The next reading once the average has filled within `--wait` (default 10 s; still settling then is an error: a long average needs a longer wait), or with `--watch` each new frame (`--for` quits after that long); while the generator fires a sine it says so and exits 0. `--json`: `band` (`lo_hz`, `hi_hz`), `level` and `a_weighted` in the spectrum's `scale` (null while settling), and the rows as `text` |
