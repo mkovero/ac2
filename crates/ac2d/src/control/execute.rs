@@ -79,10 +79,14 @@ impl Control {
             }
             Command::StreamStatus => Ok(ReplyBody::Stream(self.store.state().stream.clone())),
 
-            Command::GenAcquire => self.gen_acquire(peer),
+            Command::GenAcquire { instance } => self.gen_acquire(peer, instance),
             // It may wait for a fade: answered on the request path (`Self::arm_or_wait`).
             Command::GenArm(_) => Err(internal("gen.arm is answered on the request path")),
-            Command::GenFire { lease_token, r#gen } => self.gen_fire(peer, lease_token, r#gen),
+            Command::GenFire {
+                lease_token,
+                r#gen,
+                detach,
+            } => self.gen_fire(peer, lease_token, r#gen, detach),
             Command::GenSettings(GenSettingsArgs {
                 lease_token,
                 r#gen,

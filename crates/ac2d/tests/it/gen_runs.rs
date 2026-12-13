@@ -161,7 +161,9 @@ impl Rig {
 }
 
 fn acquire(c: &mut Client) -> Held {
-    let l = c.lease(Command::GenAcquire);
+    let l = c.lease(Command::GenAcquire {
+        instance: ac2_proto::units::ClientInstance(1),
+    });
     Held {
         token: l.lease_token,
         id: l.lease,
@@ -193,6 +195,7 @@ fn fire(c: &mut Client, l: Held, key: GenKey) -> Result<ReplyBody, ProtoError> {
     c.call(Command::GenFire {
         lease_token: l.token,
         r#gen: key,
+        detach: None,
     })
 }
 

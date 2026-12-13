@@ -27,7 +27,10 @@ fn client_id(c: &mut Client) -> ClientId {
 }
 
 fn acquire(c: &mut Client) -> Result<LeaseToken, ac2_proto::ProtoError> {
-    c.call(Command::GenAcquire).map(|r| r.lease().lease_token)
+    c.call(Command::GenAcquire {
+        instance: ac2_proto::units::ClientInstance(1),
+    })
+    .map(|r| r.lease().lease_token)
 }
 
 /// Pink noise high-passed at 50 Hz. Full-band pink reaches down to 5 Hz, where a 200–300 ms
@@ -281,6 +284,58 @@ fn generator(c: &mut Client, id: u64) -> ac2_proto::model::Generator {
         .generator
 }
 
+/// Two processes of one paired machine (one key, two instances) each hold a lease: the
+/// second one's acquire leaves the first one's lease and what it fired as they are.
+#[test]
+fn same_key_another_instance_keeps_the_first_lease() {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let (backend, h, curve) = curve_rig(dir.path());
+    let mut a = Client::connect_with(h.context(), net_endpoints(&h).0.as_str(), Some(&curve));
+    let mut m = Meter {
+        sub: Sub::connect_with(
+            h.context(),
+            net_endpoints(&h).1.as_str(),
+            &[b"d/1/levels"],
+            Some(&curve),
+            None,
+        ),
+        seen_end: 0,
+    };
+    a.ok(Command::StreamOpen {
+        config: stream(false),
+    });
+    a.ok(Command::MeasCreate {
+        config: spl("loopback meter", 0),
+    });
+    a.ok(Command::MeasStart { meas: MeasId(1) });
+    let tok_a = acquire(&mut a).unwrap();
+    a.arm_fire(tok_a, pink(-20.0));
+    let mut b = Client::connect_with(h.context(), net_endpoints(&h).0.as_str(), Some(&curve));
+    let tok_b = call_as(
+        &mut b,
+        1000,
+        Command::GenAcquire {
+            instance: ac2_proto::units::ClientInstance(2),
+        },
+    )
+    .unwrap()
+    .lease()
+    .lease_token;
+    assert_ne!(tok_b, tok_a);
+    let g = generator(&mut b, 1001);
+    assert_eq!(g.leases.len(), 2, "{:?}", g.leases);
+    assert!(g.firing(), "the first instance's generator plays on");
+    // Both refresh: each token is its own instance's.
+    call_as(&mut a, 2000, Command::GenRefresh { lease_token: tok_a }).unwrap();
+    call_as(&mut b, 1002, Command::GenRefresh { lease_token: tok_b }).unwrap();
+    let mut d = driver(&backend);
+    let _fade_in = m.level(&mut d, 0.35);
+    let (_, rms) = m.level(&mut d, 0.3);
+    assert!((rms + 20.0).abs() < 1.5, "A still fires: {rms}");
+    h.shutdown();
+}
+
 /// A lease belongs to the client instance holding its token, not to the key: a new
 /// connection with the same key (a reconnect, or a second process) that acquires gets a
 /// lease that comes up disarmed, with the old output faded out. It never inherits firing
@@ -318,10 +373,16 @@ fn same_key_new_connection_acquires_disarmed() {
     // A's socket drops within the lease; B, same key, acquires without force.
     drop(a);
     let mut b = Client::connect_with(h.context(), net_endpoints(&h).0.as_str(), Some(&curve));
-    let tok_b = call_as(&mut b, 1000, Command::GenAcquire)
-        .unwrap()
-        .lease()
-        .lease_token;
+    let tok_b = call_as(
+        &mut b,
+        1000,
+        Command::GenAcquire {
+            instance: ac2_proto::units::ClientInstance(1),
+        },
+    )
+    .unwrap()
+    .lease()
+    .lease_token;
     assert_ne!(tok_b, tok_a);
     let g = generator(&mut b, 1001);
     assert!(

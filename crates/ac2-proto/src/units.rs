@@ -180,6 +180,12 @@ id_type!(
     /// Random per daemon process start.
     DaemonIncarnation(u64)
 );
+id_type!(
+    /// Random per client process (per [`gen.acquire`](crate::Command::GenAcquire) caller
+    /// instance): two processes connecting with one key hold two leases, and only the
+    /// instance that held a lease replaces it by acquiring again.
+    ClientInstance(u64)
+);
 /// A daemon's identity: random (never 0), made once and kept across restarts, renames,
 /// address changes and a move between local and network mode, so that an app holding
 /// several rigs tells them apart by this and not by where they are reached. It cannot be

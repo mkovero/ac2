@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use ac2_proto::model::{ArmWhat, GenKey, GenWhich, Generator, Lease, StimSpec};
+use ac2_proto::model::{ArmWhat, Detach, GenKey, GenWhich, Generator, Lease, StimSpec};
 use ac2_proto::units::{LeaseToken, MeasId, Rev};
 use ac2_proto::{Command, ErrorCode, ReplyBody};
 use tokio::sync::watch;
@@ -62,8 +62,9 @@ pub struct StimulusLease {
     lost: watch::Receiver<Option<LeaseLost>>,
     ended: Arc<AtomicBool>,
     refresher: JoinHandle<()>,
-    /// The generator this lease last armed: a measurement's is keyed by the measurement,
-    /// not the lease, so the stop at the end must name it to stop it.
+    /// The generator this lease last armed or fired under its gate: a measurement's is
+    /// keyed by the measurement, not the lease, so the stop at the end must name it to stop
+    /// it.
     armed: Mutex<Option<GenKey>>,
 }
 
@@ -71,7 +72,11 @@ impl Client {
     /// `gen.acquire`, then refresh in the background until the lease is ended or dropped.
     pub async fn acquire_lease(&self, on_drop: OnDrop) -> Result<StimulusLease, ClientError> {
         let op = "gen.acquire";
-        let r = self.call(Command::GenAcquire).await?;
+        let r = self
+            .call(Command::GenAcquire {
+                instance: self.instance(),
+            })
+            .await?;
         let lease: Lease = expect_body!(op, r, ReplyBody::Lease(l) => l)?;
         let (lost_tx, lost_rx) = watch::channel(None);
         let ended = Arc::new(AtomicBool::new(false));
@@ -213,11 +218,33 @@ impl StimulusLease {
         self.fire_gen(self.own_key()).await
     }
 
-    /// `gen.fire` of the generator `key` (also refreshes the lease).
+    /// `gen.fire` of the generator `key` (also refreshes the lease): under this lease's
+    /// gate, so the stop at the lease's end names it as one this lease armed.
     pub async fn fire_gen(&self, key: GenKey) -> Result<Generator, ClientError> {
+        let g = self.fire_with(key, None).await?;
+        *self.armed.lock().unwrap_or_else(PoisonError::into_inner) = Some(key);
+        Ok(g)
+    }
+
+    /// `gen.fire` of measurement generator `key` detached from this lease: it plays on
+    /// after the lease ends, until a `gen.stop` or the time `detach` names.
+    pub async fn fire_detached(
+        &self,
+        key: GenKey,
+        detach: Detach,
+    ) -> Result<Generator, ClientError> {
+        self.fire_with(key, Some(detach)).await
+    }
+
+    async fn fire_with(
+        &self,
+        key: GenKey,
+        detach: Option<Detach>,
+    ) -> Result<Generator, ClientError> {
         let cmd = Command::GenFire {
             lease_token: self.token,
             r#gen: key,
+            detach,
         };
         self.generator_call("gen.fire", cmd).await
     }

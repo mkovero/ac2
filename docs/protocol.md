@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 133`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 135`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -197,9 +197,9 @@ from the store.
 | `stream.status` | — | `stream` | read |
 | `stream.inputs` | `inputs: [InputSetup]` (upserted by channel), `pairs: [Pair]` (the whole list) | `inputs` (`inputs`: the whole setup, `pairs`) | |
 | `stream.outputs` | `outputs: [OutputSetup]` (upserted by channel; `label: nil` clears) | `outputs` (every label) | |
-| `gen.acquire` | — | `lease` (`lease_token`, `expires_in_ms`, `lease: Rev`) | |
+| `gen.acquire` | `instance: u64` (random per client process) | `lease` (`lease_token`, `expires_in_ms`, `lease: Rev`) | |
 | `gen.arm` | `lease_token`, `what: ArmWhat` | `generator` | L, stream open |
-| `gen.fire` | `lease_token`, `gen: GenKey` | `generator` | L, `gen` armed |
+| `gen.fire` | `lease_token`, `gen: GenKey`, `detach: Detach \| nil` | `generator` | L, `gen` armed |
 | `gen.settings` | `lease_token`, `gen: Rev` (the lease's id: its ad-hoc generator), `spec: StimSpec` | `generator` | L, armed |
 | `gen.refresh` | `lease_token` | `lease` | L |
 | `gen.release` | `lease_token` | `generator` | L |
@@ -375,7 +375,9 @@ The generator state names what plays (`generator.generators`) apart from what wa
 ```
 GenKey    = {type: "meas", meas: MeasId} | {type: "adhoc", lease: Rev}
 GenState  { key: GenKey, kind: GenKind, outputs: [Route], played: Played | nil,
-            armed: bool, firing: bool }
+            armed: bool, firing: bool, detached: Detached | nil }
+Detached  { until: WallNs | nil }
+Detach    = {type: "until_stopped"} | {type: "for", ms: u64}
 GenKind   = {type: "live", spec: StimSpec | nil} | {type: "run", level: Dbfs}
 StimSpec  { signal: StimSignal, routes: [Route] }
 StimSignal = {type: "noise", colour: NoiseColour, band: BandLimit | nil, level: Dbfs}
@@ -459,10 +461,24 @@ aborted. A tripped slot stays silent through any refresh; only a new fire sounds
 `gen.release`, turning the network off or moving it (`server.network`), the listener
 failing, and `auth.revoke` of the holder's key end a lease the same way (the network ones
 with an `expiry` event): that client can no longer refresh or stop what it fired. A lease
-belongs to the instance holding its token, not to the key: a second acquire by the same
-client (a reconnect, or a second process with the same key) ends its previous lease, whose
+belongs to one client instance (the connection and the `instance` its acquire carries), not
+to the key: a second acquire by the same instance (a reconnect) ends its previous lease, whose
 ad-hoc generator and whatever it fired are faded out and disarmed, so a new lease never
-inherits sound; nobody else's lease or generator changes. A transport hiccup keeps the lease
+inherits sound; another process with the same key is another instance, whose lease and
+generators play on, and nobody else's lease or generator changes.
+
+**Detached fire.** `gen.fire` with `detach` plays a measurement's generator with no client
+attached (`refused` for an ad-hoc generator, which lives with its lease; `invalid` for
+`for` of 0 ms): no lease gates it, so the end, release or loss of the lease that fired it
+leaves it playing. It plays until `gen.stop` (of it, or of everything), or, with `for`, until
+the daemon stops it itself `ms` after the fire, as `gen.stop` would (a `stop` event with no
+client); its `GenState.detached` says so, with `until` the daemon's wall-clock time of that
+stop (nil: only a stop ends it). Everything else holds as for any firing generator: the
+maximum level and the output limit, owned outputs, a lowered ceiling stopping it, a stream
+closing, reopening or lost, a session load. Its slot is still gated: the daemon's control
+loop moves its deadline on while it runs, so a stuck daemon fades it out on the audio path
+(back to armed, as an expiry). A fire without `detach`, of it or after a re-arm, puts it
+back under a lease. A daemon restart never resumes it: generators are never stored. A transport hiccup keeps the lease
 only by refreshing with the held token. Every acquire, arm, fire, set, stop, release and
 expiry is a `generator` event naming the client (`last_action.client`; for `expiry` the
 client whose lease expired) and the generator (`last_action.gen`). The output path enforces

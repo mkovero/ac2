@@ -183,6 +183,7 @@ impl Control {
             } else if let Some(v) = g.voice_mut(*k) {
                 v.firing = false;
                 v.fired_by = None;
+                v.detached = None;
                 v.played = None;
             }
         }
@@ -319,6 +320,7 @@ impl Control {
         if let Some(v) = g.voice_mut(key) {
             v.firing = false;
             v.fired_by = None;
+            v.detached = None;
             v.played = None;
         }
         self.audit(&mut g, GenAction::Stop, None, Some(key));

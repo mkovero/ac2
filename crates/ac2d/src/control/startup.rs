@@ -183,6 +183,7 @@ impl Control {
                 slots: gen_slots::SlotTable::new(),
                 tones: HashMap::new(),
                 lock_off: HashSet::new(),
+                detached_gate: None,
             },
             grids: HashMap::new(),
             seqs: Arc::new(Seqs::default()),

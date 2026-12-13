@@ -259,7 +259,9 @@ fn run_with(setup: &Setup<'_>, seconds: f64) -> (Sizes, Option<Starved>) {
         });
     }
     if setup.stimulus {
-        let lease_token = match c.ok(Command::GenAcquire) {
+        let lease_token = match c.ok(Command::GenAcquire {
+            instance: ac2_proto::units::ClientInstance(1),
+        }) {
             ReplyBody::Lease(l) => l.lease_token,
             other => panic!("{other:?}"),
         };

@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use ac2_proto::model::ClientRole;
-use ac2_proto::units::{ClientId, RequestId};
+use ac2_proto::units::{ClientId, ClientInstance, RequestId};
 use ac2_proto::{
     Command, ErrorCode, ErrorDetail, GridDef, GridId, ProtoError, Reply, ReplyBody, Request,
     StateSnapshot, Subscription, Warning, Welcome, encode_request,
@@ -445,6 +445,8 @@ struct Inner {
     sync_task: JoinHandle<()>,
     name: String,
     dead_after: Duration,
+    /// This client's instance, which its stimulus leases carry ([`Client::instance`]).
+    instance: ClientInstance,
 }
 
 impl Drop for Inner {
@@ -587,6 +589,7 @@ impl Client {
             sync_task,
             name: cfg.name,
             dead_after: cfg.dead_after,
+            instance: ClientInstance(random_u64()),
         };
         Ok(Self {
             inner: Arc::new(inner),
@@ -604,6 +607,13 @@ impl Client {
             .lock()
             .map(|w| w.clone())
             .unwrap_or_else(|p| p.into_inner().clone())
+    }
+
+    /// This client's instance, random per [`Client::connect`]: under CURVE two processes
+    /// share one client id (the key name), and the daemon tells their stimulus leases apart
+    /// by it, so one never replaces the other's.
+    pub fn instance(&self) -> ClientInstance {
+        self.inner.instance
     }
 
     /// The identity the daemon bound to this connection.

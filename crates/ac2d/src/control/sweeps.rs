@@ -222,6 +222,7 @@ impl Control {
         if let Some(v) = g.voice_mut(key) {
             v.firing = true;
             v.fired_by = Some(lease);
+            v.detached = None;
             v.plays = Plays::Run {
                 level,
                 outputs: req.outputs.clone(),

@@ -413,6 +413,9 @@ struct Output {
     /// The spectra whose fit read the sine of a generator off its bin since that one last
     /// fired.
     lock_off: HashSet<(MeasId, ac2_proto::model::GenKey)>,
+    /// When the control loop next moves the gates of the generators firing detached; `None`
+    /// while none does.
+    detached_gate: Option<std::time::Instant>,
 }
 
 /// The rig's persistent settings, its meters and the cue senders they drive.

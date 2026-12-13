@@ -142,7 +142,9 @@ fn generator_rev_moves_with_every_change_and_names_the_lease() {
     let mut d = driver(&backend);
     let start_rev = c.state().generator.rev;
 
-    let l = c.lease(Command::GenAcquire);
+    let l = c.lease(Command::GenAcquire {
+        instance: ac2_proto::units::ClientInstance(1),
+    });
     let g = c.state().generator;
     assert!(g.rev > start_rev, "{g:?}");
     assert_eq!(
@@ -184,7 +186,9 @@ fn generator_rev_moves_with_every_change_and_names_the_lease() {
         "no lease without an owner"
     );
 
-    let l = c.lease(Command::GenAcquire);
+    let l = c.lease(Command::GenAcquire {
+        instance: ac2_proto::units::ClientInstance(1),
+    });
     let g = c.state().generator;
     assert!(g.rev > rev);
     assert_eq!((g.lease_id(), Some(l.lease)), (Some(g.rev), Some(g.rev)));

@@ -88,7 +88,12 @@ mod tests {
         assert!(Request::StimStop.viewer_may_send());
         assert!(Request::ServerInfo.viewer_may_send());
         assert!(!call(Command::StreamClose).viewer_may_send());
-        assert!(!call(Command::GenAcquire).viewer_may_send());
+        assert!(
+            !call(Command::GenAcquire {
+                instance: ac2_proto::units::ClientInstance(1)
+            })
+            .viewer_may_send()
+        );
         assert!(!Request::Devices.viewer_may_send());
         let job = |steps| Request::Sessions(SessionJob { steps });
         assert!(job(vec![SessionStep::Quit]).viewer_may_send());

@@ -73,6 +73,7 @@ fn one_mut(g: &mut Generator) -> &mut GenState {
             played: None,
             armed: false,
             firing: false,
+            detached: None,
         });
     }
     &mut g.generators[0]

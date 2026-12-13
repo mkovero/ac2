@@ -30,14 +30,14 @@ use serde::{Deserialize, Serialize};
 use crate::grid::GridId;
 use crate::model::{
     ArtnetTarget, AverageMethod, BackendKind, Ballistic, CalRef, ClientRole, ColourFamily,
-    CorrelationWindow, DelayReference, DeviceId, DmxLevel, ExportFormat, GenKey, GenWhich,
+    CorrelationWindow, DelayReference, Detach, DeviceId, DmxLevel, ExportFormat, GenKey, GenWhich,
     InputSetup, MeasConfig, MicCurveId, NetBind, OscMessage, OutputSetup, OwnedTraces, Pair,
     PaneLayout, PlanSpec, PreviewInput, RecordRequest, RecordingRef, ReplayPace, RigPeer,
     SacnTarget, SessionRef, SplLogWhich, StreamConfig, TraceEdit,
 };
 use crate::units::{
-    Blob, Db, DbSpl, Dbfs, Dbtp, Hz, LeaseToken, Lufs, MeasId, Rev, RigId, Seconds, TraceId,
-    TransferId, Volts,
+    Blob, ClientInstance, Db, DbSpl, Dbfs, Dbtp, Hz, LeaseToken, Lufs, MeasId, Rev, RigId, Seconds,
+    TraceId, TransferId, Volts,
 };
 
 /// Every command. Wire: `{"op": "<group>.<name>", "args": {…}}`; `args` is absent for
@@ -142,9 +142,13 @@ pub enum Command {
 
     // -- gen (Q6 lease) -----------------------------------------------------------------
     /// Acquire a stimulus lease of this client's own: liveness only, never refused, takes
-    /// nothing from anyone.
+    /// nothing from anyone. A lease belongs to one client instance: acquiring again
+    /// replaces only the earlier lease of the same connection identity and `instance`.
     #[serde(rename = "gen.acquire")]
-    GenAcquire,
+    GenAcquire {
+        /// The calling process's instance, random per process.
+        instance: ClientInstance,
+    },
     /// Arm ([`GenArmArgs`]).
     #[serde(rename = "gen.arm")]
     GenArm(GenArmArgs),
@@ -152,13 +156,17 @@ pub enum Command {
     /// a fire can never play anything but what was armed. `refused` (detail `not_armed`)
     /// unless `gen` is armed; `refused` on a run's generator, which `sweep.run` /
     /// `dynamics.run` fire, and while a loopback detection's burst plays. Refreshes the
-    /// lease.
+    /// lease. `detach`: a measurement's generator plays on with no client attached, until
+    /// `gen.stop` or the time it names (the daemon then stops it); `refused` for an ad-hoc
+    /// generator, which lives with its lease.
     #[serde(rename = "gen.fire")]
     GenFire {
         /// Lease.
         lease_token: LeaseToken,
         /// The generator.
         r#gen: GenKey,
+        /// Played detached from the firing client; `None`: under the lease's gate.
+        detach: Option<Detach>,
     },
     /// Change the armed or firing ad-hoc generator's spec ([`GenSettingsArgs`]).
     #[serde(rename = "gen.settings")]

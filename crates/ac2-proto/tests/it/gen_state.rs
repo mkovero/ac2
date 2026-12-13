@@ -4,10 +4,10 @@
 use std::fmt::Debug;
 
 use ac2_proto::model::{
-    ArmWhat, BandLimit, FilterOrder, GenKey, GenKind, GenState, GenWhich, GeneratorSettings,
-    LeaseInfo, NoiseColour, Played, Route, Signal, StimSignal, StimSpec,
+    ArmWhat, BandLimit, Detach, Detached, FilterOrder, GenKey, GenKind, GenState, GenWhich,
+    GeneratorSettings, LeaseInfo, NoiseColour, Played, Route, Signal, StimSignal, StimSpec,
 };
-use ac2_proto::units::{ClientId, Db, Dbfs, Hz, MeasId, Rev, Samples};
+use ac2_proto::units::{ClientId, Db, Dbfs, Hz, MeasId, Rev, Samples, WallNs};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -82,7 +82,22 @@ fn keys_kinds_and_which_round_trip_with_their_tags() {
             }),
             armed: true,
             firing: false,
+            detached: None,
         });
+    }
+    for until in [None, Some(WallNs(1_765_000_000_000_000_000))] {
+        both_ways(&GenState {
+            key: GenKey::Meas { meas: MeasId(7) },
+            kind: GenKind::Live { spec: None },
+            outputs: vec![Route::unity(2)],
+            played: None,
+            armed: true,
+            firing: true,
+            detached: Some(Detached { until }),
+        });
+    }
+    for d in [Detach::UntilStopped, Detach::For { ms: 10_000 }] {
+        both_ways(&d);
     }
     both_ways(&LeaseInfo {
         lease: Rev(40),

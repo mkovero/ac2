@@ -18,7 +18,9 @@ pub fn commands() -> Vec<Command> {
         },
         Command::StreamClose,
         Command::StreamStatus,
-        Command::GenAcquire,
+        Command::GenAcquire {
+            instance: ClientInstance(0x5eed),
+        },
         Command::GenArm(GenArmArgs {
             lease_token: token(),
             what: ArmWhat::Adhoc { spec: spec() },
@@ -26,6 +28,7 @@ pub fn commands() -> Vec<Command> {
         Command::GenFire {
             lease_token: token(),
             r#gen: GenKey::Meas { meas: MeasId(7) },
+            detach: Some(Detach::For { ms: 10_000 }),
         },
         Command::GenSettings(GenSettingsArgs {
             lease_token: token(),

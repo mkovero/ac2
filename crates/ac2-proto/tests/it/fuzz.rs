@@ -260,7 +260,7 @@ proptest! {
             Command::DelayInsert(DelayInsertArgs { meas: m, pick: DelayPick::Ranked { index: idx } }),
             Command::TraceCapture { meas: m, name: name.clone(), slot: None },
             Command::GenRefresh { lease_token: LeaseToken(token) },
-            Command::GenAcquire,
+            Command::GenAcquire { instance: ac2_proto::units::ClientInstance(token as u64) },
             Command::Hello { client: name.clone() },
             Command::SplLogGet {
                 meas: m,

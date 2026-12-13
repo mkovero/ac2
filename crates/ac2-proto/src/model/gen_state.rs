@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::generator::{BandLimit, GeneratorSettings, Played, Signal};
-use crate::units::{ClientId, Db, Dbfs, Hz, MeasId, Rev, Samples};
+use crate::units::{ClientId, Db, Dbfs, Hz, MeasId, Rev, Samples, WallNs};
 
 /// One output a generator plays on, and how far below the generator's level.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -226,6 +226,30 @@ pub struct GenState {
     pub armed: bool,
     /// Emitting.
     pub firing: bool,
+    /// Firing detached from any client (`gen.fire` with `detach`): it plays until stopped
+    /// or until the time it states, whatever becomes of the client that fired it.
+    pub detached: Option<Detached>,
+}
+
+/// How a detached generator plays on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Detached {
+    /// When the daemon stops it, on its own clock; `None`: only a stop ends it.
+    pub until: Option<WallNs>,
+}
+
+/// How long a detached fire plays (`gen.fire`'s `detach`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Detach {
+    /// Until `gen.stop` (of it, or of everything), or until the daemon stops it otherwise.
+    UntilStopped,
+    /// For `ms` milliseconds from the fire, then the daemon stops it as `gen.stop` would.
+    For {
+        /// Milliseconds, above zero.
+        ms: u64,
+    },
 }
 
 /// A client connection holding a stimulus lease: liveness only, never ownership.

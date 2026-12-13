@@ -76,6 +76,7 @@ fn fire(c: &mut Client, token: LeaseToken, key: GenKey) -> Result<(), ProtoError
     c.call(Command::GenFire {
         lease_token: token,
         r#gen: key,
+        detach: None,
     })
     .map(|_| ())
 }

@@ -6,10 +6,10 @@ use std::time::Instant;
 
 use ac2_audio::Slot;
 use ac2_proto::model::{
-    CeilingNotStored, GenAudit, GenKey, GenKind, GenState, Generator, GeneratorSettings, LeaseInfo,
-    Played, Route, Signal, SpectrumBinLock, StimSpec,
+    CeilingNotStored, Detached, GenAudit, GenKey, GenKind, GenState, Generator, GeneratorSettings,
+    LeaseInfo, Played, Route, Signal, SpectrumBinLock, StimSpec,
 };
-use ac2_proto::units::{Dbfs, Hz, LeaseToken, Rev};
+use ac2_proto::units::{ClientInstance, Dbfs, Hz, LeaseToken, Rev, WallNs};
 
 use crate::route::Peer;
 
@@ -81,6 +81,8 @@ impl Plays {
 pub(crate) struct LeaseRow {
     pub(crate) token: LeaseToken,
     pub(crate) peer: Peer,
+    /// The client process that acquired it: only it replaces this lease.
+    pub(crate) instance: ClientInstance,
     pub(crate) deadline: Instant,
     /// The state rev its acquisition made; `None` until that commit.
     pub(crate) id: Option<Rev>,
@@ -97,8 +99,21 @@ pub(crate) struct Voice {
     pub(crate) played: Option<Played>,
     /// The output path's slot it plays on.
     pub(crate) slot: Slot,
-    /// The lease whose gate the slot is under: the one that fired it last.
+    /// The lease whose gate the slot is under: the one that fired it last; `None` when
+    /// detached or not firing.
     pub(crate) fired_by: Option<Rev>,
+    /// Fired detached: no client's lease gates it.
+    pub(crate) detached: Option<DetachedVoice>,
+}
+
+/// A generator firing detached from any client. Its slot stays under a gate all the same,
+/// one the control loop itself moves while it runs, so a stuck control thread still
+/// cannot keep it sounding.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct DetachedVoice {
+    /// When the daemon stops it (`gen.fire`'s `detach` time), on the monotonic clock and
+    /// as the wall-clock time the state states; `None`: only a stop ends it.
+    pub(crate) ends: Option<(Instant, WallNs)>,
 }
 
 impl Voice {
@@ -211,6 +226,9 @@ impl Gen {
                 played: v.played,
                 armed: v.armed,
                 firing: v.firing,
+                detached: v.detached.map(|d| Detached {
+                    until: d.ends.map(|(_, wall)| wall),
+                }),
             })
             .collect();
         Generator {

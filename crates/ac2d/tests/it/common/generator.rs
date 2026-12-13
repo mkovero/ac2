@@ -31,6 +31,7 @@ pub fn fire_cmd(lease_token: LeaseToken, lease: Rev) -> Command {
     Command::GenFire {
         lease_token,
         r#gen: GenKey::Adhoc { lease },
+        detach: None,
     }
 }
 

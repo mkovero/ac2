@@ -656,6 +656,7 @@ pub(super) fn generator() -> Generator {
                 }),
                 armed: true,
                 firing: true,
+                detached: None,
             },
             GenState {
                 key: GenKey::Meas { meas: MeasId(7) },
@@ -664,6 +665,7 @@ pub(super) fn generator() -> Generator {
                 played: None,
                 armed: true,
                 firing: false,
+                detached: None,
             },
         ],
         detecting: false,

@@ -168,7 +168,13 @@ async fn slow_remote_client_fires_reroutes_and_recovers_from_expiry() {
     spl_until(&c, "silence after the lease is released", silent).await;
 
     // A client that stops refreshing: the state shows the expiry and the output is silent.
-    let l = c.call(Command::GenAcquire).await.unwrap().lease();
+    let l = c
+        .call(Command::GenAcquire {
+            instance: ac2_proto::units::ClientInstance(1),
+        })
+        .await
+        .unwrap()
+        .lease();
     c.call(arm_cmd(l.lease_token, tone(vec![0]))).await.unwrap();
     c.call(fire_cmd(l.lease_token, l.lease)).await.unwrap();
     spl_until(&c, "the tone under an unrefreshed lease", plays).await;

@@ -190,7 +190,9 @@ fn stimulus_outputs_connect_at_open_only() {
         ceiling: Dbfs(-10.0),
         confirm_raise: true,
     }));
-    let l = c.lease(Command::GenAcquire);
+    let l = c.lease(Command::GenAcquire {
+        instance: ac2_proto::units::ClientInstance(1),
+    });
     let tone = |outputs: Vec<u16>| GeneratorSettings {
         signal: Signal::Sine {
             freq: Hz(1000.0),

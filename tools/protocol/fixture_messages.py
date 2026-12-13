@@ -681,7 +681,15 @@ def requests():
             "gen.arm",
             {"lease_token": TOKEN, "what": {"type": "adhoc", "spec": STIM_SPEC}},
         ),
-        req(7, "gen.fire", {"lease_token": TOKEN, "gen": {"type": "meas", "meas": 7}}),
+        req(
+            7,
+            "gen.fire",
+            {
+                "lease_token": TOKEN,
+                "gen": {"type": "meas", "meas": 7},
+                "detach": {"type": "for", "ms": 10000},
+            },
+        ),
         req(8, "gen.settings", {"lease_token": TOKEN, "gen": 40, "spec": STIM_SPEC}),
         req(
             11,

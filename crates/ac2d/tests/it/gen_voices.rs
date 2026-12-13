@@ -38,25 +38,27 @@ fn backend() -> FakeBackend {
     .unwrap()
 }
 
-struct Rig {
-    h: Handle,
-    backend: FakeBackend,
-    d: FakeDriver,
-    a: Client,
-    b: Client,
+pub(crate) struct Rig {
+    pub(crate) h: Handle,
+    pub(crate) backend: FakeBackend,
+    pub(crate) d: FakeDriver,
+    pub(crate) a: Client,
+    pub(crate) b: Client,
     m0: Meter,
     m2: Meter,
 }
 
 /// A held lease: its token and its id.
 #[derive(Clone, Copy)]
-struct Held {
-    token: LeaseToken,
-    id: Rev,
+pub(crate) struct Held {
+    pub(crate) token: LeaseToken,
+    pub(crate) id: Rev,
 }
 
-fn acquire(c: &mut Client) -> Held {
-    let l = c.lease(Command::GenAcquire);
+pub(crate) fn acquire(c: &mut Client) -> Held {
+    let l = c.lease(Command::GenAcquire {
+        instance: ac2_proto::units::ClientInstance(1),
+    });
     Held {
         token: l.lease_token,
         id: l.lease,
@@ -65,7 +67,7 @@ fn acquire(c: &mut Client) -> Held {
 
 /// The daemon with a stream open on inputs 0–2 (output 0 the loopback), a level meter on
 /// input 0 and one on input 2, and two clients.
-fn start(name: &str, expiry: Option<Duration>) -> Rig {
+pub(crate) fn start(name: &str, expiry: Option<Duration>) -> Rig {
     init_log();
     let backend = backend();
     let mut cfg = steady_config(backend.clone(), inproc(name));
@@ -107,7 +109,7 @@ fn start(name: &str, expiry: Option<Duration>) -> Rig {
 
 impl Rig {
     /// RMS on input 0 and on input 2 after a fade-in's worth of audio.
-    fn levels(&mut self) -> (f32, f32) {
+    pub(crate) fn levels(&mut self) -> (f32, f32) {
         let _ = self.m0.level(&mut self.d, 0.35);
         let (_, r0) = self.m0.level(&mut self.d, 0.2);
         let _ = self.m2.level(&mut self.d, 0.05);
@@ -116,12 +118,12 @@ impl Rig {
     }
 
     /// Audio run past a level change, whose ramp the meters would otherwise average in.
-    fn settle(&mut self) {
+    pub(crate) fn settle(&mut self) {
         run(&mut self.d, 1.5);
     }
 
     /// Peaks on input 0 and input 2 once a fade-out has passed: silence reads −inf.
-    fn peaks(&mut self) -> (f32, f32) {
+    pub(crate) fn peaks(&mut self) -> (f32, f32) {
         let _ = self.m0.level(&mut self.d, 0.05);
         let (p0, _) = self.m0.level(&mut self.d, 0.2);
         let _ = self.m2.level(&mut self.d, 0.05);
@@ -129,7 +131,7 @@ impl Rig {
         (p0, p2)
     }
 
-    fn shutdown(mut self) {
+    pub(crate) fn shutdown(mut self) {
         let h = self.h;
         let stop = std::thread::spawn(move || h.shutdown());
         while !stop.is_finished() {
@@ -140,7 +142,7 @@ impl Rig {
     }
 }
 
-fn noise(level: f64, output: u16) -> GeneratorSettings {
+pub(crate) fn noise(level: f64, output: u16) -> GeneratorSettings {
     GeneratorSettings {
         outputs: vec![output],
         ..pink(level)
@@ -151,14 +153,15 @@ fn adhoc(l: Held) -> GenKey {
     GenKey::Adhoc { lease: l.id }
 }
 
-fn arm(c: &mut Client, l: Held, s: GeneratorSettings) -> Result<ReplyBody, ProtoError> {
+pub(crate) fn arm(c: &mut Client, l: Held, s: GeneratorSettings) -> Result<ReplyBody, ProtoError> {
     c.call(arm_cmd(l.token, s))
 }
 
-fn fire(c: &mut Client, l: Held, key: GenKey) -> Result<ReplyBody, ProtoError> {
+pub(crate) fn fire(c: &mut Client, l: Held, key: GenKey) -> Result<ReplyBody, ProtoError> {
     c.call(Command::GenFire {
         lease_token: l.token,
         r#gen: key,
+        detach: None,
     })
 }
 
@@ -167,20 +170,24 @@ fn arm_fire(c: &mut Client, l: Held, s: GeneratorSettings) {
     fire(c, l, adhoc(l)).unwrap();
 }
 
-fn stop(c: &mut Client, key: GenKey) -> Generator {
+pub(crate) fn stop(c: &mut Client, key: GenKey) -> Generator {
     c.generator(Command::GenStop {
         which: GenWhich::Gens { gens: vec![key] },
     })
 }
 
 /// A transfer measurement keeping `s` as its stimulus.
-fn with_stim(c: &mut Client, name: &str, s: &GeneratorSettings) -> MeasId {
+pub(crate) fn with_stim(c: &mut Client, name: &str, s: &GeneratorSettings) -> MeasId {
     let mut config = transfer(name);
     config.stimulus = Some(StimSpec::of(s));
     c.measurement(Command::MeasCreate { config }).id
 }
 
-fn edit_stim(c: &mut Client, meas: MeasId, s: &GeneratorSettings) -> Result<(), ProtoError> {
+pub(crate) fn edit_stim(
+    c: &mut Client,
+    meas: MeasId,
+    s: &GeneratorSettings,
+) -> Result<(), ProtoError> {
     let config = MeasConfig {
         stimulus: Some(StimSpec::of(s)),
         ..c.meas(meas).config
@@ -188,7 +195,7 @@ fn edit_stim(c: &mut Client, meas: MeasId, s: &GeneratorSettings) -> Result<(), 
     c.update(meas, config).map(|_| ())
 }
 
-fn state_of(c: &mut Client, key: GenKey) -> Option<(bool, bool)> {
+pub(crate) fn state_of(c: &mut Client, key: GenKey) -> Option<(bool, bool)> {
     let g = c.state().generator;
     g.generators
         .iter()
@@ -197,7 +204,7 @@ fn state_of(c: &mut Client, key: GenKey) -> Option<(bool, bool)> {
 }
 
 #[track_caller]
-fn near(rms: f32, level: f64) {
+pub(crate) fn near(rms: f32, level: f64) {
     assert!(
         (f64::from(rms) - level).abs() < 1.5,
         "{rms} dBFS, not {level}"
@@ -205,7 +212,7 @@ fn near(rms: f32, level: f64) {
 }
 
 #[track_caller]
-fn owned(e: &ProtoError, output: u16, owner: GenKey) {
+pub(crate) fn owned(e: &ProtoError, output: u16, owner: GenKey) {
     assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
     assert_eq!(
         e.detail,

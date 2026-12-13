@@ -69,7 +69,9 @@ fn start(name: &str) -> Rig {
     config.output_channels = 3;
     c.ok(Command::StreamOpen { config });
     let tok = c.acquire();
-    let l = b.lease(Command::GenAcquire);
+    let l = b.lease(Command::GenAcquire {
+        instance: ac2_proto::units::ClientInstance(1),
+    });
     let (tok_b, lease_b) = (l.lease_token, l.lease);
     let d = driver(&backend);
     Rig {
@@ -153,6 +155,7 @@ impl Rig {
         self.c.generator(Command::GenFire {
             lease_token: self.tok,
             r#gen: meas_key(meas),
+            detach: None,
         });
     }
 

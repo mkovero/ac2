@@ -7,12 +7,14 @@
 
 use ac2_audio::Slot;
 use ac2_core::generator::Signal as CoreSignal;
-use ac2_proto::model::{ArmWhat, GenAction, GenKey, MeasConfig, MeasKind, Route, StimSpec};
-use ac2_proto::units::{Dbfs, Hz, LeaseToken, MeasId, Rev};
+use std::time::{Duration, Instant};
+
+use ac2_proto::model::{ArmWhat, Detach, GenAction, GenKey, MeasConfig, MeasKind, Route, StimSpec};
+use ac2_proto::units::{Dbfs, Hz, LeaseToken, MeasId, Rev, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
 
 use super::Control;
-use super::gen_model::{Plays, Voice};
+use super::gen_model::{DetachedVoice, Plays, Voice};
 use super::gen_wait::Armed;
 use super::generator::{at_played, not_armed};
 use crate::route::Peer;
@@ -274,20 +276,43 @@ impl Control {
             played: None,
             slot,
             fired_by: None,
+            detached: None,
         });
         self.audit(&mut g, GenAction::Arm, Some(client), Some(key));
         self.commit_generator(g).map(|b| Armed::Now(Box::new(b)))
     }
 
     /// `gen.fire`: the armed live generator `key` played as it was armed, its slot under
-    /// the caller's lease's gate.
+    /// the caller's lease's gate, or detached from it (`detach`, a measurement's only).
     pub(super) fn gen_fire(
         &mut self,
         client: &Peer,
         token: LeaseToken,
         key: GenKey,
+        detach: Option<Detach>,
     ) -> Result<ReplyBody, ProtoError> {
         let lease = self.lease_check(client, token)?;
+        let detached = match (detach, key) {
+            (None, _) => None,
+            (Some(_), GenKey::Adhoc { .. }) => {
+                return Err(refused(
+                    "an ad-hoc generator plays only while its client holds its lease: only a \
+                     measurement's generator fires detached",
+                ));
+            }
+            (Some(Detach::For { ms: 0 }), _) => {
+                return Err(invalid("a detached fire's time must be above zero"));
+            }
+            (Some(Detach::UntilStopped), _) => Some(DetachedVoice { ends: None }),
+            (Some(Detach::For { ms }), _) => {
+                let d = Duration::from_millis(ms);
+                let wall = u64::try_from(d.as_nanos())
+                    .map_or(u64::MAX, |n| crate::util::wall_ns().saturating_add(n));
+                Some(DetachedVoice {
+                    ends: Some((Instant::now() + d, WallNs(wall))),
+                })
+            }
+        };
         let Some(v) = self.generator.voice(key).filter(|v| v.armed).cloned() else {
             return Err(not_armed("fire"));
         };
@@ -308,6 +333,11 @@ impl Control {
         let played = self.played_at_fire(key, &settings);
         let ready = self.ready_sound(v.slot, &settings, at_played(signal, played))?;
         let deadline = self.refresh_deadline(lease);
+        let deadline = if detached.is_some() {
+            Instant::now() + self.s.lease_expiry
+        } else {
+            deadline
+        };
         self.claim_slot(v.slot, key, &spec.routes)?;
         if let Err(e) = self.play(v.slot, key, ready, &settings, deadline) {
             if v.firing
@@ -323,10 +353,14 @@ impl Control {
             }
             return Err(e);
         }
+        if detached.is_some() {
+            self.detached_gate_from(deadline);
+        }
         let mut g = self.generator.clone();
         if let Some(v) = g.voice_mut(key) {
             v.firing = true;
-            v.fired_by = Some(lease);
+            v.fired_by = detached.is_none().then_some(lease);
+            v.detached = detached;
         }
         self.audit(
             &mut g,
@@ -390,7 +424,7 @@ impl Control {
         if let Some(l) = by {
             self.refresh_deadline(l);
         }
-        let deadline = self.lease_deadline(v.fired_by);
+        let deadline = self.gate_of(&v);
         let before = v.plays.routes();
         // A route change either takes whole or leaves the routes as they were.
         self.claim_slot(v.slot, key, &spec.routes)?;

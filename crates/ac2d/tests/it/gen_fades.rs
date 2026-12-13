@@ -121,6 +121,7 @@ fn fire(c: &mut Client, token: LeaseToken, meas: MeasId) {
     c.ok(Command::GenFire {
         lease_token: token,
         r#gen: GenKey::Meas { meas },
+        detach: None,
     });
 }
 

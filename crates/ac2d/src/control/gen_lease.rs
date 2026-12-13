@@ -6,10 +6,10 @@
 use std::time::Instant;
 
 use ac2_proto::model::{GenAction, GenKey, Lease as WireLease, SweepFailure};
-use ac2_proto::units::{LeaseToken, Rev};
+use ac2_proto::units::{ClientInstance, LeaseToken, Rev};
 use ac2_proto::{ProtoError, ReplyBody};
 
-use super::gen_model::LeaseRow;
+use super::gen_model::{LeaseRow, Voice};
 use super::generator::describe;
 use super::{Control, lease_required};
 use crate::route::Peer;
@@ -95,11 +95,87 @@ impl Control {
         for id in expired {
             self.end_lease(id, LeaseEnd::Expired("expired"));
         }
+        self.check_detached(now);
     }
 
-    /// The earliest lease deadline, for the loop's wake.
+    /// The detached generators: a timed one whose time is up is stopped as `gen.stop`
+    /// stops it, and the gates of those still firing are moved on, a third of the lease
+    /// expiry at a time. No client keeps that gate open, the control loop does: if the loop
+    /// stops running, the gate passes and the slot fades out on the audio thread as a
+    /// vanished client's does.
+    fn check_detached(&mut self, now: Instant) {
+        let up: Vec<GenKey> = self
+            .generator
+            .voices
+            .iter()
+            .filter(|v| {
+                v.firing
+                    && v.detached
+                        .and_then(|d| d.ends)
+                        .is_some_and(|(end, _)| end <= now)
+            })
+            .map(|v| v.key)
+            .collect();
+        for key in up {
+            tracing::info!("a detached generator's time is up: stopped");
+            self.stop_voice(key, None, "its detached time is up");
+        }
+        let firing: Vec<_> = self
+            .generator
+            .voices
+            .iter()
+            .filter(|v| v.firing && v.detached.is_some())
+            .map(|v| v.slot)
+            .collect();
+        if firing.is_empty() {
+            self.out.detached_gate = None;
+            return;
+        }
+        if self.out.detached_gate.is_some_and(|due| due > now) {
+            return;
+        }
+        if let Some(rt) = &self.stream {
+            for slot in firing {
+                rt.gen_handle.refresh(slot, now + self.s.lease_expiry);
+            }
+        }
+        self.out.detached_gate = Some(now + self.s.lease_expiry / 3);
+    }
+
+    /// A generator just fired detached, its gate open until `deadline`: the loop moves it
+    /// on before it passes.
+    pub(super) fn detached_gate_from(&mut self, deadline: Instant) {
+        let due = deadline - self.s.lease_expiry * 2 / 3;
+        self.out.detached_gate = Some(self.out.detached_gate.map_or(due, |d| d.min(due)));
+    }
+
+    /// The gate deadline a firing generator plays under: its lease's, or for a detached
+    /// one a fresh one, which the control loop moves on ([`Self::check_detached`]).
+    pub(super) fn gate_of(&self, v: &Voice) -> Instant {
+        if v.detached.is_some() {
+            Instant::now() + self.s.lease_expiry
+        } else {
+            self.lease_deadline(v.fired_by)
+        }
+    }
+
+    /// The earliest lease deadline, for the loop's wake: a lease's, a detached generator's
+    /// end, and the next move of the detached generators' gates.
     pub(super) fn next_lease_deadline(&self) -> Option<Instant> {
-        self.generator.leases.iter().map(|l| l.deadline).min()
+        let ends = self
+            .generator
+            .voices
+            .iter()
+            .filter(|v| v.firing)
+            .filter_map(|v| v.detached.and_then(|d| d.ends))
+            .map(|(end, _)| end);
+        self.generator
+            .leases
+            .iter()
+            .map(|l| l.deadline)
+            .chain(ends)
+            .chain(self.out.detached_gate)
+            .min()
     }
 
     /// The control loop was blocked since `since` in a backend call (opening a stream):
@@ -216,18 +292,22 @@ impl Control {
         self.commit_gen(g);
     }
 
-    /// `gen.acquire`: a new lease for `client`, never refused. A lease belongs to one
-    /// client instance, the one holding its token; an acquisition carries no token, so it
-    /// is always a new instance (a reconnect, or another process with the same key) and
-    /// must never inherit sound it did not set: what `client`'s previous lease drove is
-    /// disarmed first. Nobody else's lease or generator changes.
-    pub(super) fn gen_acquire(&mut self, client: &Peer) -> Result<ReplyBody, ProtoError> {
+    /// `gen.acquire`: a new lease for `client`'s process `instance`, never refused. A
+    /// lease belongs to one client instance: an acquisition carries no token, so the
+    /// instance acquiring again must never inherit sound it did not set, and what its
+    /// previous lease drove is disarmed first. Another process with the same key (a
+    /// network peer is its key) is another instance: its lease and generators play on.
+    pub(super) fn gen_acquire(
+        &mut self,
+        client: &Peer,
+        instance: ClientInstance,
+    ) -> Result<ReplyBody, ProtoError> {
         self.check_lease(Instant::now());
         let old: Vec<Rev> = self
             .generator
             .leases
             .iter()
-            .filter(|l| l.peer == *client)
+            .filter(|l| l.peer == *client && l.instance == instance)
             .filter_map(|l| l.id)
             .collect();
         for id in old {
@@ -238,6 +318,7 @@ impl Control {
         g.leases.push(LeaseRow {
             token,
             peer: client.clone(),
+            instance,
             deadline: Instant::now() + self.s.lease_expiry,
             // The commit names the new lease by its rev.
             id: None,
