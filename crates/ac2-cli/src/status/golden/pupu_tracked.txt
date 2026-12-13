@@ -14,7 +14,8 @@ RIGS
 
 MEASUREMENTS
   Reference -> usb-behku   averaging   meas from ac2 on ac2pi-0ab1c6
-                           delay −145.062 ms · incl. the rigs' clock offset (not measured)
+                           delay −145.062 ms
+                           incl. the rigs' clock offset (not measured), not the link offset
 
 INPUTS
   1+2                        mic MM1 34804   pair   L 90° · electrical ±1 dB · 43 d ago

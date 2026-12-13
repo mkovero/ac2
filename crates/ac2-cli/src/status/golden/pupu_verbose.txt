@@ -42,7 +42,7 @@ RIGS
 MEASUREMENTS
 ! Reference -> usb-behku   Clocks not locked: averaging stopped   meas from ac2 on ac2pi-0ab1c6
                            delay −145.062 ms
-                           includes the clock offset between pupu and ac2 on ac2pi-0ab1c6 (not measured)
+                           includes the clock offset between pupu and ac2 on ac2pi-0ab1c6 (not measured), not the link offset
                            stopped: ac2 on ac2pi-0ab1c6's interface runs +7.8 ppm off
                            lock it to its host's reference
 

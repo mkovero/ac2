@@ -306,7 +306,9 @@ is never only a colour):
   phase faint*, or *· no result from before*), and the held curve's phase is faint; the
   relock, slip, drift and *link offset too small* lines show there as well. The legend's
   delay and the IR's time zero say *includes the clock offset between pupu and ketunkolo
-  (not measured)* instead of a distance.
+  (not measured)* instead of a distance. The link offset is not in that delay: remote audio
+  is placed by its capture time, so the delay is the path between the two captures, and
+  `ac2 status` says so beside it (*not the link offset*).
 - **Measurement list:** the row's cue (*clocks*, *measuring clocks…*, *delay may have
   moved*, *delay drifting 0.30 ms/min*, *link offset too small*), so it shows with the pane
   closed. The top bar does not say it.
@@ -5711,7 +5713,8 @@ RIGS
 
 MEASUREMENTS
 ! Reference -> usb-behku   Clocks not locked: averaging stopped   meas from ac2 on ac2pi-0ab1c6
-                           delay −145.062 ms · incl. the rigs' clock offset (not measured)
+                           delay −145.062 ms
+                           incl. the rigs' clock offset (not measured), not the link offset
 
 INPUTS
   1+2                        mic MM1 34804   pair   L 90° · electrical ±1 dB · 43 d ago

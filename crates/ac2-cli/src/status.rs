@@ -522,7 +522,11 @@ fn measurements(i: &Input<'_>) -> Section {
         }
         if let Some(d) = st.delays.iter().find(|d| d.meas == m.id) {
             let basis = if i.verbose {
-                ac2_scene::cross_rig::delay_basis(d.applied.0, ours, &br::name_of(r, x.rig))
+                format!(
+                    "{}, {}",
+                    ac2_scene::cross_rig::delay_basis(d.applied.0, ours, &br::name_of(r, x.rig)),
+                    ac2_scene::cross_rig::NOT_THE_LINK
+                )
             } else {
                 ac2_scene::cross_rig::delay_basis_short(d.applied.0)
             };

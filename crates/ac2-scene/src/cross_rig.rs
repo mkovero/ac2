@@ -252,10 +252,15 @@ pub fn delay_basis(delay_s: f64, ours: &str, theirs: &str) -> String {
 }
 
 /// [`delay_basis`] in short, for a line that names the rigs elsewhere: *12.38 ms · incl.
-/// the rigs' clock offset (not measured)*.
+/// the rigs' clock offset (not measured), not the link offset*.
+/// What a cross-rig delay does not hold, for a page with room to say it: remote audio is
+/// placed by its capture time, so the delay is the path between the two captures and the
+/// link adds nothing to it.
+pub const NOT_THE_LINK: &str = "not the link offset";
+
 pub fn delay_basis_short(delay_s: f64) -> String {
     format!(
-        "{} · incl. the rigs' clock offset (not measured)",
+        "{} · incl. the rigs' clock offset (not measured), {NOT_THE_LINK}",
         format::delay(delay_s)
     )
 }
