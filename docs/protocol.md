@@ -334,14 +334,17 @@ claim until it has faded out there: an edit or a run naming it meanwhile is `ref
 `output_owned` naming that generator (whose measurement may be gone). An arm that only such
 fades stand in the way of waits for them, so its reply may come late, with every other
 request answered meanwhile; arms waiting are taken in the order they came, and of two on
-one output the second is then `refused` with `output_owned`. A waiting arm is `refused`,
-the message naming why, by `gen.stop{all}`, the end of the lease it was sent under, a
-session load (`file.load`, `file.new`, `file.recover`), the stream's close or loss, or a
-loopback detection begun meanwhile; and at its bound (two fades plus two device periods)
-with `output_owned`. A device that stood still for all that bound has the slots waited on
+one output the second is then `refused` with `output_owned`. Every output a waiting arm
+names counts as fading for an arm, edit or run that comes later, so it waits behind it or
+is `refused` as for a fade. A waiting arm is `refused`, the message naming why, by
+`gen.stop{all}`, a `gen.stop` naming its generator, the end of the lease it was sent
+under, a session load (`file.load`, `file.new`, `file.recover`), the stream's close or
+loss, or a loopback detection begun after it (not the one it cut as it came); and at its
+bound (two fades plus two device periods) with `output_owned`. A device that stood still for all that bound has the slots waited on
 cut, so the next arm plays alone when the device runs again. A route-set change of a
-firing generator fades its whole slot out and back in. A session load waits, bounded the
-same way, for the generators it stops to fade out before it replaces the session; a
+firing generator fades its whole slot out and back in. A session load that will be refused
+stops nothing; one that passes its checks waits, bounded the same way, for the generators
+it stops to fade out before it replaces the session; a
 stream close fades every generator before it closes. A generator's level is admitted at its arm, every edit and every fire: at
 most the max level, and its peak (level × the signal's crest) within the output limit. For
 now a sweep or dynamics run plays alone: its arm and its run are `refused` unless every other
