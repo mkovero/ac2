@@ -49,6 +49,9 @@ pub(super) struct WaitingArm {
     /// The frames the callback had rendered when it began to wait: the same at the bound
     /// means the device stood still all along.
     frames: u64,
+    /// The loopback detection running when it began to wait, its burst cut by this arm:
+    /// only one begun later refuses it.
+    detection: Option<u64>,
 }
 
 /// A `file.load`, `file.new` or `file.recover` read and waiting for the generators it
@@ -125,6 +128,7 @@ impl Control {
                 outputs,
             }) => {
                 let frames = self.frames_rendered();
+                let detection = self.pending.detecting.as_ref().map(|d| d.token);
                 self.pending.arms.push(WaitingArm {
                     reply,
                     token,
@@ -134,6 +138,7 @@ impl Control {
                     outputs,
                     began: now,
                     frames,
+                    detection,
                 });
             }
             Err(e) => self.answer(&reply.route, &reply.client, reply.id, Err(e), now),
@@ -145,12 +150,12 @@ impl Control {
     /// bound passed.
     pub(super) fn fades_tick(&mut self, now: Instant) {
         self.settle_fades();
-        if self.pending.arms.is_empty() {
-            return;
+        if let Some(d) = self.pending.detecting.as_ref().map(|d| d.token) {
+            // Taken now it would cut a burst begun after it was sent; the burst it cut as
+            // it came is ending.
+            self.end_waits_by(|a| a.detection != Some(d), WaitEnd::Detection);
         }
-        if self.pending.detecting.is_some() {
-            // Taken now it would cut a burst begun after it was sent.
-            self.end_waits(|_| true, WaitEnd::Detection);
+        if self.pending.arms.is_empty() {
             return;
         }
         let bound = self.fade_bound();
@@ -225,13 +230,17 @@ impl Control {
     /// Refuses every waiting arm `which` picks by the lease it was sent under, naming what
     /// ended it.
     pub(super) fn end_waits(&mut self, which: impl Fn(Rev) -> bool, end: WaitEnd) {
+        self.end_waits_by(|a| which(a.lease), end);
+    }
+
+    fn end_waits_by(&mut self, which: impl Fn(&WaitingArm) -> bool, end: WaitEnd) {
         if self.pending.arms.is_empty() {
             return;
         }
         let now = Instant::now();
         let (gone, kept) = std::mem::take(&mut self.pending.arms)
             .into_iter()
-            .partition(|a| which(a.lease));
+            .partition(|a| which(a));
         self.pending.arms = kept;
         for a in gone {
             self.answer_arm(a, Err(end.refusal()), now);

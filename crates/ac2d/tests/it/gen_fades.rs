@@ -466,6 +466,50 @@ fn a_waiting_arm_is_refused_while_a_detection_runs() {
     shutdown_driving(r.h, Some(r.d));
 }
 
+/// An arm that comes while a loopback detection plays cuts its burst and waits for a fade:
+/// that detection, ending meanwhile, does not refuse it; it is taken once the fade ends.
+#[test]
+fn an_arm_that_cut_a_detection_is_taken_after_its_fade() {
+    let mut r = start("fades-detect-cut");
+    let tok = r.c.acquire();
+    let a = with_stim(&mut r.c, "A", sine(1000.0, &[1]));
+    let b = with_stim(&mut r.c, "B", sine(250.0, &[1]));
+    play(&mut r.c, tok, a);
+    run(&mut r.d, 0.1);
+    stop(&mut r.c, a);
+    // Its own stream on the device is never driven: it plays nothing until it is cut.
+    let detect = send_cmd(
+        &mut r.c,
+        Command::StreamDetectLoopback {
+            lease_token: tok,
+            backend: BackendKind::Fake,
+            input_device: DeviceId(ac2_audio::fake::FAKE_DEVICE_ID.into()),
+            output_device: DeviceId(ac2_audio::fake::FAKE_DEVICE_ID.into()),
+            output: 2,
+            level: Dbfs(-30.0),
+        },
+    );
+    let mut y = Client::connect(r.h.context(), r.h.ctrl_endpoint());
+    y.ok(Command::StreamStatus);
+    let armed = send_cmd(&mut r.c, arm(tok, b));
+    // The cut detection answers first, the arm once the fade has ended.
+    let (mut cut, mut reply) = (None, None);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while cut.is_none() || reply.is_none() {
+        assert!(Instant::now() < deadline, "{cut:?} {reply:?}");
+        match r.c.recv(Duration::from_millis(2)) {
+            Some(x) if x.id == detect => cut = Some(x),
+            Some(x) if x.id == armed => reply = Some(x),
+            Some(_) => {}
+            None => r.d.run_blocks(1),
+        }
+    }
+    let reply = reply.unwrap();
+    assert!(reply.result.is_ok(), "{:?}", reply.result);
+    assert!(cut.unwrap().result.is_err(), "the detection was cut");
+    shutdown_driving(r.h, Some(r.d));
+}
+
 /// Two arms waiting on one output: once the fade has ended the first is taken and the
 /// second refused, the output now the first one's.
 #[test]
