@@ -26,7 +26,11 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
         return watch::meas_list(&c, out).await;
     }
     // A reading of frames needs the mirrored state they are read against.
-    let c = connect(cli, matches!(cmd, MeasCmd::Harmonics { .. })).await?;
+    let c = connect(
+        cli,
+        matches!(cmd, MeasCmd::Harmonics { .. } | MeasCmd::Noise { .. }),
+    )
+    .await?;
     match cmd {
         MeasCmd::New(n) => {
             let remote = super::inputs::any_remote(n.inputs());
@@ -184,6 +188,23 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
                 super::harmonics::watch(&c, meas, until, out).await?;
             } else {
                 super::harmonics::once(&c, meas, secs(wait), out).await?;
+            }
+        }
+        MeasCmd::Noise {
+            meas,
+            watch,
+            wait,
+            duration,
+        } => {
+            let secs =
+                |t: &ac2_scene::unit_text::Time| std::time::Duration::from_secs_f64(t.0.0.max(0.0));
+            if *watch {
+                let until = duration
+                    .as_ref()
+                    .map(|t| std::time::Instant::now() + secs(t));
+                super::noise::watch(&c, meas, until, out).await?;
+            } else {
+                super::noise::once(&c, meas, secs(wait), out).await?;
             }
         }
         MeasCmd::Eq { cmd } => super::eq::meas_eq(&c, cmd, out).await?,
