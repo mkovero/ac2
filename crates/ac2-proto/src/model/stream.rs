@@ -302,7 +302,8 @@ pub enum OutputLink {
     /// Not linked: disabled, or enabled and its link removed outside ac2 (ac2 does not make
     /// it again until the output is disabled and enabled).
     NotLinked,
-    /// Not linked, and the device has no playback port of its number.
+    /// The device has no playback port of its number (its device unplugged, or none of
+    /// that number); what else the output is linked to is not told until the port is back.
     NoPort,
 }
 

@@ -640,6 +640,10 @@ impl JackPatch {
                 let port = c.port_by_name(from).ok_or_else(|| {
                     backend_err(Operation::Connect, format!("our port {from} is gone"))
                 })?;
+                // Connections first, the playback port after: a port unregistering
+                // between the two reads takes its link with it, and must read as no port,
+                // not as a link gone while the port stood.
+                let linked = port.get_connections();
                 Ok(Seen {
                     output: k as u16,
                     own_port: self
@@ -647,7 +651,7 @@ impl JackPatch {
                         .get(k)
                         .filter(|p| c.port_by_name(p).is_some())
                         .cloned(),
-                    linked: port.get_connections(),
+                    linked,
                 })
             })
             .collect()

@@ -31,7 +31,8 @@ pub enum OutputLink {
     },
     /// Not linked at all, though the device has a playback port of its number.
     NotLinked,
-    /// Not linked, and the device has no playback port of its number.
+    /// The device has no playback port of its number (whatever else the output is linked
+    /// to).
     NoPort,
 }
 
@@ -134,7 +135,10 @@ impl PatchBook {
         seen.iter()
             .map(|s| {
                 let mine = self.made.get(&s.output).filter(|p| s.linked.contains(p));
+                // No playback port comes first: with the port gone, no link of ours can be
+                // told removed by hand, whatever else the output is linked to.
                 let link = match mine {
+                    _ if s.own_port.is_none() => OutputLink::NoPort,
                     Some(port) => OutputLink::Ours {
                         port: port.clone(),
                         others: s.linked.iter().filter(|l| *l != port).cloned().collect(),
@@ -142,8 +146,7 @@ impl PatchBook {
                     None if !s.linked.is_empty() => OutputLink::Others {
                         ports: s.linked.clone(),
                     },
-                    None if s.own_port.is_some() => OutputLink::NotLinked,
-                    None => OutputLink::NoPort,
+                    None => OutputLink::NotLinked,
                 };
                 OutputLinks {
                     output: s.output,
@@ -255,6 +258,13 @@ mod tests {
             linked: Vec::new(),
         }];
         assert_eq!(run(&mut b, &[7], &s), Plan::default());
+        assert_eq!(b.links(&s)[0].link, OutputLink::NoPort);
+        // Linked elsewhere too, its port gone: still no port, never "linked by others".
+        let s = [Seen {
+            output: 7,
+            own_port: None,
+            linked: vec!["ac2:in_9".into(), "system:playback_8".into()],
+        }];
         assert_eq!(b.links(&s)[0].link, OutputLink::NoPort);
     }
 
