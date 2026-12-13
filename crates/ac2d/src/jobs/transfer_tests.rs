@@ -171,3 +171,85 @@ fn stage_bins_take_the_mic_curve_off_per_bin() {
         assert!(b.generation(i, &job.mtw, &stamp, &shared) > before[i]);
     }
 }
+
+/// A reference gone silent holds the averages: the result stops renewing, ages in stream
+/// samples past its cadence, and says why; a stimulus change leaves nothing until audio
+/// from after it goes in.
+#[test]
+fn a_silent_reference_ages_the_result() {
+    use crate::jobs::fresh::{Stall, Verdict};
+    const FS: u32 = 48_000;
+    const BLOCK: usize = 4800;
+    let (tx, _rx) = channel();
+    let mut job = Transfer::new(
+        JobCtx {
+            meas: MeasId(1),
+            cfg: TransferConfig::with_inputs(0, 1),
+            config_rev: Rev(1),
+            epoch: StreamEpoch(1),
+        },
+        FS,
+        (0, 1),
+        &Delay {
+            meas: MeasId(1),
+            rev: Rev(1),
+            applied: Seconds(0.0),
+            applied_samples: 0.0,
+            nudged: Seconds(0.0),
+            nudged_samples: 0.0,
+            tracking: false,
+            awaiting_pick: false,
+        },
+        tx,
+        None,
+        false,
+    )
+    .expect("a transfer job");
+    let mut x: u64 = 0x9e37_79b9_7f4a_7c15;
+    let mut next = move || {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        (x as f64 / u64::MAX as f64 - 0.5) as f32
+    };
+    let mut at = 0u64;
+    let mut feed = |job: &mut Transfer, seconds: u64, live: bool| {
+        for _ in 0..seconds * u64::from(FS) / BLOCK as u64 {
+            let data = (0..BLOCK)
+                .flat_map(|_| {
+                    let r = if live { next() } else { 0.0 };
+                    [r, 0.5 * r + 0.05 * next()]
+                })
+                .collect();
+            job.push(&Block::new(at, BLOCK as u32, 2, BlockFlags::NONE, 0, data));
+            at += BLOCK as u64;
+        }
+    };
+    assert_eq!(job.freshness(), None, "no audio yet");
+    feed(&mut job, 10, true);
+    let f = job.freshness().expect("fed");
+    assert_eq!(f.verdict(), Verdict::Current);
+    let bound_s = f.bound as f64 / f64::from(FS);
+    assert!(bound_s > 0.0 && bound_s < 20.0, "{bound_s}");
+
+    feed(&mut job, 30, false);
+    match job.freshness().expect("fed").verdict() {
+        Verdict::Old { age_s, stall } => {
+            assert!((age_s - 30.0).abs() < 0.5, "{age_s}");
+            assert_eq!(stall, Some(Stall::ReferenceSilent));
+        }
+        v => panic!("{v:?}"),
+    }
+
+    // Live again: current at once.
+    feed(&mut job, 2, true);
+    assert_eq!(job.freshness().expect("fed").verdict(), Verdict::Current);
+    // The stimulus changed: nothing counts until audio after it goes in.
+    job.command(JobCmd::Stimulus);
+    assert_eq!(
+        job.freshness().expect("fed").verdict(),
+        Verdict::Nothing(None)
+    );
+    feed(&mut job, 1, true);
+    assert_eq!(job.freshness().expect("fed").verdict(), Verdict::Current);
+}

@@ -634,6 +634,11 @@ fn db(p: f64) -> f32 {
 }
 
 impl Analysis for Spectrum {
+    fn freshness(&self) -> Option<super::fresh::Freshness> {
+        // Every block it is handed goes into the spectrum: nothing gates it.
+        None
+    }
+
     fn result_generation(&self) -> Option<u64> {
         Some(self.generation)
     }
@@ -742,6 +747,7 @@ impl Analysis for Spectrum {
             | JobCmd::Find { .. }
             | JobCmd::Track { .. }
             | JobCmd::GeneratorEdge(_)
+            | JobCmd::Stimulus
             | JobCmd::Smoothing { .. }
             | JobCmd::Spl { .. }
             | JobCmd::Clocks(_) => {}

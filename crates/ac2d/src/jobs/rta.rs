@@ -193,6 +193,11 @@ impl Rta {
 }
 
 impl Analysis for Rta {
+    fn freshness(&self) -> Option<super::fresh::Freshness> {
+        // Every block it is handed goes into the bands: nothing gates it.
+        None
+    }
+
     fn result_generation(&self) -> Option<u64> {
         Some(self.generation)
     }
@@ -223,6 +228,7 @@ impl Analysis for Rta {
             | JobCmd::Find { .. }
             | JobCmd::Track { .. }
             | JobCmd::GeneratorEdge(_)
+            | JobCmd::Stimulus
             | JobCmd::Tone(_)
             | JobCmd::Smoothing { .. }
             | JobCmd::Spl { .. }

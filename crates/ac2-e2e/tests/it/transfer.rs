@@ -473,6 +473,7 @@ fn slow_a_measurement_delay_step_moves_only_its_live_curve() -> R {
     d.arm()?;
     d.play()?;
     d.tf_frames(m.id, 336)?;
+    d.renewed(m.id)?;
     d.send(Msg::Command(CommandId::Slot1));
     d.until("the capture in slot 1", |s| {
         s.daemon()
@@ -532,7 +533,8 @@ fn slow_a_measurement_delay_step_moves_only_its_live_curve() -> R {
     let tag = ac2_scene::format::from_arrival(10.0 / rate).ok_or("an offset")?;
     assert!(legend(&after, live).contains(&tag), "{tag}: {after:?}");
     // A capture now carries the steps as its display nudge and is drawn where the live
-    // curve is.
+    // curve is, once its averages hold the new delay.
+    d.renewed(m.id)?;
     d.send(Msg::Command(CommandId::Slot2));
     d.until("the capture in slot 2", |s| {
         s.daemon()
@@ -733,6 +735,7 @@ fn a_typed_delay_moves_only_its_live_curve() -> R {
     d.arm()?;
     d.play()?;
     d.tf_frames(m.id, 336)?;
+    d.renewed(m.id)?;
     d.send(Msg::Command(CommandId::Slot1));
     d.until("the capture in slot 1", |s| {
         s.daemon()

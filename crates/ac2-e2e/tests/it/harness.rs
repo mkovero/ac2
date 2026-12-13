@@ -194,6 +194,50 @@ impl Driver {
         })
     }
 
+    /// A `tf` frame of `meas` from at least half a second of audio after the newest one held
+    /// now, with every stage averaged and a reference to average on: a result the daemon
+    /// renews, which a capture takes (one from before a start or a restart it refuses).
+    pub fn renewed(&mut self, meas: MeasId) -> R {
+        use ac2_proto::frame::ProtectionFlags;
+        let topic = Topic::Data {
+            meas,
+            stream: Stream::Tf,
+        };
+        // Its audio position, protection and how full its stages are.
+        let newest = |s: &AppState| {
+            let f = &s.rig.data.as_ref()?.latest.get(&topic)?.frame;
+            let filled = match &f.data {
+                FrameData::Tf(tf) => tf.meta.filled,
+                _ => 0.0,
+            };
+            Some((f.stamp.audio_sample.0, f.stamp.protection, filled))
+        };
+        let from = newest(&self.st).map_or(0, |(at, ..)| at);
+        let half_s = u64::from(self.st.open_stream().map_or(48_000, |o| o.sample_rate_hz)) / 2;
+        self.until("a renewed result", |s| {
+            newest(s).is_some_and(|(at, p, filled)| {
+                at >= from + half_s
+                    && !p.contains(ProtectionFlags::NO_REFERENCE)
+                    && !p.contains(ProtectionFlags::WEAK_REFERENCE)
+                    && filled > 0.0
+            })
+        })
+    }
+
+    /// `chord` captures into slot `slot` (1-based) with the stimulus sounding: a stopped
+    /// stimulus leaves the transfer `meas` running on a silent reference, whose held result
+    /// a capture refuses once it is older than its averaging span. Stopped again after.
+    pub fn capture_sounding(&mut self, meas: MeasId, chord: &str, slot: usize) -> R {
+        self.arm()?;
+        self.play()?;
+        self.renewed(meas)?;
+        self.key(chord);
+        self.until("the capture", |s| {
+            crate::common::slots(s)[slot - 1].is_some()
+        })?;
+        self.stop()
+    }
+
     /// Esc, until the daemon says stopped and the app has taken the stop's reply: the
     /// mirror's generator event and the link's reply arrive separately, and Space is not
     /// taken while the app still waits for the stop to finish.
@@ -557,6 +601,16 @@ impl Cli {
             lease.arm(settings).await?;
             Ok(lease)
         })
+    }
+
+    /// A lease acquired and `settings` armed and fired under it; dropped, it stops.
+    pub fn sounding_lease(
+        &self,
+        settings: ac2_proto::model::GeneratorSettings,
+    ) -> R<ac2_client::StimulusLease> {
+        let lease = self.armed_lease(settings)?;
+        self.rt.block_on(lease.fire())?;
+        Ok(lease)
     }
 
     /// A lease acquired and measurement `meas`'s generator armed under it.

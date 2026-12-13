@@ -336,7 +336,8 @@ fn transfer_capture_keeps_its_ir() {
     assert_eq!(data(c, back.id).ir, Some(air));
 
     // The stimulus stops (and has faded out) before a second measurement starts: its
-    // reference never carries signal, so it has a result but no IR.
+    // reference never carries signal, so it has averaged nothing and there is nothing to
+    // capture.
     c.arm(
         r.tok,
         GeneratorSettings {
@@ -355,12 +356,16 @@ fn transfer_capture_keeps_its_ir() {
         run(&mut r.d, 0.5);
         c.ok(Command::GenRefresh { lease_token: r.tok });
     }
-    let none = c.trace(Command::TraceCapture {
-        meas: MeasId(2),
-        name: "no reference".into(),
-        slot: None,
-    });
-    assert_eq!(none.kind, TraceKind::Transfer);
-    assert_eq!(data(c, none.id).ir, None);
+    let none = c
+        .call(Command::TraceCapture {
+            meas: MeasId(2),
+            name: "no reference".into(),
+            slot: None,
+        })
+        .unwrap_err();
+    assert_eq!(
+        none.msg,
+        "no-ref: no result to capture yet (the reference input is silent)"
+    );
     r.h.shutdown();
 }

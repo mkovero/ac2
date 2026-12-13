@@ -21,6 +21,7 @@ mod owners;
 mod session;
 mod smoothing;
 mod spectrum;
+mod stale;
 mod stopped;
 mod target;
 

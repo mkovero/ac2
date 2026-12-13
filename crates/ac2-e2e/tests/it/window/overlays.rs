@@ -297,10 +297,12 @@ fn key_hints() -> R {
     let mut h = harness(opts);
     step_until(&mut h, "live frames", live);
     // A capture of the transfer measurement.
+    let sound = sounding(&rig, &mut h, &[MAIN_L])?;
     h.key_press_modifiers(Modifiers::COMMAND, Key::Num1);
     step_until(&mut h, "slot 1", |a| {
         crate::common::slots(&a.state)[0].is_some()
     });
+    drop(sound);
     // The sweep pane focused (Alt+5), then the SPL meter.
     h.key_press_modifiers(Modifiers::ALT, Key::Num5);
     h.key_press_modifiers(Modifiers::ALT, Key::Num4);

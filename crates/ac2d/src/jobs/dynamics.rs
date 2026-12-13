@@ -80,6 +80,11 @@ pub(crate) fn failure(e: &DynamicsError) -> Failure {
 }
 
 impl Analysis for Recorder {
+    fn freshness(&self) -> Option<super::fresh::Freshness> {
+        // A run is stored by the run itself; nothing gates its result.
+        None
+    }
+
     fn result_generation(&self) -> Option<u64> {
         // Not an operand of math traces.
         None

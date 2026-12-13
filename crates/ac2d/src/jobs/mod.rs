@@ -38,6 +38,7 @@ pub(crate) use bins::FINAL_TRIES;
 pub(crate) mod cross_rig;
 pub(crate) mod dynamics;
 pub(crate) mod finder;
+pub(crate) mod fresh;
 mod loudness;
 pub(crate) mod math;
 pub(crate) mod meters;
@@ -46,6 +47,7 @@ mod pace;
 pub(crate) mod pace_tests;
 pub(crate) mod programme;
 pub(crate) mod record;
+pub(crate) mod routing;
 pub(crate) mod rta;
 pub(crate) mod spectrum;
 pub(crate) mod spl;
@@ -230,6 +232,9 @@ pub(crate) enum JobCmd {
     Track { enabled: bool },
     /// The generator started or stopped: a find places it in the audio it reads.
     GeneratorEdge(finder::GeneratorEdge),
+    /// The stimulus started or changed level: a result is current again only once it has
+    /// taken in audio from after the change.
+    Stimulus,
     /// New alignment delay (transfer); `rev` is the commit that set it. `resume`: the
     /// operator inserted or typed it, which resolves an ambiguous finding.
     SetDelay {
@@ -288,8 +293,9 @@ pub(crate) enum JobMsg {
     Capture(SyncSender<Option<Live>>),
     /// As `Capture`, with every analysis stage's bins of the same averages and stamp.
     CaptureBins(SyncSender<Option<bins::OperandBins>>),
-    /// Form the current result with its impulse response for `trace.capture`.
-    CaptureTrace(SyncSender<Option<Captured>>),
+    /// Form the current result with its impulse response for `trace.capture`; without
+    /// one, why not when the job knows.
+    CaptureTrace(SyncSender<Result<Captured, Option<fresh::Stall>>>),
     /// Send the final frames and end; with a channel, also answer there with the result a
     /// `trace.capture` would take at that moment.
     Stop(Option<SyncSender<Option<Stopped>>>),
@@ -345,6 +351,9 @@ pub(crate) trait Analysis: Send {
     /// to form and publish a new result only when an operand has one. `None` for analyses
     /// a math trace cannot use as an operand.
     fn result_generation(&self) -> Option<u64>;
+    /// How current [`Analysis::capture`]'s result is; `None` for an analysis whose result
+    /// takes in every block it is handed, so it is as new as its audio.
+    fn freshness(&self) -> Option<fresh::Freshness>;
     /// On stop, the frames that outlive the job: a transfer sends its `tf`, its impulse
     /// response and (at the `bins` resolution) every stage's bins from the same averages
     /// under one stamp, past its publish schedule and whether or not anyone subscribes, so
@@ -375,6 +384,8 @@ pub(crate) struct Captured {
     pub(crate) frame: Frame,
     /// Its impulse response, when the job forms one.
     pub(crate) ir: Option<IrFrame>,
+    /// [`Analysis::freshness`] as it was formed.
+    pub(crate) fresh: Option<fresh::Freshness>,
 }
 
 /// What a job leaves as it stops: the result a capture takes, and the final frames it sent
@@ -414,11 +425,11 @@ impl JobHandle {
     /// results are built for clients only while someone subscribes, so a capture cannot
     /// rely on a published frame. It is the newest state, so it is never older than any
     /// frame a client has seen.
-    pub(crate) fn capture(&self) -> Option<Captured> {
+    pub(crate) fn capture(&self) -> Result<Captured, Option<fresh::Stall>> {
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        self.tx.send(JobMsg::CaptureTrace(tx)).ok()?;
+        self.tx.send(JobMsg::CaptureTrace(tx)).map_err(|_| None)?;
         self.wake();
-        rx.recv_timeout(CAPTURE_WAIT).ok().flatten()
+        rx.recv_timeout(CAPTURE_WAIT).map_err(|_| None)?
     }
 
     /// A handle another job can ask for this job's current result with.
@@ -661,7 +672,7 @@ fn run(
                     if let Some(reply) = keep {
                         let last_revs = em.sent.borrow().clone();
                         let finals = a.final_frames(em);
-                        let _ = reply.send(captured(a, em).map(|captured| Stopped {
+                        let _ = reply.send(captured(a, em).ok().map(|captured| Stopped {
                             captured,
                             finals,
                             last_revs,
@@ -734,11 +745,16 @@ const PARK_MAX: Duration = Duration::from_secs(1);
 /// is not woken by each hand-off (a send wakes only a waiting receiver): the fan-out unparks
 /// it once enough has arrived, and `JobHandle` for anything else.
 /// The analysis's current result with its impulse response, as `trace.capture` stores it.
-fn captured(a: &mut dyn Analysis, em: &Emitter) -> Option<Captured> {
-    a.capture().map(|(s, d)| Captured {
-        frame: em.frame(s, 0, d),
-        ir: a.capture_ir(),
-    })
+fn captured(a: &mut dyn Analysis, em: &Emitter) -> Result<Captured, Option<fresh::Stall>> {
+    let fresh = a.freshness();
+    match a.capture() {
+        Some((s, d)) => Ok(Captured {
+            frame: em.frame(s, 0, d),
+            ir: a.capture_ir(),
+            fresh,
+        }),
+        None => Err(fresh.and_then(|f| f.stall)),
+    }
 }
 
 fn park_until_queued(queue: &Queue, n: u64) {

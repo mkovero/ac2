@@ -61,6 +61,7 @@ fn traces_list() -> R {
     let rig = Rig::start()?;
     let mut h = harness(options(&rig));
     step_until(&mut h, "live frames", live);
+    let sound = sounding(&rig, &mut h, &[MAIN_L, DELAY_TOWER])?;
     h.key_press_modifiers(Modifiers::COMMAND, Key::Num1);
     step_until(&mut h, "slot 1", |a| {
         crate::common::slots(&a.state)[0].is_some()
@@ -71,6 +72,7 @@ fn traces_list() -> R {
     step_until(&mut h, "slot 2", |a| {
         crate::common::slots(&a.state)[1].is_some()
     });
+    drop(sound);
     // Z, then the chooser's first row: a target curve from a file.
     h.key_press(Key::Z);
     step_until(&mut h, "target chooser", |a| {

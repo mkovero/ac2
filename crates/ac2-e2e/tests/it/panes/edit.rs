@@ -488,6 +488,7 @@ fn retype(d: &mut Driver, text: &str) {
 #[test]
 fn the_selected_trace_exports_and_subtracts_from_the_palette() -> R {
     let (daemon, mut d) = measuring_kept()?;
+    let tf = d.st.selected_meas().map(|m| m.id).ok_or("measurement")?;
     d.key("Ctrl+1");
     d.until("slot 1", |s| crate::common::slots(s)[0].is_some())?;
     let a = crate::common::slots(&d.st)[0]
@@ -579,8 +580,7 @@ fn the_selected_trace_exports_and_subtracts_from_the_palette() -> R {
 
     // A math trace of an unslotted stored trace: Shift+M starts with the selected trace
     // as A, by name.
-    d.key("Ctrl+2");
-    d.until("slot 2", |s| crate::common::slots(s)[1].is_some())?;
+    d.capture_sounding(tf, "Ctrl+2", 2)?;
     let b = crate::common::slots(&d.st)[1]
         .map(|t| t.id)
         .ok_or("slot 2")?;

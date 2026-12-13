@@ -270,6 +270,11 @@ fn log_event(ev: &TimingEvent) {
 }
 
 impl Analysis for Timing {
+    fn freshness(&self) -> Option<super::fresh::Freshness> {
+        // No curve result to capture.
+        None
+    }
+
     fn result_generation(&self) -> Option<u64> {
         // Not an operand of math traces.
         None

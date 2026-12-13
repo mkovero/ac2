@@ -145,12 +145,16 @@ fn spatial_walk_from_an_empty_daemon() -> R {
     // The pane's control bar, as its buttons send their actions: nothing captured, so
     // nothing to redo; one mic, so none to trade places with.
     assert_eq!(dimmed(&d.st), [Action::Redo, Action::Swap]);
+    let meas = d.st.selected_meas().map(|m| m.id).ok_or("measurement")?;
+    d.renewed(meas)?;
     d.send(Msg::Command(CommandId::WalkCapture));
     d.until("P1 captured", |s| captured(s) == 1)?;
     assert_eq!(dimmed(&d.st), [Action::Swap]);
     d.until("on to P2", |s| {
         s.walks().first().and_then(|w| w.step) == Some(1)
     })?;
+    // The advance restarted the averages: capture once they hold the new position.
+    d.renewed(meas)?;
     d.send(Msg::Command(CommandId::WalkCapture));
     d.until("the average", |s| {
         captured(s) == 2

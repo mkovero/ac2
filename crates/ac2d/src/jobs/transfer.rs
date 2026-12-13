@@ -27,6 +27,8 @@ use ac2_proto::units::StreamEpoch;
 use super::bins::{Shared, StageStreams, send_final};
 use super::cross_rig::{ClockGate, CrossEvent, CrossRig};
 use super::finder::{Finder, RelockSeen};
+use super::fresh::{self, Freshness, Renewal, Stall};
+use super::routing::{Routing, RoutingCheck, RoutingLatch};
 use super::tf_smooth::smoother;
 use super::{
     Analysis, Due, Emitter, Flush, JobCmd, JobCtx, LevelsMeter, Pace, SmoothingChange, StampArgs,
@@ -34,103 +36,6 @@ use super::{
 use crate::control::ControlMsg;
 use crate::conv;
 use crate::fanout::Block;
-
-/// Zero-lag correlation above which reference and measurement are taken to be the same
-/// signal. An acoustic path always delays the measurement, and broadband programme or noise
-/// decorrelates within a few samples, so this only happens when one source is patched to
-/// both inputs.
-const ROUTING_CORRELATION: f64 = 0.99;
-/// Measurement level above which a silent reference means swapped inputs, dBFS.
-const ROUTING_SIGNAL_DBFS: f64 = -60.0;
-/// A mis-patch is a standing fault, not a moment: CHECK ROUTING rises only after the finding
-/// has held this long, and clears after it has been absent this long, so room noise
-/// hovering at the level rule's threshold cannot flash it.
-const ROUTING_RAISE_S: f64 = 1.0;
-const ROUTING_CLEAR_S: f64 = 2.0;
-
-/// What one interval of the routing check found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Routing {
-    /// Nothing to say (or nothing measured).
-    Clean,
-    /// The same signal on both inputs: one source patched to both.
-    Identical,
-    /// A silent reference with a live measurement input: the inputs may be swapped, or the
-    /// reference is simply missing (which NO REFERENCE already reports).
-    ReferenceSilent,
-}
-
-/// Zero-lag routing check over one frame interval.
-#[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct RoutingCheck {
-    rr: f64,
-    mm: f64,
-    rm: f64,
-    n: u64,
-}
-
-impl RoutingCheck {
-    pub(crate) fn push(&mut self, r: &[f32], m: &[f32]) {
-        for (a, b) in r.iter().zip(m) {
-            let (a, b) = (f64::from(*a), f64::from(*b));
-            self.rr += a * a;
-            self.mm += b * b;
-            self.rm += a * b;
-        }
-        self.n += r.len().min(m.len()) as u64;
-    }
-
-    /// What the interval looks like, given the reference floor, and its length in samples;
-    /// then a new interval.
-    pub(crate) fn take(&mut self, reference_floor_dbfs: f64) -> (Routing, u64) {
-        let c = *self;
-        *self = Self::default();
-        if c.n == 0 {
-            return (Routing::Clean, 0);
-        }
-        let n = c.n as f64;
-        let ref_db = ac2_core::spectrum::rms_dbfs((c.rr / n).sqrt());
-        let meas_db = ac2_core::spectrum::rms_dbfs((c.mm / n).sqrt());
-        if ref_db < reference_floor_dbfs && meas_db > ROUTING_SIGNAL_DBFS {
-            return (Routing::ReferenceSilent, c.n);
-        }
-        if ref_db >= reference_floor_dbfs && c.mm > 0.0 {
-            let corr = c.rm / (c.rr * c.mm).sqrt();
-            if corr.abs() >= ROUTING_CORRELATION {
-                return (Routing::Identical, c.n);
-            }
-        }
-        (Routing::Clean, c.n)
-    }
-}
-
-/// CHECK ROUTING with time hysteresis (see [`ROUTING_RAISE_S`]).
-#[derive(Debug, Default, Clone, Copy)]
-pub(crate) struct RoutingLatch {
-    up: bool,
-    present_s: f64,
-    absent_s: f64,
-}
-
-impl RoutingLatch {
-    /// One interval of `dt_s` seconds in which the finding was (or was not) present.
-    pub(crate) fn step(&mut self, present: bool, dt_s: f64) -> bool {
-        if present {
-            self.present_s += dt_s;
-            self.absent_s = 0.0;
-            if self.present_s >= ROUTING_RAISE_S {
-                self.up = true;
-            }
-        } else {
-            self.absent_s += dt_s;
-            self.present_s = 0.0;
-            if self.absent_s >= ROUTING_CLEAR_S {
-                self.up = false;
-            }
-        }
-        self.up
-    }
-}
 
 pub(crate) struct Transfer {
     meas: MeasId,
@@ -188,6 +93,8 @@ pub(crate) struct Transfer {
     last_prot: ProtectionFlags,
     /// Its channels are on two rigs: it averages only while their clocks agree.
     cross: Option<CrossRig>,
+    /// When the averages last took in audio, and why not since.
+    renewal: Renewal,
 }
 
 /// The mic-curve correction at each column, in dB (subtracted from `mag`) and as the linear
@@ -286,7 +193,17 @@ impl Transfer {
             .collect();
         let bins = (cfg.resolution == TransferResolution::Bins)
             .then(|| StageStreams::new(meas, &mtw, correction));
+        // Every stage takes a block within its hop while fed, so the slowest hop bounds how
+        // long a fed result goes without renewing; its averages span the settle time.
+        let hop = mtw
+            .layout()
+            .stages
+            .iter()
+            .map(|s| s.hop_s())
+            .fold(0.0, f64::max);
+        let samples = |s: f64| (s * fs).ceil() as u64;
         Ok(Self {
+            renewal: Renewal::new(fresh::bound(samples(hop), samples(settle_s(&mtw)))),
             unresolved,
             column_hz: mtw.column_hz().into(),
             bins,
@@ -369,6 +286,7 @@ impl Transfer {
                 // Averages taken across the stop would mix two alignments; the framing
                 // restarts too, as the blocks of the stop never reached the ladder.
                 self.mtw.restart();
+                self.renewal.start_over();
                 let relock = x.relock();
                 let tracking = self.finder.tracking();
                 self.finder.clock_hold(false, relock && tracking);
@@ -385,7 +303,9 @@ impl Transfer {
     fn slipped(&mut self, by: i64) {
         self.delay_samples += by as f64;
         self.delay_s = self.delay_samples / self.fs;
-        self.mtw.set_delay(self.delay_samples);
+        if self.mtw.set_delay(self.delay_samples).restarted {
+            self.renewal.start_over();
+        }
         // The history straddles the slip: nothing before it lines up with what follows.
         self.finder.restart();
         self.finder
@@ -623,6 +543,20 @@ impl Analysis for Transfer {
         Some(self.generation)
     }
 
+    fn freshness(&self) -> Option<Freshness> {
+        let newest = self.end?;
+        Some(match self.cross.as_ref().filter(|x| !x.running()) {
+            // What a stopped job shows is held from before the clocks parted.
+            Some(x) => self.renewal.held(
+                x.held().map(|h| h.stamp.audio_sample + 1),
+                newest,
+                self.fs,
+                Stall::ClocksApart,
+            ),
+            None => self.renewal.freshness(newest, self.fs),
+        })
+    }
+
     fn push(&mut self, b: &Block) {
         let contiguous = self.end == Some(b.start_sample);
         let stream_break = !contiguous || b.restarts_averages(&[]);
@@ -660,6 +594,7 @@ impl Analysis for Transfer {
                 // An xrun, an overflow or missing remote samples can leave the counter
                 // contiguous while audio was lost; the block grid must restart all the same.
                 self.mtw.restart();
+                self.renewal.start_over();
             }
             self.mark_discontinuity(b.start_sample);
             // Missing remote samples leave the map where it was, and so the delay: the
@@ -687,24 +622,36 @@ impl Analysis for Transfer {
             self.levels.push(b);
             self.end = Some(b.end_sample());
             self.wall = b.wall_ns;
+            self.renewal
+                .block(b.end_sample(), false, Some(Stall::ClocksApart));
             self.cross_block(b, late);
             return;
         }
         let lv = BlockLevels::from_samples(&self.rbuf, &self.mbuf, self.fs);
-        let gate = match self.guard.process(&lv) {
-            BlockDecision::Accept => SampleGate::Accept,
+        let (gate, stall) = match self.guard.process(&lv) {
+            BlockDecision::Accept => (SampleGate::Accept, None),
             BlockDecision::HoldWeakReference => {
                 self.weak_until = b.end_sample() + (self.fs / 2.0) as u64;
-                SampleGate::Reject
+                (SampleGate::Reject, Some(Stall::ReferenceWeak))
             }
-            BlockDecision::RejectClip | BlockDecision::PauseNoReference => SampleGate::Reject,
+            BlockDecision::RejectClip => (SampleGate::Reject, Some(Stall::Clipping)),
+            BlockDecision::PauseNoReference => (SampleGate::Reject, Some(Stall::ReferenceSilent)),
         };
         let gate = if counted { SampleGate::Reject } else { gate };
+        let stall = Stall::remote(&b.marks, self.ref_idx, self.meas_idx).or(stall);
+        let mut took = false;
         match self.mtw.push(b.start_sample, &self.rbuf, &self.mbuf, gate) {
-            Ok(o) if o.blocks_accumulated > 0 || o.restarted => self.generation += 1,
+            Ok(o) if o.blocks_accumulated > 0 || o.restarted => {
+                self.generation += 1;
+                took = o.blocks_accumulated > 0;
+                if o.restarted && !took {
+                    self.renewal.start_over();
+                }
+            }
             Ok(_) => {}
             Err(e) => tracing::error!("transfer {}: {e}", self.meas),
         }
+        self.renewal.block(b.end_sample(), took, stall);
         let pushed = if counted {
             Default::default()
         } else {
@@ -755,6 +702,9 @@ impl Analysis for Transfer {
                 self.config_rev = rev;
                 self.apply_pending = true;
                 let change = self.mtw.set_delay(samples);
+                if change.restarted {
+                    self.renewal.start_over();
+                }
                 tracing::debug!(
                     "measurement {}: delay {samples} samples ({})",
                     self.meas.0,
@@ -792,7 +742,11 @@ impl Analysis for Transfer {
                 self.finder
                     .track(enabled, held(self.delay_samples, self.nudged_samples));
             }
-            JobCmd::Reset => self.mtw.reset_averages(),
+            JobCmd::Reset => {
+                self.mtw.reset_averages();
+                self.renewal.start_over();
+            }
+            JobCmd::Stimulus => self.renewal.start_over(),
             JobCmd::Cal(cal) => self.set_correction(cal.correction.as_deref()),
             JobCmd::Clocks(gate) => self.set_gate(gate),
             JobCmd::Smoothing {

@@ -24,6 +24,7 @@ use ac2_traces::ops::{self, Derived, OpError};
 use ac2_traces::text::{self, ImportError};
 
 use super::Control;
+use crate::jobs::fresh;
 use crate::route::Peer;
 use crate::util::{internal, invalid, missing, perr, perr_detail, refused, wall_ns};
 
@@ -300,11 +301,16 @@ impl Control {
         }
         let (captured, at_stop) = match self.jobs.get(&meas) {
             Some(j) => (
-                j.capture().ok_or_else(|| {
-                    invalid(format!("{}: no result to capture yet", m.config.name))
-                })?,
+                j.capture()
+                    .map_err(|stall| invalid(fresh::no_result(&m.config.name, stall)))?,
                 None,
             ),
+            None if m.running && self.stream.is_none() => {
+                return Err(invalid(fresh::no_result(
+                    &m.config.name,
+                    Some(fresh::Stall::NoStream),
+                )));
+            }
             None => {
                 let k = self.kept.get(meas).cloned().ok_or_else(|| {
                     invalid(format!(
@@ -316,7 +322,15 @@ impl Control {
                 (k.captured, Some(k.at))
             }
         };
-        let super::Captured { frame, ir } = captured;
+        // A kept result is judged as it was when its job stopped.
+        if let Some(why) = captured
+            .fresh
+            .as_ref()
+            .and_then(|f| fresh::refusal(&m.config.name, f))
+        {
+            return Err(invalid(why));
+        }
+        let super::Captured { frame, ir, .. } = captured;
         if frame.stamp.stream_epoch != self.epoch() {
             return Err(invalid("the newest result is from an earlier stream epoch"));
         }

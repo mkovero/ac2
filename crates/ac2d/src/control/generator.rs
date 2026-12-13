@@ -194,16 +194,31 @@ impl Control {
     }
 
     /// Tells every transfer job the generator started or stopped: it places the edge in the
-    /// audio a delay find reads.
+    /// audio a delay find reads. A start is new sound, which a result from before it does
+    /// not describe; a stop leaves the result as it was, current for a measurement stopped
+    /// with it and aging like any unrenewed result for one left running.
     pub(super) fn generator_edge(&self, edge: GeneratorEdge) {
-        for (id, j) in &self.jobs {
-            if self
-                .meas(*id)
-                .is_ok_and(|m| matches!(m.config.kind, MeasKind::Transfer { .. }))
-            {
-                j.send(JobCmd::GeneratorEdge(edge));
+        for j in self.transfer_jobs() {
+            j.send(JobCmd::GeneratorEdge(edge));
+            if edge == GeneratorEdge::Started {
+                j.send(JobCmd::Stimulus);
             }
         }
+    }
+
+    /// Tells every transfer job the stimulus changed level: new sound, as a start is.
+    fn stimulus_level(&self) {
+        for j in self.transfer_jobs() {
+            j.send(JobCmd::Stimulus);
+        }
+    }
+
+    fn transfer_jobs(&self) -> impl Iterator<Item = &crate::jobs::JobHandle> {
+        self.jobs.iter().filter_map(|(id, j)| {
+            self.meas(*id)
+                .is_ok_and(|m| matches!(m.config.kind, MeasKind::Transfer { .. }))
+                .then_some(j)
+        })
     }
 
     /// Tells every spectrum job which sine the generator fires now, when that changed.
@@ -598,6 +613,7 @@ impl Control {
                 // The source in place keeps its fire; only its gate moves. A fire per level
                 // step would fill the fire ring under a dragged level.
                 rt.gen_handle.refresh(Slot::FIRST, deadline);
+                self.stimulus_level();
             }
         }
         Ok(())

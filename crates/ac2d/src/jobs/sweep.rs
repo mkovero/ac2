@@ -77,6 +77,11 @@ impl Recorder {
 }
 
 impl Analysis for Recorder {
+    fn freshness(&self) -> Option<super::fresh::Freshness> {
+        // Each run is stored as a trace by the run itself.
+        None
+    }
+
     fn result_generation(&self) -> Option<u64> {
         // Not an operand of math traces.
         None

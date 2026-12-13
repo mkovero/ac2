@@ -289,6 +289,44 @@ pub fn live(app: &App) -> bool {
     rig_live(&app.state)
 }
 
+/// Pink noise from out 1 under a lease of the rig's own client, until the transfer
+/// measurements `meas` each show a result averaged on it: a capture stores only a result
+/// the daemon renews, and without the stimulus the rig's reference is silent. The stimulus
+/// stops when the returned lease drops.
+pub fn sounding(
+    rig: &Rig,
+    h: &mut egui_kittest::Harness<'_, App>,
+    meas: &[MeasId],
+) -> R<ac2_client::StimulusLease> {
+    use ac2_proto::frame::{FrameData, ProtectionFlags};
+    let lease = rig
+        .cli
+        .sounding_lease(ac2_proto::model::GeneratorSettings {
+            signal: ac2_proto::model::Signal::Pink,
+            level: ac2_proto::units::Dbfs(-30.0),
+            band: None,
+            outputs: vec![0],
+        })?;
+    step_until(h, "results averaged on the stimulus", |a| {
+        meas.iter().all(|m| {
+            a.state.rig.data.as_ref().is_some_and(|d| {
+                d.latest
+                    .get(&Topic::Data {
+                        meas: *m,
+                        stream: Stream::Tf,
+                    })
+                    .is_some_and(|f| {
+                        let p = f.frame.stamp.protection;
+                        !p.contains(ProtectionFlags::NO_REFERENCE)
+                            && !p.contains(ProtectionFlags::WEAK_REFERENCE)
+                            && matches!(&f.frame.data, FrameData::Tf(t) if t.meta.filled > 0.0)
+                    })
+            })
+        })
+    });
+    Ok(lease)
+}
+
 /// [`live`] for the app's state alone (the app without its window).
 pub fn rig_live(st: &ac2_ui::state::AppState) -> bool {
     let synced = st.rig.mirror.as_ref().is_some_and(|m| m.synced());

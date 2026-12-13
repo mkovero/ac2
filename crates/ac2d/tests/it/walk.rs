@@ -236,7 +236,9 @@ fn captures_carry_positions_and_a_delay_step_restarts_filled() {
     let mut r = rig("walk-capture", manual_rig());
     let w = r.new_walk(&["P1", "P2", "P3"]);
     r.fill();
-    // A delay step mid-walk starts the stages over: a capture now is unsettled.
+    // A delay step mid-walk starts the stages over: a capture once every stage has
+    // averaged again, but before they are full, is unsettled (before that there is
+    // nothing to capture).
     let rev =
         r.c.delay(Command::DelaySet(DelaySetArgs {
             meas: MeasId(1),
@@ -244,7 +246,10 @@ fn captures_carry_positions_and_a_delay_step_restarts_filled() {
         }))
         .rev
         .0;
-    let f = filled(&r.frame(0.1, rev));
+    let mut f = filled(&r.frame(0.1, rev));
+    while f == 0.0 {
+        f = filled(&r.frame(0.1, rev));
+    }
     assert!(f < 1.0, "{f}");
     let w = r.walk(Command::WalkCapture(WalkCaptureArgs { walk: w.id }));
     let t1 = r.trace(captured(&w, 0));

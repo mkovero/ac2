@@ -323,6 +323,11 @@ impl MathJob {
 }
 
 impl Analysis for MathJob {
+    fn freshness(&self) -> Option<super::fresh::Freshness> {
+        // Formed from its operands on request; it keeps no averages of its own.
+        None
+    }
+
     fn result_generation(&self) -> Option<u64> {
         Some(self.generation)
     }
@@ -362,6 +367,7 @@ impl Analysis for MathJob {
             JobCmd::Find { .. }
             | JobCmd::Track { .. }
             | JobCmd::GeneratorEdge(_)
+            | JobCmd::Stimulus
             | JobCmd::Tone(_)
             | JobCmd::SetDelay { .. }
             | JobCmd::Reset

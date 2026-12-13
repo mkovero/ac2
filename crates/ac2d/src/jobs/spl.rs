@@ -767,6 +767,11 @@ impl Spl {
 }
 
 impl Analysis for Spl {
+    fn freshness(&self) -> Option<super::fresh::Freshness> {
+        // No curve result to capture.
+        None
+    }
+
     fn result_generation(&self) -> Option<u64> {
         // Not an operand of math traces.
         None
@@ -833,6 +838,7 @@ impl Analysis for Spl {
             | JobCmd::Find { .. }
             | JobCmd::Track { .. }
             | JobCmd::GeneratorEdge(_)
+            | JobCmd::Stimulus
             | JobCmd::Tone(_)
             | JobCmd::Smoothing { .. }
             | JobCmd::Clocks(_) => {}
