@@ -5,11 +5,11 @@ use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
 use super::*;
-use ac2_proto::frame::{HarmonicReading, SpecHarmonics, ThdnReading, ThdnUnreadable};
+use ac2_proto::frame::{HarmonicReading, NoTone, SpecHarmonics, ThdnReading, ThdnUnreadable};
 use ac2_proto::grid::GridId;
 use ac2_proto::model::{LevelScale, Measurement, State};
 use ac2_scene::distortion::percent;
-use ac2_scene::spectrum::harmonics::{NO_SINE_TEXT, fit_note, plate_rows};
+use ac2_scene::spectrum::harmonics::{NO_SINE_TEXT, fit_note, no_tone_text, plate_rows};
 
 /// The spectrum a reading is of, as it is named now.
 #[derive(Debug, Clone)]
@@ -41,15 +41,17 @@ pub(crate) fn half_rate(rate: Option<u32>) -> f64 {
 }
 
 /// The plate's rows of `h` (and the fit's note), its fundamental in `scale`; without a
-/// reading, that the generator fires no sine.
+/// reading, why not: `no_tone` when sines fire but none is read, else that the generator
+/// fires no sine.
 pub(crate) fn lines(
     h: Option<&SpecHarmonics>,
+    no_tone: Option<NoTone>,
     scale: LevelScale,
     top_hz: f64,
     smoothed: bool,
 ) -> Vec<String> {
     let Some(h) = h else {
-        return vec![NO_SINE_TEXT.to_owned()];
+        return vec![no_tone.map_or(NO_SINE_TEXT, no_tone_text).to_owned()];
     };
     let mut out: Vec<String> = plate_rows(h, scale, top_hz, smoothed)
         .into_iter()
@@ -63,11 +65,12 @@ pub(crate) fn lines(
 /// fundamental in `scale`), THD and THD+N also as percent, and the plate's text.
 pub(crate) fn json_of(
     h: Option<&SpecHarmonics>,
+    no_tone: Option<NoTone>,
     scale: LevelScale,
     top_hz: f64,
     smoothed: bool,
 ) -> serde_json::Value {
-    let text = lines(h, scale, top_hz, smoothed);
+    let text = lines(h, no_tone, scale, top_hz, smoothed);
     let Some(h) = h else {
         return json!({ "harmonics": null, "text": text });
     };
@@ -117,8 +120,9 @@ pub(crate) fn reading(
         s.input,
         age_text(tf)
     )];
-    lines.extend(self::lines(h, f.meta.scale, top_hz, smoothed));
-    let mut j = json_of(h, f.meta.scale, top_hz, smoothed);
+    let why = f.meta.no_tone;
+    lines.extend(self::lines(h, why, f.meta.scale, top_hz, smoothed));
+    let mut j = json_of(h, why, f.meta.scale, top_hz, smoothed);
     j["meas"] = json!(s.meas.0);
     j["name"] = json!(s.name);
     j["input"] = json!(s.input);
@@ -268,7 +272,7 @@ mod tests {
     #[test]
     fn the_plates_rows_then_the_fit() {
         let h = read();
-        let l = lines(Some(&h), LevelScale::Dbfs, 24_000.0, false);
+        let l = lines(Some(&h), None, LevelScale::Dbfs, 24_000.0, false);
         assert_eq!(l.len(), 7, "{l:#?}");
         assert!(l[0].starts_with("sine 1"), "{l:#?}");
         assert!(l[0].ends_with("on bin"), "{l:#?}");
@@ -286,14 +290,14 @@ mod tests {
         assert!(l[5].contains("20 Hz"), "the band: {l:#?}");
         assert!(l[6].starts_with("sine fitted at 1000.0000 Hz"), "{l:#?}");
         // Smoothed, the head says the levels are not the curve's.
-        let s = lines(Some(&h), LevelScale::Dbfs, 24_000.0, true);
+        let s = lines(Some(&h), None, LevelScale::Dbfs, 24_000.0, true);
         assert!(s[0].ends_with("levels unsmoothed"), "{s:#?}");
     }
 
     #[test]
     fn json_carries_the_numbers_and_the_text() {
         let h = read();
-        let j = json_of(Some(&h), LevelScale::DbSpl, 24_000.0, false);
+        let j = json_of(Some(&h), None, LevelScale::DbSpl, 24_000.0, false);
         assert_eq!(j["scale"], "db_spl", "{j}");
         assert_eq!(j["harmonics"]["f0"], 1000.0, "{j}");
         assert_eq!(j["harmonics"]["reading"]["fundamental"], -20.0, "{j}");
@@ -316,13 +320,26 @@ mod tests {
         h.reading = HarmonicReading::Unreadable {
             reason: HarmonicUnreadable::NoFundamental,
         };
-        let l = lines(Some(&h), LevelScale::Dbfs, 2500.0, false);
+        let l = lines(Some(&h), None, LevelScale::Dbfs, 2500.0, false);
         assert!(l[0].ends_with("not read: no sine on this input"), "{l:#?}");
         assert!(!settling(&h));
         h.reading = HarmonicReading::Settling;
         assert!(settling(&h));
-        assert_eq!(lines(None, LevelScale::Dbfs, 2500.0, false), [NO_SINE_TEXT]);
-        let j = json_of(None, LevelScale::Dbfs, 2500.0, false);
+        assert_eq!(
+            lines(None, None, LevelScale::Dbfs, 2500.0, false),
+            [NO_SINE_TEXT]
+        );
+        assert_eq!(
+            lines(
+                None,
+                Some(NoTone::SeveralTones),
+                LevelScale::Dbfs,
+                2500.0,
+                false
+            ),
+            [ac2_scene::spectrum::harmonics::SEVERAL_TONES_TEXT]
+        );
+        let j = json_of(None, None, LevelScale::Dbfs, 2500.0, false);
         assert!(j["harmonics"].is_null(), "{j}");
     }
 }
