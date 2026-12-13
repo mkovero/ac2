@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use crate::model::{AlignState, FreqRange};
 use crate::units::Seconds;
 
-use super::{FrameKind, FrameMeta, LevelsMark, SpecHarmonics, SpecNoise};
+use super::{FrameKind, FrameMeta, LevelsMark, NoTone, SpecHarmonics, SpecNoise};
 
 /// A `tf` delta's: how full its averages are and where they still fill, the delay the
 /// phase is referred to (a nudge moves it without a new configuration), and an alignment's
@@ -44,12 +44,14 @@ pub(super) struct SplPerFrame {
 }
 
 /// A `spec` delta's: the age of each band of a multi-resolution spectrum (one per band of
-/// `bands`, none without), the generator's harmonics read from it, and its band level.
+/// `bands`, none without), the generator's harmonics read from it or why none are, and its
+/// band level.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SpecPerFrame {
     ages: Vec<Option<Seconds>>,
     harmonics: Option<Box<SpecHarmonics>>,
+    no_tone: Option<NoTone>,
     noise: Option<Box<SpecNoise>>,
 }
 
@@ -139,6 +141,7 @@ pub(super) fn of(m: &FrameMeta) -> PerFrame {
                 .map(|b| b.bands.iter().map(|x| x.age).collect())
                 .unwrap_or_default(),
             harmonics: s.harmonics.clone(),
+            no_tone: s.no_tone,
             noise: s.noise.clone(),
         }),
         FrameMeta::StreamGonio(g) | FrameMeta::PreviewGonio(g) => PerFrame::Gonio(GonioPerFrame {
@@ -200,6 +203,7 @@ pub(super) fn with(base: &FrameMeta, p: &PerFrame) -> Option<FrameMeta> {
                 _ => return None,
             }
             s.harmonics.clone_from(&p.harmonics);
+            s.no_tone = p.no_tone;
             s.noise.clone_from(&p.noise);
         }
         (FrameMeta::StreamGonio(g) | FrameMeta::PreviewGonio(g), PerFrame::Gonio(p)) => {

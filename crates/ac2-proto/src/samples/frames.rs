@@ -7,8 +7,8 @@ use crate::frame::{
     BinsMeta, Busiest, ClipFlags, DaemonHealth, Frame, FrameData, FrameStamp, GONIO_POINTS,
     GenSummary, GonioFrame, GonioPair, HarmonicLevel, HarmonicReading, IrFrame, IrMeta, KaMeta,
     LeqFlags, LeqFrame, LeqMeta, LeqPeak, LeqRun, LevelAbsence, LevelsFrame, LevelsMark,
-    LevelsMeta, LoadOwner, LoudnessSource, LoudnessSourceMeta, MathState, MeterPair, NoiseReading,
-    OperandState, OperandStatus, PairLevels, PreviewLevelsFrame, PreviewLevelsMeta,
+    LevelsMeta, LoadOwner, LoudnessSource, LoudnessSourceMeta, MathState, MeterPair, NoTone,
+    NoiseReading, OperandState, OperandStatus, PairLevels, PreviewLevelsFrame, PreviewLevelsMeta,
     ProtectionFlags, RemoteLevelState, RemoteLevels, RtaFrame, RtaMeta, SourceLevelsFrame,
     SourceLevelsMeta, SourceLoudness, SpecBand, SpecBands, SpecFrame, SpecHarmonics, SpecMeta,
     SpecNoise, SplFrame, SplMeta, StreamLevelsFrame, StreamLevelsMeta, TfFrame, TfMeta,
@@ -393,6 +393,9 @@ pub fn frames() -> Vec<Frame> {
                             close_in: 0.125,
                         },
                     })),
+                    // Every optional field set, to carry each on the wire; a daemon sends
+                    // at most one of `harmonics`, `no_tone` and `noise`.
+                    no_tone: Some(NoTone::SeveralTones),
                     noise: Some(Box::new(SpecNoise {
                         band: FreqRange {
                             lo_hz: Hz(20.0),

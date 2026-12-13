@@ -25,6 +25,16 @@ pub struct SpecHarmonics {
     pub thd_n: ThdnReading,
 }
 
+/// Why a spectrum reads no sine although sines fire: told beside an absent
+/// [`SpecHarmonics`], so a plate can say which sine is missing rather than that none plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NoTone {
+    /// Several sines fire and none is the spectrum's own or on the loopback: which of them
+    /// reaches its input is not known, and harmonics read against the wrong one are false.
+    SeveralTones,
+}
+
 /// The lowest ratio a harmonic reading carries, dB. A ratio is a quotient of f64 powers,
 /// whose rounding alone lies near −320 dB re the larger, so only a power of exactly zero
 /// (digital silence around the sine) is lower: it is sent as this, never as −∞.

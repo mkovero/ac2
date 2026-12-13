@@ -14,7 +14,7 @@ use crate::units::{
     WallNs,
 };
 
-use super::{ArrayDesc, FrameKind, ProtectionFlags, SpecHarmonics, SpecNoise};
+use super::{ArrayDesc, FrameKind, NoTone, ProtectionFlags, SpecHarmonics, SpecNoise};
 
 /// TF metadata.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -194,8 +194,11 @@ pub struct SpecMeta {
     /// The generator's sine read from this measurement's spectrum; `None` unless the
     /// generator is firing a sine, and for a math trace.
     pub harmonics: Option<Box<SpecHarmonics>>,
-    /// The spectrum's level over the audio band; present exactly when `harmonics` is not
-    /// (no generator sine read from it), never for a math trace.
+    /// Why no sine is read although sines fire; `None` whenever `harmonics` is present,
+    /// for a math trace, and when no sine fires.
+    pub no_tone: Option<NoTone>,
+    /// The spectrum's level over the audio band; present exactly when neither `harmonics`
+    /// nor `no_tone` is (no generator sine fires that it reads), never for a math trace.
     pub noise: Option<Box<SpecNoise>>,
 }
 

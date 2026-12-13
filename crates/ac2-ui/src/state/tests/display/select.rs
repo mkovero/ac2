@@ -143,6 +143,7 @@ fn live_frames(t: &mut T) {
                 math: None,
                 bands: None,
                 harmonics: None,
+                no_tone: None,
                 noise: None,
             },
             level: vec![-60.0; 8],

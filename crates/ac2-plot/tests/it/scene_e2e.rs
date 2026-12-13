@@ -512,6 +512,7 @@ fn spectrum_golden_with(
             math: None,
             bands: Some(Box::new(bands)),
             harmonics: harmonics.map(Box::new),
+            no_tone: None,
             noise: None,
         },
         level,

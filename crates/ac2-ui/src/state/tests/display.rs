@@ -297,6 +297,7 @@ fn spec_frame_captured(
             math: None,
             bands: None,
             harmonics: None,
+            no_tone: None,
             noise: None,
         },
         level,

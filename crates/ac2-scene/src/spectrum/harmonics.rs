@@ -8,8 +8,8 @@ use crate::distortion::{Reading, order_color, order_name, percent_text, reading_
 use crate::plate::{Metrics, PlateBox, PlateKind, PlatePlace};
 use crate::view::DistortionUnit;
 use ac2_proto::frame::{
-    HarmonicLevel, HarmonicReading, HarmonicUnreadable, NoiseReading, SpecHarmonics, SpecNoise,
-    ThdnReading, ThdnUnreadable, Unsteady,
+    HarmonicLevel, HarmonicReading, HarmonicUnreadable, NoTone, NoiseReading, SpecHarmonics,
+    SpecNoise, ThdnReading, ThdnUnreadable, Unsteady,
 };
 
 /// The lowest ratio the plate writes, dB re the fundamental. A sample path of 24-bit
@@ -93,6 +93,17 @@ pub fn sine_line(h: &SpecHarmonics) -> String {
 /// What a spectrum without a reading says: the daemon reads a spectrum only while the
 /// generator fires a sine.
 pub const NO_SINE_TEXT: &str = "not read: the generator is not firing a sine";
+
+/// What a spectrum says when several sines fire and none is its own or on the loopback:
+/// which one its input hears is not known.
+pub const SEVERAL_TONES_TEXT: &str = "not read: several tones playing";
+
+/// The plate's row for `why` no sine is read although sines fire.
+pub fn no_tone_text(why: NoTone) -> &'static str {
+    match why {
+        NoTone::SeveralTones => SEVERAL_TONES_TEXT,
+    }
+}
 
 /// Why a spectrum has no reading, in words.
 pub fn unreadable_text(r: HarmonicUnreadable) -> &'static str {
@@ -412,6 +423,18 @@ pub(crate) fn harmonics_of(
         .iter()
         .filter_map(|t| {
             let Some(h) = t.harmonics else {
+                if let Some(why) = t.no_tone {
+                    return Some(SpectrumHarmonics {
+                        name: curve_name(t),
+                        rows: vec![HarmonicRow {
+                            text: no_tone_text(why).to_owned(),
+                            order: None,
+                            absent: true,
+                        }],
+                        marks: Vec::new(),
+                        note: None,
+                    });
+                }
                 return t.noise.map(|n| SpectrumHarmonics {
                     name: curve_name(t),
                     rows: noise_rows(n, t.scale),
@@ -655,7 +678,7 @@ pub(crate) fn draw(
     let harmonics = harmonics_of(traces, xm, ym, plot, shown);
     let listed: Vec<(&SpectrumTrace<'_>, &SpectrumHarmonics)> = traces
         .iter()
-        .filter(|t| t.harmonics.is_some() || t.noise.is_some())
+        .filter(|t| t.harmonics.is_some() || t.no_tone.is_some() || t.noise.is_some())
         .zip(&harmonics)
         .collect();
     if !shown || listed.is_empty() {

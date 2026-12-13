@@ -1,7 +1,7 @@
 {
  "topic": "d/5/spec",
  "header": {
-  "v": 132,
+  "v": 133,
   "kind": "spec",
   "seq": 1234,
   "audio_sample": 172800000,
@@ -117,6 +117,7 @@
       "close_in": 0.125
      }
     },
+    "no_tone": "several_tones",
     "noise": {
      "band": {
       "lo_hz": 20.0,

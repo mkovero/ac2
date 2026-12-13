@@ -88,12 +88,13 @@ impl Control {
     /// does. Audited as a stop by `client` when anything was armed.
     pub(super) fn stop_everything(&mut self, client: Option<&Peer>) {
         self.cut_burst();
-        // One stop edge for all: a slot sounding with no generator firing on it already
-        // sent its own when it stopped.
-        if let Some(v) = self.generator.voices.iter().find(|v| v.firing)
-            && self.any_slot_sounding()
-        {
-            self.generator_edge(v.key, crate::jobs::finder::GeneratorEdge::Stopped);
+        // A stop edge per firing generator, each reaching the transfers it feeds (a
+        // repeated edge at one instant is the same edge): a slot sounding with no generator
+        // firing on it already sent its own when it stopped.
+        if self.any_slot_sounding() {
+            for v in self.generator.voices.iter().filter(|v| v.firing) {
+                self.generator_edge(v.key, crate::jobs::finder::GeneratorEdge::Stopped);
+            }
         }
         if let Some(rt) = &self.stream {
             rt.gen_handle.stop_all();
