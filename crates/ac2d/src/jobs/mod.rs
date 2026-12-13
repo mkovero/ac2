@@ -259,9 +259,8 @@ pub(crate) enum JobCmd {
     /// The input's calibration or mic curve changed (on the measurement input of a
     /// transfer function only the curve matters).
     Cal(Box<crate::calstore::InputCal>),
-    /// The sine the generator fires, or that it fires none: a spectrum reads its
-    /// harmonics and THD+N.
-    Tone(Option<SineTone>),
+    /// The sine a spectrum reads its harmonics and THD+N of, or why it reads none.
+    Tone(spectrum::ToneFeed),
     /// The clocks between the rigs of a cross-rig transfer function, judged anew.
     Clocks(cross_rig::ClockGate),
 }

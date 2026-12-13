@@ -110,6 +110,7 @@ fn spectrum_at(seq: u64, level: f32) -> ConnEvent {
             math: None,
             bands: None,
             harmonics: None,
+            no_tone: None,
             noise: None,
         },
         level: vec![level; 5],

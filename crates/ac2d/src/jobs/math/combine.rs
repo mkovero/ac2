@@ -586,6 +586,7 @@ pub(crate) fn combine(
                     math: state,
                     bands: None,
                     harmonics: None,
+                    no_tone: None,
                     noise: None,
                 },
                 level: mag,

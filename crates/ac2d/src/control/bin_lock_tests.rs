@@ -52,9 +52,12 @@ fn sine(hz: f64, on_bin: bool) -> GeneratorSettings {
     }
 }
 
+/// The generator whose sine every spectrum here reads.
+const KEY: GenKey = GenKey::Meas { meas: MeasId(99) };
+
 fn locks(s: &State, off: &[u32]) -> (Option<Played>, Vec<BinLock>) {
-    let off = off.iter().map(|i| MeasId(*i)).collect();
-    let (p, l) = resolve(s, &sine(1000.0, true), &off);
+    let off = off.iter().map(|i| (MeasId(*i), KEY)).collect();
+    let (p, l) = resolve(s, &sine(1000.0, true), &off, KEY, |_| true);
     (p, l.into_iter().map(|b| b.lock).collect())
 }
 
@@ -150,7 +153,7 @@ fn as_typed_without_the_lock_without_a_spectrum_and_for_spectra_that_opt_out() {
         None,
         vec![spectrum(1, 0, 8192)],
     );
-    let (p, l) = resolve(&s, &sine(1000.0, false), &HashSet::new());
+    let (p, l) = resolve(&s, &sine(1000.0, false), &HashSet::new(), KEY, |_| true);
     assert_eq!((p, l), (Some(typed), vec![]));
     // Every spectrum excluded: played as typed, each one listed with why.
     let s = state(
@@ -164,7 +167,10 @@ fn as_typed_without_the_lock_without_a_spectrum_and_for_spectra_that_opt_out() {
     // Noise plays nothing to lock.
     let mut noise = sine(1000.0, true);
     noise.signal = Signal::Pink;
-    assert_eq!(resolve(&s, &noise, &HashSet::new()), (None, vec![]));
+    assert_eq!(
+        resolve(&s, &noise, &HashSet::new(), KEY, |_| true),
+        (None, vec![])
+    );
 }
 
 /// The bin the protocol crate names for a spectrum's resolution (what the lock puts a

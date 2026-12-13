@@ -405,10 +405,11 @@ pub(crate) struct Control {
 /// sources, the tone the spectra were told; the lease gates are the handle's, per slot.
 struct Output {
     slots: gen_slots::SlotTable,
-    /// The firing sine the spectrum jobs were last told.
-    tone: Option<crate::jobs::SineTone>,
-    /// The spectra whose fit read the sine off its bin since it last fired.
-    lock_off: HashSet<MeasId>,
+    /// What each spectrum job was last told it reads, and whose sine that is.
+    tones: HashMap<MeasId, (gen_feed::Reads, crate::jobs::spectrum::ToneFeed)>,
+    /// The spectra whose fit read the sine of a generator off its bin since that one last
+    /// fired.
+    lock_off: HashSet<(MeasId, ac2_proto::model::GenKey)>,
 }
 
 /// The rig's persistent settings, its meters and the cue senders they drive.
@@ -814,6 +815,11 @@ impl Control {
         self.sim_after(sim_stops);
         // The answer's rev covers the sine moved for it, and what the deletion cleared.
         let moved = lock_inputs.then(|| self.sync_bin_lock()).flatten();
+        if lock_inputs {
+            // The loopback or the spectra changed with no generator moved: who reads whose
+            // sine may have all the same.
+            self.sync_tone();
+        }
         deleted
             .and_then(|d| self.drop_phase_references(&d))
             .or(moved)

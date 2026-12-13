@@ -25,7 +25,7 @@ use ac2_core::spectrum::{
 use ac2_core::thdn::band;
 use ac2_core::weighting::Weighting;
 use ac2_proto::frame::{
-    FrameData, NOISE_DB_MIN, NoiseReading, ProtectionFlags, SpecBand, SpecBands, SpecFrame,
+    FrameData, NOISE_DB_MIN, NoTone, NoiseReading, ProtectionFlags, SpecBand, SpecBands, SpecFrame,
     SpecHarmonics, SpecMeta, SpecNoise,
 };
 use ac2_proto::grid::{BinColumns, GridDef, GridId};
@@ -57,6 +57,17 @@ pub(crate) const DISPLAY_PPO: u32 = 96;
 /// a stated order, so the order is fixed rather than following the FFT length; the wire
 /// documents it.
 const HARMONIC_MAX_ORDER: u32 = 10;
+
+/// What a spectrum is told it reads as the generator's sine.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum ToneFeed {
+    /// This sine: its harmonics and THD+N are read.
+    Sine(SineTone),
+    /// No sine fires that the spectrum could read: its level over the band is read.
+    Quiet,
+    /// Several sines fire and none is the spectrum's to read: neither is read.
+    Several,
+}
 
 pub(crate) struct Spectrum {
     meas: MeasId,
@@ -95,6 +106,8 @@ pub(crate) struct Spectrum {
     /// The sine the generator is firing: its harmonics and THD+N are read from every
     /// frame.
     sine: Option<Sine>,
+    /// Why no sine is read although sines fire; told in every live frame.
+    no_tone: Option<NoTone>,
     /// The folded powers with the mic curve applied, for the harmonics to be read from the
     /// spectrum the frame shows.
     corrected: Vec<f64>,
@@ -352,6 +365,7 @@ impl Spectrum {
             result: None,
             fresh: false,
             sine: None,
+            no_tone: None,
             corrected: Vec::new(),
             to_control: None,
         }
@@ -391,11 +405,16 @@ impl Spectrum {
         self.generation += 1;
     }
 
-    /// The sine the generator fires, or none. The spectrum's average still holds what
+    /// The sine the spectrum reads, or why none. The spectrum's average still holds what
     /// came before the change and settles as any change of the input does; the harmonics
     /// read from it say *settling* until it has turned over, and THD+N starts over.
-    pub(crate) fn set_tone(&mut self, tone: Option<SineTone>) {
+    pub(crate) fn set_tone(&mut self, feed: ToneFeed) {
         let fresh = self.pushed == 0;
+        let tone = match feed {
+            ToneFeed::Sine(t) => Some(t),
+            ToneFeed::Quiet | ToneFeed::Several => None,
+        };
+        self.no_tone = (feed == ToneFeed::Several).then_some(NoTone::SeveralTones);
         self.sine = tone.and_then(|t| Sine::new(t, self.engine.finest(), &self.cal, fresh));
         self.generation += 1;
     }
@@ -504,7 +523,9 @@ impl Spectrum {
     /// frames of a FIFO of `n`, five time constants of an exponential mean (its weight on
     /// what came before is then e⁻⁵, below 1 %), one frame without averaging.
     fn noise(&mut self) -> Option<Box<SpecNoise>> {
-        if self.sine.is_some() {
+        // With several sines firing the input holds one of them or more: its level over
+        // the band is no reading of what plays when nothing does.
+        if self.sine.is_some() || self.no_tone.is_some() {
             return None;
         }
         let finest = self.engine.finest();
@@ -571,6 +592,7 @@ impl Spectrum {
             math: None,
             bands: self.bands(end),
             harmonics,
+            no_tone: self.no_tone,
             noise,
         }
     }
@@ -807,7 +829,7 @@ impl Analysis for Spectrum {
         match c {
             JobCmd::Reset => self.reset_average(),
             JobCmd::Cal(cal) => self.set_cal(*cal),
-            JobCmd::Tone(tone) => self.set_tone(tone),
+            JobCmd::Tone(feed) => self.set_tone(feed),
             JobCmd::Smoothing {
                 change: SmoothingChange::Spectrum(smoothing),
                 rev,

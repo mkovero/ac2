@@ -102,6 +102,8 @@ impl Control {
             }
             _ => None,
         };
+        // A spectrum made while a sine fires reads it from its first frame.
+        let told = matches!(m.config.kind, MeasKind::Spectrum { .. }).then(|| self.tone_feed(m.id));
         let Some(rt) = self.stream.as_ref() else {
             return Ok(None);
         };
@@ -149,11 +151,9 @@ impl Control {
                     stamp,
                 )
                 .map_err(invalid)?;
-                // A job made while a sine fires reads it from its first frame.
-                a.set_tone(super::gen_feed::firing_tone(
-                    &self.generator,
-                    self.store.state(),
-                ));
+                if let Some((_, feed)) = told {
+                    a.set_tone(feed);
+                }
                 a.report_to(self.s.to_self.clone());
                 (Box::new(a), Some(jobs::spectrum::grid(config, fs)))
             }
@@ -232,6 +232,10 @@ impl Control {
         {
             rt.fanout.detach(old.fanout_id);
         }
+        match told {
+            Some(t) => self.out.tones.insert(m.id, t),
+            None => self.out.tones.remove(&m.id),
+        };
         tracing::info!("measurement {} running", m.id.0);
         self.cross_start(m);
         Ok(grid)

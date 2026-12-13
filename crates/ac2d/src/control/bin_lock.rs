@@ -3,28 +3,33 @@
 //!
 //! A sine whose period divides the FFT block has a whole number of cycles in it, so no
 //! window leaks it into its neighbours; that holds only while the generator's clock and the
-//! input's are one. The daemon resolves the frequency from the spectra that run, keeps a
-//! firing sine there as they change, and says per spectrum whether the evidence shows the
-//! clocks to be one ([`BinLock`]).
+//! input's are one. The daemon resolves each sine's frequency from the running spectra that
+//! read it ([`super::gen_feed::reads`]), keeps a firing sine there as they change, and says
+//! per spectrum whether the evidence shows the clocks to be one ([`BinLock`]). A sine no
+//! spectrum reads plays as typed: no other spectrum's bins are its concern.
 
 use std::collections::HashSet;
 
 use ac2_core::timing::TimingConfig;
 use ac2_proto::model::{
-    BinLock, ClockRelation, GeneratorSettings, LockOff, LockUnknown, MeasKind, Played, Signal,
-    SpectrumBinLock, State, StimSignal, nearest_bin, remote_slot,
+    BinLock, ClockRelation, GenKey, GeneratorSettings, LockOff, LockUnknown, MeasKind, Played,
+    Signal, SpectrumBinLock, State, StimSignal, nearest_bin, remote_slot,
 };
 use ac2_proto::units::{Hz, MeasId};
 
 use super::Control;
+use super::gen_feed::{Feed, Reads, feeds, reads};
 
-/// What a sine playing `settings` on `state`'s stream plays, and the lock per running
-/// spectrum it is locked to; `(None, [])` for anything but a sine. `lock_off`: the spectra
-/// whose fit showed the sine off the bin it was put on since it last fired.
+/// What generator `key`'s sine playing `settings` on `state`'s stream plays, and the lock
+/// per running spectrum that `reads` it; `(None, [])` for anything but a sine. `lock_off`:
+/// the spectra whose fit showed a generator's sine off the bin it was put on since that one
+/// last fired.
 pub(super) fn resolve(
     state: &State,
     settings: &GeneratorSettings,
-    lock_off: &HashSet<MeasId>,
+    lock_off: &HashSet<(MeasId, GenKey)>,
+    key: GenKey,
+    reads: impl Fn(MeasId) -> bool,
 ) -> (Option<Played>, Vec<SpectrumBinLock>) {
     let Signal::Sine { freq, on_bin } = settings.signal else {
         return (None, Vec::new());
@@ -40,7 +45,11 @@ pub(super) fn resolve(
     let judged_after = TimingConfig::for_rate(fs).drift_min_span_s;
     let mut locks = Vec::new();
     let mut shortest: Option<usize> = None;
-    for m in state.measurements.iter().filter(|m| m.running) {
+    for m in state
+        .measurements
+        .iter()
+        .filter(|m| m.running && reads(m.id))
+    {
         let MeasKind::Spectrum { config } = &m.config.kind else {
             continue;
         };
@@ -51,7 +60,7 @@ pub(super) fn resolve(
             continue;
         }
         let lock = classify(state, open.clock, config.input, judged_after, || {
-            lock_off.contains(&m.id)
+            lock_off.contains(&(m.id, key))
         });
         if !matches!(lock, BinLock::DoesNotApply { .. }) {
             let n = config.resolution.sine_fft_len(fs);
@@ -106,22 +115,50 @@ fn classify(
 }
 
 impl Control {
-    /// `g` as it plays on the state now: each firing sine's played frequency, and the
-    /// lock of the one sine the spectra read as their tone
-    /// ([`super::gen_feed::tone_voice`]), none otherwise. Every commit of the generators
-    /// passes here, so the state never carries a played frequency the output does not.
+    /// `g` as it plays on the state now: each firing sine's played frequency, on the bins
+    /// of the spectra that read it, and per such spectrum the lock of the sine it reads.
+    /// Every commit of the generators passes here, so the state never carries a played
+    /// frequency the output does not.
     pub(super) fn with_lock(&self, g: &mut super::gen_model::Gen) {
+        let fed = feeds(g, self.loopback().map(|l| l.output));
+        let mut locks = Vec::new();
         for v in &mut g.voices {
             v.played = match v.settings().filter(|_| v.firing) {
-                Some(s) => resolve(self.store.state(), &s, &self.out.lock_off).0,
+                Some(s) => {
+                    let (played, l) =
+                        resolve(self.store.state(), &s, &self.out.lock_off, v.key, |m| {
+                            reads(&fed, m) == Reads::Sine(v.key)
+                        });
+                    locks.extend(l);
+                    played
+                }
                 None => None,
             };
         }
-        g.bin_lock = super::gen_feed::tone_voice(g)
-            .and_then(|v| v.settings())
-            .map_or_else(Vec::new, |s| {
-                resolve(self.store.state(), &s, &self.out.lock_off).1
-            });
+        locks.sort_by_key(|b| b.meas.0);
+        g.bin_lock = locks;
+    }
+
+    /// What generator `key` about to fire `settings` plays: on the bins of the spectra
+    /// that will read it, the others as they stand.
+    pub(super) fn played_at_fire(
+        &self,
+        key: GenKey,
+        settings: &GeneratorSettings,
+    ) -> Option<Played> {
+        let lb = self.loopback().map(|l| l.output);
+        let mut fed = feeds(&self.generator, lb);
+        fed.retain(|f| f.key != key);
+        fed.push(Feed {
+            key,
+            firing: true,
+            sine: matches!(settings.signal, Signal::Sine { .. }),
+            on_loopback: lb.is_some_and(|o| settings.outputs.contains(&o)),
+        });
+        resolve(self.store.state(), settings, &self.out.lock_off, key, |m| {
+            reads(&fed, m) == Reads::Sine(key)
+        })
+        .0
     }
 
     /// What the spectra, the stream or the clocks changed for a firing sine: a new played
@@ -161,21 +198,25 @@ impl Control {
         }
     }
 
-    /// A spectrum's fit read the sine off the bin it was put on: its clock differs from the
-    /// output's, whatever the stream claims. Kept until the sine fires anew, so a clock seen
-    /// to differ once is not trusted on the next quiet frame. A report about another sine
-    /// than the one playing, or a spectrum the lock does not hold, changes nothing.
+    /// A spectrum's fit read the sine it reads off the bin it was put on: its clock differs
+    /// from the output's, whatever the stream claims. Kept until that sine fires anew, so a
+    /// clock seen to differ once is not trusted on the next quiet frame. A report about
+    /// another sine than the one it reads, or a spectrum the lock does not hold, changes
+    /// nothing.
     pub(super) fn fit_off_bin(&mut self, meas: MeasId, played_hz: f64) {
         let g = &self.generator;
-        let current = super::gen_feed::tone_voice(g).is_some_and(|v| {
-            v.played
-                .is_some_and(|p| p.bins_of.is_some() && p.freq.0.to_bits() == played_hz.to_bits())
-        });
+        let Reads::Sine(key) = reads(&feeds(g, self.loopback().map(|l| l.output)), meas) else {
+            return;
+        };
+        let current = g
+            .voice(key)
+            .and_then(|v| v.played)
+            .is_some_and(|p| p.bins_of.is_some() && p.freq.0.to_bits() == played_hz.to_bits());
         let held = g
             .bin_lock
             .iter()
             .any(|b| b.meas == meas && !matches!(b.lock, BinLock::DoesNotApply { .. }));
-        if current && held && self.out.lock_off.insert(meas) {
+        if current && held && self.out.lock_off.insert((meas, key)) {
             tracing::info!(
                 "bin lock: measurement {} reads the sine off its bin",
                 meas.0

@@ -11,10 +11,10 @@ use ac2_proto::model::{ArmWhat, GenAction, GenKey, MeasConfig, MeasKind, Route, 
 use ac2_proto::units::{Dbfs, Hz, LeaseToken, MeasId, Rev};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
 
+use super::Control;
 use super::gen_model::{Plays, Voice};
 use super::gen_wait::Armed;
 use super::generator::{at_played, not_armed};
-use super::{Control, bin_lock};
 use crate::route::Peer;
 use crate::util::{internal, invalid, perr_detail, refused};
 
@@ -303,9 +303,9 @@ impl Control {
         let signal = self.check_spec(&spec)?;
         self.check_claims(&spec.routes, Some(v.slot))?;
         let settings = spec.settings();
-        // A fire trusts the clocks anew: what a fit showed of the last one is forgotten.
-        self.out.lock_off.clear();
-        let played = bin_lock::resolve(self.store.state(), &settings, &self.out.lock_off).0;
+        // A fire trusts the clocks anew: what a fit showed of its last one is forgotten.
+        self.out.lock_off.retain(|(_, k)| *k != key);
+        let played = self.played_at_fire(key, &settings);
         let ready = self.ready_sound(v.slot, &settings, at_played(signal, played))?;
         let deadline = self.refresh_deadline(lease);
         self.claim_slot(v.slot, key, &spec.routes)?;
@@ -380,7 +380,7 @@ impl Control {
         // Every refusal before a route moves: a refused change leaves the playing signal
         // on the outputs it plays on, never on the refused ones, not even for a moment.
         let ready = if v.firing {
-            let played = bin_lock::resolve(self.store.state(), &settings, &self.out.lock_off).0;
+            let played = self.played_at_fire(key, &settings);
             Some(self.ready_sound(v.slot, &settings, at_played(signal, played))?)
         } else {
             // Armed silent, it is admitted as at its arm.

@@ -181,7 +181,7 @@ impl Control {
             generator: super::gen_model::Gen::new(Dbfs(s.ceiling_dbfs), Dbfs(s.ceiling_bound)),
             out: Output {
                 slots: gen_slots::SlotTable::new(),
-                tone: None,
+                tones: HashMap::new(),
                 lock_off: HashSet::new(),
             },
             grids: HashMap::new(),
