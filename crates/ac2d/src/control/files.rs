@@ -333,10 +333,20 @@ impl Control {
                 return Err(e);
             }
         };
+        // The load checks run again in `replace_session`: one refused there leaves the
+        // recovery copy that was kept before.
+        let epoch = match self.replace_session(Some(client), data) {
+            Ok(e) => e,
+            Err(e) => {
+                if let Some(k) = kept {
+                    k.discard();
+                }
+                return Err(e);
+            }
+        };
         if let Some(k) = kept {
             self.keep(k);
         }
-        let epoch = self.replace_session(Some(client), data)?;
         let read_manifest = |m: Option<Manifest>| m.ok_or_else(|| internal("no manifest read"));
         match from {
             ReplaceFrom::Empty => {
