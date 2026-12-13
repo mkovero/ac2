@@ -253,6 +253,7 @@ impl Control {
         let firing = self.generator.any_firing();
         self.stop_everything(None);
         self.out.slots.clear();
+        self.end_waits(|_| true, super::gen_wait::WaitEnd::StreamClosed);
         firing
     }
 

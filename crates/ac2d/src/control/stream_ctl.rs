@@ -95,6 +95,7 @@ impl Control {
         self.end_recording(recording);
         self.stop_all_jobs();
         self.out.slots.clear();
+        self.end_waits(|_| true, super::gen_wait::WaitEnd::StreamClosed);
         self.s.outbox.clear(b"d/");
         self.s.outbox.clear(b"bins/");
         self.s.outbox.clear(b"timing");
@@ -165,6 +166,7 @@ impl Control {
         self.stop_all_jobs();
         self.stop_everything(Some(client));
         self.out.slots.clear();
+        self.end_waits(|_| true, super::gen_wait::WaitEnd::StreamClosed);
         self.rig.resume.opener = super::resume::Opener::Client;
         // A close ends the attempts to reopen a stopped stream too; an attempt still
         // running closes what it opens.

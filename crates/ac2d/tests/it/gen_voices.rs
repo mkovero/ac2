@@ -467,8 +467,9 @@ fn edits_while_firing_take_effect_on_the_claimed_outputs() {
     let (r0, r2) = r.levels();
     near(r0, -24.0);
     near(r2, -30.0);
-    // Outputs onto one freed by a stop.
+    // Outputs onto one freed by a stop, once its fade has played.
     stop(&mut r.b, adhoc(lb));
+    run(&mut r.d, 0.05);
     r.a.generator(settings_cmd(la.token, la.id, noise(-24.0, 1)));
     r.settle();
     let (r0, r2) = r.levels();
@@ -522,16 +523,17 @@ fn a_stream_close_and_reopen_stops_everything_and_frees_every_output() {
 }
 
 #[test]
-fn every_slot_busy_then_one_stopped_arms_again_at_once() {
+fn every_slot_busy_then_one_stopped_arms_again_once_faded() {
     let mut r = start("voices-slots", None);
     let la = acquire(&mut r.a);
     let lb = acquire(&mut r.b);
     arm_fire(&mut r.a, la, noise(-20.0, 0));
     arm_fire(&mut r.b, lb, noise(-26.0, 1));
-    // Both slots taken; a stop frees A's output at once, its slot still fading.
+    // Both slots taken; a stop frees A's output and slot once its fade has played: an arm
+    // of another generator there waits for it.
     stop(&mut r.a, adhoc(la));
     let meas = with_stim(&mut r.a, "main", &noise(-22.0, 0));
-    r.a.arm_meas(la.token, meas);
+    call_driving(&mut r.a, &mut r.d, arm_meas_cmd(la.token, meas)).unwrap();
     fire(&mut r.a, la, GenKey::Meas { meas }).unwrap();
     let (r0, r2) = r.levels();
     near(r0, -22.0);

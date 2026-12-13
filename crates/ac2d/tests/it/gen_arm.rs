@@ -117,12 +117,14 @@ fn arm_by_spec_or_measurement_and_fire_by_key() {
     let _fade_in = m.level(&mut d, 0.35);
     near(m.level(&mut d, 0.3).1, -20.0, "the ad-hoc pink");
 
-    // Stopped, the ad-hoc generator gives its output back.
+    // Stopped, the ad-hoc generator gives its output back once faded out.
     c.ok(Command::GenStop {
         which: ac2_proto::model::GenWhich::Gens {
             gens: vec![GenKey::Adhoc { lease }],
         },
     });
+    // Free once the fade has played.
+    run(&mut d, 0.05);
     let meas = with_stim(&mut c, "main", stim(-26.0, vec![0]));
     let g = c.arm_meas(token, meas);
     let s = g.generators.first().expect("armed");
@@ -236,7 +238,7 @@ fn a_second_measurement_armed_leaves_the_first_playing() {
 #[test]
 fn arms_and_fires_refused() {
     let (h, backend, mut c, _m, token) = start("arm-refused");
-    let d = driver(&backend);
+    let mut d = driver(&backend);
     let lease = c.lease_now();
     let adhoc = |spec: StimSpec| {
         Command::GenArm(GenArmArgs {
@@ -288,6 +290,8 @@ fn arms_and_fires_refused() {
     c.ok(Command::GenStop {
         which: ac2_proto::model::GenWhich::All,
     });
+    // Its outputs are free once the fade has played.
+    run(&mut d, 0.05);
     c.arm_meas(token, sweep);
     refused(
         fire(&mut c, token, GenKey::Meas { meas: sweep }),

@@ -61,6 +61,7 @@ mod gen_feed;
 mod gen_lease;
 mod gen_model;
 mod gen_slots;
+mod gen_wait;
 mod generator;
 mod ids;
 mod kept;
@@ -224,6 +225,10 @@ struct Pending {
     devices: Option<(u64, Vec<PendingReply>)>,
     /// The preview opening on its own thread.
     preview: Option<PreviewOpening>,
+    /// `gen.arm`s waiting for their outputs' fades, in the order they came.
+    arms: Vec<gen_wait::WaitingArm>,
+    /// A session read, waiting for the generators it stopped to fade out.
+    load: Option<gen_wait::WaitingLoad>,
 }
 
 /// A `stream.preview` whose device opens on its own thread: every request for the same
@@ -455,6 +460,8 @@ impl Control {
             self.check_muted();
             self.check_lease(now);
             self.retry_releases();
+            self.fades_tick(now);
+            self.load_tick(now);
             self.transfers.tick(now);
             self.check_dynamics_deadline(now);
             if now >= self.ka.due {
@@ -508,6 +515,9 @@ impl Control {
             }
             if let Some(p) = &self.preview {
                 wake = wake.min(p.deadline);
+            }
+            if let Some(d) = self.fades_due(now) {
+                wake = wake.min(d);
             }
             if let Some(d) = self.autosave.as_ref().and_then(Autosaver::due) {
                 wake = wake.min(d);

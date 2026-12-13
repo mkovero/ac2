@@ -14,6 +14,7 @@ use ac2_proto::units::{Dbfs, Hz, LeaseToken, MeasId, Rev};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
 
 use super::gen_model::{Plays, Voice};
+use super::gen_wait::Armed;
 use super::generator::{at_played, not_armed};
 use super::{Control, bin_lock};
 use crate::route::Peer;
@@ -205,13 +206,14 @@ impl Control {
     }
 
     /// `gen.arm`: `what` armed, silent, on outputs it claims; nothing else changes but a
-    /// detection's burst, which it cuts.
+    /// detection's burst, which it cuts. Outputs that only still fade out of a generator
+    /// that left them make it wait ([`super::gen_wait`]).
     pub(super) fn gen_arm(
         &mut self,
         client: &Peer,
         token: LeaseToken,
         what: ArmWhat,
-    ) -> Result<ReplyBody, ProtoError> {
+    ) -> Result<Armed, ProtoError> {
         let lease = self.lease_check(client, token)?;
         if self.stream.is_none() {
             return Err(refused(
@@ -233,17 +235,27 @@ impl Control {
         }
         let routes = plays.routes();
         let held = self.generator.voice(key).map(|v| v.slot);
-        self.check_claims(&routes, held)?;
+        // A generator armed again while the slot it left still fades takes that slot back:
+        // its own fade never stands in its way.
+        let own = held.or_else(|| self.left_slot_of(key));
         let outputs: Vec<u16> = routes.iter().map(|r| r.output).collect();
-        let slot = match held {
-            Some(s) => s,
-            None => self
-                .pick_slot(&outputs)
-                .ok_or_else(|| refused("every generator slot is in use: stop a generator first"))?,
+        let fading = self.claim_block(&outputs, own)?.is_some();
+        let slot = match own {
+            Some(s) => Some(s),
+            None => self.pick_slot(),
         };
         self.refresh_deadline(lease);
         // The burst never shares an output with a generator: the last command wins.
         self.cut_burst();
+        if fading {
+            return Ok(Armed::Waits {
+                key,
+                lease,
+                outputs,
+            });
+        }
+        let slot =
+            slot.ok_or_else(|| refused("every generator slot is in use: stop a generator first"))?;
         if held.is_some() {
             // Armed again: what it played fades out before it plays anything new.
             self.silence_slot(slot, key);
@@ -266,7 +278,7 @@ impl Control {
             fired_by: None,
         });
         self.audit(&mut g, GenAction::Arm, Some(client), Some(key));
-        self.commit_generator(g)
+        self.commit_generator(g).map(|b| Armed::Now(Box::new(b)))
     }
 
     /// `gen.fire`: the armed live generator `key` played as it was armed, its slot under

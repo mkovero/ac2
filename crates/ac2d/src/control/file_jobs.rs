@@ -233,6 +233,18 @@ pub(super) struct FileJobs {
 }
 
 impl FileJobs {
+    /// The client of job `token` when `done` is a session it read to replace the working
+    /// one with.
+    pub(super) fn replacing(&self, token: u64, done: &FileDone) -> Option<Peer> {
+        let job = self.jobs.get(&token)?;
+        let replaces = matches!(
+            job.pending,
+            Pending::Replace { .. } | Pending::Recover { .. }
+        );
+        let read = matches!(done, FileDone::Replace(ReplaceRead { read: Ok(_), .. }));
+        (replaces && read && !job.cancel.is_set()).then(|| job.reply.client.clone())
+    }
+
     /// Keeps the end of a cut worker for shutdown to wait on, dropping those already
     /// ended: a daemon that runs for months sees any number of cuts.
     fn keep_cut(&mut self, ended: Receiver<()>) {
@@ -466,8 +478,17 @@ impl Control {
         Ok(())
     }
 
-    /// Worker `token` reported back: commits and answers.
+    /// Worker `token` reported back: commits and answers; a session read that replaces
+    /// the session waits first for the generators it stops to fade out
+    /// (`super::gen_wait`).
     pub(super) fn file_done(&mut self, token: u64, done: FileDone) {
+        if let Some(done) = self.load_waits(token, done) {
+            self.file_done_now(token, done);
+        }
+    }
+
+    /// As [`Self::file_done`], with nothing left to wait for.
+    pub(super) fn file_done_now(&mut self, token: u64, done: FileDone) {
         let Some(job) = self.file_jobs.jobs.remove(&token) else {
             return;
         };

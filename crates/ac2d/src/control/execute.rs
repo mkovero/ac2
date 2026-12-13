@@ -6,7 +6,7 @@ use ac2_proto::{
     SimRunArgs, WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkRedoArgs, WalkSkipArgs,
     WalkSwapArgs,
 };
-use ac2_proto::{GenArmArgs, GenCeilingArgs, GenCeilingBoundArgs, GenSettingsArgs};
+use ac2_proto::{GenCeilingArgs, GenCeilingBoundArgs, GenSettingsArgs};
 
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
@@ -80,9 +80,8 @@ impl Control {
             Command::StreamStatus => Ok(ReplyBody::Stream(self.store.state().stream.clone())),
 
             Command::GenAcquire => self.gen_acquire(peer),
-            Command::GenArm(GenArmArgs { lease_token, what }) => {
-                self.gen_arm(peer, lease_token, what)
-            }
+            // It may wait for a fade: answered on the request path (`Self::arm_or_wait`).
+            Command::GenArm(_) => Err(internal("gen.arm is answered on the request path")),
             Command::GenFire { lease_token, r#gen } => self.gen_fire(peer, lease_token, r#gen),
             Command::GenSettings(GenSettingsArgs {
                 lease_token,
@@ -159,6 +158,7 @@ impl Control {
                 // so a stop naming one already gone never cuts what plays now.
                 match which {
                     GenWhich::All => {
+                        self.end_waits(|_| true, super::gen_wait::WaitEnd::StopAll);
                         if self.generator_active() {
                             self.abort_runs(SweepFailure::Stopped, "the stimulus was stopped");
                             self.stop_everything(Some(peer));

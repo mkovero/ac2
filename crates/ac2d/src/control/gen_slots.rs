@@ -3,8 +3,11 @@
 //! released.
 //!
 //! A generator's claim is its slot's routes in the generator handle: one owner per output,
-//! never a sum. A stopped generator's claims are released at once; the callback keeps a new
-//! slot off an output until the old one's fade-out there has ended.
+//! never a sum. Outputs a generator leaves (it stopped, or an edit removed a route) stay
+//! claimed while they fade: until the callback has taken the slot's new routing, which it
+//! does only once the slot is silent, or until the slot was cut on a stream that stood
+//! still. Only then may another generator name them, and a slot its generator left goes to
+//! another only once silent.
 
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -29,12 +32,18 @@ use super::{Control, SourceKey, gen_err};
 /// source it was handed.
 pub(super) struct SlotOut {
     pub(super) key: GenKey,
-    /// The outputs last routed to it; kept after the release, so a new claim on the same
-    /// outputs can take the slot while it still fades out there.
+    /// The outputs last routed to it; kept after the release: a slot its generator left
+    /// claims them until it has faded out there.
     pub(super) outputs: Vec<u16>,
+    /// Outputs an edit took off its routes: claimed, for whoever else names them, until
+    /// the callback has taken the slot's routing without them (after the fade-out).
+    pub(super) fading: Vec<u16>,
     /// Its routes are cleared in the handle. A clear the routing queue refused is retried
     /// on the loop tick: until then the handle still routes it, so it is not free.
     pub(super) released: bool,
+    /// Cut on a stream whose callback stood still: it can never sound again, so its
+    /// outputs are free once released, though the callback has not run its routing yet.
+    pub(super) cut: bool,
     /// The generation of the source last handed to it: a fire names it, and a dropped fire
     /// of it means the slot never started.
     pub(super) generation: Option<Generation>,
@@ -97,6 +106,41 @@ fn output_owned(output: u16, owner: GenKey, name: &str) -> ProtoError {
     )
 }
 
+/// An output still fading out of generator `owner`, which left it (`what` names it),
+/// refused with that generator.
+fn output_fading(output: u16, owner: GenKey, what: &str) -> ProtoError {
+    perr_detail(
+        ErrorCode::Refused,
+        format!(
+            "output {} is still fading out of {what}: name it again once the fade has ended",
+            output + 1
+        ),
+        ErrorDetail::OutputOwned { output, owner },
+    )
+}
+
+impl SlotOut {
+    /// Whether it still claims `output` it left: `held`, while its generator plays on (only
+    /// what an edit took off, until the callback took the routing without it); else
+    /// everything it was routed to, until released and settled there, or cut.
+    fn fades_on(&self, output: u16, held: bool, settled: bool) -> bool {
+        if held {
+            !(settled || self.cut) && self.fading.contains(&output)
+        } else {
+            !(self.released && (settled || self.cut))
+                && (self.outputs.contains(&output) || self.fading.contains(&output))
+        }
+    }
+
+    /// Whether it still claims any output it left ([`Self::fades_on`]).
+    fn fading(&self, held: bool, settled: bool) -> bool {
+        self.outputs
+            .iter()
+            .chain(&self.fading)
+            .any(|x| self.fades_on(*x, held, settled))
+    }
+}
+
 impl Control {
     /// How a refusal names generator `key`: its measurement, or the ad-hoc generator.
     pub(super) fn gen_name(&self, key: GenKey) -> String {
@@ -109,62 +153,169 @@ impl Control {
         }
     }
 
-    /// Refused when an output of `routes` is held by another slot than `own`: by another
-    /// generator, or by one stopped whose routes the handle has not cleared yet.
+    /// Refused when an output of `routes` is held by another slot than `own`, playing for
+    /// another generator or still fading out of one ([`Self::claim_block`]).
     pub(super) fn check_claims(
         &self,
         routes: &[Route],
         own: Option<Slot>,
     ) -> Result<(), ProtoError> {
-        let Some(rt) = &self.stream else {
-            return Ok(());
-        };
-        for r in routes {
-            let Some(slot) = rt.gen_handle.owner(r.output).filter(|s| Some(*s) != own) else {
-                continue;
-            };
-            let owner = self
-                .generator
-                .voices
-                .iter()
-                .find(|v| v.slot == slot)
-                .map(|v| v.key)
-                .or_else(|| self.out.slots.get(&slot).map(|s| s.key));
-            if let Some(owner) = owner {
-                return Err(output_owned(r.output, owner, &self.gen_name(owner)));
-            }
-            return Err(refused(format!(
-                "output {} is still routed to a generator slot",
-                r.output + 1
-            )));
+        let outputs: Vec<u16> = routes.iter().map(|r| r.output).collect();
+        match self.claim_block(&outputs, own)? {
+            None => Ok(()),
+            Some((output, owner)) => Err(self.fading_err(output, owner)),
         }
-        Ok(())
     }
 
-    /// A slot for a generator claiming `outputs`: one silent and unrouted, else one a
-    /// stopped generator still fades out on those outputs; `None` when every slot is busy.
-    pub(super) fn pick_slot(&mut self, outputs: &[u16]) -> Option<Slot> {
-        let rt = self.stream.as_ref()?;
+    /// Refused when one of `outputs` is played by another generator than the one on
+    /// `own`; `Some` (output, the generator that left it) when one only still fades out of
+    /// another slot: that claim ends by itself once the fade has. An output `own` routes
+    /// never fades against it.
+    pub(super) fn claim_block(
+        &self,
+        outputs: &[u16],
+        own: Option<Slot>,
+    ) -> Result<Option<(u16, GenKey)>, ProtoError> {
+        let Some(rt) = &self.stream else {
+            return Ok(None);
+        };
         let h = &rt.gen_handle;
-        self.out
-            .slots
-            .retain(|s, o| !(o.released && h.state(*s) == OutputState::Silent));
-        let free = (0..h.output_channels()).map(Slot::new).find(|s| {
-            !self.out.slots.contains_key(s)
-                && h.routes(*s).is_empty()
-                && h.state(*s) == OutputState::Silent
-        });
-        if free.is_some() {
-            return free;
+        let held = |s: Slot| self.generator.voices.iter().any(|v| v.slot == s);
+        for &output in outputs {
+            let Some(slot) = h.owner(output).filter(|s| Some(*s) != own) else {
+                continue;
+            };
+            if let Some(v) = self.generator.voices.iter().find(|v| v.slot == slot) {
+                return Err(output_owned(output, v.key, &self.gen_name(v.key)));
+            }
+            if !self.out.slots.contains_key(&slot) {
+                return Err(refused(format!(
+                    "output {} is still routed to a generator slot",
+                    output + 1
+                )));
+            }
         }
         let fading = self
             .out
             .slots
             .iter()
-            .find(|(_, o)| o.released && o.outputs.iter().any(|x| outputs.contains(x)))
-            .map(|(s, _)| *s)?;
-        self.out.slots.remove(&fading);
-        Some(fading)
+            .filter(|(s, _)| Some(**s) != own)
+            .find_map(|(s, o)| {
+                let (held, settled) = (held(*s), h.routes_settled(*s));
+                outputs
+                    .iter()
+                    .find(|x| o.fades_on(**x, held, settled))
+                    .map(|x| (*x, o.key))
+            });
+        Ok(fading)
+    }
+
+    /// [`output_fading`] for `owner`: its measurement named while it exists.
+    pub(super) fn fading_err(&self, output: u16, owner: GenKey) -> ProtoError {
+        let what = match owner {
+            GenKey::Meas { meas } => self.meas(meas).map_or_else(
+                |_| "a stopped generator".to_owned(),
+                |m| format!("the generator of {}", m.config.name),
+            ),
+            GenKey::Adhoc { .. } => "the ad-hoc generator".to_owned(),
+        };
+        output_fading(output, owner, &what)
+    }
+
+    /// The slot generator `key` left that still claims outputs, if any.
+    pub(super) fn left_slot_of(&self, key: GenKey) -> Option<Slot> {
+        self.out
+            .slots
+            .iter()
+            .find(|(s, o)| o.key == key && !self.generator.voices.iter().any(|v| v.slot == **s))
+            .map(|(s, _)| *s)
+    }
+
+    /// Whether any slot still claims outputs it left.
+    pub(super) fn any_fading_claim(&self) -> bool {
+        let Some(rt) = &self.stream else {
+            return false;
+        };
+        let h = &rt.gen_handle;
+        self.out.slots.iter().any(|(s, o)| {
+            let held = self.generator.voices.iter().any(|v| v.slot == *s);
+            o.fading(held, h.routes_settled(*s))
+        })
+    }
+
+    /// Forgets the outputs an edit took off a slot once the callback has taken its
+    /// routing, and the slots their generators left once silent and settled: free for the
+    /// next generator.
+    pub(super) fn settle_fades(&mut self) {
+        let Some(rt) = &self.stream else {
+            return;
+        };
+        let h = &rt.gen_handle;
+        let voices = &self.generator.voices;
+        self.out.slots.retain(|s, o| {
+            if h.routes_settled(*s) {
+                o.fading.clear();
+            }
+            voices.iter().any(|v| v.slot == *s)
+                || !(o.released && h.routes_settled(*s) && h.state(*s) == OutputState::Silent)
+        });
+    }
+
+    /// Cuts the slots that still claim any of `outputs` (every output when `None`) they
+    /// left: they can never sound again, so those claims end once released. For a stream
+    /// whose callback stood still past a fade's bound. A slot a generator still plays on,
+    /// cut for the outputs an edit took off it, is cut whole: that generator is armed, no
+    /// longer firing, as when its fire is lost.
+    pub(super) fn cut_left(&mut self, outputs: Option<&[u16]>) {
+        let Some(rt) = &self.stream else {
+            return;
+        };
+        let h = &rt.gen_handle;
+        let mut lost = Vec::new();
+        for (s, o) in self.out.slots.iter_mut() {
+            if o.cut || h.routes_settled(*s) {
+                continue;
+            }
+            let voice = self.generator.voices.iter().find(|v| v.slot == *s);
+            let left: &[u16] = if voice.is_some() {
+                &o.fading
+            } else {
+                &o.outputs
+            };
+            let hit = left
+                .iter()
+                .chain(&o.fading)
+                .any(|x| outputs.is_none_or(|w| w.contains(x)));
+            if !hit {
+                continue;
+            }
+            tracing::warn!(
+                "generator slot {} cut: the audio stood still through its fade-out",
+                s.index()
+            );
+            h.cut(*s);
+            o.cut = true;
+            if let Some(v) = voice.filter(|v| v.firing) {
+                lost.push(v.key);
+            }
+        }
+        for key in lost {
+            self.firing_lost(key);
+        }
+    }
+
+    /// A slot for a new generator: one silent, unrouted and settled; `None` when every
+    /// slot is busy. A slot its generator left goes to no other until it is all three.
+    pub(super) fn pick_slot(&mut self) -> Option<Slot> {
+        self.settle_fades();
+        let rt = self.stream.as_ref()?;
+        let h = &rt.gen_handle;
+        (0..h.output_channels()).map(Slot::new).find(|s| {
+            !self.out.slots.contains_key(s)
+                && h.routes(*s).is_empty()
+                && h.routes_settled(*s)
+                && h.state(*s) == OutputState::Silent
+        })
     }
 
     /// Routes `slot` to `routes` for generator `key`: its claim from now on.
@@ -179,19 +330,32 @@ impl Control {
             .as_mut()
             .ok_or_else(|| refused("no open stream"))?;
         rt.set_routes(slot, routes)?;
-        let outputs = routes.iter().map(|r| r.output).collect();
+        let outputs: Vec<u16> = routes.iter().map(|r| r.output).collect();
         let e = self.out.slots.entry(slot).or_insert_with(|| SlotOut {
             key,
             outputs: Vec::new(),
+            fading: Vec::new(),
             released: false,
+            cut: false,
             generation: None,
             level: None,
             source: None,
             tone_ctl: None,
         });
+        // What the new routes leave fades out with the whole slot before the callback
+        // takes them; what they name again is its own again.
+        let left: Vec<u16> = e
+            .outputs
+            .iter()
+            .copied()
+            .filter(|x| !outputs.contains(x) && !e.fading.contains(x))
+            .collect();
+        e.fading.extend(left);
+        e.fading.retain(|x| !outputs.contains(x));
         e.key = key;
         e.outputs = outputs;
         e.released = false;
+        e.cut = false;
         Ok(())
     }
 
@@ -215,7 +379,8 @@ impl Control {
         }
     }
 
-    /// Clears `slot`'s routes in the handle: its outputs are free for another generator.
+    /// Clears `slot`'s routes in the handle: its outputs are free for another generator once
+    /// it has faded out there.
     /// A full routing queue leaves the claim standing until the loop tick retries it.
     pub(super) fn release_slot(&mut self, slot: Slot) {
         let Some(rt) = self.stream.as_mut() else {

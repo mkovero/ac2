@@ -138,6 +138,8 @@ fn fire_needs_arm_and_settings_keep_armed_and_firing() {
 #[test]
 fn generator_rev_moves_with_every_change_and_names_the_lease() {
     let (h, backend, mut c) = start("gen-rev", Duration::from_secs(60));
+    // Run by hand: a stopped generator's outputs are free once its fade has played.
+    let mut d = driver(&backend);
     let start_rev = c.state().generator.rev;
 
     let l = c.lease(Command::GenAcquire);
@@ -172,6 +174,7 @@ fn generator_rev_moves_with_every_change_and_names_the_lease() {
     let g = c.generator(Command::GenStop {
         which: ac2_proto::model::GenWhich::All,
     });
+    run(&mut d, 0.05);
     rev = raised(&mut c, &g, rev);
     let g = c.generator(Command::GenRelease { lease_token: tok });
     rev = raised(&mut c, &g, rev);
@@ -197,7 +200,7 @@ fn generator_rev_moves_with_every_change_and_names_the_lease() {
     }));
     assert!(!g.armed() && !g.firing());
     raised(&mut c, &g, rev);
-    shutdown_driving(h, backend.take_driver());
+    shutdown_driving(h, Some(d));
 }
 
 /// A lease the daemon lets expire changes the generator (owner, lease, armed, firing gone):
@@ -246,6 +249,8 @@ fn renamed(c: &mut Client, meas: MeasId, name: &str) {
 #[test]
 fn a_sweep_run_needs_its_measurement_armed() {
     let (h, backend, mut c) = start("gen-sweep-armed", Duration::from_secs(60));
+    // Run by hand: a stopped generator's outputs are free once its fade has played.
+    let mut d = driver(&backend);
     let token = c.acquire();
     let meas = crate::sweep::create(&mut c, "sweep", crate::sweep::request(-20.0));
     let run = |c: &mut Client| {
@@ -263,19 +268,22 @@ fn a_sweep_run_needs_its_measurement_armed() {
     c.ok(Command::GenStop {
         which: ac2_proto::model::GenWhich::All,
     });
+    crate::common::run(&mut d, 0.05);
     // Renamed while armed, it still runs: the run plays the measurement as it is now.
     crate::sweep::arm(&mut c, token, meas);
     renamed(&mut c, meas, "sweep, renamed");
     let r = run(&mut c).unwrap().sweep();
     assert_eq!(r.meas, meas);
     assert!(c.state().sweep.is_some());
-    shutdown_driving(h, backend.take_driver());
+    shutdown_driving(h, Some(d));
 }
 
 /// The same for a dynamics run.
 #[test]
 fn a_dynamics_run_needs_its_measurement_armed() {
     let (h, backend, mut c) = start("gen-dynamics-armed", Duration::from_secs(60));
+    // Run by hand: a stopped generator's outputs are free once its fade has played.
+    let mut d = driver(&backend);
     let token = c.acquire();
     let meas = c
         .measurement(Command::MeasCreate {
@@ -314,10 +322,11 @@ fn a_dynamics_run_needs_its_measurement_armed() {
     c.ok(Command::GenStop {
         which: ac2_proto::model::GenWhich::All,
     });
+    crate::common::run(&mut d, 0.05);
     c.arm_meas(token, meas);
     renamed(&mut c, meas, "VCA, renamed");
     let r = run(&mut c).unwrap().dynamics();
     assert!(r.active(), "{:?}", r.status);
     assert!(c.state().dynamics.is_some());
-    shutdown_driving(h, backend.take_driver());
+    shutdown_driving(h, Some(d));
 }

@@ -194,6 +194,7 @@ impl Control {
         {
             self.cut_burst();
         }
+        self.end_waits(|l| l == id, super::gen_wait::WaitEnd::Lease(why));
         let keys: Vec<GenKey> = self
             .generator
             .voices
