@@ -43,4 +43,9 @@ pub struct Folded {
     pub(super) spectrum_fit: BTreeMap<MeasId, Option<Arc<ac2_proto::Frame>>>,
     /// Spectrum / RTA measurements seen running, so a start is told from a run going on.
     pub(super) spectrum_running: BTreeSet<MeasId>,
+    /// The rig's generators seen firing, so a start or a stop is told from one going on.
+    pub(super) gen_firing: BTreeSet<ac2_proto::model::GenKey>,
+    /// Running spectrum / RTA measurements whose first frame after a generator started or
+    /// stopped frames their automatic panes again, with the frame shown at that edge.
+    pub(super) gen_refit: BTreeMap<MeasId, Option<Arc<ac2_proto::Frame>>>,
 }

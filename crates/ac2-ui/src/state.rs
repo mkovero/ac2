@@ -504,7 +504,20 @@ impl AppState {
         self.follow_freq_home();
         self.frame_new_pictures();
         self.want_dynamics_envelopes(&mut out);
-        if let Some(p) = worked_on {
+        // Starting or stopping a generator changes what the plot shows; it is no work on the
+        // plot, so the level axis may follow the new signal at once.
+        let generator_key = self.history.ran_command.is_some_and(|c| {
+            matches!(
+                c,
+                CommandId::StimulusArm
+                    | CommandId::StimulusFire
+                    | CommandId::StimulusStop
+                    | CommandId::StopAnywhere
+            )
+        });
+        if let Some(p) = worked_on
+            && !generator_key
+        {
             self.pane_input(p.unwrap_or(self.layout.focus));
         }
         self.set_pane_rigs(&contents);

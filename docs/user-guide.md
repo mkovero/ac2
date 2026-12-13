@@ -1907,7 +1907,12 @@ off, an automatic range stays where it was framed.
   labels' gutter shades grey while it does, so a moved axis is never mistaken for a level
   change. A move changes nothing in `ui.toml` or the layout.
 - **Hands off**: nothing moves while a pointer is down on the pane or for 30 s after a key
-  or a touch on it; what was due happens after.
+  or a touch on it; what was due happens after. Starting or stopping the generator
+  (**Space**, **Enter**, **Esc**) is no hand on the plot.
+- **A generator starts or stops**: the first frame after it frames the axis at once, as
+  **Shift+Home** does, following or not, so a sine fired over a floor-framed pane is on the
+  plot, and the floor fills it again when it stops (not on a pane under hands off, which
+  follows after).
 - **Stopped holds**: while a pane's measurement is stopped (**S**) its range stays put, in
   every view (the stopped time is no silence); started again it follows on from there.
 - **A range set by hand never follows** (zoom, pan, **Ctrl+Home**). **Shift+Home** fits

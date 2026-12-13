@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use ac2_proto::model::layout::{LayoutLevels, LevelRange};
 use ac2_proto::model::{LevelScale, Measurement};
 use ac2_proto::topic::{Stream, Topic};
-use ac2_proto::units::TraceId;
+use ac2_proto::units::{MeasId, TraceId};
 use ac2_scene::axis::Range;
 use ac2_scene::format;
 use ac2_scene::view::{IrMode, IrPane, SweepMode, ViewState, level};
@@ -626,46 +626,48 @@ impl AppState {
     /// (that follows the new run from the range held over the stop). A new run is often a
     /// new signal (another source, another gain); a range the operator set stays.
     fn rearm_started_spectra(&mut self) {
-        let arrived: Vec<_> = self
-            .rig
-            .folded
-            .spectrum_fit
-            .iter()
-            .filter(|(id, shown)| {
-                self.rig.spectrum_frame(**id).is_some_and(|f| {
-                    shown
-                        .as_ref()
-                        .is_none_or(|old| !std::sync::Arc::ptr_eq(old, &f.frame))
-                })
-            })
-            .map(|(id, _)| *id)
-            .collect();
-        for id in arrived {
+        let started = arrived(&self.rig, &self.rig.folded.spectrum_fit);
+        for id in started {
             self.rig.folded.spectrum_fit.remove(&id);
             // A following range resumes from where the stop held it: the run's first frames
             // (an average filling up) are no level to frame, and following moves it once
             // the content says so.
-            if self.prefs.level_follow {
-                continue;
+            if !self.prefs.level_follow {
+                self.rearm_panes_of(id, false);
             }
-            let Some(name) = self.meas(id).map(|m| m.config.name.clone()) else {
-                continue;
-            };
-            let set = &self.level_axes.level_set;
-            let rearmed: Vec<PaneId> = self
-                .level_axes
-                .spectrum_hold
-                .iter()
-                .filter(|(p, h)| {
-                    h.shown.0.as_ref() == Some(&name)
-                        && LevelSlot::of(PaneKind::Spectrum, h.shown.1)
-                            .is_none_or(|s| !set.contains(&(**p, s)))
-                })
-                .map(|(p, _)| *p)
-                .collect();
-            for p in rearmed {
-                self.level_axes.spectrum_hold.remove(&p);
-            }
+        }
+        // A generator started or stopped: the content changed by tens of dB, which no
+        // gentle follow move puts right soon (the way down takes minutes). Firing is no
+        // input on the plot, so it frames at once, following or not; a pane the operator
+        // works on keeps its range for the hands-off time, and the follower takes it after.
+        let edged = arrived(&self.rig, &self.rig.folded.gen_refit);
+        for id in edged {
+            self.rig.folded.gen_refit.remove(&id);
+            self.rearm_panes_of(id, true);
+        }
+    }
+
+    /// The automatic panes showing measurement `id` frame it again on their next look
+    /// (`fit_first_shows`); with `hands_off`, not a pane the operator works on now.
+    fn rearm_panes_of(&mut self, id: MeasId, hands_off: bool) {
+        let Some(name) = self.meas(id).map(|m| m.config.name.clone()) else {
+            return;
+        };
+        let set = &self.level_axes.level_set;
+        let rearmed: Vec<PaneId> = self
+            .level_axes
+            .spectrum_hold
+            .iter()
+            .filter(|(p, h)| {
+                h.shown.0.as_ref() == Some(&name)
+                    && LevelSlot::of(PaneKind::Spectrum, h.shown.1)
+                        .is_none_or(|s| !set.contains(&(**p, s)))
+            })
+            .map(|(p, _)| *p)
+            .filter(|p| !(hands_off && self.hands_on(*p)))
+            .collect();
+        for p in rearmed {
+            self.level_axes.spectrum_hold.remove(&p);
         }
     }
 
@@ -829,4 +831,23 @@ impl AppState {
             _ => self.nav.target,
         }
     }
+}
+
+/// The measurements in `waiting` (each with the frame shown when it was noted) whose newest
+/// frame is another one by now.
+fn arrived(
+    rig: &crate::state::RigState,
+    waiting: &BTreeMap<MeasId, Option<std::sync::Arc<ac2_proto::Frame>>>,
+) -> Vec<MeasId> {
+    waiting
+        .iter()
+        .filter(|(id, shown)| {
+            rig.spectrum_frame(**id).is_some_and(|f| {
+                shown
+                    .as_ref()
+                    .is_none_or(|old| !std::sync::Arc::ptr_eq(old, &f.frame))
+            })
+        })
+        .map(|(id, _)| *id)
+        .collect()
 }

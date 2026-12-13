@@ -265,6 +265,17 @@ impl AppState {
         self.level_axes.level_follow.input.insert(pane, self.now_s);
     }
 
+    /// The operator works on pane `pane`: a button held on it, or a key or pointer input on
+    /// it within the hands-off time.
+    pub(in crate::state) fn hands_on(&self, pane: PaneId) -> bool {
+        let lf = &self.level_axes.level_follow;
+        lf.held.contains(&pane)
+            || lf
+                .input
+                .get(&pane)
+                .is_some_and(|t| self.now_s - t < HANDS_OFF_S)
+    }
+
     /// A pointer button went down on pane `pane` (`held`) or came up.
     pub(in crate::state) fn pane_pointer(&mut self, pane: PaneId, held: bool) {
         self.pane_input(pane);
