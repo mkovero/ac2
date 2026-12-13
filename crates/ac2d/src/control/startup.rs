@@ -172,7 +172,13 @@ impl Control {
             health: crate::health::Health::new(),
             audio_recovery: None,
             spare_links: Vec::new(),
-            output_links: crate::stream::LinkRecords::from_stored(&saved.output_links),
+            output_links: crate::stream::LinkRecords::from_stored(
+                &saved.output_links,
+                match &s.boot_id {
+                    crate::config::BootIdSource::Os => ac2_paths::boot_id(),
+                    crate::config::BootIdSource::Stated(id) => Some(id.clone()),
+                },
+            ),
             jobs: BTreeMap::new(),
             kept: kept::Kept::default(),
             results_due: Instant::now(),

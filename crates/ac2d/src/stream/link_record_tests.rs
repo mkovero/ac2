@@ -186,7 +186,8 @@ fn a_link_not_made_again_stays_recorded_until_evidence() {
     rec.confirm(&a, &none(25), &mut remake);
     assert!(rec.entry(&a).foreign.is_empty());
 
-    // Shown with a link outside ac2: the keeping ends there, the reading is the record.
+    // Shown with another link outside ac2: the port not made again stays beside it; the
+    // other, shown and then gone, was removed by hand.
     rec.confirm(&a, &reading(&[], x(), vec![0, 1, 2]), &mut remake);
     remake.failed(2, vec!["x:in".into()]);
     let y = Reading {
@@ -194,7 +195,24 @@ fn a_link_not_made_again_stays_recorded_until_evidence() {
         ..reading(&[], vec![(2, vec!["y:in".into()])], vec![0, 1, 2])
     };
     rec.confirm(&a, &y, &mut remake);
+    assert_eq!(
+        rec.entry(&a).foreign,
+        BTreeMap::from([(2, vec!["x:in".into(), "y:in".into()])])
+    );
     rec.confirm(&a, &none(6), &mut remake);
+    assert_eq!(rec.entry(&a).foreign, BTreeMap::from_iter(x()));
+    // Shown linked (made by hand, or the other client back): the keeping ends, and a
+    // later reading without it is a removal.
+    rec.confirm(
+        &a,
+        &Reading {
+            at: 7,
+            ..reading(&[], x(), vec![0, 1, 2])
+        },
+        &mut remake,
+    );
+    assert!(remake.todo().is_empty());
+    rec.confirm(&a, &none(8), &mut remake);
     assert!(rec.entry(&a).foreign.is_empty());
 
     // Disabled: follows the readings again.
@@ -240,7 +258,7 @@ fn records_are_kept_for_a_bounded_number_of_devices() {
 /// kept, and a file naming one device twice is refused.
 #[test]
 fn records_round_trip_through_the_rig_settings() {
-    let mut rec = LinkRecords::default();
+    let mut rec = booted();
     rec.entry(&dev("a")).held.insert(1);
     rec.entry(&dev("empty"));
     rec.entry(&dev("b")).foreign.insert(0, vec!["x:in".into()]);
@@ -249,12 +267,84 @@ fn records_round_trip_through_the_rig_settings() {
     check_stored(&stored).unwrap();
     let json = serde_json::to_value(&stored).unwrap();
     let back: Vec<StoredLinks> = serde_json::from_value(json).unwrap();
-    let mut again = LinkRecords::from_stored(&back);
+    let mut again = LinkRecords::from_stored(&back, Some(BOOT.into()));
     assert_eq!(again.stored(), stored);
     assert_eq!(again.entry(&dev("a")).held, BTreeSet::from([1]));
     assert!(!again.take_changed());
     let twice = [stored[0].clone(), stored[0].clone()];
     assert!(check_stored(&twice).is_err());
+}
+
+const BOOT: &str = "boot-a";
+
+fn booted() -> LinkRecords {
+    LinkRecords::from_stored(&[], Some(BOOT.into()))
+}
+
+/// A record of another boot is dropped at the start (the graph is new: nothing was removed
+/// by hand, no link made by hand is left), and a host that cannot tell its boot keeps none
+/// past the daemon.
+#[test]
+fn a_record_of_another_boot_is_dropped() {
+    let mut rec = booted();
+    rec.entry(&dev("a")).held.insert(1);
+    let stored = rec.stored();
+    assert_eq!(stored[0].boot, BOOT);
+    let mut same = LinkRecords::from_stored(&stored, Some(BOOT.into()));
+    assert_eq!(same.entry(&dev("a")).held, BTreeSet::from([1]));
+    let mut other = LinkRecords::from_stored(&stored, Some("boot-b".into()));
+    assert!(other.stored().is_empty());
+    assert!(other.take_changed(), "the rig settings are due the drop");
+    let mut unknown = LinkRecords::from_stored(&stored, None);
+    assert!(unknown.stored().is_empty());
+    unknown.entry(&dev("a")).held.insert(2);
+    assert!(unknown.stored().is_empty(), "nothing outlives the daemon");
+}
+
+/// A playback port gone says nothing of the output's links: the record keeps them.
+#[test]
+fn an_output_without_its_port_keeps_its_record() {
+    let before = [l(0, ours("p1", &["x:in"]))];
+    let now = [l(0, OutputLink::NoPort)];
+    let r = Reading::new(1, Some(&before), &now, &[0]);
+    assert!(r.removed.is_empty() && r.outputs.is_empty(), "{r:?}");
+    let mut rec = booted();
+    let a = dev("a");
+    rec.entry(&a).foreign.insert(0, vec!["x:in".into()]);
+    rec.confirm(&a, &r, &mut Remake::default());
+    assert_eq!(rec.entry(&a).foreign[&0], ["x:in"]);
+}
+
+/// The host's order of an output's links is no change.
+#[test]
+fn foreign_links_are_kept_sorted() {
+    let now = [l(0, ours("p1", &["z", "a"]))];
+    let r = Reading::new(1, None, &now, &[0]);
+    assert_eq!(r.foreign, vec![(0, vec!["a".into(), "z".into()])]);
+    let mut rec = booted();
+    let a = dev("a");
+    rec.confirm(&a, &r, &mut Remake::default());
+    assert!(rec.take_changed());
+    let flipped = Reading::new(2, None, &[l(0, ours("p1", &["a", "z"]))], &[0]);
+    rec.confirm(&a, &flipped, &mut Remake::default());
+    assert!(!rec.take_changed());
+}
+
+/// Ports to make again that the record no longer lists are not made.
+#[test]
+fn todo_follows_the_record() {
+    let mut rec = booted();
+    let a = dev("a");
+    rec.entry(&a)
+        .foreign
+        .insert(2, vec!["x:in".into(), "y:in".into()]);
+    let mut remake = Remake::default();
+    remake.failed(2, vec!["x:in".into(), "y:in".into()]);
+    rec.entry(&a).foreign.insert(2, vec!["y:in".into()]);
+    remake.follow(rec.get(&a));
+    assert_eq!(remake.todo(), [(2, vec!["y:in".into()])]);
+    remake.follow(None);
+    assert!(remake.todo().is_empty());
 }
 
 #[test]

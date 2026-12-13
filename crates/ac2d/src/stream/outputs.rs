@@ -215,8 +215,13 @@ impl Runtime {
     }
 
     /// Tries again to make the recorded links made outside ac2 that the open could not
-    /// (their ports not there yet). A connect to a port still missing just fails.
-    pub(crate) fn retry_links(&mut self) {
+    /// (their ports not there yet) and that `records` still lists. A connect to a port
+    /// still missing just fails.
+    pub(crate) fn retry_links(&mut self, records: &LinkRecords) {
+        let Some(device) = self.link_device() else {
+            return;
+        };
+        self.remake.follow(records.get(&device));
         let Some(patch) = &self.patch else {
             return;
         };

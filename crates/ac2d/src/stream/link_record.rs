@@ -5,7 +5,9 @@
 //! links someone else made, made again, and the outputs whose link of ac2's someone removed
 //! (held), left unlinked. The record changes only by evidence (a reading the audio flowed
 //! after) and by the operator's toggle, and the rig settings keep it, so a daemon restart
-//! (every deploy, the host graph still up) does not link a held output again either.
+//! (every deploy, the host graph still up) does not link a held output again either. A
+//! reboot or a power cut ends it: the graph is new, nothing in it was removed by hand and no
+//! link made outside ac2 survived, so a record of another boot is dropped at the start.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -45,6 +47,8 @@ pub(crate) struct LinkRecord {
 /// One device's [`LinkRecord`] as the rig settings keep it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct StoredLinks {
+    /// The host's boot the record was made in ([`ac2_paths::boot_id`]).
+    pub(crate) boot: String,
     pub(crate) backend: BackendKind,
     pub(crate) device: DeviceId,
     /// Held outputs, zero-based, ascending.
@@ -77,6 +81,8 @@ pub(crate) fn check_stored(s: &[StoredLinks]) -> Result<(), String> {
 #[derive(Debug, Default)]
 pub(crate) struct LinkRecords {
     devices: Vec<(LinkDevice, LinkRecord)>,
+    /// The host's boot (`None`: the host cannot tell, and no record outlives the daemon).
+    boot: Option<String>,
     /// A record changed since the rig settings last held them.
     changed: bool,
     /// The last write of them failed (said once until one succeeds).
@@ -84,32 +90,48 @@ pub(crate) struct LinkRecords {
 }
 
 impl LinkRecords {
-    /// The records the rig settings held at start.
-    pub(crate) fn from_stored(stored: &[StoredLinks]) -> Self {
+    /// The records the rig settings held at start that were made in `boot`, the host's
+    /// boot now; the others are dropped (and the rig settings due a write).
+    pub(crate) fn from_stored(stored: &[StoredLinks], boot: Option<String>) -> Self {
+        let this = |s: &&StoredLinks| boot.as_deref() == Some(s.boot.as_str());
+        let dropped = stored.iter().filter(|s| !this(s)).count();
+        if dropped > 0 {
+            tracing::info!(
+                "{dropped} output link record(s) of an earlier boot dropped: the host's graph \
+                 is new since"
+            );
+        }
         Self {
+            changed: dropped > 0,
             devices: stored
                 .iter()
+                .filter(this)
                 .map(|s| {
                     (
                         (s.backend, s.device.clone()),
                         LinkRecord {
                             held: s.held.clone(),
-                            foreign: s.foreign.clone(),
+                            foreign: s.foreign.iter().map(|(o, p)| (*o, sorted(p))).collect(),
                         },
                     )
                 })
                 .collect(),
-            ..Self::default()
+            boot,
+            unstored: false,
         }
     }
 
     /// The records as the rig settings keep them: a device with nothing recorded is left
-    /// out.
+    /// out, and all of them on a host that cannot tell its boot.
     pub(crate) fn stored(&self) -> Vec<StoredLinks> {
+        let Some(boot) = &self.boot else {
+            return Vec::new();
+        };
         self.devices
             .iter()
             .filter(|(_, r)| *r != LinkRecord::default())
             .map(|((backend, device), r)| StoredLinks {
+                boot: boot.clone(),
                 backend: *backend,
                 device: device.clone(),
                 held: r.held.clone(),
@@ -188,8 +210,17 @@ impl LinkRecords {
         }
     }
 
+    /// The record of `device`, if there is one.
+    pub(crate) fn get(&self, device: &LinkDevice) -> Option<&LinkRecord> {
+        self.devices
+            .iter()
+            .find(|(d, _)| d == device)
+            .map(|(_, r)| r)
+    }
+
     /// Takes in a reading of `device`'s links that audio flowed after. The recorded links
-    /// of an output `remake` still keeps stand whatever the reading shows.
+    /// `remake` still keeps stand whatever the reading shows. Port lists are kept sorted:
+    /// the host's order of links is no change.
     pub(super) fn confirm(&mut self, device: &LinkDevice, r: &Reading, remake: &mut Remake) {
         let rec = self.entry(device);
         let before = rec.clone();
@@ -203,12 +234,21 @@ impl LinkRecords {
             }
         }
         for &o in &r.outputs {
-            if !remake.keeps(o, r) {
+            let shown = r
+                .foreign
+                .iter()
+                .find(|(x, _)| *x == o)
+                .map(|(_, p)| p.clone())
+                .unwrap_or_default();
+            let mut ports = remake.keeps(o, r, &shown);
+            ports.extend(shown);
+            ports.sort_unstable();
+            ports.dedup();
+            if ports.is_empty() {
                 rec.foreign.remove(&o);
+            } else {
+                rec.foreign.insert(o, ports);
             }
-        }
-        for (o, ports) in &r.foreign {
-            rec.foreign.insert(*o, ports.clone());
         }
         let changed = *rec != before;
         self.changed |= changed;
@@ -225,7 +265,7 @@ pub(super) struct Reading {
     pub(super) removed: Vec<u16>,
     /// Links made outside ac2, by output.
     pub(super) foreign: Vec<(u16, Vec<String>)>,
-    /// The outputs read.
+    /// The outputs read, their playback port there.
     pub(super) outputs: Vec<u16>,
 }
 
@@ -248,14 +288,20 @@ impl Reading {
             at,
             removed: Vec::new(),
             foreign: Vec::new(),
-            outputs: now.iter().map(|l| l.output).collect(),
+            // An output without its playback port says nothing of its links: the record
+            // keeps what it had for it.
+            outputs: now
+                .iter()
+                .filter(|l| l.link != OutputLink::NoPort)
+                .map(|l| l.output)
+                .collect(),
         };
         for l in now {
             match &l.link {
                 OutputLink::Ours { others, .. } if !others.is_empty() => {
-                    r.foreign.push((l.output, others.clone()));
+                    r.foreign.push((l.output, sorted(others)));
                 }
-                OutputLink::Others { ports } => r.foreign.push((l.output, ports.clone())),
+                OutputLink::Others { ports } => r.foreign.push((l.output, sorted(ports))),
                 _ => {}
             }
             let gone = matches!(l.link, OutputLink::NotLinked | OutputLink::Others { .. });
@@ -265,6 +311,12 @@ impl Reading {
         }
         r
     }
+}
+
+fn sorted(ports: &[String]) -> Vec<String> {
+    let mut p = ports.to_vec();
+    p.sort_unstable();
+    p
 }
 
 /// A stream's readings awaiting audio after them, oldest first.
@@ -312,66 +364,76 @@ impl Pending {
 }
 
 /// The recorded links made outside ac2 that a stream's open could not make again (the
-/// other client not back yet: its ports do not exist). Tried again at each keepalive, and
-/// the record keeps them until a reading shows the output linked to something outside ac2
-/// (the other client back, or its links made by hand), a reading taken after every one was
-/// made shows the output as it is, or the operator disables the output; a reading without
-/// them before that is no evidence they were removed.
+/// other client not back yet: its ports do not exist). Tried again at each keepalive. The
+/// record keeps each such port, one by one, until a reading shows it linked (made again, by
+/// ac2 or by hand), a reading taken after ac2 made it again shows it gone (removed by hand
+/// since), or the operator disables the output; a reading without it before that is no
+/// evidence it was removed.
 #[derive(Debug, Default)]
 pub(super) struct Remake {
-    /// Ports not yet linked again, by output.
-    todo: BTreeMap<u16, Vec<String>>,
-    /// Outputs whose recorded links stand: since when every port is made (monotonic ns),
-    /// `None` while some is still to make.
-    kept: BTreeMap<u16, Option<u64>>,
+    /// Ports the record keeps, by output: since when ac2 made each again (monotonic ns),
+    /// `None` while it is still to make.
+    kept: BTreeMap<u16, BTreeMap<String, Option<u64>>>,
 }
 
 impl Remake {
     /// Links of `output` to `ports` could not be made at the open.
     pub(super) fn failed(&mut self, output: u16, ports: Vec<String>) {
-        self.todo.insert(output, ports);
-        self.kept.insert(output, None);
+        self.kept
+            .insert(output, ports.into_iter().map(|p| (p, None)).collect());
     }
 
     /// The links still to make, by output.
     pub(super) fn todo(&self) -> Vec<(u16, Vec<String>)> {
-        self.todo.iter().map(|(o, p)| (*o, p.clone())).collect()
+        self.kept
+            .iter()
+            .map(|(o, ports)| {
+                let todo = ports
+                    .iter()
+                    .filter(|(_, since)| since.is_none())
+                    .map(|(p, _)| p.clone());
+                (*o, todo.collect::<Vec<_>>())
+            })
+            .filter(|(_, p)| !p.is_empty())
+            .collect()
     }
 
     /// The links in `made` stand now (`at`, monotonic ns).
     pub(super) fn made(&mut self, made: &[(u16, String)], at: u64) {
         for (o, port) in made {
-            let Some(ports) = self.todo.get_mut(o) else {
-                continue;
-            };
-            ports.retain(|p| p != port);
-            if ports.is_empty() {
-                self.todo.remove(o);
-                if let Some(k) = self.kept.get_mut(o) {
-                    *k = Some(at);
-                }
+            if let Some(since) = self.kept.get_mut(o).and_then(|p| p.get_mut(port)) {
+                since.get_or_insert(at);
             }
         }
     }
 
     /// The operator disabled `output`: what is recorded for it follows the readings again.
     pub(super) fn release(&mut self, output: u16) {
-        self.todo.remove(&output);
         self.kept.remove(&output);
     }
 
-    /// Whether the record keeps `output`'s links through `r`, which shows none for it;
-    /// a reading that ends the keeping ends it for good.
-    fn keeps(&mut self, output: u16, r: &Reading) -> bool {
-        let Some(&since) = self.kept.get(&output) else {
-            return false;
+    /// Drops the ports `record` no longer lists for their output (`None`: no record of
+    /// the device left): a port the record forgot is not ac2's to make.
+    pub(super) fn follow(&mut self, record: Option<&LinkRecord>) {
+        self.kept.retain(|o, ports| {
+            let listed = record.and_then(|r| r.foreign.get(o));
+            ports.retain(|p, _| listed.is_some_and(|l| l.contains(p)));
+            !ports.is_empty()
+        });
+    }
+
+    /// The ports of `output` the record keeps through `r` beyond those `r` shows linked
+    /// (`shown`); a port whose keeping `r` ends is let go for good.
+    fn keeps(&mut self, output: u16, r: &Reading, shown: &[String]) -> Vec<String> {
+        let Some(ports) = self.kept.get_mut(&output) else {
+            return Vec::new();
         };
-        let shows = r.foreign.iter().any(|(o, _)| *o == output);
-        if shows || since.is_some_and(|t| r.at >= t) {
+        ports.retain(|p, since| !shown.contains(p) && !since.is_some_and(|t| r.at >= t));
+        let keep = ports.keys().cloned().collect();
+        if ports.is_empty() {
             self.kept.remove(&output);
-            return false;
         }
-        true
+        keep
     }
 }
 

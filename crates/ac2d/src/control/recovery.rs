@@ -212,6 +212,7 @@ impl Control {
         // The host may be gone with the audio: only the link readings audio flowed after go
         // into the record, never what a dying host showed after its last audio.
         rt.confirm_links(&mut self.output_links);
+        self.store_link_records();
         self.wind_down(ac2_proto::model::RecordingEnd::AudioStopped);
         let output_stopped = self.disarm_for_outage();
         if output_stopped {

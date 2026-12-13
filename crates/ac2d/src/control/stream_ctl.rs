@@ -271,7 +271,7 @@ impl Control {
     /// (also after a stream stopped, whose last confirmed readings went in then).
     pub(super) fn check_links(&mut self) {
         if let Some(rt) = self.stream.as_mut() {
-            rt.retry_links();
+            rt.retry_links(&self.output_links);
             let changed = rt.refresh_links();
             rt.confirm_links(&mut self.output_links);
             if changed {
