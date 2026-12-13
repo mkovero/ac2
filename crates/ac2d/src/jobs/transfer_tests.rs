@@ -271,9 +271,12 @@ fn a_silent_reference_ages_the_result() {
     // Live again: current at once.
     feed(&mut job, 2, true);
     assert_eq!(job.freshness().expect("fed").verdict(), Verdict::Current);
-    // The stimulus changed: nothing counts until audio after it goes in.
+    // The stimulus changed: nothing counts until audio after it goes in, and the averages
+    // fill again from it, so a settle never reads blocks of the earlier stimulus as full.
+    assert!(job.mtw.fill() > 0.0);
     job.command(JobCmd::Stimulus);
     assert_eq!(job.freshness().expect("fed").verdict(), Verdict::Nothing);
+    assert_eq!(job.mtw.fill(), 0.0);
     feed(&mut job, 1, true);
     assert_eq!(job.freshness().expect("fed").verdict(), Verdict::Current);
 }
