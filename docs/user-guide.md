@@ -184,7 +184,8 @@ measurement's saved layout keeps only its own rig's panes (a pane of its own tha
 draws another rig's curve is kept whole), so a session saved on one rig opens the same on
 any rig.
 
-The rigs held are remembered and connected again at the next start, and so is each pane
+The rigs held are remembered and connected again at the next start (this computer's rig,
+when one is held, is the one shown), and so is each pane
 set on another rig: it is kept by the rig's id, not its address, so the rig reached on
 another address (a new IP, network mode turned on) takes its panes back. Until it is
 connected the pane reads *pupu not connected*. A closed rig connected again shows its panes'
@@ -1736,7 +1737,9 @@ maximised / full screen / panes only), each pane's measurement by name, its view
 step, the level axis ranges set on it by hand (`[layout.panes.levels]`), its display settings
 (`[layout.panes.display]`, [below](#display-settings-are-each-panes)), and the window's size
 and position (the frequency axis is kept with the measurement's panes in the session, [Zoom,
-pan and the level axis](#zoom-pan-and-the-level-axis)). The next start restores them without arming anything. A measurement
+pan and the level axis](#zoom-pan-and-the-level-axis)). The next start restores them without arming anything; a
+window left at the smallest size (720 × 480, where a window manager may place it) opens at
+1280 × 800 instead. A measurement
 that is gone leaves its pane on its usual choice; one the daemon loses while the app runs
 (restart, reopened or salvaged session) comes back to its pane and selection as soon as one
 of that name exists again. A layout from an older version is dropped (one pane); a window

@@ -232,6 +232,22 @@ pub struct WindowPrefs {
 impl WindowPrefs {
     /// Smallest window the app lays out.
     pub const MIN: (u32, u32) = (720, 480);
+    /// Size of a window with nothing remembered.
+    pub const DEFAULT: (u32, u32) = (1280, 800);
+
+    /// Whether this is the smallest window: a window manager places a window there, the
+    /// operator hardly ever does, so it is not a size to remember.
+    pub fn is_min(&self) -> bool {
+        (self.width, self.height) == Self::MIN
+    }
+
+    /// The window's size at start: the one remembered, unless none or the smallest.
+    pub fn start_size(saved: Option<Self>) -> [f32; 2] {
+        let (w, h) = saved
+            .filter(|w| !w.is_min())
+            .map_or(Self::DEFAULT, |w| (w.width, w.height));
+        [w as f32, h as f32]
+    }
 }
 
 /// Bounds of the SPL meter's display hold, ms.
