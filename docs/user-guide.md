@@ -1376,6 +1376,9 @@ armed is; a click plays what is armed: the mouse's fire is here, far from the ba
 double click on the badge never arms and plays, and a gap keeps it apart from Stop) and
 **■ Stop stimulus: Shift+Esc** (red; a click stops) while anything is armed or playing.
 
+A level is in dBFS where 0 dBFS is a full-scale sine, so a sine at −20 dBFS peaks 20 dB below
+full scale; noise has the RMS of that sine.
+
 | State | Badge | Edge along the bar's top |
 |---|---|---|
 | off | `STIM OFF` | none |

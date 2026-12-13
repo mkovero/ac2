@@ -239,7 +239,9 @@ pub struct NewSweep {
     /// Outputs playing it, the speaker's and the loopback's, e.g. `1,2`.
     #[arg(long = "out", value_name = "OUTS")]
     pub outputs: Option<Channels>,
-    /// RMS level, e.g. `-50dbfs`; required (there is no default level).
+    /// Level, e.g. `-20dbfs`: 0 dBFS is a full-scale sine, so a sine at −20 dBFS peaks 20 dB
+    /// below full scale; noise has the RMS of that sine. Required: nothing is ever emitted at a
+    /// default level.
     #[arg(long, allow_hyphen_values = true)]
     pub level: Option<LevelDbfs>,
     /// Start frequency.
@@ -292,7 +294,9 @@ pub struct NewDynamics {
     /// Where each burst starts in the carrier's cycle (default zero).
     #[arg(long, value_enum)]
     pub onset: Option<OnsetArg>,
-    /// The rest level, below the processor's threshold, e.g. `-33dbfs`.
+    /// The rest level, below the processor's threshold. Level, e.g. `-20dbfs`: 0 dBFS is a
+    /// full-scale sine, so a sine at −20 dBFS peaks 20 dB below full scale; noise has the RMS
+    /// of that sine. Required: nothing is ever emitted at a default level.
     #[arg(long, allow_hyphen_values = true, value_name = "LEVEL")]
     pub pilot: Option<LevelDbfs>,
     /// Burst levels, e.g. `-8dbfs,-5dbfs,0dbfs` (at most 8, each above the pilot).

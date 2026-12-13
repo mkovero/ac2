@@ -9,6 +9,7 @@ use proptest::prelude::*;
 
 mod cal;
 mod capture;
+mod help;
 mod kinds;
 mod levels;
 mod meas_stim;

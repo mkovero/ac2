@@ -25,7 +25,9 @@ pub struct StimArgs {
     /// tf, spectrum, rta, spl: the stimulus it is measured with.
     #[arg(long, value_enum, requires_all = ["stim_level", "stim_out"])]
     pub stim: Option<StimSignalArg>,
-    /// Stimulus RMS level, e.g. `-30dbfs` (required with `--stim`).
+    /// Level, e.g. `-20dbfs`: 0 dBFS is a full-scale sine, so a sine at −20 dBFS peaks 20 dB
+    /// below full scale; noise has the RMS of that sine. Required with `--stim`: nothing is ever
+    /// emitted at a default level.
     #[arg(
         long,
         allow_hyphen_values = true,

@@ -108,7 +108,9 @@ pub struct IrCaptureArgs {
     /// Outputs playing the sweep: the speaker's and the loopback's, e.g. `1,2`.
     #[arg(long = "out", value_name = "OUTS")]
     pub outputs: Channels,
-    /// RMS level of the sweep, e.g. `-50dbfs`; required (there is no default level).
+    /// Level, e.g. `-20dbfs`: 0 dBFS is a full-scale sine, so a sine at −20 dBFS peaks 20 dB
+    /// below full scale; noise has the RMS of that sine. Required: nothing is ever emitted at a
+    /// default level.
     #[arg(long, allow_hyphen_values = true)]
     pub level: LevelDbfs,
     /// Start frequency.

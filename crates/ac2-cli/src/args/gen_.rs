@@ -84,7 +84,9 @@ pub struct GenOpts {
     /// Output channels, e.g. `1,2`.
     #[arg(long = "out", value_name = "CHANNELS")]
     pub outputs: Channels,
-    /// RMS level, e.g. `-20dbfs`. Required: nothing is ever emitted at a default level.
+    /// Level, e.g. `-20dbfs`: 0 dBFS is a full-scale sine, so a sine at −20 dBFS peaks 20 dB
+    /// below full scale; noise has the RMS of that sine. Required: nothing is ever emitted at a
+    /// default level.
     #[arg(long, allow_hyphen_values = true, value_name = "DBFS")]
     pub level: LevelDbfs,
     /// High-pass corner for noise, e.g. `30hz`.
