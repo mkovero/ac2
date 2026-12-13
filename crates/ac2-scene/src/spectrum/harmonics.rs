@@ -1,6 +1,6 @@
 //! The harmonics plate: what a live spectrum reads of the generator's sine — the
 //! fundamental, each harmonic re it, THD and THD+N in their band — and the marks of those
-//! harmonics on the curve. Orders are named and coloured, and ratios written, as the sweep's distortion
+//! harmonics on the curve; without a sine, the spectrum's level over the audio band. Orders are named and coloured, and ratios written, as the sweep's distortion
 //! view has them ([`crate::distortion`]).
 
 use super::*;
@@ -8,8 +8,8 @@ use crate::distortion::{Reading, order_color, order_name, percent_text, reading_
 use crate::plate::{Metrics, PlateBox, PlateKind, PlatePlace};
 use crate::view::DistortionUnit;
 use ac2_proto::frame::{
-    HarmonicLevel, HarmonicReading, HarmonicUnreadable, SpecHarmonics, ThdnReading, ThdnUnreadable,
-    Unsteady,
+    HarmonicLevel, HarmonicReading, HarmonicUnreadable, NoiseReading, SpecHarmonics, SpecNoise,
+    ThdnReading, ThdnUnreadable, Unsteady,
 };
 
 /// The lowest ratio the plate writes, dB re the fundamental. A sample path of 24-bit
@@ -362,6 +362,43 @@ pub fn plate_rows(
     rows
 }
 
+/// The name a curve's block on the plate is headed with: an offset curve's says so.
+fn curve_name(t: &SpectrumTrace<'_>) -> String {
+    if t.offset_db != 0.0 {
+        offset_note(&t.name, t.offset_db)
+    } else {
+        t.name.clone()
+    }
+}
+
+/// The plate's rows for a spectrum's level over the audio band `n`, in `scale`:
+/// `20 Hz – 20 kHz  −107.8 dBFS` and `A-weighted  −110.2 dBFS`, `settling` in both value
+/// places until the average has filled. The rows name the band and the weighting, not what
+/// is measured: whether a programme or a noise reaches the input is not known.
+pub fn noise_rows(n: &SpecNoise, scale: LevelScale) -> Vec<HarmonicRow> {
+    let band = format!(
+        "{} – {}",
+        format::freq_edge(n.band.lo_hz.0),
+        format::freq_edge(n.band.hi_hz.0)
+    );
+    let (level, a_weighted, absent) = match n.reading {
+        NoiseReading::Read { level, a_weighted } => (
+            format::scaled_level(level, scale),
+            format::scaled_level(a_weighted, scale),
+            false,
+        ),
+        NoiseReading::Settling => ("settling".to_owned(), "settling".to_owned(), true),
+    };
+    [(band, level), ("A-weighted".to_owned(), a_weighted)]
+        .into_iter()
+        .map(|(name, value)| HarmonicRow {
+            text: crate::readout::row(&[name, value]),
+            order: None,
+            absent,
+        })
+        .collect()
+}
+
 /// Each live curve's reading of the sine, in `traces` order, with its marks while
 /// `marks` (T) draws marks at all and there is a level axis `ym` to put them on.
 pub(crate) fn harmonics_of(
@@ -374,7 +411,14 @@ pub(crate) fn harmonics_of(
     traces
         .iter()
         .filter_map(|t| {
-            let h = t.harmonics?;
+            let Some(h) = t.harmonics else {
+                return t.noise.map(|n| SpectrumHarmonics {
+                    name: curve_name(t),
+                    rows: noise_rows(n, t.scale),
+                    marks: Vec::new(),
+                    note: None,
+                });
+            };
             let marks = match (ym, &h.reading) {
                 (
                     Some(ym),
@@ -411,11 +455,7 @@ pub(crate) fn harmonics_of(
                 }
                 _ => Vec::new(),
             };
-            let name = if t.offset_db != 0.0 {
-                offset_note(&t.name, t.offset_db)
-            } else {
-                t.name.clone()
-            };
+            let name = curve_name(t);
             let rows = plate_rows(
                 h,
                 t.scale,
@@ -615,7 +655,7 @@ pub(crate) fn draw(
     let harmonics = harmonics_of(traces, xm, ym, plot, shown);
     let listed: Vec<(&SpectrumTrace<'_>, &SpectrumHarmonics)> = traces
         .iter()
-        .filter(|t| t.harmonics.is_some())
+        .filter(|t| t.harmonics.is_some() || t.noise.is_some())
         .zip(&harmonics)
         .collect();
     if !shown || listed.is_empty() {
