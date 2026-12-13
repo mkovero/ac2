@@ -312,3 +312,28 @@ fn a_stimulus_of_format_55_without_outputs_refuses_the_manifest() {
         assert!(stimulus_as_spec(&mut v).is_err(), "{bad}");
     }
 }
+
+/// Format 56's traces kept no spectrum analysis: each reads as having none, and nothing
+/// else of the manifest moves.
+#[test]
+fn a_trace_of_format_56_has_no_spectrum_analysis() {
+    let mut old = manifest(56);
+    old["traces"] = serde_json::json!([
+        { "meta": { "id": 1, "lf_window": null }, "file": "traces/1.csv" },
+        { "meta": { "id": 2 }, "file": "traces/2.csv" },
+    ]);
+    let new = STEPS.upgrade_value(56, old.clone()).unwrap();
+    for t in new["traces"].as_array().unwrap() {
+        assert_eq!(t["meta"]["spectrum"], Value::Null);
+    }
+    let mut back = new.clone();
+    for t in back["traces"].as_array_mut().unwrap() {
+        t["meta"].as_object_mut().unwrap().remove("spectrum");
+    }
+    back["version"] = Value::from(56);
+    assert_eq!(back, old);
+    let mut bad = manifest(56);
+    bad["traces"] = serde_json::json!([{ "file": "traces/1.csv" }]);
+    let e = STEPS.upgrade_value(56, bad).unwrap_err();
+    assert!(matches!(&e, UpgradeError::Step { from: 56, .. }), "{e:?}");
+}

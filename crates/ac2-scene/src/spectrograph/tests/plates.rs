@@ -34,6 +34,7 @@ fn the_legend_plate_and_tracked_peaks() {
         mic_range: None,
         bands: None,
         harmonics: None,
+        noise: None,
         style: ac2_proto::model::SpectrumStyle::Line,
         layer: 0,
     };
@@ -194,6 +195,7 @@ fn the_spectrograph_has_the_harmonics_plate() {
         mic_range: None,
         bands: None,
         harmonics: Some(&reading),
+        noise: None,
         style: ac2_proto::model::SpectrumStyle::Line,
         layer: 0,
     }];
@@ -278,6 +280,7 @@ fn the_peak_list_shows_with_no_peaks() {
         mic_range: None,
         bands: None,
         harmonics: None,
+        noise: None,
         style: ac2_proto::model::SpectrumStyle::Line,
         layer: 0,
     }];
@@ -346,6 +349,7 @@ pub(crate) fn naked_case(stage: bool) -> crate::primitives::Scene {
         mic_range: None,
         bands: None,
         harmonics: None,
+        noise: None,
         style: ac2_proto::model::SpectrumStyle::Line,
         layer: 0,
     };

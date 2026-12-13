@@ -226,3 +226,52 @@ fn linear_grid_spectrum_round_trips_with_dc_bin() {
     assert_eq!(back.kind, t.meta.kind);
     assert_eq!(back.columns.mag_db, t.columns.mag_db);
 }
+
+/// A captured spectrum's analysis and band levels: one JSON line the import reads back,
+/// and the same for reading.
+#[test]
+fn a_spectrum_export_keeps_its_analysis() {
+    use ac2_proto::frame::{NoiseReading, SpecNoise};
+    use ac2_proto::model::{
+        FreqRange, LevelScale, SpecAveraging, SpecLevel, SpecResolution, SpectrumCapture, Window,
+    };
+    let mut t = delayed(7, 3, 0.0, 0.0, 0.97);
+    t.columns.phase_deg = None;
+    t.columns.coherence = None;
+    t.meta.kind = TraceKind::Spectrum {
+        scale: LevelScale::Dbfs,
+        level: SpecLevel::Density,
+    };
+    let sc = SpectrumCapture {
+        window: Window::BlackmanHarris4,
+        averaging: SpecAveraging::Fifo { frames: 32 },
+        fft: SpecResolution::Fixed { fft_len: 65_536 },
+        noise: Some(SpecNoise {
+            band: FreqRange {
+                lo_hz: Hz(20.0),
+                hi_hz: Hz(20_000.0),
+            },
+            reading: NoiseReading::Read {
+                level: -107.8125,
+                a_weighted: -110.25,
+            },
+        }),
+    };
+    t.meta.spectrum = Some(Box::new(sc.clone()));
+    let csv = export_csv(&t);
+    assert!(
+        csv.contains("# analysis: Blackman-Harris window · FIFO 32 frames · 65536 pt\n"),
+        "{csv}"
+    );
+    assert!(
+        csv.contains("# band_level: 20–20000 Hz -107.8 dBFS · A-weighted -110.2 dBFS\n"),
+        "{csv}"
+    );
+    let back = import(csv.as_bytes(), ImportFormat::Ac2Csv, ImportRole::Trace).unwrap();
+    assert_eq!(back.spectrum.as_deref(), Some(&sc));
+    // A file without the line (or a transfer) reads without.
+    let tf = export_csv(&delayed(7, 3, 0.0, 0.0, 0.97));
+    assert!(!tf.contains("# spectrum: "));
+    let back = import(tf.as_bytes(), ImportFormat::Ac2Csv, ImportRole::Trace).unwrap();
+    assert_eq!(back.spectrum, None);
+}

@@ -2,10 +2,11 @@
 
 use std::fmt::Write as _;
 
+use ac2_proto::frame::{NoiseReading, SpecNoise};
 use ac2_proto::model::{
-    CalState, DepthPolicy, DistortionCurve, LfHarmonics, LfWindow, MicState, Polarity,
-    RoomAcoustics, RoomRefusal, RoomValue, SmoothingFraction, SmoothingMode, TraceIr, TraceKind,
-    TraceMicCurve, TraceSource,
+    CalState, DepthPolicy, DistortionCurve, LevelScale, LfHarmonics, LfWindow, MicState, Polarity,
+    RoomAcoustics, RoomRefusal, RoomValue, SmoothingFraction, SmoothingMode, SpecAveraging,
+    SpecResolution, SpectrumCapture, TraceIr, TraceKind, TraceMicCurve, TraceSource, Window,
 };
 
 use crate::columns::StoredTrace;
@@ -157,6 +158,48 @@ fn iso_utc(ns: u64) -> String {
     )
 }
 
+/// A captured spectrum's analysis for reading, worded as the app's caption and measurement
+/// list word it: `Blackman-Harris window · FIFO 32 frames · 65536 pt` (the `spectrum` line
+/// is what the import reads).
+fn spectrum_text(sc: &SpectrumCapture) -> String {
+    let window = match sc.window {
+        Window::Hann => "Hann window",
+        Window::BlackmanHarris4 => "Blackman-Harris window",
+        Window::FlatTop => "flat-top window",
+        Window::Rectangular => "rectangular window",
+    };
+    let averaging = match sc.averaging {
+        SpecAveraging::Off => "averaging off".into(),
+        SpecAveraging::Fifo { frames: 1 } => "FIFO 1 frame".into(),
+        SpecAveraging::Fifo { frames } => format!("FIFO {frames} frames"),
+        SpecAveraging::Exponential { time_constant } => format!("exp τ {} s", time_constant.0),
+    };
+    let fft = match sc.fft {
+        SpecResolution::Fixed { fft_len } => format!("{fft_len} pt"),
+        SpecResolution::Multi { grid } => format!("multi-res 1/{} oct", grid.ppo()),
+    };
+    format!("{window} · {averaging} · {fft}")
+}
+
+/// The band levels at capture for reading: `20–20000 Hz -107.8 dBFS · A-weighted -110.2
+/// dBFS`, in the trace's scale.
+fn band_level_text(n: &SpecNoise, kind: TraceKind) -> String {
+    let unit = match kind {
+        TraceKind::Spectrum {
+            scale: LevelScale::DbSpl,
+            ..
+        } => "dB SPL",
+        _ => "dBFS",
+    };
+    let band = format!("{}–{} Hz", n.band.lo_hz.0, n.band.hi_hz.0);
+    match n.reading {
+        NoiseReading::Read { level, a_weighted } => {
+            format!("{band} {level:.1} {unit} · A-weighted {a_weighted:.1} {unit}")
+        }
+        NoiseReading::Settling => format!("{band} settling"),
+    }
+}
+
 /// Shortest decimal that reads back as exactly `v`; `nan` for a gap.
 fn num32(v: f32) -> String {
     if v.is_nan() {
@@ -217,6 +260,16 @@ pub fn export_csv(t: &StoredTrace) -> String {
         }
         .into(),
     );
+    if let Some(sc) = &m.spectrum {
+        line(
+            "spectrum",
+            serde_json::to_string(sc).unwrap_or_else(|_| "null".into()),
+        );
+        line("analysis", spectrum_text(sc));
+        if let Some(n) = &sc.noise {
+            line("band_level", band_level_text(n, m.kind));
+        }
+    }
     line(
         "cal",
         match &m.cal {

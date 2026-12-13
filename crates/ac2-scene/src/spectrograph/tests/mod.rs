@@ -495,6 +495,7 @@ fn the_spectrograph_alone_takes_the_pane() {
         mic_range: None,
         bands: None,
         harmonics: None,
+        noise: None,
         style: ac2_proto::model::SpectrumStyle::Line,
         layer: 0,
     };
@@ -642,6 +643,7 @@ fn multires_stitches_cross_the_history() {
         mic_range: None,
         bands: Some(&bands),
         harmonics: None,
+        noise: None,
         style: ac2_proto::model::SpectrumStyle::Line,
         layer: 0,
     };

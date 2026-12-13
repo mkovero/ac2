@@ -29,6 +29,7 @@ mod flags;
 mod harmonics;
 mod levels;
 mod meta;
+mod noise;
 mod per_frame;
 mod schema;
 mod wire;
@@ -60,5 +61,6 @@ pub use meta::{
     RtaMeta, SourceLevelsMeta, SourceLoudness, SpecBand, SpecBands, SpecMeta, SplMeta,
     StreamLevelsMeta, TfMeta, ThreadLoad, TimingMeta, TimingWindow,
 };
+pub use noise::{NOISE_DB_MIN, NoiseReading, SpecNoise};
 pub use schema::{ArrayDesc, ArrayName, ArrayPer, Elem, FrameKind, Unit};
 pub use wire::{DeltaFrame, Form, WireFrame, decode_frame, decode_wire, encode_delta, encode_key};

@@ -80,6 +80,7 @@ fn run() -> TraceData {
             delay: Seconds(0.00332),
             depth: None,
             lf_window: None,
+            spectrum: None,
             cal: CalState::Uncalibrated,
             mic: None,
             mic_curve: None,

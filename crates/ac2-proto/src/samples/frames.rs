@@ -7,12 +7,12 @@ use crate::frame::{
     BinsMeta, Busiest, ClipFlags, DaemonHealth, Frame, FrameData, FrameStamp, GONIO_POINTS,
     GenSummary, GonioFrame, GonioPair, HarmonicLevel, HarmonicReading, IrFrame, IrMeta, KaMeta,
     LeqFlags, LeqFrame, LeqMeta, LeqPeak, LeqRun, LevelAbsence, LevelsFrame, LevelsMark,
-    LevelsMeta, LoadOwner, LoudnessSource, LoudnessSourceMeta, MathState, MeterPair, OperandState,
-    OperandStatus, PairLevels, PreviewLevelsFrame, PreviewLevelsMeta, ProtectionFlags,
-    RemoteLevelState, RemoteLevels, RtaFrame, RtaMeta, SourceLevelsFrame, SourceLevelsMeta,
-    SourceLoudness, SpecBand, SpecBands, SpecFrame, SpecHarmonics, SpecMeta, SplFrame, SplMeta,
-    StreamLevelsFrame, StreamLevelsMeta, TfFrame, TfMeta, ThdnReading, ThreadLoad, TimingMeta,
-    TimingWindow, ValidityMask,
+    LevelsMeta, LoadOwner, LoudnessSource, LoudnessSourceMeta, MathState, MeterPair, NoiseReading,
+    OperandState, OperandStatus, PairLevels, PreviewLevelsFrame, PreviewLevelsMeta,
+    ProtectionFlags, RemoteLevelState, RemoteLevels, RtaFrame, RtaMeta, SourceLevelsFrame,
+    SourceLevelsMeta, SourceLoudness, SpecBand, SpecBands, SpecFrame, SpecHarmonics, SpecMeta,
+    SpecNoise, SplFrame, SplMeta, StreamLevelsFrame, StreamLevelsMeta, TfFrame, TfMeta,
+    ThdnReading, ThreadLoad, TimingMeta, TimingWindow, ValidityMask,
 };
 use crate::grid::GridDef;
 use crate::model::*;
@@ -391,6 +391,16 @@ pub fn frames() -> Vec<Frame> {
                             f_fit: Hz(1000.25),
                             f_fit_sigma: Hz(0.5e-6),
                             close_in: 0.125,
+                        },
+                    })),
+                    noise: Some(Box::new(SpecNoise {
+                        band: FreqRange {
+                            lo_hz: Hz(20.0),
+                            hi_hz: Hz(20_000.0),
+                        },
+                        reading: NoiseReading::Read {
+                            level: -98.25,
+                            a_weighted: -101.5,
                         },
                     })),
                 },

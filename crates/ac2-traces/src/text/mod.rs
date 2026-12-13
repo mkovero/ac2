@@ -45,6 +45,11 @@
 //! way: `# transfer_ir: {"sample_rate_hz":…,"t0":…,"dt":…,"points":n}` and the same
 //! `t_s,linear,etc_db` table after the frequency rows, `t_s` re the trace's `delay_ms` (the
 //! inserted delay at capture). It re-imports with the trace.
+//! A captured spectrum's analysis and its band levels at capture are one JSON header line
+//! (`# spectrum: {…}`, [`SpectrumCapture`]), written again for reading as `# analysis: …` and
+//! `# band_level: …`; the import reads the JSON line. A reader of this version that meets a
+//! file without it (written before spectra kept their analysis) reads the trace without.
+//!
 //! A line beginning `# impulse response:` stands between the two tables in every export that
 //! has both: they differ in column count, and that line is what a reader splits on.
 //!
@@ -67,6 +72,7 @@
 //! [`SweepInfo`]: ac2_proto::model::SweepInfo
 //! [`RoomAcoustics`]: ac2_proto::model::RoomAcoustics
 //! [`SweepUnresolved`]: ac2_proto::model::SweepUnresolved
+//! [`SpectrumCapture`]: ac2_proto::model::SpectrumCapture
 
 mod ac2;
 pub mod apo;
@@ -227,6 +233,8 @@ pub struct Imported {
     pub dynamics: Option<Box<ac2_proto::model::DynamicsData>>,
     /// A transfer export's impulse response (`kind` is then `transfer`).
     pub ir: Option<TransferIr>,
+    /// A spectrum export's analysis and band levels at capture.
+    pub spectrum: Option<Box<ac2_proto::model::SpectrumCapture>>,
     /// What the file held that the import does not keep.
     pub notes: Vec<ImportNote>,
     /// An impulse-response file's facts ([`crate::ir_wav`]).
@@ -262,6 +270,7 @@ fn import_text(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
         dynamics: None,
         ir: None,
         notes: Vec::new(),
+        spectrum: None,
         ir_file: None,
     })
 }

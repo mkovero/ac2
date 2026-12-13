@@ -76,6 +76,7 @@ fn spectra_at_rev(
                 math: None,
                 bands: None,
                 harmonics: None,
+                noise: None,
             },
             level: level.clone(),
         });

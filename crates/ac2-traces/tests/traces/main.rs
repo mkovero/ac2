@@ -68,6 +68,7 @@ fn meta(id: u32, source: TraceSource, delay: f64, kind: TraceKind, g: &GridDef) 
         delay: Seconds(delay),
         depth: Some(DepthPolicy::EqualConfidence),
         lf_window: Some(ac2_proto::model::LfWindow::Standard),
+        spectrum: None,
         cal: CalState::Uncalibrated,
         mic: None,
         mic_curve: None,

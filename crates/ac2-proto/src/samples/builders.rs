@@ -488,6 +488,21 @@ pub(super) fn spectrum_trace_meta() -> TraceMeta {
         delay: Seconds(0.0),
         depth: None,
         lf_window: None,
+        spectrum: Some(Box::new(SpectrumCapture {
+            window: Window::BlackmanHarris4,
+            averaging: SpecAveraging::Fifo { frames: 32 },
+            fft: SpecResolution::Fixed { fft_len: 65_536 },
+            noise: Some(crate::frame::SpecNoise {
+                band: FreqRange {
+                    lo_hz: Hz(20.0),
+                    hi_hz: Hz(20_000.0),
+                },
+                reading: crate::frame::NoiseReading::Read {
+                    level: 31.25,
+                    a_weighted: 24.5,
+                },
+            }),
+        })),
         ..trace_meta()
     }
 }
@@ -520,6 +535,7 @@ pub(super) fn math_trace_meta() -> TraceMeta {
         delay: Seconds(0.0),
         depth: None,
         lf_window: None,
+        spectrum: None,
         cal: CalState::Uncalibrated,
         mic: None,
         ..trace_meta()
