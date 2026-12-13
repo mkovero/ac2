@@ -130,7 +130,7 @@ pub(crate) fn fire(c: &mut Client, token: LeaseToken, meas: MeasId) {
     });
 }
 
-fn record(c: &mut Client, name: &str) {
+pub(crate) fn record(c: &mut Client, name: &str) {
     c.ok(Command::RecStart {
         request: RecordRequest {
             inputs: LOOP_IN.to_vec(),

@@ -281,6 +281,41 @@ fn a_reopen_does_not_make_again_a_link_removed_by_hand() {
     shutdown_driving(r.h, Some(r.d));
 }
 
+/// A replay has no graph and says nothing of its links: after a detour through one, the live
+/// stream opened again on the same device keeps the output whose link was removed by hand
+/// unlinked and makes again the link made by hand.
+#[test]
+fn a_replay_between_keeps_what_was_linked_by_hand() {
+    use ac2_proto::model::{RecordingRef, ReplayPace};
+    let mut r = start("enable-replay", true);
+    wait_connected(&r.backend, &[0, 1, 2]);
+    r.backend.unlink_by_hand(1, "fake:playback_2");
+    r.backend.link_by_hand(2, "fake:in_9");
+    let live = r.c.state().stream.open.unwrap().config;
+    crate::gen_fades::record(&mut r.c, "detour");
+    run(&mut r.d, 0.2);
+    r.c.ok(Command::RecStop);
+    let s = r.c.stream(Command::StreamReplay {
+        recording: RecordingRef::Name {
+            name: "detour".into(),
+        },
+        pace: ReplayPace::Fast,
+    });
+    assert_eq!(s.open.unwrap().links, None, "a replay has no graph");
+    r.c.ok(Command::StreamOpen { config: live });
+    r.d = driver(&r.backend);
+    assert_eq!(r.backend.connected_outputs(), [0, 2]);
+    assert_eq!(link_of(&mut r.c, 1), OutputLink::NotLinked);
+    assert_eq!(
+        link_of(&mut r.c, 2),
+        OutputLink::Ours {
+            port: "fake:playback_3".into(),
+            others: vec!["fake:in_9".into()],
+        }
+    );
+    shutdown_driving(r.h, Some(r.d));
+}
+
 /// A reopen after the audio stopped (the driver reset itself) keeps the enabled set, the
 /// output whose link of ac2's was removed by hand unlinked, and the links made by hand.
 #[test]

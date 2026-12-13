@@ -61,8 +61,11 @@ explicit, visible setting per output, never implied by a generator's routes.
    again on the new ports (as the spare inputs' sources are) before ac2 links the enabled
    outputs, so they stay someone else's; and the enabled outputs that were not linked to their
    playback port, which stay unlinked on the new ports. Both are read from the graph when the
-   daemon closes the stream itself, and from the last keepalive's reading when the audio
-   stopped (the host may be gone) or the graph cannot be read. An output enabled on the new
+   daemon closes the stream itself, and from the newest keepalive reading taken before the
+   audio stopped when it stopped (the host may be gone, and a dying host shows our ports
+   linked to nothing, or gone, which is no reading) or the graph cannot be read. The held
+   outputs are used up by the open that restores them; a stream without a graph (a replay)
+   leaves what the last stream with one carried for the next. An output enabled on the new
    stream that was not enabled on the old is linked as usual.
 10. **Wire** (PROTO 126). Command `stream.output_enable { output, enabled }` (reply: the
     stream). `OpenStream::links: Option<Vec<OutputLinks>>`, `None` without a graph; per output

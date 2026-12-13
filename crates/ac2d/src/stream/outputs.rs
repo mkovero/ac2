@@ -9,9 +9,10 @@
 use ac2_audio::{OutputLink as AudioLink, OutputLinks as AudioLinks};
 use ac2_proto::ProtoError;
 use ac2_proto::model::{BackendKind, DeviceSelector, OutputLink, OutputLinks, StreamConfig};
+use ac2_proto::units::WallNs;
 
 use super::Runtime;
-use crate::util::invalid;
+use crate::util::{invalid, wall_ns};
 
 /// The enabled outputs are ascending, each once, each an output of the stream.
 pub(super) fn validate(cfg: &StreamConfig) -> Result<(), ProtoError> {
@@ -56,6 +57,43 @@ pub(crate) struct CarriedLinks {
     /// Enabled outputs not linked to their playback port, ac2's link having been removed
     /// outside ac2: left unlinked on the new ports, as on the old.
     pub(crate) held: Vec<u16>,
+}
+
+/// Which reading of the links a closing stream carries over.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum LinkRead {
+    /// The graph read now (a stream the daemon closes itself, its host alive), the newest
+    /// reading where it cannot be read.
+    Now,
+    /// The newest reading taken before the audio last ran at this wall time: a host dying
+    /// with the audio may have shown our ports linked to nothing, or gone, after it.
+    Before(WallNs),
+}
+
+/// The outputs' link readings, each stamped with when it was first read, the one before the
+/// newest kept. A reading equal to the newest is the same state and keeps its stamp.
+#[derive(Debug, Default)]
+pub(super) struct LinkReadings {
+    newest: Option<(WallNs, Vec<OutputLinks>)>,
+    before: Option<(WallNs, Vec<OutputLinks>)>,
+}
+
+impl LinkReadings {
+    fn note(&mut self, at: WallNs, links: &[OutputLinks]) {
+        if self.newest.as_ref().is_some_and(|(_, l)| l == links) {
+            return;
+        }
+        self.before = self.newest.replace((at, links.to_vec()));
+    }
+
+    /// The state the links were in at `t`: the newest reading first taken by then.
+    fn at(&self, t: WallNs) -> Option<&[OutputLinks]> {
+        [&self.newest, &self.before]
+            .into_iter()
+            .flatten()
+            .find(|(at, _)| at.0 <= t.0)
+            .map(|(_, l)| l.as_slice())
+    }
 }
 
 impl CarriedLinks {
@@ -147,7 +185,9 @@ impl Runtime {
                         );
                     }
                 }
-                self.open.links = Some(links.into_iter().map(wire).collect());
+                let links: Vec<OutputLinks> = links.into_iter().map(wire).collect();
+                self.link_readings.note(WallNs(wall_ns()), &links);
+                self.open.links = Some(links);
             }
             Err(e) => {
                 tracing::warn!("cannot link the enabled outputs: {e}");
@@ -163,12 +203,14 @@ impl Runtime {
             return false;
         };
         let now = match patch.output_links() {
-            Ok(l) => Some(l.into_iter().map(wire).collect::<Vec<_>>()),
+            Ok(l) => l.into_iter().map(wire).collect::<Vec<_>>(),
             Err(e) => {
                 tracing::debug!("cannot read the output links: {e}");
                 return false;
             }
         };
+        self.link_readings.note(WallNs(wall_ns()), &now);
+        let now = Some(now);
         if now == self.open.links {
             return false;
         }
@@ -187,31 +229,33 @@ impl Runtime {
         true
     }
 
-    /// What the next stream's ports take over from this one's output links. `read_now`
-    /// reads the graph (a stream the daemon closes itself, its host alive); the reading of
-    /// the last keepalive serves otherwise and where the graph cannot be read. `None` where
-    /// the host has a graph but nothing of it is known.
-    pub(crate) fn carried_links(&self, read_now: bool) -> Option<CarriedLinks> {
+    /// Whether the stream's host has a graph of links (JACK).
+    pub(crate) fn has_graph(&self) -> bool {
+        self.patch.is_some()
+    }
+
+    /// What the next stream's ports take over from this one's output links, read as `read`
+    /// says. `None` without a graph, or where the host has one but nothing of it is known.
+    pub(crate) fn carried_links(&self, read: LinkRead) -> Option<CarriedLinks> {
+        let patch = self.patch.as_ref()?;
         let device = (self.open.backend, self.open.config.output_device.clone());
         let enabled = &self.open.config.enabled_outputs;
-        let Some(patch) = &self.patch else {
-            return Some(CarriedLinks {
-                device: Some(device),
-                ..CarriedLinks::default()
-            });
-        };
-        let now = if read_now {
-            match patch.output_links() {
-                Ok(l) => Some(l.into_iter().map(wire).collect::<Vec<_>>()),
-                Err(e) => {
-                    tracing::warn!("cannot read the output links, the last reading serves: {e}");
-                    None
-                }
+        let read_now;
+        let links = match read {
+            LinkRead::Now => {
+                read_now = match patch.output_links() {
+                    Ok(l) => Some(l.into_iter().map(wire).collect::<Vec<_>>()),
+                    Err(e) => {
+                        tracing::warn!(
+                            "cannot read the output links, the last reading serves: {e}"
+                        );
+                        None
+                    }
+                };
+                read_now.as_deref().or(self.open.links.as_deref())?
             }
-        } else {
-            None
+            LinkRead::Before(t) => self.link_readings.at(t)?,
         };
-        let links = now.as_ref().or(self.open.links.as_ref())?;
         Some(CarriedLinks::read(links, enabled, device))
     }
 }
@@ -269,6 +313,24 @@ mod tests {
             vec![(0, vec!["ac2:in_9".into()]), (2, vec!["x:in".into()])]
         );
         assert_eq!(c.held, vec![1, 2], "a disabled output is not held");
+    }
+
+    #[test]
+    fn a_reading_taken_after_the_audio_stopped_is_not_carried() {
+        let l = |link| vec![OutputLinks { output: 0, link }];
+        let ours = l(OutputLink::Ours {
+            port: "p1".into(),
+            others: Vec::new(),
+        });
+        let mut r = LinkReadings::default();
+        assert_eq!(r.at(WallNs(5)), None, "nothing read yet");
+        r.note(WallNs(10), &ours);
+        r.note(WallNs(20), &ours);
+        // The host dying after the audio stopped at 30: our port read linked to nothing.
+        r.note(WallNs(40), &l(OutputLink::NotLinked));
+        assert_eq!(r.at(WallNs(30)), Some(ours.as_slice()), "the state at 30");
+        assert_eq!(r.at(WallNs(45)), Some(l(OutputLink::NotLinked).as_slice()));
+        assert_eq!(r.at(WallNs(5)), None, "none taken by then");
     }
 
     #[test]

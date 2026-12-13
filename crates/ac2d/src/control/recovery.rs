@@ -209,11 +209,10 @@ impl Control {
             cause_text(cause)
         );
         let open = rt.open.clone();
-        // The host may be gone with the audio: the outputs' links as the last keepalive read
-        // them, so the reopen carries what a reopen of the daemon's own carries.
-        if let Some(l) = rt.carried_links(false) {
-            self.output_links = l;
-        }
+        // The host may be gone with the audio: the outputs' links as read before the audio
+        // stopped, so the reopen carries what a reopen of the daemon's own carries and not
+        // what a dying host showed after.
+        self.keep_output_links(&rt, crate::stream::LinkRead::Before(since));
         self.wind_down(ac2_proto::model::RecordingEnd::AudioStopped);
         let output_stopped = self.disarm_for_outage();
         if output_stopped {
@@ -346,7 +345,7 @@ impl Control {
                     return;
                 };
                 rt.open.replay = r.open.replay.clone();
-                rt.restore_links(&self.spare_links, &self.output_links);
+                rt.restore_links(&self.spare_links, &mut self.output_links);
                 follow_driver(&r.open, &mut rt.open);
                 rt.open.driver_reset = match r.cause {
                     StopCause::DriverReset { reason } => Some(DriverReset {

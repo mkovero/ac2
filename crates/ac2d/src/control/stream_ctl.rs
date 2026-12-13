@@ -78,7 +78,7 @@ impl Control {
             }
         };
         rt.open.replay = replay;
-        rt.restore_links(&self.spare_links, &self.output_links);
+        rt.restore_links(&self.spare_links, &mut self.output_links);
         let s = Stream {
             epoch,
             open: Some(rt.open.clone()),
@@ -199,8 +199,19 @@ impl Control {
         if let Some(l) = rt.spare_links() {
             self.spare_links = l;
         }
-        if let Some(l) = rt.carried_links(true) {
-            self.output_links = l;
+        self.keep_output_links(rt, stream::LinkRead::Now);
+    }
+
+    /// Remembers `rt`'s outputs' links, read as `read` says, for the next stream. A stream
+    /// without a graph (a replay) knows nothing of the graph's links: what the last stream
+    /// with one carried stays for the next. Links not known on a graph host hold no output.
+    pub(super) fn keep_output_links(&mut self, rt: &Runtime, read: stream::LinkRead) {
+        if !rt.has_graph() {
+            return;
+        }
+        match rt.carried_links(read) {
+            Some(l) => self.output_links = l,
+            None => self.output_links.held.clear(),
         }
     }
 
@@ -291,7 +302,7 @@ impl Control {
         match rt {
             Ok(mut rt) => {
                 rt.open.replay = replay;
-                rt.restore_links(&self.spare_links, &self.output_links);
+                rt.restore_links(&self.spare_links, &mut self.output_links);
                 let s = Stream {
                     epoch,
                     open: Some(rt.open.clone()),

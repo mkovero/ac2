@@ -2,7 +2,7 @@
 
 mod outputs;
 
-pub(crate) use outputs::CarriedLinks;
+pub(crate) use outputs::{CarriedLinks, LinkRead};
 
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -50,6 +50,8 @@ pub(crate) struct Runtime {
     pub(crate) gen_handle: GeneratorHandle,
     /// Links of the stream's outputs to the device's physical outputs (JACK).
     patch: Option<Arc<dyn GraphPatch>>,
+    /// The outputs' link readings, stamped, the one before the newest kept.
+    link_readings: outputs::LinkReadings,
     pub(crate) history: Option<HistoryReader>,
     pub(crate) fanout: Fanout,
     /// The stream's callback load and xruns, for the health meter.
@@ -276,6 +278,7 @@ impl Runtime {
             fanout,
             health,
             remote: None,
+            link_readings: outputs::LinkReadings::default(),
         })
     }
 
@@ -389,10 +392,15 @@ impl Runtime {
     /// carried links go first, so one to an output's own playback port stays someone
     /// else's, never taken as ac2's; an output whose link of ac2's was removed outside ac2
     /// stays unlinked on the same device, as it was.
-    pub(crate) fn restore_links(&mut self, spares: &[SpareLink], carried: &CarriedLinks) {
+    ///
+    /// The held outputs are used up here: they describe the stream closed before this one,
+    /// and a later close that cannot read the graph must not hold them again. A stream
+    /// without a graph (a replay) leaves `carried` whole for the next one that has one.
+    pub(crate) fn restore_links(&mut self, spares: &[SpareLink], carried: &mut CarriedLinks) {
         let Some(patch) = self.patch.clone() else {
             return;
         };
+        let held_before = std::mem::take(&mut carried.held);
         let links: Vec<SpareLink> = spares
             .iter()
             .filter(|l| self.open.spare_ports.iter().any(|s| s.input == l.channel))
@@ -428,8 +436,7 @@ impl Runtime {
         }
         let here = (self.open.backend, self.open.config.output_device.clone());
         if carried.device.as_ref() == Some(&here) {
-            let held: Vec<u16> = carried
-                .held
+            let held: Vec<u16> = held_before
                 .iter()
                 .copied()
                 .filter(|&o| self.output_enabled(o))
