@@ -42,10 +42,7 @@ async fn pink_rig() -> (Handle, Endpoints, Client, StimulusLease) {
     })
     .await
     .unwrap();
-    let lease = c
-        .acquire_lease(false, OnDrop::StopAndRelease)
-        .await
-        .unwrap();
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await.unwrap();
     lease
         .arm(GeneratorSettings {
             signal: Signal::Pink,
