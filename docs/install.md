@@ -217,9 +217,9 @@ interface out 1 ──┬──► system under test (amp / processor / speaker)
 
 ```sh
 ac2 devices                                       # find your interface
-ac2 stream open --backend jack --in 1-2                    # Linux
-ac2 stream open --backend coreaudio --device "<name>" --in 1-2  # macOS
-ac2 stream open --backend asio --device "<driver>" --in 1-2  # Windows
+ac2 stream open --backend jack --in 1-2 --enable 1         # Linux
+ac2 stream open --backend coreaudio --device "<name>" --in 1-2 --enable 1  # macOS
+ac2 stream open --backend asio --device "<driver>" --in 1-2 --enable 1  # Windows
 ac2 meas new tf --ref 1 --meas 2 --name main
 ac2 meas start main
 ac2-ui                                            # or start ac2 from the menu
@@ -256,7 +256,7 @@ raise lifts it to the default bound, −10 dBFS):
 ```sh
 ac2d --backend fake &
 ac2 gen ceiling -10dbfs --yes      # not stored on a simulated rig
-ac2 stream open --backend fake --in 1-2
+ac2 stream open --backend fake --in 1-2 --enable 1
 ac2 meas new tf --ref 1 --meas 2 --name demo && ac2 meas start demo
 ac2-ui
 ```

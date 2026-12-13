@@ -178,15 +178,30 @@ def verify_bound(ctx: Ctx, want: float) -> dict:
     return c
 
 
+def _channels(spec: str) -> set[int]:
+    """1-based channels as the CLI takes them (`2,5`, `1-4`), zero-based as the daemon
+    reports them."""
+    out = set()
+    for part in spec.split(","):
+        lo, _, hi = part.partition("-")
+        out.update(range(int(lo) - 1, int(hi or lo)))
+    return out
+
+
 def _stream_fits(st: dict, stream_open: list) -> bool:
-    """True when the open stream has the outputs and loopback `stream_open` asks for. A
-    restarted ac2d with a rig monitor reopens capture-only (no outputs, no loopback): open,
-    but it cannot play a sweep."""
+    """True when the open stream has the outputs, the enabled outputs and the loopback
+    `stream_open` asks for. A restarted ac2d with a rig monitor reopens capture-only (no
+    outputs, no loopback): open, but it cannot play a sweep; and the daemon refuses to play
+    on an output that is not enabled."""
     cfg = ((st.get("stream") or {}).get("open") or {}).get("config")
     if not cfg:
         return False
     args = list(map(str, stream_open))
     if "--outputs" in args and cfg.get("output_channels", 0) < int(args[args.index("--outputs") + 1]):
+        return False
+    if "--enable" in args and not _channels(args[args.index("--enable") + 1]) <= set(
+        cfg.get("enabled_outputs") or []
+    ):
         return False
     return not ("--loopback-out" in args and not cfg.get("loopback"))
 

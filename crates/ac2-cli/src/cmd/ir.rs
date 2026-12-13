@@ -726,6 +726,8 @@ mod tests {
                 "1",
                 "--loopback-in",
                 "1",
+                "--enable",
+                "1",
             ],
         )
         .await?;

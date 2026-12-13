@@ -139,7 +139,8 @@ driver you used.
 - **In the app.** The stream dialog's backend row shows **ASIO**; each installed ASIO
   driver is one device, with inputs and outputs together.
 - **From the command line.** `ac2 devices` lists the drivers under `asio`, with channel
-  names. `ac2 stream open --backend asio --device "<driver>" --in 1-2` opens one;
+  names. `ac2 stream open --backend asio --device "<driver>" --in 1-2 --enable 1-2` opens one (only the
+  outputs named by `--enable` may play);
   `ac2 selftest duplex --backend asio --device "<driver>" --duration 60s` is Test 5 on it
   (close the app first: a driver runs in one program at a time).
 - **Rate and buffer.** With none chosen, ac2 opens at the driver's current rate and its
@@ -194,7 +195,7 @@ written in Test 2). If no output rows are listed, the driver has no outputs (wit
 check the `[output]` device in `FlexASIO.toml`): go back to step 2.
 
 From the CLI the same stream is `ac2 stream open --backend asio --device "<driver>" --in
-1-2` (the name as `ac2 devices` lists it).
+1-2 --enable 1-2` (the name as `ac2 devices` lists it).
 
 Also worth a try: close the stream (**Ctrl+K → Close audio I/O**), set the interface to
 96000 Hz in its driver's control panel (with FlexASIO, both devices in `mmsys.cpl`), reopen,

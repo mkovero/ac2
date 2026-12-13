@@ -339,3 +339,20 @@ def test_a_failed_patch_runs_no_ac2_stage(monkeypatch, tmp_path):
     assert order == ["sine_stage", "rew_stage", "restore"]
     st = ctx.manifest["stages"]
     assert st["dut.ac2_sweep"]["outcome"] == "failed" and "missing" in st["dut.ac2_tf"]["detail"]
+
+
+def test_a_stream_without_the_enabled_outputs_is_reopened():
+    """The daemon refuses to play on an output not enabled: an open stream missing one of
+    `--enable` is reopened as the rig's `stream_open` says."""
+    from crosscheck.stages import _channels, _stream_fits
+
+    assert _channels("2,5") == {1, 4}
+    assert _channels("1-3,6") == {0, 1, 2, 5}
+    want = ["stream", "open", "--outputs", "6", "--loopback-out", "2", "--enable", "2,5"]
+    cfg = {"output_channels": 6, "loopback": {"output": 1, "input": 1}, "enabled_outputs": [1, 4]}
+    st = {"stream": {"open": {"config": cfg}}}
+    assert _stream_fits(st, want)
+    cfg["enabled_outputs"] = [1]
+    assert not _stream_fits(st, want)
+    cfg["enabled_outputs"] = [0, 1, 4]
+    assert _stream_fits(st, want)

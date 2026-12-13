@@ -93,8 +93,9 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    (`ac2 status` *at start*: "resuming: waiting for …"); on "not resumed", open it by hand
    (from ketunkolo). A JACK server restarted at another rate or buffer size is "does not open
    as stored" too, until a client opens the stream at the new one:
-   `bin/ac2 --remote 192.168.9.27 stream open --backend jack --in 1-8 --outputs 6 --loopback-out 5 --loopback-in 7 --mic "1=MM1 34804" --mic "2=Vilppu behringer #3"`.
-   Use the inputs and outputs the operator had (lately `--in 1-10`; the old autosave's
+   `bin/ac2 --remote 192.168.9.27 stream open --backend jack --in 1-8 --outputs 6 --loopback-out 5 --loopback-in 7 --enable 2,5 --mic "1=MM1 34804" --mic "2=Vilppu behringer #3"`.
+   Use the inputs, outputs and enabled outputs the operator had (`--enable`: only those may
+   sound; lately `--in 1-10`; the old autosave's
    `session.json` records them). Restored measurements resume.
    Compare on pupu (after the salvage below when the session format changed):
    `cd ~/ac2-test && bin/deploy-check.sh compare deploy-before.json --ac2 bin/ac2`. One line per
@@ -307,7 +308,7 @@ directories), so nothing restarts it in the window.
    which do not change).
 4. `cp -f bin.new-<rev>/* bin/`, start the daemon (`cd ~/ac2-test && setsid bin/ac2d >>
    ac2d-local.log 2>&1 &`), open its audio as the last deploy-log row for ketunkolo gives it
-   (`bin/ac2 stream open --backend jack --in … --outputs … --loopback-out … --loopback-in …
+   (`bin/ac2 stream open --backend jack --in … --outputs … --loopback-out … --loopback-in … --enable …
    --remote-in "pupu:1"`: the words of 105's `session open`, under `stream open`), salvage its
    autosave as on pupu, and start the app (`start-ui.sh`). Its `~/.config/ac2/ui.toml` (rig
    list, layout) is read as it is. Verify against both daemons (its own, and
@@ -1070,7 +1071,7 @@ wrong for the outputs: on 2026-11-20 the operator's DMM found JACK playback 5 on
 labelled "out 5". The input labels are not checked yet.; ins 5/6
 read their floor, no Xone signal. In 1 is the MM1, in 2 the Behringer "Vilppu behringer #3" (both
 phantom, mic gain 20, written by `ff400-recover` after a reset); ins 3–6 are empty. Stream:
-`stream open --backend jack --in 1-8 --outputs 6 --loopback-out 5 --loopback-in 7 --mic "1=MM1 34804" --mic "2=Vilppu behringer #3"`.
+`stream open --backend jack --in 1-8 --outputs 6 --loopback-out 5 --loopback-in 7 --enable 2,5 --mic "1=MM1 34804" --mic "2=Vilppu behringer #3"`.
 
 **FF400 line levels (measured 2026-11-15).** The driver's `line-input-level` labels are swapped:
 item 0 "Low" is the real +4 dBu (0 dBFS = +13 dBu), item 1 "-10dBV" is +4.2 dBu, item 2 "+4dBu" is
