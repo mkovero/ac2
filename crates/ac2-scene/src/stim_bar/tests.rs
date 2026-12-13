@@ -7,7 +7,7 @@ const NEXT: (&str, &str) = ("Space arms: pink −50 dBFS → out 1, 2", "Space a
 
 /// This app's own stimulus in `state`, pink at −50 dBFS on outputs 1 and 2 of a rig whose
 /// max level is −10 dBFS, with the keys that state gives.
-fn at(state: StimState) -> BarInputs<'static> {
+pub(super) fn at(state: StimState) -> BarInputs<'static> {
     BarInputs {
         link: BarLink::Ready,
         state,
@@ -31,6 +31,7 @@ fn at(state: StimState) -> BarInputs<'static> {
         running_s: None,
         run: None,
         elsewhere: &[],
+        others: &[],
         stop_key: "Shift+Esc",
         window: false,
         sweep_idle: false,
@@ -45,7 +46,7 @@ fn at(state: StimState) -> BarInputs<'static> {
 }
 
 /// The fields left to right as one line, for a test to read at a glance.
-fn line(b: &StimBar) -> String {
+pub(super) fn line(b: &StimBar) -> String {
     let mut v: Vec<String> = Vec::new();
     v.extend(b.rig.clone());
     v.push(b.badge.clone());
@@ -61,6 +62,8 @@ fn line(b: &StimBar) -> String {
     v.extend(b.hint.clone());
     v.extend(b.chips.iter().map(|(t, _)| t.clone()));
     v.extend(b.fire.map(str::to_owned));
+    v.extend(b.gen_chips.iter().map(|c| format!("{} ■", c.text)));
+    v.extend(b.gen_more.as_ref().map(|m| m.text.clone()));
     v.extend(b.stop.clone());
     v.join(" | ")
 }
@@ -78,7 +81,7 @@ fn off_shows_what_space_arms() {
     );
     assert!(b.badge_clickable && b.signal.editable && b.level.editable);
     assert_eq!(b.badge_tip, "click: Space arms: pink −50 dBFS → out 1, 2");
-    assert_eq!(b.hint_tip, NEXT.0);
+    assert_eq!(b.hint_tip, format!("{} · L or click: type a level", NEXT.0));
     assert!(b.minus && b.plus);
 }
 
@@ -87,8 +90,7 @@ fn armed_is_amber_with_its_keys() {
     let b = bar(&at(StimState::Armed));
     assert_eq!(
         line(&b),
-        "ARMED | Pink | full band | −50.0 dBFS | max −10.0 dBFS | out 1, 2 | Space disarms | \
-         ▶ Fire: Enter | ■ Stop stimulus: Shift+Esc"
+        "ARMED | Pink | full band | −50.0 dBFS | max −10.0 dBFS | out 1, 2 | Space disarms | ▶ Fire: Enter | ■ Stop stimulus: Shift+Esc"
     );
     assert_eq!(
         (b.badge_tone, b.badge_filled, b.edge),
@@ -233,7 +235,7 @@ fn with_several_rigs_it_names_the_rig_and_the_others() {
          arms | ▶ ketunkolo −20 dBFS | ■ Stop stimulus: Shift+Esc"
     );
     assert_eq!(b.chips, [("▶ ketunkolo −20 dBFS".to_owned(), true)]);
-    assert_eq!(b.stop_tip, "Shift+Esc stops every rig's stimulus");
+    assert_eq!(b.stop_tip, "Shift+Esc stops every generator of every rig");
 }
 
 #[test]
@@ -295,7 +297,7 @@ fn typing_shows_in_its_field() {
     assert_eq!(b.second.and_then(|(_, f)| f.typing), None);
 }
 
-/// A narrow bar gives up the key hint, then the outputs' names, then the band, then the
+/// A narrow bar gives up the other generators' chips (none here), then the key hint, then the outputs' names, then the band, then the
 /// max level; what sounds stays.
 #[test]
 fn a_narrow_bar_drops_hint_then_names_then_band() {
@@ -311,6 +313,8 @@ fn a_narrow_bar_drops_hint_then_names_then_band() {
         lines,
         [
             "STIM OFF | Pink | full band | −50.0 dBFS | max −10.0 dBFS | Main L, out 2 | Space arms",
+            // No other generator: the chips' step changes nothing.
+            "STIM OFF | Pink | full band | −50.0 dBFS | max −10.0 dBFS | Main L, out 2 | Space arms",
             "STIM OFF | Pink | full band | −50.0 dBFS | max −10.0 dBFS | Main L, out 2",
             "STIM OFF | Pink | full band | −50.0 dBFS | max −10.0 dBFS | out 1, 2",
             "STIM OFF | Pink | −50.0 dBFS | max −10.0 dBFS | out 1, 2",
@@ -319,7 +323,7 @@ fn a_narrow_bar_drops_hint_then_names_then_band() {
         ]
     );
     assert_eq!(
-        b.narrowed(2).outputs.tip,
+        b.narrowed(3).outputs.tip,
         format!("Main L, out 2 · {OUTPUTS_TIP}")
     );
     // A sine's frequency never drops.
@@ -330,7 +334,7 @@ fn a_narrow_bar_drops_hint_then_names_then_band() {
         },
         band: None,
     };
-    assert!(bar(&i).narrowed(3).second.is_some());
+    assert!(bar(&i).narrowed(4).second.is_some());
 }
 
 #[test]
@@ -433,7 +437,7 @@ fn the_sine_says_how_it_is_played() {
         fs: Some(96_000),
         spectra_running: true,
     };
-    let shown = crate::bin_lock::shown(Hz(1000.0), true, Some(&fired));
+    let shown = crate::bin_lock::shown(Hz(1000.0), true, Some(&fired), false);
     i.lock = Some(&shown);
     let b = bar(&i);
     let (_, freq) = b.second.clone().expect("a sine's frequency");
@@ -538,12 +542,32 @@ fn the_menus_list_every_signal_and_output() {
         channel: 1,
         label: Some("Sub".into()),
     }];
+    let plain = |rows: Vec<OutputRow>| -> Vec<(u16, String, bool, Option<&str>)> {
+        rows.into_iter()
+            .map(|r| (r.channel, r.name, r.ticked, r.note.map(OutputNote::text)))
+            .collect()
+    };
+    // A device's outputs are its channels: no note.
     assert_eq!(
-        output_rows(&[0, 1, 2], &labels, &[1]),
+        plain(output_rows(&[0, 1, 2], &labels, &[1], None, &[])),
         [
-            (0, "out 1".to_owned(), false),
-            (1, "Sub".to_owned(), true),
-            (2, "out 3".to_owned(), false),
+            (0, "out 1".to_owned(), false, None),
+            (1, "Sub".to_owned(), true, None),
+            (2, "out 3".to_owned(), false, None),
+        ]
+    );
+    // Graph ports: each row says what it was connected to at open, in order, nothing
+    // ticked for being a stimulus output.
+    let connected = Connected {
+        stimulus: &[2],
+        loopback: Some(0),
+    };
+    assert_eq!(
+        plain(output_rows(&[0, 1, 2], &labels, &[1], Some(connected), &[])),
+        [
+            (0, "out 1".to_owned(), false, Some("loopback")),
+            (1, "Sub".to_owned(), true, Some("not connected at open")),
+            (2, "out 3".to_owned(), false, Some("stimulus output")),
         ]
     );
 }
@@ -589,7 +613,7 @@ fn the_source_names_the_measurement_whose_stimulus_shows() {
     assert_eq!(text(&unset).as_deref(), Some("TF 1 · rig settings"));
     let gone = with(BarSource::Gone("TF 1"));
     assert_eq!(text(&gone).as_deref(), Some("TF 1 · deleted"));
-    let narrow = gone.narrowed(4);
+    let narrow = gone.narrowed(5);
     assert_eq!(text(&narrow).as_deref(), Some("TF 1"));
     assert!(
         narrow

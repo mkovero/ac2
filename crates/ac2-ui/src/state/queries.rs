@@ -351,6 +351,7 @@ impl AppState {
                     cue: self
                         .cross_rig(m.id)
                         .and_then(|(x, ..)| ac2_scene::cross_rig::list_cue(x)),
+                    generator: (false, false),
                 }
             })
             .collect()

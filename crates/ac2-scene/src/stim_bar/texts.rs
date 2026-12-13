@@ -120,3 +120,12 @@ pub fn plays(signal: &Signal, level: Dbfs, outputs: &str) -> String {
         level_text(level)
     )
 }
+
+/// An output ticked that another generator plays on: outputs are owned, never summed, so
+/// it is refused, naming the output and its owner (`None`: an ad-hoc generator).
+pub fn output_owned(output_label: &str, owner: Option<&str>) -> String {
+    match owner {
+        Some(n) => format!("{output_label} is {n}'s: stop it there first"),
+        None => format!("{output_label} is an {}'s", super::ADHOC),
+    }
+}

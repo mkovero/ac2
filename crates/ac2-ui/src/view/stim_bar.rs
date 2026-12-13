@@ -2,7 +2,7 @@
 //! ([`crate::state::AppState::stim_bar`] says what they show). Every string comes from the scene; this places them and turns
 //! clicks and the wheel into [`BarMsg`].
 
-use ac2_scene::stim_bar::{BarField, BarMenu, Field, Second, StimBar};
+use ac2_scene::stim_bar::{BarField, BarMenu, Field, OutputNote, Second, StimBar};
 use eframe::egui::{self, Color32, RichText};
 
 use crate::app::App;
@@ -351,7 +351,11 @@ fn menu_popup(
     acts: &mut Vec<Act>,
 ) -> egui::Rect {
     let st = &app.state;
-    let area = egui::Area::new(egui::Id::new("ac2-stim-menu"))
+    let id = egui::Id::new("ac2-stim-menu");
+    let moved =
+        super::overlays::pointer_moved_over(ctx, egui::LayerId::new(egui::Order::Foreground, id));
+    let mut hover = None;
+    let area = egui::Area::new(id)
         .order(egui::Order::Foreground)
         .pivot(egui::Align2::LEFT_BOTTOM)
         .fixed_pos(at.left_top() - egui::vec2(0.0, 4.0))
@@ -365,8 +369,15 @@ fn menu_popup(
                             ac2_scene::stim_bar::signal_menu().into_iter().enumerate()
                         {
                             let text = RichText::new(name).color(ch.text);
-                            let r = ui.add(egui::Button::selectable(kind == now, text));
+                            let r = ui.add(super::overlays::rest_unlit(
+                                egui::Button::selectable(kind == now, text),
+                                kind == now,
+                                moved,
+                            ));
                             keyed(ui, ch, &r, i == index);
+                            if moved && r.hovered() && i != index {
+                                hover = Some(i);
+                            }
                             if r.clicked() {
                                 acts.push(Act::Bar(BarMsg::Signal(kind)));
                             }
@@ -381,19 +392,44 @@ fn menu_popup(
                             &st.bar_outputs(),
                             labels,
                             &st.rig.stimulus.outputs,
+                            st.bar_connected(),
+                            &[],
                         );
-                        for (i, (c, name, ticked)) in rows.into_iter().enumerate() {
-                            let mut on = ticked;
-                            let r = ui.checkbox(&mut on, RichText::new(name).color(ch.text));
+                        // A resting pointer lights no box: the cursor's outline is the one
+                        // highlight until the pointer moves.
+                        if !moved {
+                            let v = ui.visuals_mut();
+                            v.widgets.hovered = v.widgets.inactive;
+                        }
+                        for (i, row) in rows.into_iter().enumerate() {
+                            let mut on = row.ticked;
+                            // Not connected at open: it plays into nothing until the
+                            // stream is opened with it, so it reads weak.
+                            let color = if row.note == Some(OutputNote::NotConnected) {
+                                ch.dim
+                            } else {
+                                ch.text
+                            };
+                            let name = match row.note {
+                                Some(n) => format!("{} · {}", row.name, n.text()),
+                                None => row.name,
+                            };
+                            let r = ui.checkbox(&mut on, RichText::new(name).color(color));
                             keyed(ui, ch, &r, i == index);
                             if r.changed() {
-                                acts.push(Act::Bar(BarMsg::Output(c)));
+                                acts.push(Act::Bar(BarMsg::Output(row.channel)));
+                            }
+                            if moved && r.hovered() && i != index {
+                                hover = Some(i);
                             }
                         }
                     }
                 }
             });
         });
+    if let Some(i) = hover {
+        acts.push(Act::Bar(BarMsg::MenuHover(i)));
+    }
     area.response.rect
 }
 

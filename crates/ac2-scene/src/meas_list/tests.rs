@@ -53,6 +53,7 @@ fn item(m: &Measurement) -> MeasItem<'_> {
         hidden: false,
         color: Color::from_rgba8([0, 0, u8::try_from(m.id.0).unwrap_or(0), 255]),
         cue: None,
+        generator: (false, false),
     }
 }
 
@@ -267,4 +268,30 @@ fn delete_asks_and_a_math_operand_refuses() {
         r.lines[1],
         "Edit or delete them first: they compute from TF 2."
     );
+}
+
+/// A measurement's row takes its generator's tone from the bar's one mapping, and says
+/// nothing more about it.
+#[test]
+fn a_firing_measurement_row_is_red_an_armed_one_orange_a_listening_one_plain() {
+    use crate::top_bar::Tone;
+    let m = tf(1, "Pink PA");
+    let row = |generator| {
+        meas_row(
+            &MeasItem {
+                generator,
+                ..item(&m)
+            },
+            None,
+            false,
+        )
+    };
+    let listening = row((false, false));
+    assert_eq!(listening.gen_tone, None);
+    assert_eq!(row((true, false)).gen_tone, Some(Tone::Warn));
+    assert_eq!(row((true, true)).gen_tone, Some(Tone::Fault));
+    for g in [(true, false), (true, true)] {
+        assert_eq!(row(g).text, listening.text, "no extra text on the row");
+        assert_eq!(row(g).gen_tone, crate::stim_bar::gen_tone(g.0, g.1));
+    }
 }

@@ -1366,10 +1366,10 @@ Left to right, for the rig shown (its name first when the app holds several rigs
 | Item | Shows | Mouse | Keys |
 |---|---|---|---|
 | **badge** | the state, below | a click does what Space would now: arm, disarm or stop; it never fires | Space |
-| **signal** | *Pink*, *Periodic pink*, *White* or *Sine*; on the sweep view `Sweep · <name>` (the sweep measurement's) or *no sweep measurement* | a click opens the list | **0** opens it; **↑/↓** and **Enter** pick |
+| **signal** | *Pink*, *Periodic pink*, *White* or *Sine*; on the sweep view `Sweep · <name>` (the sweep measurement's) or *no sweep measurement* | a click opens the list, its cursor on the current signal; under a resting pointer no other row lights, and once the pointer moves over a row the cursor goes to it (the outputs list too) | **0** opens it; **↑/↓** and **Enter** pick |
 | second field | a sine's frequency (`997 Hz`); a noise's band (`full band`, `100 Hz–10 kHz`); periodic pink's period (`65536 samples · 1.37 s`); a sweep's range · duration × repeats | a click types it; the wheel steps a sine's frequency by third octaves and doubles or halves a period | typed as in every frequency field (`997`, `1k`); a band as `100-10k`, `100-`, `-10k` or `full` |
-| **− level +** | `−50.0 dBFS`, then `max −10.0 dBFS`; + is greyed at the max | − and + step 1 dB; a click on the level types it; the wheel steps it | **L** types it; **↓/↑** step 1 dB from anywhere |
-| **outputs** | `out 1, 2`, or the outputs' names | a click opens the list: a tick per output, the last one stays ticked | — |
+| **− level +** | `−50.0 dBFS`, then `max −10.0 dBFS`; + is greyed at the max | − and + step 1 dB; a click on the level types it (its hover and the key hint's say *L or click: type a level*); the wheel steps it | **L** types it; **↓/↑** step 1 dB from anywhere |
+| **outputs** | `out 1, 2`, or the outputs' names | a click opens the list: a tick per output, the last one stays ticked; on JACK each row says *stimulus output*, *loopback* or, weak, *not connected at open* (ticking one is allowed; it plays into nothing until the stream is opened with it) | — |
 | running time | `0:42` while it sounds; during a run its step and time left | — | — |
 
 At the right end, dim, what the keys do now (`Space arms`, `Space disarms`,

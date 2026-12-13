@@ -41,7 +41,11 @@ fn off_the_bar_shows_what_space_arms() {
     assert_eq!(b.max.as_deref(), Some("max −10.0 dBFS"));
     assert_eq!(b.outputs.text, "out 1");
     assert_eq!(b.hint.as_deref(), Some("Space arms"));
-    assert!(b.level.tip.ends_with("(L)"), "{}", b.level.tip);
+    assert!(
+        b.level.tip.starts_with("L or click: type a level"),
+        "{}",
+        b.level.tip
+    );
     assert!(b.signal.tip.ends_with("(0)"), "{}", b.signal.tip);
     assert_eq!(b.stop, None);
 }
@@ -530,4 +534,69 @@ fn a_detection_burst_shows_as_firing() {
     assert!(b.stop.is_some());
     t.remirror(|s| s.generator.detecting = false);
     assert_eq!(t.st.stim_state(), Some(StimState::Off));
+}
+
+/// On JACK the outputs menu says what each output was connected to at open; on a device
+/// backend every output is a channel of the device and nothing is noted.
+#[test]
+fn the_outputs_menu_says_what_jack_connected_at_open() {
+    use ac2_proto::model::LoopbackRoute;
+    use ac2_scene::stim_bar::{OutputNote, output_rows};
+    let mut t = T::new();
+    assert_eq!(t.st.bar_connected(), None);
+    t.remirror(|s| {
+        if let Some(o) = &mut s.stream.open {
+            o.backend = BackendKind::Jack;
+            o.config.output_channels = 3;
+            o.config.stimulus_outputs = vec![1];
+            o.config.loopback = Some(LoopbackRoute {
+                output: 2,
+                input: 1,
+            });
+        }
+    });
+    let rows = output_rows(
+        &t.st.bar_outputs(),
+        &[],
+        &t.st.rig.stimulus.outputs,
+        t.st.bar_connected(),
+        &[],
+    );
+    let notes: Vec<Option<OutputNote>> = rows.iter().map(|r| r.note).collect();
+    assert_eq!(
+        notes,
+        [
+            Some(OutputNote::NotConnected),
+            Some(OutputNote::Stimulus),
+            Some(OutputNote::Loopback),
+        ]
+    );
+}
+
+/// A bar menu opens on the current value; the pointer moved onto a row moves the cursor
+/// there, so one row is lit.
+#[test]
+fn a_bar_menu_opens_on_the_current_value_and_follows_the_moved_pointer() {
+    let mut t = T::new();
+    t.st.rig.stimulus.generator = SignalKind::Sine;
+    bar(&mut t, BarMsg::Menu(BarMenu::Signal));
+    let at = SignalKind::ALL
+        .iter()
+        .position(|k| *k == SignalKind::Sine)
+        .expect("listed");
+    assert_eq!(
+        t.st.overlay,
+        Overlay::Bar(BarEdit::Menu {
+            menu: BarMenu::Signal,
+            index: at
+        })
+    );
+    bar(&mut t, BarMsg::MenuHover(0));
+    assert_eq!(
+        t.st.overlay,
+        Overlay::Bar(BarEdit::Menu {
+            menu: BarMenu::Signal,
+            index: 0
+        })
+    );
 }

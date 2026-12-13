@@ -29,9 +29,9 @@ pub fn stop_label(stop: &str) -> String {
     format!("■ Stop stimulus: {stop}")
 }
 
-/// The stop's hover with one rig.
+/// The stop's hover with one rig: it stops every generator there, not only the one shown.
 pub fn stop_tip(stop: &str) -> String {
-    format!("{stop} stops every stimulus")
+    format!("{stop} stops every generator of this rig")
 }
 
 /// The key hints' hover: the bar already names the Help and Palette keys, so the hover

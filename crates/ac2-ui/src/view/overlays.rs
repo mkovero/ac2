@@ -183,7 +183,7 @@ fn choose(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
 /// drawn the frame before). A list opened under a resting pointer lights no row there: a
 /// second highlight beside the cursor's would read as two choices. Once the pointer moves,
 /// the row under it takes the cursor, and there is one highlight again.
-fn pointer_moved_over(ctx: &egui::Context, layer: egui::LayerId) -> bool {
+pub(super) fn pointer_moved_over(ctx: &egui::Context, layer: egui::LayerId) -> bool {
     let opened = !ctx.memory(|m| m.areas().visible_last_frame(&layer));
     let over = ctx.memory(|m| m.area_rect(layer.id)).is_some_and(|r| {
         ctx.input(|i| {
@@ -204,7 +204,7 @@ fn pointer_moved_over(ctx: &egui::Context, layer: egui::LayerId) -> bool {
 
 /// A list row that paints no hover fill until the pointer has `moved` over the list (the
 /// cursor's own row, `on`, keeps its highlight).
-fn rest_unlit(b: egui::Button<'_>, on: bool, moved: bool) -> egui::Button<'_> {
+pub(super) fn rest_unlit(b: egui::Button<'_>, on: bool, moved: bool) -> egui::Button<'_> {
     if on || moved {
         b
     } else {

@@ -190,6 +190,9 @@ pub enum BarMsg {
     Signal(SignalKind),
     /// A row of the outputs menu: ticked or unticked.
     Output(u16),
+    /// The pointer moved onto a row of the open menu: the cursor goes there, so one row
+    /// is lit.
+    MenuHover(usize),
     /// − or + beside the level: dB.
     Level(i8),
     /// The wheel over a field: steps up (negative down).
