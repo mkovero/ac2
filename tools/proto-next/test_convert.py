@@ -520,7 +520,7 @@ class Rig12(unittest.TestCase):
             doc = {"format": convert.RIG_FORMAT, "version": version, "peers": []}
             self.assertEqual(
                 convert.convert_rig(doc),
-                {**doc, "version": 20, "resume_at_start": False, "resume_stream": None},
+                {**doc, "version": 20, "resume_at_start": False, "resume_stream": None, "output_links": []},
             )
 
     def test_a_stored_stream_comes_over_with_every_output_enabled(self):
@@ -533,6 +533,7 @@ class Rig12(unittest.TestCase):
         out = convert.convert_rig(doc)
         self.assertEqual(out["version"], 20)
         self.assertEqual(out["monitor_stream"]["enabled_outputs"], [0, 1, 2])
+        self.assertEqual(out["output_links"], [])
         # Not a count (as the daemon reads it): left as it is, for the daemon to report.
         self.assertEqual(out["resume_stream"], {"output_channels": True})
         doc["monitor_stream"] = {"input_channels": [0]}

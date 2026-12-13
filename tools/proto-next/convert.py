@@ -412,7 +412,8 @@ def stimulus_as_spec(st):
 def rig_18_to_20(doc):
     """Format 18 or 19 -> 20: a meter's stimulus the spec its generator plays (18 -> 19),
     and every output of a stored stream (`monitor_stream`, `resume_stream`) enabled, as
-    every output played before outputs could be disabled (19 -> 20)."""
+    every output played before outputs could be disabled, and no output device's link
+    record yet (`output_links`) (19 -> 20)."""
     out = dict(doc)
     if isinstance(out.get("meters"), list):
         out["meters"] = [
@@ -429,6 +430,7 @@ def rig_18_to_20(doc):
             n = st.get("output_channels")
             if isinstance(n, int) and not isinstance(n, bool) and n >= 0:
                 out[key] = {**st, "enabled_outputs": list(range(n))}
+    out["output_links"] = []
     out["version"] = 20
     return out
 
