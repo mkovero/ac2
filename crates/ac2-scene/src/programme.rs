@@ -651,7 +651,8 @@ pub use layout::{
 };
 pub use loudness::LoudnessReadout;
 pub use row::{
-    INPUTS_LOUDNESS_TIP, RowBlock, RowLine, RowSide, UNIT_SLOT, WORD_SLOT, inputs_header, row_block,
+    INPUTS_LOUDNESS_TIP, RowBlock, RowLine, RowSide, UNIT_SLOT, WORD_SLOT, inputs_header,
+    inputs_title, row_block,
 };
 
 #[cfg(test)]

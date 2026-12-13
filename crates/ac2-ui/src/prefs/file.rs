@@ -15,6 +15,9 @@ struct File {
     /// Written only when off (the default is on).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     warning_toasts: Option<bool>,
+    /// Written only when folded (the default is unfolded).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    inputs_folded: Option<bool>,
     /// Written only when off (the default is on).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stop_transfers_with_stimulus: Option<bool>,
@@ -679,6 +682,7 @@ impl UiPrefs {
             stimulus: super::stim_file::read(&f.stimulus),
             sessions,
             key_hints: f.key_hints.unwrap_or(true),
+            inputs_folded: f.inputs_folded.unwrap_or(false),
             warning_toasts: f.warning_toasts.unwrap_or(true),
             stop_transfers_with_stimulus: f.stop_transfers_with_stimulus.unwrap_or(true),
             resolution_marker: f.resolution_marker.unwrap_or(true),
@@ -741,6 +745,7 @@ impl UiPrefs {
             daemon: DaemonFile::of(self.daemon),
             folded_rigs: self.folded_rigs.iter().map(ToString::to_string).collect(),
             key_hints: (!self.key_hints).then_some(false),
+            inputs_folded: self.inputs_folded.then_some(true),
             unknown: BTreeMap::new(),
             warning_toasts: (!self.warning_toasts).then_some(false),
             stop_transfers_with_stimulus: (!self.stop_transfers_with_stimulus).then_some(false),

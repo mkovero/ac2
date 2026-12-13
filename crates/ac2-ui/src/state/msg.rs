@@ -471,6 +471,8 @@ pub enum Msg {
     ShowRig(ac2_proto::units::RigId),
     /// A rig's fold arrow in the measurement list clicked: its branch folds or unfolds.
     FoldRig(ac2_proto::units::RigId),
+    /// The Inputs list's fold arrow clicked: the list folds to its title line or unfolds.
+    FoldInputs,
     /// Mouse wheel / pinch on a frequency axis.
     Zoom {
         about_hz: f64,

@@ -21,6 +21,16 @@ const CLIP_SLOT: usize = 4;
 /// peak: too long for the header line, which must not wrap and push the rows down.
 pub const INPUTS_LOUDNESS_TIP: &str = "loudness in the Programme pane";
 
+/// The Inputs list's title: `Inputs`; folded, the list is this line alone and says how
+/// many inputs it hides: `Inputs (10)`.
+pub fn inputs_title(inputs: usize, folded: bool) -> String {
+    if folded {
+        format!("Inputs ({inputs})")
+    } else {
+        "Inputs".to_owned()
+    }
+}
+
 /// The Inputs header after the strong `Inputs`, from the rig's ballistic (not the frame's,
 /// so it reads before any frame): `true peak · max since R`, `Type I · max since R`.
 pub fn inputs_header(ballistic: Ballistic, reset_key: &str) -> String {

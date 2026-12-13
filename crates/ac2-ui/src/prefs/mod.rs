@@ -331,6 +331,8 @@ pub struct UiPrefs {
     pub rigs: Vec<RememberedRig>,
     /// Rigs whose branch of the measurement list is folded: only their heading is listed.
     pub folded_rigs: BTreeSet<RigId>,
+    /// The sidebar's Inputs list is folded: only its title line is listed.
+    pub inputs_folded: bool,
     /// Zero-based stimulus outputs per rig and output device id: two rigs both have a
     /// `jack:system`, wired to different speakers.
     pub outputs: BTreeMap<(RigId, String), Vec<u16>>,
@@ -471,6 +473,7 @@ impl Default for UiPrefs {
         Self {
             rigs: Vec::new(),
             folded_rigs: BTreeSet::new(),
+            inputs_folded: false,
             outputs: BTreeMap::new(),
             stimulus: BTreeMap::new(),
             sessions: BTreeMap::new(),

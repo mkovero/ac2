@@ -355,6 +355,7 @@ impl AppState {
             }
 
             C::WarningToasts => self.toggle_warning_toasts(),
+            C::FoldInputs => self.toggle_inputs_fold(),
 
             C::StimulusArm => self.space_key(keymap, out),
             C::StimulusTakeOver => self.take_over(keymap, out),

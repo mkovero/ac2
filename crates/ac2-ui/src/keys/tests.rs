@@ -71,6 +71,7 @@ fn every_command_is_reachable() {
         CommandId::EditMeas,
         CommandId::PrevColour,
         CommandId::ToggleGroup,
+        CommandId::FoldInputs,
         CommandId::Average,
         CommandId::AverageComplex,
         CommandId::ClearCompare,

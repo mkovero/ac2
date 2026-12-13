@@ -49,6 +49,14 @@ fn the_header_follows_the_rig_ballistic() {
     assert_eq!(INPUTS_LOUDNESS_TIP, "loudness in the Programme pane");
 }
 
+/// Folded, the list is its title line alone, which counts the inputs it hides.
+#[test]
+fn the_folded_title_counts_the_inputs() {
+    assert_eq!(inputs_title(10, false), "Inputs");
+    assert_eq!(inputs_title(10, true), "Inputs (10)");
+    assert_eq!(inputs_title(1, true), "Inputs (1)");
+}
+
 /// A digital pair under a loudness ballistic: a bar line per side, then a max line per
 /// side with its overs, then the correlation; no true-peak line, since the bars read it.
 #[test]

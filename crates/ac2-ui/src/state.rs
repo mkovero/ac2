@@ -661,6 +661,7 @@ impl AppState {
             Msg::OnRig(_, m) => self.update_inner(*m, keymap, out),
             Msg::ShowRig(r) => self.switch_rig(r, out),
             Msg::FoldRig(r) => self.toggle_rig_fold(r),
+            Msg::FoldInputs => self.toggle_inputs_fold(),
             Msg::Zoom { about_hz, factor } => {
                 let t = self.nav.target.zoom(about_hz, factor);
                 self.nav.set_target(t);

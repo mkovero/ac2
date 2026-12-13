@@ -1075,6 +1075,10 @@ per side marked **L** and **R**: *Main L + Main R · line · pair (in 3, 4)*, *S
 digital · pair (in 5, 6)*. A **REF** / **MEAS** mark shows what the running sweep, else the
 selected measurement, uses.
 
+The arrow before **Inputs** folds the list to its title line, which counts the inputs it
+hides (*Inputs (10)*); a second click, or the palette's *Fold/unfold inputs*, unfolds it.
+The fold is this app's, kept in `ui.toml` across restarts.
+
 Under the bars, a line per side (marked **L** / **R** on a pair) with its max since the
 reset, then, under Type I, Type II or VU, a line per side with this frame's true peak:
 
@@ -5577,6 +5581,7 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | Edit measurement… | `meas_edit` |
 | Previous colour | `meas_colour_prev` |
 | Fold/unfold measurement | `toggle_group` |
+| Fold/unfold inputs | `fold_inputs` |
 | Input setup… | `input_setup` |
 | Calibrations… | `calibrations` |
 | Set input mics… | `input_mics` |

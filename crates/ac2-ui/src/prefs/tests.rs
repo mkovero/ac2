@@ -515,6 +515,20 @@ fn layout_window_and_hold_round_trip() {
     }
 }
 
+/// A folded Inputs list is remembered across restarts; unfolded, the default, writes
+/// nothing.
+#[test]
+fn the_inputs_fold_round_trips() {
+    assert!(!UiPrefs::default().to_toml().contains("inputs_folded"));
+    let p = UiPrefs {
+        inputs_folded: true,
+        ..UiPrefs::default()
+    };
+    let text = p.to_toml();
+    assert!(text.contains("inputs_folded = true"), "{text}");
+    assert_eq!(UiPrefs::from_toml(&text), Ok(p));
+}
+
 /// A window remembered at the smallest size is a window manager's placing, not the
 /// operator's: the file keeps it readable, the app starts at the default size.
 #[test]

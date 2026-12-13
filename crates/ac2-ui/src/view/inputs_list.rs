@@ -5,7 +5,7 @@
 //! move as values do: every text slot keeps its width, so nothing in the list jumps.
 
 use ac2_scene::meter::{InputUse, MeterState};
-use ac2_scene::programme::{INPUTS_LOUDNESS_TIP, RowSide, inputs_header, row_block};
+use ac2_scene::programme::{INPUTS_LOUDNESS_TIP, RowSide, inputs_header, inputs_title, row_block};
 use eframe::egui::{self, RichText};
 
 use crate::app::App;
@@ -49,9 +49,16 @@ pub(super) fn inputs(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) -> Option<Ms
     if rig.is_loudness() {
         tip = format!("{tip} · {INPUTS_LOUDNESS_TIP}");
     }
+    let folded = app.state.inputs_folded();
+    let mut fold = false;
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Inputs").strong())
+        ui.spacing_mut().item_spacing.x = 4.0;
+        fold = super::chrome::fold_arrow(ui, folded, "Inputs", ch).clicked();
+        ui.label(RichText::new(inputs_title(rows.len(), folded)).strong())
             .on_hover_text(&tip);
+        if folded {
+            return;
+        }
         let header = inputs_header(rig, &key(CommandId::LevelsReset));
         ui.add(
             egui::Label::new(RichText::new(header).small().color(ch.dim))
@@ -60,6 +67,13 @@ pub(super) fn inputs(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) -> Option<Ms
         )
         .on_hover_text(&tip);
     });
+    if fold {
+        return Some(Msg::FoldInputs);
+    }
+    if folded {
+        ui.add_space(2.0);
+        return None;
+    }
     ui.add_space(2.0);
     let small = egui::TextStyle::Small.resolve(ui.style()).size;
     let mono = |t: &str| {
