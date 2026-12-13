@@ -674,21 +674,22 @@ pub(super) async fn session_step(
         }
         S::Export { session, path } => {
             let file = path.to_string_lossy().into_owned();
-            let (path, bytes) = ac2_client::sessions::export(c, session.clone(), path, |p| {
-                o.send(ConnEvent::SessionProgress(match p {
-                    ac2_client::sessions::Progress::Packing(w) => {
-                        ac2_scene::sessions::daemon_working("packing", &file, w)
-                    }
-                    ac2_client::sessions::Progress::Fetched { done, total } => {
-                        ac2_scene::sessions::transfer_progress("exporting", &file, done, total)
-                    }
-                }));
-            })
-            .await?;
+            let (path, bytes, working) =
+                ac2_client::sessions::export(c, session.clone(), path, |p| {
+                    o.send(ConnEvent::SessionProgress(match p {
+                        ac2_client::sessions::Progress::Packing(w) => {
+                            ac2_scene::sessions::daemon_working("packing", &file, w)
+                        }
+                        ac2_client::sessions::Progress::Fetched { done, total } => {
+                            ac2_scene::sessions::transfer_progress("exporting", &file, done, total)
+                        }
+                    }));
+                })
+                .await?;
             D::Exported {
                 path,
                 bytes,
-                working: session.is_none() && ac2_client::sessions::export_names_working(c.role()),
+                working,
             }
         }
         S::New { discard } => {

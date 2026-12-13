@@ -170,7 +170,7 @@ fn packing(notices: &Notices) -> impl FnMut(sessions::Progress) + Send {
 }
 
 async fn export_working(c: &Client, path: &Path, out: &mut Out<'_>) -> Result<(), CliError> {
-    let (p, bytes) = sessions::export(c, None, path, packing(&out.notices)).await?;
+    let (p, bytes, _) = sessions::export(c, None, path, packing(&out.notices)).await?;
     let p = p.to_string_lossy().into_owned();
     out.emit(&json!({ "path": p, "bytes": bytes }), || {
         text::exported_toast(&p, bytes)
@@ -333,7 +333,8 @@ pub(crate) async fn session(
             None => export_working(c, file, out).await?,
             Some(s) => {
                 let r = session_ref(s, here)?;
-                let (p, bytes) = sessions::export(c, Some(r), file, packing(&out.notices)).await?;
+                let (p, bytes, _) =
+                    sessions::export(c, Some(r), file, packing(&out.notices)).await?;
                 let p = p.to_string_lossy().into_owned();
                 out.emit(&json!({ "path": p, "bytes": bytes }), || {
                     text::exported_toast(&p, bytes)

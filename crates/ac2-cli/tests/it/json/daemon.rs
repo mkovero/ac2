@@ -164,3 +164,43 @@ async fn status_shows_the_load_and_the_overload_counts() -> R {
     );
     Ok(())
 }
+
+/// `session export` writes a copy: the working session still belongs to the session it
+/// was saved as, its unsaved changes still unsaved. One opened from a client's file
+/// follows its export, as saving it is writing such a file again.
+#[tokio::test(flavor = "multi_thread")]
+async fn session_export_writes_a_copy() -> R {
+    let f = fake()?;
+    let show = json!({ "type": "name", "name": "show" });
+    ok_json(&f, &["session", "save-as", "show", "--json"]).await?;
+    let out = f.dir().join("out");
+    std::fs::create_dir_all(&out)?;
+    let out_arg = format!("{}/", out.to_string_lossy());
+    let e = ok_json(&f, &["session", "export", &out_arg, "--json"]).await?;
+    let file = e["path"].as_str().ok_or("path")?.to_owned();
+    let status = ok_json(&f, &["session", "status", "--json"]).await?;
+    assert_eq!(status["working"]["origin"], show, "{status}");
+    assert_eq!(status["working"]["dirty"], false, "{status}");
+
+    ok_json(&f, &["trace", "target", "tilt", "--json"]).await?;
+    ok_json(&f, &["session", "export", &out_arg, "--json"]).await?;
+    let status = ok_json(&f, &["session", "status", "--json"]).await?;
+    assert_eq!(status["working"]["origin"], show, "{status}");
+    assert_eq!(status["working"]["dirty"], true, "{status}");
+
+    ok_json(&f, &["session", "load", &file, "--discard", "--json"]).await?;
+    let copy = f.dir().join("copy.ac2session");
+    ok_json(
+        &f,
+        &["session", "export", &copy.to_string_lossy(), "--json"],
+    )
+    .await?;
+    let status = ok_json(&f, &["session", "status", "--json"]).await?;
+    assert_eq!(
+        status["working"]["origin"],
+        json!({ "type": "client", "path": "copy.ac2session" }),
+        "{status}"
+    );
+    assert_eq!(status["working"]["dirty"], false, "{status}");
+    Ok(())
+}

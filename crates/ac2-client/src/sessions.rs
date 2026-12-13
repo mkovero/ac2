@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use ac2_archive::{ArchiveError, MAX_ARCHIVE_BYTES};
 use ac2_proto::model::{
     ClientRole, ExportFormat, ImportFormat, ImportRole, IrImport, RecordingRef, SessionFile,
-    SessionRef, TraceMeta, TraceOwner, Transfer,
+    SessionOrigin, SessionRef, TraceMeta, TraceOwner, Transfer,
 };
 use ac2_proto::units::{Blob, TraceId, TransferId};
 use ac2_proto::{Command, ErrorDetail, ImportProblem, ReplyBody, TraceImportArgs};
@@ -355,16 +355,20 @@ pub fn export_names_working(role: ClientRole) -> bool {
 /// Downloads `session` (`None`: the working state) to `path`: an `.ac2session` file, a
 /// session folder (replaced whole: the archive is unpacked beside it first), or another
 /// folder (the suggested file name inside it). Nothing there is replaced until the new
-/// content is complete. A working-state export tells the daemon when this client may
-/// ([`export_names_working`]), so the working state then belongs to that file or folder.
-/// Returns where it went and the archive's size.
+/// content is complete. Returns where it went, the archive's size, and whether the working
+/// state now belongs to that file or folder: only a working state that already belongs to
+/// a file on a client's machine follows its export, when this client may
+/// ([`export_names_working`]), since saving it is writing such a file again. Any other
+/// export is a copy, and the working state stays the session it was.
 pub async fn export(
     c: &Client,
     session: Option<SessionRef>,
     path: &Path,
     progress: impl FnMut(Progress) + Send,
-) -> Result<(PathBuf, u64), ClientError> {
-    let working = session.is_none() && export_names_working(c.role());
+) -> Result<(PathBuf, u64, bool), ClientError> {
+    let working = session.is_none()
+        && export_names_working(c.role())
+        && matches!(working_origin(c).await?, Some(SessionOrigin::Client { .. }));
     let (t, data) = download(c, session, progress).await?;
     let (target, written) = if ac2_archive::is_session_dir(path) {
         (path.to_owned(), replace_folder(path, &data))
@@ -380,7 +384,16 @@ pub async fn export(
     let end = finish_download(c, t.transfer, saved.then_some(target.as_path())).await;
     written?;
     end?;
-    Ok((target, t.bytes))
+    Ok((target, t.bytes, saved))
+}
+
+/// What the working state belongs to: from the mirror when this client keeps one, else
+/// asked.
+async fn working_origin(c: &Client) -> Result<Option<SessionOrigin>, ClientError> {
+    if let Some(st) = &c.view().state {
+        return Ok(st.working.origin.clone());
+    }
+    Ok(c.snapshot().await?.state.working.origin)
 }
 
 /// Replaces the session folder `dir` with the archive `data`: unpacked beside it, then
