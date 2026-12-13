@@ -16,7 +16,16 @@ async fn harmonics_reads_the_generators_sine() {
     let (_h, ep) = rig();
     let c = client(&ep, "harmonics-rig-test").await;
     for args in [
-        &["stream", "open", "--backend", "fake", "--in", "1-2"][..],
+        &[
+            "stream",
+            "open",
+            "--backend",
+            "fake",
+            "--in",
+            "1-2",
+            "--enable",
+            "1",
+        ][..],
         &[
             "meas", "new", "spectrum", "--input", "1", "--name", "Spec", "--start",
         ][..],
@@ -34,10 +43,7 @@ async fn harmonics_reads_the_generators_sine() {
     assert!(text.contains("Spec · in 1"), "{text}");
     assert!(text.contains("generator is not firing a sine"), "{text}");
 
-    let lease = c
-        .acquire_lease(false, OnDrop::StopAndRelease)
-        .await
-        .unwrap();
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await.unwrap();
     lease
         .arm(GeneratorSettings {
             signal: Signal::Sine {

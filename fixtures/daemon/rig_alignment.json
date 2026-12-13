@@ -431,11 +431,11 @@
           "peaks": {
             "lafmax": {
               "judgement": "no_limit",
-              "since": "now-21446445"
+              "since": "now-18878544"
             },
             "lcpeak": {
               "judgement": "no_limit",
-              "since": "now-21446445"
+              "since": "now-18878544"
             }
           },
           "started_at": null,
@@ -443,31 +443,31 @@
             {
               "duration": 60.0,
               "judgement": "no_limit",
-              "since": "now-21446445",
+              "since": "now-18878544",
               "weighting": "a"
             },
             {
               "duration": 300.0,
               "judgement": "no_limit",
-              "since": "now-21446445",
+              "since": "now-18878544",
               "weighting": "a"
             },
             {
               "duration": 600.0,
               "judgement": "no_limit",
-              "since": "now-21446445",
+              "since": "now-18878544",
               "weighting": "a"
             },
             {
               "duration": 1800.0,
               "judgement": "no_limit",
-              "since": "now-21446445",
+              "since": "now-18878544",
               "weighting": "a"
             },
             {
               "duration": 3600.0,
               "judgement": "no_limit",
-              "since": "now-21446445",
+              "since": "now-18878544",
               "weighting": "a"
             }
           ]
@@ -512,7 +512,8 @@
           "driver_change": null,
           "driver_reset": null,
           "input_device": "fake",
-          "opened_at": "now-66651583",
+          "links": null,
+          "opened_at": "now-72896825",
           "output_device": "fake",
           "replay": null,
           "sample_rate_hz": 48000,
@@ -541,7 +542,7 @@
           "type": "name"
         },
         "recover": null,
-        "saved_at": "now-8940615"
+        "saved_at": "now-9155032"
       }
     },
     "traces": []

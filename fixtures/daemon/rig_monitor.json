@@ -492,11 +492,11 @@
           "peaks": {
             "lafmax": {
               "judgement": "no_limit",
-              "since": "now-27910938"
+              "since": "now-41270706"
             },
             "lcpeak": {
               "judgement": "no_limit",
-              "since": "now-27910938"
+              "since": "now-41270706"
             }
           },
           "started_at": null,
@@ -504,31 +504,31 @@
             {
               "duration": 60.0,
               "judgement": "no_limit",
-              "since": "now-27910938",
+              "since": "now-41270706",
               "weighting": "a"
             },
             {
               "duration": 300.0,
               "judgement": "no_limit",
-              "since": "now-27910938",
+              "since": "now-41270706",
               "weighting": "a"
             },
             {
               "duration": 600.0,
               "judgement": "no_limit",
-              "since": "now-27910938",
+              "since": "now-41270706",
               "weighting": "a"
             },
             {
               "duration": 1800.0,
               "judgement": "no_limit",
-              "since": "now-27910938",
+              "since": "now-41270706",
               "weighting": "a"
             },
             {
               "duration": 3600.0,
               "judgement": "no_limit",
-              "since": "now-27910938",
+              "since": "now-41270706",
               "weighting": "a"
             }
           ]
@@ -539,11 +539,11 @@
           "peaks": {
             "lafmax": {
               "judgement": "no_limit",
-              "since": "now-23688753"
+              "since": "now-27139973"
             },
             "lcpeak": {
               "judgement": "no_limit",
-              "since": "now-23688753"
+              "since": "now-27139973"
             }
           },
           "started_at": null,
@@ -551,31 +551,31 @@
             {
               "duration": 60.0,
               "judgement": "not_calibrated",
-              "since": "now-23688753",
+              "since": "now-27139973",
               "weighting": "a"
             },
             {
               "duration": 300.0,
               "judgement": "no_limit",
-              "since": "now-23688753",
+              "since": "now-27139973",
               "weighting": "a"
             },
             {
               "duration": 600.0,
               "judgement": "no_limit",
-              "since": "now-23688753",
+              "since": "now-27139973",
               "weighting": "a"
             },
             {
               "duration": 1800.0,
               "judgement": "no_limit",
-              "since": "now-23688753",
+              "since": "now-27139973",
               "weighting": "a"
             },
             {
               "duration": 3600.0,
               "judgement": "no_limit",
-              "since": "now-23688753",
+              "since": "now-27139973",
               "weighting": "a"
             }
           ]
@@ -620,7 +620,8 @@
           "driver_change": null,
           "driver_reset": null,
           "input_device": "fake",
-          "opened_at": "now-70576278",
+          "links": null,
+          "opened_at": "now-98807998",
           "output_device": "fake",
           "replay": null,
           "sample_rate_hz": 48000,
@@ -649,7 +650,7 @@
           "type": "name"
         },
         "recover": null,
-        "saved_at": "now-5455448"
+        "saved_at": "now-5984516"
       }
     },
     "traces": []
