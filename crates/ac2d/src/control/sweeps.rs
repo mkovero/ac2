@@ -62,9 +62,6 @@ impl Control {
                 level.0, self.s.ceiling_dbfs
             )));
         }
-        if self.sweep.is_some() {
-            return Err(refused("a sweep is already running"));
-        }
         if self.pending.detecting.is_some() {
             return Err(refused(
                 "a loopback detection is playing its burst; sweep once it is done",
@@ -338,16 +335,25 @@ impl Control {
             .unwrap_or_else(|| format!("Input {}", i + 1))
     }
 
-    /// Ends the sweep or dynamics run in progress without a result: its recorder stops,
-    /// its audio is discarded. The caller stops the output itself (it is stopping it
-    /// anyway).
+    /// Ends every sweep or dynamics run under way without a result: its recorder stops, its
+    /// audio is discarded. The caller stops the output itself (it is stopping it anyway).
     pub(super) fn abort_runs(&mut self, reason: SweepFailure, msg: &str) {
-        let dynamics = match reason {
-            SweepFailure::LeaseExpired => DynamicsFailure::LeaseExpired,
-            SweepFailure::StreamClosed => DynamicsFailure::StreamClosed,
-            _ => DynamicsFailure::Stopped,
-        };
-        self.abort_dynamics(dynamics, msg);
+        self.abort_dynamics(dynamics_failure(reason), msg);
+        self.abort_sweep(reason, msg);
+    }
+
+    /// Ends measurement `meas`'s run, if one is under way, as [`Self::abort_runs`] does;
+    /// another measurement's run goes on.
+    pub(super) fn abort_run(&mut self, meas: MeasId, reason: SweepFailure, msg: &str) {
+        if self.dynamics.as_ref().is_some_and(|d| d.run.meas == meas) {
+            self.abort_dynamics(dynamics_failure(reason), msg);
+        }
+        if self.sweep.as_ref().is_some_and(|s| s.run.meas == meas) {
+            self.abort_sweep(reason, msg);
+        }
+    }
+
+    fn abort_sweep(&mut self, reason: SweepFailure, msg: &str) {
         let Some(mut a) = self.sweep.take() else {
             return;
         };
@@ -385,13 +391,14 @@ impl Control {
         let job = a.job.take();
         let spec = a.spec;
         let repeats = a.run.repeats;
+        let meas = a.run.meas;
         if let (Some(job), Some(rt)) = (job, &self.stream) {
             rt.fanout.detach(job.fanout_id);
         }
         // The train has played out: silence the source and disarm before the (longer)
         // analysis. Staying armed would leave a sweep source one Enter away from playing
         // again without the operator having armed it.
-        self.end_run_voice();
+        self.end_run_voice(GenKey::Meas { meas });
         let rec = match result {
             Ok(r) => r,
             Err(msg) => {
@@ -545,5 +552,13 @@ impl Control {
         tracing::warn!("sweep {} failed: {msg}", a.run.id.0);
         a.run.status = SweepStatus::Failed { reason, msg };
         self.commit(Change::Sweep(a.run));
+    }
+}
+
+fn dynamics_failure(reason: SweepFailure) -> DynamicsFailure {
+    match reason {
+        SweepFailure::LeaseExpired => DynamicsFailure::LeaseExpired,
+        SweepFailure::StreamClosed => DynamicsFailure::StreamClosed,
+        _ => DynamicsFailure::Stopped,
     }
 }

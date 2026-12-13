@@ -7,9 +7,7 @@
 
 use ac2_audio::Slot;
 use ac2_core::generator::Signal as CoreSignal;
-use ac2_proto::model::{
-    ArmWhat, GenAction, GenKey, MeasConfig, MeasKind, Route, StimSpec, SweepStatus,
-};
+use ac2_proto::model::{ArmWhat, GenAction, GenKey, MeasConfig, MeasKind, Route, StimSpec};
 use ac2_proto::units::{Dbfs, Hz, LeaseToken, MeasId, Rev};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
 
@@ -172,37 +170,28 @@ impl Control {
         Ok(Plays::Live(st.clone()))
     }
 
-    /// The rule for runs for now, in one place: while a sweep or dynamics run plays, no
-    /// generator arms or fires; a run (`run`) arms and fires only with every other
-    /// generator than `key` stopped.
-    pub(super) fn runs_alone(&self, key: GenKey, run: bool) -> Result<(), ProtoError> {
-        if self
+    /// One run at a time (owner): a sweep or dynamics run is refused while another is
+    /// under way, naming it. Generators that play live keep playing beside a run.
+    fn check_one_run(&self) -> Result<(), ProtoError> {
+        let under_way = self
             .sweep
             .as_ref()
-            .is_some_and(|s| matches!(s.run.status, SweepStatus::Playing { .. }))
-        {
-            return Err(refused(
-                "a sweep is playing: stop it (gen.stop) or let it finish",
-            ));
+            .filter(|s| s.run.active())
+            .map(|s| (s.run.meas, "sweep"))
+            .or_else(|| {
+                self.dynamics
+                    .as_ref()
+                    .filter(|d| d.run.active())
+                    .map(|d| (d.run.meas, "dynamics run"))
+            });
+        match under_way {
+            Some((meas, what)) => Err(refused(format!(
+                "a run is under way, the {what} of {}: one run plays at a time; stop it \
+                 (gen.stop) or let it finish",
+                self.gen_name(GenKey::Meas { meas })
+            ))),
+            None => Ok(()),
         }
-        if self.dynamics.as_ref().is_some_and(|d| d.run.active()) {
-            return Err(refused(
-                "a dynamics run is playing: stop it (gen.stop) or let it finish",
-            ));
-        }
-        if run
-            && let Some(o) = self
-                .generator
-                .voices
-                .iter()
-                .find(|v| v.key != key && (v.armed || v.firing))
-        {
-            return Err(refused(format!(
-                "a sweep or dynamics run plays alone: stop {} first",
-                self.gen_name(o.key)
-            )));
-        }
-        Ok(())
     }
 
     /// `gen.arm`: `what` armed, silent, on outputs it claims; nothing else changes but a
@@ -227,7 +216,16 @@ impl Control {
             }
             ArmWhat::Meas { meas } => (GenKey::Meas { meas }, self.meas_plays(meas)?),
         };
-        self.runs_alone(key, matches!(plays, Plays::Run { .. }))?;
+        if self
+            .generator
+            .voice(key)
+            .is_some_and(|v| v.is_run() && v.firing)
+        {
+            // Armed again it would fade out the train its recorder still listens for.
+            return Err(refused(
+                "its run is playing: stop it (gen.stop) or let it finish",
+            ));
+        }
         if let Plays::Live(spec) = &plays {
             // Armed silent, it is admitted as a fire would be: its peak within the limit.
             let signal = self.check_spec(spec)?;
@@ -303,7 +301,6 @@ impl Control {
             }
         };
         let signal = self.check_spec(&spec)?;
-        self.runs_alone(key, false)?;
         self.check_claims(&spec.routes, Some(v.slot))?;
         let settings = spec.settings();
         // A fire trusts the clocks anew: what a fit showed of the last one is forgotten.
@@ -527,8 +524,8 @@ impl Control {
     }
 
     /// The run of measurement `meas` may fire: its generator armed for it, not playing, and
-    /// the run alone ([`Self::runs_alone`]). Refused with `not_armed` when not armed, so a
-    /// client arms the run first.
+    /// no other run under way ([`Self::check_one_run`]). Refused with `not_armed` when not
+    /// armed, so a client arms the run first.
     pub(super) fn check_run_armed(&self, meas: MeasId, what: &str) -> Result<(), ProtoError> {
         let key = GenKey::Meas { meas };
         let Some(v) = self.generator.voice(key).filter(|v| v.armed && v.is_run()) else {
@@ -539,6 +536,6 @@ impl Control {
         if v.firing {
             return Err(refused(format!("the {what} is playing already")));
         }
-        self.runs_alone(key, true)
+        self.check_one_run()
     }
 }

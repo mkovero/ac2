@@ -124,8 +124,11 @@ impl Control {
         let Some(v) = self.generator.voice(key).cloned() else {
             return;
         };
-        if v.is_run() && v.firing {
-            self.abort_runs(SweepFailure::Stopped, why);
+        if let GenKey::Meas { meas } = key
+            && v.is_run()
+            && v.firing
+        {
+            self.abort_run(meas, SweepFailure::Stopped, why);
         }
         self.stop_slot(v.slot, key);
         let mut g = self.generator.clone();
@@ -134,23 +137,23 @@ impl Control {
         self.commit_gen(g);
     }
 
-    /// The run's generator, its run played out or ended: faded out, its claims released,
+    /// Run generator `key`, its run played out or ended: faded out, its claims released,
     /// disarmed. A run is one shot, and the operator arms again for the next.
-    pub(super) fn end_run_voice(&mut self) {
-        let Some(v) = self.generator.voices.iter().find(|v| v.is_run()).cloned() else {
+    pub(super) fn end_run_voice(&mut self, key: GenKey) {
+        let Some(v) = self.generator.voice(key).filter(|v| v.is_run()).cloned() else {
             return;
         };
-        self.stop_slot(v.slot, v.key);
+        self.stop_slot(v.slot, key);
         let mut g = self.generator.clone();
-        g.voices.retain(|x| x.key != v.key);
-        self.audit(&mut g, GenAction::Stop, None, Some(v.key));
+        g.voices.retain(|x| x.key != key);
+        self.audit(&mut g, GenAction::Stop, None, Some(key));
         self.commit_gen(g);
     }
 
     /// Generators `keys` lose the client that fired them: each fades out on the audio
     /// path's own gate or here; a measurement's goes back to plain armed with its claims
-    /// (`disarm`: disarmed too), an ad-hoc one ends with its claims released. A run among
-    /// them is aborted with `reason`. Changes `g`, which the caller commits.
+    /// (`disarm`: disarmed too), an ad-hoc one ends with its claims released. A run one of
+    /// them plays is aborted with `reason`; any other run goes on. Changes `g`, which the caller commits.
     pub(super) fn lapse_voices(
         &mut self,
         g: &mut Gen,
@@ -159,11 +162,12 @@ impl Control {
         reason: SweepFailure,
         why: &str,
     ) {
-        if keys
-            .iter()
-            .any(|k| g.voice(*k).is_some_and(|v| v.is_run() && v.firing))
-        {
-            self.abort_runs(reason, why);
+        for k in keys {
+            if let GenKey::Meas { meas } = *k
+                && g.voice(*k).is_some_and(|v| v.is_run() && v.firing)
+            {
+                self.abort_run(meas, reason, why);
+            }
         }
         for k in keys {
             let Some(v) = g.voice(*k).cloned() else {
@@ -295,8 +299,10 @@ impl Control {
     /// firing; it stays armed, so a new fire can try again.
     fn fire_dropped(&mut self, key: GenKey) {
         tracing::warn!("the output path dropped the generator's fire: it did not start");
-        if self.generator.voice(key).is_some_and(|v| v.is_run()) {
-            self.abort_runs(SweepFailure::Stopped, "the stimulus did not start");
+        if let GenKey::Meas { meas } = key
+            && self.generator.voice(key).is_some_and(|v| v.is_run())
+        {
+            self.abort_run(meas, SweepFailure::Stopped, "the stimulus did not start");
         }
         self.firing_lost(key);
     }

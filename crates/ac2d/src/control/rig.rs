@@ -8,11 +8,11 @@
 
 use ac2_proto::event::Change;
 use ac2_proto::model::{
-    AuthorizedClient, ClientRole, GenAction, LocalServer, NetBind, NetSettingView, NetStatusView,
-    NetworkServer, OutputSetup, Recordings, RefusedKey, ServerInfo, SweepFailure,
+    AuthorizedClient, ClientRole, GenAction, GenKey, LocalServer, NetBind, NetSettingView,
+    NetStatusView, NetworkServer, OutputSetup, Recordings, RefusedKey, ServerInfo, SweepFailure,
     check_output_label,
 };
-use ac2_proto::units::{Dbfs, RigId, WallNs};
+use ac2_proto::units::{Dbfs, MeasId, RigId, WallNs};
 use ac2_proto::{ErrorCode, ProtoError, ReplyBody, Warning};
 use ac2_zmq::{PublicKey, Role};
 
@@ -125,16 +125,23 @@ impl Control {
             }
         }
         if !raising {
-            let sweep_above = self
+            // Each run above it is aborted; a run within it plays on.
+            let runs_above: Vec<MeasId> = self
                 .sweep
                 .as_ref()
-                .is_some_and(|s| s.run.active() && s.run.level.0 > new)
-                || self
-                    .dynamics
-                    .as_ref()
-                    .is_some_and(|d| d.run.active() && d.run.bursts.iter().any(|b| b.0 > new));
-            if sweep_above {
-                self.abort_runs(
+                .filter(|s| s.run.active() && s.run.level.0 > new)
+                .map(|s| s.run.meas)
+                .into_iter()
+                .chain(
+                    self.dynamics
+                        .as_ref()
+                        .filter(|d| d.run.active() && d.run.bursts.iter().any(|b| b.0 > new))
+                        .map(|d| d.run.meas),
+                )
+                .collect();
+            for &meas in &runs_above {
+                self.abort_run(
+                    meas,
                     SweepFailure::Stopped,
                     "the system max level was lowered below the run's level",
                 );
@@ -146,7 +153,10 @@ impl Control {
                 .generator
                 .voices
                 .iter()
-                .filter(|v| v.plays.level().0 > new || (sweep_above && v.is_run()))
+                .filter(|v| {
+                    v.plays.level().0 > new
+                        || matches!(v.key, GenKey::Meas { meas } if v.is_run() && runs_above.contains(&meas))
+                })
                 .map(|v| v.key)
                 .collect();
             for k in above {

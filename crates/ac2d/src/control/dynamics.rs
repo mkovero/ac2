@@ -87,11 +87,6 @@ impl Control {
         let name = name.unwrap_or_else(|| format!("Run {number}"));
         meta::check_edit(&name, None).map_err(invalid)?;
         req.check_inputs().map_err(invalid)?;
-        if self.sweep.as_ref().is_some_and(|s| s.run.active())
-            || self.dynamics.as_ref().is_some_and(|d| d.run.active())
-        {
-            return Err(refused("a sweep or dynamics run is already playing"));
-        }
         if self.pending.detecting.is_some() {
             return Err(refused(
                 "a loopback detection is playing its burst; run once it is done",
@@ -386,11 +381,14 @@ impl Control {
     /// Detaches the job and silences the output; the generator is disarmed (the lease stays
     /// with its holder): a run is one shot, and the operator arms again for the next.
     fn end_dynamics_output(&mut self) {
-        let job = self.dynamics.as_mut().and_then(|a| a.job.take());
+        let Some(a) = self.dynamics.as_mut() else {
+            return;
+        };
+        let (job, meas) = (a.job.take(), a.run.meas);
         if let (Some(job), Some(rt)) = (job, &self.stream) {
             rt.fanout.detach(job.fanout_id);
         }
-        self.end_run_voice();
+        self.end_run_voice(GenKey::Meas { meas });
     }
 
     /// Fails a run whose job has not seen the programme's end well after it must have

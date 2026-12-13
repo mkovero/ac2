@@ -432,21 +432,6 @@ fn a_peak_over_the_limit_is_refused_at_the_arm() {
 }
 
 #[test]
-fn a_run_waits_for_every_other_generator() {
-    let mut r = start("voices-run", None);
-    let la = acquire(&mut r.a);
-    let lb = acquire(&mut r.b);
-    let sweep = crate::sweep::create(&mut r.a, "sweep", crate::sweep::request(-30.0));
-    arm_fire(&mut r.b, lb, noise(-26.0, 1));
-    let e = r.a.call(arm_meas_cmd(la.token, sweep)).unwrap_err();
-    assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
-    stop(&mut r.b, adhoc(lb));
-    r.a.arm_meas(la.token, sweep);
-    // Armed, the run stops nothing else, but nothing else arms beside it once it plays.
-    r.shutdown();
-}
-
-#[test]
 fn edits_while_firing_take_effect_on_the_claimed_outputs() {
     let mut r = start("voices-edits", None);
     let la = acquire(&mut r.a);
