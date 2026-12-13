@@ -115,9 +115,9 @@ pub struct Harmonics {
     /// Harmonics 2, 3, … in order, up to the requested order or the last whose lobe lies
     /// below fs/2.
     pub harmonics: Vec<Harmonic>,
-    /// Σ resolved harmonic powers in the band ([`crate::thdn::band`]) / fundamental, the
-    /// band THD+N is read in. Zero when none is resolved; then `thd_bound` is what can be
-    /// said.
+    /// Σ resolved harmonic powers on the band's bins ([`crate::thdn::band_bins`]) /
+    /// fundamental, the bins THD+N is read on. Zero when none is resolved; then `thd_bound`
+    /// is what can be said.
     pub thd: f64,
     /// Σ max(power, floor) over the harmonics read in the band / fundamental: the
     /// distortion there is not above this. `None` when no harmonic lies in the band.
@@ -312,7 +312,7 @@ pub fn read_harmonics(
     let lobe_of = |order: u32| reader.lobe(order as f64 * c, first.on_bin);
     let mut harmonics = Vec::new();
     let mut scratch = Vec::new();
-    let (lo, hi) = crate::thdn::band(reader.fs);
+    let band = crate::thdn::band_bins(reader.fs, reader.n);
     let (mut thd, mut thd_bound) = (0.0, None::<f64>);
     let mut below = first.clone();
     let mut here = lobe_of(2);
@@ -329,12 +329,22 @@ pub fn read_harmonics(
         let power = reader.power(&lobe);
         let floor = reader.floor(&lobe, *below.bins.end(), above, &mut scratch);
         let resolved = power > floor * margin;
-        let f = f64::from(order) * f0;
-        if (lo..=hi).contains(&f) {
+        // Only the lobe's bins within the band count, the bins THD+N sums its residual
+        // over: a harmonic on a band edge adds the same share to both readings.
+        let (b0, b1) = (
+            (*lobe.bins.start()).max(*band.start()),
+            (*lobe.bins.end()).min(*band.end()),
+        );
+        if b0 <= b1 {
+            let part = reader.power(&Lobe {
+                bins: b0..=b1,
+                ..lobe.clone()
+            });
+            let share = (b1 - b0 + 1) as f64 / lobe.bins.clone().count() as f64;
             if resolved {
-                thd += power;
+                thd += part;
             }
-            *thd_bound.get_or_insert(0.0) += power.max(floor);
+            *thd_bound.get_or_insert(0.0) += part.max(floor * share);
         }
         harmonics.push(Harmonic {
             order,

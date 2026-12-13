@@ -206,8 +206,9 @@ impl Control {
         }
     }
 
-    /// Tells every transfer job the stimulus changed level: new sound, as a start is.
-    fn stimulus_level(&self) {
+    /// Tells every transfer job the stimulus changed (level, signal or outputs): new
+    /// sound, as a start is.
+    fn stimulus_changed(&self) {
         for j in self.transfer_jobs() {
             j.send(JobCmd::Stimulus);
         }
@@ -593,6 +594,9 @@ impl Control {
                         self.overtake_fault();
                         if starts {
                             self.generator_edge(GeneratorEdge::Started);
+                        } else {
+                            // A new source replacing a sounding one is new sound too.
+                            self.stimulus_changed();
                         }
                     }
                     Err(e) => {
@@ -613,7 +617,7 @@ impl Control {
                 // The source in place keeps its fire; only its gate moves. A fire per level
                 // step would fill the fire ring under a dragged level.
                 rt.gen_handle.refresh(Slot::FIRST, deadline);
-                self.stimulus_level();
+                self.stimulus_changed();
             }
         }
         Ok(())

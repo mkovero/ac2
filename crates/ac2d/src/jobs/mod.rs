@@ -232,8 +232,9 @@ pub(crate) enum JobCmd {
     Track { enabled: bool },
     /// The generator started or stopped: a find places it in the audio it reads.
     GeneratorEdge(finder::GeneratorEdge),
-    /// The stimulus started or changed level: a result is current again only once it has
-    /// taken in audio from after the change.
+    /// The stimulus started or changed (level, signal, outputs): a transfer's averages
+    /// start over, and a result is current again only once it has taken in audio from after
+    /// the change.
     Stimulus,
     /// New alignment delay (transfer); `rev` is the commit that set it. `resume`: the
     /// operator inserted or typed it, which resolves an ambiguous finding.

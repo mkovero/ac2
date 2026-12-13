@@ -278,6 +278,12 @@ fn slow_a_sweep_measures_a_remote_input_placed_by_the_clock() {
     );
     let theirs = p.ca.trace_data(Command::TraceGet { trace: traces[1] });
     assert!(theirs.sweep.is_some(), "{:?}", theirs.meta);
+    // Named as every client names the input, never by its stream channel.
+    assert!(
+        theirs.meta.edit.name.ends_with(" · rig-b in 2"),
+        "{}",
+        theirs.meta.edit.name
+    );
 
     let local_only = sweep_meas(&mut p.ca, vec![1]);
     sweep_run(&mut p.ca, token, local_only).unwrap();

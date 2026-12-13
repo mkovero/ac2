@@ -337,8 +337,17 @@ impl Control {
             .collect()
     }
 
-    /// Input `i` by name: its mic, else the device's channel name, else `Input N`.
+    /// Input `i` by name: its mic, else the device's channel name, else `Input N`; another
+    /// rig's input as every client names it (`MM1 34804 · pupu in 5`).
     pub(super) fn input_name(&self, i: u16) -> String {
+        if let Some(r) = self.remote_input(i) {
+            let st = self.store.state();
+            let mic = ac2_proto::cal::stream_input(st, i)
+                .setup
+                .and_then(|s| s.mic().map(str::to_owned));
+            let rig = ac2_proto::model::rig_name(&st.remote, r);
+            return ac2_proto::model::remote_name(&rig, r.channel, mic.as_deref());
+        }
         let device = self
             .stream
             .as_ref()
