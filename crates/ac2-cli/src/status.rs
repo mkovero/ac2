@@ -337,7 +337,10 @@ fn clock_row(i: &Input<'_>, o: &ac2_proto::model::OpenStream) -> Row {
     };
     let (drift, warn) = match &t.drift {
         None if o.config.loopback.is_none() => ("drift not measured (no loopback)".into(), false),
-        None => ("drift not measured yet (needs a stimulus)".into(), false),
+        None => match ac2_scene::loopback::returns_nothing(t, o.config.loopback) {
+            Some(text) => (text, true),
+            None => ("drift not measured yet (needs a stimulus)".into(), false),
+        },
         Some(d) => (
             format!(
                 "drift {} ppm over {}{}",

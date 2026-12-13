@@ -17,6 +17,7 @@ mod frames_rig;
 mod harmonics_rig;
 mod json;
 mod leq_rig;
+mod loopback_rig;
 mod math_rig;
 mod meas_rig;
 mod osc_rig;

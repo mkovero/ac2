@@ -506,6 +506,7 @@ impl Control {
         };
         let a = jobs::timing::Timing::new(
             rt.sample_rate,
+            lb,
             idx,
             history,
             self.s.to_self.clone(),

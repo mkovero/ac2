@@ -14,11 +14,12 @@ use ac2_audio::{
 };
 use ac2_core::timing::{LoopbackTiming, TimingConfig};
 use ac2_proto::frame::FrameData;
-use ac2_proto::model::{TimingState, TimingStatus};
+use ac2_proto::model::{LoopbackRoute, TimingState, TimingStatus};
 use ac2_proto::topic::Topic;
 use ac2_proto::units::{Samples, StreamEpoch};
 
 use super::Timing;
+use super::told::Told;
 use crate::control::ControlMsg;
 use crate::conv;
 use crate::fanout::pop_block;
@@ -44,8 +45,13 @@ struct Sim {
 
 impl Sim {
     fn new() -> Self {
+        Self::with_paths(vec![FakePath::loopback(0, 0, DELAY)])
+    }
+
+    /// `paths` empty: the loopback is configured, nothing is cabled.
+    fn with_paths(paths: Vec<FakePath>) -> Self {
         let backend = FakeBackend::new(FakeConfig {
-            paths: vec![FakePath::loopback(0, 0, DELAY)],
+            paths,
             ..FakeConfig::default()
         })
         .expect("config");
@@ -79,7 +85,11 @@ impl Sim {
             drift: None,
             internal_reference: false,
         };
-        let job = Timing::new(FS, 0, history, tx, StreamEpoch(1), initial);
+        let route = LoopbackRoute {
+            output: 0,
+            input: 0,
+        };
+        let job = Timing::new(FS, route, 0, history, tx, StreamEpoch(1), initial);
         Self {
             stream,
             driver,
@@ -223,4 +233,46 @@ fn with_stimulus_windows_match_full_history_and_lock_then_stop_reaches_control()
         assert_eq!(conv::timing_state(full.tracker().state()), st.state, "{k}");
     }
     assert!(s.windows.len() > quiet + 8);
+}
+
+#[test]
+fn a_loopback_returning_nothing_is_told_once_and_published_as_never_found() {
+    let rig = Rig::new("timing-uncabled");
+    let mut s = Sim::with_paths(Vec::new());
+    s.run(1.0, &rig);
+    s.generator.fire(Slot::FIRST, s.noise, None).expect("fire");
+    s.run(6.0, &rig);
+    assert_eq!(s.job.told_lines, vec![Told::NothingReturns]);
+    // The published state says the stimulus plays and nothing has ever returned.
+    assert_eq!(s.job.status.state, TimingState::Lost);
+    assert_eq!(s.job.status.last_lock, None);
+    let committed = s.committed();
+    assert_eq!(
+        committed.last().map(|c| (c.state, c.last_lock)),
+        Some((TimingState::Lost, None))
+    );
+
+    // The stimulus pauses and resumes: the tracker goes through Lost again (each time the
+    // old daemon warned), the told line does not repeat.
+    s.generator.stop(Slot::FIRST);
+    s.run(1.5, &rig);
+    assert_eq!(s.job.status.state, TimingState::NoStimulus);
+    let again = s
+        .generator
+        .set_source(
+            Slot::FIRST,
+            Box::new(WhiteNoise::new(0.1, 4)),
+            ac2_audio::SourceLevel::fixed(0.1, 6.0),
+        )
+        .expect("queue");
+    s.generator.fire(Slot::FIRST, again, None).expect("fire");
+    s.run(2.5, &rig);
+    assert_eq!(s.job.status.state, TimingState::Lost);
+    let losts = s
+        .committed()
+        .iter()
+        .filter(|c| c.state == TimingState::Lost)
+        .count();
+    assert_eq!(losts, 1, "Lost again after the pause");
+    assert_eq!(s.job.told_lines, vec![Told::NothingReturns]);
 }

@@ -57,6 +57,7 @@ pub mod ir;
 pub mod legend;
 pub mod leq;
 pub mod leq_preset;
+pub mod loopback;
 pub mod math;
 pub mod math_drop;
 pub mod meas_list;

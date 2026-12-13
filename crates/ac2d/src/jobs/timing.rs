@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use ac2_audio::{HistoryError, HistoryReader};
 use ac2_core::timing::{LoopbackTiming, Outcome, TimingConfig, TimingEvent};
 use ac2_proto::frame::{FrameData, ProtectionFlags, TimingMeta, TimingWindow};
-use ac2_proto::model::{Drift, TimingStatus};
+use ac2_proto::model::{Drift, LoopbackRoute, TimingStatus};
 use ac2_proto::topic::Topic;
 use ac2_proto::units::{Db, Dbfs, Rev, SampleIndex, Samples, Seconds, StreamEpoch, WallNs};
 
@@ -23,10 +23,16 @@ use crate::control::ControlMsg;
 use crate::conv;
 use crate::fanout::Block;
 
+#[path = "timing_told.rs"]
+mod told;
+use told::LoopbackTold;
+
 pub(crate) struct Timing {
     mon: LoopbackTiming,
     history: HistoryReader,
     idx: usize,
+    route: LoopbackRoute,
+    told: LoopbackTold,
     window: usize,
     hop: usize,
     /// Loopback samples from capture index `ring_start`, contiguous so a window is a slice.
@@ -50,11 +56,15 @@ pub(crate) struct Timing {
     /// Windows measured; the `timing` result changes with each.
     generation: u64,
     pace: Pace,
+    /// Every line told, for the tests to read instead of the log.
+    #[cfg(test)]
+    told_lines: Vec<told::Told>,
 }
 
 impl Timing {
     pub(crate) fn new(
         sample_rate: u32,
+        route: LoopbackRoute,
         idx: usize,
         history: HistoryReader,
         to_control: Sender<ControlMsg>,
@@ -68,6 +78,8 @@ impl Timing {
             mon: LoopbackTiming::new(cfg),
             history,
             idx,
+            route,
+            told: LoopbackTold::default(),
             ring: Vec::new(),
             ring_start: 0,
             next_start: None,
@@ -85,6 +97,8 @@ impl Timing {
             epoch,
             generation: 0,
             pace: Pace::new(Duration::ZERO),
+            #[cfg(test)]
+            told_lines: Vec::new(),
         }
     }
 
@@ -150,7 +164,7 @@ impl Timing {
             match result {
                 Ok((m, events)) => {
                     for ev in events.iter() {
-                        log_event(ev);
+                        self.log_event(ev);
                     }
                     let (offset, psr) = match m.outcome {
                         Outcome::Offset(p) => (Some(Samples(p.offset)), Some(Db(p.psr_db))),
@@ -170,6 +184,24 @@ impl Timing {
             }
             self.advance(start);
         }
+    }
+
+    /// Logs a tracker event. Lost is reached again a second after each resumption of the
+    /// stimulus; while nothing has returned since the stream opened, that is told once.
+    fn log_event(&mut self, ev: &TimingEvent) {
+        match ev {
+            TimingEvent::Locked { .. } => self.told.locked(),
+            TimingEvent::Lost { .. } => {
+                if let Some(t) = self.told.lost() {
+                    tracing::warn!("{}", t.line(self.route));
+                    #[cfg(test)]
+                    self.told_lines.push(t);
+                }
+                return;
+            }
+            _ => {}
+        }
+        log_event(ev);
     }
 
     fn advance(&mut self, start: u64) {
@@ -264,7 +296,8 @@ fn log_event(ev: &TimingEvent) {
             "input and output clocks drift by {ppm:.1} ppm; internal reference refused"
         ),
         TimingEvent::Locked { offset, .. } => tracing::info!("loopback locked at {offset} samples"),
-        TimingEvent::Lost { .. } => tracing::warn!("loopback timing lost"),
+        // Told by `Timing::log_event`.
+        TimingEvent::Lost { .. } => {}
         TimingEvent::StimulusOff { .. } => tracing::debug!("loopback: stimulus off"),
     }
 }
