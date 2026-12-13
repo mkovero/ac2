@@ -558,13 +558,17 @@ impl Analysis for Transfer {
 
     fn freshness(&self) -> Option<Freshness> {
         let newest = self.end?;
-        Some(match self.cross.as_ref().filter(|x| !x.running()) {
+        let f = match self.cross.as_ref().filter(|x| !x.running()) {
             // What a stopped job shows is held from before the clocks parted.
             Some(x) => {
                 self.renewal
                     .held(x.held().map(|h| h.stamp.audio_sample + 1), newest, self.fs)
             }
             None => self.renewal.freshness(newest, self.fs),
+        };
+        Some(Freshness {
+            reference_silent: self.guard.banners().no_reference,
+            ..f
         })
     }
 
@@ -734,11 +738,14 @@ impl Analysis for Transfer {
                 band,
                 observation,
             } => {
-                let result = self.finder.find(
+                let mut result = self.finder.find(
                     band,
                     observation,
                     held(self.delay_samples, self.nudged_samples),
                 );
+                if self.guard.banners().no_reference {
+                    super::finder::name_silent_reference(&mut result);
+                }
                 let _ = self.to_control.send(ControlMsg::DelayFound {
                     token,
                     result: Box::new(result),

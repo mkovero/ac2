@@ -66,6 +66,17 @@ pub(crate) enum Found {
     GeneratorStopped { band: Band, observation_s: f64 },
 }
 
+/// A find made while the reference is below its floor: whatever stopped the finder (no
+/// audio taken in, no peak in the noise), the silent reference is the cause, said first.
+pub(crate) fn name_silent_reference(found: &mut Result<Found, String>) {
+    if let Ok(Found::Ran(r)) = found
+        && let Outcome::NoEstimate { reasons } = &mut r.outcome
+        && !reasons.contains(&NoEstimateReason::NoReference)
+    {
+        reasons.insert(0, NoEstimateReason::NoReference);
+    }
+}
+
 #[cfg(test)]
 impl Found {
     pub(crate) fn ran(self) -> FinderResult {
@@ -399,6 +410,25 @@ mod tests {
                 (x as f64 / u64::MAX as f64 * 2.0 - 1.0) as f32 * 0.5
             })
             .collect()
+    }
+
+    #[test]
+    fn naming_the_silent_reference_puts_it_first_once() {
+        let mut f = Finder::new(48_000.0);
+        let r = noise(48_000, 1);
+        f.push(0, &r, &r);
+        let mut found = f.find(FindBand::Auto, None, 0);
+        name_silent_reference(&mut found);
+        name_silent_reference(&mut found);
+        assert_eq!(
+            found.expect("valid config").ran().outcome,
+            Outcome::NoEstimate {
+                reasons: vec![
+                    NoEstimateReason::NoReference,
+                    NoEstimateReason::ObservationTooShort
+                ]
+            }
+        );
     }
 
     #[test]

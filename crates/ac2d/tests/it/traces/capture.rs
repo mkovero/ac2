@@ -363,6 +363,6 @@ fn transfer_capture_keeps_its_ir() {
             slot: None,
         })
         .unwrap_err();
-    assert_eq!(none.msg, "no-ref: no result to capture yet");
+    assert_eq!(none.msg, "no-ref: reference silent, no result to capture");
     r.h.shutdown();
 }

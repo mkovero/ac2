@@ -19,10 +19,10 @@ fn capture(c: &mut Client, name: &str) -> Result<ac2_proto::ReplyBody, ac2_proto
 fn refused_silent(c: &mut Client, name: &str) -> String {
     let e = capture(c, name).unwrap_err();
     assert_eq!(e.code, ErrorCode::Invalid, "{e:?}");
-    let yet = "main: no result to capture yet";
+    let yet = "main: reference silent, no result to capture";
     let old = e
         .msg
-        .starts_with("main: no current result to capture (the newest is ")
+        .starts_with("main: reference silent, no current result to capture (the newest is ")
         && e.msg.ends_with(" s old)");
     assert!(e.msg == yet || old, "{}", e.msg);
     e.msg
@@ -61,7 +61,7 @@ fn a_starved_transfer_is_not_captured() {
     run(&mut r.d, 3.0);
     assert_eq!(
         capture(&mut r.c, "restarted").unwrap_err().msg,
-        "main: no result to capture yet"
+        "main: reference silent, no result to capture"
     );
 
     // The stimulus back: fresh results capture again, of what plays now.

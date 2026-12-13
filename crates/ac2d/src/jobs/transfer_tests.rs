@@ -180,7 +180,7 @@ fn a_silent_reference_ages_the_result() {
     use crate::jobs::fresh::Verdict;
     const FS: u32 = 48_000;
     const BLOCK: usize = 4800;
-    let (tx, _rx) = channel();
+    let (tx, rx) = channel();
     let mut job = Transfer::new(
         JobCtx {
             meas: MeasId(1),
@@ -236,6 +236,36 @@ fn a_silent_reference_ages_the_result() {
     match job.freshness().expect("fed").verdict() {
         Verdict::Old { age_s } => assert!((age_s - 30.0).abs() < 0.5, "{age_s}"),
         v => panic!("{v:?}"),
+    }
+    // The refusal names the cause.
+    let why = fresh::refusal("TF 1", &job.freshness().expect("fed")).expect("refused");
+    assert!(
+        why.starts_with("TF 1: reference silent, no current result to capture"),
+        "{why}"
+    );
+    // So does a delay find refused now: the silent reference comes first.
+    job.command(JobCmd::Find {
+        token: 7,
+        band: crate::conv::FindBand::Auto,
+        observation: None,
+    });
+    let found = rx
+        .try_iter()
+        .find_map(|m| match m {
+            crate::control::ControlMsg::DelayFound { token: 7, result } => Some(*result),
+            _ => None,
+        })
+        .expect("a finding");
+    match found.expect("valid config") {
+        crate::jobs::finder::Found::Ran(r) => match r.outcome {
+            ac2_core::delay::Outcome::NoEstimate { reasons } => assert_eq!(
+                reasons.first(),
+                Some(&ac2_core::delay::NoEstimateReason::NoReference),
+                "{reasons:?}"
+            ),
+            o => panic!("{o:?}"),
+        },
+        o => panic!("{o:?}"),
     }
 
     // Live again: current at once.

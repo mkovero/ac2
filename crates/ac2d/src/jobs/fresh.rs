@@ -26,6 +26,8 @@ pub(crate) struct Freshness {
     /// Samples it may go unrenewed ([`bound`]).
     pub(crate) bound: u64,
     pub(crate) fs: f64,
+    /// The job's reference input is below its floor: why nothing renews the result.
+    pub(crate) reference_silent: bool,
 }
 
 /// What [`Freshness::verdict`] makes of a result.
@@ -63,11 +65,20 @@ pub(crate) fn no_result(name: &str) -> String {
 
 /// `trace.capture`'s refusal of a result by its freshness; `None`: it may be stored.
 pub(crate) fn refusal(name: &str, f: &Freshness) -> Option<String> {
+    // A silent reference is the cause to name: the averages take nothing in without it.
+    let why = if f.reference_silent {
+        "reference silent, "
+    } else {
+        ""
+    };
     match f.verdict() {
         Verdict::Current => None,
+        Verdict::Nothing if f.reference_silent => {
+            Some(format!("{name}: {why}no result to capture"))
+        }
         Verdict::Nothing => Some(no_result(name)),
         Verdict::Old { age_s } => Some(format!(
-            "{name}: no current result to capture (the newest is {age_s:.1} s old)"
+            "{name}: {why}no current result to capture (the newest is {age_s:.1} s old)"
         )),
     }
 }
@@ -105,6 +116,7 @@ impl Renewal {
             newest,
             bound: self.bound,
             fs,
+            reference_silent: false,
         }
     }
 
@@ -115,6 +127,7 @@ impl Renewal {
             newest,
             bound: self.bound,
             fs,
+            reference_silent: false,
         }
     }
 }
@@ -160,6 +173,26 @@ mod tests {
         assert_eq!(
             refusal("main", &f).expect("refused"),
             "main: no current result to capture (the newest is 180.0 s old)"
+        );
+    }
+
+    #[test]
+    fn a_silent_reference_is_named_in_the_refusal() {
+        let mut r = renewal();
+        let silent = |f: Freshness| Freshness {
+            reference_silent: true,
+            ..f
+        };
+        assert_eq!(
+            refusal("TF 1", &silent(r.freshness(48_000, FS))).as_deref(),
+            Some("TF 1: reference silent, no result to capture")
+        );
+        r.block(48_000, true);
+        // Still within its renewals: stored, whatever the reference does now.
+        assert_eq!(refusal("TF 1", &silent(r.freshness(48_000, FS))), None);
+        assert_eq!(
+            refusal("TF 1", &silent(r.freshness(48_000 * 11, FS))).as_deref(),
+            Some("TF 1: reference silent, no current result to capture (the newest is 10.0 s old)")
         );
     }
 
