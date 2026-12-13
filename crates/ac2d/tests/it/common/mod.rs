@@ -576,8 +576,6 @@ reply_kinds! {
     delay_finding: ReplyBody::DelayFinding(v) => v, ac2_proto::model::DelayFinding;
     delay: ReplyBody::Delay(v) => v, ac2_proto::model::Delay;
     trace: ReplyBody::Trace(v) => v, ac2_proto::model::TraceMeta;
-    captured: ReplyBody::Captured(v) => v.trace, ac2_proto::model::TraceMeta;
-    capture_reply: ReplyBody::Captured(v) => v, ac2_proto::model::CapturedTrace;
     sweep: ReplyBody::Sweep(v) => v, ac2_proto::model::SweepRun;
     dynamics: ReplyBody::Dynamics(v) => v, ac2_proto::model::DynamicsRun;
     traces: ReplyBody::Traces(v) => v, Vec<ac2_proto::model::TraceMeta>;

@@ -90,7 +90,6 @@ impl Store {
                     port: None,
                     fingerprint: None,
                 },
-                results: Vec::new(),
             },
             rev: Rev(0),
             replay: VecDeque::new(),
@@ -313,7 +312,6 @@ pub(crate) fn apply(s: &mut State, c: &Change) {
         Change::SimMap(r) => s.sim_map = r.clone(),
         Change::SimFit(f) => s.sim_fit.clone_from(f),
         Change::Server(v) => s.server.clone_from(v),
-        Change::Results(r) => s.results.clone_from(r),
     }
 }
 

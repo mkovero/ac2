@@ -173,11 +173,11 @@ fn stage_bins_take_the_mic_curve_off_per_bin() {
 }
 
 /// A reference gone silent holds the averages: the result stops renewing, ages in stream
-/// samples past its cadence, and says why; a stimulus change leaves nothing until audio
+/// samples past its cadence; a stimulus change leaves nothing until audio
 /// from after it goes in.
 #[test]
 fn a_silent_reference_ages_the_result() {
-    use crate::jobs::fresh::{Stall, Verdict};
+    use crate::jobs::fresh::Verdict;
     const FS: u32 = 48_000;
     const BLOCK: usize = 4800;
     let (tx, _rx) = channel();
@@ -234,10 +234,7 @@ fn a_silent_reference_ages_the_result() {
 
     feed(&mut job, 30, false);
     match job.freshness().expect("fed").verdict() {
-        Verdict::Old { age_s, stall } => {
-            assert!((age_s - 30.0).abs() < 0.5, "{age_s}");
-            assert_eq!(stall, Some(Stall::ReferenceSilent));
-        }
+        Verdict::Old { age_s } => assert!((age_s - 30.0).abs() < 0.5, "{age_s}"),
         v => panic!("{v:?}"),
     }
 
@@ -246,10 +243,7 @@ fn a_silent_reference_ages_the_result() {
     assert_eq!(job.freshness().expect("fed").verdict(), Verdict::Current);
     // The stimulus changed: nothing counts until audio after it goes in.
     job.command(JobCmd::Stimulus);
-    assert_eq!(
-        job.freshness().expect("fed").verdict(),
-        Verdict::Nothing(None)
-    );
+    assert_eq!(job.freshness().expect("fed").verdict(), Verdict::Nothing);
     feed(&mut job, 1, true);
     assert_eq!(job.freshness().expect("fed").verdict(), Verdict::Current);
 }

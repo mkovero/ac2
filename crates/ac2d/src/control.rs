@@ -47,7 +47,6 @@ mod artnet;
 mod autosave;
 mod bin_lock;
 mod cal;
-mod capture_result;
 mod clocks;
 mod cross_rig;
 mod delays;
@@ -337,8 +336,6 @@ pub(crate) struct Control {
     jobs: BTreeMap<MeasId, JobHandle>,
     /// What each stopped measurement's job left for `trace.capture`.
     kept: kept::Kept,
-    /// When `State.results` is next looked at against the jobs' verdicts.
-    results_due: Instant,
     /// How spatial averages reach their running members.
     probes: Arc<Probes>,
     timing_job: Option<JobHandle>,
@@ -506,11 +503,7 @@ impl Control {
             self.artnet_tick(now);
             self.s.server.network.tick(&self.s.outbox, now);
             self.server_sync();
-            self.results_sync(now);
             let mut wake = self.ka.due.min(self.clocks_due());
-            if !self.jobs.is_empty() {
-                wake = wake.min(self.results_due);
-            }
             if let Some(t) = self.osc_wake() {
                 wake = wake.min(t);
             }

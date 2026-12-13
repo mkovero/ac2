@@ -317,8 +317,7 @@ fn only_operands_with_one_layout_dig_down() {
         &[b"d/"],
     );
     run(&mut r.d, 1.0);
-    let stored = r.c.captured(Command::TraceCapture {
-        require_settled: false,
+    let stored = r.c.trace(Command::TraceCapture {
         meas: MeasId(2),
         name: "Seat 2 then".into(),
         slot: None,

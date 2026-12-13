@@ -21,7 +21,6 @@ const T: Duration = Duration::from_secs(30);
 async fn trace(c: &Client, cmd: Command) -> TraceMeta {
     match c.call(cmd).await.unwrap() {
         ReplyBody::Trace(t) => t,
-        ReplyBody::Captured(c) => c.trace,
         other => panic!("{other:?}"),
     }
 }
@@ -130,7 +129,6 @@ async fn traces_and_sessions() {
     .await;
 
     let cap = |name: &str| Command::TraceCapture {
-        require_settled: false,
         meas,
         name: name.into(),
         slot: Some(1),

@@ -148,10 +148,6 @@ pub struct State {
     pub sim_fit: Option<SimFitKept>,
     /// The network listener, in short (details and key lists: `server.info`).
     pub server: ServerSummary,
-    /// Whether each measurement has a result a capture would store, and why not, sorted
-    /// by measurement: published when it changes (a result turning old, a reason
-    /// changing), not with every block.
-    pub results: Vec<super::MeasResult>,
 }
 
 impl State {

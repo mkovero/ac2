@@ -27,7 +27,7 @@ use ac2_proto::units::StreamEpoch;
 use super::bins::{Shared, StageStreams, send_final};
 use super::cross_rig::{ClockGate, CrossEvent, CrossRig};
 use super::finder::{Finder, RelockSeen};
-use super::fresh::{self, Freshness, Renewal, Stall};
+use super::fresh::{self, Freshness, Renewal};
 use super::routing::{Routing, RoutingCheck, RoutingLatch};
 use super::tf_smooth::smoother;
 use super::{
@@ -547,12 +547,10 @@ impl Analysis for Transfer {
         let newest = self.end?;
         Some(match self.cross.as_ref().filter(|x| !x.running()) {
             // What a stopped job shows is held from before the clocks parted.
-            Some(x) => self.renewal.held(
-                x.held().map(|h| h.stamp.audio_sample + 1),
-                newest,
-                self.fs,
-                Stall::ClocksApart,
-            ),
+            Some(x) => {
+                self.renewal
+                    .held(x.held().map(|h| h.stamp.audio_sample + 1), newest, self.fs)
+            }
             None => self.renewal.freshness(newest, self.fs),
         })
     }
@@ -622,23 +620,19 @@ impl Analysis for Transfer {
             self.levels.push(b);
             self.end = Some(b.end_sample());
             self.wall = b.wall_ns;
-            self.renewal
-                .block(b.end_sample(), false, Some(Stall::ClocksApart));
             self.cross_block(b, late);
             return;
         }
         let lv = BlockLevels::from_samples(&self.rbuf, &self.mbuf, self.fs);
-        let (gate, stall) = match self.guard.process(&lv) {
-            BlockDecision::Accept => (SampleGate::Accept, None),
+        let gate = match self.guard.process(&lv) {
+            BlockDecision::Accept => SampleGate::Accept,
             BlockDecision::HoldWeakReference => {
                 self.weak_until = b.end_sample() + (self.fs / 2.0) as u64;
-                (SampleGate::Reject, Some(Stall::ReferenceWeak))
+                SampleGate::Reject
             }
-            BlockDecision::RejectClip => (SampleGate::Reject, Some(Stall::Clipping)),
-            BlockDecision::PauseNoReference => (SampleGate::Reject, Some(Stall::ReferenceSilent)),
+            BlockDecision::RejectClip | BlockDecision::PauseNoReference => SampleGate::Reject,
         };
         let gate = if counted { SampleGate::Reject } else { gate };
-        let stall = Stall::remote(&b.marks, self.ref_idx, self.meas_idx).or(stall);
         let mut took = false;
         match self.mtw.push(b.start_sample, &self.rbuf, &self.mbuf, gate) {
             Ok(o) if o.blocks_accumulated > 0 || o.restarted => {
@@ -651,7 +645,7 @@ impl Analysis for Transfer {
             Ok(_) => {}
             Err(e) => tracing::error!("transfer {}: {e}", self.meas),
         }
-        self.renewal.block(b.end_sample(), took, stall);
+        self.renewal.block(b.end_sample(), took);
         let pushed = if counted {
             Default::default()
         } else {

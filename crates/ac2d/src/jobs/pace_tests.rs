@@ -482,7 +482,7 @@ fn capture_works_with_nobody_subscribed() {
     )
     .expect("spawn");
     // Nothing yet to capture.
-    assert!(h.capture().is_err());
+    assert!(h.capture().is_none());
     let mut seed = 3;
     // 33 blocks: 8448 samples, a multiple of the 768-sample hop.
     let batch: Vec<Block> = (0..33)
@@ -496,7 +496,6 @@ fn capture_works_with_nobody_subscribed() {
         .find_map(|_| {
             let f = h
                 .capture()
-                .ok()
                 .map(|c| c.frame)
                 .filter(|f| f.stamp.audio_sample.0 + 1 == 33 * 256);
             if f.is_none() {
@@ -669,7 +668,7 @@ fn an_idle_job_wakes_for_anything_but_audio() {
     }
     std::thread::sleep(Duration::from_millis(50));
     let t = Instant::now();
-    assert!(h.capture().is_err());
+    assert!(h.capture().is_none());
     drop(h);
     assert!(t.elapsed() < Duration::from_secs(1), "{:?}", t.elapsed());
 }

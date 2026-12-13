@@ -9,7 +9,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
@@ -293,9 +293,8 @@ pub(crate) enum JobMsg {
     Capture(SyncSender<Option<Live>>),
     /// As `Capture`, with every analysis stage's bins of the same averages and stamp.
     CaptureBins(SyncSender<Option<bins::OperandBins>>),
-    /// Form the current result with its impulse response for `trace.capture`; without
-    /// one, why not when the job knows.
-    CaptureTrace(SyncSender<Result<Captured, Option<fresh::Stall>>>),
+    /// Form the current result with its impulse response for `trace.capture`.
+    CaptureTrace(SyncSender<Option<Captured>>),
     /// Send the final frames and end; with a channel, also answer there with the result a
     /// `trace.capture` would take at that moment.
     Stop(Option<SyncSender<Option<Stopped>>>),
@@ -402,8 +401,8 @@ pub(crate) struct Stopped {
 pub(crate) struct JobHandle {
     tx: Sender<JobMsg>,
     thread: Option<JoinHandle<()>>,
-    /// The analysis's [`Analysis::result_generation`] and verdict, as of its last drain.
-    results: Arc<fresh::Shared>,
+    /// The analysis's [`Analysis::result_generation`], as of its last drain.
+    results: Arc<AtomicU64>,
     /// Id of this job at the fan-out.
     pub(crate) fanout_id: u64,
 }
@@ -425,16 +424,11 @@ impl JobHandle {
     /// results are built for clients only while someone subscribes, so a capture cannot
     /// rely on a published frame. It is the newest state, so it is never older than any
     /// frame a client has seen.
-    pub(crate) fn capture(&self) -> Result<Captured, Option<fresh::Stall>> {
+    pub(crate) fn capture(&self) -> Option<Captured> {
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        self.tx.send(JobMsg::CaptureTrace(tx)).map_err(|_| None)?;
+        self.tx.send(JobMsg::CaptureTrace(tx)).ok()?;
         self.wake();
-        rx.recv_timeout(CAPTURE_WAIT).map_err(|_| None)?
-    }
-
-    /// How current its result was at its last pass.
-    pub(crate) fn verdict(&self) -> Option<fresh::Verdict> {
-        self.results.verdict()
+        rx.recv_timeout(CAPTURE_WAIT).ok().flatten()
     }
 
     /// A handle another job can ask for this job's current result with.
@@ -478,7 +472,7 @@ impl Drop for JobHandle {
 pub(crate) struct Probe {
     tx: Sender<JobMsg>,
     thread: std::thread::Thread,
-    results: Arc<fresh::Shared>,
+    results: Arc<AtomicU64>,
 }
 
 impl Probe {
@@ -494,7 +488,7 @@ impl Probe {
     /// The job's result generation as of its last drain of audio and commands: unchanged,
     /// it has nothing new to answer a request with.
     pub(crate) fn results(&self) -> u64 {
-        self.results.generation.load(Ordering::Acquire)
+        self.results.load(Ordering::Acquire)
     }
 }
 
@@ -536,7 +530,7 @@ pub(crate) fn spawn(
     let (tx, rx) = std::sync::mpsc::channel::<JobMsg>();
     let queue = Arc::new(Queue::default());
     let q = Arc::clone(&queue);
-    let results = Arc::new(fresh::Shared::default());
+    let results = Arc::new(AtomicU64::new(0));
     let r = Arc::clone(&results);
     let per_period = analysis.frame_hop();
     let thread = std::thread::Builder::new()
@@ -577,7 +571,7 @@ fn run(
     rx: &Receiver<JobMsg>,
     queue: &Queue,
     em: &Emitter,
-    results: &fresh::Shared,
+    results: &AtomicU64,
 ) {
     let publish = Duration::from_secs_f64(1.0 / f64::from(em.env.fps.max(1)));
     // Results on a device-period grid are already spaced by the analysis, a whole number
@@ -677,7 +671,7 @@ fn run(
                     if let Some(reply) = keep {
                         let last_revs = em.sent.borrow().clone();
                         let finals = a.final_frames(em);
-                        let _ = reply.send(captured(a, em).ok().map(|captured| Stopped {
+                        let _ = reply.send(captured(a, em).map(|captured| Stopped {
                             captured,
                             finals,
                             last_revs,
@@ -696,9 +690,8 @@ fn run(
             }
         }
         if let Some(g) = a.result_generation() {
-            results.generation.store(g, Ordering::Release);
+            results.store(g, Ordering::Release);
         }
-        results.note(a.freshness(), a.result_generation());
         if let Some(end) = taken
             && let Some(n) = a.frames_needed().filter(|&n| n > 0)
         {
@@ -751,16 +744,13 @@ const PARK_MAX: Duration = Duration::from_secs(1);
 /// is not woken by each hand-off (a send wakes only a waiting receiver): the fan-out unparks
 /// it once enough has arrived, and `JobHandle` for anything else.
 /// The analysis's current result with its impulse response, as `trace.capture` stores it.
-fn captured(a: &mut dyn Analysis, em: &Emitter) -> Result<Captured, Option<fresh::Stall>> {
+fn captured(a: &mut dyn Analysis, em: &Emitter) -> Option<Captured> {
     let fresh = a.freshness();
-    match a.capture() {
-        Some((s, d)) => Ok(Captured {
-            frame: em.frame(s, 0, d),
-            ir: a.capture_ir(),
-            fresh,
-        }),
-        None => Err(fresh.and_then(|f| f.stall)),
-    }
+    a.capture().map(|(s, d)| Captured {
+        frame: em.frame(s, 0, d),
+        ir: a.capture_ir(),
+        fresh,
+    })
 }
 
 fn park_until_queued(queue: &Queue, n: u64) {

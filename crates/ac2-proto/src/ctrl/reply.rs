@@ -7,10 +7,10 @@ use crate::PROTO_VERSION;
 use crate::event::{Event, SnapshotTransfer, StateSnapshot};
 use crate::grid::GridDef;
 use crate::model::{
-    BackendInfo, CalEntry, CapturedTrace, ClientRole, Delay, DelayFinding, DynamicsRun, Generator,
-    InputSetups, Lease, LineCalEntry, LoopbackDetection, Measurement, Mic, OutputSetup, Preview,
-    RecordingFile, RecordingRun, ServerInfo, SessionFile, SourceState, SplHistory, SplLogPage,
-    Stream, SweepRun, TraceData, TraceMeta,
+    BackendInfo, CalEntry, ClientRole, Delay, DelayFinding, DynamicsRun, Generator, InputSetups,
+    Lease, LineCalEntry, LoopbackDetection, Measurement, Mic, OutputSetup, Preview, RecordingFile,
+    RecordingRun, ServerInfo, SessionFile, SourceState, SplHistory, SplLogPage, Stream, SweepRun,
+    TraceData, TraceMeta,
 };
 use crate::units::{Blob, ClientId, DaemonIncarnation, RequestId, Rev, RigId, StreamEpoch};
 
@@ -71,10 +71,8 @@ pub enum ReplyBody {
     DelayFinding(DelayFinding),
     /// `delay.insert`, `delay.set`, `delay.nudge`, `delay.track`: the delay as committed.
     Delay(Delay),
-    /// `trace.update/average/import`.
+    /// `trace.capture/update/average/import`.
     Trace(TraceMeta),
-    /// `trace.capture`: the trace with how settled its frame was.
-    Captured(CapturedTrace),
     /// `sweep.run`: the run, as started.
     Sweep(SweepRun),
     /// `dynamics.run`: the run, as started.

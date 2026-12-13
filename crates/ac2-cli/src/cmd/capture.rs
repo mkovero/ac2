@@ -333,11 +333,9 @@ impl Watch<'_> {
                 meas: self.m.id,
                 name: name.to_owned(),
                 slot,
-                require_settled: false,
             })
-            .await
-            .map_err(|e| super::capture_worded(std::slice::from_ref(self.m), e))?;
-        let t = expect_body!("trace.capture", r, ReplyBody::Captured(c) => c.trace)?;
+            .await?;
+        let t = expect_body!("trace.capture", r, ReplyBody::Trace(t) => t)?;
         let after = match before {
             Ok(b) if !b.full() => self
                 .wait(&mut l, NEXT_FRAME, |f| f.seq > b.seq, |_| ())

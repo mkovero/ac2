@@ -9,9 +9,9 @@ use thiserror::Error;
 
 use crate::model::{
     Autosave, CalEntry, CalKey, Clocks, Delay, DelayFinding, DynamicsRun, Generator, InputSetups,
-    LineCalEntry, LineCalKey, MeasResult, Measurement, Mic, OutputSetup, PlanSpec, RecordingRun,
-    RemoteState, Rig, ServerSummary, SimFitKept, SimState, SplLog, State, Stream, SweepRun,
-    TimingStatus, TraceMeta, WalkState, WorkingSession,
+    LineCalEntry, LineCalKey, Measurement, Mic, OutputSetup, PlanSpec, RecordingRun, RemoteState,
+    Rig, ServerSummary, SimFitKept, SimState, SplLog, State, Stream, SweepRun, TimingStatus,
+    TraceMeta, WalkState, WorkingSession,
 };
 use crate::units::{DaemonIncarnation, MeasId, Rev, StreamEpoch, TraceId, WalkId};
 
@@ -93,9 +93,6 @@ pub enum Change {
     SimFit(Option<SimFitKept>),
     /// The network listener, in short (never deleted).
     Server(ServerSummary),
-    /// Every measurement's [`ResultStatus`](crate::model::ResultStatus), sorted by
-    /// measurement (never deleted; a deleted measurement leaves it).
-    Results(Vec<MeasResult>),
 }
 
 /// One committed state change.
@@ -308,13 +305,6 @@ pub enum WireEvent {
         /// Payload.
         payload: ServerSummary,
     },
-    /// [`Change::Results`].
-    Results {
-        /// Rev.
-        rev: Rev,
-        /// Payload.
-        payload: Vec<MeasResult>,
-    },
 }
 
 impl From<Event> for WireEvent {
@@ -349,7 +339,6 @@ impl From<Event> for WireEvent {
             Change::SimMap(payload) => Self::SimMap { rev, payload },
             Change::SimFit(payload) => Self::SimFit { rev, payload },
             Change::Server(payload) => Self::Server { rev, payload },
-            Change::Results(payload) => Self::Results { rev, payload },
         }
     }
 }
@@ -385,7 +374,6 @@ impl From<WireEvent> for Event {
             WireEvent::SimMap { rev, payload } => (rev, Change::SimMap(payload)),
             WireEvent::SimFit { rev, payload } => (rev, Change::SimFit(payload)),
             WireEvent::Server { rev, payload } => (rev, Change::Server(payload)),
-            WireEvent::Results { rev, payload } => (rev, Change::Results(payload)),
         };
         Event { rev, change }
     }
@@ -423,7 +411,6 @@ impl Change {
             Self::SimMap(_) => "sim_map",
             Self::SimFit(_) => "sim_fit",
             Self::Server(_) => "server",
-            Self::Results(_) => "results",
         }
     }
 }

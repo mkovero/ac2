@@ -147,8 +147,7 @@ fn math_capture(r: &mut Rig, a: TraceId, op: MathOp, b: TraceId, name: &str) -> 
         run(&mut r.d, 0.5);
         c.ok(Command::GenRefresh { lease_token: r.tok });
     }
-    let t = c.captured(Command::TraceCapture {
-        require_settled: false,
+    let t = c.trace(Command::TraceCapture {
         meas: m.id,
         name: name.into(),
         slot: None,
@@ -189,7 +188,6 @@ fn rig(name: &str) -> Rig {
     // No result yet: nothing to capture.
     let e = c
         .call(Command::TraceCapture {
-            require_settled: false,
             meas: MeasId(1),
             name: "early".into(),
             slot: None,

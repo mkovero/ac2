@@ -17,7 +17,6 @@ pub fn body_name(b: &ReplyBody) -> &'static str {
         ReplyBody::DelayFinding(_) => "delay_finding",
         ReplyBody::Delay(_) => "delay",
         ReplyBody::Trace(_) => "trace",
-        ReplyBody::Captured(_) => "captured",
         ReplyBody::Traces(_) => "traces",
         ReplyBody::TraceData(_) => "trace_data",
         ReplyBody::DynamicsTable(_) => "dynamics_table",

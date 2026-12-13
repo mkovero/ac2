@@ -33,7 +33,6 @@ impl AppState {
                 CaptureItem {
                     meas: m.id,
                     label: m.config.name.clone(),
-                    pair: ac2_scene::capture_refusal::Named::of(m).pair,
                     name: format!("{} S{slot}", m.config.name),
                     replace,
                 }

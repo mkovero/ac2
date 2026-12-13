@@ -258,7 +258,7 @@ proptest! {
         let cmds = vec![
             Command::DelaySet(DelaySetArgs { meas: m, delay: Seconds(delay) }),
             Command::DelayInsert(DelayInsertArgs { meas: m, pick: DelayPick::Ranked { index: idx } }),
-            Command::TraceCapture { meas: m, name: name.clone(), slot: None, require_settled: false },
+            Command::TraceCapture { meas: m, name: name.clone(), slot: None },
             Command::GenRefresh { lease_token: LeaseToken(token) },
             Command::GenAcquire { force: flag },
             Command::Hello { client: name.clone() },

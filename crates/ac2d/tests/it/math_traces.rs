@@ -260,8 +260,7 @@ fn power_average_of_three_positions() {
     }
 
     // Captured: a transfer trace on the average's grid naming the two positions averaged.
-    let trace = c.captured(Command::TraceCapture {
-        require_settled: false,
+    let trace = c.trace(Command::TraceCapture {
         meas: MeasId(4),
         name: "audience".into(),
         slot: None,
@@ -330,7 +329,6 @@ fn power_average_of_three_positions() {
     assert!(t.validity.iter().all(|v| *v == ValidityMask::FEW_OPERANDS));
     let e = c
         .call(Command::TraceCapture {
-            require_settled: false,
             meas: MeasId(4),
             name: "one".into(),
             slot: None,
@@ -386,8 +384,7 @@ fn ratio_edit_capture_and_summation() {
     }
 
     // Captured: the trace keeps +6 dB while the math trace is edited to ×.
-    let captured = c.captured(Command::TraceCapture {
-        require_settled: false,
+    let captured = c.trace(Command::TraceCapture {
         meas: q,
         name: "ratio".into(),
         slot: Some(1),
@@ -431,8 +428,7 @@ fn ratio_edit_capture_and_summation() {
 
     // Summation prediction: Seat 1 as captured plus Seat 2 live, in one epoch, is the sum of
     // the two arrivals, |g₁ + g₂·e^{−j2πfΔ}|.
-    let seat1 = c.captured(Command::TraceCapture {
-        require_settled: false,
+    let seat1 = c.trace(Command::TraceCapture {
         meas: MeasId(1),
         name: "Seat 1 alone".into(),
         slot: Some(2),
@@ -604,8 +600,7 @@ fn spectrum_difference_on_the_spectrum_stream() {
     let median = diffs[diffs.len() / 2];
     assert!((median - 6.0).abs() < 0.5, "median {median} dB");
     // Its capture is a spectrum trace on every bin.
-    let t = c.captured(Command::TraceCapture {
-        require_settled: false,
+    let t = c.trace(Command::TraceCapture {
         meas: id,
         name: "diff".into(),
         slot: None,
@@ -712,8 +707,7 @@ fn density_spectrum_frames_captures_and_level_mismatch() {
         [OperandStatus::Included, OperandStatus::Mismatch],
         "{m:?}"
     );
-    let t = c.captured(Command::TraceCapture {
-        require_settled: false,
+    let t = c.trace(Command::TraceCapture {
         meas: MeasId(5),
         name: "density".into(),
         slot: None,
@@ -879,8 +873,7 @@ fn alignment_of_a_capture_and_a_live_seat() {
     let mut r = rig("math-align", &[b"d/4/tf"]);
     let c = &mut r.c;
     play(&mut r.d, c, r.tok, 3.0);
-    let seat1 = c.captured(Command::TraceCapture {
-        require_settled: false,
+    let seat1 = c.trace(Command::TraceCapture {
         meas: MeasId(1),
         name: "Seat 1 alone".into(),
         slot: Some(1),

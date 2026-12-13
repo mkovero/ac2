@@ -61,8 +61,7 @@ fn xrun_rig() -> FakeBackend {
 
 fn capture(c: &mut Client, meas: u32, name: &str) -> TraceData {
     let id: TraceId = c
-        .captured(Command::TraceCapture {
-            require_settled: false,
+        .trace(Command::TraceCapture {
             meas: MeasId(meas),
             name: name.into(),
             slot: None,

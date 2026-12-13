@@ -86,11 +86,7 @@ pub(crate) async fn walk(cli: &Cli, cmd: &WalkCmd, out: &mut Out<'_>) -> Result<
                     w.name
                 )));
             }
-            let r = c
-                .call(Command::WalkCapture(WalkCaptureArgs { walk: w.id }))
-                .await
-                .map_err(|e| super::capture_worded(&s.measurements, e))?;
-            expect_body!("walk.capture", r, ReplyBody::Walk(w) => w)?
+            walk_call(&c, Command::WalkCapture(WalkCaptureArgs { walk: w.id })).await?
         }
         WalkCmd::Next { walk } | WalkCmd::Prev { walk } => {
             let w = find_walk(&s, walk.as_ref())?;

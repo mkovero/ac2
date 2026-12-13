@@ -35,7 +35,6 @@ pub mod cal_notice;
 mod canvas;
 pub mod caption;
 pub mod capture;
-pub mod capture_refusal;
 pub mod chrome;
 pub mod clock;
 pub mod clock_domain;

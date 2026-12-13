@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 126`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 127`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -234,7 +234,7 @@ from the store.
 | `delay.set` | `meas`, `delay: Seconds` | `delay` | |
 | `delay.nudge` | `meas`, `by: Seconds` | `delay` | |
 | `delay.track` | `meas`, `enabled` | `delay` | |
-| `trace.capture` | `meas`, `name`, `slot` (1…9 \| nil), `require_settled` (bool) | `captured` | |
+| `trace.capture` | `meas`, `name`, `slot` (1…9 \| nil) | `trace` | |
 | `trace.list` | — | `traces` | read |
 | `trace.get` | `trace` | `trace_data` | read |
 | `trace.update` | `trace`, `edit: TraceEdit` (full replacement) | `trace` | |
@@ -1823,29 +1823,7 @@ display edits and are never applied to the stored data.
   frame and the state change arrive in does not matter). A capture of a
   kept result is described as at the stop: `created_at` is the stop's time, and `cal`,
   `mic`, `eq_in` and a math capture's operand names are those of the stop. It needs a result in the current stream epoch (`invalid` otherwise:
-  none yet while running, none kept while stopped, SPL measurement).
-  A result the measurement no longer renews is not stored as if it were current: the job
-  judges its result against its averaging cadence (a few of its slowest stage's hops, or
-  its averaging span where longer), and a kept result is judged as it was at the stop.
-  Refused with `invalid` and detail `no_result` {`meas`, `why`: `NoResult`} when there is
-  no result at all, or `result_old` {`meas`, `age`: `ResultAge` {`age_s`: f32 seconds of
-  the stream's audio since its last renewal, `why`: `NoResult` \| nil}} when the newest
-  one stopped being renewed. `NoResult` (tagged by `type`): `not_running` (stopped, nothing
-  of its current settings kept), `no_stream`, `not_measured_yet` (running, no obstacle the
-  daemon can name), `reference_silent` {`input`}, `reference_weak` {`input`}, `clipping`,
-  `remote_missing` {`input`} (that remote input's audio is not arriving), `remote_unplaced`
-  {`input`} (that remote input's audio is placed by count, not on this rig's clock),
-  `clocks_apart` {`rig`: `RigId` \| nil} (a transfer between rigs whose clocks are not
-  judged to agree; `rig` the other one). `input` is the measurement's own input number as
-  its configuration names it; names and the clock relation are the client's to look up in
-  the state (`State.remote`). The message is a short summary: clients word the reason.
-  With `require_settled` the frame taken is judged once more, the same frame that would be
-  stored: one that is not a settled average (every stage full, no fault refusing its
-  blocks, computed under the current configuration and delay, no arrival awaiting a pick;
-  only a transfer or math transfer frame can be) is refused with `invalid`, detail
-  `not_settled` {`meas`, `filled`: f32 \| nil}, and nothing is stored. The reply is
-  `captured` (`CapturedTrace` {`trace`: `TraceMeta`, `filled`: f32 \| nil (the frame's
-  `filled`; nil for a frame that states none), `settled`: bool}). Metadata: `kind` (`TraceKind`, tagged by `type`: `transfer`,
+  none yet while running, none kept while stopped, SPL measurement). Metadata: `kind` (`TraceKind`, tagged by `type`: `transfer`,
   `target`, `spectrum` {`scale`, `level`: `SpecLevel`}, `rta` {`scale`}), `source.captured` {`meas`, `meas_name`,
   `epoch`, `at_sample`}, `edit.owner` the measurement, `delay` (the delay the DSP used),
   `depth` (transfer),
@@ -2741,9 +2719,7 @@ saved_at} (§3.2 sessions), `mic_curve_file` {line, reason} and
 `view_only` (with `refused`: the client is a viewer and the command is not one a viewer may
 send, §3.5), `not_armed` (with `refused`: the generator a fire, settings change or run needs is
 not armed), `loopback_not_claimed` {output} (with `refused`: a run whose reference is the
-loopback's input does not play on the loopback's `output`), `no_result` {meas, why},
-`result_old` {meas, age} and `not_settled` {meas, filled} (with `invalid`: `trace.capture`
-and `walk.capture`, §3.2 traces).
+loopback's input does not play on the loopback's `output`).
 
 ### 3.5 Roles
 
@@ -3021,16 +2997,7 @@ absorption fit kept for later runs); none saved with the session (§3.2 *Room si
 `server` (`ServerSummary` {`status`: off \| listening \| waiting \| failed, `ctrl` \| nil
 (while listening), `port` \| nil (set to; nil while off), `fingerprint` \| nil}: what every
 client sees of the network, so a change made elsewhere shows at once; details in
-`server.info`), `results` ([`MeasResult` {`meas`, `status`: `ResultStatus`}], sorted by
-measurement, one per transfer, spectrum, RTA and math measurement: whether it has a result
-`trace.capture` would store; `ResultStatus` tagged by `type`: `current`, `nothing` {`why`:
-`NoResult`}, `old` {`renewed_at`: `WallNs` (its newest renewal, placed on the daemon's
-wall clock when it turned old), `why`: `NoResult` \| nil}, §3.2 traces). The daemon looks
-at the jobs' verdicts every 0.5 s and publishes on a change of status or reason only; an
-old result's age is the client's to count from `renewed_at`. A measurement without a job
-of its own is judged as `trace.capture` would judge it (kept result, `not_running`,
-`no_stream`); an analysis that keeps no renewal account (spectrum, RTA, math) is
-`current` once it formed a result.
+`server.info`).
 
 
 #### 4.1.1 Audio stopped and recovery
@@ -3085,9 +3052,9 @@ chunk, or after its reply if never fetched (`not_found` after).
 
 An event is `{rev, kind, payload}`. `kind` is one of `stream`, `measurement`, `delay`,
 `delay_finding`, `trace`,
-`generator`, `calibration`, `line_calibration`, `mic`, `inputs`, `outputs`, `spl_log`, `timing`, `clocks`, `remote`, `sweep`, `dynamics`, `autosave`, `recording`, `working`, `rig`, `plan`, `walk`, `walk_plan`, `sim`, `sim_map`, `sim_fit`, `server`, `results`. `payload` is the entity's
+`generator`, `calibration`, `line_calibration`, `mic`, `inputs`, `outputs`, `spl_log`, `timing`, `clocks`, `remote`, `sweep`, `dynamics`, `autosave`, `recording`, `working`, `rig`, `plan`, `walk`, `walk_plan`, `sim`, `sim_map`, `sim_fit`, `server`. `payload` is the entity's
 full new value (`inputs`: {`inputs`, `pairs`}, both whole lists; `outputs`: the whole list;
-`sim`: the `SimState`, which `State.sim` becomes; `sim_map`: the `SimState` of a coverage map or nil, which `State.sim_map` becomes; `sim_fit`: the `SimFitKept` or nil; `results`: the whole list); for keyed entities (`measurement`, `delay` and `delay_finding` (keyed by `MeasId`), `trace`,
+`sim`: the `SimState`, which `State.sim` becomes; `sim_map`: the `SimState` of a coverage map or nil, which `State.sim_map` becomes; `sim_fit`: the `SimFitKept` or nil); for keyed entities (`measurement`, `delay` and `delay_finding` (keyed by `MeasId`), `trace`,
 `calibration`, `line_calibration` (keyed by `LineCalKey`), `mic` (keyed by name), `spl_log`, `plan` and `walk_plan` (keyed by name), `walk` (keyed by
 `WalkId`)) it is `{type: "set", value: <entity>}` or `{type: "deleted", value: <key>}`.
 Applying an event is assignment. Events travel on the data socket as

@@ -226,21 +226,3 @@ pub(crate) fn find_trace<'s>(s: &'s State, r: &MeasRef) -> Result<&'s TraceMeta,
 pub(crate) fn rate(s: &State) -> Option<u32> {
     s.stream.open.as_ref().map(|o| o.sample_rate_hz)
 }
-
-/// A capture refused for its measurement's result (no result, an old one, not settled),
-/// its message worded as every client words it; any other error as it came.
-pub(crate) fn capture_worded(measurements: &[Measurement], e: ClientError) -> CliError {
-    match e {
-        ClientError::Daemon(mut p) => {
-            if let Some(text) = p
-                .detail
-                .as_ref()
-                .and_then(|d| ac2_scene::capture_refusal::capture_refusal_of(measurements, d))
-            {
-                p.msg = text;
-            }
-            CliError::Client(ClientError::Daemon(p))
-        }
-        e => CliError::Client(e),
-    }
-}

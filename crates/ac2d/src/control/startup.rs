@@ -172,7 +172,6 @@ impl Control {
             spare_links: Vec::new(),
             jobs: BTreeMap::new(),
             kept: kept::Kept::default(),
-            results_due: Instant::now(),
             probes: Arc::new(Probes::default()),
             timing_job: None,
             preview: None,

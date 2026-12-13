@@ -372,12 +372,9 @@ impl Control {
             }
 
             Command::TraceList => Ok(ReplyBody::Traces(self.store.state().traces.clone())),
-            Command::TraceCapture {
-                meas,
-                name,
-                slot,
-                require_settled,
-            } => self.trace_capture(meas, name, slot, None, require_settled),
+            Command::TraceCapture { meas, name, slot } => {
+                self.trace_capture(meas, name, slot, None)
+            }
             Command::TraceGet { trace } => self.trace_get(trace),
             Command::DynamicsTable { trace } => self.dynamics_table(trace),
             Command::DynamicsEnvelope(a) => self.dynamics_envelope(a.trace, a.input, a.step),

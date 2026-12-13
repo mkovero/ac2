@@ -125,7 +125,7 @@ fn every_event_roundtrips() {
             DataMessage::Event(e)
         );
     }
-    assert_eq!(kinds.len(), 29);
+    assert_eq!(kinds.len(), 28);
 }
 
 /// The input-meter kinds only travel on their own topics, with one channel per column.
@@ -547,7 +547,8 @@ fn version_mismatch_is_a_typed_refusal() {
     // `v` is the first element of the header array: array 16 marker, positive fixint.
     assert_eq!(parts[1][..3], [0xdc, 0x00, 0x10]);
     assert_eq!(u16::from(parts[1][3]), PROTO_VERSION);
-    parts[1][3] = (PROTO_VERSION + 1) as u8;
+    // One below: one above may no longer fit a positive fixint.
+    parts[1][3] = (PROTO_VERSION - 1) as u8;
     assert!(matches!(
         decode_parts(&parts),
         Err(DecodeError::VersionMismatch { .. })

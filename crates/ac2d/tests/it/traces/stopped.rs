@@ -15,18 +15,14 @@ fn has(got: &[Frame], k: fn(&FrameData) -> bool) -> bool {
 
 fn capture(c: &mut Client, name: &str) -> Result<ac2_proto::ReplyBody, ac2_proto::ProtoError> {
     c.call(Command::TraceCapture {
-        require_settled: false,
         meas: MeasId(1),
         name: name.into(),
         slot: None,
     })
 }
 
-/// Measurement 1 stopped with no result of its current settings kept.
-const NOTHING_KEPT: Option<ErrorDetail> = Some(ErrorDetail::NoResult {
-    meas: MeasId(1),
-    why: NoResult::NotRunning,
-});
+const NOTHING_KEPT: &str =
+    "main: no result to capture (it has not measured with its current settings)";
 
 /// Measurement `meas`'s frames a late subscriber gets from the daemon's slots, for a check
 /// that there are none.
@@ -54,7 +50,7 @@ fn run_and_stop(r: &mut Rig) {
 
 /// Its kept result gone: a capture is refused and no frame of it is left to draw.
 fn nothing_kept(r: &mut Rig) {
-    assert_eq!(capture(&mut r.c, "gone").unwrap_err().detail, NOTHING_KEPT);
+    assert_eq!(capture(&mut r.c, "gone").unwrap_err().msg, NOTHING_KEPT);
     assert!(meas_frames(r, MeasId(1)).is_empty());
 }
 
@@ -93,8 +89,7 @@ fn a_stopped_transfer_keeps_its_curve_and_ir() {
         unreachable!()
     };
 
-    let t = r.c.captured(Command::TraceCapture {
-        require_settled: false,
+    let t = r.c.trace(Command::TraceCapture {
         meas: MeasId(1),
         name: "after stop".into(),
         slot: Some(1),
@@ -137,7 +132,10 @@ fn a_restart_or_reset_drops_the_kept_result() {
     r.c.ok(Command::MeasReset { meas: MeasId(1) });
     let e = capture(&mut r.c, "reset").unwrap_err();
     assert_eq!(e.code, ErrorCode::Invalid);
-    assert_eq!(e.detail, NOTHING_KEPT);
+    assert_eq!(
+        e.msg,
+        "main: no result to capture (it has not measured with its current settings)"
+    );
 
     r.c.ok(Command::MeasStart { meas: MeasId(1) });
     settle(&mut r.d, &mut r.c, &r.sub, r.tok, 0);
@@ -160,8 +158,7 @@ fn a_restart_or_reset_drops_the_kept_result() {
         });
     }
     r.c.update_ok(MeasId(1), cfg);
-    let t = r.c.captured(Command::TraceCapture {
-        require_settled: false,
+    let t = r.c.trace(Command::TraceCapture {
         meas: MeasId(1),
         name: "smoothed".into(),
         slot: None,
@@ -178,18 +175,14 @@ fn a_restart_or_reset_drops_the_kept_result() {
     let idle = r.c.state().measurements.last().unwrap().id;
     let e =
         r.c.call(Command::TraceCapture {
-            require_settled: false,
             meas: idle,
             name: "idle".into(),
             slot: None,
         })
         .unwrap_err();
     assert_eq!(
-        e.detail,
-        Some(ErrorDetail::NoResult {
-            meas: idle,
-            why: NoResult::NotRunning
-        })
+        e.msg,
+        "idle: no result to capture (it has not measured with its current settings)"
     );
     r.h.shutdown();
 }
@@ -206,8 +199,7 @@ fn each_measurement_has_its_own_slots() {
     r.c.ok(Command::MeasStart { meas: second });
     settle(&mut r.d, &mut r.c, &r.sub, r.tok, 0);
     let into_1 = |c: &mut Client, meas: MeasId, name: &str| {
-        c.captured(Command::TraceCapture {
-            require_settled: false,
+        c.trace(Command::TraceCapture {
             meas,
             name: name.into(),
             slot: Some(1),
@@ -324,8 +316,7 @@ fn roughness(v: &[f32]) -> f64 {
 fn a_smoothing_change_while_stopped_relabels_the_kept_result() {
     let mut r = rig("stopped-smoothing");
     r.c.ok(Command::MeasStop { meas: MeasId(1) });
-    let plain = r.c.captured(Command::TraceCapture {
-        require_settled: false,
+    let plain = r.c.trace(Command::TraceCapture {
         meas: MeasId(1),
         name: "plain".into(),
         slot: None,
@@ -383,8 +374,7 @@ fn a_smoothing_change_while_stopped_relabels_the_kept_result() {
         "drawn smoothed: roughness {drawn}, raw {raw}"
     );
 
-    let t = r.c.captured(Command::TraceCapture {
-        require_settled: false,
+    let t = r.c.trace(Command::TraceCapture {
         meas: MeasId(1),
         name: "smoothed".into(),
         slot: None,
@@ -434,7 +424,6 @@ fn a_spectrum_smoothing_change_while_stopped_drops_the_kept_result() {
     r.c.ok(Command::MeasStop { meas: spec.id });
     let into = |c: &mut Client| {
         c.call(Command::TraceCapture {
-            require_settled: false,
             meas: spec.id,
             name: "spec".into(),
             slot: None,
@@ -466,15 +455,13 @@ fn a_capture_after_the_stop_is_dated_at_the_stop() {
     r.c.ok(Command::MeasStop { meas: MeasId(1) });
     let stopped = now();
     std::thread::sleep(Duration::from_millis(50));
-    let a = r.c.captured(Command::TraceCapture {
-        require_settled: false,
+    let a = r.c.trace(Command::TraceCapture {
         meas: MeasId(1),
         name: "a".into(),
         slot: None,
     });
     std::thread::sleep(Duration::from_millis(50));
-    let b = r.c.captured(Command::TraceCapture {
-        require_settled: false,
+    let b = r.c.trace(Command::TraceCapture {
         meas: MeasId(1),
         name: "b".into(),
         slot: None,
@@ -497,8 +484,7 @@ fn a_slot_is_the_source_curves() {
     r.c.ok(Command::MeasStart { meas: second });
     settle(&mut r.d, &mut r.c, &r.sub, r.tok, 0);
     let into_1 = |c: &mut Client, meas: MeasId, name: &str| {
-        c.captured(Command::TraceCapture {
-            require_settled: false,
+        c.trace(Command::TraceCapture {
             meas,
             name: name.into(),
             slot: Some(1),
@@ -659,8 +645,7 @@ fn a_stopped_spectrum_captures_its_mic_of_the_stop() {
     settle(&mut r.d, &mut r.c, &r.sub, r.tok, 0);
     r.c.ok(Command::MeasStop { meas: spec.id });
     let capture = |c: &mut Client, name: &str| {
-        c.captured(Command::TraceCapture {
-            require_settled: false,
+        c.trace(Command::TraceCapture {
             meas: spec.id,
             name: name.into(),
             slot: None,
@@ -737,8 +722,7 @@ fn a_stopped_math_captures_its_operands_of_the_stop() {
     settle(&mut r.d, &mut r.c, &r.sub, r.tok, 0);
     r.c.ok(Command::MeasStop { meas: q.id });
     let capture = |c: &mut Client, name: &str| {
-        c.captured(Command::TraceCapture {
-            require_settled: false,
+        c.trace(Command::TraceCapture {
             meas: q.id,
             name: name.into(),
             slot: None,
@@ -821,7 +805,6 @@ fn a_stopped_spectrum_keeps_its_frames_and_result_at_one_rev() {
     let got = meas_curve(&r, spec.id);
     assert!(got.iter().all(|f| f.stamp.config_rev == rev), "{got:?}");
     r.c.ok(Command::TraceCapture {
-        require_settled: false,
         meas: spec.id,
         name: "kept".into(),
         slot: None,
@@ -846,7 +829,6 @@ fn a_topic_not_sent_since_a_change_does_not_cost_the_result() {
     let got = meas_frames(&r, spec.id);
     assert!(got.iter().all(|f| f.stamp.config_rev == rev), "{got:?}");
     r.c.ok(Command::TraceCapture {
-        require_settled: false,
         meas: spec.id,
         name: "kept".into(),
         slot: None,

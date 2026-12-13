@@ -38,7 +38,7 @@ pub enum ErrorCode {
 }
 
 /// Typed data for some errors.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ErrorDetail {
     /// `conflict` from a command guarded by the rig's `rev`: the current one.
@@ -130,30 +130,6 @@ pub enum ErrorDetail {
         /// What is wrong with it.
         reason: String,
     },
-    /// `invalid` from `trace.capture` (and `walk.capture`, for the mic it stopped at): the
-    /// measurement has no result at all, nothing is stored.
-    NoResult {
-        /// The measurement.
-        meas: MeasId,
-        /// Why.
-        why: crate::model::NoResult,
-    },
-    /// `invalid` from `trace.capture` / `walk.capture`: the measurement's newest result is
-    /// no longer renewed, so it is not stored as if it were current.
-    ResultOld {
-        /// The measurement.
-        meas: MeasId,
-        /// How old, and why.
-        age: crate::model::ResultAge,
-    },
-    /// `invalid` from a `trace.capture` with `require_settled`: the frame it would store
-    /// is not a settled average (see `CapturedTrace.settled`), nothing is stored.
-    NotSettled {
-        /// The measurement.
-        meas: MeasId,
-        /// How full that frame's averages were; `None` for a frame that states no fill.
-        filled: Option<f32>,
-    },
 }
 
 /// Why a mic-curve file was refused (`docs/design/q7-calibration.md` §4).
@@ -215,7 +191,7 @@ pub enum ImportProblem {
 }
 
 /// Error reply.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Error)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Error)]
 #[serde(deny_unknown_fields)]
 #[error("{code:?}: {msg}")]
 pub struct ProtoError {

@@ -111,8 +111,7 @@ fn spectrum_smoothing_live_and_captured() {
     };
     assert_eq!(live.meta.smoothing, Some(SmoothingFraction::Sixth));
 
-    let t = c2.captured(Command::TraceCapture {
-        require_settled: false,
+    let t = c2.trace(Command::TraceCapture {
         meas: MeasId(2),
         name: "fft".into(),
         slot: None,
@@ -253,8 +252,7 @@ fn multires_spectrum_live_and_captured() {
     assert!((bands.bands[5].window.0 - 1024.0 / 48_000.0).abs() < 1e-9);
     assert_eq!(bands.unresolved.resolution, Resolution::TwentyFourth);
 
-    let t = c2.captured(Command::TraceCapture {
-        require_settled: false,
+    let t = c2.trace(Command::TraceCapture {
         meas: MeasId(2),
         name: "multi".into(),
         slot: None,
@@ -335,8 +333,7 @@ fn spectrum_live_columns_are_the_captured_bins_maxima() {
     let FrameData::Spec(live) = f.data else {
         unreachable!()
     };
-    let t = c2.captured(Command::TraceCapture {
-        require_settled: false,
+    let t = c2.trace(Command::TraceCapture {
         meas: MeasId(2),
         name: "fft".into(),
         slot: None,

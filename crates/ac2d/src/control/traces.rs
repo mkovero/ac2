@@ -12,9 +12,8 @@ use ac2_proto::frame::{Frame, MathState, OperandStatus};
 use ac2_proto::model::{
     AverageMethod, CalState, DelayReference, DynamicsData, ExportFormat, ImportFormat, ImportRole,
     IrImport, MathConfig, MathExpr, MeasKind, Measurement, MicCurveId, MicCurveRef, MicState,
-    NamedOperand, NoResult, Operand, Smoothing, SmoothingMode, SweepData, TargetCurve, TraceEdit,
-    TraceIr, TraceKind, TraceMeta, TraceMicCurve, TraceOwner, TracePosition, TraceSource,
-    TransferIr,
+    NamedOperand, Operand, Smoothing, SmoothingMode, SweepData, TargetCurve, TraceEdit, TraceIr,
+    TraceKind, TraceMeta, TraceMicCurve, TraceOwner, TracePosition, TraceSource, TransferIr,
 };
 use ac2_proto::units::{Hz, MeasId, Seconds, TraceId, TransferId, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, FrameData, GridDef, ImportProblem, ProtoError, ReplyBody};
@@ -24,7 +23,8 @@ use ac2_traces::mic::{self, MicCurveError};
 use ac2_traces::ops::{self, Derived, OpError};
 use ac2_traces::text::{self, ImportError};
 
-use super::{Control, capture_result};
+use super::Control;
+use crate::jobs::fresh;
 use crate::route::Peer;
 use crate::util::{internal, invalid, missing, perr, perr_detail, refused, wall_ns};
 
@@ -290,7 +290,6 @@ impl Control {
         name: String,
         slot: Option<u8>,
         position: Option<TracePosition>,
-        require_settled: bool,
     ) -> Result<ReplyBody, ProtoError> {
         meta::check_edit(&name, slot).map_err(invalid)?;
         let m = self.meas(meas)?.clone();
@@ -300,37 +299,32 @@ impl Control {
                 m.config.name
             )));
         }
-        // One read of the result: what is judged below is what is stored.
         let (captured, at_stop) = match self.jobs.get(&meas) {
             Some(j) => (
-                j.capture().map_err(|stall| self.no_result_for(&m, stall))?,
+                j.capture()
+                    .ok_or_else(|| invalid(fresh::no_result(&m.config.name)))?,
                 None,
             ),
-            None if m.running && self.stream.is_none() => {
-                return Err(capture_result::no_result(&m, NoResult::NoStream));
-            }
             None => {
-                let k = self
-                    .kept
-                    .get(meas)
-                    .cloned()
-                    .ok_or_else(|| capture_result::no_result(&m, NoResult::NotRunning))?;
+                let k = self.kept.get(meas).cloned().ok_or_else(|| {
+                    invalid(format!(
+                        "{}: no result to capture (it has not measured with its current \
+                         settings)",
+                        m.config.name
+                    ))
+                })?;
                 (k.captured, Some(k.at))
             }
         };
         // A kept result is judged as it was when its job stopped.
-        if let Some(e) = captured
+        if let Some(why) = captured
             .fresh
-            .and_then(|f| capture_result::refusal(&m, self.judged(&m, f.verdict())))
+            .as_ref()
+            .and_then(|f| fresh::refusal(&m.config.name, f))
         {
-            return Err(e);
+            return Err(invalid(why));
         }
         let super::Captured { frame, ir, .. } = captured;
-        let ready = settled(&m, self.delay_of(m.id), &frame);
-        let filled = capture_result::filled(&frame.data);
-        if require_settled && !ready {
-            return Err(capture_result::not_settled(&m, filled));
-        }
         if frame.stamp.stream_epoch != self.epoch() {
             return Err(invalid("the newest result is from an earlier stream epoch"));
         }
@@ -343,16 +337,14 @@ impl Control {
             .and_then(|g| self.grids.get(&g).cloned())
             .ok_or_else(|| internal("the frame's grid is not registered"))?;
         if let MeasKind::Math { config } = &m.config.kind {
-            return self
-                .capture_math(
-                    &m,
-                    config,
-                    &frame,
-                    (kind, grid, columns),
-                    (name, slot),
-                    at_stop.as_ref(),
-                )
-                .map(|b| capture_result::reply(b, filled, ready));
+            return self.capture_math(
+                &m,
+                config,
+                &frame,
+                (kind, grid, columns),
+                (name, slot),
+                at_stop.as_ref(),
+            );
         }
         let (delay, nudged, smoothing, depth, input): (
             Seconds,
@@ -385,6 +377,7 @@ impl Control {
                 ));
             }
         };
+        let ready = settled(&m, self.delay_of(m.id), &frame);
         let (cal, mic) = match &at_stop {
             Some(a) => (a.cal.clone(), a.mic.clone()),
             None => self.cal_and_mic(input),
@@ -437,8 +430,7 @@ impl Control {
             .filter(|_| kind == TraceKind::Transfer)
             .and_then(transfer_ir);
         tracing::info!("trace {id} captured from measurement {meas}");
-        let body = self.add_trace(t, grid, columns, None, ir, None);
-        Ok(capture_result::reply(body, filled, ready))
+        Ok(self.add_trace(t, grid, columns, None, ir, None))
     }
 
     /// The name of math operand `o` as the state names it now.

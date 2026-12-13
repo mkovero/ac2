@@ -11,8 +11,7 @@ fn capture_average_math_export_import() {
     let epoch = c.state().stream.epoch;
 
     // Unaligned capture into slot 1.
-    let raw = c.captured(Command::TraceCapture {
-        require_settled: false,
+    let raw = c.trace(Command::TraceCapture {
         meas: MeasId(1),
         name: "raw".into(),
         slot: Some(1),
@@ -54,8 +53,7 @@ fn capture_average_math_export_import() {
         .rev
         .0;
     settle(&mut r.d, c, &r.sub, r.tok, rev);
-    let aligned = c.captured(Command::TraceCapture {
-        require_settled: false,
+    let aligned = c.trace(Command::TraceCapture {
         meas: MeasId(1),
         name: "aligned".into(),
         slot: Some(2),
@@ -96,8 +94,7 @@ fn capture_average_math_export_import() {
     }
 
     // A capture into slot 1 takes the slot from "raw".
-    let again = c.captured(Command::TraceCapture {
-        require_settled: false,
+    let again = c.trace(Command::TraceCapture {
         meas: MeasId(1),
         name: "again".into(),
         slot: Some(1),
@@ -270,8 +267,7 @@ fn transfer_capture_keeps_its_ir() {
     let c = &mut r.c;
     let fs = f64::from(FS);
     let path_s = f64::from(ACOUSTIC_DELAY) / fs;
-    let raw = c.captured(Command::TraceCapture {
-        require_settled: false,
+    let raw = c.trace(Command::TraceCapture {
         meas: MeasId(1),
         name: "raw".into(),
         slot: Some(1),
@@ -312,8 +308,7 @@ fn transfer_capture_keeps_its_ir() {
         .rev
         .0;
     settle(&mut r.d, c, &r.sub, r.tok, rev);
-    let aligned = c.captured(Command::TraceCapture {
-        require_settled: false,
+    let aligned = c.trace(Command::TraceCapture {
         meas: MeasId(1),
         name: "aligned".into(),
         slot: Some(2),
@@ -363,18 +358,11 @@ fn transfer_capture_keeps_its_ir() {
     }
     let none = c
         .call(Command::TraceCapture {
-            require_settled: false,
             meas: MeasId(2),
             name: "no reference".into(),
             slot: None,
         })
         .unwrap_err();
-    assert_eq!(
-        none.detail,
-        Some(ErrorDetail::NoResult {
-            meas: MeasId(2),
-            why: NoResult::ReferenceSilent { input: 0 }
-        })
-    );
+    assert_eq!(none.msg, "no-ref: no result to capture yet");
     r.h.shutdown();
 }

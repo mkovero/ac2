@@ -273,7 +273,5 @@ pub fn events() -> Vec<Event> {
                 ..generator()
             }),
         ),
-        ev(117, Change::Results(meas_results())),
-        ev(118, Change::Results(Vec::new())),
     ]
 }
