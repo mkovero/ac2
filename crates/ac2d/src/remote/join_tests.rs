@@ -295,11 +295,17 @@ fn missing_audio_is_a_remote_gap_and_late_audio_is_counted() {
     assert_eq!(gaps, (10..15).map(|i| i * 64).collect::<Vec<_>>());
     // Audio that never came is no late audio: a larger link offset would not bring it.
     assert!(out.iter().all(|b| b.marks.get(1).is_none_or(|m| !m.late)));
-    // A frame for audio already released is late, and the next block says so.
+    // A frame for audio already released is late, and the next block says so (released
+    // once the link offset, widened by that lateness, has passed).
     let at = r.next;
     r.send(at, RATE);
     r.send(0, RATE);
-    let after = r.push(t0 + Duration::from_secs(2));
+    let mut after = r.push(t0 + Duration::from_secs(2));
+    while after.is_empty() {
+        let at = r.next;
+        r.send(at, RATE);
+        after = r.push(t0 + Duration::from_secs(2));
+    }
     assert!(
         after.iter().any(|b| b.marks.get(1).is_some_and(|m| m.late)),
         "{after:?}"
@@ -462,8 +468,9 @@ fn a_gap_marks_only_the_input_it_is_in() {
     assert_eq!(b.marks.gaps(2).to_vec(), vec![0..BLOCK]);
 }
 
-/// Audio that keeps arriving after it was needed for a second runs the ring dry: the map
-/// slips once, marked on that input's column with its count, and the audio lands again.
+/// Audio that keeps arriving after it was needed for a second, later than the longest link
+/// offset could hold, runs the ring dry: the map slips once, marked on that input's column
+/// with its count, and the audio lands again.
 #[test]
 fn audio_late_for_a_second_slips_the_map_once() {
     let mut r = Rig::new(false);
@@ -475,9 +482,10 @@ fn audio_late_for_a_second_slips_the_map_once() {
         r.send(at, RATE);
         out.extend(r.push(t0));
     }
-    // The source falls 1000 samples behind: every frame now comes after its release.
+    // The source falls 30 000 samples behind: every frame now comes after its release, by
+    // more than the longest offset (24 000).
     for j in 0..60u64 {
-        let at = r.next - 1000;
+        let at = r.next - 30_000;
         r.send(at, RATE);
         out.extend(r.push(t0 + Duration::from_millis(25 * j)));
     }
@@ -487,7 +495,8 @@ fn audio_late_for_a_second_slips_the_map_once() {
         .filter(|&s| s != 0)
         .collect();
     assert_eq!(slips.len(), 1, "{slips:?}");
-    assert!(slips[0] > 1000 - LINK as i64, "{slips:?}");
+    assert!(slips[0] > 30_000 - LINK as i64, "{slips:?}");
+    assert_eq!(r.joiner.link, LINK);
     // After the slip the audio is on time: the newest blocks are whole.
     assert!(out.iter().rev().take(5).all(|b| b.marks.get(1).is_none()));
     r.push(t0 + Duration::from_secs(3));
@@ -665,3 +674,6 @@ fn a_stall_of_this_rigs_own_hand_off_moves_no_map() {
     assert_eq!(inputs[0].slips, 0);
     assert_eq!(inputs[0].late_frames, 0);
 }
+
+#[path = "join_widen_tests.rs"]
+mod widen;

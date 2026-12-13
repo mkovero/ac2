@@ -221,12 +221,19 @@ pub(crate) struct Joiner {
     period: u32,
     set_offset: Option<f64>,
     link: u64,
+    /// What late frames widened the link offset to, frames (0: never); it never shrinks.
+    widened: u64,
+    /// The link offset in force when the newest joined block was released, frames: what a
+    /// late frame's lateness is read against.
+    released_link: u64,
     system_synced: Arc<AtomicBool>,
     held: VecDeque<Block>,
     /// One past the newest local sample captured.
     latest: u64,
     /// Next local index to release.
     released: Option<u64>,
+    /// The first local index of the stream: remote samples before it were never wanted.
+    began: u64,
     /// The newest local block with a capture stamp: (start, stamp).
     reference: Option<(u64, u64)>,
     to_control: Sender<ControlMsg>,
@@ -304,10 +311,13 @@ impl Joiner {
             period: s.period,
             set_offset: s.link_offset,
             link: 0,
+            widened: 0,
+            released_link: 0,
             system_synced: s.system_synced,
             held: VecDeque::new(),
             latest: 0,
             released: None,
+            began: 0,
             reference: None,
             to_control: s.to_control,
             epoch: s.epoch,
@@ -318,10 +328,12 @@ impl Joiner {
         };
         j.placing = vec![None; j.rigs.len()];
         j.link = j.link_frames();
+        j.released_link = j.link;
         j
     }
 
-    /// The link offset in frames: the set one, floored at the default from both periods.
+    /// The link offset in frames: the set one, floored at the default from both periods and
+    /// at what late frames widened it to.
     fn link_frames(&self) -> u64 {
         let period_s = |frames: u32| f64::from(frames) / self.rate;
         let theirs = self
@@ -336,7 +348,7 @@ impl Joiner {
             theirs,
             super::tracking_margin(self.rate),
         );
-        (s * self.rate).round() as u64
+        ((s * self.rate).round() as u64).max(self.widened)
     }
 
     /// Takes a hand-off's local blocks and whatever the links brought; returns the joined
@@ -367,7 +379,10 @@ impl Joiner {
                 self.reference = Some((b.start_sample, b.host_ns));
             }
             self.latest = b.end_sample();
-            self.released.get_or_insert(b.start_sample);
+            if self.released.is_none() {
+                self.released = Some(b.start_sample);
+                self.began = b.start_sample;
+            }
             self.held.push_back(Block {
                 start_sample: b.start_sample,
                 frames: b.frames,
@@ -535,10 +550,12 @@ impl Joiner {
         self.redecide(r, h.frames, placed.ok().filter(|_| synced), now);
         let local = placed.ok();
         let tracking = self.rigs[r].track.started();
-        let (link, latest) = (self.link, self.latest);
+        let (link, latest, began) = (self.link, self.latest, self.began);
         let period = u64::from(self.period);
         let has_source = self.rigs[r].source.is_some();
         let mut restarted = false;
+        // The latest of the rig's frames that came after their samples were released, frames.
+        let mut late_by = 0;
         for i in self
             .inputs
             .iter_mut()
@@ -685,11 +702,17 @@ impl Joiner {
                 .is_some_and(|t| now.duration_since(t) < 2 * DRY_AFTER);
             if let Some(n) = late_frame.filter(|_| !(lost && i.counted)) {
                 late(i, now, -(n as f64) / self.rate, true);
+                late_by = late_by.max(n);
             }
             let start = h.start_sample as i64 + k;
             let stop = end as i64 + k;
             let shadow = on_track || lost;
             let margin = (start - released as i64) as f64 / self.rate;
+            // Samples before the stream's first block were never wanted: not late.
+            let wanted = start.max(began as i64);
+            if !shadow && wanted < stop.min(released as i64) {
+                late_by = late_by.max((released as i64 - wanted) as u64);
+            }
             if stop <= released as i64 {
                 // Not ahead: a run of frames ahead ends here.
                 i.ahead_run = None;
@@ -741,6 +764,7 @@ impl Joiner {
             }
             write(i, start, &a.samples, released);
         }
+        self.widen(r, late_by);
         if restarted {
             let rig = &mut self.rigs[r];
             rig.agree = place::Agreeing::new();
@@ -818,6 +842,7 @@ impl Joiner {
             }
         }
         self.released = Some(end);
+        self.released_link = self.link;
         let mut j = Block {
             channels: u16::try_from(width).unwrap_or(u16::MAX),
             marks,
@@ -933,6 +958,8 @@ mod fanout;
 
 #[path = "join_place.rs"]
 mod place;
+#[path = "join_widen.rs"]
+mod widen;
 
 #[cfg(test)]
 #[path = "join_tests.rs"]

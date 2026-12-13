@@ -329,7 +329,7 @@ delay readout keeps saying it includes it, and measuring it is a later stage.
 Built: `ac2-resampler` (converter, servo). Not built: ac2d integration.
 Designed in `tracked-clocks.md`: the resampler runs on the taking rig, in its joined feed, not at the source (operator, 2026-11-25).
 
-## 4. Buffering: a fixed link offset
+## 4. Buffering: a link offset
 
 As AES67 and Dante do it: a block plays in at its **capture time** plus a fixed **link
 offset** (Dante's receiver latency).
@@ -376,6 +376,18 @@ offset** (Dante's receiver latency).
   sample is late by construction) up to 500 ms (WAN). A value set below the default is raised
   to it, and the line says both (*1 ms set · 17.8 ms in force, the least that works*).
   Changing it re-anchors and restarts averages, so it is a session setting, not a live knob.
+- **Widening.** The default is built from a quiet host's figures; a loaded one hands frames
+  on later. Within a stream the offset in force grows by itself: a remote frame that comes
+  late (lost ones are gaps and widen nothing) widens it to the offset its samples were
+  released by plus its lateness plus one of A's periods (releases go by A's hand-offs, so
+  the offset acts rounded up to one and the lateness read is up to a period short of the
+  frame's age), at most 0.5 s; a lateness even 0.5 s would not have held is the source's
+  index falling behind, left to the slip (below). No k moves: remote audio stays on the
+  local samples it was captured with, only the release waits longer, so nothing is marked.
+  It never shrinks within the stream (the frames a shorter wait made late are lost audio),
+  is logged (*link offset widened to 9.3 ms: frames from ketunkolo (2) arrived up to 0.3 ms
+  late*) and is the offset in force the rig reports. A single 20 ms outlier thus costs
+  20 ms and a period more wait for the rest of the stream.
 - **Late frames** are gaps (on a tracked input, a block the servo read short while the
   count path held it whole comes from the count path instead, its frame late all the same:
   `tracked-clocks.md` §3.2), and a gap costs a transfer function its averages: today any

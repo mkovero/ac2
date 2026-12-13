@@ -279,9 +279,8 @@ fn a_long_source_restart_is_not_late() {
     }
 }
 
-/// The link's delay rising for good past the link offset in a counted stretch, no gap on the
-/// source: the ring runs
-/// dry, the frames that came after their blocks are late, then the map slips onto their
+/// The link's delay rising for good past what the longest link offset could hold in a
+/// counted stretch, no gap on the source: the ring runs dry, the frames that came after their blocks are late, then the map slips onto their
 /// arrival. From the slip on the frames come in time for the new map: none is late.
 #[test]
 fn a_dry_ring_slip_in_a_counted_stretch_ends_the_lateness() {
@@ -298,7 +297,7 @@ fn a_dry_ring_slip_in_a_counted_stretch_ends_the_lateness() {
     p.run(5.0);
     assert!(p.joiner.inputs[0].counted, "a counted stretch");
     p.take();
-    p.transit += 0.3 * f64::from(RATE);
+    p.transit += 0.6 * f64::from(RATE);
     let k = |p: &Pair| p.joiner.inputs.iter().map(|i| i.k).collect::<Vec<_>>();
     let late = |p: &Pair| p.joiner.inputs.iter().map(|i| i.late).sum::<u64>();
     let was = k(&p);
@@ -827,8 +826,9 @@ fn slow_a_step_past_the_margin_loses_no_audio_to_short_pulls() {
     }
 }
 
-/// A step the servo cannot place, with the link stalling half a second every ten: the
-/// count path's ring runs dry at each stall, so its placement is no evidence and the inputs
+/// A step the servo cannot place, with the link stalling for longer than the longest link
+/// offset holds (three quarters of a second) every ten: the count path's ring runs dry at
+/// each stall, so its placement is no evidence and the inputs
 /// never re-anchor while the stalls go on; once they stop, the inputs re-anchor.
 #[test]
 fn slow_a_link_that_stalls_holds_off_a_reanchor() {
@@ -836,7 +836,7 @@ fn slow_a_link_that_stalls_holds_off_a_reanchor() {
         let mut n = 0u32;
         move |p: &mut Pair| {
             if n < until && n.is_multiple_of(10) {
-                for _ in 0..RATE / 2 / OURS {
+                for _ in 0..RATE * 3 / 4 / OURS {
                     p.push_with(BlockFlags::NONE, false);
                 }
             }

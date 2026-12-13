@@ -2909,7 +2909,7 @@ clocks_disagree{by}}: how remote samples are placed against this rig's), `late_f
 clock servo moves the map but no audio and is not counted), `last_slip` (samples, signed),
 `arrival_margin` (s),
 `setup`, `cal_status`, `calibration`, `curve` (the source rig's, as it states them)}]),
-`link_offset` (s \| nil, the offset in use), `transfers` ([`CrossRigTransfer` {`meas`,
+`link_offset` (s \| nil, the offset in use; it grows within the stream when remote frames come late), `transfers` ([`CrossRigTransfer` {`meas`,
 `rig` (the remote rig), `side` {reference | measurement} (which channel is remote),
 `state` {running | stopped{why: measuring | not_locked | cant_tell, held}} (only `agree`
 averages; `held`: the result from before the failed window stands, else nothing is shown),

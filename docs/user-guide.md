@@ -377,7 +377,7 @@ give their figure only: the clock servo following it is what a measurement rests
 inputs (link offset): default (10 ms)*, sets the link offset: **Enter** on it, type a time
 (`30ms`, or `30`: a bare number is ms) or `default`, **Enter** reopens the stream with it,
 as `ac2 stream link-offset` does. A time below the least that works is raised to it, and
-the line says both (*1 ms set · 17 ms in force, the least that works*). On the rig that gives its inputs, the rigs admitted to
+the line says both (*1 ms set · 17 ms in force, the least that works*). While the stream runs, remote audio that arrives late widens the offset in force by itself (never past 500 ms, and it does not shrink until the stream reopens); the daemon logs each widening. On the rig that gives its inputs, the rigs admitted to
 it are listed there and removed with **Delete** twice.
 
 `ac2 status` also names every paired rig under *RIGS*, with or without remote inputs or

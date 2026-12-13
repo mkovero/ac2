@@ -17,17 +17,29 @@ struct Lasting {
     margins: Vec<(usize, f64)>,
     first: usize,
     last: usize,
+    /// What the offset holds beyond the default, s.
+    wider_s: f64,
 }
 
 fn a_lasting_delay_in_the_window(ppm: f64, edge: f64, secs: u32, least: usize) -> Lasting {
     let mut p = Pair::new(ppm);
+    // The offset at its longest: a lasting delay it could still hold would widen it, and
+    // the stretch arises only where it cannot. The delay below grows by what the offset
+    // holds more, in whole hand-offs of this rig (a block goes at the first one past it), so
+    // the frame edge keeps its place against the blocks.
+    let held = |link: u64| link.div_ceil(u64::from(OURS)) * u64::from(OURS);
+    let max = (crate::remote::MAX_LINK_OFFSET_S * f64::from(RATE)).round() as u64;
+    let wider = (held(max) - held(p.joiner.link)) as f64;
+    p.joiner.set_offset = Some(crate::remote::MAX_LINK_OFFSET_S);
+    p.joiner.link = p.joiner.link_frames();
+    p.joiner.released_link = p.joiner.link;
     p.origin.1 = edge;
     p.track();
     p.engage(100.0);
     p.run(2.0);
     p.take();
     // 25 ms past the steady arrival margin at this offset of the edge.
-    p.transit += 0.0758 * f64::from(RATE);
+    p.transit += 0.0758 * f64::from(RATE) + wider;
     let mut blocks = Vec::new();
     let mut margins = Vec::new();
     for _ in 0..secs {
@@ -88,6 +100,7 @@ fn a_lasting_delay_in_the_window(ppm: f64, edge: f64, secs: u32, least: usize) -
         margins,
         first,
         last,
+        wider_s: wider / f64::from(RATE),
     }
 }
 
@@ -121,7 +134,9 @@ fn a_lasting_delay_in_the_window_counts_late_throughout() {
 fn slow_a_lasting_delay_in_the_window_counts_late_until_the_reanchor_at_7_ppm() {
     let l = a_lasting_delay_in_the_window(7.0, 40.0, 130, 900);
     let blocks_s = f64::from(OURS) / f64::from(RATE);
-    let lasted = (l.last - l.first + 1) as f64 * blocks_s;
+    // The stretch is told by the blocks released, which wait out the offset; the re-anchor's
+    // wait runs on the frames, which come the offset's widening sooner against it.
+    let lasted = (l.last - l.first + 1) as f64 * blocks_s + l.wider_s;
     assert!(
         (lasted - crate::remote::track::REANCHOR_S).abs() < 0.5,
         "{lasted} s by count"
