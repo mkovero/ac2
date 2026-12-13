@@ -3542,6 +3542,9 @@ offset, polarity, nudge, smoothing and an after-capture mic curve are listed in 
 but not applied, so an export re-imports exactly. `ac2 trace import out.csv` restores its
 name, kind and **delay** (`# delay_ms:`); other display settings start fresh. A **sweep**
 export also holds the analysis facts and its impulse response and imports as a sweep again.
+A transfer or sweep export with an impulse response holds two tables of different column
+counts: the frequency rows, then a line beginning `# impulse response:`, then the header
+`t_s,linear,etc_db` and the impulse response's rows. A reader splits the file at that line.
 A sweep file without a `# sweep_info:` line imports as its transfer function with the delay;
 the distortion is dropped and the import says so (`note:`).
 

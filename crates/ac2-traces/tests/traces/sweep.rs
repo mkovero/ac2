@@ -274,6 +274,27 @@ fn transfer_ir_csv_and_session_round_trip() {
     );
     assert!(!csv.contains("# sweep_ir"));
     assert!(csv.contains("\nt_s,linear,etc_db\n-0.042666666666666665,0,-200\n"));
+    // The two tables differ in column count; a reader splits them at the one line that
+    // begins `# impulse response:`, with the impulse response's header right after it.
+    let lines: Vec<&str> = csv.lines().collect();
+    let marks: Vec<usize> = (0..lines.len())
+        .filter(|&i| lines[i].starts_with("# impulse response:"))
+        .collect();
+    assert_eq!(marks.len(), 1, "one section header");
+    let mark = marks[0];
+    assert_eq!(lines[mark + 1], "t_s,linear,etc_db");
+    let head = lines
+        .iter()
+        .position(|l| l.starts_with("freq_hz,"))
+        .unwrap();
+    let cols = |l: &str| l.split(',').count();
+    assert!(head < mark && mark > head + 1);
+    assert!(
+        lines[head..mark]
+            .iter()
+            .all(|l| cols(l) == cols(lines[head]))
+    );
+    assert!(lines[mark + 1..].iter().all(|l| cols(l) == 3));
     let plain = export_csv(&delayed(7, 2, 0.0125, 0.0100, 0.95));
     // The IR table is the whole difference: its rows bound what a trace adds.
     let added = csv.len() - plain.len();

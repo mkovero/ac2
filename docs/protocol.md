@@ -3696,7 +3696,9 @@ header
 (`kind: sweep`) adds `h2_db,h2_floor_db,…,h5_db,h5_floor_db,thd_db,thd_floor_db` after
 `phase_deg` (dB re the fundamental at the row's fundamental frequency), then the reference's
 own `ref_h2_db,ref_h2_floor_db,…,ref_h5_db,ref_h5_floor_db`, and after the
-frequency rows its impulse response: the header `t_s,linear,etc_db` and `points` rows
+frequency rows its impulse response: a line beginning `# impulse response:` (the section
+header: the frequency rows end before it, and it is the only line of the file that begins
+so), then the header `t_s,linear,etc_db` and `points` rows
 (`t_s` = `t0 + i·dt`, for reading; a transfer trace's impulse response is the same table,
 `t_s` re its `delay_ms`), then the room parameters as comment lines for reading
 (`# band_hz,edt_s,t20_s,t30_s,c50_db,c80_db,d50,decay_range_db,curvature_pct,onset_s,

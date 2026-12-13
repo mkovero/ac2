@@ -45,6 +45,8 @@
 //! way: `# transfer_ir: {"sample_rate_hz":…,"t0":…,"dt":…,"points":n}` and the same
 //! `t_s,linear,etc_db` table after the frequency rows, `t_s` re the trace's `delay_ms` (the
 //! inserted delay at capture). It re-imports with the trace.
+//! A line beginning `# impulse response:` stands between the two tables in every export that
+//! has both: they differ in column count, and that line is what a reader splits on.
 //!
 //! Only this version is read: a file of another version is refused with
 //! [`ImportProblem::BadHeader`], naming its version and this one. A sweep without its
