@@ -48,20 +48,31 @@ explicit, visible setting per output, never implied by a generator's routes.
    enabled, the loopback's among them: the operator named them in the dialog. Every reopen inside
    ac2d (driver reset, recovery, link offset, a session's remote inputs) reopens
    `rt.open.config` and so keeps the set. A changed set is stored as the rig's resume stream
-   like any stream change, so a restart or power cut reopens with it.
+   like any stream change, so a restart or power cut reopens with it. What was linked or
+   unlinked by hand on the device (item 9) is kept in `rig.json` beside it, so the resume
+   after a restart applies it as a reopen would.
 8. **Upgrade.** `rig.json` 19 → 20: every stored stream (`monitor_stream`, `resume_stream`)
    comes over with every output enabled, the loopback's among them, since before every output
-   could sound. The original is kept as `rig.json.v19`. Sessions do not hold the stream: the
+   could sound; the output devices' link records (`output_links`, item 9) start empty. The
+   original is kept as `rig.json.v19`. Sessions do not hold the stream: the
    session format is unchanged.
 9. **Links changed outside ac2.** A link of ac2's that someone removes is not made again: the
    output shows *enabled, not linked* until it is disabled and enabled. A reopen's new ports
-   start unlinked, so the daemon keeps a **record per output device** (backend and output
-   device; the last eight devices used): the outputs *held* (enabled, ac2's link removed by
-   hand) and the links made outside ac2 from each output. Every open with a graph applies
+   start unlinked, so the daemon keeps a **record per output device** (the backend and the
+   output device as the backend opened it, whether the client named it by id or as the
+   default; the last eight devices used): the outputs *held* (enabled, ac2's link removed by
+   hand) and the links made outside ac2 from each output. The records are kept in
+   `rig.json` (`output_links`: per device `backend`, `device`, `held`, `foreign`), written
+   when one changes and read at start, so a daemon restart with the host graph still up
+   (every deploy) leaves a held output unlinked and makes the foreign links again. Every open with a graph applies
    the record of its device (a client's `stream.open`, a resume, a session's reopen, a
    recovery, a reopen after a replay): the foreign links are made again on the new ports
    first (as the spare inputs' sources are), so they stay someone else's; the held outputs
-   are left unlinked; then ac2 links the other enabled outputs. A stream on another device
+   are left unlinked; then ac2 links the other enabled outputs. A foreign link that cannot
+   be made at the open (the other client not back yet: its port does not exist) is tried
+   again at each keepalive, and the record keeps it through readings without it until a
+   reading shows that output linked to something outside ac2, a reading taken after it was
+   made shows the output as it is, or the operator disables the output. A stream on another device
    uses that device's record; going back finds the first one as it was. A stream without a
    graph (a replay, a capture-only one) neither reads nor changes any record.
 
@@ -69,20 +80,26 @@ explicit, visible setting per output, never implied by a generator's routes.
    evidence and by the operator:
    - **Held grows** when a link reading shows an enabled output whose link of ac2's stood at
      the stream's previous reading and is gone, its playback port still there (an output
-     ac2 never linked, or whose playback port vanished, is not held).
+     ac2 never linked, or whose playback port vanished, is not held: the playback port is
+     looked up at each reading, so one gone mid-stream reads as no port).
    - **Held shrinks** only when the operator disables the output (enabled again, it is
      linked), or opens a stream on the device with that output disabled.
    - **Foreign links** of the outputs a reading covers are replaced by what it shows.
    - **Confirmation.** A reading changes the record only once audio has flowed after it: the
-     newest block taken at least 200 ms after the reading (a block's wall stamp is when the
-     fan-out took it, up to a hand-off and a device period after its capture). A host
-     dying with the audio shows our ports linked to nothing, or gone, after its last audio;
-     such a reading changes nothing. Readings are checked at each keepalive and when the
-     stream closes or stops.
-   - **Polling limit.** Links are read at the keepalive's pace, and the stream's ports are
-     not read again at a close. A change made less than one keepalive (plus the 200 ms) before
-     the audio stops or the daemon closes the stream is not seen: the next stream makes the
-     link again (or does not re-make a foreign link), as the record had it.
+     newest block taken at least 200 ms after the reading (a block's stamp is when the
+     fan-out took it, up to a hand-off and a device period after its capture). Both stamps
+     are on the daemon's monotonic clock, never the wall clock, which may step (its
+     reference coming and going) and so make a reading look older than the last audio. A
+     host dying with the audio shows our ports linked to nothing, or gone, after its last
+     audio; such a reading changes nothing. Readings are checked at each keepalive and when
+     the stream closes or stops.
+   - **Polling limit.** Links are read at the keepalive's pace. At a close ac2 decides (a
+     client's close or open, a reopen of its own) they are read once more and the close
+     waits up to 450 ms for audio to pass that reading, so a change made just before it is
+     seen. When the audio stops (the host or driver ended it), the stream's ports are not
+     read again: a change made less than one keepalive (plus the 200 ms) before it is not
+     seen, and the next stream makes the link again (or does not re-make a foreign link),
+     as the record had it.
 
    An output enabled on the new stream that was not enabled on the old is linked as usual.
 10. **Wire** (PROTO 126). Command `stream.output_enable { output, enabled }` (reply: the
