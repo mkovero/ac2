@@ -566,6 +566,7 @@ fn yes_exactly_where_the_gate_runs_on_one_input() {
                             state,
                             relock: None,
                             slip: None,
+                            gaps: None,
                             delay_drift: None,
                             late,
                         })

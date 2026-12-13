@@ -517,7 +517,9 @@ fn measurements(i: &Input<'_>) -> Section {
         let mut row = Row::new([label.as_str(), state, &side]).trouble(stopped);
         let lines = ac2_scene::cross_rig::status_lines(x, r, "`ac2 delay find`");
         for l in lines.iter().skip(1) {
-            let trouble = l.starts_with("link offset too small") || l.contains("slipped");
+            let trouble = l.starts_with("link offset too small")
+                || l.contains("slipped")
+                || l.contains("averages restarted");
             row = row.more(Line::trouble(l.clone(), trouble));
         }
         if let Some(d) = st.delays.iter().find(|d| d.meas == m.id) {

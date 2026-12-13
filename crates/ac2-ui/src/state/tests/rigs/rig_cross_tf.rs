@@ -38,6 +38,7 @@ fn cross_tf(t: &mut T, relation: PeerRelation, state: CrossTfState) {
             state,
             relock: None,
             slip: None,
+            gaps: None,
             delay_drift: None,
             late: false,
         }];

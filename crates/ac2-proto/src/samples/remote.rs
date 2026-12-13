@@ -2,9 +2,9 @@
 
 use crate::model::{
     Anchor, ArrivalReason, CalBasis, CalStatus, CantTellReason, Clocks, CrossRigTransfer,
-    CrossRule, CrossTfState, DelaySlip, MinuteCount, NotCorrectedWhy, NotLockedReason, PeerClock,
-    PeerRelation, Relock, RelockOutcome, RemoteAudio, RemoteInput, RemoteInputStatus, RemoteLink,
-    RemoteRig, RemoteSide, RemoteState, RigPeer, SourceCurve, SourceInput, SourceState,
+    CrossRule, CrossTfState, DelaySlip, GapsSeen, MinuteCount, NotCorrectedWhy, NotLockedReason,
+    PeerClock, PeerRelation, Relock, RelockOutcome, RemoteAudio, RemoteInput, RemoteInputStatus,
+    RemoteLink, RemoteRig, RemoteSide, RemoteState, RigPeer, SourceCurve, SourceInput, SourceState,
     SourceStream, StampMap, StampSpread, StandingRig, StandingStream, StopWhy, StreamIncarnation,
     StrictReason, Tracking, TrackingMode, WindowBound,
 };
@@ -553,16 +553,21 @@ fn standing_rigs() -> Vec<StandingRig> {
 
 /// Cross-rig transfer functions in every state, relock and cue.
 fn cross_rig_transfers() -> Vec<CrossRigTransfer> {
-    let t = |meas: u32, side, state, relock, slip, drift: Option<f64>, late| CrossRigTransfer {
-        meas: MeasId(meas),
-        rig: ketunkolo(),
-        side,
-        state,
-        relock,
-        slip,
-        delay_drift: drift.map(Seconds),
-        late,
-    };
+    let t =
+        |meas: u32, side, state, relock, slip, drift: Option<f64>, late: bool| CrossRigTransfer {
+            meas: MeasId(meas),
+            rig: ketunkolo(),
+            side,
+            state,
+            relock,
+            slip,
+            gaps: late.then_some(GapsSeen {
+                spans: 5,
+                missing: Seconds(0.048),
+            }),
+            delay_drift: drift.map(Seconds),
+            late,
+        };
     let relock = |from, outcome| Relock {
         after: Seconds(190.0),
         from,

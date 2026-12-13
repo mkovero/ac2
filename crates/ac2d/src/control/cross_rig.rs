@@ -1,6 +1,6 @@
 //! Transfer functions between rigs on the control thread (`docs/design/remote-inputs.md`
 //! §3.3–§3.4): each one's clock gate follows the relation with its remote rig, and what its
-//! job reports (a stop, a relock, a slip, the drift and late cues) becomes its entry in the
+//! job reports (a stop, a relock, a slip, the drift, late and gap cues) becomes its entry in the
 //! `remote` entity.
 
 use std::collections::BTreeMap;
@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use ac2_proto::ProtoError;
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
-    Anchor, Clocks, CrossRigTransfer, CrossTfState, DelayOutcome, DelaySlip, MeasKind, Measurement,
-    NotLockedReason, PeerRelation, Relock, RelockOutcome, RemoteInput, RemoteInputStatus,
-    RemoteSide, SampleClock, StopWhy, remote_slot,
+    Anchor, Clocks, CrossRigTransfer, CrossTfState, DelayOutcome, DelaySlip, GapsSeen, MeasKind,
+    Measurement, NotLockedReason, PeerRelation, Relock, RelockOutcome, RemoteInput,
+    RemoteInputStatus, RemoteSide, SampleClock, StopWhy, remote_slot,
 };
 use ac2_proto::units::{MeasId, RigId, Seconds, StreamEpoch, WallNs};
 
@@ -46,6 +46,8 @@ pub(super) struct CrossTf {
     slip: Option<(DelaySlip, Instant)>,
     drift: Option<f64>,
     late: bool,
+    /// Its remote input's gaps over the last minute of its job's audio.
+    gaps: Option<GapsSeen>,
 }
 
 /// What the gate is judged from beside the relation.
@@ -212,6 +214,7 @@ impl CrossTf {
             slip: None,
             drift: None,
             late: false,
+            gaps: None,
         }
     }
 
@@ -295,6 +298,12 @@ impl CrossTf {
             }
             CrossEvent::Drift(d) => self.drift = *d,
             CrossEvent::Late(on) => self.late = *on,
+            CrossEvent::Gaps(g) => {
+                self.gaps = g.map(|(spans, frames)| GapsSeen {
+                    spans,
+                    missing: Seconds(frames as f64 / fs),
+                });
+            }
         }
     }
 
@@ -349,6 +358,7 @@ impl CrossTf {
             state: self.state,
             relock: self.relock,
             slip: self.slip.map(|(s, _)| s),
+            gaps: self.gaps,
             delay_drift: self.drift.map(Seconds),
             late: self.late,
         }

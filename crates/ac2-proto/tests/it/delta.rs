@@ -335,7 +335,9 @@ proptest! {
         payload in prop::collection::vec(any::<u8>(), 0..64),
     ) {
         let base = coded(&samples::tf_frame());
-        let mut body = vec![0x90 | len, PROTO_VERSION as u8, 0x01];
+        let mut body = vec![0x90 | len];
+        body.extend(rmp_serde::to_vec(&PROTO_VERSION).expect("version"));
+        body.push(0x01);
         body.extend_from_slice(&fields);
         body.extend_from_slice(&payload);
         let parts = vec![b"d/1/tf".to_vec(), body];

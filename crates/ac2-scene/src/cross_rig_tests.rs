@@ -1,8 +1,8 @@
 use super::*;
 use crate::rig_tree::ClockVerdict;
 use ac2_proto::model::{
-    CantTellReason, DelaySlip, NotCorrectedWhy, PeerClock, Relock, RemoteAudio, RemoteInput,
-    RemoteLink, RemoteRig, StopWhy,
+    CantTellReason, DelaySlip, GapsSeen, NotCorrectedWhy, PeerClock, Relock, RemoteAudio,
+    RemoteInput, RemoteLink, RemoteRig, StopWhy,
 };
 use ac2_proto::units::{MeasId, RigId, Seconds};
 
@@ -37,6 +37,7 @@ fn tf(side: RemoteSide, state: CrossTfState) -> CrossRigTransfer {
         state,
         relock: None,
         slip: None,
+        gaps: None,
         delay_drift: None,
         late: false,
     }
@@ -305,6 +306,37 @@ fn slip_drift_and_late_are_cues_not_refusals() {
     assert_eq!(list_cue(&x).as_deref(), Some("delay drifting 0.09 ms/min"));
     x.delay_drift = None;
     assert_eq!(list_cue(&x).as_deref(), Some("link offset too small"));
+}
+
+#[test]
+fn gaps_in_the_remote_audio_show_on_the_measurement() {
+    let r = remote(PeerRelation::Agree);
+    let mut x = tf(RemoteSide::Measurement, CrossTfState::Running);
+    x.gaps = Some(GapsSeen {
+        spans: 5,
+        missing: Seconds(0.048),
+    });
+    let line =
+        "ketunkolo's audio had 5 gaps in the last minute (48.0 ms missing) · averages restarted";
+    assert_eq!(
+        status_lines(&x, &r, "X"),
+        vec!["clocks agree · ketunkolo", line]
+    );
+    assert!(
+        pane_banners("TF 3", &x, &r, "pupu", "X")
+            .iter()
+            .any(|b| b.text == line)
+    );
+    assert_eq!(list_cue(&x).as_deref(), Some("audio had 5 gaps"));
+    x.gaps = Some(GapsSeen {
+        spans: 1,
+        missing: Seconds(0.0004),
+    });
+    assert_eq!(
+        status_lines(&x, &r, "X")[1],
+        "ketunkolo's audio had 1 gap in the last minute (400 µs missing) · averages restarted"
+    );
+    assert_eq!(list_cue(&x).as_deref(), Some("audio had 1 gap"));
 }
 
 #[test]

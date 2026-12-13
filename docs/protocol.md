@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 127`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 128`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -2917,6 +2917,9 @@ averages; `held`: the result from before the failed window stands, else nothing 
 tracked{delay, was} | ambiguous | find_again}}; said a minute once settled; `ambiguous`
 and `find_again` stay until a pick, a typed delay or a find), `slip` (`DelaySlip` \| nil
 {`by` (s)}: the remote audio slipped and the delay moved by exactly that; said a minute),
+`gaps` (`GapsSeen` \| nil {`spans`, `missing` (s, summed)}: spans of the remote audio that
+never arrived over the last minute of the job's audio, each one restarting the averages; a
+span across blocks counts once; a change is sent at most once a second),
 `delay_drift` (s per minute \| nil: the delay drifts above 0.05 ms/min over 2 min),
 `late` (remote audio keeps arriving after the link offset: raise it)}], one per transfer
 function with exactly one channel on a remote rig), `standing` ([`StandingRig` {`rig`,

@@ -107,8 +107,23 @@ fn drift_text(x: &CrossRigTransfer) -> Option<String> {
     })
 }
 
+/// The gaps cue: *had 5 gaps in the last minute (48.0 ms missing)*. Each gap restarted the
+/// averages, so a result read after them rests on less audio than its settings say.
+fn gaps_text(x: &CrossRigTransfer) -> Option<String> {
+    x.gaps.map(|g| {
+        let n = match g.spans {
+            1 => "1 gap".to_owned(),
+            n => format!("{n} gaps"),
+        };
+        format!(
+            "had {n} in the last minute ({} missing)",
+            format::small_time(g.missing.0)
+        )
+    })
+}
+
 /// The pane's status lines: the clock line first (*clocks agree · ketunkolo*,
-/// or why it stopped), then a relock for a minute, a slip, the drift and late cues.
+/// or why it stopped), then a relock for a minute, a slip, gaps, the drift and late cues.
 /// `find`: as for [`relock_text`].
 pub fn status_lines(x: &CrossRigTransfer, r: &RemoteState, find: &str) -> Vec<String> {
     let rig = name_of(r, x.rig);
@@ -122,6 +137,9 @@ pub fn status_lines(x: &CrossRigTransfer, r: &RemoteState, find: &str) -> Vec<St
             "{rig}'s audio slipped {} · delay moved with it",
             format::slip(s.by.0.abs())
         ));
+    }
+    if let Some(g) = gaps_text(x) {
+        out.push(format!("{rig}'s audio {g} · averages restarted"));
     }
     if let Some(d) = drift_text(x) {
         out.push(format!("{d}: path or clocks"));
@@ -213,7 +231,7 @@ pub fn banner(label: &str, x: &CrossRigTransfer, r: &RemoteState, ours: &str) ->
 }
 
 /// Its short cue in the measurement list, so it shows with its pane closed: *clocks* while
-/// the clocks stop it, else the slip, drift or late cue.
+/// the clocks stop it, else the slip, gaps, drift or late cue.
 pub fn list_cue(x: &CrossRigTransfer) -> Option<String> {
     match x.state {
         CrossTfState::Stopped {
@@ -234,6 +252,12 @@ pub fn list_cue(x: &CrossRigTransfer) -> Option<String> {
     }
     if let Some(s) = x.slip {
         return Some(format!("audio slipped {}", format::slip(s.by.0.abs())));
+    }
+    if let Some(g) = x.gaps {
+        return Some(match g.spans {
+            1 => "audio had 1 gap".to_owned(),
+            n => format!("audio had {n} gaps"),
+        });
     }
     if let Some(d) = drift_text(x) {
         return Some(d);
@@ -386,6 +410,13 @@ pub fn pane_banners(
                 "{rig}'s audio slipped {} · delay moved with it",
                 format::slip(s.by.0.abs())
             ),
+            detail: None,
+            warn: false,
+        });
+    }
+    if let Some(g) = gaps_text(x) {
+        out.push(PaneBanner {
+            text: format!("{rig}'s audio {g} · averages restarted"),
             detail: None,
             warn: false,
         });

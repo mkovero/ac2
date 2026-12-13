@@ -238,7 +238,9 @@ audio placed by capture time: an input placed on arrival (a system time not yet 
 no clock map yet) moves to capture time by itself once it can, and the clocks are measured
 again from there. A slip in the remote audio
 moves the delay by exactly the slip (said a minute); a gap restarts the averages but keeps
-the delay. *delay drifting 0.09 ms/min* means the delay moved more than 0.05 ms a minute
+the delay. *ketunkolo's audio had 5 gaps in the last minute (48.0 ms missing) ·
+averages restarted* says how many there were, so a result read after them is known to rest
+on less audio. *delay drifting 0.09 ms/min* means the delay moved more than 0.05 ms a minute
 over two minutes: a path or the clocks are moving. *link offset too small* means the
 remote audio keeps arriving after the link offset (lost packets do not count): raise it on Settings › Connection
 (*Wait for remote inputs*, below) or with `ac2 stream link-offset 30ms` (`default` for
@@ -304,13 +306,13 @@ is never only a colour):
   naked view, leaves out every banner), the banner's detail why and what to do
   (*Main L stopped: clocks +5.6 ppm apart · lock both to one reference · result from before,
   phase faint*, or *· no result from before*), and the held curve's phase is faint; the
-  relock, slip, drift and *link offset too small* lines show there as well. The legend's
+  relock, slip, gaps, drift and *link offset too small* lines show there as well. The legend's
   delay and the IR's time zero say *includes the clock offset between pupu and ketunkolo
   (not measured)* instead of a distance. The link offset is not in that delay: remote audio
   is placed by its capture time, so the delay is the path between the two captures, and
   `ac2 status` says so beside it (*not the link offset*).
 - **Measurement list:** the row's cue (*clocks*, *measuring clocks…*, *delay may have
-  moved*, *delay drifting 0.30 ms/min*, *link offset too small*), so it shows with the pane
+  moved*, *audio had 5 gaps*, *delay drifting 0.30 ms/min*, *link offset too small*), so it shows with the pane
   closed. The top bar does not say it.
 - An ambiguous relock is answered as any ambiguous delay: **X** finds and opens the
   candidates to pick from.

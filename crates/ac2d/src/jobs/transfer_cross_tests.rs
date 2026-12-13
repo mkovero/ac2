@@ -397,7 +397,18 @@ fn late_twice_in_a_settle_span_raises_the_cue() {
     r.block(|m| m.gap(REMOTE, 0));
     r.run(1.0);
     r.block(|m| m.gap(REMOTE, 0));
-    assert!(r.events().is_empty());
+    // The gaps are counted all the same, a second apart each told.
+    let ev = r.events();
+    assert!(
+        matches!(
+            ev[..],
+            [
+                CrossEvent::Gaps(Some((1, 1))),
+                CrossEvent::Gaps(Some((2, 2)))
+            ]
+        ),
+        "{ev:?}"
+    );
     let late = |m: &mut crate::remote::ColumnMarks| {
         m.gap(REMOTE, 0);
         m.late(REMOTE);
@@ -405,7 +416,11 @@ fn late_twice_in_a_settle_span_raises_the_cue() {
     r.block(late);
     r.run(1.0);
     r.block(late);
-    let ev = r.events();
+    let ev: Vec<_> = r
+        .events()
+        .into_iter()
+        .filter(|e| !matches!(e, CrossEvent::Gaps(_)))
+        .collect();
     assert!(matches!(ev[..], [CrossEvent::Late(true)]), "{ev:?}");
 }
 

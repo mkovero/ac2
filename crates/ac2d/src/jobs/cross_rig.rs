@@ -1,7 +1,7 @@
 //! What a transfer function between two rigs keeps beside its averages
 //! (`docs/design/remote-inputs.md` §3.2–§3.4, §4): the clock gate, the results it may hold
-//! while the clocks are apart, the drift of its tracked delay and how often its remote
-//! input arrives late.
+//! while the clocks are apart, the drift of its tracked delay, how often its remote
+//! input arrives late and the gaps in it.
 //!
 //! Every average taken while the clocks drift is wrong, and a relation trips only after its
 //! window has seen the drift: the 40 s window catches a fallback to a crystal after 20–40 s,
@@ -44,6 +44,10 @@ const DRIFT_OFF: f64 = 0.04e-3;
 const DRIFT_R2: f64 = 0.9;
 /// The late cue clears after this long without a late frame, s (at least a settle span).
 const LATE_CLEAR_S: f64 = 60.0;
+/// The remote input's gaps are counted over this much of the job's audio, s.
+const GAPS_SPAN_S: f64 = 60.0;
+/// A changed count is told at most this often, s: a long outage grows every block.
+const GAPS_TELL_S: f64 = 1.0;
 
 /// Whether a cross-rig transfer function may average, as the control thread judges the
 /// clocks between the rigs.
@@ -73,6 +77,8 @@ pub(crate) enum CrossEvent {
     Drift(Option<f64>),
     /// The remote input is late often enough that the measurement never settles.
     Late(bool),
+    /// The remote input's gaps over the last minute: spans and samples; `None`: none.
+    Gaps(Option<(u32, u64)>),
 }
 
 /// A result kept while the clocks agreed.
@@ -105,6 +111,7 @@ pub(crate) struct CrossRig {
     was: f64,
     pub(crate) drift: DriftFit,
     pub(crate) late: LateWatch,
+    pub(crate) gaps: GapWatch,
 }
 
 impl CrossRig {
@@ -123,6 +130,7 @@ impl CrossRig {
             was: 0.0,
             drift: DriftFit::default(),
             late: LateWatch::new(settle_s, fs),
+            gaps: GapWatch::new(fs),
         }
     }
 
@@ -333,6 +341,68 @@ impl LateWatch {
     }
 }
 
+/// The gaps of a transfer function's two columns over the last minute of its audio. A span
+/// that runs on across blocks is one gap: the feed marks each block's share of it apart.
+#[derive(Debug)]
+pub(crate) struct GapWatch {
+    span: u64,
+    tell_every: u64,
+    /// The spans in the window: column, end sample, samples.
+    spans: VecDeque<(usize, u64, u64)>,
+    frames: u64,
+    told: (u32, u64),
+    told_at: Option<u64>,
+}
+
+impl GapWatch {
+    pub(crate) fn new(fs: f64) -> Self {
+        Self {
+            span: (GAPS_SPAN_S * fs) as u64,
+            tell_every: (GAPS_TELL_S * fs) as u64,
+            spans: VecDeque::with_capacity(64),
+            frames: 0,
+            told: (0, 0),
+            told_at: None,
+        }
+    }
+
+    /// Samples `start..start + frames` of column `col` never arrived.
+    pub(crate) fn add(&mut self, col: usize, start: u64, frames: u64) {
+        self.frames += frames;
+        if let Some(g) = self.spans.iter_mut().rev().find(|g| g.0 == col)
+            && g.1 == start
+        {
+            g.1 += frames;
+            g.2 += frames;
+            return;
+        }
+        self.spans.push_back((col, start + frames, frames));
+    }
+
+    /// Audio reached `end`; the count when it changed and is due to be told.
+    pub(crate) fn tick(&mut self, end: u64) -> Option<Option<(u32, u64)>> {
+        while let Some(&(_, e, n)) = self.spans.front()
+            && e.saturating_add(self.span) <= end
+        {
+            self.frames -= n;
+            self.spans.pop_front();
+        }
+        let now = (
+            u32::try_from(self.spans.len()).unwrap_or(u32::MAX),
+            self.frames,
+        );
+        let due = self
+            .told_at
+            .is_none_or(|t| end.saturating_sub(t) >= self.tell_every);
+        if now == self.told || !due {
+            return None;
+        }
+        self.told = now;
+        self.told_at = Some(end);
+        Some((now.0 > 0).then_some(now))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -389,5 +459,27 @@ mod tests {
         assert_eq!(w.seen(25_000), Some(true));
         assert_eq!(w.tick(80_000), None);
         assert_eq!(w.tick(86_000), Some(false));
+    }
+
+    #[test]
+    fn gaps_are_counted_over_a_minute_and_expire() {
+        let fs = 1000.0;
+        let mut w = GapWatch::new(fs);
+        assert_eq!(w.tick(1_000), None, "nothing to tell");
+        // A gap that runs across two blocks is one; the other column's is its own.
+        w.add(1, 1_500, 100);
+        w.add(1, 1_600, 50);
+        w.add(0, 1_550, 10);
+        assert_eq!(w.tick(2_000), Some(Some((2, 160))));
+        // A further gap within the second is told at the next second.
+        w.add(1, 2_100, 20);
+        assert_eq!(w.tick(2_500), None);
+        assert_eq!(w.tick(3_000), Some(Some((3, 180))));
+        // A minute after their ends the first two leave the window, then the last.
+        assert_eq!(w.tick(61_000), None, "unchanged");
+        assert_eq!(w.tick(61_650), Some(Some((1, 20))));
+        assert_eq!(w.tick(62_120), None, "within a second of the last");
+        assert_eq!(w.tick(62_650), Some(None));
+        assert_eq!(w.tick(70_000), None);
     }
 }

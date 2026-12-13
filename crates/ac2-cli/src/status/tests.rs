@@ -296,6 +296,7 @@ fn pupu() -> State {
             },
             relock: None,
             slip: None,
+            gaps: None,
             delay_drift: None,
             late: false,
         }],

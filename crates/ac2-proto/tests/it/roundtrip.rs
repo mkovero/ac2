@@ -340,16 +340,9 @@ fn malformed_frames_are_refused() {
     assert_eq!(dec(&p), Err(DecodeError::KindMismatch));
     // A header running past the bound: `v`, the form, then a string longer than the rest.
     let mut p = good.clone();
-    p[1] = vec![
-        0xdc,
-        0x00,
-        0x10,
-        PROTO_VERSION as u8,
-        0x00,
-        0xda,
-        0x30,
-        0x00,
-    ];
+    p[1] = vec![0xdc, 0x00, 0x10];
+    p[1].extend(rmp_serde::to_vec(&PROTO_VERSION).expect("version"));
+    p[1].extend([0x00, 0xda, 0x30, 0x00]);
     p[1].resize(MAX_HEADER_BYTES + 100, b'a');
     assert!(matches!(dec(&p), Err(DecodeError::HeaderTooLarge(_))));
     // Changed codes under the old CRC.
@@ -544,11 +537,13 @@ fn version_mismatch_is_a_typed_refusal() {
 
     // A frame header at another version.
     let mut parts = bytes_of(&samples::frames().pop().expect("sample message"));
-    // `v` is the first element of the header array: array 16 marker, positive fixint.
+    // `v` is the first element of the header array, after the array 16 marker, in msgpack's
+    // shortest unsigned form.
+    let ours = rmp_serde::to_vec(&PROTO_VERSION).expect("version");
     assert_eq!(parts[1][..3], [0xdc, 0x00, 0x10]);
-    assert_eq!(u16::from(parts[1][3]), PROTO_VERSION);
-    // One below: one above may no longer fit a positive fixint.
-    parts[1][3] = (PROTO_VERSION - 1) as u8;
+    assert_eq!(parts[1][3..3 + ours.len()], ours[..]);
+    let theirs = rmp_serde::to_vec(&(PROTO_VERSION - 1)).expect("version");
+    parts[1].splice(3..3 + ours.len(), theirs);
     assert!(matches!(
         decode_parts(&parts),
         Err(DecodeError::VersionMismatch { .. })

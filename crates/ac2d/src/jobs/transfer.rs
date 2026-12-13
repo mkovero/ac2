@@ -316,13 +316,14 @@ impl Transfer {
         self.tell(CrossEvent::Slipped { by });
     }
 
-    /// What a block means for a cross-rig job beyond its averages: late remote audio, the
-    /// kept results and the delay's drift.
+    /// What a block means for a cross-rig job beyond its averages: late remote audio, its
+    /// gaps, the kept results and the delay's drift.
     fn cross_block(&mut self, b: &Block, late: bool) {
         let end = b.end_sample();
         let arrival_s = self.arrival() / self.fs;
         let tracking = self.finder.tracking();
         let filled = self.mtw.fill() > 0.0;
+        let cols = [self.ref_idx, self.meas_idx];
         let Some(x) = &mut self.cross else {
             return;
         };
@@ -332,6 +333,18 @@ impl Transfer {
         }
         if let Some(on) = x.late.tick(end) {
             events.push(CrossEvent::Late(on));
+        }
+        for (i, &c) in cols.iter().enumerate() {
+            for r in b.marks.gaps(c) {
+                x.gaps.add(
+                    i,
+                    b.start_sample + u64::from(r.start),
+                    u64::from(r.end - r.start),
+                );
+            }
+        }
+        if let Some(g) = x.gaps.tick(end) {
+            events.push(CrossEvent::Gaps(g));
         }
         let t = end as f64 / self.fs;
         if x.running() && tracking && x.drift.due(t) {

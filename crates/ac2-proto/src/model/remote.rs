@@ -714,6 +714,9 @@ pub struct CrossRigTransfer {
     pub relock: Option<Relock>,
     /// The remote input slipped in the last minute and the delay moved with it.
     pub slip: Option<DelaySlip>,
+    /// Samples of the remote input that never arrived in the last minute (late, lost or
+    /// slipped): each restarted the averages; `None`: none.
+    pub gaps: Option<GapsSeen>,
     /// A steady drift of the tracked delay above 0.05 ms a minute over 2 minutes: per minute
     /// (positive: growing). A cue, never a refusal: a warm path drifts too.
     pub delay_drift: Option<Seconds>,
@@ -798,4 +801,16 @@ pub enum RelockOutcome {
 pub struct DelaySlip {
     /// The delay's move (positive: later).
     pub by: Seconds,
+}
+
+/// The gaps of the remote input under a cross-rig transfer function over the last minute of
+/// its audio: a span of samples another rig's stream never delivered, counted once however
+/// many blocks it crosses.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GapsSeen {
+    /// Spans.
+    pub spans: u32,
+    /// Audio missing in them, summed.
+    pub missing: Seconds,
 }

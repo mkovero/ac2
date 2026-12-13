@@ -696,6 +696,24 @@ fn slow_a_remote_input_is_recorded_with_its_gaps_marked() {
             && r.rigs.first().map(|r| &r.link) == Some(&RemoteLink::Up)
     };
     wait_remote(&mut ca, "streaming", streaming);
+    // A transfer function across the rigs says the gaps on itself, beside the recording's.
+    let tf = create(
+        &mut ca,
+        MeasConfig {
+            kind: MeasKind::Transfer {
+                config: ac2_proto::model::TransferConfig {
+                    reference_input: 0,
+                    measurement_input: REMOTE_BASE,
+                    ..match transfer("x").kind {
+                        MeasKind::Transfer { config } => config,
+                        _ => unreachable!(),
+                    }
+                },
+            },
+            ..transfer("across")
+        },
+    );
+    ca.ok(Command::MeasStart { meas: tf });
     let rec = ca.recording(Command::RecStart {
         request: RecordRequest {
             inputs: vec![0, REMOTE_BASE],
@@ -714,6 +732,12 @@ fn slow_a_remote_input_is_recorded_with_its_gaps_marked() {
     wait_remote(&mut ca, "streaming again", streaming);
     std::thread::sleep(Duration::from_millis(700));
     let run = ca.recording(Command::RecStop);
+    // The closed source's time is one gap at least, and all of it is counted.
+    wait_remote(&mut ca, "the transfer function's gaps", |r| {
+        r.transfers
+            .iter()
+            .any(|x| x.meas == tf && x.gaps.is_some_and(|g| g.spans >= 1 && g.missing.0 >= 0.5))
+    });
 
     let dir = _dir.path().join("rig-a").join("recordings");
     let s = raw::read_sidecar(&dir, &rec.name).unwrap();
