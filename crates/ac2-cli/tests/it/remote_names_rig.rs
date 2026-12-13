@@ -51,6 +51,7 @@ async fn pair(ep: &Endpoints) {
                 name: name.into(),
                 ctrl: format!("tcp://127.0.0.1:{}", 9 + i),
                 key,
+                shared_clock: false,
             },
         })
         .await
@@ -249,5 +250,59 @@ async fn a_reopen_in_another_order_keeps_what_a_measurement_names() {
     ok(&ep, &open("ac2pi-0ab1c6:1", "ketunkolo:11")).await;
     let list = text(&ep, &["meas", "list"]).await;
     assert!(list.contains("spl in ketunkolo in 11"), "{list}");
+    h.shutdown();
+}
+
+/// `auth peer-shared-clock` states a paired rig's shared sample clock and takes it back; the
+/// daemon keeps it on the entry, and `status` says it as stated, not as measured.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_shared_clock_is_stated_and_taken_back_by_name() {
+    let (h, ep) = rig();
+    pair(&ep).await;
+    let c = client(&ep, "check").await;
+    let stated = |name: &'static str| {
+        let c = &c;
+        async move {
+            let s = c.snapshot().await.unwrap().state;
+            s.remote
+                .peers
+                .iter()
+                .find(|p| p.name == name)
+                .unwrap()
+                .shared_clock
+        }
+    };
+    let v = ok(&ep, &["auth", "peer-shared-clock", "ketunkolo", "on"]).await;
+    assert_eq!(v["shared_clock"], true, "{v}");
+    assert!(stated("ketunkolo").await);
+    assert!(!stated("ac2pi-0ab1c6").await);
+    let open = [
+        "stream",
+        "open",
+        "--backend",
+        "fake",
+        "--in",
+        "1",
+        "--remote-in",
+        "ketunkolo:1",
+    ];
+    ok(&ep, &open).await;
+    let s = text(&ep, &["status"]).await;
+    let row = s
+        .lines()
+        .find(|l| l.contains("ketunkolo") && l.contains("shared clock (stated)"))
+        .unwrap_or_else(|| panic!("{s}"));
+    assert!(!row.contains("clocks agree"), "{row}");
+
+    let t = text(&ep, &["auth", "peer-shared-clock", "ketunkolo", "off"]).await;
+    assert!(t.contains("measured again"), "{t}");
+    assert!(!stated("ketunkolo").await);
+    let s = text(&ep, &["status"]).await;
+    assert!(!s.contains("shared clock (stated)"), "{s}");
+
+    let e = refused(&ep, &["auth", "peer-shared-clock", "nobody", "on"]).await;
+    assert!(e.contains("not paired with \"nobody\""), "{e}");
+    let e = unparsed(&["auth", "peer-shared-clock", "ketunkolo", "maybe"]);
+    assert!(e.contains("maybe"), "{e}");
     h.shutdown();
 }

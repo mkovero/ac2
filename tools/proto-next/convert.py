@@ -47,8 +47,9 @@ wrong path (`~` under `sudo -u` is the invoking user's home), and the files left
 be set aside by the new daemon. A directory with every file already converted prints
 `<dir>: <n> already converted`. Covers, per file:
 
-- rig.json (rig settings) 11 to 19 -> 20 (18 -> 19: a rig meter's stimulus the spec its
-  generator plays; 19 -> 20: a stream to open gains `stimulus_outputs: []`). 11 or 12 -> 13: `monitor_session` ->
+- rig.json (rig settings) 11 to 20 -> 21 (18 -> 19: a rig meter's stimulus the spec its
+  generator plays; 19 -> 20: a stream to open gains `stimulus_outputs: []`; 20 -> 21: each
+  paired rig gains `shared_clock: false`). 11 or 12 -> 13: `monitor_session` ->
   `monitor_stream`; a band transfer's bands tagged by `type`, not `status`; a paired rig without `data` (its data
   endpoint is the port after `ctrl`); a pane layout's `levels` and `plates` written out
   where missing (none set, every plate at its default place and size); every rig id (a
@@ -220,17 +221,19 @@ def electrical_loading(node):
 
 
 def convert_rig(doc):
-    """The rig settings document in format 20; raises ValueError on another version."""
+    """The rig settings document in format 21; raises ValueError on another version."""
     if doc.get("format") != RIG_FORMAT:
         raise ValueError(f"not {RIG_FORMAT}")
     version = doc.get("version")
-    if version == 20:
+    if version == 21:
         return None
+    if version == 20:
+        return rig_20_to_21(doc)
     if version == 19:
-        return rig_19_to_20(doc)
+        return rig_20_to_21(rig_19_to_20(doc))
     if version == 18:
-        return rig_19_to_20(rig_18_to_19(doc))
-    return rig_19_to_20(rig_18_to_19(convert_rig_to_18(doc)))
+        return rig_20_to_21(rig_19_to_20(rig_18_to_19(doc)))
+    return rig_20_to_21(rig_19_to_20(rig_18_to_19(convert_rig_to_18(doc))))
 
 
 def convert_rig_to_18(doc):
@@ -249,7 +252,7 @@ def convert_rig_to_18(doc):
     if version == 12:
         return rig_17_to_18(rig_16_to_17(rig_15_to_16(rig_14_to_15(rig_13_to_14(rig_12_to_13(doc))))))
     if version != 11:
-        raise ValueError(f"format version {version!r}; this converter reads 11 to 19")
+        raise ValueError(f"format version {version!r}; this converter reads 11 to 20")
     out = {}
     for key, value in doc.items():
         out["monitor_stream" if key == "monitor_session" else key] = value
@@ -433,6 +436,15 @@ def rig_19_to_20(doc):
         if isinstance(doc.get(key), dict):
             out[key] = {**doc[key], "stimulus_outputs": []}
     out["version"] = 20
+    return out
+
+
+def rig_20_to_21(doc):
+    """Format 20 -> 21: no paired rig stated to share this rig's sample clock."""
+    out = dict(doc)
+    if isinstance(doc.get("peers"), list):
+        out["peers"] = [{**p, "shared_clock": False} if isinstance(p, dict) else p for p in doc["peers"]]
+    out["version"] = 21
     return out
 
 

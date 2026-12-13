@@ -479,14 +479,16 @@ impl StandingFeed {
 }
 
 /// Both rigs as the judge sees them beside a standing report: (rig, clocks) each (the other's
-/// `None` until heard), whether both capture with stamps, the link offset set (s) and whether
-/// the link is up.
+/// `None` until heard), whether both capture with stamps, the link offset set (s), whether
+/// the link is up and whether the operator states one sample clock.
 pub(crate) struct Sides<'a> {
     pub(crate) ours: (RigId, &'a Clocks),
     pub(crate) theirs: (RigId, Option<&'a Clocks>),
     pub(crate) capture_stamps: bool,
     pub(crate) set_offset: Option<f64>,
     pub(crate) up: bool,
+    /// The operator states the two share one sample clock.
+    pub(crate) stated: bool,
 }
 
 /// The evidence the judge reads from `report` (`None`: none heard yet); `absent`: why no marks
@@ -516,6 +518,7 @@ pub(crate) fn evidence<'a>(
         other_rate: report.and_then(|r| r.other_rate).filter(|_| sides.up),
         track: None,
         sent: false,
+        stated: sides.stated,
     }
 }
 
@@ -533,6 +536,7 @@ pub(crate) fn evidence_of<'a>(
         capture_stamps: true,
         set_offset: None,
         up: true,
+        stated: false,
     };
     evidence(sides, Some(r), r.absent.map(|_| CantTellReason::NoMarks))
 }

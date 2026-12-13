@@ -22,6 +22,7 @@ KETUNKOLO_PEER = {
     "name": "ketunkolo",
     "ctrl": "tcp://192.168.9.20:47820",
     "key": "rq:rM>}U?@Lns47E1%kR.o@n%FcmmsL/@{H8]yf7",
+    "shared_clock": False,
 }
 
 
@@ -1019,6 +1020,7 @@ def requests():
         ),
         req(120, "meas.visible", {"meas": 4, "visible": False}),
         req(121, "rig.resume_stream_at_start", {"base": 38, "on": True}),
+        req(122, "rig.shared_clock", {"rig_id": 0x6B657475, "shared": True}),
     ]
 
 

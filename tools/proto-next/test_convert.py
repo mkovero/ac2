@@ -506,7 +506,7 @@ class Rig12(unittest.TestCase):
         before = json.dumps(v14, sort_keys=True)
         out = convert.convert_rig(v14)
         self.assertEqual(json.dumps(v14, sort_keys=True), before)
-        self.assertEqual(out["version"], 20)
+        self.assertEqual(out["version"], 21)
         for p in panes(out["meters"]):
             self.assertEqual(p["spectrum_view"], "spectrum")
             self.assertIs(p["sweep_reference"], True)
@@ -517,22 +517,31 @@ class Rig12(unittest.TestCase):
         self.assertIn("spectrograph_3d", [p["spectrum_view"] for p in panes(new["meters"])])
 
     def test_a_rig_file_without_meters_steps_its_version_alone(self):
-        for version in (14, 15, 16, 17, 18, 19):
+        for version in (14, 15, 16, 17, 18, 19, 20):
             doc = {"format": convert.RIG_FORMAT, "version": version, "peers": []}
             self.assertEqual(
                 convert.convert_rig(doc),
                 {
                     **doc,
-                    "version": 20,
+                    "version": 21,
                     **({"resume_at_start": False, "resume_stream": None} if version < 18 else {}),
                 },
             )
+
+    def test_a_peer_is_stated_to_share_no_clock(self):
+        peer = {"rig": "5", "name": "b", "ctrl": "tcp://h:1", "key": "k"}
+        for version in (18, 20):
+            doc = {"format": convert.RIG_FORMAT, "version": version, "peers": [peer]}
+            out = convert.convert_rig(doc)
+            self.assertEqual(out["version"], 21)
+            self.assertEqual(out["peers"], [{**peer, "shared_clock": False}])
+            self.assertEqual(doc["peers"], [peer])
 
     def test_another_version_is_refused(self):
         with self.assertRaises(ValueError):
             convert.convert_rig({"format": convert.RIG_FORMAT, "version": 10})
         with self.assertRaises(ValueError):
-            convert.convert_rig({"format": convert.RIG_FORMAT, "version": 21})
+            convert.convert_rig({"format": convert.RIG_FORMAT, "version": 22})
 
 
 class Backups(unittest.TestCase):

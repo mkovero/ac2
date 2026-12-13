@@ -19,8 +19,8 @@ use ac2_proto::model::{
 use ac2_proto::units::{RigId, WallNs};
 
 use crate::between_rigs::{
-    cant_tell_why, link_text, other_rate, phase_words, relation_short, relation_text, servo_doing,
-    servo_line, servo_stamps_line, tracked_words, who,
+    SHARED_CLOCK, cant_tell_why, link_text, other_rate, phase_words, relation_short, relation_text,
+    servo_doing, servo_line, servo_stamps_line, tracked_words, who,
 };
 use crate::cross_rig;
 use crate::format;
@@ -81,9 +81,9 @@ fn by_audio(r: &RemoteState, x: &RemoteRig, inputs: &[RemoteInput]) -> Across {
         // The gate above passes a tracked rig with any input, and one with none answered
         // already: this arm only completes the match.
         PeerRelation::Tracked => Across::Yes,
-        // Agreement averages only inputs placed by capture time: the answer is the most
-        // hopeful of what keeps each of them on arrival.
-        PeerRelation::Agree => anchors
+        // Agreement, measured or stated, averages only inputs placed by capture time: the
+        // answer is the most hopeful of what keeps each of them on arrival.
+        PeerRelation::Agree | PeerRelation::SharedClock => anchors
             .iter()
             .map(|a| on_arrival(*a))
             .min_by_key(|a| match a {
@@ -164,6 +164,19 @@ pub fn across_text(a: &Across) -> String {
 /// a verdict can take): its answer, *no audio from it*, says the rest. `now`: the
 /// reporting daemon's wall time.
 pub fn clocks_words(r: &RemoteState, rig: RigId, now: Option<WallNs>) -> Option<String> {
+    let words = relation_words(r, rig, now)?;
+    // The statement is the operator's setting of the pair: said even where no relation
+    // shows it (no audio, link down, another rate), so it is never forgotten as set.
+    let stated = r.peers.iter().any(|p| p.rig == rig && p.shared_clock);
+    Some(if stated && !words.contains(SHARED_CLOCK) {
+        format!("{words} · {SHARED_CLOCK}")
+    } else {
+        words
+    })
+}
+
+/// [`clocks_words`] without the statement.
+fn relation_words(r: &RemoteState, rig: RigId, now: Option<WallNs>) -> Option<String> {
     if let Some(x) = r.rigs.iter().find(|x| x.rig == rig) {
         let c = &x.clock;
         return Some(match (c.relation, c.tracking.map(|t| t.mode)) {
@@ -328,6 +341,9 @@ fn evidence(r: &RemoteState, c: &PeerClock) -> Option<String> {
             Some("both system clocks synced; a lock is not proven below 2 ppm".into())
         }
         (PeerRelation::NotLocked { reason }, ..) => not_locked_figure(r, "it", reason),
+        (PeerRelation::SharedClock, ..) => {
+            Some("one word clock as the operator states it; nothing measured".into())
+        }
         _ => None,
     }
 }
@@ -372,9 +388,11 @@ pub fn levels_disagree(r: &RemoteState, rig: RigId) -> Option<String> {
 /// is a disagreement.
 fn verdicts_disagree(a: &PeerRelation, b: &PeerRelation) -> bool {
     use NotLockedReason::{CrossRate, OtherRate, OwnClock};
-    use PeerRelation::{Agree, CantTell, Measuring, NotLocked, Tracked};
+    use PeerRelation::{Agree, CantTell, Measuring, NotLocked, SharedClock, Tracked};
     match (a, b) {
         (Measuring | CantTell { .. }, _) | (_, Measuring | CantTell { .. }) => false,
+        // A statement is no verdict to contradict: nothing was measured.
+        (SharedClock, _) | (_, SharedClock) => false,
         (Agree, Agree) | (Tracked, Tracked) | (NotLocked { .. }, NotLocked { .. }) => false,
         (Tracked, NotLocked { reason }) | (NotLocked { reason }, Tracked) => match reason {
             CrossRate { .. } | OwnClock { .. } => false,

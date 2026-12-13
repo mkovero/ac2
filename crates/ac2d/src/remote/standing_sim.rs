@@ -385,6 +385,7 @@ impl Pair {
                 capture_stamps: true,
                 set_offset: None,
                 up: !down,
+                stated: false,
             };
             let absent = if down {
                 Some(CantTellReason::LinkDown)

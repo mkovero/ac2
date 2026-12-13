@@ -20,6 +20,9 @@ pub(super) struct Source {
     pub(super) name: String,
     ctrl: String,
     pub(super) key: String,
+    /// The taker's operator stated this rig shares its sample clock: a pairing again keeps
+    /// the statement, which only `rig.shared_clock` changes.
+    shared_clock: bool,
 }
 
 impl Source {
@@ -30,6 +33,7 @@ impl Source {
             name: self.name.clone(),
             ctrl: self.ctrl.clone(),
             key: self.key.clone(),
+            shared_clock: self.shared_clock,
         }
     }
 }
@@ -248,11 +252,18 @@ impl AppState {
         {
             return Err(PairRefusal::NameTaken(as_name));
         }
+        let shared_clock = taker.daemon().is_some_and(|s| {
+            s.remote
+                .peers
+                .iter()
+                .any(|p| p.rig == b.id && p.shared_clock)
+        });
         Ok(Source {
             id: b.id,
             name,
             ctrl,
             key: server_key.clone(),
+            shared_clock,
         })
     }
 

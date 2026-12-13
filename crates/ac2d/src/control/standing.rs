@@ -78,6 +78,7 @@ impl Control {
                         .is_none_or(|s| s.capture_stamps),
                 set_offset,
                 up,
+                stated: p.shared_clock,
             };
             let evidence = evidence(sides, report, absent);
             let shown = self

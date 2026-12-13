@@ -209,6 +209,7 @@ mod tests {
             name: "ketunkolo".into(),
             ctrl: ctrl.into(),
             key: "k".repeat(40),
+            shared_clock: false,
         }
     }
 

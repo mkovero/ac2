@@ -830,7 +830,8 @@
       }
     ],
     "sample_rate_hz": 48000,
-    "spare_inputs": 0
+    "spare_inputs": 0,
+    "stimulus_outputs": []
   },
   "osc_target": null,
   "outputs": [
@@ -850,5 +851,5 @@
   "resume_at_start": false,
   "resume_stream": null,
   "sacn_target": null,
-  "version": 19
+  "version": 20
 }

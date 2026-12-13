@@ -12,12 +12,15 @@ pub(super) fn pair(rigs: &[RigClockFacts<'_>], i: usize, j: usize) -> (Pair, Vec
     if ra != rb {
         return (Pair::Differ(Differ::Rates), Vec::new());
     }
-    // One that differs outweighs one that cannot tell, which outweighs one that agrees: two
-    // daemons watch different feeds, and a difference seen on either is a difference.
+    // A statement outweighs every measurement: the operator knows the two share a clock,
+    // and what either daemon would measure of it is noise. Then one that differs outweighs
+    // one that cannot tell, which outweighs one that agrees: two daemons watch different
+    // feeds, and a difference seen on either is a difference.
     let rank = |p: &Pair| match p {
-        Pair::Differ(_) => 0,
-        Pair::CantTell(_) | Pair::Measuring(_) => 1,
-        _ => 2,
+        Pair::Stated => 0,
+        Pair::Differ(_) => 1,
+        Pair::CantTell(_) | Pair::Measuring(_) => 2,
+        _ => 3,
     };
     // Each daemon's standing relation with the other, as seen from `i`.
     let mut levels: Vec<(Pair, Beside)> = [(a, b), (b, a)]
@@ -100,6 +103,7 @@ fn standing_of<'a>(
 fn tag_of(rel: &PeerRelation) -> &'static str {
     match rel {
         PeerRelation::Agree => "AGREE",
+        PeerRelation::SharedClock => "STATED",
         PeerRelation::NotLocked { .. } => "FREE",
         PeerRelation::Measuring => "TIMING",
         PeerRelation::Tracked => between_rigs::TRACKED,

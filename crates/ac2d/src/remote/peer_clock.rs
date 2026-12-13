@@ -187,6 +187,9 @@ pub(crate) struct Evidence<'a> {
     pub(crate) track: Option<&'a TrackReport>,
     /// `Track` was sent for the rig's current stream.
     pub(crate) sent: bool,
+    /// The operator states the rig's interface runs on this rig's sample clock
+    /// ([`RigPeer::shared_clock`](ac2_proto::model::RigPeer::shared_clock)).
+    pub(crate) stated: bool,
 }
 
 /// The relation as it stands, with what it needs to hold *not locked*.
@@ -294,6 +297,17 @@ pub(crate) fn judge(e: &Evidence<'_>) -> PeerRelation {
     let Some(streaming) = e.streaming_for else {
         return cant(e.absent);
     };
+    // One word clock runs both interfaces: every figure below measures how two clocks
+    // differ, and two of one clock differ only by the noise of the stamps and system clocks
+    // read through, so none of them can tell anything true of the pair. What stays is what
+    // is no measurement: another nominal rate (above), nothing to join (above), and
+    // capture times a placement on system time needs.
+    if e.stated {
+        if !e.capture_stamps {
+            return cant(CantTellReason::NoCaptureStamps);
+        }
+        return PeerRelation::SharedClock;
+    }
     for (rig, c) in [(e.ours.0, e.ours.1), (e.theirs.0, theirs)] {
         if let Some(r) = system_reason(rig, c) {
             return cant(r);
@@ -450,11 +464,15 @@ impl PeerClockWatch {
 }
 
 #[cfg(test)]
+#[path = "peer_clock_stated_tests.rs"]
+mod stated_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use ac2_proto::model::{DeviceClock, SystemClock};
 
-    fn clocks(system: SystemClock, ppm: Option<f64>) -> Clocks {
+    pub(super) fn clocks(system: SystemClock, ppm: Option<f64>) -> Clocks {
         Clocks {
             system,
             rtc: ac2_proto::model::RtcState::NotRead,
@@ -471,9 +489,14 @@ mod tests {
         }
     }
 
-    const SYNCED: SystemClock = SystemClock::Synced { maxerror_us: 100 };
+    pub(super) const SYNCED: SystemClock = SystemClock::Synced { maxerror_us: 100 };
 
-    fn ev<'a>(a: &'a Clocks, b: &'a Clocks, long: Option<f64>, secs: u64) -> Evidence<'a> {
+    pub(super) fn ev<'a>(
+        a: &'a Clocks,
+        b: &'a Clocks,
+        long: Option<f64>,
+        secs: u64,
+    ) -> Evidence<'a> {
         Evidence {
             ours: (RigId(1), a),
             theirs: (RigId(2), Some(b)),
@@ -486,6 +509,7 @@ mod tests {
             agree_again: false,
             late: None,
             absent: CantTellReason::NoAudio,
+            stated: false,
             other_rate: None,
             track: None,
             sent: false,

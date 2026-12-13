@@ -145,6 +145,12 @@ impl RemoteCtl {
     }
 }
 
+/// Whether a link to `a` serves `b`: the stated shared clock is this rig's judgement of the
+/// pair, nothing the link carries.
+fn same_link(a: &RigPeer, b: &RigPeer) -> bool {
+    a.rig == b.rig && a.name == b.name && a.ctrl == b.ctrl && a.key == b.key
+}
+
 /// Checks a list of paired rigs: each rig once, with a name, endpoints and a server key.
 pub(crate) fn check_peers(peers: &[RigPeer]) -> Result<(), String> {
     if peers.len() > MAX_PEERS {
@@ -247,7 +253,7 @@ impl Control {
         self.s.server.network.sync_browse(!peers.is_empty());
         self.remote
             .links
-            .retain(|rig, l| peers.iter().any(|p| p.rig == *rig && *p == l.peer));
+            .retain(|rig, l| peers.iter().any(|p| p.rig == *rig && same_link(p, &l.peer)));
         self.remote
             .link_state
             .retain(|rig, _| peers.iter().any(|p| p.rig == *rig));
@@ -325,6 +331,22 @@ impl Control {
         if peers.len() == before {
             return Err(missing(format!("not paired with rig {rig}")));
         }
+        self.set_rig_peers(peers)
+    }
+
+    /// `rig.shared_clock`: whether the operator states that paired `rig`'s interface runs on
+    /// this rig's sample clock. A change starts the joined feed over, so a clock servo that
+    /// engaged on the measured relation leaves with it and the inputs are placed by count.
+    pub(super) fn rig_shared_clock(
+        &mut self,
+        rig: RigId,
+        shared: bool,
+    ) -> Result<ReplyBody, ProtoError> {
+        let mut peers = self.store.state().remote.peers.clone();
+        let Some(p) = peers.iter_mut().find(|p| p.rig == rig) else {
+            return Err(missing(format!("not paired with rig {rig}")));
+        };
+        p.shared_clock = shared;
         self.set_rig_peers(peers)
     }
 
@@ -733,6 +755,7 @@ impl Control {
                     .is_some_and(|x| x.disagree == Some(crate::remote::Disagree::AgreeAgain)),
                 late: None,
                 absent: ac2_proto::model::CantTellReason::NoAudio,
+                stated: paired.is_some_and(|p| p.shared_clock),
                 other_rate: None,
                 track: None,
                 sent: false,

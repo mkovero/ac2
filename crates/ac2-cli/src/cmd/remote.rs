@@ -1,5 +1,6 @@
 //! Remote inputs from the CLI: admit another rig (`auth admit-rig`), pair with one
-//! (`auth peer-add` / `peer-remove`), and the remote inputs of `stream open --remote-in`.
+//! (`auth peer-add` / `peer-remove`), state a shared sample clock with one
+//! (`auth peer-shared-clock`), and the remote inputs of `stream open --remote-in`.
 
 use ac2_client::endpoint::{Endpoints, RemoteAddr};
 use ac2_proto::Command;
@@ -63,6 +64,7 @@ pub(crate) async fn peer_add(
         name: name.to_owned(),
         ctrl: ep.ctrl,
         key: key(k)?,
+        shared_clock: false,
     };
     let c = connect(cli, false).await?;
     c.call(Command::RigPair { peer: peer.clone() }).await?;
@@ -92,6 +94,43 @@ pub(crate) async fn peer_remove(cli: &Cli, name: &str, out: &mut Out<'_>) -> Res
     c.call(Command::RigUnpair { rig_id: rig }).await?;
     out.emit(&json!({ "removed": name }), || {
         format!("unpaired from {name}")
+    })?;
+    Ok(())
+}
+
+/// `auth peer-shared-clock`.
+pub(crate) async fn peer_shared_clock(
+    cli: &Cli,
+    name: &str,
+    shared: bool,
+    out: &mut Out<'_>,
+) -> Result<(), CliError> {
+    let c = connect(cli, false).await?;
+    // Named by the operator, set by its identity, as unpairing is.
+    let Some(rig) = super::state(&c)
+        .await?
+        .remote
+        .peers
+        .into_iter()
+        .find(|p| p.name == name)
+        .map(|p| p.rig)
+    else {
+        return Err(CliError::Usage(format!("not paired with {name:?}")));
+    };
+    c.call(Command::RigSharedClock {
+        rig_id: rig,
+        shared,
+    })
+    .await?;
+    out.emit(&json!({ "rig": name, "shared_clock": shared }), || {
+        if shared {
+            format!(
+                "{name}: {} — its timing is not measured",
+                ac2_scene::between_rigs::SHARED_CLOCK
+            )
+        } else {
+            format!("{name}: clock measured again")
+        }
     })?;
     Ok(())
 }

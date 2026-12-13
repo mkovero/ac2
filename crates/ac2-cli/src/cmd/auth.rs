@@ -69,6 +69,9 @@ pub(crate) async fn run(cli: &Cli, cmd: &AuthCmd, out: &mut Out<'_>) -> Result<(
             key,
         } => super::remote::peer_add(cli, name, rig_id, at, key, out).await?,
         AuthCmd::PeerRemove { name } => super::remote::peer_remove(cli, name, out).await?,
+        AuthCmd::PeerSharedClock { name, shared } => {
+            super::remote::peer_shared_clock(cli, name, shared.on(), out).await?;
+        }
         AuthCmd::Pair {
             host,
             server_key,

@@ -21,10 +21,13 @@ pub fn entry(r: &RemoteState, meas: ac2_proto::units::MeasId) -> Option<&CrossRi
 /// `rel`: the daemon's own gate, read back so a line never answers otherwise. Agreement
 /// holds only for audio placed by capture time (placed on arrival, the delay carries the
 /// network's transit and the link offset, which no relation between the clocks covers);
-/// a tracked input is resampled from capture stamps, so it always averages.
+/// a tracked input is resampled from capture stamps, so it always averages. A stated shared
+/// clock is placed as agreement is.
 pub fn runs(rel: &PeerRelation, anchor: Option<ac2_proto::model::Anchor>) -> bool {
     match rel {
-        PeerRelation::Agree => anchor == Some(ac2_proto::model::Anchor::SystemTime),
+        PeerRelation::Agree | PeerRelation::SharedClock => {
+            anchor == Some(ac2_proto::model::Anchor::SystemTime)
+        }
         PeerRelation::Tracked => true,
         _ => false,
     }
@@ -157,7 +160,12 @@ pub fn status_lines(x: &CrossRigTransfer, r: &RemoteState, find: &str) -> Vec<St
 fn running_clock_line(x: &CrossRigTransfer, r: &RemoteState) -> String {
     let name = name_of(r, x.rig);
     match r.rigs.iter().find(|g| g.rig == x.rig).map(|g| &g.clock) {
-        Some(c) if matches!(c.relation, PeerRelation::Agree | PeerRelation::Tracked) => {
+        Some(c)
+            if matches!(
+                c.relation,
+                PeerRelation::Agree | PeerRelation::SharedClock | PeerRelation::Tracked
+            ) =>
+        {
             crate::between_rigs::relation_text(r, &name, c)
         }
         // The line ends in the rig's name, so the rates go without it.
@@ -321,6 +329,7 @@ pub fn clock_words(r: &RemoteState, rig: &RemoteRig) -> (String, bool) {
         }
         PeerRelation::Measuring => ("measuring clocks…".into(), false),
         PeerRelation::Agree => ("clocks agree".into(), false),
+        PeerRelation::SharedClock => (crate::between_rigs::SHARED_CLOCK.into(), false),
         PeerRelation::Tracked => (crate::between_rigs::tracked_words(&rig.clock), false),
     }
 }
@@ -336,6 +345,7 @@ pub fn caption(x: &CrossRigTransfer, r: &RemoteState) -> Option<String> {
     let clock = &r.rigs.iter().find(|g| g.rig == x.rig)?.clock;
     let words = match clock.relation {
         PeerRelation::Agree => "clocks agree".to_owned(),
+        PeerRelation::SharedClock => crate::between_rigs::SHARED_CLOCK.to_owned(),
         PeerRelation::Tracked => crate::between_rigs::tracked_words(clock),
         _ => return None,
     };

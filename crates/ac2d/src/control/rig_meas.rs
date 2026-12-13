@@ -323,6 +323,7 @@ impl Control {
             | Command::AuthRevokeRig { .. }
             | Command::RigPair { .. }
             | Command::RigUnpair { .. }
+            | Command::RigSharedClock { .. }
             | Command::SourceState
             | Command::PlanSave { .. }
             | Command::PlanList

@@ -216,8 +216,16 @@ the channel pickers too. Spectrum, RTA and SPL run on it like on a local input; 
 kind, mic and calibration are set on its own rig, and changing them here is refused with
 *set on pupu*. **Delete** twice on its row removes it (the rigs stay paired).
 
+**A shared clock, stated.** When you know two rigs' interfaces run on one sample clock
+(one word clock feeds both), say so on the rig that takes the inputs: `ac2 auth
+peer-shared-clock ketunkolo on` (`off` takes it back). The pair then reads *shared clock
+(stated)*: its timing is no longer measured, nothing waits on or stops for it, and its
+inputs are placed by sample count. Only another sample rate, no audio, or a source that
+stamps no capture times still show. It is your word, kept with the pairing; if the clock is
+not in fact shared, the measurement drifts and nothing warns you.
+
 A transfer function with one channel on another rig (a remote reference or a remote
-measurement) averages only while the two rigs' clocks *agree*. While they are measured it
+measurement) averages only while the two rigs' clocks *agree* (or share a clock as stated). While they are measured it
 waits (*Measuring clocks…: averaging waits*); when they are *not locked* or the daemon
 *can't tell*, averaging stops and the result from before the failure stands, magnitude as
 it was, phase faint under *clocks not locked* / *clocks: can't tell* (nothing is shown if
@@ -5681,7 +5689,7 @@ documents each command.
 | `ac2 discover`, `ac2 auth pair / show` | find network daemons, pair with one |
 | `ac2 auth add NAME KEY --role viewer\|operator`, `ac2 auth add NAME --refused FINGERPRINT --role …`, `ac2 auth role NAME viewer\|operator`, `ac2 auth remove NAME`, `ac2 auth list` | on the rig's own host or from an operator: the client keys the daemon accepts and each one's role, at once (no restart); a refused client authorized by the fingerprint `auth list` shows; a role changed or a key removed drops that client's connections now and ends a generator lease it holds |
 | `ac2 server info`, `ac2 server network [on [--interface NAME \| --addr IP \| --all] [--port N] \| off]` | on the rig's own host: how the daemon serves clients (local endpoints, the network's setting, status and why it waits or failed, server key, authorized and lately refused keys, interfaces); the network switched on or off live, stream and local clients running on, and kept across restarts (`on` alone keeps the last interface and port; first time every interface, port 47820); clients are authorized with `ac2 auth`. Refused from a remote client, while `ac2d --listen` fixes the network, and by a daemon with no network to serve |
-| `ac2 auth admit-rig NAME --key KEY --rig-id ID`, `ac2 auth peer-add NAME --rig-id ID --at HOST[:PORT] --key KEY`, `ac2 auth peer-remove NAME`, `ac2 stream open … --remote-in RIG:IN [--link-offset TIME]`, `ac2 stream link-offset TIME\|default` | remote inputs (network mode on both rigs): the rig whose input is taken admits the other rig's server key, which may then read its inputs and nothing else; the taking rig pairs with it and opens a stream with that input beside its own (`--remote-in` names the paired rig and its input, 1-based). `ac2 status` adds a *between rigs* line per remote rig (clock relation, link), the link offset and a line per remote input. and a block per transfer function across rigs (its clock gate, relock, slip, drift and late cues, delay with its basis); `link-offset` reopens the audio I/O with that offset, the remote inputs anchoring again |
+| `ac2 auth admit-rig NAME --key KEY --rig-id ID`, `ac2 auth peer-add NAME --rig-id ID --at HOST[:PORT] --key KEY`, `ac2 auth peer-remove NAME`, `ac2 auth peer-shared-clock NAME on\|off`, `ac2 stream open … --remote-in RIG:IN [--link-offset TIME]`, `ac2 stream link-offset TIME\|default` | remote inputs (network mode on both rigs): the rig whose input is taken admits the other rig's server key, which may then read its inputs and nothing else; the taking rig pairs with it and opens a stream with that input beside its own (`--remote-in` names the paired rig and its input, 1-based). `ac2 status` adds a *between rigs* line per remote rig (clock relation, link), the link offset and a line per remote input. and a block per transfer function across rigs (its clock gate, relock, slip, drift and late cues, delay with its basis); `link-offset` reopens the audio I/O with that offset, the remote inputs anchoring again |
 
 ### `ac2 status`
 

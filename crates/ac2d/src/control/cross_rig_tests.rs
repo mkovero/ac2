@@ -101,6 +101,7 @@ impl Sim {
             agree_again: false,
             late: None,
             absent: ac2_proto::model::CantTellReason::NoAudio,
+            stated: false,
             other_rate: None,
             track: None,
             sent: false,
@@ -334,6 +335,7 @@ fn a_source_without_capture_stamps_cannot_tell() {
         late: None,
         track: None,
         sent: false,
+        stated: false,
         absent: ac2_proto::model::CantTellReason::NoAudio,
         other_rate: None,
     };

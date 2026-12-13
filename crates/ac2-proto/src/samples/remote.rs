@@ -33,6 +33,7 @@ pub(super) fn rig_peer() -> RigPeer {
         name: "ketunkolo".into(),
         ctrl: "tcp://192.168.9.20:47820".into(),
         key: "rq:rM>}U?@Lns47E1%kR.o@n%FcmmsL/@{H8]yf7".into(),
+        shared_clock: false,
     }
 }
 
@@ -161,9 +162,18 @@ pub fn remote_state() -> RemoteState {
         r
     };
     RemoteState {
-        peers: vec![rig_peer()],
+        peers: vec![
+            rig_peer(),
+            RigPeer {
+                rig: RigId(0x7374_7564),
+                name: "studer".into(),
+                shared_clock: true,
+                ..rig_peer()
+            },
+        ],
         rigs: vec![
             rig(RemoteLink::Up, PeerRelation::Agree),
+            rig(RemoteLink::Up, PeerRelation::SharedClock),
             rig(RemoteLink::NotPaired, PeerRelation::Measuring),
             rig(
                 RemoteLink::NoServerKey,
@@ -429,6 +439,7 @@ fn standing_rigs() -> Vec<StandingRig> {
             rule: Some(widened),
             ..s(RemoteLink::Up, true, PeerRelation::Agree, Some(0.12))
         },
+        s(RemoteLink::Up, true, PeerRelation::SharedClock, None),
         StandingRig {
             rule: Some(strict(StrictReason::SlowFilling)),
             ..s(RemoteLink::Up, true, PeerRelation::Measuring, None)

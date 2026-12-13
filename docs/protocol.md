@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 128`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 129`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -307,6 +307,7 @@ from the store.
 | `auth.revoke_rig` | `rig_id: RigId` | `server` | |
 | `rig.pair` | `peer: RigPeer` | `ack` | |
 | `rig.unpair` | `rig_id: RigId` | `ack` | |
+| `rig.shared_clock` | `rig_id: RigId, shared: bool` | `ack` | |
 | `source.state` | — | `source_state` | read; with `hello`, the only command an admitted rig may send |
 
 `stream.status` returns `state.stream`. `trace.list` returns `state.traces`. `plan.list`
@@ -832,7 +833,7 @@ another version, or one `server.network` would refuse, is set aside (`damaged_fi
 starts off. Answers the new `server` info; `State.server` follows.
 
 **Remote inputs (`auth.admit_rig`, `auth.revoke_rig`, `rig.pair`, `rig.unpair`,
-`source.state`).** A rig takes another rig's
+`rig.shared_clock`, `source.state`).** A rig takes another rig's
 inputs over a link of its own: it connects to the other rig's ctrl and data endpoints under
 CURVE with its own server key pair as the client key. The other rig must first admit that
 key with `auth.admit_rig` {`key`, `rig_id`, `name`}: an authorized-clients entry with the
@@ -853,10 +854,13 @@ times), `inputs`: [`SourceInput` {`channel`, `setup`: `InputSetup` \| nil,
 {`reference`: `MicCurveRef`, `freq`: [f64], `gain_db`: [f64]}}]}}: all of the stream an
 admitted rig sees. `rig.pair` {`peer`: `RigPeer` {`rig`, `name`, `ctrl` (`tcp://host:port`, port 1 … 65534;
 its data endpoint is the next port, as a rig serves the network), `key` (the other rig's
-server key, Z85)}} adds one rig this rig takes inputs from, in place of an entry
+server key, Z85), `shared_clock` (the operator states that its interface runs on this
+rig's sample clock)}} adds one rig this rig takes inputs from, in place of an entry
 for the same rig; a name another paired rig holds is `invalid` (unpair that rig first: an
 entry is found by its name, and replacing it would drop that rig and its feed); `rig.unpair` {`rig_id`} removes that rig's entry
-(`not_found` when there is none). Either leaves the other entries as they are, kept in the rig
+(`not_found` when there is none); `rig.shared_clock` {`rig_id`, `shared`} sets that entry's
+`shared_clock` (`not_found` when there is none): stated, the pair's relation reads
+`shared_clock` and nothing of its timing is judged, tracked or gated. Each leaves the other entries as they are, kept in the rig
 settings; the links follow at once. A running stream's joined feed starts over only when
 an entry it takes inputs from changed or went; pairing or unpairing another rig leaves it
 running. A rig whose network was never turned
@@ -2866,7 +2870,9 @@ network_off (it sent the `network_off` notice, §5.8, and is not heard since: re
 anything answers there again, a welcome or a failed handshake, or it is followed to another
 address; a plain loss reads unreachable) | unreachable{since} | not_admitted |
 key_changed | other_rig{found}}, `clock`: `PeerClock`
-{`relation` {measuring | agree | not_locked{reason: cross_rate{ppm, over} |
+{`relation` {measuring | agree | shared_clock (stated by the operator, not measured: the
+entry's `shared_clock`; only another nominal rate, nothing to join, or no capture stamps
+still read otherwise) | not_locked{reason: cross_rate{ppm, over} |
 own_clock{rig, ppm} | other_rate{theirs_hz, ours_hz}} | tracked (this rig resamples the rig's
 stream onto its own sample clock, steered by both rigs' capture stamps) |
 cant_tell{reason: system_clock_unsynced{rig, why: unsynchronised (the kernel's flag set) |

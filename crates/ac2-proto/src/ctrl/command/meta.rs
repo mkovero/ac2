@@ -115,6 +115,7 @@ impl Command {
             Self::AuthRevokeRig { .. } => "auth.revoke_rig",
             Self::RigPair { .. } => "rig.pair",
             Self::RigUnpair { .. } => "rig.unpair",
+            Self::RigSharedClock { .. } => "rig.shared_clock",
             Self::SourceState => "source.state",
             Self::PlanSave { .. } => "plan.save",
             Self::PlanList => "plan.list",
@@ -248,6 +249,7 @@ impl Command {
             | Self::AuthRevokeRig { .. }
             | Self::RigPair { .. }
             | Self::RigUnpair { .. }
+            | Self::RigSharedClock { .. }
             | Self::PlanSave { .. }
             | Self::PlanDelete { .. }
             | Self::WalkNew { .. }

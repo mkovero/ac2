@@ -185,6 +185,8 @@ enum Pair {
         /// how long marks have come).
         levels: Option<Vec<String>>,
     },
+    /// A daemon's operator states the two run on one sample clock: nothing measured.
+    Stated,
     Differ(Differ),
     CantTell(Vec<String>),
     /// A daemon is still measuring the two: no evidence yet, but a verdict is coming.
@@ -335,10 +337,14 @@ pub fn clock_domains(rigs: &[RigClockFacts<'_>]) -> ClockDomains {
     // Groups, each with its basis, in list order of their first rig.
     let mut groups: Vec<(Vec<usize>, Basis)> = Vec::new();
     for chain in components(&active, |a, b| {
-        matches!(out.pairs[a][b], Pair::Agree { .. })
+        matches!(out.pairs[a][b], Pair::Agree { .. } | Pair::Stated)
     }) {
-        let by_verdicts =
-            |a: usize, b: usize| matches!(out.pairs[a][b], Pair::Agree { direct: true, .. });
+        let by_verdicts = |a: usize, b: usize| {
+            matches!(
+                out.pairs[a][b],
+                Pair::Agree { direct: true, .. } | Pair::Stated
+            )
+        };
         let whole = components(&chain, by_verdicts);
         match first_differing(&out.pairs, &chain) {
             None if chain.len() >= 2 => {
@@ -370,9 +376,16 @@ pub fn clock_domains(rigs: &[RigClockFacts<'_>]) -> ClockDomains {
     groups.sort_by_key(|(members, _)| members[0]);
 
     for (index, (members, basis)) in groups.iter().enumerate() {
+        // A group joined by statements alone is the operator's word, not a measurement.
+        let stated = members.iter().enumerate().all(|(k, &a)| {
+            members[k + 1..]
+                .iter()
+                .all(|&b| matches!(out.pairs[a][b], Pair::Stated))
+        });
+        let word = if stated { "STATED" } else { "AGREE" };
         let tag = match groups.len() {
-            1 => "AGREE".to_owned(),
-            _ => format!("AGREE {}", group_letter(index)),
+            1 => word.to_owned(),
+            _ => format!("{word} {}", group_letter(index)),
         };
         for &i in members {
             out.rigs[i] = DomainTag {
@@ -484,6 +497,7 @@ fn judged(
             None => return None,
             Some(w) => Pair::Measuring(vec![said(w.head.clone())]),
         },
+        PeerRelation::SharedClock => Pair::Stated,
         PeerRelation::Agree => Pair::Agree {
             direct: true,
             figure: clock.ppm.zip(clock.span).map(|(p, s)| (-p, s.0)),

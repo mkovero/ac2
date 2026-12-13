@@ -138,6 +138,7 @@ impl Control {
             Command::AuthRevokeRig { rig_id } => self.auth_revoke_rig(peer, rig_id),
             Command::RigPair { peer: p } => self.rig_pair(p),
             Command::RigUnpair { rig_id: rig } => self.rig_unpair(rig),
+            Command::RigSharedClock { rig_id, shared } => self.rig_shared_clock(rig_id, shared),
             Command::SourceState => Ok(ReplyBody::SourceState(Box::new(self.source_state()))),
             Command::RigMonitorAtStart { base, on } => self.rig_monitor_at_start(base, on),
             Command::RigResumeStreamAtStart { base, on } => {

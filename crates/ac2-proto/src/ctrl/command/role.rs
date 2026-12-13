@@ -156,6 +156,7 @@ impl Command {
             | Self::AuthRevokeRig { .. }
             | Self::RigPair { .. }
             | Self::RigUnpair { .. }
+            | Self::RigSharedClock { .. }
             | Self::PlanSave { .. }
             | Self::PlanDelete { .. }
             | Self::WalkNew { .. }

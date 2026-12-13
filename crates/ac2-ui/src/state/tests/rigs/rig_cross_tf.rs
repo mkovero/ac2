@@ -29,6 +29,7 @@ fn cross_tf(t: &mut T, relation: PeerRelation, state: CrossTfState) {
             name: "pupu".into(),
             ctrl: "tcp://192.168.9.27:7700".into(),
             key: "Yne@$w-vo<fVvi]a<NY6T1ed:M$fCG*[IaLV{hID".into(),
+            shared_clock: false,
         }];
         s.remote.rigs[0].clock.relation = relation;
         s.remote.transfers = vec![CrossRigTransfer {

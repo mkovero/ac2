@@ -74,7 +74,10 @@ pub fn evidence_line(r: &RemoteState, s: &StandingRig) -> String {
 pub fn evidence_line_at(r: &RemoteState, s: &StandingRig, here: &str) -> String {
     let rel = relation_text(r, &s.name, &s.clock).replace("this rig", here);
     let fig = match (&s.clock.relation, s.clock.ppm.zip(s.clock.span)) {
-        (PeerRelation::NotLocked { .. }, _) | (_, None) => String::new(),
+        // A statement rests on no figure; a not-locked verdict states its own.
+        (PeerRelation::NotLocked { .. } | PeerRelation::SharedClock, _) | (_, None) => {
+            String::new()
+        }
         (_, Some((p, span))) => format!(
             " ({} ppm over {} s)",
             format::signed(p, 2),
@@ -97,9 +100,13 @@ pub fn figure_text(who: &str, against: &str, ppm: f64, span_s: f64) -> String {
 
 /// The verdict's figure as [`figure_text`] says it, the paired rig `who` against the
 /// reporting rig `against`; none for a not-locked verdict, which states its own (a second
-/// figure beside it would be another window's and could disagree).
+/// figure beside it would be another window's and could disagree), nor for a stated shared
+/// clock, which rests on no figure.
 pub fn figure(s: &StandingRig, who: &str, against: &str) -> Option<String> {
-    if matches!(s.clock.relation, PeerRelation::NotLocked { .. }) {
+    if matches!(
+        s.clock.relation,
+        PeerRelation::NotLocked { .. } | PeerRelation::SharedClock
+    ) {
         return None;
     }
     let (p, span) = s.clock.ppm.zip(s.clock.span)?;

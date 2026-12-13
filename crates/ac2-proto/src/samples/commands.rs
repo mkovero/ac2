@@ -557,6 +557,10 @@ pub fn commands() -> Vec<Command> {
             base: Rev(38),
             on: true,
         },
+        Command::RigSharedClock {
+            rig_id: crate::units::RigId(0x6b65_7475),
+            shared: true,
+        },
     ])
     .collect()
 }

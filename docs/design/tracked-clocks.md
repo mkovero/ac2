@@ -910,6 +910,17 @@ stamps do before anything acts on it.
   anchored at the newest (§4.5), so the move enters as that line's ramp and stays at its
   full size once the window has rolled past it.
 
+### 4.7 A shared clock stated by the operator
+
+Two interfaces on one word clock have no rate between them; what the stamps and system
+clocks say of the pair is their own noise, and under host load it can read *not locked*
+or *can't tell* of a pair that is locked by wire. The operator may state the shared clock
+(`rig.shared_clock`, kept on the `RigPeer`). Then the judge returns `shared_clock` before
+any timing rule: no system-clock, own-line, cross-rate, disagreement or lateness reason
+applies, no hold keeps *not locked* over it, no `Track` is sent and no servo engages, and the
+gate runs as on *agree* (inputs placed by capture time, by count from there). Facts that are
+no measurement still show: another nominal rate, nothing to join, no capture stamps.
+
 ## 5. Audio trim (stage 2)
 
 ### 5.1 What the job exports

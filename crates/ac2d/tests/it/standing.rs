@@ -80,6 +80,7 @@ fn rigs_with(rate_b: u32, start: Option<StartStampError>) -> Rigs {
             name: "rig-b".into(),
             ctrl: net_endpoints(&b).0.as_str().to_owned(),
             key: b.server_public_key().unwrap().to_z85(),
+            shared_clock: false,
         },
     });
     Rigs {

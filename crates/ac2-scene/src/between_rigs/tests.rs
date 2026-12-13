@@ -63,6 +63,54 @@ fn locked_rigs_read_as_agreeing_with_the_link_and_the_input() {
     assert_eq!(s.tone, InputTone::Plain);
 }
 
+/// A shared clock is said as stated wherever the relation is said, never as *agree*, and with
+/// no figure beside it; `across` says it even when no relation shows it.
+#[test]
+fn a_stated_shared_clock_reads_stated_everywhere() {
+    let (mut r, i) = state(PeerRelation::SharedClock, RemoteAudio::Streaming);
+    r.rigs[0].clock.ppm = Some(9.0);
+    r.rigs[0].clock.span = Some(Seconds(60.0));
+    let c = &r.rigs[0].clock;
+    assert_eq!(relation_text(&r, "ketunkolo", c), "shared clock (stated)");
+    assert_eq!(
+        relation_short("ketunkolo", &PeerRelation::SharedClock),
+        "shared clock (stated)"
+    );
+    assert_eq!(clock_short("ketunkolo", c, 1), "shared clock (stated)");
+    assert_eq!(
+        crate::cross_rig::clock_words(&r, &r.rigs[0]),
+        ("shared clock (stated)".to_owned(), false)
+    );
+    assert!(crate::cross_rig::runs(
+        &PeerRelation::SharedClock,
+        Some(Anchor::SystemTime)
+    ));
+    assert!(!crate::cross_rig::runs(
+        &PeerRelation::SharedClock,
+        Some(Anchor::Arrival {
+            reason: ac2_proto::model::ArrivalReason::SystemClock
+        })
+    ));
+    assert_eq!(
+        crate::across::clocks_words(&r, RigId(2), None).as_deref(),
+        Some("shared clock (stated)")
+    );
+    // Stated, but the link down: the relation says what it can, the statement beside it.
+    r.peers = vec![ac2_proto::model::RigPeer {
+        rig: RigId(2),
+        name: "ketunkolo".into(),
+        ctrl: "tcp://127.0.0.1:9".into(),
+        key: "k".repeat(40),
+        shared_clock: true,
+    }];
+    r.rigs[0].clock.relation = PeerRelation::CantTell {
+        reason: CantTellReason::LinkDown,
+    };
+    let w = crate::across::clocks_words(&r, RigId(2), None).expect("words");
+    assert!(w.ends_with(" · shared clock (stated)"), "{w}");
+    let _ = i;
+}
+
 #[test]
 fn problems_are_said_in_words() {
     let (r, i) = state(

@@ -664,6 +664,7 @@ fn slow_turned_on_mid_stream_a_paired_rig_gets_its_audio() {
             name: "rig-b".into(),
             ctrl: format!("tcp://127.0.0.1:{port}"),
             key: b.server_public_key().unwrap().to_z85(),
+            shared_clock: false,
         },
     });
     ca.ok(Command::StreamOpen {
@@ -733,6 +734,7 @@ fn slow_turned_on_mid_stream_a_paired_rig_gets_its_audio() {
             name: "rig-b".into(),
             ctrl: format!("tcp://127.0.0.1:{moved}"),
             key: b.server_public_key().unwrap().to_z85(),
+            shared_clock: false,
         },
     });
     let t0 = Instant::now();

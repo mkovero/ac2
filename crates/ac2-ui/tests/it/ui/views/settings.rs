@@ -153,6 +153,7 @@ fn connection_paired_rigs_long_names() {
         name: name.into(),
         ctrl: "tcp://192.168.9.27:7700".into(),
         key: "k".repeat(40),
+        shared_clock: false,
     };
     const NAME: &str = "ac2 on ac2pi-0ab1c6-front";
     const LONGER: &str = "ac2 on the delay tower at the back of the hall, stage left, upper";

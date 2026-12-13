@@ -219,6 +219,8 @@ impl Raw {
                 reason: NotLockedReason::CrossRate { .. } | NotLockedReason::OwnClock { .. },
             } => Self::NotAgree,
             PeerRelation::CantTell { reason } if only_missing(&reason) => Self::Missing(r),
+            // Stated by the operator, nothing measured: no minute counts towards or against it.
+            PeerRelation::SharedClock => Self::Stop(r),
             _ => Self::Stop(r),
         }
     }

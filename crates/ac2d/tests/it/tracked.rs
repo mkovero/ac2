@@ -80,6 +80,7 @@ fn pair(a: ac2_audio::FakeBackend, b: ac2_audio::FakeBackend) -> Pair {
             name: "rig-b".into(),
             ctrl: net_endpoints(&hb).0.as_str().to_owned(),
             key: hb.server_public_key().unwrap().to_z85(),
+            shared_clock: false,
         },
     });
     std::thread::sleep(LEAD.saturating_sub(b0.elapsed()));

@@ -76,6 +76,22 @@ pub(super) fn rig_with(
     net: Net,
     backend: ac2_audio::FakeBackend,
 ) -> Handle {
+    let synced = SystemClock::Synced { maxerror_us: 100 };
+    rig_with_clock(dir, name, app, keys, mdns, net, backend, synced)
+}
+
+/// [`rig_with`] with its system clock stated as `system`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn rig_with_clock(
+    dir: &std::path::Path,
+    name: &str,
+    app: &KeyPair,
+    keys: Option<&KeyPair>,
+    mdns: Option<ac2_discovery::Options>,
+    net: Net,
+    backend: ac2_audio::FakeBackend,
+    system: SystemClock,
+) -> Handle {
     let d = dir.join(name);
     std::fs::create_dir_all(&d).unwrap();
     let mut authorized = AuthorizedKeys::new();
@@ -117,7 +133,7 @@ pub(super) fn rig_with(
         Net::Off => cfg.network = ac2d::NetworkChoice::Off,
     }
     cfg.name = name.into();
-    cfg.system_clock = SystemClockSource::Stated(SystemClock::Synced { maxerror_us: 100 });
+    cfg.system_clock = SystemClockSource::Stated(system);
     cfg.mdns = mdns.map(|options| ac2d::Mdns { options });
     cfg.recording_dir = Some(d.join("recordings"));
     Daemon::start(cfg).unwrap()
@@ -239,6 +255,7 @@ pub(super) fn paired() -> Paired {
             name: "rig-b".into(),
             ctrl: net_endpoints(&b).0.as_str().to_owned(),
             key: b.server_public_key().unwrap().to_z85(),
+            shared_clock: false,
         },
     });
     ca.ok(Command::StreamOpen {
@@ -434,6 +451,7 @@ fn a_rig_whose_key_changed_is_named() {
             name: "rig-b".into(),
             ctrl: net_endpoints(&b).0.as_str().to_owned(),
             key: other.to_z85(),
+            shared_clock: false,
         },
     });
     ca.ok(Command::StreamOpen {
@@ -474,6 +492,7 @@ fn slow_a_rig_admitted_as_an_app_is_told_so_until_admitted_as_a_rig() {
             name: "rig-b".into(),
             ctrl: net_endpoints(&b).0.as_str().to_owned(),
             key: b.server_public_key().unwrap().to_z85(),
+            shared_clock: false,
         },
     });
     ca.ok(Command::StreamOpen {
@@ -630,6 +649,7 @@ fn slow_a_paired_rig_is_followed_to_its_new_address() {
             name: "rig-b".into(),
             ctrl: gone.into(),
             key: b.server_public_key().unwrap().to_z85(),
+            shared_clock: false,
         },
     });
     ca.ok(Command::StreamOpen {
@@ -805,6 +825,7 @@ pub(super) fn unreachable_peer(rig: RigId, name: &str) -> RigPeer {
         name: name.into(),
         ctrl: "tcp://127.0.0.1:9".into(),
         key: KeyPair::generate().unwrap().public.to_z85(),
+        shared_clock: false,
     }
 }
 

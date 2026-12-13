@@ -79,6 +79,7 @@ mod sessions;
 mod set_aside;
 mod set_aside_disk;
 mod set_aside_rig_logs_disk;
+mod shared_clock;
 mod sim;
 mod spawn;
 mod spool;

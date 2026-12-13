@@ -60,6 +60,7 @@ fn paired_both_ways(dir: &std::path::Path) -> R<(ac2d::Handle, ac2d::Handle, Dri
                     name: name.into(),
                     ctrl: net_endpoints(h).0,
                     key: h.server_public_key().ok_or("no server key")?.to_z85(),
+                    shared_clock: false,
                 },
             },
         )?;

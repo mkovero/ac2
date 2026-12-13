@@ -197,6 +197,7 @@ fn slow_clocks_apart_across_rigs_are_tracked() -> R {
                 name: "kettu".into(),
                 ctrl: net_endpoints(&kettu).0,
                 key: kettu_keys.public.to_z85(),
+                shared_clock: false,
             },
         },
     )?;

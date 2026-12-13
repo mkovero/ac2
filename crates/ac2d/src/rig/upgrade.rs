@@ -3,7 +3,7 @@
 //! The previous version ([`PREVIOUS`]) differs from the current one by a small, known step;
 //! a daemon that met it with nothing but "another version" would start with no max level,
 //! no meters and no cues, and a standalone meter with no meter at all. So the step is
-//! applied to the old file's JSON ([`v19_to_20`]) and the result goes through the same
+//! applied to the old file's JSON ([`v20_to_21`]) and the result goes through the same
 //! section reader as a current file ([`file::read`]): each section typed and checked on its
 //! own, and damage in it costs exactly what it costs in a current file. Only one version
 //! back is read; older ones are set aside whole.
@@ -29,21 +29,23 @@ use super::keep::keep_original;
 use super::{LOST_WITH_IT, ReadOnly, RigSettings, RigStore, UNSTORED_START_DBFS};
 
 /// The one older format version this build reads.
-pub(super) const PREVIOUS: u32 = 19;
+pub(super) const PREVIOUS: u32 = 20;
 
 // A bump of the format must decide here what it reads from the version it replaces: a new
 // step, or none (and this one deleted).
 const _: () = assert!(VERSION == PREVIOUS + 1);
 
-/// 19 → 20: a stream to open (`monitor_stream`, `resume_stream`) names the outputs connected
-/// at open, `stimulus_outputs`; one from before names none (its loopback output is still
-/// connected at open). Every other section is left as it is.
-fn v19_to_20(doc: &mut Map<String, Value>) {
+/// 20 → 21: each paired rig gains `shared_clock`, not stated: a version 20 daemon measured
+/// every pair's clocks, and the first start of this one must as well, until the operator
+/// states otherwise. A peer entry that is not an object is left as it is, for the section
+/// reader to report as it does in a current file; every other section is left as it is.
+fn v20_to_21(doc: &mut Map<String, Value>) {
     doc.insert("version".into(), Value::from(VERSION));
-    for key in ["monitor_stream", "resume_stream"] {
-        if let Some(Value::Object(stream)) = doc.get_mut(key) {
-            stream.insert("stimulus_outputs".into(), Value::Array(Vec::new()));
-        }
+    let Some(Value::Array(peers)) = doc.get_mut("peers") else {
+        return;
+    };
+    for p in peers.iter_mut().filter_map(Value::as_object_mut) {
+        p.insert("shared_clock".into(), Value::Bool(false));
     }
 }
 
@@ -70,7 +72,7 @@ pub(super) type Upgrader = fn(u32, &[u8]) -> Option<Result<Upgraded, Refused>>;
 /// `text`, a rig settings file of format `version`, upgraded and read. `None`: this build
 /// does not read that version.
 pub(super) fn upgrade(version: u32, text: &[u8]) -> Option<Result<Upgraded, Refused>> {
-    (version == PREVIOUS).then(|| upgrade_with(text, v19_to_20))
+    (version == PREVIOUS).then(|| upgrade_with(text, v20_to_21))
 }
 
 /// Every max level a file holds, read apart from everything else. A level written twice

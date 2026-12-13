@@ -41,6 +41,7 @@ fn peer(rig: RigId, name: &str, key: &str) -> RigPeer {
         name: name.into(),
         ctrl: "tcp://192.168.9.27:7700".into(),
         key: key.into(),
+        shared_clock: false,
     }
 }
 

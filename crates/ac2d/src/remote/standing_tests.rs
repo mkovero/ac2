@@ -927,6 +927,7 @@ fn the_marks_counted_begin_again_after_a_spell_the_judge_cannot_tell_from() {
             late: None,
             track: None,
             sent: false,
+            stated: false,
             absent: CantTellReason::NoMarks,
             other_rate: None,
         };

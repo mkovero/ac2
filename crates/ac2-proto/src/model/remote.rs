@@ -52,6 +52,10 @@ pub struct RigPeer {
     pub ctrl: String,
     /// Its server key as the app pinned it (Z85, 40 characters); never replaced silently.
     pub key: String,
+    /// The operator states that its interface runs on this rig's sample clock (one word
+    /// clock): the pair's timing is then neither measured nor gated
+    /// ([`PeerRelation::SharedClock`]).
+    pub shared_clock: bool,
 }
 
 impl RigPeer {
@@ -561,6 +565,12 @@ pub enum PeerRelation {
         /// Why.
         reason: CantTellReason,
     },
+    /// The operator states that both interfaces run on one sample clock
+    /// ([`RigPeer::shared_clock`]): stated, not measured. Nothing about the pair's timing is
+    /// judged, tracked or gated; the remote rig's inputs are placed by sample count. Only
+    /// what is a fact rather than a measurement still shows: another nominal rate, or
+    /// nothing to join.
+    SharedClock,
 }
 
 /// Why two rigs read not locked.

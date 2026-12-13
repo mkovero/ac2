@@ -61,6 +61,7 @@ pub(crate) fn tracked_relation(
     if matches!(
         held,
         PeerRelation::CantTell { .. }
+            | PeerRelation::SharedClock
             | PeerRelation::NotLocked {
                 reason: NotLockedReason::OtherRate { .. }
             }

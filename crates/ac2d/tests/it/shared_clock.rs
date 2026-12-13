@@ -1,0 +1,211 @@
+//! A shared sample clock stated by the operator (`rig.shared_clock`), between two in-process
+//! daemons on fake devices: the pair reads *shared clock* at once, whatever its timing
+//! evidence says, nothing is tracked, a transfer function across the rigs runs without a
+//! minute of measuring, and taken back the relation is measured again.
+#![allow(clippy::unwrap_used)]
+
+use std::time::{Duration, Instant};
+
+use ac2_proto::Command;
+use ac2_proto::model::{
+    CantTellReason, CrossTfState, MeasConfig, MeasKind, PeerRelation, REMOTE_BASE, RemoteInput,
+    RemoteRig, RigPeer, StreamConfig, SystemClock, TransferConfig,
+};
+use ac2_proto::units::RigId;
+use ac2_zmq::{Context, KeyPair};
+
+use crate::common::*;
+use crate::remote_inputs::{Net, client, remote, rig_with_clock};
+
+const T: Duration = Duration::from_secs(20);
+const SYNCED: SystemClock = SystemClock::Synced { maxerror_us: 100 };
+
+struct Pair {
+    _dir: tempfile::TempDir,
+    a: ac2d::Handle,
+    b: ac2d::Handle,
+    ca: Client,
+    b_id: RigId,
+    /// When A took B's input.
+    a0: Instant,
+}
+
+/// Rig A takes rig B's input 1 as remote slot 0, B's system clock stated as `b_system`.
+fn pair(b_system: SystemClock) -> Pair {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let app = KeyPair::generate().unwrap();
+    let a_keys = KeyPair::generate().unwrap();
+    let b = rig_with_clock(
+        dir.path(),
+        "rig-b",
+        &app,
+        None,
+        None,
+        Net::Any,
+        realtime_rig(),
+        b_system,
+    );
+    let a = rig_with_clock(
+        dir.path(),
+        "rig-a",
+        &app,
+        Some(&a_keys),
+        None,
+        Net::Any,
+        realtime_rig(),
+        SYNCED,
+    );
+    let ctx = Context::new().unwrap();
+    let (mut cb, b_id) = client(&ctx, &b, &app);
+    let (mut ca, a_id) = client(&ctx, &a, &app);
+    cb.ok(Command::StreamOpen {
+        config: stream(false),
+    });
+    cb.ok(Command::AuthAdmitRig {
+        key: a_keys.public.to_z85(),
+        rig_id: a_id,
+        name: "rig-a".into(),
+    });
+    ca.ok(Command::RigPair {
+        peer: RigPeer {
+            rig: b_id,
+            name: "rig-b".into(),
+            ctrl: net_endpoints(&b).0.as_str().to_owned(),
+            key: b.server_public_key().unwrap().to_z85(),
+            shared_clock: false,
+        },
+    });
+    ca.ok(Command::StreamOpen {
+        config: StreamConfig {
+            input_channels: vec![0, REMOTE_BASE],
+            remote_inputs: vec![RemoteInput {
+                slot: 0,
+                rig: b_id,
+                rig_name: "rig-b".into(),
+                channel: 1,
+            }],
+            ..stream(false)
+        },
+    });
+    Pair {
+        _dir: dir,
+        a,
+        b,
+        ca,
+        b_id,
+        a0: Instant::now(),
+    }
+}
+
+/// Polls A's view of B until `pred` holds, within [`T`].
+fn until(c: &mut Client, what: &str, mut pred: impl FnMut(&RemoteRig) -> bool) -> RemoteRig {
+    let t0 = Instant::now();
+    loop {
+        let r = remote(c).rigs.into_iter().next();
+        if let Some(r) = r.filter(|r| pred(r)) {
+            return r;
+        }
+        assert!(t0.elapsed() < T, "{what}: {:#?}", remote(c));
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+fn state(p: &mut Pair, shared: bool) {
+    p.ca.ok(Command::RigSharedClock {
+        rig_id: p.b_id,
+        shared,
+    });
+}
+
+/// Within the first minute the measured relation can only be *measuring*, and a transfer
+/// function across the rigs waits; stated, the pair reads *shared clock* at once, the
+/// transfer function runs, and no servo is started. Taken back, the relation is measured
+/// again from the start.
+#[test]
+fn slow_a_stated_shared_clock_is_neither_measured_nor_gated() {
+    let mut p = pair(SYNCED);
+    until(&mut p.ca, "audio from B", |r| {
+        r.clock.relation == PeerRelation::Measuring
+    });
+    let m = p.ca.measurement(Command::MeasCreate {
+        config: MeasConfig {
+            kind: MeasKind::Transfer {
+                config: TransferConfig::with_inputs(0, REMOTE_BASE),
+            },
+            ..transfer("across")
+        },
+    });
+    p.ca.ok(Command::MeasStart { meas: m.id });
+    state(&mut p, true);
+    let r = until(&mut p.ca, "stated", |r| {
+        r.clock.relation == PeerRelation::SharedClock
+    });
+    assert_eq!(r.clock.tracking, None);
+    let t0 = Instant::now();
+    loop {
+        let x = remote(&mut p.ca)
+            .transfers
+            .into_iter()
+            .find(|x| x.meas == m.id);
+        if x.as_ref().is_some_and(|x| x.state == CrossTfState::Running) {
+            break;
+        }
+        assert!(t0.elapsed() < T, "transfer across: {x:#?}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    // Running before a measured relation could have agreed: nothing waited on timing.
+    assert!(
+        p.a0.elapsed() < Duration::from_secs(55),
+        "{:?}",
+        p.a0.elapsed()
+    );
+    let st = remote(&mut p.ca);
+    assert!(st.peers[0].shared_clock);
+    let r = &st.rigs[0];
+    assert_eq!(r.clock.relation, PeerRelation::SharedClock);
+    assert_eq!(r.clock.tracking, None, "no servo for a stated pair");
+
+    state(&mut p, false);
+    let r = until(&mut p.ca, "measured again", |r| {
+        r.clock.relation != PeerRelation::SharedClock
+    });
+    assert!(
+        matches!(
+            r.clock.relation,
+            PeerRelation::Measuring | PeerRelation::CantTell { .. }
+        ),
+        "{r:#?}"
+    );
+    assert_eq!(r.clock.tracking, None);
+    p.a.shutdown();
+    p.b.shutdown();
+}
+
+/// A source whose system time is not synced cannot be judged: *can't tell*. Stated, the
+/// pair reads *shared clock*; taken back, *can't tell* again.
+#[test]
+fn a_stated_shared_clock_outweighs_an_unsynced_system_clock() {
+    let unsynced = SystemClock::Unsynced {
+        maxerror_us: 16_000_000,
+    };
+    let mut p = pair(unsynced);
+    let unsynced_reason = |r: &RemoteRig| {
+        matches!(
+            r.clock.relation,
+            PeerRelation::CantTell {
+                reason: CantTellReason::SystemClockUnsynced { .. }
+            }
+        )
+    };
+    until(&mut p.ca, "unsynced", unsynced_reason);
+    state(&mut p, true);
+    let r = until(&mut p.ca, "stated", |r| {
+        r.clock.relation == PeerRelation::SharedClock
+    });
+    assert_eq!(r.clock.tracking, None);
+    state(&mut p, false);
+    until(&mut p.ca, "unsynced again", unsynced_reason);
+    p.a.shutdown();
+    p.b.shutdown();
+}

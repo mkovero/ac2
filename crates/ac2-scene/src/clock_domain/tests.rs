@@ -203,6 +203,19 @@ fn a_daemons_agreement_reads_agree_with_its_figure() {
     assert_eq!(d.same_domain(1, 0), SameDomain::Yes);
 }
 
+/// A shared clock the operator stated groups the two as their word, not as a measured
+/// agreement, and outweighs system-clock figures that differ.
+#[test]
+fn a_stated_shared_clock_reads_stated_not_agree() {
+    let (a, b) = (at(0.0, 3), at(9.0, 3));
+    let sees = remote(KETUNKOLO, PeerRelation::SharedClock, Some(9.0));
+    let d = clock_domains(&pair_with(&a, &b, &sees));
+    assert_eq!(tags(&d), [Some("STATED"), Some("STATED")]);
+    assert_eq!(tip(&d, 0), "shared clock (stated) with ketunkolo");
+    assert_eq!(tip(&d, 1), "shared clock (stated) with pupu");
+    assert_eq!(d.same_domain(1, 0), SameDomain::Yes);
+}
+
 #[test]
 fn a_daemons_difference_outweighs_figures_that_agree() {
     let a = at(0.0, 3);

@@ -68,7 +68,8 @@ pub(super) struct GateBasis {
 /// Whether `rel` runs a cross-rig transfer function placed by `anchor`.
 pub(super) fn runs(rel: &PeerRelation, anchor: Option<Anchor>) -> bool {
     match rel {
-        PeerRelation::Agree => anchor == Some(Anchor::SystemTime),
+        // A stated shared clock places by count as agreement does: the same placement.
+        PeerRelation::Agree | PeerRelation::SharedClock => anchor == Some(Anchor::SystemTime),
         PeerRelation::Tracked => true,
         _ => false,
     }
@@ -88,9 +89,10 @@ pub(super) fn gate_of(rel: &PeerRelation, basis: &GateBasis) -> ClockGate {
         // time as soon as it can, and the relation measures again from there. Tracked: the
         // input resampled onto this rig's clock from capture stamps on system time.
         _ if runs(rel, basis.anchor) => ClockGate::Run,
-        PeerRelation::Agree | PeerRelation::Measuring | PeerRelation::Tracked => {
-            stop(StopWhy::Measuring, 0.0)
-        }
+        PeerRelation::Agree
+        | PeerRelation::SharedClock
+        | PeerRelation::Measuring
+        | PeerRelation::Tracked => stop(StopWhy::Measuring, 0.0),
         PeerRelation::NotLocked { reason } => stop(
             StopWhy::NotLocked,
             match reason {

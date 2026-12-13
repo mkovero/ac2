@@ -409,7 +409,7 @@ fn relation_trouble(c: &PeerClock) -> bool {
                     | TrackingMode::SetAside { .. }
             )
         ),
-        PeerRelation::Measuring | PeerRelation::Agree => false,
+        PeerRelation::Measuring | PeerRelation::Agree | PeerRelation::SharedClock => false,
     }
 }
 

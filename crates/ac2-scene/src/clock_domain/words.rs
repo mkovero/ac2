@@ -53,7 +53,7 @@ impl ClockDomains {
                 reason: why.join(" · "),
             },
             // Agreeing rigs outside one group: the chain they are in contradicts itself.
-            Pair::Agree { .. } | Pair::Skip => SameDomain::CantTell {
+            Pair::Agree { .. } | Pair::Stated | Pair::Skip => SameDomain::CantTell {
                 reason: self.broken[a]
                     .clone()
                     .or_else(|| self.broken[b].clone())
@@ -104,6 +104,7 @@ impl ClockDomains {
                     ppm.map_or_else(String::new, |p| format!(", {} ppm", format::signed(p, 1)));
                 format!("{resampled} resampled onto {onto}'s clock{rate}")
             }
+            Pair::Stated => format!("{an} and {bn}: {}", crate::between_rigs::SHARED_CLOCK),
             _ => format!("{an} and {bn} are not shown to differ"),
         }
     }
@@ -117,6 +118,13 @@ impl ClockDomains {
         let others: Vec<usize> = members.iter().copied().filter(|&j| j != i).collect();
         let names = list(others.iter().map(|&j| self.names[j].as_str()));
         let tol = format::fixed(AGREE_PPM, 0);
+        // Every other member by statement: the operator's word, no tolerance to it.
+        if others
+            .iter()
+            .all(|&j| matches!(self.pairs[i][j], Pair::Stated))
+        {
+            return format!("{} with {names}", crate::between_rigs::SHARED_CLOCK);
+        }
         match basis {
             Basis::BetweenRigs => {
                 // One other rig: the figure the verdict rests on, this rig against it.

@@ -611,6 +611,7 @@ fn a_rig_meter_changed_while_starting_keeps_the_paired_rigs() {
         name: "rig-b".into(),
         ctrl: "tcp://127.0.0.1:9".into(),
         key: ac2_zmq::KeyPair::generate().unwrap().public.to_z85(),
+        shared_clock: false,
     };
     let mut rj = rig_json(dir.path());
     rj["meters"][0]["layout"] = serde_json::to_value(&layout).unwrap();

@@ -24,6 +24,7 @@ struct Judged {
     measuring: u32,
     not_locked: u32,
     cant_tell: u32,
+    stated: u32,
 }
 
 impl Judged {
@@ -35,6 +36,8 @@ impl Judged {
             PeerRelation::Measuring => self.measuring += 1,
             PeerRelation::NotLocked { .. } => self.not_locked += 1,
             PeerRelation::CantTell { .. } => self.cant_tell += 1,
+            // Stated by the operator, not judged: counted apart from every measured verdict.
+            PeerRelation::SharedClock => self.stated += 1,
         }
     }
 
@@ -44,6 +47,7 @@ impl Judged {
             ("measuring", self.measuring),
             ("not locked", self.not_locked),
             ("cannot tell", self.cant_tell),
+            ("shared clock as stated", self.stated),
         ]
         .iter()
         .filter(|(_, n)| *n > 0)

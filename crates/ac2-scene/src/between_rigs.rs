@@ -36,6 +36,10 @@ pub const MEASURING: &str = "measuring clocks…";
 /// The word of a tracked rig, alone.
 pub const TRACKED: &str = "TRACKED";
 
+/// Two rigs the operator states run on one sample clock: their word, not a measurement, so
+/// it never reads as the measured *clocks agree*.
+pub const SHARED_CLOCK: &str = "shared clock (stated)";
+
 /// A tracked rig's clock servo rate, ppm: the remote rig against this one.
 pub fn tracked_rate(c: &PeerClock) -> Option<f64> {
     match c.tracking?.mode {
@@ -92,6 +96,7 @@ pub fn relation_text(r: &RemoteState, other: &str, c: &PeerClock) -> String {
     let ppm = |p: f64| format!("{} ppm", format::signed(p, 1));
     match &c.relation {
         PeerRelation::Agree => "clocks agree".into(),
+        PeerRelation::SharedClock => SHARED_CLOCK.into(),
         PeerRelation::Measuring => MEASURING.into(),
         PeerRelation::Tracked => tracked_words(c),
         PeerRelation::NotLocked { reason } => match reason {
@@ -138,6 +143,7 @@ pub fn relation_short(other: &str, rel: &PeerRelation) -> String {
             }
         },
         PeerRelation::Tracked => TRACKED.into(),
+        PeerRelation::SharedClock => SHARED_CLOCK.into(),
         PeerRelation::CantTell { .. } => "CLOCKS: CAN'T TELL".into(),
     }
 }

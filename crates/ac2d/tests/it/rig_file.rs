@@ -110,7 +110,8 @@ fn file_with_meters(s: &Seeded, meters: Value) -> Value {
             "rig": PEER_RIG,
             "name": "rig-b",
             "ctrl": "tcp://127.0.0.1:9",
-            "key": s.peer_key
+            "key": s.peer_key,
+            "shared_clock": false
         }]
     })
 }
@@ -198,20 +199,20 @@ fn a_current_file_loads_whole_and_round_trips() {
     assert_eq!(std::fs::read(dir.path().join("rig.json")).unwrap(), written);
 }
 
-/// The seeded settings in the version 19 shape: the monitor stream names no stimulus
-/// outputs, and the version differs.
+/// The seeded settings in the previous version's shape: its paired rig states no shared
+/// clock either way.
 fn previous_file(s: &Seeded) -> Value {
     let mut file = file_with_meters(s, json!([meter_json(s)]));
     file["version"] = json!(VERSION - 1);
-    if let Some(m) = file["monitor_stream"].as_object_mut() {
-        m.remove("stimulus_outputs");
+    for p in file["peers"].as_array_mut().unwrap() {
+        p.as_object_mut().unwrap().remove("shared_clock");
     }
     file
 }
 
 /// A file of the previous format version is upgraded at start: everything in it in
 /// force, the max level the same, the meter metering and shown, the resume off, the
-/// original kept beside it as `rig.json.v19`; nothing reported damaged, and the next start changes nothing.
+/// original kept beside it as `rig.json.v<previous>`; nothing reported damaged, and the next start changes nothing.
 #[test]
 fn the_previous_version_is_upgraded_and_the_original_kept() {
     let dir = tempfile::tempdir().unwrap();
@@ -231,6 +232,7 @@ fn the_previous_version_is_upgraded_and_the_original_kept() {
     assert_rig_kept(&st, &s);
     assert_eq!(st.remote.peers[0].rig, RigId(PEER_RIG.parse().unwrap()));
     assert_eq!(st.remote.peers[0].name, "rig-b");
+    assert!(!st.remote.peers[0].shared_clock);
     let m = st.measurements.iter().find(|m| m.id == MeasId(1)).unwrap();
     assert_eq!(m.config, s.meter, "limits and cue intact");
     assert!(m.visible);
@@ -258,10 +260,11 @@ fn the_previous_version_is_upgraded_and_the_original_kept() {
         .map(|e| e.unwrap().file_name().into_string().unwrap())
         .filter(|n| n.starts_with("rig.json."))
         .collect();
+    let kept_name = format!("rig.json.v{}", VERSION - 1);
     assert!(
         names
             .iter()
-            .all(|n| n == "rig.json.v19" || n == "rig.json.prev"),
+            .all(|n| *n == kept_name || n == "rig.json.prev"),
         "{names:?}"
     );
 }
@@ -473,6 +476,52 @@ fn a_rig_meter_with_a_blank_stored_name_still_loads() {
     );
     let m = st.measurements.iter().find(|m| m.id == MeasId(1));
     assert_eq!(m.map(|m| m.config.name.as_str()), Some(""));
+    drop(c);
+    h.shutdown();
+}
+
+/// A shared clock stated on a paired rig is kept in the rig settings and in force after a
+/// restart; stating it of a rig not paired is `not_found` and changes nothing.
+#[test]
+fn a_stated_shared_clock_survives_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let rig = RigId(0x7374_7564);
+    let h = start("rig-file-shared-clock", dir.path());
+    let (mut c, _sub) = connect(&h, &[]);
+    c.ok(ac2_proto::Command::RigPair {
+        peer: crate::remote_inputs::unreachable_peer(rig, "studer"),
+    });
+    c.ok(ac2_proto::Command::RigSharedClock {
+        rig_id: rig,
+        shared: true,
+    });
+    let e = c
+        .call(ac2_proto::Command::RigSharedClock {
+            rig_id: RigId(1),
+            shared: true,
+        })
+        .unwrap_err();
+    assert_eq!(e.code, ac2_proto::ErrorCode::NotFound, "{e:?}");
+    assert!(c.state().remote.peers[0].shared_clock);
+    drop(c);
+    h.shutdown();
+    assert_eq!(rig_json(dir.path())["peers"][0]["shared_clock"], true);
+
+    let h = start("rig-file-shared-clock-again", dir.path());
+    let (mut c, _sub) = connect(&h, &[]);
+    let st = c.state();
+    assert!(
+        st.rig.damaged_files.is_empty(),
+        "{:?}",
+        st.rig.damaged_files
+    );
+    assert_eq!(st.remote.peers.len(), 1);
+    assert!(st.remote.peers[0].shared_clock);
+    c.ok(ac2_proto::Command::RigSharedClock {
+        rig_id: rig,
+        shared: false,
+    });
+    assert!(!c.state().remote.peers[0].shared_clock);
     drop(c);
     h.shutdown();
 }

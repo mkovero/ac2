@@ -112,4 +112,14 @@ pub enum AuthCmd {
         /// Its name.
         name: String,
     },
+    /// State that a paired rig's interface runs on this rig's sample clock (one word
+    /// clock), or no longer: stated, the pair's timing is neither measured nor gated, and its
+    /// inputs are placed by sample count.
+    PeerSharedClock {
+        /// Its name.
+        name: String,
+        /// `on`: the clock is shared; `off`: measured again.
+        #[arg(value_enum)]
+        shared: super::osc::OnOffArg,
+    },
 }
