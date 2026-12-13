@@ -159,7 +159,7 @@ impl Page {
                  refused key (type its name and viewer or operator) · ←→ on a client changes its \
                  role (twice) · Delete revokes a client (twice) · Enter on Pair \
                  with rig… lists the rigs held, Enter on one pairs both ways · Delete unpairs a \
-                 paired rig (twice) · Enter or → shows a rig's clock details, ← hides them · Esc \
+                 paired rig (twice) · ←→ on a paired rig states a shared clock or takes it back · Enter or → shows a rig's clock details, ← hides them · Esc \
                  closes"
             }
             Page::Rig => {

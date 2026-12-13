@@ -34,7 +34,8 @@ pub enum ConnLine {
     Refused(RefusedId),
     /// Authorize a key typed with its name.
     AddKey,
-    /// A rig paired with this one, or half paired (Enter mends, Delete twice unpairs).
+    /// A rig paired with this one, or half paired (Enter mends, Delete twice unpairs, ←/→
+    /// states a shared clock or takes it back).
     Paired(RigId),
     /// *Pair with rig…*: Enter opens the pick of the rigs the app holds.
     PairWith,
@@ -100,6 +101,11 @@ pub enum ConnAction {
     Pair(RigId),
     /// Unpair this rig and that one, both ways where the app holds it.
     Unpair(RigId),
+    /// The rig shown states (or takes back) that that rig shares its clock.
+    SharedClock {
+        rig: RigId,
+        shared: bool,
+    },
 }
 
 /// A typed edit of the Connection page.
@@ -429,7 +435,8 @@ impl ConnectionPage {
     }
 
     /// ←/→ (`d`) on an `ac2d` row: its choice flipped; on the network's switch as Enter; on
-    /// the interface, the next choice; nothing elsewhere.
+    /// the interface, the next choice; on a paired rig this rig lists, its stated shared
+    /// clock flipped; nothing elsewhere.
     pub fn toggle(&mut self, d: i32) -> Option<ConnAction> {
         if self.held() {
             return None;
@@ -448,6 +455,13 @@ impl ConnectionPage {
                 None
             }
             ConnLine::Authorized(name) => self.change_role(name),
+            ConnLine::Paired(rig) => {
+                let shared = self.pairing.row(rig)?.shared_clock?;
+                Some(ConnAction::SharedClock {
+                    rig,
+                    shared: !shared,
+                })
+            }
             _ => None,
         }
     }

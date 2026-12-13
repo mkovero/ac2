@@ -218,7 +218,8 @@ kind, mic and calibration are set on its own rig, and changing them here is refu
 
 **A shared clock, stated.** When you know two rigs' interfaces run on one sample clock
 (one word clock feeds both), say so on the rig that takes the inputs: `ac2 auth
-peer-shared-clock ketunkolo on` (`off` takes it back). The pair then reads *shared clock
+peer-shared-clock ketunkolo on` (`off` takes it back), or **←/→** on its row under
+Settings › Connection › *Paired rigs*. The pair then reads *shared clock
 (stated)*: its timing is no longer measured, nothing waits on or stops for it, and its
 inputs are placed by sample count. Only another sample rate, no audio, or a source that
 stamps no capture times still show. It is your word, kept with the pairing; if the clock is
@@ -527,7 +528,7 @@ once).
 | SPL / Leq | the SPL meter's Leq windows, limits and band meter ([below](#leq-windows-and-limits)) | **Shift+L** |
 | Recording | how long the record toggle records (this app); where the daemon records (the rig) | |
 | Display | theme, key hints, warning toasts, how long the SPL number holds, the goniometer's ember decay and glow, Leq windows / history strip / bars / scale, what the spectrum and sweep panes show, spectrum glide, 3D quality, 3D spike count, invert vertical drag (3D), distortion unit, coherence placement, resolution marker, plate background (see-through / solid), level axes | |
-| Connection | the daemon, whether the app starts and stops this computer's `ac2d`, this client's id and key, reconnect, another daemon; the daemon's mode, mDNS name, authorized clients (each an *operator*, a *viewer* or a *rig*; **←/→** twice changes an app's role) and refused keys; *Paired rigs* and *Pair with rig…* (**Enter**), unpairing (**Delete** twice) | |
+| Connection | the daemon, whether the app starts and stops this computer's `ac2d`, this client's id and key, reconnect, another daemon; the daemon's mode, mDNS name, authorized clients (each an *operator*, a *viewer* or a *rig*; **←/→** twice changes an app's role) and refused keys; *Paired rigs* and *Pair with rig…* (**Enter**), unpairing (**Delete** twice), a stated shared clock (**←/→**) | |
 | Rig monitor | where the rig's OSC cues and DMX universe (Art-Net, sACN) go, whether it meters at start (the rig); how its programme meters read: *Programme meters read*, *Loudness target* (−23 LUFS by default, −36 … −5 in 1 LU steps; past either end the row says the range), *Correlation window*, *An over is above*, *Correlation gate* — **←/→** steps a value and sends each step ([Programme pane](#programme-pane)) | |
 
 #### System max level
@@ -825,7 +826,7 @@ admitted pupu), *here → pupu: paired, admitted* this rig's (it lists pupu and 
 it: this rig may take pupu's inputs). A half it can't tell adds *can't tell: pupu
 unreachable* (or *not connected*, *did not answer*, *this rig's network is off*); the last
 line is the key that acts there, *Enter pairs the missing halves* or *Delete twice
-unpairs*. **Enter** is offered only when a half is seen missing and the app is connected to both
+unpairs*, with *· ←/→ shared clock on/off* on a rig this rig lists. **Enter** is offered only when a half is seen missing and the app is connected to both
 rigs. Once paired, the other rig is listed in the
 measurement tree beside the rig shown.
 
@@ -857,6 +858,10 @@ the same name cannot both be paired with one rig: unpair the one there first. Wi
   page says an admission, if any, stays. While a stream the app sees takes inputs from the other rig, unpairing is
   refused, naming them: remove those inputs first (Settings › Audio I/O). With the app not
   connected to the rig shown, unpairing is refused.
+- **←/→** on a row this rig lists states that the two rigs share one clock, or takes it
+  back, as `ac2 auth peer-shared-clock` does: sent to the rig shown only, the toast says
+  *pupu: shared clock (stated) — its timing is not measured* (or *pupu: clock measured
+  again*). While stated, the row ends *· shared clock (stated)*.
 
 ### Audio I/O
 

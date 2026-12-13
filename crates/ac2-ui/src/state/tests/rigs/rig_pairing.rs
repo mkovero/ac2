@@ -313,7 +313,8 @@ fn enter_on_a_half_paired_row_sends_the_missing_halves_only() {
         "pupu · it takes this rig's inputs · not the other way"
     );
     assert!(
-        row.tip.ends_with("\nEnter pairs the missing halves"),
+        row.tip
+            .ends_with("\nEnter pairs the missing halves · ←/→ shared clock on/off"),
         "{}",
         row.tip
     );
@@ -387,6 +388,58 @@ fn delete_twice_unpairs_both_ways() {
     assert_eq!(conn_page(&t).notice, None);
 }
 
+/// ←/→ on a paired row flips the shared clock the rig shown states of that rig, sent to the
+/// rig shown only (as `ac2 auth peer-shared-clock`); the row says it once stated.
+#[test]
+fn left_right_on_a_paired_row_flips_its_stated_shared_clock() {
+    let mut t = unpaired();
+    paired_both(&mut t);
+    tick(&mut t);
+    if let Overlay::Settings(s) = &mut t.st.overlay {
+        assert!(s.connection.focus_line(ConnLine::Paired(PUPU)), "the line");
+    }
+    let r = key(&mut t, "Right");
+    let sent: Vec<_> = r
+        .iter()
+        .filter_map(|(rig, q)| match q {
+            Request::Act {
+                cmd: Command::RigSharedClock { rig_id, shared },
+                done,
+                ..
+            } => Some((*rig, *rig_id, *shared, done.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        sent,
+        vec![(
+            RIG,
+            PUPU,
+            true,
+            Some(words::shared_clock_toast("pupu", true))
+        )]
+    );
+    remirror(&mut t, |s| s.remote.peers[0].shared_clock = true);
+    tick(&mut t);
+    let row = conn_page(&t).pairing.row(PUPU).expect("the row").clone();
+    assert_eq!(row.state, "paired both ways · shared clock (stated)");
+    let r = key(&mut t, "Left");
+    assert!(
+        r.iter().any(|(rig, q)| *rig == RIG
+            && matches!(
+                q,
+                Request::Act {
+                    cmd: Command::RigSharedClock {
+                        rig_id: PUPU,
+                        shared: false
+                    },
+                    ..
+                }
+            )),
+        "{r:?}"
+    );
+}
+
 /// A stream taking an input from the other rig refuses the unpairing, naming it.
 #[test]
 fn unpairing_is_refused_while_a_stream_takes_that_rigs_input() {
@@ -457,7 +510,12 @@ fn a_rig_not_held_is_unpaired_on_this_side_only() {
         "{}",
         row.tip
     );
-    assert!(row.tip.ends_with("\nDelete twice unpairs"), "{}", row.tip);
+    assert!(
+        row.tip
+            .ends_with("\nDelete twice unpairs · ←/→ shared clock on/off"),
+        "{}",
+        row.tip
+    );
     // Enter claims nothing: it says what cannot be told.
     click(&mut t, &ConnLine::Paired(KETUNKOLO));
     assert_eq!(

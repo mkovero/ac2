@@ -327,13 +327,34 @@ pub fn tip(rig: &str, h: &Halves, clocks: Option<&str>, reachable: bool) -> Stri
     }
     lines.extend(clocks.map(str::to_owned));
     if lines.len() < 4 {
-        lines.push(if h.missing() && reachable && !h.both_ways() {
-            "Enter pairs the missing halves".into()
+        let key = if h.missing() && reachable && !h.both_ways() {
+            "Enter pairs the missing halves"
         } else {
-            "Delete twice unpairs".into()
-        });
+            "Delete twice unpairs"
+        };
+        // Only a rig this rig lists can be stated to share its clock.
+        lines.push(
+            if matches!(h.here_lists, Half::Yes | Half::Unchecked { .. }) {
+                format!("{key} · ←/→ {SHARED_CLOCK_KEY}")
+            } else {
+                key.to_owned()
+            },
+        );
     }
     lines.join("\n")
+}
+
+/// What ←/→ does on a *Paired rigs* row this rig lists.
+const SHARED_CLOCK_KEY: &str = "shared clock on/off";
+
+/// A *Paired rigs* row's text or state, with the shared clock this rig states of it said
+/// when stated.
+pub fn with_shared_clock(s: String, shared: bool) -> String {
+    if shared {
+        format!("{s} · {}", crate::between_rigs::SHARED_CLOCK)
+    } else {
+        s
+    }
 }
 
 fn push_new(v: &mut Vec<String>, s: String) {
@@ -436,6 +457,25 @@ pub fn revoked_toast(admitter: &str, rig: &str) -> String {
 /// The fault once rig `admitter` refused to revoke `rig` (the daemon's words follow).
 pub fn not_revoked(admitter: &str, rig: &str) -> String {
     format!("{admitter} still admits {rig}")
+}
+
+/// The toast once the rig shown states, or takes back, that rig `peer` shares its clock
+/// (←/→ on its row), in `ac2 auth peer-shared-clock`'s words.
+pub fn shared_clock_toast(peer: &str, shared: bool) -> String {
+    if shared {
+        format!(
+            "{peer}: {} — its timing is not measured",
+            crate::between_rigs::SHARED_CLOCK
+        )
+    } else {
+        format!("{peer}: clock measured again")
+    }
+}
+
+/// The fault once rig `lister` refused to change what it states of `peer`'s clock (the
+/// daemon's words follow).
+pub fn not_shared_clock(lister: &str, peer: &str) -> String {
+    format!("{lister} did not change what it states of {peer}'s clock")
 }
 
 /// Why the app cannot reach rig `rig`'s daemon to unpair its side.
@@ -553,7 +593,7 @@ mod tests {
         assert_eq!(
             tip("ketunkolo", &all, None, true),
             "ketunkolo → here: paired, admitted\nhere → ketunkolo: paired, admitted\nDelete \
-             twice unpairs"
+             twice unpairs · ←/→ shared clock on/off"
         );
         let one = halves(Yes, No, Yes, Yes);
         assert_eq!(
@@ -564,14 +604,17 @@ mod tests {
         assert_eq!(
             tip("ketunkolo", &one, None, true),
             "ketunkolo → here: paired, not admitted\nhere → ketunkolo: paired, admitted\nEnter \
-             pairs the missing halves"
+             pairs the missing halves · ←/→ shared clock on/off"
         );
-        assert!(tip("ketunkolo", &one, None, false).ends_with("\nDelete twice unpairs"));
+        assert!(
+            tip("ketunkolo", &one, None, false)
+                .ends_with("\nDelete twice unpairs · ←/→ shared clock on/off")
+        );
         // The clocks the levels show read between the halves and the keys.
         let clocks = "clocks agree · +0.12 ppm over 60 s · from the rigs' level frames";
         assert!(
             tip("ketunkolo", &all, Some(clocks), true).ends_with(&format!(
-                "here → ketunkolo: paired, admitted\n{clocks}\nDelete twice unpairs"
+                "here → ketunkolo: paired, admitted\n{clocks}\nDelete twice unpairs · ←/→ shared clock on/off"
             ))
         );
         let two = halves(No, Yes, Yes, No);
@@ -597,11 +640,14 @@ mod tests {
         let h = halves(Yes, there, there, Yes);
         assert_eq!(row("ketunkolo", &h), "ketunkolo · can't tell its side");
         let t = tip("ketunkolo", &h, None, false);
-        assert!(t.ends_with("\nDelete twice unpairs"), "{t}");
+        assert!(
+            t.ends_with("\nDelete twice unpairs · ←/→ shared clock on/off"),
+            "{t}"
+        );
         assert_eq!(
             t,
             "ketunkolo → here: paired, can't tell\nhere → ketunkolo: can't tell, admitted\n\
-             can't tell: ketunkolo not connected\nDelete twice unpairs"
+             can't tell: ketunkolo not connected\nDelete twice unpairs · ←/→ shared clock on/off"
         );
         assert!(!h.missing() && !h.both_ways() && h.any());
         assert_eq!(
@@ -624,9 +670,12 @@ mod tests {
             "ketunkolo · this rig takes its inputs · other way: can't tell"
         );
         let t = tip("ketunkolo", &h, None, true);
-        assert!(t.ends_with("\nDelete twice unpairs"), "{t}");
         assert!(
-            t.ends_with("here → ketunkolo: paired, can't tell\ncan't tell: this rig's network is off\nDelete twice unpairs"),
+            t.ends_with("\nDelete twice unpairs · ←/→ shared clock on/off"),
+            "{t}"
+        );
+        assert!(
+            t.ends_with("here → ketunkolo: paired, can't tell\ncan't tell: this rig's network is off\nDelete twice unpairs · ←/→ shared clock on/off"),
             "{t}"
         );
         assert!(!t.contains("ketunkolo's network"), "{t}");
@@ -815,6 +864,40 @@ mod tests {
         assert_eq!(
             unpair_inputs("pupu", &["ketunkolo in 1".into()]),
             "ketunkolo in 1 on pupu come from that rig: remove them first (Settings › Audio I/O)"
+        );
+    }
+
+    /// A stated shared clock reads on the row; ←/→ is offered where this rig lists the
+    /// other rig; the toasts say what `ac2 auth peer-shared-clock` says.
+    #[test]
+    fn shared_clock_words() {
+        use Half::*;
+        let both = halves(Yes, Yes, Yes, Yes);
+        assert_eq!(
+            with_shared_clock(row("ketunkolo", &both), true),
+            "ketunkolo · paired both ways · shared clock (stated)"
+        );
+        assert_eq!(
+            with_shared_clock(row_state(&both), false),
+            "paired both ways"
+        );
+        assert!(
+            tip("ketunkolo", &both, None, true)
+                .ends_with("\nDelete twice unpairs · ←/→ shared clock on/off")
+        );
+        let gives = halves(No, No, Yes, Yes);
+        assert!(tip("ketunkolo", &gives, None, false).ends_with("\nDelete twice unpairs"));
+        assert_eq!(
+            shared_clock_toast("ketunkolo", true),
+            "ketunkolo: shared clock (stated) — its timing is not measured"
+        );
+        assert_eq!(
+            shared_clock_toast("ketunkolo", false),
+            "ketunkolo: clock measured again"
+        );
+        assert_eq!(
+            not_shared_clock("pupu", "ketunkolo"),
+            "pupu did not change what it states of ketunkolo's clock"
         );
     }
 }

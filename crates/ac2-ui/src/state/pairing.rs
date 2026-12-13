@@ -236,13 +236,21 @@ impl AppState {
                         let s = st.remote.standing.iter().find(|s| s.rig == rig)?;
                         Some(ac2_scene::standing::evidence_line(&st.remote, s))
                     });
+                // Not from a daemon that is away: the flip would be of what it last said.
+                let shared_clock = self
+                    .daemon()
+                    .filter(|_| connected(&self.rig))
+                    .and_then(|st| st.remote.peers.iter().find(|p| p.rig == rig))
+                    .map(|p| p.shared_clock);
+                let stated = shared_clock == Some(true);
                 PairedRow {
                     rig,
-                    text: words::row(&name, &h),
-                    state: words::row_state(&h),
+                    text: words::with_shared_clock(words::row(&name, &h), stated),
+                    state: words::with_shared_clock(words::row_state(&h), stated),
                     tip: words::tip(&name, &h, clocks.as_deref(), reachable),
                     halves: h,
                     unreached,
+                    shared_clock,
                     name,
                 }
             })
@@ -364,6 +372,26 @@ impl AppState {
                     .collect()
             })
             .unwrap_or_default()
+    }
+
+    /// States, or takes back, that rig `rig` shares the rig shown's clock: sent to the rig
+    /// shown only, as `ac2 auth peer-shared-clock` does, since the statement is kept with
+    /// that rig's pairing.
+    pub(super) fn set_shared_clock(&mut self, rig: RigId, shared: bool, out: &mut Vec<Request>) {
+        let me = self.rig_label(&self.rig);
+        let name = self
+            .paired_with_shown()
+            .into_iter()
+            .find(|(id, _)| *id == rig)
+            .map_or_else(|| self.rig_name(rig), |(_, n)| n);
+        out.push(Request::Act {
+            cmd: Command::RigSharedClock {
+                rig_id: rig,
+                shared,
+            },
+            done: Some(words::shared_clock_toast(&name, shared)),
+            failed: words::not_shared_clock(&me, &name),
+        });
     }
 
     /// Unpairs the rig shown and rig `rig`: this rig drops it from its paired rigs and

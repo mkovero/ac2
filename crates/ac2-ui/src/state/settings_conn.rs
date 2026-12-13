@@ -121,6 +121,7 @@ impl AppState {
             ConnAction::PairPick => self.open_pair_pick(out),
             ConnAction::Pair(rig) => self.pair_with(rig, out),
             ConnAction::Unpair(rig) => self.unpair(rig, out),
+            ConnAction::SharedClock { rig, shared } => self.set_shared_clock(rig, shared, out),
         }
     }
 }
