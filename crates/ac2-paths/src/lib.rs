@@ -22,6 +22,7 @@
 // system's free space (`free_space`) and whether a process runs (`process`).
 #![deny(unsafe_code)]
 
+mod boot;
 mod free_space;
 #[cfg(feature = "log")]
 pub mod log;
@@ -34,6 +35,7 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+pub use boot::boot_id;
 pub use free_space::free_space;
 
 fn project() -> Option<directories::ProjectDirs> {
