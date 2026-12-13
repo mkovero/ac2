@@ -165,6 +165,7 @@ impl Control {
                         }
                     }
                     GenWhich::Gens { gens } => {
+                        self.end_gen_waits(&gens);
                         for k in gens {
                             self.stop_voice(k, Some(peer), "the stimulus was stopped");
                         }

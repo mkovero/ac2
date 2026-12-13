@@ -72,6 +72,8 @@ pub(super) enum WaitEnd {
     SessionLoad,
     StreamClosed,
     Detection,
+    /// `gen.stop` named its generator.
+    Stopped,
 }
 
 impl WaitEnd {
@@ -82,6 +84,7 @@ impl WaitEnd {
             Self::SessionLoad => "a session was loaded",
             Self::StreamClosed => "the audio stream closed",
             Self::Detection => "a loopback detection began",
+            Self::Stopped => "its generator was stopped (gen.stop)",
         };
         refused(format!(
             "{cause} while this arm waited for its outputs to fade: nothing was armed"
@@ -231,6 +234,12 @@ impl Control {
     /// ended it.
     pub(super) fn end_waits(&mut self, which: impl Fn(Rev) -> bool, end: WaitEnd) {
         self.end_waits_by(|a| which(a.lease), end);
+    }
+
+    /// Refuses every waiting arm of a generator in `keys`: a stop that names it is the
+    /// operator's last word on it.
+    pub(super) fn end_gen_waits(&mut self, keys: &[GenKey]) {
+        self.end_waits_by(|a| keys.contains(&a.key), WaitEnd::Stopped);
     }
 
     fn end_waits_by(&mut self, which: impl Fn(&WaitingArm) -> bool, end: WaitEnd) {

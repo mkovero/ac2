@@ -532,6 +532,30 @@ fn a_later_arm_waits_behind_a_waiting_arms_free_output() {
     shutdown_driving(r.h, Some(r.d));
 }
 
+/// A stop naming a generator whose arm waits for a fade ends that arm: refused, the cause
+/// named, the generator not armed after the stop.
+#[test]
+fn a_named_stop_ends_its_generators_waiting_arm() {
+    let (mut r, _tok, armed, b) = a_waiting_arm("fades-stop-named");
+    let then = send_cmd(
+        &mut r.c,
+        Command::GenStop {
+            which: GenWhich::Gens {
+                gens: vec![GenKey::Meas { meas: b }],
+            },
+        },
+    );
+    let got = replies(&r.c, &[armed, then]);
+    let e = got[0].result.clone().unwrap_err();
+    assert_eq!(e.code, ErrorCode::Refused);
+    assert!(e.msg.contains("its generator was stopped"), "{e:?}");
+    assert!(got[1].result.is_ok(), "{:?}", got[1].result);
+    r.d.run_blocks(16);
+    let g = r.c.state().generator;
+    assert!(g.gen_of(GenKey::Meas { meas: b }).is_none(), "{g:?}");
+    shutdown_driving(r.h, Some(r.d));
+}
+
 /// Two arms waiting on one output: once the fade has ended the first is taken and the
 /// second refused, the output now the first one's.
 #[test]
