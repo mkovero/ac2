@@ -24,10 +24,12 @@ explicit, visible setting per output, never implied by a generator's routes.
 4. **The generator never links or unlinks.** Arming, firing, a route change, a fade's end: none
    touches the graph.
 5. **The loopback output is an output like any other**: it must be enabled to carry the
-   reference. Naming it enables it: every open (`stream.open` from any client, a resume, a
-   session's reopen) adds the loopback output to the enabled set before the config is
-   checked (`stream::normalise`), so a fresh open never leaves the transfer and the timing
-   check without their reference. It can still be disabled by hand afterwards.
+   reference. Naming it enables it: a client's `stream.open` adds the loopback output to the
+   enabled set before the config is checked (`stream::normalise`), so a fresh open never
+   leaves the transfer and the timing check without their reference. It can still be
+   disabled by hand afterwards, and that holds: a resume, a session's reopen, a recovery and
+   every other reopen inside ac2d open the stored set as it is, so a loopback output
+   disabled by hand stays disabled across a restart.
 6. **Refusals.** `gen.arm`, `gen.settings`, `meas.update` of an armed stimulus, `sweep.run` and
    `dynamics.run` naming a disabled output are refused with
    `ErrorDetail::OutputDisabled { output }`. Disabling an output that a generator is armed,

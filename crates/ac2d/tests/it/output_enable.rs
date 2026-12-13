@@ -371,6 +371,37 @@ fn a_toggle_is_stored_to_resume_and_survives_a_restart() {
     h.shutdown();
 }
 
+/// The loopback's output disabled by hand stays disabled across a restart: the resume opens
+/// the stored set as it is, while a client's open naming the loopback enables it again.
+#[test]
+fn a_loopback_output_disabled_by_hand_stays_disabled_after_a_restart() {
+    use crate::resume::{on_disk, opened, resume, start_on};
+    let dir = tempfile::tempdir().unwrap();
+    let h = start_on("enable-loop-resume-1", dir.path(), manual_rig());
+    let (mut c, _sub) = connect(&h, &[]);
+    resume(&mut c, true);
+    c.ok(Command::StreamOpen {
+        config: stream(true),
+    });
+    assert_eq!(enabled(&enable(&mut c, 0, false)), [1]);
+    assert_eq!(on_disk(dir.path()).unwrap().enabled_outputs, [1]);
+    drop(c);
+    h.shutdown();
+
+    let h = start_on("enable-loop-resume-2", dir.path(), manual_rig());
+    let (mut c, _sub) = connect(&h, &[]);
+    let o = opened(&mut c, "the resume");
+    assert_eq!(
+        o.config.enabled_outputs,
+        [1],
+        "the resume keeps the loopback disabled"
+    );
+    let s = c.stream(Command::StreamOpen { config: o.config });
+    assert_eq!(enabled(&s), [0, 1], "a client's open names the loopback");
+    drop(c);
+    h.shutdown();
+}
+
 /// A loopback detection's burst on an output the open stream has disabled is refused,
 /// naming the output: a disabled output never sounds.
 #[test]

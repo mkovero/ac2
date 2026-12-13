@@ -25,7 +25,7 @@ impl Control {
     pub(super) fn stream_open(
         &mut self,
         client: &Peer,
-        config: StreamConfig,
+        mut config: StreamConfig,
     ) -> Result<ReplyBody, ProtoError> {
         if config.backend == Some(ac2_proto::model::BackendKind::Replay) {
             return Err(invalid("a recording is played with stream.replay"));
@@ -34,6 +34,9 @@ impl Control {
         // own (monitor at start, after a power cut) keeps its remote inputs, and the joiner
         // reports why one gives no audio.
         self.check_remote_inputs(&config)?;
+        // Only an operator's open names the loopback afresh; a stored stream (resume) keeps
+        // the set it was stored with, the loopback's output disabled by hand included.
+        stream::normalise(&mut config);
         self.open_stream(client, config, None)
             .map(ReplyBody::Stream)
     }
@@ -42,10 +45,9 @@ impl Control {
     pub(super) fn open_stream(
         &mut self,
         client: &Peer,
-        mut config: StreamConfig,
+        config: StreamConfig,
         replay: Option<ac2_proto::model::ReplayInfo>,
     ) -> Result<Stream, ProtoError> {
-        stream::normalise(&mut config);
         stream::validate(&config)?;
         let backend = self.backend_for(config.backend)?;
         let blocked = Instant::now();
