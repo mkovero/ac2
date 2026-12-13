@@ -132,7 +132,7 @@ pub(crate) async fn replay(
         .await?;
     super::osc::note_warnings(c, &warnings, out).await;
     let s = expect_body!("stream.replay", r, ReplyBody::Stream(s) => s)?;
-    out.emit(&s, || output::stream(&s))?;
+    out.emit(&s, || output::stream(&s, None))?;
     Ok(())
 }
 

@@ -147,10 +147,10 @@ pub(crate) async fn stream(cli: &Cli, cmd: &StreamCmd, out: &mut Out<'_>) -> Res
                 )
             };
             out.emit(&s, || match &inputs {
-                None => output::stream(&s),
+                None => output::stream(&s, None),
                 Some(i) => format!(
                     "{}\n{}",
-                    output::stream(&s),
+                    output::stream(&s, None),
                     output::inputs(i, crate::watch::now_wall())
                 ),
             })?;
@@ -168,7 +168,7 @@ pub(crate) async fn stream(cli: &Cli, cmd: &StreamCmd, out: &mut Out<'_>) -> Res
             let (r, warnings) = c.call_warned(Command::StreamOpen { config }).await?;
             let s = expect_body!("stream.open", r, ReplyBody::Stream(s) => s)?;
             super::osc::note_warnings(&c, &warnings, out).await;
-            out.emit(&s, || output::stream(&s))?;
+            out.emit(&s, || output::stream(&s, None))?;
         }
         StreamCmd::Close => {
             let (r, warnings) = c.call_warned(Command::StreamClose).await?;
@@ -184,7 +184,7 @@ pub(crate) async fn stream(cli: &Cli, cmd: &StreamCmd, out: &mut Out<'_>) -> Res
             let mut j = json!(s);
             j["recording"] = json!(recording);
             out.emit(&j, || {
-                let mut t = output::stream(&s);
+                let mut t = output::stream(&s, Some(&st));
                 if let Some(r) = recording {
                     let names = ac2_scene::remote_inputs::StreamInputNames::of(&st);
                     t.push_str(&format!(

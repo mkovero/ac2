@@ -476,7 +476,8 @@ pub fn log_failures(a: &Autosave, measurements: &[Measurement], now: WallNs) -> 
     .collect()
 }
 
-pub fn stream(s: &Stream) -> String {
+/// `st`: the daemon's state, when fetched: the outputs' labels and a line per remote input.
+pub fn stream(s: &Stream, st: Option<&ac2_proto::model::State>) -> String {
     match &s.open {
         None => format!("audio I/O closed (epoch {})", s.epoch),
         Some(o) => match &o.replay {
@@ -493,7 +494,7 @@ pub fn stream(s: &Stream) -> String {
             ),
             None => {
                 format!(
-                    "audio I/O open (epoch {})\n  input  {} ch {}\n  output {} × {}{}\n  rate   {}  buffer {} samples",
+                    "audio I/O open (epoch {})\n  input  {} ch {}\n  output {} × {}{}{}\n  rate   {}  buffer {} samples",
                     s.epoch,
                     o.input_device.0,
                     StreamInputNames::new(&o.config.remote_inputs, None)
@@ -505,12 +506,59 @@ pub fn stream(s: &Stream) -> String {
                     } else {
                         ""
                     },
+                    if o.config.output_channels > 0 {
+                        stimulus_text(&o.config, st.map_or(&[], |st| &st.outputs))
+                    } else {
+                        String::new()
+                    },
                     format::freq_readout(f64::from(o.sample_rate_hz)),
                     o.buffer_frames
-                ) + &driver_lines(o)
+                ) + &st.map(|st| remote_lines(o, st)).unwrap_or_default()
+                    + &driver_lines(o)
             }
         },
     }
+}
+
+/// The end of an output line: the stimulus outputs, named as the stimulus bar names them,
+/// and the loopback route.
+pub(crate) fn stimulus_text(
+    c: &ac2_proto::model::StreamConfig,
+    labels: &[ac2_proto::model::OutputSetup],
+) -> String {
+    let mut t = if c.stimulus_outputs.is_empty() {
+        " · no stimulus output".to_owned()
+    } else {
+        format!(
+            " · stimulus {}",
+            ac2_scene::rig::stimulus_outputs(&c.stimulus_outputs, labels)
+        )
+    };
+    if let Some(l) = c.loopback {
+        t.push_str(&format!(
+            " · loopback {} → in {}",
+            ac2_scene::rig::stimulus_outputs(&[l.output], labels),
+            u32::from(l.input) + 1
+        ));
+    }
+    t
+}
+
+/// A line per remote input of the stream, as `status` says it under its rig.
+fn remote_lines(o: &ac2_proto::model::OpenStream, st: &ac2_proto::model::State) -> String {
+    let r = &st.remote;
+    let mut t = String::new();
+    for x in &o.config.remote_inputs {
+        if let Some(rig) = r.rigs.iter().find(|g| g.rig == x.rig) {
+            let line = crate::status::input_line(r, x, &rig.link, false);
+            t.push_str(&format!(
+                "\n  remote {} {}",
+                ac2_scene::between_rigs::rig_name(r, x),
+                line.text
+            ));
+        }
+    }
+    t
 }
 
 /// A driver-reporting stream's clock source and stated latency (ASIO, Core Audio), and a
