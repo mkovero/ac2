@@ -304,3 +304,59 @@ fn remembered_inputs_never_share_a_slot() {
     assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 1);
     h.shutdown();
 }
+
+/// A load refused by its checks against the open stream (here: no free slot left for an
+/// input the stream lacks) leaves the recovery copy kept before it.
+#[test]
+fn a_load_refused_against_the_stream_keeps_the_recovery_copy() {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = config(manual_rig(), inproc(&unique("load-remote-refused")));
+    cfg.session_dir = Some(dir.path().join("sessions"));
+    let h = Daemon::start(cfg).unwrap();
+    let (mut c, _) = connect(&h, &[]);
+
+    c.ok(Command::StreamOpen {
+        config: with(vec![remote(0, B, 5)]),
+    });
+    c.ok(Command::MeasCreate {
+        config: spectrum("b6", REMOTE_BASE),
+    });
+    save(&mut c, "saved");
+    c.ok(Command::MeasCreate {
+        config: spectrum("local", 0),
+    });
+    c.ok(Command::FileNew { discard: true });
+    let kept = c.state().working.recover.expect("a recovery copy");
+
+    c.ok(Command::MeasCreate {
+        config: spectrum("unsaved", 0),
+    });
+    c.ok(Command::StreamOpen {
+        config: with(vec![remote(REMOTE_BASE - 1, C, 0)]),
+    });
+    let e = c
+        .call(Command::FileLoad {
+            session: SessionRef::Name {
+                name: "saved".into(),
+            },
+            discard: true,
+        })
+        .unwrap_err();
+    assert_eq!(e.code, ac2_proto::ErrorCode::Invalid, "{e:?}");
+    let w = c.state().working;
+    assert_eq!(w.recover, Some(kept));
+    assert!(w.dirty);
+    // What file.recover brings back is the copy kept before, not the state the load found.
+    c.ok(Command::StreamClose);
+    c.ok(Command::FileRecover);
+    let mut names: Vec<String> = c
+        .state()
+        .measurements
+        .into_iter()
+        .map(|m| m.config.name)
+        .collect();
+    names.sort();
+    assert_eq!(names, ["b6", "local"]);
+    h.shutdown();
+}
