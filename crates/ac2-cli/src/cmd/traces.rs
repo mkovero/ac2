@@ -52,7 +52,9 @@ fn target_curve(a: &TargetArg) -> TargetCurve {
 }
 
 pub(crate) async fn trace(cli: &Cli, cmd: &TraceCmd, out: &mut Out<'_>) -> Result<(), CliError> {
-    let c = connect(cli, false).await?;
+    // A capture that watches a transfer function's frames checks each against the
+    // measurement's revision as it is then, which the mirrored state keeps current.
+    let c = connect(cli, matches!(cmd, TraceCmd::Capture { .. })).await?;
     match cmd {
         TraceCmd::Capture {
             meas,

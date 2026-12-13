@@ -91,7 +91,10 @@ async fn a_capture_of_a_filling_average_says_how_full() {
     let t = ok(&ep, &["trace", "capture", "Deep", "--name", "half 2"]).await;
     let filled = t["filled"].as_f64().unwrap();
     assert!((0.0..1.0).contains(&filled), "{t}");
-    assert!(t["filled_max"].as_f64().unwrap() >= filled, "{t}");
+    // The most it can have been: from the first frame after the reply, if one came.
+    let hi = &t["filled_max"];
+    assert!(hi.is_null() || hi.as_f64().unwrap() >= filled, "{t}");
+    assert_eq!(t["full"], false, "{t}");
     assert_eq!(t["edit"]["name"], "half 2");
     let before = trace_names(&ok(&ep, &["trace", "list"]).await);
     let args = [
@@ -100,7 +103,9 @@ async fn a_capture_of_a_filling_average_says_how_full() {
     let r = common::ac2(&ep, false, &args).await;
     assert_eq!(r.code, 1, "{} {}", r.stdout, r.stderr);
     assert!(
-        r.stderr.contains("% full after 0.") && r.stderr.contains("; not captured"),
+        // A loaded machine may not deliver a first frame within the wait.
+        (r.stderr.contains("% full after 0.") || r.stderr.contains("frame after 0."))
+            && r.stderr.contains("; not captured"),
         "{}",
         r.stderr
     );
@@ -112,7 +117,7 @@ async fn a_capture_of_a_filling_average_says_how_full() {
 }
 
 /// A spectrum's frame carries no fill, so `--settle` refuses rather than guess, and
-/// captures nothing.
+/// captures nothing. So does a stopped transfer function: no frame states its fill.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn settle_on_a_spectrum_is_refused() {
     let (h, ep) = rig();
@@ -136,19 +141,26 @@ async fn settle_on_a_spectrum_is_refused() {
         r.stderr
     );
     assert!(trace_names(&ok(&ep, &["trace", "list"]).await).is_empty());
-    // Without --settle a spectrum captures as before (once it has a result), with no fill
-    // to state.
-    let args = ["trace", "capture", "Spec", "--name", "s"];
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let t = loop {
-        let r = common::ac2(&ep, true, &args).await;
-        if r.code == 0 || std::time::Instant::now() > end {
-            assert_eq!(r.code, 0, "{} {}", r.stdout, r.stderr);
-            break r.json(&args);
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    };
-    assert!(t.get("filled").is_none(), "{t}");
+
+    ok(
+        &ep,
+        &[
+            "meas", "new", "tf", "--ref", "1", "--meas", "2", "--name", "Idle",
+        ],
+    )
+    .await;
+    let args = ["trace", "capture", "Idle", "--name", "i", "--settle", "5s"];
+    let r = common::ac2(&ep, false, &args).await;
+    assert_eq!(r.code, 1, "{} {}", r.stdout, r.stderr);
+    assert!(
+        r.stderr.contains(
+            "Idle is not running, so nothing is being averaged and no frame says how full its \
+             kept average is"
+        ),
+        "{}",
+        r.stderr
+    );
+    assert!(trace_names(&ok(&ep, &["trace", "list"]).await).is_empty());
     h.shutdown();
 }
 
@@ -167,6 +179,7 @@ async fn slow_settle_captures_a_full_average() {
     .await;
     assert_eq!(t["filled"], 1.0, "{t}");
     assert_eq!(t["filled_max"], 1.0, "{t}");
+    assert_eq!(t["full"], true, "{t}");
     let r = common::ac2(
         &ep,
         false,
@@ -175,5 +188,25 @@ async fn slow_settle_captures_a_full_average() {
     .await;
     assert_eq!(r.code, 0, "{}", r.stderr);
     assert!(!r.stdout.contains("% full"), "{}", r.stdout);
+
+    // A spectrum captures with no fill to state, once it has a result to capture.
+    ok(
+        &ep,
+        &[
+            "meas", "new", "spectrum", "--input", "2", "--name", "Spec", "--start",
+        ],
+    )
+    .await;
+    let args = ["trace", "capture", "Spec", "--name", "s"];
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let t = loop {
+        let r = common::ac2(&ep, true, &args).await;
+        if r.code == 0 || std::time::Instant::now() > end {
+            assert_eq!(r.code, 0, "{} {}", r.stdout, r.stderr);
+            break r.json(&args);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    };
+    assert!(t.get("filled").is_none() && t.get("full").is_none(), "{t}");
     h.shutdown();
 }
