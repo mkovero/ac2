@@ -5,8 +5,10 @@ use serde::{Deserialize, Serialize};
 use super::{
     AverageMethod, CalKey, DelayReference, DepthPolicy, DynamicsData, EssSpec, LevelScale,
     LfHarmonics, LfWindow, MathExpr, MathOp, MicCurveRef, Operand, PhaseBasis, Resolution,
-    Smoothing, SpecLevel, SweepData, TraceIr, TraceOwner, Unresolved,
+    Smoothing, SpecAveraging, SpecLevel, SpecResolution, SweepData, TraceIr, TraceOwner,
+    Unresolved, Window,
 };
+use crate::frame::SpecNoise;
 use crate::grid::GridId;
 use crate::units::{
     Db, Dbfs, DynamicsId, Hz, MeasId, SampleIndex, Seconds, StreamEpoch, SweepId, TraceId,
@@ -455,6 +457,9 @@ pub struct TraceMeta {
     pub depth: Option<DepthPolicy>,
     /// Longest analysis window at capture (transfer captures).
     pub lf_window: Option<LfWindow>,
+    /// The analysis behind a captured spectrum and what it read; `None` for every other
+    /// kind and source.
+    pub spectrum: Option<Box<SpectrumCapture>>,
     /// Calibration at capture.
     pub cal: CalState,
     /// Mic at capture.
@@ -475,6 +480,21 @@ pub struct TraceMeta {
     pub captured_unsettled: bool,
     /// A redone or skipped walk point's capture: kept and listed, out of the walk's average.
     pub superseded: bool,
+}
+
+/// A captured spectrum's analysis settings and its band levels at capture.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpectrumCapture {
+    /// Window.
+    pub window: Window,
+    /// Averaging.
+    pub averaging: SpecAveraging,
+    /// One FFT, or the multi-resolution bands.
+    pub fft: SpecResolution,
+    /// The live spectrum's band levels when it was captured; `None` when a generator sine
+    /// was read from it instead.
+    pub noise: Option<SpecNoise>,
 }
 
 /// Whose slots 1…9 a trace's slot is one of. A capture's slots are the live curve's it was

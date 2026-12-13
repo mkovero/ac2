@@ -14,7 +14,7 @@ import zlib
 
 import msgpack
 
-PROTO_VERSION = 131
+PROTO_VERSION = 132
 MAX_HEADER_BYTES = 8192
 MAX_N = 1 << 16
 MAX_ARRAYS = 20
@@ -301,6 +301,10 @@ _REMOTE_LEVELS = [("channel", None),
                                          "absent": [("reason", None)]}))]
 _HARMONICS = ("opt", [("f0", None), ("on_bin", None), ("band", [("lo_hz", None), ("hi_hz", None)]),
                       ("reading", _HARMONIC_READING), ("thd_n", _THDN_READING)])
+# A spectrum's level over the audio band, unweighted and A-weighted.
+_NOISE = ("opt", [("band", [("lo_hz", None), ("hi_hz", None)]),
+                  ("reading", ("tagged", {"read": [("level", None), ("a_weighted", None)],
+                                          "settling": []}))])
 _GONIO_PAIR = [("left", None), ("right", None), ("gain_dbfs", None)]
 META = {
     "tf": [("delay", None), ("nudged", None), ("smoothing", ("opt", _SMOOTHING)), ("mic_curve", None),
@@ -322,7 +326,7 @@ META = {
                                                      ("age", None)])),
                                 ("unresolved", [("resolution", None),
                                                 ("ranges", ("list", [("lo_hz", None), ("hi_hz", None)]))])])),
-             ("harmonics", _HARMONICS)],
+             ("harmonics", _HARMONICS), ("noise", _NOISE)],
     "spl": [("scale", None), ("weighting", None), ("time_weighting", None), ("peak_weighting", None),
             ("level", None), ("lmax", None), ("lmin", None), ("leq", None), ("lpeak", None),
             ("duration", None), ("cal", _CAL), ("mic_curve", None), ("position", ("opt", _POSITION))],
@@ -379,7 +383,7 @@ DELTA_META = {
     "bins": [("blocks", None), ("eff_avg", None), ("delay", None), ("nudged", None)],
     "spl": [("level", None), ("lmax", None), ("lmin", None), ("leq", None), ("lpeak", None),
             ("duration", None)],
-    "spec": [("ages", None), ("harmonics", _HARMONICS)],
+    "spec": [("ages", None), ("harmonics", _HARMONICS), ("noise", _NOISE)],
     "stream_gonio": _GONIO_DELTA,
     "preview_gonio": _GONIO_DELTA,
     "source_levels": [("mark", ("opt", _LEVELS_MARK))],
@@ -421,7 +425,7 @@ def per_frame(kind: str, m: dict):
                 "nudged": m["nudged"], "align": align}
     if kind == "spec":
         ages = [b["age"] for b in m["bands"]["bands"]] if m["bands"] is not None else []
-        return {"ages": ages, "harmonics": m["harmonics"]}
+        return {"ages": ages, "harmonics": m["harmonics"], "noise": m["noise"]}
     if kind in ("stream_gonio", "preview_gonio"):
         return {"gains": [q["gain_dbfs"] for q in m["pairs"]]}
     return {f: m[f] for f, _ in DELTA_META[kind]}
@@ -448,6 +452,7 @@ def with_per_frame(kind: str, m: dict, pf):
         for b, age in zip(bands, pf["ages"]):
             b["age"] = age
         m["harmonics"] = pf["harmonics"]
+        m["noise"] = pf["noise"]
     elif kind in ("stream_gonio", "preview_gonio"):
         if len(m["pairs"]) != len(pf["gains"]):
             raise DecodeError("gains of another pair count")

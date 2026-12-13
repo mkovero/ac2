@@ -23,6 +23,7 @@ mod math;
 mod meas;
 mod meas_config;
 mod meas_stim;
+mod noise;
 mod osc;
 mod readouts;
 mod rec;

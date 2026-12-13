@@ -17,11 +17,16 @@
 use ac2_core::grid::LogGrid;
 use ac2_core::harmonics::{is_on_bin, read_harmonics};
 use ac2_core::multires::{MultiResAnalyzer, MultiResConfig, MultiResLadder};
+use ac2_core::noise;
 use ac2_core::smoothing::{LinearSmoother, Smoother, SmoothingMode, TfColumns};
-use ac2_core::spectrum::{SpectrumAnalyzer, SpectrumConfig, column_max, column_mean};
+use ac2_core::spectrum::{
+    Averaging, PowerSpectrum, SpectrumAnalyzer, SpectrumConfig, column_max, column_mean,
+};
 use ac2_core::thdn::band;
+use ac2_core::weighting::Weighting;
 use ac2_proto::frame::{
-    FrameData, ProtectionFlags, SpecBand, SpecBands, SpecFrame, SpecHarmonics, SpecMeta,
+    FrameData, NOISE_DB_MIN, NoiseReading, ProtectionFlags, SpecBand, SpecBands, SpecFrame,
+    SpecHarmonics, SpecMeta, SpecNoise,
 };
 use ac2_proto::grid::{BinColumns, GridDef, GridId};
 use ac2_proto::model::{
@@ -463,29 +468,13 @@ impl Spectrum {
         let reading = if sine.harmonics_settling() {
             None
         } else if curve {
-            // The per-bin gains hold the level scaling and the sensitivity as well, both
-            // the same for every bin: divided out, the curve alone is left.
-            let flat = 10f64.powf(-self.cal.sensitivity.unwrap_or(0.0) / 10.0);
-            self.corrected.clear();
-            match &self.engine {
-                Engine::Fixed(e) => {
-                    let k = flat / e.analyzer.power_factor(conv::spec_level(self.cfg.level));
-                    self.corrected.extend(
-                        spectrum
-                            .folded()
-                            .iter()
-                            .zip(&e.gain)
-                            .map(|(f, g)| f * g * k),
-                    );
-                }
-                Engine::Multi(e) => self.corrected.extend(
-                    spectrum
-                        .folded()
-                        .iter()
-                        .zip(e.analyzer.longest_gain())
-                        .map(|(f, g)| f * g * flat),
-                ),
-            }
+            fill_corrected(
+                &self.engine,
+                &self.cfg,
+                &self.cal,
+                &spectrum,
+                &mut self.corrected,
+            );
             Some(read_harmonics(
                 &spectrum.with_folded(&self.corrected),
                 window,
@@ -505,8 +494,68 @@ impl Spectrum {
         )))
     }
 
+    /// The spectrum's level over the audio band, unweighted and A-weighted; `None` while
+    /// the generator fires a sine at it (the harmonics are read instead).
+    ///
+    /// Read from the averaged power of [`Engine::finest`] (the multi-resolution columns
+    /// blend bands and their bins overlap), with the mic curve applied per bin as the
+    /// frame applies it, before smoothing and the display's level scaling. Settling until
+    /// the average holds as much as its setting asks for since it last restarted: `n`
+    /// frames of a FIFO of `n`, five time constants of an exponential mean (its weight on
+    /// what came before is then e⁻⁵, below 1 %), one frame without averaging.
+    fn noise(&mut self) -> Option<Box<SpecNoise>> {
+        if self.sine.is_some() {
+            return None;
+        }
+        let finest = self.engine.finest();
+        let cfg = finest.config();
+        let band = noise::band(cfg.fs, cfg.n, cfg.window);
+        let needed = match cfg.averaging {
+            Averaging::Off => 1,
+            Averaging::Fifo { frames } => frames as u64,
+            Averaging::Exponential { time_constant_s } => {
+                (5.0 * time_constant_s * cfg.fs / cfg.hop as f64).ceil() as u64
+            }
+        };
+        let reading = match finest.average() {
+            Some(spectrum) if finest.frames() >= needed.max(1) => {
+                let spectrum = if self.cal.correction.is_some() {
+                    fill_corrected(
+                        &self.engine,
+                        &self.cfg,
+                        &self.cal,
+                        &spectrum,
+                        &mut self.corrected,
+                    );
+                    spectrum.with_folded(&self.corrected)
+                } else {
+                    spectrum
+                };
+                let off = self.cal.sensitivity.unwrap_or(0.0);
+                let read = |w| (noise::band_level(&spectrum, band, w) + off).max(NOISE_DB_MIN);
+                NoiseReading::Read {
+                    level: read(None),
+                    a_weighted: read(Some(Weighting::A)),
+                }
+            }
+            _ => NoiseReading::Settling,
+        };
+        Some(Box::new(SpecNoise {
+            band: FreqRange {
+                lo_hz: Hz(band.0),
+                hi_hz: Hz(band.1),
+            },
+            reading,
+        }))
+    }
+
     /// Metadata of a frame whose audio ends at `end` (exclusive).
-    fn meta(&self, end: u64, harmonics: Option<Box<SpecHarmonics>>) -> SpecMeta {
+    fn meta(
+        &self,
+        end: u64,
+        harmonics: Option<Box<SpecHarmonics>>,
+        noise: Option<Box<SpecNoise>>,
+    ) -> SpecMeta {
         SpecMeta {
             window: self.cfg.window,
             scale: if self.cal.sensitivity.is_some() {
@@ -522,6 +571,7 @@ impl Spectrum {
             math: None,
             bands: self.bands(end),
             harmonics,
+            noise,
         }
     }
 
@@ -625,6 +675,39 @@ impl Spectrum {
 }
 
 /// Tone power or density as a level; a bin without power (or a gap) has none.
+/// `spectrum`'s folded powers (of `engine`'s finest FFT) with the mic curve applied per
+/// bin, into `out`. The per-bin gains hold the level scaling and the sensitivity as well,
+/// both the same for every bin: divided out, the curve alone is left.
+fn fill_corrected(
+    engine: &Engine,
+    cfg: &WireConfig,
+    cal: &InputCal,
+    spectrum: &PowerSpectrum<'_>,
+    out: &mut Vec<f64>,
+) {
+    let flat = 10f64.powf(-cal.sensitivity.unwrap_or(0.0) / 10.0);
+    out.clear();
+    match engine {
+        Engine::Fixed(e) => {
+            let k = flat / e.analyzer.power_factor(conv::spec_level(cfg.level));
+            out.extend(
+                spectrum
+                    .folded()
+                    .iter()
+                    .zip(&e.gain)
+                    .map(|(f, g)| f * g * k),
+            );
+        }
+        Engine::Multi(e) => out.extend(
+            spectrum
+                .folded()
+                .iter()
+                .zip(e.analyzer.longest_gain())
+                .map(|(f, g)| f * g * flat),
+        ),
+    }
+}
+
 fn db(p: f64) -> f32 {
     if p > 0.0 && p.is_finite() {
         (10.0 * p.log10()) as f32
@@ -769,9 +852,10 @@ impl Analysis for Spectrum {
         if due == Due::Send && self.fill_power() {
             let at = self.result_stamp(end);
             let harmonics = self.harmonics();
+            let noise = self.noise();
             let live = SpecFrame {
                 meas: self.meas,
-                meta: self.meta(at.audio_sample + 1, harmonics),
+                meta: self.meta(at.audio_sample + 1, harmonics, noise),
                 level: self.live_levels(),
             };
             if e.send(
@@ -795,6 +879,7 @@ impl Analysis for Spectrum {
         if !self.fill_power() {
             return None;
         }
+        let noise = self.noise();
         let stamp = StampArgs {
             grid_id: Some(self.capture_grid_id),
             ..self
@@ -803,8 +888,9 @@ impl Analysis for Spectrum {
         };
         let capture = SpecFrame {
             meas: self.meas,
-            // A capture keeps the curve; the reading of the sine is the live frame's.
-            meta: self.meta(stamp.audio_sample + 1, None),
+            // A capture keeps the curve and the band levels (the trace stores them); the
+            // reading of the sine is the live frame's.
+            meta: self.meta(stamp.audio_sample + 1, None, noise),
             level: self.capture_levels(),
         };
         Some((stamp, FrameData::Spec(capture)))

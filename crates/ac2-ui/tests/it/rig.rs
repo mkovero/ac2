@@ -736,6 +736,7 @@ fn spec_frame(grid: &GridDef, meas: u32) -> SpecFrame {
             math: None,
             bands: None,
             harmonics: None,
+            noise: None,
         },
         level,
     }

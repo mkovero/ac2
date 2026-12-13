@@ -313,6 +313,29 @@ pub enum MeasCmd {
         #[arg(long = "for", value_name = "TIME", requires = "watch")]
         duration: Option<Time>,
     },
+    /// A spectrum's level over the audio band (20 Hz – 20 kHz, or to fs/2), unweighted and
+    /// A-weighted, as the app's harmonics plate shows it while no sine is read. Read from
+    /// the averaged power before smoothing, so tone and density read the same; the next
+    /// reading once the average has filled by default.
+    Noise {
+        /// Id or name of a running spectrum.
+        meas: MeasRef,
+        /// Live view, refreshed with each frame.
+        #[arg(long)]
+        watch: bool,
+        /// How long the average may take to fill, e.g. `60s` (a long average fills
+        /// slowly); still settling after it is an error.
+        #[arg(
+            long,
+            value_name = "TIME",
+            default_value = "10s",
+            conflicts_with = "watch"
+        )]
+        wait: Time,
+        /// With `--watch`: quit after this long, e.g. `10s` (scripts).
+        #[arg(long = "for", value_name = "TIME", requires = "watch")]
+        duration: Option<Time>,
+    },
     /// Start a measurement.
     Start {
         /// Id or name.

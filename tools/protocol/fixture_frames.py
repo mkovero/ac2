@@ -381,6 +381,10 @@ def frames():
                         "close_in": 0.125,
                     },
                 },
+                "noise": {
+                    "band": {"lo_hz": 20.0, "hi_hz": 20000.0},
+                    "reading": {"type": "read", "level": -98.25, "a_weighted": -101.5},
+                },
             },
             [
                 (arr("level", "dbfs_per_hz"), [-120.0, -20.0, INF, NAN]),

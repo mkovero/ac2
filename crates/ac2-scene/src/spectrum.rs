@@ -138,6 +138,9 @@ pub struct SpectrumTrace<'a> {
     /// What a live spectrum reads of the generator's sine ([`harmonics`]); `Some` only
     /// while the generator fires one.
     pub harmonics: Option<&'a ac2_proto::frame::SpecHarmonics>,
+    /// A live spectrum's level over the audio band, read when no sine is; it takes the
+    /// harmonics' place on their plate.
+    pub noise: Option<&'a ac2_proto::frame::SpecNoise>,
 }
 
 /// Opacity multiplier of a curve's bars and fill on stacking layer `layer`
@@ -221,6 +224,7 @@ impl<'a> SpectrumTrace<'a> {
             layer: 0,
             bands: None,
             harmonics: None,
+            noise: None,
         }
     }
 
@@ -273,6 +277,7 @@ impl<'a> SpectrumTrace<'a> {
             layer: 0,
             bands: frame.meta.bands.as_deref(),
             harmonics: frame.meta.harmonics.as_deref(),
+            noise: frame.meta.noise.as_deref(),
         }
     }
 

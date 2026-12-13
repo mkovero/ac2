@@ -12,8 +12,9 @@ use ac2_proto::frame::{Frame, MathState, OperandStatus};
 use ac2_proto::model::{
     AverageMethod, CalState, DelayReference, DynamicsData, ExportFormat, ImportFormat, ImportRole,
     IrImport, MathConfig, MathExpr, MeasKind, Measurement, MicCurveId, MicCurveRef, MicState,
-    NamedOperand, Operand, Smoothing, SmoothingMode, SweepData, TargetCurve, TraceEdit, TraceIr,
-    TraceKind, TraceMeta, TraceMicCurve, TraceOwner, TracePosition, TraceSource, TransferIr,
+    NamedOperand, Operand, Smoothing, SmoothingMode, SpectrumCapture, SweepData, TargetCurve,
+    TraceEdit, TraceIr, TraceKind, TraceMeta, TraceMicCurve, TraceOwner, TracePosition,
+    TraceSource, TransferIr,
 };
 use ac2_proto::units::{Hz, MeasId, Seconds, TraceId, TransferId, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, FrameData, GridDef, ImportProblem, ProtoError, ReplyBody};
@@ -414,6 +415,17 @@ impl Control {
                 MeasKind::Transfer { config } => Some(config.lf_window),
                 _ => None,
             },
+            spectrum: match (&frame.data, &m.config.kind) {
+                (FrameData::Spec(f), MeasKind::Spectrum { config }) => {
+                    Some(Box::new(SpectrumCapture {
+                        window: config.window,
+                        averaging: config.averaging,
+                        fft: config.resolution,
+                        noise: f.meta.noise.as_deref().copied(),
+                    }))
+                }
+                _ => None,
+            },
             cal,
             mic,
             mic_curve: None,
@@ -526,6 +538,7 @@ impl Control {
             delay,
             depth: None,
             lf_window: None,
+            spectrum: None,
             cal: CalState::Uncalibrated,
             mic: None,
             mic_curve: None,
@@ -652,6 +665,7 @@ impl Control {
             delay: d.delay,
             depth: None,
             lf_window: None,
+            spectrum: None,
             cal,
             mic,
             mic_curve: None,
@@ -759,6 +773,7 @@ impl Control {
             delay: imp.delay.unwrap_or(Seconds(0.0)),
             depth: None,
             lf_window: None,
+            spectrum: imp.spectrum,
             cal: CalState::Uncalibrated,
             mic: None,
             mic_curve: None,
@@ -794,6 +809,7 @@ impl Control {
             delay: Seconds(0.0),
             depth: None,
             lf_window: None,
+            spectrum: None,
             cal: CalState::Uncalibrated,
             mic: None,
             mic_curve: None,

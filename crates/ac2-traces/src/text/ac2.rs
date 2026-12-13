@@ -80,6 +80,7 @@ fn import_dynamics(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
         sweep: None,
         dynamics: Some(Box::new(d)),
         ir: None,
+        spectrum: None,
         notes: Vec::new(),
         ir_file: None,
     })
@@ -157,6 +158,7 @@ fn import_current(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
     let mut unresolved: Option<SweepUnresolved> = None;
     let mut ir_head: Option<(usize, IrAnnounce)> = None;
     let mut mic_curve = false;
+    let mut spectrum = None;
     let mut header = None;
     let bad = |no: usize, what: &str, e: &dyn std::fmt::Display| {
         fail(Some(no), ImportProblem::BadHeader, format!("{what}: {e}"))
@@ -200,6 +202,10 @@ fn import_current(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
                 let a = IrAnnounce::Transfer(h);
                 a.check().map_err(|e| bad(no, "transfer_ir", &e))?;
                 ir_head = Some((no, a));
+            } else if let Some(v) = m.strip_prefix("spectrum: ") {
+                spectrum = Some(Box::new(
+                    serde_json::from_str(v).map_err(|e| bad(no, "spectrum", &e))?,
+                ));
             } else if m.starts_with("mic_curve: ") {
                 mic_curve = true;
             }
@@ -393,6 +399,7 @@ fn import_current(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
         sweep,
         dynamics: None,
         ir: transfer_ir,
+        spectrum: spectrum.filter(|_| matches!(kind, TraceKind::Spectrum { .. })),
         notes,
         ir_file: None,
     })

@@ -1,7 +1,7 @@
 {
  "topic": "d/5/spec",
  "header": {
-  "v": 131,
+  "v": 132,
   "kind": "spec",
   "seq": 1234,
   "audio_sample": 172800000,
@@ -115,6 +115,17 @@
       "f_fit": 1000.25,
       "f_fit_sigma": 5e-07,
       "close_in": 0.125
+     }
+    },
+    "noise": {
+     "band": {
+      "lo_hz": 20.0,
+      "hi_hz": 20000.0
+     },
+     "reading": {
+      "type": "read",
+      "level": -98.25,
+      "a_weighted": -101.5
      }
     }
    }

@@ -109,6 +109,7 @@ pub(super) fn trace_meta() -> TraceMeta {
         delay: Seconds(0.0125),
         depth: Some(DepthPolicy::EqualConfidence),
         lf_window: Some(crate::model::LfWindow::Long),
+        spectrum: None,
         cal: CalState::Calibrated {
             key: cal_key(),
             sensitivity: Db(120.5),
@@ -158,6 +159,7 @@ pub(super) fn imported_trace_meta() -> TraceMeta {
         delay: Seconds(0.003_25),
         depth: None,
         lf_window: None,
+        spectrum: None,
         cal: CalState::Uncalibrated,
         mic: None,
         mic_curve: Some(Box::new(TraceMicCurve {
@@ -184,6 +186,7 @@ pub(super) fn generated_trace_meta() -> TraceMeta {
         delay: Seconds(0.0),
         depth: None,
         lf_window: None,
+        spectrum: None,
         cal: CalState::Uncalibrated,
         mic: None,
         mic_curve: None,
@@ -238,6 +241,7 @@ pub(super) fn sweep_meta() -> TraceMeta {
         },
         depth: None,
         lf_window: None,
+        spectrum: None,
         cal: CalState::Uncalibrated,
         ..trace_meta()
     }

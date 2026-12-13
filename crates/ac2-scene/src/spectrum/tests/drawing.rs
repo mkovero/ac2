@@ -487,6 +487,7 @@ fn multires_spectrum_marks_where_its_windows_change() {
             math: None,
             bands: Some(Box::new(bands)),
             harmonics: None,
+            noise: None,
         },
         level: freqs.iter().map(|_| -60.0).collect(),
     };

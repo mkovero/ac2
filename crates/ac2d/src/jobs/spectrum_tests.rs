@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use ac2_audio::BlockFlags;
 use ac2_core::mic_curve::MicCurve;
-use ac2_proto::frame::{HarmonicReading, SpecHarmonics, ThdnReading, ThdnUnreadable};
+use ac2_proto::frame::{HarmonicReading, NoiseReading, SpecHarmonics, ThdnReading, ThdnUnreadable};
 use ac2_proto::model::{CalStatus, SpecAveraging, SpecLevel, SpecResolution, Window};
 use ac2_proto::units::{MeasId, Rev, Seconds};
 
@@ -257,4 +257,102 @@ fn a_gap_restarts_thd_n() {
     feed(&mut s, F0, at + 1000, 0.01);
     let sine = s.sine.as_ref().expect("a sine");
     assert_eq!(sine.thd_n(), Err(ac2_core::thdn::ThdnUnreadable::Settling));
+}
+
+/// Pushes one block of the sine from sample `from`; the sample after.
+/// One block of the sine (a FFT frame or none), so a test can watch every frame arrive.
+fn feed_block(s: &mut Spectrum, from: u64) -> u64 {
+    let w = std::f64::consts::TAU * F0 / f64::from(FS);
+    let a = 10f64.powf(LEVEL_DBFS / 20.0);
+    let data = (from..from + u64::from(BLOCK))
+        .map(|n| (a * (n as f64 * w).sin()) as f32)
+        .collect();
+    s.push(&Block::new(from, BLOCK, 1, BlockFlags::NONE, 1, data));
+    from + u64::from(BLOCK)
+}
+
+fn noise_read(s: &mut Spectrum) -> (f64, f64) {
+    match s.noise().expect("no sine: a band level").reading {
+        NoiseReading::Read { level, a_weighted } => (level, a_weighted),
+        NoiseReading::Settling => panic!("settling"),
+    }
+}
+
+/// Without a sine the spectrum reads its band level; with one, the harmonics instead.
+#[test]
+fn the_band_level_stands_in_for_the_harmonics() {
+    let mut s = spectrum(
+        SpecResolution::Fixed { fft_len: 4096 },
+        SpecLevel::Tone,
+        SpecAveraging::Off,
+        InputCal::none(),
+    );
+    feed(&mut s, F0, 0, 1.0);
+    assert_eq!(s.harmonics(), None);
+    let n = s.noise().expect("a band level");
+    assert_eq!((n.band.lo_hz.0, n.band.hi_hz.0), (20.0, 20_000.0));
+    // The sine at −20 dBFS and its second 40 dB below: their powers add, the A-weighted
+    // each by the curve at its frequency.
+    let (level, a) = noise_read(&mut s);
+    let p = |db: f64| 10f64.powf(db / 10.0);
+    let want = 10.0 * (p(LEVEL_DBFS) + p(LEVEL_DBFS + SECOND_DBC)).log10();
+    assert!((level - want).abs() < 1e-3, "{level} for {want}");
+    let wa = |f: f64| ac2_core::weighting::Weighting::A.analytic_db(f);
+    let want = 10.0 * (p(LEVEL_DBFS + wa(F0)) + p(LEVEL_DBFS + SECOND_DBC + wa(2.0 * F0))).log10();
+    assert!((a - want).abs() < 1e-3, "{a} for {want}");
+    s.set_tone(tone(F0));
+    assert_eq!(s.noise(), None);
+    assert!(s.harmonics().is_some());
+}
+
+/// A calibrated input reads dB SPL with the mic curve applied, whatever the display's
+/// level scaling.
+#[test]
+fn a_calibrated_band_level_reads_db_spl() {
+    let c = cal().correction.expect("curve");
+    let p = |db: f64| 10f64.powf(db / 10.0);
+    let want = 10.0
+        * (p(LEVEL_DBFS - c.db(F0)) + p(LEVEL_DBFS + SECOND_DBC - c.db(2.0 * F0))).log10()
+        + SENSITIVITY;
+    for (resolution, level) in [
+        (SpecResolution::Fixed { fft_len: 4096 }, SpecLevel::Tone),
+        (SpecResolution::Fixed { fft_len: 4096 }, SpecLevel::Density),
+        (SpecResolution::MULTI, SpecLevel::Density),
+    ] {
+        let mut s = spectrum(resolution, level, SpecAveraging::Off, cal());
+        feed(&mut s, F0, 0, 2.0);
+        let (got, _) = noise_read(&mut s);
+        assert!(
+            (got - want).abs() < 1e-3,
+            "{resolution:?} {level:?}: {got} for {want}"
+        );
+    }
+}
+
+/// A FIFO of n frames reads once it holds n since it last restarted: from the start, and
+/// after its average was reset.
+#[test]
+fn the_band_level_settles_with_the_average() {
+    const N: u64 = 4;
+    let mut s = spectrum(
+        SpecResolution::Fixed { fft_len: 4096 },
+        SpecLevel::Tone,
+        SpecAveraging::Fifo { frames: N as u32 },
+        InputCal::none(),
+    );
+    let settling = |s: &mut Spectrum| s.noise().expect("no sine").reading == NoiseReading::Settling;
+    let mut at = 0;
+    assert!(settling(&mut s));
+    for _ in 0..2 {
+        while s.engine.finest().frames() < N - 1 {
+            at = feed_block(&mut s, at);
+            assert!(settling(&mut s), "{} frames", s.engine.finest().frames());
+        }
+        while s.engine.finest().frames() < N {
+            at = feed_block(&mut s, at);
+        }
+        assert!(!settling(&mut s));
+        s.command(JobCmd::Reset);
+        assert!(settling(&mut s));
+    }
 }

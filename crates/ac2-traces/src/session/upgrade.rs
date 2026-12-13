@@ -144,6 +144,10 @@ pub static STEPS: Steps = Steps::new(
             from: 55,
             apply: stimuli_as_specs_of_55,
         },
+        Step {
+            from: 56,
+            apply: spectra_without_analysis_of_56,
+        },
     ],
 );
 
@@ -171,6 +175,24 @@ fn stimuli_as_specs_of_55(m: &mut Map<String, Value>) -> Result<(), String> {
         if let Some(st) = meas.get_mut("config").and_then(|c| c.get_mut("stimulus")) {
             stimulus_as_spec(st).map_err(|why| format!("measurement {}: {why}", i + 1))?;
         }
+    }
+    Ok(())
+}
+
+/// 56 → 57: a trace keeps the analysis of a captured spectrum. Format 56 kept none, so every
+/// stored trace has none: its window, averaging and band levels at capture are not known.
+fn spectra_without_analysis_of_56(m: &mut Map<String, Value>) -> Result<(), String> {
+    let Some(ts) = m.get_mut("traces") else {
+        return Ok(());
+    };
+    let Value::Array(ts) = ts else {
+        return Err("traces is not a list".into());
+    };
+    for (i, t) in ts.iter_mut().enumerate() {
+        let Some(Value::Object(meta)) = t.get_mut("meta") else {
+            return Err(format!("trace {} has no metadata", i + 1));
+        };
+        meta.insert("spectrum".into(), Value::Null);
     }
     Ok(())
 }

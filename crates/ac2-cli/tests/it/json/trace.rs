@@ -113,6 +113,7 @@ async fn trace_commands_json() -> R {
             "delay": 0.01,
             "depth": { "type": "equal_confidence" },
             "lf_window": "standard",
+            "spectrum": null,
             "cal": { "type": "uncalibrated" },
             "mic": null,
             "mic_curve": null,

@@ -70,6 +70,7 @@ fn tree_dots_have_the_colours_of_their_curves() {
                 math: None,
                 bands: None,
                 harmonics: None,
+                noise: None,
             },
             level: vec![-60.0; 8],
         }),

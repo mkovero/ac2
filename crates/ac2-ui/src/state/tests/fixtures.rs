@@ -175,6 +175,7 @@ pub(super) fn sweep_meta(id: u32) -> TraceMeta {
         },
         depth: None,
         lf_window: None,
+        spectrum: None,
         ..stored(id, None, 2)
     }
 }
@@ -443,6 +444,7 @@ pub(super) fn stored(id: u32, slot: Option<u8>, epoch: u32) -> TraceMeta {
         delay: Seconds(0.0),
         depth: Some(DepthPolicy::EqualConfidence),
         lf_window: Some(ac2_proto::model::LfWindow::Standard),
+        spectrum: None,
         cal: CalState::Uncalibrated,
         mic: None,
         mic_curve: None,

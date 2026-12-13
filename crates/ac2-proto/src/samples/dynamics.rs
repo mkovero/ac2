@@ -109,6 +109,7 @@ pub(super) fn dynamics_meta() -> TraceMeta {
         },
         depth: None,
         lf_window: None,
+        spectrum: None,
         cal: CalState::Uncalibrated,
         ..trace_meta()
     }

@@ -27,6 +27,7 @@ use crate::output::{self, Out};
 mod bands;
 pub(crate) mod harmonics;
 mod leq;
+pub(crate) mod noise;
 
 pub use bands::bands;
 pub use leq::leq;

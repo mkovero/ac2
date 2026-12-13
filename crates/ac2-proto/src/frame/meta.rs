@@ -14,7 +14,7 @@ use crate::units::{
     WallNs,
 };
 
-use super::{ArrayDesc, FrameKind, ProtectionFlags, SpecHarmonics};
+use super::{ArrayDesc, FrameKind, ProtectionFlags, SpecHarmonics, SpecNoise};
 
 /// TF metadata.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -194,6 +194,9 @@ pub struct SpecMeta {
     /// The generator's sine read from this measurement's spectrum; `None` unless the
     /// generator is firing a sine, and for a math trace.
     pub harmonics: Option<Box<SpecHarmonics>>,
+    /// The spectrum's level over the audio band; present exactly when `harmonics` is not
+    /// (no generator sine read from it), never for a math trace.
+    pub noise: Option<Box<SpecNoise>>,
 }
 
 /// The windows of a multi-resolution spectrum as of this frame

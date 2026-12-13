@@ -2311,6 +2311,31 @@ input: the interface's own converters included. Without an analogue notch on the
 fundamental in front of the input, a device cleaner than the interface reads as the
 interface; measure the interface alone (output looped to input) first to know that floor.
 
+#### Level over the band
+
+While no sine is read, the same plate reads the spectrum's level over the audio band:
+
+```
+20 Hz – 20 kHz  −107.8 dBFS
+A-weighted  −110.2 dBFS
+```
+
+- **`20 Hz – 20 kHz`** — the power of every bin in the band, each counted by the share of
+  its width inside it, and the window's spread taken out, so a white noise reads its RMS in
+  the band and a sine its own level, with any window. The band ends at half the sample rate
+  when that is lower (`20 Hz – 16 kHz` at 32 kHz), and with an FFT so short that its bins
+  are wider than 20 Hz it starts above DC's leakage.
+- **`A-weighted`** — the same power weighted by the A curve, 0 dB at 1 kHz: a sine at
+  1 kHz reads the same on both rows.
+
+Both are read from the averaged power before smoothing, so tone and density read the same;
+dBFS, or dB SPL on a calibrated input, with the mic curve applied. Until the average has
+filled (FIFO *n*: *n* frames; exponential: five time constants; off: one frame) since the
+measurement started, the average was reset or the input restarted, both rows say
+`settling`. The plate turns to the harmonics when a sine fires, and back when it stops.
+A captured spectrum trace keeps both figures with its window and averaging
+(`ac2 trace show`, the CSV export). From the command line: `ac2 meas noise <meas>`.
+
 #### Fixed or multi-resolution
 
 A spectrum's **FFT length** is one FFT (`64 pt` … `65536 pt`, default 65 536) or
@@ -5700,6 +5725,7 @@ documents each command.
 | `ac2 gen pink / white / periodic-pink / sine`, `ac2 gen stop` | the generator in the foreground (Enter fires, Esc stops); `--for 10s` fires at once and stops after that long, `--until-stopped` fires at once and holds until Ctrl-C, SIGTERM, `ac2 gen stop` or a lost lease — for scripts: neither reads keys (end of input does not stop it), exit 0 on time up, a signal or `gen stop`; `stop` from any client; `sine` is played on the nearest FFT bin of the running spectra (the bin lock) and the firing line says at what frequency and whether on a bin (`1000.49 Hz · on bin`, `1000 Hz · no spectrum running, played as typed`); `--as-typed` plays the frequency typed |
 | `ac2 gen ceiling [LEVEL] [--yes]` | the system max level: shown with its bound and who changed it; a lower level applies at once, a higher one needs `--yes` and nothing armed |
 | `ac2 meas harmonics <meas> [--wait TIME] [--watch [--for TIME]]` | a running spectrum's reading of the generator's sine, the rows of the app's harmonics plate ([Harmonics of a sine](#harmonics-of-a-sine)): the fundamental, each harmonic re it, THD and THD+N in their band, and the fit. The next settled reading within `--wait` (default 10 s; still settling then is an error: a long average needs a longer wait), or with `--watch` each new frame (`--for` quits after that long); without a reading it says why and exits 0. `--json`: the frame's reading as sent (Hz, dB re the fundamental, the fundamental in the spectrum's unit), THD and THD+N also in percent, and the rows as text |
+| `ac2 meas noise <meas> [--wait TIME] [--watch [--for TIME]]` | a running spectrum's level over the audio band, unweighted and A-weighted, the rows of the app's plate while no sine is read ([Level over the band](#level-over-the-band)), under a head naming the spectrum, its input, averaging and window. The next reading once the average has filled within `--wait` (default 10 s; still settling then is an error: a long average needs a longer wait), or with `--watch` each new frame (`--for` quits after that long); while the generator fires a sine it says so and exits 0. `--json`: `band` (`lo_hz`, `hi_hz`), `level` and `a_weighted` in the spectrum's `scale` (null while settling), and the rows as `text` |
 | `ac2 delay find / insert / set / nudge / track` | the delay finder and delay of a transfer measurement |
 | `ac2 sweep run <meas>` | a run of a sweep measurement with its settings, stored under it |
 | `ac2 ir capture`, `ac2 ir metrics` | a sweep with its settings as flags (runs the sweep measurement with exactly those settings, made when there is none); room parameters of a stored sweep |

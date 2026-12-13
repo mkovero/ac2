@@ -10,6 +10,7 @@ mod harmonics;
 mod mark;
 mod min_max;
 pub(crate) mod naked;
+mod noise;
 mod smoothing;
 mod tracking;
 
@@ -58,6 +59,7 @@ fn rta_trace<'a>(
         mic_range: None,
         bands: None,
         harmonics: None,
+        noise: None,
         style: SpectrumStyle::Bars,
         layer: 0,
     }

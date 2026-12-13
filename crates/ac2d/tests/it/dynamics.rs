@@ -662,6 +662,7 @@ fn big_dynamics_csv() -> Vec<u8> {
             delay: Seconds(0.0),
             depth: None,
             lf_window: None,
+            spectrum: None,
             cal: CalState::Uncalibrated,
             mic: None,
             mic_curve: None,

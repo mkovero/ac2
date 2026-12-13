@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use crate::model::{AlignState, FreqRange};
 use crate::units::Seconds;
 
-use super::{FrameKind, FrameMeta, LevelsMark, SpecHarmonics};
+use super::{FrameKind, FrameMeta, LevelsMark, SpecHarmonics, SpecNoise};
 
 /// A `tf` delta's: how full its averages are and where they still fill, the delay the
 /// phase is referred to (a nudge moves it without a new configuration), and an alignment's
@@ -44,12 +44,13 @@ pub(super) struct SplPerFrame {
 }
 
 /// A `spec` delta's: the age of each band of a multi-resolution spectrum (one per band of
-/// `bands`, none without), and the generator's harmonics read from it.
+/// `bands`, none without), the generator's harmonics read from it, and its band level.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SpecPerFrame {
     ages: Vec<Option<Seconds>>,
     harmonics: Option<Box<SpecHarmonics>>,
+    noise: Option<Box<SpecNoise>>,
 }
 
 /// A goniometer delta's: each pair's auto gain, dBFS.
@@ -138,6 +139,7 @@ pub(super) fn of(m: &FrameMeta) -> PerFrame {
                 .map(|b| b.bands.iter().map(|x| x.age).collect())
                 .unwrap_or_default(),
             harmonics: s.harmonics.clone(),
+            noise: s.noise.clone(),
         }),
         FrameMeta::StreamGonio(g) | FrameMeta::PreviewGonio(g) => PerFrame::Gonio(GonioPerFrame {
             gains: g.pairs.iter().map(|p| p.gain_dbfs).collect(),
@@ -198,6 +200,7 @@ pub(super) fn with(base: &FrameMeta, p: &PerFrame) -> Option<FrameMeta> {
                 _ => return None,
             }
             s.harmonics.clone_from(&p.harmonics);
+            s.noise.clone_from(&p.noise);
         }
         (FrameMeta::StreamGonio(g) | FrameMeta::PreviewGonio(g), PerFrame::Gonio(p)) => {
             if g.pairs.len() != p.gains.len() {

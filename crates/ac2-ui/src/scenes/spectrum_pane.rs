@@ -434,6 +434,7 @@ pub(crate) fn with_spectrum<R>(
             compared,
             bands: None,
             harmonics: None,
+            noise: None,
             style: st.trace_display(&data.meta).style,
             layer: if compared {
                 st.compare_layer(

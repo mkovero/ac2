@@ -182,6 +182,7 @@ pub fn import(content: &[u8], opts: IrImport) -> Result<Imported, ImportError> {
         dynamics: None,
         ir: Some(ir),
         notes,
+        spectrum: None,
         ir_file: Some(Box::new(ir_file)),
     })
 }

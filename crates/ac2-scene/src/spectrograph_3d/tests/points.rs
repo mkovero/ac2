@@ -55,6 +55,7 @@ fn trace(peaks: Option<&[Peak]>) -> SpectrumTrace<'_> {
         layer: 0,
         bands: None,
         harmonics: None,
+        noise: None,
     }
 }
 

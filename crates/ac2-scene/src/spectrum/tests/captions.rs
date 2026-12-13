@@ -133,6 +133,7 @@ fn live_traces_carry_the_calibration_in_their_caption() {
             math: None,
             bands: None,
             harmonics: None,
+            noise: None,
         },
         level: vec![],
     };
@@ -278,6 +279,7 @@ fn tone_unit_names_the_bin_and_fits_narrow_panes() {
         mic_range: None,
         bands: None,
         harmonics: None,
+        noise: None,
         style: ac2_proto::model::SpectrumStyle::Line,
         layer: 0,
     };
@@ -404,6 +406,7 @@ fn density_unit_is_per_hertz_on_any_resolution() {
             mic_range: None,
             bands: None,
             harmonics: None,
+            noise: None,
             style: ac2_proto::model::SpectrumStyle::Line,
             layer: 0,
         }
@@ -486,6 +489,7 @@ fn a_long_calibration_caption_leaves_the_unit_room() {
         mic_range: None,
         bands: None,
         harmonics: None,
+        noise: None,
         style: ac2_proto::model::SpectrumStyle::Line,
         layer: 0,
     };

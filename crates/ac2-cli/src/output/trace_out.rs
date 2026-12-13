@@ -112,6 +112,10 @@ pub fn trace_meta(t: &TraceMeta) -> String {
         Some(LfWindow::Standard) => "1 s",
         Some(LfWindow::Long) => "4 s",
     };
+    let spectrum = t
+        .spectrum
+        .as_deref()
+        .map_or_else(String::new, spectrum_text_of(t));
     let cal = match &t.cal {
         CalState::Uncalibrated => "uncalibrated".to_owned(),
         CalState::Calibrated {
@@ -164,7 +168,7 @@ pub fn trace_meta(t: &TraceMeta) -> String {
         _ => String::new(),
     };
     format!(
-        "trace {} {:?}{}\n  under       {}\n  kind        {}\n  source      {}\n  time base   {}{epoch}\n  delay       {}{reference}\n  from arrival {}\n  polarity    {}\n  offset      {}\n  smoothing   {smoothing}\n  depth       {depth}\n  LF window   {lf_window}\n  cal         {cal}\n  mic         {mic}\n  shown       {}{}\n  created     {} UTC{notes}",
+        "trace {} {:?}{}\n  under       {}\n  kind        {}\n  source      {}\n  time base   {}{epoch}\n  delay       {}{reference}\n  from arrival {}\n  polarity    {}\n  offset      {}\n  smoothing   {smoothing}\n  depth       {depth}\n  LF window   {lf_window}{spectrum}\n  cal         {cal}\n  mic         {mic}\n  shown       {}{}\n  created     {} UTC{notes}",
         t.id,
         t.edit.name,
         t.edit
@@ -185,6 +189,33 @@ pub fn trace_meta(t: &TraceMeta) -> String {
         if t.edit.locked { ", locked" } else { "" },
         super::utc_seconds(t.created_at.0)
     )
+}
+
+/// A captured spectrum's analysis and its band levels at capture, as lines of `trace
+/// show`: worded as the app's caption and plate word them.
+fn spectrum_text_of(t: &TraceMeta) -> impl Fn(&ac2_proto::model::SpectrumCapture) -> String + '_ {
+    move |sc| {
+        let mut out = format!(
+            "\n  spectrum    {} · {} · {}",
+            ac2_scene::spectrum::window_label(sc.window),
+            format::spec_averaging(sc.averaging),
+            format::spec_resolution(sc.fft)
+        );
+        if let Some(n) = &sc.noise {
+            let scale = match t.kind {
+                ac2_proto::model::TraceKind::Spectrum { scale, .. } => scale,
+                _ => ac2_proto::model::LevelScale::Dbfs,
+            };
+            for (i, r) in ac2_scene::spectrum::harmonics::noise_rows(n, scale)
+                .iter()
+                .enumerate()
+            {
+                let label = if i == 0 { "levels" } else { "" };
+                out.push_str(&format!("\n  {label:<11} {}", r.text));
+            }
+        }
+        out
+    }
 }
 
 /// A trace's columns.

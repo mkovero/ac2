@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 131`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 132`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -2709,6 +2709,25 @@ The spectrum's own average still holds what the input was before the sine starte
 moved; the harmonics read `settling` until it has turned over. A locked sine (`on_bin`,
 §3.2 `GeneratorSettings`) is played on a bin of every spectrum the lock holds.
 
+#### Level over the band (`SpecMeta.noise`)
+
+While no sine is read (the generator fires none), every live `spec` frame of a spectrum
+measurement carries `SpecMeta.noise` (`SpecNoise` {`band`: `FreqRange`, `reading`:
+`NoiseReading`}); with a sine, for a math trace, and before the FFT that is read has a
+spectrum it is nil. `band` is 20 Hz to the lower of 20 kHz and fs/2; when the FFT's bin
+width exceeds 20 Hz it starts at the first bin above DC's window lobe instead.
+`NoiseReading` is tagged by `type`: `read` {`level`, `a_weighted`: f64, the band's power
+unweighted and A-weighted (0 dB at 1 kHz), in the frame's `scale`'s tone unit (dBFS or dB
+SPL), clamped at −400 for digital silence} or `settling` (the average has not filled since
+the measurement started, `reset_average` or the input restarted: FIFO *n* frames,
+exponential 5τ, off one frame).
+
+It is read like the harmonics, from the averaged power at full resolution before smoothing
+and whatever `level` is (for `multi` the bins of its longest window), mic curve applied:
+each bin's power counted by the share of its width inside `band` (A-weighting at the bin
+centre), the sum divided by the window's equivalent noise bandwidth, so white noise reads
+its RMS in the band and a sine its own level with any window.
+
 #### Spectrum level (`SpecLevel`)
 
 `SpectrumConfig.level: SpecLevel` is `tone` or `density`; a change restarts the job (its
@@ -2833,7 +2852,8 @@ whatever changed: which of two copies, a reply and the mirror's, is the newer; n
 `delay_findings` (`DelayFinding`: a transfer measurement's last finding, sorted by `meas`),
 `traces` (`TraceMeta`: `id`, `edit` {name, colour, visible, locked, order, offset,
 polarity, delay_nudge, slot, smoothing, owner}, `kind`, `source` {captured | imported |
-math | eq | average | generated | sweep | dynamics}, `grid_id`, `delay`, `depth`, `lf_window`, `cal`, `mic`, `mic_curve`, `created_at`,
+math | eq | average | generated | sweep | dynamics}, `grid_id`, `delay`, `depth`, `lf_window`, `spectrum` (`SpectrumCapture` | nil: a captured spectrum's `window`,
+`averaging`, `fft` (`SpecResolution`) and `noise` (`SpecNoise` | nil, its band levels at capture)), `cal`, `mic`, `mic_curve`, `created_at`,
 `eq_in` ([`EqSnapshot`]: the EQ sets marked in the console when captured), `position`
 (`TracePosition` | nil: a walk's capture names its point `label`, `at: [x, y, z]`, `plan`
 and `walk`), `captured_unsettled` (captured before the walk measurement was ready),
@@ -3265,7 +3285,7 @@ metadata (§5.4) is the base's, and a frame whose rest differs goes as a keyfram
 | `tf` | `filled`, `settling`, `delay`, `nudged`, `align` (the `math.align` of §5.4; nil on a frame of no `math` or no alignment) |
 | `bins` | `blocks`, `eff_avg`, `delay`, `nudged` |
 | `spl` | `level`, `lmax`, `lmin`, `leq`, `lpeak`, `duration` |
-| `spec` | `ages` (one `age` per band of `bands`, in its order; empty without `bands`), `harmonics` |
+| `spec` | `ages` (one `age` per band of `bands`, in its order; empty without `bands`), `harmonics`, `noise` |
 | `stream_gonio`, `preview_gonio` | `gains` (each pair's `gain_dbfs`, in `pairs` order) |
 | `source_levels` | `mark` |
 
@@ -3411,7 +3431,7 @@ newest frame's age is over that, or when the daemon stopped responding.
 | `bins` | `mag`: db (20·log10\|H1\|, the mic curve taken off at each bin's frequency), `phase`: deg (arg H1, the delay applied), `coh`: coherence (γ²); element i is bin `first_bin + i` at `(first_bin + i)·bin_hz`; NaN where the reference or the response has no energy (as the column holding that bin reads), and everywhere with `blocks` 0 | `stage`, `factor`, `sample_rate_hz`, `bin_hz`, `first_bin`, `hop` (Samples: between the stage's blocks, at the full rate), `delay`, `nudged`, `mic_curve`, `mic_range` (as that emit's `tf`'s), `blocks` (u64: blocks in the stage's average; 0 when it started over or a cross-rig job stopped), `eff_avg` (f32: effective averages per bin; NaN with `blocks` 0). Per frame: `blocks`, `eff_avg`. The header stamp is that of the `tf` formed in the same emit (`grid_id` nil); a stage is paced by its own `hop` and the 250 ms refresh, so a client draws a stage frame over the shown `tf` only while it is fresh: the same `config_rev`, `delay` and `nudged` as that `tf`, `blocks` > 0, and `audio_sample` at most `hop` + 250 ms (in full-rate samples) behind the `tf`'s for a running curve, equal to it for a stopped one; at a stop the daemon sends a final `tf` and every stage under one stamp (a transfer at any resolution sends its final `tf` and `ir`, subscribed or not, so a client subscribing after the stop gets them). A transfer math's stage is formed only while subscribed, from its operands' unquantised bins of that stage taken with the same answers as the `tf` beside it, combined per bin by the same operation and delay reference as its columns (a bin's phase referred at the bin's own frequency; a live operand's column at the mean frequency of the bins it sums, blend-weighted across a hand-over, so a column holding one bin equals that bin's result, when every included operand is live with one layout; otherwise every operand's column at its centre, as a stored operand's always is, so the operands of one math are referred alike); `delay`, `nudged` and `mic_curve` are the math `tf`'s, `blocks` and `eff_avg` the least of its operands', `hop` the slowest operand's, `mic_range` the intersection of theirs, as the math `tf`'s; an average's range band stays on the grid; a math sends no final frames, so after its `meas.stop` a stage keeps the frame of its last emit |
 | `ir` | `ir_linear`: full_scale, `ir_etc`: db (optional) | `sample_rate_hz`, `t0`, `dt`, `inserted_delay`; point i at `t0 + i·dt`. The header stamp is that of the `tf` formed in the same emit (`grid_id` nil); at a transfer's stop the daemon sends a final `ir` under the final `tf`'s stamp (none from a cross-rig transfer whose clocks parted) |
 | `rta` | `level`: dbfs or db_spl (band power), `validity`: bitmask | `fraction`, `weighting`, `scale`, `cal`, `mic_curve`, `mic_range` (as `tf`'s), `math` (`MathState` \| nil) |
-| `spec` | `level`: dbfs or db_spl (tone level), dbfs_per_hz or db_spl_per_hz (density; §3.2 *Spectrum level*); smoothed when `smoothing` is set; NaN for no power; on a `log_bins` grid (`fixed`) or a `log` grid (`multi`, §3.2 *Spectrum resolution*): each column the highest level among its bins (tone) or their mean power (density) | `window`, `scale`, `level` (`SpecLevel`), `cal`, `mic_curve`, `mic_range` (as `tf`'s), `smoothing`, `math` (`MathState` \| nil), `bands` (`SpecBands` \| nil), `harmonics` (`SpecHarmonics` \| nil, §3.2 *Harmonics of the generator's sine*) |
+| `spec` | `level`: dbfs or db_spl (tone level), dbfs_per_hz or db_spl_per_hz (density; §3.2 *Spectrum level*); smoothed when `smoothing` is set; NaN for no power; on a `log_bins` grid (`fixed`) or a `log` grid (`multi`, §3.2 *Spectrum resolution*): each column the highest level among its bins (tone) or their mean power (density) | `window`, `scale`, `level` (`SpecLevel`), `cal`, `mic_curve`, `mic_range` (as `tf`'s), `smoothing`, `math` (`MathState` \| nil), `bands` (`SpecBands` \| nil), `harmonics` (`SpecHarmonics` \| nil, §3.2 *Harmonics of the generator's sine*), `noise` (`SpecNoise` \| nil, §3.2 *Level over the band*) |
 | `spl` | none (n = 0) | `scale`, `weighting`, `time_weighting`, `peak_weighting`, `level`, `lmax`, `lmin`, `leq`, `lpeak`, `duration`, `cal`, `mic_curve`, `position` (`PositionCorrection` \| nil: included in the levels) |
 | `leq` | one column per window of the meter's configuration (`config_rev`), in its order: `leq`: dbfs or db_spl, `elapsed`: seconds, `measured`: seconds, `allowed`: dbfs or db_spl (headroom; NaN without a judged limit or when it cannot recover), `recover`: seconds (to recover at the limit; NaN unless it cannot within the horizon), `least`: dbfs or db_spl (the Leq the window ends at if the rest is silent; the Leq once full), `over_in`: seconds (until a window `ON_COURSE` spends its budget; else NaN), `leq_flags`: bitmask | `scale`, `cal`, `mic_curve`, `horizon`, `logged` (rows logged so far), `run` (`LeqRun` \| nil, §3.2 SPL log), `lcpeak`, `lafmax` (`LeqPeak` \| nil), `position` (`PositionCorrection` \| nil: included in every level) |
 | `band_leq` | one column per band window, in configuration order: `leq`: dbfs or db_spl, `limit`: dbfs or db_spl, `allowed`: dbfs or db_spl, `recover`: seconds, `leq_flags`: bitmask | `scale`, `cal`, `mic_curve`, `horizon`, `correction`, `limits_from`, `windows` ([`BandWindowState`]), `predicted` (`PredictedLeq` \| nil); §3.2 *Band meter* |
@@ -3751,7 +3771,10 @@ JSON `TraceMicCurve`, only when one is applied after capture), `created_ns`, `no
 as the JSON `GridDef`); a sweep trace adds `sweep_info` (the JSON `SweepInfo`),
 `sweep_ir` (JSON `{t0, dt, points}`), `sweep_unresolved` (the JSON `SweepUnresolved`) and
 `room_metrics` (the JSON `RoomAcoustics`); a transfer
-trace with an impulse response adds `transfer_ir` (JSON `{sample_rate_hz, t0, dt, points}`). Then the
+trace with an impulse response adds `transfer_ir` (JSON `{sample_rate_hz, t0, dt, points}`); a captured
+spectrum adds `spectrum` (the JSON `SpectrumCapture`, what the import reads), and for
+reading `analysis` (`Blackman-Harris window · FIFO 32 frames · 65536 pt`) and, with band
+levels, `band_level` (`20–20000 Hz -107.8 dBFS · A-weighted -110.2 dBFS`, or `… settling`). Then the
 header
 `freq_hz,mag_db[,phase_deg][,coherence]` and one row per grid column; a sweep trace
 (`kind: sweep`) adds `h2_db,h2_floor_db,…,h5_db,h5_floor_db,thd_db,thd_floor_db` after

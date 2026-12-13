@@ -18,6 +18,7 @@ fn meta(imp: &Imported) -> TraceMeta {
         delay: imp.delay.unwrap_or(Seconds(0.0)),
         depth: None,
         lf_window: None,
+        spectrum: None,
         cal: CalState::Uncalibrated,
         mic: None,
         mic_curve: None,
