@@ -605,6 +605,27 @@ fn a_session_load_waits_for_the_fades() {
     shutdown_driving(r.h, Some(driver(&r.backend)));
 }
 
+/// A session load that is refused stops nothing: refused while a generator fires, the
+/// generator fires on.
+#[test]
+fn a_refused_load_leaves_the_generator_firing() {
+    let mut r = start("fades-load-refused");
+    let tok = r.c.acquire();
+    let a = with_stim(&mut r.c, "A", sine(1000.0, &[1]));
+    play(&mut r.c, tok, a);
+    run(&mut r.d, 0.1);
+    // The working state has unsaved changes (A): a new session without discarding them
+    // is refused.
+    let reply = call_driving(&mut r.c, &mut r.d, Command::FileNew { discard: false });
+    let e = reply.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Conflict, "{e:?}");
+    let g = r.c.state().generator;
+    let v = g.gen_of(GenKey::Meas { meas: a }).expect("A armed");
+    assert!(v.armed && v.firing, "{v:?}");
+    assert!(!g.leases.is_empty(), "{g:?}");
+    shutdown_driving(r.h, Some(r.d));
+}
+
 /// A stream close fades every slot before it closes: answered only once the device has
 /// played the fade.
 #[test]

@@ -7,14 +7,15 @@
 //! traces: a trace captured in another run must never look like it shares the live time
 //! base just because the epoch counters happen to match.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use ac2_proto::event::{Change, Patch};
+use ac2_proto::grid::GridDef;
 use ac2_proto::model::{
-    CurveRef, Delay, ImportFormat, ImportRole, MeasKind, MeasScope, Measurement, Polarity, Salvage,
-    SalvageRefusal, SessionFile, SessionOrigin, SessionRef, Stream, SweepFailure, TraceKind,
-    TraceOwner,
+    ClientRole, CurveRef, Delay, ImportFormat, ImportRole, MeasKind, MeasScope, Measurement,
+    Polarity, Salvage, SalvageRefusal, SessionFile, SessionOrigin, SessionRef, Stream,
+    SweepFailure, TraceKind, TraceOwner,
 };
 use ac2_proto::units::{Db, MeasId, Rev, Seconds, StreamEpoch, TraceId, TransferId, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
@@ -465,22 +466,20 @@ impl Control {
         }))
     }
 
-    /// Replaces every session measurement and every trace with `data`, disarmed (module
-    /// docs); the rig meters go on ([`super::rig_meas`]). Returns the new stream epoch.
-    pub(super) fn replace_session(
-        &mut self,
-        client: Option<&Peer>,
-        mut data: SessionData,
-    ) -> Result<StreamEpoch, ProtoError> {
-        // Everything is checked before anything changes: a refused load leaves the state
-        // as it was.
-        self.prepare_load(&mut data)?;
-        self.place_remote_inputs(&mut data)?;
-        drop_unheld_references(&mut data);
-        let mut grids = check_session(&data)?;
-        let ids: Vec<MeasId> = data.measurements.iter().map(|m| m.id).collect();
-        super::walks::check_walks(&data.walks, &data.plans, &ids)?;
-        let mark = self.stream_mark();
+    /// Every check that can refuse `data` replacing the working session, run on it as it
+    /// will commit: its measurements renumbered from `ids` past the rig meters', its remote
+    /// inputs placed on the open stream.
+    fn load_checks(
+        &self,
+        data: &mut SessionData,
+        ids: &mut super::ids::Ids,
+    ) -> Result<Checked, ProtoError> {
+        self.prepare_load(data, ids)?;
+        self.place_remote_inputs(data)?;
+        drop_unheld_references(data);
+        let grids = check_session(data)?;
+        let meas: Vec<MeasId> = data.measurements.iter().map(|m| m.id).collect();
+        super::walks::check_walks(&data.walks, &data.plans, &meas)?;
         // A new epoch, newer than every epoch the loaded traces were captured in.
         // `check_session` bounds those, so only a rig whose own epoch ran out is refused.
         let newest = data
@@ -496,6 +495,62 @@ impl Control {
             .checked_add(1)
             .map(StreamEpoch)
             .ok_or_else(|| internal("the stream epoch is exhausted"))?;
+        Ok(Checked {
+            grids,
+            epoch,
+        })
+    }
+
+    /// Whether a session read for `pending`, asked by `client` as `role`, would replace
+    /// the working session now: every check that can refuse it, run before anything stops
+    /// for it, so a refused load changes nothing. Its commit runs them again: only the
+    /// working state can have changed meanwhile.
+    pub(super) fn load_would_commit(
+        &self,
+        client: &Peer,
+        role: Option<ClientRole>,
+        pending: &Pending,
+        done: &FileDone,
+    ) -> bool {
+        let FileDone::Replace(ReplaceRead {
+            read: Ok((_, data)),
+            ..
+        }) = done
+        else {
+            return false;
+        };
+        let own = match pending {
+            Pending::Replace {
+                discard, standing, ..
+            } => {
+                self.standing() == *standing
+                    && self.guard_unsaved(*discard).is_ok()
+                    && check_session(data).is_ok()
+            }
+            Pending::Recover { standing, .. } => {
+                self.standing() == *standing && self.replaced_working.is_some()
+            }
+            _ => false,
+        };
+        own && self.peer_role(client) == role
+            && self
+                .load_checks(&mut data.clone(), &mut self.ids.clone())
+                .is_ok()
+    }
+
+    /// Replaces every session measurement and every trace with `data`, disarmed (module
+    /// docs); the rig meters go on ([`super::rig_meas`]). Returns the new stream epoch.
+    pub(super) fn replace_session(
+        &mut self,
+        client: Option<&Peer>,
+        mut data: SessionData,
+    ) -> Result<StreamEpoch, ProtoError> {
+        // Everything is checked before anything changes: a refused load leaves the state
+        // as it was.
+        let mut ids = self.ids.clone();
+        let Checked { mut grids, epoch } = self.load_checks(&mut data, &mut ids)?;
+        self.ids = ids;
+        let mark = self.stream_mark();
 
         // Disarmed, no owner; a sweep run in progress is discarded.
         self.abort_runs(SweepFailure::Stopped, "a session was loaded");
@@ -667,6 +722,13 @@ impl Control {
         self.prune_layouts();
         Ok(epoch)
     }
+}
+
+/// What a session that passed [`Control::load_checks`] commits with.
+struct Checked {
+    grids: HashMap<MeasId, GridDef>,
+    /// The stream epoch it starts.
+    epoch: StreamEpoch,
 }
 
 /// Drops each phase reference of `data` that does not name a curve with a phase the file

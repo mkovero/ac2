@@ -233,16 +233,24 @@ pub(super) struct FileJobs {
 }
 
 impl FileJobs {
-    /// The client of job `token` when `done` is a session it read to replace the working
-    /// one with.
-    pub(super) fn replacing(&self, token: u64, done: &FileDone) -> Option<Peer> {
+    /// Job `token`'s client, the role it began as and its pending commit, when `done` is
+    /// a session it read to replace the working one with.
+    pub(super) fn replacing(
+        &self,
+        token: u64,
+        done: &FileDone,
+    ) -> Option<(&Peer, Option<ClientRole>, &Pending)> {
         let job = self.jobs.get(&token)?;
         let replaces = matches!(
             job.pending,
             Pending::Replace { .. } | Pending::Recover { .. }
         );
         let read = matches!(done, FileDone::Replace(ReplaceRead { read: Ok(_), .. }));
-        (replaces && read && !job.cancel.is_set()).then(|| job.reply.client.clone())
+        (replaces && read && !job.cancel.is_set()).then_some((
+            &job.reply.client,
+            job.role,
+            &job.pending,
+        ))
     }
 
     /// Keeps the end of a cut worker for shutdown to wait on, dropping those already

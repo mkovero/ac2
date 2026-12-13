@@ -242,10 +242,13 @@ impl Control {
     /// handed back when there is nothing to wait for. They are stopped here, so the loop
     /// serves everything else while they fade.
     pub(super) fn load_waits(&mut self, token: u64, done: FileDone) -> Option<FileDone> {
-        let Some(client) = self.file_jobs.replacing(token, &done) else {
+        let Some((client, role, pending)) = self.file_jobs.replacing(token, &done) else {
             return Some(done);
         };
-        if !(self.generator_active() || self.any_fading_claim()) {
+        // A load that will be refused stops nothing: it is answered now.
+        let commits = self.load_would_commit(client, role, pending, &done);
+        let client = client.clone();
+        if !commits || !(self.generator_active() || self.any_fading_claim()) {
             return Some(done);
         }
         self.abort_runs(
