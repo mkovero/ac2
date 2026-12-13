@@ -3856,7 +3856,7 @@ app ([below](#the-dynamics-pane)) or the CLI.
 ac2 meas new dynamics --name "Studer VCA" --ref 7 --meas 5,6 --out 3,4,5 \
     --carrier 1khz --pilot -33dbfs --bursts -8dbfs,-5dbfs,0dbfs \
     [--durations 3ms,10ms,30ms,100ms,300ms,1s,3s,10s --rest-max 30s --onset zero|peak]
-ac2 dynamics run "Studer VCA" [--name …] [--rests-from "Run 1"]
+ac2 dynamics run "Studer VCA" [--name …] [--rests-from "Run 1"] [--wide]
 ac2 trace export "Run 1" --csv vca.csv
 ```
 
@@ -3874,14 +3874,21 @@ ac2 trace export "Run 1" --csv vca.csv
   disarms once the last rest is in.
 - It starts with a linearity check: the pilot and 6 dB below it must have the same gain,
   else the run fails (`pilot is not below threshold`): lower `--pilot`.
-- The printed step table has a row per measured input and step: `in`, `step`, `dBFS` (burst
-  level), `burst`, `rest` (as played; `*` reached `--rest-max` without recovering), `GR end`
-  and `GR set` (gain reduction at the burst's end and the level's settled value), `attack τ`,
-  `attack 2dB`, `settle 0.5`, `overshoot`, `release τ`, `recov 2dB`, `recov 0.5`, `THD atk`,
-  `THD set`, `thump end`, `drift`. A time reads `≤1 period`, `can't tell` or `no GR` where
-  there is nothing to time; a level under its floor reads `≤ floor`.
-- Above the table each measured input's line gives its envelope delay at the carrier. The
-  envelope delay at the carrier is not the arrival a sweep or the delay finder gives: a
+- The printed step table has a block per measured input: its head line (the input, its
+  envelope delay at the carrier and its gain at the pilot), a verdict line, then a row per
+  step. The verdict reads `no gain reduction at any level`, or `gain reduction from −5.0 dBFS
+  up: 6.3 dB at 0.0 dBFS (settled)` (the levels listed when they are not the top ones; the
+  largest at the burst's end when no burst settled), and names the levels where every time
+  reads `can't tell`, which give no verdict.
+- By default a row has the nine columns that fit a terminal: `dBFS` (burst level), `burst`,
+  `rest` (as played; `*` reached `--rest-max` without recovering), `GR end` and `GR set`
+  (gain reduction at the burst's end and the level's settled value), `attack τ`, `release τ`,
+  `recov 0.5`, `THD set`. `--wide` prints every column: `step`, those, `attack 2dB`,
+  `settle 0.5`, `overshoot`, `recov 2dB`, `THD atk`, `thump end`, `drift`. A time reads
+  `≤1 period`, `can't tell` or `no GR` where there is nothing to time; a level under its
+  floor reads `≤ floor`. With `--json` the stored event carries the whole table and each
+  input's `verdict`.
+- The envelope delay at the carrier is not the arrival a sweep or the delay finder gives: a
   filter in the path delays 1 kHz's envelope differently from the impulse's peak.
 - `--rests-from` replays a stored run's rests instead of adapting them, so a before / after
   pair plays an identical programme and its rows compare one to one.

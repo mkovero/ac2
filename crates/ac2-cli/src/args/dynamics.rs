@@ -27,4 +27,8 @@ pub struct DynamicsRunArgs {
     /// Take the stimulus lease over from another client.
     #[arg(long)]
     pub force: bool,
+    /// Print every column of the step table (wider than a terminal), not the nine of the
+    /// default.
+    #[arg(long)]
+    pub wide: bool,
 }

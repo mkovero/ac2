@@ -108,6 +108,11 @@ async fn dynamics_run(cli: &Cli, a: &DynamicsRunArgs, out: &mut Out<'_>) -> Resu
         &plan,
         a.name.clone(),
         rests_from,
+        if a.wide {
+            Columns::Wide
+        } else {
+            Columns::Narrow
+        },
         out,
         keys,
     )
@@ -133,6 +138,7 @@ async fn foreground(
     plan: &Plan,
     name: Option<String>,
     rests_from: Option<TraceId>,
+    columns: Columns,
     out: &mut Out<'_>,
     (term, mut rx): (Option<RawTerm>, mpsc::UnboundedReceiver<Input>),
 ) -> Result<(), CliError> {
@@ -263,11 +269,16 @@ async fn foreground(
     end.map_err(CliError::from)?;
     let d = dynamics_table(c, trace).await?;
     if out.json {
-        let _ = out.json_line(&json!({ "event": "stored", "trace": trace, "dynamics": d }));
+        let _ = out.json_line(&json!({
+            "event": "stored",
+            "trace": trace,
+            "dynamics": d,
+            "verdict": verdicts(&d),
+        }));
     } else {
         let st = super::inputs::state_naming(c, d.inputs.iter().map(|i| i.input)).await?;
         let names = super::inputs::names(st.as_ref());
-        let _ = write!(out.w, "{}", step_table(trace, &d, &names));
+        let _ = write!(out.w, "{}", step_table(trace, &d, &names, columns));
     }
     Ok(())
 }
@@ -354,47 +365,105 @@ fn level(l: DynamicsLevel) -> String {
     }
 }
 
-/// The step table of a stored run: one row per measured input and step, the rest
-/// marked `*` where it reached the longest rest without recovering.
+/// Which columns of [`STEP_COLUMNS`] the step table prints.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Columns {
+    /// The nine of [`NARROW`]: the verdict's evidence, in a terminal's width.
+    Narrow,
+    /// Every column but `in` (each input is its own block).
+    Wide,
+}
+
+/// The default table's columns, as indices into [`STEP_COLUMNS`]: `dBFS`, `burst`, `rest`,
+/// `GR end`, `GR set`, `attack τ`, `release τ`, `recov 0.5`, `THD set`.
+const NARROW: [usize; 9] = [2, 3, 4, 5, 6, 7, 11, 13, 15];
+
+/// Each measured input's verdict, as `--json` gives it beside the table.
+pub(crate) fn verdicts(d: &DynamicsTable) -> serde_json::Value {
+    d.inputs
+        .iter()
+        .map(|i| {
+            json!({
+                "input": i.input,
+                "name": i.name,
+                "text": ac2_scene::dynamics::verdict(&i.rows, &d.info.steps),
+            })
+        })
+        .collect()
+}
+
+/// The step table of a stored run: a block per measured input (its head line, its verdict,
+/// a row per step), the rest marked `*` where it reached the longest rest without
+/// recovering.
 pub(crate) fn step_table(
     trace: TraceId,
     d: &DynamicsTable,
     names: &ac2_scene::remote_inputs::StreamInputNames<'_>,
+    columns: Columns,
 ) -> String {
     let i = &d.info;
-    let mut rows: Vec<Vec<String>> = vec![STEP_COLUMNS.iter().map(|s| (*s).to_owned()).collect()];
-    for input in &d.inputs {
-        for (k, r) in input.rows.iter().enumerate() {
-            let Some(s) = i.steps.get(k) else { continue };
-            rows.push(vec![
-                names.name(input.input),
-                format!("{}", k + 1),
-                format!("{:.1}", s.level.0),
-                duration(s.burst.0),
-                format!("{:.1} s{}", s.rest.0, if s.recovered { "" } else { "*" }),
-                format!("{:.1} dB", r.gr_end.0),
-                r.gr_settled
-                    .map_or_else(|| "can't tell".into(), |g| format!("{:.1} dB", g.0)),
-                time(r.attack_tau),
-                time(r.attack_2db),
-                time(r.settle_0_5db),
-                r.overshoot.map_or_else(
-                    || "can't tell".into(),
-                    |o| format!("{:.1} dB @ {}", o.level.0, duration(o.at.0)),
-                ),
-                time(r.release_tau),
-                time(r.recovery_2db),
-                time(r.recovery_0_5db),
-                level(r.harmonics.attack.thd),
-                level(r.harmonics.settled.thd),
-                level(r.thump_end.peak),
-                format!("{:+.2} dB", r.drift.0),
-            ]);
-        }
-    }
-    let widths: Vec<usize> = (0..STEP_COLUMNS.len())
-        .map(|c| rows.iter().map(|r| r[c].chars().count()).max().unwrap_or(0))
+    let shown: Vec<usize> = match columns {
+        Columns::Narrow => NARROW.to_vec(),
+        Columns::Wide => (1..STEP_COLUMNS.len()).collect(),
+    };
+    let header: Vec<String> = shown.iter().map(|c| STEP_COLUMNS[*c].to_owned()).collect();
+    let blocks: Vec<Vec<Vec<String>>> = d
+        .inputs
+        .iter()
+        .map(|input| {
+            input
+                .rows
+                .iter()
+                .zip(&i.steps)
+                .enumerate()
+                .map(|(k, (r, s))| {
+                    let all = [
+                        names.name(input.input),
+                        format!("{}", k + 1),
+                        format!("{:.1}", s.level.0),
+                        duration(s.burst.0),
+                        format!("{:.1} s{}", s.rest.0, if s.recovered { "" } else { "*" }),
+                        format!("{:.1} dB", r.gr_end.0),
+                        r.gr_settled
+                            .map_or_else(|| "can't tell".into(), |g| format!("{:.1} dB", g.0)),
+                        time(r.attack_tau),
+                        time(r.attack_2db),
+                        time(r.settle_0_5db),
+                        r.overshoot.map_or_else(
+                            || "can't tell".into(),
+                            |o| format!("{:.1} dB @ {}", o.level.0, duration(o.at.0)),
+                        ),
+                        time(r.release_tau),
+                        time(r.recovery_2db),
+                        time(r.recovery_0_5db),
+                        level(r.harmonics.attack.thd),
+                        level(r.harmonics.settled.thd),
+                        level(r.thump_end.peak),
+                        format!("{:+.2} dB", r.drift.0),
+                    ];
+                    shown.iter().map(|c| all[*c].clone()).collect()
+                })
+                .collect()
+        })
         .collect();
+    // One width per column over every block, so the blocks' columns line up.
+    let widths: Vec<usize> = (0..shown.len())
+        .map(|c| {
+            std::iter::once(&header)
+                .chain(blocks.iter().flatten())
+                .map(|r| r[c].chars().count())
+                .max()
+                .unwrap_or(0)
+        })
+        .collect();
+    let line = |r: &[String]| {
+        let cells: Vec<String> = r
+            .iter()
+            .zip(&widths)
+            .map(|(v, w)| format!("{v:>w$}", w = *w))
+            .collect();
+        format!("  {}", cells.join("  ").trim_end())
+    };
     let mut s = String::new();
     let _ = writeln!(
         s,
@@ -405,26 +474,39 @@ pub(crate) fn step_table(
         ac2_scene::format::dbfs(i.pilot.0),
         if i.replayed { ", rests replayed" } else { "" }
     );
-    for input in &d.inputs {
+    for (input, rows) in d.inputs.iter().zip(&blocks) {
+        // Another rig's input is named with its rig (`ketunkolo in 1`); this rig's by its
+        // number alone, which needs the word.
+        let name = names.name(input.input);
         let _ = writeln!(
             s,
-            "in {} {}: envelope delay at the carrier {}, gain at pilot {:+.2} dB",
-            names.name(input.input),
-            input.name,
+            "{}{name} · envelope delay at the carrier {} · gain at pilot {:+.2} dB",
+            if ac2_proto::model::remote_slot(input.input).is_some() {
+                ""
+            } else {
+                "in "
+            },
             ac2_scene::format::delay(input.delay.0),
             input.g0.0
         );
-    }
-    for r in rows {
-        let line: Vec<String> = r
-            .iter()
-            .zip(&widths)
-            .map(|(v, w)| format!("{v:>w$}", w = *w))
-            .collect();
-        let _ = writeln!(s, "{}", line.join("  ").trim_end());
+        let _ = writeln!(
+            s,
+            "  {}",
+            ac2_scene::dynamics::verdict(&input.rows, &i.steps)
+        );
+        let _ = writeln!(s, "{}", line(&header));
+        for r in rows {
+            let _ = writeln!(s, "{}", line(r));
+        }
     }
     if i.steps.iter().any(|s| !s.recovered) {
         let _ = writeln!(s, "* rest reached its longest without recovering");
+    }
+    if columns == Columns::Narrow {
+        let _ = writeln!(
+            s,
+            "every column: --wide, or ac2 trace export {trace} --csv FILE"
+        );
     }
     s
 }
@@ -611,7 +693,18 @@ mod tests {
             tx.send(Input::Key(Key::Enter))?;
             Ok(())
         };
-        let run = foreground(&c, lease, &m, cfg, &plan, None, None, &mut out, (None, rx));
+        let run = foreground(
+            &c,
+            lease,
+            &m,
+            cfg,
+            &plan,
+            None,
+            None,
+            Columns::Narrow,
+            &mut out,
+            (None, rx),
+        );
         let (keys, ran) = tokio::time::timeout(Duration::from_secs(120), async {
             tokio::join!(drive_keys, run)
         })
@@ -626,21 +719,44 @@ mod tests {
             text.contains("ARMED  VCA · 2 steps at 1000.00 Hz, up to −20.0 dBFS"),
             "{text}"
         );
-        let header = STEP_COLUMNS.join("  ");
-        let table = text
-            .lines()
-            .find(|l| {
-                l.split_whitespace().collect::<Vec<_>>()
-                    == header.split_whitespace().collect::<Vec<_>>()
-            })
-            .ok_or_else(|| format!("no step table header in\n{text}"))?;
-        assert!(table.starts_with("in"));
+        let header: Vec<&str> = NARROW.iter().map(|c| STEP_COLUMNS[*c]).collect();
+        let words = |l: &str| l.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+        let header_words = words(&header.join("  "));
+        assert!(
+            text.lines().any(|l| words(l) == header_words),
+            "no narrow step table header in\n{text}"
+        );
+        assert!(
+            text.contains("  no gain reduction at any level\n"),
+            "{text}"
+        );
         let rows: Vec<&str> = text
             .lines()
-            .filter(|l| l.trim_start().starts_with("2  "))
+            .filter(|l| l.trim_start().starts_with("-20.0  "))
             .collect();
         assert_eq!(rows.len(), 2, "{text}");
         assert!(rows.iter().all(|r| r.contains("no GR")), "{text}");
+        assert!(
+            text.contains("every column: --wide, or ac2 trace export"),
+            "{text}"
+        );
+
+        // `--wide`: every column of the stored run but `in`.
+        let trace = c
+            .snapshot()
+            .await?
+            .state
+            .traces
+            .iter()
+            .map(|t| t.id)
+            .max()
+            .ok_or("no trace stored")?;
+        let d = dynamics_table(&c, trace).await?;
+        let names = ac2_scene::remote_inputs::StreamInputNames::new(&[], None);
+        let wide = step_table(trace, &d, &names, Columns::Wide);
+        let all = words(&STEP_COLUMNS[1..].join("  "));
+        assert!(wide.lines().any(|l| words(l) == all), "{wide}");
+        assert!(!wide.contains("every column"), "{wide}");
         Ok(())
     }
 
@@ -655,10 +771,99 @@ mod tests {
         };
         t.inputs[0].delay = ac2_proto::units::Seconds(0.007_515);
         let names = ac2_scene::remote_inputs::StreamInputNames::new(&[], None);
-        let text = step_table(TraceId(3), &t, &names);
+        let text = step_table(TraceId(3), &t, &names, Columns::Narrow);
         assert!(
-            text.contains(": envelope delay at the carrier 7.515 ms, gain at pilot"),
+            text.contains("in 5 · envelope delay at the carrier 7.515 ms · gain at pilot"),
             "{text}"
         );
+    }
+
+    /// A run of two inputs, the second another rig's, every step `r`.
+    fn two_inputs(r: &ac2_proto::model::DynamicsRow, steps: usize) -> DynamicsTable {
+        let d = ac2_proto::samples::dynamics_data();
+        let mut t = DynamicsTable {
+            info: d.info,
+            inputs: d.inputs,
+        };
+        let step = t.info.steps[0];
+        t.info.steps = vec![step; steps];
+        let mut other = t.inputs[0].clone();
+        other.input = ac2_proto::model::REMOTE_BASE;
+        other.name = "Studer master-std2 VCA right".into();
+        t.inputs.push(other);
+        for i in &mut t.inputs {
+            i.rows = vec![r.clone(); steps];
+        }
+        t
+    }
+
+    fn remote() -> [ac2_proto::model::RemoteInput; 1] {
+        [ac2_proto::model::RemoteInput {
+            slot: 0,
+            rig: ac2_proto::units::RigId(7),
+            rig_name: "ketunkolo".into(),
+            channel: 31,
+        }]
+    }
+
+    /// The default table fits 100 columns even at its widest: another rig's input on the
+    /// head line, `can't tell` in every time column, 10 s bursts, unrecovered rests.
+    #[test]
+    fn the_narrow_table_fits_100_columns() {
+        let mut r = ac2_proto::samples::dynamics_data().inputs[0].rows[0].clone();
+        let ct = DynamicsTime::CantTell;
+        (r.attack_tau, r.attack_2db, r.settle_0_5db) = (ct, ct, ct);
+        (r.release_tau, r.recovery_2db, r.recovery_0_5db) = (ct, ct, ct);
+        r.gr_settled = None;
+        r.gr_end = ac2_proto::units::Db(-60.0);
+        r.harmonics.settled.thd = DynamicsLevel::CantTell;
+        let mut t = two_inputs(&r, 3);
+        for s in &mut t.info.steps {
+            s.level = ac2_proto::units::Dbfs(-60.0);
+            s.burst = ac2_proto::units::Seconds(10.0);
+            s.rest = ac2_proto::units::Seconds(300.0);
+            s.recovered = false;
+        }
+        for i in &mut t.inputs {
+            i.delay = ac2_proto::units::Seconds(-0.123_456);
+            i.g0 = ac2_proto::units::Db(-60.0);
+        }
+        let remote = remote();
+        let names = ac2_scene::remote_inputs::StreamInputNames::new(&remote, None);
+        let text = step_table(TraceId(12_345), &t, &names, Columns::Narrow);
+        assert!(text.contains("ketunkolo in 32"), "{text}");
+        assert!(text.contains("10.00 s"), "{text}");
+        let widest = text.lines().map(|l| l.chars().count()).max().unwrap_or(0);
+        assert!(widest <= 100, "{widest} columns:\n{text}");
+    }
+
+    /// `--wide` heads every column but `in`; each input is a block under its own head line,
+    /// its verdict and its header.
+    #[test]
+    fn wide_has_every_column_but_in_and_a_block_per_input() {
+        let r = ac2_proto::samples::dynamics_data().inputs[0].rows[0].clone();
+        let t = two_inputs(&r, 2);
+        let remote = remote();
+        let names = ac2_scene::remote_inputs::StreamInputNames::new(&remote, None);
+        let text = step_table(TraceId(3), &t, &names, Columns::Wide);
+        let lines: Vec<&str> = text.lines().collect();
+        let words = |l: &str| l.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+        let header = words(&STEP_COLUMNS[1..].join("  "));
+        let heads: Vec<usize> = (0..lines.len())
+            .filter(|k| words(lines[*k]) == header)
+            .collect();
+        assert_eq!(heads.len(), 2, "{text}");
+        let verdict = ac2_scene::dynamics::verdict(&t.inputs[0].rows, &t.info.steps);
+        for (h, name) in heads.iter().zip(["in 5 · ", "ketunkolo in 32 · "]) {
+            assert!(lines[h - 2].starts_with(name), "{text}");
+            assert_eq!(lines[h - 1], format!("  {verdict}"), "{text}");
+            assert!(lines[h + 1].trim_start().starts_with("1  "), "{text}");
+            assert!(lines[h + 2].trim_start().starts_with("2  "), "{text}");
+        }
+        assert!(!text.contains("every column"), "{text}");
+        let v = verdicts(&t);
+        assert_eq!(v[1]["input"], ac2_proto::model::REMOTE_BASE);
+        assert_eq!(v[1]["name"], "Studer master-std2 VCA right");
+        assert_eq!(v[1]["text"], verdict.as_str());
     }
 }
