@@ -92,14 +92,22 @@ feed's marks, which a replay stamps back on its blocks (raw-capture.md, *Replay*
   the stream's incarnation ends and returns when B captures it again. A B session replaying a
   recording (`SampleClock::Synthetic`) is refused as a source (*ketunkolo is replaying a
   recording*).
-- **Session file** (format bump): remote inputs with slot, rig id, name and channel. A load
-  never changes the open audio I/O (only opening or reopening it does): each remote input the
-  session names is looked up by rig and input in the open stream, and its measurements take
-  the slot it has there; one the stream lacks reads nothing, as a local input the stream does
-  not capture, and is remembered with the working session: saved with it again, and placed
-  on that input's slot once audio I/O opens with it; until then, a stream that gives its
-  slot to another input moves it to a slot nothing holds. With no stream open the slots stay as
-  saved. An input whose rig is
+- **Session file** (format bump): remote inputs with slot, rig id, name and channel. The
+  working session owns this table (slot → rig and input) whether or not a stream is open: a
+  load fills it, a save writes it, a new session empties it. A load never changes the open
+  audio I/O (only opening or reopening it does): each remote input the session names is
+  looked up by rig and input in the open stream, and its measurements take the slot it has
+  there; one the stream lacks reads nothing, as a local input the stream does not capture,
+  and stays in the table. With no stream open the slots stay as saved and the whole table is
+  kept, but an input or reference on a slot a rig meter holds moves past every slot the table
+  and the session name: no two inputs of the table share a slot. Each time audio I/O
+  opens, every input of the table it has takes its slot there, its measurements moving
+  along; one it lacks stays in the table, moved to a slot nothing holds when the stream gives
+  its slot to another input. The table is then the stream's whole table and every input of
+  the table before that it lacks; an input leaves it only at a load over an open stream that
+  names nothing on it, and at a new session. A measurement may name a slot no input of the
+  stream stands behind, as a local input the stream does not capture; starting it is refused
+  (*remote input N is not in the stream*). An input whose rig is
   unreachable waits (*waiting for ketunkolo*); measurements on it show *no audio from
   ketunkolo* and resume when it answers.
 

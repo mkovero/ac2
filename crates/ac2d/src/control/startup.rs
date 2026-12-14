@@ -216,7 +216,7 @@ impl Control {
             working: working::Persist::untitled(),
             replaced_working: None,
             layout_keeps_clean: false,
-            unplaced_inputs: Vec::new(),
+            remote_inputs: Vec::new(),
             transfers: transfer::Transfers::new(s.transfers.clone()),
             file_jobs: file_jobs::FileJobs::default(),
             sims: sim::Sims::default(),

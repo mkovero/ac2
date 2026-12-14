@@ -1,18 +1,23 @@
-//! A session load against the open stream's inputs from other rigs. A load never changes
-//! the open audio I/O; only opening or reopening it does. A session names another rig's
-//! input by its slot in the stream it was saved from (`REMOTE_BASE + slot`) and keeps that
-//! stream's table of slots, so each slot it names is looked up by rig and input in the
-//! open stream's table: found, every reference to it moves to the slot that input has
-//! there. Not found (or never in the saved table, so its rig is not known), it moves to a
-//! slot no input of the stream and no other measurement holds: it reads nothing, as a
-//! local input the stream does not capture, and never the input that now sits in its old
-//! slot.
+//! The working session's table of other rigs' inputs, and a session load against the open
+//! stream's. A load never changes the open audio I/O; only opening or reopening it does. A
+//! session names another rig's input by a slot (`REMOTE_BASE + slot`) and keeps a table of
+//! slot to rig and input. The working session holds that table whether or not a stream is
+//! open, and a save writes it: a slot is only a number, the rig and input are what a
+//! measurement reads.
 //!
-//! An input moved to such a slot because the stream lacked it is remembered with the working
-//! session: saved with it again under its rig and input, and placed on that input's slot,
-//! every reference moving along, once audio I/O opens with it. Until then, a stream that
-//! gives its slot to another input moves it to a slot nothing holds, so its measurements
-//! never read that input nor take that input's measurements along when they move.
+//! At a load over an open stream each slot the session names is looked up by rig and input
+//! in the stream's table: found, every reference to it moves to the slot that input has
+//! there. Not found (or never in the saved table, so its rig is not known), it moves to a
+//! slot no input of the stream and no other measurement holds: it reads nothing, as a local
+//! input the stream does not capture, and never the input that now sits in its old slot. At a
+//! load with no stream open the slots stay as saved, and the whole table is kept.
+//!
+//! Each time audio I/O opens, every input of the table it has takes its slot there, every
+//! reference moving along; one it lacks whose slot it gives another input moves to a slot
+//! nothing holds, so its measurements never read that input nor take that input's
+//! measurements along when they move. The table is then the stream's whole table and every
+//! input of the table before that it lacks. An input leaves the table only at a load over
+//! an open stream, when nothing the session names is on it, and at a new session.
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,18 +35,21 @@ use super::Control;
 use crate::util::invalid;
 
 impl Control {
-    /// Moves `data`'s remote input references onto the open stream's slots (module docs).
-    /// With no stream open (nor one stopped and being reopened) nothing moves: the stream
-    /// that opens next decides what a slot is. The inputs of the saved table the stream
-    /// lacks, on the slots they moved to.
+    /// Moves `data`'s remote input references onto the open stream's slots (module docs) and
+    /// returns the working session's table after the load: the stream's, and the inputs it
+    /// lacks on the slots they moved to. With no stream open (nor one stopped and being
+    /// reopened) the stream that opens next decides what a slot is, so the saved table is
+    /// kept whole; only an input or reference on a slot a rig meter holds moves, past every
+    /// slot the table and the session name, so the meter is not taken along when that
+    /// input is placed and no two inputs of the table share a slot.
     pub(super) fn place_remote_inputs(
         &self,
         data: &mut SessionData,
     ) -> Result<Vec<RemoteInput>, ProtoError> {
         let open = match (&self.stream, self.recovery_config()) {
-            (Some(rt), _) => &rt.open.config.remote_inputs,
-            (None, Some(c)) => &c.remote_inputs,
-            (None, None) => return Ok(Vec::new()),
+            (Some(rt), _) => Some(&rt.open.config.remote_inputs),
+            (None, Some(c)) => Some(&c.remote_inputs),
+            (None, None) => None,
         };
         // The rig meters stay through a load, and so do the slots they name.
         let mut held = BTreeSet::new();
@@ -53,83 +61,84 @@ impl Control {
         }
         let mut named = BTreeSet::new();
         each_channel(data, &mut |c| named.extend(remote_slot(*c)));
-        let map = slot_map(&data.remote_inputs, open, &named, &held)?;
-        let unplaced = data
-            .remote_inputs
-            .iter()
-            .filter(|x| {
-                !open
-                    .iter()
-                    .any(|o| o.rig == x.rig && o.channel == x.channel)
-            })
-            .filter_map(|x| {
-                map.get(&x.slot)
-                    .map(|&slot| RemoteInput { slot, ..x.clone() })
-            })
-            .collect();
-        each_channel(data, &mut |c| {
-            if let Some(to) = remote_slot(*c).and_then(|s| map.get(&s)) {
-                *c = REMOTE_BASE + to;
+        let table = match open {
+            Some(open) => {
+                let map = slot_map(&data.remote_inputs, open, &named, &held)?;
+                let mut table = open.clone();
+                table.extend(
+                    data.remote_inputs
+                        .iter()
+                        .filter(|x| {
+                            !open
+                                .iter()
+                                .any(|o| o.rig == x.rig && o.channel == x.channel)
+                        })
+                        .filter_map(|x| {
+                            map.get(&x.slot)
+                                .map(|&slot| RemoteInput { slot, ..x.clone() })
+                        }),
+                );
+                move_channels(data, &map);
+                table
             }
-        });
-        data.remote_inputs = open.clone();
-        Ok(unplaced)
+            None => {
+                let mut taken: BTreeSet<u16> = named.union(&held).copied().collect();
+                taken.extend(data.remote_inputs.iter().map(|x| x.slot));
+                let clash = taken.intersection(&held).copied().collect();
+                let map = slot_map(&data.remote_inputs, &[], &clash, &taken)?;
+                move_channels(data, &map);
+                data.remote_inputs
+                    .iter()
+                    .map(|x| RemoteInput {
+                        slot: map.get(&x.slot).copied().unwrap_or(x.slot),
+                        ..x.clone()
+                    })
+                    .collect()
+            }
+        };
+        data.remote_inputs.clone_from(&table);
+        Ok(table)
     }
 
-    /// The remote input table a session is saved with: the open stream's, and each input
-    /// remembered from a load on a slot the stream does not use.
+    /// The remote input table a session is saved with: the working session's.
     pub(super) fn remote_table(&self) -> Vec<RemoteInput> {
-        let mut t = self
-            .stream
-            .as_ref()
-            .map(|rt| rt.open.config.remote_inputs.clone())
-            .unwrap_or_default();
-        let extra: Vec<RemoteInput> = self
-            .unplaced_inputs
-            .iter()
-            .filter(|u| !t.iter().any(|o| o.slot == u.slot))
-            .cloned()
-            .collect();
-        t.extend(extra);
-        t
+        self.remote_inputs.clone()
     }
 
-    /// Audio I/O just opened: each remembered input it has takes its slot there, every
-    /// reference the working state holds to it moving along, so its measurements read it.
-    /// One it lacks whose slot it gives another input moves to a slot nothing holds and
-    /// stays remembered: its measurements must read nothing, never that input, and the
-    /// measurements made on that input must not follow it when it appears later.
+    /// Audio I/O just opened: each input of the working session's table it has takes its
+    /// slot there, every reference the working state holds to it moving along, so its
+    /// measurements read it. One it lacks whose slot it gives another input moves to a slot
+    /// nothing holds and stays in the table: its measurements must read nothing, never that
+    /// input, and the measurements made on that input must not follow it when it appears
+    /// later.
     pub(super) fn place_remembered_inputs(&mut self) {
         let Some(rt) = &self.stream else {
             return;
         };
         let open = rt.open.config.remote_inputs.clone();
         let mut map = BTreeMap::new();
-        self.unplaced_inputs.retain(|u| {
+        let mut parked = Vec::new();
+        for u in std::mem::take(&mut self.remote_inputs) {
             match open
                 .iter()
                 .find(|o| o.rig == u.rig && o.channel == u.channel)
             {
-                Some(o) => {
+                Some(o) if o.slot != u.slot => {
                     map.insert(u.slot, o.slot);
-                    false
                 }
-                None => true,
+                Some(_) => {}
+                None => parked.push(u),
             }
-        });
+        }
         let placed = map.len();
-        if self
-            .unplaced_inputs
-            .iter()
-            .any(|u| open.iter().any(|o| o.slot == u.slot))
-        {
+        if parked.iter().any(|u| open.iter().any(|o| o.slot == u.slot)) {
             // The whole map is known before anything moves, so a slot freed by one move and
             // taken by another never carries both inputs' references.
             let mut used = self.live_slots();
             used.extend(open.iter().map(|o| o.slot));
-            used.extend(self.unplaced_inputs.iter().map(|u| u.slot));
+            used.extend(parked.iter().map(|u| u.slot));
             used.extend(map.values().copied());
-            for u in &mut self.unplaced_inputs {
+            for u in &mut parked {
                 if !open.iter().any(|o| o.slot == u.slot) {
                     continue;
                 }
@@ -147,17 +156,24 @@ impl Control {
                 u.slot = n;
             }
         }
+        let before = std::mem::replace(&mut self.remote_inputs, open);
+        self.remote_inputs.extend(parked);
+        if self.remote_inputs != before {
+            // A table change moves no reference by itself: the autosave must still keep
+            // which input each slot is.
+            self.autosave_changed();
+        }
         if map.is_empty() {
             return;
         }
         if placed > 0 {
             tracing::info!(
-                "{placed} remote input(s) the loaded session named are in the stream now"
+                "{placed} remote input(s) of the working session moved to their slot in the stream"
             );
         }
         if map.len() > placed {
             tracing::info!(
-                "{} remembered remote input(s) moved off a slot the stream gives another input",
+                "{} remote input(s) the stream lacks moved off a slot it gives another input",
                 map.len() - placed
             );
         }
@@ -165,7 +181,8 @@ impl Control {
     }
 
     /// Every remote input slot a reference of the working state names: measurements and
-    /// their panes, stored traces and walks.
+    /// their panes, stored traces and walks; the same references [`Self::move_live_slots`]
+    /// moves. An SPL log names its meter's input, so the meter covers it.
     fn live_slots(&self) -> BTreeSet<u16> {
         let mut used = BTreeSet::new();
         let mut add = |c: &mut u16| used.extend(remote_slot(*c));
@@ -188,6 +205,12 @@ impl Control {
                 add(&mut measurement_input.clone());
             }
             if let Some(d) = self.traces.dynamics(t.id) {
+                add(&mut d.info.reference_input.clone());
+                for i in &d.inputs {
+                    add(&mut i.input.clone());
+                }
+            }
+            if let Some(d) = self.traces.level_steps(t.id) {
                 add(&mut d.info.reference_input.clone());
                 for i in &d.inputs {
                     add(&mut i.input.clone());
@@ -324,6 +347,15 @@ fn fresh_slot(used: &BTreeSet<u16>) -> Option<u16> {
     (top..REMOTE_BASE)
         .chain(0..top.min(REMOTE_BASE))
         .find(|s| !used.contains(s))
+}
+
+/// Moves every reference of `data` to a slot `map` names onto the slot it maps to.
+fn move_channels(data: &mut SessionData, map: &BTreeMap<u16, u16>) {
+    each_channel(data, &mut |c| {
+        if let Some(to) = remote_slot(*c).and_then(|s| map.get(&s)) {
+            *c = REMOTE_BASE + to;
+        }
+    });
 }
 
 /// Calls `f` on every stream channel `data` names: measurements, their panes, SPL logs,

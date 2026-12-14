@@ -408,9 +408,9 @@ pub(crate) struct Control {
     /// The change being committed is a client's automatic first layout on a working state
     /// with no unsaved changes: it is taken as saved ([`Self::commit`]).
     layout_keeps_clean: bool,
-    /// Other rigs' inputs the working session names that the open stream lacked when it
-    /// was loaded, on the slots they were moved to (`load_inputs`).
-    unplaced_inputs: Vec<ac2_proto::model::RemoteInput>,
+    /// The working session's table of other rigs' inputs, slot to rig and input, whether or
+    /// not a stream is open: what a save writes (`load_inputs`).
+    remote_inputs: Vec<ac2_proto::model::RemoteInput>,
     /// Session archives being uploaded or downloaded.
     transfers: transfer::Transfers,
     /// File operations whose disk work runs on a worker, by token.

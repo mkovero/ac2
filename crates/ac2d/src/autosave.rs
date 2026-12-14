@@ -77,13 +77,14 @@ pub(crate) const RETRY: Duration = Duration::from_secs(10);
 /// What a write would put in the manifest: trace data never changes without its metadata
 /// being committed again, and an SPL log's file only grows until another log (another id)
 /// replaces it, so equal fingerprints mean equal autosaves.
-/// What a write holds: the measurements, the traces, the SPL logs' lengths, and the walks
-/// with their plans.
+/// What a write holds: the measurements, the traces, the SPL logs' lengths, the walks
+/// with their plans, and the remote input table.
 pub(crate) type Fingerprint = (
     Vec<SavedMeasurement>,
     Vec<TraceMeta>,
     Vec<(MeasId, u64)>,
     (Vec<WalkState>, Vec<PlanSpec>),
+    Vec<ac2_proto::model::RemoteInput>,
 );
 
 /// `<dir><suffix>` beside `dir`.
