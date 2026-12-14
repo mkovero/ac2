@@ -216,15 +216,19 @@ fn reply_pacing(c: &Client, d: &mut FakeDriver, id: RequestId, every: Duration) 
     }
 }
 
-/// The state, asked after `waiting` and answered before it: the daemon's loop has served
+/// The state, asked after each of `waiting` and answered before them: the daemon's loop has served
 /// every request sent before this one and looked at the fades since, with no timer in the
 /// way (a timer may tick only every 15.6 ms, where the fade bound is about 51 ms).
-fn state_before(c: &mut Client, waiting: RequestId) -> ac2_proto::model::State {
+fn state_before(c: &mut Client, waiting: &[RequestId]) -> ac2_proto::model::State {
     let id = c.next_id();
     c.send(&Request::new(id, Command::StateSnapshot));
     loop {
         let r = c.recv(Duration::from_secs(10)).expect("a snapshot");
-        assert!(r.id != waiting, "answered before the fade: {:?}", r.result);
+        assert!(
+            !waiting.contains(&r.id),
+            "answered before the fade: {:?}",
+            r.result
+        );
         if r.id == id {
             let Ok(ReplyBody::Snapshot(s)) = r.result else {
                 panic!("{:?}", r.result)
@@ -306,10 +310,10 @@ fn a_removed_route_frees_its_output_only_after_the_fade() {
     restim(&mut r.c, a, sine(1000.0, &[0])).unwrap();
 
     let id = send_cmd(&mut r.c, arm(tok, b));
-    assert!(r.c.recv(Duration::from_millis(20)).is_none(), "B waits");
+    state_before(&mut r.c, &[id]);
     let g = y.state().generator;
     assert!(g.gen_of(GenKey::Meas { meas: b }).is_none(), "{g:?}");
-    let reply = reply_driving(&r.c, &mut r.d, id);
+    let reply = reply_turning(&mut r.c, &mut r.d, id);
     assert!(reply.result.is_ok(), "{:?}", reply.result);
     assert!(end_sample(&r.d) - edit >= FADE, "taken after the fade");
     let fired = end_sample(&r.d);
@@ -408,8 +412,8 @@ fn a_stopped_generators_output_is_owned_until_its_fade_ends() {
     let e = restim(&mut r.c, b, sine(250.0, &[1, 2])).unwrap_err();
     owned_by(&e, 1, a);
     let id = send_cmd(&mut r.c, arm(tok, c));
-    assert!(r.c.recv(Duration::from_millis(20)).is_none(), "C waits");
-    let reply = reply_driving(&r.c, &mut r.d, id);
+    state_before(&mut r.c, &[id]);
+    let reply = reply_turning(&mut r.c, &mut r.d, id);
     assert!(reply.result.is_ok(), "{:?}", reply.result);
     shutdown_driving(r.h, Some(r.d));
 }
@@ -566,10 +570,10 @@ fn a_later_arm_waits_behind_a_waiting_arms_free_output() {
     stop(&mut r.c, a);
     let first = send_cmd(&mut r.c, arm(tok, b));
     let later = send_cmd(&mut r.c, arm(tok, c));
-    assert!(r.c.recv(Duration::from_millis(20)).is_none(), "both wait");
-    let one = reply_driving(&r.c, &mut r.d, first);
+    state_before(&mut r.c, &[first, later]);
+    let one = reply_turning(&mut r.c, &mut r.d, first);
     assert!(one.result.is_ok(), "{:?}", one.result);
-    let two = reply_driving(&r.c, &mut r.d, later);
+    let two = reply_turning(&mut r.c, &mut r.d, later);
     owned_by(&two.result.unwrap_err(), 1, b);
     shutdown_driving(r.h, Some(r.d));
 }
@@ -727,7 +731,7 @@ fn a_session_load_waits_for_the_fades() {
     let id = send_cmd(&mut r.c, Command::FileNew { discard: true });
     // The load waits once it has stopped A: one block then, so the device has run before
     // the bound whatever the timer's tick.
-    while state_before(&mut r.c, id)
+    while state_before(&mut r.c, &[id])
         .generator
         .gen_of(GenKey::Meas { meas: a })
         .is_some_and(|v| v.firing)
@@ -833,7 +837,7 @@ fn a_release_with_the_route_queue_full_is_retried() {
     }
     stop(&mut r.c, a);
     let id = send_cmd(&mut r.c, arm(tok, b));
-    state_before(&mut r.c, id);
+    state_before(&mut r.c, &[id]);
     let reply = reply_turning(&mut r.c, &mut r.d, id);
     assert!(reply.result.is_ok(), "{:?}", reply.result);
     fire(&mut r.c, tok, b);
