@@ -460,7 +460,10 @@ impl Control {
             .ok_or_else(|| refused("no open stream to play into"))?;
         rt.gen_handle
             .set_level(slot, dbfs_to_rms(level.0))
-            .map_err(|e| refused(e.to_string()))
+            .map_err(|e| refused(e.to_string()))?;
+        // A transfer's averages from before the step are of another stimulus.
+        self.stimulus_changed(key);
+        Ok(())
     }
 
     /// Names `freq` as the sine the run's generator plays, so the spectra reading it lock
