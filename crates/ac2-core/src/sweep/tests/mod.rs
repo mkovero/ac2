@@ -205,6 +205,7 @@ fn record(
     (reference, mic)
 }
 
+mod crosstalk;
 mod harmonics;
 mod ideal;
 mod noise;

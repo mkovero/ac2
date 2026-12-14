@@ -264,6 +264,11 @@ pub fn analyse_recording(
         first_onset_s: (onsets[0] as f64 + first_shift) / fs,
         harmonic_window_s: (pre_n as f64 / fs, win.post_n as f64 / fs),
         linear_window_s: (lin_pre as f64 / fs, lin_post as f64 / fs),
+        linear_samples: LinearSamples {
+            arrival: d,
+            pre: lin_pre,
+            post: lin_post,
+        },
         noise_window_s: re_arrival(noise_end - (win.noise_windows(&timing, fs) * w_len) as i64),
         frequencies: freqs,
         magnitude_db,
@@ -281,6 +286,109 @@ pub fn analyse_recording(
         room_end_s: re_arrival(room_end),
         unresolved_response,
         unresolved_harmonics: crate::resolution::unresolved_columns(&spec.grid, |i| meas.cell[i]),
+    })
+}
+
+/// Reads `undriven`, an input the operator states no output drives, as crosstalk re the
+/// driven `measurement`'s fundamental: both re the reference, through the linear window
+/// `driven` found on the measurement (an undriven input's own impulse is never searched: in
+/// noise its peak would place the window anywhere). Per column, the undriven response's power
+/// over the band an order is read in ([`DISTORTION_BAND_OCT`], at least
+/// [`DISTORTION_MIN_CELLS`] of the window) re the driven one's over the same band; its floor
+/// is the undriven noise of the post-roll (as the orders' floors, over [`FLOOR_BAND_OCT`])
+/// scaled to the linear window's energy. Magnitude only. A silent input is no error: it reads
+/// below its floor.
+pub fn analyse_crosstalk(
+    spec: &SweepSpec,
+    reference: &[f64],
+    measurement: &[f64],
+    undriven: &[f64],
+    repeats: usize,
+    driven: &SweepAnalysis,
+) -> Result<CrosstalkAnalysis, SweepError> {
+    let timing = SweepTiming::new(spec)?;
+    if repeats == 0
+        || reference.is_empty()
+        || reference.len() != measurement.len()
+        || reference.len() != undriven.len()
+    {
+        return Err(SweepError::BadRecording);
+    }
+    let fs = spec.sample_rate;
+    let (onsets, _) = locate(reference, spec, &timing, repeats)?;
+    let m = timing.sweep_samples();
+    let pre_roll = (PRE_ROLL_S * fs).round() as usize;
+    let post_roll = timing.post_roll_samples(fs);
+    let cuts: Vec<(usize, usize)> = onsets
+        .iter()
+        .map(|&o| (o.saturating_sub(pre_roll), o + m + post_roll))
+        .collect();
+    let longest = cuts.iter().map(|(a, b)| b - a).max().unwrap_or(1);
+    let n = 2 * longest.next_power_of_two();
+    let zero = Complex64::new(0.0, 0.0);
+    let (mut acc_m, mut acc_x) = (vec![zero; n / 2 + 1], vec![zero; n / 2 + 1]);
+    for &(a, b) in &cuts {
+        let r = fft_forward(&reference[a..b], n);
+        divide_into(&mut acc_m, &fft_forward(&measurement[a..b], n), &r);
+        divide_into(&mut acc_x, &fft_forward(&undriven[a..b], n), &r);
+    }
+    let scale = 1.0 / cuts.len() as f64;
+    for a in [&mut acc_m, &mut acc_x] {
+        a.iter_mut().for_each(|z| *z *= scale);
+    }
+    let (h_m, h_x) = (fft_inverse(acc_m, n), fft_inverse(acc_x, n));
+
+    let LinearSamples { arrival, pre, post } = driven.linear_samples;
+    let lin_len = pre + post;
+    let lw = taper(lin_len, pre, (post / 10).max(1));
+    let nl = 2 * lin_len.next_power_of_two();
+    let start = arrival - pre as i64;
+    let s1 = power_spectrum(&segment(&h_m, start, &lw), nl);
+    let sx = power_spectrum(&segment(&h_x, start, &lw), nl);
+    let bin_l = fs / nl as f64;
+    let min_hz = DISTORTION_MIN_CELLS * fs / lin_len as f64;
+
+    // Noise in the shared harmonic windows of the post-roll; a stationary noise's power in a
+    // window grows with the window's energy, so it is scaled from that window to this one.
+    let win = SharedWindow::new(&timing, fs);
+    let (noise_end, _) = noise_region(timing.shared_roll_s, fs);
+    let noise = noise_power(
+        &h_x,
+        noise_end,
+        win.noise_windows(&timing, fs),
+        &win.w,
+        win.nw,
+    );
+    let energy = |w: &[f64]| w.iter().map(|v| v * v).sum::<f64>();
+    let to_linear = energy(&lw) / energy(&win.w);
+    let bin_w = fs / win.nw as f64;
+    let floor_min_hz = 2.0 * DISTORTION_MIN_CELLS * fs / win.w_len as f64;
+
+    let freqs = spec.grid.frequencies();
+    let (f1, f2) = (spec.ess.start_hz, spec.ess.end_hz);
+    let mut level_db = vec![f64::NAN; freqs.len()];
+    let mut floor_db = vec![f64::NAN; freqs.len()];
+    for (i, &f) in freqs.iter().enumerate() {
+        if f < f1 || f > f2 {
+            continue;
+        }
+        let (lo, hi) = band(f, DISTORTION_BAND_OCT, min_hz);
+        if hi / bin_l + 1.0 >= s1.len() as f64 {
+            continue;
+        }
+        let p1 = mean_power(&s1, bin_l, lo, hi, f);
+        if p1.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
+            continue;
+        }
+        let px = mean_power(&sx, bin_l, lo, hi, f);
+        let nx = band_power(&noise, bin_w, f, FLOOR_BAND_OCT, floor_min_hz) * to_linear;
+        level_db[i] = db10(px / p1);
+        floor_db[i] = db10(nx / p1);
+    }
+    Ok(CrosstalkAnalysis {
+        level_db,
+        floor_db,
+        clipped: undriven.iter().any(|v| v.abs() >= CLIP),
     })
 }
 
