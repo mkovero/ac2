@@ -199,7 +199,10 @@ const FIND_AGAIN: Duration = Duration::from_millis(250);
 
 /// The finder's result once it has read the audio its band needs: the finder answers *not
 /// enough audio yet* until a band's observation has played since the fire, so it is asked
-/// again until then (within `limit`); any other finding is the answer.
+/// again until then (within `limit`); any other finding is the answer. A measurement that ran
+/// before the fire also names its silent reference beside *not enough audio yet*: the
+/// reference was silent until the fire, and the audio that would show it carries the
+/// stimulus has not been read yet, so that is waited out too.
 async fn find(
     c: &Client,
     m: &Measurement,
@@ -216,9 +219,16 @@ async fn find(
             }))
             .await?;
         let f = expect_body!("delay.find", r, ReplyBody::DelayFinding(f) => f)?;
-        let short = f
-            .no_estimate()
-            .is_some_and(|rs| rs == [NoEstimateReason::ObservationTooShort]);
+        let short = f.no_estimate().is_some_and(|rs| {
+            matches!(
+                rs,
+                [NoEstimateReason::ObservationTooShort]
+                    | [
+                        NoEstimateReason::NoReference,
+                        NoEstimateReason::ObservationTooShort
+                    ]
+            )
+        });
         if !short || Instant::now() + FIND_AGAIN > end {
             return Ok(f);
         }

@@ -179,3 +179,25 @@ async fn tf_run_gives_up_at_its_timeout_stores_nothing_and_stops() -> R {
     assert_eq!(state(&f).await?["traces"], json!([]));
     left_as_found(&f).await
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tf_run_on_a_measurement_running_with_a_silent_reference_waits_for_the_audio() -> R {
+    // Started at once and left running without its stimulus: the reference reads silent
+    // until the fire, and the finder's first answers say so beside *not enough audio yet*.
+    let f = tf_rig("1", true).await?;
+    ok_json(&f, &["meas", "start", "TF L", "--json"]).await?;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let r = tokio::time::timeout(
+        Duration::from_secs(120),
+        ac2(&f, &["--json", "tf", "run", "TF L", "--name", "was silent"]),
+    )
+    .await??;
+    assert_eq!(r.code, 0, "{} {}", r.stdout, r.stderr);
+    let lines = events(&r.stdout);
+    assert_eq!(
+        lines[2]["finding"]["outcome"]["type"], "accepted",
+        "{}",
+        r.stdout
+    );
+    Ok(())
+}
