@@ -356,6 +356,7 @@ fn stored_tf(id: u32, name: &str, ir: Option<TransferIr>) -> (TraceMeta, Arc<Tra
     let n = 480;
     let d = TraceData {
         dynamics: None,
+        level_steps: None,
         meta: m.clone(),
         mag_db: vec![0.0; n],
         phase_deg: Some(vec![0.0; n]),

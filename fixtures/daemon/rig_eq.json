@@ -1,5 +1,5 @@
 {
-  "proto_version": 137,
+  "proto_version": 138,
   "value": {
     "grids": [
       {
@@ -91,6 +91,7 @@
         "rev": 0
       },
       "inputs": [],
+      "level_steps": null,
       "line_calibrations": [],
       "measurements": [
         {
@@ -478,11 +479,11 @@
           "peaks": {
             "lafmax": {
               "judgement": "no_limit",
-              "since": "now-22886223"
+              "since": "now-32124456"
             },
             "lcpeak": {
               "judgement": "no_limit",
-              "since": "now-22886223"
+              "since": "now-32124456"
             }
           },
           "started_at": null,
@@ -490,31 +491,31 @@
             {
               "duration": 60.0,
               "judgement": "no_limit",
-              "since": "now-22886223",
+              "since": "now-32124456",
               "weighting": "a"
             },
             {
               "duration": 300.0,
               "judgement": "no_limit",
-              "since": "now-22886223",
+              "since": "now-32124456",
               "weighting": "a"
             },
             {
               "duration": 600.0,
               "judgement": "no_limit",
-              "since": "now-22886223",
+              "since": "now-32124456",
               "weighting": "a"
             },
             {
               "duration": 1800.0,
               "judgement": "no_limit",
-              "since": "now-22886223",
+              "since": "now-32124456",
               "weighting": "a"
             },
             {
               "duration": 3600.0,
               "judgement": "no_limit",
-              "since": "now-22886223",
+              "since": "now-32124456",
               "weighting": "a"
             }
           ]
@@ -556,7 +557,7 @@
           "driver_change": null,
           "driver_reset": null,
           "input_device": "fake",
-          "opened_at": "now-85607846",
+          "opened_at": "now-87777783",
           "output_device": "fake",
           "replay": null,
           "sample_rate_hz": 48000,
@@ -581,7 +582,7 @@
             "type": "uncalibrated"
           },
           "captured_unsettled": false,
-          "created_at": "now-16629915",
+          "created_at": "now-24848037",
           "delay": 0.0,
           "depth": null,
           "edit": {
@@ -633,7 +634,7 @@
           "type": "name"
         },
         "recover": null,
-        "saved_at": "now-12183597"
+        "saved_at": "now-21296946"
       }
     },
     "traces": [
@@ -1002,6 +1003,7 @@
         ],
         "dynamics": null,
         "ir": null,
+        "level_steps": null,
         "mag_db": [
           -0.00003620445932028815,
           -0.00003835733878077008,
@@ -1369,7 +1371,7 @@
             "type": "uncalibrated"
           },
           "captured_unsettled": false,
-          "created_at": "now-16629915",
+          "created_at": "now-24848037",
           "delay": 0.0,
           "depth": null,
           "edit": {

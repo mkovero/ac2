@@ -493,7 +493,8 @@ fn new_measurements_start_and_become_selected() {
             MeasKind::Transfer { .. }
             | MeasKind::Math { .. }
             | MeasKind::Sweep { .. }
-            | MeasKind::Dynamics { .. } => ("tf", 99),
+            | MeasKind::Dynamics { .. }
+            | MeasKind::LevelSteps { .. } => ("tf", 99),
         };
         assert_eq!(kind, (want, 1));
     }

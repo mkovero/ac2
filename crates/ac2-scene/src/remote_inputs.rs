@@ -44,6 +44,9 @@ pub fn meas_channels(kind: &MeasKind) -> Vec<u16> {
         MeasKind::Dynamics { config } => std::iter::once(config.reference_input)
             .chain(config.measurement_inputs.iter().copied())
             .collect(),
+        MeasKind::LevelSteps { config } => std::iter::once(config.reference_input)
+            .chain(config.measurement_inputs.iter().copied())
+            .collect(),
         MeasKind::Math { .. } => Vec::new(),
     }
 }

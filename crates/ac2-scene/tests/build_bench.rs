@@ -216,6 +216,7 @@ fn stored(id: u32, freqs: &[f64]) -> TraceData {
         ),
         sweep: None,
         dynamics: None,
+        level_steps: None,
         ir: None,
     }
 }

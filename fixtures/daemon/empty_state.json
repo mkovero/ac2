@@ -1,5 +1,5 @@
 {
-  "proto_version": 137,
+  "proto_version": 138,
   "value": {
     "autosave": {
       "log_failures": [],
@@ -39,6 +39,7 @@
       "rev": 0
     },
     "inputs": [],
+    "level_steps": null,
     "line_calibrations": [],
     "measurements": [],
     "mics": [],

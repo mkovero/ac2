@@ -818,6 +818,8 @@ pub(super) fn form_kind(k: &MeasKind) -> Option<FormKind> {
         MeasKind::Math { .. } => FormKind::Math,
         MeasKind::Sweep { .. } => FormKind::Sweep,
         MeasKind::Dynamics { .. } => FormKind::Dynamics,
+        // No form of its own yet: made and run from the CLI.
+        MeasKind::LevelSteps { .. } => return None,
     })
 }
 

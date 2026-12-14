@@ -176,7 +176,7 @@ fn topics_of(
                 _ => &[],
             },
             // Its results are stored traces, fetched as traces.
-            MeasKind::Sweep { .. } | MeasKind::Dynamics { .. } => &[],
+            MeasKind::Sweep { .. } | MeasKind::Dynamics { .. } | MeasKind::LevelSteps { .. } => &[],
         };
         out.extend(
             streams

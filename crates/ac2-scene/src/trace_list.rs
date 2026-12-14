@@ -17,6 +17,8 @@ pub fn kind_name(t: &TraceMeta) -> &'static str {
         (_, TraceSource::Sweep { .. }) => "sweep run",
         (_, TraceSource::Dynamics { .. }) => "dynamics run",
         (TraceKind::Dynamics, _) => "dynamics",
+        (_, TraceSource::LevelSteps { .. }) => "level-steps run",
+        (TraceKind::LevelSteps, _) => "level steps",
         (TraceKind::Sweep, TraceSource::Imported { .. }) => "imported sweep",
         (_, TraceSource::Imported { .. }) => "imported",
         (_, TraceSource::Average { .. }) => "average",

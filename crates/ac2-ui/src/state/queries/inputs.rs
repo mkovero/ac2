@@ -62,6 +62,16 @@ impl AppState {
                 MeasKind::Spectrum { config } => vec![(config.input, InputUse::Measurement)],
                 MeasKind::Rta { config } => vec![(config.input, InputUse::Measurement)],
                 MeasKind::Spl { config } => vec![(config.input, InputUse::Measurement)],
+                MeasKind::LevelSteps { config } => {
+                    std::iter::once((config.reference_input, InputUse::Reference))
+                        .chain(
+                            config
+                                .measurement_inputs
+                                .iter()
+                                .map(|&i| (i, InputUse::Measurement)),
+                        )
+                        .collect()
+                }
                 MeasKind::Dynamics { config } => {
                     std::iter::once((config.reference_input, InputUse::Reference))
                         .chain(
@@ -401,6 +411,14 @@ impl AppState {
                 &[name(config.measurement_input)],
             ),
             MeasKind::Sweep { config } => ac2_scene::caption::inputs(
+                Some(&name(config.reference_input)),
+                &config
+                    .measurement_inputs
+                    .iter()
+                    .map(|&c| name(c))
+                    .collect::<Vec<_>>(),
+            ),
+            MeasKind::LevelSteps { config } => ac2_scene::caption::inputs(
                 Some(&name(config.reference_input)),
                 &config
                     .measurement_inputs

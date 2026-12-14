@@ -66,7 +66,8 @@ impl Candidate {
                 MeasKind::Spl { .. }
                 | MeasKind::Math { .. }
                 | MeasKind::Sweep { .. }
-                | MeasKind::Dynamics { .. } => {
+                | MeasKind::Dynamics { .. }
+                | MeasKind::LevelSteps { .. } => {
                     return None;
                 }
             };
@@ -82,7 +83,7 @@ impl Candidate {
         // editor's prediction does.
         let stored = traces
             .iter()
-            .filter(|t| t.kind != TraceKind::Dynamics)
+            .filter(|t| !matches!(t.kind, TraceKind::Dynamics | TraceKind::LevelSteps))
             .map(|t| Candidate {
                 operand: match t.source {
                     TraceSource::Eq { meas, set, .. } => Operand::Eq { meas, set },
@@ -100,8 +101,9 @@ impl Candidate {
                     }
                     TraceKind::Spectrum { .. } => MathDomain::Spectrum,
                     TraceKind::Rta { .. } => MathDomain::Rta,
-                    // Filtered out above: a dynamics trace has no curve to compute with.
-                    TraceKind::Dynamics => MathDomain::Transfer,
+                    // Filtered out above: a dynamics or level-steps trace has no curve to
+                    // compute with.
+                    TraceKind::Dynamics | TraceKind::LevelSteps => MathDomain::Transfer,
                 },
             });
         live.chain(stored).collect()

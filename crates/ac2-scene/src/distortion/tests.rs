@@ -87,6 +87,7 @@ pub(crate) fn data() -> TraceData {
         coherence: None,
         ir: None,
         dynamics: None,
+        level_steps: None,
         sweep: Some(SweepData {
             unresolved: None,
             harmonics: vec![

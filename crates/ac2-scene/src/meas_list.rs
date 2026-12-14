@@ -16,7 +16,8 @@ use crate::format;
 use crate::primitives::Color;
 use crate::trace_list::{self, TraceItem};
 
-/// The short tag a row starts with: `TF`, `FFT`, `RTA`, `SPL`, `MATH`, `SWEEP`, `DYN`.
+/// The short tag a row starts with: `TF`, `FFT`, `RTA`, `SPL`, `MATH`, `SWEEP`, `DYN`,
+/// `STEPS`.
 pub fn kind_tag(k: &MeasKind) -> &'static str {
     match k {
         MeasKind::Transfer { .. } => "TF",
@@ -26,6 +27,7 @@ pub fn kind_tag(k: &MeasKind) -> &'static str {
         MeasKind::Math { .. } => "MATH",
         MeasKind::Sweep { .. } => "SWEEP",
         MeasKind::Dynamics { .. } => "DYN",
+        MeasKind::LevelSteps { .. } => "STEPS",
     }
 }
 
@@ -39,6 +41,7 @@ pub fn kind_name(k: &MeasKind) -> &'static str {
         MeasKind::Math { .. } => "math trace",
         MeasKind::Sweep { .. } => "sweep measurement",
         MeasKind::Dynamics { .. } => "dynamics measurement",
+        MeasKind::LevelSteps { .. } => "level-steps measurement",
     }
 }
 

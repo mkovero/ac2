@@ -15,6 +15,7 @@ impl AppState {
             let used: Vec<u16> = match (&m.config.kind, outputs) {
                 (MeasKind::Sweep { config }, true) => config.outputs.clone(),
                 (MeasKind::Dynamics { config }, true) => config.outputs.clone(),
+                (MeasKind::LevelSteps { config }, true) => config.outputs.clone(),
                 (_, true) => Vec::new(),
                 (MeasKind::Transfer { config }, false) => {
                     vec![config.measurement_input, config.reference_input]
@@ -29,6 +30,12 @@ impl AppState {
                     .chain([config.reference_input])
                     .collect(),
                 (MeasKind::Dynamics { config }, false) => config
+                    .measurement_inputs
+                    .iter()
+                    .copied()
+                    .chain([config.reference_input])
+                    .collect(),
+                (MeasKind::LevelSteps { config }, false) => config
                     .measurement_inputs
                     .iter()
                     .copied()

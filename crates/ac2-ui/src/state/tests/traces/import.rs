@@ -173,6 +173,7 @@ fn stored_trace_metadata_follows_the_mirror() {
     t.conn(with_traces(vec![meta.clone()]));
     let data = TraceData {
         dynamics: None,
+        level_steps: None,
         meta: meta.clone(),
         mag_db: vec![0.0; 3],
         phase_deg: None,

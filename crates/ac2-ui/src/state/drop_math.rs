@@ -42,9 +42,10 @@ impl AppState {
                     MeasKind::Spectrum { .. } => (Some(MathDomain::Spectrum), DropCurve::Live),
                     MeasKind::Rta { .. } => (Some(MathDomain::Rta), DropCurve::Live),
                     MeasKind::Math { config } => (Some(config.domain), DropCurve::Math),
-                    MeasKind::Spl { .. } | MeasKind::Sweep { .. } | MeasKind::Dynamics { .. } => {
-                        (None, DropCurve::Live)
-                    }
+                    MeasKind::Spl { .. }
+                    | MeasKind::Sweep { .. }
+                    | MeasKind::Dynamics { .. }
+                    | MeasKind::LevelSteps { .. } => (None, DropCurve::Live),
                 };
                 Some(Side {
                     name: m.config.name.clone(),
@@ -79,7 +80,7 @@ impl AppState {
                     }
                     TraceKind::Spectrum { .. } => Some(MathDomain::Spectrum),
                     TraceKind::Rta { .. } => Some(MathDomain::Rta),
-                    TraceKind::Dynamics => None,
+                    TraceKind::Dynamics | TraceKind::LevelSteps => None,
                 };
                 Some(Side {
                     name: t.edit.name.clone(),
