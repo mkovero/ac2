@@ -156,10 +156,21 @@ impl Rig {
     pub fn set_generator(&self, settings: ac2_proto::model::GeneratorSettings, firing: bool) {
         let mut inner = self.inner.borrow_mut();
         assert!(!inner.connected, "the app has the state already");
-        let g = &mut Arc::make_mut(&mut inner.state).generator;
+        let state = Arc::make_mut(&mut inner.state);
+        // The generator of the measurement the app focuses first, so the bar shows it.
+        // It plays what the measurement keeps.
+        let m = state
+            .measurements
+            .iter_mut()
+            .find(|m| m.config.kind.takes_stimulus())
+            .expect("a measurement taking a stimulus");
+        m.config.stimulus = Some(settings.clone().into());
+        let meas = m.id;
+        let g = &mut state.generator;
         g.set_armed(true);
         g.set_firing(firing);
         g.set_settings(Some(settings));
+        g.set_meas(meas);
     }
 
     /// The rigs the rig lists as paired, in the state the app is about to mirror.

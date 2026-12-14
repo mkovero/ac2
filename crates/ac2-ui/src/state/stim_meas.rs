@@ -1,11 +1,9 @@
-//! A live measurement's own stimulus in the bar. While nothing is armed the bar shows (and
-//! edits, by `meas.update`) the stored stimulus of the focused pane's measurement, else of
-//! the selected one; the rig's own settings are set aside meanwhile and come back untouched.
-//! A measurement that keeps none shows and edits the rig's own settings as if none were
-//! focused: they are stored with it once an arm of them is taken. Armed or playing, the bar
-//! stays with the measurement it was armed from: focus, selection, view and another
-//! client's edit of it change neither the bar nor the generator, and a change the daemon
-//! takes is stored with it.
+//! A live measurement's own stimulus in the bar. The bar shows (and edits, by `meas.update`,
+//! which the daemon applies to the measurement's generator armed or playing) the stored
+//! stimulus of the focused pane's measurement, else of the selected one, whatever plays;
+//! the rig's own settings are set aside meanwhile and come back untouched. A measurement
+//! that keeps none shows and edits the rig's own settings as if none were focused: they are
+//! stored with it before its generator arms.
 
 use ac2_proto::model::{GeneratorSettings, NoiseColour, StimSignal, StimSpec};
 
@@ -50,30 +48,6 @@ impl OwnStimulus {
             sine: self.sine,
             period: self.period,
             band: self.band,
-        }
-    }
-}
-
-/// The measurement Space armed from.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ArmedFrom {
-    meas: MeasId,
-    /// What the arm stores with it once taken; `None` once stored.
-    store: Option<StimSpec>,
-    /// The rig's own settings as they were at Space, when the bar showed them (the
-    /// measurement kept none): set aside once the arm is stored with it, so the live edits
-    /// that follow are the measurement's and the stop gives the rig's own back.
-    own: Option<OwnStimulus>,
-}
-
-impl ArmedFrom {
-    /// Armed from `meas` with nothing left to store with it: what an arm leaves once the
-    /// measurement keeps what was armed.
-    pub fn stored(meas: MeasId) -> Self {
-        Self {
-            meas,
-            store: None,
-            own: None,
         }
     }
 }
@@ -176,16 +150,11 @@ impl AppState {
             .or_else(|| self.selected_meas().filter(takes))
     }
 
-    /// The bar follows the focused or selected measurement: nothing of this app's armed,
-    /// on its way, answered late or stopping (nor shown armed under this client's name by
-    /// the mirror: the bar draws that lease's settings, never the measurement's), no sweep
-    /// or dynamics set up or running, neither of their views, and the rig's own settings
-    /// read.
+    /// The bar follows the focused or selected measurement, whatever plays: no sweep or
+    /// dynamics set up or running, neither of their views, and the rig's own settings read.
     fn stim_follows(&self) -> bool {
         let s = &self.rig.stimulus;
-        self.own_stim() == OwnStim::Idle
-            && s.arms_due == 0
-            && s.own.is_none()
+        s.own.is_none()
             && self.rig.sweep.plan.is_none()
             && self.rig.dynamics_run.plan.is_none()
             && self.rig.sweep.run.is_none()
@@ -193,43 +162,6 @@ impl AppState {
             && !self.sweep_view()
             && self.layout.focus_kind() != PaneKind::Dynamics
             && s.remembered_for == Some(self.rig.id)
-    }
-
-    /// Armed or playing from a measurement that is still there: what the daemon took to
-    /// store with it, once it differs from what it holds. The arm's settings once it is
-    /// taken, whatever change follows on its way; a change once nothing is on its way.
-    fn live_store(&mut self) -> Option<StimSpec> {
-        let s = &self.rig.stimulus;
-        let live = matches!(s.phase, StimPhase::Armed | StimPhase::Firing)
-            && s.arms_due == 0
-            && s.own.is_none()
-            && self.rig.sweep.plan.is_none()
-            && self.rig.dynamics_run.plan.is_none();
-        if !live {
-            return None;
-        }
-        let b = s.bound.as_ref().filter(|b| self.meas(b.meas).is_some())?;
-        // Only the measurement armed from takes what the daemon took: never one the bar
-        // came to show some other way.
-        let from = s.armed_from.as_ref().filter(|a| a.meas == b.meas)?;
-        let loaded = b.loaded.clone();
-        let arm = from.store.is_some();
-        let idle_sets = self.rig.due.lease.sets_in_flight == 0;
-        let s = &mut self.rig.stimulus;
-        let taken = if arm {
-            let a = s.armed_from.as_mut()?;
-            if let Some(o) = a.own.take()
-                && s.stash.is_none()
-            {
-                s.stash = Some(o);
-            }
-            a.store.take()
-        } else if idle_sets {
-            s.as_meas()
-        } else {
-            None
-        }?;
-        (Some(&taken) != loaded.as_ref()).then_some(taken)
     }
 
     /// `st` stored with the measurement the bar shows.
@@ -259,20 +191,15 @@ impl AppState {
         at.map(|i| sent.remove(i)).is_some()
     }
 
-    /// Space at idle: the measurement shown, with which what it arms is stored once the arm
-    /// is taken.
-    pub(super) fn arm_from_shown(&self) -> Option<ArmedFrom> {
-        let s = &self.rig.stimulus;
-        s.bound.as_ref().map(|b| ArmedFrom {
-            meas: b.meas,
-            store: s.as_meas(),
-            own: s.stash.is_none().then(|| s.own_now()),
-        })
+    /// After every message: an edit stored with the measurement; the bar moved to the
+    /// measurement now focused or selected, or back to the rig's own; the keys to the
+    /// generator it shows.
+    pub(super) fn follow_stim_meas(&mut self, out: &mut Vec<Request>) {
+        self.follow_bar_meas(out);
+        self.follow_shown_gen();
     }
 
-    /// After every message: an edit or an accepted arm stored with the measurement; at idle
-    /// the bar moved to the measurement now focused or selected, or back to the rig's own.
-    pub(super) fn follow_stim_meas(&mut self, out: &mut Vec<Request>) {
+    fn follow_bar_meas(&mut self, out: &mut Vec<Request>) {
         // A measurement renamed while the bar stays with it is named as it is now.
         let now = self.rig.stimulus.bound.as_ref().and_then(|b| {
             self.meas(b.meas)
@@ -283,14 +210,9 @@ impl AppState {
         if let (Some(n), Some(b)) = (now, &mut self.rig.stimulus.bound) {
             b.name = n;
         }
-        if let Some(st) = self.live_store() {
-            self.store_with_meas(st, out);
-            return;
-        }
         if !self.stim_follows() {
             return;
         }
-        self.rig.stimulus.armed_from = None;
         // The edit chain reads what is stored only once this message's requests go: the
         // measurement is followed again from the next one.
         if std::mem::take(&mut self.rig.stimulus.write_due) {
@@ -397,30 +319,41 @@ impl AppState {
         false
     }
 
-    /// An edit of the bar's settings while a measurement's are shown: stored with it at
-    /// idle (once the message is handled), armed or playing once the daemon takes it; the
-    /// rig's own remembered settings stay as they are.
+    /// An edit of the bar's settings while a measurement's are shown: stored with it once
+    /// the message is handled (the daemon applies it to its generator armed or playing);
+    /// the rig's own remembered settings stay as they are.
     pub(super) fn stim_bound_edit(&mut self) -> bool {
         let s = &mut self.rig.stimulus;
         if !s.meas_owned() {
             return false;
         }
-        if s.phase == StimPhase::Idle {
-            s.write_due = true;
-        }
+        s.write_due = true;
         true
     }
 
-    /// The source the bar names. Armed from no measurement (a take-over while a stop was on
-    /// its way), the live edits are stored with none: the bar names none.
+    /// Space on a measurement that keeps no stimulus: the bar's settings, the rig's own, as
+    /// its stimulus, stored before its generator arms; from then on its own.
+    pub(super) fn store_before_arm(&mut self) -> Option<Command> {
+        let b = self.rig.stimulus.bound.as_ref()?;
+        if self.rig.stimulus.meas_owned() {
+            return None;
+        }
+        let meas = b.meas;
+        let st = self.rig.stimulus.as_meas()?;
+        let cmd = self.meas_stimulus_update(meas, st.clone())?;
+        let s = &mut self.rig.stimulus;
+        s.stash = Some(s.own_now());
+        if let Some(b) = &mut s.bound {
+            b.loaded = Some(st);
+        }
+        Some(cmd)
+    }
+
+    /// The source the bar names.
     pub(super) fn stim_source(&self) -> ac2_scene::stim_bar::BarSource<'_> {
         use ac2_scene::stim_bar::BarSource;
         let s = &self.rig.stimulus;
-        let Some(b) = s
-            .bound
-            .as_ref()
-            .filter(|_| s.phase == StimPhase::Idle || s.armed_from.is_some())
-        else {
+        let Some(b) = s.bound.as_ref() else {
             return BarSource::Rig;
         };
         if self.meas(b.meas).is_none() {

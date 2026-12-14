@@ -39,6 +39,8 @@ pub(crate) struct Due {
     pub(super) row_curve: Option<RowCurve>,
     /// What was sent under this app's stimulus lease and is not yet answered.
     pub(super) lease: super::stim_lease::LeaseBook,
+    /// The generator the bar shows, and what is on its way for every other.
+    pub(super) gens: super::stim_gens::GenBook,
     /// What this app made and its creation answered, waiting: what a rig in the background
     /// opens when shown, the store of a made screen up or set aside ([`super::made`]).
     pub(super) made: super::made::MadeDue,

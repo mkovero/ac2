@@ -3,7 +3,6 @@
 //! rig remembers.
 
 use super::*;
-use ac2_proto::samples::OneGen;
 use ac2_scene::stim_bar::{BarField, BarMenu, StimState};
 
 fn bar(t: &mut T, m: BarMsg) -> Vec<Request> {
@@ -79,6 +78,7 @@ fn l_types_the_level_and_keeps_space_enter_and_esc_from_the_stimulus() {
 #[test]
 fn a_level_typed_while_playing_is_sent_at_once() {
     let mut t = T::new();
+    t.adhoc();
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     t.key("Enter");
@@ -99,6 +99,7 @@ fn a_level_typed_while_playing_is_sent_at_once() {
 #[test]
 fn the_signal_key_opens_the_menu_and_arrows_pick() {
     let mut t = T::new();
+    t.adhoc();
     t.type_key("0", "0");
     assert_eq!(
         t.st.overlay,
@@ -255,12 +256,12 @@ fn the_badge_never_fires_and_the_fire_button_does() {
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     assert_eq!(t.st.stim_bar().fire, Some(ac2_scene::stim_bar::FIRE));
     let r = bar(&mut t, BarMsg::Badge);
-    assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
+    assert!(matches!(r.as_slice(), [Request::StimStopGen(_)]), "{r:?}");
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     let r = bar(&mut t, BarMsg::Fire);
-    assert!(r.iter().any(|x| matches!(x, Request::StimFire)), "{r:?}");
+    assert!(r.iter().any(|x| matches!(x, Request::StimFire(_))), "{r:?}");
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::FireRequested);
 }
 
@@ -476,43 +477,6 @@ fn the_stage_view_opens_nothing_of_the_generator() {
         r.iter().any(|x| matches!(x, Request::StimArm { .. })),
         "{r:?}"
     );
-}
-
-/// Another client's sweep run shows the sweep its run plays, never this app's sweep
-/// measurement; until its sweep run is known, a plain "Sweep" with its level and outputs.
-#[test]
-fn another_clients_sweep_shows_its_own_sweep_or_none() {
-    use ac2_proto::model::{EssSpec, SweepRun, SweepStatus};
-    let mut t = T::new();
-    super::sweep::sweep_once(&mut t);
-    let theirs = |s: &mut State| {
-        s.generator.set_owner(Some(ClientId("c2".into())));
-        s.generator.set_run(MeasId(77), Dbfs(-30.0), &[1]);
-        s.generator.set_armed(true);
-        s.generator.set_firing(true);
-    };
-    // This app's own finished run is still the latest sweep run: not the one playing.
-    t.remirror(theirs);
-    let b = t.st.stim_bar();
-    assert_eq!(b.signal.text, "Sweep");
-    assert_eq!(b.level.text, "−30.0 dBFS");
-    assert_eq!(b.outputs.text, "out 2");
-    assert!(b.source.is_none(), "{b:?}");
-    t.remirror(|s| {
-        theirs(s);
-        s.sweep = Some(SweepRun {
-            meas: MeasId(77),
-            owner: ClientId("c2".into()),
-            name: "Their run".into(),
-            sweep: EssSpec::with_fades(Hz(100.0), Hz(10_000.0), Seconds(1.0)),
-            repeats: 3,
-            ..super::sweep_run(SweepStatus::Playing { repeat: 1 })
-        });
-    });
-    let b = t.st.stim_bar();
-    assert_eq!(b.signal.text, "Sweep · Their run");
-    assert!(b.source.is_none(), "{b:?}");
-    assert!(format!("{b:?}").contains("× 3"), "{b:?}");
 }
 
 /// A loopback detection's burst sounds with nothing armed: the bar shows the rig firing

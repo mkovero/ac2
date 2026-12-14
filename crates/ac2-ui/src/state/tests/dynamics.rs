@@ -391,17 +391,19 @@ fn a_dynamics_run_hands_the_generator_its_level_back() {
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     let b = t.st.stim_bar();
     assert!(!b.signal.editable && b.second.is_some_and(|(_, f)| !f.editable));
-    assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
+    assert!(matches!(
+        t.key("Space").as_slice(),
+        [Request::StimStopGen(_)]
+    ));
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
 }
 
-/// A dynamics run's generator is a run's (the daemon names no signal for it): the bar shows
-/// its carrier from the measurement, never "Sweep", whoever plays it.
+/// A dynamics run's generator is a run's (the daemon names no signal for it): the bar on
+/// its pane shows its carrier from the measurement, never "Sweep", whoever plays it.
 #[test]
 fn a_dynamics_run_generator_shows_its_carrier() {
-    let mut t = T::new();
-    t.conn(mirror(with_runs(&[])));
+    let (mut t, _) = pane_with_run();
     t.remirror(|s| {
         s.generator.set_owner(Some(ClientId("c2".into())));
         s.generator.set_run(MEAS, Dbfs(-14.0), &[0]);

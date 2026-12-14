@@ -1290,7 +1290,7 @@ Without signal on the reference the transfer pane shows **NO REFERENCE**, with a
 | this app's stimulus off | `stimulus off: Space arms, Enter starts it` |
 | armed by this app and silent | `stimulus armed: Enter starts it` |
 | on the sweep view (where Space arms a sweep) | `stimulus off: arm it from a transfer pane` |
-| stimulus playing (this app's or another client's), or an arm or stop on its way, or one under this app's name it did not arm | `reference silent: check the loopback cable` |
+| a generator playing on the loopback output (this app's or another client's), or an arm or stop on its way | `reference silent: check the loopback cable` |
 
 With a loopback that also returns the generator's own output (the **R** and **S** roles,
 `stream open --loopback-out 1 --loopback-in 1` from the CLI), the daemon continuously
@@ -1336,27 +1336,26 @@ A transfer, spectrum, RTA or SPL measurement keeps the stimulus it is measured w
 band, level and outputs) as one of its settings, stored in the session like the rest. A
 sweep or dynamics measurement plays its own and keeps none.
 
-- **Idle**, the bar shows the stimulus of the focused pane's measurement, else of the
-  selected one, and names it before the signal. An edit in the bar is stored with that
+- The bar shows the generator of the focused pane's measurement, else of the selected
+  one, and names it before the signal, in a cell of fixed width (a longer name ends in `…`,
+  its hover the whole name), so the fields after it never move. An edit in the bar is stored with that
   measurement, with no message (the bar shows it); if the daemon refuses it, a warning says why and the bar shows what the
   measurement still holds. **Space** arms exactly what the bar shows.
 - A measurement that keeps **no stimulus yet** shows the rig's own settings (the bar says
   `<name> · rig settings`) and edits them as if none were focused: nothing is stored with
-  the measurement until Space arms them; once the arm is taken they are its. With no live
+  the measurement until Space, which stores them with it and then arms its generator. With no live
   measurement focused or selected, the bar shows the rig's own settings too. The app
   remembers the rig's own per rig; a measurement's are never written there, and after a
   stimulus armed from a measurement stops, the rig's own are what they were before.
 - A stored stimulus is never changed for you: a level above the
   [system max level](#system-max-level), or a sine or band past half the stream's rate, makes
   Space refuse it with a warning, and you change it in the bar.
-- **Armed or playing**, the bar stays with the measurement it was armed from: focusing,
-  selecting, switching views or changing the layout changes nothing and sends nothing. A
-  change in the bar goes to the generator and, once taken, is stored with that measurement.
-  A sweep or dynamics run set up and ended gives back the bar it found.
-  Another client's edit of the measurement does not change what plays. If the measurement is
-  deleted meanwhile, the bar says `<name> · deleted` and changes go to the generator only.
-- After a stop the bar follows the focused pane again. With several rigs held, each rig's
-  bar keeps its own.
+- **Armed or playing**, the bar still follows focus: each measurement has its own
+  generator, and several play at once on outputs of their own. A change in the bar is
+  stored with the measurement shown, and the daemon applies it to its generator at once,
+  whoever armed it. Space and Enter act on the generator shown alone, whichever client
+  armed it; the others play on. A sweep or dynamics run set up and ended gives back the bar
+  it found. With several rigs held, each rig's bar keeps its own.
 
 `ac2 meas new … --stim pink --stim-level -30dbfs --stim-out 1,2` and `ac2 meas set … --stim
 …` store one (level and outputs are required: there is no default level; a sine,
@@ -1410,6 +1409,17 @@ Left to right, for the rig shown (its name first when the app holds several rigs
 | **outputs** | `out 1, 2`, or the outputs' names | a click opens the list: a tick per output, the last one stays ticked; on JACK each row says *stimulus output*, *loopback* or, weak, *not connected at open* (ticking one is allowed; it plays into nothing until the stream is opened with it) | — |
 | running time | `0:42` while it sounds; during a run its step and time left | — | — |
 
+After the fields, a chip per other generator of the rig shown that is armed or playing:
+its measurement's name, state and level (**▶ Main R −30.0 dBFS** playing, red; *Sub armed
+−40.0 dBFS* armed, amber; an ad-hoc generator, started from the bar with no measurement or
+by `ac2 gen arm`, reads `ad-hoc generator`). A click on a chip shows its measurement (its
+pane if one is on screen, else its row in the list); its **■** stops that generator alone.
+An ad-hoc generator's chip has no measurement to show: only its ■ acts. On a narrow bar the
+chips collapse into one `+N`, whose hover names them; it takes no click. In the outputs
+list an output another generator plays on is greyed, its hover naming the owner, and a
+click on it does nothing. In the measurement list the row of a measurement whose generator
+is armed is amber, playing red; a measurement only listening is plain.
+
 At the right end, dim, what the keys do now (`Space arms`, `Space disarms`,
 `Space or Enter stops`, `Esc stops (and discards it)`), a chip per background rig whose
 stimulus is armed or playing (**▶ kettu −24 dBFS** playing, *kettu armed −24 dBFS* armed),
@@ -1432,9 +1442,11 @@ full scale; noise has the RMS of that sine.
 | no audio I/O open | `NO STREAM` | none |
 | no rig answers | `NOT CONNECTED` | none |
 
-Under this app's name but not armed by this run of the app, Space disarms or stops it and
-Enter cannot fire it (this connection holds no lease); the badge's hover says `armed
-elsewhere under this name` or `playing elsewhere under this name`.
+A generator another client armed is shown like any other: Space disarms or stops it and
+Enter fires it (the app takes a lease of its own first if it holds none). **Esc** stops
+every generator of the rig shown, **Shift+Esc** every generator of every rig held; the
+badge's stop, Space and Enter stop only the one shown. A run starts beside the generators
+playing; a second Space or Enter never discards a run that plays.
 
 A typed field takes the keys until **Enter** applies it or **Esc** leaves it unchanged:
 there Space is a character, Enter never fires and Esc stops nothing. A value the generator
@@ -1539,8 +1551,7 @@ The noise is there to excite transfer functions. When **S** (or the palette) sto
 delete removes, the last running transfer measurement, the app also stops the stimulus it
 holds, armed or playing, as Esc does: `Main L stopped · stimulus stopped (no transfer
 measurement left running)`. SPL meters, spectra and RTAs do not keep it playing; a sweep
-and another client's stimulus are never stopped this way, nor one under this app's name
-that an earlier connection armed (Space stops that); `ac2 meas stop` stops only the
+and another client's stimulus are never stopped this way; `ac2 meas stop` stops only the
 measurement (a script gets no side effect it did not ask for).
 
 ### Stopping the stimulus stops its transfers
@@ -1551,8 +1562,7 @@ measurements whose reference is the stimulus loopback input stop with it, since 
 on their reference carries nothing: `stimulus stopped · TF 1, TF 2 stopped`. A transfer on
 another reference (mic to mic, another rig's input) keeps running. Disarming what never
 played stops no measurement, nor does a sweep or dynamics run (ended or aborted), another
-client's stimulus or its stop, one under this app's name from an earlier connection, or a
-lease that ran out. Stopping one of two transfers with **S** still stops only that one.
+client's stimulus or its stop, or a lease that ran out. Stopping one of two transfers with **S** still stops only that one.
 Turn it off in Settings › Audio I/O, row *Stop transfers with the stimulus*.
 
 ## Transfer measurement

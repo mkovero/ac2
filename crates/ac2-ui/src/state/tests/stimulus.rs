@@ -39,6 +39,7 @@ fn the_first_space_arms_pink_at_the_default_level() {
 #[test]
 fn arm_fire_level_stop() {
     let mut t = T::new();
+    t.adhoc();
     t.pink_at(-20.0);
     // Enter before arming does nothing but say so.
     assert!(t.key("Enter").is_empty());
@@ -50,6 +51,7 @@ fn arm_fire_level_stop() {
             Request::StimArm {
                 settings,
                 meas: None,
+                ..
             },
         ] => {
             assert_eq!(settings.level, Dbfs(-20.0));
@@ -65,7 +67,7 @@ fn arm_fire_level_stop() {
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
 
     let r = t.key("Enter");
-    assert!(matches!(r.as_slice(), [Request::StimFire]), "{r:?}");
+    assert!(matches!(r.as_slice(), [Request::StimFire(_)]), "{r:?}");
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::FireRequested);
     t.conn(ConnEvent::Stimulus(StimEvent::Fired(taken())));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
@@ -137,6 +139,7 @@ fn space_during_a_stop_arms_nothing() {
 #[test]
 fn level_never_exceeds_the_ceiling() {
     let mut t = T::new();
+    t.adhoc();
     // The recorded daemon's ceiling: the −10 dBFS global maximum of `ac2d` without
     // `--max-level`.
     assert_eq!(t.st.ceiling(), Some(Dbfs(-10.0)));
@@ -707,7 +710,9 @@ fn stopping_a_spectrum_keeps_the_stimulus() {
     play_noise(&mut t, true);
     t.put(PaneKind::Spectrum);
     assert_eq!(meas_stop(&t.key("S")), ("Sub stopped".into(), false));
-    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
+    // The transfer's generator plays on, set aside while the bar shows the spectrum's.
+    let parked = t.st.rig.due.gens.parked.values();
+    assert!(parked.map(|k| k.phase).eq([StimPhase::Firing]));
 }
 
 #[test]

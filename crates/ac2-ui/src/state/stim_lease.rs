@@ -41,15 +41,6 @@ impl LeaseBook {
         }
         newer
     }
-
-    /// A generator state newer than any known of this lease that shows it ended or
-    /// disarmed: another lease's, or this one's neither armed nor firing.
-    pub(super) fn ended_by(&self, g: &Generator) -> bool {
-        let Some(n) = &self.newest else {
-            return false;
-        };
-        g.rev > n.rev && (!gen_mirror::has_lease(g, self.lease) || !g.armed_or_firing())
-    }
 }
 
 impl RigState {
@@ -58,64 +49,78 @@ impl RigState {
     /// counted against the next.
     pub(super) fn stimulus_idle(&mut self) {
         self.stimulus.phase = StimPhase::Idle;
+        if self.due.gens.shown == crate::conn::GenRef::Own {
+            self.due.lease = LeaseBook::default();
+        }
+    }
+
+    /// A new link, or none: no lease of this app's, nothing it sent answered any more.
+    pub(super) fn generators_forgotten(&mut self) {
+        self.stimulus.phase = StimPhase::Idle;
         self.due.lease = LeaseBook::default();
+        self.due.gens.parked.clear();
+        self.due.gens.shown_rev = None;
+        self.due.gens.shown_seen = false;
     }
 }
 
 impl AppState {
-    /// The arm of `settings`: a new lease, waited on afresh. Changes of an earlier lease
-    /// still on their way are answered before it (the link sends in order) and are not
-    /// counted, since only an armed or playing phase counts replies. `from`: the measurement
-    /// it is stored with once taken; with none, no measurement armed from before takes
-    /// anything of this lease.
-    pub(super) fn send_arm(
-        &mut self,
-        settings: GeneratorSettings,
-        from: Option<ArmedFrom>,
-        out: &mut Vec<Request>,
-    ) {
-        self.send_arm_of(settings, None, from, out);
-    }
-
-    /// The arm of measurement `meas`'s generator (a sweep's or a dynamics run's), with the
-    /// borrowed settings the bar shows; an arm while armed puts it in place of what was.
-    pub(super) fn send_arm_meas(&mut self, meas: MeasId, out: &mut Vec<Request>) {
-        let settings = self.rig.stimulus.settings();
-        self.send_arm_of(settings, Some(meas), None, out);
-    }
-
-    fn send_arm_of(
-        &mut self,
-        settings: GeneratorSettings,
-        meas: Option<MeasId>,
-        from: Option<ArmedFrom>,
-        out: &mut Vec<Request>,
-    ) {
-        self.rig.stimulus.armed_from = from;
+    /// The arm of this client's own generator playing `settings`, waited on afresh. Changes
+    /// of an earlier arm still on their way are answered before it (the link sends in order)
+    /// and are not counted, since only an armed or playing phase counts replies.
+    pub(super) fn send_arm(&mut self, settings: GeneratorSettings, out: &mut Vec<Request>) {
         self.rig.stimulus.phase = StimPhase::Arming;
         self.rig.stimulus.arms_due += 1;
         self.rig.due.lease = LeaseBook {
             phase_with: Some(settings.clone()),
             ..LeaseBook::default()
         };
-        out.push(Request::StimArm { settings, meas });
+        out.push(Request::StimArm {
+            settings,
+            meas: None,
+            store: None,
+        });
+    }
+
+    /// The arm of measurement `meas`'s generator: its stored stimulus (`store` stores it
+    /// first, for one that keeps none), or its sweep or dynamics run. An arm while armed
+    /// puts it in place of what was.
+    pub(super) fn send_arm_meas(
+        &mut self,
+        meas: MeasId,
+        store: Option<Command>,
+        out: &mut Vec<Request>,
+    ) {
+        let settings = self.rig.stimulus.settings();
+        self.rig.stimulus.phase = StimPhase::Arming;
+        self.rig.stimulus.arms_due += 1;
+        out.push(Request::StimArm {
+            settings,
+            meas: Some(meas),
+            store: store.map(Box::new),
+        });
     }
 
     /// Enter on the generator armed: it plays what is armed, a signal chosen since sent as
     /// a change first (the link sends in order, so the fire follows it).
     pub(super) fn send_fire(&mut self, out: &mut Vec<Request>) {
+        let shown = self.rig.due.gens.shown;
         if self.sync_generator_signal() {
             self.resend_stimulus(out);
         }
-        let settings = self.rig.stimulus.settings();
         self.rig.stimulus.phase = StimPhase::FireRequested;
-        self.rig.due.lease.phase_with = Some(settings);
-        out.push(Request::StimFire);
+        if shown == crate::conn::GenRef::Own {
+            self.rig.due.lease.phase_with = Some(self.rig.stimulus.settings());
+        }
+        out.push(Request::StimFire(shown));
     }
 
     /// An arm or a fire answered: a change made while it was on its way is sent now, at the
     /// phase that answer left.
     pub(super) fn send_change_made_meanwhile(&mut self, out: &mut Vec<Request>) {
+        if self.rig.due.gens.shown != crate::conn::GenRef::Own {
+            return;
+        }
         let Some(sent) = self.rig.due.lease.phase_with.take() else {
             return;
         };
@@ -163,19 +168,24 @@ impl AppState {
     /// An arm, a fire or a change taken, with the generator its reply says the daemon
     /// holds: the live one when nothing else is on its way and it is the newest known.
     pub(super) fn reply_taken(&mut self, g: &Generator) {
-        self.rig.due.lease.know(g);
-        self.settle();
+        if self.rig.due.gens.shown == crate::conn::GenRef::Own {
+            self.rig.due.lease.know(g);
+            self.settle();
+        }
         // A disarm the mirror showed while this reply was on its way was passed over then
         // (nothing is judged while a call is): it is judged now, against the reply.
-        self.follow_lease();
+        self.follow_shown_mirror();
     }
 
-    /// Nothing on its way, armed or playing: the live settings may be the daemon's again.
+    /// This client's own generator shown, nothing on its way, armed or playing: the live
+    /// settings may be the daemon's again. A measurement's are its stored stimulus.
     fn settles(&self) -> bool {
-        matches!(
-            self.rig.stimulus.phase,
-            StimPhase::Armed | StimPhase::Firing
-        ) && self.rig.due.lease.sets_in_flight == 0
+        self.rig.due.gens.shown == crate::conn::GenRef::Own
+            && matches!(
+                self.rig.stimulus.phase,
+                StimPhase::Armed | StimPhase::Firing
+            )
+            && self.rig.due.lease.sets_in_flight == 0
     }
 
     /// With nothing on its way, the newest settings the daemon is known to hold become the
@@ -194,7 +204,8 @@ impl AppState {
             .newest
             .as_ref()
             .filter(|g| lease.run_until.is_none_or(|r| g.rev > r))
-            .and_then(gen_mirror::live)
+            .zip(self.own_gen_key())
+            .and_then(|(g, k)| g.gen_of(k))
             .and_then(|s| gen_mirror::Mirrored::of(s, self.daemon()));
         // A measurement's run never becomes the generator's own settings.
         let newest = newest.filter(|m| !m.run).and_then(|m| {
@@ -215,10 +226,12 @@ impl AppState {
     /// settings follow it once nothing is on its way. Another client's (another lease's)
     /// settings are never taken.
     pub(super) fn follow_mirror_settings(&mut self) {
-        if !matches!(
-            self.rig.stimulus.phase,
-            StimPhase::Armed | StimPhase::Firing
-        ) {
+        if self.rig.due.gens.shown != crate::conn::GenRef::Own
+            || !matches!(
+                self.rig.stimulus.phase,
+                StimPhase::Armed | StimPhase::Firing
+            )
+        {
             return;
         }
         let Some(g) = self.daemon().map(|s| s.generator.clone()) else {

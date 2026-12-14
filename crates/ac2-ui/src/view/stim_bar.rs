@@ -35,8 +35,8 @@ fn width(ui: &egui::Ui, b: &StimBar) -> f32 {
     if b.settings {
         sum += w(&b.level.text) + w(&b.outputs.text) + 2.0 * (ROW_H + BAR_GAP);
     }
-    if let Some(f) = &b.source {
-        sum += w(&f.text);
+    if b.source.is_some() {
+        sum += source_cell_width(ui, b.source_chars) + BAR_GAP;
     }
     for t in [&b.rig, &b.max, &b.running, &b.hint, &b.stop]
         .into_iter()
@@ -60,7 +60,39 @@ fn width(ui: &egui::Ui, b: &StimBar) -> f32 {
     if b.fire.is_some() {
         sum += FIRE_GAP;
     }
+    let stop_w = w(CHIP_STOP);
     sum + b.chips.iter().map(|(t, _)| w(t)).sum::<f32>()
+        + b.gen_chips.iter().map(|c| w(&c.text) + stop_w).sum::<f32>()
+        + b.gen_more.as_ref().map_or(0.0, |m| w(&m.text))
+}
+
+/// The ■ of another generator's chip.
+const CHIP_STOP: &str = "■";
+
+/// The width of the source's cell: `chars` characters of a name, whatever it is, so the
+/// fields after it never move with its length.
+pub(super) fn source_cell_width(ui: &egui::Ui, chars: usize) -> f32 {
+    text_width(ui, &RichText::new("n".repeat(chars)).into())
+}
+
+/// The source in its cell: elided if it is wider still, its full text on hover.
+pub(super) fn source_cell(
+    ui: &mut egui::Ui,
+    ch: &Chrome,
+    f: &Field,
+    chars: usize,
+) -> egui::Response {
+    let w = source_cell_width(ui, chars);
+    ui.allocate_ui_with_layout(
+        egui::vec2(w, ROW_H),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_width(w);
+            ui.add(egui::Label::new(RichText::new(&f.text).color(ch.dim)).truncate())
+                .on_hover_text(&f.tip)
+        },
+    )
+    .inner
 }
 
 /// Between the sine's frequency and its lock item.
@@ -101,8 +133,7 @@ pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
         }
         badge(ui, ch, &b, &mut acts);
         if let Some(f) = &b.source {
-            ui.label(RichText::new(&f.text).color(ch.dim))
-                .on_hover_text(&f.tip);
+            source_cell(ui, ch, f, b.source_chars);
         }
         let signal = menu_field(ui, ch, &b.signal);
         if signal.clicked() {
@@ -190,6 +221,7 @@ pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
                 let c = if *firing { ch.fault } else { ch.warn };
                 ui.label(RichText::new(text).strong().color(c));
             }
+            gen_chips(ui, ch, &b, &mut acts);
             // Fire plays what is armed: the armed colour, as the badge has it, not Stop's.
             if let Some(f) = b.fire
                 && ui
@@ -238,6 +270,46 @@ pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
         match a {
             Act::Bar(m) => app.dispatch(Msg::Bar(m)),
             Act::Command(c) => app.dispatch(Msg::Command(c)),
+        }
+    }
+}
+
+/// The other generators of the rig shown, right to left: a chip each with its ■, or one
+/// `+N` on a narrow bar (its hover names them; it takes no click). A click on a chip shows
+/// its measurement; an ad-hoc generator's has none to show, only its ■ acts.
+fn gen_chips(ui: &mut egui::Ui, ch: &Chrome, b: &StimBar, acts: &mut Vec<Act>) {
+    if let Some(m) = &b.gen_more {
+        ui.label(
+            RichText::new(&m.text)
+                .strong()
+                .color(tone_color(ch, m.tone)),
+        )
+        .on_hover_text(&m.tip);
+    }
+    for c in b.gen_chips.iter().rev() {
+        let color = tone_color(ch, c.tone);
+        if ui
+            .add(egui::Button::new(RichText::new(CHIP_STOP).color(color)).frame(false))
+            .on_hover_text(&c.stop_tip)
+            .clicked()
+        {
+            acts.push(Act::Bar(BarMsg::ChipStop(c.key)));
+        }
+        let meas = matches!(c.key, ac2_proto::model::GenKey::Meas { .. });
+        let sense = if meas {
+            egui::Sense::click()
+        } else {
+            egui::Sense::hover()
+        };
+        let r = ui
+            .add(
+                egui::Button::new(RichText::new(&c.text).strong().color(color))
+                    .frame(false)
+                    .sense(sense),
+            )
+            .on_hover_text(&c.tip);
+        if meas && r.clicked() {
+            acts.push(Act::Bar(BarMsg::Chip(c.key)));
         }
     }
 }
@@ -384,17 +456,7 @@ fn menu_popup(
                         }
                     }
                     BarMenu::Outputs => {
-                        let labels = st
-                            .daemon()
-                            .map(|d| d.outputs.as_slice())
-                            .unwrap_or_default();
-                        let rows = ac2_scene::stim_bar::output_rows(
-                            &st.bar_outputs(),
-                            labels,
-                            &st.rig.stimulus.outputs,
-                            st.bar_connected(),
-                            &[],
-                        );
+                        let rows = st.bar_output_rows();
                         // A resting pointer lights no box: the cursor's outline is the one
                         // highlight until the pointer moves.
                         if !moved {
@@ -414,7 +476,16 @@ fn menu_popup(
                                 Some(n) => format!("{} · {}", row.name, n.text()),
                                 None => row.name,
                             };
-                            let r = ui.checkbox(&mut on, RichText::new(name).color(color));
+                            // Another generator's: greyed, its owner on hover, no tick.
+                            let r = match &row.owner {
+                                Some(owner) => ui
+                                    .add_enabled(
+                                        false,
+                                        egui::Checkbox::new(&mut on, RichText::new(name)),
+                                    )
+                                    .on_disabled_hover_text(owner),
+                                None => ui.checkbox(&mut on, RichText::new(name).color(color)),
+                            };
                             keyed(ui, ch, &r, i == index);
                             if r.changed() {
                                 acts.push(Act::Bar(BarMsg::Output(row.channel)));
@@ -442,5 +513,33 @@ fn keyed(ui: &egui::Ui, ch: &Chrome, r: &egui::Response, on: bool) {
             egui::Stroke::new(1.0, ch.focus),
             egui::StrokeKind::Outside,
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The source's cell is as wide for a 3-character name as for a 30-character one: what
+    /// follows it starts at the same x.
+    #[test]
+    fn the_fields_after_the_source_never_move_with_its_name() {
+        let ctx = egui::Context::default();
+        crate::app::install_fonts(&ctx);
+        let ch = crate::theme::chrome(&ac2_scene::theme::Theme::dark());
+        let mut after = Vec::new();
+        let mut out = ctx.run_ui(egui::RawInput::default(), |ui| {
+            for name in ["Sub", "Main left hang upper array 30"] {
+                let f = ac2_scene::stim_bar::source(ac2_scene::stim_bar::BarSource::Meas(name))
+                    .expect("a source");
+                ui.horizontal(|ui| {
+                    source_cell(ui, &ch, &f, ac2_scene::stim_bar::SOURCE_CHARS);
+                    after.push(ui.cursor().min.x);
+                });
+            }
+        });
+        out.textures_delta.clear();
+        assert_eq!(after.len(), 2);
+        assert!((after[0] - after[1]).abs() < 0.01, "{after:?}");
     }
 }

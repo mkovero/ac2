@@ -7,6 +7,15 @@ impl AppState {
     /// One stimulus event on the rig shown: the phase follows it, and a stop of this app's
     /// that has landed takes the transfers it asked for with it.
     pub(super) fn stim_event(&mut self, s: StimEvent, out: &mut Vec<Request>) {
+        let rev = match &s {
+            StimEvent::Armed(g) | StimEvent::Fired(g) | StimEvent::Set(g) => Some(g.rev),
+            StimEvent::Stopped(rev) => *rev,
+            _ => None,
+        };
+        if rev.is_some() {
+            let known = &mut self.rig.due.gens.shown_rev;
+            *known = (*known).max(rev);
+        }
         match s {
             StimEvent::Armed(taken) => {
                 // An arm that lands behind a stop sent after it: the stop, queued behind the
@@ -92,7 +101,7 @@ impl AppState {
                 let mirrored = self.daemon().map(|s| s.generator.rev);
                 self.rig.stimulus.stopped_unmirrored = match rev {
                     Some(r) => mirrored.is_none_or(|m| m < r),
-                    None => self.mirror_lease_mine(),
+                    None => self.shown_gen_state().is_some_and(|s| s.armed || s.firing),
                 };
                 self.rig.stimulus.stop_rev = rev.filter(|_| self.rig.stimulus.stopped_unmirrored);
                 let announced = std::mem::take(&mut self.rig.stimulus.stop_announced);
@@ -176,7 +185,7 @@ impl AppState {
                     self.rig.stimulus_idle();
                     self.end_any_plan();
                 }
-                self.fault(ac2_scene::stim_bar::refused(msg));
+                self.stim_refused(why, msg);
             }
             // A failed stop leaves the truth to the mirror; the daemon's lease expiry fades
             // the output out if this client cannot reach it.
@@ -190,7 +199,7 @@ impl AppState {
                     self.rig.stimulus_idle();
                     self.end_any_plan();
                 }
-                self.fault(ac2_scene::stim_bar::refused(msg));
+                self.stim_refused(why, msg);
             }
             // A fire or a run is only sent from its own arm: refused, it is armed as it was,
             // and a change of the generator's own made meanwhile goes out as one.
@@ -200,7 +209,7 @@ impl AppState {
                     self.rig.sweep.arm_after_stop = false;
                     self.send_change_made_meanwhile(out);
                 }
-                self.fault(ac2_scene::stim_bar::refused(msg));
+                self.stim_refused(why, msg);
             }
             // The sweep's new settings refused: no run was sent, nothing played, and the
             // measurement is as it was, so the next Enter sends them again.
@@ -218,29 +227,6 @@ impl AppState {
                 };
                 self.warn(ac2_scene::stim_bar::sweep_settings_refused(&name, msg));
             }
-        }
-    }
-
-    /// The daemon's own disarm of this client's lease (the max level lowered below the
-    /// armed level, a take-over, an expiry): a mirror newer than anything known of the lease
-    /// shows it ended or disarmed, and the app is idle too, so Enter and a level step never
-    /// re-arm what the operator did not arm. Requests in flight (an arm, a fire, a stop) and
-    /// a run (which the daemon disarms once it has played) are left to their replies.
-    pub(super) fn follow_lease(&mut self) {
-        if !matches!(
-            self.rig.stimulus.phase,
-            StimPhase::Armed | StimPhase::Firing
-        ) || self.rig.sweep.run.is_some()
-            || self.rig.dynamics_run.run.is_some()
-            || self.rig.sweep.releasing
-        {
-            return;
-        }
-        let ended = self
-            .daemon()
-            .is_some_and(|s| self.rig.due.lease.ended_by(&s.generator));
-        if ended {
-            self.disarmed_by_daemon();
         }
     }
 

@@ -8,7 +8,7 @@ use ac2_proto::samples::OneGen;
 
 fn starts(r: &[Request]) -> bool {
     r.iter()
-        .any(|x| matches!(x, Request::StimArm { .. } | Request::StimFire))
+        .any(|x| matches!(x, Request::StimArm { .. } | Request::StimFire(_)))
 }
 
 fn refused_as(call: StimCall, why: StimRefusal) -> StimEvent {

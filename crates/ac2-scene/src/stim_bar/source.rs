@@ -27,23 +27,44 @@ pub fn source_name(s: BarSource<'_>) -> Option<&str> {
     }
 }
 
-/// The source as drawn beside the badge; `None` for the rig's own.
+/// The characters the source's cell holds: the fields after it stay where they are
+/// whatever the measurement's name, a longer one elided (its hover has all of it).
+pub const SOURCE_CHARS: usize = 24;
+/// The cell of a narrow bar, which shows the name alone.
+pub const SOURCE_SHORT_CHARS: usize = 14;
+
+/// `text` in `max` characters: past them cut, and `…` says so.
+pub fn elide(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        return text.to_owned();
+    }
+    let mut s: String = text.chars().take(max.saturating_sub(1)).collect();
+    s.push('…');
+    s
+}
+
+/// The source as drawn beside the badge, in [`SOURCE_CHARS`]; `None` for the rig's own.
 pub fn source(s: BarSource<'_>) -> Option<Field> {
+    // The name gives way so that what follows it fits the cell.
+    let name = |n: &str, after: &str| {
+        let room = SOURCE_CHARS.saturating_sub(after.chars().count());
+        format!("{}{after}", elide(n, room))
+    };
     let (text, tip) = match s {
         BarSource::Rig => return None,
         BarSource::Meas(n) => (
-            n.to_owned(),
+            name(n, ""),
             format!("{n}'s stimulus: an edit here is stored with it, and Space arms it"),
         ),
         BarSource::Unset(n) => (
-            format!("{n} · rig settings"),
+            name(n, " · rig settings"),
             format!(
                 "{n} keeps no stimulus yet: these are the rig's own settings. Space arms \
                  them and stores them with {n}, as an edit here does."
             ),
         ),
         BarSource::Gone(n) => (
-            format!("{n} · deleted"),
+            name(n, " · deleted"),
             format!(
                 "{n}, which this stimulus was armed from, was deleted: an edit changes the \
                  generator only."

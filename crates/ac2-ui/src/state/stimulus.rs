@@ -64,8 +64,12 @@ impl AppState {
             return;
         }
         // A run's generator plays the measurement as stored: a level or outputs changed
-        // while armed are stored with the measurement when it fires.
-        if self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some() {
+        // while armed are stored with the measurement when it fires. A measurement's own
+        // generator plays its stored stimulus, which the edit stores.
+        if self.rig.sweep.plan.is_some()
+            || self.rig.dynamics_run.plan.is_some()
+            || self.rig.due.gens.shown != crate::conn::GenRef::Own
+        {
             return;
         }
         self.sync_generator_signal();
@@ -149,17 +153,15 @@ impl AppState {
         };
         // The keys the banner names are the ones Space and Enter act on now: only this
         // app's own stimulus, off or armed, has a key that starts it.
+        // The generator the bar shows has the keys; another one playing on the loopback
+        // output feeds the reference already, so the patch is the suspect.
         let armed = match self.own_stim() {
             OwnStim::Armed => true,
-            OwnStim::Idle if self.daemon().is_some_and(|s| s.generator.armed_or_firing()) => {
+            OwnStim::Idle if self.loopback_played() => return Drive::Playing,
+            OwnStim::Idle => false,
+            OwnStim::Arming | OwnStim::Playing | OwnStim::Run | OwnStim::Stopping => {
                 return Drive::Playing;
             }
-            OwnStim::Idle => false,
-            OwnStim::Arming
-            | OwnStim::Playing
-            | OwnStim::Run
-            | OwnStim::Stopping
-            | OwnStim::Elsewhere => return Drive::Playing,
         };
         // Armed with a sweep, Enter plays the sweep; Space on a live view re-arms the
         // generator, so there the off reminder is the one that holds.
@@ -175,6 +177,23 @@ impl AppState {
                 fire: key(CommandId::StimulusFire),
             }
         }
+    }
+
+    /// A generator plays on the open stream's loopback output (or a loopback detection's
+    /// burst sounds): what a transfer against the loopback hears.
+    fn loopback_played(&self) -> bool {
+        let Some(d) = self.daemon() else {
+            return false;
+        };
+        let out = self
+            .open_stream()
+            .and_then(|o| o.config.loopback)
+            .map(|l| l.output);
+        d.generator.detecting
+            || d.generator
+                .generators
+                .iter()
+                .any(|g| g.firing && out.is_some_and(|o| g.outputs.iter().any(|r| r.output == o)))
     }
 
     /// The generator as the live views play it: the operator's choice, never a sweep.
@@ -257,11 +276,9 @@ impl AppState {
         if self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some() {
             match self.rig.stimulus.phase {
                 StimPhase::Armed => {
-                    // The generator's own in place of the run's, armed as the bar holds it.
+                    // The run's generator gives way to the one the bar comes to show.
+                    self.stop_shown(out);
                     self.end_sweep_mode();
-                    let settings = self.rig.stimulus.settings();
-                    self.send_arm(settings, None, out);
-                    return;
                 }
                 StimPhase::Stopping | StimPhase::Idle => {
                     self.rig.sweep.arm_after_stop = false;
@@ -270,18 +287,12 @@ impl AppState {
                 _ => return,
             }
         }
-        // What the bar shows is what arms: the measurement focused or selected now. Only an
-        // arm from idle is one; a take-over of a stimulus still stopping arms what the bar
-        // holds and stores it with nothing.
+        // What the bar shows is what arms: the measurement focused or selected now.
         self.follow_stim_meas(out);
-        let mut from = None;
-        if self.rig.stimulus.phase == StimPhase::Idle {
-            if self.stored_misfit() {
-                return;
-            }
-            from = self.arm_from_shown();
+        if self.rig.stimulus.phase == StimPhase::Idle && self.stored_misfit() {
+            return;
         }
-        self.arm(from, keymap, out);
+        self.arm(keymap, out);
     }
 
     /// The sweep measurement Space on the sweep view runs: the focused sweep walk's or sweep
@@ -311,7 +322,9 @@ impl AppState {
         .or_else(|| self.kind_meas(PaneKind::Distortion))
     }
 
-    pub(super) fn arm(&mut self, from: Option<ArmedFrom>, keymap: &Keymap, out: &mut Vec<Request>) {
+    /// Arms the generator the bar shows: the measurement's (its stimulus stored first when
+    /// it keeps none), else this client's own with the bar's settings.
+    pub(super) fn arm(&mut self, keymap: &Keymap, out: &mut Vec<Request>) {
         if !self.connected() {
             self.warn("not connected");
             return;
@@ -327,8 +340,16 @@ impl AppState {
             return;
         }
         self.sync_generator_signal();
-        let settings = self.rig.stimulus.settings();
-        self.send_arm(settings, from, out);
+        match self.rig.due.gens.shown {
+            crate::conn::GenRef::Key(ac2_proto::model::GenKey::Meas { meas }) => {
+                let store = self.store_before_arm();
+                self.send_arm_meas(meas, store, out);
+            }
+            _ => {
+                let settings = self.rig.stimulus.settings();
+                self.send_arm(settings, out);
+            }
+        }
     }
 
     /// The sweep dialog over the open stream's inputs and outputs, by name.
@@ -391,10 +412,12 @@ impl AppState {
         self.borrow_stimulus(r.level, r.outputs.clone());
         let meas = plan.meas;
         self.rig.sweep.plan = Some(plan);
+        // The keys read the sweep's generator from here on.
+        self.follow_shown_gen();
         match self.rig.stimulus.phase {
             // An arm while armed puts the measurement's generator in place of what was.
             StimPhase::Idle | StimPhase::Arming | StimPhase::Armed => {
-                self.send_arm_meas(meas, out);
+                self.send_arm_meas(meas, None, out);
             }
             StimPhase::Firing | StimPhase::FireRequested => {
                 self.warn(format!(

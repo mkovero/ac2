@@ -2,12 +2,11 @@
 //! level lowered, the rate changed, a change refused, a sine on a bin, a stream dialog tick,
 //! an output device changed, a lock or a take-over while a field or a stop is on its way.
 
-use super::stim_live::{at, bar, daemon_holds, levels, refused, starts_nothing, stim, taken_at};
+use super::stim_live::{daemon_holds_meas, starts_nothing, stim};
 use super::stim_meas::{armed, keeps, pink, source, stored};
 use super::*;
 use ac2_proto::model::{NoiseColour, Route, StimSignal, StimSpec};
 use ac2_proto::samples::OneGen;
-use ac2_scene::stim_bar::{BarField, Locked};
 
 /// Measurement 1 ("Main L", focused) keeping `st`, armed from it (playing with `firing`),
 /// the daemon's state showing what it plays.
@@ -21,7 +20,7 @@ fn live_from(st: StimSpec, firing: bool) -> T {
         stim(&mut t, StimEvent::Fired(taken()));
     }
     let g = t.st.rig.stimulus.settings();
-    daemon_holds(&mut t, firing, g);
+    daemon_holds_meas(&mut t, firing, g, MeasId(1));
     t
 }
 
@@ -114,7 +113,10 @@ fn a_rate_changed_while_armed_from_a_measurement_refits_nothing() {
     assert!(stored(&r).is_empty() && starts_nothing(&r), "{r:?}");
     assert_eq!(t.st.rig.stimulus.sine.freq, Hz(20_000.0));
     assert_eq!(held(&t), Some(sine(20_000.0, -30.0)));
-    assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
+    assert!(matches!(
+        t.key("Space").as_slice(),
+        [Request::StimStopGen(_)]
+    ));
     released(&mut t);
     assert_eq!(t.st.rig.stimulus.sine.freq, Hz(20_000.0));
     let r = t.key("Space");
@@ -123,69 +125,6 @@ fn a_rate_changed_while_armed_from_a_measurement_refits_nothing() {
         t.last_toast(),
         ac2_scene::stim_bar::stored_misfits("Main L", 32_000)
     );
-}
-
-/// A change refused while armed from a measurement is never stored with it, and the bar is
-/// back on what the daemon plays; with a taken change before it, only the taken one is
-/// stored, and a mirror older than that reply moves nothing.
-#[test]
-fn a_refused_change_is_never_stored_with_the_measurement() {
-    let mut t = live_from(pink(-30.0, &[0]), true);
-    assert_eq!(levels(&t.key("Up")), [-29.0]);
-    let r = stim(&mut t, refused(StimCall::Set));
-    assert!(stored(&r).is_empty(), "{r:?}");
-    assert_eq!(t.st.stim_bar().level.text, "−30.0 dBFS");
-    let g = at(&t, -30.0);
-    assert!(stored(&daemon_holds(&mut t, true, g)).is_empty());
-
-    // Out of order: two changes on their way, the first's reply, then the second refused,
-    // then a mirror from before both.
-    assert_eq!(levels(&t.key("Up")), [-29.0]);
-    assert_eq!(levels(&t.key("Up")), [-28.0]);
-    let mut all = taken_at(&mut t, -29.0);
-    all.extend(stim(&mut t, refused(StimCall::Set)));
-    let g = at(&t, -30.0);
-    all.extend(daemon_holds(&mut t, true, g));
-    all.extend(ticked(&mut t));
-    assert_eq!(stored(&all), [(MeasId(1), Some(pink(-29.0, &[0])))]);
-    assert_eq!(t.st.stim_bar().level.text, "−29.0 dBFS");
-}
-
-/// A locked sine armed from a measurement: it is sent and stored as typed, lock and all;
-/// the frequency the daemon plays it at (a bin's, perhaps of an FFT since changed) stores
-/// nothing.
-#[test]
-fn an_on_bin_sine_stores_the_typed_frequency() {
-    let mut t = T::new();
-    keeps(&mut t, 1, Some(sine(1000.0, -30.0)));
-    assert!(t.st.rig.stimulus.sine.on_bin);
-    let r = t.key("Space");
-    let sent = r.iter().find_map(|x| match x {
-        Request::StimArm { settings, .. } => Some(settings.signal),
-        _ => None,
-    });
-    assert_eq!(
-        sent,
-        Some(Signal::Sine {
-            freq: Hz(1000.0),
-            on_bin: true
-        })
-    );
-    let r = stim(&mut t, StimEvent::Armed(armed_reply()));
-    assert!(stored(&r).is_empty(), "{r:?}");
-    let g = t.st.rig.stimulus.settings();
-    let mut r = daemon_holds(&mut t, true, g);
-    r.extend(t.remirror(|s| {
-        s.generator.set_played(Some(ac2_proto::model::Played {
-            freq: Hz(21.0 * 48_000.0 / 1024.0),
-            bins_of: Some(1024),
-        }));
-    }));
-    assert!(stored(&r).is_empty(), "{r:?}");
-    assert_eq!(t.st.rig.stimulus.sine.freq, Hz(1000.0));
-    t.key("Down");
-    let r = stim(&mut t, StimEvent::Set(taken()));
-    assert_eq!(stored(&r), [(MeasId(1), Some(sine(1000.0, -31.0)))]);
 }
 
 /// An output device changed after a stop from a measurement: the device's remembered
@@ -197,7 +136,10 @@ fn a_new_output_device_after_a_stop_is_the_rigs_own() {
     t.st.prefs
         .outputs
         .insert((RIG, "hw:UMC1820".into()), vec![1]);
-    assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
+    assert!(matches!(
+        t.key("Space").as_slice(),
+        [Request::StimStopGen(_)]
+    ));
     released(&mut t);
     let r = t.remirror(|s| {
         if let Some(o) = &mut s.stream.open {
@@ -251,32 +193,16 @@ fn a_stream_dialog_tick_is_the_rigs_own_while_a_measurement_is_shown() {
         assert_eq!(t.st.rig.stimulus.outputs, vec![0]);
         assert_eq!(held(&t), Some(pink(-30.0, &[0])));
         if live {
-            assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
+            assert!(matches!(
+                t.key("Space").as_slice(),
+                [Request::StimStopGen(_)]
+            ));
             released(&mut t);
         }
         t.remirror(|s| s.measurements.clear());
         assert_eq!(source(&t), None);
         assert_eq!(t.st.rig.stimulus.outputs, vec![1]);
     }
-}
-
-/// A level field open when the bar locks (a lease under this name from elsewhere): Enter
-/// applies nothing, closes the field and says why.
-#[test]
-fn a_lock_while_a_field_is_open_applies_nothing() {
-    let mut t = T::new();
-    keeps(&mut t, 1, Some(pink(-30.0, &[0])));
-    bar(&mut t, BarMsg::Type(BarField::Level));
-    t.text("-20");
-    t.remirror(|s| {
-        s.generator.set_owner(Some(ClientId("c1".into())));
-        s.generator.set_armed(true);
-    });
-    let r = t.key("Enter");
-    assert!(stored(&r).is_empty() && starts_nothing(&r), "{r:?}");
-    assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
-    assert!(matches!(t.st.overlay, Overlay::None), "{:?}", t.st.overlay);
-    assert_eq!(t.last_toast(), Locked::Elsewhere.text());
 }
 
 /// An idle level key on a measurement, its store still on its way, focus away and back

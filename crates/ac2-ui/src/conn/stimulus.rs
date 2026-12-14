@@ -6,10 +6,13 @@ pub(super) enum StimOp {
     Arm {
         settings: GeneratorSettings,
         meas: Option<MeasId>,
+        store: Option<Box<Command>>,
     },
     Settings(GeneratorSettings),
-    Fire,
+    Fire(GenRef),
+    /// Every generator of the rig.
     Stop,
+    StopGen(GenRef),
     Detect(crate::stream_dialog::DetectRequest),
     Sweep {
         meas: MeasId,
@@ -22,7 +25,8 @@ pub(super) enum StimOp {
     },
 }
 
-/// Owns the lease. Ops run strictly in order, so a stop can never overtake an arm.
+/// Holds the lease, taken at the first call that needs one and again after a loss. Ops run
+/// strictly in order, so a stop can never overtake an arm; each generator's answer names it.
 pub(super) async fn stimulus_task(
     client: Client,
     mut ops: mpsc::UnboundedReceiver<StimOp>,
@@ -35,41 +39,62 @@ pub(super) async fn stimulus_task(
         tokio::select! {
             op = ops.recv() => {
                 let Some(op) = op else { break };
-                let ev = match op {
-                    StimOp::Arm { settings, meas } => arm(&client, &mut lease, settings, meas).await,
-                    StimOp::Settings(settings) => answer(StimCall::Set, StimEvent::Set, match &lease {
+                let (r#gen, ev) = match op {
+                    StimOp::Arm { settings, meas, store } => (
+                        meas.map_or(GenRef::Own, GenRef::meas),
+                        arm(&client, &mut lease, settings, meas, store).await,
+                    ),
+                    StimOp::Settings(settings) => (GenRef::Own, answer(StimCall::Set, StimEvent::Set, match &lease {
                         Some(l) => l.settings(settings).await,
                         None => Err(no_lease()),
-                    }),
-                    StimOp::Fire => answer(StimCall::Fire, StimEvent::Fired, match &lease {
-                        Some(l) => l.fire().await,
-                        None => Err(no_lease()),
-                    }),
-                    StimOp::Stop => stop(&client, &mut lease).await,
-                    StimOp::Sweep { meas, base, update } => sweep(&client, lease.as_ref(), meas, base, update, &out).await,
-                    StimOp::Dynamics { meas, rests_from } => match &lease {
-                        Some(l) => match client
-                            .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
-                                lease_token: l.token(),
-                                meas,
-                                name: None,
-                                rests_from,
-                            }))
-                            .await
-                            .and_then(|r| expect_body!("dynamics.run", r, ReplyBody::Dynamics(d) => d))
-                        {
-                            Ok(run) => StimEvent::DynamicsStarted(Box::new(run)),
+                    })),
+                    StimOp::Fire(r#gen) => (r#gen, fire(&client, &mut lease, r#gen).await),
+                    StimOp::Stop => {
+                        out.send(ConnEvent::Stimulus(stop(&client, None).await));
+                        continue;
+                    }
+                    StimOp::StopGen(r#gen) => {
+                        let key = match r#gen {
+                            GenRef::Key(k) => Some(k),
+                            GenRef::Own => lease.as_ref().map(StimulusLease::own_key),
+                        };
+                        let ev = match key {
+                            Some(k) => stop(&client, Some(k)).await,
+                            // No lease, so no generator of its own to stop.
+                            None => StimEvent::Stopped(None),
+                        };
+                        (r#gen, ev)
+                    }
+                    StimOp::Sweep { meas, base, update } => {
+                        let l = held(&client, &mut lease).await;
+                        (GenRef::meas(meas), sweep(&client, l, meas, base, update, &out).await)
+                    }
+                    StimOp::Dynamics { meas, rests_from } => {
+                        let ev = match held(&client, &mut lease).await {
+                            Ok(l) => match client
+                                .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
+                                    lease_token: l.token(),
+                                    meas,
+                                    name: None,
+                                    rests_from,
+                                }))
+                                .await
+                                .and_then(|r| expect_body!("dynamics.run", r, ReplyBody::Dynamics(d) => d))
+                            {
+                                Ok(run) => StimEvent::DynamicsStarted(Box::new(run)),
+                                Err(e) => failed(StimCall::DynamicsRun, &e),
+                            },
                             Err(e) => failed(StimCall::DynamicsRun, &e),
-                        },
-                        None => failed(StimCall::DynamicsRun, &no_lease()),
-                    },
+                        };
+                        (GenRef::meas(meas), ev)
+                    }
                     StimOp::Detect(d) => {
                         let r = detect(&client, &mut lease, d).await;
                         out.send(ConnEvent::LoopbackDetected(r));
                         continue;
                     }
                 };
-                out.send(ConnEvent::Stimulus(ev));
+                out.send(ConnEvent::StimFor { r#gen, ev });
             }
             // Only a held lease can be lost.
             _ = check.tick(), if lease.is_some() => {
@@ -84,6 +109,20 @@ pub(super) async fn stimulus_task(
     if let Some(l) = lease.take() {
         let _ = l.end().await;
     }
+}
+
+/// The lease held, else one taken now: any generator may be fired or run under any lease.
+async fn held<'a>(
+    client: &Client,
+    lease: &'a mut Option<StimulusLease>,
+) -> Result<&'a StimulusLease, ClientError> {
+    if lease.as_ref().is_some_and(|l| l.lost().is_some()) {
+        *lease = None;
+    }
+    if lease.is_none() {
+        *lease = Some(client.acquire_lease(OnDrop::StopAndRelease).await?);
+    }
+    lease.as_ref().ok_or_else(no_lease)
 }
 
 /// Why a call under the lease was not even sent.
@@ -117,14 +156,15 @@ fn answer(
 /// A refused update sends no run: it would play what the bar no longer shows.
 async fn sweep(
     client: &Client,
-    lease: Option<&StimulusLease>,
+    lease: Result<&StimulusLease, ClientError>,
     meas: MeasId,
     base: Rev,
     update: Option<Box<ac2_proto::model::MeasConfig>>,
     out: &Out,
 ) -> StimEvent {
-    let Some(l) = lease else {
-        return failed(StimCall::SweepRun, &no_lease());
+    let l = match lease {
+        Ok(l) => l,
+        Err(e) => return failed(StimCall::SweepRun, &e),
     };
     match update {
         None => {}
@@ -167,46 +207,36 @@ pub(super) async fn arm(
     lease: &mut Option<StimulusLease>,
     settings: GeneratorSettings,
     meas: Option<MeasId>,
+    store: Option<Box<Command>>,
 ) -> StimEvent {
-    if lease.is_none() {
-        match client.acquire_lease(OnDrop::StopAndRelease).await {
-            Ok(l) => *lease = Some(l),
-            Err(e) => return failed(StimCall::Arm, &e),
-        }
+    if let Some(cmd) = store
+        && let Err(e) = client.call(*cmd).await
+    {
+        return failed(StimCall::Arm, &e);
     }
-    let r = match lease.as_ref() {
-        Some(l) => arm_alone(client, l, settings, meas).await,
-        None => Err(no_lease()),
+    let l = match held(client, lease).await {
+        Ok(l) => l,
+        Err(e) => return failed(StimCall::Arm, &e),
+    };
+    let r = match meas {
+        Some(m) => l.arm_meas(m).await,
+        None => l.arm(settings).await,
     };
     answer(StimCall::Arm, StimEvent::Armed, r)
 }
 
-/// The arm of measurement `meas`'s generator, else of this lease's own playing `settings`.
-/// The app arms one generator at a time: its previous one, under another key, is stopped
-/// first, so the bar's one generator is the only one this app leaves armed.
-async fn arm_alone(
-    client: &Client,
-    l: &StimulusLease,
-    settings: GeneratorSettings,
-    meas: Option<MeasId>,
-) -> Result<ac2_proto::model::Generator, ClientError> {
-    let key = meas.map_or_else(
-        || l.own_key(),
-        |meas| ac2_proto::model::GenKey::Meas { meas },
-    );
-    if let Some(previous) = l.armed().filter(|k| *k != key) {
-        client
-            .call(Command::GenStop {
-                which: ac2_proto::model::GenWhich::Gens {
-                    gens: vec![previous],
-                },
-            })
-            .await?;
-    }
-    match meas {
-        Some(m) => l.arm_meas(m).await,
-        None => l.arm(settings).await,
-    }
+/// `gen.fire` of `gen` under the held lease, one taken if none is: a generator armed by
+/// another client, or under a lease since lost, fires under this one.
+async fn fire(client: &Client, lease: &mut Option<StimulusLease>, r#gen: GenRef) -> StimEvent {
+    let l = match held(client, lease).await {
+        Ok(l) => l,
+        Err(e) => return failed(StimCall::Fire, &e),
+    };
+    let key = match r#gen {
+        GenRef::Own => l.own_key(),
+        GenRef::Key(k) => k,
+    };
+    answer(StimCall::Fire, StimEvent::Fired, l.fire_gen(key).await)
 }
 
 /// Runs a loopback detection under the lease: the held one, else one taken for it and
@@ -250,48 +280,20 @@ pub(super) async fn detect(
     r
 }
 
-/// How a stop reaches the daemon.
-#[derive(Debug, PartialEq, Eq)]
-enum StopVia {
-    /// Our lease still holds: ending it stops and releases our stimulus.
-    Lease,
-    /// Our lease was taken over: ending it stops nothing, yet the operator asked for silence,
-    /// so the universal stop follows.
-    LeaseThenUniversal,
-    /// No lease here: the universal stop silences whoever plays.
-    Universal,
-}
-
-fn stop_via(lease_lost: Option<bool>) -> StopVia {
-    match lease_lost {
-        Some(false) => StopVia::Lease,
-        Some(true) => StopVia::LeaseThenUniversal,
-        None => StopVia::Universal,
-    }
-}
-
-pub(super) async fn stop(client: &Client, lease: &mut Option<StimulusLease>) -> StimEvent {
-    let l = lease.take();
-    let via = stop_via(l.as_ref().map(|l| l.lost().is_some()));
-    let universal = || async {
-        client
-            .call(Command::GenStop {
-                which: ac2_proto::model::GenWhich::All,
-            })
-            .await
-            .map(|r| match r {
-                ReplyBody::Generator(g) => Some(g.rev),
-                _ => None,
-            })
+/// `gen.stop` of generator `key`, else of every generator of the rig: a stop needs no
+/// lease, and the lease held stays for the next arm.
+pub(super) async fn stop(client: &Client, key: Option<ac2_proto::model::GenKey>) -> StimEvent {
+    let which = match key {
+        Some(k) => ac2_proto::model::GenWhich::Gens { gens: vec![k] },
+        None => ac2_proto::model::GenWhich::All,
     };
-    let r = match (via, l) {
-        (StopVia::Lease, Some(l)) => l.end_at().await,
-        (StopVia::LeaseThenUniversal, Some(l)) => {
-            let _ = l.end_at().await;
-            universal().await
-        }
-        _ => universal().await,
-    };
+    let r = client
+        .call(Command::GenStop { which })
+        .await
+        .map(|r| match r {
+            ReplyBody::Generator(g) => Some(g.rev),
+            _ => None,
+        });
     match r {
         Ok(rev) => StimEvent::Stopped(rev),
         Err(e) => StimEvent::Failed {
@@ -299,17 +301,5 @@ pub(super) async fn stop(client: &Client, lease: &mut Option<StimulusLease>) -> 
             why: StimRefusal::of(&e),
             msg: format!("stop: {e}"),
         },
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_stop_always_reaches_the_daemon() {
-        assert_eq!(stop_via(Some(false)), StopVia::Lease);
-        assert_eq!(stop_via(Some(true)), StopVia::LeaseThenUniversal);
-        assert_eq!(stop_via(None), StopVia::Universal);
     }
 }

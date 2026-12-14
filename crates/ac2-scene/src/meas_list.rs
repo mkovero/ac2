@@ -334,6 +334,9 @@ pub struct TreeRow {
     pub dot: Option<(Color, bool)>,
     /// A meter's OSC cue state ([`crate::osc::meter_state`]), shown as a chip.
     pub chip: Option<CueState>,
+    /// A measurement's header: its generator's colour as the row's background, armed or
+    /// playing ([`MeasRow::gen_tone`]).
+    pub gen_tone: Option<crate::top_bar::Tone>,
     /// What the row is, past its name: the tooltip's first line. The list shows the longest
     /// detail that fits, so the whole detail is here.
     pub describe: String,
@@ -580,6 +583,7 @@ pub fn tree_rows(input: &TreeInput<'_>) -> Vec<TreeRow> {
                 },
                 dot: Some((item.color, !item.hidden)),
                 chip: None,
+                gen_tone: None,
                 describe: format!("live curve · {state}"),
             });
         }
@@ -605,6 +609,7 @@ pub fn tree_rows(input: &TreeInput<'_>) -> Vec<TreeRow> {
                 mark: if r.selected { Mark::Active } else { Mark::None },
                 dot: Some((r.color, r.shown)),
                 chip: None,
+                gen_tone: None,
                 describe: r.describe.clone(),
             });
         }
@@ -645,6 +650,7 @@ pub fn tree_rows(input: &TreeInput<'_>) -> Vec<TreeRow> {
                 mark: mark(m.id),
                 dot: Some((item.color, !item.hidden)),
                 chip: None,
+                gen_tone: None,
             });
         }
         for c in &mut children {
@@ -703,6 +709,7 @@ pub fn tree_rows(input: &TreeInput<'_>) -> Vec<TreeRow> {
                     mark: mark(m.id),
                     dot: None,
                     chip,
+                    gen_tone: gen_tone::row_tone(item),
                 }
             }
             None => {
@@ -732,6 +739,7 @@ pub fn tree_rows(input: &TreeInput<'_>) -> Vec<TreeRow> {
                     mark: Mark::None,
                     dot: None,
                     chip: None,
+                    gen_tone: None,
                 }
             }
         };
@@ -789,6 +797,7 @@ pub(crate) fn heading_row(
         mark: Mark::None,
         dot: None,
         chip: None,
+        gen_tone: None,
         describe,
     }
 }
