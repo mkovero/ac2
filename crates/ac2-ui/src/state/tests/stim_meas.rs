@@ -1,5 +1,5 @@
-//! A live measurement's stored stimulus in the bar: shown and edited at idle, frozen while
-//! armed or playing, stored once the daemon takes it, the rig's own settings set aside.
+//! A live measurement's stored stimulus in the bar: shown and edited, armed or not, stored
+//! with the measurement, the rig's own settings set aside.
 
 use super::stim_live::{bar, stim};
 use super::*;
