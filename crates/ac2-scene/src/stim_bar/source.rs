@@ -30,8 +30,9 @@ pub fn source_name(s: BarSource<'_>) -> Option<&str> {
 /// The characters the source's cell holds: the fields after it stay where they are
 /// whatever the measurement's name, a longer one elided (its hover has all of it).
 pub const SOURCE_CHARS: usize = 24;
-/// The cell of a narrow bar, which shows the name alone.
-pub const SOURCE_SHORT_CHARS: usize = 14;
+/// The cell of a narrow bar, which shows the name alone: narrow enough that the narrowest
+/// bar still holds the other generators' `+N`.
+pub const SOURCE_SHORT_CHARS: usize = 12;
 
 /// `text` in `max` characters: past them cut, and `…` says so.
 pub fn elide(text: &str, max: usize) -> String {
