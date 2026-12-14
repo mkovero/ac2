@@ -347,7 +347,7 @@ pub struct Stimulus {
     pub bound: Option<StimSource>,
     /// The rig's own settings while a measurement's are shown: back once none is.
     pub stash: Option<OwnStimulus>,
-    /// An edit at idle to store with the bound measurement once the message is handled.
+    /// An edit to store with the bound measurement once the message is handled.
     pub write_due: bool,
     /// The stores of the bar's settings sent and not answered, by what each is called: the
     /// bar already shows what was stored, so a store that is done says nothing.

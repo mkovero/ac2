@@ -227,3 +227,45 @@ fn a_run_starts_beside_a_playing_generator_and_space_does_not_stop_the_other() {
     let r = t.key("Space");
     assert!(!stops(&r).contains(&GenRef::meas(MeasId(1))), "{r:?}");
 }
+
+/// A level step while a measurement's generator plays is stored with the measurement (the
+/// daemon applies it to the generator), whether it kept a stimulus before or had the rig's
+/// own stored with it at Space: the level the bar shows is the level played.
+#[test]
+fn a_level_step_while_playing_is_stored_with_the_measurement() {
+    use super::stim_meas::{keeps, stored};
+    for kept in [Some(pink(-30.0, &[0])), None] {
+        let mut t = T::new();
+        t.pink_at(-40.0);
+        t.go(PaneKind::Transfer);
+        keeps(&mut t, 1, kept.clone());
+        let r = t.key("Space");
+        let at = if kept.is_some() {
+            assert!(stored(&r).is_empty(), "{r:?}");
+            -30.0
+        } else {
+            // Stored before the arm, with it.
+            let store = r.iter().find_map(|x| match x {
+                Request::StimArm { store: Some(c), .. } => Some(stored(&[Request::Call {
+                    cmd: (**c).clone(),
+                    what: String::new(),
+                }])),
+                _ => None,
+            });
+            assert_eq!(store, Some(vec![(MeasId(1), Some(pink(-40.0, &[0])))]));
+            -40.0
+        };
+        stim(&mut t, StimEvent::Armed(armed_reply()));
+        keeps(&mut t, 1, Some(pink(at, &[0])));
+        t.key("Enter");
+        stim(&mut t, StimEvent::Fired(taken()));
+        gens(&mut t, vec![meas_gen(1, at, &[0], true)]);
+        assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
+        let r = t.key("Down");
+        assert_eq!(
+            stored(&r),
+            [(MeasId(1), Some(pink(at - 1.0, &[0])))],
+            "kept {kept:?}: {r:?}"
+        );
+    }
+}

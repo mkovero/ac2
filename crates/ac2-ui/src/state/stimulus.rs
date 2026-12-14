@@ -65,11 +65,14 @@ impl AppState {
         }
         // A run's generator plays the measurement as stored: a level or outputs changed
         // while armed are stored with the measurement when it fires. A measurement's own
-        // generator plays its stored stimulus, which the edit stores.
-        if self.rig.sweep.plan.is_some()
-            || self.rig.dynamics_run.plan.is_some()
-            || self.rig.due.gens.shown != crate::conn::GenRef::Own
-        {
+        // generator plays its stored stimulus, which the edit stores: the daemon applies a
+        // stored change to the generator armed or playing, so the level shown is the one
+        // played.
+        if self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some() {
+            return;
+        }
+        if self.rig.due.gens.shown != crate::conn::GenRef::Own {
+            self.stim_bound_edit();
             return;
         }
         self.sync_generator_signal();
