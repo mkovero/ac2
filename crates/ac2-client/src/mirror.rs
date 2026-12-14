@@ -501,6 +501,7 @@ pub fn apply_change(s: &mut State, c: Change) {
         Change::Remote(r) => s.remote = r,
         Change::Sweep(r) => s.sweep = Some(r),
         Change::Dynamics(r) => s.dynamics = Some(r),
+        Change::LevelSteps(r) => s.level_steps = Some(r),
         Change::Autosave(a) => s.autosave = a,
         Change::Working(w) => s.working = w,
         Change::Recording(r) => s.recording = Some(r),

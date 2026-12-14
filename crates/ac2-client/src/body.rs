@@ -47,6 +47,7 @@ pub fn body_name(b: &ReplyBody) -> &'static str {
         ReplyBody::Salvage(_) => "salvage",
         ReplyBody::Sweep(_) => "sweep",
         ReplyBody::Dynamics(_) => "dynamics",
+        ReplyBody::LevelSteps(_) => "level_steps",
         ReplyBody::Recording(_) => "recording",
         ReplyBody::Recordings(_) => "recordings",
     }
