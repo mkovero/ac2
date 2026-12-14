@@ -826,8 +826,10 @@ fn a_retried_delay_find_runs_once() {
     c.send(&req);
     c.send(&req);
     let first = c.recv_raw(T).unwrap();
-    // Both copies came on one connection, which gets the one reply once.
-    assert!(c.recv_raw(Duration::from_millis(300)).is_none());
+    // A copy that arrived while the finder ran shares its one reply; one that arrived after
+    // gets the stored reply again. Which it was depends on how fast the finder ended.
+    let second = c.recv_raw(Duration::from_millis(300));
+    assert!(second.is_none_or(|s| s == first), "a second finding");
     let reply = ac2_proto::decode_reply(&first).unwrap();
     assert!(
         matches!(reply.result, Ok(ReplyBody::DelayFinding(_))),
