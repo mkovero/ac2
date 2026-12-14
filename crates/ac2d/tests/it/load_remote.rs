@@ -360,3 +360,138 @@ fn a_load_refused_against_the_stream_keeps_the_recovery_copy() {
     assert_eq!(names, ["b6", "local"]);
     h.shutdown();
 }
+
+/// The remote input table of the session saved as `name` under `dir`.
+fn saved_table(dir: &std::path::Path, name: &str) -> Vec<RemoteInput> {
+    ac2_traces::session::read_manifest(&dir.join("sessions").join(name))
+        .unwrap()
+        .remote_inputs
+}
+
+/// Saved over rig B's inputs 5 and 6 with a measurement on B in 6 (slot 1).
+fn saved_on_b6(c: &mut Client, name: &str) {
+    c.ok(Command::StreamOpen {
+        config: with(vec![remote(0, B, 4), remote(1, B, 5)]),
+    });
+    c.ok(Command::MeasCreate {
+        config: spectrum("b6", REMOTE_BASE + 1),
+    });
+    save(c, name);
+    c.ok(Command::StreamClose);
+}
+
+/// Loaded with no stream open, the session keeps its whole table: a save writes it as
+/// loaded, and the stream that opens next places B in 6 on its slot there.
+#[test]
+fn a_load_with_no_stream_keeps_the_table_and_the_next_stream_places_it() {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = config(manual_rig(), inproc(&unique("load-remote-nostream")));
+    cfg.session_dir = Some(dir.path().join("sessions"));
+    let h = Daemon::start(cfg).unwrap();
+    let (mut c, _) = connect(&h, &[]);
+    saved_on_b6(&mut c, "saved");
+    let table = saved_table(dir.path(), "saved");
+    assert_eq!(table, [remote(0, B, 4), remote(1, B, 5)]);
+
+    load(&mut c, "saved");
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 1);
+    save(&mut c, "again");
+    assert_eq!(saved_table(dir.path(), "again"), table);
+    load(&mut c, "again");
+    save(&mut c, "third");
+    assert_eq!(saved_table(dir.path(), "third"), table);
+
+    // B in 6 on slot 3, slot 1 given to rig C: the measurement reads B in 6.
+    let now = with(vec![remote(0, C, 0), remote(1, C, 1), remote(3, B, 5)]);
+    c.ok(Command::StreamOpen {
+        config: now.clone(),
+    });
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 3);
+    // B in 5, which the stream lacks, stays in the table, off the slot rig C's input has.
+    save(&mut c, "placed");
+    let mut want = now.remote_inputs;
+    want.push(remote(4, B, 4));
+    assert_eq!(saved_table(dir.path(), "placed"), want);
+    h.shutdown();
+}
+
+/// A save with no stream open after a load over one writes the table the load left.
+#[test]
+fn a_save_with_no_stream_writes_the_table() {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = config(manual_rig(), inproc(&unique("load-remote-closed-save")));
+    cfg.session_dir = Some(dir.path().join("sessions"));
+    let h = Daemon::start(cfg).unwrap();
+    let (mut c, _) = connect(&h, &[]);
+    saved_on_b6(&mut c, "saved");
+
+    let lacking = with(vec![remote(0, C, 0)]);
+    c.ok(Command::StreamOpen {
+        config: lacking.clone(),
+    });
+    load(&mut c, "saved");
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 1);
+    c.ok(Command::StreamClose);
+    save(&mut c, "closed");
+    let mut want = lacking.remote_inputs;
+    want.push(remote(1, B, 5));
+    assert_eq!(saved_table(dir.path(), "closed"), want);
+
+    c.ok(Command::FileNew { discard: true });
+    load(&mut c, "closed");
+    c.ok(Command::StreamOpen {
+        config: with(vec![remote(4, B, 5)]),
+    });
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 4);
+    h.shutdown();
+}
+
+/// A daemon restart restores the working session before any stream opens: its table
+/// comes along, and the stream opened then places B in 6.
+#[test]
+fn a_restart_keeps_the_table_for_the_next_stream() {
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _backend) = crate::autosave::start("load-remote-restart", dir.path(), true);
+    let (mut c, _) = connect(&h, &[]);
+    saved_on_b6(&mut c, "saved");
+    drop(c);
+    h.shutdown();
+
+    let (h, _backend) = crate::autosave::start("load-remote-restart-2", dir.path(), true);
+    let (mut c, _) = connect(&h, &[]);
+    assert_eq!(open(&mut c), None);
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 1);
+    c.ok(Command::StreamOpen {
+        config: with(vec![remote(0, C, 0), remote(2, B, 5)]),
+    });
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 2);
+    h.shutdown();
+}
+
+/// A measurement may be made on a slot no input of the open stream stands behind, as on a
+/// local input the stream does not capture; starting it is refused.
+#[test]
+fn a_measurement_on_a_parked_slot_is_made_but_not_started() {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let mut cfg = config(manual_rig(), inproc(&unique("load-remote-parked")));
+    cfg.session_dir = Some(dir.path().join("sessions"));
+    let h = Daemon::start(cfg).unwrap();
+    let (mut c, _) = connect(&h, &[]);
+    saved_on_b6(&mut c, "saved");
+    c.ok(Command::StreamOpen {
+        config: with(vec![remote(0, C, 0)]),
+    });
+    load(&mut c, "saved");
+    assert_eq!(input_of(&mut c, "b6"), REMOTE_BASE + 1);
+
+    let m = c.measurement(Command::MeasCreate {
+        config: spectrum("also b6", REMOTE_BASE + 1),
+    });
+    let e = c.call(Command::MeasStart { meas: m.id }).unwrap_err();
+    assert_eq!(e.code, ac2_proto::ErrorCode::Invalid, "{e:?}");
+    assert!(e.msg.contains("not in the stream"), "{e:?}");
+    h.shutdown();
+}

@@ -481,7 +481,7 @@ impl Control {
         ids: &mut super::ids::Ids,
     ) -> Result<Checked, ProtoError> {
         self.prepare_load(data, ids)?;
-        let unplaced = self.place_remote_inputs(data)?;
+        let remote_inputs = self.place_remote_inputs(data)?;
         drop_unheld_references(data);
         let grids = check_session(data)?;
         let meas: Vec<MeasId> = data.measurements.iter().map(|m| m.id).collect();
@@ -504,7 +504,7 @@ impl Control {
         Ok(Checked {
             grids,
             epoch,
-            unplaced,
+            remote_inputs,
         })
     }
 
@@ -558,10 +558,10 @@ impl Control {
         let Checked {
             mut grids,
             epoch,
-            unplaced,
+            remote_inputs,
         } = self.load_checks(&mut data, &mut ids)?;
         self.ids = ids;
-        self.unplaced_inputs = unplaced;
+        self.remote_inputs = remote_inputs;
         let mark = self.stream_mark();
 
         // Disarmed, no owner; a sweep or level-steps run in progress is discarded.
@@ -744,8 +744,8 @@ struct Checked {
     grids: HashMap<MeasId, GridDef>,
     /// The stream epoch it starts.
     epoch: StreamEpoch,
-    /// Its remote inputs the open stream lacks ([`Control::place_remote_inputs`]).
-    unplaced: Vec<RemoteInput>,
+    /// The working session's remote input table it brings ([`Control::place_remote_inputs`]).
+    remote_inputs: Vec<RemoteInput>,
 }
 
 /// Drops each phase reference of `data` that does not name a curve with a phase the file
