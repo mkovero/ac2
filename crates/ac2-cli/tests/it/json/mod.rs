@@ -8,6 +8,7 @@ mod kinds;
 mod levels;
 mod meas;
 mod runs_now;
+mod stream_edit;
 mod tf_run;
 mod trace;
 

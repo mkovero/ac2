@@ -141,21 +141,33 @@ pub(crate) async fn peer_shared_clock(
 pub(crate) fn remote_inputs(st: &State, args: &[RemoteIn]) -> Result<Vec<RemoteInput>, CliError> {
     let wanted = args
         .iter()
-        .map(|a| {
-            let peer = st
-                .remote
-                .peers
-                .iter()
-                .find(|p| p.name == a.rig)
-                .ok_or_else(|| {
-                    CliError::Usage(format!(
-                        "--remote-in {}: not paired with {:?} (`ac2 auth peer-add`)",
-                        a.rig, a.rig
-                    ))
-                })?;
-            Ok((peer.rig, peer.name.clone(), a.input.0))
-        })
+        .map(|a| paired(st, a))
         .collect::<Result<Vec<_>, CliError>>()?;
+    slots(st, &wanted)
+}
+
+/// `a` as a paired rig's input: the rig's identity, its name and the input zero-based.
+pub(crate) fn paired(st: &State, a: &RemoteIn) -> Result<(RigId, String, u16), CliError> {
+    let peer = st
+        .remote
+        .peers
+        .iter()
+        .find(|p| p.name == a.rig)
+        .ok_or_else(|| {
+            CliError::Usage(format!(
+                "--remote-in {}: not paired with {:?} (`ac2 auth peer-add`)",
+                a.rig, a.rig
+            ))
+        })?;
+    Ok((peer.rig, peer.name.clone(), a.input.0))
+}
+
+/// Slots for `wanted` as [`ac2_scene::remote_inputs::assign_slots`] gives them over the
+/// stream open in `st`.
+pub(crate) fn slots(
+    st: &State,
+    wanted: &[(RigId, String, u16)],
+) -> Result<Vec<RemoteInput>, CliError> {
     let open = st
         .stream
         .open
@@ -165,7 +177,7 @@ pub(crate) fn remote_inputs(st: &State, args: &[RemoteIn]) -> Result<Vec<RemoteI
         .measurements
         .iter()
         .flat_map(|m| ac2_scene::remote_inputs::meas_channels(&m.config.kind));
-    ac2_scene::remote_inputs::assign_slots(open, used, &wanted).map_err(|e| match e {
+    ac2_scene::remote_inputs::assign_slots(open, used, wanted).map_err(|e| match e {
         SlotRefusal::Twice(rig, ch) => CliError::Usage(format!(
             "--remote-in {rig}:{} is given twice",
             u32::from(ch) + 1

@@ -15,6 +15,9 @@ use ac2_scene::unit_text::{
 pub enum StreamCmd {
     /// Open the audio I/O on one device of an explicitly named backend.
     Open(StreamOpen),
+    /// Add or remove spare inputs, remote inputs or stimulus outputs on the open stream:
+    /// every change given in one reopen, the rest of the stream as it is.
+    Edit(StreamEdit),
     /// Close the audio I/O.
     Close,
     /// The audio I/O: device, rate, channels, what a driver change did, and the recording.
@@ -320,6 +323,38 @@ pub struct StreamOpen {
     /// 500 ms).
     #[arg(long, value_name = "TIME")]
     pub link_offset: Option<Time>,
+}
+
+/// `stream edit`: what changes on the open stream. Backend, devices, `--in`, `--outputs`,
+/// rate, buffer, loopback and link offset are the device itself and are not edited here.
+#[derive(Debug, Default, Args)]
+#[command(group = clap::ArgGroup::new("edit").required(true).multiple(true))]
+pub struct StreamEdit {
+    /// Open N more spare inputs (JACK), numbered after the ones open.
+    #[arg(
+        long,
+        value_name = "N",
+        group = "edit",
+        conflicts_with = "remove_spare"
+    )]
+    pub add_spare: Option<u16>,
+    /// Close the last N spare inputs. A measurement on one then reads as on any missing
+    /// input.
+    #[arg(long, value_name = "N", group = "edit")]
+    pub remove_spare: Option<u16>,
+    /// Another rig's input to add, e.g. `pupu:5` (repeatable).
+    #[arg(long, value_name = "RIG:IN", group = "edit")]
+    pub add_remote_in: Vec<RemoteIn>,
+    /// A remote input to remove, e.g. `pupu:1` (repeatable).
+    #[arg(long, value_name = "RIG:IN", group = "edit")]
+    pub remove_remote_in: Vec<RemoteIn>,
+    /// Outputs to carry the stimulus too, e.g. `5,6` (repeatable): on JACK connected to
+    /// the physical playback ports by this reopen.
+    #[arg(long, value_name = "CHANNELS", group = "edit")]
+    pub add_stimulus: Vec<Channels>,
+    /// Outputs to carry the stimulus no more, e.g. `6` (repeatable).
+    #[arg(long, value_name = "CHANNELS", group = "edit")]
+    pub remove_stimulus: Vec<Channels>,
 }
 
 /// `TIME` or `default`: a link offset.

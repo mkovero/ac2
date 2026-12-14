@@ -579,6 +579,15 @@ only: not stored` until a write of the rig settings holds it.
 CLI: `ac2 gen ceiling`,
 `ac2 gen ceiling -40dbfs`, `ac2 gen ceiling -30dbfs --yes`.
 
+The bound itself changes until the daemon restarts with `ac2 gen bound <DBFS> --confirm
+<DBFS>` (the value twice). An open stream limits its output to the bound it opened with, so
+a raise reopens the audio I/O by itself, and says so: `audio I/O reopened with the new bound
+(epoch 15): every average restarts`. A raise is refused while a stimulus is armed or playing
+(`stop the stimulus first: raising the bound reopens audio I/O`); a lowering applies in place
+and reopens nothing. Should the reopen fail, the new bound stays and the reply says `audio
+I/O did not reopen: <why>`; the stream then waits with its audio stopped and is reopened as
+after any device change.
+
 #### Connection
 
 The page names the rig shown (`Rig: pupu`) and its daemon, and *Connect a rig…* adds
@@ -1033,6 +1042,30 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   — and **Esc** leaves the empty panes, which say how to come back to it.
 
 The measurement dialogs pick inputs the same way: by name, with meters, **←/→**.
+
+From the CLI, `ac2 stream edit` adds to or removes from the open stream without typing the
+whole `stream open` again: spare inputs (a count, numbered after the ones open; removing
+takes the last ones), remote inputs and stimulus outputs. Every flag given goes into one
+reopen of the stream as it is, so its other settings, the place of every input it keeps and
+what fed its spare ports stay; outputs named with `--add-stimulus` are connected by that
+reopen, as at `stream open`.
+
+```sh
+ac2 stream edit --add-spare 2 --add-remote-in pupu:5 --add-remote-in pupu:6 --add-stimulus 5,6
+ac2 stream edit --remove-remote-in pupu:1
+ac2 stream edit --remove-stimulus 6 --remove-spare 1
+```
+
+The reply lists what changed, then the stream as `ac2 stream status` shows it:
+`audio I/O reopened (epoch 14): the open stream with` / `+ spare inputs 11, 12` /
+`+ remote inputs pupu in 5, pupu in 6` / `+ stimulus out 5, 6`, and ends
+`every average restarts` (with remote inputs: `; remote inputs: clocks are measured again
+(about 40 s)`). It is refused, with nothing sent, with no audio I/O open or a replay open, for
+an output the stream does not have (`output 7: the stream has 6 outputs (reopen with
+--outputs)`), for something added that is there already or removed that is not, for more
+spare inputs than the device opens and for a rig not paired. The backend, devices, `--in`,
+`--outputs`, rate, buffer, loopback and link offset are the device itself: `stream open`
+(or `stream link-offset`) changes those. Like any reopen it stops every generator.
 
 ### Metering other JACK sources
 
@@ -5838,7 +5871,7 @@ documents each command.
 | command | what it does |
 |---|---|
 | `ac2 devices`, `ac2 status [-v]`, `ac2 daemon start / stop / status [-v]` | the daemon and its audio devices; `status` reads at a glance ([below](#ac2-status)) |
-| `ac2 stream open / close / status / inputs / replay` | the audio I/O (`open --out-device` plays on another device than the capture one), each input's mic and active curve; replaying a recording as the audio input |
+| `ac2 stream open / edit / close / status / inputs / replay` | the audio I/O (`open --out-device` plays on another device than the capture one; `edit` adds or removes spare inputs, remote inputs and stimulus outputs in one reopen), each input's mic and active curve; replaying a recording as the audio input |
 | `ac2 stream inputs [--kind IN=mic\|line\|digital] [--mic IN=NAME] [--curve IN=LABEL\|off] [--pair L,R[=NAME]] [--no-pairs]` | what each input carries, its mic and curve, the stereo pairs; alone, lists them |
 | `ac2 stream panel [--backend B] [--device D]` | opens the device's driver settings on the daemon's host (an ASIO driver's control panel, Audio MIDI Setup for Core Audio) |
 | `ac2 session new / save / save-as / load / recover / salvage / export / import / list / rename / delete / status` | the working state and saved sessions ([Sessions](#sessions)) |

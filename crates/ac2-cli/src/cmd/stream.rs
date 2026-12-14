@@ -39,6 +39,213 @@ fn spare_channels(dev: &DeviceInfo, n: u16) -> Result<Vec<u16>, CliError> {
     Ok((physical..physical + n).collect())
 }
 
+/// Numbers, 1-based, as one list: `11, 12`; `what` takes an `s` for more than one.
+fn named(what: &str, items: &[String]) -> String {
+    format!(
+        "{what}{} {}",
+        if items.len() == 1 { "" } else { "s" },
+        items.join(", ")
+    )
+}
+
+/// `stream edit`: `config` (the open stream's, on input device `dev`) with exactly the parts
+/// `e` names changed, and a line per change. Every refusal comes before anything is sent.
+fn edited(
+    config: &StreamConfig,
+    dev: Option<&DeviceInfo>,
+    st: &State,
+    e: &StreamEdit,
+) -> Result<(StreamConfig, Vec<String>), CliError> {
+    let usage = |m: String| CliError::Usage(m);
+    let one = |ch: u16| (u32::from(ch) + 1).to_string();
+    let mut c = config.clone();
+    let mut lines = Vec::new();
+
+    // Spare inputs: the channels after the device's physical ones, the last ones go.
+    if e.add_spare.is_some() || e.remove_spare.is_some() {
+        let dev = dev.ok_or_else(|| {
+            usage("the open input device is not listed: its spare inputs cannot be counted (see `ac2 devices`)".into())
+        })?;
+        let physical = dev.input.as_ref().map_or(0, |d| d.max_channels);
+        let have = config.spare_inputs;
+        if let Some(n) = e.add_spare {
+            if n == 0 {
+                return Err(usage("--add-spare 0 adds nothing".into()));
+            }
+            let total = have
+                .checked_add(n)
+                .ok_or_else(|| usage(format!("{} opens fewer spare inputs", dev.name)))?;
+            let new: Vec<u16> = spare_channels(dev, total)?
+                .into_iter()
+                .filter(|ch| *ch >= physical + have)
+                .collect();
+            // After the stream's own inputs, before the remote ones.
+            let at = c
+                .input_channels
+                .iter()
+                .rposition(|ch| remote_slot(*ch).is_none())
+                .map_or(0, |i| i + 1);
+            c.input_channels.splice(at..at, new.iter().copied());
+            c.spare_inputs = total;
+            let names: Vec<String> = new.iter().map(|ch| one(*ch)).collect();
+            lines.push(format!("+ {}", named("spare input", &names)));
+        }
+        if let Some(n) = e.remove_spare {
+            if n == 0 {
+                return Err(usage("--remove-spare 0 removes nothing".into()));
+            }
+            if n > have {
+                return Err(usage(format!(
+                    "--remove-spare {n}: the stream has {have} spare input{}",
+                    if have == 1 { "" } else { "s" }
+                )));
+            }
+            let gone = physical + have - n..physical + have;
+            c.input_channels.retain(|ch| !gone.contains(ch));
+            c.spare_inputs = have - n;
+            let names: Vec<String> = gone.map(one).collect();
+            lines.push(format!("- {}", named("spare input", &names)));
+        }
+    }
+
+    // Remote inputs: each keeps its slot; a new one takes a slot no input had.
+    let same = |a: &RemoteIn, b: &RemoteIn| a.rig == b.rig && a.input == b.input;
+    let text = |a: &RemoteIn| format!("{}:{}", a.rig, one(a.input.0));
+    if let Some(a) = e
+        .add_remote_in
+        .iter()
+        .find(|a| e.remove_remote_in.iter().any(|b| same(a, b)))
+    {
+        return Err(usage(format!("{} is named to add and to remove", text(a))));
+    }
+    let mut removed = Vec::new();
+    for a in &e.remove_remote_in {
+        let id = st
+            .remote
+            .peers
+            .iter()
+            .find(|p| p.name == a.rig)
+            .map(|p| p.rig);
+        let Some(i) = c
+            .remote_inputs
+            .iter()
+            .position(|x| (Some(x.rig) == id || x.rig_name == a.rig) && x.channel == a.input.0)
+        else {
+            return Err(usage(format!(
+                "{} is not a remote input of the stream",
+                text(a)
+            )));
+        };
+        let x = c.remote_inputs.remove(i);
+        c.input_channels.retain(|ch| *ch != x.stream_channel());
+        removed.push(remote_name(&x.rig_name, x.channel, None));
+    }
+    if !removed.is_empty() {
+        lines.push(format!("- {}", named("remote input", &removed)));
+    }
+    if !e.add_remote_in.is_empty() {
+        let mut wanted: Vec<_> = c
+            .remote_inputs
+            .iter()
+            .map(|x| (x.rig, x.rig_name.clone(), x.channel))
+            .collect();
+        for a in &e.add_remote_in {
+            let w = super::remote::paired(st, a)?;
+            if config
+                .remote_inputs
+                .iter()
+                .any(|x| x.rig == w.0 && x.channel == w.2)
+            {
+                return Err(usage(format!(
+                    "{} is a remote input of the stream already",
+                    text(a)
+                )));
+            }
+            wanted.push(w);
+        }
+        let all = super::remote::slots(st, &wanted)?;
+        let mut added = Vec::new();
+        for x in &all {
+            if !c.input_channels.contains(&x.stream_channel()) {
+                c.input_channels.push(x.stream_channel());
+                added.push(remote_name(&x.rig_name, x.channel, None));
+            }
+        }
+        c.remote_inputs = all;
+        lines.push(format!("+ {}", named("remote input", &added)));
+    }
+
+    // Stimulus outputs. The loopback output is not one of them and is never touched here.
+    let adds: Vec<u16> = e
+        .add_stimulus
+        .iter()
+        .flat_map(|c| c.0.iter().copied())
+        .collect();
+    let removes: Vec<u16> = e
+        .remove_stimulus
+        .iter()
+        .flat_map(|c| c.0.iter().copied())
+        .collect();
+    if let Some(ch) = adds.iter().find(|ch| removes.contains(ch)) {
+        return Err(usage(format!(
+            "output {} is named to add and to remove",
+            one(*ch)
+        )));
+    }
+    for ch in &removes {
+        let Some(i) = c.stimulus_outputs.iter().position(|x| x == ch) else {
+            return Err(usage(format!(
+                "output {} is not a stimulus output",
+                one(*ch)
+            )));
+        };
+        c.stimulus_outputs.remove(i);
+    }
+    if !removes.is_empty() {
+        lines.push(format!(
+            "- stimulus {}",
+            ac2_scene::rig::stimulus_outputs(&removes, &st.outputs)
+        ));
+    }
+    for ch in &adds {
+        if *ch >= c.output_channels {
+            return Err(usage(format!(
+                "output {}: the stream has {} outputs (reopen with --outputs)",
+                one(*ch),
+                c.output_channels
+            )));
+        }
+        if c.stimulus_outputs.contains(ch) {
+            return Err(usage(format!(
+                "output {} is a stimulus output already",
+                one(*ch)
+            )));
+        }
+        c.stimulus_outputs.push(*ch);
+    }
+    if !adds.is_empty() {
+        lines.push(format!(
+            "+ stimulus {}",
+            ac2_scene::rig::stimulus_outputs(&adds, &st.outputs)
+        ));
+    }
+    Ok((c, lines))
+}
+
+/// The input device of the open stream as the daemon lists it now.
+async fn open_device(
+    c: &ac2_client::Client,
+    open: &OpenStream,
+) -> Result<Option<DeviceInfo>, CliError> {
+    let r = c.call(Command::StreamDevices).await?;
+    let backends = expect_body!("stream.devices", r, ReplyBody::Backends(d) => d)?;
+    Ok(backends
+        .into_iter()
+        .filter(|b| b.kind == open.backend)
+        .flat_map(|b| b.devices)
+        .find(|d| d.id == open.input_device))
+}
+
 fn backend(b: BackendArg) -> BackendKind {
     match b {
         BackendArg::Jack => BackendKind::Jack,
@@ -169,6 +376,51 @@ pub(crate) async fn stream(cli: &Cli, cmd: &StreamCmd, out: &mut Out<'_>) -> Res
             let s = expect_body!("stream.open", r, ReplyBody::Stream(s) => s)?;
             super::osc::note_warnings(&c, &warnings, out).await;
             out.emit(&s, || output::stream(&s, None))?;
+        }
+        StreamCmd::Edit(e) => {
+            let st = state(&c).await?;
+            let Some(open) = st.stream.open.as_ref() else {
+                return Err(CliError::Usage(
+                    "no audio I/O open: ac2 stream open …".into(),
+                ));
+            };
+            if open.replay.is_some() {
+                return Err(CliError::Usage(
+                    "the open stream replays a recording: stream edit changes a device's \
+                     stream (ac2 stream open …)"
+                        .into(),
+                ));
+            }
+            let dev = if e.add_spare.is_some() || e.remove_spare.is_some() {
+                open_device(&c, open).await?
+            } else {
+                None
+            };
+            let (config, changes) = edited(&open.config, dev.as_ref(), &st, e)?;
+            let (r, warnings) = c.call_warned(Command::StreamOpen { config }).await?;
+            let s = expect_body!("stream.open", r, ReplyBody::Stream(s) => s)?;
+            super::osc::note_warnings(&c, &warnings, out).await;
+            let st = state(&c).await?;
+            out.emit(&s, || {
+                let mut t = format!(
+                    "audio I/O reopened (epoch {}): the open stream with\n",
+                    s.epoch
+                );
+                for l in &changes {
+                    t.push_str(&format!("  {l}\n"));
+                }
+                // The status without its first line: the line above says the epoch.
+                let status = output::stream(&s, Some(&st));
+                t.push_str(status.split_once('\n').map_or("", |(_, rest)| rest));
+                t.push_str("\nevery average restarts");
+                if s.open
+                    .as_ref()
+                    .is_some_and(|o| !o.config.remote_inputs.is_empty())
+                {
+                    t.push_str("; remote inputs: clocks are measured again (about 40 s)");
+                }
+                t
+            })?;
         }
         StreamCmd::Close => {
             let (r, warnings) = c.call_warned(Command::StreamClose).await?;
@@ -357,6 +609,211 @@ mod tests {
         let asio = info("a", "Interface", 8, 8, false);
         let e = spare_channels(&asio, 1).expect_err("ASIO has none");
         assert!(e.to_string().contains("no spare inputs"), "{e}");
+    }
+
+    /// pupu on JACK: inputs 1–8 of 18, spare input 19, pupu's ketunkolo in 1 on slot 0, six
+    /// outputs with out 1 the stimulus; and the device, 46 spare inputs open at most.
+    fn open_pupu() -> (StreamConfig, DeviceInfo, State) {
+        use ac2_proto::units::RigId;
+        let mut jack = info("jack", "JACK server", 18, 18, true);
+        if let Some(d) = jack.input.as_mut() {
+            d.spare_channels = 46;
+        }
+        let mut st = ac2_proto::samples::state();
+        st.measurements.clear();
+        st.outputs.clear();
+        st.remote.peers = ["ketunkolo", "pupu2"]
+            .iter()
+            .enumerate()
+            .map(|(i, n)| RigPeer {
+                rig: RigId(i as u64 + 7),
+                name: (*n).to_owned(),
+                ctrl: "tcp://192.0.2.1:5555".into(),
+                key: String::new(),
+                shared_clock: false,
+            })
+            .collect();
+        let remote = RemoteInput {
+            slot: 0,
+            rig: RigId(7),
+            rig_name: "ketunkolo".into(),
+            channel: 0,
+        };
+        let mut input_channels: Vec<u16> = (0..8).collect();
+        input_channels.push(18);
+        input_channels.push(remote.stream_channel());
+        let config = StreamConfig {
+            backend: Some(BackendKind::Jack),
+            input_device: DeviceSelector::Id {
+                id: DeviceId("jack".into()),
+            },
+            output_device: DeviceSelector::Id {
+                id: DeviceId("jack".into()),
+            },
+            input_channels,
+            spare_inputs: 1,
+            output_channels: 6,
+            sample_rate_hz: Some(96_000),
+            buffer_frames: None,
+            loopback: Some(LoopbackRoute {
+                output: 4,
+                input: 6,
+            }),
+            remote_inputs: vec![remote],
+            link_offset: None,
+            stimulus_outputs: vec![0],
+        };
+        if let Some(o) = st.stream.open.as_mut() {
+            o.config = config.clone();
+        }
+        (config, jack, st)
+    }
+
+    fn edit(args: &[&str]) -> StreamEdit {
+        use clap::Parser;
+        let argv = ["ac2", "stream", "edit"].iter().chain(args);
+        match crate::Cli::try_parse_from(argv).map(|c| c.cmd) {
+            Ok(crate::args::Cmd::Stream {
+                cmd: StreamCmd::Edit(e),
+            }) => e,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn stream_edit_adds_and_removes_each_kind_keeping_earlier_places() {
+        let (config, dev, st) = open_pupu();
+        let run = |args: &[&str]| edited(&config, Some(&dev), &st, &edit(args));
+
+        let (c, lines) = run(&[
+            "--add-spare",
+            "2",
+            "--add-remote-in",
+            "pupu2:5",
+            "--add-remote-in",
+            "pupu2:6",
+            "--add-stimulus",
+            "5,6",
+        ])
+        .expect("added");
+        let new_remote: Vec<u16> = c.remote_inputs[1..]
+            .iter()
+            .map(RemoteInput::stream_channel)
+            .collect();
+        assert_eq!(
+            c.remote_inputs[0], config.remote_inputs[0],
+            "kept on its slot"
+        );
+        assert_eq!(
+            c.input_channels,
+            [
+                &[0, 1, 2, 3, 4, 5, 6, 7, 18, 19, 20][..],
+                &[config.remote_inputs[0].stream_channel()],
+                &new_remote,
+            ]
+            .concat()
+        );
+        assert_eq!(c.spare_inputs, 3);
+        assert_eq!(c.stimulus_outputs, [0, 4, 5]);
+        assert_eq!(
+            (c.loopback, c.output_channels, c.link_offset),
+            (config.loopback, 6, None),
+            "the device itself untouched"
+        );
+        assert_eq!(
+            lines,
+            [
+                "+ spare inputs 20, 21",
+                "+ remote inputs pupu2 in 5, pupu2 in 6",
+                "+ stimulus out 5, 6",
+            ]
+        );
+
+        let (c, lines) = run(&[
+            "--remove-spare",
+            "1",
+            "--remove-remote-in",
+            "ketunkolo:1",
+            "--remove-stimulus",
+            "1",
+        ])
+        .expect("removed");
+        assert_eq!(c.input_channels, [0, 1, 2, 3, 4, 5, 6, 7]);
+        assert_eq!(
+            (
+                c.spare_inputs,
+                c.remote_inputs.len(),
+                c.stimulus_outputs.len()
+            ),
+            (0, 0, 0)
+        );
+        assert_eq!(
+            lines,
+            [
+                "- spare input 19",
+                "- remote input ketunkolo in 1",
+                "- stimulus out 1",
+            ]
+        );
+    }
+
+    #[test]
+    fn stream_edit_refuses_in_words() {
+        let (config, dev, st) = open_pupu();
+        let refused = |args: &[&str]| {
+            edited(&config, Some(&dev), &st, &edit(args))
+                .expect_err("refused")
+                .to_string()
+        };
+        for (args, says) in [
+            (
+                &["--add-stimulus", "7"][..],
+                "output 7: the stream has 6 outputs (reopen with --outputs)",
+            ),
+            (
+                &["--add-stimulus", "1"],
+                "output 1 is a stimulus output already",
+            ),
+            (
+                &["--remove-stimulus", "2"],
+                "output 2 is not a stimulus output",
+            ),
+            (
+                &["--add-stimulus", "2", "--remove-stimulus", "2"],
+                "output 2 is named to add and to remove",
+            ),
+            (
+                &["--add-spare", "46"],
+                "JACK server opens at most 46 spare inputs",
+            ),
+            (
+                &["--remove-spare", "2"],
+                "--remove-spare 2: the stream has 1 spare input",
+            ),
+            (
+                &["--add-remote-in", "ketunkolo:1"],
+                "ketunkolo:1 is a remote input of the stream already",
+            ),
+            (
+                &["--remove-remote-in", "ketunkolo:2"],
+                "ketunkolo:2 is not a remote input of the stream",
+            ),
+            (
+                &["--add-remote-in", "pupu2:1", "--add-remote-in", "pupu2:1"],
+                "--remote-in pupu2:1 is given twice",
+            ),
+            (&["--add-remote-in", "far:1"], "not paired with \"far\""),
+        ] {
+            let e = refused(args);
+            assert!(e.contains(says), "{args:?}: {e}");
+        }
+        let e = edited(&config, None, &st, &edit(&["--add-spare", "1"])).expect_err("no device");
+        assert!(e.to_string().contains("not listed"), "{e}");
+        use clap::Parser;
+        assert!(
+            crate::Cli::try_parse_from(["ac2", "stream", "edit"]).is_err(),
+            "nothing to change: a usage error"
+        );
     }
 
     #[test]
