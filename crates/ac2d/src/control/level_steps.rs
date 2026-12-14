@@ -430,7 +430,10 @@ impl Control {
             lease
                 .ok_or_else(|| internal("the run's generator was fired by no lease"))
                 .and_then(|lease| self.play_step_sine(key, lease, &outputs, s))
-                .map(|()| FADE_OUT_SECONDS + RAMP_SECONDS)
+                .map(|()| {
+                    self.step_carrier(key, s.freq);
+                    FADE_OUT_SECONDS + RAMP_SECONDS
+                })
         };
         match changed {
             Ok(change_s) => self.send_step(next, s.freq.0, change_s),
@@ -458,6 +461,18 @@ impl Control {
         rt.gen_handle
             .set_level(slot, dbfs_to_rms(level.0))
             .map_err(|e| refused(e.to_string()))
+    }
+
+    /// Names `freq` as the sine the run's generator plays, so the spectra reading it lock
+    /// their harmonics to the new sine and not to the run's first.
+    fn step_carrier(&mut self, key: GenKey, freq: Hz) {
+        let mut g = self.generator.clone();
+        if let Some(v) = g.voice_mut(key)
+            && let Plays::Run { carrier, .. } = &mut v.plays
+        {
+            *carrier = Some(freq);
+        }
+        self.commit_gen(g);
     }
 
     /// Detaches the job and silences the output; the generator is disarmed (the lease stays

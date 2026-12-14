@@ -13,8 +13,8 @@ use ac2_audio::fake::{FakeDrive, FakePath};
 use ac2_audio::{FakeBackend, FakeConfig, FakeDriver};
 use ac2_proto::event::Change;
 use ac2_proto::model::{
-    GenWhich, LevelStepsConfig, LevelStepsFailure, LevelStepsRun, LevelStepsStatus, MeasConfig,
-    MeasKind, StepLevel, TraceKind, TraceOwner, TraceSource,
+    GenKey, GenWhich, LevelStepsConfig, LevelStepsFailure, LevelStepsRun, LevelStepsStatus,
+    MeasConfig, MeasKind, StepLevel, TraceKind, TraceOwner, TraceSource,
 };
 use ac2_proto::units::{Dbfs, Hz, LeaseToken, MeasId, Seconds};
 use ac2_proto::{Command, ErrorCode};
@@ -253,4 +253,32 @@ fn slow_a_run_stopped_part_way_keeps_its_finished_steps() {
     assert_eq!(t.info.planned, 4);
     assert_eq!(t.info.steps.len(), 2);
     assert_eq!(t.inputs[0].rows.len(), 2);
+}
+
+/// At a new frequency the run's generator names the new sine, so a spectrum reading the
+/// run's output locks its harmonics to it and not to the run's first.
+#[test]
+fn slow_a_new_frequency_is_the_sine_the_generator_names() {
+    let mut r = open("level-steps-carrier");
+    let meas = create(&mut r.c, config());
+    r.c.arm_meas(r.token, meas);
+    start(&mut r.c, r.token, meas).unwrap();
+    let played = |c: &mut Client| {
+        c.state()
+            .generator
+            .gen_of(GenKey::Meas { meas })
+            .and_then(|g| g.played)
+            .map(|p| p.freq.0)
+            .unwrap()
+    };
+    // Named as played: a spectrum's bin lock may move it onto a bin, never an octave off.
+    let near = |f: f64, hz: f64| (f / hz).log2().abs() < 0.01;
+    let f = played(&mut r.c);
+    assert!(near(f, 1000.0), "{f}");
+    // The first step at 3 kHz.
+    run_until(&mut r.d, &mut r.c, &r.sub, &r.ka, r.token, |x| {
+        x.status == LevelStepsStatus::Playing { step: 2, steps: 4 }
+    });
+    let f = played(&mut r.c);
+    assert!(near(f, 3000.0), "{f}");
 }
