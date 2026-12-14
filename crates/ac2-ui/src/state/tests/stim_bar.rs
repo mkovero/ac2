@@ -437,7 +437,7 @@ fn a_run_set_up_locks_the_signal_in_the_bar() {
 
 /// The stage view is the panes alone: the level, signal-menu and outputs-menu commands open
 /// nothing there (no bar, menu, prompt or toast) and the level arrows leave the level as it
-/// is (it is drawn nowhere there), while Space still arms.
+/// is (it is drawn nowhere there), and Space and Enter act on no generator.
 #[test]
 fn the_stage_view_opens_nothing_of_the_generator() {
     let mut t = T::new();
@@ -472,11 +472,11 @@ fn the_stage_view_opens_nothing_of_the_generator() {
     let r = t.key("L");
     assert!(r.is_empty(), "{r:?}");
     assert!(matches!(t.st.overlay, Overlay::None));
-    let r = t.key("Space");
-    assert!(
-        r.iter().any(|x| matches!(x, Request::StimArm { .. })),
-        "{r:?}"
-    );
+    // Nor do Space and Enter arm or fire a generator the view does not show.
+    for k in ["Space", "Enter"] {
+        let r = t.key(k);
+        assert!(r.is_empty(), "{k}: {r:?}");
+    }
 }
 
 /// A loopback detection's burst sounds with nothing armed: the bar shows the rig firing

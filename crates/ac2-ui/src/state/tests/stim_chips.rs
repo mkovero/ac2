@@ -69,11 +69,9 @@ fn fullscreen_shows_no_chip_and_space_does_nothing_there() {
     // A chip's stop there is no click anyone made: it does nothing.
     let r = bar(&mut t, BarMsg::ChipStop(GenKey::Meas { meas: MeasId(1) }));
     assert!(r.is_empty(), "{r:?}");
-    // Space acts on the shown generator alone: the one playing elsewhere plays on.
-    let r = t.key("Space");
-    assert!(
-        !r.iter()
-            .any(|x| matches!(x, Request::StimStopGen(g) if *g == GenRef::meas(MeasId(1)))),
-        "{r:?}"
-    );
+    // Space and Enter there act on no generator: none is shown.
+    for k in ["Space", "Enter"] {
+        let r = t.key(k);
+        assert!(r.is_empty(), "{k}: {r:?}");
+    }
 }

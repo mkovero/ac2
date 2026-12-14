@@ -1494,7 +1494,8 @@ to their numbers, then a noise's band; the badge, the signal, a sine's frequency
 level always stay. The stage view draws nothing of the generator: no bar (a field or menu of
 the bar open when it comes closes), and **L**, **0**, the outputs-menu command and the
 level arrows do nothing there (no menu, prompt or toast, and the level stays: it is not
-shown there); Space, Enter, Esc and Shift+Esc work as anywhere.
+shown there); nor do Space and Enter (the generator they act on is not shown there), while
+Esc and Shift+Esc stop as anywhere.
 
 The signal chosen, with its level (and the sine's frequency and bin lock, or the noise's
 period and band), is remembered per rig in `ui.toml` (`[stimulus."<rig id>"]`, the rig's own
@@ -1767,7 +1768,8 @@ Full screen is the **stage view**: no top bar, lists, pane titles or key hints; 
 a one-line caption naming the pane and measurement (the SPL meter and Leq windows name
 themselves). Arming, playing, stopping the stimulus or a running sweep change nothing on it, and
 nothing of the generator is drawn there (**L**, **0** and the outputs menu open nothing, the
-level arrows change nothing); Space, Enter, Esc and Shift+Esc act as always. A measurement row with more than one pane of its own
+level arrows change nothing, Space and Enter arm, fire or stop nothing); Esc and Shift+Esc
+stop as always. A measurement row with more than one pane of its own
 brings them all back (one pane alone again with **W**; in the stage view it stays the stage
 view, panes only), and so does a row under it.
 

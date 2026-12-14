@@ -337,8 +337,7 @@ fn firing_with_menu_open() -> T {
 }
 
 /// A bar menu open when the stage view comes, by any route, closes: the stage view draws
-/// no bar, so Space, Enter and Esc are the stimulus keys again and no output is ticked
-/// unseen.
+/// no bar, so no output is ticked unseen; Esc stops there, Space and Enter do nothing.
 #[test]
 fn the_stage_view_closes_a_bar_menu_by_any_route() {
     let routes: [(&str, Event); 3] = [
@@ -372,11 +371,10 @@ fn the_stage_view_closes_a_bar_menu_by_any_route() {
             assert!(t.st.stage_view(), "{what}");
             assert!(matches!(t.st.overlay, Overlay::None), "{what}");
             let r = t.key(key);
-            assert!(
-                r.iter()
-                    .any(|x| matches!(x, Request::StimStop | Request::StimStopGen(_))),
-                "{what}, {key}: {r:?}"
-            );
+            let stops = r
+                .iter()
+                .any(|x| matches!(x, Request::StimStop | Request::StimStopGen(_)));
+            assert_eq!(stops, key == "Escape", "{what}, {key}: {r:?}");
             assert_eq!(t.st.rig.stimulus.outputs, outputs, "{what}, {key}");
         }
     }
