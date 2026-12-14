@@ -547,11 +547,10 @@ pub fn sweep_from_the_dialog(d: &mut Driver) -> R<ac2_proto::units::TraceId> {
     d.until("the sweep stored with its data", |s| {
         s.rig.sweep.run.is_none() && s.sweep_traces().len() == before + 1
     })?;
-    d.until("the stimulus off and the lease given back", |s| {
+    // The lease stays: it says only that this app is alive.
+    d.until("the stimulus off", |s| {
         s.rig.stimulus.phase == StimPhase::Idle
-            && s.daemon().is_some_and(|x| {
-                !x.generator.armed() && !x.generator.firing() && x.generator.owner().is_none()
-            })
+            && s.daemon().is_some_and(|x| !x.generator.armed_or_firing())
     })?;
     // The new result is the selection.
     d.st.rig

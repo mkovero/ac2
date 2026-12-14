@@ -209,7 +209,7 @@ fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
         sweeps(s).len() == 1
             && s.rig.sweep.run.is_none()
             && s.rig.stimulus.phase == StimPhase::Idle
-            && s.daemon().is_some_and(|x| x.generator.owner().is_none())
+            && s.daemon().is_some_and(|x| !x.generator.armed_or_firing())
     })?;
     assert_eq!(d.st.layout.focus_kind(), PaneKind::Distortion);
     let hint = |s: &AppState| {
@@ -270,8 +270,8 @@ fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
     // −20 dBFS on out 1 (which feeds the loopback and the simulated rig's speaker): the
     // sweep's −26 dBFS stayed with the sweep, out of the transfer and the rig's own
     // settings. The measurement gets signal.
-    d.until("the lease given back", |s| {
-        s.daemon().is_some_and(|x| x.generator.owner().is_none())
+    d.until("the stimulus off", |s| {
+        s.daemon().is_some_and(|x| !x.generator.armed_or_firing())
             && s.rig.stimulus.phase == StimPhase::Idle
     })?;
     assert_eq!(kept(&d.st), Some(pink_20.clone()));
@@ -295,8 +295,7 @@ fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
     d.until("pink noise playing", |s| {
         s.daemon().is_some_and(|x| {
             x.generator.firing()
-                && x.generator
-                    .settings()
+                && crate::harness::played(x)
                     .is_some_and(|g| g.signal == Signal::Pink && g.level.0 == -20.0)
         })
     })?;

@@ -423,7 +423,7 @@ fn run_again(d: &mut Driver) -> R<ac2_proto::units::TraceId> {
         s.rig.sweep.run.is_none()
             && s.sweep_traces().len() == before + 1
             && s.rig.stimulus.phase == StimPhase::Idle
-            && s.daemon().is_some_and(|x| x.generator.owner().is_none())
+            && s.daemon().is_some_and(|x| !x.generator.armed_or_firing())
     })?;
     d.st.rig
         .selected_trace
@@ -710,7 +710,7 @@ fn slow_the_measurement_tree_from_an_empty_daemon() -> R {
             runs_of(s, sweep).len() == n
                 && s.rig.sweep.run.is_none()
                 && s.rig.stimulus.phase == StimPhase::Idle
-                && s.daemon().is_some_and(|x| x.generator.owner().is_none())
+                && s.daemon().is_some_and(|x| !x.generator.armed_or_firing())
         })?;
     }
     assert_eq!(runs_of(&d.st, sweep), ["Run 1", "Run 2"]);
