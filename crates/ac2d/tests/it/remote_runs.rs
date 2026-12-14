@@ -129,6 +129,7 @@ fn sweep_meas(c: &mut Client, inputs: Vec<u16>) -> MeasId {
                 config: SweepConfig {
                     reference_input: 0,
                     measurement_inputs: inputs,
+                    crosstalk_inputs: Vec::new(),
                     outputs: vec![0],
                     levels: vec![Dbfs(-20.0)],
                     sweep: EssSpec::with_fades(Hz(100.0), Hz(5000.0), Seconds(1.0)),

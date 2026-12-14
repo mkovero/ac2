@@ -159,6 +159,35 @@ post-roll reads each frequency 0.5–1 s after the sweep passed it, the gaps wit
 of a second, so noise in bursts (hum switching on and off) that filled the harmonic's moment
 would otherwise read as distortion over a floor that never saw it.
 
+## Crosstalk inputs
+
+The operator may name inputs no output drives (`crosstalk_inputs`; nothing is detected from
+level, so a silent input and a leaking one are both read). The play records each beside the
+one measurement input M, and each is read as crosstalk re M's fundamental:
+
+```
+X_c(f) = 10·log10( P_X(f) / P_M(f) )     dB re M's fundamental
+```
+
+Both are deconvolved by the reference R (`X/R`, `M/R`, the same repeats averaged) and cut by
+M's linear window around its arrival `d`, so the band powers `P_X` and `P_M` (the orders'
+band: 1/24 octave, at least three cells) come from the same stretch of time. A leak with its
+own delay inside that window reads whole; a leak far later than M's arrival falls outside it,
+as a reflection would. The window is M's because the crosstalk is a property of the path
+driven into M; X's own impulse is not searched for (an undriven input has none to find).
+
+The floor is X's noise in the shared harmonic windows of the post-roll (as the orders'), its
+band power scaled by the energy ratio of the linear window to those windows (Σlw²/Σw²) and
+divided by `P_M`. A point is valid by the orders' rule (`X_c ≥ floor + margin`); elsewhere it
+reads `< floor`. An input of digital silence has no power at all: its level and floor read the
+IR view's −200 dB and every point reads `< −200.0 dB`.
+
+Each crosstalk input is a curve on M's trace (`SweepData.crosstalk`: input, name as at the
+run, level and floor per column), drawn in the lower plot in its own colour after the orders',
+dashed at its floor where not valid; it has no trace, no distortion figures and no room
+parameters. Crosstalk needs exactly one measurement input: with several the reference for the
+ratio would be ambiguous. With several levels each level's trace carries its own curves.
+
 ## Display (Sweep / distortion pane)
 
 `ac2_scene::distortion` draws the fundamental's response above the distortion of each order

@@ -227,6 +227,11 @@ pub enum FieldId {
     /// A sweep's output `n` (one-based) after the first, [`FieldId::Output`]: one play
     /// drives every one.
     MoreOutput(u8),
+    /// A sweep's first crosstalk input: one the operator states no output drives, read re
+    /// the measurement input; empty when there is none.
+    Crosstalk,
+    /// A sweep's crosstalk input `n` (one-based) after the first, [`FieldId::Crosstalk`].
+    MoreCrosstalk(u8),
     /// The rig's programme-meter settings ([`ac2_proto::model::LevelsSettings`]).
     Ballistic,
     LoudnessTarget,
@@ -331,7 +336,10 @@ impl Field {
             } => options.get(*i).cloned().unwrap_or_default(),
             Value::Channel { index: None, .. } => match self.id {
                 FieldId::Bar(n) if n > 0 => ac2_scene::programme::form::NO_BAR.to_owned(),
-                FieldId::MoreMeasurement(_) | FieldId::MoreOutput(_) => rows::NONE.to_owned(),
+                FieldId::MoreMeasurement(_)
+                | FieldId::MoreOutput(_)
+                | FieldId::Crosstalk
+                | FieldId::MoreCrosstalk(_) => rows::NONE.to_owned(),
                 _ => format!("choose the {}", self.label.to_lowercase()),
             },
         }

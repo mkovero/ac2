@@ -176,6 +176,7 @@ fn traces_survive_a_restart() {
             config: SweepConfig {
                 reference_input: 0,
                 measurement_inputs: vec![1],
+                crosstalk_inputs: Vec::new(),
                 outputs: vec![0],
                 levels: vec![Dbfs(-50.0)],
                 sweep: EssSpec::with_fades(Hz(20.0), Hz(20_000.0), Seconds(3.0)),

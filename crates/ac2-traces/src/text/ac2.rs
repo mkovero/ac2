@@ -3,15 +3,18 @@
 use ac2_proto::GridDef;
 use ac2_proto::ImportProblem;
 use ac2_proto::model::{
-    DistortionCurve, HarmonicCurve, ImportFormat, ImportNote, RoomAcoustics, SweepData, SweepInfo,
-    SweepUnresolved, TraceIr, TraceKind, TransferIr,
+    CrosstalkCurve, DistortionCurve, HarmonicCurve, ImportFormat, ImportNote, RoomAcoustics,
+    SweepData, SweepInfo, SweepUnresolved, TraceIr, TraceKind, TransferIr,
 };
 use ac2_proto::units::Seconds;
 
 use super::table::{
     Delim, Layout, is_comment, number, number32, on_import_grid, positional, split, table, validate,
 };
-use super::{AC2_CSV_MAGIC, AC2_CSV_PREFIX, IR_HEADER, ImportError, Imported, IrAnnounce, fail};
+use super::{
+    AC2_CSV_MAGIC, AC2_CSV_PREFIX, CrosstalkHeader, IR_HEADER, ImportError, Imported, IrAnnounce,
+    fail,
+};
 
 pub(super) fn kind_from_header(v: &str) -> Option<TraceKind> {
     use ac2_proto::model::{LevelScale, SpecLevel};
@@ -156,6 +159,7 @@ fn import_current(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
     let mut info: Option<SweepInfo> = None;
     let mut room: Option<RoomAcoustics> = None;
     let mut unresolved: Option<SweepUnresolved> = None;
+    let mut crosstalk_head: Vec<CrosstalkHeader> = Vec::new();
     let mut ir_head: Option<(usize, IrAnnounce)> = None;
     let mut mic_curve = false;
     let mut spectrum = None;
@@ -190,6 +194,9 @@ fn import_current(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
             } else if let Some(v) = m.strip_prefix("sweep_unresolved: ") {
                 unresolved =
                     Some(serde_json::from_str(v).map_err(|e| bad(no, "sweep_unresolved", &e))?);
+            } else if let Some(v) = m.strip_prefix("sweep_crosstalk: ") {
+                crosstalk_head =
+                    serde_json::from_str(v).map_err(|e| bad(no, "sweep_crosstalk", &e))?;
             } else if let Some(v) = m.strip_prefix("room_metrics: ") {
                 room = Some(serde_json::from_str(v).map_err(|e| bad(no, "room_metrics", &e))?);
             } else if let Some(v) = m.strip_prefix("sweep_ir: ") {
@@ -286,7 +293,17 @@ fn import_current(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
             "distortion level out of range",
         ));
     }
-    let (orders, ref_orders) = orders;
+    let (orders, ref_orders, xtalks) = orders;
+    if xtalks != crosstalk_head.len() {
+        return Err(fail(
+            Some(hno),
+            ImportProblem::BadHeader,
+            format!(
+                "{xtalks} crosstalk column pairs, sweep_crosstalk names {}",
+                crosstalk_head.len()
+            ),
+        ));
+    }
     let curves = |at: usize, orders: &[u8]| -> Vec<HarmonicCurve> {
         orders
             .iter()
@@ -299,10 +316,20 @@ fn import_current(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
     };
     let distortion = (!orders.is_empty()).then(|| {
         let thd_at = base + 2 * orders.len();
+        let xt_at = thd_at + 2 + 2 * ref_orders.len();
         (
             curves(base, &orders),
             curve(thd_at),
             (!ref_orders.is_empty()).then(|| curves(thd_at + 2, &ref_orders)),
+            crosstalk_head
+                .into_iter()
+                .enumerate()
+                .map(|(j, h)| CrosstalkCurve {
+                    input: h.input,
+                    name: h.name,
+                    curve: curve(xt_at + 2 * j),
+                })
+                .collect(),
         )
     });
     let ir = match (ir_head, ir_at) {
@@ -360,11 +387,12 @@ fn import_current(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
                 notes.push(ImportNote::SweepOffGrid);
                 None
             }
-            (Some((harmonics, thd, reference_harmonics)), Some(info), Some(ir)) => {
+            (Some((harmonics, thd, reference_harmonics, crosstalk)), Some(info), Some(ir)) => {
                 Some(SweepData {
                     harmonics,
                     thd,
                     reference_harmonics,
+                    crosstalk,
                     ir,
                     info,
                     room,
@@ -475,16 +503,33 @@ fn ir_table(lines: &[(usize, &str)], at: usize, a: IrAnnounce) -> Result<TraceIr
 }
 
 /// Orders of the distortion columns `h<k>_db,h<k>_floor_db,…,thd_db,thd_floor_db`, then of
-/// the reference's own `ref_h<k>_db,ref_h<k>_floor_db,…` (none when `extra` is empty); `None`
-/// when they are anything else.
-fn distortion_columns(extra: &[&str]) -> Option<(Vec<u8>, Vec<u8>)> {
+/// the reference's own `ref_h<k>_db,ref_h<k>_floor_db,…`, then the count of crosstalk pairs
+/// `xtalk1_db,xtalk1_floor_db,…` (none when `extra` is empty); `None` when they are anything
+/// else.
+fn distortion_columns(extra: &[&str]) -> Option<(Vec<u8>, Vec<u8>, usize)> {
     if extra.is_empty() {
-        return Some((Vec::new(), Vec::new()));
+        return Some((Vec::new(), Vec::new(), 0));
     }
     let thd = extra.iter().position(|n| *n == "thd_db")?;
     let (pairs, rest) = extra.split_at(thd);
-    let refs = rest.strip_prefix(&["thd_db", "thd_floor_db"][..])?;
-    Some((order_pairs(pairs, "h")?, order_pairs(refs, "ref_h")?))
+    let rest = rest.strip_prefix(&["thd_db", "thd_floor_db"][..])?;
+    let xt = rest
+        .iter()
+        .position(|n| n.starts_with("xtalk"))
+        .unwrap_or(rest.len());
+    let (refs, xtalks) = rest.split_at(xt);
+    if !xtalks.len().is_multiple_of(2) {
+        return None;
+    }
+    let numbered = xtalks.chunks(2).enumerate().all(|(j, p)| {
+        p[0] == format!("xtalk{}_db", j + 1) && p[1] == format!("xtalk{}_floor_db", j + 1)
+    });
+    numbered.then_some(())?;
+    Some((
+        order_pairs(pairs, "h")?,
+        order_pairs(refs, "ref_h")?,
+        xtalks.len() / 2,
+    ))
 }
 
 /// Orders of `<prefix><k>_db,<prefix><k>_floor_db` pairs.

@@ -1511,8 +1511,11 @@
    "name": "1083 sweep",
    "reference_input": 1,
    "measurement_inputs": [
-    0,
-    2
+    0
+   ],
+   "crosstalk_inputs": [
+    2,
+    32773
    ],
    "outputs": [
     0,
@@ -1539,9 +1542,7 @@
     "type": "done",
     "traces": [
      9,
-     10,
-     11,
-     12
+     10
     ]
    },
    "started_at": 1790000000000000000
@@ -1566,6 +1567,7 @@
         0,
         2
        ],
+       "crosstalk_inputs": [],
        "outputs": [
         0,
         1

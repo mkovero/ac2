@@ -583,6 +583,20 @@ fn every_version_from_the_floor_has_a_step_and_a_fixture_that_restores() {
                 .collect();
             assert_eq!(levels, [vec![ac2_proto::units::Dbfs(-30.0)]]);
         }
+        if v == 58 {
+            // Its sweep states no undriven inputs.
+            let crosstalk: Vec<_> = st
+                .measurements
+                .iter()
+                .filter_map(|m| match &m.config.kind {
+                    ac2_proto::model::MeasKind::Sweep { config } => {
+                        Some(config.crosstalk_inputs.clone())
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(crosstalk, [Vec::<u16>::new()]);
+        }
     }
 }
 

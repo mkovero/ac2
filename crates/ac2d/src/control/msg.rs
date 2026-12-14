@@ -1,6 +1,5 @@
 //! Everything that reaches the control thread on its one channel.
 
-use ac2_core::sweep::{SweepAnalysis, SweepError};
 use ac2_proto::ProtoError;
 use ac2_proto::model::{LoopbackDetection, TimingStatus};
 use ac2_proto::units::{MeasId, Rev, StreamEpoch, SweepId, WallNs};
@@ -109,7 +108,7 @@ pub(crate) enum ControlMsg {
     SweepAnalysed {
         id: SweepId,
         level: u8,
-        result: Vec<Result<SweepAnalysis, SweepError>>,
+        result: crate::sweep::Analysed,
     },
     /// Dynamics run `id` moved on in its programme.
     DynamicsProgress {

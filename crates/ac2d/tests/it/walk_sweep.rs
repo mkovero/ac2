@@ -85,6 +85,7 @@ fn slow_a_two_mic_sweep_walk_captures_each_step_with_one_run() {
         "Room sweep",
         SweepConfig {
             measurement_inputs: vec![1, 2],
+            crosstalk_inputs: Vec::new(),
             tail: Some(Seconds(2.0)),
             sweep: EssSpec::with_fades(Hz(100.0), Hz(5000.0), Seconds(1.0)),
             ..request(LEVEL)

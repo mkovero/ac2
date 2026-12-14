@@ -73,7 +73,7 @@ mod analyse;
 mod locate;
 mod spectral;
 
-pub use analyse::analyse_recording;
+pub use analyse::{analyse_crosstalk, analyse_recording};
 pub(crate) use spectral::{column_mean, fft_forward, fine_peak, taper, wrap_deg};
 
 /// Highest harmonic order analysed by default (H2 … H5).
@@ -439,6 +439,9 @@ pub struct SweepAnalysis {
     pub harmonic_window_s: (f64, f64),
     /// Linear window before and after the arrival, s.
     pub linear_window_s: (f64, f64),
+    /// The linear window in samples of the averaged impulse response: where
+    /// [`analyse_crosstalk`] reads an undriven input, whose own peak is never searched.
+    pub linear_samples: LinearSamples,
     /// Start of the earliest noise window re the arrival, s (the windows tile from there to
     /// the end of the post-roll).
     pub noise_window_s: f64,
@@ -480,6 +483,30 @@ pub struct SweepAnalysis {
     /// coarsest cell of a harmonic window that serves them: order k's cell `1/W` at `k·f`
     /// spans `1/(k·W)` of fundamental.
     pub unresolved_harmonics: Vec<(f64, f64)>,
+}
+
+/// The linear window of [`SweepAnalysis`] in samples of its averaged impulse response.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LinearSamples {
+    /// Lag of the arrival (the whole sample the window is anchored on).
+    pub arrival: i64,
+    /// Samples before the arrival.
+    pub pre: usize,
+    /// Samples from the arrival to the window's end.
+    pub post: usize,
+}
+
+/// Result of [`analyse_crosstalk`]: an undriven input re the driven input's fundamental.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CrosstalkAnalysis {
+    /// Its response over the driven input's linear window re the driven fundamental, per
+    /// grid column, dB; NaN outside the sweep's band.
+    pub level_db: Vec<f64>,
+    /// Its noise in a window of the same length re the driven fundamental, dB; NaN where
+    /// `level_db` is.
+    pub floor_db: Vec<f64>,
+    /// A sample of the undriven input reached full scale.
+    pub clipped: bool,
 }
 
 /// Whether a distortion point counts: [`FLOOR_MARGIN_DB`] above its noise floor.

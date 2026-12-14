@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 136`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 137`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -1303,15 +1303,20 @@ functions and narrowband spectra; RTA bands already are fractional-octave.
 
 - **Sweep measurement** (`sweep`, `SweepConfig`: `reference_input`, `measurement_inputs`
   ([u16], 1…16 mics recorded by the same play, each its own trace; none twice, none the
-  reference), `outputs` ([u16], the speaker's and the loopback's), `levels: [Dbfs]` (typed,
+  reference), `crosstalk_inputs` ([u16], may be empty: inputs the operator states are
+  undriven, recorded by the same play and read as crosstalk curves on the one measurement
+  input's trace, never a trace of their own), `outputs` ([u16], the speaker's and the
+  loopback's), `levels: [Dbfs]` (typed,
   no default; 1…16, played in this order, a trace per level; a level may repeat),
   `sweep: EssSpec`, `repeats` (1…8), `gate: Seconds | nil`, `tail: Seconds | nil`,
   `lf_harmonics: LfHarmonics`, `resolution: Resolution`; §3.2 *Sweep runs*). Settings
   only: it publishes no stream, `running` stays false, and `meas.start` / `meas.stop` /
   `meas.reset` of it are `invalid`. `sweep.run` plays it (below); each run is
   a stored `sweep` trace it owns. `meas.update` changes the settings for the next run.
-  `invalid` at create / update: no measurement input or more than 16, one listed twice or
-  equal to the reference, outputs empty or repeated, repeats outside
+  `invalid` at create / update: no measurement input, more than 16 measurement and crosstalk
+  inputs together, one listed twice or equal to the reference, a crosstalk input that is
+  also a measurement input, crosstalk inputs with other than one measurement input, outputs
+  empty or repeated, repeats outside
   1…8, no level or more than 16, a non-finite or positive level, a gate ≤ 0, a tail above 20 s, sweep parameters the
   generator refuses at the stream's rate (checked again at every run, as are the
   stream's inputs and outputs and the ceiling).
@@ -2237,7 +2242,7 @@ what plays.
   closed stream abort it.
 - Progress and outcome are the `sweep` entity (§4.1), `SweepRun`: `id`, `meas`, `owner`,
   `name`,
-  `reference_input`, `measurement_inputs`, `outputs`, `levels`, `sweep`, `sweep_duration`
+  `reference_input`, `measurement_inputs`, `crosstalk_inputs`, `outputs`, `levels`, `sweep`, `sweep_duration`
   (actual, of each emitted sweep), `post_roll`, `repeats`, `gate`, `lf_harmonics`, `resolution`, `started_at`, `status` (`SweepStatus`, tagged by
   `type`): `playing` {`level`, `repeat`, both 1-based} → `analysing` → `done` {`traces`: one per
   level and measurement input, level by level in `levels` order, within a level in
@@ -2255,12 +2260,19 @@ what plays.
   (harmonic k at k·f is reported at the fundamental f; NaN where that order is not measured);
   `reference_harmonics` ([`HarmonicCurve`] \| nil: the reference input's own H2…H5,
   separated against the emitted sweep as the measurement's are, re its own fundamental; nil
-  only for a sweep imported from an export written without them);
+  only for a sweep imported from an export written without them); `crosstalk`
+  ([`CrosstalkCurve` {`input`, `name` (as at the run), `curve`}], one per crosstalk input in
+  `crosstalk_inputs` order, empty for none: `level_db` is the undriven input's response over
+  the measurement input's linear window re the measurement's fundamental at the same column,
+  `floor_db` its noise in a window of that length re the same fundamental; magnitude only, no
+  mic curve applies (a ratio of two inputs); a digital silence reads −200 dB; valid by the
+  same rule as a distortion point);
   `ir` (`TraceIr` {`t0`, `dt` re the arrival (the trace's `delay`), `linear`, `etc_db`}, from H5's window to the
   end of the linear window, at most 16384 points, peak-preserving); `info` (`SweepInfo`:
   `sample_rate_hz`, `rate` (L: harmonic k's impulse at −L·ln k), `duration`, `repeats`,
   `arrival`, `reference_level` (loopback gain), `window_pre`, `window_post`, `gate_pre`,
-  `gate`, `floor_margin`, `clipped`); `room` (`RoomAcoustics | nil`, below; nil only for a
+  `gate`, `floor_margin`, `clipped` (a sample of any recorded input — reference, measurement
+  or crosstalk — reached full scale)); `room` (`RoomAcoustics | nil`, below; nil only for a
   sweep imported from an export written without it); `unresolved` (`SweepUnresolved | nil`,
   §3.2 *Resolution*; nil only for a sweep imported from an export written without it). A distortion point is valid when
   `level_db ≥ floor_db + floor_margin`; otherwise it reads "< floor".

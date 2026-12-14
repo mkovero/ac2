@@ -122,6 +122,7 @@ mod tests {
             name: "Sweep 3".into(),
             reference_input: 0,
             measurement_inputs: vec![1],
+            crosstalk_inputs: Vec::new(),
             outputs: vec![0],
             levels: vec![Dbfs(-20.0)],
             sweep: EssSpec {

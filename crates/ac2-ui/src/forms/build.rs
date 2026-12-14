@@ -388,6 +388,13 @@ impl Form {
                 base.channel(FieldId::Measurement),
                 "the mic",
             ),
+            Field::channel(
+                FieldId::Crosstalk,
+                "Crosstalk",
+                inputs,
+                None,
+                super::rows::CROSSTALK_HINT,
+            ),
             Field::channel(FieldId::Output, "Output", outputs, Some(speaker), &hint_out),
             Field::text(
                 FieldId::Level,
@@ -420,6 +427,7 @@ impl Form {
         let mut f = Self::new(FormKind::Sweep, fields);
         let first: Vec<u16> = f.channel(FieldId::Measurement).into_iter().collect();
         f.set_sweep_inputs(&first);
+        f.set_sweep_crosstalk(&[]);
         let plays: Vec<u16> = std::iter::once(speaker)
             .chain(loopback_out.filter(|l| *l != speaker && outputs.iter().any(|(c, _)| c == l)))
             .collect();
@@ -440,7 +448,10 @@ impl Form {
         };
         // Inputs the stream no longer captures stay listed, as for a transfer's.
         let mut inputs = inputs.to_vec();
-        for &i in std::iter::once(&c.reference_input).chain(&c.measurement_inputs) {
+        for &i in std::iter::once(&c.reference_input)
+            .chain(&c.measurement_inputs)
+            .chain(&c.crosstalk_inputs)
+        {
             if !inputs.iter().any(|(x, _)| *x == i) {
                 inputs.push((i, format!("In {} (not captured)", i + 1)));
             }
@@ -501,6 +512,7 @@ impl Form {
             }
         }
         f.set_sweep_inputs(&c.measurement_inputs);
+        f.set_sweep_crosstalk(&c.crosstalk_inputs);
         f.set_sweep_outputs(&c.outputs);
         Ok(f)
     }
@@ -538,12 +550,35 @@ impl Form {
                 ));
             }
         }
-        if let Err(e) = ac2_proto::model::check_sweep_inputs(reference, &measurement) {
+        let crosstalk = self.sweep_crosstalk();
+        for &x in &crosstalk {
+            if !captured.contains(&x) {
+                return Err(format!(
+                    "crosstalk input {} is not captured by the audio I/O",
+                    x + 1
+                ));
+            }
+        }
+        if let Err(e) = ac2_proto::model::check_sweep_inputs(reference, &measurement, &crosstalk) {
             return Err(match e {
+                ac2_proto::model::SweepInputsError::IsReference(_)
+                    if crosstalk.contains(&reference) =>
+                {
+                    "the reference and a crosstalk input are the same input: a crosstalk \
+                     input is one no output drives"
+                        .into()
+                }
                 ac2_proto::model::SweepInputsError::IsReference(_) => {
                     "the reference and a measurement are the same input: pick the mic as the \
                      measurement"
                         .into()
+                }
+                ac2_proto::model::SweepInputsError::CrosstalkIsMeasurement(c) => format!(
+                    "{} is a measurement input: a crosstalk input is one no output drives",
+                    self.input_name(c)
+                ),
+                ac2_proto::model::SweepInputsError::CrosstalkNeedsOne(n) => {
+                    format!("crosstalk is read re one measurement input: {n} are picked, keep one")
                 }
                 e => e.to_string(),
             });
@@ -590,6 +625,7 @@ impl Form {
                 config: SweepConfig {
                     reference_input: reference,
                     measurement_inputs: measurement,
+                    crosstalk_inputs: crosstalk,
                     outputs,
                     levels,
                     sweep: EssSpec::with_fades(Hz(from), Hz(to), Seconds(duration)),

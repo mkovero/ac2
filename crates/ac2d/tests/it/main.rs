@@ -95,6 +95,7 @@ mod standing;
 mod stimulus;
 mod stream_meters;
 mod sweep;
+mod sweep_crosstalk;
 mod sweep_inputs;
 mod sweep_levels;
 mod sync;

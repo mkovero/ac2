@@ -3825,6 +3825,7 @@ dialog:
 | output | by name: the **stimulus outputs** of *Inputs & outputs* (the **S** rows), one row each; with no stimulus output, the first other output and the loopback's. The loopback's output is always among them while the reference is its input, and a sweep without it is refused in words |
 | output 2, 3 … | further outputs the same play drives: after the last an empty row (*none*) adds the next; **←/→** to *none* drops one |
 | measurement 2, 3 … | further mics the same play records, each into its own trace: once a mic is picked an empty row (*none*) follows to add the next; **←/→** to *none* drops one. No input twice, none the reference; at most 16 |
+| crosstalk, crosstalk 2 … | *none* by default. An input you state no output drives (the other channel of a stereo path, a neighbouring channel of the rack): the same play records it and the run reads it as **crosstalk** re the measurement input, a curve on the measurement's trace, not a trace of its own and no distortion figures for it. A pick adds the next empty row; **←/→** to *none* drops one. No input twice, none the reference, none a measurement input; it needs exactly one measurement input (each of these is refused at **Enter** in words). Nothing is detected from level: what you name is read |
 | **level** | typed; the stimulus bar's level once you have set one there. Several, comma-separated (`-40, -30, -20`, at most 16): one run plays each in the order typed, a trace per level |
 | from, to | typed, 20 Hz and 20 kHz by default |
 | duration | 1 s quick look, 3 s default; 6 s and 12 s lower the noise floor |
@@ -3891,6 +3892,12 @@ reference's orders at its frequency, each in its curve's colour. Every level in 
 signed, as a level difference is everywhere: the fundamental is the response re the
 reference, the orders are re the fundamental (`−40.1 dB`, `+1.5 dB`). **T** at *traces
 only* hides the cursor, its values and the mark.
+
+A run with **crosstalk inputs** draws each in the lower plot in a colour of its own after the
+orders' (legend `crosstalk pupu in 6`): the undriven input's level re the measurement input's
+fundamental, through the same window, against frequency. Where it is within 6 dB of its own
+noise it is drawn dashed at that floor, as an order is; the cursor reads `xtalk pupu in 6
+−86.2 dB`, or `< −101.3 dB` there. The **dB | %** toggle applies to it too.
 
 With no run to show the pane names its sweep and what plays one
 (`Genelec 1 m: no run yet — Space arms the sweep, Enter fires it`); with no sweep
@@ -3961,11 +3968,22 @@ ac2 meas new sweep --ref 2 --meas 1 --out 1,2 --level -50dbfs --name "Genelec 1 
 ac2 sweep run "Genelec 1 m" [--now]
 ac2 ir capture --ref 2 --mic 1 --out 1,2 --level -50dbfs    # same flags; --name names the run
 ac2 ir capture --ref 2 --mic 1,3,4 --out 1,2 --level -50dbfs # one play, a trace per mic
+ac2 ir capture --ref 2 --mic 1 --crosstalk 6,pupu:6 --out 1,2 --level -50dbfs
 ```
 
 - `--meas` of `meas new sweep` and `--mic` of `ir capture` take one input or a list
   (`1,3,4`, `3-6`): one play records each into its own trace, and the summary prints per
   trace.
+- `--crosstalk INS` (both commands) names inputs no output drives: the play records them
+  and each is read as crosstalk re the one measurement input, a curve on its trace
+  (another rig's input in the stream: `RIG:N`). It needs exactly one measurement input, and
+  a crosstalk input is neither the reference nor a measurement input. The summary prints
+  `  crosstalk pupu in 6   at 1.00 kHz  −86.2 dB · highest −71.4 dB at 18.2 kHz` and, where
+  it is within its noise, `  crosstalk pupu in 6   below the noise floor at 212 of 480
+  points (20.0 Hz – 310 Hz)`; `--json` adds `"crosstalk": [{ "input", "name", "at": [{ "hz",
+  "db" | "below_floor" }], "max": { "hz", "db" }, "below_floor": { "points", "of", "lo_hz",
+  "hi_hz" } }]`. `ac2 trace export` writes a `xtalkN_db`, `xtalkN_floor_db` column pair per
+  crosstalk input, named on a `# sweep_crosstalk:` line.
 - `--level` takes one level or a list (`-40dbfs,-30dbfs,-20dbfs`, at most 16): one run plays
   each in the order typed and stores a trace per level (`Run 1 · −40.0 dBFS`), printing
   `PLAYING level 2/3 −30.0 dBFS` as each level starts. Every level is checked against the

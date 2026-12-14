@@ -152,6 +152,10 @@ pub static STEPS: Steps = Steps::new(
             from: 57,
             apply: sweep_levels_of_57,
         },
+        Step {
+            from: 58,
+            apply: sweep_crosstalk_of_58,
+        },
     ],
 );
 
@@ -250,6 +254,30 @@ fn sweep_levels_of_57(m: &mut Map<String, Value>) -> Result<(), String> {
                 "input_kind".into(),
                 Value::from(if mic { "mic" } else { "line" }),
             );
+        }
+    }
+    Ok(())
+}
+
+/// 58 → 59: a sweep measurement lists the inputs the operator states are undriven, read as
+/// crosstalk on the measurement input's trace. Format 58 had none, so each sweep lists
+/// none. (A sweep trace's crosstalk curves live in its CSV, which reads without them.)
+fn sweep_crosstalk_of_58(m: &mut Map<String, Value>) -> Result<(), String> {
+    if let Some(Value::Array(ms)) = m.get_mut("measurements") {
+        for (i, meas) in ms.iter_mut().enumerate() {
+            let Some(kind) = meas.get_mut("config").and_then(|c| c.get_mut("kind")) else {
+                continue;
+            };
+            if kind.get("type").and_then(Value::as_str) != Some("sweep") {
+                continue;
+            }
+            let Some(Value::Object(c)) = kind.get_mut("config") else {
+                return Err(format!(
+                    "measurement {}: a sweep without its settings",
+                    i + 1
+                ));
+            };
+            c.insert("crosstalk_inputs".into(), Value::Array(Vec::new()));
         }
     }
     Ok(())

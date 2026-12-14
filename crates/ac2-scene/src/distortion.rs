@@ -125,6 +125,13 @@ pub fn order_color(theme: &Theme, order: u8) -> Color {
     }
 }
 
+/// Colour of crosstalk input `j` (0-based) of `s`: the next trace colours after its highest
+/// order's, so no crosstalk curve shares an order's colour.
+pub fn crosstalk_color(theme: &Theme, s: &SweepData, j: usize) -> Color {
+    let top = s.harmonics.iter().map(|h| h.order).max().unwrap_or(1);
+    theme.trace_color(usize::from(top) + 1 + j)
+}
+
 /// y value drawn for a level in dB re fundamental.
 fn y_value(db: f64, unit: DistortionUnit) -> f64 {
     match unit {
@@ -510,11 +517,25 @@ pub fn distortion_scene(
                 ));
             }
         }
-        let curves: Vec<(String, u8, &DistortionCurve)> = s
+        // The orders, THD drawn heavier, then each crosstalk input in its own colour: a
+        // curve re the fundamental as an order is, so it reads and floors as one.
+        let curves: Vec<(String, Color, f32, &DistortionCurve)> = s
             .harmonics
             .iter()
-            .map(|h| (order_name(h.order), h.order, &h.curve))
-            .chain(std::iter::once(("THD".to_string(), 0u8, &s.thd)))
+            .map(|h| {
+                let color = order_color(theme, h.order);
+                (order_name(h.order), color, theme.trace_width, &h.curve)
+            })
+            .chain(std::iter::once((
+                "THD".to_string(),
+                order_color(theme, 0),
+                theme.trace_width * 1.4,
+                &s.thd,
+            )))
+            .chain(s.crosstalk.iter().enumerate().map(|(j, x)| {
+                let color = crosstalk_color(theme, s, j);
+                (crosstalk_name(&x.name), color, theme.trace_width, &x.curve)
+            }))
             .collect();
         legend.push(LegendEntry {
             name: t.legend_name(t.data.meta.edit.name.clone()),
@@ -523,8 +544,7 @@ pub fn distortion_scene(
             key: t.key(),
             selected: t.selected,
         });
-        for (name, order, curve) in &curves {
-            let color = order_color(theme, *order);
+        for &(ref name, color, width, curve) in &curves {
             let readings: Vec<Reading> = cols.clone().map(|i| reading(curve, i, margin)).collect();
             // Where the order is within the noise, its floor (what the readout says it is
             // under), dashed; where it is valid, its level, solid.
@@ -550,18 +570,9 @@ pub fn distortion_scene(
                 .collect();
             let points = runs(&xs, &ys);
             if !points.is_empty() {
-                c.data.polylines.push(Polyline::clipped(
-                    points,
-                    Stroke::solid(
-                        color,
-                        if *order == 0 {
-                            theme.trace_width * 1.4
-                        } else {
-                            theme.trace_width
-                        },
-                    ),
-                    plot,
-                ));
+                c.data
+                    .polylines
+                    .push(Polyline::clipped(points, Stroke::solid(color, width), plot));
             }
             legend.push(LegendEntry {
                 name: name.clone(),
@@ -636,6 +647,13 @@ pub fn distortion_scene(
             reading_text(reading(&s.thd, i, margin), unit),
         ));
         row_colors.push(order_color(theme, 0));
+        for (j, x) in s.crosstalk.iter().enumerate() {
+            rows.push((
+                crosstalk_row_name(&x.name),
+                reading_text(reading(&x.curve, i, margin), unit),
+            ));
+            row_colors.push(crosstalk_color(theme, s, j));
+        }
         for r in &reference {
             rows.push((
                 reference_order_name(r.order),

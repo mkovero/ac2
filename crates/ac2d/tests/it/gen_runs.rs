@@ -210,6 +210,7 @@ fn sweep_config(level: f64, outputs: Vec<u16>) -> SweepConfig {
     SweepConfig {
         reference_input: 0,
         measurement_inputs: vec![2],
+        crosstalk_inputs: Vec::new(),
         outputs,
         levels: vec![Dbfs(level)],
         sweep: EssSpec::with_fades(Hz(100.0), Hz(5000.0), Seconds(1.0)),

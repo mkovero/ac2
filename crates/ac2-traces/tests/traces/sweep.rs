@@ -58,6 +58,7 @@ pub(super) fn sweep_trace(id: u32) -> StoredTrace {
                     curve: curve(ramp(-101.0)),
                 },
             ]),
+            crosstalk: Vec::new(),
             ir: TraceIr {
                 t0: Seconds(-0.75),
                 dt: Seconds(1.0 / 48_000.0),
@@ -403,4 +404,62 @@ fn a_line_inputs_sweep_export_has_no_room_table() {
     assert!(!csv.contains("\n# band_hz,edt_s,"));
     let imp = import(csv.as_bytes(), ImportFormat::Ac2Csv, ImportRole::Trace).unwrap();
     assert_eq!(imp.sweep.unwrap().room, t.sweep.unwrap().room);
+}
+
+/// A sweep with crosstalk inputs writes each one's curve after the reference's orders, named
+/// in one header line, and re-imports bit for bit; columns the header line does not name are
+/// a damaged file. A sweep without crosstalk writes neither.
+#[test]
+fn crosstalk_curves_round_trip_through_the_csv() {
+    let mut t = sweep_trace(6);
+    let n = t.grid.centres().len();
+    let xt = |a: f32, input: u16, name: &str| CrosstalkCurve {
+        input,
+        name: name.into(),
+        curve: DistortionCurve {
+            level_db: (0..n).map(|i| a + i as f32 * 0.013).collect(),
+            floor_db: (0..n)
+                .map(|i| if i == 3 { f32::NAN } else { -101.25 })
+                .collect(),
+        },
+    };
+    let plain = export_csv(&t);
+    assert!(!plain.contains("sweep_crosstalk") && !plain.contains("xtalk"));
+    t.sweep.as_mut().unwrap().crosstalk = vec![
+        xt(-86.2, 5, "pupu in 6"),
+        xt(-71.4, 32_773, "ketunkolo in 2"),
+    ];
+    let csv = export_csv(&t);
+    assert!(
+        csv.contains(
+            "\n# sweep_crosstalk: [{\"input\":5,\"name\":\"pupu in 6\"},\
+             {\"input\":32773,\"name\":\"ketunkolo in 2\"}]\n"
+        ),
+        "{}",
+        &csv[..1500]
+    );
+    assert!(csv.contains(
+        "ref_h3_db,ref_h3_floor_db,xtalk1_db,xtalk1_floor_db,xtalk2_db,xtalk2_floor_db\n"
+    ));
+    let imp = import(csv.as_bytes(), ImportFormat::Ac2Csv, ImportRole::Trace).unwrap();
+    let back = imp.sweep.unwrap();
+    let want = &t.sweep.as_ref().unwrap().crosstalk;
+    assert_eq!(back.crosstalk.len(), 2);
+    for (b, w) in back.crosstalk.iter().zip(want) {
+        assert_eq!((b.input, &b.name), (w.input, &w.name));
+        let bits = |v: &[f32]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        assert_eq!(bits(&b.curve.level_db), bits(&w.curve.level_db));
+        assert_eq!(bits(&b.curve.floor_db), bits(&w.curve.floor_db));
+    }
+    assert_eq!(back.harmonics[1], t.sweep.as_ref().unwrap().harmonics[1]);
+
+    // Columns without the line naming them: damaged.
+    let unnamed: String = csv
+        .lines()
+        .filter(|l| !l.starts_with("# sweep_crosstalk"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let e = import(unnamed.as_bytes(), ImportFormat::Ac2Csv, ImportRole::Trace).unwrap_err();
+    assert_eq!(e.problem, ImportProblem::BadHeader, "{e}");
+    assert!(e.msg.contains("2 crosstalk column pairs"), "{e}");
 }

@@ -236,6 +236,10 @@ pub struct NewSweep {
     /// stream: `RIG:N`, e.g. `1,ketunkolo:2`.
     #[arg(long = "meas", value_name = "INS")]
     pub measurement: Option<InputChannels>,
+    /// Inputs no output drives, e.g. `6` or `pupu:6`: each is read as crosstalk re the one
+    /// measurement input, a curve on its trace, not a trace of its own.
+    #[arg(long, value_name = "INS")]
+    pub crosstalk: Option<InputChannels>,
     /// Outputs playing it, the speaker's and the loopback's, e.g. `1,2`.
     #[arg(long = "out", value_name = "OUTS")]
     pub outputs: Option<Channels>,

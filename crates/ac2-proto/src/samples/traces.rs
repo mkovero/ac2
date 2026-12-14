@@ -201,7 +201,8 @@ pub(super) fn sweep_run() -> SweepRun {
         owner: ClientId("alice".into()),
         name: "1083 sweep".into(),
         reference_input: 1,
-        measurement_inputs: vec![0, 2],
+        measurement_inputs: vec![0],
+        crosstalk_inputs: vec![2, 32_773],
         outputs: vec![0, 1],
         levels: vec![Dbfs(-50.0), Dbfs(-40.0)],
         sweep: sweep(),
@@ -212,7 +213,7 @@ pub(super) fn sweep_run() -> SweepRun {
         lf_harmonics: LfHarmonics::Standard,
         resolution: Resolution::FortyEighth,
         status: SweepStatus::Done {
-            traces: vec![TraceId(9), TraceId(10), TraceId(11), TraceId(12)],
+            traces: vec![TraceId(9), TraceId(10)],
         },
         started_at: WallNs(1_790_000_000_000_000_000),
     }
@@ -270,6 +271,18 @@ pub(super) fn sweep_data() -> SweepData {
             order: 2,
             curve: curve(-95.0),
         }]),
+        crosstalk: vec![
+            CrosstalkCurve {
+                input: 2,
+                name: "Input 3".into(),
+                curve: curve(-86.0),
+            },
+            CrosstalkCurve {
+                input: 32_773,
+                name: "pupu in 6".into(),
+                curve: curve(-71.5),
+            },
+        ],
         ir: TraceIr {
             t0: Seconds(-0.75),
             dt: Seconds(1.0 / 48_000.0),

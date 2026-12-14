@@ -1,4 +1,4 @@
-//! `ir capture` / `sweep run` tests.
+//! `ir capture` settings and the summary, on the simulated rig.
 
 use super::*;
 use crate::args::LfHarmonicsArg;
@@ -10,6 +10,8 @@ fn args() -> IrCaptureArgs {
     IrCaptureArgs {
         reference: Some(InputChannel::Local(1)),
         mic: Some(InputChannels(vec![InputChannel::Local(0)])),
+        crosstalk: None,
+        now: false,
         meas: None,
         outputs: Channels(vec![0, 1]),
         level: vec![LevelDbfs(Dbfs(-50.0))],
@@ -22,13 +24,12 @@ fn args() -> IrCaptureArgs {
         lf_harmonics: LfHarmonicsArg::Standard,
         resolution: crate::args::ResolutionArg::Grid(Resolution::FortyEighth),
         name: None,
-        now: false,
     }
 }
 
 #[test]
 fn the_request_carries_the_typed_values() {
-    let r = request(&args(), (1, vec![0])).expect("request");
+    let r = request(&args(), (1, vec![0], vec![])).expect("request");
     assert_eq!(
         (r.reference_input, r.measurement_inputs.clone()),
         (1, vec![0])
@@ -45,7 +46,7 @@ fn the_request_carries_the_typed_values() {
     );
     let mut a = args();
     a.lf_harmonics = LfHarmonicsArg::Fine;
-    let r = request(&a, (1, vec![0])).expect("request");
+    let r = request(&a, (1, vec![0], vec![])).expect("request");
     assert_eq!(r.lf_harmonics, LfHarmonics::Fine);
     assert_eq!(
         describe(&r, &StreamInputNames::new(&[], None)),
@@ -54,17 +55,17 @@ fn the_request_carries_the_typed_values() {
     );
     let mut a = args();
     a.from = Freq(Hz(30_000.0));
-    assert!(request(&a, (1, vec![0])).is_err());
-    assert!(request(&args(), (1, vec![1])).is_err());
-    let r = request(&args(), (1, vec![0, 2])).expect("two mics");
+    assert!(request(&a, (1, vec![0], vec![])).is_err());
+    assert!(request(&args(), (1, vec![1], vec![])).is_err());
+    let r = request(&args(), (1, vec![0, 2], vec![])).expect("two mics");
     assert_eq!(r.measurement_inputs, vec![0, 2]);
     assert!(describe(&r, &StreamInputNames::new(&[], None)).contains("in 1,3 re in 2"));
-    assert!(request(&args(), (1, vec![0, 1])).is_err());
-    assert!(request(&args(), (1, vec![])).is_err());
+    assert!(request(&args(), (1, vec![0, 1], vec![])).is_err());
+    assert!(request(&args(), (1, vec![], vec![])).is_err());
     // A sweep has no bins of its own to offer.
     let mut a = args();
     a.resolution = crate::args::ResolutionArg::Bins;
-    let e = request(&a, (1, vec![0])).expect_err("bins");
+    let e = request(&a, (1, vec![0], vec![])).expect_err("bins");
     assert!(
         matches!(&e, CliError::Usage(m) if m.contains("bins is a tf's")),
         "{e}"
@@ -171,7 +172,7 @@ async fn slow_ir_capture_on_the_simulated_rig() -> R {
     a.to = Freq(Hz(5000.0));
     a.duration = Time(Seconds(1.0));
     a.name = Some("rig sweep".into());
-    let req = request(&a, (0, vec![1]))?;
+    let req = request(&a, (0, vec![1], vec![]))?;
     let st = c.snapshot().await?.state;
     let meas = sweep_meas_for(&c, &st, &req).await?;
     assert_eq!(meas.config.name, "Sweep 1");
@@ -299,7 +300,7 @@ async fn slow_ir_capture_on_the_simulated_rig() -> R {
     a.duration = Time(Seconds(1.0));
     a.tail = Some(Time(Seconds(2.0)));
     a.name = Some("hall".into());
-    let req = request(&a, (0, vec![2]))?;
+    let req = request(&a, (0, vec![2], vec![]))?;
     assert_eq!(req.tail, Some(Seconds(2.0)));
     let st = c.snapshot().await?.state;
     let hall = sweep_meas_for(&c, &st, &req).await?;
@@ -342,5 +343,97 @@ async fn slow_ir_capture_on_the_simulated_rig() -> R {
     assert!(text.contains("⅓-octave bands"), "{text}");
     drop(c);
     h.shutdown();
+    Ok(())
+}
+
+/// A sweep trace whose only distortion reading is crosstalk from "pupu in 6": below its
+/// noise floor from 20 Hz to 310 Hz, −86.2 dB at 1 kHz, highest −71.4 dB at 18.2 kHz.
+fn crosstalk_trace() -> (TraceData, Vec<f64>) {
+    use ac2_proto::model::{CrosstalkCurve, DistortionCurve};
+    let freqs = vec![20.0, 100.0, 310.0, 1000.0, 18_200.0, 20_000.0];
+    let mut data = ac2_proto::samples::replies()
+        .into_iter()
+        .find_map(|r| match r {
+            Ok(ReplyBody::TraceData(t)) if t.sweep.is_some() => Some(*t),
+            _ => None,
+        })
+        .expect("a sweep trace sample");
+    let s = data.sweep.as_mut().expect("sweep");
+    let n = freqs.len();
+    s.harmonics.clear();
+    s.reference_harmonics = None;
+    s.room = None;
+    s.info.floor_margin = ac2_proto::units::Db(6.0);
+    s.thd = DistortionCurve {
+        level_db: vec![f32::NAN; n],
+        floor_db: vec![f32::NAN; n],
+    };
+    s.crosstalk = vec![
+        CrosstalkCurve {
+            input: 32_773,
+            name: "pupu in 6".into(),
+            curve: DistortionCurve {
+                level_db: vec![-105.0, -104.0, -103.0, -86.2, -71.4, -75.0],
+                floor_db: vec![-101.3, -101.3, -101.3, -110.0, -110.0, -110.0],
+            },
+        },
+        CrosstalkCurve {
+            input: 2,
+            name: "Input 3".into(),
+            curve: DistortionCurve {
+                level_db: vec![-120.0; n],
+                floor_db: vec![-118.0; n],
+            },
+        },
+    ];
+    data.mag_db = vec![-6.0; n];
+    data.phase_deg = None;
+    (data, freqs)
+}
+
+#[test]
+fn the_summary_reads_each_crosstalk_input() -> R {
+    let (data, freqs) = crosstalk_trace();
+    let mut human = Vec::new();
+    print_summary(&mut Out::new(false, &mut human), &data, &freqs);
+    let human = String::from_utf8(human)?;
+    let lines: Vec<&str> = human.lines().filter(|l| l.contains("crosstalk")).collect();
+    assert_eq!(
+        lines,
+        [
+            "  crosstalk pupu in 6   at 1.00 kHz  \u{2212}86.2 dB · highest \u{2212}71.4 dB at 18.2 kHz",
+            "  crosstalk pupu in 6   below the noise floor at 3 of 6 points (20.0 Hz – 310 Hz)",
+            "  crosstalk Input 3     at 1.00 kHz  < \u{2212}118.0 dB · below the noise floor everywhere",
+            "  crosstalk Input 3     below the noise floor at 6 of 6 points (20.0 Hz – 20.0 kHz)",
+        ],
+        "{human}"
+    );
+    let mut j = Vec::new();
+    print_summary(&mut Out::new(true, &mut j), &data, &freqs);
+    let done: serde_json::Value = serde_json::from_slice(&j)?;
+    let db = |v: f32| -> f64 { v.into() };
+    assert_eq!(
+        done["crosstalk"],
+        json!([
+            {
+                "input": 32_773,
+                "name": "pupu in 6",
+                "at": [{
+                    "hz": 1000.0,
+                    "db": db(-86.2),
+                    "percent": ac2_scene::distortion::percent(db(-86.2)),
+                }],
+                "max": { "hz": 18_200.0, "db": db(-71.4) },
+                "below_floor": { "points": 3, "of": 6, "lo_hz": 20.0, "hi_hz": 310.0 },
+            },
+            {
+                "input": 2,
+                "name": "Input 3",
+                "at": [{ "hz": 1000.0, "below_floor": true, "floor_db": db(-118.0) }],
+                "max": null,
+                "below_floor": { "points": 6, "of": 6, "lo_hz": 20.0, "hi_hz": 20_000.0 },
+            },
+        ])
+    );
     Ok(())
 }

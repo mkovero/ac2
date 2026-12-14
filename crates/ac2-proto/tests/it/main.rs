@@ -13,5 +13,6 @@ mod per_frame;
 mod roles;
 mod roundtrip;
 mod spl_log_history_band_log_caps;
+mod sweep_crosstalk;
 mod sweep_levels;
 mod transfer_resolution;

@@ -13,7 +13,7 @@ use ac2_proto::model::{
 use crate::columns::StoredTrace;
 
 use super::ac2::kind_header;
-use super::{AC2_CSV_MAGIC, IR_HEADER, IrHeader, TransferIrHeader};
+use super::{AC2_CSV_MAGIC, CrosstalkHeader, IR_HEADER, IrHeader, TransferIrHeader};
 
 fn smoothing_text(s: Option<ac2_proto::model::Smoothing>) -> String {
     match s {
@@ -323,6 +323,20 @@ pub fn export_csv(t: &StoredTrace) -> String {
             "sweep_ir",
             serde_json::to_string(&IrHeader::of(&sw.ir)).unwrap_or_else(|_| "null".into()),
         );
+        if !sw.crosstalk.is_empty() {
+            let head: Vec<CrosstalkHeader> = sw
+                .crosstalk
+                .iter()
+                .map(|x| CrosstalkHeader {
+                    input: x.input,
+                    name: x.name.clone(),
+                })
+                .collect();
+            line(
+                "sweep_crosstalk",
+                serde_json::to_string(&head).unwrap_or_else(|_| "null".into()),
+            );
+        }
         if let Some(u) = &sw.unresolved {
             line(
                 "sweep_unresolved",
@@ -365,6 +379,7 @@ pub fn export_csv(t: &StoredTrace) -> String {
             .map(|h| &h.curve)
             .chain(std::iter::once(&s.thd))
             .chain(s.reference_harmonics.iter().flatten().map(|h| &h.curve))
+            .chain(s.crosstalk.iter().map(|x| &x.curve))
             .collect()
     });
     if let Some(s) = &t.sweep {
@@ -374,6 +389,9 @@ pub fn export_csv(t: &StoredTrace) -> String {
         out.push_str(",thd_db,thd_floor_db");
         for h in s.reference_harmonics.iter().flatten() {
             let _ = write!(out, ",ref_h{0}_db,ref_h{0}_floor_db", h.order);
+        }
+        for n in 1..=s.crosstalk.len() {
+            let _ = write!(out, ",xtalk{n}_db,xtalk{n}_floor_db");
         }
     }
     out.push('\n');

@@ -16,13 +16,11 @@
 use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
 use ac2_proto::model::{
     EssSpec, LfHarmonics, MeasConfig, MeasKind, Measurement, Resolution, State, SweepConfig,
-    SweepInputKind, SweepStatus, TraceData, TraceSource,
+    SweepStatus, TraceData,
 };
 use ac2_proto::units::{Dbfs, Hz, Seconds, SweepId, TraceId};
 use ac2_proto::{Command, ReplyBody};
-use ac2_scene::distortion::{self, Reading};
 use ac2_scene::room::{BandSet, room_table};
-use ac2_scene::view::DistortionUnit;
 use serde_json::json;
 
 use super::gen_::{Input, say};
@@ -33,7 +31,10 @@ use crate::args::{Cli, IrCaptureArgs, IrCmd, IrMetricsArgs, SweepCmd, SweepRunAr
 use crate::output::Out;
 use crate::watch::{Key, quit_signal};
 use ac2_scene::remote_inputs::StreamInputNames;
+
+mod summary;
 use ac2_scene::unit_text::channels_text;
+pub use summary::print_summary;
 
 pub(crate) async fn run(cli: &Cli, cmd: &IrCmd, out: &mut Out<'_>) -> Result<(), CliError> {
     match cmd {
@@ -84,6 +85,8 @@ pub struct SweepFlags {
     pub reference: u16,
     /// Measurement inputs, each recorded into its own trace.
     pub mics: Vec<u16>,
+    /// Undriven inputs, each read as crosstalk on the one measurement input's trace.
+    pub crosstalk: Vec<u16>,
     pub outputs: Vec<u16>,
     /// Levels, played in this order.
     pub levels: Vec<Dbfs>,
@@ -108,13 +111,14 @@ pub fn sweep_config(f: &SweepFlags) -> Result<SweepConfig, CliError> {
     if f.outputs.is_empty() {
         return Err(CliError::Usage("--out needs at least one channel".into()));
     }
-    ac2_proto::model::check_sweep_inputs(f.reference, &f.mics)
+    ac2_proto::model::check_sweep_inputs(f.reference, &f.mics, &f.crosstalk)
         .map_err(|e| CliError::Usage(e.to_string()))?;
     ac2_proto::model::check_sweep_levels(&f.levels)
         .map_err(|e| CliError::Usage(format!("--level: {e}")))?;
     Ok(SweepConfig {
         reference_input: f.reference,
         measurement_inputs: f.mics.clone(),
+        crosstalk_inputs: f.crosstalk.clone(),
         outputs: f.outputs.clone(),
         levels: f.levels.clone(),
         sweep: EssSpec::with_fades(f.from, f.to, f.duration),
@@ -126,15 +130,16 @@ pub fn sweep_config(f: &SweepFlags) -> Result<SweepConfig, CliError> {
     })
 }
 
-/// The settings `ir capture` runs with; `inputs` (reference, mics) are the typed ones or
-/// those of the `--meas` transfer measurement, resolved by the caller.
+/// The settings `ir capture` runs with; `inputs` (reference, mics, crosstalk) are the typed
+/// ones or those of the `--meas` transfer measurement, resolved by the caller.
 pub fn request(
     a: &IrCaptureArgs,
-    (reference, mics): (u16, Vec<u16>),
+    (reference, mics, crosstalk): (u16, Vec<u16>, Vec<u16>),
 ) -> Result<SweepConfig, CliError> {
     sweep_config(&SweepFlags {
         reference,
         mics,
+        crosstalk,
         outputs: a.outputs.0.clone(),
         levels: a.level.iter().map(|l| l.0).collect(),
         from: a.from.0,
@@ -153,8 +158,13 @@ fn describe(r: &SweepConfig, names: &StreamInputNames<'_>) -> String {
         LfHarmonics::Standard => "",
         LfHarmonics::Fine => " · LF harmonics fine",
     };
+    let crosstalk = if r.crosstalk_inputs.is_empty() {
+        String::new()
+    } else {
+        format!(" · crosstalk {}", names.list(&r.crosstalk_inputs))
+    };
     format!(
-        "sweep {} – {}, {} s × {} at {} on out {} · in {} re in {} · resolution {}{lf}",
+        "sweep {} – {}, {} s × {} at {} on out {} · in {} re in {}{crosstalk} · resolution {}{lf}",
         ac2_scene::format::freq_readout(r.sweep.start.0),
         ac2_scene::format::freq_readout(r.sweep.end.0),
         ac2_scene::format::fixed(r.sweep.duration.0, 1),
@@ -224,11 +234,19 @@ fn check_runnable(st: &State, config: &SweepConfig) -> Result<(), CliError> {
 async fn capture(cli: &Cli, a: &IrCaptureArgs, out: &mut Out<'_>) -> Result<(), CliError> {
     let c = connect(cli, true).await?;
     let st = state(&c).await?;
+    let crosstalk = a
+        .crosstalk
+        .as_ref()
+        .map(|c| super::inputs::resolve_list(c, Some(&st)))
+        .transpose()?
+        .unwrap_or_default();
     let inputs = match (&a.meas, &a.reference, &a.mic) {
         (Some(m), _, _) => match &find_meas(&st, m)?.config.kind {
-            MeasKind::Transfer { config } => {
-                (config.reference_input, vec![config.measurement_input])
-            }
+            MeasKind::Transfer { config } => (
+                config.reference_input,
+                vec![config.measurement_input],
+                crosstalk,
+            ),
             _ => {
                 return Err(CliError::Usage(format!(
                     "{} is not a transfer measurement",
@@ -239,6 +257,7 @@ async fn capture(cli: &Cli, a: &IrCaptureArgs, out: &mut Out<'_>) -> Result<(), 
         (None, Some(r), Some(m)) => (
             super::inputs::resolve(r, Some(&st))?,
             super::inputs::resolve_list(m, Some(&st))?,
+            crosstalk,
         ),
         _ => return Err(CliError::Usage("give --ref and --mic, or --meas".into())),
     };
@@ -532,152 +551,6 @@ async fn stop(
         json!({}),
     );
     Err(CliError::Refused("sweep stopped; nothing stored".into()))
-}
-
-fn reading_json(r: Reading) -> serde_json::Value {
-    match r {
-        Reading::NotMeasured => json!({ "measured": false }),
-        Reading::BelowFloor(f) => json!({ "below_floor": true, "floor_db": f }),
-        Reading::Level(v) => json!({ "db": v, "percent": distortion::percent(v) }),
-    }
-}
-
-/// The summary of a stored sweep: THD at 100 Hz / 1 kHz / 10 kHz, each order's highest
-/// valid point, the arrival and the reference level.
-pub fn print_summary(out: &mut Out<'_>, data: &TraceData, freqs: &[f64]) {
-    let Some(s) = &data.sweep else {
-        return;
-    };
-    let sum = distortion::summary(s, freqs);
-    let unit = DistortionUnit::Db;
-    if out.json {
-        let j = json!({
-            "event": "done",
-            "trace": data.meta.id,
-            "name": data.meta.edit.name,
-            "arrival_ms": s.info.arrival.0 * 1000.0,
-            "reference_db": s.info.reference_level.0,
-            "repeats": s.info.repeats,
-            "clipped": s.info.clipped,
-            "thd": sum.thd.iter().map(|(f, r)| {
-                let mut v = reading_json(*r);
-                v["hz"] = json!(f);
-                v
-            }).collect::<Vec<_>>(),
-            "max": sum.peaks.iter().map(|(k, p)| json!({
-                "order": k,
-                "hz": p.map(|x| x.0),
-                "db": p.map(|x| x.1),
-            })).collect::<Vec<_>>(),
-            "reference_max": sum.reference_peaks.iter().map(|(k, p)| json!({
-                "order": k,
-                "hz": p.map(|x| x.0),
-                "db": p.map(|x| x.1),
-            })).collect::<Vec<_>>(),
-            "near_reference": sum.near_reference.iter().map(|n| json!({
-                "order": n.order,
-                "points": n.columns,
-                "lo_hz": n.span_hz.0,
-                "hi_hz": n.span_hz.1,
-            })).collect::<Vec<_>>(),
-            "room": s.room,
-        });
-        let _ = out.json_line(&j);
-        return;
-    }
-    let mut t = format!(
-        "DONE   trace {} {:?}: arrival {} · reference {} · {} × {} s{}\n",
-        data.meta.id,
-        data.meta.edit.name,
-        ac2_scene::format::delay(s.info.arrival.0),
-        ac2_scene::format::db_readout(s.info.reference_level.0),
-        s.info.repeats,
-        ac2_scene::format::fixed(s.info.duration.0, 2),
-        if s.info.clipped {
-            " · CLIPPED: lower the level"
-        } else {
-            ""
-        }
-    );
-    for (f, r) in &sum.thd {
-        let _ = std::fmt::Write::write_fmt(
-            &mut t,
-            format_args!(
-                "  THD at {:>9}  {:>12}  {}\n",
-                ac2_scene::format::freq_readout(*f),
-                distortion::reading_text(*r, unit),
-                match r {
-                    Reading::Level(v) => distortion::percent_text(*v),
-                    _ => String::new(),
-                }
-            ),
-        );
-    }
-    for (k, p) in &sum.peaks {
-        let line = match p {
-            Some((f, v)) => format!(
-                "  max {:<3}         {:>12}  {} at {}\n",
-                distortion::order_name(*k),
-                distortion::db_text(*v),
-                distortion::percent_text(*v),
-                ac2_scene::format::freq_readout(*f)
-            ),
-            None => format!(
-                "  max {:<3}         below the noise floor everywhere\n",
-                distortion::order_name(*k)
-            ),
-        };
-        t.push_str(&line);
-    }
-    for (k, p) in &sum.reference_peaks {
-        let name = distortion::reference_order_name(*k);
-        let line = match p {
-            Some((f, v)) => format!(
-                "  max {name:<12}{:>12}  {} at {}\n",
-                distortion::db_text(*v),
-                distortion::percent_text(*v),
-                ac2_scene::format::freq_readout(*f)
-            ),
-            None => format!("  max {name:<12} below the noise floor everywhere\n"),
-        };
-        t.push_str(&line);
-    }
-    for n in &sum.near_reference {
-        t.push_str(&format!(
-            "  {}: the loopback's own distortion may be in it\n",
-            distortion::near_reference_text(n)
-        ));
-    }
-    // A line input's decay is an electrical path's, not a room's: its table is there when
-    // asked for, not in every summary.
-    let line = matches!(
-        data.meta.source,
-        TraceSource::Sweep {
-            input_kind: SweepInputKind::Line,
-            ..
-        }
-    );
-    match &s.room {
-        Some(_) if line => t.push_str(&format!(
-            "  room parameters: ac2 ir metrics {}\n",
-            data.meta.id
-        )),
-        Some(r) => {
-            for l in room_table(r, BandSet::Octave).text().lines() {
-                t.push_str(&format!("  {l}\n"));
-            }
-        }
-        None => {}
-    }
-    let _ = std::fmt::Write::write_fmt(
-        &mut t,
-        format_args!(
-            "  every curve: ac2 trace export {} --csv FILE\n  \
-             one-third octaves: ac2 ir metrics {} --third",
-            data.meta.id, data.meta.id
-        ),
-    );
-    let _ = writeln!(out.w, "{t}");
 }
 
 #[cfg(test)]
