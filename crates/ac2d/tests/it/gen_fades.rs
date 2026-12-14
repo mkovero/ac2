@@ -17,7 +17,7 @@ use ac2_proto::model::{
     StimSpec, StreamConfig,
 };
 use ac2_proto::units::{Db, Dbfs, Hz, LeaseToken, MeasId, RequestId, Seconds};
-use ac2_proto::{Command, ErrorCode, ErrorDetail, ProtoError, Reply};
+use ac2_proto::{Command, ErrorCode, ErrorDetail, ProtoError, Reply, ReplyBody, Request};
 use ac2_traces::raw::{self, WavReader};
 use ac2d::{Daemon, Handle};
 
@@ -213,6 +213,46 @@ fn reply_pacing(c: &Client, d: &mut FakeDriver, id: RequestId, every: Duration) 
         }
         assert!(Instant::now() < deadline, "no reply to {id:?}");
         d.run_blocks(1);
+    }
+}
+
+/// The state, asked after `waiting` and answered before it: the daemon's loop has served
+/// every request sent before this one and looked at the fades since, with no timer in the
+/// way (a timer may tick only every 15.6 ms, where the fade bound is about 51 ms).
+fn state_before(c: &mut Client, waiting: RequestId) -> ac2_proto::model::State {
+    let id = c.next_id();
+    c.send(&Request::new(id, Command::StateSnapshot));
+    loop {
+        let r = c.recv(Duration::from_secs(10)).expect("a snapshot");
+        assert!(r.id != waiting, "answered before the fade: {:?}", r.result);
+        if r.id == id {
+            let Ok(ReplyBody::Snapshot(s)) = r.result else {
+                panic!("{:?}", r.result)
+            };
+            return s.state;
+        }
+    }
+}
+
+/// The reply to `id`, the device run one block per turn of the daemon's loop (each turn
+/// forced by a request): faster than real time on any timer, so a wait on the audio ends
+/// well inside its wall-clock bound.
+fn reply_turning(c: &mut Client, d: &mut FakeDriver, id: RequestId) -> Reply {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        assert!(Instant::now() < deadline, "no reply to {id:?}");
+        d.run_blocks(1);
+        let turn = c.next_id();
+        c.send(&Request::new(turn, Command::StateSnapshot));
+        loop {
+            let r = c.recv(Duration::from_secs(10)).expect("a reply");
+            if r.id == id {
+                return r;
+            }
+            if r.id == turn {
+                break;
+            }
+        }
     }
 }
 
@@ -685,8 +725,15 @@ fn a_session_load_waits_for_the_fades() {
     run(&mut r.d, 0.2);
     let asked = end_sample(&r.d);
     let id = send_cmd(&mut r.c, Command::FileNew { discard: true });
-    assert!(r.c.recv(Duration::from_millis(15)).is_none(), "waits");
-    // One block every 30 ms: the fade outlasts the bound, and the device never stalls.
+    // The load waits once it has stopped A: one block then, so the device has run before
+    // the bound whatever the timer's tick.
+    while state_before(&mut r.c, id)
+        .generator
+        .gen_of(GenKey::Meas { meas: a })
+        .is_some_and(|v| v.firing)
+    {}
+    r.d.run_blocks(1);
+    // Then one block every 30 ms: the fade outlasts the bound, and the device never stalls.
     let reply = reply_pacing(&r.c, &mut r.d, id, Duration::from_millis(30));
     assert!(reply.result.is_ok(), "{:?}", reply.result);
     let played = end_sample(&r.d) - asked;
@@ -786,8 +833,8 @@ fn a_release_with_the_route_queue_full_is_retried() {
     }
     stop(&mut r.c, a);
     let id = send_cmd(&mut r.c, arm(tok, b));
-    assert!(r.c.recv(Duration::from_millis(20)).is_none(), "B waits");
-    let reply = reply_driving(&r.c, &mut r.d, id);
+    state_before(&mut r.c, id);
+    let reply = reply_turning(&mut r.c, &mut r.d, id);
     assert!(reply.result.is_ok(), "{:?}", reply.result);
     fire(&mut r.c, tok, b);
     shutdown_driving(r.h, Some(r.d));
