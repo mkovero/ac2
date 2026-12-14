@@ -172,3 +172,37 @@ async fn ending_a_lease_stops_the_measurement_it_armed() {
     drop(c);
     stop(h, backend).await;
 }
+
+/// A lease that armed a measurement's generator and then fired it detached: ending the
+/// lease (one that stops what it armed) releases it and leaves the detached output playing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn ending_a_lease_leaves_the_generator_it_fired_detached() {
+    use ac2_proto::model::{Detach, GenKey, GenWhich};
+    let (h, backend, c) = rig(Duration::from_secs(60)).await;
+    let mut config = transfer("main");
+    config.stimulus = Some(ac2_proto::model::StimSpec::of(&pink()));
+    let meas = match c.call(Command::MeasCreate { config }).await.unwrap() {
+        ac2_proto::ReplyBody::Measurement(m) => m.id,
+        r => panic!("{r:?}"),
+    };
+    let key = GenKey::Meas { meas };
+    let lease = c.acquire_lease(OnDrop::StopAndRelease).await.unwrap();
+    lease.arm_meas(meas).await.unwrap();
+    lease
+        .fire_detached(key, Detach::UntilStopped)
+        .await
+        .unwrap();
+    assert_eq!(lease.armed(), None);
+    lease.end().await.unwrap();
+    until("released", T, || generator(&c).owner().is_none()).await;
+    let g = generator(&c);
+    let s = g.generators.iter().find(|s| s.key == key).unwrap();
+    assert!(s.firing && s.detached.is_some(), "{s:?}");
+    c.call(Command::GenStop {
+        which: GenWhich::Gens { gens: vec![key] },
+    })
+    .await
+    .unwrap();
+    drop(c);
+    stop(h, backend).await;
+}
