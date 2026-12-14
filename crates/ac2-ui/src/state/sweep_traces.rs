@@ -1,6 +1,7 @@
 //! The sweep traces the stimulus leaves: which ones a pane shows and compares.
 
 use super::*;
+use ac2_proto::model::TraceSource;
 
 impl AppState {
     /// Sweep traces with their data, oldest first.
@@ -52,16 +53,31 @@ impl AppState {
         self.sweep_shown_by(self.kind_meas(PaneKind::Distortion))
     }
 
-    /// The runs sweep pane `pane` draws behind its own, nearest first: each run entry, and
-    /// the run each ticked sweep measurement's own sweep pane would draw. An imported run is
-    /// no measurement's: it is not drawn until moved under one.
+    /// The runs sweep pane `pane` draws behind its own, nearest first: the other levels of
+    /// the run it shows (the same input's, newest first), each run entry, and the run each
+    /// ticked sweep measurement's own sweep pane would draw. An imported run is no
+    /// measurement's: it is not drawn until moved under one.
     pub fn compared_sweeps(&self, pane: PaneId) -> Vec<(&TraceData, &GridDef)> {
         if self.layout.kind(pane) != PaneKind::Distortion {
             return Vec::new();
         }
-        let own = self.pane_sweep(pane).map(|(t, _)| t.meta.id);
+        let shown = self.pane_sweep(pane);
+        let own = shown.map(|(t, _)| t.meta.id);
         let ms = self.measurements();
-        let mut v: Vec<(&TraceData, &GridDef)> = Vec::new();
+        let mut v: Vec<(&TraceData, &GridDef)> = shown
+            .and_then(|(t, _)| run_and_input(&t.meta.source))
+            .map(|key| {
+                let mut levels: Vec<_> = self
+                    .group_sweeps(self.pane_meas(pane))
+                    .into_iter()
+                    .filter(|(t, _)| {
+                        Some(t.meta.id) != own && run_and_input(&t.meta.source) == Some(key)
+                    })
+                    .collect();
+                levels.sort_by_key(|(t, _)| std::cmp::Reverse(t.meta.id));
+                levels
+            })
+            .unwrap_or_default();
         for e in self.compared_into(pane) {
             let run = match e {
                 ac2_proto::model::layout::EntryRef::Trace { trace } => self
@@ -109,5 +125,19 @@ impl AppState {
             let name = trace_label(&t.meta);
             self.toast(format!("{name} selected"));
         }
+    }
+}
+
+/// The measurement, run number and measured input of a sweep trace: the traces of one
+/// run's levels share all three.
+fn run_and_input(s: &TraceSource) -> Option<(MeasId, u32, u16)> {
+    match s {
+        TraceSource::Sweep {
+            meas,
+            number,
+            measurement_input,
+            ..
+        } => Some((*meas, *number, *measurement_input)),
+        _ => None,
     }
 }
