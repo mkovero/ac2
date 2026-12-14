@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 137`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 138`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -275,6 +275,7 @@ from the store.
 | `spl.band_log_get` | `meas`, `from`, `until: WallNs`, `step: u32 \| nil` | `spl_band_log` | read |
 | `sweep.run` | `lease_token`, `meas` (a sweep measurement), `name: string \| nil` | `sweep` (the run as started) | L (held for the run), armed |
 | `dynamics.run` | `lease_token`, `meas` (a dynamics measurement), `name: string \| nil`, `rests_from: TraceId \| nil` | `dynamics` (the run as started) | L (held for the run), armed |
+| `level_steps.run` | `lease_token`, `meas` (a level-steps measurement), `name: string \| nil` | `level_steps` (the run as started) | L (held for the run), armed |
 | `dynamics.table` | `trace` (a dynamics trace, else `invalid`) | `dynamics_table` (`DynamicsTable`: `info`, `inputs`, as in `DynamicsData` without `envelopes`) | read |
 | `dynamics.envelope` | `trace` (a dynamics trace), `input: u16` (a measured input, zero-based), `step: u32` (zero-based); else `invalid` | `dynamics_envelope` (`DynamicsEnvelope`: `input`, `step`, `start`, `end`, each edge a `DynamicsEdgeCurve` of parallel f32 arrays {`t`, `gr_db`, `h_db`: four arrays, H2…H5, NaN where blind}) | read |
 | `state.snapshot` | — | `snapshot`, or `snapshot_transfer` when it would not fit one reply (§4.2) | read |
@@ -1122,6 +1123,7 @@ MeasKind = {type: "transfer", config: TransferConfig} | {type: "spectrum", confi
          | {type: "rta", config: RtaConfig} | {type: "spl", config: SplConfig}
          | {type: "math", config: MathConfig} | {type: "sweep", config: SweepConfig}
          | {type: "dynamics", config: DynamicsConfig}
+         | {type: "level_steps", config: LevelStepsConfig}
 TransferConfig { reference_input: u16, measurement_input: u16, averaging: TfAveraging,
                  resolution: TransferResolution, smoothing: Smoothing | nil,
                  depth: DepthPolicy, lf_window: LfWindow, peak: PeakMode }
@@ -1333,6 +1335,15 @@ functions and narrowband spectra; RTA bands already are fractional-octave.
   outside those bounds. A burst above the ceiling is accepted at create / update (and in a
   loaded session), as a sweep's level is: `dynamics.run` refuses it against the ceiling in
   force when it plays.
+
+- **Level-steps measurement** (`level_steps`, `LevelStepsConfig`: `reference_input`,
+  `measurement_inputs` ([u16], 1…8; none twice, none the reference), `outputs` ([u16], none
+  twice), `frequencies` ([Hz], 1…8, each positive, none twice), `levels` ([Dbfs], 2…32,
+  finite, played in this order at each frequency), `dwell: Seconds` (0.5…30 s; front ends
+  send 2 s)). Settings only, as a sweep measurement: `level_steps.run` plays it and each run
+  is one stored `level_steps` trace it owns. `invalid` at create / update: settings outside
+  those bounds. A level above the ceiling is accepted at create / update and refused by
+  `gen.arm` and `level_steps.run` against the ceiling in force.
 
 #### Ownership (`TraceOwner`) and `meas.delete`
 
@@ -1856,7 +1867,8 @@ measurement: its `config_rev` and `edit_rev` stay.
 A trace's metadata (`TraceMeta`, §4.1) is mirrored state; its columns leave the daemon only
 through `trace.get` (`TraceData`: `meta`, `mag_db`, `phase_deg` (nil = magnitude only),
 `coherence` (nil = unknown), `sweep` (`SweepData` of a sweep trace, else nil), `dynamics`
-(`DynamicsData` of a dynamics trace, else nil), `ir` (`TransferIr` of a transfer trace
+(`DynamicsData` of a dynamics trace, else nil), `level_steps` (`LevelStepsData` of a
+level-steps trace, else nil), `ir` (`TransferIr` of a transfer trace
 captured with one, else nil), column order = the trace's grid, NaN = no value),
 `trace.export` and `file.save`. A dynamics trace's `mag_db` is one NaN column at its
 carrier; its `phase_deg`, `coherence`, `sweep` and `ir` are nil. Columns are stored as
@@ -2355,6 +2367,52 @@ an A/B pair plays an identical programme. The generator's level is the highest b
   `no_gain_reduction`; a level a `DynamicsLevel`: `db` {`value`}, `below_floor`,
   `cant_tell`. Smoothing, averages and math traces refuse a dynamics trace.
 
+#### Level-steps runs (`level_steps.run`)
+
+`level_steps.run {lease_token, meas, name}` plays the level-steps measurement `meas`: a sine
+at each frequency (outer) stepped through each level (inner, in the order listed), each step
+read for `dwell`. Every level is checked against the ceiling and the output limit (a sine's
+peak, level + 3 dB re its RMS) before anything plays: a list with one refused level is
+refused whole. The analysis is an `fft`-point Hann FFT, the largest power of two in
+4096…65536 that fits four times in the dwell; each frequency is played on the nearest bin of
+it (`played`). A level change within a frequency is the output's level ramp (20 ms); a new
+frequency is a new sine (fade out, fade in). Each step is read from the sample at which the
+change has reached the inputs (the stream's stated round trip, plus the link offset for
+another rig's input, plus the ramp) for `dwell`, with an analysis of its own averaging every
+frame of the dwell: no audio of the step before is in it. THD is the harmonics plate's sum
+(2nd…10th) on that average, THD+N the plate's sine fit, both over `band`. `name` nil names
+the trace `Run <number>`.
+
+- Refused (`refused`) as a dynamics run is (one run at a time, `not_armed`, a loopback
+  detection, no open stream, `loopback_not_claimed`, `output_owned`), and a level above the
+  ceiling or the output limit. `invalid`: not a level-steps measurement, inputs not captured,
+  outputs not in the stream, a frequency at or above 0.45 × the stream's rate.
+- While it plays its generator is `firing`, `run` at the highest level (the measurement's
+  first frequency as `carrier`). A stop of its generator (or of all), the end of the lease
+  that ran it and a closed stream end it with the ordinary fade-out.
+- Progress and outcome are the `level_steps` entity (§4.1), `LevelStepsRun`: `id`, `meas`,
+  `owner`, `name`, `reference_input`, `measurement_inputs`, `outputs`, `played` ([Hz]),
+  `levels`, `dwell`, `started_at`, `status` (`LevelStepsStatus`, tagged by `type`):
+  `playing` {`step` (0-based, the step playing), `steps`} → `done` {`trace`} or `failed`
+  {`reason`, `msg`, `trace` (the steps finished before it ended, stored as an incomplete
+  trace; nil when none was)}. `LevelStepsFailure`: `stopped`, `lease_expired`,
+  `stream_closed`, `dropout` (audio lost while a step was read), `no_reference` (the
+  reference carries no sine at a step).
+- The trace: `kind: level_steps`, owned by the measurement (source `level_steps` {`meas`,
+  `meas_name`, `run`, `number`, `epoch`}), `cal` `uncalibrated`, on a one-column grid at the
+  first frequency whose column is a gap. `trace.get`: `level_steps` (`LevelStepsData`):
+  `info` (`LevelStepsInfo`: `sample_rate_hz`, `fft`, `band` (`FreqRange`), `dwell`,
+  `reference_input`, `planned` (steps the run was to play), `steps`: [`LevelStep` {`freq`
+  (played), `level`}], the steps finished, fewer than `planned` when the run ended early),
+  `inputs`: [`LevelStepsInput` {`input`, `name` (at the run: `pupu in 5` for another rig's),
+  `kind` (`SweepInputKind`), `remote` (another rig's input: its clock is not the output's,
+  so the sine is not held on a bin of its analysis), `rows`: one `LevelStepRow` per step}].
+  `LevelStepRow`: `reference`, `measured` (the fundamentals, dBFS with 0 dBFS a full-scale
+  sine; −400 for none), `gain` (`measured − reference`), `thd`, `thd_n` (`StepLevel`, tagged
+  by `type`: `db` {`value`}, `below_floor` {`bound`}, `cant_tell`), `clipped` (a sample of
+  the input within 0.01 dB of full scale). Smoothing, averages and math traces refuse a
+  level-steps trace.
+
 #### Sessions (`file.*`)
 
 Design: `docs/design/sessions.md`. The **working state** is the measurements and traces the
@@ -2849,7 +2907,7 @@ other kinds).
 `dynamics_table`, `dynamics_envelope`, `calibration`, `line_calibration`, `calibrations`, `mic`, `inputs`, `outputs`, `server`, `source_state`,
 `spl_log_page`, `spl_history`, `spl_band_log`,
 `snapshot`, `snapshot_transfer`, `events`,
-`grid`, `session_file`, `sessions`, `transfer`, `chunk`, `salvage`, `sweep`, `dynamics`, `recording`,
+`grid`, `session_file`, `sessions`, `transfer`, `chunk`, `salvage`, `sweep`, `dynamics`, `level_steps`, `recording`,
 `recordings`, `plan`, `plans`, `walk`, `sim`.
 
 ### 3.4 Errors
@@ -2938,7 +2996,7 @@ math | eq | average | generated | sweep | dynamics}, `grid_id`, `delay`, `depth`
 and `walk`), `captured_unsettled` (captured before the walk measurement was ready),
 `superseded` (a redone or skipped point's capture: kept, out of the walk's average);
 `kind` one of
-`transfer`, `target`, `spectrum`, `rta`, `sweep`, `dynamics`), `generator` (`rev` (its own revision, above), `leases` ([`LeaseInfo`], the lease held, above; `local`: the holder is a client of the local pair, which has
+`transfer`, `target`, `spectrum`, `rta`, `sweep`, `dynamics`, `level_steps`), `generator` (`rev` (its own revision, above), `leases` ([`LeaseInfo`], the lease held, above; `local`: the holder is a client of the local pair, which has
 no name of its own: show it as an app on this rig),
 `generators` ([`GenState`], each armed or firing, §3.2), `detecting` (a loopback
 detection's burst plays), `limited` (samples the open stream's output path has limited
@@ -3144,7 +3202,8 @@ since then, placed as `marks_since` is)}: the cross-rate rule in force now, boun
 inputs or audio); committed when any of it changes; the clock relations are reported only,
 never corrected for),
 `sweep` (`SweepRun` | nil: the latest `sweep.run` run),
-`dynamics` (`DynamicsRun` | nil: the latest `dynamics.run` run),
+`dynamics` (`DynamicsRun` | nil: the latest `dynamics.run` run), `level_steps`
+(`LevelStepsRun` | nil: the latest `level_steps.run` run),
 `autosave` (`Autosave`: `state` {off | saved | pending | failed{reason}}, `saved_at: WallNs |
 nil`, `log_failures: [LogWriteFailure]`; see §7.3), `recording` (`RecordingRun` | nil: the latest recording, §3.2), `working`
 (`WorkingSession`: the working state's session and unsaved changes, §3.2 sessions), `rig`
@@ -3212,7 +3271,7 @@ chunk, or after its reply if never fetched (`not_found` after).
 
 An event is `{rev, kind, payload}`. `kind` is one of `stream`, `measurement`, `delay`,
 `delay_finding`, `trace`,
-`generator`, `calibration`, `line_calibration`, `mic`, `inputs`, `outputs`, `spl_log`, `timing`, `clocks`, `remote`, `sweep`, `dynamics`, `autosave`, `recording`, `working`, `rig`, `plan`, `walk`, `walk_plan`, `sim`, `sim_map`, `sim_fit`, `server`. `payload` is the entity's
+`generator`, `calibration`, `line_calibration`, `mic`, `inputs`, `outputs`, `spl_log`, `timing`, `clocks`, `remote`, `sweep`, `dynamics`, `level_steps`, `autosave`, `recording`, `working`, `rig`, `plan`, `walk`, `walk_plan`, `sim`, `sim_map`, `sim_fit`, `server`. `payload` is the entity's
 full new value (`inputs`: {`inputs`, `pairs`}, both whole lists; `outputs`: the whole list;
 `sim`: the `SimState`, which `State.sim` becomes; `sim_map`: the `SimState` of a coverage map or nil, which `State.sim_map` becomes; `sim_fit`: the `SimFitKept` or nil); for keyed entities (`measurement`, `delay` and `delay_finding` (keyed by `MeasId`), `trace`,
 `calibration`, `line_calibration` (keyed by `LineCalKey`), `mic` (keyed by name), `spl_log`, `plan` and `walk_plan` (keyed by name), `walk` (keyed by

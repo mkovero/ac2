@@ -4130,6 +4130,41 @@ level and length) is shared by every view.
   or level that is not a number reads as the CLI's words and never enters a difference
   (`can't compare`).
 
+## Level steps: gain, THD and THD+N against level
+
+A level-steps measurement steps a sine through a list of levels at one or more frequencies
+and reads, at every step, each measured input's gain re the reference, its THD and its
+THD+N, with the same analysis as the harmonics plate. It finds where a line stage, an
+interface or an amplifier starts to distort, and its noise floor at low levels. It is made
+and run from the CLI; the app lists it by name (its pane comes later).
+
+```sh
+ac2 meas new steps --name "Line amp" --ref 7 --meas 5,6 --out 3 \
+    --freq 100hz,1khz,10khz --levels -40dbfs,-30dbfs,-20dbfs,-10dbfs [--dwell 2s]
+ac2 steps run "Line amp" [--name …] [--wide] [--now] [--json]
+ac2 trace export "Run 1" --csv amp.csv
+```
+
+- Every level is checked against the max level (`ac2 gen ceiling`) and the output limit
+  before anything plays: one level above refuses the whole list. A list above the max level
+  is kept in the measurement; the run refuses it until the max level is raised.
+- The levels play in the order given at each frequency in turn. A level change is the
+  output's 20 ms ramp, a new frequency a fade out and in; each step is read for `--dwell`
+  from the moment the change has reached the inputs, so no step's reading holds the one
+  before. Each frequency plays on the nearest bin of the analysis (1 kHz at 48 kHz with a
+  2 s dwell plays as 999.0 Hz; with 0.5 s as 996.1 Hz); the frequencies played are stored.
+- **Enter** plays, **Esc**/**q**/**Ctrl-C** stops: the steps finished are kept as a trace
+  marked incomplete, and their table is printed. `--now` plays at once with no key read.
+- The table has a block per measured input: its name and the span of its gains (`gain
+  −28.1 dB at every level (within 0.1 dB)`, else `gain −28.1 … −31.4 dB`; no verdict), then a
+  row per step: `dBFS` (played), `out dBFS` (the input's fundamental), `gain`, `THD`, `THD+N`,
+  with a `freq` column first when several frequencies were played, and `CLIPPED` after a row
+  where a sample reached full scale. `--wide` adds the reference's level. A figure under its
+  floor reads `≤ floor`, one the analysis cannot read `can't tell`. With `--json` the stored
+  event carries the whole table.
+- Another rig's input (`pupu in 5`) is read on that rig's clock, so the sine is not held on
+  a bin of its analysis; the table says so on its head line.
+
 ## Sessions
 
 The measurements and traces on the daemon are the **working state**. It belongs to a saved
