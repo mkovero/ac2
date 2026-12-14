@@ -83,6 +83,7 @@ pub mod apo;
 pub mod dynamics;
 pub mod eq;
 mod export;
+pub mod level_steps;
 mod table;
 
 pub use ac2::header_kind;
@@ -244,6 +245,8 @@ pub struct Imported {
     pub sweep: Option<SweepData>,
     /// A dynamics export's step table and envelopes (`kind` is then `dynamics`).
     pub dynamics: Option<Box<ac2_proto::model::DynamicsData>>,
+    /// A level-steps export's table (`kind` is then `level steps`).
+    pub level_steps: Option<Box<ac2_proto::model::LevelStepsData>>,
     /// A transfer export's impulse response (`kind` is then `transfer`).
     pub ir: Option<TransferIr>,
     /// A spectrum export's analysis and band levels at capture.
@@ -281,6 +284,7 @@ fn import_text(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
         delay: None,
         sweep: None,
         dynamics: None,
+        level_steps: None,
         ir: None,
         notes: Vec::new(),
         spectrum: None,
@@ -324,6 +328,13 @@ pub fn import(
             "a dynamics export holds no magnitude to be a target",
         ));
     }
+    if role == ImportRole::Target && imported.kind == TraceKind::LevelSteps {
+        return Err(fail(
+            None,
+            ImportProblem::NoData,
+            "a level-steps export holds no magnitude to be a target",
+        ));
+    }
     if role == ImportRole::Target {
         // A target is a specified magnitude: nothing measured comes with it.
         imported.kind = TraceKind::Target;
@@ -331,6 +342,7 @@ pub fn import(
         imported.columns.coherence = None;
         imported.sweep = None;
         imported.dynamics = None;
+        imported.level_steps = None;
         imported.ir = None;
         imported.delay = None;
         imported.notes.clear();

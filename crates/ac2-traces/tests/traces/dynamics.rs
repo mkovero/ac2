@@ -115,6 +115,7 @@ fn trace(id: u32) -> StoredTrace {
         columns: ac2_traces::text::dynamics::columns(),
         sweep: None,
         dynamics: Some(Box::new(d)),
+        level_steps: None,
         ir: None,
         mic_curve: None,
     }

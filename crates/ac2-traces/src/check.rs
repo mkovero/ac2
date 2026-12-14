@@ -9,7 +9,8 @@
 use ac2_proto::GridDef;
 use ac2_proto::frame::MAX_N;
 use ac2_proto::model::{
-    DistortionCurve, DynamicsData, DynamicsInfo, SweepData, SweepInfo, TraceIr, TransferIr,
+    DistortionCurve, DynamicsData, DynamicsInfo, LevelStepsData, LevelStepsInfo, SweepData,
+    SweepInfo, TraceIr, TransferIr,
 };
 
 use crate::columns::{Columns, StoredTrace};
@@ -248,6 +249,9 @@ pub fn trace(t: &StoredTrace) -> Result<(), String> {
     if let Some(d) = &t.dynamics {
         dynamics(d)?;
     }
+    if let Some(d) = &t.level_steps {
+        level_steps(d)?;
+    }
     if !t.meta.delay.0.is_finite() {
         return Err("delay is not finite".into());
     }
@@ -270,6 +274,59 @@ pub fn mic_f_norm(f: f64) -> Result<(), String> {
     } else {
         Err("mic curve normalisation frequency must be finite and above 0 Hz".into())
     }
+}
+
+/// Checks a level-steps run's settings against `inputs` measured inputs: a positive rate
+/// and dwell, 1 … 8 inputs, 1 … [`crate::text::level_steps::MAX_STEPS`] steps read and no
+/// more than planned, every step's frequency and level finite.
+pub fn level_steps_shape(i: &LevelStepsInfo, inputs: usize) -> Result<(), String> {
+    use crate::text::level_steps::{MAX_INPUTS, MAX_STEPS};
+    if !(i.sample_rate_hz.0.is_finite() && i.sample_rate_hz.0 > 0.0 && i.dwell.0 > 0.0) {
+        return Err("level steps: sample rate or dwell out of range".into());
+    }
+    if inputs == 0 || inputs > MAX_INPUTS {
+        return Err(format!("level steps: {inputs} inputs (1 … {MAX_INPUTS})"));
+    }
+    let n = i.steps.len();
+    if n == 0 || n > MAX_STEPS || n > i.planned as usize {
+        return Err(format!(
+            "level steps: {n} steps of {} planned (1 … {MAX_STEPS})",
+            i.planned
+        ));
+    }
+    if i.steps
+        .iter()
+        .any(|s| !(s.freq.0.is_finite() && s.freq.0 > 0.0 && s.level.0.is_finite()))
+    {
+        return Err("level steps: a step's frequency or level is not finite".into());
+    }
+    Ok(())
+}
+
+/// Checks a level-steps trace's data: its settings ([`level_steps_shape`]), one row per
+/// step for every input, every value finite.
+pub fn level_steps(d: &LevelStepsData) -> Result<(), String> {
+    use ac2_proto::model::StepLevel;
+    level_steps_shape(&d.info, d.inputs.len())?;
+    let level = |l: StepLevel| match l {
+        StepLevel::Db { value } | StepLevel::BelowFloor { bound: value } => value.0.is_finite(),
+        StepLevel::CantTell => true,
+    };
+    for i in &d.inputs {
+        if i.rows.len() != d.info.steps.len() {
+            return Err("level steps: an input without one row per step".into());
+        }
+        if i.rows.iter().any(|r| {
+            !(r.reference.0.is_finite()
+                && r.measured.0.is_finite()
+                && r.gain.0.is_finite()
+                && level(r.thd)
+                && level(r.thd_n))
+        }) {
+            return Err("level steps: a step value is not finite".into());
+        }
+    }
+    Ok(())
 }
 
 /// Most measured inputs a dynamics trace holds.

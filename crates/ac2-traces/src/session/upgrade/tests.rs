@@ -422,3 +422,17 @@ fn a_sweep_of_format_58_lists_no_crosstalk_inputs() {
     let e = STEPS.upgrade_value(58, bad).unwrap_err();
     assert!(matches!(&e, UpgradeError::Step { from: 58, .. }), "{e:?}");
 }
+
+/// Format 59 had no level-steps kind: its manifest moves to 60 unchanged but for its
+/// version.
+#[test]
+fn a_manifest_of_format_59_moves_to_60_unchanged() {
+    let mut old = manifest(59);
+    old["measurements"] = serde_json::json!([
+        { "config": { "kind": { "type": "sweep", "config": { "levels": [-20.0] } } } },
+    ]);
+    let mut new = STEPS.upgrade_value(59, old.clone()).unwrap();
+    assert_eq!(new["version"], Value::from(60));
+    new["version"] = Value::from(59);
+    assert_eq!(new, old);
+}

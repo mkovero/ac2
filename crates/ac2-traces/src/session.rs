@@ -64,7 +64,7 @@ pub mod upgrade;
 /// `format` of every manifest.
 pub const FORMAT: &str = "ac2-session";
 /// The manifest version this build writes.
-pub const VERSION: u32 = 59;
+pub const VERSION: u32 = 60;
 /// The oldest manifest version this build reads, upgrading it ([`upgrade::STEPS`]): the
 /// version the hosts last ran. Not `VERSION - 1`: deploys skip versions, so a host meets
 /// the version it last ran, however many bumps ago. Raised to the deployed version at each
@@ -764,6 +764,9 @@ fn load_trace(dir: &Path, name: &str, t: &SavedTrace) -> Result<StoredTrace, Ses
             "a dynamics trace without its step table and envelopes".into(),
         ));
     }
+    if (t.meta.kind == TraceKind::LevelSteps) != imp.level_steps.is_some() {
+        return Err(corrupt("a level-steps trace without its table".into()));
+    }
     if (t.meta.kind == TraceKind::Sweep) != imp.sweep.is_some() {
         return Err(corrupt(
             "a sweep trace without its distortion, analysis facts or impulse response".into(),
@@ -796,6 +799,7 @@ fn load_trace(dir: &Path, name: &str, t: &SavedTrace) -> Result<StoredTrace, Ses
         columns: imp.columns,
         sweep: imp.sweep,
         dynamics: imp.dynamics,
+        level_steps: imp.level_steps,
         ir: imp.ir,
         mic_curve,
     };

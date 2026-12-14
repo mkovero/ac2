@@ -92,7 +92,7 @@ fn step_header() -> String {
 
 const ENVELOPE_HEADER: &str = "input,step,edge,t_s,gr_db,h2_db,h3_db,h4_db,h5_db";
 
-const CANT_TELL: &str = "cant_tell";
+pub(super) const CANT_TELL: &str = "cant_tell";
 
 fn time_text(t: DynamicsTime) -> String {
     match t {
@@ -212,7 +212,7 @@ pub(super) fn write(out: &mut String, d: &DynamicsData) {
     }
 }
 
-fn json<T: Serialize>(v: &T) -> String {
+pub(super) fn json<T: Serialize>(v: &T) -> String {
     serde_json::to_string(v).unwrap_or_else(|_| "null".into())
 }
 
@@ -222,11 +222,11 @@ struct Announce {
     rows: usize,
 }
 
-fn bad(no: usize, what: &str, e: &dyn std::fmt::Display) -> ImportError {
+pub(super) fn bad(no: usize, what: &str, e: &dyn std::fmt::Display) -> ImportError {
     fail(Some(no), ImportProblem::BadHeader, format!("{what}: {e}"))
 }
 
-fn cell_err(no: usize, col: &str, v: &str) -> ImportError {
+pub(super) fn cell_err(no: usize, col: &str, v: &str) -> ImportError {
     fail(
         Some(no),
         ImportProblem::BadNumber,
@@ -255,13 +255,13 @@ fn parse_level(no: usize, col: &str, v: &str) -> Result<DynamicsLevel, ImportErr
     })
 }
 
-fn finite(no: usize, col: &str, v: &str) -> Result<f64, ImportError> {
+pub(super) fn finite(no: usize, col: &str, v: &str) -> Result<f64, ImportError> {
     number(v)
         .filter(|x| x.is_finite())
         .ok_or_else(|| cell_err(no, col, v))
 }
 
-fn flag(no: usize, col: &str, v: &str) -> Result<bool, ImportError> {
+pub(super) fn flag(no: usize, col: &str, v: &str) -> Result<bool, ImportError> {
     match v {
         "true" => Ok(true),
         "false" => Ok(false),
@@ -270,11 +270,11 @@ fn flag(no: usize, col: &str, v: &str) -> Result<bool, ImportError> {
 }
 
 /// A table's rows, each with its line number and its cells.
-type Rows<'a> = Vec<(usize, Vec<&'a str>)>;
+pub(super) type Rows<'a> = Vec<(usize, Vec<&'a str>)>;
 
 /// The table announced at `lines[at]` (header line next, then its rows): its rows split
 /// into cells, after checking the column header.
-fn table<'a>(
+pub(super) fn table<'a>(
     lines: &[(usize, &'a str)],
     at: usize,
     header: &str,
@@ -323,7 +323,7 @@ fn table<'a>(
     Ok((rows, at + 2 + a.rows))
 }
 
-fn index(no: usize, col: &str, v: &str, n: usize) -> Result<usize, ImportError> {
+pub(super) fn index(no: usize, col: &str, v: &str, n: usize) -> Result<usize, ImportError> {
     v.parse::<usize>()
         .ok()
         .filter(|i| (1..=n).contains(i))

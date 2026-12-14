@@ -47,6 +47,8 @@ pub struct StoredTrace {
     pub sweep: Option<SweepData>,
     /// A dynamics trace's step table and envelopes (it has no columns of its own).
     pub dynamics: Option<Box<DynamicsData>>,
+    /// A level-steps trace's table (it has no columns of its own).
+    pub level_steps: Option<Box<ac2_proto::model::LevelStepsData>>,
     /// The impulse response a transfer trace was captured with.
     pub ir: Option<TransferIr>,
     /// The mic curve applied after capture (`meta.mic_curve`), normalised at its `f_norm`;
@@ -93,6 +95,7 @@ impl StoredTrace {
             coherence: c.coherence,
             sweep: self.display_sweep(),
             dynamics: self.dynamics.clone(),
+            level_steps: self.level_steps.clone(),
             ir: self.ir.clone(),
         }
     }

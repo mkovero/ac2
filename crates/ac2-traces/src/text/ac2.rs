@@ -34,6 +34,7 @@ pub(super) fn kind_from_header(v: &str) -> Option<TraceKind> {
         },
         "sweep" => TraceKind::Sweep,
         "dynamics" => TraceKind::Dynamics,
+        "level steps" => TraceKind::LevelSteps,
         _ => return None,
     })
 }
@@ -82,6 +83,36 @@ fn import_dynamics(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
         delay,
         sweep: None,
         dynamics: Some(Box::new(d)),
+        level_steps: None,
+        ir: None,
+        spectrum: None,
+        notes: Vec::new(),
+        ir_file: None,
+    })
+}
+
+/// A level-steps export: its name and the level-steps part ([`super::level_steps`]); it has
+/// no frequency rows.
+fn import_level_steps(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
+    let name = lines
+        .iter()
+        .map(|(_, l)| l.trim())
+        .take_while(|l| l.is_empty() || l.starts_with('#'))
+        .find_map(|l| l.strip_prefix("# name: "))
+        .map(str::to_owned);
+    let d = super::level_steps::read(lines)?;
+    let rows = d.inputs.iter().map(|i| i.rows.len()).sum();
+    Ok(Imported {
+        name,
+        format: ImportFormat::Ac2Csv,
+        kind: TraceKind::LevelSteps,
+        grid: super::level_steps::grid(d.info.steps[0].freq),
+        columns: super::level_steps::columns(),
+        rows,
+        delay: None,
+        sweep: None,
+        dynamics: None,
+        level_steps: Some(Box::new(d)),
         ir: None,
         spectrum: None,
         notes: Vec::new(),
@@ -119,6 +150,7 @@ pub(super) fn kind_header(k: TraceKind) -> &'static str {
         } => "rta dB SPL",
         TraceKind::Sweep => "sweep",
         TraceKind::Dynamics => "dynamics",
+        TraceKind::LevelSteps => "level steps",
     }
 }
 
@@ -151,6 +183,9 @@ fn version(after_prefix: &str) -> &str {
 fn import_current(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
     if header_kind_of(lines) == Some(TraceKind::Dynamics) {
         return import_dynamics(lines);
+    }
+    if header_kind_of(lines) == Some(TraceKind::LevelSteps) {
+        return import_level_steps(lines);
     }
     let mut name = None;
     let mut grid = None;
@@ -426,6 +461,7 @@ fn import_current(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
         delay,
         sweep,
         dynamics: None,
+        level_steps: None,
         ir: transfer_ir,
         spectrum: spectrum.filter(|_| matches!(kind, TraceKind::Spectrum { .. })),
         notes,

@@ -156,6 +156,10 @@ pub static STEPS: Steps = Steps::new(
             from: 58,
             apply: sweep_crosstalk_of_58,
         },
+        Step {
+            from: 59,
+            apply: level_steps_of_59,
+        },
     ],
 );
 
@@ -280,6 +284,12 @@ fn sweep_crosstalk_of_58(m: &mut Map<String, Value>) -> Result<(), String> {
             c.insert("crosstalk_inputs".into(), Value::Array(Vec::new()));
         }
     }
+    Ok(())
+}
+
+/// 59 → 60: a measurement or trace may be of the level-steps kind, which format 59 had
+/// none of: nothing of a format-59 manifest changes.
+fn level_steps_of_59(_: &mut Map<String, Value>) -> Result<(), String> {
     Ok(())
 }
 

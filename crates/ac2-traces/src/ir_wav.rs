@@ -180,6 +180,7 @@ pub fn import(content: &[u8], opts: IrImport) -> Result<Imported, ImportError> {
         delay: Some(Seconds(start_s + resp.delay_s)),
         sweep: None,
         dynamics: None,
+        level_steps: None,
         ir: Some(ir),
         notes,
         spectrum: None,

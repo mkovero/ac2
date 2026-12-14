@@ -144,6 +144,16 @@ fn source_text(s: &TraceSource) -> String {
             "run {number} of dynamics measurement {meas_name:?} (measurement {meas}, run {}), stream epoch {}",
             run.0, epoch.0
         ),
+        TraceSource::LevelSteps {
+            meas,
+            meas_name,
+            run,
+            number,
+            epoch,
+        } => format!(
+            "run {number} of level-steps measurement {meas_name:?} (measurement {meas}, run {}), stream epoch {}",
+            run.0, epoch.0
+        ),
     }
 }
 
@@ -308,6 +318,11 @@ pub fn export_csv(t: &StoredTrace) -> String {
     if let Some(d) = &t.dynamics {
         let mut out = format!("{AC2_CSV_MAGIC}\n{s}");
         super::dynamics::write(&mut out, d);
+        return out;
+    }
+    if let Some(d) = &t.level_steps {
+        let mut out = format!("{AC2_CSV_MAGIC}\n{s}");
+        super::level_steps::write(&mut out, d);
         return out;
     }
     line(

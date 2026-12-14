@@ -213,6 +213,7 @@ fn linear_grid_spectrum_round_trips_with_dc_bin() {
         },
         sweep: None,
         dynamics: None,
+        level_steps: None,
         ir: None,
         mic_curve: None,
     };

@@ -18,6 +18,7 @@ mod averaging;
 mod core_proto;
 mod dynamics;
 mod import;
+mod level_steps;
 mod load_checks;
 mod mic_curve;
 mod sessions;
@@ -110,6 +111,7 @@ fn delayed(id: u32, epoch: u32, arrival: f64, inserted: f64, coh: f32) -> Stored
         grid: g,
         sweep: None,
         dynamics: None,
+        level_steps: None,
         ir: None,
         mic_curve: None,
     }

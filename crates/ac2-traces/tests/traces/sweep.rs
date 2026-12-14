@@ -36,6 +36,7 @@ pub(super) fn sweep_trace(id: u32) -> StoredTrace {
             coherence: None,
         },
         dynamics: None,
+        level_steps: None,
         sweep: Some(SweepData {
             harmonics: vec![
                 HarmonicCurve {
