@@ -320,7 +320,8 @@ async fn bound(
     out: &mut Out<'_>,
 ) -> Result<(), CliError> {
     let c = connect(cli, false).await?;
-    let g = c.snapshot().await?.state.generator;
+    let before = c.snapshot().await?.state;
+    let g = before.generator;
     let (Some(LevelDbfs(to)), Some(LevelDbfs(confirm))) = (level, confirm) else {
         return show_ceiling(&g, out);
     };
@@ -333,6 +334,25 @@ async fn bound(
     super::osc::note_warnings(&c, &warnings, out).await;
     let now = expect_body!("gen.ceiling_bound", r, ReplyBody::Generator(g) => g)?;
     let stopped = g.armed_or_firing() && !now.armed_or_firing();
+    // A raise reopens an open stream: its epoch moved, or its audio stopped on the way.
+    let after = super::state(&c).await?.stream;
+    let reopen = if after.epoch == before.stream.epoch {
+        None
+    } else if let Some(st) = &after.stopped {
+        Some(match &st.recovery {
+            ac2_proto::model::Recovery::Waiting { error, .. } => {
+                format!("audio I/O did not reopen: {error}; ac2d keeps trying (ac2 stream status)")
+            }
+            ac2_proto::model::Recovery::Opening { .. } => {
+                "audio I/O did not reopen yet; ac2d keeps trying (ac2 stream status)".to_owned()
+            }
+        })
+    } else {
+        Some(format!(
+            "audio I/O reopened with the new bound (epoch {}): every average restarts",
+            after.epoch
+        ))
+    };
     out.emit(
         &json!({
             "ceiling": now.ceiling.0,
@@ -346,9 +366,9 @@ async fn bound(
             if stopped {
                 s.push_str("; the stimulus above it was stopped");
             }
-            // An open stream's output limit is fixed when it opens and only ever tightened.
-            if now.ceiling_bound.0 > g.ceiling_bound.0 {
-                s.push_str("\nan open stream keeps the earlier bound until audio I/O is reopened");
+            if let Some(l) = &reopen {
+                s.push('\n');
+                s.push_str(l);
             }
             s
         },

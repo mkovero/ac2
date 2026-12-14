@@ -1,8 +1,9 @@
 //! The bound of the system max level changed at run time (`gen.ceiling_bound`) on the fake
 //! rig: the value must be given twice and stay at or below full scale, a raise leaves the
 //! level where it is, a lowering below the level takes it down and stops what plays above
-//! it, an authorized network client may change it and an unknown key reaches nothing, and a
-//! restart is back at `--max-level`.
+//! it, an authorized network client may change it and an unknown key reaches nothing, a
+//! raise reopens an open stream (refused while a stimulus is armed) so its output limit
+//! takes the new bound, and a restart is back at `--max-level`.
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
@@ -10,7 +11,7 @@ use crate::common;
 use std::time::Duration;
 
 use ac2_proto::model::{GenAction, Generator, GeneratorSettings, Signal};
-use ac2_proto::units::{Dbfs, MeasId, RequestId};
+use ac2_proto::units::{Dbfs, Hz, MeasId, RequestId, StreamEpoch};
 use ac2_proto::{Command, ErrorCode, GenCeilingArgs, GenCeilingBoundArgs, Request};
 use ac2_zmq::{AuthorizedKeys, Context, CurveClient, KeyPair};
 use ac2d::{Daemon, NetworkSecurity};
@@ -149,6 +150,80 @@ fn a_bound_lowered_below_the_level_takes_it_down_and_stops_what_plays_above() {
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused);
     assert_eq!(ceiling(&mut a, -20.0), Err(ErrorCode::Invalid));
+    h.shutdown();
+}
+
+fn sine(level: f64) -> GeneratorSettings {
+    GeneratorSettings {
+        signal: Signal::Sine {
+            freq: Hz(1000.0),
+            on_bin: false,
+        },
+        level: Dbfs(level),
+        band: None,
+        outputs: vec![0],
+    }
+}
+
+fn epoch(c: &mut Client) -> StreamEpoch {
+    let s = c.state().stream;
+    assert!(s.open.is_some() && s.stopped.is_none(), "{s:?}");
+    s.epoch
+}
+
+#[test]
+fn a_raise_reopens_the_open_stream_whose_limit_then_admits_the_new_bound() {
+    init_log();
+    let backend = manual_rig();
+    let mut cfg = config(backend.clone(), inproc("bound-reopen"));
+    // A −40 dBFS bound limits the stream's samples to −27.4 dBFS peak (6 × its RMS).
+    cfg.max_level_dbfs = -40.0;
+    let h = Daemon::start(cfg).unwrap();
+    let (mut a, _) = connect(&h, &[b"evt"]);
+    let mut m = Meter {
+        sub: Sub::connect(h.context(), h.data_endpoint(), &[b"d/1/levels"]),
+        seen_end: 0,
+    };
+    hello(&mut a);
+    a.ok(Command::StreamOpen {
+        config: stream(false),
+    });
+    let opened = epoch(&mut a);
+
+    // Lowered: in place, no reopen.
+    bound(&mut a, -45.0, -45.0).unwrap();
+    assert_eq!(epoch(&mut a), opened);
+
+    // Raised while a generator is armed: refused, nothing moved.
+    let tok = a.acquire();
+    a.arm(tok, sine(-50.0));
+    assert_eq!(bound(&mut a, -20.0, -20.0), Err(ErrorCode::Refused));
+    assert_eq!(a.state().generator.ceiling_bound, Dbfs(-45.0));
+    assert_eq!(epoch(&mut a), opened);
+    a.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
+
+    // Raised with nothing armed: the stream reopens once, in the new bound.
+    let g = bound(&mut a, -20.0, -20.0).unwrap();
+    assert_eq!(g.ceiling_bound, Dbfs(-20.0));
+    assert_eq!(epoch(&mut a), StreamEpoch(opened.0 + 1));
+    ceiling(&mut a, -20.0).unwrap();
+    a.ok(Command::MeasCreate {
+        config: spl("loopback", 0),
+    });
+    a.ok(Command::MeasStart { meas: MeasId(1) });
+    // A sine at −25 dBFS peaks at −25 dBFS (full-scale sine = 0 dBFS): above the old
+    // bound's limit, within the new one's.
+    a.arm_fire(tok, sine(-25.0));
+    let mut d = driver(&backend);
+    let _fade_in = m.peak(&mut d, 0.1);
+    let peak = m.peak(&mut d, 0.3);
+    assert!((peak - -25.0).abs() < 0.3, "not limited: {peak}");
+    assert_eq!(a.state().generator.limited, 0);
+    a.ok(Command::GenStop {
+        which: ac2_proto::model::GenWhich::All,
+    });
     h.shutdown();
 }
 

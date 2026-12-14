@@ -538,9 +538,13 @@ change is in force). Any client may change it (no lease). The value is given twi
 that as `gen.ceiling` does (stops what plays above it, a `ceiling_lowered` event, kept in the
 rig settings), then the bound. Each change is a `generator` event and a line in the daemon's
 audit log naming the client, the old and the new bound. Every stream opened afterwards
-opens with the new bound's output limit; a stream already open keeps the limit it opened
-with as its upper limit (an open stream's limit is only ever tightened), so it limits a level
-above the old bound until it is reopened.
+opens with the new bound's output limit. An open stream's limit is never loosened while it
+runs, so a raise with a live stream open reopens it at once, after the new bound is in force,
+as a device change does (a new `stream.epoch`, every average restarts); the raise is
+`refused` while any generator is armed or firing, a sweep runs, a loopback detection plays or
+an output still fades. A reopen that fails leaves the new bound in force and the stream open
+with its audio stopped (`stream.stopped`), reopened as any stopped stream is. A lowering, or a
+raise with no stream or a replay open, reopens nothing.
 
 **Output labels (`stream.outputs`).** `OutputSetup` = {`channel`: u16 (zero-based), `label`: string |
 nil}. Labels name the rig's outputs (`Main L`, `Sub`) for every client; they are kept with

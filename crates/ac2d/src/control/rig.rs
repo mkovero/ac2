@@ -201,6 +201,8 @@ impl Control {
 
     /// `gen.ceiling_bound`: the bound for this run only. It is never written anywhere, so a
     /// restart returns to `--max-level`, the bound the unit that started the daemon states.
+    /// A raise reopens an open live stream, which takes the new bound as its output limit;
+    /// it is refused while a stimulus is armed or sounding.
     pub(super) fn gen_ceiling_bound(
         &mut self,
         client: &Peer,
@@ -227,6 +229,25 @@ impl Control {
         if new == old {
             return Ok(ReplyBody::Generator(self.store.state().generator.clone()));
         }
+        // A live stream's output limit is fixed when it opens and never loosened while it
+        // runs, so a raise reaches it only by a reopen; one that would cut sound is refused.
+        let reopen = new > old
+            && self
+                .stream
+                .as_ref()
+                .is_some_and(|rt| rt.open.replay.is_none());
+        if reopen {
+            let sweeping = self.sweep.as_ref().is_some_and(|s| s.run.active());
+            if self.generator.any_armed()
+                || sweeping
+                || self.pending.detecting.is_some()
+                || self.any_slot_sounding()
+            {
+                return Err(refused(
+                    "stop the stimulus first: raising the bound reopens audio I/O",
+                ));
+            }
+        }
         if self.s.ceiling_dbfs > new {
             // Below the bound before the bound moves: a level above the bound is never in
             // force, and the lowering stops what plays above it as any lowering does.
@@ -244,7 +265,13 @@ impl Control {
             client.id().0,
             g.ceiling_bound_at_start.0
         );
-        self.commit_generator(g)
+        let reply = self.commit_generator(g)?;
+        if reopen && let Err(e) = self.reopen() {
+            // The stream stays open with its audio stopped and is reopened as any stopped
+            // stream is; the state says why.
+            tracing::warn!("audio I/O did not reopen with the raised bound: {}", e.msg);
+        }
+        Ok(reply)
     }
 
     /// `stream.outputs`.

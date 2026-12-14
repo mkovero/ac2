@@ -115,11 +115,29 @@ async fn gen_bound_needs_the_value_twice_and_says_until_when() -> R {
         ),
         (Some(-10.0), Some(-3.0), Some(-10.0), Some(-10.0))
     );
-    let reopen = "an open stream keeps the earlier bound until audio I/O is reopened";
+    let reopen = "audio I/O reopened with the new bound (epoch ";
     assert!(!format!("{v}").contains(reopen), "not in JSON");
     let r = ac2(&f, &["gen", "bound", "-2dbfs", "--confirm", "-2dbfs"]).await?;
     assert_eq!(r.code, 0);
+    assert!(
+        !r.stdout.contains(reopen),
+        "no stream to reopen: {}",
+        r.stdout
+    );
+    let open = ok_json(
+        &f,
+        &["stream", "open", "--backend", "fake", "--in", "1", "--json"],
+    )
+    .await?;
+    let r = ac2(&f, &["gen", "bound", "-1dbfs", "--confirm", "-1dbfs"]).await?;
+    assert_eq!(r.code, 0);
     assert!(r.stdout.contains(reopen), "a raise says so: {}", r.stdout);
+    let now = ok_json(&f, &["stream", "status", "--json"]).await?;
+    assert_eq!(
+        now["epoch"].as_u64(),
+        open["epoch"].as_u64().map(|e| e + 1),
+        "reopened once: {now}"
+    );
     let r = ac2(&f, &["gen", "bound", "-3dbfs", "--confirm", "-3dbfs"]).await?;
     assert_eq!(r.code, 0);
     assert!(
