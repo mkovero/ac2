@@ -96,6 +96,7 @@ mod stimulus;
 mod stream_meters;
 mod sweep;
 mod sweep_inputs;
+mod sweep_levels;
 mod sync;
 mod traces;
 mod tracked;

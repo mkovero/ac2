@@ -362,9 +362,7 @@ impl Form {
             .find(|c| Some(*c) != loopback_out)
             .or_else(|| outputs.first().map(|(c, _)| *c))
             .unwrap_or(0);
-        let level_text = level.map_or_else(String::new, |l| {
-            ac2_scene::format::fixed(l.0, 1).replace(ac2_scene::format::MINUS, "-")
-        });
+        let level_text = level.map_or_else(String::new, |l| level_field_text(&[l]));
         let hint_out = match loopback_out {
             Some(l) => {
                 let name = outputs
@@ -395,7 +393,7 @@ impl Form {
                 FieldId::Level,
                 "Level",
                 level_text,
-                "dBFS RMS, required (e.g. -50)",
+                "dBFS; several, comma-separated: one run plays each",
             ),
             Field::text(FieldId::From, "From", "20 Hz", ""),
             Field::text(FieldId::To, "To", "20 kHz", ""),
@@ -448,7 +446,8 @@ impl Form {
             }
         }
         let outputs = with_outputs(outputs, &c.outputs);
-        let mut f = Self::sweep(open, 0, &inputs, &outputs, &[], Some(c.level));
+        let mut f = Self::sweep(open, 0, &inputs, &outputs, &[], None);
+        f.set_text(FieldId::Level, &level_field_text(&c.levels));
         f.kind = FormKind::SweepEdit;
         f.sweep_edit = Some(m.id);
         let nearest = |v: f64, opts: &[f64]| {
@@ -549,16 +548,15 @@ impl Form {
                 e => e.to_string(),
             });
         }
-        let level = self.text(FieldId::Level).trim();
-        if level.is_empty() {
+        let levels = super::dynamics::list(self.text(FieldId::Level), |t| {
+            Ok(in_field::<LevelDbfs>(t, "dbfs")?.0)
+        })?;
+        if levels.is_empty() {
             return Err("type the level (dBFS): a sweep has no default level".into());
         }
-        let level = in_field::<LevelDbfs>(level, "dbfs")?.0.0;
-        if level > 0.0 {
-            return Err("level must be ≤ 0 dBFS".into());
-        }
+        ac2_proto::model::check_sweep_levels(&levels).map_err(|e| e.to_string())?;
         if let Some(c) = ceiling
-            && level > c.0
+            && levels.iter().any(|l| l.0 > c.0)
         {
             return Err(ac2_scene::stim_rows::above_max(c));
         }
@@ -593,7 +591,7 @@ impl Form {
                     reference_input: reference,
                     measurement_inputs: measurement,
                     outputs,
-                    level: Dbfs(level),
+                    levels,
                     sweep: EssSpec::with_fades(Hz(from), Hz(to), Seconds(duration)),
                     repeats,
                     gate: None,
@@ -785,4 +783,13 @@ pub(super) fn form_kind(k: &MeasKind) -> Option<FormKind> {
         MeasKind::Sweep { .. } => FormKind::Sweep,
         MeasKind::Dynamics { .. } => FormKind::Dynamics,
     })
+}
+
+/// Levels as the Level field holds them, typed back in: `-50.0`, `-40.0, -30.0`.
+fn level_field_text(levels: &[Dbfs]) -> String {
+    levels
+        .iter()
+        .map(|l| ac2_scene::format::fixed(l.0, 1).replace(ac2_scene::format::MINUS, "-"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }

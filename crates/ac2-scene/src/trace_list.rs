@@ -357,6 +357,8 @@ mod tests {
             lf_harmonics: LfHarmonics::Standard,
             reference_input: 0,
             measurement_input: 1,
+            input_name: "Input 1".into(),
+            input_kind: ac2_proto::model::SweepInputKind::Mic,
         }
     }
 

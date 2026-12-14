@@ -121,7 +121,8 @@ impl AppState {
             .and_then(|s| s.sweep.as_ref())
             .filter(|r| w.captures_with(r.meas));
         Some(match run.map(|r| (&r.status, r.repeats)) {
-            Some((S::Playing { repeat }, of)) => SweepAt::Playing {
+            // A walk's run plays one level.
+            Some((S::Playing { repeat, .. }, of)) => SweepAt::Playing {
                 repeat: *repeat,
                 of,
             },

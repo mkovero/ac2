@@ -109,10 +109,17 @@ pub struct IrCaptureArgs {
     #[arg(long = "out", value_name = "OUTS")]
     pub outputs: Channels,
     /// Level, e.g. `-20dbfs`: 0 dBFS is a full-scale sine, so a sine at −20 dBFS peaks 20 dB
-    /// below full scale; noise has the RMS of that sine. Required: nothing is ever emitted at a
-    /// default level.
-    #[arg(long, allow_hyphen_values = true)]
-    pub level: LevelDbfs,
+    /// below full scale; noise has the RMS of that sine. Several, comma-separated
+    /// (`-40dbfs,-30dbfs`, at most 16): one run plays each in the order typed, a trace per
+    /// level. Required: nothing is ever emitted at a default level.
+    #[arg(
+        long,
+        required = true,
+        allow_hyphen_values = true,
+        value_delimiter = ',',
+        value_name = "LEVELS"
+    )]
+    pub level: Vec<LevelDbfs>,
     /// Start frequency.
     #[arg(long, default_value = "20hz")]
     pub from: Freq,

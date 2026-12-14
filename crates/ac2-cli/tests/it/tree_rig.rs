@@ -64,7 +64,10 @@ async fn owners_from_the_cli() {
     assert_eq!(code, 0, "{text}");
     let m = document(&text);
     assert_eq!(m["config"]["kind"]["type"], "sweep");
-    assert_eq!(m["config"]["kind"]["config"]["level"], -50.0);
+    assert_eq!(
+        m["config"]["kind"]["config"]["levels"],
+        serde_json::json!([-50.0])
+    );
     assert_eq!(m["config"]["kind"]["config"]["repeats"], 2);
     assert_eq!(
         m["config"]["kind"]["config"]["outputs"],

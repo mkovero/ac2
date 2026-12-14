@@ -337,3 +337,53 @@ fn a_trace_of_format_56_has_no_spectrum_analysis() {
     let e = STEPS.upgrade_value(56, bad).unwrap_err();
     assert!(matches!(&e, UpgradeError::Step { from: 56, .. }), "{e:?}");
 }
+
+/// Format 57's sweep played one level: it becomes the list's only level. Its traces kept
+/// no input name or kind: the name reads as the channel, the kind as a mic where the trace
+/// carries one. Nothing else of the manifest moves.
+#[test]
+fn a_sweep_of_format_57_plays_its_level_as_a_list_of_one() {
+    let mut old = manifest(57);
+    old["measurements"] = serde_json::json!([
+        { "config": { "kind": { "type": "sweep", "config": { "level": -20.0, "repeats": 1 } } } },
+        { "config": { "kind": { "type": "transfer", "config": { "level": -3.0 } } } },
+    ]);
+    old["traces"] = serde_json::json!([
+        { "meta": { "id": 1, "mic": { "name": "MM1" },
+                    "source": { "type": "sweep", "level": -20.0, "measurement_input": 4 } } },
+        { "meta": { "id": 2, "mic": null,
+                    "source": { "type": "sweep", "level": -30.0, "measurement_input": 0 } } },
+        { "meta": { "id": 3, "source": { "type": "captured" } } },
+    ]);
+    let new = STEPS.upgrade_value(57, old.clone()).unwrap();
+    let sweep = &new["measurements"][0]["config"]["kind"]["config"];
+    assert_eq!(sweep["levels"], serde_json::json!([-20.0]));
+    assert!(sweep.get("level").is_none());
+    let s1 = &new["traces"][0]["meta"]["source"];
+    assert_eq!(s1["input_name"], "Input 5");
+    assert_eq!(s1["input_kind"], "mic");
+    assert_eq!(s1["level"], -20.0);
+    let s2 = &new["traces"][1]["meta"]["source"];
+    assert_eq!(s2["input_name"], "Input 1");
+    assert_eq!(s2["input_kind"], "line");
+
+    let mut back = new.clone();
+    let c = back["measurements"][0]["config"]["kind"]["config"]
+        .as_object_mut()
+        .unwrap();
+    let levels = c.remove("levels").unwrap();
+    c.insert("level".into(), levels[0].clone());
+    for t in back["traces"].as_array_mut().unwrap().iter_mut().take(2) {
+        let src = t["meta"]["source"].as_object_mut().unwrap();
+        src.remove("input_name");
+        src.remove("input_kind");
+    }
+    back["version"] = Value::from(57);
+    assert_eq!(back, old);
+
+    let mut bad = manifest(57);
+    bad["measurements"] =
+        serde_json::json!([{ "config": { "kind": { "type": "sweep", "config": {} } } }]);
+    let e = STEPS.upgrade_value(57, bad).unwrap_err();
+    assert!(matches!(&e, UpgradeError::Step { from: 57, .. }), "{e:?}");
+}

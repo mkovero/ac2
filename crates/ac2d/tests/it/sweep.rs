@@ -46,7 +46,7 @@ pub(crate) fn request(level: f64) -> SweepConfig {
         reference_input: 0,
         measurement_inputs: vec![1],
         outputs: vec![0],
-        level: Dbfs(level),
+        levels: vec![Dbfs(level)],
         sweep: EssSpec::with_fades(Hz(100.0), Hz(5000.0), Seconds(1.0)),
         repeats: 1,
         gate: None,
@@ -111,7 +111,7 @@ pub(crate) fn run_until(
     }
 }
 
-fn setup() -> (
+pub(crate) fn setup() -> (
     ac2d::Handle,
     FakeBackend,
     Client,
@@ -158,7 +158,7 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
     }
     let bad = MeasKind::Sweep {
         config: SweepConfig {
-            level: Dbfs(f64::NAN),
+            levels: vec![Dbfs(f64::NAN)],
             ..request(LEVEL)
         },
     };
@@ -201,7 +201,13 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
         })
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
-    assert_eq!(run0.status, SweepStatus::Playing { repeat: 1 });
+    assert_eq!(
+        run0.status,
+        SweepStatus::Playing {
+            level: 1,
+            repeat: 1
+        }
+    );
     // While it plays, the generator fires the sweep and other stimulus commands wait.
     let st = c.state();
     assert!(st.generator.firing() && st.generator.armed());

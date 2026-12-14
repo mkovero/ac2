@@ -321,8 +321,11 @@ fn validate_sweep(c: &SweepConfig) -> Result<(), ProtoError> {
     if !(1..=SweepConfig::MAX_REPEATS).contains(&c.repeats) {
         return inv(format!("repeats must be 1 … {}", SweepConfig::MAX_REPEATS));
     }
-    if !(c.level.0.is_finite() && c.level.0 <= 0.0) {
-        return inv("the level must be a finite dBFS value ≤ 0".into());
+    if let Err(e) = c.check_levels() {
+        return inv(e.to_string());
+    }
+    if let Some(i) = c.levels.iter().position(|l| l.0 > 0.0) {
+        return inv(format!("level {}: a level must be ≤ 0 dBFS", i + 1));
     }
     if c.gate.is_some_and(|g| !(g.0.is_finite() && g.0 > 0.0)) {
         return inv("the gate must be a positive time".into());

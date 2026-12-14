@@ -571,6 +571,18 @@ fn every_version_from_the_floor_has_a_step_and_a_fixture_that_restores() {
                 }]
             );
         }
+        if v == 57 {
+            // Its sweep's one level comes back as a list of one.
+            let levels: Vec<_> = st
+                .measurements
+                .iter()
+                .filter_map(|m| match &m.config.kind {
+                    ac2_proto::model::MeasKind::Sweep { config } => Some(config.levels.clone()),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(levels, [vec![ac2_proto::units::Dbfs(-30.0)]]);
+        }
     }
 }
 

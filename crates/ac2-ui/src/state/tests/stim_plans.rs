@@ -391,7 +391,7 @@ fn a_sweep_measurement_changed_after_space_disarms() {
         } else {
             for m in &mut s.measurements {
                 if let MeasKind::Sweep { config } = &mut m.config.kind {
-                    config.level = Dbfs(-20.0);
+                    config.levels = vec![Dbfs(-20.0)];
                 }
             }
         }
@@ -456,7 +456,10 @@ fn an_arming_dynamics_run_shows_its_carrier() {
 fn a_run_the_daemon_still_lists_is_followed_after_reconnecting() {
     for listed in [true, false] {
         let mut t = T::new();
-        let run = sweep_run(SweepStatus::Playing { repeat: 1 });
+        let run = sweep_run(SweepStatus::Playing {
+            level: 1,
+            repeat: 1,
+        });
         t.st.rig.sweep.run = Some(run.id);
         t.conn(ConnEvent::Failed {
             down: ac2_scene::chrome::RigDown::Unreachable,
@@ -610,7 +613,7 @@ fn a_refused_sweep_run_keeps_the_set_up_it_sent() {
     let mut s = t.st.daemon().cloned().expect("a daemon state");
     for m in &mut s.measurements {
         if let MeasKind::Sweep { config } = &mut m.config.kind {
-            config.level = Dbfs(-51.0);
+            config.levels = vec![Dbfs(-51.0)];
         }
     }
     t.conn(mirror(s));

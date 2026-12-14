@@ -506,7 +506,10 @@ fn another_clients_sweep_shows_its_own_sweep_or_none() {
             name: "Their run".into(),
             sweep: EssSpec::with_fades(Hz(100.0), Hz(10_000.0), Seconds(1.0)),
             repeats: 3,
-            ..super::sweep_run(SweepStatus::Playing { repeat: 1 })
+            ..super::sweep_run(SweepStatus::Playing {
+                level: 1,
+                repeat: 1,
+            })
         });
     });
     let b = t.st.stim_bar();

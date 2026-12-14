@@ -155,9 +155,10 @@ pub fn meas_config(n: &MeasNewCmd, st: Option<&State>) -> Result<MeasConfig, Cli
                     .as_ref()
                     .map(|o| o.0.clone())
                     .ok_or_else(|| usage("sweep needs --out"))?,
-                level: n
+                levels: n
                     .level
-                    .map(|l| l.0)
+                    .as_ref()
+                    .map(|ls| ls.iter().map(|l| l.0).collect())
                     .ok_or_else(|| usage("sweep needs --level: a sweep has no default level"))?,
                 from: n.from.0,
                 to: n.to.0,

@@ -44,7 +44,8 @@ pub(super) enum GenFollow {
 fn run_of(kind: &MeasKind) -> Option<RunOf> {
     match kind {
         MeasKind::Sweep { config } => Some(RunOf {
-            level: config.level,
+            // An empty list is refused when the run is made; its NaN fails the level check.
+            level: config.top_level(),
             outputs: config.outputs.clone(),
             reference: config.reference_input,
             carrier: None,

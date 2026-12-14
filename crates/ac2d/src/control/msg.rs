@@ -95,17 +95,20 @@ pub(crate) enum ControlMsg {
     },
     /// The burst of detection `token` started (`true`) or has played out (`false`).
     LoopbackBurst { token: u64, sounding: bool },
-    /// Sweep `id` started playing repeat `repeat` (1-based).
-    SweepProgress { id: SweepId, repeat: u8 },
-    /// Sweep `id` has its whole recording, or lost audio while recording.
+    /// Sweep `id` started playing repeat `repeat` of level `level` (both 1-based).
+    SweepProgress { id: SweepId, level: u8, repeat: u8 },
+    /// Sweep `id` has the recording of level `level` (1-based), or lost audio while
+    /// recording it.
     SweepRecorded {
         id: SweepId,
+        level: u8,
         result: Box<Result<Recording, String>>,
     },
-    /// The analysis of sweep `id` finished: one result per measurement input, in the run's
-    /// order.
+    /// The analysis of level `level` of sweep `id` finished: one result per measurement
+    /// input, in the run's order.
     SweepAnalysed {
         id: SweepId,
+        level: u8,
         result: Vec<Result<SweepAnalysis, SweepError>>,
     },
     /// Dynamics run `id` moved on in its programme.

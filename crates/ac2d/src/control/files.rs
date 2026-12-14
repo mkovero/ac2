@@ -566,6 +566,7 @@ impl Control {
 
         // Disarmed, no owner; a sweep run in progress is discarded.
         self.abort_runs(SweepFailure::Stopped, "a session was loaded");
+        self.discard_sweep("a session was loaded");
         self.stop_everything(client);
         if !self.generator.leases.is_empty() {
             let mut g = self.generator.clone();

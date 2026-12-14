@@ -16,7 +16,7 @@
 use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
 use ac2_proto::model::{
     EssSpec, LfHarmonics, MeasConfig, MeasKind, Measurement, Resolution, State, SweepConfig,
-    SweepStatus, TraceData,
+    SweepInputKind, SweepStatus, TraceData, TraceSource,
 };
 use ac2_proto::units::{Dbfs, Hz, Seconds, SweepId, TraceId};
 use ac2_proto::{Command, ReplyBody};
@@ -85,7 +85,8 @@ pub struct SweepFlags {
     /// Measurement inputs, each recorded into its own trace.
     pub mics: Vec<u16>,
     pub outputs: Vec<u16>,
-    pub level: Dbfs,
+    /// Levels, played in this order.
+    pub levels: Vec<Dbfs>,
     pub from: Hz,
     pub to: Hz,
     pub duration: Seconds,
@@ -109,11 +110,13 @@ pub fn sweep_config(f: &SweepFlags) -> Result<SweepConfig, CliError> {
     }
     ac2_proto::model::check_sweep_inputs(f.reference, &f.mics)
         .map_err(|e| CliError::Usage(e.to_string()))?;
+    ac2_proto::model::check_sweep_levels(&f.levels)
+        .map_err(|e| CliError::Usage(format!("--level: {e}")))?;
     Ok(SweepConfig {
         reference_input: f.reference,
         measurement_inputs: f.mics.clone(),
         outputs: f.outputs.clone(),
-        level: f.level,
+        levels: f.levels.clone(),
         sweep: EssSpec::with_fades(f.from, f.to, f.duration),
         repeats: f.repeats,
         gate: f.gate,
@@ -133,7 +136,7 @@ pub fn request(
         reference,
         mics,
         outputs: a.outputs.0.clone(),
-        level: a.level.0,
+        levels: a.level.iter().map(|l| l.0).collect(),
         from: a.from.0,
         to: a.to.0,
         duration: a.duration.0,
@@ -156,7 +159,7 @@ fn describe(r: &SweepConfig, names: &StreamInputNames<'_>) -> String {
         ac2_scene::format::freq_readout(r.sweep.end.0),
         ac2_scene::format::fixed(r.sweep.duration.0, 1),
         r.repeats,
-        ac2_scene::format::dbfs(r.level.0),
+        ac2_scene::progress::sweep_levels(&r.levels),
         channels_text(&r.outputs),
         names.list(&r.measurement_inputs),
         names.name(r.reference_input),
@@ -199,13 +202,14 @@ pub(crate) async fn sweep_meas_for(
     .await
 }
 
-/// Checks before the lease is taken: the level against the daemon's ceiling, an open stream.
+/// Checks before the lease is taken: every level against the daemon's ceiling, an open
+/// stream.
 fn check_runnable(st: &State, config: &SweepConfig) -> Result<(), CliError> {
     let ceiling = st.generator.ceiling;
-    if config.level.0 > ceiling.0 {
+    if let Some(l) = config.levels.iter().find(|l| l.0 > ceiling.0) {
         return Err(CliError::Refused(format!(
             "level {} is above the daemon's ceiling {}",
-            ac2_scene::format::dbfs(config.level.0),
+            ac2_scene::format::dbfs(l.0),
             ac2_scene::format::dbfs(ceiling.0)
         )));
     }
@@ -274,8 +278,10 @@ pub(crate) async fn sweep(cli: &Cli, cmd: &SweepCmd, out: &mut Out<'_>) -> Resul
 enum End {
     /// Quit before Enter: nothing played.
     Cancelled,
-    /// One trace per measurement input.
+    /// One trace per level and measurement input.
     Stored(Vec<TraceId>),
+    /// Ended before its last level: the traces of the levels finished before it, and why.
+    Incomplete(Vec<TraceId>, String),
 }
 
 async fn foreground(
@@ -309,11 +315,11 @@ async fn foreground(
     let mut watch = c.watch();
     let quit = quit_signal();
     tokio::pin!(quit);
-    let mut run: Option<(SweepId, u8)> = None;
+    let mut run: Option<(SweepId, u8, Vec<Dbfs>)> = None;
     let mut last: Option<SweepStatus> = None;
     let outcome: Result<End, CliError> = loop {
         tokio::select! {
-            _ = &mut quit => break stop(c, run.is_some(), out, raw).await,
+            _ = &mut quit => break stop(c, run.as_ref().map(|r| r.2.len()), out, raw).await,
             lost = lease.wait_lost() => {
                 let LeaseLost::Refused { msg, .. } = &lost;
                 say(out, raw, "lost", &format!("LEASE LOST: {msg}"), json!({ "reason": msg }));
@@ -321,7 +327,7 @@ async fn foreground(
             }
             i = rx.recv() => match i {
                 None | Some(Input::Eof) | Some(Input::Key(Key::Quit)) => {
-                    break stop(c, run.is_some(), out, raw).await;
+                    break stop(c, run.as_ref().map(|r| r.2.len()), out, raw).await;
                 }
                 Some(Input::Key(Key::Enter)) if run.is_none() => {
                     let r = c
@@ -334,18 +340,30 @@ async fn foreground(
                         .and_then(|r| expect_body!("sweep.run", r, ReplyBody::Sweep(s) => s));
                     match r {
                         Ok(s) => {
-                            run = Some((s.id, s.repeats));
+                            let level = match s.levels.as_slice() {
+                                [_] => String::new(),
+                                ls => format!(
+                                    "level 1/{} {} · ",
+                                    ls.len(),
+                                    ac2_scene::format::dbfs(ls[0].0)
+                                ),
+                            };
                             say(
                                 out,
                                 raw,
                                 "playing",
                                 &format!(
-                                    "PLAYING sweep 1/{} ({:.1} s) · Esc stops",
+                                    "PLAYING {level}sweep 1/{} ({:.1} s{}) · Esc stops",
                                     s.repeats,
-                                    s.total().0
+                                    s.total().0,
+                                    if s.levels.len() > 1 { " in all" } else { "" }
                                 ),
-                                json!({ "run": s.id, "repeat": 1, "repeats": s.repeats }),
+                                json!({
+                                    "run": s.id, "level": 1, "levels": s.levels.len(),
+                                    "repeat": 1, "repeats": s.repeats
+                                }),
                             );
+                            run = Some((s.id, s.repeats, s.levels));
                         }
                         Err(e) => break Err(e.into()),
                     }
@@ -361,18 +379,35 @@ async fn foreground(
                 let Some(r) = view.state.as_ref().and_then(|s| s.sweep.clone()) else {
                     continue;
                 };
-                let Some((id, repeats)) = run else { continue };
+                let Some((id, repeats, levels)) = &run else { continue };
+                let (id, repeats) = (*id, *repeats);
                 if r.id != id || last.as_ref() == Some(&r.status) {
                     continue;
                 }
                 last = Some(r.status.clone());
+                let progress = json!({
+                    "run": id, "levels": levels.len(), "repeats": repeats
+                });
                 match r.status {
-                    SweepStatus::Playing { repeat } if repeat > 1 => say(
+                    SweepStatus::Playing { level, repeat: 1 } if level > 1 => say(
+                        out,
+                        raw,
+                        "playing",
+                        &format!(
+                            "PLAYING level {level}/{} {}",
+                            levels.len(),
+                            levels
+                                .get(usize::from(level - 1))
+                                .map_or_else(String::new, |l| ac2_scene::format::dbfs(l.0))
+                        ),
+                        json!({ "level": level, "repeat": 1, "progress": progress }),
+                    ),
+                    SweepStatus::Playing { level, repeat } if repeat > 1 => say(
                         out,
                         raw,
                         "playing",
                         &format!("PLAYING sweep {repeat}/{repeats}"),
-                        json!({ "run": id, "repeat": repeat, "repeats": repeats }),
+                        json!({ "run": id, "level": level, "repeat": repeat, "repeats": repeats }),
                     ),
                     SweepStatus::Playing { .. } => {}
                     SweepStatus::Analysing => say(
@@ -383,7 +418,20 @@ async fn foreground(
                         json!({ "run": id }),
                     ),
                     SweepStatus::Done { traces } => break Ok(End::Stored(traces)),
-                    SweepStatus::Failed { reason, msg } => {
+                    SweepStatus::Failed { reason, msg, traces } if !traces.is_empty() => {
+                        say(
+                            out,
+                            raw,
+                            "failed",
+                            &format!(
+                                "INCOMPLETE: {msg} · {} trace(s) of the levels before kept",
+                                traces.len()
+                            ),
+                            json!({ "run": id, "reason": reason, "msg": msg, "traces": traces }),
+                        );
+                        break Ok(End::Incomplete(traces, msg));
+                    }
+                    SweepStatus::Failed { reason, msg, .. } => {
                         say(
                             out,
                             raw,
@@ -410,9 +458,11 @@ async fn foreground(
             );
             return end.map_err(CliError::from);
         }
-        End::Stored(t) => t,
+        End::Stored(t) => (t, None),
+        End::Incomplete(t, msg) => (t, Some(msg)),
     };
     end.map_err(CliError::from)?;
+    let (traces, incomplete) = traces;
     for trace in traces {
         let data = c.call(Command::TraceGet { trace }).await?;
         let data = expect_body!("trace.get", data, ReplyBody::TraceData(d) => d)?;
@@ -420,19 +470,40 @@ async fn foreground(
         let freqs = grid.centres();
         print_summary(out, &data, &freqs);
     }
-    Ok(())
+    match incomplete {
+        Some(msg) => Err(CliError::Refused(format!("sweep incomplete: {msg}"))),
+        None => Ok(()),
+    }
 }
 
-/// Stops a playing run (the daemon discards it); before Enter there is nothing to stop.
-async fn stop(c: &Client, playing: bool, out: &mut Out<'_>, raw: bool) -> Result<End, CliError> {
-    if !playing {
+/// Stops a playing run of `levels` levels (the daemon discards the level playing and keeps
+/// those finished before it); before Enter there is nothing to stop.
+async fn stop(
+    c: &Client,
+    levels: Option<usize>,
+    out: &mut Out<'_>,
+    raw: bool,
+) -> Result<End, CliError> {
+    let Some(levels) = levels else {
         return Ok(End::Cancelled);
-    }
+    };
     let _ = c
         .call(Command::GenStop {
             which: ac2_proto::model::GenWhich::All,
         })
         .await;
+    if levels > 1 {
+        say(
+            out,
+            raw,
+            "stopped",
+            "STOPPED: the level playing was discarded; levels finished before it are kept",
+            json!({}),
+        );
+        return Err(CliError::Refused(
+            "sweep stopped; the run is incomplete".into(),
+        ));
+    }
     say(
         out,
         raw,
@@ -557,10 +628,26 @@ pub fn print_summary(out: &mut Out<'_>, data: &TraceData, freqs: &[f64]) {
             distortion::near_reference_text(n)
         ));
     }
-    if let Some(r) = &s.room {
-        for l in room_table(r, BandSet::Octave).text().lines() {
-            t.push_str(&format!("  {l}\n"));
+    // A line input's decay is an electrical path's, not a room's: its table is there when
+    // asked for, not in every summary.
+    let line = matches!(
+        data.meta.source,
+        TraceSource::Sweep {
+            input_kind: SweepInputKind::Line,
+            ..
         }
+    );
+    match &s.room {
+        Some(_) if line => t.push_str(&format!(
+            "  room parameters: ac2 ir metrics {}\n",
+            data.meta.id
+        )),
+        Some(r) => {
+            for l in room_table(r, BandSet::Octave).text().lines() {
+                t.push_str(&format!("  {l}\n"));
+            }
+        }
+        None => {}
     }
     let _ = std::fmt::Write::write_fmt(
         &mut t,
@@ -586,7 +673,7 @@ mod tests {
             mic: Some(InputChannels(vec![InputChannel::Local(0)])),
             meas: None,
             outputs: Channels(vec![0, 1]),
-            level: LevelDbfs(Dbfs(-50.0)),
+            level: vec![LevelDbfs(Dbfs(-50.0))],
             from: Freq(Hz(20.0)),
             to: Freq(Hz(20_000.0)),
             duration: Time(Seconds(3.0)),
@@ -606,7 +693,7 @@ mod tests {
             (r.reference_input, r.measurement_inputs.clone()),
             (1, vec![0])
         );
-        assert_eq!(r.level, Dbfs(-50.0));
+        assert_eq!(r.levels, vec![Dbfs(-50.0)]);
         assert_eq!(r.outputs, vec![0, 1]);
         assert_eq!(
             r.sweep,
@@ -740,7 +827,7 @@ mod tests {
         a.reference = Some(InputChannel::Local(0));
         a.mic = Some(InputChannels(vec![InputChannel::Local(1)]));
         a.outputs = Channels(vec![0]);
-        a.level = LevelDbfs(Dbfs(-20.0));
+        a.level = vec![LevelDbfs(Dbfs(-20.0))];
         a.from = Freq(Hz(100.0));
         a.to = Freq(Hz(5000.0));
         a.duration = Time(Seconds(1.0));
@@ -825,6 +912,20 @@ mod tests {
             "{done}"
         );
         assert!(human.contains("max reference H2"), "{human}");
+        // A line input's run (a device under test, not a room) names the room table's
+        // command in place of printing it.
+        let mut line = data.clone();
+        if let ac2_proto::model::TraceSource::Sweep { input_kind, .. } = &mut line.meta.source {
+            *input_kind = ac2_proto::model::SweepInputKind::Line;
+        }
+        let mut lh = Vec::new();
+        print_summary(&mut Out::new(false, &mut lh), &line, &freqs);
+        let lh = String::from_utf8(lh)?;
+        assert!(
+            lh.contains(&format!("  room parameters: ac2 ir metrics {id}\n")),
+            "{lh}"
+        );
+        assert!(!lh.contains("T30 (s)") && human.contains("T30 (s)"), "{lh}");
         // Released and disarmed.
         let st = c.snapshot().await?.state;
         assert!(st.generator.leases.is_empty() && st.generator.generators.is_empty());
@@ -845,7 +946,7 @@ mod tests {
         a.reference = Some(InputChannel::Local(0));
         a.mic = Some(InputChannels(vec![InputChannel::Local(2)]));
         a.outputs = Channels(vec![0]);
-        a.level = LevelDbfs(Dbfs(-20.0));
+        a.level = vec![LevelDbfs(Dbfs(-20.0))];
         a.from = Freq(Hz(100.0));
         a.to = Freq(Hz(10_000.0));
         a.duration = Time(Seconds(1.0));

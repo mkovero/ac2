@@ -261,7 +261,18 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
         }))),
         Ok(ReplyBody::Dynamics(super::dynamics::dynamics_playing())),
         Ok(ReplyBody::Sweep(SweepRun {
-            status: SweepStatus::Playing { repeat: 1 },
+            status: SweepStatus::Playing {
+                level: 2,
+                repeat: 1,
+            },
+            ..sweep_run()
+        })),
+        Ok(ReplyBody::Sweep(SweepRun {
+            status: SweepStatus::Failed {
+                reason: SweepFailure::Stopped,
+                msg: "the stimulus was stopped".into(),
+                traces: vec![TraceId(9), TraceId(10)],
+            },
             ..sweep_run()
         })),
         Ok(ReplyBody::DynamicsTable(Box::new(

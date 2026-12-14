@@ -44,7 +44,7 @@ fn sweep_progress_strip() -> R {
                     reference_input: 0,
                     measurement_inputs: vec![1],
                     outputs: vec![0],
-                    level,
+                    levels: vec![level],
                     sweep,
                     repeats: 2,
                     gate: None,

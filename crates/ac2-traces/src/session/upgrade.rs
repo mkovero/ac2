@@ -148,6 +148,10 @@ pub static STEPS: Steps = Steps::new(
             from: 56,
             apply: spectra_without_analysis_of_56,
         },
+        Step {
+            from: 57,
+            apply: sweep_levels_of_57,
+        },
     ],
 );
 
@@ -193,6 +197,60 @@ fn spectra_without_analysis_of_56(m: &mut Map<String, Value>) -> Result<(), Stri
             return Err(format!("trace {} has no metadata", i + 1));
         };
         meta.insert("spectrum".into(), Value::Null);
+    }
+    Ok(())
+}
+
+/// 57 → 58: a sweep measurement plays a list of levels, its one level the list's only
+/// entry; a sweep trace keeps its measured input's name and kind. Format 57 kept neither:
+/// the name reads as the input's channel (`Input N`, as an unnamed input is named), the kind
+/// as a mic when the trace carries one, else as a line input.
+fn sweep_levels_of_57(m: &mut Map<String, Value>) -> Result<(), String> {
+    if let Some(Value::Array(ms)) = m.get_mut("measurements") {
+        for (i, meas) in ms.iter_mut().enumerate() {
+            let Some(kind) = meas.get_mut("config").and_then(|c| c.get_mut("kind")) else {
+                continue;
+            };
+            if kind.get("type").and_then(Value::as_str) != Some("sweep") {
+                continue;
+            }
+            let Some(Value::Object(c)) = kind.get_mut("config") else {
+                return Err(format!(
+                    "measurement {}: a sweep without its settings",
+                    i + 1
+                ));
+            };
+            let level = c
+                .remove("level")
+                .ok_or_else(|| format!("measurement {}: a sweep without a level", i + 1))?;
+            c.insert("levels".into(), Value::Array(vec![level]));
+        }
+    }
+    if let Some(Value::Array(ts)) = m.get_mut("traces") {
+        for (i, t) in ts.iter_mut().enumerate() {
+            let Some(Value::Object(meta)) = t.get_mut("meta") else {
+                return Err(format!("trace {} has no metadata", i + 1));
+            };
+            let mic = meta.get("mic").is_some_and(|v| !v.is_null());
+            let Some(Value::Object(src)) = meta.get_mut("source") else {
+                continue;
+            };
+            if src.get("type").and_then(Value::as_str) != Some("sweep") {
+                continue;
+            }
+            let input = src
+                .get("measurement_input")
+                .and_then(Value::as_u64)
+                .ok_or_else(|| format!("trace {}: a sweep without its input", i + 1))?;
+            src.insert(
+                "input_name".into(),
+                Value::from(format!("Input {}", input + 1)),
+            );
+            src.insert(
+                "input_kind".into(),
+                Value::from(if mic { "mic" } else { "line" }),
+            );
+        }
     }
     Ok(())
 }

@@ -29,7 +29,10 @@ fn seconds_text(s: f64) -> String {
     }
 }
 
-fn list<T>(s: &str, mut each: impl FnMut(&str) -> Result<T, String>) -> Result<Vec<T>, String> {
+pub(super) fn list<T>(
+    s: &str,
+    mut each: impl FnMut(&str) -> Result<T, String>,
+) -> Result<Vec<T>, String> {
     s.split([',', ' '])
         .map(str::trim)
         .filter(|t| !t.is_empty())

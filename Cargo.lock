@@ -282,6 +282,7 @@ dependencies = [
  "ac2-resampler",
  "ac2-room",
  "ac2-roomsim",
+ "ac2-scene",
  "ac2-traces",
  "ac2-zmq",
  "ac2d",

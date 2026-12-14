@@ -109,6 +109,7 @@ fn a_run_started_behind_a_stop_is_not_playing() {
     stim(
         &mut t,
         StimEvent::SweepStarted(Box::new(super::fixtures::sweep_run(SweepStatus::Playing {
+            level: 1,
             repeat: 1,
         }))),
     );

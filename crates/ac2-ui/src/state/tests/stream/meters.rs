@@ -196,7 +196,10 @@ fn sidebar_meters_name_every_stream_input_by_role() {
     assert_eq!(rows[2].reading.state, MeterState::NoData);
 
     // A running sweep's inputs are the marked ones while it runs.
-    let mut run = sweep_run(SweepStatus::Playing { repeat: 1 });
+    let mut run = sweep_run(SweepStatus::Playing {
+        level: 1,
+        repeat: 1,
+    });
     run.reference_input = 2;
     s.sweep = Some(run);
     t.conn(mirror(s.clone()));
@@ -243,7 +246,10 @@ fn sweep_progress_strip_counts_steps_and_time_left() {
     s.generator.set_owner(Some(ClientId("c1".into())));
     s.generator.set_armed(true);
     s.generator.set_firing(true);
-    let mut run = sweep_run(SweepStatus::Playing { repeat: 1 });
+    let mut run = sweep_run(SweepStatus::Playing {
+        level: 1,
+        repeat: 1,
+    });
     run.repeats = 2;
     // Each step: 3.1 s of sweep and 1 s of silence.
     s.sweep = Some(run.clone());
@@ -259,7 +265,10 @@ fn sweep_progress_strip_counts_steps_and_time_left() {
     assert_eq!(p.remaining.as_deref(), Some("about 7 s left"));
 
     tick(&mut t, 14.0);
-    run.status = SweepStatus::Playing { repeat: 2 };
+    run.status = SweepStatus::Playing {
+        level: 1,
+        repeat: 2,
+    };
     s.sweep = Some(run.clone());
     t.conn(mirror(s.clone()));
     let p = t.st.operation().expect("progress");
@@ -281,6 +290,7 @@ fn sweep_progress_strip_counts_steps_and_time_left() {
     run.status = SweepStatus::Failed {
         reason: SweepFailure::Stopped,
         msg: "stopped".into(),
+        traces: Vec::new(),
     };
     s.sweep = Some(run);
     t.conn(mirror(s));

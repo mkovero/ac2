@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 use super::{
     AverageMethod, CalKey, DelayReference, DepthPolicy, DynamicsData, EssSpec, LevelScale,
     LfHarmonics, LfWindow, MathExpr, MathOp, MicCurveRef, Operand, PhaseBasis, Resolution,
-    Smoothing, SpecAveraging, SpecLevel, SpecResolution, SweepData, TraceIr, TraceOwner,
-    Unresolved, Window,
+    Smoothing, SpecAveraging, SpecLevel, SpecResolution, SweepData, SweepInputKind, TraceIr,
+    TraceOwner, Unresolved, Window,
 };
 use crate::frame::SpecNoise;
 use crate::grid::GridId;
@@ -275,6 +275,11 @@ pub enum TraceSource {
         reference_input: u16,
         /// Measurement input.
         measurement_input: u16,
+        /// The measurement input's name at the run, as every client named it
+        /// (`MM1 34804`, `pupu in 5`).
+        input_name: String,
+        /// The measurement input's kind at the run.
+        input_kind: SweepInputKind,
     },
     /// A run of a dynamics measurement (`dynamics.run`); its settings are in
     /// [`TraceData::dynamics`].

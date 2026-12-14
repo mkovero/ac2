@@ -126,7 +126,7 @@ impl AppState {
                         MeasKind::Sweep { config } => Some(NextStimulus::Sweep {
                             meas: m.config.name.clone(),
                             duration_s: config.sweep.duration.0,
-                            level: config.level,
+                            level: config.top_level(),
                         }),
                         _ => None,
                     })
@@ -234,11 +234,11 @@ impl AppState {
         }
         // The level was typed for the measurement; the ceiling may have come down since.
         if let Some(c) = self.ceiling()
-            && plan.config.level.0 > c.0
+            && plan.config.top_level().0 > c.0
         {
             self.warn(ac2_scene::stim_rows::sweep_above_max(
                 &plan.name,
-                plan.config.level,
+                plan.config.top_level(),
                 c,
             ));
             return;
@@ -388,7 +388,7 @@ impl AppState {
         // A dynamics run set up before gives way to this sweep: Enter plays what the bar says.
         self.rig.dynamics_run.plan = None;
         let r = &plan.config;
-        self.borrow_stimulus(r.level, r.outputs.clone());
+        self.borrow_stimulus(r.top_level(), r.outputs.clone());
         let meas = plan.meas;
         self.rig.sweep.plan = Some(plan);
         match self.rig.stimulus.phase {
@@ -425,13 +425,17 @@ impl AppState {
         {
             self.warn(ac2_scene::stim_rows::sweep_above_max(
                 &plan.name,
-                plan.config.level,
+                plan.config.top_level(),
                 c,
             ));
             return;
         }
         let mut c = plan.config.clone();
-        c.level = self.rig.stimulus.level;
+        // The bar shows one level: a run of one plays the bar's, a run of several the list
+        // its measurement holds, which only the sweep dialog edits.
+        if let [one] = c.levels.as_mut_slice() {
+            *one = self.rig.stimulus.level;
+        }
         c.outputs = self.rig.stimulus.outputs.clone();
         let held = self.meas(plan.meas).and_then(|m| match &m.config.kind {
             MeasKind::Sweep { config } => Some(config),
@@ -658,8 +662,10 @@ impl AppState {
             }
             SweepStatus::Done { traces } => {
                 self.rig.sweep.run = None;
-                // The first input's trace is shown; the others are listed beside it.
-                let Some(&trace) = traces.first() else {
+                // The last level's first input's trace is shown; the others are listed
+                // beside it, and the run's other levels are drawn under it.
+                let inputs = r.measurement_inputs.len().max(1);
+                let Some(&trace) = traces.get(traces.len().saturating_sub(inputs)) else {
                     self.release_after_sweep(out);
                     return;
                 };
@@ -678,8 +684,11 @@ impl AppState {
                 let of = self
                     .meas(r.meas)
                     .map_or_else(String::new, |m| format!(" of {}", m.config.name));
-                let stored =
-                    ac2_scene::meas_list::sweep_stored(&format!("{}{of}", r.name), traces.len());
+                let stored = ac2_scene::meas_list::sweep_stored(
+                    &format!("{}{of}", r.name),
+                    r.levels.len(),
+                    traces.len(),
+                );
                 // A sweep pane on screen shows the result; the layout is otherwise the
                 // operator's, and the toast says where the result is.
                 match self.lead(PaneKind::Distortion) {
@@ -699,6 +708,20 @@ impl AppState {
                         self.to_it()
                     )),
                 }
+            }
+            SweepStatus::Failed { msg, traces, .. } if !traces.is_empty() => {
+                self.rig.sweep.run = None;
+                self.release_after_sweep(out);
+                let of = self
+                    .meas(r.meas)
+                    .map_or_else(String::new, |m| format!(" of {}", m.config.name));
+                let inputs = r.measurement_inputs.len().max(1);
+                self.fault(ac2_scene::meas_list::sweep_incomplete(
+                    &format!("{}{of}", r.name),
+                    traces.len() / inputs,
+                    r.levels.len(),
+                    &msg,
+                ));
             }
             SweepStatus::Failed { msg, .. } => {
                 self.rig.sweep.run = None;

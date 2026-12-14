@@ -1,5 +1,5 @@
 {
-  "proto_version": 135,
+  "proto_version": 136,
   "value": {
     "grids": [
       {
@@ -32,7 +32,7 @@
             "mic": "MM1 34804"
           },
           "spl": {
-            "calibrated_at": "now-7454153",
+            "calibrated_at": "now-6876855",
             "freq": 1000.0,
             "measured": -25.99,
             "method": {
@@ -105,7 +105,7 @@
         "generators": [],
         "last_action": {
           "action": "release",
-          "at": "now-6025295",
+          "at": "now-5639022",
           "client": "local-006b8b4567",
           "gen": null
         },
@@ -348,7 +348,7 @@
               "f_hi": 19980.0,
               "f_lo": 50.0,
               "file_name": "449350_34804_0Grad.txt",
-              "imported_at": "now-4546858786",
+              "imported_at": "now-4484482302",
               "label": "0°",
               "points": 100,
               "stated_sensitivity": 15.0
@@ -358,7 +358,7 @@
               "f_hi": 19980.0,
               "f_lo": 50.0,
               "file_name": "449350_34804_90Grad.txt",
-              "imported_at": "now-4545649036",
+              "imported_at": "now-4481972464",
               "label": "90°",
               "points": 100,
               "stated_sensitivity": 15.0
@@ -438,43 +438,43 @@
           "peaks": {
             "lafmax": {
               "judgement": "no_limit",
-              "since": "now-4554070664"
+              "since": "now-4495491011"
             },
             "lcpeak": {
               "judgement": "no_limit",
-              "since": "now-4554070664"
+              "since": "now-4495491011"
             }
           },
-          "started_at": "now-4559014077",
+          "started_at": "now-4497500122",
           "windows": [
             {
               "duration": 60.0,
               "judgement": "no_limit",
-              "since": "now-4554070664",
+              "since": "now-4495491011",
               "weighting": "a"
             },
             {
               "duration": 300.0,
               "judgement": "no_limit",
-              "since": "now-4554070664",
+              "since": "now-4495491011",
               "weighting": "a"
             },
             {
               "duration": 600.0,
               "judgement": "no_limit",
-              "since": "now-4554070664",
+              "since": "now-4495491011",
               "weighting": "a"
             },
             {
               "duration": 1800.0,
               "judgement": "no_limit",
-              "since": "now-4554070664",
+              "since": "now-4495491011",
               "weighting": "a"
             },
             {
               "duration": 3600.0,
               "judgement": "no_limit",
-              "since": "now-4554070664",
+              "since": "now-4495491011",
               "weighting": "a"
             }
           ]
@@ -516,7 +516,7 @@
           "driver_change": null,
           "driver_reset": null,
           "input_device": "fake",
-          "opened_at": "now-4607625713",
+          "opened_at": "now-4548914920",
           "output_device": "fake",
           "replay": null,
           "sample_rate_hz": 48000,
@@ -545,7 +545,7 @@
           "type": "name"
         },
         "recover": null,
-        "saved_at": "now-5809409"
+        "saved_at": "now-5475565"
       }
     },
     "traces": []

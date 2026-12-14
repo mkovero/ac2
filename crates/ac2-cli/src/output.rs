@@ -193,7 +193,7 @@ pub fn meas_kind(k: &MeasKind, names: &StreamInputNames<'_>) -> String {
             format::freq_readout(config.sweep.end.0),
             format::fixed(config.sweep.duration.0, 1),
             config.repeats,
-            format::dbfs(config.level.0),
+            ac2_scene::progress::sweep_levels(&config.levels),
             ac2_scene::unit_text::channels_text(&config.outputs)
         ),
         MeasKind::Dynamics { config } => format!(

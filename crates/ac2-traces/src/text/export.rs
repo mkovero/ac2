@@ -6,7 +6,8 @@ use ac2_proto::frame::{NoiseReading, SpecNoise};
 use ac2_proto::model::{
     CalState, DepthPolicy, DistortionCurve, LevelScale, LfHarmonics, LfWindow, MicState, Polarity,
     RoomAcoustics, RoomRefusal, RoomValue, SmoothingFraction, SmoothingMode, SpecAveraging,
-    SpecResolution, SpectrumCapture, TraceIr, TraceKind, TraceMicCurve, TraceSource, Window,
+    SpecResolution, SpectrumCapture, SweepInputKind, TraceIr, TraceKind, TraceMicCurve,
+    TraceSource, Window,
 };
 
 use crate::columns::StoredTrace;
@@ -116,9 +117,11 @@ fn source_text(s: &TraceSource) -> String {
             repeats,
             lf_harmonics,
             reference_input,
-            measurement_input,
+            measurement_input: _,
+            input_name,
+            input_kind: _,
         } => format!(
-            "run {number} of sweep measurement {meas_name:?} (measurement {meas}, sweep {}; {} Hz – {} Hz, {} s, {} dBFS, {repeats}×{}), input {} re {}, stream epoch {}",
+            "run {number} of sweep measurement {meas_name:?} (measurement {meas}, sweep {}; {} Hz – {} Hz, {} s, {} dBFS, {repeats}×{}), {input_name} re input {}, stream epoch {}",
             run.0,
             sweep.start.0,
             sweep.end.0,
@@ -128,7 +131,6 @@ fn source_text(s: &TraceSource) -> String {
                 LfHarmonics::Standard => "",
                 LfHarmonics::Fine => ", LF harmonics fine",
             },
-            u32::from(*measurement_input) + 1,
             u32::from(*reference_input) + 1,
             epoch.0
         ),
@@ -403,7 +405,16 @@ pub fn export_csv(t: &StoredTrace) -> String {
              envelope (dB)\n",
         );
         ir_rows(&mut out, &sw.ir);
-        if let Some(r) = &sw.room {
+        // A line input's decay is an electrical path's, not a room's: its parameters stay
+        // in the `room_metrics` line for the import, without the table to read.
+        let line = matches!(
+            m.source,
+            TraceSource::Sweep {
+                input_kind: SweepInputKind::Line,
+                ..
+            }
+        );
+        if let Some(r) = sw.room.as_ref().filter(|_| !line) {
             room_table(&mut out, r);
         }
     }

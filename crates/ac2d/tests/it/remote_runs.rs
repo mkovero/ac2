@@ -130,7 +130,7 @@ fn sweep_meas(c: &mut Client, inputs: Vec<u16>) -> MeasId {
                     reference_input: 0,
                     measurement_inputs: inputs,
                     outputs: vec![0],
-                    level: Dbfs(-20.0),
+                    levels: vec![Dbfs(-20.0)],
                     sweep: EssSpec::with_fades(Hz(100.0), Hz(5000.0), Seconds(1.0)),
                     repeats: 2,
                     gate: None,
@@ -322,6 +322,7 @@ fn slow_a_sweep_fails_when_the_remote_input_loses_audio() {
             msg: format!(
                 "remote input {NAME}: audio was lost during the sweep; play the sweep again"
             ),
+            traces: Vec::new(),
         }
     );
     p.a.shutdown();

@@ -19,7 +19,7 @@ pub(crate) fn sweep_config() -> SweepConfig {
         reference_input: 0,
         measurement_inputs: vec![1],
         outputs: vec![0],
-        level: Dbfs(-50.0),
+        levels: vec![Dbfs(-50.0)],
         sweep: EssSpec::with_fades(Hz(20.0), Hz(20_000.0), Seconds(3.0)),
         repeats: 1,
         gate: None,
@@ -89,6 +89,8 @@ pub(crate) fn run(number: u32) -> TraceSource {
         lf_harmonics: ac2_proto::model::LfHarmonics::Standard,
         reference_input: 0,
         measurement_input: 1,
+        input_name: "Input 1".into(),
+        input_kind: ac2_proto::model::SweepInputKind::Mic,
     }
 }
 
@@ -379,7 +381,7 @@ fn hidden_curves_read_hidden_and_a_sweep_says_it_plays() {
         reference_input: 0,
         measurement_inputs: vec![1],
         outputs: vec![0],
-        level: Dbfs(-50.0),
+        levels: vec![Dbfs(-50.0)],
         sweep: EssSpec::with_fades(Hz(20.0), Hz(20_000.0), Seconds(3.0)),
         sweep_duration: Seconds(3.0),
         post_roll: Seconds(1.0),
@@ -387,7 +389,10 @@ fn hidden_curves_read_hidden_and_a_sweep_says_it_plays() {
         gate: None,
         resolution: ac2_proto::model::Resolution::FortyEighth,
         lf_harmonics: ac2_proto::model::LfHarmonics::Standard,
-        status: SweepStatus::Playing { repeat: 1 },
+        status: SweepStatus::Playing {
+            level: 1,
+            repeat: 1,
+        },
         started_at: WallNs(0),
     };
     let t = tree_rows(&TreeInput {
@@ -575,12 +580,24 @@ fn a_run_of_two_mics_counts_once() {
         .expect("sweep header");
     assert_eq!(header.details[0], "2 runs");
     assert_eq!(
-        sweep_stored("Run 2 of Genelec 1 m", 1),
+        sweep_stored("Run 2 of Genelec 1 m", 1, 1),
         "Run 2 of Genelec 1 m stored"
     );
     assert_eq!(
-        sweep_stored("Run 2 of Genelec 1 m", 2),
+        sweep_stored("Run 2 of Genelec 1 m", 1, 2),
         "Run 2 of Genelec 1 m stored (2 traces, one per mic)"
+    );
+    assert_eq!(
+        sweep_stored("Run 1 of Rack L", 4, 4),
+        "Run 1 of Rack L stored (4 levels)"
+    );
+    assert_eq!(
+        sweep_stored("Run 1 of Rack L", 4, 8),
+        "Run 1 of Rack L stored (4 levels, 8 traces)"
+    );
+    assert_eq!(
+        sweep_incomplete("Run 1 of Rack L", 2, 4, "the stimulus was stopped"),
+        "Run 1 of Rack L incomplete, 2 of 4 levels stored: the stimulus was stopped"
     );
 }
 

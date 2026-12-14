@@ -27,6 +27,30 @@ fn foreign(e: &CliError, flag: &str, kind: &str) {
     assert!(e.contains(&format!("ac2 meas new {kind}")), "{e}");
 }
 
+/// `--level` takes one level or a comma list, kept in the order typed; more than 16 is a
+/// usage error.
+#[test]
+fn a_sweep_takes_a_list_of_levels() {
+    let levels = |l: &str| {
+        let args = [
+            "sweep", "--name", "s", "--ref", "2", "--meas", "1", "--out", "1,2", "--level", l,
+        ];
+        config(&args).map(|c| match c.kind {
+            MeasKind::Sweep { config } => config.levels,
+            other => panic!("{other:?}"),
+        })
+    };
+    use ac2_proto::units::Dbfs;
+    assert_eq!(levels("-50dbfs").expect("one"), [Dbfs(-50.0)]);
+    assert_eq!(
+        levels("-40dbfs,-30dbfs,-40dbfs").expect("list"),
+        [Dbfs(-40.0), Dbfs(-30.0), Dbfs(-40.0)]
+    );
+    let many = vec!["-40dbfs"; 17].join(",");
+    let e = levels(&many).expect_err("17");
+    assert!(e.to_string().contains("17 levels"), "{e}");
+}
+
 #[test]
 fn a_sweep_takes_lf_harmonics_by_name() {
     use ac2_proto::model::LfHarmonics;

@@ -211,7 +211,7 @@ fn sweep_config(level: f64, outputs: Vec<u16>) -> SweepConfig {
         reference_input: 0,
         measurement_inputs: vec![2],
         outputs,
-        level: Dbfs(level),
+        levels: vec![Dbfs(level)],
         sweep: EssSpec::with_fades(Hz(100.0), Hz(5000.0), Seconds(1.0)),
         repeats: 1,
         gate: None,
@@ -492,10 +492,10 @@ fn a_run_plays_its_stored_settings_after_a_stimulus_edit() {
     assert_eq!(e.code, ErrorCode::Invalid, "{e:?}");
     r.b.arm(lb.token, noise(-26.0, 2));
     fire(&mut r.b, lb, GenKey::Adhoc { lease: lb.id }).unwrap();
-    edit_sweep(&mut r.b, b, |s| s.level = Dbfs(-28.0));
+    edit_sweep(&mut r.b, b, |s| s.levels = vec![Dbfs(-28.0)]);
     let started = sweep_run(&mut r.b, lb, b).unwrap();
     assert_eq!(started.outputs, vec![0, 1]);
-    assert_eq!(started.level, Dbfs(-28.0));
+    assert_eq!(started.levels, vec![Dbfs(-28.0)]);
     let s = state_of(&mut r.b, key(b)).unwrap();
     assert_eq!(outputs(&s), vec![0, 1]);
     assert_eq!(s.kind, GenKind::Run { level: Dbfs(-28.0) });

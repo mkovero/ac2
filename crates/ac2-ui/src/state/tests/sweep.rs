@@ -104,7 +104,7 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
         panic!("{c:?}");
     };
     assert_eq!(c.name, "Sweep 1");
-    assert_eq!(sc.level, Dbfs(-50.0));
+    assert_eq!(sc.levels, [Dbfs(-50.0)]);
     assert_eq!(sc.outputs, vec![0]);
     assert_eq!(
         (sc.reference_input, sc.measurement_inputs.clone()),
@@ -177,7 +177,10 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
     }
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::FireRequested);
     t.conn(ConnEvent::Stimulus(StimEvent::SweepStarted(Box::new(
-        sweep_run(SweepStatus::Playing { repeat: 1 }),
+        sweep_run(SweepStatus::Playing {
+            level: 1,
+            repeat: 1,
+        }),
     ))));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
 
@@ -471,12 +474,16 @@ fn a_failed_sweep_says_why_and_disarms() {
     sweep_armed(&mut t);
     t.key("Enter");
     t.conn(ConnEvent::Stimulus(StimEvent::SweepStarted(Box::new(
-        sweep_run(SweepStatus::Playing { repeat: 1 }),
+        sweep_run(SweepStatus::Playing {
+            level: 1,
+            repeat: 1,
+        }),
     ))));
     let mut s = sweep_state();
     s.sweep = Some(sweep_run(SweepStatus::Failed {
         reason: SweepFailure::NoReference,
         msg: "the reference input carries no sweep".into(),
+        traces: Vec::new(),
     }));
     let r = t.conn(mirror(s));
     assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
@@ -570,7 +577,10 @@ fn sweep_stored_as(t: &mut T, id: u32) -> SweepConfig {
         unreachable!()
     };
     t.conn(ConnEvent::Stimulus(StimEvent::SweepStarted(Box::new(
-        sweep_run(SweepStatus::Playing { repeat: 1 }),
+        sweep_run(SweepStatus::Playing {
+            level: 1,
+            repeat: 1,
+        }),
     ))));
     let mut s = sweep_state();
     s.traces = (7..=id).map(sweep_meta).collect();
@@ -661,7 +671,7 @@ fn space_on_the_sweep_view_re_sweeps_with_the_same_parameters() {
             let Some(MeasKind::Sweep { config }) = update.as_ref().map(|u| &u.kind) else {
                 panic!("{update:?}");
             };
-            assert_eq!(config.level, Dbfs(-51.0));
+            assert_eq!(config.levels, [Dbfs(-51.0)]);
             assert_eq!(config.sweep, first.sweep, "the same sweep");
         }
         other => panic!("{other:?}"),
@@ -673,7 +683,10 @@ fn space_on_the_sweep_view_re_sweeps_with_the_same_parameters() {
         ..sweep_run(status)
     };
     t.conn(ConnEvent::Stimulus(StimEvent::SweepStarted(Box::new(
-        second(SweepStatus::Playing { repeat: 1 }),
+        second(SweepStatus::Playing {
+            level: 1,
+            repeat: 1,
+        }),
     ))));
     let mut s = sweep_state();
     s.traces = vec![sweep_meta(7), sweep_meta(8)];
@@ -912,7 +925,10 @@ fn space_and_enter_leave_a_sweep_run_alone() {
         assert!(t.key(key).is_empty(), "fire requested: {key}");
     }
     t.conn(ConnEvent::Stimulus(StimEvent::SweepStarted(Box::new(
-        sweep_run(SweepStatus::Playing { repeat: 1 }),
+        sweep_run(SweepStatus::Playing {
+            level: 1,
+            repeat: 1,
+        }),
     ))));
     for key in ["Enter", "Space"] {
         assert!(t.key(key).is_empty(), "playing: {key}");

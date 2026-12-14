@@ -129,7 +129,7 @@ impl Control {
             let runs_above: Vec<MeasId> = self
                 .sweep
                 .as_ref()
-                .filter(|s| s.run.active() && s.run.level.0 > new)
+                .filter(|s| s.run.active() && s.run.levels.iter().any(|l| l.0 > new))
                 .map(|s| s.run.meas)
                 .into_iter()
                 .chain(

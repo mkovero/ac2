@@ -737,7 +737,13 @@ fn a_sweep_is_never_stopped_by_a_transfer_stop() {
     let mut t = T::new();
     t.put(PaneKind::Transfer);
     play_noise(&mut t, true);
-    t.st.rig.sweep.run = Some(sweep_run(SweepStatus::Playing { repeat: 1 }).id);
+    t.st.rig.sweep.run = Some(
+        sweep_run(SweepStatus::Playing {
+            level: 1,
+            repeat: 1,
+        })
+        .id,
+    );
     assert_eq!(meas_stop(&t.key("S")), ("Main L stopped".into(), false));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
 }
@@ -786,7 +792,10 @@ fn the_stimulus_never_changes_the_layout() {
         check(&mut t, "stopped");
         // A sweep running on the daemon: the progress strip is an operation outside full
         // screen; in it, nothing.
-        s.sweep = Some(sweep_run(SweepStatus::Playing { repeat: 1 }));
+        s.sweep = Some(sweep_run(SweepStatus::Playing {
+            level: 1,
+            repeat: 1,
+        }));
         t.conn(mirror(s));
         assert!(t.st.operation().is_some());
         check(&mut t, "a sweep running");
@@ -894,7 +903,13 @@ fn deleting_keeps_the_stimulus_when_a_stop_would() {
     // A sweep running.
     let mut t = T::new();
     play_noise(&mut t, true);
-    t.st.rig.sweep.run = Some(sweep_run(SweepStatus::Playing { repeat: 1 }).id);
+    t.st.rig.sweep.run = Some(
+        sweep_run(SweepStatus::Playing {
+            level: 1,
+            repeat: 1,
+        })
+        .id,
+    );
     assert_eq!(delete(&mut t, 1), ("Main L deleted".into(), false));
 }
 

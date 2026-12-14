@@ -18,9 +18,10 @@ pub struct SweepConfig {
     pub measurement_inputs: Vec<u16>,
     /// Output channels carrying the sweep (zero-based): the speaker's and the loopback's.
     pub outputs: Vec<u16>,
-    /// RMS level of the sweep's constant-envelope part, typed by the operator (there is no
-    /// default level); checked against the global maximum at every run.
-    pub level: Dbfs,
+    /// RMS levels of the sweep's constant-envelope part, typed by the operator (there is no
+    /// default level), 1 … [`SweepConfig::MAX_LEVELS`]: a run plays each in this order and
+    /// makes a trace per level; every one is checked against the global maximum at every run.
+    pub levels: Vec<Dbfs>,
     /// The sweep.
     pub sweep: EssSpec,
     /// Sweeps played and averaged, 1 … [`SweepConfig::MAX_REPEATS`].
@@ -66,6 +67,21 @@ impl SweepConfig {
     /// operands (`MathConfig::MAX_AVERAGE`).
     pub const MAX_INPUTS: usize = 16;
 
+    /// Most levels of one run.
+    pub const MAX_LEVELS: usize = 16;
+
+    /// The levels make a run: 1 … [`SweepConfig::MAX_LEVELS`], each finite. A level may
+    /// repeat: the same level twice in a run is a repeatability check.
+    pub fn check_levels(&self) -> Result<(), SweepLevelsError> {
+        check_sweep_levels(&self.levels)
+    }
+
+    /// The run's highest level: what its source is admitted at and what a stimulus bar
+    /// shows for it. NaN for an empty list, which no check admits.
+    pub fn top_level(&self) -> Dbfs {
+        Dbfs(self.levels.iter().map(|l| l.0).fold(f64::NAN, f64::max))
+    }
+
     /// The reference and measurement inputs make a run: at least one measurement input, at
     /// most [`SweepConfig::MAX_INPUTS`], none listed twice and none the reference.
     pub fn check_inputs(&self) -> Result<(), SweepInputsError> {
@@ -90,6 +106,46 @@ pub fn check_sweep_inputs(reference: u16, inputs: &[u16]) -> Result<(), SweepInp
         }
     }
     Ok(())
+}
+
+/// [`SweepConfig::check_levels`] on levels not yet in a config.
+pub fn check_sweep_levels(levels: &[Dbfs]) -> Result<(), SweepLevelsError> {
+    if levels.is_empty() {
+        return Err(SweepLevelsError::None);
+    }
+    if levels.len() > SweepConfig::MAX_LEVELS {
+        return Err(SweepLevelsError::TooMany(levels.len()));
+    }
+    match levels.iter().position(|l| !l.0.is_finite()) {
+        Some(i) => Err(SweepLevelsError::NotFinite(i + 1)),
+        None => Ok(()),
+    }
+}
+
+/// Why a sweep's levels make no run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum SweepLevelsError {
+    /// No level.
+    #[error("a sweep needs a level")]
+    None,
+    /// More than [`SweepConfig::MAX_LEVELS`].
+    #[error("{0} levels: a sweep run plays at most {max}", max = SweepConfig::MAX_LEVELS)]
+    TooMany(usize),
+    /// Level `n` (1-based) is not a finite number.
+    #[error("level {0} is not a finite number")]
+    NotFinite(usize),
+}
+
+/// What kind of input a sweep trace's measured input was at the run: a mic hears a room, so
+/// its impulse response carries room parameters worth reading; a line or digital input is
+/// an electrical path, whose decay is no room's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SweepInputKind {
+    /// A measurement microphone.
+    Mic,
+    /// Any other input: line level or a digital feed.
+    Line,
 }
 
 /// Why a sweep's inputs make no run (inputs zero-based, shown 1-based).
@@ -131,24 +187,31 @@ pub enum SweepFailure {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum SweepStatus {
-    /// Playing and recording sweep `repeat` (1-based).
+    /// Playing and recording sweep `repeat` of level `level` (both 1-based).
     Playing {
+        /// Level, in the order of the run's `levels`.
+        level: u8,
         /// Repeat.
         repeat: u8,
     },
     /// Recorded; the analysis runs.
     Analysing,
-    /// Stored: one sweep trace per measurement input.
+    /// Stored: one sweep trace per level and measurement input.
     Done {
-        /// The traces, in the order of the run's `measurement_inputs`.
+        /// The traces, level by level in the order of the run's `levels`, within a level in
+        /// the order of its `measurement_inputs`.
         traces: Vec<TraceId>,
     },
-    /// Ended without a result; its audio is discarded.
+    /// Ended before every level was stored: the run is incomplete. The levels analysed
+    /// before the end are kept; the audio of the rest is discarded.
     Failed {
         /// Why.
         reason: SweepFailure,
         /// Detail for the operator.
         msg: String,
+        /// The traces kept, ordered as `Done`'s: whole levels only, none when it ended in
+        /// its first level.
+        traces: Vec<TraceId>,
     },
 }
 
@@ -171,8 +234,8 @@ pub struct SweepRun {
     pub measurement_inputs: Vec<u16>,
     /// Outputs playing it.
     pub outputs: Vec<u16>,
-    /// Level.
-    pub level: Dbfs,
+    /// Levels, played in this order.
+    pub levels: Vec<Dbfs>,
     /// Sweep as requested.
     pub sweep: EssSpec,
     /// Actual duration of each emitted sweep: the rate constant is rounded, and the sweep
@@ -195,9 +258,13 @@ pub struct SweepRun {
 }
 
 impl SweepRun {
-    /// Total playing time: every sweep with its silence.
+    /// Total playing time: every sweep of every level with its silence.
     pub fn total(&self) -> Seconds {
-        Seconds(f64::from(self.repeats) * (self.sweep_duration.0 + self.post_roll.0))
+        Seconds(
+            self.levels.len() as f64
+                * f64::from(self.repeats)
+                * (self.sweep_duration.0 + self.post_roll.0),
+        )
     }
 
     /// Still playing or analysing.

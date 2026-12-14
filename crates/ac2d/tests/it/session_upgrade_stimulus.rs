@@ -101,6 +101,12 @@ fn a_session_of_format_55_comes_back_with_its_stimuli_as_specs() {
         let o = olds.iter().find(|o| o["id"] == id).unwrap();
         let mut config = o["config"].clone();
         config["stimulus"] = Value::Null;
+        // A sweep's level became a list of one at format 58.
+        if config["kind"]["type"] == "sweep" {
+            let c = config["kind"]["config"].as_object_mut().unwrap();
+            let level = c.remove("level").unwrap();
+            c.insert("levels".into(), Value::Array(vec![level]));
+        }
         let config: MeasConfig = serde_json::from_value(config).unwrap();
         assert_eq!(
             MeasConfig {

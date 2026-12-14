@@ -507,9 +507,9 @@ impl AppState {
         // level is back and Enter plays it.
         if self.rig.stimulus.clamped
             && let Some(p) = &self.rig.sweep.plan
-            && p.config.level.0 <= top
+            && p.config.top_level().0 <= top
         {
-            self.rig.stimulus.level = p.config.level;
+            self.rig.stimulus.level = p.config.top_level();
             self.rig.stimulus.clamped = false;
         }
         // The rig's own, set aside while a measurement's are shown, comes down and is
@@ -709,7 +709,7 @@ impl AppState {
                         sweep: c.sweep,
                         repeats: c.repeats,
                     },
-                    c.level,
+                    c.top_level(),
                     c.outputs.clone(),
                 ),
                 None => (Plays::NoSweep, s.level, s.outputs.clone()),

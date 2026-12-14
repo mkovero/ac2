@@ -206,23 +206,37 @@ pub fn meas_row(item: &MeasItem<'_>, selected: Option<MeasId>, active: bool) -> 
     }
 }
 
-/// What a finished sweep run stored, as its toast says it: `Run 3 stored`, or with several
-/// measurement inputs `Run 3 of Sweep 1 stored (2 traces, one per mic)`.
-pub fn sweep_stored(run: &str, traces: usize) -> String {
-    match traces {
-        0 | 1 => format!("{run} stored"),
-        n => format!("{run} stored ({n} traces, one per mic)"),
+/// What a finished sweep run stored, as its toast says it: `Run 3 stored`, with several
+/// measurement inputs `Run 3 of Sweep 1 stored (2 traces, one per mic)`, with several
+/// levels `Run 1 of Rack L stored (4 levels)`, with both `… stored (4 levels, 8 traces)`.
+pub fn sweep_stored(run: &str, levels: usize, traces: usize) -> String {
+    match (levels, traces) {
+        (0 | 1, 0 | 1) => format!("{run} stored"),
+        (0 | 1, n) => format!("{run} stored ({n} traces, one per mic)"),
+        (l, n) if n <= l => format!("{run} stored ({l} levels)"),
+        (l, n) => format!("{run} stored ({l} levels, {n} traces)"),
     }
+}
+
+/// A sweep run that ended before its last level, as its fault says it: the levels kept
+/// and why it ended, `Run 1 of Rack L incomplete, 2 of 4 levels stored: the stimulus was
+/// stopped`.
+pub fn sweep_incomplete(run: &str, stored: usize, levels: usize, why: &str) -> String {
+    format!("{run} incomplete, {stored} of {levels} levels stored: {why}")
 }
 
 /// A sweep measurement's state: `playing 1/2`, `analysing`, `2 runs`, `no runs yet`.
 fn sweep_state(m: &Measurement, runs: usize, sweep: Option<&SweepRun>) -> String {
     match sweep.filter(|r| r.meas == m.id && r.active()) {
         Some(SweepRun {
-            status: ac2_proto::model::SweepStatus::Playing { repeat },
+            status: ac2_proto::model::SweepStatus::Playing { level, repeat },
             repeats,
+            levels,
             ..
-        }) => format!("playing {repeat}/{repeats}"),
+        }) => match levels.len() {
+            0 | 1 => format!("playing {repeat}/{repeats}"),
+            n => format!("playing level {level}/{n}, sweep {repeat}/{repeats}"),
+        },
         Some(_) => "analysing".to_owned(),
         None => match runs {
             0 => "no runs yet".to_owned(),

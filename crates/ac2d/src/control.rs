@@ -295,20 +295,32 @@ struct ActiveSweep {
     /// The measurement's name and the run's number within it, for the trace.
     meas_name: String,
     number: u32,
+    /// The analysis setup at the first level; another level's differs only in its level.
     spec: SweepSpec,
-    /// The recorder; gone once the recording is in.
+    /// The recorder; gone once the last level's recording is in or the run ended.
     job: Option<JobHandle>,
     epoch: StreamEpoch,
     /// One per measurement input, in the run's order.
     inputs: Vec<SweepInput>,
     /// The walk the run records for, and where.
     walk: Option<walk_sweep::WalkSweepAt>,
+    /// Levels recorded whose analysis is under way.
+    analysing: u8,
+    /// Each level stored (1-based) with its traces, in input order.
+    stored: Vec<(u8, Vec<ac2_proto::units::TraceId>)>,
+    /// Why the run ended before its last level was recorded, once it has.
+    ended: Option<(SweepFailure, String)>,
 }
 
 /// A measurement input of the sweep in progress, as its trace will carry it.
 struct SweepInput {
-    /// The trace's name: the run's, with the input's name when the run has several.
-    name: String,
+    /// The trace's name at each level of the run: the run's, with the level's when the run
+    /// has several, then the input's name when it has several.
+    names: Vec<String>,
+    /// The input's name at the run, as every client names it.
+    input_name: String,
+    /// Its kind at the run.
+    kind: ac2_proto::model::SweepInputKind,
     /// The input's mic, without a curve: the sweep analysis works on the raw recordings, so
     /// no curve is in its columns.
     mic: Option<MicState>,
@@ -635,9 +647,15 @@ impl Control {
                 Ok(ControlMsg::CrossRig { meas, epoch, event }) => {
                     self.cross_event(meas, epoch, event);
                 }
-                Ok(ControlMsg::SweepProgress { id, repeat }) => self.sweep_progress(id, repeat),
-                Ok(ControlMsg::SweepRecorded { id, result }) => self.sweep_recorded(id, *result),
-                Ok(ControlMsg::SweepAnalysed { id, result }) => self.sweep_analysed(id, result),
+                Ok(ControlMsg::SweepProgress { id, level, repeat }) => {
+                    self.sweep_progress(id, level, repeat);
+                }
+                Ok(ControlMsg::SweepRecorded { id, level, result }) => {
+                    self.sweep_recorded(id, level, *result);
+                }
+                Ok(ControlMsg::SweepAnalysed { id, level, result }) => {
+                    self.sweep_analysed(id, level, result);
+                }
                 Ok(ControlMsg::DynamicsProgress { id, phase }) => self.dynamics_progress(id, phase),
                 Ok(ControlMsg::DynamicsDone { id, result }) => self.dynamics_done(id, *result),
                 Ok(ControlMsg::Autosaved { result }) => self.autosaved(*result),

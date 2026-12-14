@@ -86,7 +86,7 @@ pub(super) fn level_text(t: &T) -> String {
 pub(super) fn sweep_update(r: &[Request]) -> Option<Option<Dbfs>> {
     r.iter().find_map(|x| match x {
         Request::Sweep { update, .. } => Some(update.as_ref().map(|c| match &c.kind {
-            MeasKind::Sweep { config } => config.level,
+            MeasKind::Sweep { config } => config.top_level(),
             k => panic!("{k:?}"),
         })),
         _ => None,

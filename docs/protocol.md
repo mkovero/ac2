@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 135`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 136`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -1299,7 +1299,8 @@ functions and narrowband spectra; RTA bands already are fractional-octave.
 
 - **Sweep measurement** (`sweep`, `SweepConfig`: `reference_input`, `measurement_inputs`
   ([u16], 1…16 mics recorded by the same play, each its own trace; none twice, none the
-  reference), `outputs` ([u16], the speaker's and the loopback's), `level: Dbfs` (typed, no default),
+  reference), `outputs` ([u16], the speaker's and the loopback's), `levels: [Dbfs]` (typed,
+  no default; 1…16, played in this order, a trace per level; a level may repeat),
   `sweep: EssSpec`, `repeats` (1…8), `gate: Seconds | nil`, `tail: Seconds | nil`,
   `lf_harmonics: LfHarmonics`, `resolution: Resolution`; §3.2 *Sweep runs*). Settings
   only: it publishes no stream, `running` stays false, and `meas.start` / `meas.stop` /
@@ -1307,7 +1308,7 @@ functions and narrowband spectra; RTA bands already are fractional-octave.
   a stored `sweep` trace it owns. `meas.update` changes the settings for the next run.
   `invalid` at create / update: no measurement input or more than 16, one listed twice or
   equal to the reference, outputs empty or repeated, repeats outside
-  1…8, a non-finite or positive level, a gate ≤ 0, a tail above 20 s, sweep parameters the
+  1…8, no level or more than 16, a non-finite or positive level, a gate ≤ 0, a tail above 20 s, sweep parameters the
   generator refuses at the stream's rate (checked again at every run, as are the
   stream's inputs and outputs and the ceiling).
 
@@ -2193,7 +2194,8 @@ start); otherwise the onset fade is derived. `name` nil names the trace `Run <nu
 run plays the measurement as it is when it starts: an edit while its generator is armed is
 what plays.
 
-- Refused (`refused`) above the ceiling, or while the measurement's generator is not armed
+- Refused (`refused`) when any of its levels is above the ceiling (nothing plays; the
+  message names the level), or while the measurement's generator is not armed
   (`not_armed`: arm it with `gen.arm{what: meas}` first, as any generator is armed before it
   plays), while a loopback detection plays or another sweep or dynamics run is under way
   (one run at a time; the message names it), or without an open stream; with
@@ -2202,19 +2204,28 @@ what plays.
   change moves the claims, the outputs left free once faded out); with detail `loopback_not_claimed` when the reference is
   the loopback's input and the loopback's output is not among `outputs`. `invalid`: not a
   sweep measurement, inputs not captured, outputs not in the stream, sweep parameters the
-  generator refuses at the stream's rate.
-- The daemon routes the generator to `outputs`, plays `repeats` synchronised sweeps each
-  followed by its silence (`post_roll`, ≥ 1 s and ≥ `tail`), records the reference and every
-  measurement input, analyses each against the reference on a job thread and stores one trace
-  of `kind: sweep` per measurement input, owned by the measurement (source `sweep` {`meas`,
+  generator refuses at the stream's rate. A sweep walk's run of several levels is `refused`
+  (a walk's sweep plays one level).
+- The daemon routes the generator to `outputs` and plays, level after level in the order of
+  `levels`, `repeats` synchronised sweeps each followed by its silence (`post_roll`, ≥ 1 s
+  and ≥ `tail`): each sweep is built at its own level, so the level changes only in the
+  silence between sweeps. It records the reference and every measurement input, analyses
+  each level's recording against the reference on a job thread as soon as it is in and
+  stores one trace of `kind: sweep` per level and measurement input, owned by the
+  measurement (source `sweep` {`meas`,
   `meas_name`, `run`, `number` — the measurement's run counter, past every run it made,
-  deleted ones included (the session keeps it as `next_run`, §7.2) —, `epoch`, `sweep`, `level`, `repeats`, `lf_harmonics`, `reference_input`,
-  `measurement_input` — the trace's own input}, `delay` = its arrival). The traces are named
-  the run's `name`; with several inputs each adds ` · ` and its input's name (the mic name,
-  else the device's channel name, else `Input N`). Each trace carries its own input's mic and
-  active mic curve (`mic`, `mic_curve`), as every measurement on that input does. One input's
-  refused analysis fails the whole run (`msg` names the input). While it plays
-  its generator is `firing`, of kind `run` at the sweep's level; once the recording is in it is
+  deleted ones included (the session keeps it as `next_run`, §7.2) —, `epoch`, `sweep`,
+  `level` — the level the trace was played at —, `repeats`, `lf_harmonics`, `reference_input`,
+  `measurement_input` — the trace's own input —, `input_name` — that input's name at the run,
+  as every client names it (`MM1 34804`, `pupu in 5`) —, `input_kind` — `mic` \| `line`, the
+  input's kind at the run, `line` for any input not a mic (line or digital)}, `delay` = its
+  arrival). The traces are named the run's `name`; with several levels each adds ` · ` and
+  its level (`Run 1 · −40.0 dBFS`); with several inputs then ` · ` and its input's name (the
+  mic name, else the device's channel name, else `Input N`). Each trace carries its own
+  input's mic and active mic curve (`mic`, `mic_curve`), as every measurement on that input
+  does. One input's refused analysis refuses its level (`msg` names the input, and the level
+  when there are several). While it plays
+  its generator is `firing`, of kind `run` at the highest of its levels; once the last level's recording is in it is
   disarmed (`last_action` `stop` by the daemon; the lease stays with its holder), its outputs
   free once faded out, so the next sweep or stimulus needs an explicit arm. Other generators
   play, arm, fire and change beside it on their own outputs; a stop of its generator, the end
@@ -2222,13 +2233,17 @@ what plays.
   closed stream abort it.
 - Progress and outcome are the `sweep` entity (§4.1), `SweepRun`: `id`, `meas`, `owner`,
   `name`,
-  `reference_input`, `measurement_inputs`, `outputs`, `level`, `sweep`, `sweep_duration`
+  `reference_input`, `measurement_inputs`, `outputs`, `levels`, `sweep`, `sweep_duration`
   (actual, of each emitted sweep), `post_roll`, `repeats`, `gate`, `lf_harmonics`, `resolution`, `started_at`, `status` (`SweepStatus`, tagged by
-  `type`): `playing` {`repeat`, 1-based} → `analysing` → `done` {`traces`: one per measurement input, in
+  `type`): `playing` {`level`, `repeat`, both 1-based} → `analysing` → `done` {`traces`: one per
+  level and measurement input, level by level in `levels` order, within a level in
   `measurement_inputs` order} or `failed`
-  {`reason`, `msg`}. `SweepFailure`: `stopped` (`gen.stop`, `gen.release`, a second acquire),
+  {`reason`, `msg`, `traces`}: the run is incomplete. `SweepFailure`: `stopped` (`gen.stop`, `gen.release`, a second acquire),
   `lease_expired`, `stream_closed`, `dropout` (audio lost while recording), `no_reference`
-  (the reference carries no sweep), `analysis`. A failed run's audio is discarded.
+  (the reference carries no sweep), `analysis`. A stop, dropout or refused level ends the run
+  there: the audio of the level under way is discarded, the levels recorded before it are
+  analysed and stored, and `failed.traces` lists them, ordered as `done`'s (empty when it
+  ended in its first level). A `file.load` discards what is not stored yet.
 - `trace.get` of a sweep trace: `mag_db` / `phase_deg` are the fundamental's response (mic re
   reference, phase referred to the arrival; NaN outside the sweep), `coherence` nil, and
   `sweep` (`SweepData`): `harmonics` ([`HarmonicCurve` {`order`, `curve`}], H2…H5), `thd`,

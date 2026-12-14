@@ -215,7 +215,7 @@ pub(super) fn sweep_config() -> SweepConfig {
         reference_input: 1,
         measurement_inputs: vec![0, 2],
         outputs: vec![0, 1],
-        level: Dbfs(-50.0),
+        levels: vec![Dbfs(-50.0), Dbfs(-40.0)],
         sweep: sweep(),
         repeats: 2,
         gate: Some(Seconds(0.005)),

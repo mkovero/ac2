@@ -64,6 +64,8 @@ pub(crate) fn data() -> TraceData {
                 lf_harmonics: ac2_proto::model::LfHarmonics::Standard,
                 reference_input: 1,
                 measurement_input: 0,
+                input_name: "Input 1".into(),
+                input_kind: ac2_proto::model::SweepInputKind::Mic,
             },
             grid_id: grid().id(),
             delay: Seconds(0.00332),

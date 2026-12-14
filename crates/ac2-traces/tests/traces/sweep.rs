@@ -17,6 +17,8 @@ pub(super) fn sweep_trace(id: u32) -> StoredTrace {
         lf_harmonics: ac2_proto::model::LfHarmonics::Fine,
         reference_input: 1,
         measurement_input: 0,
+        input_name: "pupu in 5".into(),
+        input_kind: ac2_proto::model::SweepInputKind::Mic,
     };
     let ramp = |a: f32| (0..n).map(|i| a - i as f32 * 0.01).collect::<Vec<f32>>();
     let mut level = ramp(-40.0);
@@ -161,6 +163,12 @@ fn sweep_csv_and_session_round_trip() {
          52.25,nan,-0.000125,0.875\n# 1000,"
     ));
     assert!(csv.contains("\n# 1000,refused:decay_too_short_for_band,0.9,"));
+    // The measured input by its name at the run, not its channel.
+    assert!(
+        csv.contains("), pupu in 5 re input 2, stream epoch 2\n"),
+        "{}",
+        &csv[..800]
+    );
     let imp = import(csv.as_bytes(), ImportFormat::Ac2Csv, ImportRole::Trace).unwrap();
     assert_eq!(imp.kind, TraceKind::Sweep);
     assert_eq!(imp.grid, t.grid);
@@ -379,4 +387,20 @@ fn sweep_traces_combine_as_transfer_functions() {
             .filter(|v| v.is_finite())
             .all(|v| v.abs() < 1e-4)
     );
+}
+
+/// A line input's sweep keeps its room parameters for the import, without the table to
+/// read: its decay is an electrical path's.
+#[test]
+fn a_line_inputs_sweep_export_has_no_room_table() {
+    let mut t = sweep_trace(3);
+    if let TraceSource::Sweep { input_kind, .. } = &mut t.meta.source {
+        *input_kind = ac2_proto::model::SweepInputKind::Line;
+    }
+    let csv = export_csv(&t);
+    assert!(csv.contains("\n# room_metrics: {\"broadband\":{\"centre\":null,"));
+    assert!(!csv.contains("# room parameters (ISO 3382-1)"));
+    assert!(!csv.contains("\n# band_hz,edt_s,"));
+    let imp = import(csv.as_bytes(), ImportFormat::Ac2Csv, ImportRole::Trace).unwrap();
+    assert_eq!(imp.sweep.unwrap().room, t.sweep.unwrap().room);
 }

@@ -4,12 +4,17 @@
 //! A run plays under the stimulus lease like firing does: the caller must hold the lease
 //! and have armed the measurement's generator (`gen.arm` of it). The recorder job is attached to the capture fan-out before
 //! the sweep train is handed to the output, so the recording starts no later than the first
-//! sweep can arrive. While the train plays the generator is `firing`; once the recording is
-//! in, the output is silenced and the generator disarmed — a sweep is one shot, and the
-//! operator arms again for the next — and the analysis runs on its own thread. Anything
-//! that stops the stimulus or the stream — `gen.stop`, `gen.release`, a forced takeover,
-//! lease expiry, stream close or reopen, `file.load` — aborts the run and discards its
-//! audio.
+//! sweep can arrive. A run of several levels plays one train: each level's sweeps, built at
+//! that level, follow the level before after its silence, so the level changes only between
+//! sweeps, where the output is silent, and every sweep starts from its own rising envelope.
+//! While the train plays the generator is `firing`; each level's recording is analysed on
+//! its own thread as soon as it is in, and its traces stored. Once the last level's
+//! recording is in, the output is silenced and the generator disarmed — a sweep is one
+//! shot, and the operator arms again for the next. Anything that stops the stimulus or the
+//! stream — `gen.stop`, `gen.release`, a forced takeover, lease expiry, stream close or
+//! reopen — or a level's dropout or refused analysis ends the run there: the levels
+//! recorded before it are kept (their analyses finish first) and the run reads as
+//! incomplete. A `file.load` discards what is not stored yet.
 
 use std::time::Instant;
 
@@ -26,7 +31,9 @@ use crate::sweep;
 use crate::util::{internal, invalid, refused, wall_ns};
 use ac2_proto::model::DynamicsFailure;
 use ac2_proto::model::GenKey;
+use ac2_proto::model::SweepInputKind;
 use ac2_proto::model::TraceOwner;
+use ac2_proto::units::Dbfs;
 use ac2_proto::units::MeasId;
 use ac2_traces::meta;
 
@@ -52,16 +59,27 @@ impl Control {
         let number = self.next_run_number(meas);
         let name = name.unwrap_or_else(|| format!("Run {number}"));
         meta::check_edit(&name, None).map_err(invalid)?;
-        let level = req.level;
-        if !level.0.is_finite() {
-            return Err(invalid("level must be finite"));
-        }
-        if level.0 > self.s.ceiling_dbfs {
+        req.check_levels().map_err(|e| invalid(e.to_string()))?;
+        // Every level is admitted before anything plays: a list with one level the output
+        // would refuse plays none of it.
+        if let Some((i, l)) = req
+            .levels
+            .iter()
+            .enumerate()
+            .find(|(_, l)| l.0 > self.s.ceiling_dbfs)
+        {
             return Err(refused(format!(
-                "{:.1} dBFS is above the global maximum {:.1} dBFS",
-                level.0, self.s.ceiling_dbfs
+                "{}{:.1} dBFS is above the global maximum {:.1} dBFS",
+                if req.levels.len() > 1 {
+                    format!("level {}: ", i + 1)
+                } else {
+                    String::new()
+                },
+                l.0,
+                self.s.ceiling_dbfs
             )));
         }
+        let top = req.top_level().0;
         if self.pending.detecting.is_some() {
             return Err(refused(
                 "a loopback detection is playing its burst; sweep once it is done",
@@ -75,6 +93,9 @@ impl Control {
         // point and mic; another run each input, named for its input when there are several.
         let walk = self.walk_sweep_plan(meas);
         if let Some(p) = &walk {
+            if req.levels.len() > 1 {
+                return Err(refused("a walk's sweep plays one level"));
+            }
             req.measurement_inputs.clone_from(&p.inputs);
         }
         req.check_inputs().map_err(|e| invalid(e.to_string()))?;
@@ -103,17 +124,17 @@ impl Control {
             .map(|(ch, name)| idx(map, ch, "measurement").map(|i| (i, name)))
             .collect::<Result<Vec<_>, _>>()?;
         // The names are checked before anything plays.
-        let (names, positions): (Vec<String>, Vec<Option<_>>) = match walk {
+        let (names, positions): (Vec<Vec<String>>, Vec<Option<_>>) = match walk {
             Some(ref p) => (
-                p.names.clone(),
+                p.names.iter().map(|n| vec![n.clone()]).collect(),
                 p.positions.iter().cloned().map(Some).collect(),
             ),
             None => (
-                self.sweep_trace_names(&name, &req.measurement_inputs),
+                self.sweep_trace_names(&name, &req.levels, &req.measurement_inputs),
                 vec![None; req.measurement_inputs.len()],
             ),
         };
-        for n in &names {
+        for n in names.iter().flatten() {
             meta::check_edit(n, None).map_err(invalid)?;
         }
         let walk = walk.map(|p| p.at);
@@ -140,46 +161,46 @@ impl Control {
         let fs = f64::from(rt.sample_rate);
         let (spec, timing) = sweep::spec(
             req.sweep,
-            level.0,
+            req.levels[0].0,
             req.gate,
             req.tail,
             req.lf_harmonics,
             req.resolution,
             fs,
         )?;
-        let sweeps = (0..req.repeats)
-            .map(|_| {
+        // Each sweep is built at its level, level after level: a sweep generator plays once.
+        let sweeps = req
+            .levels
+            .iter()
+            .flat_map(|l| std::iter::repeat_n(l.0, usize::from(req.repeats)))
+            .map(|level_dbfs| {
                 CoreGenerator::new(&GeneratorConfig {
                     signal: CoreSignal::Ess(timing.emitted),
                     sample_rate: fs,
                     seed: 0,
                     band: CoreBandLimit::NONE,
-                    level_dbfs: level.0,
+                    level_dbfs,
                     ceiling_dbfs: self.s.ceiling_dbfs,
                 })
             })
             .collect::<Result<Vec<_>, _>>()
             .map_err(gen_err)?;
         let crest = sweeps.first().map_or(1.0, CoreGenerator::crest_factor);
-        if !self.s.max_level.admits_peak(dbfs_to_rms(level.0) * crest) {
+        if !self.s.max_level.admits_peak(dbfs_to_rms(top) * crest) {
             return Err(refused("the sweep's peak would exceed the output limit"));
         }
+        let levels = u8::try_from(req.levels.len()).map_err(|_| invalid("too many levels"))?;
 
         // The recorder first: it must hear the first sweep from its first sample.
         let id = self.ids.sweep();
-        let lead = (sweep::LEAD_S * fs).round() as usize;
-        let period = timing.period_samples(fs);
-        let total = lead + usize::from(req.repeats) * period;
-        let mut recorder = jobs::sweep::Recorder::new(
-            id,
-            ref_idx,
-            mic_idx,
-            total,
-            lead,
-            period,
-            req.repeats,
-            self.s.to_self.clone(),
-        );
+        let layout = jobs::sweep::Layout {
+            lead: (sweep::LEAD_S * fs).round() as usize,
+            period: timing.period_samples(fs),
+            repeats: req.repeats,
+            levels,
+        };
+        let mut recorder =
+            jobs::sweep::Recorder::new(id, ref_idx, mic_idx, layout, self.s.to_self.clone());
         if joined.is_some() {
             // The joined feed hands on audio held back by the link offset, older than any
             // sample the train can reach: the recording starts where the capture stands
@@ -209,7 +230,8 @@ impl Control {
             lease,
             &req.outputs,
             Box::new(train),
-            crate::stimulus::fixed_level(level.0, crest),
+            // The loudest level is what the output plays at most.
+            crate::stimulus::fixed_level(top, crest),
         ) {
             if let Some(rt) = &self.stream {
                 rt.fanout.detach(fid);
@@ -224,7 +246,7 @@ impl Control {
             v.fired_by = Some(lease);
             v.detached = None;
             v.plays = Plays::Run {
-                level,
+                level: ac2_proto::units::Dbfs(top),
                 outputs: req.outputs.clone(),
                 carrier: None,
             };
@@ -240,7 +262,7 @@ impl Control {
             reference_input: reference,
             measurement_inputs: req.measurement_inputs.clone(),
             outputs: req.outputs,
-            level,
+            levels: req.levels,
             sweep: req.sweep,
             sweep_duration: Seconds(timing.plan.duration_s()),
             post_roll: Seconds(timing.post_roll_samples(fs) as f64 / fs),
@@ -248,17 +270,20 @@ impl Control {
             gate: req.gate,
             lf_harmonics: req.lf_harmonics,
             resolution: req.resolution,
-            status: SweepStatus::Playing { repeat: 1 },
+            status: SweepStatus::Playing {
+                level: 1,
+                repeat: 1,
+            },
             started_at: WallNs(wall_ns()),
         };
         tracing::info!(
             target: crate::AUDIT_TARGET,
-            "sweep {} by {}: {} × {:.2} s at {:.1} dBFS on out {:?}, inputs {:?} re {}",
+            "sweep {} by {}: {} × {:.2} s at {:?} dBFS on out {:?}, inputs {:?} re {}",
             id.0,
             client.id().0,
             run.repeats,
             run.sweep_duration.0,
-            level.0,
+            run.levels.iter().map(|l| l.0).collect::<Vec<_>>(),
             run.outputs.iter().map(|o| o + 1).collect::<Vec<_>>(),
             run.measurement_inputs
                 .iter()
@@ -274,8 +299,10 @@ impl Control {
             .measurement_inputs
             .iter()
             .zip(names.into_iter().zip(positions))
-            .map(|(&input, (name, position))| SweepInput {
-                name,
+            .map(|(&input, (names, position))| SweepInput {
+                names,
+                input_name: self.input_name(input),
+                kind: self.input_kind(input),
                 position,
                 mic: self
                     .cal_and_mic(input)
@@ -293,21 +320,47 @@ impl Control {
             epoch: self.epoch(),
             inputs,
             walk,
+            analysing: 0,
+            stored: Vec::new(),
+            ended: None,
         });
         Ok(ReplyBody::Sweep(run))
     }
 
-    /// The name of each input's trace: the run's name alone for one input; with several,
-    /// the run's name and the input's (its mic, else the device's channel name, else
-    /// `Input N`), so the traces of one play tell their mics apart.
-    fn sweep_trace_names(&self, run: &str, inputs: &[u16]) -> Vec<String> {
-        if inputs.len() < 2 {
-            return inputs.iter().map(|_| run.to_owned()).collect();
-        }
+    /// The name of each input's trace at each level (by input, then level): the run's name,
+    /// with several levels the level's (`Run 1 · −40.0 dBFS`), with several inputs then the
+    /// input's (its mic, else the device's channel name, else `Input N`), so the traces of
+    /// one run tell their levels and mics apart.
+    fn sweep_trace_names(&self, run: &str, levels: &[Dbfs], inputs: &[u16]) -> Vec<Vec<String>> {
         inputs
             .iter()
-            .map(|&i| format!("{run} · {}", self.input_name(i)))
+            .map(|&i| {
+                let input = (inputs.len() > 1).then(|| self.input_name(i));
+                levels
+                    .iter()
+                    .map(|l| {
+                        let level = (levels.len() > 1).then(|| ac2_scene::format::dbfs(l.0));
+                        [Some(run.to_owned()), level, input.clone()]
+                            .into_iter()
+                            .flatten()
+                            .collect::<Vec<_>>()
+                            .join(" · ")
+                    })
+                    .collect()
+            })
             .collect()
+    }
+
+    /// Input `i`'s kind for a sweep trace: a mic unless declared otherwise (an undeclared
+    /// input reads as an uncalibrated mic everywhere).
+    fn input_kind(&self, i: u16) -> SweepInputKind {
+        match ac2_proto::cal::stream_input(self.store.state(), i)
+            .setup
+            .map(|s| &s.kind)
+        {
+            None | Some(ac2_proto::model::InputKind::Mic { .. }) => SweepInputKind::Mic,
+            Some(_) => SweepInputKind::Line,
+        }
     }
 
     /// Input `i` by name: its mic, else the device's channel name, else `Input N`; another
@@ -355,29 +408,66 @@ impl Control {
     }
 
     fn abort_sweep(&mut self, reason: SweepFailure, msg: &str) {
-        let Some(mut a) = self.sweep.take() else {
+        let Some(a) = self.sweep.as_ref() else {
             return;
         };
-        if let (Some(job), Some(rt)) = (a.job.take(), &self.stream) {
+        tracing::warn!("sweep {} aborted: {msg}", a.run.id.0);
+        self.end_sweep(reason, msg.to_owned());
+    }
+
+    /// Drops the run under way with what it has not stored yet: a session load replaces
+    /// every trace, so a level analysed after it would land in a session it was not played
+    /// for.
+    pub(super) fn discard_sweep(&mut self, msg: &str) {
+        self.abort_sweep(SweepFailure::Stopped, msg);
+        if let Some(mut a) = self.sweep.take() {
+            a.run.status = SweepStatus::Failed {
+                reason: SweepFailure::Stopped,
+                msg: msg.to_owned(),
+                traces: Vec::new(),
+            };
+            self.commit(Change::Sweep(a.run));
+        }
+    }
+
+    /// The run ends before its last level: the recorder stops and the audio of the level
+    /// under way is discarded. The levels already recorded are kept: the run ends once
+    /// their analyses are in. Returns whether the train was still playing, which the
+    /// caller stops unless it is stopping it anyway.
+    fn end_sweep(&mut self, reason: SweepFailure, msg: String) -> bool {
+        let Some(a) = self.sweep.as_mut() else {
+            return false;
+        };
+        if a.ended.is_some() {
+            return false;
+        }
+        let job = a.job.take();
+        let playing = job.is_some();
+        a.ended = Some((reason, msg));
+        if let (Some(job), Some(rt)) = (job, &self.stream) {
             rt.fanout.detach(job.fanout_id);
         }
-        tracing::warn!("sweep {} aborted: {msg}", a.run.id.0);
-        a.run.status = SweepStatus::Failed {
-            reason,
-            msg: msg.to_owned(),
-        };
-        self.commit(Change::Sweep(a.run));
+        if a.analysing > 0 && !matches!(a.run.status, SweepStatus::Analysing) {
+            a.run.status = SweepStatus::Analysing;
+            let run = a.run.clone();
+            self.commit(Change::Sweep(run));
+        }
+        self.settle_sweep();
+        playing
     }
 
     fn active(&mut self, id: SweepId) -> Option<&mut ActiveSweep> {
         self.sweep.as_mut().filter(|s| s.run.id == id)
     }
 
-    pub(super) fn sweep_progress(&mut self, id: SweepId, repeat: u8) {
+    pub(super) fn sweep_progress(&mut self, id: SweepId, level: u8, repeat: u8) {
         let Some(a) = self.active(id) else { return };
         match a.run.status {
-            SweepStatus::Playing { repeat: r } if r < repeat => {
-                a.run.status = SweepStatus::Playing { repeat };
+            SweepStatus::Playing {
+                level: l,
+                repeat: r,
+            } if (l, r) < (level, repeat) && a.ended.is_none() => {
+                a.run.status = SweepStatus::Playing { level, repeat };
                 let run = a.run.clone();
                 self.commit(Change::Sweep(run));
             }
@@ -385,61 +475,98 @@ impl Control {
         }
     }
 
-    /// The recording is in: the output is silenced, the generator disarmed (the lease stays
-    /// with its holder) and the analysis starts.
-    pub(super) fn sweep_recorded(&mut self, id: SweepId, result: Result<Recording, String>) {
+    /// Level `level`'s recording is in: its analysis starts. After the last level the
+    /// output is silenced and the generator disarmed (the lease stays with its holder).
+    pub(super) fn sweep_recorded(
+        &mut self,
+        id: SweepId,
+        level: u8,
+        result: Result<Recording, String>,
+    ) {
         let Some(a) = self.active(id) else { return };
-        let job = a.job.take();
-        let spec = a.spec;
-        let repeats = a.run.repeats;
-        let meas = a.run.meas;
-        if let (Some(job), Some(rt)) = (job, &self.stream) {
-            rt.fanout.detach(job.fanout_id);
+        if a.ended.is_some() {
+            return;
         }
-        // The train has played out: silence the source and disarm before the (longer)
-        // analysis. Staying armed would leave a sweep source one Enter away from playing
-        // again without the operator having armed it.
-        self.end_run_voice(GenKey::Meas { meas });
+        let last = usize::from(level) >= a.run.levels.len();
+        let meas = a.run.meas;
         let rec = match result {
             Ok(r) => r,
             Err(msg) => {
-                self.fail_sweep(SweepFailure::Dropout, msg);
+                // Staying armed would leave a sweep source one Enter away from playing
+                // again without the operator having armed it.
+                if self.end_sweep(SweepFailure::Dropout, self.at_level(level, msg)) {
+                    self.end_run_voice(GenKey::Meas { meas });
+                }
                 return;
             }
         };
         let Some(a) = self.active(id) else { return };
-        a.run.status = SweepStatus::Analysing;
-        let run = a.run.clone();
-        self.commit(Change::Sweep(run));
+        let spec = ac2_core::sweep::SweepSpec {
+            level_dbfs: a.run.levels[usize::from(level - 1)].0,
+            ..a.spec
+        };
+        let repeats = a.run.repeats;
+        a.analysing += 1;
+        if last {
+            let job = a.job.take();
+            a.run.status = SweepStatus::Analysing;
+            let run = a.run.clone();
+            if let (Some(job), Some(rt)) = (job, &self.stream) {
+                rt.fanout.detach(job.fanout_id);
+            }
+            // The train has played out: silence the source and disarm before the (longer)
+            // analysis.
+            self.end_run_voice(GenKey::Meas { meas });
+            self.commit(Change::Sweep(run));
+        }
         let to = self.s.to_self.clone();
         let spawned = std::thread::Builder::new()
-            .name(format!("ac2d-sweep-analysis-{}", id.0))
+            .name(format!("ac2d-sweep-analysis-{}-{level}", id.0))
             .spawn(move || {
                 let result = sweep::analyse(&spec, &rec, repeats);
-                let _ = to.send(ControlMsg::SweepAnalysed { id, result });
+                let _ = to.send(ControlMsg::SweepAnalysed { id, level, result });
             });
         if let Err(e) = spawned {
-            self.fail_sweep(
-                SweepFailure::Analysis,
-                format!("cannot start the analysis: {e}"),
-            );
+            if let Some(a) = self.active(id) {
+                a.analysing -= 1;
+            }
+            let msg = self.at_level(level, format!("cannot start the analysis: {e}"));
+            if self.end_sweep(SweepFailure::Analysis, msg) {
+                self.end_run_voice(GenKey::Meas { meas });
+            }
         }
     }
 
-    /// Stores one trace per measurement input. One input's refused analysis fails the whole
-    /// run, naming the input: a run that kept the other inputs would read as a complete set
-    /// of positions when it is not.
+    /// `msg` about level `level` of the run under way, naming the level when it has several.
+    fn at_level(&self, level: u8, msg: String) -> String {
+        match self.sweep.as_ref().map(|a| &a.run.levels) {
+            Some(ls) if ls.len() > 1 => format!(
+                "level {level} ({}): {msg}",
+                ac2_scene::format::dbfs(ls[usize::from(level - 1)].0)
+            ),
+            _ => msg,
+        }
+    }
+
+    /// Stores level `level`'s traces, one per measurement input. One input's refused
+    /// analysis refuses the level, naming the input: a level that kept the other inputs
+    /// would read as a complete set of positions when it is not. A refused level ends the
+    /// run there; the levels stored before it are kept.
     pub(super) fn sweep_analysed(
         &mut self,
         id: SweepId,
+        level: u8,
         results: Vec<Result<SweepAnalysis, SweepError>>,
     ) {
         let Some(active) = self.active(id) else {
             return;
         };
+        active.analysing = active.analysing.saturating_sub(1);
         let several = active.run.measurement_inputs.len() > 1;
         let inputs = active.run.measurement_inputs.clone();
+        let meas = active.run.meas;
         let mut analyses = Vec::with_capacity(results.len());
+        let mut refused = None;
         for (input, r) in inputs.iter().zip(results) {
             match r {
                 Ok(a) => analyses.push(a),
@@ -449,16 +576,23 @@ impl Control {
                     } else {
                         e.to_string()
                     };
-                    self.fail_sweep(sweep::failure(&e), msg);
-                    return;
+                    refused = Some((sweep::failure(&e), msg));
+                    break;
                 }
             }
         }
-        if analyses.len() != inputs.len() {
-            self.fail_sweep(
+        if refused.is_none() && analyses.len() != inputs.len() {
+            refused = Some((
                 SweepFailure::Analysis,
                 "the analysis returned no result for every input".into(),
-            );
+            ));
+        }
+        if let Some((reason, msg)) = refused {
+            let msg = self.at_level(level, msg);
+            if self.end_sweep(reason, msg) {
+                self.end_run_voice(GenKey::Meas { meas });
+            }
+            self.settle_sweep();
             return;
         }
         let Some(active) = self.sweep.take() else {
@@ -467,27 +601,70 @@ impl Control {
         let traces: Vec<_> = analyses
             .iter()
             .zip(inputs.iter().zip(&active.inputs))
-            .map(|(a, (&input, si))| self.store_sweep_trace(&active, a, input, si))
+            .map(|(a, (&input, si))| self.store_sweep_trace(&active, level, a, input, si))
+            .collect();
+        let mut active = active;
+        active.stored.push((level, traces));
+        self.sweep = Some(active);
+        self.settle_sweep();
+    }
+
+    /// Ends the run once nothing of it is under way: every level stored, or the run ended
+    /// early and the analyses of the levels recorded before are in.
+    fn settle_sweep(&mut self) {
+        let Some(a) = self.sweep.as_ref() else {
+            return;
+        };
+        let complete = a.stored.len() == a.run.levels.len();
+        if a.analysing > 0 || (!complete && a.ended.is_none()) {
+            return;
+        }
+        let Some(mut active) = self.sweep.take() else {
+            return;
+        };
+        active.stored.sort_by_key(|(level, _)| *level);
+        let traces: Vec<_> = std::mem::take(&mut active.stored)
+            .into_iter()
+            .flat_map(|(_, t)| t)
             .collect();
         let mut run = active.run;
-        run.status = SweepStatus::Done {
-            traces: traces.clone(),
-        };
-        self.commit(Change::Sweep(run));
-        if let Some(at) = &active.walk {
-            self.walk_swept(at, &traces);
+        match active.ended {
+            Some((reason, msg)) if !complete => {
+                tracing::warn!(
+                    "sweep {} incomplete, {} trace(s) kept: {msg}",
+                    run.id.0,
+                    traces.len()
+                );
+                run.status = SweepStatus::Failed {
+                    reason,
+                    msg,
+                    traces,
+                };
+                self.commit(Change::Sweep(run));
+            }
+            _ => {
+                run.status = SweepStatus::Done {
+                    traces: traces.clone(),
+                };
+                self.commit(Change::Sweep(run));
+                if let Some(at) = &active.walk {
+                    self.walk_swept(at, &traces);
+                }
+            }
         }
     }
 
-    /// The trace of one measurement input of a finished run.
+    /// The trace of one measurement input at level `level` (1-based) of a run.
     fn store_sweep_trace(
         &mut self,
         active: &ActiveSweep,
+        level: u8,
         a: &SweepAnalysis,
         input: u16,
         si: &SweepInput,
     ) -> ac2_proto::units::TraceId {
         let run = &active.run;
+        let at = usize::from(level - 1);
         let grid = sweep::grid(&active.spec);
         let (columns, data) = sweep::trace_data(a, run.resolution);
         let tid = self.traces.alloc();
@@ -495,7 +672,7 @@ impl Control {
             id: tid,
             edit: meta::new_edit(
                 tid,
-                si.name.clone(),
+                si.names[at].clone(),
                 None,
                 TraceOwner::Meas { meas: run.meas },
             ),
@@ -507,11 +684,13 @@ impl Control {
                 number: active.number,
                 epoch: active.epoch,
                 sweep: run.sweep,
-                level: run.level,
+                level: run.levels[at],
                 repeats: run.repeats,
                 lf_harmonics: run.lf_harmonics,
                 reference_input: run.reference_input,
                 measurement_input: input,
+                input_name: si.input_name.clone(),
+                input_kind: si.kind,
             },
             grid_id: grid.id(),
             delay: Seconds(a.arrival_s),
@@ -529,7 +708,7 @@ impl Control {
             superseded: false,
         };
         tracing::info!(
-            "sweep {} input {} stored as trace {tid}: arrival {:.3} ms, reference {:+.1} dB{}",
+            "sweep {} level {level} input {} stored as trace {tid}: arrival {:.3} ms, reference {:+.1} dB{}",
             run.id.0,
             input + 1,
             a.arrival_s * 1000.0,
@@ -545,15 +724,6 @@ impl Control {
             si.mic_curve.as_ref().map(|(_, k)| k.clone()),
         );
         tid
-    }
-
-    fn fail_sweep(&mut self, reason: SweepFailure, msg: String) {
-        let Some(mut a) = self.sweep.take() else {
-            return;
-        };
-        tracing::warn!("sweep {} failed: {msg}", a.run.id.0);
-        a.run.status = SweepStatus::Failed { reason, msg };
-        self.commit(Change::Sweep(a.run));
     }
 }
 
