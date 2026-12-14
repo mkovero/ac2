@@ -153,7 +153,7 @@ async fn said(c: &Client, e: ClientError) -> CliError {
 }
 
 /// The measurement owning generator `key`; `None` for an ad-hoc generator.
-fn owner_name(st: &State, key: GenKey) -> Option<String> {
+pub(crate) fn owner_name(st: &State, key: GenKey) -> Option<String> {
     match key {
         GenKey::Meas { meas } => Some(st.measurements.iter().find(|m| m.id == meas).map_or_else(
             || format!("measurement {}", meas.0),

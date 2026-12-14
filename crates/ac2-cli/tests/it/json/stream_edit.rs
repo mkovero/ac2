@@ -141,3 +141,89 @@ async fn stream_edit_changes_only_what_it_names_in_one_reopen() -> R {
     );
     Ok(())
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stream_edit_refuses_while_a_generator_plays() -> R {
+    let f = Rig::on(FakeConfig {
+        outputs: 4,
+        ..FakeConfig::default()
+    })?;
+    let open = ok_json(
+        &f,
+        &[
+            "stream",
+            "open",
+            "--backend",
+            "fake",
+            "--in",
+            "1-2",
+            "--outputs",
+            "4",
+            "--stimulus",
+            "1",
+            "--json",
+        ],
+    )
+    .await?;
+    for (name, out) in [("main", "1"), ("sub", "2")] {
+        ok_json(
+            &f,
+            &[
+                "meas",
+                "new",
+                "spectrum",
+                "--input",
+                "1",
+                "--name",
+                name,
+                "--stim",
+                "pink",
+                "--stim-level",
+                "-30dbfs",
+                "--stim-out",
+                out,
+                "--json",
+            ],
+        )
+        .await?;
+    }
+    let r = ac2(&f, &["gen", "arm", "main"]).await?;
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let r = ac2(&f, &["gen", "fire", "sub", "--detach"]).await?;
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let playing = || async {
+        let dump = ok_json(&f, &["state", "dump"]).await?;
+        R::Ok(
+            dump["state"]["generator"]["generators"]
+                .as_array()
+                .map_or(0, Vec::len),
+        )
+    };
+    assert_eq!(playing().await?, 2);
+
+    // Refused: nothing reopened, the generators still play.
+    let r = ac2(&f, &["stream", "edit", "--add-stimulus", "2"]).await?;
+    assert_ne!(r.code, 0);
+    assert!(
+        r.stderr.contains(
+            "main, sub are armed or playing: stop them first (ac2 gen stop); stream edit \
+             reopens audio I/O, which stops every generator"
+        ),
+        "{}",
+        r.stderr
+    );
+    let status = ok_json(&f, &["stream", "status", "--json"]).await?;
+    assert_eq!(status["epoch"], open["epoch"], "nothing reopened");
+    assert_eq!(config(&status), config(&open));
+    assert_eq!(playing().await?, 2);
+
+    // Once they are stopped, the same edit reopens.
+    let r = ac2(&f, &["gen", "stop"]).await?;
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    let edited = ok_json(&f, &["stream", "edit", "--add-stimulus", "2", "--json"]).await?;
+    assert_eq!(
+        config(&edited)["stimulus_outputs"],
+        serde_json::json!([0, 1])
+    );
+    Ok(())
+}

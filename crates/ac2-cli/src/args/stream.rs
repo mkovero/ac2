@@ -16,7 +16,8 @@ pub enum StreamCmd {
     /// Open the audio I/O on one device of an explicitly named backend.
     Open(StreamOpen),
     /// Add or remove spare inputs, remote inputs or stimulus outputs on the open stream:
-    /// every change given in one reopen, the rest of the stream as it is.
+    /// every change given in one reopen, the rest of the stream as it is. A reopen stops
+    /// every generator, so it is refused while one is armed or playing (`ac2 gen stop`).
     Edit(StreamEdit),
     /// Close the audio I/O.
     Close,

@@ -233,6 +233,34 @@ fn edited(
 }
 
 /// The input device of the open stream as the daemon lists it now.
+/// Why `stream edit` refuses on `st`: its reopen would stop every armed or playing
+/// generator, which an edit of the stream must not do behind the operator's back.
+fn playing_refusal(st: &State) -> Option<String> {
+    let g = &st.generator;
+    if !g.armed_or_firing() {
+        return None;
+    }
+    let names: Vec<String> = g
+        .generators
+        .iter()
+        .filter(|s| s.armed || s.firing)
+        .map(|s| {
+            super::gen_::owner_name(st, s.key)
+                .unwrap_or_else(|| ac2_scene::stim_bar::ADHOC.to_owned())
+        })
+        .collect();
+    let (verb, them) = if names.len() == 1 {
+        ("is", "it")
+    } else {
+        ("are", "them")
+    };
+    Some(format!(
+        "{} {verb} armed or playing: stop {them} first (ac2 gen stop); stream edit reopens \
+         audio I/O, which stops every generator",
+        names.join(", ")
+    ))
+}
+
 async fn open_device(
     c: &ac2_client::Client,
     open: &OpenStream,
@@ -390,6 +418,9 @@ pub(crate) async fn stream(cli: &Cli, cmd: &StreamCmd, out: &mut Out<'_>) -> Res
                      stream (ac2 stream open …)"
                         .into(),
                 ));
+            }
+            if let Some(why) = playing_refusal(&st) {
+                return Err(CliError::Refused(why));
             }
             let dev = if e.add_spare.is_some() || e.remove_spare.is_some() {
                 open_device(&c, open).await?

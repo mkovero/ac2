@@ -1065,7 +1065,10 @@ an output the stream does not have (`output 7: the stream has 6 outputs (reopen 
 --outputs)`), for something added that is there already or removed that is not, for more
 spare inputs than the device opens and for a rig not paired. The backend, devices, `--in`,
 `--outputs`, rate, buffer, loopback and link offset are the device itself: `stream open`
-(or `stream link-offset`) changes those. Like any reopen it stops every generator.
+(or `stream link-offset`) changes those. A reopen stops every generator, so `stream edit` is
+refused, with nothing sent, while a generator is armed or playing; the refusal names them
+(`main, sub are armed or playing: stop them first (ac2 gen stop); stream edit reopens audio
+I/O, which stops every generator`). Stop them with `ac2 gen stop` and edit again.
 
 ### Metering other JACK sources
 

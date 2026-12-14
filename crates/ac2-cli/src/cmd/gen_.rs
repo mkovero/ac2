@@ -37,7 +37,7 @@ mod hold;
 mod meas;
 
 pub(crate) use hold::ended_view;
-pub(crate) use meas::{Held, fire_meas, stim_text};
+pub(crate) use meas::{Held, fire_meas, owner_name, stim_text};
 
 /// The settings `gen` would send, validated without a daemon.
 pub fn settings(cmd: &GenCmd) -> Result<Option<GeneratorSettings>, CliError> {
