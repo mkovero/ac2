@@ -16,6 +16,23 @@ use std::time::{Duration, Instant};
 
 pub type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
+/// What the one armed or playing generator plays: an ad-hoc generator states its own
+/// settings, a measurement's plays the stimulus its measurement stores.
+pub fn played(s: &ac2_proto::model::State) -> Option<ac2_proto::model::GeneratorSettings> {
+    let g = s.generator.one()?;
+    match g.key {
+        ac2_proto::model::GenKey::Adhoc { .. } => s.generator.settings(),
+        ac2_proto::model::GenKey::Meas { meas } => s
+            .measurements
+            .iter()
+            .find(|m| m.id == meas)?
+            .config
+            .stimulus
+            .as_ref()
+            .map(ac2_proto::model::StimSpec::settings),
+    }
+}
+
 pub const DEADLINE: Duration = Duration::from_secs(30);
 pub const NAME: &str = "ac2-ui e2e test";
 
@@ -245,8 +262,7 @@ impl Driver {
         self.key("Escape");
         self.until("stopped", |s| {
             s.rig.stimulus.phase == StimPhase::Idle
-                && s.daemon()
-                    .is_some_and(|d| !d.generator.firing() && !d.generator.armed())
+                && s.daemon().is_some_and(|d| !d.generator.armed_or_firing())
         })
     }
 }

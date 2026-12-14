@@ -1,21 +1,23 @@
 //! A measurement's own stimulus against the real daemon: the bar follows the focused
-//! measurement at idle, and stays with the armed-from one while armed.
+//! measurement, armed or not, while the others' generators play on.
 
 use super::harness::{Cli, R, measuring};
 use ac2_proto::Command;
-use ac2_proto::model::{NoiseColour, Route, StimSignal, StimSpec};
-use ac2_proto::samples::OneGen;
+use ac2_proto::model::{GenKey, NoiseColour, Route, StimSignal, StimSpec};
 use ac2_proto::units::{Dbfs, MeasId};
 use ac2_ui::state::{AppState, Msg, StimPhase};
 
-/// The level the daemon's generator holds, armed or playing.
-fn generator_level(s: &AppState) -> Option<f64> {
-    let g = &s.daemon()?.generator;
-    g.settings().filter(|_| g.armed()).map(|x| x.level.0)
+/// The level measurement `meas`'s generator plays at, armed or playing: its stored stimulus.
+fn generator_level(s: &AppState, meas: MeasId) -> Option<f64> {
+    let d = s.daemon()?;
+    d.generator.gen_of(GenKey::Meas { meas })?;
+    let m = d.measurements.iter().find(|m| m.id == meas)?;
+    Some(m.config.stimulus.as_ref()?.signal.level().0)
 }
 
-/// Two transfers keeping different levels: one armed, the other focused, the generator
-/// unchanged; once stopped, Space arms the focused one's level.
+/// Two transfers keeping different levels: one armed, the other focused. The first's
+/// generator stays armed at its level while the bar shows the second's, off; Space arms the
+/// second beside it, and Esc stops both.
 #[test]
 fn an_armed_measurements_stimulus_holds_while_another_is_focused() -> R {
     let (daemon, mut d) = measuring()?;
@@ -35,7 +37,8 @@ fn an_armed_measurements_stimulus_holds_while_another_is_focused() -> R {
             band: None,
             level: Dbfs(-30.0),
         },
-        routes: vec![Route::unity(0)],
+        // Another output than the first's: an armed generator owns its outputs.
+        routes: vec![Route::unity(1)],
     });
     cli.call(Command::MeasCreate { config })?;
     d.until("the second transfer", |s| {
@@ -52,25 +55,26 @@ fn an_armed_measurements_stimulus_holds_while_another_is_focused() -> R {
         s.rig.stimulus.level == Dbfs(-20.0)
     })?;
     d.arm()?;
-    d.until("armed at −20 dBFS", |s| generator_level(s) == Some(-20.0))?;
-    // The second focused and selected: nothing changes under the armed generator.
+    d.until("armed at −20 dBFS", |s| {
+        generator_level(s, a.id) == Some(-20.0)
+    })?;
+    // The second focused and selected: the bar shows its generator, off; the first's
+    // stays armed as it was.
     let pane = d.st.layout.focus;
     d.drop_meas(pane, b);
     d.send(Msg::SelectMeas(b));
-    d.until("the pane on the second", |s| {
-        s.pane_meas(pane).is_some_and(|m| m.id == b)
+    d.until("the bar on the second", |s| {
+        s.pane_meas(pane).is_some_and(|m| m.id == b) && s.rig.stimulus.level == Dbfs(-30.0)
     })?;
     for _ in 0..20 {
         d.pump();
     }
-    assert_eq!(d.st.rig.stimulus.phase, StimPhase::Armed);
-    assert_eq!(generator_level(&d.st), Some(-20.0));
-    assert_eq!(d.st.rig.stimulus.level, Dbfs(-20.0));
-    d.stop()?;
-    d.until("the bar on the second", |s| {
-        s.rig.stimulus.level == Dbfs(-30.0)
-    })?;
+    assert_eq!(d.st.rig.stimulus.phase, StimPhase::Idle);
+    assert_eq!(generator_level(&d.st, a.id), Some(-20.0));
+    assert_eq!(generator_level(&d.st, b), None);
     d.arm()?;
-    d.until("armed at −30 dBFS", |s| generator_level(s) == Some(-30.0))?;
+    d.until("both armed", |s| {
+        generator_level(s, b) == Some(-30.0) && generator_level(s, a.id) == Some(-20.0)
+    })?;
     d.stop()
 }

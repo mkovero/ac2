@@ -152,11 +152,10 @@ fn empty_simulated_rig_sweeps_from_the_app() -> R {
     );
     // Shift+G: back to the response.
     d.key("Shift+G");
-    d.until("the stimulus off and the lease given back", |s| {
+    // The lease stays: it says only that this app is alive.
+    d.until("the stimulus off", |s| {
         s.rig.stimulus.phase == StimPhase::Idle
-            && s.daemon().is_some_and(|x| {
-                !x.generator.armed() && !x.generator.firing() && x.generator.owner().is_none()
-            })
+            && s.daemon().is_some_and(|x| !x.generator.armed_or_firing())
     })?;
     assert!(!d.st.stimulus_live(), "STIM OFF");
     assert!(d.st.rig.sweep.plan.is_none());
