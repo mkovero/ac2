@@ -173,6 +173,49 @@ impl Rig {
         g.set_meas(meas);
     }
 
+    /// Beside the generator the bar shows, the generators of the next measurements taking a
+    /// stimulus, one per entry of `firing` (armed, sounding when `true`), each pink on an
+    /// output of its own from out 2 on, by no client the app knows.
+    pub fn set_other_generators(&self, firing: &[bool]) {
+        let mut inner = self.inner.borrow_mut();
+        assert!(!inner.connected, "the app has the state already");
+        let state = Arc::make_mut(&mut inner.state);
+        let others: Vec<MeasId> = state
+            .measurements
+            .iter()
+            .filter(|m| m.config.kind.takes_stimulus())
+            .skip(1)
+            .take(firing.len())
+            .map(|m| m.id)
+            .collect();
+        assert_eq!(others.len(), firing.len(), "measurements taking a stimulus");
+        for (i, (meas, firing)) in others.into_iter().zip(firing).enumerate() {
+            let output = u16::try_from(i + 1).unwrap();
+            let level = Dbfs(-30.0 - 10.0 * f64::from(output - 1));
+            let spec = StimSpec::of(&GeneratorSettings {
+                signal: Signal::Pink,
+                level,
+                band: None,
+                outputs: vec![output],
+            });
+            let m = state
+                .measurements
+                .iter_mut()
+                .find(|m| m.id == meas)
+                .unwrap();
+            m.config.stimulus = Some(spec);
+            state.generator.generators.push(GenState {
+                key: GenKey::Meas { meas },
+                kind: GenKind::Live { spec: None },
+                outputs: vec![Route::unity(output)],
+                played: None,
+                armed: true,
+                firing: *firing,
+                detached: None,
+            });
+        }
+    }
+
     /// The rigs the rig lists as paired, in the state the app is about to mirror.
     pub fn set_peers(&self, peers: Vec<RigPeer>) {
         let mut inner = self.inner.borrow_mut();
@@ -324,7 +367,7 @@ impl Inner {
             last_ka: Some(now),
             connected: now,
             generator: Some(GenSummary {
-                armed: g.armed(),
+                armed: g.armed_or_firing(),
                 firing: g.firing(),
             }),
             timing: Some(self.state.timing.state),
