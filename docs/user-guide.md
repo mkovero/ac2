@@ -3735,7 +3735,7 @@ dialog:
 | output | by name: the **stimulus outputs** of *Inputs & outputs* (the **S** rows), one row each; with no stimulus output, the first other output and the loopback's. The loopback's output is always among them while the reference is its input, and a sweep without it is refused in words |
 | output 2, 3 … | further outputs the same play drives: after the last an empty row (*none*) adds the next; **←/→** to *none* drops one |
 | measurement 2, 3 … | further mics the same play records, each into its own trace: once a mic is picked an empty row (*none*) follows to add the next; **←/→** to *none* drops one. No input twice, none the reference; at most 16 |
-| **level** | typed; the stimulus bar's level once you have set one there |
+| **level** | typed; the stimulus bar's level once you have set one there. Several, comma-separated (`-40, -30, -20`, at most 16): one run plays each in the order typed, a trace per level |
 | from, to | typed, 20 Hz and 20 kHz by default |
 | duration | 1 s quick look, 3 s default; 6 s and 12 s lower the noise floor |
 | repeats | each doubling lowers the floor by 3 dB |
@@ -3772,7 +3772,13 @@ Runs are stored **under the measurement** as *Run 1*, *Run 2* … (F2 renames). 
 several mics stores one trace per mic, named for its mic: *Run 1 · MM1 left*, *Run 1 · MM1
 right* (the mic name, else the device's channel name, else *Input 3*); each carries its own
 input's mic curve, so the traces are ready for a spatial average (*Average power*). One mic's refused
-analysis fails the whole run and the error names its input. *Edit
+analysis fails its level and the error names its input. A run of several levels stores a
+trace per level, named for its level (*Run 1 · −40.0 dBFS*; with several mics *Run 1 ·
+−40.0 dBFS · MM1 left*); the progress strip reads *level 2 of 4 · −30.0 dBFS · sweep 1 of
+1*. The sweep pane draws the newest level in full and the run's other levels under it as
+compared runs; **V** / **Shift+V** step through them. A run stopped (**Esc**) or failed
+part-way keeps the levels it finished and says it is incomplete (*Run 1 of Rack L
+incomplete, 2 of 4 levels stored: …*). *Edit
 measurement…* changes the settings for the next run. A run is a stored trace, drawn in the
 transfer pane like any capture.
 
@@ -3870,15 +3876,23 @@ ac2 ir capture --ref 2 --mic 1,3,4 --out 1,2 --level -50dbfs # one play, a trace
 - `--meas` of `meas new sweep` and `--mic` of `ir capture` take one input or a list
   (`1,3,4`, `3-6`): one play records each into its own trace, and the summary prints per
   trace.
+- `--level` takes one level or a list (`-40dbfs,-30dbfs,-20dbfs`, at most 16): one run plays
+  each in the order typed and stores a trace per level (`Run 1 · −40.0 dBFS`), printing
+  `PLAYING level 2/3 −30.0 dBFS` as each level starts. Every level is checked against the
+  maximum before anything plays. A run stopped or failed part-way keeps the levels it
+  finished (`INCOMPLETE: …`) and exits with an error.
 
 - `ac2 ir capture` runs the sweep measurement with exactly those settings, making one
   (`Sweep 1`, …) when there is none; the same command again is its next run.
 - Like `gen`, both arm and wait: **Enter** plays, **Esc**/**q**/**Ctrl-C** stops. The daemon
   disarms once the sweep has played.
 - It prints THD at 100 Hz, 1 kHz and 10 kHz and each order's highest point (`--json`: JSON
-  lines).
+  lines), and the octave room table for a mic input; for a line or digital input one line
+  names `ac2 ir metrics <id>` instead.
 - `ac2 trace export <sweep> --csv out.csv` writes every curve (response, each order and its
-  floor, THD), the analysis facts and the IR; `ac2 trace import` restores the sweep.
+  floor, THD), the analysis facts and the IR; its source line names the measured input as
+  at the run (`pupu in 5`); a line input's export keeps the room parameters' JSON line
+  without the readable table. `ac2 trace import` restores the sweep.
 - With a mic curve in use on its input the sweep shows it corrected
   ([after capture](#mic-curve-on-a-stored-trace)); export columns stay as measured.
 
