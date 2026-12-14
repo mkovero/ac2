@@ -67,3 +67,39 @@ fn now_help_says_what_ends_the_run() {
         );
     }
 }
+
+#[test]
+fn tf_run_takes_a_name_and_defaults_to_two_minutes_and_the_auto_band() {
+    use ac2_proto::units::Seconds;
+    use ac2_scene::unit_text::Time;
+    let c = ok(&["tf", "run", "TF L", "--name", "L pink -20"]);
+    let Cmd::Tf { cmd: TfCmd::Run(a) } = c.cmd else {
+        panic!("{:?}", c.cmd)
+    };
+    assert_eq!(a.meas, MeasRef("TF L".into()));
+    assert_eq!(a.name, "L pink -20");
+    assert_eq!((a.slot, a.timeout), (None, Time(Seconds(120.0))));
+    assert!(matches!(a.band, BandArg::Auto));
+    let c = ok(&[
+        "tf",
+        "run",
+        "TF L",
+        "--name",
+        "n",
+        "--slot",
+        "1",
+        "--timeout",
+        "30s",
+        "--band",
+        "sub",
+    ]);
+    let Cmd::Tf { cmd: TfCmd::Run(a) } = c.cmd else {
+        panic!("{:?}", c.cmd)
+    };
+    assert_eq!((a.slot, a.timeout), (Some(1), Time(Seconds(30.0))));
+    assert!(matches!(a.band, BandArg::Sub));
+    assert!(
+        super::parse(&["tf", "run", "TF L"]).is_err(),
+        "the trace's name is required"
+    );
+}

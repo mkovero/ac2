@@ -483,21 +483,26 @@ fn describe(st: &State, g: &Generator, gs: &GenState) -> String {
 /// What measurement `m`'s stored stimulus plays, before it fires: `main: pink noise at
 /// −20.0 dBFS on 1 · Main L`.
 fn stim_what(st: &State, m: &Named) -> String {
+    stim_text(st, m.id, &m.name)
+}
+
+/// What measurement `meas` (named `name`)'s stored stimulus plays: `main: pink noise at
+/// −20.0 dBFS on 1 · Main L`.
+pub(crate) fn stim_text(st: &State, meas: MeasId, name: &str) -> String {
     let spec = st
         .measurements
         .iter()
-        .find(|x| x.id == m.id)
+        .find(|x| x.id == meas)
         .and_then(|x| x.config.stimulus.as_ref());
     let Some(spec) = spec else {
-        return m.name.clone();
+        return name.to_owned();
     };
     let what = match spec.signal {
         StimSignal::Sine { freq, .. } => format!("sine {}", format::freq_exact(freq.0)),
         s => noise_words(s),
     };
     format!(
-        "{}: {what} at {} on {}",
-        m.name,
+        "{name}: {what} at {} on {}",
         format::dbfs(spec.signal.level().0),
         rig::outputs_text(&spec.outputs(), &st.outputs, |_| None)
     )

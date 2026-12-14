@@ -16,7 +16,7 @@ use std::io::IsTerminal;
 use std::time::{Duration, Instant};
 
 use ac2_client::{Client, Latest, TopicFrame, expect_body};
-use ac2_proto::frame::OperandStatus;
+use ac2_proto::frame::{OperandStatus, ProtectionFlags};
 use ac2_proto::model::*;
 use ac2_proto::units::{MeasId, Rev};
 use ac2_proto::{Command, FrameData, ReplyBody, Stream, Subscription, Topic};
@@ -33,7 +33,7 @@ const FIRST_FRAME: Duration = Duration::from_secs(2);
 /// How long a frame newer than the one held at the reply is waited for.
 const NEXT_FRAME: Duration = Duration::from_secs(1);
 /// Progress lines on a terminal at most this often; also the longest wait between looks.
-const PROGRESS_EVERY: Duration = Duration::from_secs(1);
+pub(crate) const PROGRESS_EVERY: Duration = Duration::from_secs(1);
 /// The shortest turn of the wait loop: a wake that returns at once (a socket error the
 /// next drain reports) must not spin.
 const MIN_TURN: Duration = Duration::from_millis(20);
@@ -42,13 +42,13 @@ const MIN_TURN: Duration = Duration::from_millis(20);
 /// configuration and its delay (a frame's `config_rev` stamp is the newer of the two),
 /// and whether an ambiguous arrival waits for the operator's pick.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Want {
+pub(crate) struct Want {
     rev: Rev,
     awaiting_pick: bool,
 }
 
 impl Want {
-    fn of(s: &State, m: MeasId) -> Option<Self> {
+    pub(crate) fn of(s: &State, m: MeasId) -> Option<Self> {
         let meas = s.measurements.iter().find(|x| x.id == m)?;
         let d = s.delays.iter().find(|d| d.meas == m);
         Some(Self {
@@ -74,13 +74,15 @@ impl Want {
 
 /// What one transfer-function frame says about its average.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Fill {
+pub(crate) struct Fill {
     seq: u64,
-    filled: f32,
+    pub(crate) filled: f32,
     /// Some frequencies are still filling.
     settling: bool,
     /// A fault refuses blocks, so the average does not grow.
     refused: bool,
+    /// Of those faults, the reference below its floor: the stimulus does not reach it.
+    pub(crate) no_reference: bool,
     /// Computed under the measurement's current configuration and delay.
     current: bool,
     /// No new frame for a while, or deltas lost since: the daemon's frames stopped.
@@ -99,6 +101,7 @@ impl Fill {
             filled: f.meta.filled,
             settling: f.meta.settling.is_some(),
             refused: tf.frame.stamp.protection.0 & OperandStatus::REFUSING.0 != 0,
+            no_reference: tf.frame.stamp.protection.0 & ProtectionFlags::NO_REFERENCE.0 != 0,
             current: tf.frame.stamp.config_rev >= want.rev,
             stale: tf.stale || tf.broken,
             awaiting_pick: want.awaiting_pick,
@@ -107,11 +110,11 @@ impl Fill {
 
     /// The frame is evidence of the average now: live, of the current configuration, with
     /// a fill figure.
-    fn known(self) -> bool {
+    pub(crate) fn known(self) -> bool {
         self.filled.is_finite() && !self.stale && self.current
     }
 
-    fn full(self) -> bool {
+    pub(crate) fn full(self) -> bool {
         self.known() && self.filled >= 1.0 && !self.settling && !self.refused && !self.awaiting_pick
     }
 
@@ -164,7 +167,7 @@ fn percent(f: f32) -> Option<u32> {
 
 /// Drains frames until `done` holds for the newest one or `limit` passes; the newest seen.
 #[allow(clippy::too_many_arguments)]
-async fn wait_until(
+pub(crate) async fn wait_until(
     c: &Client,
     l: &mut Latest,
     topic: &Topic,
@@ -477,7 +480,7 @@ fn full_word(t: &str) -> &'static str {
 }
 
 /// `average 62 % full after 30 s (what holds it)`, or why no frame counts.
-fn progress(f: Option<Fill>, waited: Duration) -> String {
+pub(crate) fn progress(f: Option<Fill>, waited: Duration) -> String {
     let secs = waited.as_secs_f64();
     let secs = if secs < 10.0 {
         format!("{secs:.1}")

@@ -3335,6 +3335,51 @@ ac2 delay nudge main-l -0.25samples         # move it by a step
 ac2 delay set main-l 600.25samples          # move it to a value as D does (the arrival stays)
 ```
 
+#### One settled capture from the CLI (`tf run`)
+
+```sh
+ac2 meas new tf --name "TF L" --ref 11 --meas pupu:5 --resolution 1/48 --long-lf \
+    --stim pink --stim-level -20dbfs --stim-out 5
+ac2 tf run "TF L" --name "L pink -20" [--slot 1] [--timeout 2min] [--band auto]
+```
+
+```text
+ARMED   TF L: pink noise at −20.0 dBFS on 5
+FIRING
+delay   7.515 ms inserted (ACCEPTED, PSR 71.0 dB · band SNR 40.0 dB · …)
+settled after 26 s: average full
+stored  trace 12 "L pink -20" under TF L
+stopped: output faded out, disarmed, lease released
+```
+
+One command does what Space, Enter, X and Ctrl+1 do in the app: it fires the measurement's
+stimulus under a lease of its own (an output another generator holds is refused with its
+name; an arm waiting for another generator's fade says so), starts the measurement if it is
+stopped, runs the delay finder (`--band`, default `auto`; asked again while it says *not enough
+audio yet*, for up to `--timeout`) and inserts the first arrival,
+waits until the average is full as `trace capture --settle` does, counted from the insert,
+and captures the trace (`--name`, `--slot`). Then it fades the stimulus out, disarms,
+releases the lease and stops the measurement again if it started it: always, also on an
+error, Ctrl-C or SIGTERM. It exits non-zero and captures nothing when:
+
+- the measurement has no stimulus (`TF L has no stimulus: ac2 meas set "TF L" --stim pink
+  --stim-level … --stim-out …`); nothing is armed;
+- the finder does not accept an arrival: its finding is printed as `delay find` prints it;
+- the average is not full within `--timeout` (default 2 min) of the insert: the message says
+  how full it got, as `--settle` does, and for an input of another rig what its clocks wait
+  for (`pupu: measure across: wait · …`);
+- the reference goes silent (`reference silent after 3.0 s: …`);
+- `ac2 gen stop` or the app stops the stimulus, or the lease is lost.
+
+`--json` prints one line per stage: `armed`, `firing`, `delay` (the `finding` and the
+`inserted` delay), `settled` (`filled`, `after_s`), `stored` (the `trace`), `stopped`. A level
+series is then two commands per level:
+
+```sh
+ac2 meas set "TF L" --stim pink --stim-level -30dbfs --stim-out 5
+ac2 tf run "TF L" --name "L pink -30"
+```
+
 #### The impulse-response view
 
 The inserted delay is the time origin of the transfer pane's IR view. It carries the
@@ -5805,6 +5850,7 @@ documents each command.
 | `ac2 meas harmonics <meas> [--wait TIME] [--watch [--for TIME]]` | a running spectrum's reading of the generator's sine, the rows of the app's harmonics plate ([Harmonics of a sine](#harmonics-of-a-sine)): the fundamental, each harmonic re it, THD and THD+N in their band, and the fit. The next settled reading within `--wait` (default 10 s; still settling then is an error: a long average needs a longer wait), or with `--watch` each new frame (`--for` quits after that long); without a reading it says why and exits 0. `--json`: the frame's reading as sent (Hz, dB re the fundamental, the fundamental in the spectrum's unit), THD and THD+N also in percent, and the rows as text |
 | `ac2 meas noise <meas> [--wait TIME] [--watch [--for TIME]]` | a running spectrum's level over the audio band, unweighted and A-weighted, the rows of the app's plate while no sine is read ([Level over the band](#level-over-the-band)), under a head naming the spectrum, its input, averaging and window. The next reading once the average has filled within `--wait` (default 10 s; still settling then is an error: a long average needs a longer wait), or with `--watch` each new frame (`--for` quits after that long); while the generator fires a sine it says so and exits 0. `--json`: `band` (`lo_hz`, `hi_hz`), `level` and `a_weighted` in the spectrum's `scale` (null while settling), and the rows as `text` |
 | `ac2 delay find / insert / set / nudge / track` | the delay finder and delay of a transfer measurement |
+| `ac2 tf run <meas> --name N` | one settled capture of a transfer measurement: its stimulus fired, the first arrival inserted, the average waited for, the trace stored, the stimulus stopped ([`tf run`](#one-settled-capture-from-the-cli-tf-run)) |
 | `ac2 sweep run <meas>` | a run of a sweep measurement with its settings, stored under it (`--now`: no Enter) |
 | `ac2 ir capture`, `ac2 ir metrics` | a sweep with its settings as flags (runs the sweep measurement with exactly those settings, made when there is none); room parameters of a stored sweep |
 | `ac2 rec start / stop / status / list / import` | raw recording of the inputs |

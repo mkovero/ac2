@@ -12,7 +12,7 @@ use crate::CliError;
 use crate::args::*;
 use crate::output::{self, Out};
 
-fn transfer<'s>(s: &'s State, r: &MeasRef) -> Result<&'s Measurement, CliError> {
+pub(crate) fn transfer<'s>(s: &'s State, r: &MeasRef) -> Result<&'s Measurement, CliError> {
     let m = find_meas(s, r)?;
     match m.config.kind {
         MeasKind::Transfer { .. } => Ok(m),
@@ -33,7 +33,7 @@ fn pick(p: PickArg) -> DelayPick {
     }
 }
 
-fn band(b: BandArg) -> FinderBand {
+pub(crate) fn band(b: BandArg) -> FinderBand {
     match b {
         BandArg::Full => FinderBand::Full,
         BandArg::Mid => FinderBand::Mid,
@@ -47,7 +47,7 @@ fn band(b: BandArg) -> FinderBand {
 }
 
 /// Human form of a finding: outcome, band, the arrivals to choose from, confidence.
-fn finding_text(f: &DelayFinding, rate: Option<u32>) -> String {
+pub(crate) fn finding_text(f: &DelayFinding, rate: Option<u32>) -> String {
     use ac2_scene::finding as sf;
     let smp = |a: &DelayArrival| match rate {
         Some(_) => format!(
@@ -123,7 +123,7 @@ fn finding_text(f: &DelayFinding, rate: Option<u32>) -> String {
 }
 
 /// A delay command that must answer with the delay it committed.
-async fn delay_call(c: &ac2_client::Client, cmd: Command) -> Result<Delay, CliError> {
+pub(crate) async fn delay_call(c: &ac2_client::Client, cmd: Command) -> Result<Delay, CliError> {
     let op = cmd.name();
     let r = c.call(cmd).await?;
     Ok(expect_body!(op, r, ReplyBody::Delay(d) => d)?)
