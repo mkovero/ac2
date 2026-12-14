@@ -282,3 +282,27 @@ fn slow_a_new_frequency_is_the_sine_the_generator_names() {
     let f = played(&mut r.c);
     assert!(near(f, 3000.0), "{f}");
 }
+
+/// A session load deletes every trace: a run it ends stores none, so the run names no
+/// trace that is gone.
+#[test]
+fn slow_a_load_during_a_run_leaves_no_trace_named_that_is_gone() {
+    let mut r = open("level-steps-load");
+    let meas = create(&mut r.c, config());
+    r.c.arm_meas(r.token, meas);
+    start(&mut r.c, r.token, meas).unwrap();
+    // One step read, the second playing.
+    run_until(&mut r.d, &mut r.c, &r.sub, &r.ka, r.token, |x| {
+        x.status == LevelStepsStatus::Playing { step: 1, steps: 4 }
+    });
+    r.c.ok(Command::FileNew { discard: true });
+    let st = r.c.state();
+    assert!(st.traces.is_empty(), "{:?}", st.traces);
+    if let Some(run) = st.level_steps {
+        assert!(
+            matches!(run.status, LevelStepsStatus::Failed { trace: None, .. }),
+            "{:?}",
+            run.status
+        );
+    }
+}

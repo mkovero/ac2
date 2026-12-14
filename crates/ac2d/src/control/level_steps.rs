@@ -505,6 +505,28 @@ impl Control {
         self.fail_level_steps(reason, msg.to_owned());
     }
 
+    /// Ends the run in progress with no trace of its finished steps: for a session load,
+    /// which deletes every trace, so the run names none that is gone. The caller stops the
+    /// output.
+    pub(super) fn discard_level_steps(&mut self, msg: &str) {
+        if !self.level_steps.as_ref().is_some_and(|d| d.run.active()) {
+            return;
+        }
+        let Some(mut a) = self.level_steps.take() else {
+            return;
+        };
+        if let (Some(job), Some(rt)) = (a.job.take(), &self.stream) {
+            rt.fanout.detach(job.fanout_id);
+        }
+        tracing::warn!("level steps {} discarded: {msg}", a.run.id.0);
+        a.run.status = LevelStepsStatus::Failed {
+            reason: LevelStepsFailure::Stopped,
+            msg: msg.to_owned(),
+            trace: None,
+        };
+        self.commit(Change::LevelSteps(a.run));
+    }
+
     /// Ends the run as failed; its finished steps, if any, are stored as an incomplete trace.
     fn fail_level_steps(&mut self, reason: LevelStepsFailure, msg: String) {
         let Some(mut a) = self.level_steps.take() else {
