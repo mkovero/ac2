@@ -549,7 +549,8 @@ def ac2_sweep_once(ctx: Ctx, pname: str, vname: str, frm: str, to: str, duration
                 *_resolution_args(ctx))
     cfg = _sweep_config(ctx, name)
     start = float(cfg["sweep"]["start"])
-    if abs(float(cfg["level"]) - level) > 1e-6 or sorted(cfg["outputs"]) != sorted(o - 1 for o in outs):
+    levels = [float(x) for x in cfg["levels"]]
+    if len(levels) != 1 or abs(levels[0] - level) > 1e-6 or sorted(cfg["outputs"]) != sorted(o - 1 for o in outs):
         ctx.ac2.meas_rm(name)
         raise PolicyError(f"ac2 stored {cfg} for {name}, not what was asked")
     if speaker and start < float(pc["speaker_min_emit_hz"]):
