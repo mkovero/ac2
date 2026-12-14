@@ -86,6 +86,7 @@ pub fn send_cmd(c: &mut Client, cmd: Command) -> RequestId {
 /// on the audio (a fade, a stream's close).
 pub fn reply_driving(c: &Client, d: &mut FakeDriver, id: RequestId) -> Reply {
     let deadline = Instant::now() + Duration::from_secs(10);
+    let pace = RealTime::new(d);
     loop {
         if let Some(r) = c.recv(Duration::from_millis(2)) {
             if r.id == id {
@@ -94,7 +95,33 @@ pub fn reply_driving(c: &Client, d: &mut FakeDriver, id: RequestId) -> Reply {
             continue;
         }
         assert!(Instant::now() < deadline, "no reply to {id:?}");
-        d.run_blocks(1);
+        d.run_blocks(pace.due(d));
+    }
+}
+
+/// Blocks to run for a device that never falls behind real time. The daemon bounds a
+/// wait on the audio (a fade) in wall time, as a real device keeps real time; a poll of
+/// the replies between blocks takes a whole timer tick where the timer is coarse (about
+/// 15.6 ms on Windows, three blocks), and one block per poll would run the device slower
+/// than any device runs.
+pub struct RealTime {
+    start: Instant,
+    first: u64,
+}
+
+impl RealTime {
+    pub fn new(d: &FakeDriver) -> Self {
+        Self {
+            start: Instant::now(),
+            first: d.blocks(),
+        }
+    }
+
+    /// At least one block, more while the device is behind real time since [`Self::new`].
+    pub fn due(&self, d: &FakeDriver) -> u64 {
+        let owed = self.start.elapsed().as_secs_f64() * f64::from(FS) / f64::from(BLOCK);
+        let ran = d.blocks() - self.first;
+        (owed as u64).saturating_sub(ran).max(1)
     }
 }
 

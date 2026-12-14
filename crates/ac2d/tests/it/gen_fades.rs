@@ -496,13 +496,14 @@ fn an_arm_that_cut_a_detection_is_taken_after_its_fade() {
     // The cut detection answers first, the arm once the fade has ended.
     let (mut cut, mut reply) = (None, None);
     let deadline = Instant::now() + Duration::from_secs(10);
+    let pace = RealTime::new(&r.d);
     while cut.is_none() || reply.is_none() {
         assert!(Instant::now() < deadline, "{cut:?} {reply:?}");
         match r.c.recv(Duration::from_millis(2)) {
             Some(x) if x.id == detect => cut = Some(x),
             Some(x) if x.id == armed => reply = Some(x),
             Some(_) => {}
-            None => r.d.run_blocks(1),
+            None => r.d.run_blocks(pace.due(&r.d)),
         }
     }
     let reply = reply.unwrap();
