@@ -2,7 +2,7 @@
 //! rows the app's harmonics plate shows while no sine is read.
 
 use super::*;
-use ac2_proto::frame::{NoTone, NoiseReading, SpecMeta, SpecNoise};
+use ac2_proto::frame::{NOISE_DB_MIN, NoTone, NoiseReading, SpecMeta, SpecNoise};
 use ac2_proto::model::{LevelScale, SpecAveraging};
 use ac2_scene::spectrum::harmonics::{no_tone_text, noise_rows};
 use ac2_scene::spectrum::window_label;
@@ -28,6 +28,32 @@ fn head(s: &Shown, averaging: Option<SpecAveraging>, m: &SpecMeta) -> String {
     cells.join(" · ")
 }
 
+/// A level at the frame's floor, where an input of digital silence reads: no level in dB.
+fn measured(v: f64) -> Option<f64> {
+    (v > NOISE_DB_MIN).then_some(v)
+}
+
+/// The plate's rows of `n` in `scale`, a level at the floor shown as no value.
+pub(crate) fn band_rows(n: &SpecNoise, scale: LevelScale) -> Vec<String> {
+    let at_floor = match n.reading {
+        NoiseReading::Read { level, a_weighted } => {
+            [level, a_weighted].map(|v| measured(v).is_none().then_some(v))
+        }
+        NoiseReading::Settling => [None, None],
+    };
+    noise_rows(n, scale)
+        .into_iter()
+        .zip(at_floor)
+        .map(|(r, floor)| {
+            let shown = floor.map(|v| format::scaled_level(v, scale));
+            match shown.as_deref().and_then(|v| r.text.strip_suffix(v)) {
+                Some(name) => format!("{name}{}", format::NO_VALUE),
+                None => r.text,
+            }
+        })
+        .collect()
+}
+
 /// The plate's rows of `n` in `scale`; without a reading, `no_tone` when several sines
 /// fire and none is read, else that a sine is read instead.
 pub(crate) fn lines(
@@ -36,13 +62,13 @@ pub(crate) fn lines(
     scale: LevelScale,
 ) -> Vec<String> {
     match n {
-        Some(n) => noise_rows(n, scale).into_iter().map(|r| r.text).collect(),
+        Some(n) => band_rows(n, scale),
         None => vec![no_tone.map_or(SINE_TEXT, no_tone_text).to_owned()],
     }
 }
 
-/// The figures of `n` as JSON: the band, both levels in `scale` (null while settling) and
-/// the plate's text.
+/// The figures of `n` as JSON: the band, both levels in `scale` (null while settling or at
+/// the floor) and the plate's text.
 pub(crate) fn json_of(
     n: Option<&SpecNoise>,
     no_tone: Option<NoTone>,
@@ -54,7 +80,7 @@ pub(crate) fn json_of(
             "settling": false, "text": text });
     };
     let (level, a_weighted) = match n.reading {
-        NoiseReading::Read { level, a_weighted } => (Some(level), Some(a_weighted)),
+        NoiseReading::Read { level, a_weighted } => (measured(level), measured(a_weighted)),
         NoiseReading::Settling => (None, None),
     };
     json!({
@@ -212,5 +238,22 @@ mod tests {
         assert!(j["level"].is_null() && j["a_weighted"].is_null(), "{j}");
         assert_eq!(j["settling"], true, "{j}");
         assert_eq!(j["scale"], "db_spl", "{j}");
+    }
+
+    /// An input of digital silence reads at the frame's floor: no value, not −400 dBFS.
+    #[test]
+    fn a_silent_input_reads_no_value() {
+        let mut n = read();
+        n.reading = NoiseReading::Read {
+            level: NOISE_DB_MIN,
+            a_weighted: NOISE_DB_MIN,
+        };
+        assert_eq!(
+            lines(Some(&n), None, LevelScale::Dbfs),
+            ["20 Hz – 20 kHz  —", "A-weighted  —"]
+        );
+        let j = json_of(Some(&n), None, LevelScale::Dbfs);
+        assert!(j["level"].is_null() && j["a_weighted"].is_null(), "{j}");
+        assert_eq!(j["settling"], false, "{j}");
     }
 }

@@ -314,13 +314,22 @@ fn outs(o: &[u16]) -> String {
         .join(", ")
 }
 
+/// The input carried no sine at the step: its level reads at the analysis' floor, which is
+/// no level in dB, and so is its gain.
+fn no_fundamental(r: &ac2_proto::model::LevelStepRow) -> bool {
+    r.measured.0 <= ac2_proto::frame::HARMONIC_DB_MIN
+}
+
 /// An input's head line: what its gains span, nothing more (no verdict).
 fn gain_head(rows: &[ac2_proto::model::LevelStepRow]) -> String {
-    let g = |f: fn(f64, f64) -> f64, from: f64| rows.iter().map(|r| r.gain.0).fold(from, f);
+    let read = || rows.iter().filter(|r| !no_fundamental(r));
+    let g = |f: fn(f64, f64) -> f64, from: f64| read().map(|r| r.gain.0).fold(from, f);
     let (lo, hi) = (g(f64::min, f64::INFINITY), g(f64::max, f64::NEG_INFINITY));
     let db = |v: f64| ac2_scene::format::signed(v, 1);
     if rows.is_empty() {
         "no step read".into()
+    } else if read().next().is_none() {
+        format!("gain {}", ac2_scene::format::NO_VALUE)
     } else if hi - lo <= 0.1 {
         format!(
             "gain {} dB at every level (within 0.1 dB)",
@@ -363,8 +372,13 @@ pub(crate) fn table(trace: TraceId, d: &LevelStepsData, columns: Columns) -> Str
                     if columns == Columns::Wide {
                         row.push(ac2_scene::format::signed(r.reference.0, 1));
                     }
-                    row.push(ac2_scene::format::signed(r.measured.0, 1));
-                    row.push(format!("{} dB", ac2_scene::format::signed(r.gain.0, 1)));
+                    if no_fundamental(r) {
+                        row.push(ac2_scene::format::NO_VALUE.to_owned());
+                        row.push(ac2_scene::format::NO_VALUE.to_owned());
+                    } else {
+                        row.push(ac2_scene::format::signed(r.measured.0, 1));
+                        row.push(format!("{} dB", ac2_scene::format::signed(r.gain.0, 1)));
+                    }
                     row.push(figure(r.thd));
                     row.push(figure(r.thd_n));
                     (row, r.clipped)

@@ -280,3 +280,32 @@ fn trace_show_dates_the_trace() {
         "{text}"
     );
 }
+
+/// `trace show` reads a captured spectrum's band levels as the plate does; one taken of an
+/// input of digital silence, at the frame's floor, reads no value, not −400 dB SPL.
+#[test]
+fn trace_show_reads_a_silent_capture_as_no_value() {
+    let mut t = ac2_proto::samples::state().traces[1].clone();
+    let text = trace_meta(&t);
+    assert!(
+        text.contains(
+            "\n  levels      20 Hz – 20 kHz  31.2 dB SPL\n              A-weighted  24.5 dB SPL"
+        ),
+        "{text}"
+    );
+    let floor = ac2_proto::frame::NOISE_DB_MIN;
+    if let Some(sc) = t.spectrum.as_deref_mut() {
+        sc.noise = Some(ac2_proto::frame::SpecNoise {
+            reading: ac2_proto::frame::NoiseReading::Read {
+                level: floor,
+                a_weighted: floor,
+            },
+            ..sc.noise.expect("band levels")
+        });
+    }
+    let text = trace_meta(&t);
+    assert!(
+        text.contains("\n  levels      20 Hz – 20 kHz  —\n              A-weighted  —"),
+        "{text}"
+    );
+}

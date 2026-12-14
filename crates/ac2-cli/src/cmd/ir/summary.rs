@@ -17,6 +17,21 @@ fn reading_json(r: Reading) -> serde_json::Value {
     }
 }
 
+/// A crosstalk input of digital silence reads level and floor at the ETC's floor: below its
+/// floor, but with no floor in dB to state.
+fn silent(r: Reading) -> bool {
+    matches!(r, Reading::BelowFloor(f) if f <= ac2_core::ir_view::FLOOR_DB)
+}
+
+/// A crosstalk input's reading as JSON: one of digital silence names no floor.
+fn crosstalk_json(r: Reading) -> serde_json::Value {
+    if silent(r) {
+        json!({ "below_floor": true, "floor_db": null })
+    } else {
+        reading_json(r)
+    }
+}
+
 /// The summary of a stored sweep: THD at 100 Hz / 1 kHz / 10 kHz, each order's highest
 /// valid point, the arrival and the reference level.
 pub fn print_summary(out: &mut Out<'_>, data: &TraceData, freqs: &[f64]) {
@@ -59,7 +74,7 @@ pub fn print_summary(out: &mut Out<'_>, data: &TraceData, freqs: &[f64]) {
                 "input": x.input,
                 "name": x.name,
                 "at": x.at.iter().map(|(f, r)| {
-                    let mut v = reading_json(*r);
+                    let mut v = crosstalk_json(*r);
                     v["hz"] = json!(f);
                     v
                 }).collect::<Vec<_>>(),
@@ -191,7 +206,11 @@ fn crosstalk_lines(x: &distortion::CrosstalkSummary, unit: DistortionUnit) -> St
         t.push_str(&format!(
             "  {name:<21} at {}  {}{highest}\n",
             ac2_scene::format::freq_readout(*f),
-            distortion::reading_text(*r, unit),
+            if silent(*r) {
+                ac2_scene::format::NO_VALUE.to_owned()
+            } else {
+                distortion::reading_text(*r, unit)
+            },
         ));
     }
     if let (Some((lo, hi)), true) = (x.below_span, x.below > 0) {
