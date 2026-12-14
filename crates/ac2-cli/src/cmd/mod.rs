@@ -38,6 +38,7 @@ mod selftest_stamps;
 mod server;
 mod sessions;
 mod sim;
+mod steps;
 mod stream;
 mod tf;
 mod traces;
@@ -76,6 +77,7 @@ pub(crate) async fn dispatch(cli: &Cli, out: &mut Out<'_>) -> Result<(), CliErro
         Cmd::Ir { cmd } => ir::run(cli, cmd, out).await,
         Cmd::Sweep { cmd } => ir::sweep(cli, cmd, out).await,
         Cmd::Dynamics { cmd } => dynamics::run(cli, cmd, out).await,
+        Cmd::Steps { cmd } => steps::run(cli, cmd, out).await,
         Cmd::Tf { cmd } => tf::run(cli, cmd, out).await,
         Cmd::Rec { cmd } => rec::run(cli, cmd, out).await,
         Cmd::Trace { cmd } => traces::trace(cli, cmd, out).await,

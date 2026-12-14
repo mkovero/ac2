@@ -36,6 +36,9 @@ fn source_text(s: &TraceSource) -> String {
         }
         | TraceSource::Dynamics {
             meas_name, number, ..
+        }
+        | TraceSource::LevelSteps {
+            meas_name, number, ..
         } => format!("run {number} of {meas_name}"),
         TraceSource::Eq { set, rev, .. } => format!("EQ {} (rev {rev})", set.0),
         TraceSource::Generated { curve } => {

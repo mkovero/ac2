@@ -20,6 +20,7 @@ mod server;
 mod session;
 mod sim;
 mod spl;
+mod steps;
 mod stream;
 mod tf;
 mod trace;
@@ -45,6 +46,7 @@ pub use server::*;
 pub use session::*;
 pub use sim::*;
 pub use spl::*;
+pub use steps::*;
 pub use stream::*;
 pub use tf::*;
 pub use trace::*;
@@ -185,6 +187,13 @@ pub enum Cmd {
         /// Action.
         #[command(subcommand)]
         cmd: DynamicsCmd,
+    },
+    /// Run a level-steps measurement (`meas new steps`) with its settings: each run is
+    /// stored as one level-steps trace under it.
+    Steps {
+        /// Action.
+        #[command(subcommand)]
+        cmd: StepsCmd,
     },
     /// Sweep measurement: response, harmonic distortion and impulse response.
     Ir {

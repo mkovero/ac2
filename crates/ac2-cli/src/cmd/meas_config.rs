@@ -146,6 +146,36 @@ pub fn meas_config(n: &MeasNewCmd, st: Option<&State>) -> Result<MeasConfig, Cli
             config.check_inputs().map_err(CliError::Usage)?;
             (MeasKind::Dynamics { config }, None, None)
         }
+        MeasNewCmd::Steps(n) => {
+            let config = LevelStepsConfig {
+                reference_input: need(&n.reference, "steps", "ref")?,
+                measurement_inputs: meas_inputs(&n.measurement, "steps")?,
+                outputs: n
+                    .outputs
+                    .as_ref()
+                    .map(|o| o.0.clone())
+                    .ok_or_else(|| usage("steps needs --out"))?,
+                frequencies: n
+                    .frequencies
+                    .as_ref()
+                    .map(|f| f.iter().map(|f| f.0).collect())
+                    .ok_or_else(|| usage("steps needs --freq, e.g. 1khz"))?,
+                levels: n
+                    .levels
+                    .as_ref()
+                    .map(|l| l.iter().map(|l| l.0).collect())
+                    .ok_or_else(|| {
+                        usage("steps needs --levels, e.g. -40dbfs,-30dbfs: no default level")
+                    })?,
+                dwell: n.dwell.map_or(
+                    ac2_proto::units::Seconds(LevelStepsConfig::DEFAULT_DWELL),
+                    |t| t.0,
+                ),
+            };
+            config.check_inputs().map_err(CliError::Usage)?;
+            config.check_steps().map_err(CliError::Usage)?;
+            (MeasKind::LevelSteps { config }, None, None)
+        }
         MeasNewCmd::Sweep(n) => {
             let config = super::ir::sweep_config(&super::ir::SweepFlags {
                 reference: need(&n.reference, "sweep", "ref")?,
@@ -345,6 +375,7 @@ pub(crate) fn meas_set(config: &MeasConfig, set: MeasSet) -> Result<MeasConfig, 
         MeasKind::Math { .. } => "math",
         MeasKind::Sweep { .. } => "sweep",
         MeasKind::Dynamics { .. } => "dynamics",
+        MeasKind::LevelSteps { .. } => "steps",
     };
     let not = |flag: &str, applies: &str| {
         Err(CliError::Usage(format!(
@@ -459,7 +490,10 @@ pub(crate) fn uncaptured(kind: &MeasKind, captured: &[u16]) -> Result<(), CliErr
         MeasKind::Rta { config } => &[config.input],
         MeasKind::Spl { config } => &[config.input],
         MeasKind::Transfer { config } => &[config.reference_input, config.measurement_input],
-        MeasKind::Math { .. } | MeasKind::Sweep { .. } | MeasKind::Dynamics { .. } => &[],
+        MeasKind::Math { .. }
+        | MeasKind::Sweep { .. }
+        | MeasKind::Dynamics { .. }
+        | MeasKind::LevelSteps { .. } => &[],
     };
     match inputs.iter().find(|i| !captured.contains(i)) {
         Some(i) => Err(CliError::Usage(format!(

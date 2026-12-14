@@ -133,9 +133,10 @@ fn domain_of(s: &State, o: Operand) -> Result<MathDomain, CliError> {
                 MeasKind::Math { .. } => Err(CliError::Usage(format!(
                     "{name} is a math trace: capture it (`ac2 trace capture`) and use the stored trace"
                 ))),
-                MeasKind::Spl { .. } | MeasKind::Sweep { .. } | MeasKind::Dynamics { .. } => {
-                    Err(not())
-                }
+                MeasKind::Spl { .. }
+                | MeasKind::Sweep { .. }
+                | MeasKind::Dynamics { .. }
+                | MeasKind::LevelSteps { .. } => Err(not()),
             }
         }
         Operand::Trace { trace } => {
@@ -144,7 +145,7 @@ fn domain_of(s: &State, o: Operand) -> Result<MathDomain, CliError> {
                 TraceKind::Transfer | TraceKind::Sweep | TraceKind::Target => MathDomain::Transfer,
                 TraceKind::Spectrum { .. } => MathDomain::Spectrum,
                 TraceKind::Rta { .. } => MathDomain::Rta,
-                TraceKind::Dynamics => return Err(not()),
+                TraceKind::Dynamics | TraceKind::LevelSteps => return Err(not()),
             })
         }
         Operand::Eq { .. } => Ok(MathDomain::Transfer),

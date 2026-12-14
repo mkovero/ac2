@@ -211,6 +211,25 @@ pub fn meas_kind(k: &MeasKind, names: &StreamInputNames<'_>) -> String {
             config.durations.len(),
             ac2_scene::unit_text::channels_text(&config.outputs)
         ),
+        MeasKind::LevelSteps { config } => format!(
+            "level steps in {} re in {}, {} at {} on out {}, {:.1} s each",
+            names.list(&config.measurement_inputs),
+            names.name(config.reference_input),
+            config
+                .levels
+                .iter()
+                .map(|l| format::dbfs(l.0))
+                .collect::<Vec<_>>()
+                .join(", "),
+            config
+                .frequencies
+                .iter()
+                .map(|f| format::freq_readout(f.0))
+                .collect::<Vec<_>>()
+                .join(", "),
+            ac2_scene::unit_text::channels_text(&config.outputs),
+            config.dwell.0
+        ),
     }
 }
 

@@ -32,6 +32,9 @@ pub enum MeasNewCmd {
     /// Dynamics measurement: settings only; `ac2 dynamics run` plays it.
     #[command(about = NewKind::Dynamics.what())]
     Dynamics(NewDynamics),
+    /// Level-steps measurement: settings only; `ac2 steps run` plays it.
+    #[command(about = "a sine stepped through levels: gain, THD and THD+N against level")]
+    Steps(NewSteps),
 }
 
 impl MeasNewCmd {
@@ -44,6 +47,7 @@ impl MeasNewCmd {
             Self::Spl(n) => &n.name.name,
             Self::Sweep(n) => &n.name.name,
             Self::Dynamics(n) => &n.name.name,
+            Self::Steps(n) => &n.name.name,
         }
     }
 
@@ -54,7 +58,7 @@ impl MeasNewCmd {
             Self::Spectrum(n) => n.live.start,
             Self::Rta(n) => n.live.start,
             Self::Spl(n) => n.live.start,
-            Self::Sweep(_) | Self::Dynamics(_) => false,
+            Self::Sweep(_) | Self::Dynamics(_) | Self::Steps(_) => false,
         }
     }
 
@@ -70,6 +74,7 @@ impl MeasNewCmd {
             Self::Tf(n) => pair(&n.reference, &n.measurement),
             Self::Sweep(n) => pair(&n.reference, &n.measurement),
             Self::Dynamics(n) => pair(&n.reference, &n.measurement),
+            Self::Steps(n) => pair(&n.reference, &n.measurement),
             Self::Spectrum(n) => n.input.iter().collect(),
             Self::Rta(n) => n.input.iter().collect(),
             Self::Spl(n) => n.input.iter().collect(),
@@ -325,4 +330,38 @@ pub struct NewDynamics {
     /// The longest rest after a burst, 2 … 30 s (default 30 s).
     #[arg(long, value_name = "TIME")]
     pub rest_max: Option<Time>,
+}
+
+/// `meas new steps`.
+#[derive(Debug, Args)]
+pub struct NewSteps {
+    #[command(flatten)]
+    pub name: NewName,
+    /// Reference input. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`.
+    #[arg(long = "ref")]
+    pub reference: Option<InputChannel>,
+    /// Measured inputs, e.g. `1,3` (at most 8). Another rig's input in the stream: `RIG:N`,
+    /// e.g. `1,ketunkolo:2`.
+    #[arg(long = "meas", value_name = "INS")]
+    pub measurement: Option<InputChannels>,
+    /// Outputs playing it, e.g. `1,2`.
+    #[arg(long = "out", value_name = "OUTS")]
+    pub outputs: Option<Channels>,
+    /// Frequencies, e.g. `1khz` or `100hz,1khz,10khz` (at most 8; each snapped to a bin of
+    /// the analysis at run time).
+    #[arg(long = "freq", value_delimiter = ',', value_name = "FREQS")]
+    pub frequencies: Option<Vec<Freq>>,
+    /// Levels played at each frequency in this order, e.g. `-40dbfs,-30dbfs,-20dbfs`
+    /// (2 … 32). 0 dBFS is a full-scale sine. Required: nothing is ever emitted at a
+    /// default level, and every level is checked against the maximum before the run plays.
+    #[arg(
+        long,
+        allow_hyphen_values = true,
+        value_delimiter = ',',
+        value_name = "LEVELS"
+    )]
+    pub levels: Option<Vec<LevelDbfs>>,
+    /// How long each step is read, 0.5 … 30 s (default 2 s); longer reads lower floors.
+    #[arg(long, value_name = "TIME")]
+    pub dwell: Option<Time>,
 }
