@@ -297,6 +297,7 @@ fn applies(meas: &[MeasId]) -> Vec<SpectrumBinLock> {
 #[test]
 fn the_bar_reads_the_sine_the_daemon_plays() {
     let mut t = T::new();
+    t.adhoc();
     t.pink_at(-20.0);
     t.st.rig.stimulus.generator = SignalKind::Sine;
     let lock = |t: &T| {
