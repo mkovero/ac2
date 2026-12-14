@@ -42,7 +42,7 @@ use pacing::*;
 use request::*;
 use stimulus::*;
 
-pub use event::{ConnEvent, StimCall, StimEvent, StimRefusal};
+pub use event::{ConnEvent, GenRef, StimCall, StimEvent, StimRefusal};
 pub use meas_edit::{Edited, MeasRefusal, target as meas_edit_target};
 pub use pacing::{mirror_differs, same_picture};
 pub use request::{export_format, write_new_file};
@@ -110,19 +110,24 @@ pub enum Request {
         done: Option<String>,
         failed: String,
     },
-    /// Acquire the lease and arm: measurement `meas`'s
-    /// generator (a sweep's or dynamics run's), or with none, `settings` ad hoc.
+    /// Acquire the lease if none is held and arm: measurement `meas`'s generator (its
+    /// stored stimulus, or a sweep's or dynamics run's), or with none, `settings` ad hoc.
+    /// `store`: the stimulus stored with the measurement first (`meas.update`), for one
+    /// that keeps none yet; refused, nothing is armed.
     StimArm {
         settings: GeneratorSettings,
         meas: Option<MeasId>,
+        store: Option<Box<Command>>,
     },
     /// `gen.settings` under the held lease: a change of the armed or playing settings,
     /// which can never arm or fire.
     StimSettings(GeneratorSettings),
-    /// `gen.fire` of what is armed.
-    StimFire,
-    /// Stop and release; without a lease, `gen.stop` (any client may stop the output).
+    /// `gen.fire` of generator `gen`, under the held lease (one is taken if none is held).
+    StimFire(GenRef),
+    /// `gen.stop` of every generator of the rig (any client may stop any).
     StimStop,
+    /// `gen.stop` of generator `gen` alone.
+    StimStopGen(GenRef),
     /// `sweep.run` of sweep measurement `meas` under the held lease (its generator armed);
     /// `update` first stores the settings it is run with (a level or outputs changed while
     /// armed), so the run plays what the top bar said.
@@ -689,6 +694,12 @@ async fn wait_retry(
                 Some(Ctl::Req(Request::StimStop)) => {
                     // Nothing to stop through: no connection, so no lease of ours either.
                     out.send(ConnEvent::Stimulus(StimEvent::Stopped(None)));
+                }
+                Some(Ctl::Req(Request::StimStopGen(r#gen))) => {
+                    out.send(ConnEvent::StimFor {
+                        r#gen,
+                        ev: StimEvent::Stopped(None),
+                    });
                 }
                 Some(Ctl::Req(Request::Devices)) => {
                     out.send(ConnEvent::Devices(Err("not connected".into())));

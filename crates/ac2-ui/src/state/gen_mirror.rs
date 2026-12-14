@@ -1,5 +1,5 @@
-//! The daemon's generator state as this app reads it. This app arms one generator at a
-//! time, so the first generator listed is the one its bar shows.
+//! The daemon's generator state as this app reads it: every generator of the rig, each by
+//! its key; the bar shows the one of the measurement in focus.
 
 use ac2_proto::model::{
     BandLimit, GenKey, GenKind, GenState, Generator, LeaseInfo, MeasKind, Signal, State,
@@ -20,7 +20,7 @@ pub(crate) fn has_lease(g: &Generator, lease: Option<ac2_proto::units::Rev>) -> 
     lease.is_some_and(|id| g.leases.iter().any(|l| l.lease == id))
 }
 
-/// The generator armed or firing.
+/// The rig's first generator armed or firing: a background rig's chip states one level.
 pub(crate) fn live(g: &Generator) -> Option<&GenState> {
     g.generators.first()
 }

@@ -19,8 +19,9 @@ const WHEEL_RAISE_S: f64 = 0.1;
 
 impl AppState {
     pub(super) fn bar_msg(&mut self, m: BarMsg, keymap: &Keymap, out: &mut Vec<Request>) {
-        // A window over the panes has the mouse: the bar under it takes no click.
-        if self.window_over_panes() {
+        // A window over the panes has the mouse: the bar under it takes no click. The stage
+        // view draws no bar: nothing of it is clicked there.
+        if self.window_over_panes() || self.stage_view() {
             return;
         }
         match m {
@@ -65,7 +66,33 @@ impl AppState {
                     self.overlay = Overlay::None;
                 }
             }
+            BarMsg::Chip(key) => {
+                if matches!(self.overlay, Overlay::Bar(_)) {
+                    self.overlay = Overlay::None;
+                }
+                self.chip_clicked(key);
+            }
+            BarMsg::ChipStop(key) => self.chip_stop(key, out),
         }
+    }
+
+    /// The outputs menu's rows: an output another generator plays on is greyed, its
+    /// owner named.
+    pub fn bar_output_rows(&self) -> Vec<ac2_scene::stim_bar::OutputRow> {
+        let labels = self
+            .daemon()
+            .map(|d| d.outputs.as_slice())
+            .unwrap_or_default();
+        let owned = self.owned_outputs();
+        let owned: Vec<(u16, Option<&str>)> =
+            owned.iter().map(|(o, n)| (*o, n.as_deref())).collect();
+        ac2_scene::stim_bar::output_rows(
+            &self.bar_outputs(),
+            labels,
+            &self.rig.stimulus.outputs,
+            self.bar_connected(),
+            &owned,
+        )
     }
 
     /// Why the bar's settings cannot change now; `None` when they can. `outputs`: the
@@ -79,10 +106,6 @@ impl AppState {
             });
         if !self.connected() || self.daemon().is_none() {
             Some(Locked::NotConnected)
-        } else if self.own_stim() == OwnStim::Elsewhere {
-            // The bar draws that lease's settings, which this connection cannot change: an
-            // edit would only move settings nobody sees.
-            Some(Locked::Elsewhere)
         } else if run
             // Enter sent the sweep's run: it plays what it was fired with, never a change
             // made before the daemon has answered.
@@ -128,11 +151,7 @@ impl AppState {
             self.overlay = Overlay::None;
         }
         match self.stim_keys() {
-            StimKeys::Off
-            | StimKeys::Armed
-            | StimKeys::Playing
-            | StimKeys::ElsewhereArmed
-            | StimKeys::ElsewherePlaying => self.space_key(keymap, out),
+            StimKeys::Off | StimKeys::Armed | StimKeys::Playing => self.space_key(keymap, out),
             StimKeys::None | StimKeys::Run => {}
         }
     }
@@ -224,6 +243,13 @@ impl AppState {
     pub(super) fn toggle_stim_output(&mut self, c: u16, out: &mut Vec<Request>) {
         if let Some(why) = self.bar_locked(true) {
             self.warn(why.text());
+            return;
+        }
+        // Outputs are owned, never summed: another generator's row is greyed and does
+        // nothing.
+        if !self.rig.stimulus.outputs.contains(&c)
+            && self.owned_outputs().iter().any(|(o, _)| *o == c)
+        {
             return;
         }
         let mut ticked = self.rig.stimulus.outputs.clone();
@@ -637,16 +663,26 @@ impl AppState {
         };
         let state = st.stim_state().unwrap_or(StimState::Off);
         let g = d.map(|d| &d.generator);
-        let lease = g.and_then(|g| gen_mirror::own_lease(g, st.my_client_id()));
-        let mine = lease.is_some();
-        // Armed or sounding: what the daemon plays, which is the truth once it has it.
-        // This app's own lease: the daemon's newest state known, by revision, since a
-        // reply may be newer than the mirror.
-        let mirrored = g.filter(|g| g.armed_or_firing()).and_then(|g| {
-            let newest = st.rig.due.lease.newest.as_ref().filter(|n| {
-                mine && gen_mirror::has_lease(n, lease.map(|l| l.lease)) && n.rev > g.rev
-            });
-            gen_mirror::live(newest.unwrap_or(g)).and_then(|s| gen_mirror::Mirrored::of(s, d))
+        // The shown generator armed or sounding: what the daemon plays, which is the truth
+        // once it has it. This client's own: the daemon's newest state known, by revision,
+        // since a reply may be newer than the mirror. A measurement's live generator plays
+        // its stored stimulus, which the bar shows as stored (and stores as edited).
+        let shown = st.rig.due.gens.shown;
+        let mirrored = st.shown_gen_state().and_then(|m| {
+            let key = m.key;
+            let newest = st
+                .rig
+                .due
+                .lease
+                .newest
+                .as_ref()
+                .filter(|n| shown == crate::conn::GenRef::Own && n.rev > g.map_or(n.rev, |g| g.rev))
+                .and_then(|n| n.gen_of(key));
+            let m = newest.unwrap_or(m);
+            let own = shown == crate::conn::GenRef::Own;
+            (own || matches!(m.kind, ac2_proto::model::GenKind::Run { .. }))
+                .then(|| gen_mirror::Mirrored::of(m, d))
+                .flatten()
         });
         let sweep_meas = st.sweep_meas().and_then(|m| match &m.config.kind {
             ac2_proto::model::MeasKind::Sweep { config } => Some((m.config.name.as_str(), config)),
@@ -656,12 +692,7 @@ impl AppState {
         let sweep_idle = st.sweep_view() && idle;
         // Another client's stimulus in the mirror (a take-over on its way) is never shown
         // under this app's sweep: the held state shows it instead.
-        let sweep_plan = st
-            .rig
-            .sweep
-            .plan
-            .as_ref()
-            .filter(|_| mine || mirrored.is_none());
+        let sweep_plan = st.rig.sweep.plan.as_ref();
         let (plays, level, outputs) = if g.is_some_and(gen_mirror::detection_only) {
             // The burst plays at the detection's level on its output, which the generator
             // state does not carry: the bar names it and shows no settings.
@@ -734,6 +765,7 @@ impl AppState {
             _ => None,
         };
         let elsewhere = st.live_elsewhere();
+        let others = st.other_gens();
         // A sine the generator plays or would: its lock, read from the daemon. A dynamics
         // run's carrier is played as typed, its own.
         let lock = match plays {
@@ -763,7 +795,7 @@ impl AppState {
                 .as_ref()
                 .map(|p| (p.step.as_str(), p.remaining.as_deref())),
             elsewhere: &elsewhere,
-            others: &[],
+            others: &others,
             stop_key: &stop_key,
             window: st.window_over_panes(),
             sweep_idle,
@@ -773,15 +805,9 @@ impl AppState {
             typing,
             signal_key: &self.global_key(CommandId::StimulusSignal),
             level_key: &self.global_key(CommandId::StimulusLevel),
-            // A run set up, the sweep view's measurement, another client's stimulus or a
-            // lease under this name this run did not arm: the bar shows none of a live
+            // A run set up or the sweep view's measurement: the bar shows none of a live
             // measurement's settings.
-            source: if sweep_plan.is_some()
-                || st.rig.dynamics_run.plan.is_some()
-                || sweep_idle
-                || (!mine && g.is_some_and(|g| !g.leases.is_empty()))
-                || st.own_stim() == OwnStim::Elsewhere
-            {
+            source: if sweep_plan.is_some() || st.rig.dynamics_run.plan.is_some() || sweep_idle {
                 ac2_scene::stim_bar::BarSource::Rig
             } else {
                 st.stim_source()

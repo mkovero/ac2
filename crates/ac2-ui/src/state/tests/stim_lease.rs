@@ -31,36 +31,6 @@ fn a_disarm_after_an_arm_mirrored_before_its_answer_is_followed() {
     assert!(starts_nothing(&t.key("Enter")));
 }
 
-/// The generator's own armed again in place of an armed sweep (Space on a live view, as a
-/// take-over reaches it), that arm refused: the daemon still holds the sweep's settings,
-/// which never become the generator's own, by the refusal or by a mirror; Space again arms
-/// the generator's own.
-#[test]
-fn a_runs_settings_never_become_the_generators_own() {
-    let remembered = |t: &T| t.st.prefs.stimulus.get(&RIG).map(|p| p.level);
-    let mut t = T::new();
-    t.pink_at(-30.0);
-    super::sweep::sweep_armed(&mut t);
-    let held = t.st.rig.stimulus.settings();
-    daemon_holds(&mut t, false, held.clone());
-    let (own, _) = t.st.rig.stimulus.own.clone().expect("the generator's own");
-    assert_ne!(own, Dbfs(-50.0));
-    let before = remembered(&t);
-    let mut r = Vec::new();
-    let keys = t.keys.clone();
-    t.st.space_generator(&keys, &mut r);
-    assert_eq!(arm_levels(&r), [own.0]);
-    assert!(t.st.rig.sweep.plan.is_none());
-    stim(&mut t, refused(StimCall::Arm));
-    assert_eq!(t.st.rig.stimulus.level, own);
-    daemon_holds(&mut t, false, held);
-    assert_eq!(t.st.rig.stimulus.level, own);
-    assert_eq!(remembered(&t), before);
-    let mut r = Vec::new();
-    t.st.space_generator(&keys, &mut r);
-    assert_eq!(arm_levels(&r), [own.0]);
-}
-
 fn taken_at(t: &mut T, db: f64) {
     let g = at(t, db);
     stim(t, StimEvent::Set(gen_reply(Some(g), false)));
@@ -150,41 +120,4 @@ fn a_bin_frequency_from_the_daemon_never_replaces_the_typed_one() {
         t.st.prefs.stimulus.get(&RIG).map(|p| p.sine.freq),
         Some(Hz(1000.0))
     );
-}
-
-/// The same for a dynamics run, whose settings are no sweep: what the daemon holds of it
-/// is still never the generator's own.
-#[test]
-fn a_dynamics_runs_settings_never_become_the_generators_own() {
-    let (mut t, _) = super::dynamics::pane_with_run();
-    t.pink_at(-30.0);
-    let mut r = Vec::new();
-    t.st.arm_dynamics(super::dynamics::MEAS, None, &mut r);
-    stim(&mut t, StimEvent::Armed(armed_reply()));
-    let held = t.st.rig.stimulus.settings();
-    daemon_holds(&mut t, false, held.clone());
-    let (own, own_outputs) = t.st.rig.stimulus.own.clone().expect("the generator's own");
-    assert!(held.level != own || held.outputs != own_outputs, "{held:?}");
-    let mut r = Vec::new();
-    let keys = t.keys.clone();
-    t.st.space_generator(&keys, &mut r);
-    assert_eq!(arm_levels(&r), [own.0]);
-    stim(&mut t, refused(StimCall::Arm));
-    daemon_holds(&mut t, false, held);
-    assert_eq!(t.st.rig.stimulus.level, own);
-    assert_eq!(t.st.rig.stimulus.outputs, own_outputs);
-}
-
-/// The levels `r` arms the generator with, ad hoc.
-fn arm_levels(r: &[Request]) -> Vec<f64> {
-    r.iter()
-        .filter_map(|x| match x {
-            Request::StimArm {
-                settings,
-                meas: None,
-                ..
-            } => Some(settings.level.0),
-            _ => None,
-        })
-        .collect()
 }

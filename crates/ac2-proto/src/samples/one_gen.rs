@@ -55,6 +55,8 @@ pub trait OneGen {
     fn set_settings(&mut self, settings: Option<GeneratorSettings>);
     /// It is measurement `meas`'s run, at `level` on `outputs`.
     fn set_run(&mut self, meas: crate::units::MeasId, level: crate::units::Dbfs, outputs: &[u16]);
+    /// It is measurement `meas`'s continuous generator, not an ad-hoc one.
+    fn set_meas(&mut self, meas: crate::units::MeasId);
     /// The sine as played.
     fn set_played(&mut self, played: Option<Played>);
 }
@@ -162,6 +164,9 @@ impl OneGen for Generator {
         s.key = GenKey::Meas { meas };
         s.kind = GenKind::Run { level };
         s.outputs = outputs.iter().copied().map(Route::unity).collect();
+    }
+    fn set_meas(&mut self, meas: crate::units::MeasId) {
+        one_mut(self).key = GenKey::Meas { meas };
     }
     fn set_played(&mut self, played: Option<Played>) {
         one_mut(self).played = played;

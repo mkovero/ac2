@@ -97,7 +97,7 @@ fn a_sweep_arm_leaves_the_generators_signal() {
     // arms the generator's pink noise.
     t.go(PaneKind::Transfer);
     let r = t.key("Space");
-    assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
+    assert!(matches!(r.as_slice(), [Request::StimStopGen(_)]), "{r:?}");
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     let r = t.key("Space");
     assert_eq!(signals(&r), [Signal::Pink]);
@@ -132,12 +132,9 @@ fn a_chosen_sine_outlives_a_sweep() {
     }
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
 
-    // Armed and silent, over to the sweep view: Space there disarms, the next arms the
-    // sweep's own signal.
+    // Armed and silent, over to the sweep view: the bar there is the sweep's, and Space
+    // arms its own signal beside the armed sine.
     t.go(PaneKind::Distortion);
-    let r = t.key("Space");
-    assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     let r = t.key("Space");
     assert!(
         matches!(r.as_slice(), [Request::StimArm { meas: Some(_), .. }]),
@@ -157,7 +154,10 @@ fn a_chosen_sine_outlives_a_sweep() {
         Some("Enter fires: sweep Sweep 1 · 3 s −50 dBFS")
     );
     t.go(PaneKind::Transfer);
-    assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
+    assert!(matches!(
+        t.key("Space").as_slice(),
+        [Request::StimStopGen(_)]
+    ));
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     let r = t.key("Space");
     assert_eq!(signals(&r), [sine(1000.0)]);
@@ -208,6 +208,7 @@ fn the_signal_row_chooses_and_a_sine_starts_at_1_khz() {
 #[test]
 fn the_sine_rows_are_typed_toggled_and_sent_while_live() {
     let mut t = T::new();
+    t.adhoc();
     t.pink_at(-20.0);
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
@@ -296,6 +297,7 @@ fn applies(meas: &[MeasId]) -> Vec<SpectrumBinLock> {
 #[test]
 fn the_bar_reads_the_sine_the_daemon_plays() {
     let mut t = T::new();
+    t.adhoc();
     t.pink_at(-20.0);
     t.st.rig.stimulus.generator = SignalKind::Sine;
     let lock = |t: &T| {
@@ -349,6 +351,7 @@ fn the_bar_reads_the_sine_the_daemon_plays() {
 #[test]
 fn the_command_toggles_the_lock() {
     let mut t = T::new();
+    t.adhoc();
     t.pink_at(-20.0);
     let r =
         t.st.apply(Msg::Command(CommandId::SineLock), &t.keys.clone());

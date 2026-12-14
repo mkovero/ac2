@@ -33,6 +33,7 @@ impl StimBar {
             if let (Some(f), Some(short)) = (&mut n.source, &n.source_short) {
                 f.tip = format!("{} · {}", f.text, f.tip);
                 f.text.clone_from(short);
+                n.source_chars = super::SOURCE_SHORT_CHARS;
             }
         }
         if step >= 6 && n.stop.is_some() {

@@ -304,7 +304,10 @@ fn a_rate_change_never_changes_an_armed_signal() {
     rate(&mut t, 32_000);
     assert_eq!(t.st.rig.stimulus.sine.freq, Hz(20_000.0));
     assert_eq!(t.last_toast(), ac2_scene::stim_bar::refit_later(32_000));
-    assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
+    assert!(matches!(
+        t.key("Space").as_slice(),
+        [Request::StimStopGen(_)]
+    ));
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     rate(&mut t, 32_000);
     assert_eq!(
@@ -334,8 +337,7 @@ fn firing_with_menu_open() -> T {
 }
 
 /// A bar menu open when the stage view comes, by any route, closes: the stage view draws
-/// no bar, so Space, Enter and Esc are the stimulus keys again and no output is ticked
-/// unseen.
+/// no bar, so no output is ticked unseen; Esc stops there, Space and Enter do nothing.
 #[test]
 fn the_stage_view_closes_a_bar_menu_by_any_route() {
     let routes: [(&str, Event); 3] = [
@@ -369,10 +371,10 @@ fn the_stage_view_closes_a_bar_menu_by_any_route() {
             assert!(t.st.stage_view(), "{what}");
             assert!(matches!(t.st.overlay, Overlay::None), "{what}");
             let r = t.key(key);
-            assert!(
-                r.iter().any(|x| matches!(x, Request::StimStop)),
-                "{what}, {key}: {r:?}"
-            );
+            let stops = r
+                .iter()
+                .any(|x| matches!(x, Request::StimStop | Request::StimStopGen(_)));
+            assert_eq!(stops, key == "Escape", "{what}, {key}: {r:?}");
             assert_eq!(t.st.rig.stimulus.outputs, outputs, "{what}, {key}");
         }
     }
@@ -480,6 +482,7 @@ fn a_run_the_daemon_still_lists_is_followed_after_reconnecting() {
 #[test]
 fn a_refused_change_takes_back_what_the_daemon_plays() {
     let mut t = T::new();
+    t.adhoc();
     t.pink_at(-30.0);
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
@@ -559,7 +562,7 @@ fn the_daemon_disarming_for_a_lowered_max_makes_the_app_idle() {
         assert!(
             !r.iter().any(|x| matches!(
                 x,
-                Request::StimSettings(_) | Request::StimFire | Request::StimArm { .. }
+                Request::StimSettings(_) | Request::StimFire(_) | Request::StimArm { .. }
             )),
             "{r:?}"
         );
@@ -571,8 +574,7 @@ fn the_daemon_disarming_for_a_lowered_max_makes_the_app_idle() {
 fn the_daemon_disarming_ends_a_sweep_set_up() {
     let mut t = T::new();
     super::sweep::sweep_armed(&mut t);
-    let ours = t.st.rig.stimulus.settings();
-    generator(&mut t, "c1", false, ours);
+    super::stim_live::mirror_shown(&mut t, false);
     t.remirror(|s| {
         s.generator.ceiling = Dbfs(-60.0);
         s.generator.set_armed(false);
@@ -621,8 +623,8 @@ fn a_refused_sweep_run_keeps_the_set_up_it_sent() {
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
 }
 
-/// Another client's stimulus armed while this app's sweep is set up: the bar never shows
-/// its level under this app's sweep.
+/// Another client's stimulus armed while this app's sweep is set up: the bar shows this
+/// app's sweep, the other a chip beside it, never its level under the sweep.
 #[test]
 fn another_clients_stimulus_never_shows_under_this_apps_sweep() {
     let mut t = T::new();
@@ -632,5 +634,10 @@ fn another_clients_stimulus_never_shows_under_this_apps_sweep() {
     theirs.signal = Signal::Pink;
     generator(&mut t, "c9", false, theirs);
     let b = t.st.stim_bar();
-    assert!(!b.signal.text.contains("Sweep 1"), "{:?}", b.signal);
+    assert_ne!(b.level.text, "−10.0 dBFS");
+    assert_eq!(
+        b.gen_chips.len() + usize::from(b.gen_more.is_some()),
+        1,
+        "{b:?}"
+    );
 }

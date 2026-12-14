@@ -13,7 +13,7 @@ fn stimulus_requests(r: &[Request]) -> Vec<&Request> {
                 x,
                 Request::StimArm { .. }
                     | Request::StimSettings(_)
-                    | Request::StimFire
+                    | Request::StimFire(_)
                     | Request::StimStop
                     | Request::Sweep { .. }
             )
@@ -28,7 +28,21 @@ fn firing(t: &mut T) {
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     t.key("Enter");
     t.conn(ConnEvent::Stimulus(StimEvent::Fired(taken())));
+    super::stim_live::mirror_shown(t, true);
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
+}
+
+/// The generator fired is still playing, whether the bar shows it or, focus moved by the
+/// window's own keys, another measurement's.
+fn still_firing(t: &T) -> bool {
+    t.st.rig.stimulus.phase == StimPhase::Firing
+        || t.st
+            .rig
+            .due
+            .gens
+            .parked
+            .values()
+            .any(|k| k.phase == StimPhase::Firing)
 }
 
 /// The windows, each with how it opens on a daemon that has what it needs.
@@ -107,6 +121,7 @@ fn with_window(w: Window) -> T {
         }
         Window::Stream => {
             open_dialog(&mut t, backends(true));
+            super::stim_live::mirror_shown(&mut t, true);
         }
         Window::NewMeas => cmd(&mut t, CommandId::NewMeasurement),
         Window::Calibrations => cmd(&mut t, CommandId::Calibrations),
@@ -185,12 +200,12 @@ fn a_window_owns_the_arrows_and_esc_closes_it_without_touching_the_stimulus() {
             let r = t.key(k);
             assert!(stimulus_requests(&r).is_empty(), "{w:?} {k}: {r:?}");
             assert_eq!(t.st.rig.stimulus.level, level, "{w:?} {k}");
-            assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing, "{w:?} {k}");
+            assert!(still_firing(&t), "{w:?} {k}");
         }
         assert_ne!(t.st.overlay, Overlay::None, "{w:?}: the keys closed it");
         let r = t.key("Esc");
         assert!(stimulus_requests(&r).is_empty(), "{w:?} Esc: {r:?}");
-        assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing, "{w:?}");
+        assert!(still_firing(&t), "{w:?}");
         // A dialog over a view closes back to the view; the next Esc closes the view.
         if matches!(w, Window::Electrical | Window::Acoustic) {
             assert!(cal_view(&t).electrical.is_none() && cal_view(&t).acoustic.is_none());
@@ -242,6 +257,10 @@ fn space_and_enter_in_a_window_never_arm_or_fire() {
     let mut t = with_window(Window::Help);
     t.key("Shift+Esc");
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
+    t.remirror(|s| {
+        s.generator.set_armed(false);
+        s.generator.set_firing(false);
+    });
     t.key("Esc");
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));

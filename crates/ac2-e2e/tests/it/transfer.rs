@@ -172,7 +172,8 @@ fn stopping_the_last_transfer_stops_the_noise_from_the_app() -> R {
     d.until("pink playing", |s| {
         s.daemon().is_some_and(|x| {
             x.generator.firing()
-                && x.generator.settings().map(|g| g.signal) == Some(ac2_proto::model::Signal::Pink)
+                && crate::harness::played(x).map(|g| g.signal)
+                    == Some(ac2_proto::model::Signal::Pink)
         })
     })?;
     // Only what this stop says.
@@ -181,9 +182,7 @@ fn stopping_the_last_transfer_stops_the_noise_from_the_app() -> R {
     d.until("the measurement and the noise stopped", |s| {
         s.rig.stimulus.phase == StimPhase::Idle
             && s.meas(m.id).is_some_and(|x| !x.running)
-            && s.daemon().is_some_and(|x| {
-                !x.generator.firing() && !x.generator.armed() && x.generator.owner().is_none()
-            })
+            && s.daemon().is_some_and(|x| !x.generator.armed_or_firing())
     })?;
     let stopped = format!(
         "{} stopped · stimulus stopped (no transfer measurement left running)",

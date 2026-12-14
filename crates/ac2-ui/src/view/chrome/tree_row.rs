@@ -176,7 +176,15 @@ pub(super) fn tree_row(
                 .or(row.details.last())
                 .cloned()
                 .unwrap_or_default();
+            // A measurement whose generator is armed or plays: the badge's plate colour as
+            // the row's background, its text in the plate's own text colour.
+            let plate = row.gen_tone.map(|t| match t {
+                ac2_scene::top_bar::Tone::Fault => (ch.fault_fill, ch.on_fault_fill),
+                _ => (ch.warn_fill, ch.on_warn_fill),
+            });
+            let dim = plate.map_or(ch.dim, |(_, on)| on);
             let name_color = match row.dot {
+                _ if plate.is_some() => dim,
                 _ if row.hidden => ch.dim,
                 Some((c, _)) => to_color32(c),
                 None => ch.text,
@@ -188,8 +196,8 @@ pub(super) fn tree_row(
                 fmt.font_id.size += 0.5;
             }
             job.append(&row.name, 0.0, fmt);
-            job.append("\n", 0.0, egui::TextFormat::simple(small.clone(), ch.dim));
-            job.append(&detail, 0.0, egui::TextFormat::simple(small, ch.dim));
+            job.append("\n", 0.0, egui::TextFormat::simple(small.clone(), dim));
+            job.append(&detail, 0.0, egui::TextFormat::simple(small, dim));
             job.wrap.max_width = room;
             // Filled: the keys act on it. Outlined: still the selected measurement, while a
             // stored trace selected after it has the keys.
@@ -199,6 +207,17 @@ pub(super) fn tree_row(
                     .fill(Color32::TRANSPARENT)
                     .stroke(egui::Stroke::new(1.0, ch.focus)),
                 Mark::None => egui::Button::selectable(false, job),
+            };
+            // On a plate the selection is outlined.
+            let b = match plate {
+                Some((fill, _)) => {
+                    let b = b.fill(fill);
+                    match row.mark {
+                        Mark::None => b,
+                        Mark::Active | Mark::Selected => b.stroke(egui::Stroke::new(1.5, ch.focus)),
+                    }
+                }
+                None => b,
             };
             // A heading that stands for no measurement has no row keys to offer.
             let tip = match row.key {

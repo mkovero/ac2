@@ -22,8 +22,8 @@ pub(super) fn request_name(r: &Request) -> String {
         Request::Act { failed, .. } => failed.clone(),
         Request::StimArm { .. } => "arm".into(),
         Request::StimSettings(_) => "stimulus".into(),
-        Request::StimFire => "fire".into(),
-        Request::StimStop => "stop".into(),
+        Request::StimFire(_) => "fire".into(),
+        Request::StimStop | Request::StimStopGen(_) => "stop".into(),
         Request::Sweep { label, .. } => format!("sweep {label}"),
         Request::DynamicsRun { .. } => "dynamics run".into(),
         Request::Capture { slot, .. } => format!("capture slot {slot}"),
@@ -396,17 +396,28 @@ pub(super) fn handle(
                 o.send(ConnEvent::Reply { what, result });
             });
         }
-        Request::StimArm { settings, meas } => {
-            let _ = stim.send(StimOp::Arm { settings, meas });
+        Request::StimArm {
+            settings,
+            meas,
+            store,
+        } => {
+            let _ = stim.send(StimOp::Arm {
+                settings,
+                meas,
+                store,
+            });
         }
         Request::StimSettings(settings) => {
             let _ = stim.send(StimOp::Settings(settings));
         }
-        Request::StimFire => {
-            let _ = stim.send(StimOp::Fire);
+        Request::StimFire(r#gen) => {
+            let _ = stim.send(StimOp::Fire(r#gen));
         }
         Request::StimStop => {
             let _ = stim.send(StimOp::Stop);
+        }
+        Request::StimStopGen(r#gen) => {
+            let _ = stim.send(StimOp::StopGen(r#gen));
         }
         Request::Sweep {
             meas, base, update, ..

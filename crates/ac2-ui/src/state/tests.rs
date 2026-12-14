@@ -256,6 +256,12 @@ impl T {
         self.st.rig.stimulus.level_set = true;
     }
 
+    /// No measurement listed: the bar shows this client's own ad-hoc generator, the rig's
+    /// settings, which `gen.settings` changes while armed or playing.
+    fn adhoc(&mut self) {
+        self.remirror(|s| s.measurements.clear());
+    }
+
     /// Every pane with nothing picked given a measurement it draws, as a layout the operator
     /// filled by dropping rows (not while a measurement's own panes are on screen): the selected measurement where the pane draws it, else the
     /// first in the list it draws.
@@ -691,6 +697,8 @@ fn tree_state() -> State {
 /// The signal choice: pink, white or a sine, and its bin lock.
 mod signal;
 mod stim_bar;
+mod stim_chips;
+mod stim_gens;
 mod stim_keys;
 mod stim_lease;
 mod stim_live;

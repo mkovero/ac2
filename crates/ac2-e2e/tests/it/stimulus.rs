@@ -362,7 +362,7 @@ fn settings_name_an_output_route_the_stimulus_and_set_the_max_level() -> R {
     d.fire()?;
     let outputs =
         d.st.daemon()
-            .and_then(|x| x.generator.settings())
+            .and_then(crate::harness::played)
             .map(|g| g.outputs.clone());
     assert_eq!(outputs, Some(vec![1]), "plays on output 2 alone");
 
