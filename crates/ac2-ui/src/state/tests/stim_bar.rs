@@ -437,7 +437,7 @@ fn a_run_set_up_locks_the_signal_in_the_bar() {
 
 /// The stage view is the panes alone: the level, signal-menu and outputs-menu commands open
 /// nothing there (no bar, menu, prompt or toast) and the level arrows leave the level as it
-/// is (it is drawn nowhere there), and Space and Enter act on no generator.
+/// is (it is drawn nowhere there), and with nothing playing Space and Enter start nothing.
 #[test]
 fn the_stage_view_opens_nothing_of_the_generator() {
     let mut t = T::new();

@@ -337,7 +337,7 @@ fn firing_with_menu_open() -> T {
 }
 
 /// A bar menu open when the stage view comes, by any route, closes: the stage view draws
-/// no bar, so no output is ticked unseen; Esc stops there, Space and Enter do nothing.
+/// no bar, so no output is ticked unseen; Esc and Space stop there, Enter does nothing.
 #[test]
 fn the_stage_view_closes_a_bar_menu_by_any_route() {
     let routes: [(&str, Event); 3] = [
@@ -374,10 +374,36 @@ fn the_stage_view_closes_a_bar_menu_by_any_route() {
             let stops = r
                 .iter()
                 .any(|x| matches!(x, Request::StimStop | Request::StimStopGen(_)));
-            assert_eq!(stops, key == "Escape", "{what}, {key}: {r:?}");
+            assert_eq!(stops, key != "Enter", "{what}, {key}: {r:?}");
             assert_eq!(t.st.rig.stimulus.outputs, outputs, "{what}, {key}");
         }
     }
+}
+
+/// Armed, the stage view's Space disarms the generator it disarms elsewhere, Enter fires
+/// nothing; disarmed, Space arms nothing.
+#[test]
+fn the_stage_view_space_disarms_and_never_arms() {
+    let mut t = T::new();
+    t.put(PaneKind::Transfer);
+    t.pink_at(-20.0);
+    t.key("Space");
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
+    t.key("W");
+    t.key("F11");
+    assert!(t.st.stage_view());
+    let r = t.key("Enter");
+    assert!(r.is_empty(), "{r:?}");
+    let shown = t.st.rig.due.gens.shown;
+    let r = t.key("Space");
+    assert!(
+        r.iter()
+            .any(|x| matches!(x, Request::StimStopGen(g) if *g == shown)),
+        "{r:?}"
+    );
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
+    let r = t.key("Space");
+    assert!(r.is_empty(), "{r:?}");
 }
 
 /// The sweep's measurement edited (here or by another client) or deleted after Space: the

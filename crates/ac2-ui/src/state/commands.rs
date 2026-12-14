@@ -358,9 +358,11 @@ impl AppState {
             C::FoldInputs => self.toggle_inputs_fold(),
 
             // The stage view shows the pane alone, never the generator Space and Enter act
-            // on: arming, firing or stopping one there would change what plays unseen. Esc
-            // and Shift+Esc still stop every generator.
-            C::StimulusArm | C::StimulusFire if self.stage_view() => {}
+            // on: arming or firing one there would start a signal unseen. Stopping is safe
+            // unseen, so Space still stops the one it stops elsewhere; Esc and Shift+Esc
+            // still stop every generator.
+            C::StimulusArm if self.stage_view() => self.space_stop_only(out),
+            C::StimulusFire if self.stage_view() => {}
             C::StimulusArm => self.space_key(keymap, out),
             C::StimulusFire => self.enter_key(out),
             C::StimulusStop | C::StopAnywhere => self.stop_stimulus_here(out),

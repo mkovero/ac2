@@ -222,8 +222,8 @@ fn drawn_texts(h: &Harness<'_, App>) -> Vec<String> {
 
 /// Full screen is the pane alone: with the stimulus armed and then playing on the daemon,
 /// the stage view draws the same texts as with it off (no badge, chip or strip joins it).
-/// The generator is shown nowhere there, so Space and Enter act on none; Esc still stops
-/// every generator from there, the stage view staying.
+/// The generator is shown nowhere there, so Space and Enter start none; Space stops the
+/// one playing, and Esc every generator, from there, the stage view staying.
 #[test]
 fn the_stage_view_stays_the_pane_while_firing() -> R {
     if !have_gpu("the_stage_view_stays_the_pane_while_firing") {
@@ -306,13 +306,32 @@ fn the_stage_view_stays_the_pane_while_firing() -> R {
     });
     stage(&mut h);
     rests_as(&mut h, "firing");
-    h.key_press(Key::Escape);
-    step_until(&mut h, "stopped, the stage view staying", |a| {
+    let stopped = |a: &App| {
         a.state
             .daemon()
             .is_some_and(|s| !s.generator.armed_or_firing())
             && a.state.stage_view()
+    };
+    // Space there stops what plays, and then arms nothing.
+    h.key_press(Key::Space);
+    step_until(&mut h, "stopped by Space, the stage view staying", stopped);
+    h.key_press(Key::Space);
+    settle(&mut h, 5);
+    assert!(stopped(h.state()), "Space in the stage view armed");
+    split(&mut h);
+    h.key_press(Key::Space);
+    step_until(&mut h, "armed again", |a| {
+        a.state
+            .daemon()
+            .is_some_and(|s| s.generator.armed_or_firing())
     });
+    h.key_press(Key::Enter);
+    step_until(&mut h, "firing again", |a| {
+        a.state.daemon().is_some_and(|s| s.generator.firing())
+    });
+    stage(&mut h);
+    h.key_press(Key::Escape);
+    step_until(&mut h, "stopped by Esc, the stage view staying", stopped);
     Ok(())
 }
 
