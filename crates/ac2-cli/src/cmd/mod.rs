@@ -28,6 +28,7 @@ mod osc;
 mod readouts;
 mod rec;
 mod remote;
+mod run_fire;
 mod sacn;
 mod salvage;
 mod selftest;

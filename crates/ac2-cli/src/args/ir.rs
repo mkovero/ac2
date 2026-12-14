@@ -10,7 +10,8 @@ use ac2_scene::unit_text::{
 /// `ir …`.
 #[derive(Debug, Subcommand)]
 pub enum IrCmd {
-    /// Play a synchronised sweep in the foreground (Enter plays, Esc/Ctrl-C stops), record
+    /// Play a synchronised sweep in the foreground (Enter plays, or at once with `--now`;
+    /// Esc/Ctrl-C stops), record
     /// the reference and the mic, and store a sweep trace with harmonic distortion H2 … H5
     /// and THD vs frequency, and the room parameters (ISO 3382-1) of its impulse response;
     /// prints a summary.
@@ -152,13 +153,18 @@ pub struct IrCaptureArgs {
     /// Name of the stored run (default: `Run <number>`).
     #[arg(long)]
     pub name: Option<String>,
+    /// Play at once; no keys are read and end of input does not stop it. Ctrl-C, SIGTERM or
+    /// `ac2 gen stop` end it sooner (the run is discarded).
+    #[arg(long)]
+    pub now: bool,
 }
 
 /// `sweep …`.
 #[derive(Debug, Subcommand)]
 pub enum SweepCmd {
-    /// Run a sweep measurement in the foreground with its settings (Enter plays, Esc/Ctrl-C
-    /// stops); the run is stored as a sweep trace under it, and a summary printed.
+    /// Run a sweep measurement in the foreground with its settings (Enter plays, or at once
+    /// with `--now`; Esc/Ctrl-C stops); the run is stored as a sweep trace under it, and a
+    /// summary printed.
     Run(SweepRunArgs),
 }
 
@@ -170,6 +176,10 @@ pub struct SweepRunArgs {
     /// Name of the stored run (default: `Run <number>`).
     #[arg(long)]
     pub name: Option<String>,
+    /// Play at once; no keys are read and end of input does not stop it. Ctrl-C, SIGTERM or
+    /// `ac2 gen stop` end it sooner (the run is discarded).
+    #[arg(long)]
+    pub now: bool,
 }
 
 /// Trace averaging method.

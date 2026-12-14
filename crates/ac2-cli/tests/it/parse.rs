@@ -14,6 +14,7 @@ mod help;
 mod kinds;
 mod levels;
 mod meas_stim;
+mod runs;
 mod sim;
 
 fn parse(args: &[&str]) -> Result<Cli, clap::Error> {

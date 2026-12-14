@@ -12,14 +12,14 @@ use ac2_proto::model::{
 use ac2_proto::units::{DynamicsId, TraceId};
 use ac2_proto::{Command, ReplyBody};
 use serde_json::json;
-use tokio::sync::mpsc;
 
-use super::gen_::{Input, input, say};
+use super::gen_::{Input, say};
+use super::run_fire::Fire;
 use super::{connect, find_meas, find_trace, state};
 use crate::CliError;
 use crate::args::{Cli, DynamicsCmd, DynamicsRunArgs};
 use crate::output::Out;
-use crate::watch::{Key, RawTerm, quit_signal};
+use crate::watch::{Key, quit_signal};
 
 /// `dynamics …`.
 pub(crate) async fn run(cli: &Cli, cmd: &DynamicsCmd, out: &mut Out<'_>) -> Result<(), CliError> {
@@ -99,7 +99,7 @@ async fn dynamics_run(cli: &Cli, a: &DynamicsRunArgs, out: &mut Out<'_>) -> Resu
     };
     let plan = plan(&st, config, replay)?;
     let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
-    let keys = input()?;
+    let fire = Fire::new(a.now)?;
     foreground(
         &c,
         lease,
@@ -114,7 +114,7 @@ async fn dynamics_run(cli: &Cli, a: &DynamicsRunArgs, out: &mut Out<'_>) -> Resu
             Columns::Narrow
         },
         out,
-        keys,
+        fire,
     )
     .await
 }
@@ -140,9 +140,9 @@ async fn foreground(
     rests_from: Option<TraceId>,
     columns: Columns,
     out: &mut Out<'_>,
-    (term, mut rx): (Option<RawTerm>, mpsc::UnboundedReceiver<Input>),
+    mut fire: Fire,
 ) -> Result<(), CliError> {
-    let raw = term.is_some();
+    let raw = fire.raw();
     // The measurement's own run generator: the daemon admits it at the loudest burst.
     lease.arm_meas(meas.id).await?;
     say(
@@ -150,13 +150,13 @@ async fn foreground(
         raw,
         "armed",
         &format!(
-            "ARMED  {} · {} steps at {:.2} Hz, up to {} · at most {}\n\
-             Enter: play the programme   Esc, q, Ctrl-C: cancel",
+            "ARMED  {} · {} steps at {:.2} Hz, up to {} · at most {}{}",
             meas.config.name,
             plan.steps,
             plan.carrier,
             ac2_scene::format::dbfs(plan.top),
             minutes(plan.longest),
+            fire.armed_keys("the programme"),
         ),
         json!({
             "meas": meas.id,
@@ -172,7 +172,14 @@ async fn foreground(
     tokio::pin!(quit);
     let mut run: Option<DynamicsId> = None;
     let mut last: Option<DynamicsStatus> = None;
+    let mut start_now = fire.now();
     let outcome: Result<Option<TraceId>, CliError> = loop {
+        if std::mem::take(&mut start_now) {
+            match play(c, &lease, meas, name.clone(), rests_from, out, &fire).await {
+                Ok(id) => run = Some(id),
+                Err(e) => break Err(e),
+            }
+        }
         tokio::select! {
             _ = &mut quit => break stop(c, run.is_some(), out, raw).await,
             lost = lease.wait_lost() => {
@@ -180,32 +187,14 @@ async fn foreground(
                 say(out, raw, "lost", &format!("LEASE LOST: {msg}"), json!({ "reason": msg }));
                 break Err(CliError::Refused(format!("stimulus lease lost: {msg}")));
             }
-            i = rx.recv() => match i {
+            i = fire.next() => match i {
                 None | Some(Input::Eof) | Some(Input::Key(Key::Quit)) => {
                     break stop(c, run.is_some(), out, raw).await;
                 }
                 Some(Input::Key(Key::Enter)) if run.is_none() => {
-                    let r = c
-                        .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
-                            lease_token: lease.token(),
-                            meas: meas.id,
-                            name: name.clone(),
-                            rests_from,
-                        }))
-                        .await
-                        .and_then(|r| expect_body!("dynamics.run", r, ReplyBody::Dynamics(s) => s));
-                    match r {
-                        Ok(s) => {
-                            run = Some(s.id);
-                            say(
-                                out,
-                                raw,
-                                "playing",
-                                &format!("PLAYING (at most {}) · Esc stops", minutes(s.longest.0)),
-                                json!({ "run": s.id, "longest_s": s.longest.0 }),
-                            );
-                        }
-                        Err(e) => break Err(e.into()),
+                    match play(c, &lease, meas, name.clone(), rests_from, out, &fire).await {
+                        Ok(id) => run = Some(id),
+                        Err(e) => break Err(e),
                     }
                 }
                 Some(Input::Key(Key::Enter)) => {}
@@ -255,7 +244,7 @@ async fn foreground(
         }
     };
     let end = lease.end().await;
-    drop(term);
+    drop(fire);
     let Some(trace) = outcome? else {
         say(
             out,
@@ -281,6 +270,39 @@ async fn foreground(
         let _ = write!(out.w, "{}", step_table(trace, &d, &names, columns));
     }
     Ok(())
+}
+
+/// `dynamics.run` of `meas` under `lease`, with its playing line.
+async fn play(
+    c: &Client,
+    lease: &StimulusLease,
+    meas: &Measurement,
+    name: Option<String>,
+    rests_from: Option<TraceId>,
+    out: &mut Out<'_>,
+    fire: &Fire,
+) -> Result<DynamicsId, CliError> {
+    let r = c
+        .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
+            lease_token: lease.token(),
+            meas: meas.id,
+            name,
+            rests_from,
+        }))
+        .await?;
+    let s = expect_body!("dynamics.run", r, ReplyBody::Dynamics(s) => s)?;
+    say(
+        out,
+        fire.raw(),
+        "playing",
+        &format!(
+            "PLAYING (at most {}) · {}",
+            minutes(s.longest.0),
+            fire.stops()
+        ),
+        json!({ "run": s.id, "longest_s": s.longest.0 }),
+    );
+    Ok(s.id)
 }
 
 /// Stops a playing run (the daemon discards it); before Enter there is nothing to stop.
@@ -525,6 +547,7 @@ mod tests {
 
     use super::*;
     use crate::args::{Cmd, MeasCmd};
+    use tokio::sync::mpsc;
 
     type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -703,7 +726,7 @@ mod tests {
             None,
             Columns::Narrow,
             &mut out,
-            (None, rx),
+            Fire::Keys(None, rx),
         );
         let (keys, ran) = tokio::time::timeout(Duration::from_secs(120), async {
             tokio::join!(drive_keys, run)

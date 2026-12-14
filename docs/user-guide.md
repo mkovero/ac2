@@ -3880,7 +3880,7 @@ or **Esc** (no window open), fades out, disarms and discards the run.
 ac2 meas new sweep --ref 2 --meas 1 --out 1,2 --level -50dbfs --name "Genelec 1 m" \
     [--from 20hz --to 20khz --duration 3s --repeats 1 --gate 5ms --tail 2s \
      --lf-harmonics standard|fine]
-ac2 sweep run "Genelec 1 m"
+ac2 sweep run "Genelec 1 m" [--now]
 ac2 ir capture --ref 2 --mic 1 --out 1,2 --level -50dbfs    # same flags; --name names the run
 ac2 ir capture --ref 2 --mic 1,3,4 --out 1,2 --level -50dbfs # one play, a trace per mic
 ```
@@ -3898,6 +3898,11 @@ ac2 ir capture --ref 2 --mic 1,3,4 --out 1,2 --level -50dbfs # one play, a trace
   (`Sweep 1`, …) when there is none; the same command again is its next run.
 - Like `gen`, both arm and wait: **Enter** plays, **Esc**/**q**/**Ctrl-C** stops. The daemon
   disarms once the sweep has played.
+- `--now` plays right after the armed line, for a script: no keys are read and end of input
+  does not stop it; Ctrl-C, SIGTERM or `ac2 gen stop` from another client end it sooner (the
+  level playing is discarded). The command returns once the result is printed, exit status 0,
+  or non-zero with the reason on a stopped or failed run. Without `--now` nothing plays
+  until Enter, also when stdin is not a terminal.
 - It prints THD at 100 Hz, 1 kHz and 10 kHz and each order's highest point (`--json`: JSON
   lines), and the octave room table for a mic input; for a line or digital input one line
   names `ac2 ir metrics <id>` instead.
@@ -3949,7 +3954,7 @@ app ([below](#the-dynamics-pane)) or the CLI.
 ac2 meas new dynamics --name "Studer VCA" --ref 7 --meas 5,6 --out 3,4,5 \
     --carrier 1khz --pilot -33dbfs --bursts -8dbfs,-5dbfs,0dbfs \
     [--durations 3ms,10ms,30ms,100ms,300ms,1s,3s,10s --rest-max 30s --onset zero|peak]
-ac2 dynamics run "Studer VCA" [--name …] [--rests-from "Run 1"] [--wide]
+ac2 dynamics run "Studer VCA" [--name …] [--rests-from "Run 1"] [--wide] [--now]
 ac2 trace export "Run 1" --csv vca.csv
 ```
 
@@ -3964,7 +3969,8 @@ ac2 trace export "Run 1" --csv vca.csv
   sweep's level is; the run refuses it until the max level is raised.
 - The run arms at the highest burst level and shows the longest it can take (every rest at
   `--rest-max`); **Enter** plays, **Esc**/**q**/**Ctrl-C** stops and discards it. The daemon
-  disarms once the last rest is in.
+  disarms once the last rest is in. `--now` plays at once with no key read, as for a sweep
+  ([above](#sweeps-from-the-cli)); the command returns as soon as the table is printed.
 - It starts with a linearity check: the pilot and 6 dB below it must have the same gain,
   else the run fails (`pilot is not below threshold`): lower `--pilot`.
 - The printed step table has a block per measured input: its head line (the input, its
@@ -5799,7 +5805,7 @@ documents each command.
 | `ac2 meas harmonics <meas> [--wait TIME] [--watch [--for TIME]]` | a running spectrum's reading of the generator's sine, the rows of the app's harmonics plate ([Harmonics of a sine](#harmonics-of-a-sine)): the fundamental, each harmonic re it, THD and THD+N in their band, and the fit. The next settled reading within `--wait` (default 10 s; still settling then is an error: a long average needs a longer wait), or with `--watch` each new frame (`--for` quits after that long); without a reading it says why and exits 0. `--json`: the frame's reading as sent (Hz, dB re the fundamental, the fundamental in the spectrum's unit), THD and THD+N also in percent, and the rows as text |
 | `ac2 meas noise <meas> [--wait TIME] [--watch [--for TIME]]` | a running spectrum's level over the audio band, unweighted and A-weighted, the rows of the app's plate while no sine is read ([Level over the band](#level-over-the-band)), under a head naming the spectrum, its input, averaging and window. The next reading once the average has filled within `--wait` (default 10 s; still settling then is an error: a long average needs a longer wait), or with `--watch` each new frame (`--for` quits after that long); while the generator fires a sine it says so and exits 0. `--json`: `band` (`lo_hz`, `hi_hz`), `level` and `a_weighted` in the spectrum's `scale` (null while settling), and the rows as `text` |
 | `ac2 delay find / insert / set / nudge / track` | the delay finder and delay of a transfer measurement |
-| `ac2 sweep run <meas>` | a run of a sweep measurement with its settings, stored under it |
+| `ac2 sweep run <meas>` | a run of a sweep measurement with its settings, stored under it (`--now`: no Enter) |
 | `ac2 ir capture`, `ac2 ir metrics` | a sweep with its settings as flags (runs the sweep measurement with exactly those settings, made when there is none); room parameters of a stored sweep |
 | `ac2 rec start / stop / status / list / import` | raw recording of the inputs |
 | `ac2 trace capture / list / show / rename / display / slot / move / rm / average / import / export / smooth / mic / delay-diff` | stored traces; `list` says what each is filed under; `move <traces> --to MEAS` (or `--imported`) files them elsewhere; `capture <meas> --name N --settle [TIMEOUT]` waits until a running transfer function's average is full (every stage, nothing still settling, no fault, no arrival waiting for a pick, from live frames of the current configuration; 2 min by default), then captures, or exits non-zero with how far it got (*average 62 % full after 30 s; not captured*, or what holds it: *average full after 30 s (low frequencies still settling)*) and stores nothing — a spectrum, an RTA or a stopped measurement is refused, since no frame states its fill; without `--settle`, a transfer capture not known full adds a line: *captured N (average 62 % full)*, *(average at least 62 % full)* when no frame came after it, *(average 50–75 % full)* between the frame before and the one after, or *(how full is unknown: …)*; `--json` adds `filled` (the least it can have been), `filled_max` (the most) — each `null` when unknown — and `full` |
