@@ -294,11 +294,12 @@ fn an_edit_by_another_client_keeps_the_firers_gate() {
     let expiry = Duration::from_millis(600);
     let mut r = start("voices-gate", Some(expiry));
     let la = acquire(&mut r.a);
-    let lb = acquire(&mut r.b);
     let meas = with_stim(&mut r.a, "main", &noise(-20.0, 0));
     r.a.arm_meas(la.token, meas);
     fire(&mut r.a, la, GenKey::Meas { meas }).unwrap();
-    // B edits and keeps its own lease refreshed; A goes quiet.
+    // B, under a lease of its own taken just now (the expiry is short), edits and keeps
+    // that lease refreshed; A goes quiet.
+    let lb = acquire(&mut r.b);
     edit_stim(&mut r.b, meas, &noise(-26.0, 0)).unwrap();
     let until = Instant::now() + expiry * 3;
     while Instant::now() < until {
@@ -319,7 +320,7 @@ fn an_edit_by_another_client_keeps_the_firers_gate() {
 
 #[test]
 fn slow_a_lease_expiring_trips_only_its_own_generators() {
-    let mut r = start("voices-expiry", None);
+    let mut r = start("voices-expiry", Some(Duration::from_millis(1500)));
     let la = acquire(&mut r.a);
     let lb = acquire(&mut r.b);
     arm_fire(&mut r.a, la, noise(-20.0, 0));
