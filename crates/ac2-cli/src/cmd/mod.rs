@@ -40,6 +40,7 @@ mod sessions;
 mod sim;
 mod steps;
 mod stream;
+mod stream_edit;
 mod tf;
 mod traces;
 mod walk;

@@ -1,6 +1,7 @@
-//! `stream edit`: the open stream with spare inputs or stimulus outputs added or removed, in
-//! one reopen, everything else as it was; refusals before anything is sent.
+//! `stream edit`: the open stream with any of its settings changed, in one reopen,
+//! everything else as it was; refusals as `stream open` refuses, before anything is sent.
 
+use clap::Parser;
 use serde_json::Value;
 
 use ac2_audio::FakeConfig;
@@ -71,7 +72,7 @@ async fn stream_edit_changes_only_what_it_names_in_one_reopen() -> R {
     for (args, says) in [
         (
             &["--add-stimulus", "5"][..],
-            "output 5: the stream has 4 outputs (reopen with --outputs)",
+            "output 5: the stream has 4 outputs (--outputs)",
         ),
         (
             &["--add-stimulus", "2"],
@@ -225,5 +226,153 @@ async fn stream_edit_refuses_while_a_generator_plays() -> R {
         config(&edited)["stimulus_outputs"],
         serde_json::json!([0, 1])
     );
+    Ok(())
+}
+
+/// Pairs the daemon with a rig that never answers: its input opens as a remote input
+/// whether or not it is reachable.
+async fn pair_ketunkolo(f: &Rig) -> R {
+    let c = super::super::common::client(&f.ep, "pair").await;
+    let me = c.welcome().rig_id.0;
+    c.call(ac2_proto::Command::RigPair {
+        peer: ac2_proto::model::RigPeer {
+            rig: ac2_proto::units::RigId(me ^ 1),
+            name: "ketunkolo".into(),
+            ctrl: "tcp://127.0.0.1:10".into(),
+            key: ac2_zmq::KeyPair::generate()?.public.to_z85(),
+            shared_clock: false,
+        },
+    })
+    .await?;
+    Ok(())
+}
+
+async fn epoch(f: &Rig) -> R<Value> {
+    Ok(ok_json(f, &["stream", "status", "--json"]).await?["epoch"].clone())
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stream_edit_changes_any_setting_of_the_open_stream() -> R {
+    let f = Rig::on(FakeConfig {
+        outputs: 8,
+        ..FakeConfig::default()
+    })?;
+    pair_ketunkolo(&f).await?;
+    let open = ok_json(
+        &f,
+        &[
+            "stream",
+            "open",
+            "--backend",
+            "fake",
+            "--in",
+            "1-2",
+            "--outputs",
+            "2",
+            "--spare-inputs",
+            "1",
+            "--remote-in",
+            "ketunkolo:3",
+            "--stimulus",
+            "1",
+            "--json",
+        ],
+    )
+    .await?;
+
+    // Outputs 2 → 6: inputs, spares, remote inputs and stimulus kept, one reopen.
+    let edited = ok_json(&f, &["stream", "edit", "--outputs", "6", "--json"]).await?;
+    assert_eq!(
+        edited["epoch"].as_u64(),
+        open["epoch"].as_u64().map(|e| e + 2)
+    );
+    let mut want = config(&open).clone();
+    want["output_channels"] = serde_json::json!(6);
+    assert_eq!(config(&edited), &want);
+
+    // `--in` changed: the spare input follows the physical ones, the remote input stays last.
+    let edited = ok_json(&f, &["stream", "edit", "--in", "1-3", "--json"]).await?;
+    let c = config(&edited);
+    let inputs = c["input_channels"].as_array().ok_or("inputs")?;
+    assert_eq!(inputs.len(), 5, "{c}");
+    assert_eq!(&inputs[..3], &[0, 1, 2]);
+    assert_eq!(
+        inputs[3],
+        config(&open)["input_channels"][2],
+        "the spare input"
+    );
+    assert_eq!(
+        inputs[4],
+        config(&open)["input_channels"][3],
+        "the remote input"
+    );
+    let mut rest = c.clone();
+    rest["input_channels"] = want["input_channels"].clone();
+    assert_eq!(rest, want, "only the inputs changed");
+
+    // Inconsistent edits are refused as `stream open` refuses them; nothing reopens.
+    let before = ok_json(&f, &["stream", "status", "--json"]).await?;
+    for (edit, open_args) in [
+        (
+            &["--stimulus", "1,7"][..],
+            &["--outputs", "6", "--stimulus", "1,7"][..],
+        ),
+        (
+            &["--loopback-out", "2", "--loopback-in", "4"],
+            &[
+                "--outputs",
+                "6",
+                "--loopback-out",
+                "2",
+                "--loopback-in",
+                "4",
+            ],
+        ),
+    ] {
+        let argv: Vec<&str> = ["stream", "edit"].iter().chain(edit).copied().collect();
+        let refused = ac2(&f, &argv).await?;
+        assert_ne!(refused.code, 0, "{edit:?}");
+        let argv: Vec<&str> = ["stream", "open", "--backend", "fake", "--in", "1-3"]
+            .iter()
+            .chain(open_args)
+            .copied()
+            .collect();
+        let by_open = ac2(&f, &argv).await?;
+        assert_ne!(by_open.code, 0, "{open_args:?}");
+        assert!(!refused.stderr.trim().is_empty());
+        assert_eq!(refused.stderr, by_open.stderr, "{edit:?}");
+    }
+    let after = ok_json(&f, &["stream", "status", "--json"]).await?;
+    assert_eq!(after["epoch"], before["epoch"], "nothing reopened");
+    assert_eq!(config(&after), config(&before));
+
+    // An absolute form with its add/remove form is refused by the parser.
+    for args in [
+        &["--spare-inputs", "2", "--add-spare", "1"][..],
+        &["--stimulus", "1", "--remove-stimulus", "1"],
+        &[
+            "--remote-in",
+            "ketunkolo:3",
+            "--add-remote-in",
+            "ketunkolo:4",
+        ],
+        &["--no-loopback", "--loopback-out", "1", "--loopback-in", "1"],
+    ] {
+        let argv = ["ac2", "stream", "edit"].iter().chain(args);
+        let e = ac2_cli::Cli::try_parse_from(argv)
+            .map(|_| ())
+            .expect_err("refused");
+        assert!(
+            e.to_string().contains("cannot be used with"),
+            "{args:?}: {e}"
+        );
+    }
+
+    // An edit to what the stream has already reopens nothing.
+    let was = epoch(&f).await?;
+    let r = ac2(&f, &["stream", "edit", "--outputs", "6", "--in", "1-3"]).await?;
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("nothing reopened"), "{}", r.stdout);
+    assert_eq!(epoch(&f).await?, was);
     Ok(())
 }

@@ -15,9 +15,11 @@ use ac2_scene::unit_text::{
 pub enum StreamCmd {
     /// Open the audio I/O on one device of an explicitly named backend.
     Open(StreamOpen),
-    /// Add or remove spare inputs, remote inputs or stimulus outputs on the open stream:
-    /// every change given in one reopen, the rest of the stream as it is. A reopen stops
-    /// every generator, so it is refused while one is armed or playing (`ac2 gen stop`).
+    /// Change any setting of the open stream that `stream open` sets, except the backend
+    /// (another backend is another stream: `stream open`). Every change given in one reopen,
+    /// the rest of the stream as it is, checked as `stream open` checks it; nothing reopens
+    /// when the result is the open stream. A reopen stops every generator, so it is refused
+    /// while one is armed or playing (`ac2 gen stop`).
     Edit(StreamEdit),
     /// Close the audio I/O.
     Close,
@@ -326,11 +328,30 @@ pub struct StreamOpen {
     pub link_offset: Option<Time>,
 }
 
-/// `stream edit`: what changes on the open stream. Backend, devices, `--in`, `--outputs`,
-/// rate, buffer, loopback and link offset are the device itself and are not edited here.
+/// `stream edit`: what changes on the open stream; an option not given keeps what the open
+/// stream has. The backend is not among them: another backend is another stream.
 #[derive(Debug, Default, Args)]
 #[command(group = clap::ArgGroup::new("edit").required(true).multiple(true))]
 pub struct StreamEdit {
+    /// Capture device id or name.
+    #[arg(long, group = "edit")]
+    pub device: Option<String>,
+    /// Playback device id or name, when it is another device than the capture one (a USB
+    /// mic, an output-only device).
+    #[arg(long, value_name = "ID|NAME", group = "edit")]
+    pub out_device: Option<String>,
+    /// Input channels to capture, e.g. `1-4`.
+    #[arg(long = "in", value_name = "CHANNELS", value_parser = this_rig_inputs, group = "edit")]
+    pub inputs: Option<Channels>,
+    /// Spare inputs to open (JACK): ports tied to no physical input that you route into
+    /// with your own JACK tools, numbered after the physical inputs and always captured.
+    #[arg(
+        long,
+        value_name = "N",
+        group = "edit",
+        conflicts_with_all = ["add_spare", "remove_spare"]
+    )]
+    pub spare_inputs: Option<u16>,
     /// Open N more spare inputs (JACK), numbered after the ones open.
     #[arg(
         long,
@@ -343,12 +364,34 @@ pub struct StreamEdit {
     /// input.
     #[arg(long, value_name = "N", group = "edit")]
     pub remove_spare: Option<u16>,
-    /// Another rig's input to add, e.g. `pupu:5` (repeatable).
-    #[arg(long, value_name = "RIG:IN", group = "edit")]
-    pub add_remote_in: Vec<RemoteIn>,
-    /// A remote input to remove, e.g. `pupu:1` (repeatable).
-    #[arg(long, value_name = "RIG:IN", group = "edit")]
-    pub remove_remote_in: Vec<RemoteIn>,
+    /// Output channels of the stream.
+    #[arg(long = "outputs", value_name = "N", group = "edit")]
+    pub outputs: Option<u16>,
+    /// Sample rate, e.g. `48khz`.
+    #[arg(long, group = "edit")]
+    pub rate: Option<Freq>,
+    /// Buffer size, e.g. `256samples`.
+    #[arg(long, group = "edit")]
+    pub buffer: Option<SampleCount>,
+    /// Loopback output channel carrying the reference copy.
+    #[arg(long, requires = "loopback_in", group = "edit")]
+    pub loopback_out: Option<Channel>,
+    /// Input channel the loopback returns on.
+    #[arg(long, requires = "loopback_out", value_parser = this_rig_input, group = "edit")]
+    pub loopback_in: Option<Channel>,
+    /// No loopback.
+    #[arg(long, group = "edit", conflicts_with_all = ["loopback_out", "loopback_in"])]
+    pub no_loopback: bool,
+    /// Output channels carrying the stimulus, e.g. `1,2`: on JACK these and the loopback
+    /// output are connected to the physical playback ports when the stream opens, and at no
+    /// other moment. Replaces the stimulus outputs.
+    #[arg(
+        long = "stimulus",
+        value_name = "CHANNELS",
+        group = "edit",
+        conflicts_with_all = ["add_stimulus", "remove_stimulus"]
+    )]
+    pub stimulus: Option<Channels>,
     /// Outputs to carry the stimulus too, e.g. `5,6` (repeatable): on JACK connected to
     /// the physical playback ports by this reopen.
     #[arg(long, value_name = "CHANNELS", group = "edit")]
@@ -356,6 +399,30 @@ pub struct StreamEdit {
     /// Outputs to carry the stimulus no more, e.g. `6` (repeatable).
     #[arg(long, value_name = "CHANNELS", group = "edit")]
     pub remove_stimulus: Vec<Channels>,
+    /// Mic on an input, e.g. `3=M30` (repeatable): the input setup calibrations match on.
+    /// The other inputs keep their mics.
+    #[arg(long = "mic", value_name = "IN=NAME", group = "edit")]
+    pub mics: Vec<MicAssign>,
+    /// Another rig's input, e.g. `ketunkolo:2` (repeatable): a paired rig (`ac2 auth
+    /// peer-add`) by name, and its 1-based input. Replaces the remote inputs; one kept
+    /// keeps its place.
+    #[arg(
+        long = "remote-in",
+        value_name = "RIG:IN",
+        group = "edit",
+        conflicts_with_all = ["add_remote_in", "remove_remote_in"]
+    )]
+    pub remote_in: Vec<RemoteIn>,
+    /// Another rig's input to add, e.g. `pupu:5` (repeatable).
+    #[arg(long, value_name = "RIG:IN", group = "edit")]
+    pub add_remote_in: Vec<RemoteIn>,
+    /// A remote input to remove, e.g. `pupu:1` (repeatable).
+    #[arg(long, value_name = "RIG:IN", group = "edit")]
+    pub remove_remote_in: Vec<RemoteIn>,
+    /// How long audio that meets a remote input waits for it, e.g. `20ms` (at most
+    /// 500 ms).
+    #[arg(long, value_name = "TIME", group = "edit")]
+    pub link_offset: Option<Time>,
 }
 
 /// `TIME` or `default`: a link offset.

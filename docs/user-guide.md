@@ -1043,32 +1043,42 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
 
 The measurement dialogs pick inputs the same way: by name, with meters, **←/→**.
 
-From the CLI, `ac2 stream edit` adds to or removes from the open stream without typing the
-whole `stream open` again: spare inputs (a count, numbered after the ones open; removing
-takes the last ones), remote inputs and stimulus outputs. Every flag given goes into one
-reopen of the stream as it is, so its other settings, the place of every input it keeps and
-what fed its spare ports stay; outputs named with `--add-stimulus` are connected by that
-reopen, as at `stream open`.
+From the CLI, `ac2 stream edit` changes any setting of the open stream that `stream open`
+sets, without typing the whole `stream open` again: `--device`, `--out-device`, `--in`,
+`--outputs`, `--rate`, `--buffer`, `--loopback-out`/`--loopback-in` (or `--no-loopback`),
+`--mic IN=NAME` (that input's mic; the other inputs keep theirs), `--link-offset`, and
+`--spare-inputs N`, `--stimulus CH`, `--remote-in RIG:IN` (each replacing the whole set). The
+spare inputs, remote inputs and stimulus outputs can also be added to or removed from:
+`--add-spare`/`--remove-spare` (a count, numbered after the ones open; removing takes the last
+ones), `--add-remote-in`/`--remove-remote-in`, `--add-stimulus`/`--remove-stimulus`; a set is
+given whole or edited, not both in one command. The backend is not edited: another backend is
+another stream (`stream open`). Every option given goes into one reopen of the stream as it
+is, so its other settings, the place of every input it keeps and what fed its spare ports
+stay; outputs named with `--stimulus` or `--add-stimulus` are connected by that reopen, as at
+`stream open`. A device named with `--device` replaces the capture device only, and
+`--out-device` the playback device only.
 
 ```sh
-ac2 stream edit --add-spare 2 --add-remote-in pupu:5 --add-remote-in pupu:6 --add-stimulus 5,6
-ac2 stream edit --remove-remote-in pupu:1
-ac2 stream edit --remove-stimulus 6 --remove-spare 1
+ac2 stream edit --outputs 6 --add-stimulus 5,6
+ac2 stream edit --add-spare 2 --add-remote-in pupu:5 --add-remote-in pupu:6
+ac2 stream edit --in 1-4 --loopback-out 3 --loopback-in 4
+ac2 stream edit --remove-remote-in pupu:1 --remove-spare 1
 ```
 
 The reply lists what changed, then the stream as `ac2 stream status` shows it:
-`audio I/O reopened (epoch 14): the open stream with` / `+ spare inputs 11, 12` /
-`+ remote inputs pupu in 5, pupu in 6` / `+ stimulus out 5, 6`, and ends
-`every average restarts` (with remote inputs: `; remote inputs: clocks are measured again
-(about 40 s)`). It is refused, with nothing sent, with no audio I/O open or a replay open, for
-an output the stream does not have (`output 7: the stream has 6 outputs (reopen with
---outputs)`), for something added that is there already or removed that is not, for more
-spare inputs than the device opens and for a rig not paired. The backend, devices, `--in`,
-`--outputs`, rate, buffer, loopback and link offset are the device itself: `stream open`
-(or `stream link-offset`) changes those. A reopen stops every generator, so `stream edit` is
-refused, with nothing sent, while a generator is armed or playing; the refusal names them
-(`main, sub are armed or playing: stop them first (ac2 gen stop); stream edit reopens audio
-I/O, which stops every generator`). Stop them with `ac2 gen stop` and edit again.
+`audio I/O reopened (epoch 14): the open stream with` / `outputs 6` /
+`+ stimulus out 5, 6`, and ends `every average restarts` (with remote inputs: `; remote
+inputs: clocks are measured again (about 40 s)`). An edit that leaves the stream as it is says
+`the open stream has these settings already: nothing reopened` (a `--mic` given is still
+set). The result is checked as `stream open` checks it, by the same code, with nothing sent
+when refused: an output beyond the stream's (`output 7: the stream has 6 outputs
+(--outputs)`), a loopback input not captured, outputs on a device without any. It is refused
+too with no audio I/O open or a replay open, for something added that is there already or
+removed that is not, for more spare inputs than the device opens and for a rig not paired. A
+reopen stops every generator, so `stream edit` is refused, with nothing sent, while a
+generator is armed or playing; the refusal names them (`main, sub are armed or playing: stop
+them first (ac2 gen stop); stream edit reopens audio I/O, which stops every generator`). Stop
+them with `ac2 gen stop` and edit again.
 
 ### Metering other JACK sources
 
