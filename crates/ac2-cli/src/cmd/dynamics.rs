@@ -734,9 +734,6 @@ mod tests {
         .await?;
         keys?;
         ran?;
-        stop.store(true, Ordering::Relaxed);
-        drop(h);
-        let _ = driver.join();
         let text = String::from_utf8(buf)?;
         assert!(
             text.contains("ARMED  VCA · 2 steps at 1000.00 Hz, up to −20.0 dBFS"),
@@ -780,6 +777,9 @@ mod tests {
         let all = words(&STEP_COLUMNS[1..].join("  "));
         assert!(wide.lines().any(|l| words(l) == all), "{wide}");
         assert!(!wide.contains("every column"), "{wide}");
+        stop.store(true, Ordering::Relaxed);
+        drop(h);
+        let _ = driver.join();
         Ok(())
     }
 
