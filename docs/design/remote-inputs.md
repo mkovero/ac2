@@ -98,8 +98,9 @@ feed's marks, which a replay stamps back on its blocks (raw-capture.md, *Replay*
   audio I/O (only opening or reopening it does): each remote input the session names is
   looked up by rig and input in the open stream, and its measurements take the slot it has
   there; one the stream lacks reads nothing, as a local input the stream does not capture,
-  and stays in the table. With no stream open the slots stay as saved (but for a slot a rig
-  meter holds, which moves to a free one) and the whole table is kept. Each time audio I/O
+  and stays in the table. With no stream open the slots stay as saved and the whole table is
+  kept, but an input or reference on a slot a rig meter holds moves past every slot the table
+  and the session name: no two inputs of the table share a slot. Each time audio I/O
   opens, every input of the table it has takes its slot there, its measurements moving
   along; one it lacks stays in the table, moved to a slot nothing holds when the stream gives
   its slot to another input. The table is then the stream's whole table and every input of

@@ -20,6 +20,7 @@ impl Control {
                 self.store.state().walks.clone(),
                 self.store.state().walk_plans.clone(),
             ),
+            self.remote_table(),
         )
     }
 

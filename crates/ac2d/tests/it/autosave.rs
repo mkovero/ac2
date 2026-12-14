@@ -38,7 +38,7 @@ fn trace_data(c: &mut Client, id: TraceId) -> TraceData {
 }
 
 /// The next `autosave` event matching `pred`.
-fn autosave_event(sub: &Sub, pred: impl Fn(&Autosave) -> bool) -> Autosave {
+pub(crate) fn autosave_event(sub: &Sub, pred: impl Fn(&Autosave) -> bool) -> Autosave {
     let e = sub
         .event(T, |e| matches!(&e.change, Change::Autosave(a) if pred(a)))
         .expect("autosave event");

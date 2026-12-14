@@ -39,8 +39,9 @@ impl Control {
     /// returns the working session's table after the load: the stream's, and the inputs it
     /// lacks on the slots they moved to. With no stream open (nor one stopped and being
     /// reopened) the stream that opens next decides what a slot is, so the saved table is
-    /// kept whole; only a slot a rig meter holds moves, so the meter is not taken along when
-    /// that slot's input is placed.
+    /// kept whole; only an input or reference on a slot a rig meter holds moves, past every
+    /// slot the table and the session name, so the meter is not taken along when that
+    /// input is placed and no two inputs of the table share a slot.
     pub(super) fn place_remote_inputs(
         &self,
         data: &mut SessionData,
@@ -81,8 +82,9 @@ impl Control {
                 table
             }
             None => {
-                let clash = named.intersection(&held).copied().collect();
-                let taken = named.union(&held).copied().collect();
+                let mut taken: BTreeSet<u16> = named.union(&held).copied().collect();
+                taken.extend(data.remote_inputs.iter().map(|x| x.slot));
+                let clash = taken.intersection(&held).copied().collect();
                 let map = slot_map(&data.remote_inputs, &[], &clash, &taken)?;
                 move_channels(data, &map);
                 data.remote_inputs
@@ -154,8 +156,13 @@ impl Control {
                 u.slot = n;
             }
         }
-        self.remote_inputs = open;
+        let before = std::mem::replace(&mut self.remote_inputs, open);
         self.remote_inputs.extend(parked);
+        if self.remote_inputs != before {
+            // A table change moves no reference by itself: the autosave must still keep
+            // which input each slot is.
+            self.autosave_changed();
+        }
         if map.is_empty() {
             return;
         }
@@ -174,7 +181,8 @@ impl Control {
     }
 
     /// Every remote input slot a reference of the working state names: measurements and
-    /// their panes, stored traces and walks.
+    /// their panes, stored traces and walks; the same references [`Self::move_live_slots`]
+    /// moves. An SPL log names its meter's input, so the meter covers it.
     fn live_slots(&self) -> BTreeSet<u16> {
         let mut used = BTreeSet::new();
         let mut add = |c: &mut u16| used.extend(remote_slot(*c));
@@ -197,6 +205,12 @@ impl Control {
                 add(&mut measurement_input.clone());
             }
             if let Some(d) = self.traces.dynamics(t.id) {
+                add(&mut d.info.reference_input.clone());
+                for i in &d.inputs {
+                    add(&mut i.input.clone());
+                }
+            }
+            if let Some(d) = self.traces.level_steps(t.id) {
                 add(&mut d.info.reference_input.clone());
                 for i in &d.inputs {
                     add(&mut i.input.clone());
