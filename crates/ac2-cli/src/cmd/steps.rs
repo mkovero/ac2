@@ -5,9 +5,7 @@
 use std::fmt::Write as _;
 
 use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
-use ac2_proto::model::{
-    LevelStepsConfig, LevelStepsData, LevelStepsStatus, MeasKind, Measurement, StepLevel,
-};
+use ac2_proto::model::{LevelStepsConfig, LevelStepsData, LevelStepsStatus, MeasKind, Measurement};
 use ac2_proto::units::{LevelStepsId, TraceId};
 use ac2_proto::{Command, ReplyBody};
 use serde_json::json;
@@ -291,14 +289,6 @@ async fn stop(c: &Client) -> bool {
     true
 }
 
-fn figure(l: StepLevel) -> String {
-    match l {
-        StepLevel::Db { value } => format!("{} dB", ac2_scene::format::signed(value.0, 1)),
-        StepLevel::BelowFloor { .. } => "≤ floor".into(),
-        StepLevel::CantTell => "can't tell".into(),
-    }
-}
-
 /// `1.00 kHz`, `100 Hz, 1.00 kHz`.
 fn freqs(f: impl Iterator<Item = f64>) -> String {
     f.map(ac2_scene::format::freq_readout)
@@ -314,123 +304,12 @@ fn outs(o: &[u16]) -> String {
         .join(", ")
 }
 
-/// An input's head line: what its gains span, nothing more (no verdict).
-fn gain_head(rows: &[ac2_proto::model::LevelStepRow]) -> String {
-    let g = |f: fn(f64, f64) -> f64, from: f64| rows.iter().map(|r| r.gain.0).fold(from, f);
-    let (lo, hi) = (g(f64::min, f64::INFINITY), g(f64::max, f64::NEG_INFINITY));
-    let db = |v: f64| ac2_scene::format::signed(v, 1);
-    if rows.is_empty() {
-        "no step read".into()
-    } else if hi - lo <= 0.1 {
-        format!(
-            "gain {} dB at every level (within 0.1 dB)",
-            db((lo + hi) / 2.0)
-        )
-    } else {
-        format!("gain {} … {} dB", db(hi), db(lo))
-    }
-}
-
 /// The table of a stored run: its head line, then a block per measured input (its name and
-/// gain line, a row per step; a `freq` column leads when the run played several).
+/// gain line, a row per step; a `freq` column leads when the run played several), as the
+/// app's level-steps table reads.
 pub(crate) fn table(trace: TraceId, d: &LevelStepsData, columns: Columns) -> String {
-    let i = &d.info;
-    let several = i.steps.windows(2).any(|w| w[0].freq != w[1].freq);
-    let mut header = Vec::new();
-    if several {
-        header.push("freq");
-    }
-    header.push("dBFS");
-    if columns == Columns::Wide {
-        header.push("ref dBFS");
-    }
-    header.extend(["out dBFS", "gain", "THD", "THD+N"]);
-    let header: Vec<String> = header.into_iter().map(str::to_owned).collect();
-    let blocks: Vec<Vec<(Vec<String>, bool)>> = d
-        .inputs
-        .iter()
-        .map(|input| {
-            input
-                .rows
-                .iter()
-                .zip(&i.steps)
-                .map(|(r, s)| {
-                    let mut row = Vec::new();
-                    if several {
-                        row.push(ac2_scene::format::freq_readout(s.freq.0));
-                    }
-                    row.push(ac2_scene::format::signed(s.level.0, 1));
-                    if columns == Columns::Wide {
-                        row.push(ac2_scene::format::signed(r.reference.0, 1));
-                    }
-                    row.push(ac2_scene::format::signed(r.measured.0, 1));
-                    row.push(format!("{} dB", ac2_scene::format::signed(r.gain.0, 1)));
-                    row.push(figure(r.thd));
-                    row.push(figure(r.thd_n));
-                    (row, r.clipped)
-                })
-                .collect()
-        })
-        .collect();
-    let widths: Vec<usize> = (0..header.len())
-        .map(|c| {
-            std::iter::once(&header)
-                .chain(blocks.iter().flatten().map(|(r, _)| r))
-                .map(|r| r[c].chars().count())
-                .max()
-                .unwrap_or(0)
-        })
-        .collect();
-    let line = |r: &[String], clipped: bool| {
-        let cells: Vec<String> = r
-            .iter()
-            .zip(&widths)
-            .map(|(v, w)| format!("{v:>w$}", w = *w))
-            .collect();
-        let tail = if clipped { "  CLIPPED" } else { "" };
-        format!("  {}{tail}", cells.join("  ").trim_end())
-    };
-    let mut s = String::new();
-    let played: Vec<f64> = i.steps.iter().fold(Vec::new(), |mut v, st| {
-        if !v.contains(&st.freq.0) {
-            v.push(st.freq.0);
-        }
-        v
-    });
-    let _ = writeln!(
-        s,
-        "trace {trace}: {} of {} steps{} at {}, {:.1} s each, band {} – {}",
-        i.steps.len(),
-        i.planned,
-        if d.incomplete() { " (incomplete)" } else { "" },
-        played
-            .iter()
-            .map(|f| ac2_scene::format::freq_exact(*f))
-            .collect::<Vec<_>>()
-            .join(", "),
-        i.dwell.0,
-        ac2_scene::format::freq_edge(i.band.lo_hz.0),
-        ac2_scene::format::freq_edge(i.band.hi_hz.0),
-    );
-    for (input, rows) in d.inputs.iter().zip(&blocks) {
-        let _ = writeln!(
-            s,
-            "{}{} · {}",
-            if input.remote { "" } else { "in " },
-            input.name,
-            gain_head(&input.rows),
-        );
-        if input.remote {
-            let _ = writeln!(
-                s,
-                "  another rig's clock: the sine is not held on a bin there"
-            );
-        }
-        let _ = writeln!(s, "{}", line(&header, false));
-        for (r, clipped) in rows {
-            let _ = writeln!(s, "{}", line(r, *clipped));
-        }
-    }
+    let t = ac2_scene::distortion::level_steps::table(d, columns == Columns::Wide);
+    let mut s = format!("trace {trace}: {}\n{}", t.head, t.text());
     if columns == Columns::Narrow {
         let _ = writeln!(
             s,

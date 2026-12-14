@@ -221,6 +221,7 @@ fn every_hover_is_short() {
             sweep_idle: false,
             plan: false,
             run_levels: false,
+            levels: None,
             lock: None,
             signal_key: "0",
             level_key: "L",

@@ -543,7 +543,7 @@ pub(super) fn release(
 }
 
 /// A small circle: a hollow point.
-fn ring(c: [f32; 2], r: f32) -> Vec<[f32; 2]> {
+pub(crate) fn ring(c: [f32; 2], r: f32) -> Vec<[f32; 2]> {
     (0..=16)
         .map(|k| {
             let a = k as f32 * std::f32::consts::TAU / 16.0;

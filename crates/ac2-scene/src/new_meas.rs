@@ -13,6 +13,7 @@ pub enum NewKind {
     Spl,
     Sweep,
     Dynamics,
+    LevelSteps,
     Math,
     Alignment,
     SpatialAverage,
@@ -23,13 +24,14 @@ impl NewKind {
     /// The rows, top to bottom: the live two-channel measurement first, then one input's,
     /// then what is played and what is computed from the others; last the meter, which is
     /// not a measurement.
-    pub const ALL: [NewKind; 10] = [
+    pub const ALL: [NewKind; 11] = [
         NewKind::Transfer,
         NewKind::Spectrum,
         NewKind::Rta,
         NewKind::Spl,
         NewKind::Sweep,
         NewKind::Dynamics,
+        NewKind::LevelSteps,
         NewKind::Math,
         NewKind::Alignment,
         NewKind::SpatialAverage,
@@ -45,6 +47,7 @@ impl NewKind {
             NewKind::Spl => "SPL meter",
             NewKind::Sweep => "Sweep",
             NewKind::Dynamics => "Dynamics",
+            NewKind::LevelSteps => "Level steps",
             NewKind::Math => "Math trace",
             NewKind::Alignment => "Alignment",
             NewKind::SpatialAverage => "Spatial average",
@@ -61,6 +64,9 @@ impl NewKind {
             NewKind::Spl => "sound level: A / C / Z weighting, Leq windows and limits",
             NewKind::Sweep => "a played sweep: response and harmonic distortion",
             NewKind::Dynamics => "tone bursts: a processor's attack, release and recovery",
+            NewKind::LevelSteps => {
+                "a sine stepped through levels: gain, THD and THD+N against level"
+            }
             NewKind::Math => "A ÷ × + − B of two curves, or the average of several",
             NewKind::Alignment => {
                 "delay and polarity of two systems in their overlap (sub + main, delay tower)"
@@ -243,6 +249,7 @@ mod tests {
                 "SPL meter — sound level: A / C / Z weighting, Leq windows and limits",
                 "Sweep — a played sweep: response and harmonic distortion  ·  Shift+S",
                 "Dynamics — tone bursts: a processor's attack, release and recovery",
+                "Level steps — a sine stepped through levels: gain, THD and THD+N against level",
                 "Math trace — A ÷ × + − B of two curves, or the average of several",
                 "Alignment — delay and polarity of two systems in their overlap (sub + main, \
                  delay tower)  ·  Alt+M",
@@ -253,7 +260,7 @@ mod tests {
             ]
         );
         assert_eq!(q.default, 0, "the top row, whatever is focused");
-        assert_eq!(q.choices[6].blocked.as_deref(), Some("no curves"));
+        assert_eq!(q.choices[7].blocked.as_deref(), Some("no curves"));
         assert_eq!(q.title, "New measurement");
     }
 
@@ -268,11 +275,11 @@ mod tests {
             },
         );
         assert_eq!(
-            q.choices[7].blocked.as_deref(),
+            q.choices[8].blocked.as_deref(),
             Some("an alignment needs two transfer curves")
         );
         assert_eq!(
-            q.choices[9].blocked.as_deref(),
+            q.choices[10].blocked.as_deref(),
             Some("no inputs in the stream to meter")
         );
         assert_eq!(q.default, 0);
@@ -290,7 +297,7 @@ mod tests {
             |_| None,
             |k| (k == NewKind::SpatialAverage).then(|| SPATIAL_AVERAGE_NEEDS.to_owned()),
         );
-        let row = &q.choices[8];
+        let row = &q.choices[9];
         assert!(row.label.starts_with("Spatial average — "), "{}", row.label);
         assert_eq!(
             row.blocked.as_deref(),
@@ -329,7 +336,7 @@ mod tests {
         assert_eq!(
             no_measurements("Ctrl+M"),
             "No measurements — Ctrl+M → New measurement… (transfer, spectrum, RTA, SPL meter, \
-             sweep, dynamics, math trace, alignment, spatial average)"
+             sweep, dynamics, level steps, math trace, alignment, spatial average)"
         );
     }
 }

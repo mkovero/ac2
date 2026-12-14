@@ -37,6 +37,7 @@ pub(super) fn at(state: StimState) -> BarInputs<'static> {
         sweep_idle: false,
         plan: false,
         run_levels: false,
+        levels: None,
         lock: None,
         signal_key: "0",
         level_key: "L",
@@ -668,4 +669,22 @@ fn the_source_is_elided_at_its_cell() {
     let short = source(BarSource::Meas("Sub")).expect("a source");
     assert_eq!(short.text, "Sub");
     assert_eq!(elide("Sub", SOURCE_CHARS), "Sub");
+}
+
+/// A run of several levels shows them as its list, read-only, and says where they are
+/// edited: the level field never offers a value that would change nothing.
+#[test]
+fn a_list_of_levels_is_shown_and_not_editable() {
+    let list = levels_text(&[Dbfs(-30.0), Dbfs(-20.0), Dbfs(-10.0)]);
+    assert_eq!(list, "−30.0, −20.0, −10.0 dBFS");
+    let b = bar(&BarInputs {
+        levels: Some(&list),
+        ..at(StimState::Armed)
+    });
+    assert_eq!(b.level.text, list);
+    assert_eq!(b.level.tip, LEVELS_TIP);
+    assert!(!b.level.editable && !b.minus && !b.plus);
+    // One level: the level field as before.
+    let b = bar(&at(StimState::Armed));
+    assert!(b.level.editable && b.level.text == "−50.0 dBFS");
 }

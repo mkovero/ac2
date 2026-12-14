@@ -22,11 +22,13 @@ use crate::theme::Theme;
 use crate::view::Style;
 use crate::view::{DistortionUnit, ViewState};
 
+pub mod level_steps;
 mod mark;
 mod peaks;
 pub(crate) mod plates;
 mod reading;
 mod sweep_ir;
+pub use level_steps::{StepsLook, level_steps_scene};
 pub use mark::jump;
 pub use reading::*;
 pub use sweep_ir::{harmonic_marks, ir_frame, sweep_ir_scene};

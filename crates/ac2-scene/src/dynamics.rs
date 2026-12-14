@@ -19,7 +19,7 @@ use crate::format::{MINUS, fixed, signed};
 use crate::primitives::Color;
 
 mod draw;
-mod plots;
+pub(crate) mod plots;
 #[cfg(test)]
 pub(crate) mod tests;
 

@@ -8,6 +8,7 @@ use ac2_proto::units::*;
 
 pub(crate) mod chrome;
 mod crosstalk;
+mod level_steps;
 mod peaks;
 
 const SIZE: Viewport = Viewport::new(900.0, 500.0);

@@ -187,6 +187,9 @@ pub struct BarInputs<'a> {
     /// A dynamics run is set up: it plays its bursts at their own levels on its own
     /// outputs, so the level and outputs wait for it too.
     pub run_levels: bool,
+    /// A run that plays a list of levels (a sweep with several, a level-steps run): the
+    /// level field shows the list ([`levels_text`]) and edits nothing, its dialog does.
+    pub levels: Option<&'a str>,
     /// A sine's frequency and bin lock as shown ([`crate::bin_lock::shown`]): its
     /// frequency field reads the frequency played and the lock item beside it says how.
     /// `None` when the bar shows no sine of the generator's own.
@@ -499,6 +502,13 @@ pub const FREQ_TIP: &str = "click and type (997, 1k) · the wheel steps third oc
 pub const BAND_TIP: &str = "click and type the corners (100-10k, 100-, -10k, full)";
 pub const PERIOD_TIP: &str = "click and type samples (a power of two) · the wheel doubles";
 pub const SWEEP_TIP: &str = "the sweep measurement's settings · its dialog edits them";
+/// The tip of a list of levels in the level field.
+pub const LEVELS_TIP: &str = "the measurement's levels · its dialog edits them";
+/// A run's list of levels as the level field shows it: `−50.0, −40.0, −30.0 dBFS`.
+pub fn levels_text(levels: &[Dbfs]) -> String {
+    let list: Vec<String> = levels.iter().map(|l| format::fixed(l.0, 1)).collect();
+    format!("{} dBFS", list.join(", "))
+}
 pub const LEVEL_TIP: &str = "− and + (or ↓ and ↑) step 1 dB";
 pub const OUTPUTS_TIP: &str = "where the stimulus plays · click for the outputs";
 
@@ -621,11 +631,13 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
         ),
     };
     // On the sweep view with nothing armed, the level and outputs are the measurement's.
-    let settable = free && !i.sweep_idle && !i.run_levels;
+    let settable = free && !i.sweep_idle && !i.run_levels && i.levels.is_none();
     let ceiling = i.ceiling.map_or(0.0, |c| c.0.min(0.0));
     let level = field(
-        level_text(i.level),
-        &if i.sweep_idle {
+        i.levels.map_or_else(|| level_text(i.level), str::to_owned),
+        &if i.levels.is_some() {
+            LEVELS_TIP.to_owned()
+        } else if i.sweep_idle {
             SWEEP_TIP.to_owned()
         } else if i.run_levels {
             Locked::Bursts.text().to_owned()
