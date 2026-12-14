@@ -58,17 +58,15 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
 1. An output is opened as a source explicitly (stream dialog, `stream open`, `stream edit`).
 2. Wording follows inputs: "out 5" on the rig itself, "ketunkolo out 5" from a paired rig;
    the concept is "remote output". No "virtual loopback" in any text.
-3. Nothing is said about stated device latencies.
+3. Delay is shown both raw and with the device latency the backend states subtracted. Where
+   a backend states none, the raw figure alone.
 4. No line or warning about timing not being monitored: the operator is responsible for the
    devices being in one time domain and marked so.
 5. Offered to paired rigs: only outputs opened on the serving rig, delivered on demand, as
    remote inputs are.
 
-## Open (asked, not answered)
+## Open (the operator is thinking it through; nothing past build step 1 before it is answered)
 
-- **Delay shown.** The operator answered "a and c" to: a) raw delay, b) raw with a note of
-  the stated device latency, c) stated latency subtracted; and "nobody does nothing about
-  stated latencies". Read as: raw delay, nothing subtracted, no note. To confirm.
 - **Listen only, or listen and play.** *Listen*: another rig's output as a source (reference,
   spectrum, meter, recording); somebody on the playing rig starts the sound. *Play*: a
   measurement's generator plays on another rig's output, so a sweep, level-steps or dynamics
