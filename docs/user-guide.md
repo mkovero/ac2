@@ -1493,7 +1493,9 @@ playing, a field takes effect at once, and the daemon fades across a change of s
 band or outputs. The level steps (−/+, **↓/↑**, the wheel; the wheel raises at most 1 dB per tenth of a
 second however fast or long it is turned, and lowers as far as it is turned) only change the generator's
 own level: not with no rig connected, a run playing
-or the sweep view showing its measurement's level; each says why. A max level lowered
+or the sweep view showing its measurement's level; each says why. A sweep of several
+levels, or a level-steps run, shows its list of levels in the level field as its dialog
+writes it (`−30.0, −20.0, −10.0 dBFS`), read-only: its dialog edits them. A max level lowered
 while armed or playing brings the level down at once; idle, the lowered level is what the
 rig remembers. Lowered under an armed sweep's level, Enter refuses the sweep (*… is above
 the max level …*) until a level is chosen, rather than storing one nobody chose. While a sweep or dynamics run is set
@@ -4136,7 +4138,7 @@ A level-steps measurement steps a sine through a list of levels at one or more f
 and reads, at every step, each measured input's gain re the reference, its THD and its
 THD+N, with the same analysis as the harmonics plate. It finds where a line stage, an
 interface or an amplifier starts to distort, and its noise floor at low levels. It is made
-and run from the CLI; the app lists it by name (its pane comes later).
+and run from the CLI or the app.
 
 ```sh
 ac2 meas new steps --name "Line amp" --ref 7 --meas 5,6 --out 3 \
@@ -4164,6 +4166,23 @@ ac2 trace export "Run 1" --csv amp.csv
   event carries the whole table.
 - Another rig's input (`pupu in 5`) is read on that rig's clock, so the sine is not held on
   a bin of its analysis; the table says so on its head line.
+
+In the app, **Ctrl+M → Level steps** opens its dialog: reference, measured inputs, outputs,
+frequencies (`1000` by default, up to 8), levels (dBFS, required, in play order), dwell
+(1, 2, 4 or 8 s) and name. Enter makes it without playing; it opens on a screen of its own
+with one Sweep / distortion pane, drawn against level:
+
+- Gain re the reference above; THD (solid) and THD+N (dashed) re the fundamental below, in
+  dB or % as the title's **dB | %** toggle says. One colour per input (and frequency), the
+  steps as points joined; a figure under its floor is a hollow point at the floor. An input
+  with no sine read is said in words, never as a level.
+- **←/→** or a click puts the cursor on a level; the readout reads `−12.0 dBFS · gain … ·
+  THD … · THD+N …` for every curve. **G/Shift+G** shows the run as the CLI's table and
+  back. **V/Shift+V** steps through the measurement's runs.
+- **Space** arms the run (a sine at the first frequency, at the highest level, on its
+  outputs), **Enter** plays it, **Esc** stops: the steps finished are kept as a run marked
+  incomplete. The pane's title counts the steps as they play. One run plays at a time
+  (sweep, dynamics or level steps).
 
 ## Sessions
 

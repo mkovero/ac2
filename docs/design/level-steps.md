@@ -46,5 +46,14 @@ an average over the whole dwell, which starts only once the ramp has reached the
 
 ## App
 
-The app lists the kind by name; its pane (the Sweep / distortion pane with level on the x
-axis, a table view) and its form come in a later step.
+Ctrl+M lists the kind (no key of its own); its dialog follows the dynamics dialog
+(reference, measured inputs, outputs, frequencies, levels, dwell 1/2/4/8 s, name). The
+measurement opens in the Sweep / distortion pane (no pane kind of its own, no layout field):
+level on a linear x axis, gain above, THD and THD+N below, one curve set per input ×
+frequency, points joined, a figure under its floor a hollow point at the floor. The pane's
+keys are their own scope (`level_steps`): G/Shift+G curves ↔ the CLI's table (one text
+source, `ac2_scene::distortion::level_steps::table`), ←/→ a level cursor, V/Shift+V the
+runs; the curves/table choice and the cursor are per pane and not saved. Space arms the
+measurement's own generator at the highest level and first frequency, Enter sends
+`level_steps.run`, Esc stops (finished steps kept, incomplete). The stimulus bar shows a
+run's list of levels read-only, as for a sweep of several levels.
