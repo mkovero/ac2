@@ -7,6 +7,7 @@ use ac2_proto::model::*;
 use ac2_proto::units::*;
 
 pub(crate) mod chrome;
+mod crosstalk;
 mod peaks;
 
 const SIZE: Viewport = Viewport::new(900.0, 500.0);
@@ -100,6 +101,7 @@ pub(crate) fn data() -> TraceData {
             ],
             thd: curve(-39.9, -67.0, 2000.0),
             reference_harmonics: None,
+            crosstalk: Vec::new(),
             ir: TraceIr {
                 t0: Seconds(-0.75),
                 dt: Seconds(0.001),

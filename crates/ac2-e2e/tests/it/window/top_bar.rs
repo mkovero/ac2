@@ -43,6 +43,7 @@ fn sweep_progress_strip() -> R {
                 config: SweepConfig {
                     reference_input: 0,
                     measurement_inputs: vec![1],
+                    crosstalk_inputs: Vec::new(),
                     outputs: vec![0],
                     levels: vec![level],
                     sweep,

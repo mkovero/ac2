@@ -16,6 +16,10 @@ pub struct SweepConfig {
     /// same reference, and each makes its own trace. 1 … [`SweepConfig::MAX_INPUTS`], none
     /// twice, none the reference ([`SweepConfig::check_inputs`]).
     pub measurement_inputs: Vec<u16>,
+    /// Inputs the operator states are undriven (zero-based): each is recorded beside the one
+    /// measurement input and read as crosstalk re its fundamental, a curve on its trace, not
+    /// a trace of its own. Empty = none ([`SweepConfig::check_inputs`]).
+    pub crosstalk_inputs: Vec<u16>,
     /// Output channels carrying the sweep (zero-based): the speaker's and the loopback's.
     pub outputs: Vec<u16>,
     /// RMS levels of the sweep's constant-envelope part, typed by the operator (there is no
@@ -82,20 +86,30 @@ impl SweepConfig {
         Dbfs(self.levels.iter().map(|l| l.0).fold(f64::NAN, f64::max))
     }
 
-    /// The reference and measurement inputs make a run: at least one measurement input, at
-    /// most [`SweepConfig::MAX_INPUTS`], none listed twice and none the reference.
+    /// The reference, measurement and crosstalk inputs make a run: at least one measurement
+    /// input, measurement and crosstalk inputs together at most [`SweepConfig::MAX_INPUTS`],
+    /// none listed twice and none the reference; crosstalk inputs need exactly one
+    /// measurement input.
     pub fn check_inputs(&self) -> Result<(), SweepInputsError> {
-        check_sweep_inputs(self.reference_input, &self.measurement_inputs)
+        check_sweep_inputs(
+            self.reference_input,
+            &self.measurement_inputs,
+            &self.crosstalk_inputs,
+        )
     }
 }
 
-/// [`SweepConfig::check_inputs`] on a reference and measurement inputs not yet in a config.
-pub fn check_sweep_inputs(reference: u16, inputs: &[u16]) -> Result<(), SweepInputsError> {
+/// [`SweepConfig::check_inputs`] on inputs not yet in a config.
+pub fn check_sweep_inputs(
+    reference: u16,
+    inputs: &[u16],
+    crosstalk: &[u16],
+) -> Result<(), SweepInputsError> {
     if inputs.is_empty() {
         return Err(SweepInputsError::None);
     }
-    if inputs.len() > SweepConfig::MAX_INPUTS {
-        return Err(SweepInputsError::TooMany(inputs.len()));
+    if inputs.len() + crosstalk.len() > SweepConfig::MAX_INPUTS {
+        return Err(SweepInputsError::TooMany(inputs.len() + crosstalk.len()));
     }
     for (i, m) in inputs.iter().enumerate() {
         if *m == reference {
@@ -103,6 +117,22 @@ pub fn check_sweep_inputs(reference: u16, inputs: &[u16]) -> Result<(), SweepInp
         }
         if inputs[..i].contains(m) {
             return Err(SweepInputsError::Twice(*m));
+        }
+    }
+    // A crosstalk curve is a ratio to one driven input's fundamental: with two driven
+    // inputs it would have no single denominator.
+    if !crosstalk.is_empty() && inputs.len() != 1 {
+        return Err(SweepInputsError::CrosstalkNeedsOne(inputs.len()));
+    }
+    for (i, x) in crosstalk.iter().enumerate() {
+        if *x == reference {
+            return Err(SweepInputsError::IsReference(*x));
+        }
+        if inputs.contains(x) {
+            return Err(SweepInputsError::CrosstalkIsMeasurement(*x));
+        }
+        if crosstalk[..i].contains(x) {
+            return Err(SweepInputsError::CrosstalkTwice(*x));
         }
     }
     Ok(())
@@ -155,7 +185,7 @@ pub enum SweepInputsError {
     #[error("a sweep needs at least one measurement input")]
     None,
     /// More than [`SweepConfig::MAX_INPUTS`].
-    #[error("{0} measurement inputs: a sweep records at most {max}", max = SweepConfig::MAX_INPUTS)]
+    #[error("{0} measurement and crosstalk inputs: a sweep records at most {max}", max = SweepConfig::MAX_INPUTS)]
     TooMany(usize),
     /// A measurement input listed twice.
     #[error("measurement input {} is listed twice", .0 + 1)]
@@ -163,6 +193,15 @@ pub enum SweepInputsError {
     /// A measurement input is the reference.
     #[error("input {} is the reference: it cannot also be a measurement input", .0 + 1)]
     IsReference(u16),
+    /// Crosstalk inputs with other than one measurement input (the count).
+    #[error("a crosstalk input is read re the one measurement input: {0} are listed")]
+    CrosstalkNeedsOne(usize),
+    /// A crosstalk input is also a measurement input.
+    #[error("input {} is a measurement input: it cannot also be a crosstalk input", .0 + 1)]
+    CrosstalkIsMeasurement(u16),
+    /// A crosstalk input listed twice.
+    #[error("crosstalk input {} is listed twice", .0 + 1)]
+    CrosstalkTwice(u16),
 }
 
 /// Why a sweep run ended without a result.
@@ -232,6 +271,8 @@ pub struct SweepRun {
     pub reference_input: u16,
     /// Measurement inputs, each recorded into its own trace.
     pub measurement_inputs: Vec<u16>,
+    /// Undriven inputs, each read as a crosstalk curve on the measurement input's trace.
+    pub crosstalk_inputs: Vec<u16>,
     /// Outputs playing it.
     pub outputs: Vec<u16>,
     /// Levels, played in this order.
@@ -297,6 +338,19 @@ impl DistortionCurve {
     }
 }
 
+/// An undriven input's crosstalk re the driven input's fundamental, on the trace's grid.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CrosstalkCurve {
+    /// The undriven input (zero-based, a remote input's channel id).
+    pub input: u16,
+    /// Its name at the run (`pupu in 6`).
+    pub name: String,
+    /// `level_db`: its response over the driven input's linear window re the driven
+    /// fundamental; `floor_db`: its noise in the same window re the driven fundamental.
+    pub curve: DistortionCurve,
+}
+
 /// One harmonic order's distortion.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -357,7 +411,7 @@ pub struct SweepInfo {
     pub gate: Seconds,
     /// How far above its noise floor a distortion point must be to count.
     pub floor_margin: Db,
-    /// A sample of either input reached full scale.
+    /// A sample of any recorded input (reference, measurement, crosstalk) reached full scale.
     pub clipped: bool,
 }
 
@@ -374,6 +428,8 @@ pub struct SweepData {
     /// harmonics can claim where the two paths share converters. `None` for a sweep imported
     /// from an export written without them.
     pub reference_harmonics: Option<Vec<HarmonicCurve>>,
+    /// The stated undriven inputs' crosstalk, one curve each (empty for none).
+    pub crosstalk: Vec<CrosstalkCurve>,
     /// Impulse response.
     pub ir: TraceIr,
     /// Analysis facts.

@@ -117,6 +117,7 @@ fn run() -> TraceData {
                 order: 2,
                 curve: curve(-44.0, -110.0, 2000.0),
             }]),
+            crosstalk: Vec::new(),
             ir: TraceIr {
                 t0: Seconds(0.0),
                 dt: Seconds(0.001),

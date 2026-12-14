@@ -112,6 +112,26 @@ pub struct NearReference {
     pub span_hz: (f64, f64),
 }
 
+/// Where a crosstalk input's summary reads its level.
+pub const CROSSTALK_AT_HZ: f64 = 1000.0;
+
+/// One crosstalk input of a sweep, summarised.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CrosstalkSummary {
+    /// The undriven input and its name at the run.
+    pub input: u16,
+    pub name: String,
+    /// `(frequency, reading)` at [`CROSSTALK_AT_HZ`].
+    pub at: Vec<(f64, Reading)>,
+    /// Highest valid point: (frequency, dB re the driven fundamental).
+    pub max: Option<(f64, f64)>,
+    /// Columns it reads below its floor, of the columns measured.
+    pub below: usize,
+    pub measured: usize,
+    /// Lowest and highest frequency it reads below its floor at.
+    pub below_span: Option<(f64, f64)>,
+}
+
 /// Short summary of a sweep: THD at a few frequencies, each order's highest point.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Summary {
@@ -124,6 +144,35 @@ pub struct Summary {
     pub reference_peaks: Vec<(u8, Option<(f64, f64)>)>,
     /// Orders that read within [`REFERENCE_BOUND_DB`] of the reference's own somewhere.
     pub near_reference: Vec<NearReference>,
+    /// Each crosstalk input, in the run's order.
+    pub crosstalk: Vec<CrosstalkSummary>,
+}
+
+/// A crosstalk curve summarised over `freqs` under the margin `m`.
+fn crosstalk_summary(
+    x: &ac2_proto::model::CrosstalkCurve,
+    freqs: &[f64],
+    m: f64,
+) -> CrosstalkSummary {
+    let below: Vec<f64> = (0..freqs.len())
+        .filter(|&i| matches!(reading(&x.curve, i, m), Reading::BelowFloor(_)))
+        .map(|i| freqs[i])
+        .collect();
+    let measured = (0..freqs.len())
+        .filter(|&i| reading(&x.curve, i, m) != Reading::NotMeasured)
+        .count();
+    CrosstalkSummary {
+        input: x.input,
+        name: x.name.clone(),
+        at: vec![(
+            CROSSTALK_AT_HZ,
+            reading_at(&x.curve, freqs, CROSSTALK_AT_HZ, m),
+        )],
+        max: peak(&x.curve, freqs, m),
+        below: below.len(),
+        measured,
+        below_span: below.first().zip(below.last()).map(|(a, b)| (*a, *b)),
+    }
 }
 
 /// THD at 100 Hz, 1 kHz and 10 kHz and every order's highest point, the reference's own,
@@ -166,7 +215,22 @@ pub fn summary(s: &SweepData, freqs: &[f64]) -> Summary {
                 })
             })
             .collect(),
+        crosstalk: s
+            .crosstalk
+            .iter()
+            .map(|x| crosstalk_summary(x, freqs, m))
+            .collect(),
     }
+}
+
+/// `crosstalk pupu in 6`: a crosstalk input's legend row and summary name.
+pub fn crosstalk_name(name: &str) -> String {
+    format!("crosstalk {name}")
+}
+
+/// `xtalk pupu in 6`: its cursor row, short beside `H2` and `THD`.
+pub fn crosstalk_row_name(name: &str) -> String {
+    format!("xtalk {name}")
 }
 
 /// `H2`, …, `THD`.

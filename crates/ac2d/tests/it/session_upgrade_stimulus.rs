@@ -106,6 +106,8 @@ fn a_session_of_format_55_comes_back_with_its_stimuli_as_specs() {
             let c = config["kind"]["config"].as_object_mut().unwrap();
             let level = c.remove("level").unwrap();
             c.insert("levels".into(), Value::Array(vec![level]));
+            // And it listed no crosstalk inputs before format 59.
+            c.insert("crosstalk_inputs".into(), Value::Array(Vec::new()));
         }
         let config: MeasConfig = serde_json::from_value(config).unwrap();
         assert_eq!(

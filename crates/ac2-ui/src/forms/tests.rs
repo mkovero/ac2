@@ -7,6 +7,7 @@ use ac2_proto::units::{Hz, WallNs};
 use super::*;
 use ac2_proto::model::SmoothingMode;
 
+mod sweep_crosstalk;
 mod sweep_levels;
 mod sweep_outputs;
 use sweep_outputs::{four_outs, wide};
@@ -793,6 +794,7 @@ fn a_sweep_records_several_mics_picked_row_by_row() {
             kind: MeasKind::Sweep {
                 config: SweepConfig {
                     measurement_inputs: vec![2, 1],
+                    crosstalk_inputs: Vec::new(),
                     ..swept(&f, &o).expect("plan")
                 },
             },

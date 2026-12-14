@@ -214,6 +214,7 @@ pub(super) fn sweep_config() -> SweepConfig {
     SweepConfig {
         reference_input: 1,
         measurement_inputs: vec![0, 2],
+        crosstalk_inputs: Vec::new(),
         outputs: vec![0, 1],
         levels: vec![Dbfs(-50.0), Dbfs(-40.0)],
         sweep: sweep(),

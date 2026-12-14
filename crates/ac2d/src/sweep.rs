@@ -5,12 +5,13 @@
 use ac2_core::grid::LogGrid;
 use ac2_core::room::{BandMetrics, Metric, Refusal};
 use ac2_core::sweep::{
-    DEFAULT_MAX_ORDER, FLOOR_MARGIN_DB, SweepAnalysis, SweepError, SweepSpec, SweepTiming,
+    CrosstalkAnalysis, DEFAULT_MAX_ORDER, FLOOR_MARGIN_DB, SweepAnalysis, SweepError, SweepSpec,
+    SweepTiming,
 };
 use ac2_proto::model::{
-    DistortionCurve, EssSpec, FreqRange, HarmonicCurve, LfHarmonics, Resolution, RoomAcoustics,
-    RoomBand, RoomRefusal, RoomValue, SweepData, SweepFailure, SweepInfo, SweepUnresolved, TraceIr,
-    Unresolved,
+    CrosstalkCurve, DistortionCurve, EssSpec, FreqRange, HarmonicCurve, LfHarmonics, Resolution,
+    RoomAcoustics, RoomBand, RoomRefusal, RoomValue, SweepData, SweepFailure, SweepInfo,
+    SweepUnresolved, TraceIr, Unresolved,
 };
 use ac2_proto::units::{Db, Hz, Seconds};
 use ac2_proto::{GridDef, ProtoError};
@@ -23,8 +24,8 @@ use crate::util::invalid;
 /// seconds. A longer latency cuts the last sweep's silence and the analysis says so.
 pub(crate) const LEAD_S: f64 = 1.0;
 
-/// Every input of one run, sample-aligned: the reference and each measurement input, in the
-/// run's order.
+/// Every input of one run, sample-aligned: the reference, each measurement input in the
+/// run's order, then each crosstalk input in the run's order.
 #[derive(Debug)]
 pub(crate) struct Recording {
     pub(crate) reference: Vec<f32>,
@@ -92,8 +93,26 @@ fn finite(v: &[f64], floor: f32) -> Vec<f32> {
         .collect()
 }
 
-/// The trace columns and sweep data of an analysis.
-pub(crate) fn trace_data(a: &SweepAnalysis, resolution: Resolution) -> (Columns, SweepData) {
+/// A crosstalk input's reading as the trace carries it, named as at the run.
+pub(crate) fn crosstalk_curve(input: u16, name: String, x: &CrosstalkAnalysis) -> CrosstalkCurve {
+    CrosstalkCurve {
+        input,
+        name,
+        curve: DistortionCurve {
+            level_db: f32s(&x.level_db),
+            floor_db: f32s(&x.floor_db),
+        },
+    }
+}
+
+/// The trace columns and sweep data of an analysis, with its crosstalk inputs' readings;
+/// `clipped` is the driven input's or any crosstalk input's.
+pub(crate) fn trace_data(
+    a: &SweepAnalysis,
+    resolution: Resolution,
+    crosstalk: Vec<CrosstalkCurve>,
+    crosstalk_clipped: bool,
+) -> (Columns, SweepData) {
     let columns = Columns {
         mag_db: f32s(&a.magnitude_db),
         phase_deg: Some(f32s(&a.phase_deg)),
@@ -115,6 +134,7 @@ pub(crate) fn trace_data(a: &SweepAnalysis, resolution: Resolution) -> (Columns,
         harmonics: curves(&a.harmonics),
         thd: curve(&a.thd_db, &a.thd_floor_db),
         reference_harmonics: Some(curves(&a.reference_harmonics)),
+        crosstalk,
         ir: TraceIr {
             t0: Seconds(a.ir_t0_s),
             dt: Seconds(a.ir_dt_s),
@@ -133,7 +153,7 @@ pub(crate) fn trace_data(a: &SweepAnalysis, resolution: Resolution) -> (Columns,
             gate_pre: Seconds(a.linear_window_s.0),
             gate: Seconds(a.linear_window_s.1),
             floor_margin: Db(FLOOR_MARGIN_DB),
-            clipped: a.clipped,
+            clipped: a.clipped || crosstalk_clipped,
         },
         room: Some(room(a)),
         unresolved: Some(SweepUnresolved {
@@ -219,19 +239,39 @@ pub(crate) fn room(a: &SweepAnalysis) -> RoomAcoustics {
     }
 }
 
+/// One level's analyses: each measurement input's, in the run's order, and each crosstalk
+/// input's re the one measurement input (none when that input's analysis was refused).
+#[derive(Debug)]
+pub(crate) struct Analysed {
+    pub(crate) driven: Vec<Result<SweepAnalysis, SweepError>>,
+    pub(crate) crosstalk: Vec<Result<CrosstalkAnalysis, SweepError>>,
+}
+
 /// Runs the analysis of each measurement input of `rec` against the shared reference, in
-/// the recording's order.
+/// the recording's order; its last `crosstalk` columns are undriven inputs, read through the
+/// measurement input's linear window and never searched for an arrival of their own.
 pub(crate) fn analyse(
     spec: &SweepSpec,
     rec: &Recording,
     repeats: u8,
-) -> Vec<Result<SweepAnalysis, SweepError>> {
-    let r: Vec<f64> = rec.reference.iter().map(|v| f64::from(*v)).collect();
-    rec.measurements
+    crosstalk: usize,
+) -> Analysed {
+    let f64s = |v: &[f32]| -> Vec<f64> { v.iter().map(|v| f64::from(*v)).collect() };
+    let r = f64s(&rec.reference);
+    let repeats = usize::from(repeats);
+    let split = rec.measurements.len().saturating_sub(crosstalk);
+    let (driven_cols, xt_cols) = rec.measurements.split_at(split);
+    let driven_rec: Vec<Vec<f64>> = driven_cols.iter().map(|m| f64s(m)).collect();
+    let driven: Vec<_> = driven_rec
         .iter()
-        .map(|m| {
-            let m: Vec<f64> = m.iter().map(|v| f64::from(*v)).collect();
-            ac2_core::sweep::analyse_recording(spec, &r, &m, usize::from(repeats))
-        })
-        .collect()
+        .map(|m| ac2_core::sweep::analyse_recording(spec, &r, m, repeats))
+        .collect();
+    let crosstalk = match (driven_rec.as_slice(), driven.as_slice()) {
+        ([m], [Ok(a)]) => xt_cols
+            .iter()
+            .map(|x| ac2_core::sweep::analyse_crosstalk(spec, &r, m, &f64s(x), repeats, a))
+            .collect(),
+        _ => Vec::new(),
+    };
+    Analysed { driven, crosstalk }
 }

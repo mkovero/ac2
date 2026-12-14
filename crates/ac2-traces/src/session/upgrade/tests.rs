@@ -373,6 +373,8 @@ fn a_sweep_of_format_57_plays_its_level_as_a_list_of_one() {
         .unwrap();
     let levels = c.remove("levels").unwrap();
     c.insert("level".into(), levels[0].clone());
+    // The next step's.
+    c.remove("crosstalk_inputs");
     for t in back["traces"].as_array_mut().unwrap().iter_mut().take(2) {
         let src = t["meta"]["source"].as_object_mut().unwrap();
         src.remove("input_name");
@@ -386,4 +388,37 @@ fn a_sweep_of_format_57_plays_its_level_as_a_list_of_one() {
         serde_json::json!([{ "config": { "kind": { "type": "sweep", "config": {} } } }]);
     let e = STEPS.upgrade_value(57, bad).unwrap_err();
     assert!(matches!(&e, UpgradeError::Step { from: 57, .. }), "{e:?}");
+}
+
+/// Format 58's sweep had no crosstalk inputs: it lists none. Nothing else of the manifest
+/// moves.
+#[test]
+fn a_sweep_of_format_58_lists_no_crosstalk_inputs() {
+    let mut old = manifest(58);
+    old["measurements"] = serde_json::json!([
+        { "config": { "kind": { "type": "sweep", "config": { "levels": [-20.0] } } } },
+        { "config": { "kind": { "type": "transfer", "config": { "level": -3.0 } } } },
+    ]);
+    let new = STEPS.upgrade_value(58, old.clone()).unwrap();
+    let sweep = &new["measurements"][0]["config"]["kind"]["config"];
+    assert_eq!(sweep["crosstalk_inputs"], serde_json::json!([]));
+    assert!(
+        new["measurements"][1]["config"]["kind"]["config"]
+            .get("crosstalk_inputs")
+            .is_none()
+    );
+
+    let mut back = new.clone();
+    back["measurements"][0]["config"]["kind"]["config"]
+        .as_object_mut()
+        .unwrap()
+        .remove("crosstalk_inputs");
+    back["version"] = Value::from(58);
+    assert_eq!(back, old);
+
+    let mut bad = manifest(58);
+    bad["measurements"] =
+        serde_json::json!([{ "config": { "kind": { "type": "sweep", "config": null } } }]);
+    let e = STEPS.upgrade_value(58, bad).unwrap_err();
+    assert!(matches!(&e, UpgradeError::Step { from: 58, .. }), "{e:?}");
 }

@@ -45,6 +45,7 @@ pub(crate) fn request(level: f64) -> SweepConfig {
     SweepConfig {
         reference_input: 0,
         measurement_inputs: vec![1],
+        crosstalk_inputs: Vec::new(),
         outputs: vec![0],
         levels: vec![Dbfs(level)],
         sweep: EssSpec::with_fades(Hz(100.0), Hz(5000.0), Seconds(1.0)),
@@ -559,6 +560,7 @@ fn a_sweep_in_a_hall_reads_its_reverberation_time() {
     let req = SweepConfig {
         reference_input: 0,
         measurement_inputs: vec![2],
+        crosstalk_inputs: Vec::new(),
         sweep: EssSpec::with_fades(Hz(100.0), Hz(10_000.0), Seconds(1.0)),
         tail: Some(Seconds(2.0)),
         lf_harmonics: ac2_proto::model::LfHarmonics::Standard,

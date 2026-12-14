@@ -102,7 +102,14 @@ impl Control {
         let reference = req.reference_input;
         // A remote measured input is read from the joined feed, whose columns start with
         // this rig's own, so the reference keeps its local column.
-        let joined = self.job_map(rt, &req.measurement_inputs, false)?;
+        // Crosstalk inputs are recorded as further columns after the measurement inputs.
+        let recorded: Vec<u16> = req
+            .measurement_inputs
+            .iter()
+            .chain(&req.crosstalk_inputs)
+            .copied()
+            .collect();
+        let joined = self.job_map(rt, &recorded, false)?;
         let map = joined.as_deref().unwrap_or(&rt.input_map);
         let idx = |map: &[u16], input: u16, what: &str| {
             block_index(map, input).ok_or_else(|| {
@@ -113,15 +120,21 @@ impl Control {
             })
         };
         let ref_idx = idx(&rt.input_map, reference, "reference")?;
-        let mic_idx = req
-            .measurement_inputs
+        let role = |input: u16| {
+            if req.crosstalk_inputs.contains(&input) {
+                "crosstalk"
+            } else {
+                "measurement"
+            }
+        };
+        let mic_idx = recorded
             .iter()
-            .map(|&m| idx(map, m, "measurement"))
+            .map(|&m| idx(map, m, role(m)))
             .collect::<Result<Vec<_>, _>>()?;
         let remote = self
-            .clock_placed(&req.measurement_inputs)?
+            .clock_placed(&recorded)?
             .into_iter()
-            .map(|(ch, name)| idx(map, ch, "measurement").map(|i| (i, name)))
+            .map(|(ch, name)| idx(map, ch, role(ch)).map(|i| (i, name)))
             .collect::<Result<Vec<_>, _>>()?;
         // The names are checked before anything plays.
         let (names, positions): (Vec<Vec<String>>, Vec<Option<_>>) = match walk {
@@ -261,6 +274,7 @@ impl Control {
             name,
             reference_input: reference,
             measurement_inputs: req.measurement_inputs.clone(),
+            crosstalk_inputs: req.crosstalk_inputs.clone(),
             outputs: req.outputs,
             levels: req.levels,
             sweep: req.sweep,
@@ -311,6 +325,11 @@ impl Control {
                 mic_curve: self.input_after_capture(input),
             })
             .collect();
+        let crosstalk = run
+            .crosstalk_inputs
+            .iter()
+            .map(|&input| (input, self.input_name(input)))
+            .collect();
         self.sweep = Some(ActiveSweep {
             run: run.clone(),
             meas_name,
@@ -319,6 +338,7 @@ impl Control {
             job: Some(job),
             epoch: self.epoch(),
             inputs,
+            crosstalk,
             walk,
             analysing: 0,
             stored: Vec::new(),
@@ -506,6 +526,7 @@ impl Control {
             ..a.spec
         };
         let repeats = a.run.repeats;
+        let crosstalk = a.run.crosstalk_inputs.len();
         a.analysing += 1;
         if last {
             let job = a.job.take();
@@ -523,7 +544,7 @@ impl Control {
         let spawned = std::thread::Builder::new()
             .name(format!("ac2d-sweep-analysis-{}-{level}", id.0))
             .spawn(move || {
-                let result = sweep::analyse(&spec, &rec, repeats);
+                let result = sweep::analyse(&spec, &rec, repeats, crosstalk);
                 let _ = to.send(ControlMsg::SweepAnalysed { id, level, result });
             });
         if let Err(e) = spawned {
@@ -548,16 +569,17 @@ impl Control {
         }
     }
 
-    /// Stores level `level`'s traces, one per measurement input. One input's refused
-    /// analysis refuses the level, naming the input: a level that kept the other inputs
-    /// would read as a complete set of positions when it is not. A refused level ends the
-    /// run there; the levels stored before it are kept.
-    pub(super) fn sweep_analysed(
-        &mut self,
-        id: SweepId,
-        level: u8,
-        results: Vec<Result<SweepAnalysis, SweepError>>,
-    ) {
+    /// Stores level `level`'s traces, one per measurement input, each crosstalk input a
+    /// curve on the one measurement input's trace. One input's refused analysis refuses the
+    /// level, naming the input: a level that kept the other inputs would read as a complete
+    /// set of positions when it is not. A refused level ends the run there; the levels
+    /// stored before it are kept. A silent crosstalk input is no refusal: it reads below its
+    /// floor.
+    pub(super) fn sweep_analysed(&mut self, id: SweepId, level: u8, analysed: sweep::Analysed) {
+        let sweep::Analysed {
+            driven: results,
+            crosstalk: xt_results,
+        } = analysed;
         let Some(active) = self.active(id) else {
             return;
         };
@@ -587,6 +609,29 @@ impl Control {
                 "the analysis returned no result for every input".into(),
             ));
         }
+        let mut crosstalk = Vec::with_capacity(xt_results.len());
+        let mut xt_clipped = false;
+        if refused.is_none() {
+            for ((input, name), r) in active.crosstalk.iter().zip(xt_results) {
+                match r {
+                    Ok(x) => {
+                        xt_clipped |= x.clipped;
+                        crosstalk.push(sweep::crosstalk_curve(*input, name.clone(), &x));
+                    }
+                    Err(e) => {
+                        let msg = format!("crosstalk input {}: {e}", input + 1);
+                        refused = Some((sweep::failure(&e), msg));
+                        break;
+                    }
+                }
+            }
+            if refused.is_none() && crosstalk.len() != active.crosstalk.len() {
+                refused = Some((
+                    SweepFailure::Analysis,
+                    "the analysis returned no result for every crosstalk input".into(),
+                ));
+            }
+        }
         if let Some((reason, msg)) = refused {
             let msg = self.at_level(level, msg);
             if self.end_sweep(reason, msg) {
@@ -601,7 +646,11 @@ impl Control {
         let traces: Vec<_> = analyses
             .iter()
             .zip(inputs.iter().zip(&active.inputs))
-            .map(|(a, (&input, si))| self.store_sweep_trace(&active, level, a, input, si))
+            .map(|(a, (&input, si))| {
+                // Crosstalk inputs need exactly one measurement input: its trace is this one.
+                let xt = (crosstalk.clone(), xt_clipped);
+                self.store_sweep_trace(&active, level, a, xt, input, si)
+            })
             .collect();
         let mut active = active;
         active.stored.push((level, traces));
@@ -660,13 +709,14 @@ impl Control {
         active: &ActiveSweep,
         level: u8,
         a: &SweepAnalysis,
+        (crosstalk, crosstalk_clipped): (Vec<ac2_proto::model::CrosstalkCurve>, bool),
         input: u16,
         si: &SweepInput,
     ) -> ac2_proto::units::TraceId {
         let run = &active.run;
         let at = usize::from(level - 1);
         let grid = sweep::grid(&active.spec);
-        let (columns, data) = sweep::trace_data(a, run.resolution);
+        let (columns, data) = sweep::trace_data(a, run.resolution, crosstalk, crosstalk_clipped);
         let tid = self.traces.alloc();
         let t = TraceMeta {
             id: tid,

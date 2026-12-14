@@ -1,8 +1,10 @@
 //! The rows of a sweep or dynamics dialog that pick several channels: its measurement inputs
 //! (the first on [`FieldId::Measurement`], each further one on a [`FieldId::MoreMeasurement`]
-//! row) and the outputs it plays on ([`FieldId::Output`], [`FieldId::MoreOutput`]). After the
-//! last pick of each comes one empty row, to add the next in. One play drives every output
-//! and records every input, each input into its own trace.
+//! row), a sweep's crosstalk inputs ([`FieldId::Crosstalk`], [`FieldId::MoreCrosstalk`]) and
+//! the outputs it plays on ([`FieldId::Output`], [`FieldId::MoreOutput`]). After the last
+//! pick of each comes one empty row, to add the next in. One play drives every output and
+//! records every input, each measurement input into its own trace and each crosstalk input
+//! as a curve on the measurement input's.
 
 use ac2_proto::model::{OpenStream, SweepConfig};
 
@@ -11,10 +13,14 @@ use super::{Field, FieldId, Form, FormKind, Value};
 /// An extra row that names no channel.
 pub(crate) const NONE: &str = "none";
 
+/// What a crosstalk row is for.
+pub(crate) const CROSSTALK_HINT: &str = "an undriven input, read re the measurement";
+
 /// One set of rows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Rows {
     Measurement,
+    Crosstalk,
     Output,
 }
 
@@ -23,6 +29,7 @@ impl Rows {
     pub(super) fn of(id: FieldId) -> Option<Self> {
         match id {
             FieldId::Measurement | FieldId::MoreMeasurement(_) => Some(Self::Measurement),
+            FieldId::Crosstalk | FieldId::MoreCrosstalk(_) => Some(Self::Crosstalk),
             FieldId::Output | FieldId::MoreOutput(_) => Some(Self::Output),
             _ => None,
         }
@@ -31,6 +38,7 @@ impl Rows {
     fn first(self) -> FieldId {
         match self {
             Self::Measurement => FieldId::Measurement,
+            Self::Crosstalk => FieldId::Crosstalk,
             Self::Output => FieldId::Output,
         }
     }
@@ -38,6 +46,7 @@ impl Rows {
     fn more(self, n: u8) -> FieldId {
         match self {
             Self::Measurement => FieldId::MoreMeasurement(n),
+            Self::Crosstalk => FieldId::MoreCrosstalk(n),
             Self::Output => FieldId::MoreOutput(n),
         }
     }
@@ -45,6 +54,7 @@ impl Rows {
     fn label(self) -> &'static str {
         match self {
             Self::Measurement => "Measurement",
+            Self::Crosstalk => "Crosstalk",
             Self::Output => "Output",
         }
     }
@@ -54,15 +64,21 @@ impl Rows {
             Self::Measurement => {
                 "another mic the same play records (its own trace); none: not used"
             }
+            Self::Crosstalk => CROSSTALK_HINT,
             Self::Output => "another output the same play drives; none: not used",
         }
+    }
+
+    /// A set whose first row may name nothing: a sweep needs no crosstalk input.
+    fn optional(self) -> bool {
+        self == Self::Crosstalk
     }
 
     /// Most rows: a sweep takes no more measurement inputs than this; the outputs are
     /// bounded by the session's own.
     fn max(self) -> usize {
         match self {
-            Self::Measurement => SweepConfig::MAX_INPUTS,
+            Self::Measurement | Self::Crosstalk => SweepConfig::MAX_INPUTS,
             Self::Output => usize::MAX,
         }
     }
@@ -91,6 +107,11 @@ impl Form {
         self.rows(Rows::Measurement).into_iter().flatten().collect()
     }
 
+    /// Every crosstalk input the dialog has picked, in row order.
+    pub fn sweep_crosstalk(&self) -> Vec<u16> {
+        self.rows(Rows::Crosstalk).into_iter().flatten().collect()
+    }
+
     /// Every output the dialog plays on, in row order.
     pub fn sweep_outputs(&self) -> Vec<u16> {
         self.rows(Rows::Output).into_iter().flatten().collect()
@@ -101,16 +122,39 @@ impl Form {
         self.set_rows(Rows::Measurement, picks);
     }
 
+    /// Lays the crosstalk rows out for `picks` (the first on the Crosstalk row, empty when
+    /// there are none).
+    pub(crate) fn set_sweep_crosstalk(&mut self, picks: &[u16]) {
+        self.set_rows(Rows::Crosstalk, picks);
+    }
+
     /// Lays the output rows out for `picks` (the first on the Output row).
     pub(crate) fn set_sweep_outputs(&mut self, picks: &[u16]) {
         self.set_rows(Rows::Output, picks);
     }
 
-    /// The input no measurement row may name: a sweep divides each by its reference.
-    fn barred(&self, set: Rows) -> Option<u16> {
+    /// Input `c` as the dialog names it (`In 3` when the dialog does not list it).
+    pub(super) fn input_name(&self, c: u16) -> String {
+        match self.field(FieldId::Reference).map(|f| &f.value) {
+            Some(Value::Channel {
+                channels, options, ..
+            }) => channels
+                .iter()
+                .position(|x| *x == c)
+                .and_then(|at| options.get(at).cloned()),
+            _ => None,
+        }
+        .unwrap_or_else(|| format!("In {}", c + 1))
+    }
+
+    /// The inputs no row of `set` may name: a sweep divides each measurement by its
+    /// reference, and a crosstalk input is neither of those.
+    fn barred(&self, set: Rows) -> Vec<u16> {
+        let reference = self.channel(FieldId::Reference);
         match set {
-            Rows::Measurement => self.channel(FieldId::Reference),
-            Rows::Output => None,
+            Rows::Measurement => reference.into_iter().collect(),
+            Rows::Crosstalk => reference.into_iter().chain(self.sweep_inputs()).collect(),
+            Rows::Output => Vec::new(),
         }
     }
 
@@ -128,10 +172,14 @@ impl Form {
                 options,
                 index,
             } => {
-                *index = picks
+                let first = picks
                     .first()
-                    .and_then(|p| channels.iter().position(|c| c == p))
-                    .or(*index);
+                    .and_then(|p| channels.iter().position(|c| c == p));
+                *index = if set.optional() {
+                    first
+                } else {
+                    first.or(*index)
+                };
                 (channels.clone(), options.clone())
             }
             _ => return,
@@ -144,7 +192,7 @@ impl Form {
         let barred = self.barred(set);
         let left = all
             .iter()
-            .any(|(c, _)| !picks.contains(c) && Some(*c) != barred);
+            .any(|(c, _)| !picks.contains(c) && !barred.contains(c));
         if !picks.is_empty() && picks.len() < set.max() && left {
             rows.push(None);
         }
@@ -231,12 +279,15 @@ impl Form {
         {
             let picks = self.sweep_inputs();
             self.set_sweep_inputs(&picks);
+            let crosstalk = self.sweep_crosstalk();
+            self.set_sweep_crosstalk(&crosstalk);
         }
     }
 
     /// What row field `i` can name, in order: the first row of a set every channel, a
-    /// further row `None` (not used) and every channel, each without the channels another
-    /// row of the set names and without the reference. `None` when field `i` is not a row.
+    /// further row (and a crosstalk row) `None` (not used) and every channel, each without
+    /// the channels another row of the set names and without those the set bars. `None`
+    /// when field `i` is not a row.
     pub(super) fn row_options(&self, i: usize) -> Option<Vec<Option<u16>>> {
         if !self.has_rows() {
             return None;
@@ -256,7 +307,7 @@ impl Form {
             .chain(self.barred(set))
             .collect();
         Some(
-            (row > 0)
+            (row > 0 || set.optional())
                 .then_some(None)
                 .into_iter()
                 .chain(
@@ -294,6 +345,12 @@ impl Form {
         };
         let mut picks = self.rows(set);
         picks[row] = to;
+        if set.optional() {
+            let picks: Vec<u16> = picks.into_iter().flatten().collect();
+            self.set_rows(set, &picks);
+            self.error = None;
+            return true;
+        }
         let Some(first) = picks[0] else {
             // Nothing on the first row yet: further rows wait for it.
             return true;
@@ -302,6 +359,11 @@ impl Form {
             .chain(picks.into_iter().skip(1).flatten())
             .collect();
         self.set_rows(set, &picks);
+        if set == Rows::Measurement {
+            // The crosstalk rows offer one input fewer or more.
+            let crosstalk = self.sweep_crosstalk();
+            self.set_sweep_crosstalk(&crosstalk);
+        }
         self.error = None;
         true
     }

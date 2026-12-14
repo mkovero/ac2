@@ -14,7 +14,7 @@ pub enum IrCmd {
     /// the reference and the mic, and store a sweep trace with harmonic distortion H2 … H5
     /// and THD vs frequency, and the room parameters (ISO 3382-1) of its impulse response;
     /// prints a summary.
-    Capture(IrCaptureArgs),
+    Capture(Box<IrCaptureArgs>),
     /// Room parameters (ISO 3382-1: EDT, T20, T30, C50, C80, D50) of a stored sweep trace,
     /// per octave band (or one-third octave) and broadband.
     Metrics(IrMetricsArgs),
@@ -102,6 +102,10 @@ pub struct IrCaptureArgs {
     /// trace. Another rig's input in the stream: `RIG:N`, e.g. `1,ketunkolo:2`.
     #[arg(long, value_name = "INS", requires = "reference")]
     pub mic: Option<InputChannels>,
+    /// Inputs no output drives, e.g. `6` or `pupu:6`: each is read as crosstalk re the one
+    /// mic input, a curve on its trace, not a trace of its own.
+    #[arg(long, value_name = "INS")]
+    pub crosstalk: Option<InputChannels>,
     /// Take both inputs from this transfer measurement instead.
     #[arg(long, value_name = "MEAS")]
     pub meas: Option<MeasRef>,

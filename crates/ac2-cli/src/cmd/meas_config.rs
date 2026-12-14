@@ -150,6 +150,12 @@ pub fn meas_config(n: &MeasNewCmd, st: Option<&State>) -> Result<MeasConfig, Cli
             let config = super::ir::sweep_config(&super::ir::SweepFlags {
                 reference: need(&n.reference, "sweep", "ref")?,
                 mics: meas_inputs(&n.measurement, "sweep")?,
+                crosstalk: n
+                    .crosstalk
+                    .as_ref()
+                    .map(|c| super::inputs::resolve_list(c, st))
+                    .transpose()?
+                    .unwrap_or_default(),
                 outputs: n
                     .outputs
                     .as_ref()

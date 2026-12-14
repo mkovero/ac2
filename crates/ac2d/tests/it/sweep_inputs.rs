@@ -131,6 +131,7 @@ fn one_sweep_records_each_mic_into_its_own_trace_with_its_own_curve() {
 
     let config = SweepConfig {
         measurement_inputs: vec![1, 2],
+        crosstalk_inputs: Vec::new(),
         ..request(LEVEL)
     };
     let meas = create(&mut c, "two mics", config.clone());
@@ -289,6 +290,7 @@ fn inputs_that_make_no_run_are_refused() {
         "good",
         SweepConfig {
             measurement_inputs: vec![1, 2],
+            crosstalk_inputs: Vec::new(),
             ..request(LEVEL)
         },
     );

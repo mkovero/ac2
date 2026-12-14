@@ -24,7 +24,11 @@
 //! A sweep trace adds `h2_db,h2_floor_db,…,thd_db,thd_floor_db` after `phase_deg`: each
 //! harmonic order's level and noise floor in dB re the fundamental at the row's (fundamental)
 //! frequency, then the total, then the reference input's own orders
-//! (`ref_h2_db,ref_h2_floor_db,…`, absent from an export written without them). Its analysis facts are one JSON header line
+//! (`ref_h2_db,ref_h2_floor_db,…`, absent from an export written without them), then each
+//! stated undriven input's crosstalk re the fundamental and its floor
+//! (`xtalk1_db,xtalk1_floor_db,…`, in the order of the header line
+//! `# sweep_crosstalk: [{"input":…,"name":…}]`, both absent for a sweep without crosstalk
+//! inputs; a reader of this version that meets a file without them reads none). Its analysis facts are one JSON header line
 //! (`# sweep_info: {…}`, [`SweepInfo`]), its decimated impulse response a second table after
 //! the frequency rows, announced by `# sweep_ir: {"t0":…,"dt":…,"points":n}`:
 //!
@@ -102,6 +106,15 @@ pub const AC2_CSV_MAGIC: &str = "# ac2 trace export v7";
 const AC2_CSV_PREFIX: &str = "# ac2 trace export";
 /// Column header of an export's impulse-response table.
 const IR_HEADER: &str = "t_s,linear,etc_db";
+
+/// One entry of the `# sweep_crosstalk:` header line: whose crosstalk the `xtalk<n>`
+/// columns hold.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CrosstalkHeader {
+    input: u16,
+    name: String,
+}
 
 /// The `# sweep_ir:` header line: where the impulse response's points sit in time.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
