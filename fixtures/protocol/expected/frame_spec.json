@@ -117,6 +117,7 @@
       "close_in": 0.125
      }
     },
+    "no_tone": "several_tones",
     "noise": {
      "band": {
       "lo_hz": 20.0,

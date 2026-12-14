@@ -401,7 +401,8 @@ never cuts what plays now.
 
 A `sine`'s `freq` is the frequency typed; `on_bin` is its **bin lock**. Locked, the daemon
 plays it on the nearest bin (`k · fs / N`, 1 ≤ k < N/2) of the shortest FFT among the
-running spectrum measurements the lock holds (for a multi-resolution spectrum its longest
+running spectrum measurements that read this sine (§ Harmonics of the generator's sine) and
+the lock holds (for a multi-resolution spectrum its longest
 window; every length is a power of two, so that bin is a bin of every longer FFT), and
 while it fires moves it there again, in place (phase-continuous, same level, a step of
 under one bin, no fade), whenever a spectrum starts, stops or changes its resolution or
@@ -409,8 +410,9 @@ one's clock judgement changes. A spectrum whose own `stimulus` is a sine with `o
 false is not counted. Unlocked it plays `freq` and never moves. A sweep or dynamics run
 ignores the lock. While a sine fires, its `GenState.played` (`Played` {`freq`: Hz played,
 `bins_of`: u32 \| nil, the FFT length whose bin it is on; nil played as typed}) says what
-plays and `Generator.bin_lock` ([`SpectrumBinLock`] {`meas`, `lock`: `BinLock`}) judges
-each running spectrum the lock holds; both are nil/empty otherwise:
+plays, and `Generator.bin_lock` ([`SpectrumBinLock`] {`meas`, `lock`: `BinLock`}) judges
+each running spectrum that reads a locked sine against the sine it reads; both are
+nil/empty otherwise:
 
 ```
 BinLock = {state: "applies"}
@@ -424,8 +426,8 @@ regressed over at least the judged span (`drift_min_span_s`) without a warning.
 (`other_clock`), the spectrum reads a remote input (`remote_input`), or its THD+N fit kept
 the sine on one side of the bin, further than 3σ plus an estimate of the residual tones'
 pull plus 10⁻¹¹ relative, 8 fits in a row (`fit_off_bin`: another clock or an acoustic
-path whose length changes, which the fit cannot tell apart; kept until the sine fires
-anew); such a spectrum does not set the bin. `cant_tell`: no loopback drift yet
+path whose length changes, which the fit cannot tell apart; kept until the sine it reads
+fires anew); such a spectrum does not set the bin. `cant_tell`: no loopback drift yet
 (`no_loopback`) or not over the judged span (`drift_span_short`); the bin is still taken.
 `played` and `bin_lock` move the generator `rev`.
 
@@ -1777,7 +1779,12 @@ from the daemon, not the finder: the generator stopped within the audio a find w
 (the observation plus the ±1 s search span), so the finder does not run, and the refusal
 is in the reply only (the stored finding, an awaited pick and tracking stay as they were).
 After the generator starts, a find reads only the audio from 0.1 s after the start; too
-little of it yet is `observation_too_short`. A refusal is a successful reply
+little of it yet is `observation_too_short`. "The generator" is the one feeding the
+transfer: for a transfer whose `reference_input` is the loopback's input, the generator
+playing on the loopback's output (its starts, stops and level or signal changes alone
+place edges and restart the averages; with nothing playing there the reference carries
+nothing and reads `no_reference`); for any other reference, every generator (ac2 cannot see
+that wiring). A refusal is a successful reply
 with a `no_estimate` outcome, never an error; errors are kept for requests that cannot run
 (not a running transfer measurement, invalid band or observation).
 
@@ -2664,10 +2671,15 @@ made no new frame since the previous `spec` frame repeats its previous value.
 
 #### Harmonics of the generator's sine (`SpecMeta.harmonics`)
 
-While the generator fires a `sine` (a `GenState` firing whose `spec.signal` is a sine; not a
-sweep, not noise), every live `spec` frame of a spectrum measurement carries
-`SpecMeta.harmonics` (`SpecHarmonics`); otherwise, for a math trace, in a captured
-frame and before the FFT that is read has a spectrum it is nil. `SpecHarmonics` {`f0`: Hz
+A spectrum reads one firing generator's `sine` (a `GenState` firing whose `spec.signal` is
+a sine, or a dynamics run's carrier; not a sweep, not noise): its own measurement's
+generator when that fires (its noise or sweep: none); else the generator playing on the
+loopback's output when that fires (its noise: none); else the only sine firing on the rig.
+With several sines firing and none of the first two, it reads none and every live frame
+carries `SpecMeta.no_tone` = `several_tones` (otherwise nil). While it reads a sine,
+every live `spec` frame of a spectrum measurement carries `SpecMeta.harmonics`
+(`SpecHarmonics`); otherwise, for a math trace, in a captured frame and before the FFT
+that is read has a spectrum it is nil. `SpecHarmonics` {`f0`: Hz
 (the generator's frequency as played: its `GenState.played`), `on_bin`: bool (`f0` is a bin centre of the FFT read, so the
 window leaks nothing), `band`: `FreqRange` (the band THD and THD+N are read in: 20 Hz to
 the lower of 20 kHz and fs/2), `reading`: `HarmonicReading`, `thd_n`: `ThdnReading`}. The
@@ -2726,12 +2738,13 @@ with the same time constant), is THD+N. `ThdnReading` is tagged by `type`:
 
 The spectrum's own average still holds what the input was before the sine started or
 moved; the harmonics read `settling` until it has turned over. A locked sine (`on_bin`,
-§3.2 `GeneratorSettings`) is played on a bin of every spectrum the lock holds.
+§3.2 `GeneratorSettings`) is played on a bin of every spectrum that reads it and the lock
+holds (the shortest such FFT); a locked sine no spectrum reads plays as typed.
 
 #### Level over the band (`SpecMeta.noise`)
 
-While no sine is read (the generator fires none), every live `spec` frame of a spectrum
-measurement carries `SpecMeta.noise` (`SpecNoise` {`band`: `FreqRange`, `reading`:
+While no sine fires that the spectrum could read (neither `harmonics` nor `no_tone`), every
+live `spec` frame of a spectrum measurement carries `SpecMeta.noise` (`SpecNoise` {`band`: `FreqRange`, `reading`:
 `NoiseReading`}); with a sine, for a math trace, and before the FFT that is read has a
 spectrum it is nil. `band` is 20 Hz to the lower of 20 kHz and fs/2; when the FFT's bin
 width exceeds 20 Hz it starts at the first bin above DC's window lobe instead.
@@ -3304,7 +3317,7 @@ metadata (§5.4) is the base's, and a frame whose rest differs goes as a keyfram
 | `tf` | `filled`, `settling`, `delay`, `nudged`, `align` (the `math.align` of §5.4; nil on a frame of no `math` or no alignment) |
 | `bins` | `blocks`, `eff_avg`, `delay`, `nudged` |
 | `spl` | `level`, `lmax`, `lmin`, `leq`, `lpeak`, `duration` |
-| `spec` | `ages` (one `age` per band of `bands`, in its order; empty without `bands`), `harmonics`, `noise` |
+| `spec` | `ages` (one `age` per band of `bands`, in its order; empty without `bands`), `harmonics`, `no_tone`, `noise` |
 | `stream_gonio`, `preview_gonio` | `gains` (each pair's `gain_dbfs`, in `pairs` order) |
 | `source_levels` | `mark` |
 

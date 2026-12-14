@@ -68,6 +68,7 @@ fn frames(t: &mut T, meas: &[(u32, f32)], seq: u64, incarnation: u64) {
                 math: None,
                 bands: None,
                 harmonics: None,
+                no_tone: None,
                 noise: None,
             },
             level: levels(*top),

@@ -381,6 +381,7 @@ def frames():
                         "close_in": 0.125,
                     },
                 },
+                "no_tone": "several_tones",
                 "noise": {
                     "band": {"lo_hz": 20.0, "hi_hz": 20000.0},
                     "reading": {"type": "read", "level": -98.25, "a_weighted": -101.5},

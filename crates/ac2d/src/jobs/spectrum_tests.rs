@@ -53,8 +53,8 @@ fn spectrum(
     Spectrum::new(MeasId(1), cfg, FS, BLOCK, 0, cal, Rev(1)).expect("spectrum")
 }
 
-fn tone(hz: f64) -> Option<SineTone> {
-    Some(SineTone { hz, latency: 0 })
+fn tone(hz: f64) -> ToneFeed {
+    ToneFeed::Sine(SineTone { hz, latency: 0 })
 }
 
 /// Pushes `seconds` of the sine `f` with its second harmonic from sample `from`; the
@@ -183,7 +183,7 @@ fn no_sine_no_reading() {
         SpecLevel::Tone,
         InputCal::none(),
     );
-    s.set_tone(None);
+    s.set_tone(ToneFeed::Quiet);
     assert_eq!(s.harmonics(), None);
 }
 
@@ -303,6 +303,26 @@ fn the_band_level_stands_in_for_the_harmonics() {
     s.set_tone(tone(F0));
     assert_eq!(s.noise(), None);
     assert!(s.harmonics().is_some());
+}
+
+/// With several sines firing and none its own, the frame says so and reads neither the
+/// harmonics nor the band level; told a sine again, it reads that.
+#[test]
+fn several_tones_read_neither() {
+    let mut s = spectrum(
+        SpecResolution::Fixed { fft_len: 4096 },
+        SpecLevel::Tone,
+        SpecAveraging::Off,
+        InputCal::none(),
+    );
+    feed(&mut s, F0, 0, 1.0);
+    s.set_tone(ToneFeed::Several);
+    assert_eq!((s.harmonics(), s.noise()), (None, None));
+    assert_eq!(s.meta(0, None, None).no_tone, Some(NoTone::SeveralTones));
+    s.set_tone(tone(F0));
+    assert_eq!(s.meta(0, None, None).no_tone, None);
+    s.set_tone(ToneFeed::Quiet);
+    assert!(s.noise().is_some());
 }
 
 /// A calibrated input reads dB SPL with the mic curve applied, whatever the display's

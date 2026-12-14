@@ -88,3 +88,26 @@ fn the_rows_take_the_harmonics_plate() {
     let s = at(PlotChrome::Bare);
     assert_eq!((s.harmonic_list, s.harmonics_box), (None, None));
 }
+
+/// With several sines firing and none its own, the plate says so in the harmonics' place,
+/// and no band level stands as if nothing played.
+#[test]
+fn several_tones_text() {
+    let g = third_octaves();
+    let (f, e) = (g.centres(), g.edges());
+    let level = vec![-100.0; f.len()];
+    let mut t = rta_trace(&f, &e, &level, LevelScale::Dbfs);
+    t.no_tone = Some(ac2_proto::frame::NoTone::SeveralTones);
+    let s = spectrum_scene(
+        std::slice::from_ref(&t),
+        &Status::default(),
+        &ViewState::default(),
+        &Theme::dark(),
+        SIZE,
+    );
+    assert_eq!(
+        s.harmonic_list.as_deref(),
+        Some("not read: several tones playing")
+    );
+    assert_eq!(s.harmonics_box.map(|b| b.kind), Some(PlateKind::Harmonics));
+}

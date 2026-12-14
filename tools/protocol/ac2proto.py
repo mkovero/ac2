@@ -326,7 +326,7 @@ META = {
                                                      ("age", None)])),
                                 ("unresolved", [("resolution", None),
                                                 ("ranges", ("list", [("lo_hz", None), ("hi_hz", None)]))])])),
-             ("harmonics", _HARMONICS), ("noise", _NOISE)],
+             ("harmonics", _HARMONICS), ("no_tone", None), ("noise", _NOISE)],
     "spl": [("scale", None), ("weighting", None), ("time_weighting", None), ("peak_weighting", None),
             ("level", None), ("lmax", None), ("lmin", None), ("leq", None), ("lpeak", None),
             ("duration", None), ("cal", _CAL), ("mic_curve", None), ("position", ("opt", _POSITION))],
@@ -383,7 +383,7 @@ DELTA_META = {
     "bins": [("blocks", None), ("eff_avg", None), ("delay", None), ("nudged", None)],
     "spl": [("level", None), ("lmax", None), ("lmin", None), ("leq", None), ("lpeak", None),
             ("duration", None)],
-    "spec": [("ages", None), ("harmonics", _HARMONICS), ("noise", _NOISE)],
+    "spec": [("ages", None), ("harmonics", _HARMONICS), ("no_tone", None), ("noise", _NOISE)],
     "stream_gonio": _GONIO_DELTA,
     "preview_gonio": _GONIO_DELTA,
     "source_levels": [("mark", ("opt", _LEVELS_MARK))],
@@ -425,7 +425,7 @@ def per_frame(kind: str, m: dict):
                 "nudged": m["nudged"], "align": align}
     if kind == "spec":
         ages = [b["age"] for b in m["bands"]["bands"]] if m["bands"] is not None else []
-        return {"ages": ages, "harmonics": m["harmonics"], "noise": m["noise"]}
+        return {"ages": ages, "harmonics": m["harmonics"], "no_tone": m["no_tone"], "noise": m["noise"]}
     if kind in ("stream_gonio", "preview_gonio"):
         return {"gains": [q["gain_dbfs"] for q in m["pairs"]]}
     return {f: m[f] for f, _ in DELTA_META[kind]}
@@ -452,6 +452,7 @@ def with_per_frame(kind: str, m: dict, pf):
         for b, age in zip(bands, pf["ages"]):
             b["age"] = age
         m["harmonics"] = pf["harmonics"]
+        m["no_tone"] = pf["no_tone"]
         m["noise"] = pf["noise"]
     elif kind in ("stream_gonio", "preview_gonio"):
         if len(m["pairs"]) != len(pf["gains"]):
