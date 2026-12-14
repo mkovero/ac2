@@ -232,7 +232,8 @@ impl Analysis for Rta {
             | JobCmd::Tone(_)
             | JobCmd::Smoothing { .. }
             | JobCmd::Spl { .. }
-            | JobCmd::Clocks(_) => {}
+            | JobCmd::Clocks(_)
+            | JobCmd::LevelStep(_) => {}
         }
     }
 

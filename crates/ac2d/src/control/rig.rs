@@ -138,6 +138,12 @@ impl Control {
                         .filter(|d| d.run.active() && d.run.bursts.iter().any(|b| b.0 > new))
                         .map(|d| d.run.meas),
                 )
+                .chain(
+                    self.level_steps
+                        .as_ref()
+                        .filter(|d| d.run.active() && d.run.levels.iter().any(|l| l.0 > new))
+                        .map(|d| d.run.meas),
+                )
                 .collect();
             for &meas in &runs_above {
                 self.abort_run(

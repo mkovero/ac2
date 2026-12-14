@@ -374,7 +374,8 @@ impl Analysis for MathJob {
             | JobCmd::Smoothing { .. }
             | JobCmd::Spl { .. }
             | JobCmd::Cal(_)
-            | JobCmd::Clocks(_) => {}
+            | JobCmd::Clocks(_)
+            | JobCmd::LevelStep(_) => {}
         }
     }
 

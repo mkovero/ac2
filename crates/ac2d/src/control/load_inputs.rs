@@ -253,6 +253,16 @@ impl Control {
                     self.traces.set_dynamics(id, Some(Box::new(d)));
                 }
             }
+            if let Some(d) = self.traces.level_steps(id) {
+                let mut d = d.clone();
+                mv(&mut d.info.reference_input);
+                for i in &mut d.inputs {
+                    mv(&mut i.input);
+                }
+                if changed.replace(false) {
+                    self.traces.set_level_steps(id, Some(Box::new(d)));
+                }
+            }
         }
         for mut w in self.store.state().walks.clone() {
             for m in &mut w.mics {
@@ -344,6 +354,12 @@ fn each_channel(data: &mut SessionData, f: &mut dyn FnMut(&mut u16)) {
                 f(&mut i.input);
             }
         }
+        if let Some(d) = &mut t.level_steps {
+            f(&mut d.info.reference_input);
+            for i in &mut d.inputs {
+                f(&mut i.input);
+            }
+        }
     }
     for w in &mut data.walks {
         for m in &mut w.mics {
@@ -369,6 +385,10 @@ fn kind_channels(kind: &mut MeasKind, f: &mut dyn FnMut(&mut u16)) {
             config.measurement_inputs.iter_mut().for_each(&mut *f);
         }
         MeasKind::Dynamics { config } => {
+            f(&mut config.reference_input);
+            config.measurement_inputs.iter_mut().for_each(&mut *f);
+        }
+        MeasKind::LevelSteps { config } => {
             f(&mut config.reference_input);
             config.measurement_inputs.iter_mut().for_each(&mut *f);
         }

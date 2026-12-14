@@ -64,6 +64,13 @@ fn run_of(kind: &MeasKind) -> Option<RunOf> {
             reference: config.reference_input,
             carrier: Some(config.carrier),
         }),
+        MeasKind::LevelSteps { config } => Some(RunOf {
+            // An empty list is refused when the run is made; NaN then fails the level check.
+            level: config.highest().unwrap_or(Dbfs(f64::NAN)),
+            outputs: config.outputs.clone(),
+            reference: config.reference_input,
+            carrier: config.frequencies.first().copied(),
+        }),
         _ => None,
     }
 }
@@ -173,7 +180,7 @@ impl Control {
         Ok(Plays::Live(st.clone()))
     }
 
-    /// One run at a time (owner): a sweep or dynamics run is refused while another is
+    /// One run at a time (owner): a sweep, dynamics or level-steps run is refused while another is
     /// under way, naming it. Generators that play live keep playing beside a run.
     fn check_one_run(&self) -> Result<(), ProtoError> {
         let under_way = self
@@ -186,6 +193,12 @@ impl Control {
                     .as_ref()
                     .filter(|d| d.run.active())
                     .map(|d| (d.run.meas, "dynamics run"))
+            })
+            .or_else(|| {
+                self.level_steps
+                    .as_ref()
+                    .filter(|d| d.run.active())
+                    .map(|d| (d.run.meas, "level-steps run"))
             });
         match under_way {
             Some((meas, what)) => Err(refused(format!(

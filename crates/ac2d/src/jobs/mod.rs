@@ -39,6 +39,7 @@ pub(crate) mod cross_rig;
 pub(crate) mod dynamics;
 pub(crate) mod finder;
 pub(crate) mod fresh;
+pub(crate) mod level_steps;
 mod loudness;
 pub(crate) mod math;
 pub(crate) mod meters;
@@ -263,6 +264,8 @@ pub(crate) enum JobCmd {
     Tone(spectrum::ToneFeed),
     /// The clocks between the rigs of a cross-rig transfer function, judged anew.
     Clocks(cross_rig::ClockGate),
+    /// A level-steps run's next step to read.
+    LevelStep(level_steps::StepCmd),
 }
 
 /// A sine the generator fires, as a spectrum job needs it.

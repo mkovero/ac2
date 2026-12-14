@@ -154,7 +154,7 @@ pub(crate) struct InputMeters {
 }
 
 /// Sample magnitude counted as clipping: within 0.01 dB of full scale.
-const CLIP_FULL_SCALE: f32 = 0.9989;
+pub(crate) const CLIP_FULL_SCALE: f32 = 0.9989;
 
 /// Time constants of [`InputMeters`], s.
 const METER_SLOW_S: f64 = 1.0;

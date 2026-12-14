@@ -373,7 +373,7 @@ impl Control {
 
     /// Input `i`'s kind for a sweep trace: a mic unless declared otherwise (an undeclared
     /// input reads as an uncalibrated mic everywhere).
-    fn input_kind(&self, i: u16) -> SweepInputKind {
+    pub(super) fn input_kind(&self, i: u16) -> SweepInputKind {
         match ac2_proto::cal::stream_input(self.store.state(), i)
             .setup
             .map(|s| &s.kind)
@@ -409,10 +409,12 @@ impl Control {
             .unwrap_or_else(|| format!("Input {}", i + 1))
     }
 
-    /// Ends every sweep or dynamics run under way without a result: its recorder stops, its
+    /// Ends every sweep, dynamics or level-steps run under way (a level-steps run keeps its
+    /// finished steps): its recorder stops, its
     /// audio is discarded. The caller stops the output itself (it is stopping it anyway).
     pub(super) fn abort_runs(&mut self, reason: SweepFailure, msg: &str) {
         self.abort_dynamics(dynamics_failure(reason), msg);
+        self.abort_level_steps(reason, msg);
         self.abort_sweep(reason, msg);
     }
 
@@ -421,6 +423,13 @@ impl Control {
     pub(super) fn abort_run(&mut self, meas: MeasId, reason: SweepFailure, msg: &str) {
         if self.dynamics.as_ref().is_some_and(|d| d.run.meas == meas) {
             self.abort_dynamics(dynamics_failure(reason), msg);
+        }
+        if self
+            .level_steps
+            .as_ref()
+            .is_some_and(|d| d.run.meas == meas)
+        {
+            self.abort_level_steps(reason, msg);
         }
         if self.sweep.as_ref().is_some_and(|s| s.run.meas == meas) {
             self.abort_sweep(reason, msg);

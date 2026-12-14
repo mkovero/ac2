@@ -224,8 +224,25 @@ pub(crate) fn validate_meas(c: &MeasConfig) -> Result<(), ProtoError> {
         MeasKind::Math { config } => maths::validate(config)?,
         MeasKind::Sweep { config } => validate_sweep(config)?,
         MeasKind::Dynamics { config } => validate_dynamics(config)?,
+        MeasKind::LevelSteps { config } => validate_level_steps(config)?,
     }
     super::meas_stimulus::check_static(c)
+}
+
+/// Checks of a level-steps measurement's settings that need no stream (each level against
+/// the maximum, and the outputs against the stream, are checked at every run).
+fn validate_level_steps(c: &ac2_proto::model::LevelStepsConfig) -> Result<(), ProtoError> {
+    c.check_inputs().map_err(invalid)?;
+    c.check_steps().map_err(invalid)?;
+    if c.outputs.is_empty() {
+        return Err(invalid("no output channels"));
+    }
+    for (i, o) in c.outputs.iter().enumerate() {
+        if c.outputs[..i].contains(o) {
+            return Err(invalid(format!("output {} listed twice", o + 1)));
+        }
+    }
+    Ok(())
 }
 
 /// Checks of a dynamics measurement's settings that need no stream (the carrier's period

@@ -56,7 +56,7 @@ pub(crate) const DISPLAY_PPO: u32 = 96;
 /// harmonic: nine rows are what a plate over the plot can hold. A THD figure is a sum up to
 /// a stated order, so the order is fixed rather than following the FFT length; the wire
 /// documents it.
-const HARMONIC_MAX_ORDER: u32 = 10;
+pub(crate) const HARMONIC_MAX_ORDER: u32 = 10;
 
 /// What a spectrum is told it reads as the generator's sine.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -855,7 +855,8 @@ impl Analysis for Spectrum {
             | JobCmd::Stimulus
             | JobCmd::Smoothing { .. }
             | JobCmd::Spl { .. }
-            | JobCmd::Clocks(_) => {}
+            | JobCmd::Clocks(_)
+            | JobCmd::LevelStep(_) => {}
         }
     }
 

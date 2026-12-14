@@ -66,6 +66,7 @@ mod generator;
 mod ids;
 mod kept;
 mod leq;
+mod level_steps;
 mod levels;
 mod load_check;
 mod load_inputs;
@@ -382,6 +383,7 @@ pub(crate) struct Control {
     traces: traces::TraceStore,
     sweep: Option<ActiveSweep>,
     dynamics: Option<dynamics::ActiveDynamics>,
+    level_steps: Option<level_steps::ActiveLevelSteps>,
     /// Walk measurements of a loaded session whose first run still owes the restart a
     /// move gives: their delay and average belong to the mic's placement when it was saved.
     walk_resume: HashSet<MeasId>,
@@ -660,6 +662,9 @@ impl Control {
                 }
                 Ok(ControlMsg::DynamicsProgress { id, phase }) => self.dynamics_progress(id, phase),
                 Ok(ControlMsg::DynamicsDone { id, result }) => self.dynamics_done(id, *result),
+                Ok(ControlMsg::LevelStepRead { id, step, result }) => {
+                    self.level_step_read(id, step, *result);
+                }
                 Ok(ControlMsg::Autosaved { result }) => self.autosaved(*result),
                 Ok(ControlMsg::LogWrite { meas, log, failure }) => {
                     self.log_write(meas, log, failure);

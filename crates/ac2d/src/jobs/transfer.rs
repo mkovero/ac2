@@ -764,6 +764,7 @@ impl Analysis for Transfer {
             }
             JobCmd::Cal(cal) => self.set_correction(cal.correction.as_deref()),
             JobCmd::Clocks(gate) => self.set_gate(gate),
+            JobCmd::LevelStep(_) => {}
             JobCmd::Smoothing {
                 change: SmoothingChange::Transfer(smoothing),
                 rev,

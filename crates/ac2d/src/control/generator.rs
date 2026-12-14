@@ -66,6 +66,7 @@ impl Control {
             || self.pending.detecting.is_some()
             || self.sweep.is_some()
             || self.dynamics.is_some()
+            || self.level_steps.is_some()
             || self.any_slot_sounding()
     }
 

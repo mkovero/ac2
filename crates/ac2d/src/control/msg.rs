@@ -120,6 +120,12 @@ pub(crate) enum ControlMsg {
         id: ac2_proto::units::DynamicsId,
         result: Box<Result<ac2_core::dynamics::DynamicsResult, jobs::dynamics::Failure>>,
     },
+    /// Step `step` of level-steps run `id` was read, or the run broke while reading it.
+    LevelStepRead {
+        id: ac2_proto::units::LevelStepsId,
+        step: u32,
+        result: Box<Result<jobs::level_steps::StepRead, jobs::level_steps::Failure>>,
+    },
     /// The autosave write finished: the time it was written, or why it failed.
     Autosaved { result: Box<Result<WallNs, String>> },
     /// An SPL meter's log file failed to be written (`Some`, the first failure of a run), or

@@ -1,7 +1,7 @@
 //! The ids the control thread hands out: each kind counts on its own, and a number is
 //! read and stepped in one place so that no two things of a kind share one.
 
-use ac2_proto::units::{DynamicsId, MeasId, SweepId, WalkId};
+use ac2_proto::units::{DynamicsId, LevelStepsId, MeasId, SweepId, WalkId};
 
 /// The next id of each kind.
 #[derive(Clone)]
@@ -11,6 +11,7 @@ pub(super) struct Ids {
     token: u64,
     sweep: u32,
     dynamics: u32,
+    level_steps: u32,
     walk: u32,
 }
 
@@ -24,6 +25,7 @@ impl Ids {
             token: 1,
             sweep: 1,
             dynamics: 1,
+            level_steps: 1,
             walk: 1,
         }
     }
@@ -73,6 +75,13 @@ impl Ids {
     pub(super) fn dynamics(&mut self) -> DynamicsId {
         let id = DynamicsId(self.dynamics);
         self.dynamics += 1;
+        id
+    }
+
+    /// An id for a new level-steps run.
+    pub(super) fn level_steps(&mut self) -> LevelStepsId {
+        let id = LevelStepsId(self.level_steps);
+        self.level_steps += 1;
         id
     }
 

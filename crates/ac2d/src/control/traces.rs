@@ -11,10 +11,10 @@ use ac2_proto::event::{Change, Patch};
 use ac2_proto::frame::{Frame, MathState, OperandStatus};
 use ac2_proto::model::{
     AverageMethod, CalState, DelayReference, DynamicsData, ExportFormat, ImportFormat, ImportRole,
-    IrImport, MathConfig, MathExpr, MeasKind, Measurement, MicCurveId, MicCurveRef, MicState,
-    NamedOperand, Operand, Smoothing, SmoothingMode, SpectrumCapture, SweepData, TargetCurve,
-    TraceEdit, TraceIr, TraceKind, TraceMeta, TraceMicCurve, TraceOwner, TracePosition,
-    TraceSource, TransferIr,
+    IrImport, LevelStepsData, MathConfig, MathExpr, MeasKind, Measurement, MicCurveId, MicCurveRef,
+    MicState, NamedOperand, Operand, Smoothing, SmoothingMode, SpectrumCapture, SweepData,
+    TargetCurve, TraceEdit, TraceIr, TraceKind, TraceMeta, TraceMicCurve, TraceOwner,
+    TracePosition, TraceSource, TransferIr,
 };
 use ac2_proto::units::{Hz, MeasId, Seconds, TraceId, TransferId, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, FrameData, GridDef, ImportProblem, ProtoError, ReplyBody};
@@ -41,6 +41,8 @@ pub(crate) struct TraceStore {
     mic_curves: BTreeMap<TraceId, Correction>,
     /// Step tables and envelopes of dynamics traces.
     dynamics: BTreeMap<TraceId, Box<DynamicsData>>,
+    /// Tables of level-steps traces.
+    level_steps: BTreeMap<TraceId, Box<LevelStepsData>>,
     next_id: u32,
 }
 
@@ -105,9 +107,22 @@ impl TraceStore {
         }
     }
 
+    /// A level-steps trace's table, set after its columns.
+    pub(crate) fn set_level_steps(&mut self, id: TraceId, d: Option<Box<LevelStepsData>>) {
+        match d {
+            Some(d) => {
+                self.level_steps.insert(id, d);
+            }
+            None => {
+                self.level_steps.remove(&id);
+            }
+        }
+    }
+
     pub(crate) fn remove(&mut self, id: TraceId) {
         self.data.remove(&id);
         self.dynamics.remove(&id);
+        self.level_steps.remove(&id);
         self.sweeps.remove(&id);
         self.irs.remove(&id);
         self.mic_curves.remove(&id);
@@ -116,6 +131,7 @@ impl TraceStore {
     pub(crate) fn clear(&mut self) {
         self.data.clear();
         self.dynamics.clear();
+        self.level_steps.clear();
         self.sweeps.clear();
         self.irs.clear();
         self.mic_curves.clear();
@@ -123,6 +139,11 @@ impl TraceStore {
 
     pub(crate) fn get(&self, id: TraceId) -> Option<&(GridDef, Columns)> {
         self.data.get(&id)
+    }
+
+    /// A level-steps trace's table.
+    pub(crate) fn level_steps(&self, id: TraceId) -> Option<&LevelStepsData> {
+        self.level_steps.get(&id).map(|d| &**d)
     }
 
     /// A dynamics trace's step table and envelopes.
@@ -207,6 +228,7 @@ impl Control {
             columns,
             sweep: self.traces.sweeps.get(&id).cloned(),
             dynamics: self.traces.dynamics.get(&id).cloned(),
+            level_steps: self.traces.level_steps.get(&id).cloned(),
             ir: self.traces.irs.get(&id).cloned(),
             mic_curve: self.traces.mic_curves.get(&id).cloned(),
         })
@@ -785,6 +807,7 @@ impl Control {
         };
         tracing::info!("trace {id} imported ({} rows)", imp.rows);
         self.traces.set_dynamics(id, imp.dynamics);
+        self.traces.set_level_steps(id, imp.level_steps);
         Ok(self.add_trace(t, imp.grid, imp.columns, imp.sweep, imp.ir, None))
     }
 

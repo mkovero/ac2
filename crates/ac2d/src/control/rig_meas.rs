@@ -293,6 +293,7 @@ impl Control {
             | Command::SplHistoryGet { .. }
             | Command::SweepRun(..)
             | Command::DynamicsRun(..)
+            | Command::LevelStepsRun(..)
             | Command::StateSnapshot
             | Command::StateSince { .. }
             | Command::GridGet { .. }

@@ -85,7 +85,7 @@ pub(super) fn reads(feeds: &[Feed], meas: MeasId) -> Reads {
 }
 
 /// Samples a change of a sine takes to reach the inputs on `state`'s stream.
-fn latency(state: &State) -> u64 {
+pub(super) fn latency(state: &State) -> u64 {
     state.stream.open.as_ref().map_or(0, |o| {
         let device = match &o.stated_latency {
             Some(l) => u64::from(l.input_frames) + u64::from(l.output_frames),

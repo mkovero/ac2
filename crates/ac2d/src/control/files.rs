@@ -642,6 +642,7 @@ impl Control {
             self.traces
                 .insert(t.meta.id, t.grid, t.columns, t.sweep, t.ir, t.mic_curve);
             self.traces.set_dynamics(t.meta.id, t.dynamics);
+            self.traces.set_level_steps(t.meta.id, t.level_steps);
             self.commit(Change::Trace(Patch::Set(t.meta)));
         }
         let fs = self.stream.as_ref().map(|r| f64::from(r.sample_rate));

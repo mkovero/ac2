@@ -64,6 +64,7 @@ impl Store {
                 remote: Default::default(),
                 sweep: None,
                 dynamics: None,
+                level_steps: None,
                 autosave: Autosave {
                     state: AutosaveState::Off,
                     saved_at: None,
@@ -301,6 +302,7 @@ pub(crate) fn apply(s: &mut State, c: &Change) {
         Change::Remote(r) => s.remote = r.clone(),
         Change::Sweep(r) => s.sweep = Some(r.clone()),
         Change::Dynamics(r) => s.dynamics = Some(r.clone()),
+        Change::LevelSteps(r) => s.level_steps = Some(r.clone()),
         Change::Autosave(a) => s.autosave = a.clone(),
         Change::Recording(r) => s.recording = Some(r.clone()),
         Change::Working(w) => s.working = w.clone(),

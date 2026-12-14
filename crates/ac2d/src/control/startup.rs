@@ -202,6 +202,7 @@ impl Control {
             traces: traces::TraceStore::default(),
             sweep: None,
             dynamics: None,
+            level_steps: None,
             walk_resume: HashSet::new(),
             autosave,
             restore,

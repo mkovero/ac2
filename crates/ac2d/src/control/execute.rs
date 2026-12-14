@@ -472,6 +472,11 @@ impl Control {
                 name,
                 rests_from,
             }) => self.dynamics_run(peer, lease_token, meas, name, rests_from),
+            Command::LevelStepsRun(ac2_proto::LevelStepsRunArgs {
+                lease_token,
+                meas,
+                name,
+            }) => self.level_steps_run(peer, lease_token, meas, name),
 
             Command::StateSnapshot => self.state_snapshot(peer),
             Command::StateSince { rev } => self.state_since(rev),

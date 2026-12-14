@@ -841,7 +841,8 @@ impl Analysis for Spl {
             | JobCmd::Stimulus
             | JobCmd::Tone(_)
             | JobCmd::Smoothing { .. }
-            | JobCmd::Clocks(_) => {}
+            | JobCmd::Clocks(_)
+            | JobCmd::LevelStep(_) => {}
         }
     }
 
