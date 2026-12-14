@@ -251,3 +251,34 @@ async fn meas_new_then_run_prints_the_table() -> R {
     }
     Ok(())
 }
+
+/// An input that carried no sine reads no level and no gain, not −400 dBFS.
+#[test]
+fn an_input_with_no_fundamental_reads_no_value() {
+    let mut d = ac2_proto::samples::level_steps_data();
+    for r in &mut d.inputs[1].rows {
+        r.measured = ac2_proto::units::Dbfs(ac2_proto::frame::HARMONIC_DB_MIN);
+        r.gain = ac2_proto::units::Db(ac2_proto::frame::HARMONIC_DB_MIN - r.reference.0);
+        r.thd = ac2_proto::model::StepLevel::CantTell;
+        r.thd_n = ac2_proto::model::StepLevel::CantTell;
+        r.clipped = false;
+    }
+    let t = table(TraceId(16), &d, Columns::Narrow);
+    let block: Vec<&str> = t
+        .lines()
+        .skip_while(|l| !l.starts_with("pupu in 6"))
+        .take(6)
+        .collect();
+    assert_eq!(
+        block,
+        [
+            "pupu in 6 · gain —",
+            "  bin lock does not apply: input of another rig",
+            "   dBFS  out dBFS      gain         THD       THD+N",
+            "  −40.0         —         —  can't tell  can't tell  not read: no sine on this input",
+            "  −20.0         —         —  can't tell  can't tell  not read: no sine on this input",
+            "   −3.0         —         —  can't tell  can't tell  not read: no sine on this input",
+        ],
+        "{t}"
+    );
+}

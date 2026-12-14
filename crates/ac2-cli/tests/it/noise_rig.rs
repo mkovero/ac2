@@ -23,10 +23,9 @@ async fn noise_reads_the_band_level_of_a_spectrum() {
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 3, "{text}");
     assert!(lines[0].starts_with("Spec · in 1 · "), "{text}");
-    assert!(lines[1].starts_with("20 Hz – 20 kHz  "), "{text}");
-    assert!(lines[1].ends_with(" dBFS"), "{text}");
-    assert!(lines[2].starts_with("A-weighted  "), "{text}");
-    assert!(lines[2].ends_with(" dBFS"), "{text}");
+    // The fake input carries digital silence: no level in dB, not the frame's floor.
+    assert_eq!(lines[1], "20 Hz – 20 kHz  —", "{text}");
+    assert_eq!(lines[2], "A-weighted  —", "{text}");
 
     let run = ac2(&ep, true, &["meas", "noise", "Spec"]).await;
     assert_eq!(run.code, 0, "{} {}", run.stdout, run.stderr);
@@ -37,8 +36,8 @@ async fn noise_reads_the_band_level_of_a_spectrum() {
     assert_eq!(j["band"]["hi_hz"], 20_000.0, "{j}");
     assert_eq!(j["scale"], "dbfs", "{j}");
     assert_eq!(j["settling"], false, "{j}");
-    assert!(j["level"].as_f64().is_some(), "{j}");
-    assert!(j["a_weighted"].as_f64().is_some(), "{j}");
+    assert!(j["level"].is_null(), "{j}");
+    assert!(j["a_weighted"].is_null(), "{j}");
     assert_eq!(j["text"].as_array().unwrap().len(), 2, "{j}");
 
     // A captured spectrum keeps its analysis and its band levels.

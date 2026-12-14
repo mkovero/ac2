@@ -81,7 +81,7 @@ pub fn gain_head(rows: &[LevelStepRow]) -> String {
     if rows.is_empty() {
         "no step read".into()
     } else if gains.is_empty() {
-        NO_SINE.into()
+        format!("gain {}", format::NO_VALUE)
     } else if hi - lo <= 0.1 {
         format!(
             "gain {} dB at every level (within 0.1 dB)",

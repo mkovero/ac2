@@ -430,7 +430,10 @@ impl Control {
             lease
                 .ok_or_else(|| internal("the run's generator was fired by no lease"))
                 .and_then(|lease| self.play_step_sine(key, lease, &outputs, s))
-                .map(|()| FADE_OUT_SECONDS + RAMP_SECONDS)
+                .map(|()| {
+                    self.step_carrier(key, s.freq);
+                    FADE_OUT_SECONDS + RAMP_SECONDS
+                })
         };
         match changed {
             Ok(change_s) => self.send_step(next, s.freq.0, change_s),
@@ -457,7 +460,22 @@ impl Control {
             .ok_or_else(|| refused("no open stream to play into"))?;
         rt.gen_handle
             .set_level(slot, dbfs_to_rms(level.0))
-            .map_err(|e| refused(e.to_string()))
+            .map_err(|e| refused(e.to_string()))?;
+        // A transfer's averages from before the step are of another stimulus.
+        self.stimulus_changed(key);
+        Ok(())
+    }
+
+    /// Names `freq` as the sine the run's generator plays, so the spectra reading it lock
+    /// their harmonics to the new sine and not to the run's first.
+    fn step_carrier(&mut self, key: GenKey, freq: Hz) {
+        let mut g = self.generator.clone();
+        if let Some(v) = g.voice_mut(key)
+            && let Plays::Run { carrier, .. } = &mut v.plays
+        {
+            *carrier = Some(freq);
+        }
+        self.commit_gen(g);
     }
 
     /// Detaches the job and silences the output; the generator is disarmed (the lease stays
@@ -488,6 +506,28 @@ impl Control {
             _ => LevelStepsFailure::Stopped,
         };
         self.fail_level_steps(reason, msg.to_owned());
+    }
+
+    /// Ends the run in progress with no trace of its finished steps: for a session load,
+    /// which deletes every trace, so the run names none that is gone. The caller stops the
+    /// output.
+    pub(super) fn discard_level_steps(&mut self, msg: &str) {
+        if !self.level_steps.as_ref().is_some_and(|d| d.run.active()) {
+            return;
+        }
+        let Some(mut a) = self.level_steps.take() else {
+            return;
+        };
+        if let (Some(job), Some(rt)) = (a.job.take(), &self.stream) {
+            rt.fanout.detach(job.fanout_id);
+        }
+        tracing::warn!("level steps {} discarded: {msg}", a.run.id.0);
+        a.run.status = LevelStepsStatus::Failed {
+            reason: LevelStepsFailure::Stopped,
+            msg: msg.to_owned(),
+            trace: None,
+        };
+        self.commit(Change::LevelSteps(a.run));
     }
 
     /// Ends the run as failed; its finished steps, if any, are stored as an incomplete trace.

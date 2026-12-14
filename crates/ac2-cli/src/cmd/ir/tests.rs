@@ -437,3 +437,37 @@ fn the_summary_reads_each_crosstalk_input() -> R {
     );
     Ok(())
 }
+
+/// An undriven input of digital silence reads level and floor at the ETC's floor: no value
+/// and no floor, not −200 dB.
+#[test]
+fn a_silent_crosstalk_input_reads_no_value() -> R {
+    let (mut data, freqs) = crosstalk_trace();
+    let n = freqs.len();
+    let floor = ac2_core::ir_view::FLOOR_DB as f32;
+    let s = data.sweep.as_mut().expect("sweep");
+    s.crosstalk[1].curve = ac2_proto::model::DistortionCurve {
+        level_db: vec![floor; n],
+        floor_db: vec![floor; n],
+    };
+    let mut human = Vec::new();
+    print_summary(&mut Out::new(false, &mut human), &data, &freqs);
+    let human = String::from_utf8(human)?;
+    let lines: Vec<&str> = human.lines().filter(|l| l.contains("Input 3")).collect();
+    assert_eq!(
+        lines,
+        [
+            "  crosstalk Input 3     at 1.00 kHz  — · below the noise floor everywhere",
+            "  crosstalk Input 3     below the noise floor at 6 of 6 points (20.0 Hz – 20.0 kHz)",
+        ],
+        "{human}"
+    );
+    let mut j = Vec::new();
+    print_summary(&mut Out::new(true, &mut j), &data, &freqs);
+    let done: serde_json::Value = serde_json::from_slice(&j)?;
+    assert_eq!(
+        done["crosstalk"][1]["at"],
+        json!([{ "hz": 1000.0, "below_floor": true, "floor_db": null }])
+    );
+    Ok(())
+}

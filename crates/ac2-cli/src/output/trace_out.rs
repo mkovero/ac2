@@ -209,12 +209,9 @@ fn spectrum_text_of(t: &TraceMeta) -> impl Fn(&ac2_proto::model::SpectrumCapture
                 ac2_proto::model::TraceKind::Spectrum { scale, .. } => scale,
                 _ => ac2_proto::model::LevelScale::Dbfs,
             };
-            for (i, r) in ac2_scene::spectrum::harmonics::noise_rows(n, scale)
-                .iter()
-                .enumerate()
-            {
+            for (i, r) in crate::watch::noise::band_rows(n, scale).iter().enumerate() {
                 let label = if i == 0 { "levels" } else { "" };
-                out.push_str(&format!("\n  {label:<11} {}", r.text));
+                out.push_str(&format!("\n  {label:<11} {r}"));
             }
         }
         out

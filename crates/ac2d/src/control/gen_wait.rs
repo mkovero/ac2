@@ -269,6 +269,8 @@ impl Control {
         if !commits || !(self.generator_active() || self.any_fading_claim()) {
             return Some(done);
         }
+        // The load deletes every trace: a level-steps run it ends stores none.
+        self.discard_level_steps("a session was loaded");
         self.abort_runs(
             ac2_proto::model::SweepFailure::Stopped,
             "a session was loaded",

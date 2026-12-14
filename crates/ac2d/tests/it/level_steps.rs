@@ -12,9 +12,10 @@ use std::time::{Duration, Instant};
 use ac2_audio::fake::{FakeDrive, FakePath};
 use ac2_audio::{FakeBackend, FakeConfig, FakeDriver};
 use ac2_proto::event::Change;
+use ac2_proto::frame::FrameData;
 use ac2_proto::model::{
-    GenWhich, LevelStepsConfig, LevelStepsFailure, LevelStepsRun, LevelStepsStatus, MeasConfig,
-    MeasKind, StepLevel, TraceKind, TraceOwner, TraceSource,
+    DepthPolicy, GenKey, GenWhich, LevelStepsConfig, LevelStepsFailure, LevelStepsRun,
+    LevelStepsStatus, MeasConfig, MeasKind, StepLevel, TraceKind, TraceOwner, TraceSource,
 };
 use ac2_proto::units::{Dbfs, Hz, LeaseToken, MeasId, Seconds};
 use ac2_proto::{Command, ErrorCode};
@@ -253,4 +254,114 @@ fn slow_a_run_stopped_part_way_keeps_its_finished_steps() {
     assert_eq!(t.info.planned, 4);
     assert_eq!(t.info.steps.len(), 2);
     assert_eq!(t.inputs[0].rows.len(), 2);
+}
+
+/// At a new frequency the run's generator names the new sine, so a spectrum reading the
+/// run's output locks its harmonics to it and not to the run's first.
+#[test]
+fn slow_a_new_frequency_is_the_sine_the_generator_names() {
+    let mut r = open("level-steps-carrier");
+    let meas = create(&mut r.c, config());
+    r.c.arm_meas(r.token, meas);
+    start(&mut r.c, r.token, meas).unwrap();
+    let played = |c: &mut Client| {
+        c.state()
+            .generator
+            .gen_of(GenKey::Meas { meas })
+            .and_then(|g| g.played)
+            .map(|p| p.freq.0)
+            .unwrap()
+    };
+    // Named as played: a spectrum's bin lock may move it onto a bin, never an octave off.
+    let near = |f: f64, hz: f64| (f / hz).log2().abs() < 0.01;
+    let f = played(&mut r.c);
+    assert!(near(f, 1000.0), "{f}");
+    // The first step at 3 kHz.
+    run_until(&mut r.d, &mut r.c, &r.sub, &r.ka, r.token, |x| {
+        x.status == LevelStepsStatus::Playing { step: 2, steps: 4 }
+    });
+    let f = played(&mut r.c);
+    assert!(near(f, 3000.0), "{f}");
+}
+
+/// A session load deletes every trace: a run it ends stores none, so the run names no
+/// trace that is gone.
+#[test]
+fn slow_a_load_during_a_run_leaves_no_trace_named_that_is_gone() {
+    let mut r = open("level-steps-load");
+    let meas = create(&mut r.c, config());
+    r.c.arm_meas(r.token, meas);
+    start(&mut r.c, r.token, meas).unwrap();
+    // One step read, the second playing.
+    run_until(&mut r.d, &mut r.c, &r.sub, &r.ka, r.token, |x| {
+        x.status == LevelStepsStatus::Playing { step: 1, steps: 4 }
+    });
+    r.c.ok(Command::FileNew { discard: true });
+    let st = r.c.state();
+    assert!(st.traces.is_empty(), "{:?}", st.traces);
+    if let Some(run) = st.level_steps {
+        assert!(
+            matches!(run.status, LevelStepsStatus::Failed { trace: None, .. }),
+            "{:?}",
+            run.status
+        );
+    }
+}
+
+/// A level step is a new stimulus to a transfer the run feeds: its averages start over,
+/// as at the live generator's level change.
+#[test]
+fn slow_a_level_step_restarts_a_fed_transfers_averages() {
+    let mut r = open("level-steps-transfer");
+    let mut tfm = transfer("tf");
+    if let MeasKind::Transfer { config } = &mut tfm.kind {
+        config.depth = DepthPolicy::FastLf {
+            max_settle_s: Seconds(0.5),
+        };
+    }
+    r.c.ok(Command::MeasCreate { config: tfm });
+    r.c.ok(Command::MeasStart { meas: MeasId(1) });
+    let frames = Sub::connect(r._h.context(), r._h.data_endpoint(), &[b"d/1/tf"]);
+    let meas = create(
+        &mut r.c,
+        LevelStepsConfig {
+            frequencies: vec![Hz(1000.0)],
+            dwell: Seconds(2.0),
+            ..config()
+        },
+    );
+    r.c.arm_meas(r.token, meas);
+    start(&mut r.c, r.token, meas).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(120);
+    let (mut step, mut filled_before, mut after) = (0, 0.0_f32, Vec::new());
+    'run: loop {
+        assert!(Instant::now() < deadline, "the run never ended");
+        run(&mut r.d, 0.1);
+        handed_on(&r.ka, end_sample(&r.d));
+        let _ = r.c.call(Command::GenRefresh {
+            lease_token: r.token,
+        });
+        while let Some(ac2_proto::DataMessage::Event(e)) = r.sub.next(Duration::from_millis(5)) {
+            if let Change::LevelSteps(x) = e.change {
+                match x.status {
+                    LevelStepsStatus::Playing { step: s, .. } => step = s,
+                    _ => break 'run,
+                }
+            }
+        }
+        while let Some(ac2_proto::DataMessage::Frame(f)) = frames.next(Duration::from_millis(5)) {
+            if let FrameData::Tf(t) = &f.data {
+                if step == 0 {
+                    filled_before = filled_before.max(t.meta.filled);
+                } else {
+                    after.push(t.meta.filled);
+                }
+            }
+        }
+    }
+    assert!(filled_before > 0.9, "{filled_before}");
+    assert!(
+        after.iter().any(|&f| f < 0.5),
+        "never started over: {after:?}"
+    );
 }

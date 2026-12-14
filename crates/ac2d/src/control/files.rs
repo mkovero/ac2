@@ -564,7 +564,8 @@ impl Control {
         self.unplaced_inputs = unplaced;
         let mark = self.stream_mark();
 
-        // Disarmed, no owner; a sweep run in progress is discarded.
+        // Disarmed, no owner; a sweep or level-steps run in progress is discarded.
+        self.discard_level_steps("a session was loaded");
         self.abort_runs(SweepFailure::Stopped, "a session was loaded");
         self.discard_sweep("a session was loaded");
         self.stop_everything(client);
