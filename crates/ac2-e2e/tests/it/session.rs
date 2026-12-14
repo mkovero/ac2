@@ -271,3 +271,59 @@ fn a_restart_comes_back_to_the_same_pane() -> R {
     drop(daemon);
     Ok(())
 }
+
+/// A session saved from the CLI with a measurement that has no panes of its own: the app
+/// starting on it leaves it saved; the measurement's row chosen lays out its first screen
+/// and stores it on the measurement, and the session is still saved (that screen is no
+/// operator's change); a pane split by the operator then is an unsaved change.
+#[test]
+fn a_first_screen_stored_leaves_a_saved_session_saved() -> R {
+    use super::harness::Cli;
+    use ac2_proto::Command;
+    use ac2_proto::model::{
+        MeasConfig, MeasScope, SessionRef, SplConfig, TimeWeighting, Weighting,
+    };
+    let daemon = sim_daemon(Setup::Empty)?;
+    let cli = Cli::connect(daemon.endpoints())?;
+    let made = cli.call(Command::MeasCreate {
+        config: MeasConfig {
+            scope: MeasScope::Session,
+            name: "FOH SPL".into(),
+            kind: MeasKind::Spl {
+                config: SplConfig::on_input(0, Weighting::A, TimeWeighting::Fast),
+            },
+            stimulus: None,
+        },
+    })?;
+    let ac2_proto::ReplyBody::Measurement(m) = made else {
+        return Err(format!("not a measurement: {made:?}").into());
+    };
+    assert!(m.layout.is_none());
+    cli.call(Command::FileSave {
+        session: SessionRef::Name { name: "cli".into() },
+        overwrite: false,
+    })?;
+    let mut d = Driver::connect(daemon.client_config(NAME), &daemon.describe())?;
+    d.synced()?;
+    let clean_for = |d: &mut Driver, s: u64| {
+        let until = Instant::now() + Duration::from_secs(s);
+        while Instant::now() < until {
+            d.pump();
+            let w = d.st.working();
+            assert!(!w.dirty, "{w:?}");
+        }
+    };
+    clean_for(&mut d, 1);
+    d.send(Msg::SelectMeas(m.id));
+    d.until("its first screen stored", |s| {
+        s.meas(m.id).is_some_and(|x| x.layout.is_some())
+    })?;
+    clean_for(&mut d, 2);
+    d.key("N");
+    d.until("the split stored, unsaved", |s| {
+        s.working().dirty
+            && s.meas(m.id)
+                .and_then(|x| x.layout.as_ref())
+                .is_some_and(|l| l.panes().len() == 2)
+    })
+}

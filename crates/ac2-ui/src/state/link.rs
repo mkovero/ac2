@@ -202,6 +202,7 @@ impl AppState {
                 // once, as a stopped measurement brings no frame to fold them.
                 self.refold_min_max();
                 self.rig.follow_spectrum_starts();
+                self.rig.follow_generator_edges();
                 // The daemon's settings are the live ones while this client's lease is
                 // armed or playing.
                 self.follow_mirror_settings();
@@ -613,6 +614,34 @@ impl RigState {
             .spectrum_fit
             .retain(|id, _| running.contains(id));
         self.folded.spectrum_running = running;
+    }
+
+    /// Note a generator of the rig starting or stopping to fire: each running spectrum /
+    /// RTA measurement frames its automatic panes again on its first frame after it. The
+    /// level the pane shows has changed by tens of dB (a −20 dBFS sine over a floor near
+    /// −140), so a range framed on the floor shows the sine off its top, and one framed on
+    /// the sine leaves the floor a sliver once it stops.
+    pub(super) fn follow_generator_edges(&mut self) {
+        let firing: BTreeSet<ac2_proto::model::GenKey> = self
+            .daemon()
+            .map(|s| {
+                s.generator
+                    .generators
+                    .iter()
+                    .filter(|g| g.firing)
+                    .map(|g| g.key)
+                    .collect()
+            })
+            .unwrap_or_default();
+        if firing != self.folded.gen_firing {
+            for id in self.folded.spectrum_running.clone() {
+                let shown = self.spectrum_frame(id).map(|f| f.frame.clone());
+                self.folded.gen_refit.insert(id, shown);
+            }
+            self.folded.gen_firing = firing;
+        }
+        let running = &self.folded.spectrum_running;
+        self.folded.gen_refit.retain(|id, _| running.contains(id));
     }
 
     /// The newest frame of spectrum / RTA measurement `id`.

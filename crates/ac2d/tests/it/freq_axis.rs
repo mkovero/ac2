@@ -63,6 +63,7 @@ fn laid_out(c: &mut Client) -> MeasId {
     c.ok(Command::MeasLayout {
         meas: m.id,
         layout: Some(layout(m.id, Some(WIDE))),
+        automatic: false,
     });
     assert!(axes(c, m.id).iter().all(|a| *a == Some(WIDE)));
     m.id
@@ -84,6 +85,7 @@ fn a_frequency_axis_no_axis_shows_is_refused() {
             .call(Command::MeasLayout {
                 meas: id,
                 layout: Some(layout(id, Some(AxisSpan { lo, hi }))),
+                automatic: false,
             })
             .unwrap_err();
         assert_eq!(e.code, ErrorCode::Invalid, "{lo} … {hi}");
@@ -140,6 +142,7 @@ fn a_frequency_axis_survives_a_daemon_restart() {
     c.ok(Command::MeasLayout {
         meas: id,
         layout: Some(layout(id, None)),
+        automatic: false,
     });
     drop(c);
     h.shutdown();

@@ -200,7 +200,11 @@ impl Control {
                 m.colour = colour;
                 Ok(self.reply_meas(m))
             }
-            Command::MeasLayout { meas, layout } => {
+            Command::MeasLayout {
+                meas,
+                layout,
+                automatic,
+            } => {
                 let mut m = self.meas(meas)?.clone();
                 if let Some(l) = &layout {
                     l.check().map_err(invalid)?;
@@ -209,7 +213,12 @@ impl Control {
                 }
                 // Only what clients show changes: the job and its frames go on.
                 m.layout = layout;
-                Ok(self.reply_meas(m))
+                // A client's own first screen is no operator's change: a session that had
+                // nothing unsaved still has nothing unsaved.
+                self.layout_keeps_clean = automatic && !self.is_dirty();
+                let r = self.reply_meas(m);
+                self.layout_keeps_clean = false;
+                Ok(r)
             }
             Command::MeasOffset { meas, offset } => {
                 let mut m = self.meas(meas)?.clone();

@@ -612,3 +612,74 @@ fn following_turned_on_starts_from_its_own_frames() {
     settle(&mut c, &mut t, &[(2, -10.0)]);
     assert_eq!(range(&t, p), Range::new(-60.0, 10.0));
 }
+
+/// The rig's generator firing (or stopped), as the next mirror shows it.
+fn generator_firing(t: &mut T, firing: bool) {
+    use ac2_proto::samples::OneGen;
+    t.remirror(|s| {
+        let g = &mut s.generator;
+        g.set_owner(Some(ClientId("c1".into())));
+        g.set_owner_local(true);
+        g.set_armed(true);
+        g.set_firing(firing);
+    });
+}
+
+/// A pane framed on the floor: Space fires a −20 dBFS sine and the first frame after it
+/// frames the pane at once over the sine (the key is no work on the plot); the stop frames
+/// it back onto the floor on the first frame after it.
+#[test]
+fn a_generator_start_and_stop_frame_the_pane_at_once() {
+    let mut t = T::new();
+    let mut c = Clock::new();
+    c.frame(&mut t, &[(2, -130.0)]);
+    let p = sp(&t);
+    // The keys act on this pane: Space lands on the plot it frames.
+    t.st.apply(Msg::FocusPane(p), &t.keys);
+    c.run(&mut t, HANDS_OFF_S + 1.0, &[(2, -130.0)]);
+    let floor = range(&t, p);
+    assert!(floor.hi < -100.0, "{floor:?}");
+    t.key("Space");
+    generator_firing(&mut t, true);
+    assert_eq!(
+        range(&t, p),
+        floor,
+        "the frame shown at the start is no new one"
+    );
+    c.frame(&mut t, &[(2, -20.0)]);
+    let sine = range(&t, p);
+    assert!(sine.lo < -20.0 && -20.0 < sine.hi, "{sine:?}");
+    c.run(&mut t, 2.0, &[(2, -20.0)]);
+    assert_eq!(range(&t, p), sine, "one frame only");
+    t.key("Space");
+    generator_firing(&mut t, false);
+    c.frame(&mut t, &[(2, -130.0)]);
+    assert_eq!(range(&t, p), floor, "the floor framed again");
+}
+
+/// A plot the operator worked on just before the fire keeps its range for the hands-off
+/// time; the follower takes the sine after it.
+#[test]
+fn a_zoom_just_before_a_fire_holds_for_the_hands_off_time() {
+    let mut t = T::new();
+    let mut c = Clock::new();
+    c.run(&mut t, 5.0, &[(2, -130.0)]);
+    let p = sp(&t);
+    let floor = range(&t, p);
+    t.st.apply(Msg::FocusPane(p), &t.keys);
+    t.st.apply(
+        Msg::Zoom {
+            about_hz: 6000.0,
+            factor: 2.0,
+        },
+        &t.keys,
+    );
+    c.run(&mut t, 2.0, &[(2, -130.0)]);
+    t.key("Space");
+    generator_firing(&mut t, true);
+    c.run(&mut t, HANDS_OFF_S - 3.0, &[(2, -20.0)]);
+    assert_eq!(range(&t, p), floor, "the operator's zoom holds");
+    c.run(&mut t, 2.0, &[(2, -20.0)]);
+    settle(&mut c, &mut t, &[(2, -20.0)]);
+    assert!(range(&t, p).hi > -20.0, "{:?}", range(&t, p));
+}

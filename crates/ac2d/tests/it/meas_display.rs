@@ -108,6 +108,7 @@ fn display_settings_keep_the_job_and_survive_a_reload() {
     c.ok(Command::MeasLayout {
         meas: a.id,
         layout: Some(one_pane(layout::PaneKind::Spectrum, drawn.clone())),
+        automatic: false,
     });
     assert_eq!(meas_of(c, b.id).config_rev, b.config_rev);
 
@@ -202,6 +203,7 @@ fn pane_entries_refuse_what_their_group_draws_and_lose_what_is_deleted() {
         c.call(Command::MeasLayout {
             meas: a.id,
             layout: Some(one_pane(layout::PaneKind::Spectrum, content)),
+            automatic: false,
         })
         .unwrap_err()
     };
@@ -232,6 +234,7 @@ fn pane_entries_refuse_what_their_group_draws_and_lose_what_is_deleted() {
             layout::PaneKind::Spectrum,
             curves(vec![group(a.id), trace(t.id), group(b.id), other.clone()]),
         )),
+        automatic: false,
     });
     c.ok(Command::MeasLayout {
         meas: b.id,
@@ -239,6 +242,7 @@ fn pane_entries_refuse_what_their_group_draws_and_lose_what_is_deleted() {
             layout::PaneKind::Spectrum,
             curves(vec![trace(t.id)]),
         )),
+        automatic: false,
     });
     c.ok(Command::MeasLayout {
         meas: spl.id,
@@ -249,6 +253,7 @@ fn pane_entries_refuse_what_their_group_draws_and_lose_what_is_deleted() {
                 meas: b.id,
             },
         )),
+        automatic: false,
     });
     c.ok(Command::TraceDelete { trace: t.id });
     assert_eq!(

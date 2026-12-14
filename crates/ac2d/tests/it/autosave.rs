@@ -132,6 +132,7 @@ fn traces_survive_a_restart() {
     let after = c.measurement(Command::MeasLayout {
         meas: MeasId(1),
         layout: Some(layout.clone()),
+        automatic: false,
     });
     assert_eq!(after.layout, Some(layout.clone()));
     assert_eq!(after.config_rev, before.config_rev);
@@ -144,6 +145,7 @@ fn traces_survive_a_restart() {
         c.call(Command::MeasLayout {
             meas: MeasId(1),
             layout: Some(bad),
+            automatic: false,
         })
         .is_err(),
         "a split that leaves one side no room"
@@ -155,6 +157,7 @@ fn traces_survive_a_restart() {
         c.call(Command::MeasLayout {
             meas: MeasId(1),
             layout: Some(bad),
+            automatic: false,
         })
         .is_err(),
         "a level range upside down"

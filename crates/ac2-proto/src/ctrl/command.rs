@@ -340,6 +340,10 @@ pub enum Command {
         meas: MeasId,
         /// Layout, or `None` for none of its own.
         layout: Option<PaneLayout>,
+        /// The client's first screen for a measurement that had no layout, stored so every
+        /// client brings the same panes: no operator's change, so a session with no unsaved
+        /// changes still has none after it (it is kept by autosave all the same).
+        automatic: bool,
     },
     /// Set the display offset of the measurement's live curves, wherever they are drawn.
     /// Its job and config rev go on. Last write wins; it leaves `edit_rev`.

@@ -219,7 +219,7 @@ from the store.
 | `meas.create` | `config: MeasConfig` | `measurement` | |
 | `meas.update` | `meas`, `base: Rev` (the `edit_rev` the edit was made on), `config` | `measurement` | |
 | `meas.colour` | `meas`, `colour: ColourFamily \| nil` | `measurement` | |
-| `meas.layout` | `meas`, `layout: PaneLayout \| nil` | `measurement` | |
+| `meas.layout` | `meas`, `layout: PaneLayout \| nil`, `automatic: bool` | `measurement` | |
 | `meas.offset` | `meas`, `offset: Db` | `measurement` | |
 | `meas.polarity` | `meas`, `polarity: normal \| inverted` | `measurement` | |
 | `meas.coherence_mask` | `meas`, `below: f64 \| nil` | `measurement` | |
@@ -965,6 +965,10 @@ them (nil). It is `Measurement.layout`, kept in sessions and the autosave (and s
 session archives); the job, its averages and `config_rev` are untouched; `meas.update`
 keeps it and `meas.delete` takes it with the measurement. Last write wins: a client puts a
 layout it receives for the measurement it has selected on screen and never sends it back.
+`automatic` true is a client's first screen for a measurement that had no layout, stored so
+every client brings the same panes: no operator's change, so a working state with no unsaved
+changes is still not `dirty` after it (the autosave keeps the layout all the same); false is
+any other write.
 A `PaneLayout` is a tree: `{type: pane, pane: LayoutPane}` or `{type: split, axis: row |
 column, ratio, a: PaneLayout, b: PaneLayout}` (`row`: `a` left; `column`: `a` on top;
 `ratio`: the share `a` takes, strictly between 0 and 1). `LayoutPane` is {`kind`,

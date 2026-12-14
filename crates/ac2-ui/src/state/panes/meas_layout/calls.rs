@@ -63,7 +63,7 @@ impl AppState {
             }
         }
         if let Some(l) = self.rig.layout_queue.queued.remove(&meas) {
-            self.send_layout(meas, l, out);
+            self.send_layout(meas, l, false, out);
         }
         true
     }
@@ -86,7 +86,7 @@ impl AppState {
             {
                 self.rig.layout_queue.queued.insert(id, l);
             } else {
-                self.send_layout(id, l, out);
+                self.send_layout(id, l, false, out);
             }
         }
     }

@@ -166,6 +166,7 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
                 Command::MeasLayout {
                     meas: id,
                     layout: None,
+                    automatic: false,
                 },
             )
             .await?;
