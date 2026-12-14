@@ -147,9 +147,14 @@ pub fn place(c: CommandId) -> Option<(Group, Option<Family>)> {
         | C::SpectrographCividis
         | C::SpectrographGrey
         | C::SpectrographIce => (Group::View, Some(Family::ColourMap)),
-        C::NextPeak | C::PrevPeak | C::NextNotch | C::PrevNotch | C::CursorMark | C::ClearMark => {
-            (Group::Cursor, None)
-        }
+        C::NextPeak
+        | C::PrevPeak
+        | C::NextNotch
+        | C::PrevNotch
+        | C::CursorMark
+        | C::ClearMark
+        | C::CursorLeft
+        | C::CursorRight => (Group::Cursor, None),
         // Pan is global too: in the 3D view it moves the camera.
         C::PanLeft | C::PanRight | C::TiltUp | C::TiltDown | C::FewerSpikes | C::MoreSpikes => {
             (Group::Camera, None)

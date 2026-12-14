@@ -109,6 +109,7 @@ impl AppState {
                     self.end_any_plan();
                     self.rig.sweep.run = None;
                     self.rig.dynamics_run.run = None;
+                    self.rig.steps_run.run = None;
                 }
                 self.rig.drop_outdated_frames();
                 self.meas_mirrored(reborn, out);
@@ -214,6 +215,7 @@ impl AppState {
                 self.follow_settings();
                 self.follow_sweep(out);
                 self.follow_dynamics(out);
+                self.follow_steps(out);
                 self.follow_leq_alarms();
                 let data = self.rig.data.clone();
                 self.follow_leq_logs(data.as_deref(), out);

@@ -267,6 +267,8 @@ impl Form {
             | FormKind::SweepEdit
             | FormKind::Dynamics
             | FormKind::DynamicsEdit
+            | FormKind::LevelSteps
+            | FormKind::LevelStepsEdit
             | FormKind::Math
             | FormKind::MathEdit
             | FormKind::SpectrumEdit
@@ -686,6 +688,9 @@ impl Form {
         let kind = match self.kind {
             FormKind::Sweep | FormKind::SweepEdit => return Err("a sweep dialog".into()),
             FormKind::Dynamics | FormKind::DynamicsEdit => return Err("a dynamics dialog".into()),
+            FormKind::LevelSteps | FormKind::LevelStepsEdit => {
+                return Err("a level-steps dialog".into());
+            }
             FormKind::IrImport => return Err("an import dialog".into()),
             FormKind::Programme => {
                 return Err("a programme meter dialog".into());
@@ -818,8 +823,7 @@ pub(super) fn form_kind(k: &MeasKind) -> Option<FormKind> {
         MeasKind::Math { .. } => FormKind::Math,
         MeasKind::Sweep { .. } => FormKind::Sweep,
         MeasKind::Dynamics { .. } => FormKind::Dynamics,
-        // No form of its own yet: made and run from the CLI.
-        MeasKind::LevelSteps { .. } => return None,
+        MeasKind::LevelSteps { .. } => FormKind::LevelSteps,
     })
 }
 

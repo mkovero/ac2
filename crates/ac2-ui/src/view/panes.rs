@@ -704,8 +704,8 @@ fn pane(
 /// The pane's right-click menu, for the scope its keys have now (the IR or 3D view's own).
 /// Never on the stage view, which shows nothing but the pictures.
 fn pane_context_menu(app: &mut App, resp: &egui::Response, id: PaneId, ch: &Chrome) {
-    let three_d = app.state.three_d();
-    if let Some(scope) = app.state.layout.view(id).map(|v| v.scope(three_d)) {
+    if app.state.layout.view(id).is_some() {
+        let scope = app.state.pane_scope(id);
         super::pane_menu::context_menu(app, resp, super::pane_menu::Target::Pane(id), scope, ch);
     }
 }

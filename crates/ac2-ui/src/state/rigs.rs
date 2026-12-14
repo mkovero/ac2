@@ -352,7 +352,7 @@ impl AppState {
             Msg::SpectrographCursor { .. } if free => focused,
             Msg::Command(c) if free && pane_command(*c) => focused,
             Msg::Key(chord) if free => {
-                let scope = self.layout.focused().scope(self.three_d());
+                let scope = self.scope();
                 match keymap.lookup(scope, *chord) {
                     Some(c) if pane_command(c) => focused,
                     _ => self.rig.id,

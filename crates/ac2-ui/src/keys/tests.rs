@@ -986,10 +986,13 @@ fn side_arrows_step_peaks_and_ctrl_pans() {
     for scope in [Scope::Spl, Scope::Programme, Scope::Dynamics] {
         assert_eq!(m.lookup(scope, c("Left")), None, "{scope:?}");
     }
-    // The comparison cursor's steps are the palette's.
+    // The comparison cursor's steps are the palette's; on a level-steps pane the arrows
+    // step it over the levels played.
     for cmd in [CommandId::CursorLeft, CommandId::CursorRight] {
         assert!(
-            m.bindings().iter().all(|b| b.command != cmd),
+            m.bindings()
+                .iter()
+                .all(|b| b.command != cmd || b.scope == Scope::LevelSteps),
             "{cmd:?} has a key"
         );
     }

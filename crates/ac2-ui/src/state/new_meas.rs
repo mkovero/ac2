@@ -69,6 +69,10 @@ impl AppState {
                 let keymap = self.keys.clone();
                 self.open_dynamics_dialog(&keymap, out);
             }
+            (NewKind::LevelSteps, None) => {
+                let keymap = self.keys.clone();
+                self.open_steps_dialog(&keymap, out);
+            }
             (NewKind::SpatialAverage, None) => match self.spatial_average_form() {
                 Ok(f) => self.overlay = Overlay::Form(Box::new(f)),
                 Err(why) => self.warn(why),
@@ -89,13 +93,13 @@ impl AppState {
                 open_stream_hint(keymap)
             )),
             NewKind::Programme => self.meter_form().err(),
-            NewKind::Transfer | NewKind::Sweep | NewKind::Dynamics
+            NewKind::Transfer | NewKind::Sweep | NewKind::Dynamics | NewKind::LevelSteps
                 if self.open_stream().is_some() =>
             {
                 self.two_input_refusal(k != NewKind::Transfer, keymap)
             }
             _ if self.open_stream().is_some() => None,
-            NewKind::Sweep | NewKind::Dynamics => Some(format!(
+            NewKind::Sweep | NewKind::Dynamics | NewKind::LevelSteps => Some(format!(
                 "no audio I/O to play on: {}",
                 open_stream_hint(keymap)
             )),
@@ -290,8 +294,8 @@ impl AppState {
 
 /// The command that opens kind `k`'s form; `None` for the meter, whose own key (P) needs
 /// a picked Inputs row the chooser has not got, for the spatial average, a math form
-/// filled in that only the chooser opens, and for dynamics, a bench measurement that has
-/// no key of its own: their forms open from the chooser alone.
+/// filled in that only the chooser opens, and for dynamics and level steps, bench
+/// measurements that have no key of their own: their forms open from the chooser alone.
 fn kind_command(k: NewKind) -> Option<CommandId> {
     Some(match k {
         NewKind::Transfer => CommandId::NewTransfer,
@@ -301,6 +305,8 @@ fn kind_command(k: NewKind) -> Option<CommandId> {
         NewKind::Sweep => CommandId::SweepNew,
         NewKind::Math => CommandId::NewMath,
         NewKind::Alignment => CommandId::NewAlignment,
-        NewKind::SpatialAverage | NewKind::Programme | NewKind::Dynamics => return None,
+        NewKind::SpatialAverage | NewKind::Programme | NewKind::Dynamics | NewKind::LevelSteps => {
+            return None;
+        }
     })
 }

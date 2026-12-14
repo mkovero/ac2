@@ -20,6 +20,8 @@ pub enum Locked {
     Bursts,
     /// The sweep view with nothing armed: the measurement's own settings.
     Sweep,
+    /// A run of a list of levels: the measurement's dialog edits them.
+    Levels,
     /// The outputs menu with no stream open: there are no outputs to list.
     NoStream,
     /// The second field of a signal that has none to type (a sweep).
@@ -37,6 +39,7 @@ impl Locked {
                  outputs"
             }
             Locked::Sweep => "the sweep measurement's settings: its dialog edits them",
+            Locked::Levels => super::LEVELS_TIP,
             Locked::NoStream => "no audio I/O open: its outputs are listed once it is",
             Locked::Nothing => "nothing to type for this signal",
         }

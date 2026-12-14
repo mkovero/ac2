@@ -23,6 +23,9 @@ pub(super) enum StimOp {
         meas: MeasId,
         rests_from: Option<ac2_proto::units::TraceId>,
     },
+    LevelSteps {
+        meas: MeasId,
+    },
 }
 
 /// Holds the lease, taken at the first call that needs one and again after a loss. Ops run
@@ -85,6 +88,24 @@ pub(super) async fn stimulus_task(
                                 Err(e) => failed(StimCall::DynamicsRun, &e),
                             },
                             Err(e) => failed(StimCall::DynamicsRun, &e),
+                        };
+                        (GenRef::meas(meas), ev)
+                    }
+                    StimOp::LevelSteps { meas } => {
+                        let ev = match held(&client, &mut lease).await {
+                            Ok(l) => match client
+                                .call(Command::LevelStepsRun(ac2_proto::LevelStepsRunArgs {
+                                    lease_token: l.token(),
+                                    meas,
+                                    name: None,
+                                }))
+                                .await
+                                .and_then(|r| expect_body!("level_steps.run", r, ReplyBody::LevelSteps(s) => s))
+                            {
+                                Ok(run) => StimEvent::LevelStepsStarted(Box::new(run)),
+                                Err(e) => failed(StimCall::LevelStepsRun, &e),
+                            },
+                            Err(e) => failed(StimCall::LevelStepsRun, &e),
                         };
                         (GenRef::meas(meas), ev)
                     }

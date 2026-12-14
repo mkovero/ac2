@@ -26,6 +26,7 @@ pub(super) fn request_name(r: &Request) -> String {
         Request::StimStop | Request::StimStopGen(_) => "stop".into(),
         Request::Sweep { label, .. } => format!("sweep {label}"),
         Request::DynamicsRun { .. } => "dynamics run".into(),
+        Request::LevelStepsRun { .. } => "level-steps run".into(),
         Request::Capture { slot, .. } => format!("capture slot {slot}"),
         Request::Import { path, .. } => format!("import {}", path.display()),
         Request::ImportCurve { path, .. } => format!("import curve {}", path.display()),
@@ -426,6 +427,9 @@ pub(super) fn handle(
         }
         Request::DynamicsRun { meas, rests_from } => {
             let _ = stim.send(StimOp::Dynamics { meas, rests_from });
+        }
+        Request::LevelStepsRun { meas } => {
+            let _ = stim.send(StimOp::LevelSteps { meas });
         }
         Request::LeqBackfill { meas, ask } => {
             let (c, o) = (client.clone(), out.clone());

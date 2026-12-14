@@ -163,6 +163,7 @@ pub enum StimEvent {
     /// `ir.capture` started this run.
     SweepStarted(Box<ac2_proto::model::SweepRun>),
     DynamicsStarted(Box<ac2_proto::model::DynamicsRun>),
+    LevelStepsStarted(Box<ac2_proto::model::LevelStepsRun>),
 }
 
 /// Which generator a stimulus request acts on: this connection's own (ad hoc, keyed by the
@@ -230,4 +231,5 @@ pub enum StimCall {
     MeasUpdate,
     SweepRun,
     DynamicsRun,
+    LevelStepsRun,
 }

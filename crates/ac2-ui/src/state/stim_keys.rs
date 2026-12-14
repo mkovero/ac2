@@ -37,8 +37,11 @@ impl AppState {
         {
             return OwnStim::Stopping;
         }
-        let run_planned = self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some();
-        if self.rig.sweep.run.is_some() || self.rig.dynamics_run.run.is_some() {
+        let run_planned = self.run_planned();
+        if self.rig.sweep.run.is_some()
+            || self.rig.dynamics_run.run.is_some()
+            || self.rig.steps_run.run.is_some()
+        {
             return OwnStim::Run;
         }
         match phase {
@@ -118,6 +121,7 @@ impl AppState {
         match self.own_stim() {
             OwnStim::Playing => self.stop_shown(out),
             OwnStim::Armed if self.rig.dynamics_run.plan.is_some() => self.fire_dynamics(out),
+            OwnStim::Armed if self.rig.steps_run.plan.is_some() => self.fire_steps(out),
             OwnStim::Armed if self.rig.sweep.plan.is_some() => self.fire_sweep(out),
             OwnStim::Armed => self.send_fire(out),
             OwnStim::Idle => self.warn(ac2_scene::stim_bar::NOT_ARMED),

@@ -95,14 +95,38 @@ impl AppState {
         )
     }
 
+    /// The levels of the run the bar shows when it plays a list of them: a level-steps run
+    /// set up, or a sweep of several levels set up or on its view.
+    pub(super) fn bar_levels(&self) -> Option<Vec<Dbfs>> {
+        if let Some(p) = &self.rig.steps_run.plan {
+            return Some(p.config.levels.clone());
+        }
+        let c = match &self.rig.sweep.plan {
+            Some(p) => &p.config,
+            None => match &self
+                .sweep_view()
+                .then(|| self.sweep_meas())
+                .flatten()?
+                .config
+                .kind
+            {
+                MeasKind::Sweep { config } => config,
+                _ => return None,
+            },
+        };
+        (c.levels.len() > 1).then(|| c.levels.clone())
+    }
+
     /// Why the bar's settings cannot change now; `None` when they can. `outputs`: the
     /// outputs menu, which needs a stream to list.
     pub fn bar_locked(&self, outputs: bool) -> Option<Locked> {
         let run = self.rig.sweep.run.is_some()
             || self.rig.dynamics_run.run.is_some()
+            || self.rig.steps_run.run.is_some()
             || self.daemon().is_some_and(|s| {
                 s.sweep.as_ref().is_some_and(|r| r.active())
                     || s.dynamics.as_ref().is_some_and(|r| r.active())
+                    || s.level_steps.as_ref().is_some_and(|r| r.active())
             });
         if !self.connected() || self.daemon().is_none() {
             Some(Locked::NotConnected)
@@ -116,6 +140,9 @@ impl AppState {
         } else if self.rig.dynamics_run.plan.is_some() {
             // The run plays its bursts at their levels on its outputs, whatever the bar says.
             Some(Locked::Bursts)
+        } else if !outputs && self.bar_levels().is_some() {
+            // The run plays its list of levels: one level typed here would change nothing.
+            Some(Locked::Levels)
         } else if self.sweep_view() && self.rig.stimulus.phase == StimPhase::Idle {
             Some(Locked::Sweep)
         } else if outputs && self.open_stream().is_none() {
@@ -128,9 +155,8 @@ impl AppState {
     /// Why a signal, its frequency, band or period cannot change now: the bar's locks, or a
     /// sweep or dynamics run set up, which plays its own signal until the set-up ends.
     pub(super) fn signal_locked(&self) -> Option<Locked> {
-        self.bar_locked(false).or((self.rig.sweep.plan.is_some()
-            || self.rig.dynamics_run.plan.is_some())
-        .then_some(Locked::Plan))
+        self.bar_locked(false)
+            .or(self.run_planned().then_some(Locked::Plan))
     }
 
     /// A level step from a key, a button or the wheel: refused, in words, whenever the bar
@@ -464,7 +490,7 @@ impl AppState {
     /// The level and signal kept as they are now. A sweep or dynamics run set up borrows
     /// the stimulus with its measurement's settings: those stay its own.
     pub(super) fn store_stimulus_prefs(&mut self) {
-        if self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some() {
+        if self.run_planned() {
             return;
         }
         // Showing a measurement's stored stimulus, the settings are its: an edit at idle is
@@ -724,8 +750,8 @@ impl AppState {
                 (None, None) => Plays::Run,
             };
             (plays, m.level, m.outputs.clone())
-        } else if st.rig.dynamics_run.plan.is_some() {
-            // Arming a dynamics run, before the daemon says what it plays: the run's carrier
+        } else if st.rig.dynamics_run.plan.is_some() || st.rig.steps_run.plan.is_some() {
+            // Arming a dynamics or level-steps run, before the daemon says what it plays: the run's carrier
             // at its loudest burst, as set up, not the operator's generator.
             let plays = Plays::Generator {
                 signal: s.signal,
@@ -772,10 +798,15 @@ impl AppState {
             Plays::Generator {
                 signal: Signal::Sine { freq, on_bin },
                 ..
-            } if st.rig.dynamics_run.plan.is_none() => Some(st.sine_lock(freq, on_bin)),
+            } if st.rig.dynamics_run.plan.is_none() && st.rig.steps_run.plan.is_none() => {
+                Some(st.sine_lock(freq, on_bin))
+            }
             _ => None,
         };
         let rig = st.many_rigs().then(|| st.rig_name(st.active()));
+        let levels = st
+            .bar_levels()
+            .map(|l| ac2_scene::stim_bar::levels_text(&l));
         let stop_key = STOP_ANYWHERE.label();
         let labels = d.map(|d| d.outputs.as_slice()).unwrap_or_default();
         ac2_scene::stim_bar::bar(&BarInputs {
@@ -799,15 +830,20 @@ impl AppState {
             stop_key: &stop_key,
             window: st.window_over_panes(),
             sweep_idle,
-            plan: st.rig.sweep.plan.is_some() || st.rig.dynamics_run.plan.is_some(),
+            plan: st.run_planned(),
             run_levels: st.rig.dynamics_run.plan.is_some(),
+            levels: levels.as_deref(),
             lock: lock.as_ref(),
             typing,
             signal_key: &self.global_key(CommandId::StimulusSignal),
             level_key: &self.global_key(CommandId::StimulusLevel),
             // A run set up or the sweep view's measurement: the bar shows none of a live
             // measurement's settings.
-            source: if sweep_plan.is_some() || st.rig.dynamics_run.plan.is_some() || sweep_idle {
+            source: if sweep_plan.is_some()
+                || st.rig.dynamics_run.plan.is_some()
+                || st.rig.steps_run.plan.is_some()
+                || sweep_idle
+            {
                 ac2_scene::stim_bar::BarSource::Rig
             } else {
                 st.stim_source()

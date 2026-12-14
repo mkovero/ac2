@@ -89,7 +89,12 @@ impl Form {
     fn has_rows(&self) -> bool {
         matches!(
             self.kind,
-            FormKind::Sweep | FormKind::SweepEdit | FormKind::Dynamics | FormKind::DynamicsEdit
+            FormKind::Sweep
+                | FormKind::SweepEdit
+                | FormKind::Dynamics
+                | FormKind::DynamicsEdit
+                | FormKind::LevelSteps
+                | FormKind::LevelStepsEdit
         )
     }
 

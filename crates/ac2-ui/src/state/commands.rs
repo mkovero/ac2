@@ -426,6 +426,8 @@ impl AppState {
             C::DynamicsCycleB => self.dynamics_cycle(true),
             C::DynamicsThd => self.dynamics_toggle_thd(),
             C::DynamicsAllLevels => self.dynamics_toggle_all_levels(),
+            // A level-steps run is drawn as curves or as its table: G toggles, either way.
+            C::NextView | C::PrevView if self.steps_focused() => self.steps_look_toggle(),
             C::NextView => self.step_view(true),
             C::PrevView => self.step_view(false),
             C::SweepIr => {
@@ -472,6 +474,8 @@ impl AppState {
             C::SimCancel => self.sim_cancel(out),
             // The sweep pane draws one run at a time: V steps through the runs, never onto a
             // curve the pane cannot draw.
+            C::NextTrace if self.steps_focused() => self.cycle_steps(1),
+            C::PrevTrace if self.steps_focused() => self.cycle_steps(-1),
             C::NextTrace if self.layout.focus_kind() == PaneKind::Distortion => {
                 self.cycle_sweep(1);
             }
@@ -630,6 +634,10 @@ impl AppState {
             }
             C::Compare => self.open_compare(keymap),
             C::ClearCompare => self.clear_compare(out),
+            // A level-steps pane's cursor is on a level, not a frequency: its own.
+            C::ToggleCursor | C::CursorLeft | C::CursorRight if self.steps_focused() => {
+                self.steps_cursor(c);
+            }
             C::ToggleCursor => {
                 let t = self.nav.target;
                 self.view.cursor_hz = match self.view.cursor_hz {

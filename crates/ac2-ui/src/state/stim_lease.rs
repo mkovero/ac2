@@ -196,7 +196,7 @@ impl AppState {
         }
         // A run set up plays its measurement as this app borrowed it: its level and outputs
         // are this app's until stored with the measurement when it fires.
-        if self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some() {
+        if self.run_planned() {
             return;
         }
         let lease = &self.rig.due.lease;
@@ -277,7 +277,7 @@ impl AppState {
 
     /// The generator's outputs as the open output device's, for its next stream.
     pub(super) fn remember_outputs(&mut self) {
-        if self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some() {
+        if self.run_planned() {
             return;
         }
         let Some(dev) = self.open_stream().map(|o| o.output_device.0.clone()) else {

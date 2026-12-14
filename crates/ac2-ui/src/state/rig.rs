@@ -103,6 +103,8 @@ pub struct RigState {
     pub sweep: SweepUi,
     /// Dynamics runs as this client runs them.
     pub dynamics_run: super::dynamics_run::DynamicsRunUi,
+    /// Level-steps runs as this client runs them.
+    pub steps_run: super::steps_run::StepsRunUi,
     /// The output device the stimulus outputs belong to (the open stream's).
     pub(super) stim_device: Option<String>,
     /// Band and observation X / Shift+X run the finder with.
@@ -212,6 +214,7 @@ impl RigState {
             stimulus: Stimulus::default(),
             sweep: SweepUi::default(),
             dynamics_run: super::dynamics_run::DynamicsRunUi::default(),
+            steps_run: super::steps_run::StepsRunUi::default(),
             stim_device: None,
             finder: FinderChoice::default(),
             quit_loses: false,

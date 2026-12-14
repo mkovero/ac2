@@ -85,10 +85,15 @@ impl AppState {
             return;
         }
         if let Overlay::Form(f) = &mut self.overlay
-            && f.is_dynamics()
+            && (f.is_dynamics() || f.is_level_steps())
         {
             // Made (or changed) without playing, as a sweep: Space on its pane arms a run.
-            match f.dynamics_meas(open.as_ref()) {
+            let (made, pane) = if f.is_dynamics() {
+                (f.dynamics_meas(open.as_ref()), PaneKind::Dynamics)
+            } else {
+                (f.level_steps_meas(open.as_ref()), PaneKind::Distortion)
+            };
+            match made {
                 Ok(config) => {
                     let edit = f.sweep_edit;
                     let above = above_ceiling(&config, ceiling);
@@ -105,7 +110,7 @@ impl AppState {
                     out.push(req);
                     self.overlay = Overlay::None;
                     if edit.is_some() {
-                        self.focus_lead(PaneKind::Dynamics);
+                        self.focus_lead(pane);
                     }
                     if let Some(note) = above {
                         self.warn(note);
@@ -594,16 +599,26 @@ impl AppState {
     }
 }
 
-/// A dynamics measurement louder than the daemon's ceiling is made all the same, kept for the
-/// run the ceiling is raised for; this says so when it is made, as its run would refuse it.
+/// How a measurement louder than the max level says so: its name, its top, the max, the fix.
+type AboveMax = fn(&str, f64, Dbfs, ac2_scene::stim_rows::BurstFix) -> String;
+
+/// A dynamics or level-steps measurement louder than the daemon's ceiling is made all the
+/// same, kept for the run the ceiling is raised for; this says so when it is made, as its
+/// run would refuse it.
 fn above_ceiling(config: &ac2_proto::model::MeasConfig, ceiling: Option<Dbfs>) -> Option<String> {
-    let MeasKind::Dynamics { config: d } = &config.kind else {
-        return None;
+    let (top, text): (f64, AboveMax) = match &config.kind {
+        MeasKind::Dynamics { config: d } => (
+            d.bursts.iter().map(|b| b.0).reduce(f64::max)?,
+            ac2_scene::stim_rows::burst_above_max,
+        ),
+        MeasKind::LevelSteps { config: d } => {
+            (d.highest()?.0, ac2_scene::stim_rows::steps_above_max)
+        }
+        _ => return None,
     };
-    let top = d.bursts.iter().map(|b| b.0).reduce(f64::max)?;
     let c = ceiling?;
     (top > c.0).then(|| {
-        ac2_scene::stim_rows::burst_above_max(
+        text(
             &config.name,
             top,
             c,

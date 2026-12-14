@@ -503,7 +503,7 @@ pub const BAND_TIP: &str = "click and type the corners (100-10k, 100-, -10k, ful
 pub const PERIOD_TIP: &str = "click and type samples (a power of two) · the wheel doubles";
 pub const SWEEP_TIP: &str = "the sweep measurement's settings · its dialog edits them";
 /// The tip of a list of levels in the level field.
-pub const LEVELS_TIP: &str = "the measurement's levels · its dialog edits them";
+pub const LEVELS_TIP: &str = "the measurement's levels: its dialog edits them";
 /// A run's list of levels as the level field shows it: `−50.0, −40.0, −30.0 dBFS`.
 pub fn levels_text(levels: &[Dbfs]) -> String {
     let list: Vec<String> = levels.iter().map(|l| format::fixed(l.0, 1)).collect();

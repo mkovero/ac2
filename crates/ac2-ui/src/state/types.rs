@@ -74,8 +74,10 @@ impl PaneKind {
             PaneKind::Transfer => k.publishes_tf() || matches!(k, MeasKind::Sweep { .. }),
             PaneKind::Spectrum => k.publishes_levels(),
             PaneKind::Spl => matches!(k, MeasKind::Spl { .. }),
-            // Sweep measurements: the pane shows their runs.
-            PaneKind::Distortion => matches!(k, MeasKind::Sweep { .. }),
+            // Sweep and level-steps measurements: the pane shows their runs.
+            PaneKind::Distortion => {
+                matches!(k, MeasKind::Sweep { .. } | MeasKind::LevelSteps { .. })
+            }
             PaneKind::Dynamics => matches!(k, MeasKind::Dynamics { .. }),
             PaneKind::Programme | PaneKind::Walk => false,
         }

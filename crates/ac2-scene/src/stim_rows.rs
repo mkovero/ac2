@@ -92,6 +92,19 @@ pub fn burst_above_max(name: &str, top: f64, max: Dbfs, fix: BurstFix) -> String
     )
 }
 
+/// A level-steps measurement whose highest level is above the max level, refused.
+pub fn steps_above_max(name: &str, top: f64, max: Dbfs, fix: BurstFix) -> String {
+    let fix = match fix {
+        BurstFix::RaiseMax => "raise the max level before running it",
+        BurstFix::RaiseMaxOrEdit => "raise the max level or edit it",
+    };
+    format!(
+        "{name}'s highest level {} is above the max level {}: {fix}",
+        format::dbfs(top),
+        format::dbfs(max.0)
+    )
+}
+
 /// A sweep measurement whose level is above the max level, refused.
 pub fn sweep_above_max(name: &str, level: Dbfs, max: Dbfs) -> String {
     format!(

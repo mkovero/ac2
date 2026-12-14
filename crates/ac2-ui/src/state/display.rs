@@ -157,7 +157,7 @@ fn tenths(v: f64) -> f64 {
 pub(super) fn home_pane(kind: TraceKind) -> PaneKind {
     match kind {
         TraceKind::Spectrum { .. } | TraceKind::Rta { .. } => PaneKind::Spectrum,
-        TraceKind::Sweep => PaneKind::Distortion,
+        TraceKind::Sweep | TraceKind::LevelSteps => PaneKind::Distortion,
         _ => PaneKind::Transfer,
     }
 }

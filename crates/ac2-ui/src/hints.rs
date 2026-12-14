@@ -96,6 +96,8 @@ fn partner(c: CommandId, scope: Scope) -> Option<CommandId> {
         (C::NextView, _) => Some(C::PrevView),
         (C::NudgeEarlier, _) => Some(C::NudgeLater),
         (C::PrevPeak, _) => Some(C::NextPeak),
+        (C::CursorLeft, Scope::LevelSteps) => Some(C::CursorRight),
+        (C::NextTrace, Scope::LevelSteps) => Some(C::PrevTrace),
         (C::PanLeft, Scope::Spectrograph3d) => Some(C::PanRight),
         (C::TiltUp, Scope::Spectrograph3d) => Some(C::TiltDown),
         (C::ZoomIn, Scope::Spectrograph3d) => Some(C::ZoomOut),

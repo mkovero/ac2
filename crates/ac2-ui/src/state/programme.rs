@@ -215,7 +215,10 @@ impl AppState {
             Some(n) => format!("{title} \u{b7} {n}"),
             None => title,
         };
-        let heading = match self.dynamics_progress(id) {
+        let heading = match self
+            .dynamics_progress(id)
+            .or_else(|| self.steps_progress(id))
+        {
             Some(p) => format!("{heading} \u{b7} {p}"),
             None => heading,
         };

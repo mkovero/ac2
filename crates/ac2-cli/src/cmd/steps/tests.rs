@@ -30,7 +30,10 @@ fn the_narrow_table_fits_100_columns() {
         );
     }
     assert!(t.contains("(incomplete)"), "{t}");
-    assert!(t.contains("bin lock does not apply: input of another rig"), "{t}");
+    assert!(
+        t.contains("bin lock does not apply: input of another rig"),
+        "{t}"
+    );
     assert!(t.contains("can't tell"), "{t}");
     assert!(t.contains("CLIPPED"), "{t}");
     assert!(t.contains("≤ floor"), "{t}");

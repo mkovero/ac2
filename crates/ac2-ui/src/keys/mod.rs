@@ -54,10 +54,12 @@ pub enum Scope {
     Spectrograph3d,
     /// A Dynamics pane in focus.
     Dynamics,
+    /// A Sweep / distortion pane showing a level-steps measurement.
+    LevelSteps,
 }
 
 impl Scope {
-    pub const ALL: [Scope; 11] = [
+    pub const ALL: [Scope; 12] = [
         Scope::Global,
         Scope::Transfer,
         Scope::Spectrum,
@@ -69,6 +71,7 @@ impl Scope {
         Scope::Walk,
         Scope::Spectrograph3d,
         Scope::Dynamics,
+        Scope::LevelSteps,
     ];
 
     pub fn name(self) -> &'static str {
@@ -84,6 +87,7 @@ impl Scope {
             Scope::Walk => "walk",
             Scope::Spectrograph3d => "spectrograph_3d",
             Scope::Dynamics => "dynamics",
+            Scope::LevelSteps => "level_steps",
         }
     }
 
@@ -100,6 +104,7 @@ impl Scope {
             Scope::Walk => "Spatial walk",
             Scope::Spectrograph3d => "Spectrum / RTA: 3D spectrograph",
             Scope::Dynamics => "Dynamics",
+            Scope::LevelSteps => "Sweep / distortion: level steps",
         }
     }
 
@@ -201,8 +206,8 @@ commands! {
     ToggleCursor => "toggle_cursor", "Comparison cursor", [Global];
     Compare => "compare", "Compare…", [Global];
     ClearCompare => "clear_compare", "Clear compare", [Global];
-    CursorLeft => "cursor_left", "Cursor left", [Global];
-    CursorRight => "cursor_right", "Cursor right", [Global];
+    CursorLeft => "cursor_left", "Cursor left", [Global, LevelSteps];
+    CursorRight => "cursor_right", "Cursor right", [Global, LevelSteps];
     Slot1 => "slot_1", "Capture pane to slot 1", [Global];
     Slot2 => "slot_2", "Capture pane to slot 2", [Global];
     Slot3 => "slot_3", "Capture pane to slot 3", [Global];
@@ -310,11 +315,11 @@ commands! {
     TargetLoudness => "target_loudness", "Loudness shift…", [Transfer];
     CoherenceMask => "coherence_mask", "Coherence mask", [Transfer];
     CoherencePlacement => "coherence_placement", "Coherence placement", [Transfer];
-    LegendTopLeft => "legend_top_left", "Legend top-left", [Transfer, Spectrum, Distortion, Spectrograph3d, Ir, Dynamics];
-    LegendTopRight => "legend_top_right", "Legend top-right", [Transfer, Spectrum, Distortion, Spectrograph3d, Ir, Dynamics];
-    LegendBottomLeft => "legend_bottom_left", "Legend bottom-left", [Transfer, Spectrum, Distortion, Spectrograph3d, Ir, Dynamics];
-    LegendBottomRight => "legend_bottom_right", "Legend bottom-right", [Transfer, Spectrum, Distortion, Spectrograph3d, Ir, Dynamics];
-    LegendHide => "legend_hide", "Show/hide legend", [Transfer, Spectrum, Distortion, Spectrograph3d, Ir, Dynamics];
+    LegendTopLeft => "legend_top_left", "Legend top-left", [Transfer, Spectrum, Distortion, Spectrograph3d, Ir, Dynamics, LevelSteps];
+    LegendTopRight => "legend_top_right", "Legend top-right", [Transfer, Spectrum, Distortion, Spectrograph3d, Ir, Dynamics, LevelSteps];
+    LegendBottomLeft => "legend_bottom_left", "Legend bottom-left", [Transfer, Spectrum, Distortion, Spectrograph3d, Ir, Dynamics, LevelSteps];
+    LegendBottomRight => "legend_bottom_right", "Legend bottom-right", [Transfer, Spectrum, Distortion, Spectrograph3d, Ir, Dynamics, LevelSteps];
+    LegendHide => "legend_hide", "Show/hide legend", [Transfer, Spectrum, Distortion, Spectrograph3d, Ir, Dynamics, LevelSteps];
     Average => "average", "Average power", [Transfer];
     AverageComplex => "average_complex", "Average complex", [Transfer];
     AverageCoherence => "average_coherence", "Average coherence-weighted", [Transfer];
@@ -353,8 +358,8 @@ commands! {
     FewerSpikes => "fewer_spikes", "Fewer spikes", [Spectrograph3d];
     MoreSpikes => "more_spikes", "More spikes", [Spectrograph3d];
 
-    NextView => "next_view", "Next view", [Transfer, Spectrum, Ir, Spl, Distortion, Programme, Spectrograph3d, Dynamics];
-    PrevView => "prev_view", "Previous view", [Transfer, Spectrum, Ir, Spl, Distortion, Programme, Spectrograph3d, Dynamics];
+    NextView => "next_view", "Next view", [Transfer, Spectrum, Ir, Spl, Distortion, Programme, Spectrograph3d, Dynamics, LevelSteps];
+    PrevView => "prev_view", "Previous view", [Transfer, Spectrum, Ir, Spl, Distortion, Programme, Spectrograph3d, Dynamics, LevelSteps];
 
     SplShowMeter => "spl_show_meter", "Meter view", [Spl];
     SplShowLeq => "spl_show_leq", "Leq view", [Spl];
@@ -368,7 +373,7 @@ commands! {
     SplTimeWeighting => "spl_time_weighting", "Time weighting", [Spl];
     SplWeighting => "spl_weighting", "Frequency weighting", [Spl];
 
-    DistortionUnit => "distortion_unit", "Distortion unit", [Distortion];
+    DistortionUnit => "distortion_unit", "Distortion unit", [Distortion, LevelSteps];
     SweepIr => "sweep_ir", "Sweep IR view", [Distortion];
     ReferenceHarmonics => "reference_harmonics", "Reference harmonics", [Distortion];
 

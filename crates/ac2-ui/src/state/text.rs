@@ -176,7 +176,7 @@ pub(super) fn drawn_in(t: &TraceMeta, p: PaneKind) -> bool {
             TraceKind::Transfer | TraceKind::Target | TraceKind::Sweep
         ),
         PaneKind::Spectrum => matches!(t.kind, TraceKind::Spectrum { .. } | TraceKind::Rta { .. }),
-        PaneKind::Distortion => t.kind == TraceKind::Sweep,
+        PaneKind::Distortion => matches!(t.kind, TraceKind::Sweep | TraceKind::LevelSteps),
         PaneKind::Spl | PaneKind::Programme | PaneKind::Walk | PaneKind::Dynamics => false,
     }
 }

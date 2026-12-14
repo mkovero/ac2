@@ -356,6 +356,21 @@ pub(super) fn navigate(
     let Some(m) = axes.x else {
         return;
     };
+    // A level-steps pane's axis is level, its steps a few points: a click puts the cursor
+    // on a level; nothing pans or zooms.
+    if app.state.pane_steps_meas(id).is_some() {
+        if free
+            && !naked
+            && resp.clicked()
+            && let Some(p) = resp.interact_pointer_pos()
+        {
+            app.dispatch(Msg::StepsCursor {
+                pane: id,
+                db: m.from_px(p.x - plot_rect.min.x),
+            });
+        }
+        return;
+    }
     let hz_at = |pos: egui::Pos2| m.from_px(pos.x - plot_rect.min.x);
     if free
         && !naked

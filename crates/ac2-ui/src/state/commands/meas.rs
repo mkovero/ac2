@@ -31,11 +31,9 @@ impl AppState {
                 Form::edit_dynamics(m, open.as_ref(), &inputs, &outputs)
             }
             MeasKind::LevelSteps { .. } => {
-                self.warn(format!(
-                    "{}: a level-steps measurement has no form yet; `ac2 steps run` plays it",
-                    m.config.name
-                ));
-                return;
+                let open = self.open_stream().cloned();
+                let (inputs, outputs) = (self.stream_input_names(), self.stream_output_names());
+                Form::edit_level_steps(m, open.as_ref(), &inputs, &outputs)
             }
             MeasKind::Sweep { .. } => {
                 let open = self.open_stream().cloned();

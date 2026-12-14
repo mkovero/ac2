@@ -488,6 +488,11 @@ pub enum Msg {
         octaves: f64,
     },
     CursorAt(Option<f64>),
+    /// A click on a level-steps pane's plot, at level `db` (dBFS).
+    StepsCursor {
+        pane: PaneId,
+        db: f64,
+    },
     /// A transfer pane's plot was drawn `px` logical pixels wide.
     PlotWidth {
         pane: PaneId,

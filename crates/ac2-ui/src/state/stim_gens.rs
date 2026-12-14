@@ -61,6 +61,9 @@ impl AppState {
         if let Some(p) = &self.rig.dynamics_run.plan {
             return GenRef::meas(p.meas);
         }
+        if let Some(p) = &self.rig.steps_run.plan {
+            return GenRef::meas(p.meas);
+        }
         if self.sweep_view() {
             if let Some(m) = self.sweep_meas() {
                 return GenRef::meas(m.id);
@@ -169,6 +172,7 @@ impl AppState {
             || s.stopped_unmirrored
             || self.rig.sweep.run.is_some()
             || self.rig.dynamics_run.run.is_some()
+            || self.rig.steps_run.run.is_some()
             || self.rig.sweep.releasing
         {
             return;
@@ -183,7 +187,7 @@ impl AppState {
         let now = mirrored_phase(self.shown_gen_state());
         let was = self.rig.stimulus.phase;
         // A run set up is armed under its own settings: only its end is followed.
-        let planned = self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some();
+        let planned = self.run_planned();
         if now == was || (planned && (now != StimPhase::Idle || !self.rig.due.gens.shown_seen)) {
             return;
         }

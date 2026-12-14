@@ -157,8 +157,10 @@ impl AppState {
         s.own.is_none()
             && self.rig.sweep.plan.is_none()
             && self.rig.dynamics_run.plan.is_none()
+            && self.rig.steps_run.plan.is_none()
             && self.rig.sweep.run.is_none()
             && self.rig.dynamics_run.run.is_none()
+            && self.rig.steps_run.run.is_none()
             && !self.sweep_view()
             && self.layout.focus_kind() != PaneKind::Dynamics
             && s.remembered_for == Some(self.rig.id)

@@ -97,6 +97,8 @@ use panes::meas_layout::LayoutQueue;
 mod drop_math;
 pub(crate) mod dynamics;
 mod dynamics_run;
+mod steps_run;
+pub use steps_run::{StepsPane, StepsPlan, StepsRunUi};
 mod form_list;
 mod programme;
 pub use programme::{MAX_METERED, Metered, ProgrammeUi, ballistic};
@@ -324,6 +326,8 @@ pub struct AppState {
     /// Each transfer pane's plot width as last drawn, logical px: how far apart a stage's
     /// bins land on screen, so which stages it receives and draws.
     pub plot_px: BTreeMap<PaneId, f32>,
+    /// Each level-steps pane's view and cursor; not saved.
+    pub steps_panes: BTreeMap<PaneId, StepsPane>,
     /// The Settings page last shown: the Settings key opens it again.
     settings_page_last: Page,
     /// The keymap of the latest update: toasts and warnings name the keys it binds.
@@ -368,6 +372,7 @@ impl AppState {
             others: OtherRigs::default(),
             leq_panes: LeqPanes::default(),
             plot_px: BTreeMap::new(),
+            steps_panes: BTreeMap::new(),
             theme,
             view: ViewState::default(),
             nav: FreqNav::new(FreqRange::default()),
@@ -694,6 +699,7 @@ impl AppState {
                 self.view.freq = t;
             }
             Msg::CursorAt(hz) => self.view.cursor_hz = hz,
+            Msg::StepsCursor { pane, db } => self.steps_cursor_at(pane, db),
             Msg::PlotWidth { pane, px } => {
                 self.plot_px.insert(pane, px);
             }

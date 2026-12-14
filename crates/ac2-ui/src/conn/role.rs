@@ -50,6 +50,7 @@ impl Request {
             | Self::StimFire(_)
             | Self::Sweep { .. }
             | Self::DynamicsRun { .. }
+            | Self::LevelStepsRun { .. }
             | Self::FindDelay { .. }
             | Self::Capture { .. }
             | Self::Import { .. }

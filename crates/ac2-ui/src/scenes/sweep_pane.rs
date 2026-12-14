@@ -1,7 +1,9 @@
 //! The sweep pane: a sweep measurement's distortion, IR or room view, and the cursor's jumps
 //! along it.
 
-use ac2_scene::distortion::{DistortionScene, SweepView, distortion_scene, sweep_ir_scene};
+use ac2_scene::distortion::{
+    DistortionScene, SweepView, distortion_scene, level_steps_scene, sweep_ir_scene,
+};
 use ac2_scene::ir::IrScene;
 use ac2_scene::primitives::Viewport;
 use ac2_scene::theme::Theme;
@@ -73,6 +75,9 @@ impl SweepPane {
 /// runs compared (C) over it. Never another measurement's run otherwise.
 pub fn sweep(st: &AppState, pane: PaneId, theme: &Theme, size: Viewport, now: Now) -> SweepPane {
     let status = status(st, &[], None, now);
+    if st.pane_steps_meas(pane).is_some() {
+        return steps(st, pane, &status, theme, size);
+    }
     let shown = st.pane_sweep(pane);
     let pv = st.view_for(pane);
     if st.pane_modes(pane).sweep == ac2_scene::view::SweepMode::Room {
@@ -174,4 +179,34 @@ pub fn sweep_jump(
         selected: false,
     };
     ac2_scene::distortion::jump(&t, &st.view_for(pane), shown, kind, step)
+}
+
+/// A Sweep / distortion pane showing a level-steps measurement: the run of it the pane shows
+/// ([`AppState::pane_steps`]) against level, as curves or as its table.
+fn steps(
+    st: &AppState,
+    pane: PaneId,
+    status: &ac2_scene::banner::Status,
+    theme: &Theme,
+    size: Viewport,
+) -> SweepPane {
+    let shown = st.pane_steps(pane);
+    let v = st.steps_panes.get(&pane).copied().unwrap_or_default();
+    let colours = st.curve_colours(theme);
+    let view = shown.map(|d| SweepView {
+        data: d,
+        freqs: &[],
+        color: colours.trace(d.meta.id),
+        selected: st.rig.selected_trace == Some(d.meta.id),
+    });
+    SweepPane::Distortion(Box::new(level_steps_scene(
+        view,
+        v.look,
+        v.cursor,
+        &st.steps_missing(pane),
+        status,
+        &st.view_for(pane),
+        theme,
+        size,
+    )))
 }

@@ -5788,6 +5788,15 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | `D` | Gain reduction or THD | `dynamics_thd` |
 | `E` | Every level of A | `dynamics_all_levels` |
 
+#### Sweep / distortion: level steps
+
+| Keys | Command | `keys.toml` |
+|---|---|---|
+| `←` | Cursor left | `cursor_left` |
+| `→` | Cursor right | `cursor_right` |
+| `G` | Next view | `next_view` |
+| `Shift+G` | Previous view | `prev_view` |
+
 #### Command palette only (`Ctrl+K`)
 
 | Command | `keys.toml` |
@@ -5802,8 +5811,6 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | Transfer stack | `transfer_stack` |
 | Theme | `cycle_theme` |
 | Clear compare | `clear_compare` |
-| Cursor left | `cursor_left` |
-| Cursor right | `cursor_right` |
 | Move trace to slot… | `trace_slot` |
 | Rename trace… | `trace_rename` |
 | Export trace… | `trace_export` |
@@ -5909,6 +5916,7 @@ The least used go first on a narrow pane; `G/Shift+G` steps the pane's views for
 | Spatial walk | `Shift+W` walks · `Space` stimulus · `W` maximise · `Q` close pane · `H` all keys |
 | Spectrum / RTA: 3D spectrograph | `←/→` orbit · `PageUp/PageDown` tilt · `I/O` zoom · `Home` reset camera · `G/Shift+G` view · `S` start/stop · `P` peaks · `K/Shift+K` spikes · `H` all keys |
 | Dynamics | `G/Shift+G` view · `K` metric · `Z` level · `X` length · `Shift+B` curve B · `D` GR/THD · `W` maximise · `H` all keys |
+| Sweep / distortion: level steps | `G/Shift+G` curves/table · `←/→` level · `V/Shift+V` run · `Space` arm · `W` maximise · `Q` close pane · `H` all keys |
 
 <!-- keymap:end -->
 

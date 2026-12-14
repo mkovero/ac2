@@ -275,6 +275,12 @@ pub fn defaults() -> Vec<Binding> {
         (C::PrevView, S::Programme, sh(K::G)),
         (C::NextView, S::Dynamics, k(K::G)),
         (C::PrevView, S::Dynamics, sh(K::G)),
+        // A level-steps pane: G curves ↔ table; the arrows walk the cursor over the levels
+        // played, as they walk a sweep pane's peaks.
+        (C::NextView, S::LevelSteps, k(K::G)),
+        (C::PrevView, S::LevelSteps, sh(K::G)),
+        (C::CursorLeft, S::LevelSteps, k(K::ArrowLeft)),
+        (C::CursorRight, S::LevelSteps, k(K::ArrowRight)),
         // The Dynamics pane's picked step: Z / X for level and length (the arrows are the
         // stimulus level, pan and Alt's pane size), Shift the other way; K the metric as it
         // is the smoothing elsewhere; B / Shift+B curves A and B; D GR or THD; E every level.
@@ -441,6 +447,18 @@ pub fn hints(scope: Scope) -> &'static [Hint] {
                     hint(C::PrevPeak, "peak", 56),
                     hint(C::Peaks, "peaks", 55),
                     hint(C::CursorMark, "mark", 52),
+                    hint(C::MaximisePane, "maximise", 50),
+                    hint(C::ClosePane, "close pane", 40),
+                ]
+            }
+        }
+        Scope::LevelSteps => {
+            const {
+                &[
+                    hint(C::NextView, "curves/table", 90),
+                    hint(C::CursorLeft, "level", 85),
+                    hint(C::NextTrace, "run", 80),
+                    hint(C::StimulusArm, "arm", 75),
                     hint(C::MaximisePane, "maximise", 50),
                     hint(C::ClosePane, "close pane", 40),
                 ]

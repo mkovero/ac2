@@ -24,7 +24,7 @@ impl AppState {
     /// Makes the stimulus' signal the generator's as chosen now, unless a sweep is
     /// set up (which keeps its own). `true` when that changed it.
     pub(super) fn sync_generator_signal(&mut self) -> bool {
-        if self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some() {
+        if self.run_planned() {
             return false;
         }
         let signal = self.generator_signal();
@@ -47,7 +47,7 @@ impl AppState {
             SignalChoice::Pink | SignalChoice::White => {}
         }
         self.remember_stimulus();
-        if self.rig.sweep.plan.is_none() && self.rig.dynamics_run.plan.is_none() {
+        if !self.run_planned() {
             self.resend_stimulus(out);
         }
     }
@@ -68,7 +68,7 @@ impl AppState {
         // generator plays its stored stimulus, which the edit stores: the daemon applies a
         // stored change to the generator armed or playing, so the level shown is the one
         // played.
-        if self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some() {
+        if self.run_planned() {
             return;
         }
         if self.rig.due.gens.shown != crate::conn::GenRef::Own {
@@ -100,7 +100,8 @@ impl AppState {
     /// there the stimulus keys re-sweep; on every other view they drive the generator for
     /// live measuring.
     pub fn sweep_view(&self) -> bool {
-        self.layout.focus_kind() == PaneKind::Distortion || self.focused_sweep_walk().is_some()
+        (self.layout.focus_kind() == PaneKind::Distortion && !self.steps_focused())
+            || self.focused_sweep_walk().is_some()
     }
 
     /// What the stimulus keys start next, for the stimulus bar: armed, what Enter fires; idle,
@@ -214,6 +215,8 @@ impl AppState {
     pub(super) fn space(&mut self, keymap: &Keymap, out: &mut Vec<Request>) {
         if self.layout.focus_kind() == PaneKind::Dynamics {
             self.space_dynamics(keymap, out);
+        } else if self.steps_focused() {
+            self.space_steps(out);
         } else if self.sweep_view() {
             self.space_sweep(keymap, out);
         } else {
@@ -276,7 +279,7 @@ impl AppState {
         if self.rig.sweep.run.is_some() {
             return;
         }
-        if self.rig.sweep.plan.is_some() || self.rig.dynamics_run.plan.is_some() {
+        if self.run_planned() {
             match self.rig.stimulus.phase {
                 StimPhase::Armed => {
                     // The run's generator gives way to the one the bar comes to show.
@@ -411,6 +414,8 @@ impl AppState {
     pub(super) fn arm_sweep(&mut self, plan: SweepPlan, out: &mut Vec<Request>) {
         // A dynamics run set up before gives way to this sweep: Enter plays what the bar says.
         self.rig.dynamics_run.plan = None;
+        self.rig.steps_run.plan = None;
+        self.rig.steps_run.plan = None;
         let r = &plan.config;
         self.borrow_stimulus(r.top_level(), r.outputs.clone());
         let meas = plan.meas;
@@ -525,12 +530,19 @@ impl AppState {
             return;
         };
         self.rig.sweep.confirm_runs = false;
-        let (sweep, dynamics) = self.daemon().map_or((None, None), |s| {
+        let (sweep, dynamics, steps) = self.daemon().map_or((None, None, None), |s| {
             (
                 s.sweep.as_ref().filter(|r| r.owner == me).map(|r| r.id),
                 s.dynamics.as_ref().filter(|r| r.owner == me).map(|r| r.id),
+                s.level_steps
+                    .as_ref()
+                    .filter(|r| r.owner == me)
+                    .map(|r| r.id),
             )
         });
+        if self.rig.steps_run.run.is_some() && self.rig.steps_run.run != steps {
+            self.rig.steps_run.run = None;
+        }
         if self.rig.sweep.run.is_some() && self.rig.sweep.run != sweep {
             self.rig.sweep.run = None;
         }
@@ -585,6 +597,11 @@ impl AppState {
                 |m| matches!(&m.config.kind, MeasKind::Dynamics { config } if *config == p.config),
             );
             (!same).then(|| p.name.clone())
+        } else if let Some(p) = &self.rig.steps_run.plan {
+            let same = self.meas(p.meas).is_some_and(
+                |m| matches!(&m.config.kind, MeasKind::LevelSteps { config } if *config == p.config),
+            );
+            (!same).then(|| p.name.clone())
         } else {
             None
         };
@@ -626,7 +643,8 @@ impl AppState {
 
     /// A stop ends the sweep set-up: the next arm is the generator's chosen signal again.
     pub(super) fn end_sweep_mode(&mut self) {
-        let dynamics = self.rig.dynamics_run.plan.take().is_some();
+        let dynamics =
+            self.rig.dynamics_run.plan.take().is_some() | self.rig.steps_run.plan.take().is_some();
         if self.rig.sweep.plan.take().is_some() || dynamics {
             self.sync_generator_signal();
         }

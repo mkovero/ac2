@@ -743,7 +743,18 @@ impl AppState {
 
     /// The focused pane's scope: where a key is looked up.
     pub fn scope(&self) -> Scope {
-        self.layout.focused().scope(self.three_d())
+        self.pane_scope(self.layout.focus)
+    }
+
+    /// Pane `id`'s scope: a Sweep / distortion pane showing a level-steps measurement has
+    /// its own keys (a level axis, curves or table), the view's otherwise.
+    pub fn pane_scope(&self, id: PaneId) -> Scope {
+        if self.pane_steps_meas(id).is_some() {
+            return Scope::LevelSteps;
+        }
+        self.layout
+            .view(id)
+            .map_or(self.layout.kind(id).scope(), |v| v.scope(self.three_d()))
     }
 
     /// The scope laid over the pane's: a picked Inputs row takes its meters' keys and

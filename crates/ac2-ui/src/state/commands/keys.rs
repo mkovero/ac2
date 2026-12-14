@@ -6,7 +6,7 @@ use ac2_proto::{DelayInsertArgs, DelaySetArgs};
 impl AppState {
     /// The wheel moves a list window's highlight; it never reaches what is behind it.
     pub(in crate::state) fn wheel(&mut self, rows: i32, keymap: &Keymap) {
-        let scope = self.layout.focused().scope(self.three_d());
+        let scope = self.scope();
         match &mut self.overlay {
             Overlay::Palette(p) => {
                 let n = p.entries(keymap, scope).len();
@@ -77,6 +77,7 @@ impl AppState {
             return;
         }
         let plain = !(chord.command || chord.alt);
+        let scope = self.scope();
         match &mut self.overlay {
             Overlay::Help | Overlay::Notifications => {
                 let page = self.help_page.max(HELP_LINE);
@@ -102,7 +103,6 @@ impl AppState {
                 return;
             }
             Overlay::Palette(p) => {
-                let scope = self.layout.focused().scope(self.auto_tier.is_some());
                 let n = p.entries(keymap, scope).len();
                 let page = crate::palette::PALETTE_ROWS as i32;
                 match chord.key {

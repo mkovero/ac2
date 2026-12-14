@@ -57,8 +57,21 @@ impl AppState {
             }
             // A run started after a stop sent behind it: the stop ends it, and the bar says
             // the stop meanwhile.
-            StimEvent::DynamicsStarted(_) | StimEvent::SweepStarted(_)
+            StimEvent::DynamicsStarted(_)
+            | StimEvent::SweepStarted(_)
+            | StimEvent::LevelStepsStarted(_)
                 if self.rig.stimulus.phase != StimPhase::FireRequested => {}
+            StimEvent::LevelStepsStarted(run) => {
+                self.rig.stimulus.phase = StimPhase::Firing;
+                self.rig.steps_run.run = Some(run.id);
+                self.rig.steps_run.seen = Some(run.status.clone());
+                self.toast(ac2_scene::distortion::level_steps::started_text(
+                    &run.name,
+                    run.played.len() * run.levels.len(),
+                    run.dwell.0,
+                ));
+                self.follow_steps(out);
+            }
             StimEvent::DynamicsStarted(run) => {
                 self.rig.stimulus.phase = StimPhase::Firing;
                 self.rig.dynamics_run.run = Some(run.id);
@@ -152,7 +165,10 @@ impl AppState {
             // The daemon disarmed the lease before the fire or the run reached it: nothing
             // plays, and the app is idle as after any disarm of the daemon's.
             (
-                StimCall::Fire | StimCall::SweepRun | StimCall::DynamicsRun,
+                StimCall::Fire
+                | StimCall::SweepRun
+                | StimCall::DynamicsRun
+                | StimCall::LevelStepsRun,
                 StimRefusal::NotArmed,
             ) if phase == StimPhase::FireRequested => {
                 self.disarmed_by_daemon();
@@ -160,7 +176,10 @@ impl AppState {
             // The run's measurement changed since it was set up: it would play settings the
             // bar never showed, so the set-up ends and the stimulus disarms.
             (
-                StimCall::SweepRun | StimCall::DynamicsRun | StimCall::MeasUpdate,
+                StimCall::SweepRun
+                | StimCall::DynamicsRun
+                | StimCall::LevelStepsRun
+                | StimCall::MeasUpdate,
                 StimRefusal::MeasChanged,
             ) if phase == StimPhase::FireRequested => {
                 let name = self
@@ -170,6 +189,7 @@ impl AppState {
                     .as_ref()
                     .map(|p| p.name.clone())
                     .or_else(|| self.rig.dynamics_run.plan.as_ref().map(|p| p.name.clone()))
+                    .or_else(|| self.rig.steps_run.plan.as_ref().map(|p| p.name.clone()))
                     .unwrap_or_default();
                 self.rig.stimulus.phase = StimPhase::Armed;
                 self.end_any_plan();
@@ -203,7 +223,13 @@ impl AppState {
             }
             // A fire or a run is only sent from its own arm: refused, it is armed as it was,
             // and a change of the generator's own made meanwhile goes out as one.
-            (StimCall::Fire | StimCall::SweepRun | StimCall::DynamicsRun, _) => {
+            (
+                StimCall::Fire
+                | StimCall::SweepRun
+                | StimCall::DynamicsRun
+                | StimCall::LevelStepsRun,
+                _,
+            ) => {
                 if phase == StimPhase::FireRequested {
                     self.rig.stimulus.phase = StimPhase::Armed;
                     self.rig.sweep.arm_after_stop = false;

@@ -147,6 +147,9 @@ pub enum Request {
         meas: MeasId,
         rests_from: Option<TraceId>,
     },
+    /// `level_steps.run` of level-steps measurement `meas` under the held lease (its
+    /// generator armed).
+    LevelStepsRun { meas: MeasId },
     /// `delay.find` on `meas` in `band` over `observation`, to insert `pick` from; the
     /// reducer decides what to insert once the finding is back.
     FindDelay {

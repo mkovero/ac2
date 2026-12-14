@@ -18,6 +18,7 @@ use ac2_proto::units::{Dbfs, Hz, MeasId, Seconds};
 
 mod build;
 mod dynamics;
+mod level_steps;
 mod list;
 mod options;
 mod rows;
@@ -45,6 +46,10 @@ pub enum FormKind {
     Dynamics,
     /// A dynamics measurement's settings edited (for its next run).
     DynamicsEdit,
+    /// Level-steps measurement (a sine stepped through levels): created, run later.
+    LevelSteps,
+    /// A level-steps measurement's settings edited (for its next run).
+    LevelStepsEdit,
     /// A new math trace ([`crate::math_dialog`]).
     Math,
     /// A math trace edited.
@@ -78,6 +83,10 @@ impl FormKind {
             FormKind::SweepEdit => "Edit sweep measurement (its next run)",
             FormKind::Dynamics => "New dynamics measurement (attack and release with tone bursts)",
             FormKind::DynamicsEdit => "Edit dynamics measurement (its next run)",
+            FormKind::LevelSteps => {
+                "New level-steps measurement (gain, THD and THD+N against level)"
+            }
+            FormKind::LevelStepsEdit => "Edit level-steps measurement (its next run)",
             FormKind::SpectrumEdit => "Edit spectrum",
             FormKind::RtaEdit => "Edit RTA",
             FormKind::TransferEdit => "Edit transfer measurement (averaging restarts)",
@@ -97,12 +106,16 @@ impl FormKind {
             FormKind::Dynamics => {
                 "Enter creates it; nothing plays · Space on its Dynamics pane arms a run, Enter plays it"
             }
+            FormKind::LevelSteps => {
+                "Enter creates it; nothing plays · Space on its pane arms a run, Enter plays it"
+            }
             FormKind::IrImport => "Enter imports it as a transfer trace",
             FormKind::TargetTilt | FormKind::TargetLoudness => ac2_scene::target_curve::SUBMIT,
             FormKind::Programme => ac2_scene::programme::form::NEW_SUBMIT,
             FormKind::MathEdit
             | FormKind::SweepEdit
             | FormKind::DynamicsEdit
+            | FormKind::LevelStepsEdit
             | FormKind::SpectrumEdit
             | FormKind::RtaEdit
             | FormKind::TransferEdit => "Enter applies",
@@ -119,13 +132,14 @@ impl FormKind {
     /// The button that does it.
     pub fn verb(self) -> &'static str {
         match self {
-            FormKind::Sweep | FormKind::Dynamics => "Create",
+            FormKind::Sweep | FormKind::Dynamics | FormKind::LevelSteps => "Create",
             FormKind::IrImport => "Import",
             FormKind::TargetTilt | FormKind::TargetLoudness => "Add",
             FormKind::Programme => "Open",
             FormKind::MathEdit
             | FormKind::SweepEdit
             | FormKind::DynamicsEdit
+            | FormKind::LevelStepsEdit
             | FormKind::SpectrumEdit
             | FormKind::RtaEdit
             | FormKind::TransferEdit => "Apply",
@@ -173,6 +187,10 @@ pub enum FieldId {
     Durations,
     /// A dynamics programme's longest rest.
     RestMax,
+    /// A level-steps run's frequencies.
+    Frequencies,
+    /// How long a level step is read.
+    Dwell,
     /// Frequency points per octave of a transfer or sweep curve.
     Resolution,
     /// A spectrum's resolution: one FFT's length, or the multi-resolution bands.

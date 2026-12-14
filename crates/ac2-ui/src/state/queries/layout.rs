@@ -471,11 +471,7 @@ impl AppState {
         id: PaneId,
         style: crate::keys::LabelStyle,
     ) -> Vec<crate::hints::KeyHint> {
-        let pane = self.layout.kind(id);
-        let scope = self
-            .layout
-            .view(id)
-            .map_or(pane.scope(), |v| v.scope(self.three_d()));
+        let scope = self.pane_scope(id);
         let over = self.overlay_scope().filter(|_| self.layout.focus == id);
         crate::hints::line_over(keymap, over, scope, style)
     }
