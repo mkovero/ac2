@@ -343,19 +343,15 @@ pub struct Stimulus {
     /// (a take-over sent behind a plain arm), and it means the lease is armed whatever made
     /// the app idle meanwhile.
     pub arms_due: u32,
-    /// The measurement whose stimulus the bar shows (at idle the focused or selected one;
-    /// armed or playing the one it was armed from).
+    /// The measurement whose stimulus the bar shows: the focused or selected one.
     pub bound: Option<StimSource>,
     /// The rig's own settings while a measurement's are shown: back once none is.
     pub stash: Option<OwnStimulus>,
-    /// An edit at idle to store with the bound measurement once the message is handled.
+    /// An edit to store with the bound measurement once the message is handled.
     pub write_due: bool,
     /// The stores of the bar's settings sent and not answered, by what each is called: the
     /// bar already shows what was stored, so a store that is done says nothing.
     pub stores_sent: Vec<String>,
-    /// The measurement Space armed from, while the bar stays with it: only it takes what
-    /// the daemon takes.
-    pub armed_from: Option<ArmedFrom>,
 }
 
 impl Default for Stimulus {
@@ -386,7 +382,6 @@ impl Default for Stimulus {
             stash: None,
             write_due: false,
             stores_sent: Vec::new(),
-            armed_from: None,
         }
     }
 }

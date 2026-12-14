@@ -227,13 +227,19 @@ impl StimulusLease {
     }
 
     /// `gen.fire` of measurement generator `key` detached from this lease: it plays on
-    /// after the lease ends, until a `gen.stop` or the time `detach` names.
+    /// after the lease ends, until a `gen.stop` or the time `detach` names. The lease no
+    /// longer names `key` as one it armed, so its end does not stop the detached output.
     pub async fn fire_detached(
         &self,
         key: GenKey,
         detach: Detach,
     ) -> Result<Generator, ClientError> {
-        self.fire_with(key, Some(detach)).await
+        let g = self.fire_with(key, Some(detach)).await?;
+        let mut armed = self.armed.lock().unwrap_or_else(PoisonError::into_inner);
+        if *armed == Some(key) {
+            *armed = None;
+        }
+        Ok(g)
     }
 
     async fn fire_with(

@@ -21,6 +21,7 @@ mod session;
 mod sim;
 mod spl;
 mod stream;
+mod tf;
 mod trace;
 mod walk;
 
@@ -45,6 +46,7 @@ pub use session::*;
 pub use sim::*;
 pub use spl::*;
 pub use stream::*;
+pub use tf::*;
 pub use trace::*;
 pub use walk::*;
 
@@ -170,6 +172,12 @@ pub enum Cmd {
         /// Action.
         #[command(subcommand)]
         cmd: SweepCmd,
+    },
+    /// Run a transfer measurement with its stimulus and store one settled capture of it.
+    Tf {
+        /// Action.
+        #[command(subcommand)]
+        cmd: TfCmd,
     },
     /// Run a dynamics measurement (`meas new dynamics`) with its settings: each run is
     /// stored as one dynamics trace under it.

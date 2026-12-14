@@ -62,7 +62,14 @@ pub enum ConnEvent {
         slot: u8,
         results: Vec<(String, Result<Box<TraceMeta>, String>)>,
     },
+    /// A stimulus outcome of no one generator's: a stop of every generator of the rig, a
+    /// lost lease.
     Stimulus(StimEvent),
+    /// The answer to a request of generator `gen`'s: its arm, fire, stop, change or run.
+    StimFor {
+        r#gen: GenRef,
+        ev: StimEvent,
+    },
     /// `stream.devices` answered (or could not be asked).
     Devices(Result<Vec<BackendInfo>, String>),
     /// `stream.preview` of `backend`/`device` answered.
@@ -158,6 +165,22 @@ pub enum StimEvent {
     DynamicsStarted(Box<ac2_proto::model::DynamicsRun>),
 }
 
+/// Which generator a stimulus request acts on: this connection's own (ad hoc, keyed by the
+/// lease the link holds, which the app does not name before it is taken), or one by its key.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum GenRef {
+    #[default]
+    Own,
+    Key(ac2_proto::model::GenKey),
+}
+
+impl GenRef {
+    /// Measurement `meas`'s generator.
+    pub fn meas(meas: MeasId) -> Self {
+        Self::Key(ac2_proto::model::GenKey::Meas { meas })
+    }
+}
+
 /// What the daemon's refusal of a stimulus call says, as its typed detail has it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StimRefusal {
@@ -166,6 +189,12 @@ pub enum StimRefusal {
     /// The run's measurement was changed since the app read it: it would play settings
     /// nobody here saw.
     MeasChanged,
+    /// An output another generator plays on (outputs are owned, never summed): the
+    /// output and the generator owning it, for the app to name.
+    OutputOwned {
+        output: u16,
+        owner: ac2_proto::model::GenKey,
+    },
     /// Anything else, said in the daemon's words.
     Other,
 }
@@ -177,6 +206,9 @@ impl StimRefusal {
             ac2_client::ClientError::Daemon(e) => match e.detail {
                 Some(ErrorDetail::NotArmed) => Self::NotArmed,
                 Some(ErrorDetail::StaleMeas { .. }) => Self::MeasChanged,
+                Some(ErrorDetail::OutputOwned { output, owner }) => {
+                    Self::OutputOwned { output, owner }
+                }
                 _ => Self::Other,
             },
             _ => Self::Other,

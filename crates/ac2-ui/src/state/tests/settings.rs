@@ -174,7 +174,7 @@ fn the_view_owns_the_keys_and_shift_esc_still_stops() {
         assert!(
             !r.iter().any(|x| matches!(
                 x,
-                Request::StimSettings(_) | Request::StimFire | Request::StimStop
+                Request::StimSettings(_) | Request::StimFire(_) | Request::StimStop
             )),
             "{k}: {r:?}"
         );

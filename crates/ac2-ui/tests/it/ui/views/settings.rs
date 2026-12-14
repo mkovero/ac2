@@ -117,19 +117,13 @@ fn stimulus_bar(firing: bool, name: &str) {
         &mut h,
         name,
         |a| {
-            // As this app's own: armed or fired here, from the measurement the bar showed.
+            // As armed or fired here, the measurement the bar shows.
             let s = &mut a.state.rig.stimulus;
             s.phase = if firing {
                 ac2_ui::state::StimPhase::Firing
             } else {
                 ac2_ui::state::StimPhase::Armed
             };
-            if s.armed_from.is_none() {
-                s.armed_from = s
-                    .bound
-                    .as_ref()
-                    .map(|b| ac2_ui::state::ArmedFrom::stored(b.meas));
-            }
             let now = a.state.now_s;
             if a.state.rig.stimulus.sounding_since.is_some() {
                 a.state.rig.stimulus.sounding_since = Some(now);
@@ -137,6 +131,44 @@ fn stimulus_bar(firing: bool, name: &str) {
         },
         |a| !firing || a.state.stim_bar().running.as_deref() == Some("0:00"),
     );
+}
+
+/// The bar with two other generators playing or armed: a chip each with its ■ at the
+/// right, the bar itself the focused measurement's, off.
+#[test]
+fn stimulus_bar_chips() {
+    other_generators(1800.0, true, "stimulus_bar_chips");
+}
+
+/// The same on a bar too narrow for both chips: they collapse to one `+2`.
+#[test]
+fn stimulus_bar_more() {
+    other_generators(900.0, false, "stimulus_bar_more");
+}
+
+/// Two other measurements' generators, one sounding, one armed, beside the focused one's
+/// bar, `width` wide: each chip drawn whole when `whole`, else the one `+2`.
+fn other_generators(width: f32, whole: bool, name: &str) {
+    use egui_kittest::kittest::Queryable as _;
+    if !have_gpu(name) {
+        return;
+    }
+    let rig = Rig::start();
+    rig.set_other_generators(&[true, false]);
+    let mut h = harness(options());
+    h.set_size(egui::vec2(width, 800.0));
+    step_until(&mut h, "live frames", live);
+    let bar = h.state().state.stim_bar();
+    assert_eq!(bar.badge, "STIM OFF");
+    assert_eq!(bar.gen_chips.len(), 2, "{:?}", bar.gen_chips);
+    h.event(Event::PointerGone);
+    h.state_mut().state.toasts.list.clear();
+    settle(&mut h, 3);
+    for c in &bar.gen_chips {
+        assert_eq!(h.query_by_label(&c.text).is_some(), whole, "{}", c.text);
+    }
+    assert_eq!(h.query_by_label("+2").is_some(), !whole, "the +N chip");
+    snapshot(&mut h, name);
 }
 
 /// *Paired rigs* in a window as narrow as a small rig screen: a row with a 25-character name

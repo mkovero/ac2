@@ -30,6 +30,7 @@ fn finder_band_text() {
 #[test]
 fn level_change_during_arming_is_sent_once_armed() {
     let mut t = T::new();
+    t.adhoc();
     t.pink_at(-20.0);
     t.key("Space");
     // ↓ while the arm is in flight: nothing to send yet.

@@ -26,6 +26,7 @@ mod duplicate;
 mod dynamics;
 mod edit_chain;
 mod eq;
+mod gen_voices;
 mod harness;
 mod hidden_curves;
 mod ir_overlay;

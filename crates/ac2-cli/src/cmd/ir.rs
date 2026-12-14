@@ -22,14 +22,14 @@ use ac2_proto::units::{Dbfs, Hz, Seconds, SweepId, TraceId};
 use ac2_proto::{Command, ReplyBody};
 use ac2_scene::room::{BandSet, room_table};
 use serde_json::json;
-use tokio::sync::mpsc;
 
-use super::gen_::{Input, input, say};
+use super::gen_::{Input, say};
+use super::run_fire::Fire;
 use super::{connect, find_meas, find_trace, state};
 use crate::CliError;
 use crate::args::{Cli, IrCaptureArgs, IrCmd, IrMetricsArgs, SweepCmd, SweepRunArgs};
 use crate::output::Out;
-use crate::watch::{Key, RawTerm, quit_signal};
+use crate::watch::{Key, quit_signal};
 use ac2_scene::remote_inputs::StreamInputNames;
 
 mod summary;
@@ -265,8 +265,8 @@ async fn capture(cli: &Cli, a: &IrCaptureArgs, out: &mut Out<'_>) -> Result<(), 
     check_runnable(&st, &config)?;
     let m = sweep_meas_for(&c, &st, &config).await?;
     let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
-    let keys = input()?;
-    foreground(&c, lease, &m, a.name.clone(), out, keys).await
+    let fire = Fire::new(a.now)?;
+    foreground(&c, lease, &m, a.name.clone(), out, fire).await
 }
 
 /// `sweep run`: a sweep measurement with its own settings.
@@ -282,8 +282,8 @@ async fn sweep_run(cli: &Cli, a: &SweepRunArgs, out: &mut Out<'_>) -> Result<(),
     };
     check_runnable(&st, config)?;
     let lease = c.acquire_lease(OnDrop::StopAndRelease).await?;
-    let keys = input()?;
-    foreground(&c, lease, &m, a.name.clone(), out, keys).await
+    let fire = Fire::new(a.now)?;
+    foreground(&c, lease, &m, a.name.clone(), out, fire).await
 }
 
 /// `sweep …`.
@@ -303,13 +303,58 @@ enum End {
     Incomplete(Vec<TraceId>, String),
 }
 
+/// `sweep.run` of `meas` under `lease`, with its playing line: the run, its repeats and its
+/// levels.
+async fn play(
+    c: &Client,
+    lease: &StimulusLease,
+    meas: &Measurement,
+    name: Option<String>,
+    out: &mut Out<'_>,
+    fire: &Fire,
+) -> Result<(SweepId, u8, Vec<Dbfs>), CliError> {
+    let r = c
+        .call(Command::SweepRun(ac2_proto::SweepRunArgs {
+            lease_token: lease.token(),
+            meas: meas.id,
+            name,
+        }))
+        .await?;
+    let s = expect_body!("sweep.run", r, ReplyBody::Sweep(s) => s)?;
+    let level = match s.levels.as_slice() {
+        [_] => String::new(),
+        ls => format!(
+            "level 1/{} {} · ",
+            ls.len(),
+            ac2_scene::format::dbfs(ls[0].0)
+        ),
+    };
+    say(
+        out,
+        fire.raw(),
+        "playing",
+        &format!(
+            "PLAYING {level}sweep 1/{} ({:.1} s{}) · {}",
+            s.repeats,
+            s.total().0,
+            if s.levels.len() > 1 { " in all" } else { "" },
+            fire.stops()
+        ),
+        json!({
+            "run": s.id, "level": 1, "levels": s.levels.len(),
+            "repeat": 1, "repeats": s.repeats
+        }),
+    );
+    Ok((s.id, s.repeats, s.levels))
+}
+
 async fn foreground(
     c: &Client,
     mut lease: StimulusLease,
     meas: &Measurement,
     name: Option<String>,
     out: &mut Out<'_>,
-    (term, mut rx): (Option<RawTerm>, mpsc::UnboundedReceiver<Input>),
+    mut fire: Fire,
 ) -> Result<(), CliError> {
     let MeasKind::Sweep { config: req } = &meas.config.kind else {
         return Err(CliError::Usage(format!(
@@ -317,7 +362,7 @@ async fn foreground(
             meas.config.name
         )));
     };
-    let raw = term.is_some();
+    let raw = fire.raw();
     let st = super::inputs::state_naming_meas(c, meas).await?;
     lease.arm_meas(meas.id).await?;
     say(
@@ -325,9 +370,10 @@ async fn foreground(
         raw,
         "armed",
         &format!(
-            "ARMED  {} · {}\nEnter: play the sweep   Esc, q, Ctrl-C: cancel",
+            "ARMED  {} · {}{}",
             meas.config.name,
-            describe(req, &super::inputs::names(st.as_ref()))
+            describe(req, &super::inputs::names(st.as_ref())),
+            fire.armed_keys("the sweep")
         ),
         json!({ "meas": meas.id, "settings": req, "client_id": c.client_id() }),
     );
@@ -336,7 +382,14 @@ async fn foreground(
     tokio::pin!(quit);
     let mut run: Option<(SweepId, u8, Vec<Dbfs>)> = None;
     let mut last: Option<SweepStatus> = None;
+    let mut start_now = fire.now();
     let outcome: Result<End, CliError> = loop {
+        if std::mem::take(&mut start_now) {
+            match play(c, &lease, meas, name.clone(), out, &fire).await {
+                Ok(r) => run = Some(r),
+                Err(e) => break Err(e),
+            }
+        }
         tokio::select! {
             _ = &mut quit => break stop(c, run.as_ref().map(|r| r.2.len()), out, raw).await,
             lost = lease.wait_lost() => {
@@ -344,47 +397,14 @@ async fn foreground(
                 say(out, raw, "lost", &format!("LEASE LOST: {msg}"), json!({ "reason": msg }));
                 break Err(CliError::Refused(format!("stimulus lease lost: {msg}")));
             }
-            i = rx.recv() => match i {
+            i = fire.next() => match i {
                 None | Some(Input::Eof) | Some(Input::Key(Key::Quit)) => {
                     break stop(c, run.as_ref().map(|r| r.2.len()), out, raw).await;
                 }
                 Some(Input::Key(Key::Enter)) if run.is_none() => {
-                    let r = c
-                        .call(Command::SweepRun(ac2_proto::SweepRunArgs {
-                            lease_token: lease.token(),
-                            meas: meas.id,
-                            name: name.clone(),
-                        }))
-                        .await
-                        .and_then(|r| expect_body!("sweep.run", r, ReplyBody::Sweep(s) => s));
-                    match r {
-                        Ok(s) => {
-                            let level = match s.levels.as_slice() {
-                                [_] => String::new(),
-                                ls => format!(
-                                    "level 1/{} {} · ",
-                                    ls.len(),
-                                    ac2_scene::format::dbfs(ls[0].0)
-                                ),
-                            };
-                            say(
-                                out,
-                                raw,
-                                "playing",
-                                &format!(
-                                    "PLAYING {level}sweep 1/{} ({:.1} s{}) · Esc stops",
-                                    s.repeats,
-                                    s.total().0,
-                                    if s.levels.len() > 1 { " in all" } else { "" }
-                                ),
-                                json!({
-                                    "run": s.id, "level": 1, "levels": s.levels.len(),
-                                    "repeat": 1, "repeats": s.repeats
-                                }),
-                            );
-                            run = Some((s.id, s.repeats, s.levels));
-                        }
-                        Err(e) => break Err(e.into()),
+                    match play(c, &lease, meas, name.clone(), out, &fire).await {
+                        Ok(r) => run = Some(r),
+                        Err(e) => break Err(e),
                     }
                 }
                 Some(Input::Key(Key::Enter)) => {}
@@ -465,7 +485,7 @@ async fn foreground(
         }
     };
     let end = lease.end().await;
-    drop(term);
+    drop(fire);
     let traces = match outcome? {
         End::Cancelled => {
             say(

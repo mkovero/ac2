@@ -105,7 +105,7 @@ impl AppState {
                 self.rig.mirror = Some(v);
                 if reborn {
                     // Another daemon holds no lease of this app's, nor any run it set up.
-                    self.rig.stimulus_idle();
+                    self.rig.generators_forgotten();
                     self.end_any_plan();
                     self.rig.sweep.run = None;
                     self.rig.dynamics_run.run = None;
@@ -208,7 +208,7 @@ impl AppState {
                 self.follow_mirror_settings();
                 // Before the level is brought under a lowered max: whether the max is why
                 // the daemon disarmed is read from the level armed.
-                self.follow_lease();
+                self.follow_shown_mirror();
                 self.follow_output_device();
                 self.follow_stimulus_prefs();
                 self.follow_settings();
@@ -381,7 +381,15 @@ impl AppState {
                 finding,
             } => self.delay_found(meas, pick, *finding, out),
             ConnEvent::Captured { slot, results } => self.captured(slot, results),
-            ConnEvent::Stimulus(s) => self.stim_event(s, out),
+            ConnEvent::Stimulus(s) => {
+                // Unkeyed: the stop of every generator of the rig, or the lease lost.
+                let all = matches!(s, StimEvent::Stopped(_) | StimEvent::Lost(_));
+                self.stim_event(s, out);
+                if all {
+                    self.all_stopped();
+                }
+            }
+            ConnEvent::StimFor { r#gen, ev } => self.stim_for(r#gen, ev, out),
             ConnEvent::Server { what, result } => {
                 let result = result.map(|s| *s);
                 // A failed change leaves the info as it was.
@@ -869,7 +877,7 @@ impl RigState {
         // Nor is a capture of the last one answered any more.
         self.capturing = 0;
         // A new connection holds no lease, nor answers an arm of the last one.
-        self.stimulus_idle();
+        self.generators_forgotten();
         self.stimulus.arms_due = 0;
         // Nor is a stop of this app's on its way to take transfers with it or be announced.
         self.stimulus.stop_transfers = false;
@@ -903,7 +911,7 @@ impl RigState {
         self.mirror = None;
         self.data = None;
         self.capturing = 0;
-        self.stimulus_idle();
+        self.generators_forgotten();
         self.stimulus.arms_due = 0;
         // Nor is a stop of this app's on its way to take transfers with it or be announced.
         self.stimulus.stop_transfers = false;

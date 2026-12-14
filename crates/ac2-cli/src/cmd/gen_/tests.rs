@@ -54,6 +54,11 @@ pub(crate) async fn until(what: &str, mut f: impl FnMut() -> bool) -> R {
 /// The daemon on its simulated rig (no audio leaves the process), a stream open on
 /// both outputs.
 pub(crate) async fn daemon() -> R<(ac2d::Handle, Client)> {
+    daemon_on(vec![0]).await
+}
+
+/// [`daemon`] with the stream's inputs `inputs` (zero-based).
+pub(crate) async fn daemon_on(inputs: Vec<u16>) -> R<(ac2d::Handle, Client)> {
     let listen = ac2d::Listen::apart();
     let backend = Arc::new(ac2d::fake_rig()?);
     let mut config = ac2d::DaemonConfig::new(backend, listen, -10.0);
@@ -74,7 +79,7 @@ pub(crate) async fn daemon() -> R<(ac2d::Handle, Client)> {
             backend: None,
             input_device: DeviceSelector::Default,
             output_device: DeviceSelector::Default,
-            input_channels: vec![0],
+            input_channels: inputs,
             spare_inputs: 0,
             output_channels: 2,
             sample_rate_hz: None,

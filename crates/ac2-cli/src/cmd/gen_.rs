@@ -36,6 +36,9 @@ use std::time::Duration;
 mod hold;
 mod meas;
 
+pub(crate) use hold::ended_view;
+pub(crate) use meas::{Held, fire_meas, stim_text};
+
 /// The settings `gen` would send, validated without a daemon.
 pub fn settings(cmd: &GenCmd) -> Result<Option<GeneratorSettings>, CliError> {
     let (signal, opts): (Signal, &GenOpts) = match cmd {

@@ -101,9 +101,10 @@ fn sweep_progress_strip() -> R {
     Ok(())
 }
 
-/// With the stimulus armed by another client (with who holds it) and a stream open, at
-/// every width from wide to narrow: the rig drop-down in the top bar and the stimulus
-/// badge and stop in the bottom bar are whole and in the window, every label in either bar
+/// With an ad-hoc generator armed by another client and a stream open, at every width from
+/// wide to narrow: the rig drop-down in the top bar, and the stimulus badge, the other
+/// generator's chip (or the `+N` it collapses to) and the stop in the bottom bar are whole
+/// and in the window, every label in either bar
 /// keeps its own space, and the daemon's software name is not in the top bar. Wide, both
 /// lines are whole.
 #[test]
@@ -123,7 +124,9 @@ fn top_bar_never_overlaps() -> R {
         outputs: vec![0],
     })?;
     step_until(&mut h, "armed by the other client", |a| {
-        a.state.daemon().is_some_and(|s| s.generator.armed())
+        a.state
+            .daemon()
+            .is_some_and(|s| s.generator.armed_or_firing())
     });
     for width in [2400.0, 1600.0, 1290.0, 1100.0, 900.0, 760.0, 640.0, 520.0] {
         h.set_size(egui::vec2(width, 800.0));
@@ -153,9 +156,13 @@ fn top_bar_never_overlaps() -> R {
         let has = |l: &[(String, egui::Rect)], s: &str| l.iter().any(|(t, _)| t.contains(s));
         // Fixed at the bars' ends, whatever the lines between them do.
         assert!(has(&top, "Simulated rig"), "{width} px: {top:?}");
-        for s in ["ARMED", "Stop"] {
+        for s in ["STIM OFF", "Stop"] {
             assert!(has(&bottom, s), "{width} px: no {s:?} in {bottom:?}");
         }
+        assert!(
+            has(&bottom, "ad-hoc generator armed") || has(&bottom, "+1"),
+            "{width} px: no chip in {bottom:?}"
+        );
         assert!(!has(&top, DESCRIBE), "{width} px: {top:?}");
         if width >= 2400.0 {
             for s in ["local", "frames", "commands"] {

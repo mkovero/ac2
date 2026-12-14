@@ -28,6 +28,7 @@ mod osc;
 mod readouts;
 mod rec;
 mod remote;
+mod run_fire;
 mod sacn;
 mod salvage;
 mod selftest;
@@ -38,6 +39,7 @@ mod server;
 mod sessions;
 mod sim;
 mod stream;
+mod tf;
 mod traces;
 mod walk;
 
@@ -74,6 +76,7 @@ pub(crate) async fn dispatch(cli: &Cli, out: &mut Out<'_>) -> Result<(), CliErro
         Cmd::Ir { cmd } => ir::run(cli, cmd, out).await,
         Cmd::Sweep { cmd } => ir::sweep(cli, cmd, out).await,
         Cmd::Dynamics { cmd } => dynamics::run(cli, cmd, out).await,
+        Cmd::Tf { cmd } => tf::run(cli, cmd, out).await,
         Cmd::Rec { cmd } => rec::run(cli, cmd, out).await,
         Cmd::Trace { cmd } => traces::trace(cli, cmd, out).await,
         Cmd::Plan { cmd } => walk::plan(cli, cmd, out).await,

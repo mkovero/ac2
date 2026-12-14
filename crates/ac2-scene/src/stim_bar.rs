@@ -86,11 +86,6 @@ pub enum StimKeys {
     /// A sweep or dynamics run plays or is about to: a second Space or Enter must not
     /// discard it, so only Esc ends it.
     Run,
-    /// Armed under this client's name, not by this run of the app (an earlier
-    /// connection's lease): Space disarms it, Enter cannot fire it.
-    ElsewhereArmed,
-    /// Playing under this client's name, not started by this run of the app.
-    ElsewherePlaying,
 }
 
 /// What the badge stands for besides the generator's state.
@@ -241,6 +236,9 @@ pub struct StimBar {
     pub source: Option<Field>,
     /// The measurement's name alone, for a narrow bar.
     pub source_short: Option<String>,
+    /// The characters the source's cell holds ([`SOURCE_CHARS`], narrow
+    /// [`SOURCE_SHORT_CHARS`]): its width never moves the fields after it.
+    pub source_chars: usize,
     /// The colour of the bar's top edge: `None` while nothing is live.
     pub edge: Option<Tone>,
     pub signal: Field,
@@ -428,10 +426,6 @@ pub const CARET: &str = "▏";
 pub const NO_KEY: &str = "—";
 /// Playing or about to: what the keys do.
 pub const PLAYING_KEYS: &str = "Space or Enter stops";
-/// Armed under this client's name from elsewhere: the one key that acts on it.
-pub const ELSEWHERE_ARMED_KEYS: &str = "Space disarms";
-/// Playing under this client's name from elsewhere.
-pub const ELSEWHERE_PLAYING_KEYS: &str = "Space stops";
 /// A sweep or dynamics run playing or about to: what ends it.
 pub const RUN_KEYS: &str = "Esc stops (and discards it)";
 /// What the keys do now, short.
@@ -442,8 +436,6 @@ fn keys_text<'a>(i: &BarInputs<'a>) -> Option<&'a str> {
         StimKeys::Armed => Some(ARMED_KEYS),
         StimKeys::Playing => Some(PLAYING_KEYS),
         StimKeys::Run => Some(RUN_KEYS),
-        StimKeys::ElsewhereArmed => Some(ELSEWHERE_ARMED_KEYS),
-        StimKeys::ElsewherePlaying => Some(ELSEWHERE_PLAYING_KEYS),
     }
 }
 
@@ -477,12 +469,6 @@ fn badge_tip(i: &BarInputs<'_>) -> String {
         },
         (_, StimKeys::Armed) => "click: disarm (Space) · ▶ Fire plays it".to_owned(),
         (_, StimKeys::Playing) => "click: stop (Space)".to_owned(),
-        (_, StimKeys::ElsewhereArmed) => {
-            "armed elsewhere under this name · click: disarm".to_owned()
-        }
-        (_, StimKeys::ElsewherePlaying) => {
-            "playing elsewhere under this name · click: stop".to_owned()
-        }
         (_, StimKeys::Run) => format!("a run plays: {RUN_KEYS}"),
         (BarLink::NoStream, StimKeys::None) => "no audio I/O open: nothing can sound".to_owned(),
         (_, StimKeys::None) => i.state.badge().to_owned(),
@@ -672,17 +658,11 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
         badge_filled,
         badge_tip: badge_tip(i),
         source: source(i.source),
-        source_short: source_name(i.source).map(str::to_owned),
+        source_short: source_name(i.source).map(|n| elide(n, SOURCE_SHORT_CHARS)),
+        source_chars: SOURCE_CHARS,
         badge_clickable: connected
             && !i.window
-            && matches!(
-                i.keys,
-                StimKeys::Off
-                    | StimKeys::Armed
-                    | StimKeys::Playing
-                    | StimKeys::ElsewhereArmed
-                    | StimKeys::ElsewherePlaying
-            ),
+            && matches!(i.keys, StimKeys::Off | StimKeys::Armed | StimKeys::Playing),
         edge: state_tone(i.state).filter(|_| connected),
         signal: Field {
             editable: free_signal && matches!(i.plays, Plays::Generator { .. }),

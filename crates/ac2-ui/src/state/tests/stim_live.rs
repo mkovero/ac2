@@ -34,6 +34,29 @@ pub(super) fn daemon_holds(t: &mut T, firing: bool, settings: GeneratorSettings)
     })
 }
 
+/// As [`daemon_holds`], the generator measurement `meas`'s.
+pub(super) fn daemon_holds_meas(
+    t: &mut T,
+    firing: bool,
+    settings: GeneratorSettings,
+    meas: MeasId,
+) -> Vec<Request> {
+    daemon_holds(t, firing, settings);
+    t.remirror(|s| s.generator.set_meas(meas))
+}
+
+/// The mirror showing the generator the bar shows as the app last set it, `firing` or
+/// armed: the measurement's, or this client's own ad-hoc one.
+pub(super) fn mirror_shown(t: &mut T, firing: bool) -> Vec<Request> {
+    let g = t.st.rig.stimulus.settings();
+    match t.st.bar_gen() {
+        crate::conn::GenRef::Key(ac2_proto::model::GenKey::Meas { meas }) => {
+            daemon_holds_meas(t, firing, g, meas)
+        }
+        _ => daemon_holds(t, firing, g),
+    }
+}
+
 /// The live settings at `db` dBFS.
 pub(super) fn at(t: &T, db: f64) -> GeneratorSettings {
     let mut g = t.st.rig.stimulus.settings();
@@ -73,7 +96,7 @@ pub(super) fn starts_nothing(r: &[Request]) -> bool {
     !r.iter().any(|x| {
         matches!(
             x,
-            Request::StimSettings(_) | Request::StimArm { .. } | Request::StimFire
+            Request::StimSettings(_) | Request::StimArm { .. } | Request::StimFire(_)
         )
     })
 }
@@ -326,7 +349,7 @@ fn quick_level_steps_each_build_on_the_last_sent() {
 #[test]
 fn a_change_made_while_the_fire_is_on_its_way_follows_it() {
     let mut t = live_pink(-30.0, false);
-    assert!(matches!(t.key("Enter").as_slice(), [Request::StimFire]));
+    assert!(matches!(t.key("Enter").as_slice(), [Request::StimFire(_)]));
     let r = bar(&mut t, BarMsg::Level(1));
     assert!(r.is_empty(), "{r:?}");
     let r = stim(&mut t, StimEvent::Fired(taken()));

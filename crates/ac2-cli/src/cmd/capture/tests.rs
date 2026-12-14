@@ -10,6 +10,7 @@ fn fill(seq: u64, filled: f32) -> Fill {
         filled,
         settling: filled < 1.0,
         refused: false,
+        no_reference: false,
         current: true,
         stale: false,
         awaiting_pick: false,

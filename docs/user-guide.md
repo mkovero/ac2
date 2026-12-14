@@ -1290,7 +1290,7 @@ Without signal on the reference the transfer pane shows **NO REFERENCE**, with a
 | this app's stimulus off | `stimulus off: Space arms, Enter starts it` |
 | armed by this app and silent | `stimulus armed: Enter starts it` |
 | on the sweep view (where Space arms a sweep) | `stimulus off: arm it from a transfer pane` |
-| stimulus playing (this app's or another client's), or an arm or stop on its way, or one under this app's name it did not arm | `reference silent: check the loopback cable` |
+| a generator playing on the loopback output (this app's or another client's), or an arm or stop on its way | `reference silent: check the loopback cable` |
 
 With a loopback that also returns the generator's own output (the **R** and **S** roles,
 `stream open --loopback-out 1 --loopback-in 1` from the CLI), the daemon continuously
@@ -1336,27 +1336,26 @@ A transfer, spectrum, RTA or SPL measurement keeps the stimulus it is measured w
 band, level and outputs) as one of its settings, stored in the session like the rest. A
 sweep or dynamics measurement plays its own and keeps none.
 
-- **Idle**, the bar shows the stimulus of the focused pane's measurement, else of the
-  selected one, and names it before the signal. An edit in the bar is stored with that
+- The bar shows the generator of the focused pane's measurement, else of the selected
+  one, and names it before the signal, in a cell of fixed width (a longer name ends in `…`,
+  its hover the whole name), so the fields after it never move. An edit in the bar is stored with that
   measurement, with no message (the bar shows it); if the daemon refuses it, a warning says why and the bar shows what the
   measurement still holds. **Space** arms exactly what the bar shows.
 - A measurement that keeps **no stimulus yet** shows the rig's own settings (the bar says
   `<name> · rig settings`) and edits them as if none were focused: nothing is stored with
-  the measurement until Space arms them; once the arm is taken they are its. With no live
+  the measurement until Space, which stores them with it and then arms its generator. With no live
   measurement focused or selected, the bar shows the rig's own settings too. The app
   remembers the rig's own per rig; a measurement's are never written there, and after a
   stimulus armed from a measurement stops, the rig's own are what they were before.
 - A stored stimulus is never changed for you: a level above the
   [system max level](#system-max-level), or a sine or band past half the stream's rate, makes
   Space refuse it with a warning, and you change it in the bar.
-- **Armed or playing**, the bar stays with the measurement it was armed from: focusing,
-  selecting, switching views or changing the layout changes nothing and sends nothing. A
-  change in the bar goes to the generator and, once taken, is stored with that measurement.
-  A sweep or dynamics run set up and ended gives back the bar it found.
-  Another client's edit of the measurement does not change what plays. If the measurement is
-  deleted meanwhile, the bar says `<name> · deleted` and changes go to the generator only.
-- After a stop the bar follows the focused pane again. With several rigs held, each rig's
-  bar keeps its own.
+- **Armed or playing**, the bar still follows focus: each measurement has its own
+  generator, and several play at once on outputs of their own. A change in the bar is
+  stored with the measurement shown, and the daemon applies it to its generator at once,
+  whoever armed it. Space and Enter act on the generator shown alone, whichever client
+  armed it; the others play on. A sweep or dynamics run set up and ended gives back the bar
+  it found. With several rigs held, each rig's bar keeps its own.
 
 `ac2 meas new … --stim pink --stim-level -30dbfs --stim-out 1,2` and `ac2 meas set … --stim
 …` store one (level and outputs are required: there is no default level; a sine,
@@ -1410,6 +1409,17 @@ Left to right, for the rig shown (its name first when the app holds several rigs
 | **outputs** | `out 1, 2`, or the outputs' names | a click opens the list: a tick per output, the last one stays ticked; on JACK each row says *stimulus output*, *loopback* or, weak, *not connected at open* (ticking one is allowed; it plays into nothing until the stream is opened with it) | — |
 | running time | `0:42` while it sounds; during a run its step and time left | — | — |
 
+After the fields, a chip per other generator of the rig shown that is armed or playing:
+its measurement's name, state and level (**▶ Main R −30.0 dBFS** playing, red; *Sub armed
+−40.0 dBFS* armed, amber; an ad-hoc generator, started from the bar with no measurement or
+by `ac2 gen arm`, reads `ad-hoc generator`). A click on a chip shows its measurement (its
+pane if one is on screen, else its row in the list); its **■** stops that generator alone.
+An ad-hoc generator's chip has no measurement to show: only its ■ acts. On a narrow bar the
+chips collapse into one `+N`, whose hover names them; it takes no click. In the outputs
+list an output another generator plays on is greyed, its hover naming the owner, and a
+click on it does nothing. In the measurement list the row of a measurement whose generator
+is armed is amber, playing red; a measurement only listening is plain.
+
 At the right end, dim, what the keys do now (`Space arms`, `Space disarms`,
 `Space or Enter stops`, `Esc stops (and discards it)`), a chip per background rig whose
 stimulus is armed or playing (**▶ kettu −24 dBFS** playing, *kettu armed −24 dBFS* armed),
@@ -1432,9 +1442,11 @@ full scale; noise has the RMS of that sine.
 | no audio I/O open | `NO STREAM` | none |
 | no rig answers | `NOT CONNECTED` | none |
 
-Under this app's name but not armed by this run of the app, Space disarms or stops it and
-Enter cannot fire it (this connection holds no lease); the badge's hover says `armed
-elsewhere under this name` or `playing elsewhere under this name`.
+A generator another client armed is shown like any other: Space disarms or stops it and
+Enter fires it (the app takes a lease of its own first if it holds none). **Esc** stops
+every generator of the rig shown, **Shift+Esc** every generator of every rig held; the
+badge's stop, Space and Enter stop only the one shown. A run starts beside the generators
+playing; a second Space or Enter never discards a run that plays.
 
 A typed field takes the keys until **Enter** applies it or **Esc** leaves it unchanged:
 there Space is a character, Enter never fires and Esc stops nothing. A value the generator
@@ -1482,7 +1494,8 @@ to their numbers, then a noise's band; the badge, the signal, a sine's frequency
 level always stay. The stage view draws nothing of the generator: no bar (a field or menu of
 the bar open when it comes closes), and **L**, **0**, the outputs-menu command and the
 level arrows do nothing there (no menu, prompt or toast, and the level stays: it is not
-shown there); Space, Enter, Esc and Shift+Esc work as anywhere.
+shown there); nor do Space and Enter (the generator they act on is not shown there), while
+Esc and Shift+Esc stop as anywhere.
 
 The signal chosen, with its level (and the sine's frequency and bin lock, or the noise's
 period and band), is remembered per rig in `ui.toml` (`[stimulus."<rig id>"]`, the rig's own
@@ -1539,8 +1552,7 @@ The noise is there to excite transfer functions. When **S** (or the palette) sto
 delete removes, the last running transfer measurement, the app also stops the stimulus it
 holds, armed or playing, as Esc does: `Main L stopped · stimulus stopped (no transfer
 measurement left running)`. SPL meters, spectra and RTAs do not keep it playing; a sweep
-and another client's stimulus are never stopped this way, nor one under this app's name
-that an earlier connection armed (Space stops that); `ac2 meas stop` stops only the
+and another client's stimulus are never stopped this way; `ac2 meas stop` stops only the
 measurement (a script gets no side effect it did not ask for).
 
 ### Stopping the stimulus stops its transfers
@@ -1551,8 +1563,7 @@ measurements whose reference is the stimulus loopback input stop with it, since 
 on their reference carries nothing: `stimulus stopped · TF 1, TF 2 stopped`. A transfer on
 another reference (mic to mic, another rig's input) keeps running. Disarming what never
 played stops no measurement, nor does a sweep or dynamics run (ended or aborted), another
-client's stimulus or its stop, one under this app's name from an earlier connection, or a
-lease that ran out. Stopping one of two transfers with **S** still stops only that one.
+client's stimulus or its stop, or a lease that ran out. Stopping one of two transfers with **S** still stops only that one.
 Turn it off in Settings › Audio I/O, row *Stop transfers with the stimulus*.
 
 ## Transfer measurement
@@ -1757,7 +1768,8 @@ Full screen is the **stage view**: no top bar, lists, pane titles or key hints; 
 a one-line caption naming the pane and measurement (the SPL meter and Leq windows name
 themselves). Arming, playing, stopping the stimulus or a running sweep change nothing on it, and
 nothing of the generator is drawn there (**L**, **0** and the outputs menu open nothing, the
-level arrows change nothing); Space, Enter, Esc and Shift+Esc act as always. A measurement row with more than one pane of its own
+level arrows change nothing, Space and Enter arm, fire or stop nothing); Esc and Shift+Esc
+stop as always. A measurement row with more than one pane of its own
 brings them all back (one pane alone again with **W**; in the stage view it stays the stage
 view, panes only), and so does a row under it.
 
@@ -3323,6 +3335,51 @@ ac2 delay nudge main-l -0.25samples         # move it by a step
 ac2 delay set main-l 600.25samples          # move it to a value as D does (the arrival stays)
 ```
 
+#### One settled capture from the CLI (`tf run`)
+
+```sh
+ac2 meas new tf --name "TF L" --ref 11 --meas pupu:5 --resolution 1/48 --long-lf \
+    --stim pink --stim-level -20dbfs --stim-out 5
+ac2 tf run "TF L" --name "L pink -20" [--slot 1] [--timeout 2min] [--band auto]
+```
+
+```text
+ARMED   TF L: pink noise at −20.0 dBFS on 5
+FIRING
+delay   7.515 ms inserted (ACCEPTED, PSR 71.0 dB · band SNR 40.0 dB · …)
+settled after 26 s: average full
+stored  trace 12 "L pink -20" under TF L
+stopped: output faded out, disarmed, lease released
+```
+
+One command does what Space, Enter, X and Ctrl+1 do in the app: it fires the measurement's
+stimulus under a lease of its own (an output another generator holds is refused with its
+name; an arm waiting for another generator's fade says so), starts the measurement if it is
+stopped, runs the delay finder (`--band`, default `auto`; asked again while it says *not enough
+audio yet*, for up to `--timeout`) and inserts the first arrival,
+waits until the average is full as `trace capture --settle` does, counted from the insert,
+and captures the trace (`--name`, `--slot`). Then it fades the stimulus out, disarms,
+releases the lease and stops the measurement again if it started it: always, also on an
+error, Ctrl-C or SIGTERM. It exits non-zero and captures nothing when:
+
+- the measurement has no stimulus (`TF L has no stimulus: ac2 meas set "TF L" --stim pink
+  --stim-level … --stim-out …`); nothing is armed;
+- the finder does not accept an arrival: its finding is printed as `delay find` prints it;
+- the average is not full within `--timeout` (default 2 min) of the insert: the message says
+  how full it got, as `--settle` does, and for an input of another rig what its clocks wait
+  for (`pupu: measure across: wait · …`);
+- the reference goes silent (`reference silent after 3.0 s: …`);
+- `ac2 gen stop` or the app stops the stimulus, or the lease is lost.
+
+`--json` prints one line per stage: `armed`, `firing`, `delay` (the `finding` and the
+`inserted` delay), `settled` (`filled`, `after_s`), `stored` (the `trace`), `stopped`. A level
+series is then two commands per level:
+
+```sh
+ac2 meas set "TF L" --stim pink --stim-level -30dbfs --stim-out 5
+ac2 tf run "TF L" --name "L pink -30"
+```
+
 #### The impulse-response view
 
 The inserted delay is the time origin of the transfer pane's IR view. It carries the
@@ -3875,7 +3932,7 @@ or **Esc** (no window open), fades out, disarms and discards the run.
 ac2 meas new sweep --ref 2 --meas 1 --out 1,2 --level -50dbfs --name "Genelec 1 m" \
     [--from 20hz --to 20khz --duration 3s --repeats 1 --gate 5ms --tail 2s \
      --lf-harmonics standard|fine]
-ac2 sweep run "Genelec 1 m"
+ac2 sweep run "Genelec 1 m" [--now]
 ac2 ir capture --ref 2 --mic 1 --out 1,2 --level -50dbfs    # same flags; --name names the run
 ac2 ir capture --ref 2 --mic 1,3,4 --out 1,2 --level -50dbfs # one play, a trace per mic
 ac2 ir capture --ref 2 --mic 1 --crosstalk 6,pupu:6 --out 1,2 --level -50dbfs
@@ -3904,6 +3961,11 @@ ac2 ir capture --ref 2 --mic 1 --crosstalk 6,pupu:6 --out 1,2 --level -50dbfs
   (`Sweep 1`, …) when there is none; the same command again is its next run.
 - Like `gen`, both arm and wait: **Enter** plays, **Esc**/**q**/**Ctrl-C** stops. The daemon
   disarms once the sweep has played.
+- `--now` plays right after the armed line, for a script: no keys are read and end of input
+  does not stop it; Ctrl-C, SIGTERM or `ac2 gen stop` from another client end it sooner (the
+  level playing is discarded). The command returns once the result is printed, exit status 0,
+  or non-zero with the reason on a stopped or failed run. Without `--now` nothing plays
+  until Enter, also when stdin is not a terminal.
 - It prints THD at 100 Hz, 1 kHz and 10 kHz and each order's highest point (`--json`: JSON
   lines), and the octave room table for a mic input; for a line or digital input one line
   names `ac2 ir metrics <id>` instead.
@@ -3955,7 +4017,7 @@ app ([below](#the-dynamics-pane)) or the CLI.
 ac2 meas new dynamics --name "Studer VCA" --ref 7 --meas 5,6 --out 3,4,5 \
     --carrier 1khz --pilot -33dbfs --bursts -8dbfs,-5dbfs,0dbfs \
     [--durations 3ms,10ms,30ms,100ms,300ms,1s,3s,10s --rest-max 30s --onset zero|peak]
-ac2 dynamics run "Studer VCA" [--name …] [--rests-from "Run 1"] [--wide]
+ac2 dynamics run "Studer VCA" [--name …] [--rests-from "Run 1"] [--wide] [--now]
 ac2 trace export "Run 1" --csv vca.csv
 ```
 
@@ -3970,7 +4032,8 @@ ac2 trace export "Run 1" --csv vca.csv
   sweep's level is; the run refuses it until the max level is raised.
 - The run arms at the highest burst level and shows the longest it can take (every rest at
   `--rest-max`); **Enter** plays, **Esc**/**q**/**Ctrl-C** stops and discards it. The daemon
-  disarms once the last rest is in.
+  disarms once the last rest is in. `--now` plays at once with no key read, as for a sweep
+  ([above](#sweeps-from-the-cli)); the command returns as soon as the table is printed.
 - It starts with a linearity check: the pilot and 6 dB below it must have the same gain,
   else the run fails (`pilot is not below threshold`): lower `--pilot`.
 - The printed step table has a block per measured input: its head line (the input, its
@@ -5805,7 +5868,8 @@ documents each command.
 | `ac2 meas harmonics <meas> [--wait TIME] [--watch [--for TIME]]` | a running spectrum's reading of the generator's sine, the rows of the app's harmonics plate ([Harmonics of a sine](#harmonics-of-a-sine)): the fundamental, each harmonic re it, THD and THD+N in their band, and the fit. The next settled reading within `--wait` (default 10 s; still settling then is an error: a long average needs a longer wait), or with `--watch` each new frame (`--for` quits after that long); without a reading it says why and exits 0. `--json`: the frame's reading as sent (Hz, dB re the fundamental, the fundamental in the spectrum's unit), THD and THD+N also in percent, and the rows as text |
 | `ac2 meas noise <meas> [--wait TIME] [--watch [--for TIME]]` | a running spectrum's level over the audio band, unweighted and A-weighted, the rows of the app's plate while no sine is read ([Level over the band](#level-over-the-band)), under a head naming the spectrum, its input, averaging and window. The next reading once the average has filled within `--wait` (default 10 s; still settling then is an error: a long average needs a longer wait), or with `--watch` each new frame (`--for` quits after that long); while the generator fires a sine it says so and exits 0. `--json`: `band` (`lo_hz`, `hi_hz`), `level` and `a_weighted` in the spectrum's `scale` (null while settling), and the rows as `text` |
 | `ac2 delay find / insert / set / nudge / track` | the delay finder and delay of a transfer measurement |
-| `ac2 sweep run <meas>` | a run of a sweep measurement with its settings, stored under it |
+| `ac2 tf run <meas> --name N` | one settled capture of a transfer measurement: its stimulus fired, the first arrival inserted, the average waited for, the trace stored, the stimulus stopped ([`tf run`](#one-settled-capture-from-the-cli-tf-run)) |
+| `ac2 sweep run <meas>` | a run of a sweep measurement with its settings, stored under it (`--now`: no Enter) |
 | `ac2 ir capture`, `ac2 ir metrics` | a sweep with its settings as flags (runs the sweep measurement with exactly those settings, made when there is none); room parameters of a stored sweep |
 | `ac2 rec start / stop / status / list / import` | raw recording of the inputs |
 | `ac2 trace capture / list / show / rename / display / slot / move / rm / average / import / export / smooth / mic / delay-diff` | stored traces; `list` says what each is filed under; `move <traces> --to MEAS` (or `--imported`) files them elsewhere; `capture <meas> --name N --settle [TIMEOUT]` waits until a running transfer function's average is full (every stage, nothing still settling, no fault, no arrival waiting for a pick, from live frames of the current configuration; 2 min by default), then captures, or exits non-zero with how far it got (*average 62 % full after 30 s; not captured*, or what holds it: *average full after 30 s (low frequencies still settling)*) and stores nothing — a spectrum, an RTA or a stopped measurement is refused, since no frame states its fill; without `--settle`, a transfer capture not known full adds a line: *captured N (average 62 % full)*, *(average at least 62 % full)* when no frame came after it, *(average 50–75 % full)* between the frame before and the one after, or *(how full is unknown: …)*; `--json` adds `filled` (the least it can have been), `filled_max` (the most) — each `null` when unknown — and `full` |

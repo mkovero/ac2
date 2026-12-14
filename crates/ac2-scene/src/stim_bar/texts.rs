@@ -11,9 +11,6 @@ use crate::format;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Locked {
     NotConnected,
-    /// A lease under this client's name that this run of the app did not arm (an earlier
-    /// connection's) is armed or playing: only its stop is offered.
-    Elsewhere,
     /// A sweep or dynamics run plays what it was armed with.
     Run,
     /// A sweep or dynamics run is set up (armed, not yet playing): its signal holds.
@@ -33,7 +30,6 @@ impl Locked {
     pub fn text(self) -> &'static str {
         match self {
             Locked::NotConnected => "not connected",
-            Locked::Elsewhere => "armed or playing elsewhere under this name: Space stops it first",
             Locked::Run => "a run plays: its settings hold until it ends",
             Locked::Plan => "a sweep or dynamics run is set up: its signal holds until it ends",
             Locked::Bursts => {
@@ -57,11 +53,6 @@ pub const DETECTION: &str = "Loopback detection";
 
 /// Enter with nothing armed.
 pub const NOT_ARMED: &str = "not armed: Space arms first";
-/// Enter on a stimulus armed under this client's name by an earlier connection: this
-/// connection holds no lease to fire it under.
-pub const ARMED_ELSEWHERE: &str = "armed elsewhere under this name: Space disarms";
-/// Enter on a stimulus playing under this client's name, not started by this run of the app.
-pub const PLAYING_ELSEWHERE: &str = "playing elsewhere under this name: Space stops";
 
 /// The toast once a dynamics run is armed: the bar names no run, so the toast does.
 pub fn armed_dynamics_toast(plays: &str, name: &str) -> String {

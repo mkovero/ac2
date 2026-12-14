@@ -16,8 +16,9 @@ fn play(t: &mut T, fire: bool) {
     }
 }
 
+/// The stop of the generator the bar shows, alone.
 fn only_stop(r: &[Request]) -> bool {
-    matches!(r, [Request::StimStop])
+    matches!(r, [Request::StimStopGen(_)])
 }
 
 /// Space and Enter in every phase of this app's stimulus, with no window open.
@@ -39,7 +40,7 @@ fn space_and_enter_in_every_phase() {
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     // Armed: Enter fires.
     let r = t.key("Enter");
-    assert!(matches!(r.as_slice(), [Request::StimFire]), "{r:?}");
+    assert!(matches!(r.as_slice(), [Request::StimFire(_)]), "{r:?}");
     // Fire pending: Space or Enter stop.
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::FireRequested);
     assert!(only_stop(&t.key("Enter")));
@@ -76,7 +77,7 @@ fn a_stop_in_flight_takes_no_key() {
         !r.iter().any(|x| {
             matches!(
                 x,
-                Request::StimArm { .. } | Request::StimSettings(_) | Request::StimFire
+                Request::StimArm { .. } | Request::StimSettings(_) | Request::StimFire(_)
             )
         })
     };
@@ -114,12 +115,13 @@ fn fresh_repeats_of_a_stop_key_stop_once() {
     }
 }
 
-/// The daemon's generator as this client's lease shows it.
+/// The daemon's generator of the measurement the bar shows, as it arms them.
 fn mirror_mine(t: &mut T, armed: bool, firing: bool) {
     t.remirror(|s| {
         s.generator.set_owner(Some(ClientId("c1".into())));
         s.generator.set_armed(armed);
         s.generator.set_firing(firing);
+        s.generator.set_meas(MeasId(1));
     });
 }
 
@@ -141,37 +143,6 @@ fn the_bar_says_stopping_while_the_stop_is_in_flight() {
         t.key("Space");
         assert_eq!(t.st.stim_state(), Some(StimState::Stopping), "fire {fire}");
         assert_eq!(t.st.own_stim(), crate::state::OwnStim::Stopping);
-    }
-}
-
-/// A lease the mirror shows under this client's name that this run of the app did not arm
-/// (an earlier connection's): this connection holds none, so Enter cannot fire it and says
-/// so, Space stops it, and the bar offers Space alone.
-#[test]
-fn a_lease_from_elsewhere_is_stopped_never_fired() {
-    use ac2_scene::stim_bar::{ARMED_ELSEWHERE, PLAYING_ELSEWHERE, StimState};
-    for firing in [false, true] {
-        let mut t = T::new();
-        t.pink_at(-20.0);
-        mirror_mine(&mut t, true, firing);
-        assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
-        assert_eq!(t.st.own_stim(), crate::state::OwnStim::Elsewhere);
-        assert!(!t.st.holds_stimulus());
-        let shown = if firing {
-            StimState::Firing
-        } else {
-            StimState::Armed
-        };
-        assert_eq!(t.st.stim_state(), Some(shown));
-        assert!(t.key("Enter").is_empty(), "firing {firing}");
-        let said = if firing {
-            PLAYING_ELSEWHERE
-        } else {
-            ARMED_ELSEWHERE
-        };
-        assert_eq!(t.last_toast(), said);
-        assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
-        assert!(only_stop(&t.key("Space")), "firing {firing}");
     }
 }
 
@@ -214,37 +185,6 @@ fn the_bar_follows_the_local_phase_where_the_mirror_lags() {
         t.key("Space").as_slice(),
         [Request::StimArm { .. }]
     ));
-}
-
-/// What the bar says plays: this app's own as it set it; another client's as the daemon
-/// holds it, whatever level this app has set.
-#[test]
-fn what_plays_is_the_daemons_for_a_stimulus_not_armed_here() {
-    let mut t = T::new();
-    t.pink_at(-20.0);
-    t.remirror(|s| {
-        s.generator.set_owner(Some(ClientId("c2".into())));
-        s.generator.set_armed(true);
-        s.generator
-            .set_settings(Some(ac2_proto::model::GeneratorSettings {
-                signal: ac2_proto::model::Signal::White,
-                level: Dbfs(-30.0),
-                band: None,
-                outputs: vec![1],
-            }));
-    });
-    let b = t.st.stim_bar();
-    assert_eq!(
-        (b.signal.text.as_str(), b.level.text.as_str()),
-        ("White", "−30.0 dBFS")
-    );
-    let mut t = T::new();
-    play(&mut t, false);
-    let b = t.st.stim_bar();
-    assert_eq!(
-        (b.signal.text.as_str(), b.level.text.as_str()),
-        ("Pink", "−20.0 dBFS")
-    );
 }
 
 /// The bar's level field keeps Enter and Space: Enter applies it, Space is typed text, and
@@ -329,7 +269,9 @@ fn an_own_stop_while_playing_stops_the_loopback_transfers() {
         with_transfers(&mut t);
         play(&mut t, true);
         assert!(
-            t.key(key).iter().any(|x| matches!(x, Request::StimStop)),
+            t.key(key)
+                .iter()
+                .any(|x| matches!(x, Request::StimStop | Request::StimStopGen(_))),
             "{key}"
         );
         let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
@@ -435,7 +377,7 @@ fn another_clients_stimulus_stops_but_takes_no_transfer() {
             s.generator.set_firing(true);
         });
         let r = t.key(key);
-        assert!(only_stop(&r), "{key}: {r:?}");
+        assert!(matches!(r.as_slice(), [Request::StimStop]), "{key}: {r:?}");
         let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
         assert!(meas_stops(&r).is_empty(), "{key}: {r:?}");
     }
@@ -449,7 +391,7 @@ fn a_second_stop_keeps_what_the_first_asked() {
     with_transfers(&mut t);
     play(&mut t, true);
     assert!(only_stop(&t.key("Space")));
-    assert!(only_stop(&t.key("Escape")));
+    assert!(matches!(t.key("Escape").as_slice(), [Request::StimStop]));
     let n = t.st.toasts.list.len();
     let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(meas_stops(&r), [MeasId(1), MeasId(5)]);
@@ -459,18 +401,6 @@ fn a_second_stop_keeps_what_the_first_asked() {
     let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert!(r.is_empty(), "{r:?}");
     assert_eq!(t.st.toasts.list.len(), n + 1);
-}
-
-/// A stimulus under this name from elsewhere, stopped here, stops no transfer: this run of
-/// the app did not start it.
-#[test]
-fn a_lease_from_elsewhere_stops_no_transfer() {
-    let mut t = T::new();
-    with_transfers(&mut t);
-    mirror_mine(&mut t, true, true);
-    assert!(only_stop(&t.key("Space")));
-    let r = t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
-    assert!(meas_stops(&r).is_empty(), "{r:?}");
 }
 
 fn settings_of(t: &T) -> &crate::settings::Settings {

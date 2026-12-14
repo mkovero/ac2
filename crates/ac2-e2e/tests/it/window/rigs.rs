@@ -614,9 +614,7 @@ fn shift_esc_stops_every_rig() -> R {
     settle(&mut h, 2);
     assert!(h.query_by_label(chip).is_some(), "the chip is drawn");
     h.key_press_modifiers(Modifiers::SHIFT, Key::Escape);
-    let stopped = |rig: &Rig| {
-        generator(rig).is_some_and(|g| !g.armed() && !g.firing() && g.owner().is_none())
-    };
+    let stopped = |rig: &Rig| generator(rig).is_some_and(|g| !g.armed_or_firing());
     step_until(&mut h, "both stopped", |_| {
         stopped(&pupu) && stopped(&kettu)
     });

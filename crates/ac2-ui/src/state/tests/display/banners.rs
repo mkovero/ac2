@@ -285,14 +285,15 @@ fn the_ir_pane_says_why_there_is_no_ir() {
         )
     );
     t.put_ir();
-    // Another client's stimulus, armed and silent: not this app's keys to press.
+    // Another client's generator, armed and silent, drives nothing: the hint is the
+    // focused measurement's own generator's, off.
     let mut other = daemon_state();
     other.generator.set_owner(Some(ClientId("other".into())));
     other.generator.set_armed(true);
     t.conn(mirror(other));
     assert_eq!(
         ir_and_banner(&t).0,
-        "no reference: nothing is driving the loopback"
+        "no reference: nothing is playing — Space arms, Enter starts the stimulus"
     );
     // Stopped: no fault from a measurement that no longer runs, and the key that starts it.
     let mut st = daemon_state();

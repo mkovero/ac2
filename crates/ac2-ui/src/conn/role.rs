@@ -21,7 +21,7 @@ impl Request {
             | Self::ServerCall { cmd, .. }
             | Self::NewWalk { cmd, .. } => viewer_may(cmd),
             // Stopping is everyone's; a viewer holds no lease, so it is `gen.stop`.
-            Self::StimStop => true,
+            Self::StimStop | Self::StimStopGen(_) => true,
             // Reads, subscriptions and the link itself.
             Self::ExportTrace { .. }
             | Self::Meters(_)
@@ -47,7 +47,7 @@ impl Request {
             }),
             Self::StimArm { .. }
             | Self::StimSettings(_)
-            | Self::StimFire
+            | Self::StimFire(_)
             | Self::Sweep { .. }
             | Self::DynamicsRun { .. }
             | Self::FindDelay { .. }

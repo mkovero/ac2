@@ -120,13 +120,14 @@ fn stimulus_flow_against_the_daemon() -> R {
     step_until(&mut h, "level −25", |a| {
         a.state
             .daemon()
-            .is_some_and(|s| s.generator.settings().is_some_and(|g| g.level.0 == -25.0))
+            .and_then(crate::harness::played)
+            .is_some_and(|g| g.level.0 == -25.0)
     });
     h.key_press(Key::Escape);
     step_until(&mut h, "stopped", |a| {
-        a.state.daemon().is_some_and(|s| {
-            !s.generator.firing() && !s.generator.armed() && s.generator.owner().is_none()
-        })
+        a.state
+            .daemon()
+            .is_some_and(|s| !s.generator.armed_or_firing())
     });
     Ok(())
 }
@@ -220,8 +221,9 @@ fn drawn_texts(h: &Harness<'_, App>) -> Vec<String> {
 }
 
 /// Full screen is the pane alone: with the stimulus armed and then playing on the daemon,
-/// the stage view draws the same texts as with it off (no badge, chip or strip joins it);
-/// Esc still stops the stimulus from there, the stage view staying.
+/// the stage view draws the same texts as with it off (no badge, chip or strip joins it).
+/// The generator is shown nowhere there, so Space and Enter act on none; Esc still stops
+/// every generator from there, the stage view staying.
 #[test]
 fn the_stage_view_stays_the_pane_while_firing() -> R {
     if !have_gpu("the_stage_view_stays_the_pane_while_firing") {
@@ -232,11 +234,19 @@ fn the_stage_view_stays_the_pane_while_firing() -> R {
     step_until(&mut h, "live frames", live);
     h.state_mut().state.rig.stimulus.level = ac2_proto::units::Dbfs(-24.0);
     h.state_mut().state.rig.stimulus.generator = ac2_scene::stimulus::SignalKind::Pink;
-    h.key_press(Key::W);
-    h.key_press(Key::W);
-    step_until(&mut h, "the stage view", |a| {
-        a.state.stage_view() && a.state.layout.focus_kind() == PaneKind::Transfer
-    });
+    // W twice: the focused pane full screen; once more: the split layout again.
+    let stage = |h: &mut Harness<'_, App>| {
+        h.key_press(Key::W);
+        h.key_press(Key::W);
+        step_until(h, "the stage view", |a| {
+            a.state.stage_view() && a.state.layout.focus_kind() == PaneKind::Transfer
+        });
+    };
+    let split = |h: &mut Harness<'_, App>| {
+        h.key_press(Key::W);
+        step_until(h, "the split layout", |a| !a.state.stage_view());
+    };
+    stage(&mut h);
     let quiet = |h: &mut Harness<'_, App>| {
         h.state_mut().state.toasts.list.clear();
         settle(h, 3);
@@ -260,21 +270,48 @@ fn the_stage_view_stays_the_pane_while_firing() -> R {
         }
         assert_eq!(now, off, "{what}");
     };
+    // Space there arms nothing.
+    h.key_press(Key::Space);
+    settle(&mut h, 5);
+    assert!(
+        h.state()
+            .state
+            .daemon()
+            .is_some_and(|s| !s.generator.armed_or_firing()),
+        "Space in the stage view armed"
+    );
+    split(&mut h);
     h.key_press(Key::Space);
     step_until(&mut h, "armed", |a| {
-        a.state.daemon().is_some_and(|s| s.generator.armed())
+        a.state
+            .daemon()
+            .is_some_and(|s| s.generator.armed_or_firing())
     });
+    stage(&mut h);
     rests_as(&mut h, "armed");
+    // Enter there fires nothing.
+    h.key_press(Key::Enter);
+    settle(&mut h, 5);
+    assert!(
+        h.state()
+            .state
+            .daemon()
+            .is_some_and(|s| !s.generator.firing()),
+        "Enter in the stage view fired"
+    );
+    split(&mut h);
     h.key_press(Key::Enter);
     step_until(&mut h, "firing", |a| {
-        a.state.daemon().is_some_and(|s| s.generator.firing()) && a.state.stage_view()
+        a.state.daemon().is_some_and(|s| s.generator.firing())
     });
+    stage(&mut h);
     rests_as(&mut h, "firing");
     h.key_press(Key::Escape);
     step_until(&mut h, "stopped, the stage view staying", |a| {
-        a.state.daemon().is_some_and(|s| {
-            !s.generator.firing() && !s.generator.armed() && s.generator.owner().is_none()
-        }) && a.state.stage_view()
+        a.state
+            .daemon()
+            .is_some_and(|s| !s.generator.armed_or_firing())
+            && a.state.stage_view()
     });
     Ok(())
 }

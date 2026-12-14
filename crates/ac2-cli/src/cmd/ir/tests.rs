@@ -4,12 +4,14 @@ use super::*;
 use crate::args::LfHarmonicsArg;
 use crate::output::Out;
 use ac2_scene::unit_text::{Channels, Freq, InputChannel, InputChannels, LevelDbfs, Time};
+use tokio::sync::mpsc;
 
 fn args() -> IrCaptureArgs {
     IrCaptureArgs {
         reference: Some(InputChannel::Local(1)),
         mic: Some(InputChannels(vec![InputChannel::Local(0)])),
         crosstalk: None,
+        now: false,
         meas: None,
         outputs: Channels(vec![0, 1]),
         level: vec![LevelDbfs(Dbfs(-50.0))],
@@ -179,7 +181,15 @@ async fn slow_ir_capture_on_the_simulated_rig() -> R {
     let mut buf = Vec::new();
     let mut out = Out::new(true, &mut buf);
     tx.send(Input::Key(Key::Enter))?;
-    foreground(&c, lease, &meas, a.name.clone(), &mut out, (None, rx)).await?;
+    foreground(
+        &c,
+        lease,
+        &meas,
+        a.name.clone(),
+        &mut out,
+        Fire::Keys(None, rx),
+    )
+    .await?;
     let lines: Vec<serde_json::Value> = String::from_utf8(buf)?
         .lines()
         .filter_map(|l| serde_json::from_str(l).ok())
@@ -300,7 +310,15 @@ async fn slow_ir_capture_on_the_simulated_rig() -> R {
     let mut buf = Vec::new();
     let mut out = Out::new(true, &mut buf);
     tx.send(Input::Key(Key::Enter))?;
-    foreground(&c, lease, &hall, a.name.clone(), &mut out, (None, rx)).await?;
+    foreground(
+        &c,
+        lease,
+        &hall,
+        a.name.clone(),
+        &mut out,
+        Fire::Keys(None, rx),
+    )
+    .await?;
     let (code, text) = ac2(&ep, &["ir", "metrics", "hall"]).await?;
     assert_eq!(code, 0, "{text}");
     eprintln!("{text}");

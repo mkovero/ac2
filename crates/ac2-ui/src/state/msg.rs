@@ -199,6 +199,10 @@ pub enum BarMsg {
     Wheel(ac2_scene::stim_bar::BarField, i32),
     /// A click outside what has the keys: it lets them go.
     Leave,
+    /// Another generator's chip clicked: its measurement shown.
+    Chip(ac2_proto::model::GenKey),
+    /// Another generator's chip's ■: that generator stops.
+    ChipStop(ac2_proto::model::GenKey),
 }
 
 impl Overlay {

@@ -69,7 +69,7 @@ fn a_stream_plays_on_another_device_than_it_captures_from() -> R {
     d.fire()?;
     let gen_outputs =
         d.st.daemon()
-            .and_then(|s| s.generator.settings())
+            .and_then(crate::harness::played)
             .map(|g| g.outputs.clone())
             .ok_or("generator settings")?;
     assert_eq!(gen_outputs, vec![0]);

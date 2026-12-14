@@ -1,26 +1,23 @@
 //! The sine's bin lock in the app: what the daemon plays and why, read from its generator
 //! state, and the lock turned on or off from the bar or the palette.
 
-use ac2_proto::model::{BinLock, GenState, Generator, MeasKind, StimSignal};
-use ac2_proto::units::Hz;
+use ac2_proto::model::{BinLock, GenState, Generator, MeasKind};
 use ac2_scene::bin_lock::{Fired, LockShown};
 
 use super::*;
 
 impl AppState {
-    /// The daemon's generator state and its generator firing the sine typed at `freq` with
-    /// the lock `on_bin`; `None` while it fires anything else (or this sine before the
-    /// change is taken).
+    /// The daemon's generator state and the generator the bar shows, firing the sine typed
+    /// at `freq` with the lock `on_bin`; `None` while it fires anything else (or this sine
+    /// before the change is taken). A measurement's generator plays the sine its
+    /// measurement stores.
     fn firing_sine(&self, freq: Hz, on_bin: bool) -> Option<(&Generator, &GenState)> {
-        let g = &self.daemon()?.generator;
-        let s = g.generators.iter().find(|s| {
-            s.firing
-                && s.kind.spec().is_some_and(|spec| {
-                    matches!(spec.signal, StimSignal::Sine { freq: f, on_bin: b, .. }
-                        if f == freq && b == on_bin)
-                })
-        })?;
-        Some((g, s))
+        let d = self.daemon()?;
+        let s = self.shown_gen_state().filter(|s| s.firing)?;
+        let m = super::gen_mirror::Mirrored::of(s, Some(d))?;
+        let sine = matches!(m.signal, Some((Signal::Sine { freq: f, on_bin: b }, _))
+            if f == freq && b == on_bin);
+        sine.then_some((&d.generator, s))
     }
 
     /// The frequency the rig's own sine plays at while it fires.

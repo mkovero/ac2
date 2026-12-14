@@ -129,7 +129,7 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
     let settings = r
         .iter()
         .find_map(|x| match x {
-            Request::StimArm { settings, meas } => {
+            Request::StimArm { settings, meas, .. } => {
                 assert_eq!(*meas, Some(MeasId(5)), "the sweep's own generator");
                 Some(settings.clone())
             }
@@ -224,7 +224,7 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
     assert!(
         !r.iter().any(|x| matches!(
             x,
-            Request::Sweep { .. } | Request::StimSettings(_) | Request::StimFire
+            Request::Sweep { .. } | Request::StimSettings(_) | Request::StimFire(_)
         )),
         "{r:?}"
     );
@@ -644,6 +644,7 @@ fn space_on_the_sweep_view_re_sweeps_with_the_same_parameters() {
             Request::StimArm {
                 settings,
                 meas: Some(_),
+                ..
             },
         ] => settings.clone(),
         other => panic!("{other:?}"),
@@ -769,11 +770,9 @@ fn space_on_the_live_views_drives_the_generator() {
         next_hint(&t).as_deref(),
         Some("Enter fires: pink −50 dBFS → out 1")
     );
-    // Over to the sweep view while armed and silent: Space there disarms; the next Space
-    // arms the re-sweep.
+    // Over to the sweep view while armed and silent: the bar there is the sweep's, and
+    // Space arms the re-sweep beside the armed noise.
     t.go(PaneKind::Distortion);
-    assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     let r = t.key("Space");
     assert!(
         r.iter()
@@ -788,7 +787,10 @@ fn space_on_the_live_views_drives_the_generator() {
     // And back: Space on the transfer view disarms the re-sweep, the next arms the noise;
     // Enter fires the noise.
     t.go(PaneKind::Transfer);
-    assert!(matches!(t.key("Space").as_slice(), [Request::StimStop]));
+    assert!(matches!(
+        t.key("Space").as_slice(),
+        [Request::StimStopGen(_)]
+    ));
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert!(t.st.rig.sweep.plan.is_none());
     let r = t.key("Space");
@@ -801,7 +803,7 @@ fn space_on_the_live_views_drives_the_generator() {
     );
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     let r = t.key("Enter");
-    assert!(r.iter().any(|x| matches!(x, Request::StimFire)), "{r:?}");
+    assert!(r.iter().any(|x| matches!(x, Request::StimFire(_))), "{r:?}");
     assert!(!r.iter().any(|x| matches!(x, Request::Sweep { .. })));
 }
 

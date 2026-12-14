@@ -652,3 +652,20 @@ fn a_stored_stimulus_the_rig_cannot_play_is_refused_in_words() {
     );
     assert_eq!(stored_with("TF 1"), "TF 1: stimulus");
 }
+
+/// A name longer than the source's cell ends in `…` at its width, the whole name on hover;
+/// the cell is as wide whatever the name, so the fields after it never move.
+#[test]
+fn the_source_is_elided_at_its_cell() {
+    let long = "Main left hang upper array";
+    let f = source(BarSource::Meas(long)).expect("a source");
+    assert_eq!(f.text.chars().count(), SOURCE_CHARS);
+    assert!(f.text.ends_with('…'), "{}", f.text);
+    assert!(f.tip.contains(long), "{}", f.tip);
+    let f = source(BarSource::Unset(long)).expect("a source");
+    assert_eq!(f.text.chars().count(), SOURCE_CHARS);
+    assert!(f.text.ends_with("… · rig settings"), "{}", f.text);
+    let short = source(BarSource::Meas("Sub")).expect("a source");
+    assert_eq!(short.text, "Sub");
+    assert_eq!(elide("Sub", SOURCE_CHARS), "Sub");
+}

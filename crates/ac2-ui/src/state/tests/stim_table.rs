@@ -29,8 +29,8 @@ fn sent(r: &[Request]) -> Sent {
     match r {
         [] => Sent::Nothing,
         [Request::StimArm { .. }] => Sent::Arm,
-        [Request::StimFire] => Sent::Fire,
-        [Request::StimStop] => Sent::Stop,
+        [Request::StimFire(_)] => Sent::Fire,
+        [Request::StimStopGen(_)] | [Request::StimStop] => Sent::Stop,
         r => panic!("not a stimulus key's: {r:?}"),
     }
 }
@@ -86,9 +86,6 @@ fn the_bars_keys_are_what_the_keys_do() {
                     StimKeys::Off => (Sent::Arm, Sent::Nothing),
                     StimKeys::Armed => (Sent::Stop, Sent::Fire),
                     StimKeys::Playing => (Sent::Stop, Sent::Stop),
-                    StimKeys::ElsewhereArmed | StimKeys::ElsewherePlaying => {
-                        (Sent::Stop, Sent::Nothing)
-                    }
                 };
                 let starts = matches!(keys, StimKeys::Off | StimKeys::Armed);
                 assert_eq!(t.st.stimulus_next().is_some(), starts, "{at}");
@@ -112,20 +109,6 @@ fn the_bars_keys_are_what_the_keys_do() {
     }
     let t = cell(StimPhase::Armed, Mirror::MineFiring, false);
     assert_eq!(t.st.stim_keys(), StimKeys::Armed);
-}
-
-/// A same-name client takes the generator right after this app's stop lands: the first
-/// mirror ends the wait, and Space stops what plays.
-#[test]
-fn the_first_mirror_after_a_stop_ends_the_wait() {
-    let mut t = cell(StimPhase::Firing, Mirror::MineFiring, false);
-    assert_eq!(sent(&t.key("Space")), Sent::Stop);
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
-    assert_eq!(t.st.stim_keys(), StimKeys::None);
-    t.remirror(|_| {});
-    assert_eq!(t.st.own_stim(), crate::state::OwnStim::Elsewhere);
-    assert_eq!(t.st.stim_keys(), StimKeys::ElsewherePlaying);
-    assert_eq!(sent(&t.key("Space")), Sent::Stop);
 }
 
 /// Connected, Esc sends its stop whatever the app believes plays, before the first mirror

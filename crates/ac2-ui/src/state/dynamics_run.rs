@@ -213,7 +213,8 @@ impl AppState {
         });
         // The measurement's own generator: the daemon plays the run as the measurement
         // holds it, its carrier at the loudest burst.
-        self.send_arm_meas(meas, out);
+        self.follow_shown_gen();
+        self.send_arm_meas(meas, None, out);
         self.toast(ac2_scene::dynamics::armed_text(
             &m.config.name,
             &format::dbfs(top),

@@ -7,8 +7,9 @@ use super::MeasRef;
 /// `dynamics …`.
 #[derive(Debug, Subcommand)]
 pub enum DynamicsCmd {
-    /// Run a dynamics measurement in the foreground with its settings (Enter plays, Esc/Ctrl-C
-    /// stops); the run is stored as one dynamics trace under it, and its step table printed.
+    /// Run a dynamics measurement in the foreground with its settings (Enter plays, or at
+    /// once with `--now`; Esc/Ctrl-C stops); the run is stored as one dynamics trace under
+    /// it, and its step table printed.
     Run(DynamicsRunArgs),
 }
 
@@ -28,4 +29,8 @@ pub struct DynamicsRunArgs {
     /// default.
     #[arg(long)]
     pub wide: bool,
+    /// Play at once; no keys are read and end of input does not stop it. Ctrl-C, SIGTERM or
+    /// `ac2 gen stop` end it sooner (the run is discarded).
+    #[arg(long)]
+    pub now: bool,
 }
