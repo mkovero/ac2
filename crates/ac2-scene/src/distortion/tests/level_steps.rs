@@ -126,6 +126,45 @@ pupu in 5 · gain −12.0 … −12.5 dB
     assert_eq!(text, want);
 }
 
+/// An input with no sine at any step reads `gain —`, `—` in its cells and no sine at the
+/// cursor; no −400 reaches any text of the pane.
+#[test]
+fn an_input_with_no_sine_anywhere_reads_no_value() {
+    let mut t = steps();
+    let d = t.level_steps.as_deref_mut().unwrap();
+    for r in &mut d.inputs[1].rows {
+        r.measured = Dbfs(ac2_proto::frame::HARMONIC_DB_MIN);
+        r.gain = Db(ac2_proto::frame::HARMONIC_DB_MIN - r.reference.0);
+        r.thd = StepLevel::CantTell;
+        r.thd_n = StepLevel::CantTell;
+        r.clipped = false;
+    }
+    let tab = level_steps::table(d, false);
+    assert_eq!(tab.blocks[1].title, "pupu in 5 · gain —");
+    assert!(
+        tab.blocks[1]
+            .rows
+            .iter()
+            .all(|r| r.cells[1] == "—" && r.cells[2] == "—")
+    );
+    for look in [StepsLook::Curves, StepsLook::Table] {
+        let sc = scene(&t, look, Some(-20.0), &ViewState::default());
+        let mut said: Vec<String> = sc
+            .scene
+            .layers
+            .iter()
+            .flat_map(|l| &l.labels)
+            .map(|l| l.text.clone())
+            .collect();
+        said.extend(sc.legend.iter().map(|e| e.name.clone()));
+        if let Some(c) = &sc.cursor {
+            assert_eq!(c.rows[1].1, level_steps::NO_SINE);
+            said.extend(c.rows.iter().map(|(n, v)| format!("{n} {v}")));
+        }
+        assert!(said.iter().all(|s| !s.contains("400")), "{said:#?}");
+    }
+}
+
 #[test]
 fn curves_have_level_on_x_a_legend_per_input_and_hollow_floors() {
     let t = steps();

@@ -44,6 +44,19 @@ fn the_rows_name_the_band_and_the_weighting() {
     );
 }
 
+/// An input of digital silence reads at the frame's floor: no value, never −400.0 dBFS.
+#[test]
+fn a_level_at_the_floor_reads_no_value() {
+    let silent = NoiseReading::Read {
+        level: ac2_proto::frame::NOISE_DB_MIN,
+        a_weighted: ac2_proto::frame::NOISE_DB_MIN,
+    };
+    assert_eq!(
+        text(&noise(20_000.0, silent), LevelScale::Dbfs),
+        ["20 Hz – 20 kHz  —", "A-weighted  —"]
+    );
+}
+
 /// Until the average has filled, both rows keep their places and say so, dimmed.
 #[test]
 fn settling_rows_keep_their_places() {

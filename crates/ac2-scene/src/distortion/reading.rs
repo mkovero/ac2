@@ -112,6 +112,18 @@ pub struct NearReference {
     pub span_hz: (f64, f64),
 }
 
+/// The floor of the impulse response's ETC, dB (`ac2_core::ir_view::FLOOR_DB`): a crosstalk
+/// input of digital silence reads its level and floor here, which is no level in dB.
+pub const CROSSTALK_SILENT_DB: f64 = -200.0;
+
+/// A crosstalk input's reading as [`reading_text`] says it, `—` for digital silence.
+pub fn crosstalk_text(r: Reading, unit: DistortionUnit) -> String {
+    match r {
+        Reading::BelowFloor(f) if f <= CROSSTALK_SILENT_DB => format::NO_VALUE.to_string(),
+        r => reading_text(r, unit),
+    }
+}
+
 /// Where a crosstalk input's summary reads its level.
 pub const CROSSTALK_AT_HZ: f64 = 1000.0;
 

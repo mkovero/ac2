@@ -35,23 +35,7 @@ fn measured(v: f64) -> Option<f64> {
 
 /// The plate's rows of `n` in `scale`, a level at the floor shown as no value.
 pub(crate) fn band_rows(n: &SpecNoise, scale: LevelScale) -> Vec<String> {
-    let at_floor = match n.reading {
-        NoiseReading::Read { level, a_weighted } => {
-            [level, a_weighted].map(|v| measured(v).is_none().then_some(v))
-        }
-        NoiseReading::Settling => [None, None],
-    };
-    noise_rows(n, scale)
-        .into_iter()
-        .zip(at_floor)
-        .map(|(r, floor)| {
-            let shown = floor.map(|v| format::scaled_level(v, scale));
-            match shown.as_deref().and_then(|v| r.text.strip_suffix(v)) {
-                Some(name) => format!("{name}{}", format::NO_VALUE),
-                None => r.text,
-            }
-        })
-        .collect()
+    noise_rows(n, scale).into_iter().map(|r| r.text).collect()
 }
 
 /// The plate's rows of `n` in `scale`; without a reading, `no_tone` when several sines

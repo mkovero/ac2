@@ -90,6 +90,27 @@ fn a_crosstalk_input_has_a_legend_row_and_a_cursor_row() {
     assert_eq!(row(&scene(&d, &view)), percent_text(-86.2));
 }
 
+/// An undriven input of digital silence reads level and floor at the ETC's floor: its
+/// cursor row reads no value, not `< −200.0 dB`.
+#[test]
+fn a_silent_crosstalk_input_reads_no_value_at_the_cursor() {
+    let mut d = with_crosstalk();
+    let n = grid().centres().len();
+    let silent = CROSSTALK_SILENT_DB as f32;
+    d.sweep.as_mut().unwrap().crosstalk[0].curve = DistortionCurve {
+        level_db: vec![silent; n],
+        floor_db: vec![silent; n],
+    };
+    let view = ViewState {
+        cursor_hz: Some(500.0),
+        ..ViewState::default()
+    };
+    let sc = scene(&d, &view);
+    let rows = &sc.cursor.as_ref().unwrap().rows;
+    let row = rows.iter().find(|(n, _)| n == "xtalk pupu in 6").unwrap();
+    assert_eq!(row.1, format::NO_VALUE);
+}
+
 #[test]
 fn a_crosstalk_curve_is_solid_where_valid_and_dashed_at_its_floor() {
     let d = with_crosstalk();

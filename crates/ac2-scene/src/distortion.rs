@@ -652,7 +652,7 @@ pub fn distortion_scene(
         for (j, x) in s.crosstalk.iter().enumerate() {
             rows.push((
                 crosstalk_row_name(&x.name),
-                reading_text(reading(&x.curve, i, margin), unit),
+                crosstalk_text(reading(&x.curve, i, margin), unit),
             ));
             row_colors.push(crosstalk_color(theme, s, j));
         }
