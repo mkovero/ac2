@@ -115,6 +115,14 @@ impl AppState {
         }
     }
 
+    /// Space in the stage view: stops the generator Space stops elsewhere while it is armed
+    /// or plays, and never arms one.
+    pub(super) fn space_stop_only(&mut self, out: &mut Vec<Request>) {
+        if matches!(self.own_stim(), OwnStim::Armed | OwnStim::Playing) {
+            self.stop_shown(out);
+        }
+    }
+
     /// Enter: fires the generator the bar shows when armed, stops it while it plays;
     /// nothing while an arm, a stop or a run is on its way.
     pub(super) fn enter_key(&mut self, out: &mut Vec<Request>) {
