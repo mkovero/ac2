@@ -230,6 +230,10 @@ id_type!(
     DynamicsId(u32)
 );
 id_type!(
+    /// One `level_steps.run` run, per incarnation.
+    LevelStepsId(u32)
+);
+id_type!(
     /// One `sim.run` or `sim.fit`, per incarnation.
     SimId(u32)
 );

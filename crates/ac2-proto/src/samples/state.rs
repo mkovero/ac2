@@ -396,6 +396,7 @@ pub fn state() -> State {
         remote: super::remote::remote_state(),
         sweep: Some(sweep_run()),
         dynamics: Some(super::dynamics::dynamics_run()),
+        level_steps: Some(super::level_steps::level_steps_run()),
         autosave: Autosave {
             state: AutosaveState::Saved,
             saved_at: Some(WallNs(1_790_000_000_000_000_000)),

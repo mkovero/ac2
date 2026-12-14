@@ -4,15 +4,15 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     AverageMethod, CalKey, DelayReference, DepthPolicy, DynamicsData, EssSpec, LevelScale,
-    LfHarmonics, LfWindow, MathExpr, MathOp, MicCurveRef, Operand, PhaseBasis, Resolution,
-    Smoothing, SpecAveraging, SpecLevel, SpecResolution, SweepData, SweepInputKind, TraceIr,
-    TraceOwner, Unresolved, Window,
+    LevelStepsData, LfHarmonics, LfWindow, MathExpr, MathOp, MicCurveRef, Operand, PhaseBasis,
+    Resolution, Smoothing, SpecAveraging, SpecLevel, SpecResolution, SweepData, SweepInputKind,
+    TraceIr, TraceOwner, Unresolved, Window,
 };
 use crate::frame::SpecNoise;
 use crate::grid::GridId;
 use crate::units::{
-    Db, Dbfs, DynamicsId, Hz, MeasId, SampleIndex, Seconds, StreamEpoch, SweepId, TraceId,
-    TransferId, WallNs,
+    Db, Dbfs, DynamicsId, Hz, LevelStepsId, MeasId, SampleIndex, Seconds, StreamEpoch, SweepId,
+    TraceId, TransferId, WallNs,
 };
 
 /// Polarity.
@@ -161,6 +161,9 @@ pub enum TraceKind {
     /// Dynamics measurement: a run's step table and gain-reduction envelopes per measured
     /// input ([`TraceData::dynamics`]); no columns.
     Dynamics,
+    /// Level-steps measurement: a run's table of gain, THD and THD+N per step and measured
+    /// input ([`TraceData::level_steps`]); no columns.
+    LevelSteps,
 }
 
 impl TraceKind {
@@ -296,6 +299,21 @@ pub enum TraceSource {
         /// Epoch it ran in.
         epoch: StreamEpoch,
     },
+    /// A run of a level-steps measurement (`level_steps.run`); its settings are in
+    /// [`TraceData::level_steps`].
+    LevelSteps {
+        /// The level-steps measurement.
+        meas: MeasId,
+        /// Its name at the run.
+        meas_name: String,
+        /// The run that made it.
+        run: LevelStepsId,
+        /// Run number within the measurement (1, 2 …): one more than the highest of its
+        /// runs stored when it ran.
+        number: u32,
+        /// Epoch it ran in.
+        epoch: StreamEpoch,
+    },
 }
 
 impl TraceSource {
@@ -320,6 +338,7 @@ impl TraceSource {
             }
             TraceSource::Imported { .. }
             | TraceSource::Dynamics { .. }
+            | TraceSource::LevelSteps { .. }
             | TraceSource::Average { .. }
             | TraceSource::Eq { .. }
             | TraceSource::Generated { .. } => None,
@@ -679,6 +698,8 @@ pub struct TraceData {
     pub sweep: Option<SweepData>,
     /// Step table and envelopes of a [`TraceKind::Dynamics`] trace.
     pub dynamics: Option<Box<DynamicsData>>,
+    /// Table of a [`TraceKind::LevelSteps`] trace.
+    pub level_steps: Option<Box<LevelStepsData>>,
     /// The impulse response a [`TraceKind::Transfer`] trace was captured with; `None` when
     /// the measurement had none to show at capture (no reference yet) and for traces that
     /// were not captured from a transfer measurement.

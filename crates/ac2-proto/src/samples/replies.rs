@@ -231,6 +231,7 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
             coherence: None,
             sweep: None,
             dynamics: None,
+            level_steps: None,
             ir: Some(TransferIr {
                 sample_rate_hz: Hz(48_000.0),
                 ir: TraceIr {
@@ -248,6 +249,7 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
             coherence: None,
             sweep: Some(sweep_data()),
             dynamics: None,
+            level_steps: None,
             ir: None,
         }))),
         Ok(ReplyBody::TraceData(Box::new(TraceData {
@@ -257,9 +259,23 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
             coherence: None,
             sweep: None,
             dynamics: Some(Box::new(super::dynamics::dynamics_data())),
+            level_steps: None,
+            ir: None,
+        }))),
+        Ok(ReplyBody::TraceData(Box::new(TraceData {
+            meta: super::level_steps::level_steps_meta(),
+            mag_db: Vec::new(),
+            phase_deg: None,
+            coherence: None,
+            sweep: None,
+            dynamics: None,
+            level_steps: Some(Box::new(super::level_steps::level_steps_data())),
             ir: None,
         }))),
         Ok(ReplyBody::Dynamics(super::dynamics::dynamics_playing())),
+        Ok(ReplyBody::LevelSteps(
+            super::level_steps::level_steps_playing(),
+        )),
         Ok(ReplyBody::Sweep(SweepRun {
             status: SweepStatus::Playing {
                 level: 2,

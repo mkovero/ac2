@@ -15,7 +15,7 @@ pub use delay::{DelayFindArgs, DelayInsertArgs, DelayNudgeArgs, DelaySetArgs, De
 pub use generator::{GenArmArgs, GenCeilingArgs, GenCeilingBoundArgs, GenSettingsArgs};
 pub use import::{CalCurveImportArgs, CalSplElectricalArgs, TraceImportArgs, TraceTargetArgs};
 pub use meas::{MeasCoherenceMaskArgs, MeasPhaseReferenceArgs, MeasPolarityArgs, MeasVisibleArgs};
-pub use run::{DynamicsEnvelopeArgs, DynamicsRunArgs, SweepRunArgs};
+pub use run::{DynamicsEnvelopeArgs, DynamicsRunArgs, LevelStepsRunArgs, SweepRunArgs};
 pub use sim::{SimFitArgs, SimMapArgs, SimRunArgs};
 pub use spl::SplBandLogGetArgs;
 pub use walk::{
@@ -630,6 +630,11 @@ pub enum Command {
     /// One step's envelopes of one measured input of a dynamics trace.
     #[serde(rename = "dynamics.envelope")]
     DynamicsEnvelope(DynamicsEnvelopeArgs),
+
+    // -- level steps --------------------------------------------------------------------
+    /// Run a level-steps measurement ([`LevelStepsRunArgs`]).
+    #[serde(rename = "level_steps.run")]
+    LevelStepsRun(LevelStepsRunArgs),
 
     // -- state, grid, file --------------------------------------------------------------
     /// Full state snapshot.

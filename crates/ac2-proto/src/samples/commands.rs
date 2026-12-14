@@ -569,6 +569,11 @@ pub fn commands() -> Vec<Command> {
             ceiling_bound: Dbfs(-6.0),
             confirm: Dbfs(-6.0),
         }),
+        Command::LevelStepsRun(crate::LevelStepsRunArgs {
+            lease_token: token(),
+            meas: MeasId(13),
+            name: Some("Run 1".into()),
+        }),
     ])
     .collect()
 }

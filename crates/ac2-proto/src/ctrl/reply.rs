@@ -8,9 +8,9 @@ use crate::event::{Event, SnapshotTransfer, StateSnapshot};
 use crate::grid::GridDef;
 use crate::model::{
     BackendInfo, CalEntry, ClientRole, Delay, DelayFinding, DynamicsRun, Generator, InputSetups,
-    Lease, LineCalEntry, LoopbackDetection, Measurement, Mic, OutputSetup, Preview, RecordingFile,
-    RecordingRun, ServerInfo, SessionFile, SourceState, SplHistory, SplLogPage, Stream, SweepRun,
-    TraceData, TraceMeta,
+    Lease, LevelStepsRun, LineCalEntry, LoopbackDetection, Measurement, Mic, OutputSetup, Preview,
+    RecordingFile, RecordingRun, ServerInfo, SessionFile, SourceState, SplHistory, SplLogPage,
+    Stream, SweepRun, TraceData, TraceMeta,
 };
 use crate::units::{Blob, ClientId, DaemonIncarnation, RequestId, Rev, RigId, StreamEpoch};
 
@@ -77,6 +77,8 @@ pub enum ReplyBody {
     Sweep(SweepRun),
     /// `dynamics.run`: the run, as started.
     Dynamics(DynamicsRun),
+    /// `level_steps.run`: the run, as started.
+    LevelSteps(LevelStepsRun),
     /// `trace.list`.
     Traces(Vec<TraceMeta>),
     /// `trace.get`.

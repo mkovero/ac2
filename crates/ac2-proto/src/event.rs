@@ -9,9 +9,9 @@ use thiserror::Error;
 
 use crate::model::{
     Autosave, CalEntry, CalKey, Clocks, Delay, DelayFinding, DynamicsRun, Generator, InputSetups,
-    LineCalEntry, LineCalKey, Measurement, Mic, OutputSetup, PlanSpec, RecordingRun, RemoteState,
-    Rig, ServerSummary, SimFitKept, SimState, SplLog, State, Stream, SweepRun, TimingStatus,
-    TraceMeta, WalkState, WorkingSession,
+    LevelStepsRun, LineCalEntry, LineCalKey, Measurement, Mic, OutputSetup, PlanSpec, RecordingRun,
+    RemoteState, Rig, ServerSummary, SimFitKept, SimState, SplLog, State, Stream, SweepRun,
+    TimingStatus, TraceMeta, WalkState, WorkingSession,
 };
 use crate::units::{DaemonIncarnation, MeasId, Rev, StreamEpoch, TraceId, WalkId};
 
@@ -71,6 +71,8 @@ pub enum Change {
     Sweep(SweepRun),
     /// The latest dynamics run (never deleted; a new run replaces it).
     Dynamics(DynamicsRun),
+    /// The latest level-steps run (never deleted; a new run replaces it).
+    LevelSteps(LevelStepsRun),
     /// Autosave status (never deleted).
     Autosave(Autosave),
     /// The latest recording (never deleted; a new recording replaces it).
@@ -228,6 +230,13 @@ pub enum WireEvent {
         /// Payload.
         payload: DynamicsRun,
     },
+    /// [`Change::LevelSteps`].
+    LevelSteps {
+        /// Rev.
+        rev: Rev,
+        /// Payload.
+        payload: LevelStepsRun,
+    },
     /// [`Change::Autosave`].
     Autosave {
         /// Rev.
@@ -328,6 +337,7 @@ impl From<Event> for WireEvent {
             Change::Remote(payload) => Self::Remote { rev, payload },
             Change::Sweep(payload) => Self::Sweep { rev, payload },
             Change::Dynamics(payload) => Self::Dynamics { rev, payload },
+            Change::LevelSteps(payload) => Self::LevelSteps { rev, payload },
             Change::Autosave(payload) => Self::Autosave { rev, payload },
             Change::Recording(payload) => Self::Recording { rev, payload },
             Change::Working(payload) => Self::Working { rev, payload },
@@ -363,6 +373,7 @@ impl From<WireEvent> for Event {
             WireEvent::Remote { rev, payload } => (rev, Change::Remote(payload)),
             WireEvent::Sweep { rev, payload } => (rev, Change::Sweep(payload)),
             WireEvent::Dynamics { rev, payload } => (rev, Change::Dynamics(payload)),
+            WireEvent::LevelSteps { rev, payload } => (rev, Change::LevelSteps(payload)),
             WireEvent::Autosave { rev, payload } => (rev, Change::Autosave(payload)),
             WireEvent::Recording { rev, payload } => (rev, Change::Recording(payload)),
             WireEvent::Working { rev, payload } => (rev, Change::Working(payload)),
@@ -400,6 +411,7 @@ impl Change {
             Self::Remote(_) => "remote",
             Self::Sweep(_) => "sweep",
             Self::Dynamics(_) => "dynamics",
+            Self::LevelSteps(_) => "level_steps",
             Self::Autosave(_) => "autosave",
             Self::Recording(_) => "recording",
             Self::Working(_) => "working",

@@ -83,6 +83,7 @@ impl Command {
             Self::SplHistoryGet { .. } => "spl.history_get",
             Self::SweepRun(_) => "sweep.run",
             Self::DynamicsRun(_) => "dynamics.run",
+            Self::LevelStepsRun(_) => "level_steps.run",
             Self::DynamicsTable { .. } => "dynamics.table",
             Self::DynamicsEnvelope(_) => "dynamics.envelope",
             Self::StateSnapshot => "state.snapshot",
@@ -227,6 +228,7 @@ impl Command {
             | Self::SplBandTransfer { .. }
             | Self::SweepRun(_)
             | Self::DynamicsRun(_)
+            | Self::LevelStepsRun(_)
             | Self::FileSave { .. }
             | Self::FileLoad { .. }
             | Self::FileNew { .. }
@@ -299,7 +301,10 @@ impl Command {
             | Self::GenRelease { lease_token }
             | Self::StreamDetectLoopback { lease_token, .. }
             | Self::SweepRun(super::SweepRunArgs { lease_token, .. })
-            | Self::DynamicsRun(super::DynamicsRunArgs { lease_token, .. }) => Some(*lease_token),
+            | Self::DynamicsRun(super::DynamicsRunArgs { lease_token, .. })
+            | Self::LevelStepsRun(super::LevelStepsRunArgs { lease_token, .. }) => {
+                Some(*lease_token)
+            }
             _ => None,
         }
     }

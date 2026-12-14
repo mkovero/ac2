@@ -3,9 +3,10 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    CalEntry, Clocks, Delay, DelayFinding, DynamicsRun, Generator, InputSetup, LineCalEntry,
-    Measurement, Mic, OutputSetup, Pair, PlanSpec, RecordingRun, RemoteState, Rig, ServerSummary,
-    SimFitKept, SimState, SplLog, Stream, SweepRun, TraceMeta, WalkState, WorkingSession,
+    CalEntry, Clocks, Delay, DelayFinding, DynamicsRun, Generator, InputSetup, LevelStepsRun,
+    LineCalEntry, Measurement, Mic, OutputSetup, Pair, PlanSpec, RecordingRun, RemoteState, Rig,
+    ServerSummary, SimFitKept, SimState, SplLog, Stream, SweepRun, TraceMeta, WalkState,
+    WorkingSession,
 };
 use crate::units::{MeasId, SampleIndex, Samples, Seconds, WallNs};
 
@@ -123,6 +124,8 @@ pub struct State {
     pub sweep: Option<SweepRun>,
     /// The latest dynamics run, if any.
     pub dynamics: Option<DynamicsRun>,
+    /// The latest level-steps run, if any.
+    pub level_steps: Option<LevelStepsRun>,
     /// Autosave of the measurements and traces.
     pub autosave: Autosave,
     /// The session the measurements and traces belong to, and unsaved changes.

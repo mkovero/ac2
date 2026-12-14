@@ -273,5 +273,21 @@ pub fn events() -> Vec<Event> {
                 ..generator()
             }),
         ),
+        ev(
+            119,
+            Change::LevelSteps(super::level_steps::level_steps_playing()),
+        ),
+        ev(
+            120,
+            Change::LevelSteps(super::level_steps::level_steps_failed()),
+        ),
+        ev(
+            121,
+            Change::Trace(Patch::Set(super::level_steps::level_steps_meta())),
+        ),
+        ev(
+            122,
+            Change::Measurement(Patch::Set(super::level_steps::level_steps_measurement())),
+        ),
     ]
 }

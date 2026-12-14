@@ -3,9 +3,9 @@
 use serde::{Deserialize, Serialize};
 
 use super::{
-    AverageMethod, BandFraction, DynamicsConfig, PeakMode, PeakWeighting, Smoothing,
-    SmoothingFraction, SpecAveraging, SpecLevel, SpecResolution, SpectrumDisplay, SweepConfig,
-    TfAveraging, TimeWeighting, TransferResolution, Weighting, Window,
+    AverageMethod, BandFraction, DynamicsConfig, LevelStepsConfig, PeakMode, PeakWeighting,
+    Smoothing, SmoothingFraction, SpecAveraging, SpecLevel, SpecResolution, SpectrumDisplay,
+    SweepConfig, TfAveraging, TimeWeighting, TransferResolution, Weighting, Window,
 };
 use crate::grid::GridId;
 use crate::topic::Stream;
@@ -374,6 +374,13 @@ pub enum MeasKind {
         /// Configuration.
         config: DynamicsConfig,
     },
+    /// Level-steps measurement: settings only. Nothing plays until `level_steps.run` fires
+    /// it (under the stimulus lease, armed, like a sweep); each run is stored as a
+    /// level-steps trace it owns (`docs/design/level-steps.md`).
+    LevelSteps {
+        /// Configuration.
+        config: LevelStepsConfig,
+    },
 }
 
 impl MeasKind {
@@ -385,7 +392,10 @@ impl MeasKind {
             | MeasKind::Spectrum { .. }
             | MeasKind::Rta { .. }
             | MeasKind::Spl { .. } => true,
-            MeasKind::Math { .. } | MeasKind::Sweep { .. } | MeasKind::Dynamics { .. } => false,
+            MeasKind::Math { .. }
+            | MeasKind::Sweep { .. }
+            | MeasKind::Dynamics { .. }
+            | MeasKind::LevelSteps { .. } => false,
         }
     }
 
@@ -398,7 +408,9 @@ impl MeasKind {
             MeasKind::Rta { .. } => Some(Stream::Rta),
             MeasKind::Spl { .. } => Some(Stream::Spl),
             MeasKind::Math { config } => Some(config.domain.stream()),
-            MeasKind::Sweep { .. } | MeasKind::Dynamics { .. } => None,
+            MeasKind::Sweep { .. } | MeasKind::Dynamics { .. } | MeasKind::LevelSteps { .. } => {
+                None
+            }
         }
     }
 
@@ -454,10 +466,13 @@ impl MeasKind {
         }
     }
 
-    /// Whether it runs as a job (`meas.start`): every kind but a sweep or dynamics
-    /// measurement, which plays only when `sweep.run` / `dynamics.run` fires it.
+    /// Whether it runs as a job (`meas.start`): every kind but a run kind (sweep, dynamics,
+    /// level steps), which plays only when its run fires it.
     pub fn is_job(&self) -> bool {
-        !matches!(self, MeasKind::Sweep { .. } | MeasKind::Dynamics { .. })
+        !matches!(
+            self,
+            MeasKind::Sweep { .. } | MeasKind::Dynamics { .. } | MeasKind::LevelSteps { .. }
+        )
     }
 }
 

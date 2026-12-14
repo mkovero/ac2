@@ -191,6 +191,7 @@ impl TraceKind {
             TraceKind::Rta { .. } => "RTA",
             TraceKind::Sweep => "sweep",
             TraceKind::Dynamics => "dynamics",
+            TraceKind::LevelSteps => "level steps",
         }
     }
 }

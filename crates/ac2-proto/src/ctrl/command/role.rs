@@ -135,6 +135,7 @@ impl Command {
             | Self::SplBandTransfer { .. }
             | Self::SweepRun(_)
             | Self::DynamicsRun(_)
+            | Self::LevelStepsRun(_)
             | Self::FileSave { .. }
             | Self::FileLoad { .. }
             | Self::FileNew { .. }

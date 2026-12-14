@@ -40,6 +40,22 @@ pub struct DynamicsRunArgs {
     pub rests_from: Option<TraceId>,
 }
 
+/// Run a level-steps measurement with its settings: plays its sine at every level of its
+/// list at each of its frequencies, reads each step and stores one `level_steps` trace it
+/// owns (gain, THD and THD+N per step and measured input). Like a sweep it fires the
+/// measurement's run generator, armed by `gen.arm` of the measurement; the reply is the
+/// started run, whose progress and outcome follow as `level_steps` events.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LevelStepsRunArgs {
+    /// Lease.
+    pub lease_token: LeaseToken,
+    /// The level-steps measurement.
+    pub meas: MeasId,
+    /// Name of the resulting trace; `None` = `Run <number>`.
+    pub name: Option<String>,
+}
+
 /// One step's envelopes of one measured input of a dynamics trace (`dynamics.envelope`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
