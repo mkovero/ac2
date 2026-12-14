@@ -90,10 +90,21 @@ fn noise_alone_reads_below_its_floor_everywhere() {
 }
 
 #[test]
-fn a_silent_input_is_no_error() {
+fn digital_silence_reads_at_the_floor_of_the_etc() {
     let s = spec(ess(50.0, 6000.0, 1.0));
     let (reference, mic, undriven) = recording(&s, 0.0, 0.0);
     let driven = analyse_recording(&s, &reference, &mic, 1).expect("driven");
     let x = analyse_crosstalk(&s, &reference, &mic, &undriven, 1, &driven).expect("crosstalk");
-    assert!(x.level_db.iter().all(|l| !l.is_finite() || *l < -200.0));
+    let measured: Vec<usize> = (0..x.level_db.len())
+        .filter(|&i| !x.level_db[i].is_nan())
+        .collect();
+    assert!(measured.len() > 300, "{} columns", measured.len());
+    for i in measured {
+        let (l, fl) = (x.level_db[i], x.floor_db[i]);
+        assert_eq!(
+            (l, fl),
+            (crate::ir_view::FLOOR_DB, crate::ir_view::FLOOR_DB)
+        );
+        assert!(!is_valid(l, fl));
+    }
 }

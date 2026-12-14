@@ -297,7 +297,7 @@ pub fn analyse_recording(
 /// [`DISTORTION_MIN_CELLS`] of the window) re the driven one's over the same band; its floor
 /// is the undriven noise of the post-roll (as the orders' floors, over [`FLOOR_BAND_OCT`])
 /// scaled to the linear window's energy. Magnitude only. A silent input is no error: it reads
-/// below its floor.
+/// below its floor (exact zeros at [`crate::ir_view::FLOOR_DB`]).
 pub fn analyse_crosstalk(
     spec: &SweepSpec,
     reference: &[f64],
@@ -382,8 +382,11 @@ pub fn analyse_crosstalk(
         }
         let px = mean_power(&sx, bin_l, lo, hi, f);
         let nx = band_power(&noise, bin_w, f, FLOOR_BAND_OCT, floor_min_hz) * to_linear;
-        level_db[i] = db10(px / p1);
-        floor_db[i] = db10(nx / p1);
+        // A digital input carrying exact zeros has no level in dB: it reads at the ETC's
+        // floor, beneath any converter's noise, and so below its own floor too.
+        let db = |p: f64| db10(p).max(crate::ir_view::FLOOR_DB);
+        level_db[i] = db(px / p1);
+        floor_db[i] = db(nx / p1);
     }
     Ok(CrosstalkAnalysis {
         level_db,
