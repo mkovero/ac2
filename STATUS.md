@@ -41,7 +41,27 @@ Short orientation; read this instead of the whole of `PLAN.md`. Versions live in
   A/B; `dynamics.table` and on-demand `dynamics.envelope`), form, edit and run (PROTO 97,
   session format 47). A measurement louder than the max level is kept and refused only when
   it runs; `trace.import` reads a chunked upload, so traces of any size round-trip
-  (PROTO 98). Stage 3 (repeatability tolerances) open.
+  (PROTO 98). A run's verdict says from which level it reduces gain and by how much;
+  `ac2 dynamics run` prints it and a table of 100 columns per input, every column with
+  `--wide`. Stage 3 (repeatability tolerances) open.
+- **Generators per measurement** (`docs/design/generator-voices.md`, steps V1a–V9; no trims,
+  V10 *Link* and V11 tones not built): each measurement owns its generator, several play at
+  once on outputs of their own (an output is one generator's, held until its fade ends; an arm
+  waits for that fade); any client commands any generator, the lease only proves a client alive
+  (no takeover); `--detach` leaves one playing with no client until stopped or its `--for`
+  ends. Sweep, dynamics and level-steps runs are run generators beside the others, one run at a
+  time. Each transfer reads the generator feeding the loopback, a spectrum says when several
+  tones play (PROTO 131–135). `ac2 gen arm | fire | run | stop | list` by measurement
+  (`docs/user-guide.md` *Generators by measurement from the command line*); the app's bar
+  follows the focused measurement, armed or playing, with a chip per other generator.
+- **Sweeps** (`docs/design/sweep-distortion.md`): a run plays a list of levels, a trace per
+  level, a run stopped part-way keeping the levels it finished (PROTO 136, session format 58);
+  inputs the operator names as undriven read as crosstalk curves on the measurement input's
+  trace (`--crosstalk`, the dialog's crosstalk rows; PROTO 137, session format 59).
+  **Level steps** (`docs/design/level-steps.md`), a measurement kind of its own: a sine stepped
+  through levels at one or more frequencies, gain, THD and THD+N per step and input, one trace
+  per run; `ac2 meas new steps`, `ac2 steps run`, the Sweep / distortion pane against level
+  (PROTO 138, session format 60).
 - **3D spectrograph** (`docs/design/spectrograph-3d.md`): v1a + v1b landed
   (PROTO 86, session format 42, rig file 10): a fourth spectrum view (G) drawing the
   spectrograph's history as a skyline of spikes, camera on ←/→, PageUp/PageDown, I/O, Home
@@ -86,7 +106,9 @@ Short orientation; read this instead of the whole of `PLAN.md`. Versions live in
   CAN'T TELL*, never *locked*) on the rig's heading in the measurement list, Settings › Connection › Between rigs and
   `ac2 status`. A transfer function with a remote reference or measurement averages only
   while the clocks agree, else holds its last good result (phase faint) and says why; on
-  return its delay is tracked again. Rig acceptance with the operator (§7 there: a cross-rig
+  return its delay is tracked again. The working session owns its remote-input table (slot →
+  rig and input) whether or not a stream is open; a session load leaves the open audio I/O
+  alone and finds each remote input by rig and input (`remote-inputs.md` §1). Rig acceptance with the operator (§7 there: a cross-rig
   TF on pupu and ketunkolo, then the word clock pull) is open; both rigs run on the Orion's
   word clock / ADAT.
   Proposed, not decided: `docs/design/scale-64io.md` (64 inputs local, remote or both: remote
@@ -117,10 +139,11 @@ Short orientation; read this instead of the whole of `PLAN.md`. Versions live in
 - Power cuts and watchdogs: `docs/design/watchdogs.md`.
 - EQ what-if (sets, prediction, console mark, APO text): `docs/design/eq-overlay.md`, `docs/user-guide.md` *EQ what-if*.
 - Cursor peak / notch jumps and the mark's Δ / comb readout (Alt+P, Alt+N, Alt+D): `crates/ac2-scene/src/cursor_jump.rs`, `docs/user-guide.md` *Cursor jumps and the mark*.
-- Stimulus bar (one row at the window's bottom: state badge, signal **0**, frequency / band / period, level **L** from −50 dBFS, outputs, running time, take over, stop; remembered per rig in `ui.toml`; not drawn in the stage view, where the level keys do nothing): `crates/ac2-scene/src/stim_bar.rs`, `crates/ac2-ui/src/state/stim_bar.rs`, `crates/ac2-ui/src/view/stim_bar.rs`, `docs/user-guide.md` *Stimulus*.
-- Harmonics plate (a fired sine's H1…H10, THD, THD+N on every live spectrum; the bin lock: a sine is sent as typed with `on_bin`, the daemon plays it on a bin of the shortest running spectrum FFT and follows the spectra while it fires, reporting `played` and a `BinLock` per spectrum, `crates/ac2d/src/control/bin_lock.rs`; `ac2 gen sine` locks unless `--as-typed`; in the app the bar's lock item / *Lock sine to FFT bins*, saved with the measurement, text in `crates/ac2-scene/src/bin_lock.rs`): `crates/ac2-scene/src/spectrum/harmonics.rs`, `docs/user-guide.md` *Harmonics of a sine*.
+- Stimulus bar (one row at the window's bottom: state badge, signal **0**, frequency / band / period, level **L** from −50 dBFS, outputs, running time, stop, a chip per other armed or playing generator; remembered per rig in `ui.toml`; not drawn in the stage view, where the level keys do nothing and Space stops a playing generator, never starts one): `crates/ac2-scene/src/stim_bar.rs`, `crates/ac2-ui/src/state/stim_bar.rs`, `crates/ac2-ui/src/view/stim_bar.rs`, `docs/user-guide.md` *Stimulus*.
+- Harmonics plate (a fired sine's H1…H10, THD, THD+N on every live spectrum; the bin lock: a sine is sent as typed with `on_bin`, the daemon plays it on a bin of the shortest running spectrum FFT and follows the spectra while it fires, reporting `played` and a `BinLock` per spectrum, `crates/ac2d/src/control/bin_lock.rs`; `ac2 gen sine` locks unless `--as-typed`; in the app the bar's lock item / *Lock sine to FFT bins*, saved with the measurement, text in `crates/ac2-scene/src/bin_lock.rs`; while no sine is read the plate reads the level over the band, rows `20 Hz – 20 kHz` and `A-weighted`, also `ac2 meas noise` and a captured spectrum's `trace show`, PROTO 132): `crates/ac2-scene/src/spectrum/harmonics.rs`, `docs/user-guide.md` *Harmonics of a sine*, *Level over the band*.
 - Plates keep their rows on a live reading (operator's rule: no plate changes its row count with the signal, a row without a value stays in its place, dim, reading `—`): the harmonics plate has a row per order, a limit `< …` under the floor and every row kept while the sine is not read (`HarmonicRow.absent`); a peak list has five rows per group and, on a transfer, its comb line, and shows whenever peaks are shown (**P**), with or without peaks (`crates/ac2-scene/src/peak_marks.rs` `list_text`, `list_plate`).
-- A live measurement keeps its stimulus (`MeasConfig.stimulus`, checked in `crates/ac2d/src/control/meas_stimulus.rs`; `ac2 meas new/set --stim …`); the bar follows the focused measurement at idle and stays with the armed-from one while armed or playing (`crates/ac2-ui/src/state/stim_meas.rs`, `docs/user-guide.md` *A measurement keeps its stimulus*, `docs/design/open-questions.md` N11).
+- CLI without keys: `ac2 meas new <kind>` takes the kind first, its help listing that kind's flags; `ac2 tf run` stores one settled transfer capture in one command; `sweep run`, `ir capture` and `dynamics run` play at once with `--now`; `ac2 stream edit` adds or removes spare inputs, remote inputs and stimulus outputs in one reopen, refused while a generator is armed or playing; `status` / `stream status` name the stimulus outputs, loopback and remote inputs; a raised bound (`ac2 gen bound`) reopens the open stream (`docs/user-guide.md` *Command line*).
+- A live measurement keeps its stimulus (`MeasConfig.stimulus`, checked in `crates/ac2d/src/control/meas_stimulus.rs`; `ac2 meas new/set --stim …`); the bar follows the focused measurement, armed or playing too, and an edit there applies to that measurement's generator (`crates/ac2-ui/src/state/stim_meas.rs`, `docs/user-guide.md` *A measurement keeps its stimulus*, `docs/design/open-questions.md` N11).
 
 ## Where to look
 | need | file |
