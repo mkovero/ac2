@@ -81,6 +81,9 @@ played in the 10 s before it.
   every strip output (Σ and aux), mains and rear in phase with each other. Fix, owner's call:
   feed the bus to the line amp's input b and tie input a to the strip's 0 V (details in
   `~/src/sys/audiorack/README.md`).
+- **AUX 4 → OUT4 (rear 1083) is a true L+R sum, inverted like the mains** (12-20, OUT4 XLR
+  into pupu in 3, 1083 unplugged): stimulus on L only −179.4° / −23.1 dB, on R only −179.4° /
+  −23.0 dB at 1 kHz, same low-frequency shape as the mains (−161° at 31 Hz).
 - **Noise at pupu's inputs:** −107.6 / −108.4 dBFS (20 Hz – 20 kHz), A-weighted
   −110.0 / −110.7 dBFS: the FF400 input floor, the rack's own noise below it.
 - **Converter at full scale:** THD steps from about −75 dB to −56…−59 dB at exactly 0 dBFS
