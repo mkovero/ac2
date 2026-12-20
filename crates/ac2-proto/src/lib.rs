@@ -23,18 +23,19 @@ pub mod units;
 
 /// The one protocol version this build speaks. Peers on any other version are refused
 /// (`version_mismatch`); there is no negotiation and no fallback.
-pub const PROTO_VERSION: u16 = 139;
+pub const PROTO_VERSION: u16 = 140;
 
 pub use ctrl::{
     CalCurveImportArgs, CalSplElectricalArgs, Command, CtrlError, DelayFindArgs, DelayInsertArgs,
     DelayNudgeArgs, DelaySetArgs, DelayTrackArgs, DynamicsEnvelopeArgs, DynamicsRunArgs, Envelope,
     ErrorCode, ErrorDetail, GenArmArgs, GenCeilingArgs, GenCeilingBoundArgs, GenSettingsArgs,
     ImportProblem, LevelStepsRunArgs, MAX_CTRL_BYTES, MeasCoherenceMaskArgs,
-    MeasPhaseReferenceArgs, MeasPolarityArgs, MeasVisibleArgs, MicCurveFileReason, ProtoError,
-    Reply, ReplyBody, Request, SimFitArgs, SimMapArgs, SimRunArgs, SplBandLogGetArgs, SweepRunArgs,
-    TraceImportArgs, TraceTargetArgs, WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkNewArgs,
-    WalkRedoArgs, WalkSkipArgs, WalkSwapArgs, WalkUpdateArgs, Warning, Welcome, decode_reply,
-    decode_request, encode_reply, encode_request, peek_envelope,
+    MeasPhaseReferenceArgs, MeasPolarityArgs, MeasVisibleArgs, MicCurveFileReason,
+    OutputSourceRefusal, ProtoError, Reply, ReplyBody, Request, SimFitArgs, SimMapArgs, SimRunArgs,
+    SplBandLogGetArgs, SweepRunArgs, TraceImportArgs, TraceTargetArgs, WalkCaptureArgs,
+    WalkDeleteArgs, WalkGotoArgs, WalkNewArgs, WalkRedoArgs, WalkSkipArgs, WalkSwapArgs,
+    WalkUpdateArgs, Warning, Welcome, decode_reply, decode_request, encode_reply, encode_request,
+    peek_envelope,
 };
 pub use event::{
     Change, Event, EventError, Patch, SnapshotTransfer, StateSnapshot, decode_event,

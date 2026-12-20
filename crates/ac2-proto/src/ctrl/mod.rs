@@ -19,7 +19,9 @@ pub use command::{
     WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkNewArgs, WalkRedoArgs, WalkSkipArgs,
     WalkSwapArgs, WalkUpdateArgs,
 };
-pub use error::{ErrorCode, ErrorDetail, ImportProblem, MicCurveFileReason, ProtoError};
+pub use error::{
+    ErrorCode, ErrorDetail, ImportProblem, MicCurveFileReason, OutputSourceRefusal, ProtoError,
+};
 pub use reply::{Reply, ReplyBody, Welcome};
 pub use warning::Warning;
 

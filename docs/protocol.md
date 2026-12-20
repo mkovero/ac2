@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 139`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 140`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -1696,7 +1696,14 @@ is `unsupported`), `output_channels` (u16, a count), `sample_rate_hz`, `buffer_f
 `REMOTE_BASE + slot`, `REMOTE_BASE` = `0x8000`, listed in `input_channels` like a local
 one; at least one local input is required, the loopback input must be local, slots and
 rig/channel pairs are unique, an input of this rig is `invalid` ("that input is on this
-rig"), a remote rig at another rate or replaying is `refused`), `link_offset` (s \| nil:
+rig"), a remote rig at another rate or replaying is `refused`; an output opened as a
+source is input channel `OUT_BASE + n`, `OUT_BASE` = `0x4000`, `n` the zero-based output,
+listed in `input_channels` and captured after the device inputs: it carries exactly the
+samples the stream writes to output `n` (after slots, trims, fades and the level clamp) at
+the inputs' sample index, does not count as a local input, and is `invalid` with detail
+`output_source` {output, refusal} as no output of the stream (`not_an_output`) or as the
+loopback input (`loopback`); a backend without one counter for both directions refuses
+any as `unsupported`), `link_offset` (s \| nil:
 how long the joined feed waits for remote audio; nil = two remote periods, one of this
 rig's and 2 ms, at most 0.5 s), `stimulus_outputs` ([u16], zero-based: on a backend whose
 outputs are graph ports (JACK) these and the loopback output are connected to the physical
@@ -2934,7 +2941,11 @@ send, §3.5), `not_armed` (with `refused`: the generator a fire, settings change
 not armed), `loopback_not_claimed` {output} (with `refused`: a run whose reference is the
 loopback's input does not play on the loopback's `output`), `output_owned` {output, owner}
 (with `refused`: an arm, stimulus edit or run names an output generator `owner`, a `GenKey`,
-holds).
+holds), `output_source` {output, refusal} (an output opened as a source, input channel
+`OUT_BASE + output`, named where it cannot serve; `refusal` (`OutputSourceRefusal`):
+`not_an_output` and `loopback` with `invalid` from `stream.open` and `stream.edit`,
+`not_an_input` with `refused` from `stream.inputs`, `cal.*`, an SPL meter or a mic curve:
+it passes no converter or capsule).
 
 ### 3.5 Roles
 

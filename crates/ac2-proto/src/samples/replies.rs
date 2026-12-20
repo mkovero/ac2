@@ -400,6 +400,14 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
         }),
         Err(ProtoError {
             code: ErrorCode::Invalid,
+            msg: "out 6 is a source: it cannot be the loopback input".into(),
+            detail: Some(ErrorDetail::OutputSource {
+                output: 5,
+                refusal: crate::ctrl::OutputSourceRefusal::Loopback,
+            }),
+        }),
+        Err(ProtoError {
+            code: ErrorCode::Invalid,
             msg: "the floor's material \"lino\" is not in the simulator's table".into(),
             detail: Some(ErrorDetail::Sim {
                 reason: crate::model::SimRefusal::UnknownMaterial {

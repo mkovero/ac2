@@ -122,6 +122,16 @@ pub enum ErrorDetail {
         /// The generator that holds it.
         owner: crate::model::GenKey,
     },
+    /// `invalid` from `stream.open` or `stream.edit`, `refused` from `stream.inputs`, the
+    /// calibration commands, an SPL meter or a mic curve: stream channel `OUT_BASE + output`
+    /// is an output opened as a source (`docs/design/remote-outputs.md`) and cannot serve
+    /// as `refusal` says.
+    OutputSource {
+        /// The output (zero-based).
+        output: u16,
+        /// What it was asked to be.
+        refusal: OutputSourceRefusal,
+    },
     /// `refused`: the client's key is authorized as a viewer, and the command is not one a
     /// viewer may send.
     ViewOnly,
@@ -132,6 +142,20 @@ pub enum ErrorDetail {
         /// What is wrong with it.
         reason: String,
     },
+}
+
+/// Why an output source was refused ([`ErrorDetail::OutputSource`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OutputSourceRefusal {
+    /// The output is not one of the stream's outputs.
+    NotAnOutput,
+    /// It was named as the loopback input: the timing monitor fed an output's own samples
+    /// reads locked with no drift, which says nothing about the output path.
+    Loopback,
+    /// An input setup, a calibration, an SPL meter or a mic curve: the samples written to an
+    /// output pass no converter and no capsule, so there is nothing to set or calibrate.
+    NotAnInput,
 }
 
 /// Why a mic-curve file was refused (`docs/design/q7-calibration.md` §4).

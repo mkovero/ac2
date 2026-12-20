@@ -11,9 +11,23 @@ use crate::units::{DaemonIncarnation, MeasId, RigId, Seconds, StreamEpoch, WallN
 /// under the measurements, panes and recordings that name it.
 pub const REMOTE_BASE: u16 = 0x8000;
 
-/// The remote slot of stream channel `ch`; `None` for a channel of this rig's device.
+/// The remote slot of stream channel `ch`; `None` for a channel of this rig's.
 pub fn remote_slot(ch: u16) -> Option<u16> {
     ch.checked_sub(REMOTE_BASE)
+}
+
+/// Stream channel of output 0 opened as a source (`docs/design/remote-outputs.md`): the
+/// samples the stream hands output `n` arrive as input channel `OUT_BASE + n`. Device and
+/// spare inputs lie below it and remote slots from [`REMOTE_BASE`] on, so an output source
+/// keeps its number whatever the device's channel count or the remote slots taken. 16384
+/// device inputs, or outputs, is far above any interface (a full Dante or MADI frame is a
+/// few hundred), so neither range runs into the next.
+pub const OUT_BASE: u16 = 0x4000;
+
+/// The output (zero-based) stream channel `ch` carries as a source; `None` for a device,
+/// spare or remote input.
+pub fn output_source(ch: u16) -> Option<u16> {
+    (OUT_BASE..REMOTE_BASE).contains(&ch).then(|| ch - OUT_BASE)
 }
 
 /// An input of another rig captured into this stream.
