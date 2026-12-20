@@ -42,7 +42,7 @@ pub enum CalLine {
 }
 
 /// The lines of `s`: inputs (the open stream's captured inputs, remote ones included, and
-/// every input with a mic name), then the mic library curve by curve, then the sensitivity
+/// every input with a mic name; no output opened as a source), then the mic library curve by curve, then the sensitivity
 /// calibrations.
 pub fn lines(s: &State) -> Vec<CalLine> {
     let mut inputs: Vec<u16> = s
@@ -56,6 +56,10 @@ pub fn lines(s: &State) -> Vec<CalLine> {
     }
     inputs.sort_unstable();
     inputs.dedup();
+    // An output opened as a source carries what the rig sends, not a mic or line: it has
+    // no mic, curve or sensitivity to set.
+    let names = ac2_scene::remote_inputs::StreamInputNames::of(s);
+    inputs.retain(|c| !names.is_output_source(*c));
     let mut v: Vec<CalLine> = inputs.into_iter().map(CalLine::Input).collect();
     for m in &s.mics {
         v.extend(m.curves.iter().map(|c| {

@@ -137,3 +137,75 @@ fn an_output_source_is_named_by_its_output_and_picked_as_a_reference() {
         other => panic!("no transfer created: {other:?}"),
     }
 }
+
+#[test]
+fn the_calibrations_page_leaves_output_sources_out() {
+    let lines = crate::cal_view::lines(&with_sources());
+    use crate::cal_view::CalLine;
+    assert!(lines.contains(&CalLine::Input(0)), "{lines:?}");
+    assert!(!lines.contains(&CalLine::Input(OUT_BASE + 1)), "{lines:?}");
+    assert!(!lines.contains(&CalLine::Input(REMOTE_BASE)), "{lines:?}");
+}
+
+/// The simulated rig's device with four outputs.
+fn four_outputs() -> Vec<BackendInfo> {
+    let mut b = backends(true);
+    if let Some(o) = b[0].devices[0].output.as_mut() {
+        o.max_channels = 4;
+    }
+    b
+}
+
+#[test]
+fn o_above_the_output_count_raises_it() {
+    let mut t = T::new();
+    open_dialog(&mut t, four_outputs());
+    assert_eq!(dialog(&t).out_count, 2);
+    focus(&mut t, Row::Output(3));
+    t.type_key("O", "o");
+    assert_eq!(dialog(&t).out_count, 4);
+    let r = t.key("Enter");
+    let (c, _) = opened(&r).expect("stream.open");
+    assert_eq!(c.output_channels, 4);
+    assert!(c.input_channels.contains(&(OUT_BASE + 3)), "{c:?}");
+}
+
+#[test]
+fn remembered_roles_with_fewer_outputs_keep_the_streams_source() {
+    let mut t = T::new();
+    t.st.prefs.sessions.insert(
+        (RIG, "fake/fake:loop".into()),
+        crate::prefs::DeviceRoles {
+            inputs: vec![0, 1],
+            outputs: 2,
+            spare_inputs: 0,
+            reference: None,
+            mics: vec![],
+            stimulus: vec![],
+            mic_names: Default::default(),
+            kinds: Default::default(),
+            pairs: Vec::new(),
+            output_device: None,
+        },
+    );
+    let mut s = daemon_state();
+    let open = s.stream.open.as_mut().expect("stream");
+    open.backend = BackendKind::Fake;
+    open.config.output_channels = 4;
+    open.config.input_channels = vec![0, 1, OUT_BASE + 3];
+    t.conn(mirror(s));
+    t.type_key("Shift+O", "O");
+    t.conn(ConnEvent::Devices(Ok(four_outputs())));
+    let d = dialog(&t);
+    assert!(d.outputs[3].source, "{:?}", d.outputs);
+    assert_eq!(d.out_count, 4, "the source stays an output of the stream");
+}
+
+#[test]
+fn shift_o_on_an_output_row_marks_no_source() {
+    let mut t = T::new();
+    open_dialog(&mut t, backends(true));
+    focus(&mut t, Row::Output(1));
+    t.type_key("Shift+O", "O");
+    assert!(dialog(&t).outputs.iter().all(|o| !o.source));
+}
