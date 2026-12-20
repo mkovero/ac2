@@ -11,7 +11,7 @@ use ac2_proto::Welcome;
 use ac2_proto::frame::DaemonHealth;
 use ac2_proto::model::{
     AutosaveState, ClockRelation, ClockTrust, CrossTfState, PeerClock, PeerRelation, RemoteInput,
-    RemoteLink, RemoteState, State, StopWhy, Stream, TrackingMode, remote_slot,
+    RemoteLink, RemoteState, State, StopWhy, Stream, TrackingMode, output_source, remote_slot,
 };
 use ac2_proto::units::WallNs;
 use ac2_scene::across;
@@ -250,11 +250,16 @@ fn audio(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
         .input_channels
         .iter()
         .copied()
-        .filter(|c| remote_slot(*c).is_none())
+        .filter(|c| remote_slot(*c).is_none() && output_source(*c).is_none())
         .collect();
     let mut ins = Vec::new();
     if !local.is_empty() {
         ins.push(channel_ranges(&local));
+    }
+    for c in o.config.input_channels.iter().copied() {
+        if output_source(c).is_some() {
+            ins.push(input_name(&st.remote, remote, c));
+        }
     }
     for x in remote {
         ins.push(input_name(&st.remote, remote, x.stream_channel()));

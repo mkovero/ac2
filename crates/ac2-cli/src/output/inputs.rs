@@ -224,11 +224,18 @@ pub fn inputs_json(s: &State) -> serde_json::Value {
             let i = stream_input(s, ch);
             let own = (!i.is_remote()).then(|| ac2_proto::cal::input_setup(&s.inputs, ch));
             let row = own.as_ref().or(i.setup);
-            // The number stays the stream channel's, as every JSON number does; another
-            // rig's input is also named as the CLI takes it.
+            // The number stays the stream channel's, as every JSON number does (an output
+            // source's too, from OUT_BASE); another rig's input is also named as the CLI
+            // takes it (`rig:3`, its output `rig:out6`).
             let remote = remote_slot(ch)
                 .and_then(|sl| remote.iter().find(|x| x.slot == sl))
-                .map(|x| format!("{}:{}", x.rig_name, u32::from(x.channel) + 1));
+                .map(|x| {
+                    let at = match ac2_proto::model::output_source(x.channel) {
+                        Some(n) => format!("out{}", u32::from(n) + 1),
+                        None => (u32::from(x.channel) + 1).to_string(),
+                    };
+                    format!("{}:{at}", x.rig_name)
+                });
             serde_json::json!({
                 "input": u32::from(ch) + 1,
                 "remote": remote,

@@ -127,6 +127,18 @@ fn remote_row(s: &State, now: WallNs) -> (String, serde_json::Value) {
     (line, json.expect("a row"))
 }
 
+/// Another rig's output taken as a remote input is named in JSON as the CLI takes it.
+#[test]
+fn a_remote_output_source_is_named_rig_out_n_in_json() {
+    use ac2_proto::model::RemoteAudio;
+    let mut s = with_remote(None, CalStatus::Uncalibrated, RemoteAudio::Streaming);
+    if let Some(o) = s.stream.open.as_mut() {
+        o.config.remote_inputs[0].channel = ac2_proto::model::OUT_BASE + 5;
+    }
+    let (_, j) = remote_row(&s, WallNs(0));
+    assert_eq!(j["remote"], "pupu:out6", "{j}");
+}
+
 /// Another rig's input prints as that rig declares and calibrates it: a line input as
 /// line with its dBu calibration, a calibrated mic calibrated, an undeclared one said so;
 /// never this rig's default "mic · uncalibrated".

@@ -849,6 +849,14 @@ fn consecutive_channels_collapse_to_ranges() {
 }
 
 #[test]
+fn an_output_source_in_the_in_row_is_named_by_its_output() {
+    let st = lone(vec![0, 1, ac2_proto::model::OUT_BASE + 5]);
+    let t = page("ac2 on studio", &st, false);
+    assert!(t.contains("1, 2 · out 6"), "{t}");
+    assert!(!t.contains("16390"), "{t}");
+}
+
+#[test]
 fn the_header_cuts_the_build_to_its_commit() {
     assert_eq!(
         server_short("ac2d 0.1.0 (build 0.1.0+202486c60e44)"),
