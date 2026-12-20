@@ -84,6 +84,13 @@ played in the 10 s before it.
 - **AUX 4 → OUT4 (rear 1083) is a true L+R sum, inverted like the mains** (12-20, OUT4 XLR
   into pupu in 3, 1083 unplugged): stimulus on L only −179.4° / −23.1 dB, on R only −179.4° /
   −23.0 dB at 1 kHz, same low-frequency shape as the mains (−161° at 31 Hz).
+  OUT4 is healthy: flat ±0.3 dB, THD −79…−86 dB at −20 dBFS in, noise ≤ −103 dBFS at pupu.
+- **OUT3 (fed by AUX 1, column 11) is faulty** (12-20): at the OUT3 XLR an inverted first-order
+  band-pass around 1 kHz (−49.9 dB at 31 Hz, −19.3 dB at 1 kHz, −36 dB at 16 kHz, PRE), same
+  shape with the send on PRE or POST. Column 11 top (the strip's aux 1 output) reads flat
+  (−24.1 dB ±0.2 dB, 31 Hz–16 kHz, −179.5°), so the fault is between the bay and the OUT3
+  XLR: the column 11 normal, its wiring, or the OUT3 line amp. AUX 3 (column 13) feeds no
+  output.
 - **Noise at pupu's inputs:** −107.6 / −108.4 dBFS (20 Hz – 20 kHz), A-weighted
   −110.0 / −110.7 dBFS: the FF400 input floor, the rack's own noise below it.
 - **Converter at full scale:** THD steps from about −75 dB to −56…−59 dB at exactly 0 dBFS
