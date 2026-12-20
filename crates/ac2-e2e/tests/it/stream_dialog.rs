@@ -34,7 +34,7 @@ fn down_to(d: &mut Driver, row: ac2_ui::stream_dialog::Row) -> R {
     Err(format!("row {row:?} never reached").into())
 }
 
-/// The New measurement chooser a fresh stream opens.
+/// The New measurement chooser (Ctrl+M).
 fn new_meas_chooser(s: &AppState) -> bool {
     matches!(&s.overlay, Overlay::Choose(c)
         if c.purpose == ac2_ui::state::ChoicePurpose::NewMeasurement)
@@ -93,9 +93,18 @@ fn a_mic_named_and_the_loopback_detected_from_the_stream_dialog() -> R {
     })?;
 
     d.key("Enter");
-    d.until("the stream, the chooser, its two inputs metered", |s| {
-        s.open_stream().is_some() && new_meas_chooser(s) && s.input_meters().len() == 2
+    // The mic's name is set after the open: the chooser's transfer is named from it.
+    d.until("the stream, its two inputs metered, the mic named", |s| {
+        s.open_stream().is_some()
+            && s.input_meters().len() == 2
+            && s.stream_inputs()
+                .iter()
+                .any(|r| r.channel == 1 && r.label.starts_with("M30 FOH"))
     })?;
+    // The audio opened outside a new session asks nothing: Ctrl+M asks.
+    assert_eq!(d.st.overlay, Overlay::None);
+    d.key("Ctrl+M");
+    d.until("the chooser", new_meas_chooser)?;
     let open = d.st.open_stream().cloned().ok_or("stream")?;
     assert_eq!(open.config.input_channels, vec![0, 1]);
     assert_eq!(
@@ -251,15 +260,11 @@ fn kinds_and_a_pair_from_the_stream_dialog() -> R {
     );
 
     d.key("Enter");
-    d.until(
-        "the stream with the pair, the chooser, four inputs metered",
-        |s| {
-            s.daemon()
-                .is_some_and(|x| x.stream.open.is_some() && x.pairs.len() == 1)
-                && new_meas_chooser(s)
-                && s.input_meters().len() == 4
-        },
-    )?;
+    d.until("the stream with the pair, four inputs metered", |s| {
+        s.daemon()
+            .is_some_and(|x| x.stream.open.is_some() && x.pairs.len() == 1)
+            && s.input_meters().len() == 4
+    })?;
     let state = d.st.daemon().ok_or("state")?.clone();
     let setup = |c: u16| state.inputs.iter().find(|i| i.channel == c).cloned();
     assert_eq!(setup(0).map(|i| i.kind), Some(InputKind::Line));
@@ -273,7 +278,6 @@ fn kinds_and_a_pair_from_the_stream_dialog() -> R {
     );
     assert_eq!(setup(3).and_then(|i| i.pair), Some(PairSide::Right));
     assert_eq!(state.pairs[0].name.as_deref(), Some("Main"));
-    d.key("Escape");
     assert_eq!(d.st.overlay, Overlay::None);
     let rows = d.st.stream_inputs();
     let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();

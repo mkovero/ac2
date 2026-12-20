@@ -39,7 +39,7 @@ pub struct ChannelList {
     pub inputs: bool,
 }
 
-fn is_output(id: FieldId) -> bool {
+pub(super) fn is_output(id: FieldId) -> bool {
     matches!(id, FieldId::Output | FieldId::MoreOutput(_))
 }
 

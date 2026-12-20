@@ -493,7 +493,8 @@ on the simulated rig lives in a folder of its own that goes when it stops: it ne
 among your sessions (export it to keep it).
 Whenever the app connects to a daemon with no audio I/O open, the **Sessions** dialog
 (**Alt+S**) opens once; a daemon with audio open (a rig, the Pi kiosk) opens nothing. Its
-*New session* opens Settings on the Audio I/O page, headed *New session — Audio I/O*, with the
+*New session* starts from one empty pane (the old session's panes go with its measurements) and
+opens Settings on the Audio I/O page, headed *New session — Audio I/O*, with the
 input device focused (a real interface preselected); Enter opens the audio I/O, and the empty
 session then offers the New measurement chooser. *Open…* or a recent session opens that one with
 the audio I/O the daemon has. Esc leaves an empty app whose transfer pane says *No session open
@@ -1042,8 +1043,9 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   a transfer's reference is picked in its form from the captured inputs, so an external
   generator's or console's feed declared as an input serves too. Roles, kinds, pairs and mic names are remembered per rig and device
   (`ui.toml`).
-  On a daemon with no measurements yet, the stream opening brings up the **New
-  measurement** chooser (as **Ctrl+M** does): **Enter** on a kind opens its settings — the
+  In a new session with no measurements yet, the stream opening brings up the **New
+  measurement** chooser (as **Ctrl+M** does) once; a later open or reopen of the audio asks
+  nothing: **Enter** on a kind opens its settings — the
   *Programme meter* row too, a form of what to meter (see [Programme pane](#programme-pane))
   — and **Esc** leaves the empty panes, which say how to come back to it.
 
@@ -1696,7 +1698,7 @@ and impulse response (**N**, then **G** the new half). The layout is remembered.
 | Pane | G steps (Shift+G the other way) |
 |---|---|
 | Transfer | magnitude → phase → coherence → impulse response linear → log → ETC → magnitude |
-| Sweep / distortion | response & distortion → impulse response linear → log → ETC → room parameters → response & distortion |
+| Sweep / distortion | response & distortion → impulse response linear → log → ETC → room parameters (only on a sweep measured through a mic) → response & distortion |
 | Spectrum / RTA | spectrum → spectrograph → 3D spectrograph → spectrum, one view at a time (the 3D view is skipped where the GPU cannot draw it); for the curve and its spectrograph at once, two panes on the measurement |
 | SPL | meter → Leq windows → meter + Leq → bands (with a band meter) → meter |
 | Programme | meters ↔ goniometer (a pair; *Programme: the goniometer needs a pair* otherwise) |
@@ -1997,7 +1999,9 @@ does (frequency left alone), whenever it is new: a pane fits its level axis to t
 data it shows (a new measurement, another one chosen, a spectrum that starts, a new sweep
 result), and **G** / **Shift+G** fit the view they step to (transfer magnitude, every
 spectrum view, the sweep response, the IR views). A picture with no data yet is framed when
-its first data arrives. A level range set by hand in a view stays when **G** comes back to
+its first data arrives. A transfer or sweep level axis the app framed frames again once the
+level leaves it: the curve's peak more than 6 dB above the top, or the whole curve below the
+bottom (a range set by hand stays). A level range set by hand in a view stays when **G** comes back to
 it, and until the pane shows another measurement (or the next sweep result). The phase,
 coherence, alignment, room, SPL, programme and dynamics views keep their fixed scales. The
 impulse-response views' axes are shared by kind: one for the transfer panes' IR views, one
@@ -2522,6 +2526,7 @@ what an integrating meter reads).
 |---|---|---|
 | `off` | each frame as it comes | `off` |
 | `exp τ 2 s` | exponential: older sound fades with time constant τ; until τ has passed, the plain power mean so far | `exp:2s` |
+| `FIFO 32 frames` | the mean of the last 32 frames, each counted equally in time | `fifo:32` |
 | `FIFO 64 frames` | the mean of the last 64 frames, each counted equally in time | `fifo:64` |
 
 A spectrum's frame is one hop of its FFT (0.18 s at 65 536 points, 48 kHz; for short ones
@@ -3868,8 +3873,8 @@ dialog:
 |---|---|
 | reference | the stream's loopback input; without a loopback mapping it reads "choose the reference" and nothing is made until one is picked |
 | measurement | by name: the first mic |
-| output | by name: the **stimulus outputs** of *Inputs & outputs* (the **S** rows), one row each; with no stimulus output, the first other output and the loopback's. The loopback's output is always among them while the reference is its input, and a sweep without it is refused in words |
-| output 2, 3 … | further outputs the same play drives: after the last an empty row (*none*) adds the next; **←/→** to *none* drops one |
+| output | by name: the first **stimulus output** of *Inputs & outputs* (the **S** rows) alone (a second would play the same sweep unseen: further outputs are yours to add); with no stimulus output, the first other output and the loopback's. The loopback's output is always among them while the reference is its input, and a sweep without it is refused in words |
+| output 2, 3 … | further outputs the same play drives: after the last an empty row (*none*) adds the next; **←/→** to *none* drops one. On JACK **←/→** on an output row steps only over the outputs connected at open (stimulus outputs and the loopback's); **Space** lists every output |
 | measurement 2, 3 … | further mics the same play records, each into its own trace: once a mic is picked an empty row (*none*) follows to add the next; **←/→** to *none* drops one. No input twice, none the reference; at most 16 |
 | crosstalk, crosstalk 2 … | *none* by default. An input you state no output drives (the other channel of a stereo path, a neighbouring channel of the rack): the same play records it and the run reads it as **crosstalk** re the measurement input, a curve on the measurement's trace, not a trace of its own and no distortion figures for it. A pick adds the next empty row; **←/→** to *none* drops one. No input twice, none the reference, none a measurement input; it needs exactly one measurement input (each of these is refused at **Enter** in words). Nothing is detected from level: what you name is read |
 | **level** | typed; the stimulus bar's level once you have set one there. Several, comma-separated (`-40, -30, -20`, at most 16): one run plays each in the order typed, a trace per level |
@@ -3893,7 +3898,7 @@ leaves the dialog open. A list or chooser opened under a resting pointer lights 
 there; once the pointer moves over a line, the cursor goes to it. Every dialog that picks an input has it: transfer, spectrum, RTA,
 SPL, sweep, dynamics, the Programme meter's input rows. An input reads as the Inputs list
 names it: a side of a named pair by the pair and its side (*11 · Ref L*), a spare input with
-no mic named as spare (*11 · spare input 11*). An output reads as the stimulus bar names it:
+no mic named by its channel (*11 · Input 11*), as in the audio I/O dialog and the Inputs list. An output reads as the stimulus bar names it:
 its label, else *out 6*.
 
 1. **Enter** makes the measurement and **plays nothing**. It opens on a screen of its own,
@@ -3964,7 +3969,7 @@ the note stays. **T** to traces only hides it with the cursor's values.
 | Key | Does |
 |---|---|
 | the **dB \| %** toggle in the title (or Settings › Display › Distortion in) | distortion in dB re fundamental or percent (log axis), readouts included |
-| **G** / **Shift+G** | response & distortion → **impulse response** (harmonics' impulses marked; **T** to traces only hides the marks) linear → log → ETC → **room parameters** table alone, as large as it fits (read across a room; **W** maximises) → back |
+| **G** / **Shift+G** | response & distortion → **impulse response** (harmonics' impulses marked; **T** to traces only hides the marks) linear → log → ETC → **room parameters** table alone, as large as it fits (read across a room; **W** maximises; offered only when the sweep's measurement input is a mic: an electrical path has no room) → back |
 | **Shift+I** | straight to the impulse response and back |
 | **E** | the reference input's own harmonics shown / hidden in this pane |
 | **P** | the fundamental's peaks and dips marked and listed, or not ([Peaks (P)](#peaks-p)) |

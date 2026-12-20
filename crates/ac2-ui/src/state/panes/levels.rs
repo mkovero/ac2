@@ -38,6 +38,9 @@ pub(in crate::state) struct LevelAxes {
     /// The transfer and sweep panes' pictures as they were last framed ([`Framed`]): a
     /// pane whose picture differs from it frames its data, once it has some.
     pub(in crate::state) framed: BTreeMap<PaneId, Framed>,
+    /// Data came in with this message (a frame or a trace): only new data can move the
+    /// level off an automatically framed range, so only then is the curve scanned.
+    pub(in crate::state) data_in: bool,
 }
 
 /// Zoom factor of one level-zoom key press.
@@ -528,6 +531,7 @@ impl AppState {
     /// and never told apart from a default, frame on every entry, on the focused pane (the
     /// one whose picture changes: a key or the mouse acts on it).
     pub(in crate::state) fn frame_new_pictures(&mut self) {
+        let data_in = std::mem::take(&mut self.level_axes.data_in);
         for pane in self.layout.root.leaves() {
             // A pane is framed with the messages of the rig it shows, that rig's data in
             // `rig`: with another rig there it reads as showing nothing, and would be framed
@@ -541,6 +545,19 @@ impl AppState {
             };
             let was = self.level_axes.framed.get(&pane);
             if was == Some(&now) {
+                // The same picture, framed automatically: once the level moved off the range
+                // ([`level::left`]: the peak well above the top, or the whole curve below
+                // the bottom) it frames again, as Shift+Home would. A range the operator
+                // set stays held.
+                if let FramedAxis::Level(slot) = now.axis
+                    && data_in
+                    && !self.level_axes.level_set.contains(&(pane, slot))
+                    && self
+                        .level_range(pane)
+                        .is_some_and(|r| level::left(r, self.level_values(pane)))
+                {
+                    self.frame_level(pane);
+                }
                 continue;
             }
             let framed = match now.axis {

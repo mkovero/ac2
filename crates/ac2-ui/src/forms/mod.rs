@@ -507,7 +507,13 @@ impl Form {
             .any(|f| matches!(f.value, Value::Choice { .. }));
         if channel {
             parts.push("←→ choose".into());
-            parts.push(list::KEYS.into());
+            // Space lists only on a channel field: elsewhere the cue would promise nothing.
+            if self
+                .channel_options(self.focus)
+                .is_some_and(|o| !o.is_empty())
+            {
+                parts.push(list::KEYS.into());
+            }
         } else if choice {
             parts.push("←→ choose".into());
         }
@@ -590,14 +596,23 @@ impl Form {
     /// ←/→ on the focused choice or channel: the next or previous option, stopping at the
     /// ends. An unchosen channel takes the first option on →, the last on ←.
     pub fn cycle(&mut self, d: i32) {
+        self.cycle_in(d, None);
+    }
+
+    /// [`Form::cycle`], with an output field stepping only over `playable` outputs (those
+    /// the stream connected to the device at open, `None`: every output). An output that
+    /// reaches nothing would play unheard, so a step never lands there; the list still
+    /// offers it.
+    pub fn cycle_in(&mut self, d: i32, playable: Option<&[u16]>) {
         self.list = None;
-        if crate::meter_dialog::cycle(self, d) || self.cycle_row(d) {
+        if crate::meter_dialog::cycle(self, d) || self.cycle_row(d, playable) {
             return;
         }
         let Some(f) = self.fields.get_mut(self.focus) else {
             return;
         };
         let step = |i: usize, n: usize| (i as i64 + i64::from(d)).clamp(0, n as i64 - 1) as usize;
+        let output = list::is_output(f.id);
         match &mut f.value {
             Value::Text(_) => return,
             Value::Choice { options, index } => {
@@ -606,16 +621,29 @@ impl Form {
                 }
                 *index = step(*index, options.len());
             }
-            Value::Channel { options, index, .. } => {
-                let n = options.len();
+            Value::Channel {
+                options,
+                channels,
+                index,
+            } => {
+                let at: Vec<usize> = (0..options.len())
+                    .filter(|&i| {
+                        Some(i) == *index
+                            || !output
+                            || playable
+                                .is_none_or(|p| channels.get(i).is_some_and(|c| p.contains(c)))
+                    })
+                    .collect();
+                let n = at.len();
                 if n == 0 {
                     return;
                 }
-                *index = Some(match *index {
+                let to = match index.and_then(|i| at.iter().position(|x| *x == i)) {
                     None if d < 0 => n - 1,
                     None => 0,
                     Some(i) => step(i, n),
-                });
+                };
+                *index = Some(at[to]);
             }
         }
         self.picked();

@@ -206,6 +206,23 @@ pub mod level {
         super::pan_step(r)
     }
 
+    /// How far above the top of an automatically framed range the data's peak may rise
+    /// before the range frames it again, dB: less, and a level that merely wanders moves
+    /// the axis under the eye.
+    pub const REFRAME_ABOVE_DB: f64 = 6.0;
+
+    /// Whether `values` (dB; NaN and ±∞ ignored) left automatically framed range `r`, so it
+    /// frames them again: their peak above the top by more than [`REFRAME_ABOVE_DB`], or
+    /// below the bottom (the whole curve off the plot). A deep null or a peak inside the
+    /// range never does; [`fit`] covers the peak, so a range just framed never has.
+    pub fn left(r: Range, values: impl IntoIterator<Item = f64>) -> bool {
+        let peak = values
+            .into_iter()
+            .filter(|x| x.is_finite())
+            .fold(f64::NEG_INFINITY, f64::max);
+        peak.is_finite() && (peak > r.hi + REFRAME_ABOVE_DB || peak < r.lo)
+    }
+
     /// A range that frames `values` (dB; NaN and ±∞ ignored): from the lowest percent of
     /// them — a few empty bins or a deep null do not stretch it — to the highest, padded
     /// and rounded out to the grid step, at least [`LEVEL_FIT_MIN_SPAN`] wide. `None`
@@ -656,14 +673,25 @@ impl SweepMode {
         SweepMode::Room,
     ];
 
-    /// G: the next view, the last back to the first.
-    pub fn next(self) -> Self {
-        step(&Self::ALL, self, 1)
+    /// The views G steps through: the room parameters (the last of [`Self::ALL`]) only
+    /// with `room`, a sweep measured through a mic. An electrical path has no room decay,
+    /// so its ISO 3382-1 table would read as numbers of a room that is not there.
+    fn chain(room: bool) -> &'static [SweepMode] {
+        if room {
+            &Self::ALL
+        } else {
+            &Self::ALL[..Self::ALL.len() - 1]
+        }
+    }
+
+    /// G: the next view, the last back to the first ([`Self::chain`]).
+    pub fn next(self, room: bool) -> Self {
+        step(Self::chain(room), self, 1)
     }
 
     /// Shift+G: the previous view.
-    pub fn prev(self) -> Self {
-        step(&Self::ALL, self, -1)
+    pub fn prev(self, room: bool) -> Self {
+        step(Self::chain(room), self, -1)
     }
 
     /// The impulse-response display, in an IR view.

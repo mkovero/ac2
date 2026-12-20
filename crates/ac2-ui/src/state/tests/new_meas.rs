@@ -419,8 +419,11 @@ fn without_a_session_new_measurement_goes_through_the_sessions_dialog() {
     s.measurements.clear();
     t.conn(mirror(s));
     assert_eq!(chooser(&t).purpose, ChoicePurpose::NewMeasurement);
-    // With the stream open, the chooser opens directly again.
+    // A reopen of the session's audio asks nothing again.
     t.key("Escape");
+    t.conn(ConnEvent::StreamOpened);
+    assert_eq!(t.st.overlay, Overlay::None);
+    // With the stream open, the chooser opens directly again.
     t.key("Ctrl+M");
     assert_eq!(chooser(&t).purpose, ChoicePurpose::NewMeasurement);
 }
@@ -636,4 +639,52 @@ fn shift_tab_steps_the_chooser_back() {
     assert_eq!(chooser(&t).index, first + 1);
     t.key("Shift+Tab");
     assert_eq!(chooser(&t).index, first);
+}
+
+/// A new session starts from one empty pane, not the old session's panes.
+#[test]
+fn a_new_session_starts_from_one_pane() {
+    let mut t = T::new();
+    t.st.layout = grid();
+    t.conn(ConnEvent::Sessions(Box::new(
+        crate::sessions::SessionOutcome {
+            done: vec![crate::sessions::SessionDone::New],
+            failed: None,
+        },
+    )));
+    // One pane (the test daemon's state still lists a measurement, which it takes).
+    assert_eq!(t.st.layout.views.len(), 1);
+    assert_eq!(t.st.layout.root, Layout::default().root);
+}
+
+/// A new session's open that fails asks nothing later: the reopen after it (Shift+O) is a
+/// reopen of the audio, not the new session's setup.
+#[test]
+fn a_failed_new_session_open_then_a_reopen_asks_nothing() {
+    let mut t = T::new();
+    t.conn(mirror(no_stream_state()));
+    t.conn(ConnEvent::Sessions(Box::new(
+        crate::sessions::SessionOutcome {
+            done: vec![crate::sessions::SessionDone::New],
+            failed: None,
+        },
+    )));
+    t.conn(ConnEvent::Devices(Ok(backends(true))));
+    let r = t.key("Enter");
+    assert!(opened(&r).is_some(), "{r:?}");
+    assert!(t.st.rig.due.choose_after_open);
+    t.conn(ConnEvent::Reply {
+        what: "audio I/O open on dev".into(),
+        result: Err("device busy".into()),
+    });
+    t.conn(ConnEvent::StreamOpenFailed);
+    assert!(!t.st.rig.due.choose_after_open);
+    open_dialog(&mut t, backends(true));
+    let r = t.key("Enter");
+    assert!(opened(&r).is_some(), "{r:?}");
+    t.conn(ConnEvent::StreamOpened);
+    let mut s = daemon_state();
+    s.measurements.clear();
+    t.conn(mirror(s));
+    assert_eq!(t.st.overlay, Overlay::None);
 }

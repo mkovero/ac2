@@ -276,6 +276,30 @@ impl AppState {
         v
     }
 
+    /// Whether sweep pane `pane` may show a sweep measured through a mic (a walk's positions
+    /// are mic positions), so its room parameters may mean something. They are withheld
+    /// only when every measurement input is declared line or digital: without a sweep, the
+    /// daemon's state, an input or a declared kind, nothing is withheld.
+    fn sweep_through_mic(&self, pane: PaneId) -> bool {
+        if self.pane_walk_room(pane).is_some() {
+            return true;
+        }
+        let (Some(s), Some(m)) = (self.daemon(), self.pane_meas(pane)) else {
+            return true;
+        };
+        let MeasKind::Sweep { config } = &m.config.kind else {
+            return true;
+        };
+        use ac2_proto::model::InputKind;
+        config.measurement_inputs.is_empty()
+            || config.measurement_inputs.iter().any(|c| {
+                !matches!(
+                    ac2_proto::cal::stream_input(s, *c).kind(),
+                    Some(InputKind::Line | InputKind::Digital)
+                )
+            })
+    }
+
     /// G / Shift+G: the focused pane's next or previous view, in its kind's chain.
     pub(in crate::state) fn step_view(&mut self, forward: bool) {
         let kind = self.layout.focus_kind();
@@ -296,6 +320,7 @@ impl AppState {
             self.warn("Programme: the goniometer needs a pair");
             return;
         }
+        let room = self.sweep_through_mic(self.layout.focus);
         let m = self.modes_mut();
         match (kind, forward) {
             (PaneKind::Transfer, true) => m.transfer = m.transfer.next(aligned),
@@ -304,8 +329,8 @@ impl AppState {
             (PaneKind::Spectrum, false) => m.spectrum = m.spectrum.prev(three_d),
             (PaneKind::Spl, true) => m.spl = m.spl.next(bands),
             (PaneKind::Spl, false) => m.spl = m.spl.prev(bands),
-            (PaneKind::Distortion, true) => m.sweep = m.sweep.next(),
-            (PaneKind::Distortion, false) => m.sweep = m.sweep.prev(),
+            (PaneKind::Distortion, true) => m.sweep = m.sweep.next(room),
+            (PaneKind::Distortion, false) => m.sweep = m.sweep.prev(room),
             (PaneKind::Programme, true) => m.programme = m.programme.next(has_pair),
             (PaneKind::Programme, false) => m.programme = m.programme.prev(has_pair),
             (PaneKind::Walk, _) => {}

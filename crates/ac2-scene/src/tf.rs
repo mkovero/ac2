@@ -322,8 +322,8 @@ pub struct CoherenceOverlay {
 
 /// Share of the magnitude pane height given to the overlaid coherence.
 pub const OVERLAY_FRACTION: f32 = 0.3;
-/// Gap between the pane's top border and γ² = 1, so a fully coherent trace does not merge
-/// into the border line.
+/// Gap between the pane's top border and γ² = 1 (in the overlay and the coherence pane), so
+/// a fully coherent trace does not merge into the border line.
 pub const OVERLAY_INSET: f32 = 4.0;
 /// Right margin when the overlay axis needs room for `0.5`.
 const OVERLAY_MARGIN_RIGHT: f32 = 30.0;
@@ -499,8 +499,19 @@ pub fn transfer_scene(
                     format!("Group delay ms · {}", group_delay_span_text(&shown)),
                 ),
             },
+            // γ² = 1 (a fully coherent path) sits the overlay's inset below the top edge:
+            // on the edge the curve merges into the border line and the pane reads empty.
+            // The tick step is chosen over the whole pane height, so the inset costs no
+            // ticks (0.5 stays labelled).
             TfPaneKind::Coherence => (
-                axis::linear_axis(Range::new(0.0, 1.0), plot.bottom(), plot.y, "γ²"),
+                axis::axis_with_density(
+                    Range::new(0.0, 1.0),
+                    plot.bottom(),
+                    plot.y + OVERLAY_INSET,
+                    "γ²",
+                    Steps::Decimal,
+                    plot.h,
+                ),
                 "Coherence γ²".to_string(),
             ),
         };

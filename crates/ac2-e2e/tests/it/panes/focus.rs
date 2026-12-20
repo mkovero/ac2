@@ -2,7 +2,7 @@
 //! steps through the measurements.
 
 use super::{hint_line, new_spectrum};
-use crate::harness::{R, connected, first_transfer, measuring, measuring_kept};
+use crate::harness::{R, choose_after_open, connected, first_transfer, measuring, measuring_kept};
 use ac2_proto::model::MeasKind;
 use ac2_proto::topic::{Stream, Topic};
 use ac2_proto::units::MeasId;
@@ -30,6 +30,7 @@ fn key_hints_follow_the_panes_from_an_empty_daemon() -> R {
             .is_some_and(|x| x.stream.device_info().is_some())
     })?;
     d.key("Enter");
+    choose_after_open(&mut d)?;
     first_transfer(&mut d)?;
     assert_eq!(hint_line(&d.st), tf);
     // Each pane its own line.
@@ -98,6 +99,7 @@ fn a_row_dropped_on_a_pane_turns_it_into_its_kind_from_an_empty_daemon() -> R {
             .is_some_and(|x| x.stream.device_info().is_some())
     })?;
     d.key("Enter");
+    choose_after_open(&mut d)?;
     first_transfer(&mut d)?;
     let tf = d.st.selected_meas().map(|m| m.id).ok_or("transfer")?;
     d.key("Ctrl+K");

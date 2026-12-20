@@ -284,6 +284,7 @@ pub(super) fn handle(
                             what,
                             result: Err(e.to_string()),
                         });
+                        o.send(ConnEvent::StreamOpenFailed);
                         return;
                     }
                 }
@@ -294,6 +295,7 @@ pub(super) fn handle(
                         what: format!("{what}, but the mic names were not set"),
                         result: Err(e.to_string()),
                     });
+                    o.send(ConnEvent::StreamOpenFailed);
                     return;
                 }
                 o.send(ConnEvent::Reply {

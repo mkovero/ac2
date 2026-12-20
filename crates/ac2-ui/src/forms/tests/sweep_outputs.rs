@@ -12,8 +12,8 @@ pub(super) fn wide(loopback: Option<LoopbackRoute>) -> OpenStream {
     o
 }
 
-/// A new sweep plays on the stimulus outputs of the I/O settings, every one a row of its
-/// own; the loopback's output is among them, and a row can be added or dropped.
+/// A new sweep plays on the first stimulus output of the I/O settings and the loopback's
+/// output; further outputs are rows the operator adds or drops.
 #[test]
 fn sweep_outputs_follow_the_stimulus_outputs() {
     let o = wide(Some(LoopbackRoute {
@@ -32,9 +32,13 @@ fn sweep_outputs_follow_the_stimulus_outputs() {
     };
     // Without stimulus outputs: the first other output and the loopback's.
     assert_eq!(new().sweep_outputs(), [1, 0]);
-    // Two stimulus outputs, neither the loopback's: it is kept, first.
+    // Two stimulus outputs, neither the loopback's: the first plays, the loopback's is kept,
+    // first; the second stimulus output is not pre-filled.
+    assert_eq!(new().play_on(Some(&o), &[2, 3]).sweep_outputs(), [0, 2]);
+    // The loopback's output among the stimulus outputs: it alone.
+    assert_eq!(new().play_on(Some(&o), &[0, 3]).sweep_outputs(), [0]);
     let mut f = new().play_on(Some(&o), &[2, 3]);
-    assert_eq!(f.sweep_outputs(), [0, 2, 3]);
+    f.set_sweep_outputs(&[0, 2, 3]);
     assert_eq!(swept(&f, &o).expect("sweep").outputs, [0, 2, 3]);
     // One empty row after the last pick, while an output is left.
     let rows: Vec<String> = f

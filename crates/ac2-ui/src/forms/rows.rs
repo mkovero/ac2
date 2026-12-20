@@ -219,25 +219,21 @@ impl Form {
         }
     }
 
-    /// The output rows become the app's stimulus outputs (`stimulus`: the S roles of
-    /// Inputs & outputs), so a new measurement plays where the I/O settings say. The
-    /// loopback's output stays among them while the reference is its input: without it the
-    /// reference records nothing. Stimulus outputs the session lacks are left out; with none
-    /// left the rows stay as they are.
+    /// The output row becomes the first of the app's stimulus outputs (`stimulus`: the S
+    /// roles of Inputs & outputs) the session has, so a new measurement plays where the I/O
+    /// settings say. Only that one: a further stimulus output would play the same signal
+    /// unseen, so further outputs are the operator's picks. The loopback's output is added
+    /// while the reference is its input: without it the reference records nothing. With no
+    /// stimulus output the session has, the rows stay as they are.
     pub fn play_on(mut self, open: Option<&OpenStream>, stimulus: &[u16]) -> Self {
         let offered: Vec<u16> = match self.field(FieldId::Output).map(|f| &f.value) {
             Some(Value::Channel { channels, .. }) => channels.clone(),
             _ => return self,
         };
-        let mut plays: Vec<u16> = Vec::new();
-        for o in stimulus {
-            if offered.contains(o) && !plays.contains(o) {
-                plays.push(*o);
-            }
-        }
-        if plays.is_empty() {
+        let Some(first) = stimulus.iter().find(|o| offered.contains(o)) else {
             return self;
-        }
+        };
+        let mut plays = vec![*first];
         if let Some(l) = open.and_then(|o| o.config.loopback)
             && self.channel(FieldId::Reference) == Some(l.input)
             && offered.contains(&l.output)
@@ -376,17 +372,21 @@ impl Form {
         true
     }
 
-    /// ←/→ on a row: the next or previous of what it can name, stopping at the ends. False
-    /// for any other field.
-    pub(super) fn cycle_row(&mut self, d: i32) -> bool {
+    /// ←/→ on a row: the next or previous of what it can name, stopping at the ends; an
+    /// output row steps only over `playable` outputs ([`Form::cycle_in`]). False for any
+    /// other field.
+    pub(super) fn cycle_row(&mut self, d: i32, playable: Option<&[u16]>) -> bool {
         let i = self.focus;
-        let Some(opts) = self.row_options(i) else {
+        let Some(mut opts) = self.row_options(i) else {
             return false;
         };
+        let cur = self.fields[i].channel_value();
+        if let Some(p) = playable.filter(|_| super::list::is_output(self.fields[i].id)) {
+            opts.retain(|o| *o == cur || o.is_none_or(|c| p.contains(&c)));
+        }
         if opts.is_empty() {
             return true;
         }
-        let cur = self.fields[i].channel_value();
         let to = match opts.iter().position(|o| *o == cur) {
             Some(at) => (at as i64 + i64::from(d.signum())).clamp(0, opts.len() as i64 - 1),
             None if d < 0 => opts.len() as i64 - 1,

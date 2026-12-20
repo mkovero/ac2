@@ -99,7 +99,7 @@ pub(super) const SMOOTHING: [(&str, Option<SmoothingFraction>); 6] = [
 /// `ac2 meas new` without `--average`). Exponential first, by time constant: a time reads
 /// the same for every FFT length and for the RTA, where a FIFO frame does not. The options
 /// read as the measurement list says them ([`ac2_scene::format::spec_averaging`]).
-pub(super) const AVERAGING: [SpecAveraging; 9] = [
+pub(super) const AVERAGING: [SpecAveraging; 10] = [
     SpecAveraging::Off,
     SpecAveraging::Exponential {
         time_constant: Seconds(0.5),
@@ -120,6 +120,7 @@ pub(super) const AVERAGING: [SpecAveraging; 9] = [
         time_constant: Seconds(30.0),
     },
     SpecAveraging::Fifo { frames: 16 },
+    SpecAveraging::Fifo { frames: 32 },
     SpecAveraging::Fifo { frames: 64 },
 ];
 /// FFT lengths of the spectrum dialogs: every one the daemon takes, shortest first.

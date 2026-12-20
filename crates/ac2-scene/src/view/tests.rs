@@ -158,14 +158,17 @@ fn view_chains_wrap_both_ways() {
     let mut seen = vec![];
     for _ in 0..SweepMode::ALL.len() {
         seen.push(v);
-        assert_eq!(v.next().prev(), v);
-        v = v.next();
+        assert_eq!(v.next(true).prev(true), v);
+        v = v.next(true);
     }
     assert_eq!(
         (v, seen.as_slice()),
         (SweepMode::Response, &SweepMode::ALL[..])
     );
-    assert_eq!(SweepMode::Response.prev(), SweepMode::Room);
+    assert_eq!(SweepMode::Response.prev(true), SweepMode::Room);
+    // Without a mic the room parameters are not offered: ETC wraps to the response.
+    assert_eq!(SweepMode::Ir(IrMode::Etc).next(false), SweepMode::Response);
+    assert_eq!(SweepMode::Response.prev(false), SweepMode::Ir(IrMode::Etc));
     // G: curve → spectrograph → 3D → curve, one view at a time; Shift+G the other way.
     let forward: Vec<_> = std::iter::successors(Some(SpectrumMode::Spectrum), |m| {
         Some(m.next(true)).filter(|n| *n != SpectrumMode::Spectrum)
@@ -323,6 +326,21 @@ fn level_fit_frames_low_signals() {
     );
     assert_eq!(level::fit([f64::NAN]), None);
     assert_eq!(level::fit(std::iter::empty()), None);
+}
+
+/// An automatic range frames again only when the curve's peak rose clearly above it or
+/// the whole curve fell below it; a fresh fit never counts as left.
+#[test]
+fn level_left_is_the_peak_off_the_plot() {
+    let r = Range::new(-40.0, 0.0);
+    assert!(!level::left(r, [-30.0, 2.0, -90.0]));
+    assert!(!level::left(r, [5.9, f64::NAN]));
+    assert!(level::left(r, [-30.0, 6.5]));
+    assert!(level::left(r, [-45.0, -60.0]));
+    assert!(!level::left(r, [f64::NAN, f64::NEG_INFINITY]));
+    let v = [-75.0, -50.0, -48.0, -90.0];
+    let fit = level::fit(v).expect("finite");
+    assert!(!level::left(fit, v));
 }
 
 #[test]

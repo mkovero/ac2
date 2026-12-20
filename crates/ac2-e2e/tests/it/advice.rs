@@ -2,7 +2,7 @@
 //! mic (its noise floor about −80 dBFS) brings RAISE STIMULUS on the transfer pane, and the
 //! advice changes no level.
 
-use super::harness::{R, connected, first_transfer};
+use super::harness::{R, choose_after_open, connected, first_transfer};
 use ac2_scene::theme::Theme;
 use ac2_ui::keys::CommandId;
 use ac2_ui::settings::DisplayRow;
@@ -42,6 +42,7 @@ fn a_quiet_stimulus_brings_raise_advice() -> R {
             .is_some_and(|x| x.stream.device_info().is_some())
     })?;
     d.key("Enter");
+    choose_after_open(&mut d)?;
     first_transfer(&mut d)?;
     // A short average's coherence swings by tenths from frame to frame at this SNR; a
     // higher threshold keeps it under for the 2 s the advice waits.

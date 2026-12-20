@@ -149,9 +149,10 @@ pub fn not_captured_choice(channel: u16) -> String {
 }
 
 /// A spare input (a port held open for a connection made later) with no name of its own:
-/// `spare input 11`. Its port's name is the stream's, not what is plugged into it.
+/// `Input 11`, by its channel as any unnamed input, in the audio I/O dialog, the pickers and
+/// the Inputs list alike. Its port's name is the stream's, not what is plugged into it.
 pub fn spare_input_name(channel: u16) -> String {
-    format!("spare input {}", u32::from(channel) + 1)
+    input_name(channel, None, None)
 }
 
 /// What an output is called: the backend's name, else `Output N`.
@@ -360,9 +361,10 @@ mod tests {
         assert_eq!(channel_choice(1, "Room mic"), "2 · Room mic");
         assert_eq!(pair_side_name("Ref", false), "Ref L");
         assert_eq!(pair_side_name("Ref", true), "Ref R");
+        assert_eq!(channel_choice(10, &spare_input_name(10)), "11 · Input 11");
         assert_eq!(
-            channel_choice(10, &spare_input_name(10)),
-            "11 · spare input 11"
+            input_label(10, &spare_input_name(10), None, Some(InputRole::Reference)),
+            "Input 11 · reference"
         );
     }
 

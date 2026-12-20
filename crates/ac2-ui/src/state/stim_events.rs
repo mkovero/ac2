@@ -31,6 +31,7 @@ impl AppState {
                     return;
                 }
                 self.rig.stimulus.phase = StimPhase::Armed;
+                self.rig.stimulus.lease_ended_by_session = false;
                 // The lease this arm took: the mirror's states of any other are not ours.
                 let lease = gen_mirror::own_lease(&taken, self.my_client_id()).map(|l| l.lease);
                 self.rig.due.lease.lease = lease;
@@ -136,6 +137,11 @@ impl AppState {
                 }
             }
             StimEvent::Lost(msg) => {
+                // The app keeps its lease between runs, and a session it replaced ended
+                // every lease: lost so, with nothing of this app's armed, arming or
+                // playing, it took nothing away. Any other loss is a fault.
+                let by_session = std::mem::take(&mut self.rig.stimulus.lease_ended_by_session);
+                let held_for = self.own_stim() != OwnStim::Idle || self.rig.stimulus.arms_due > 0;
                 self.rig.stimulus_idle();
                 self.rig.stimulus.stopped_unmirrored = false;
                 self.rig.stimulus.stop_rev = None;
@@ -144,7 +150,9 @@ impl AppState {
                 self.rig.sweep.releasing = false;
                 self.rig.sweep.arm_after_stop = false;
                 self.end_sweep_mode();
-                self.fault(ac2_scene::stim_bar::lease_lost(&msg));
+                if held_for || !by_session {
+                    self.fault(ac2_scene::stim_bar::lease_lost(&msg));
+                }
             }
             StimEvent::Failed { call, why, msg } => self.stim_call_failed(call, why, &msg, out),
         }

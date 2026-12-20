@@ -287,6 +287,37 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
     assert_eq!(sweep(&t), SweepMode::Ir(IrMode::Log));
     t.key("Shift+I");
     assert_eq!(sweep(&t), SweepMode::Response);
+    // Measured through line inputs (an electrical path) the room parameters are not
+    // offered: Shift+G from the response goes to the ETC, G from the ETC back.
+    t.remirror(|s| {
+        s.inputs = (0..16)
+            .map(|channel| InputSetup {
+                channel,
+                kind: InputKind::Line,
+                pair: None,
+            })
+            .collect();
+    });
+    t.key("Shift+G");
+    assert_eq!(sweep(&t), SweepMode::Ir(IrMode::Etc));
+    t.key("G");
+    assert_eq!(sweep(&t), SweepMode::Response);
+    // One measurement input left undeclared: it may be a mic, so the room parameters are
+    // offered again.
+    let first =
+        t.st.daemon()
+            .and_then(|s| {
+                s.measurements.iter().find_map(|m| match &m.config.kind {
+                    MeasKind::Sweep { config } => config.measurement_inputs.first().copied(),
+                    _ => None,
+                })
+            })
+            .expect("a sweep measurement input");
+    t.remirror(|s| s.inputs.retain(|i| i.channel != first));
+    t.key("Shift+G");
+    assert_eq!(sweep(&t), SweepMode::Room);
+    t.key("G");
+    assert_eq!(sweep(&t), SweepMode::Response);
 
     // E hides the reference input's own harmonics in this pane, and shows them again; the
     // layout keeps the choice.

@@ -266,9 +266,13 @@ impl AppState {
                 }
             }
             ConnEvent::StreamOpened => {
-                self.rig.due.choose_when_open = true;
+                if std::mem::take(&mut self.rig.due.choose_after_open) {
+                    self.rig.due.choose_when_open = true;
+                }
                 self.choose_first();
             }
+            // The new session's open asks what to measure on its own opening, never on a later.
+            ConnEvent::StreamOpenFailed => self.rig.due.choose_after_open = false,
             ConnEvent::LeqBackfill { meas, ask, result } => {
                 self.leq_backfilled(meas, ask, result);
             }
@@ -334,11 +338,13 @@ impl AppState {
                 for meas in self.rig.fold_data(d, &fold, out) {
                     self.forget_leq_strips(meas);
                 }
+                self.level_axes.data_in = true;
                 self.fit_first_shows();
                 self.feed_follow();
             }
             ConnEvent::Trace(t, g) => {
                 self.rig.keep_trace(t, g);
+                self.level_axes.data_in = true;
                 self.fit_new_sweep();
             }
             ConnEvent::DynamicsTable(trace, t) => self.dynamics_table_arrived(trace, *t),

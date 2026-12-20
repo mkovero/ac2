@@ -39,7 +39,7 @@ fn space_lists_a_channel_field_and_esc_closes_only_the_list() {
     assert_eq!(t.st.overlay, Overlay::None);
 }
 
-/// In a text field Space is a space.
+/// In a text field Space is a space, and the keys cue does not say Space lists them.
 #[test]
 fn space_in_a_text_field_types() {
     let mut t = T::new();
@@ -53,6 +53,8 @@ fn space_in_a_text_field_types() {
         .position(|x| x.id == FieldId::Name)
         .expect("name");
     f.focus_field(i);
+    // A text field has no list.
+    assert!(!form(&t).keys_hint().contains("Space lists them"));
     t.text("a");
     t.type_key("Space", " ");
     t.text("b");
@@ -60,9 +62,10 @@ fn space_in_a_text_field_types() {
     assert!(form(&t).list.is_none());
 }
 
-/// A new sweep plays on the app's stimulus outputs (the S roles of Inputs & outputs).
+/// A new sweep plays on the first of the app's stimulus outputs (the S roles of Inputs &
+/// outputs) alone: a second would play the same sweep unseen.
 #[test]
-fn a_new_sweep_plays_on_the_stimulus_outputs() {
+fn a_new_sweep_plays_on_the_first_stimulus_output() {
     let mut t = T::new();
     t.st.rig.stimulus.outputs = vec![1];
     t.type_key("Shift+S", "S");
@@ -70,7 +73,58 @@ fn a_new_sweep_plays_on_the_stimulus_outputs() {
     t.key("Escape");
     t.st.rig.stimulus.outputs = vec![0, 1];
     t.type_key("Shift+S", "S");
-    assert_eq!(form(&t).sweep_outputs(), [0, 1]);
+    assert_eq!(form(&t).sweep_outputs(), [0]);
+}
+
+/// On JACK ←/→ on an output row steps only over the outputs connected at open (stimulus
+/// and loopback); `none` stays a step, and an unconnected output stays in the list.
+#[test]
+fn arrows_on_an_output_row_skip_outputs_not_connected_at_open() {
+    let mut t = T::new();
+    t.remirror(|s| {
+        if let Some(o) = &mut s.stream.open {
+            o.backend = ac2_proto::model::BackendKind::Jack;
+            o.config.output_channels = 6;
+            o.config.stimulus_outputs = vec![4, 5];
+            o.config.loopback = None;
+        }
+    });
+    t.st.rig.stimulus.outputs = vec![4, 5];
+    t.type_key("Shift+S", "S");
+    assert_eq!(form(&t).sweep_outputs(), [4]);
+    let Overlay::Form(f) = &mut t.st.overlay else {
+        panic!("no dialog");
+    };
+    let i = f
+        .fields
+        .iter()
+        .position(|x| x.id == FieldId::MoreOutput(2))
+        .expect("Output 2");
+    f.focus_field(i);
+    t.key("ArrowRight");
+    assert_eq!(form(&t).sweep_outputs(), [4, 5]);
+    // ← from out 6 skips out 1–4 (out 5 is taken by Output) and lands on none.
+    t.key("ArrowLeft");
+    assert_eq!(form(&t).sweep_outputs(), [4]);
+    // On Output itself ← stops at out 5: out 1–4 are not stepped onto.
+    let Overlay::Form(f) = &mut t.st.overlay else {
+        panic!("no dialog");
+    };
+    let i = f
+        .fields
+        .iter()
+        .position(|x| x.id == FieldId::Output)
+        .expect("Output");
+    f.focus_field(i);
+    t.key("ArrowLeft");
+    assert_eq!(form(&t).sweep_outputs(), [4]);
+    let listed: Vec<Option<u16>> = form(&t)
+        .channel_options(i)
+        .expect("options")
+        .into_iter()
+        .map(|(c, _)| c)
+        .collect();
+    assert!(listed.contains(&Some(0)));
 }
 
 /// A new transfer's proposed name follows the measurement input picked, by key or from the
@@ -138,10 +192,7 @@ fn the_dialog_lists_name_pairs_spares_and_outputs_as_the_bar_does() {
             .into_iter()
             .map(|(_, n)| n)
             .collect();
-    assert_eq!(
-        &inputs[2..],
-        ["3 · Ref L", "4 · Ref R", "11 · spare input 11"]
-    );
+    assert_eq!(&inputs[2..], ["3 · Ref L", "4 · Ref R", "11 · Input 11"]);
     let outputs: Vec<String> =
         t.st.stream_output_names()
             .into_iter()

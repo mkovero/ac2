@@ -481,3 +481,50 @@ fn a_late_arm_answer_arms_only_without_a_stop_since() {
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     assert_eq!(t.st.stim_state(), Some(StimState::Off));
 }
+
+fn session_replaced(t: &mut T) {
+    t.conn(ConnEvent::Sessions(Box::new(
+        crate::sessions::SessionOutcome {
+            done: vec![crate::sessions::SessionDone::New],
+            failed: None,
+        },
+    )));
+}
+
+/// The lease the app keeps between runs ends with a session it replaced: with nothing armed
+/// or playing, nothing was taken away, so no fault is shown. Lost any other way, it is.
+#[test]
+fn a_lease_lost_to_a_session_replaced_says_nothing() {
+    let mut t = T::new();
+    session_replaced(&mut t);
+    t.conn(ConnEvent::Stimulus(StimEvent::Lost("expired".into())));
+    assert!(!t.last_toast().contains("lease lost"), "{}", t.last_toast());
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
+    // The next loss, with no session replaced since, is a fault.
+    t.conn(ConnEvent::Stimulus(StimEvent::Lost("expired".into())));
+    assert!(t.last_toast().contains("lease lost"), "{}", t.last_toast());
+}
+
+/// A lease lost with nothing armed and no session replaced is a fault.
+#[test]
+fn an_idle_lease_lost_otherwise_is_a_fault() {
+    let mut t = T::new();
+    t.conn(ConnEvent::Stimulus(StimEvent::Lost("expired".into())));
+    assert!(t.last_toast().contains("lease lost"), "{}", t.last_toast());
+}
+
+/// An arm in flight counts as something held: its lease lost, even to a session replaced,
+/// is a fault.
+#[test]
+fn a_lease_lost_with_an_arm_in_flight_is_a_fault() {
+    let mut t = T::new();
+    t.pink_at(-30.0);
+    t.key("Space");
+    let s = t.st.daemon().cloned().expect("a daemon state");
+    t.conn(mirror_of(s, 2, Some("c1")));
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
+    assert!(t.st.rig.stimulus.arms_due > 0);
+    session_replaced(&mut t);
+    stim(&mut t, StimEvent::Lost("expired".into()));
+    assert!(t.last_toast().contains("lease lost"), "{}", t.last_toast());
+}

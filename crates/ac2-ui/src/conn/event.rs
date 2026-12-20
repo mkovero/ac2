@@ -82,6 +82,9 @@ pub enum ConnEvent {
     LoopbackDetected(Result<LoopbackDetection, String>),
     /// The stream dialog's stream is open (and its mic names set).
     StreamOpened,
+    /// The stream dialog's stream did not open (or its mic names were not set): said
+    /// after the failed reply.
+    StreamOpenFailed,
     /// A measurement was created (and, unless a reply says otherwise, started).
     MeasCreated(Box<Measurement>),
     /// `walk.new` answered with the walk.

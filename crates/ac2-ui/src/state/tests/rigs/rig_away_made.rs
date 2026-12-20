@@ -253,6 +253,12 @@ fn what_to_measure_is_asked_when_the_rig_is_shown() {
     let mut empty = with_spl();
     empty.measurements.clear();
     to(&mut t, PUPU, mirror(empty));
+    // Pupu's stream opened from a new session's audio setup.
+    let slot = pupu(&t).slot;
+    t.st.rig_in_slot_mut(slot)
+        .expect("pupu")
+        .due
+        .choose_after_open = true;
     to(&mut t, PUPU, ConnEvent::StreamOpened);
     assert_eq!(t.st.overlay, Overlay::None);
     assert!(pupu(&t).due.choose_when_open, "waits for pupu");

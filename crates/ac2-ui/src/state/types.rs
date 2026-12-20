@@ -346,6 +346,10 @@ pub struct Stimulus {
     /// (a take-over sent behind a plain arm), and it means the lease is armed whatever made
     /// the app idle meanwhile.
     pub arms_due: u32,
+    /// This app replaced the session (new, open, recover, salvage), which ends every lease:
+    /// the loss of the lease it kept idle between runs is that, not a fault. Until the
+    /// loss is seen or a new arm lands.
+    pub lease_ended_by_session: bool,
     /// The measurement whose stimulus the bar shows: the focused or selected one.
     pub bound: Option<StimSource>,
     /// The rig's own settings while a measurement's are shown: back once none is.
@@ -370,6 +374,7 @@ impl Default for Stimulus {
             phase: StimPhase::Idle,
             stop_announced: false,
             stop_transfers: false,
+            lease_ended_by_session: false,
             stopped_unmirrored: false,
             stop_rev: None,
             remembered_for: None,

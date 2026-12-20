@@ -300,7 +300,8 @@ pub fn first_transfer(d: &mut Driver) -> R {
 }
 
 /// From a daemon with no stream to an open one and no measurement: Shift+O, Enter on the
-/// simulated rig's roles, Esc on the New measurement chooser the stream opens.
+/// simulated rig's roles, until the stream is open. Only a new session's audio setup asks
+/// what to measure: this asks nothing.
 pub fn stream_from_empty(d: &mut Driver) -> R {
     d.synced()?;
     d.key("Shift+O");
@@ -311,11 +312,16 @@ pub fn stream_from_empty(d: &mut Driver) -> R {
             .is_some_and(|x| x.stream.device_info().is_some())
     })?;
     d.key("Enter");
-    d.until(
-        "the New measurement chooser",
-        |s| matches!(&s.overlay, Overlay::Choose(c) if c.purpose == ChoicePurpose::NewMeasurement),
-    )?;
-    d.key("Escape");
+    d.until("the stream", |s| s.open_stream().is_some())?;
+    assert_eq!(d.st.overlay, Overlay::None);
+    Ok(())
+}
+
+/// The audio opened outside a new session (Shift+O) asks nothing: once the stream is open,
+/// Ctrl+M opens the New measurement chooser.
+pub fn choose_after_open(d: &mut Driver) -> R {
+    d.until("the stream", |s| s.open_stream().is_some())?;
+    d.key("Ctrl+M");
     Ok(())
 }
 
@@ -386,6 +392,7 @@ pub fn measure_from_empty(d: &mut Driver) -> R {
         )
     );
 
+    let laid_out = d.st.prefs.layout.clone();
     d.key("Alt+S");
     d.until("the Sessions dialog", |s| s.sessions_dialog().is_some())?;
     // The first row: New session, then the audio settings.
@@ -395,6 +402,12 @@ pub fn measure_from_empty(d: &mut Driver) -> R {
             .settings()
             .is_some_and(|x| x.heading() == ac2_ui::settings::NEW_SESSION_AUDIO)
     })?;
+    // A new session starts from one empty pane. The tests after this drive the panes the
+    // app was given: laid out again before anything is measured, as an operator would.
+    assert_eq!(d.st.layout.views.len(), 1);
+    let mut prefs = d.st.prefs.clone();
+    prefs.layout = laid_out;
+    d.st.set_prefs(prefs);
     d.until("the device list", |s| {
         s.overlay
             .settings()

@@ -627,3 +627,32 @@ fn p_cycles_peak_hold_and_tracking() {
         assert_eq!(t.last_toast(), toast);
     }
 }
+
+/// An automatically framed transfer pane frames again once the level moves off its range
+/// (the peak well above the top); a level that stays on it moves nothing, and a range the
+/// operator set is held whatever the level does.
+#[test]
+fn a_transfer_pane_frames_again_when_the_level_leaves_its_range() {
+    let mut t = T::new();
+    transfer_frame(&mut t, 1, 0.0, 1.0);
+    let first = t.level(PaneKind::Transfer);
+    assert!(first.lo < 0.0 && first.hi > 0.0, "{first:?}");
+    transfer_frame(&mut t, 2, (first.hi + 3.0) as f32, 1.0);
+    assert_eq!(t.level(PaneKind::Transfer), first, "within the margin");
+    transfer_frame(&mut t, 3, 30.0, 1.0);
+    let again = t.level(PaneKind::Transfer);
+    assert!(again.lo < 30.0 && again.hi > 30.0, "{again:?}");
+    // The operator's zoom is held.
+    t.key("Ctrl+I");
+    let set = t.level(PaneKind::Transfer);
+    assert_ne!(set, again, "Ctrl+I zoomed the level axis");
+    assert!(
+        t.st.level_axes.level_set.contains(&(
+            t.pane(PaneKind::Transfer),
+            crate::state::panes::levels::LevelSlot::Transfer
+        )),
+        "the range is the operator's"
+    );
+    transfer_frame(&mut t, 4, -60.0, 1.0);
+    assert_eq!(t.level(PaneKind::Transfer), set);
+}
