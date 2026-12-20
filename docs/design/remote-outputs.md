@@ -1,6 +1,6 @@
 # Remote outputs: a rig's output as a source
 
-Status: design; steps 1, 2 and 3 built (below). Decisions and open questions below.
+Status: design; steps 1 to 4 built (below). Decisions and open questions below.
 
 ## Why
 
@@ -108,6 +108,14 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
    input.
 4. Cross-rig: served and taken; tests on the simulated rig pair with the session on either
    rig, a stereo pair with zero L/R delay difference, a hold under clocks not agreeing.
+   Built: no code change; serving, taking and the clock gate already treat `OUT_BASE + n`
+   as any channel (`control/remote.rs` serves the stream's block map, `cross_rig.rs` gates
+   by remote slot). Tests in `ac2d/tests/it/remote_outputs.rs`: a transfer referenced to
+   the other rig's out 1 and one on the output's rig against a remote input are held while
+   the clocks cannot be told (system time not synced) and run once a shared clock is
+   stated; the other rig takes outs 1 and 2 and their cable returns, both transfers read
+   the cable's delay to the sample. Fake devices of two daemons share no analog path, so a
+   delay across the rigs (output on one, its return captured on the other) is not tested.
 5. Names and pickers: `ac2-scene`, the app's stream dialog and forms, the CLI (`--ref out6`).
 
 Steps 3–5 can run beside each other after step 2.
