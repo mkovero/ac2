@@ -1,0 +1,104 @@
+# Remote outputs: a rig's output as a source
+
+Status: design, not built. Decisions and open questions below; nothing here is on main as code.
+
+## Why
+
+A transfer compares a reference (what was sent) with a measured input. The reference is
+always an input that hears the played signal: a loopback cable, or on JACK a spare input the
+operator links to `ac2:out_N` with a JACK tool. Neither serves the master-rack case
+(ketunkolo ADAT out 5/6 → Orion master DA → analog rack → pupu in 5/6):
+
+- A cable loopback on ketunkolo puts ketunkolo's own DA and AD into the reference, which are
+  not in the measured chain. Another ADAT pair through the Orion goes through a different
+  output stage than the master outputs; giving up one side of the master pair ends stereo
+  measurement and any left/right balance check.
+- The JACK link is made outside ac2 and exists on Linux only.
+
+So the samples a rig sends to an output are offered as a source, on the rig itself and to a
+paired rig, the way an input is: a *remote output* is the twin of a remote input.
+
+## Model
+
+- A stream channel in its own range, `OUT_BASE + n` (proposed `0x4000`; device and spare
+  inputs sit below, remote slots at `0x8000`), listed in the stream's input channels. No new
+  input kind and no new config field: transfers, spectra, meters, recordings and scenes
+  already speak `u16` channels (the argument of `remote-inputs.md` §1).
+- It carries the exact `f32` the renderer writes for output `n`: after slots, trims, gates,
+  fades and the level clamp (`ac2-audio/src/output/render.rs`). Zeros while nothing owns the
+  output. Stream rate.
+- In the audio callback the output is rendered first, then the capture block is pushed with
+  the output columns appended; the scratch is preallocated, so the callback rule holds.
+- Timing: the column at capture index `i` is the sample written at output index `i`. JACK,
+  ASIO, one-device Core Audio and the fake backend share one index
+  (`q3-loopback-timing.md`, *Mapping*). Core Audio with separate input and output devices
+  has no common index: refused there.
+- Two outputs of one stream are columns of one block, so they are sample-exact to each
+  other. With out 5 as the reference of L and out 6 of R, the gain and delay differences
+  between the two transfers are the channel differences of DA, chain and AD only.
+- A transfer against it includes the output buffer, the digital link, the DA, the chain, the
+  AD and the input buffer. That figure is constant while the stream stays open and may
+  change at a reopen.
+- It is not the stream's loopback route. The timing monitor fed an output's own samples
+  would read locked with zero drift, which says nothing about the output path. The rules
+  the loopback gives are generalised instead: the feeding generator of a reference is the
+  owner of that reference's output (`control/gen_feed.rs`, `bin_lock.rs`), "nothing plays on
+  out 6" when nobody owns it, and a run plays on the output it is referenced to
+  (`control/gen_arm.rs`).
+- Across rigs it is served like an input (`RemoteInput.channel = OUT_BASE + n`), under the
+  clock rule and link offset of any remote input. The measuring session may sit on the
+  playing rig (own output as reference, remote measured input) or on the capturing rig (the
+  other rig's output as reference, own measured input). On the capturing rig the other
+  rig's generator is not known: no finder edges, bin lock or tone from its owner.
+- Local use works on every backend. Remote delivery works where remote inputs work: capture
+  stamps and clocks that agree, or the operator's shared-clock statement.
+
+## Decided (operator, 2026-12-14)
+
+1. An output is opened as a source explicitly (stream dialog, `stream open`, `stream edit`).
+2. Wording follows inputs: "out 5" on the rig itself, "ketunkolo out 5" from a paired rig;
+   the concept is "remote output". No "virtual loopback" in any text.
+3. Delay is shown both raw and with the device latency the backend states subtracted. Where
+   a backend states none, the raw figure alone.
+4. No line or warning about timing not being monitored: the operator is responsible for the
+   devices being in one time domain and marked so.
+5. Offered to paired rigs: only outputs opened on the serving rig, delivered on demand, as
+   remote inputs are.
+
+## Open (the operator is thinking it through; nothing past build step 1 before it is answered)
+
+- **Listen only, or listen and play.** *Listen*: another rig's output as a source (reference,
+  spectrum, meter, recording); somebody on the playing rig starts the sound. *Play*: a
+  measurement's generator plays on another rig's output, so a sweep, level-steps or dynamics
+  run started on the capturing rig drives the chain through the playing rig, with that
+  output as its reference. The operator's words: "anywhere where you would use outputs in
+  general" and "remote output is remote output from remote rig to another rig". Play needs
+  one daemon commanding another's generator inside a run, the level bound enforced on the
+  playing rig, and a rule for a link lost mid-run; the design above covers listen.
+
+## Build steps (listen)
+
+1. `ac2-audio`: output columns in the capture block (request field, renderer scratch,
+   render before capture in every backend, refusals). No wire change.
+2. `ac2-proto`, `ac2d`: `OUT_BASE`, stream validation (an output column does not pace the
+   stream, is never the loopback input, an SPL or mic input, or calibrated), `PROTO_VERSION`
+   and session format steps. Wire-bumping, alone.
+3. `ac2d`: feeding generator, bin lock and run check by the reference's output.
+4. Cross-rig: served and taken; tests on the simulated rig pair with the session on either
+   rig, a stereo pair with zero L/R delay difference, a hold under clocks not agreeing.
+5. Names and pickers: `ac2-scene`, the app's stream dialog and forms, the CLI (`--ref out6`).
+
+Steps 3–5 can run beside each other after step 2.
+
+## Risks seen in the code
+
+- Callback block sizes vary (`jack_host.rs`, buffer-size change): the scratch is sized for
+  the largest block; ASIO and Core Audio maxima unverified.
+- `check_spare_inputs` (`ac2-audio/src/backend.rs`) rejects channels above physical + spare.
+- `stream::validate` counts every non-remote channel as pacing the stream.
+- Replay of a recording that holds an output column is unverified.
+- Code assuming a local channel is below the device channel count was not searched
+  exhaustively.
+
+Decision 3b of `open-questions.md` ("no loopback → no internal reference") is replaced by
+this design once step 2 lands.

@@ -3,13 +3,46 @@
 Work found in use, not yet scheduled into a phase. Newest first. When an item lands, move it
 to `backlog-done.md` as one line with the commit.
 
+## Rack batch rerun (2026-12-14): where the work stands
+
+The rack batch (generators per measurement, level steps, sweep levels, noise rows, CLI runs
+without keys, issues #31–#37) is on main and on all four hosts (`docs/rigs/pupu.md` *Deploy
+log*, 36934b8b). Rerun set: stream, noise, level steps, transfer, sweep with levels,
+dynamics, save, on ketunkolo out 5/6 → rack → pupu in 5/6.
+
+- **CLI-only pass: done**, 5 min 32 s, every step in `ac2` commands typed one at a time; only
+  the transfer reference came from outside ac2 (JACK link). Numbers within 0.4 dB of
+  2026-12-13.
+- **App-only pass: stopped part-way** (stream built in the app, noise rows read: L −107.5 /
+  A −110.0, R −108.1 / A −110.5 dBFS; level steps begun). To be run again in full.
+- **Built, on branch `rack-batch2`, not on main, no CI run yet:** `ac2 stream edit` changes
+  every setting `stream open` sets except the backend; `ac2 tf run` waits when a measurement
+  that ran with a silent reference still shows its no-reference banner at the start (it
+  refused within a second on the rig).
+- **Begun, unfinished, local branch `rb-silent` (one WIP commit, not compiled as a whole):**
+  level steps, sweep and dynamics recognise an input that does not carry the stimulus: not
+  measured, reason naming input and stimulus, nothing stored, generator released; a
+  level-steps row under the noise says so and the run goes on. Seen on the rig with a dead
+  chain: `steps run` printed gains of −79 … −141 dB, `sweep run` stored arrivals of 214, 459
+  and 152 ms and "max H4 +14.3 dB", `dynamics run` failed with "pilot is not below
+  threshold".
+- **Remote outputs** (`remote-outputs.md`): designed, decisions and two open questions
+  there; not built.
+- **Seen in the CLI pass, not acted on:** `meas noise` says "settling false" 4 s after the
+  start though 32 averages of 65536 samples need about 22 s; the level-steps table prints
+  floor-limited THD as plain numbers where the sweep marks them "<"; the sweep summary
+  prints "max reference H3 −179.8 dB 0.000000 %"; the dynamics delay (7.474 ms) differs from
+  the finder's (7.536 ms) with no word on why; no view shows whether a spare input is fed.
+- **Rig note:** ketunkolo's outputs 5/6 passed nothing until `jackd` and PipeWire were
+  restarted there (2026-12-14 18:25 UTC); ac2 emitted and JACK was linked throughout.
+
 ## Master-rack chain run (2026-12-11), open after the feature freeze
 
 Items found by measuring the master rack across two rigs; the fixes landed in batches deployed
 2026-12-13 (`docs/rigs/pupu.md` *Deploy log*). Open:
 
-- **Held as features:** the generator signal as a reference input without a cable; a
-  measurement's stimulus playing on a paired rig; absolute level in dBu from a known input
+- **Held as features:** (the generator signal as a reference without a cable, and a
+  measurement's stimulus playing on a paired rig: now `remote-outputs.md`); absolute level in dBu from a known input
   full scale; dynamic range readout; polarity self-check of a rig's own DA→AD path.
 - **A sweep on a remote mic reads its calibration curve from this rig's own input table**
   (`control/sweeps.rs`), so its level is not to be trusted yet.
