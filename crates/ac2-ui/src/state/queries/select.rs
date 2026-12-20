@@ -276,9 +276,10 @@ impl AppState {
         v
     }
 
-    /// Whether sweep pane `pane` shows a sweep measured through a mic (a walk's positions
-    /// are mic positions), so its room parameters mean something. Without a sweep or the
-    /// daemon's state to read the inputs from, nothing is withheld.
+    /// Whether sweep pane `pane` may show a sweep measured through a mic (a walk's positions
+    /// are mic positions), so its room parameters may mean something. They are withheld
+    /// only when every measurement input is declared line or digital: without a sweep, the
+    /// daemon's state, an input or a declared kind, nothing is withheld.
     fn sweep_through_mic(&self, pane: PaneId) -> bool {
         if self.pane_walk_room(pane).is_some() {
             return true;
@@ -289,12 +290,14 @@ impl AppState {
         let MeasKind::Sweep { config } = &m.config.kind else {
             return true;
         };
-        config.measurement_inputs.iter().any(|c| {
-            matches!(
-                ac2_proto::cal::stream_input(s, *c).kind(),
-                Some(ac2_proto::model::InputKind::Mic { .. })
-            )
-        })
+        use ac2_proto::model::InputKind;
+        config.measurement_inputs.is_empty()
+            || config.measurement_inputs.iter().any(|c| {
+                !matches!(
+                    ac2_proto::cal::stream_input(s, *c).kind(),
+                    Some(InputKind::Line | InputKind::Digital)
+                )
+            })
     }
 
     /// G / Shift+G: the focused pane's next or previous view, in its kind's chain.
