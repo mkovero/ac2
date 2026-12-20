@@ -384,8 +384,8 @@ impl Control {
         }
     }
 
-    /// Input `i` by name: its mic, else the device's channel name, else `Input N`; another
-    /// rig's input as every client names it (`MM1 34804 · pupu in 5`).
+    /// Input `i` by name: its mic, else the device's channel name, else `Input N`; an output
+    /// source `out N`; another rig's input as every client names it (`MM1 34804 · pupu in 5`).
     pub(super) fn input_name(&self, i: u16) -> String {
         if let Some(r) = self.remote_input(i) {
             let st = self.store.state();
@@ -394,6 +394,10 @@ impl Control {
                 .and_then(|s| s.mic().map(str::to_owned));
             let rig = ac2_proto::model::rig_name(&st.remote, r);
             return ac2_proto::model::remote_name(&rig, r.channel, mic.as_deref());
+        }
+        // An output source passes no converter or capsule: it has no mic nor device name.
+        if let Some(n) = ac2_proto::model::output_source(i) {
+            return ac2_scene::meter::output_source_name(n);
         }
         let device = self
             .stream
