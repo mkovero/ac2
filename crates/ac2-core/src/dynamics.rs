@@ -593,11 +593,8 @@ pub enum DynamicsError {
     },
     /// The edges in the reference do not match the programme.
     Mismatch(String),
-    /// A measured input holds no steady carrier at the pilot: it carries no programme.
-    NoCarrier {
-        /// That input, in feed order.
-        input: usize,
-    },
+    /// No measured input holds a steady carrier at the pilot: none carries the programme.
+    NoCarrier,
 }
 
 impl std::fmt::Display for DynamicsError {
@@ -609,9 +606,7 @@ impl std::fmt::Display for DynamicsError {
                 "pilot is not below threshold: its gain differs by {diff_db:.2} dB from 6 dB below it"
             ),
             Self::Mismatch(m) => write!(f, "the reference does not match the programme: {m}"),
-            Self::NoCarrier { input } => {
-                write!(f, "measured input {} carries no programme", input + 1)
-            }
+            Self::NoCarrier => write!(f, "no measured input carries the programme"),
         }
     }
 }

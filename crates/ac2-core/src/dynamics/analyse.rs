@@ -897,6 +897,14 @@ impl Analyser {
         let n = self.store.inputs.len();
         let (mut delay, mut shift, mut g0) = (vec![0.0; n], vec![0i64; n], vec![0.0; n]);
         let mut worst: Option<(f64, usize)> = None;
+        // With no measured input holding the carrier there is no gain to compare: nothing is
+        // measured. One input that holds it is a run; the others read as they are.
+        if !(0..n).any(|i| {
+            let y = self.store.input(i, 0);
+            carries_carrier(y, grid.e6 + sec(0.5), grid.e6 + sec(1.5), &self.mx)
+        }) {
+            return Err(DynamicsError::NoCarrier);
+        }
         for i in 0..n {
             let y = self.store.input(i, 0);
             let level = |from: u64, to: u64| {
@@ -908,10 +916,6 @@ impl Analyser {
             };
             let yl = level(grid.e6 - sec(1.5), grid.e6 - sec(0.5));
             let yh = level(grid.e6 + sec(0.5), grid.e6 + sec(1.5));
-            // Without the carrier there is no gain to compare: the input is not measured.
-            if !carries_carrier(y, grid.e6 + sec(0.5), grid.e6 + sec(1.5), &self.mx) {
-                return Err(DynamicsError::NoCarrier { input: i });
-            }
             // Where the input's step is, roughly: its midpoint crossing.
             let th = (yl + yh) / 2.0;
             let from = grid.e6 - p - 1;

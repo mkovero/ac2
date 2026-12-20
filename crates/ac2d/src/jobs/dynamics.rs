@@ -95,11 +95,8 @@ pub(crate) fn failure(e: &DynamicsError, titles: &[String]) -> Failure {
         DynamicsError::NoReference => DynamicsFailure::NoReference,
         DynamicsError::PilotNotBelowThreshold { .. } => DynamicsFailure::PilotNotBelowThreshold,
         DynamicsError::Mismatch(_) => DynamicsFailure::Mismatch,
-        DynamicsError::NoCarrier { input } => {
-            let msg = match titles.get(*input) {
-                Some(t) => not_measured::text(std::slice::from_ref(t), &Stimulus::Programme),
-                None => e.to_string(),
-            };
+        DynamicsError::NoCarrier => {
+            let msg = not_measured::text(titles, &Stimulus::Programme);
             return (DynamicsFailure::NoStimulus, msg);
         }
     };

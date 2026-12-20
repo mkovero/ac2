@@ -100,7 +100,7 @@ pub enum DynamicsFailure {
     PilotNotBelowThreshold,
     /// The edges in the reference do not match the programme.
     Mismatch,
-    /// A measured input carried no programme in the linearity check: nothing was measured.
+    /// No measured input carried the programme in the linearity check: nothing was measured.
     NoStimulus,
 }
 
