@@ -36,6 +36,9 @@ fn rig() -> FakeBackend {
             FakePath::acoustic(0, 1, LOOP_DELAY + ACOUSTIC_DELAY, vec![ACOUSTIC_GAIN], 1e-6),
             // Input 3 hears only noise: the run's output does not reach it.
             FakePath::acoustic(1, 2, LOOP_DELAY, vec![ACOUSTIC_GAIN], 1e-4),
+            // Input 4 hears the run's output 20 dB down in noise at −60 dBFS: a low step's
+            // sine is buried in it, a loud one's is not.
+            FakePath::acoustic(0, 3, LOOP_DELAY, vec![0.1], 1e-3),
         ],
         ..FakeConfig::default()
     })
@@ -267,8 +270,8 @@ fn slow_a_run_stopped_part_way_keeps_its_finished_steps() {
     assert_eq!(t.inputs[0].rows.len(), 2);
 }
 
-/// The measured input hears only noise: once the loudest step has played with no sine on
-/// it, the run ends not measured, before the second frequency, and stores no trace.
+/// The measured input hears only noise: once every step has played with no sine on it, the
+/// run ends not measured and stores no trace.
 #[test]
 fn slow_a_run_whose_input_carries_no_sine_ends_not_measured() {
     let mut r = open_capturing("level-steps-no-stimulus", vec![0, 1, 2]);
@@ -293,12 +296,46 @@ fn slow_a_run_whose_input_carries_no_sine_ends_not_measured() {
     // The sine played is the one on the analysis bin nearest 1000 Hz.
     assert_eq!(
         msg,
-        "in Input 3 carries no 996.09 Hz sine at any of 2 steps; the stimulus does not reach \
-         the measured input; not measured"
+        "in Input 3 carries no 996.09 Hz / 3000 Hz sine at any of 4 steps; the stimulus does \
+         not reach the measured input; not measured"
     );
     let st = r.c.state();
     assert!(!st.generator.firing());
     assert!(st.traces.is_empty(), "{:?}", st.traces);
+}
+
+/// The measured input's noise buries the low step's sine but not the loud one's: the run
+/// measures, the low step reading no sine and the loud one the path's gain.
+#[test]
+fn slow_a_low_step_under_the_noise_beside_a_loud_one_measures() {
+    let mut r = open_capturing("level-steps-buried", vec![0, 1, 3]);
+    let meas = create(
+        &mut r.c,
+        LevelStepsConfig {
+            measurement_inputs: vec![3],
+            frequencies: vec![Hz(1000.0)],
+            levels: vec![Dbfs(-90.0), Dbfs(-20.0)],
+            ..config()
+        },
+    );
+    r.c.arm_meas(r.token, meas);
+    start(&mut r.c, r.token, meas).unwrap();
+    let end = run_until(&mut r.d, &mut r.c, &r.sub, &r.ka, r.token, |x| !x.active());
+    let LevelStepsStatus::Done { trace } = end.status else {
+        panic!("the run did not measure: {:?}", end.status);
+    };
+    let t =
+        r.c.trace_data(Command::TraceGet { trace })
+            .level_steps
+            .expect("level-steps data");
+    let rows = &t.inputs[0].rows;
+    assert_eq!(rows.len(), 2);
+    assert!(
+        !ac2_scene::distortion::level_steps::sine_read(&rows[0]),
+        "{:?}",
+        rows[0]
+    );
+    assert!((rows[1].gain.0 + 20.0).abs() < 0.5, "{:?}", rows[1]);
 }
 
 /// At a new frequency the run's generator names the new sine, so a spectrum reading the

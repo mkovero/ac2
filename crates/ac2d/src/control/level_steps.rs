@@ -427,20 +427,16 @@ impl Control {
         }
         a.done.push(a.plan[step as usize]);
         a.heard |= a.rows.iter().any(|r| r.last().is_some_and(sine_read));
-        // A step under the input's noise says nothing while a louder one is still to play;
-        // once none is, no input has carried the sine at any level it will get.
-        if !a.heard {
-            let loudest = a.done.iter().map(|s| s.level.0).fold(f64::MIN, f64::max);
-            if !a.plan[a.done.len()..].iter().any(|s| s.level.0 > loudest) {
-                self.end_level_steps_output();
-                self.level_steps_not_measured();
-                return;
-            }
-        }
         let next = step + 1;
         let steps = a.plan.len() as u32;
         if next == steps {
+            let heard = a.heard;
             self.end_level_steps_output();
+            // Every step played and no input carried the sine at any: nothing was measured.
+            if !heard {
+                self.level_steps_not_measured();
+                return;
+            }
             let Some(mut a) = self.level_steps.take() else {
                 return;
             };
