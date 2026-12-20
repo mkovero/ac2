@@ -70,7 +70,8 @@ played in the 10 s before it.
   monitor level is left fixed; volume is the analog fader after it);
   pupu FF400 front in 3 full scale ≈ +13.3 dBu at its current setting.
   Unplugging the pupu tap raised the reading to 415.5 mV (+0.03 dB): the Orion output is stiff
-  (about 30 Ω if the FF400 input is 10 kΩ), so the loaded figure is the unloaded one.
+  (about 30 Ω if the FF400 input is 10 kΩ). The Studer input stays connected; at an assumed
+  5–10 kΩ it costs 0.03–0.05 dB, so unloaded 0 dBFS ≈ +14.6…+14.7 dBu (estimate).
 - **Where the polarity flips (12-20, patch taps, EQ off).** Pink −20 dBFS from out 5/6, each
   tap into pupu FF400 front in 3 through a Bantam→XLR→TRS adapter (top-row jacks, parallel):
 
