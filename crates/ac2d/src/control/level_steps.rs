@@ -17,12 +17,15 @@ use std::time::Instant;
 
 use ac2_core::generator::{FADE_OUT_SECONDS, RAMP_SECONDS};
 use ac2_core::level_steps::{self as core, ChannelReading, Figure};
+use ac2_core::thdn::ThdnUnreadable;
 use ac2_proto::frame::HARMONIC_DB_MIN;
 use ac2_proto::model::{
     FreqRange, GenKey, LevelStep, LevelStepRow, LevelStepsData, LevelStepsFailure, LevelStepsInfo,
     LevelStepsInput, LevelStepsRun, LevelStepsStatus, StepLevel, SweepFailure, TraceOwner,
 };
 use ac2_proto::units::{Db, Dbfs, Hz, LevelStepsId, MeasId, TraceId};
+use ac2_scene::distortion::level_steps::{self as steps_scene, sine_read};
+use ac2_scene::not_measured;
 use ac2_traces::meta;
 
 use super::gen_model::Plays;
@@ -53,6 +56,8 @@ pub(super) struct ActiveLevelSteps {
     rows: Vec<Vec<LevelStepRow>>,
     /// The measured inputs' names, kinds and whether each is another rig's.
     inputs: Vec<LevelStepsInput>,
+    /// Some measured input carried the sine at some step.
+    heard: bool,
 }
 
 /// Power in dB, clamped as the harmonics plate clamps: a sine read as zero power is a
@@ -79,14 +84,28 @@ fn step_level(f: Figure) -> StepLevel {
     }
 }
 
+/// A step's row of one input. An input on which the THD+N fit found no sine near the one
+/// played (the harmonics plate's "no … sine on this input") has no level: the power in the
+/// sine's lobe is then the noise there, not a gain. Its row is stored at the analysis'
+/// floor, which reads as no sine everywhere.
 fn row(reference: f64, m: &ChannelReading) -> LevelStepRow {
-    let measured = sine_dbfs(m.fundamental().unwrap_or(0.0));
+    let no_sine = matches!(m.thd_n, Err(ThdnUnreadable::NoSine));
+    let fundamental = if no_sine { None } else { m.fundamental() };
+    let measured = sine_dbfs(fundamental.unwrap_or(0.0));
+    let (thd, thd_n) = if no_sine {
+        (StepLevel::CantTell, StepLevel::CantTell)
+    } else {
+        (
+            step_level(core::thd(&m.harmonics)),
+            step_level(core::thd_n(&m.thd_n)),
+        )
+    };
     LevelStepRow {
         reference: Dbfs(reference),
         measured: Dbfs(measured),
         gain: Db(measured - reference),
-        thd: step_level(core::thd(&m.harmonics)),
-        thd_n: step_level(core::thd_n(&m.thd_n)),
+        thd,
+        thd_n,
         clipped: m.peak >= crate::fanout::CLIP_FULL_SCALE,
     }
 }
@@ -305,6 +324,7 @@ impl Control {
             inputs,
             plan,
             done: Vec::new(),
+            heard: false,
         });
         // A fresh fire fades in from silence.
         self.send_step(0, first.freq.0, RAMP_SECONDS);
@@ -406,6 +426,17 @@ impl Control {
             rows.push(row(reference, m));
         }
         a.done.push(a.plan[step as usize]);
+        a.heard |= a.rows.iter().any(|r| r.last().is_some_and(sine_read));
+        // A step under the input's noise says nothing while a louder one is still to play;
+        // once none is, no input has carried the sine at any level it will get.
+        if !a.heard {
+            let loudest = a.done.iter().map(|s| s.level.0).fold(f64::MIN, f64::max);
+            if !a.plan[a.done.len()..].iter().any(|s| s.level.0 > loudest) {
+                self.end_level_steps_output();
+                self.level_steps_not_measured();
+                return;
+            }
+        }
         let next = step + 1;
         let steps = a.plan.len() as u32;
         if next == steps {
@@ -525,6 +556,35 @@ impl Control {
         a.run.status = LevelStepsStatus::Failed {
             reason: LevelStepsFailure::Stopped,
             msg: msg.to_owned(),
+            trace: None,
+        };
+        self.commit(Change::LevelSteps(a.run));
+    }
+
+    /// Ends the run as not measured: no measured input carried the sine at any step played,
+    /// so its rows hold no reading and no trace is stored. The caller stops the output.
+    fn level_steps_not_measured(&mut self) {
+        let Some(mut a) = self.level_steps.take() else {
+            return;
+        };
+        let titles: Vec<String> = a.inputs.iter().map(steps_scene::input_title).collect();
+        let freqs = a.done.iter().fold(Vec::new(), |mut v, s| {
+            if !v.contains(&s.freq.0) {
+                v.push(s.freq.0);
+            }
+            v
+        });
+        let msg = not_measured::text(
+            &titles,
+            &not_measured::Stimulus::Sine {
+                freqs: &freqs,
+                steps: a.done.len(),
+            },
+        );
+        tracing::warn!("level steps {} not measured: {msg}", a.run.id.0);
+        a.run.status = LevelStepsStatus::Failed {
+            reason: LevelStepsFailure::NoStimulus,
+            msg,
             trace: None,
         };
         self.commit(Change::LevelSteps(a.run));

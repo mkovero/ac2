@@ -2,7 +2,8 @@
 //! fake rig against the real daemon: a sine stepped through two levels at two frequencies,
 //! read through a linear path of known gain, stored as one trace the measurement owns; a
 //! level above the maximum refuses the whole list before anything plays; a run stopped
-//! part-way keeps its finished steps, marked incomplete.
+//! part-way keeps its finished steps, marked incomplete; a run whose measured input never
+//! carries the sine ends not measured and stores nothing.
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
@@ -33,6 +34,8 @@ fn rig() -> FakeBackend {
         paths: vec![
             FakePath::loopback(0, 0, LOOP_DELAY),
             FakePath::acoustic(0, 1, LOOP_DELAY + ACOUSTIC_DELAY, vec![ACOUSTIC_GAIN], 1e-6),
+            // Input 3 hears only noise: the run's output does not reach it.
+            FakePath::acoustic(1, 2, LOOP_DELAY, vec![ACOUSTIC_GAIN], 1e-4),
         ],
         ..FakeConfig::default()
     })
@@ -119,6 +122,11 @@ struct Rig {
 }
 
 fn open(name: &str) -> Rig {
+    open_capturing(name, stream(true).input_channels)
+}
+
+/// A rig whose stream captures `inputs`.
+fn open_capturing(name: &str, inputs: Vec<u16>) -> Rig {
     init_log();
     let backend = rig();
     let h = Daemon::start(common::config(backend.clone(), inproc(name))).unwrap();
@@ -128,7 +136,10 @@ fn open(name: &str) -> Rig {
         client: "level steps test".into(),
     });
     c.ok(Command::StreamOpen {
-        config: stream(true),
+        config: ac2_proto::model::StreamConfig {
+            input_channels: inputs,
+            ..stream(true)
+        },
     });
     let d = driver(&backend);
     let token = c.acquire();
@@ -254,6 +265,40 @@ fn slow_a_run_stopped_part_way_keeps_its_finished_steps() {
     assert_eq!(t.info.planned, 4);
     assert_eq!(t.info.steps.len(), 2);
     assert_eq!(t.inputs[0].rows.len(), 2);
+}
+
+/// The measured input hears only noise: once the loudest step has played with no sine on
+/// it, the run ends not measured, before the second frequency, and stores no trace.
+#[test]
+fn slow_a_run_whose_input_carries_no_sine_ends_not_measured() {
+    let mut r = open_capturing("level-steps-no-stimulus", vec![0, 1, 2]);
+    let meas = create(
+        &mut r.c,
+        LevelStepsConfig {
+            measurement_inputs: vec![2],
+            ..config()
+        },
+    );
+    r.c.arm_meas(r.token, meas);
+    start(&mut r.c, r.token, meas).unwrap();
+    let end = run_until(&mut r.d, &mut r.c, &r.sub, &r.ka, r.token, |x| !x.active());
+    let LevelStepsStatus::Failed {
+        reason: LevelStepsFailure::NoStimulus,
+        msg,
+        trace: None,
+    } = end.status
+    else {
+        panic!("not a run ended not measured: {:?}", end.status);
+    };
+    // The sine played is the one on the analysis bin nearest 1000 Hz.
+    assert_eq!(
+        msg,
+        "in Input 3 carries no 996.09 Hz sine at any of 2 steps; the stimulus does not reach \
+         the measured input; not measured"
+    );
+    let st = r.c.state();
+    assert!(!st.generator.firing());
+    assert!(st.traces.is_empty(), "{:?}", st.traces);
 }
 
 /// At a new frequency the run's generator names the new sine, so a spectrum reading the
