@@ -84,7 +84,7 @@ played in the 10 s before it.
     an offset. Level checks through the limiter: stimulus −32 dBFS or below, or threshold up.
   - Limiter with the threshold turned up (12-20, 1 kHz steps −60…0 dBFS, L then R with 15 s
     rest, read at master L/R on pupu in 5/6): both linear to −24 dBFS, knee at −18.5 dBFS
-    in on both (Orion −3.9 dBu, about −2.3 dBu at the limiter input), then 18 dB more in gives
+    in on both (Orion −3.9 dBu, −8.2 dBu at column 23 = the limiter input), then 18 dB more in gives
     0.4 dB more out (steeper than the 20:1 spec). L sits 2 dB under R in the linear range and
     at the ceiling alike, so the L/R difference is after the limiter, not in the thresholds.
     With the threshold pot at its far end the same run gave L about 2.6:1 from −60 dBFS with
