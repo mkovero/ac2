@@ -1,6 +1,6 @@
 # Remote outputs: a rig's output as a source
 
-Status: design; steps 1 and 2 built (below). Decisions and open questions below.
+Status: design; steps 1, 2 and 3 built (below). Decisions and open questions below.
 
 ## Why
 
@@ -96,7 +96,15 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
    `rig.json` version step: the channel lives in `input_channels`, which both already hold.
    CLI: `stream open --out-source`, `stream edit --out-source / --add-out-source /
    --remove-out-source`.
-3. `ac2d`: feeding generator, bin lock and run check by the reference's output.
+3. `ac2d`: feeding generator, bin lock and run check by the reference's output. Built:
+   a transfer referenced to a local output source `OUT_BASE + n` takes edges and level
+   changes from output `n`'s owner only (`control/gen_feed.rs`, as the loopback's input
+   does); a spectrum of one reads `n`'s owner's sine and no other (nothing firing on `n`:
+   no tone), and its bin lock applies, the column being the output's own samples
+   (`bin_lock.rs`); a sweep, dynamics or level-steps run referenced to it is refused at
+   arm and run unless it plays on `n` (`control/gen_arm.rs`, detail `loopback_not_claimed
+   {output: n}`, no wire change). A remote output source is a remote slot: its generator
+   stays not known, as for any remote input.
 4. Cross-rig: served and taken; tests on the simulated rig pair with the session on either
    rig, a stereo pair with zero L/R delay difference, a hold under clocks not agreeing.
 5. Names and pickers: `ac2-scene`, the app's stream dialog and forms, the CLI (`--ref out6`).
