@@ -72,6 +72,16 @@ played in the 10 s before it.
   Unplugging the pupu tap raised the reading to 415.5 mV (+0.03 dB): the Orion output is stiff
   (about 30 Ω if the FF400 input is 10 kΩ). The Studer input stays connected; at an assumed
   5–10 kΩ it costs 0.03–0.05 dB, so unloaded 0 dBFS ≈ +14.6…+14.7 dBu (estimate).
+- **Level check against Studer nominal (12-20, ch 1 L, EQ off, LINE GAIN at detent, balance
+  off; Studer nominal +6 dBu line, 0 dBu unbalanced inserts; pupu in 3 full scale +13.3 dBu,
+  checked against the Fluke on column 23: 251.9 mV vs ac2 −9.7 dBu):**
+  - Column 23 (after the balance network, pre-fader): +1.6 dB above nominal, flat ±0.15 dB
+    31 Hz…16 kHz. With balance on (its 12-20 position) the same point was 7 dB lower: the
+    balance network sits before column 23, so check levels with balance off.
+  - Column 9 (LIMIT OUT): unity against column 23 below threshold (pink −32 dBFS: +0.1 dB).
+    At pink −20 dBFS (−9.7 dBu RMS at column 23) the limiter took 8.3 dB with the threshold at
+    the low end of its range; the earlier "1.6 dB lost in the limiter" was light limiting, not
+    an offset. Level checks through the limiter: stimulus −32 dBFS or below, or threshold up.
 - **Where the polarity flips (12-20, patch taps, EQ off).** Pink −20 dBFS from out 5/6, each
   tap into pupu FF400 front in 3 through a Bantam→XLR→TRS adapter (top-row jacks, parallel):
 
