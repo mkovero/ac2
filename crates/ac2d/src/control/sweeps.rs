@@ -35,6 +35,7 @@ use ac2_proto::model::SweepInputKind;
 use ac2_proto::model::TraceOwner;
 use ac2_proto::units::Dbfs;
 use ac2_proto::units::MeasId;
+use ac2_scene::not_measured::{self, Stimulus};
 use ac2_traces::meta;
 
 impl Control {
@@ -589,6 +590,21 @@ impl Control {
             driven: results,
             crosstalk: xt_results,
         } = analysed;
+        let titles: Vec<String> = self
+            .sweep
+            .as_ref()
+            .filter(|a| a.run.id == id)
+            .map(|a| {
+                a.run
+                    .measurement_inputs
+                    .iter()
+                    .zip(&a.inputs)
+                    .map(|(&i, si)| {
+                        not_measured::input_title(&si.input_name, self.remote_input(i).is_some())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let Some(active) = self.active(id) else {
             return;
         };
@@ -598,11 +614,13 @@ impl Control {
         let meas = active.run.meas;
         let mut analyses = Vec::with_capacity(results.len());
         let mut refused = None;
-        for (input, r) in inputs.iter().zip(results) {
+        for ((input, title), r) in inputs.iter().zip(&titles).zip(results) {
             match r {
                 Ok(a) => analyses.push(a),
                 Err(e) => {
-                    let msg = if several && !matches!(e, SweepError::NoReference { .. }) {
+                    let msg = if sweep::failure(&e) == SweepFailure::NoStimulus {
+                        not_measured::text(std::slice::from_ref(title), &Stimulus::Sweep)
+                    } else if several && !matches!(e, SweepError::NoReference { .. }) {
                         format!("input {}: {e}", input + 1)
                     } else {
                         e.to_string()

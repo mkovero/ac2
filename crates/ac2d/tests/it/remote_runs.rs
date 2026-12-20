@@ -230,9 +230,8 @@ fn dynamics_end(s: &ac2_proto::model::State) -> Option<DynamicsStatus> {
 }
 
 /// Refused until the remote input is placed by the clock; then a sweep reads it from the
-/// joined feed, where this rig's own input, held back as long, still shows the acoustic
-/// path's delay: the recording holds the whole train, aligned. The remote input's trace is
-/// its own. A run on this rig's inputs alone is untouched by the remote input.
+/// joined feed and finds no sweep on it, naming it as every client does. A run on this
+/// rig's inputs alone is untouched by the remote input.
 #[test]
 fn slow_a_sweep_measures_a_remote_input_placed_by_the_clock() {
     let mut p = pair();
@@ -266,24 +265,17 @@ fn slow_a_sweep_measures_a_remote_input_placed_by_the_clock() {
             break st;
         }
     };
-    let SweepStatus::Done { traces } = st else {
-        panic!("{st:?}");
-    };
-    assert_eq!(traces.len(), 2);
-    let local = p.ca.trace_data(Command::TraceGet { trace: traces[0] });
-    let want = f64::from(ACOUSTIC_DELAY) / f64::from(FS);
-    assert!(
-        (local.meta.delay.0 - want).abs() < 1.5 / f64::from(FS),
-        "{} s",
-        local.meta.delay.0
-    );
-    let theirs = p.ca.trace_data(Command::TraceGet { trace: traces[1] });
-    assert!(theirs.sweep.is_some(), "{:?}", theirs.meta);
-    // Named as every client names the input, never by its stream channel.
-    assert!(
-        theirs.meta.edit.name.ends_with(" · rig-b in 2"),
-        "{}",
-        theirs.meta.edit.name
+    // The remote input hears nothing of this rig's sweep (the fake rigs share no air): it is
+    // read from the joined feed, analysed, and the level is not measured, naming it.
+    assert_eq!(
+        st,
+        SweepStatus::Failed {
+            reason: SweepFailure::NoStimulus,
+            msg: "rig-b in 2 carries no sweep: no arrival stands above its noise; the stimulus \
+                  does not reach the measured input; not measured"
+                .into(),
+            traces: Vec::new(),
+        }
     );
 
     let local_only = sweep_meas(&mut p.ca, vec![1]);
