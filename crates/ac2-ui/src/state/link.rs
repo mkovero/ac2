@@ -271,6 +271,8 @@ impl AppState {
                 }
                 self.choose_first();
             }
+            // The new session's open asks what to measure on its own opening, never on a later.
+            ConnEvent::StreamOpenFailed => self.rig.due.choose_after_open = false,
             ConnEvent::LeqBackfill { meas, ask, result } => {
                 self.leq_backfilled(meas, ask, result);
             }

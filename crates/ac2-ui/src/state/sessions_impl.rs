@@ -612,6 +612,7 @@ impl AppState {
                     | SessionDone::Salvaged { .. }
             ) {
                 self.rig.stimulus.lease_ended_by_session = true;
+                self.rig.due.choose_after_open = false;
             }
             match d {
                 SessionDone::Saved(f) => self.toast(text::saved_toast(&f)),
