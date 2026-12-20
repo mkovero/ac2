@@ -1,0 +1,52 @@
+# Rig: master rack
+
+A stereo analog master rack measured from ketunkolo through pupu. This page holds what ac2
+learned on it and how to measure it so its own behaviour is not mistaken for a fault.
+
+- **Chain:** ketunkolo ac2 out 5/6 → `system:playback_5/6` → Orion DA → master rack →
+  FF400 in 5/6 on pupu → ketunkolo's ac2d as remote inputs `pupu:5` (L), `pupu:6` (R).
+  Session on ketunkolo's daemon. Checked 2026-12-20: out 5 reaches pupu in 5, out 6 pupu in 6.
+- **Clock:** both interfaces run on one word clock (Orion); the pair is stated
+  *shared clock* on ketunkolo (`ac2 auth peer-shared-clock pupu on`), so runs wait for no
+  clock measurement after an audio reopen.
+- **Reference until remote outputs land:** spare inputs 11/12 fed by JACK links
+  `ac2:out_5 → ac2:in_11`, `ac2:out_6 → ac2:in_12` (outside ac2, Linux only; made again by
+  hand after every stream teardown).
+- **Fully analog, nothing stored.** There are no settings to restore: every session starts
+  from whatever the knobs are, so numbers from different days compare as reference only.
+  Fader, pan, stereo balance and compressor threshold all move the gains seen here.
+
+## The compressor is linked across L/R and releases slowly
+
+Measured 2026-12-20 with level steps (1 kHz, 2 s per step), build 2b38d483:
+
+- **Above the knee it limits.** Knee near −5 dBFS input (L) and −4 dBFS (R) at the
+  threshold then set; above it the output rises about 0.2 dB for 4 dB more input (≈ 20:1).
+  The threshold moves the knee as expected (gain reduction at 0 dBFS 1.3 → 6.1 → 4.9 dB over
+  three threshold settings).
+- **One detector for both channels.** A loud end of one channel's run reduces the other
+  channel's gain too.
+- **Release of several seconds.** The channel run right after the other's 0 dBFS step starts
+  3–3.4 dB low and recovers over 6–8 s (−33.9 → −32.2 → −31.4 → −31.1 → −30.9 dB over the
+  first four 2 s steps). Run after a rest, the same channel is flat from −60 dBFS.
+
+This produced two false findings before it was understood: "L compresses over the whole
+range" and "R dips at low level". Both were the start of a run inside the other channel's
+release; the stereo balance was not the cause (R run first, balance on: flat within 0.1 dB
+from −60 to −6 dBFS).
+
+**How to measure it:** rest about 10 s between channels, or run each channel's level steps
+from loud to quiet; when a low step reads lower than the middle of the run, look at what
+played in the 10 s before it.
+
+## Other readings
+
+- **Phase near ±180°** across the band in both channels, with the delay set to the arrival:
+  12-20 at 1 kHz L 148.6°, R 153.6°; 100 Hz ≈ 159°. Same shape on 12-11, 12-13 and 12-14.
+  ac2 states no polarity verdict; this is what the phase curve shows.
+- **Noise at pupu's inputs:** −107.6 / −108.4 dBFS (20 Hz – 20 kHz), A-weighted
+  −110.0 / −110.7 dBFS: the FF400 input floor, the rack's own noise below it.
+- **Converter at full scale:** THD steps from about −75 dB to −56…−59 dB at exactly 0 dBFS
+  input (odd orders appear); the DA at digital full scale, not the rack.
+- **Delay through the chain:** 7.495 ms (12-20), 7.536 ms (12-14), as ac2 reports it for a
+  remote input (without the link offset).
