@@ -36,6 +36,16 @@ dynamics, save, on ketunkolo out 5/6 → rack → pupu in 5/6.
 - **Rig note:** ketunkolo's outputs 5/6 passed nothing until `jackd` and PipeWire were
   restarted there (2026-12-14 18:25 UTC); ac2 emitted and JACK was linked throughout.
 
+## Remote outputs, left after review round 3 (2026-12-20)
+
+- A session load while an audio reopen attempt is in flight (recovery `Phase::Opening`) loses
+  the output sources it adds: the attempt installs the config it cloned before the load.
+- A rig whose name begins with `outN` prints (`Display`, `remote_name`) unquoted, so the printed
+  name reads back as an output plus another input; a `"` inside a space-separated list part is
+  not refused.
+- Tests: refusals read from the recovery stream (load while stopped); the stopped-load test
+  relies on the first 1 s backoff not elapsing.
+
 ## Master-rack chain run (2026-12-11), open after the feature freeze
 
 Items found by measuring the master rack across two rigs; the fixes landed in batches deployed
