@@ -60,9 +60,10 @@ fn space_in_a_text_field_types() {
     assert!(form(&t).list.is_none());
 }
 
-/// A new sweep plays on the app's stimulus outputs (the S roles of Inputs & outputs).
+/// A new sweep plays on the first of the app's stimulus outputs (the S roles of Inputs &
+/// outputs) alone: a second would play the same sweep unseen.
 #[test]
-fn a_new_sweep_plays_on_the_stimulus_outputs() {
+fn a_new_sweep_plays_on_the_first_stimulus_output() {
     let mut t = T::new();
     t.st.rig.stimulus.outputs = vec![1];
     t.type_key("Shift+S", "S");
@@ -70,7 +71,7 @@ fn a_new_sweep_plays_on_the_stimulus_outputs() {
     t.key("Escape");
     t.st.rig.stimulus.outputs = vec![0, 1];
     t.type_key("Shift+S", "S");
-    assert_eq!(form(&t).sweep_outputs(), [0, 1]);
+    assert_eq!(form(&t).sweep_outputs(), [0]);
 }
 
 /// A new transfer's proposed name follows the measurement input picked, by key or from the
