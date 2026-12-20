@@ -84,6 +84,11 @@ fn coherence_overlay_layout() {
         SIZE,
     );
     assert!(pane.coherence_overlay.is_none());
+    // In its own pane γ² = 1 sits the same inset below the top border, not on it.
+    let coh = &pane.panes[2];
+    assert_eq!(coh.kind, TfPaneKind::Coherence);
+    assert_eq!(coh.y_axis.mapping.to_px(1.0), coh.plot.y + OVERLAY_INSET);
+    assert!((coh.y_axis.mapping.to_px(0.0) - coh.plot.bottom()).abs() < 1e-3);
     let s = transfer_scene(
         &t,
         &DisplayCache::default(),
