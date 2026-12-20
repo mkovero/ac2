@@ -61,11 +61,7 @@ pub fn reading_of(l: StepLevel, unit: DistortionUnit) -> String {
 /// An input's block title: `in Input 2`, or another rig's input by its own name
 /// (`pupu in 5`).
 pub fn input_title(i: &LevelStepsInput) -> String {
-    if i.remote {
-        i.name.clone()
-    } else {
-        format!("in {}", i.name)
-    }
+    crate::not_measured::input_title(&i.name, i.remote)
 }
 
 /// What an input's gains span over the steps that read a sine, nothing more (no verdict).

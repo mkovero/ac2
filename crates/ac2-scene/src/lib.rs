@@ -67,6 +67,7 @@ pub mod min_max;
 pub mod missing;
 pub mod network;
 pub mod new_meas;
+pub mod not_measured;
 pub mod osc;
 pub mod pairing;
 pub mod pane_edit;
