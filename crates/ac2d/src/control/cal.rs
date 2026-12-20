@@ -24,9 +24,6 @@ use super::{
 use crate::calstore::{self, Contents, Curves};
 use crate::util::{internal, invalid, missing, refused, wall_ns};
 
-/// `inputs` with `channel`'s mic name set to `mic`; a new mic starts with no curve chosen
-/// (the old choice named another capsule's curve). The row is a mic's ([`Control::mic_input`]
-/// checked it).
 /// Refuses stream channel `ch` when it is an output opened as a source: the samples written
 /// to an output pass no converter or capsule, so it has no input setup or calibration.
 fn not_output_source(ch: u16) -> Result<(), ProtoError> {
@@ -40,6 +37,9 @@ fn not_output_source(ch: u16) -> Result<(), ProtoError> {
     }
 }
 
+/// `inputs` with `channel`'s mic name set to `mic`; a new mic starts with no curve chosen
+/// (the old choice named another capsule's curve). The row is a mic's ([`Control::mic_input`]
+/// checked it).
 fn set_input_mic(inputs: &[InputSetup], channel: u16, mic: &str) -> Vec<InputSetup> {
     let mut row = cal::input_setup(inputs, channel);
     if row.kind.mic() != Some(mic) {
@@ -105,6 +105,10 @@ impl Control {
     pub(super) fn mic_input(&self, channel: u16, what: &str) -> Result<(), ProtoError> {
         not_output_source(channel)?;
         let kind = if ac2_proto::model::remote_slot(channel).is_some() {
+            // Another rig's output is as much a written sample as this rig's.
+            if let Some(r) = self.remote_input(channel) {
+                not_output_source(r.channel)?;
+            }
             self.remote_input_kind(channel)
                 .unwrap_or_else(|| cal::input_kind(&[], channel))
         } else {

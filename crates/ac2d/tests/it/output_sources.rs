@@ -2,7 +2,7 @@
 //! `OUT_BASE + n` carries exactly what the stream hands output `n`, so a zero-delay cable
 //! from that output reads the same samples and a transfer against it reads 0 dB, 0 delay;
 //! what an output source cannot be is refused with its reason; a resumed stream and a
-//! loaded session keep it.
+//! loaded session keep it; a replay and a paired rig take it as an input.
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
@@ -159,6 +159,60 @@ fn an_output_source_carries_what_the_output_plays() {
     for (k, r) in rows.iter().enumerate() {
         assert_eq!(r[0].to_bits(), r[1].to_bits(), "frame {k}: {r:?}");
     }
+
+    // A replay opens no outputs: the recorded source column is an input after the device's.
+    let replay = c.stream(Command::StreamReplay {
+        recording: RecordingRef::Name {
+            name: "source".into(),
+        },
+        pace: ReplayPace::Fast,
+    });
+    let open = replay.open.unwrap();
+    assert_eq!(open.config.output_channels, 0);
+    assert_eq!(open.config.input_channels, vec![2, 0, 1]);
+    h.shutdown();
+}
+
+/// Spare inputs are device inputs: an output source is captured after them, and still
+/// carries exactly what its output plays.
+#[test]
+fn an_output_source_beside_spare_inputs() {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let backend = cabled_rig();
+    let mut cfg = config(backend.clone(), inproc(&unique("out-source-spare")));
+    cfg.lease_expiry = Duration::from_secs(60);
+    cfg.recording_dir = Some(dir.path().to_owned());
+    let h = Daemon::start(cfg).unwrap();
+    let (mut c, _sub) = connect(&h, &[]);
+    let mut s = with_source();
+    s.spare_inputs = 1;
+    s.input_channels = vec![0, 2, SOURCE];
+    c.ok(Command::StreamOpen { config: s });
+    assert_eq!(
+        c.state().stream.open.unwrap().config.input_channels,
+        vec![0, 2, SOURCE]
+    );
+    let tok = c.acquire();
+    c.arm_fire(tok, pink_on_out());
+    let mut d = driver(&backend);
+    run(&mut d, 0.2);
+    c.ok(Command::RecStart {
+        request: RecordRequest {
+            inputs: vec![SOURCE, 0, 2],
+            name: Some("spare".into()),
+            max_duration: Seconds(0.25),
+            max_bytes: None,
+        },
+    });
+    run(&mut d, 0.4);
+    let rows = frames(dir.path(), "spare");
+    assert!(!rows.is_empty());
+    assert!(rows.iter().any(|r| r[0] != 0.0));
+    for (k, r) in rows.iter().enumerate() {
+        assert_eq!(r[0].to_bits(), r[1].to_bits(), "frame {k}: {r:?}");
+        assert_eq!(r[2], 0.0, "frame {k}: {r:?}");
+    }
     h.shutdown();
 }
 
@@ -235,7 +289,75 @@ fn what_an_output_source_cannot_be_is_refused() {
         })
         .unwrap_err();
     assert_eq!(refusal(&e), not_input, "{e:?}");
+
+    // A reopen adds an output source and another removes it.
+    let mut s = with_source();
+    s.input_channels.push(OUT_BASE);
+    c.ok(Command::StreamOpen { config: s });
+    assert_eq!(
+        c.state().stream.open.unwrap().config.input_channels,
+        vec![0, 1, SOURCE, OUT_BASE]
+    );
+    c.ok(Command::StreamOpen {
+        config: stream(false),
+    });
+    assert_eq!(
+        c.state().stream.open.unwrap().config.input_channels,
+        vec![0, 1]
+    );
     h.shutdown();
+}
+
+/// A paired rig takes an output this rig opened as a source as a remote input; it is no
+/// more a microphone there than here.
+#[test]
+fn a_paired_rig_takes_an_opened_output_source() {
+    use crate::remote_inputs::{Paired, paired, remote, wait_remote};
+    let Paired {
+        _dir,
+        a,
+        b,
+        mut ca,
+        mut cb,
+        ..
+    } = paired();
+    let b_id = remote(&mut ca).peers[0].rig;
+    cb.ok(Command::StreamOpen {
+        config: with_source(),
+    });
+    let take = StreamConfig {
+        input_channels: vec![0, REMOTE_BASE],
+        remote_inputs: vec![RemoteInput {
+            slot: 0,
+            rig: b_id,
+            rig_name: "rig-b".into(),
+            channel: SOURCE,
+        }],
+        ..stream(false)
+    };
+    // Rig A refuses the source until it has read rig B's reopened stream.
+    let t0 = std::time::Instant::now();
+    while let Err(e) = ca.call(Command::StreamOpen {
+        config: take.clone(),
+    }) {
+        assert!(t0.elapsed() < Duration::from_secs(20), "{e:?}");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    wait_remote(&mut ca, "rig-b's out 2 streaming", |r| {
+        r.inputs.first().map(|i| i.audio) == Some(RemoteAudio::Streaming)
+    });
+    let e = ca
+        .call(Command::MeasCreate {
+            config: spl("spl", REMOTE_BASE),
+        })
+        .unwrap_err();
+    assert_eq!(
+        refusal(&e),
+        Some((OUT, OutputSourceRefusal::NotAnInput)),
+        "{e:?}"
+    );
+    a.shutdown();
+    b.shutdown();
 }
 
 /// A stream resumed at the next start opens its output source again, and a saved session
