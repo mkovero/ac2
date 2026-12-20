@@ -11,7 +11,7 @@ use crate::format;
 pub enum Stimulus<'a> {
     /// A level-steps run's sine, at the frequencies of the steps played.
     Sine { freqs: &'a [f64], steps: usize },
-    /// A sweep: no arrival stood above the input's noise.
+    /// A sweep: no arrival stood above the input's noise (no cause claimed).
     Sweep,
     /// A dynamics programme: no steady carrier at the pilot.
     Programme,
@@ -46,7 +46,12 @@ pub fn text(inputs: &[String], stimulus: &Stimulus<'_>) -> String {
             };
             format!("no {} sine {at}", f.join(" / "))
         }
-        Stimulus::Sweep => "no sweep: no arrival stands above its noise".to_owned(),
+        // No arrival above the noise says nothing of why: the sweep may reach the input
+        // below its noise, so no cause is claimed.
+        Stimulus::Sweep => {
+            let its = if several { "their" } else { "its" };
+            return format!("{who} {carry} no sweep above {its} noise; not measured");
+        }
         Stimulus::Programme => "no programme: no steady carrier at the pilot".to_owned(),
     };
     let reach = if several {
@@ -77,8 +82,17 @@ mod tests {
         );
         assert_eq!(
             text(&[input_title("pupu in 5", true)], &Stimulus::Sweep),
-            "pupu in 5 carries no sweep: no arrival stands above its noise; the stimulus does \
-             not reach the measured input; not measured"
+            "pupu in 5 carries no sweep above its noise; not measured"
+        );
+        assert_eq!(
+            text(
+                &[
+                    input_title("Input 2", false),
+                    input_title("pupu in 5", true)
+                ],
+                &Stimulus::Sweep
+            ),
+            "in Input 2 and pupu in 5 carry no sweep above their noise; not measured"
         );
         assert_eq!(
             text(&one, &Stimulus::Programme),

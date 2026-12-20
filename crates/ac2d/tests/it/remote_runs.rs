@@ -230,8 +230,9 @@ fn dynamics_end(s: &ac2_proto::model::State) -> Option<DynamicsStatus> {
 }
 
 /// Refused until the remote input is placed by the clock; then a sweep reads it from the
-/// joined feed and finds no sweep on it, naming it as every client does. A run on this
-/// rig's inputs alone is untouched by the remote input.
+/// joined feed, where this rig's own input, held back as long, still shows the acoustic
+/// path's delay: the recording holds the whole train, aligned. The remote input's trace is
+/// its own. A run on this rig's inputs alone is untouched by the remote input.
 #[test]
 fn slow_a_sweep_measures_a_remote_input_placed_by_the_clock() {
     let mut p = pair();
@@ -265,17 +266,24 @@ fn slow_a_sweep_measures_a_remote_input_placed_by_the_clock() {
             break st;
         }
     };
-    // The remote input hears nothing of this rig's sweep (the fake rigs share no air): it is
-    // read from the joined feed, analysed, and the level is not measured, naming it.
-    assert_eq!(
-        st,
-        SweepStatus::Failed {
-            reason: SweepFailure::NoStimulus,
-            msg: "rig-b in 2 carries no sweep: no arrival stands above its noise; the stimulus \
-                  does not reach the measured input; not measured"
-                .into(),
-            traces: Vec::new(),
-        }
+    let SweepStatus::Done { traces } = st else {
+        panic!("{st:?}");
+    };
+    assert_eq!(traces.len(), 2);
+    let local = p.ca.trace_data(Command::TraceGet { trace: traces[0] });
+    let want = f64::from(ACOUSTIC_DELAY) / f64::from(FS);
+    assert!(
+        (local.meta.delay.0 - want).abs() < 1.5 / f64::from(FS),
+        "{} s",
+        local.meta.delay.0
+    );
+    let theirs = p.ca.trace_data(Command::TraceGet { trace: traces[1] });
+    assert!(theirs.sweep.is_some(), "{:?}", theirs.meta);
+    // Named as every client names the input, never by its stream channel.
+    assert!(
+        theirs.meta.edit.name.ends_with(" · rig-b in 2"),
+        "{}",
+        theirs.meta.edit.name
     );
 
     let local_only = sweep_meas(&mut p.ca, vec![1]);
@@ -339,8 +347,7 @@ fn slow_a_dynamics_run_analyses_a_remote_input_and_fails_on_its_loss() {
     let token = p.ca.acquire();
 
     // The remote input hears nothing of this rig's programme (the fake rigs share no air):
-    // the linearity check finds no carrier on it and the run ends not measured, not on lost
-    // audio.
+    // the run ends on the analysis's verdict about its linearity check, not on lost audio.
     // A loaded host can hold the other rig's audio back past its slot; that run rightly
     // fails as lost audio and is run again.
     let mut tries = 0;
@@ -364,7 +371,7 @@ fn slow_a_dynamics_run_analyses_a_remote_input_and_fails_on_its_loss() {
         matches!(
             st,
             DynamicsStatus::Failed {
-                reason: DynamicsFailure::NoStimulus,
+                reason: DynamicsFailure::PilotNotBelowThreshold,
                 ..
             }
         ),
