@@ -231,6 +231,12 @@ pub enum SweepError {
     },
     /// The measurement input is silent.
     NoSignal,
+    /// No arrival stands above the noise of the measurement input's response: the input
+    /// carries no sweep (see `analyse::arrival_psr_db`).
+    NoArrival {
+        /// The strongest peak's envelope re the detection level, dB.
+        psr_db: f64,
+    },
 }
 
 impl std::fmt::Display for SweepError {
@@ -254,6 +260,11 @@ impl std::fmt::Display for SweepError {
                 "found {found} of {expected} sweeps with their silence after them"
             ),
             Self::NoSignal => write!(f, "the measurement input is silent"),
+            Self::NoArrival { psr_db } => write!(
+                f,
+                "the measurement input carries no sweep: no arrival stands above its noise \
+                 ({psr_db:+.1} dB re the detection level)"
+            ),
         }
     }
 }
