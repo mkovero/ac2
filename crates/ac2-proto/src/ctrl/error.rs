@@ -107,10 +107,10 @@ pub enum ErrorDetail {
     /// it was never armed), so nothing can play or change.
     NotArmed,
     /// `refused` from `gen.arm`, `sweep.run` or `dynamics.run`: the run's reference is the
-    /// loopback's input, and the loopback's `output` is not among the outputs it plays on,
-    /// so its reference would record silence.
+    /// loopback's input, or the output source `OUT_BASE + output`, and that `output` is not
+    /// among the outputs it plays on, so its reference would record silence.
     LoopbackNotClaimed {
-        /// The loopback's output (zero-based).
+        /// The loopback's output, or the output source's (zero-based).
         output: u16,
     },
     /// `refused` from `gen.arm`, `gen.fire`, `gen.settings`, `meas.update`, `sweep.run` or

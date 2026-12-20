@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use ac2_core::timing::TimingConfig;
 use ac2_proto::model::{
     BinLock, ClockRelation, GenKey, GeneratorSettings, LockOff, LockUnknown, MeasKind, Played,
-    Signal, SpectrumBinLock, State, StimSignal, nearest_bin, remote_slot,
+    Signal, SpectrumBinLock, State, StimSignal, nearest_bin, output_source, remote_slot,
 };
 use ac2_proto::units::{Hz, MeasId};
 
@@ -79,7 +79,8 @@ pub(super) fn resolve(
 }
 
 /// Whether a sine on a bin of the output's clock is on a bin of `input` (§5.2 of the
-/// design): a remote input and a fit off the bin contradict it; a drift past its threshold
+/// design): an output source is the output's own samples, so it is; a remote input and a
+/// fit off the bin contradict it; a drift past its threshold
 /// says another clock; one callback, or a drift judged on a long enough span, says one; the
 /// rest cannot be told.
 fn classify(
@@ -90,6 +91,9 @@ fn classify(
     fit_off_bin: impl Fn() -> bool,
 ) -> BinLock {
     let off = |why| BinLock::DoesNotApply { why };
+    if output_source(input).is_some() {
+        return BinLock::Applies;
+    }
     if remote_slot(input).is_some() {
         return off(LockOff::RemoteInput);
     }
@@ -120,14 +124,14 @@ impl Control {
     /// Every commit of the generators passes here, so the state never carries a played
     /// frequency the output does not.
     pub(super) fn with_lock(&self, g: &mut super::gen_model::Gen) {
-        let fed = feeds(g, self.loopback().map(|l| l.output));
+        let fed = feeds(g);
         let mut locks = Vec::new();
         for v in &mut g.voices {
             v.played = match v.settings().filter(|_| v.firing) {
                 Some(s) => {
                     let (played, l) =
                         resolve(self.store.state(), &s, &self.out.lock_off, v.key, |m| {
-                            reads(&fed, m) == Reads::Sine(v.key)
+                            reads(&fed, m, self.hears(m)) == Reads::Sine(v.key)
                         });
                     locks.extend(l);
                     played
@@ -146,17 +150,16 @@ impl Control {
         key: GenKey,
         settings: &GeneratorSettings,
     ) -> Option<Played> {
-        let lb = self.loopback().map(|l| l.output);
-        let mut fed = feeds(&self.generator, lb);
+        let mut fed = feeds(&self.generator);
         fed.retain(|f| f.key != key);
         fed.push(Feed {
             key,
             firing: true,
             sine: matches!(settings.signal, Signal::Sine { .. }),
-            on_loopback: lb.is_some_and(|o| settings.outputs.contains(&o)),
+            outputs: settings.outputs.clone(),
         });
         resolve(self.store.state(), settings, &self.out.lock_off, key, |m| {
-            reads(&fed, m) == Reads::Sine(key)
+            reads(&fed, m, self.hears(m)) == Reads::Sine(key)
         })
         .0
     }
@@ -205,7 +208,7 @@ impl Control {
     /// nothing.
     pub(super) fn fit_off_bin(&mut self, meas: MeasId, played_hz: f64) {
         let g = &self.generator;
-        let Reads::Sine(key) = reads(&feeds(g, self.loopback().map(|l| l.output)), meas) else {
+        let Reads::Sine(key) = reads(&feeds(g), meas, self.hears(meas)) else {
             return;
         };
         let current = g

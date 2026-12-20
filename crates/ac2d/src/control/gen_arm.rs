@@ -93,13 +93,29 @@ impl Control {
         self.check_settings(&spec.settings())
     }
 
-    /// A run whose reference is the loopback's input records the loopback's output: without
-    /// it among the outputs it plays on, the reference is silence and the result nothing.
-    pub(super) fn check_loopback_claimed(
+    /// A run whose reference is the loopback's input records the loopback's output, one
+    /// whose reference is an output source records that output: without it among the
+    /// outputs it plays on, the reference is silence and the result nothing.
+    pub(super) fn check_reference_played(
         &self,
         outputs: &[u16],
         reference: u16,
     ) -> Result<(), ProtoError> {
+        if let Some(n) = ac2_proto::model::output_source(reference) {
+            if outputs.contains(&n) {
+                return Ok(());
+            }
+            return Err(perr_detail(
+                ErrorCode::Refused,
+                format!(
+                    "the reference is out {}: the run must play on out {} too, or its \
+                     reference records silence",
+                    n + 1,
+                    n + 1
+                ),
+                ErrorDetail::LoopbackNotClaimed { output: n },
+            ));
+        }
         let Some(l) = self.stream.as_ref().and_then(|rt| rt.open.config.loopback) else {
             return Ok(());
         };
@@ -119,8 +135,8 @@ impl Control {
     }
 
     /// What arming `run` checks: a finite level under the max, its peak within the output
-    /// limit, outputs of the stream listed once each, and the loopback's output when the
-    /// reference is its input.
+    /// limit, outputs of the stream listed once each, and the output the reference records
+    /// (the loopback's, or an output source's).
     fn check_run(&self, run: &RunOf) -> Result<(), ProtoError> {
         if !run.level.0.is_finite() {
             return Err(invalid("the run's level must be finite"));
@@ -155,7 +171,7 @@ impl Control {
                 )));
             }
         }
-        self.check_loopback_claimed(&run.outputs, run.reference)
+        self.check_reference_played(&run.outputs, run.reference)
     }
 
     /// What measurement `meas`'s generator plays when armed: its run, or its stored

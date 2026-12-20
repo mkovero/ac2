@@ -212,7 +212,7 @@ impl Control {
                 )));
             }
         }
-        self.check_loopback_claimed(&req.outputs, req.reference_input)?;
+        self.check_reference_played(&req.outputs, req.reference_input)?;
         let remote_inputs: Vec<u16> = remote
             .iter()
             .filter_map(|(c, _)| in_idx.iter().position(|i| i == c))

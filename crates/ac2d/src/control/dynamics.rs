@@ -164,7 +164,7 @@ impl Control {
                 )));
             }
         }
-        self.check_loopback_claimed(&req.outputs, req.reference_input)?;
+        self.check_reference_played(&req.outputs, req.reference_input)?;
         let programme = Arc::new(programme);
         let release = Release::new();
         let generator = CoreGenerator::new(&GeneratorConfig {

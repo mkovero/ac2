@@ -1,8 +1,9 @@
 //! What each measurement is measured against with several generators: a transfer on the
 //! loopback's input hears the loopback output's owner, a spectrum reads its own
-//! generator's sine, else the loopback owner's, else the only one firing. Against the real
-//! daemon on a rig with output 0 looped to input 0, output 1 to input 2, output 2 to inputs 3
-//! and 1.
+//! generator's sine, else the loopback owner's, else the only one firing; a transfer
+//! referenced to an output source hears that output's owner, and a spectrum of one reads
+//! that owner's sine. Against the real daemon on a rig with output 0 looped to input 0,
+//! output 1 to input 2, output 2 to inputs 3 and 1.
 #![allow(clippy::unwrap_used)]
 
 use std::time::Duration;
@@ -52,6 +53,11 @@ struct Rig {
 }
 
 fn start(name: &str) -> Rig {
+    start_with(name, &[])
+}
+
+/// The rig with `sources` (zero-based outputs) opened as sources too.
+fn start_with(name: &str, sources: &[u16]) -> Rig {
     init_log();
     let backend = backend();
     let mut cfg = steady_config(backend.clone(), inproc(name));
@@ -66,6 +72,9 @@ fn start(name: &str) -> Rig {
     let (mut b, _) = connect(&h, &[]);
     let mut config = stream(true);
     config.input_channels = vec![0, 1, 2, 3];
+    config
+        .input_channels
+        .extend(sources.iter().map(|n| OUT_BASE + n));
     config.output_channels = 3;
     c.ok(Command::StreamOpen { config });
     let tok = c.acquire();
@@ -429,5 +438,65 @@ fn no_stimulus_and_no_reference_with_nothing_on_the_loopback() {
     let f = r.frame(t, 2.0);
     assert!(f.stamp.protection.contains(ProtectionFlags::NO_REFERENCE));
     assert_eq!(r.c.state().timing.state, TimingState::NoStimulus);
+    r.shutdown();
+}
+
+#[test]
+fn an_output_source_transfer_hears_only_that_outputs_owner() {
+    let mut r = start_with("feed-src", &[1]);
+    let on_src = r.transfer(OUT_BASE + 1, 2);
+    let on_3 = r.transfer(3, 1);
+    r.c.arm_fire(r.tok, pink_on(&[0, 1], -20.0));
+    r.b_fires(pink_on(&[2], -20.0));
+    r.fill(on_src);
+    r.fill(on_3);
+    // B plays on out 3 only: its level change and its stop reach the other transfer alone.
+    r.b_sets(pink_on(&[2], -26.0));
+    assert_eq!(r.filled(on_src, 0.05), 1.0);
+    assert!(r.filled(on_3, 0.05) < 1.0);
+    let b = r.adhoc_b();
+    r.stop(b);
+    run(&mut r.d, 0.5);
+    assert!(!stopped(&r.find(on_src)));
+    // A owns out 2: its level change restarts the source's transfer, its stop is an edge.
+    r.c.set_ok(r.tok, pink_on(&[0, 1], -26.0));
+    assert!(r.filled(on_src, 0.05) < 1.0);
+    r.fill(on_src);
+    let a = GenKey::Adhoc {
+        lease: r.c.lease_now(),
+    };
+    r.stop(a);
+    run(&mut r.d, 0.5);
+    let f = r.find(on_src);
+    assert!(stopped(&f), "{:?}", f.outcome);
+    r.shutdown();
+}
+
+#[test]
+fn a_spectrum_of_an_output_source_reads_its_owners_sine_on_its_bins() {
+    let mut r = start_with("feed-src-spec", &[1]);
+    let s_src = r.spectrum(OUT_BASE + 1, 4096, None);
+    // The loopback owner's sine does not reach out 2's samples.
+    r.c.arm_fire(r.tok, sine_on(&[0], 1000.0, false));
+    assert_eq!(r.tone(s_src), None);
+    r.b_fires(sine_on(&[1], 2000.0, true));
+    let fs = f64::from(FS);
+    let on_bin = nearest_bin(2000.0, fs, 4096_usize);
+    let g = r.c.state().generator;
+    let played = g
+        .generators
+        .iter()
+        .find(|s| s.key == r.adhoc_b())
+        .and_then(|s| s.played)
+        .expect("a played sine");
+    assert_eq!((played.freq.0, played.bins_of), (on_bin, Some(4096)));
+    assert_eq!(
+        g.bin_lock,
+        [SpectrumBinLock {
+            meas: s_src,
+            lock: BinLock::Applies
+        }]
+    );
+    assert_eq!(r.tone(s_src), Some(on_bin));
     r.shutdown();
 }

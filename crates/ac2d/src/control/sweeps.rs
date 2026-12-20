@@ -165,7 +165,7 @@ impl Control {
                 )));
             }
         }
-        self.check_loopback_claimed(&req.outputs, reference)?;
+        self.check_reference_played(&req.outputs, reference)?;
         if !(1..=SweepConfig::MAX_REPEATS).contains(&req.repeats) {
             return Err(invalid(format!(
                 "repeats must be 1 … {}",

@@ -2,13 +2,15 @@
 //! changes a transfer reads, and the sine a spectrum reads as its tone.
 //!
 //! Each measurement hears the generator that feeds it. A transfer referenced to the
-//! loopback's input hears the owner of the loopback's output, and only its edges restart
-//! it; a transfer on any other reference hears a wiring ac2 cannot see, so every
-//! generator's edges reach it. A spectrum reads its own generator's sine, else the
-//! loopback owner's, else the one sine firing on the rig: with several, which one reaches
-//! its input is not known, and harmonics read against the wrong one would be false.
+//! loopback's input, or to an output opened as a source (`OUT_BASE + n`), hears the owner
+//! of that output, and only its edges restart it; a transfer on any other reference hears a
+//! wiring ac2 cannot see, so every generator's edges reach it. A spectrum of an output
+//! source reads the sine of that output's owner, the only one its samples carry. Any other
+//! spectrum reads its own generator's sine, else the loopback owner's, else the one sine
+//! firing on the rig: with several, which one reaches its input is not known, and harmonics
+//! read against the wrong one would be false.
 
-use ac2_proto::model::{GenKey, LoopbackRoute, MeasKind, Signal, State};
+use ac2_proto::model::{GenKey, LoopbackRoute, MeasKind, Signal, State, output_source};
 use ac2_proto::units::MeasId;
 
 use super::Control;
@@ -18,34 +20,42 @@ use crate::jobs::spectrum::ToneFeed;
 use crate::jobs::{JobCmd, SineTone};
 
 /// What the tone rules read of one generator.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) struct Feed {
     pub(super) key: GenKey,
     pub(super) firing: bool,
     /// It plays a sine (a dynamics run's carrier counts).
     pub(super) sine: bool,
-    /// It plays on the loopback's output.
-    pub(super) on_loopback: bool,
+    /// The outputs it plays on.
+    pub(super) outputs: Vec<u16>,
 }
 
 impl Feed {
-    /// `v` as the rules read it, `loopback_out` the loopback's output when there is one.
-    pub(super) fn of(v: &Voice, loopback_out: Option<u16>) -> Self {
+    /// `v` as the rules read it.
+    pub(super) fn of(v: &Voice) -> Self {
         Self {
             key: v.key,
             firing: v.firing,
             sine: v
                 .settings()
                 .is_some_and(|s| matches!(s.signal, Signal::Sine { .. })),
-            on_loopback: loopback_out
-                .is_some_and(|o| v.plays.routes().iter().any(|r| r.output == o)),
+            outputs: v.plays.routes().iter().map(|r| r.output).collect(),
         }
     }
 }
 
 /// Every generator of `g` as the rules read it.
-pub(super) fn feeds(g: &Gen, loopback_out: Option<u16>) -> Vec<Feed> {
-    g.voices.iter().map(|v| Feed::of(v, loopback_out)).collect()
+pub(super) fn feeds(g: &Gen) -> Vec<Feed> {
+    g.voices.iter().map(Feed::of).collect()
+}
+
+/// Which output a spectrum's input is known to carry.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Hears {
+    /// Its input is this output's own samples (an output source).
+    Source(u16),
+    /// Its input is anything else; the loopback's output, when there is one.
+    Loopback(Option<u16>),
 }
 
 /// Which generator's sine a spectrum reads.
@@ -59,9 +69,10 @@ pub(super) enum Reads {
     Several,
 }
 
-/// What a spectrum of `meas` reads among `feeds`: its own generator firing, else the
-/// loopback output's owner firing, else the only sine firing on the rig.
-pub(super) fn reads(feeds: &[Feed], meas: MeasId) -> Reads {
+/// What a spectrum of `meas` that `hears` reads among `feeds`: on an output source, that
+/// output's owner firing; else its own generator firing, else the loopback output's owner
+/// firing, else the only sine firing on the rig.
+pub(super) fn reads(feeds: &[Feed], meas: MeasId, hears: Hears) -> Reads {
     let of = |f: &Feed| {
         if f.sine {
             Reads::Sine(f.key)
@@ -70,10 +81,19 @@ pub(super) fn reads(feeds: &[Feed], meas: MeasId) -> Reads {
         }
     };
     let firing = || feeds.iter().filter(|f| f.firing);
+    let loopback = match hears {
+        // The input is the output's samples: no other generator reaches it.
+        Hears::Source(o) => {
+            return firing()
+                .find(|f| f.outputs.contains(&o))
+                .map_or(Reads::Quiet, of);
+        }
+        Hears::Loopback(o) => o,
+    };
     if let Some(own) = firing().find(|f| f.key == GenKey::Meas { meas }) {
         return of(own);
     }
-    if let Some(lb) = firing().find(|f| f.on_loopback) {
+    if let Some(lb) = loopback.and_then(|o| firing().find(|f| f.outputs.contains(&o))) {
         return of(lb);
     }
     let mut sines = firing().filter(|f| f.sine);
@@ -108,11 +128,23 @@ impl Control {
         self.stream.as_ref().and_then(|rt| rt.open.config.loopback)
     }
 
+    /// The output the input of spectrum `meas` is known to carry.
+    pub(super) fn hears(&self, meas: MeasId) -> Hears {
+        let source = self.meas(meas).ok().and_then(|m| match &m.config.kind {
+            MeasKind::Spectrum { config } => output_source(config.input),
+            _ => None,
+        });
+        source.map_or_else(
+            || Hears::Loopback(self.loopback().map(|l| l.output)),
+            Hears::Source,
+        )
+    }
+
     /// What a spectrum of `meas` is told: the sine it reads as played, with the round trip
     /// a change of it takes to reach the inputs, or why none; and whose sine it is.
     pub(super) fn tone_feed(&self, meas: MeasId) -> (Reads, ToneFeed) {
         let g = &self.generator;
-        let r = reads(&feeds(g, self.loopback().map(|l| l.output)), meas);
+        let r = reads(&feeds(g), meas, self.hears(meas));
         let feed = match r {
             Reads::Sine(key) => g
                 .voice(key)
@@ -151,23 +183,25 @@ impl Control {
         }
     }
 
-    /// The transfer jobs generator `key` feeds: on the loopback's input only while its slot
-    /// claims the loopback's output (still fading out of it included, so its stop reaches
-    /// them); on any other reference, every one.
+    /// The transfer jobs generator `key` feeds: on the loopback's input or an output
+    /// source only while its slot claims that output (still fading out of it included, so
+    /// its stop reaches them); on any other reference, every one.
     fn transfer_jobs(&self, key: GenKey) -> impl Iterator<Item = &crate::jobs::JobHandle> {
         let lb = self.loopback();
-        let feeds_loopback = lb.is_some_and(|l| {
-            self.out.slots.values().any(|o| {
-                o.key == key && (o.outputs.contains(&l.output) || o.fading.contains(&l.output))
-            })
-        });
+        let claims = move |out: u16| {
+            self.out
+                .slots
+                .values()
+                .any(|o| o.key == key && (o.outputs.contains(&out) || o.fading.contains(&out)))
+        };
         self.jobs.iter().filter_map(move |(id, j)| {
             let m = self.meas(*id).ok()?;
             let MeasKind::Transfer { config } = &m.config.kind else {
                 return None;
             };
-            let on_loopback = lb.is_some_and(|l| l.input == config.reference_input);
-            (!on_loopback || feeds_loopback).then_some(j)
+            let r = config.reference_input;
+            let heard = output_source(r).or_else(|| lb.filter(|l| l.input == r).map(|l| l.output));
+            heard.is_none_or(claims).then_some(j)
         })
     }
 
@@ -201,12 +235,20 @@ impl Control {
 mod tests {
     use super::*;
 
+    /// The loopback's output in these tests.
+    const LB: u16 = 7;
+    const HEARS: Hears = Hears::Loopback(Some(LB));
+
     fn feed(meas: u32, firing: bool, sine: bool, on_loopback: bool) -> Feed {
         Feed {
             key: GenKey::Meas { meas: MeasId(meas) },
             firing,
             sine,
-            on_loopback,
+            outputs: if on_loopback {
+                vec![0, LB]
+            } else {
+                vec![meas as u16]
+            },
         }
     }
 
@@ -217,20 +259,31 @@ mod tests {
     #[test]
     fn own_then_loopback_then_the_only_sine() {
         let own_noise = [feed(1, true, false, false), feed(2, true, true, true)];
-        assert_eq!(reads(&own_noise, MeasId(1)), Reads::Quiet);
+        assert_eq!(reads(&own_noise, MeasId(1), HEARS), Reads::Quiet);
         let lb = [feed(2, true, true, true), feed(3, true, true, false)];
-        assert_eq!(reads(&lb, MeasId(1)), sine_of(2));
+        assert_eq!(reads(&lb, MeasId(1), HEARS), sine_of(2));
         let lb_noise = [feed(2, true, false, true), feed(3, true, true, false)];
-        assert_eq!(reads(&lb_noise, MeasId(1)), Reads::Quiet);
+        assert_eq!(reads(&lb_noise, MeasId(1), HEARS), Reads::Quiet);
         // An armed owner of the loopback that is silent leaves the rule to the rest.
         let lb_silent = [feed(2, false, true, true), feed(3, true, true, false)];
-        assert_eq!(reads(&lb_silent, MeasId(1)), sine_of(3));
+        assert_eq!(reads(&lb_silent, MeasId(1), HEARS), sine_of(3));
         let two = [feed(2, true, true, false), feed(3, true, true, false)];
-        assert_eq!(reads(&two, MeasId(1)), Reads::Several);
-        assert_eq!(reads(&two, MeasId(2)), sine_of(2));
+        assert_eq!(reads(&two, MeasId(1), HEARS), Reads::Several);
+        assert_eq!(reads(&two, MeasId(2), HEARS), sine_of(2));
         assert_eq!(
-            reads(&[feed(2, true, false, false)], MeasId(1)),
+            reads(&[feed(2, true, false, false)], MeasId(1), HEARS),
             Reads::Quiet
         );
+    }
+
+    #[test]
+    fn an_output_source_reads_only_that_outputs_owner() {
+        // Meas 1's own sine and the loopback owner's do not reach out 3's samples.
+        let other = [feed(1, true, true, false), feed(2, true, true, true)];
+        assert_eq!(reads(&other, MeasId(1), Hears::Source(3)), Reads::Quiet);
+        let owner = [feed(1, true, true, false), feed(3, true, true, false)];
+        assert_eq!(reads(&owner, MeasId(1), Hears::Source(3)), sine_of(3));
+        let silent = [feed(3, false, true, false), feed(2, true, true, false)];
+        assert_eq!(reads(&silent, MeasId(1), Hears::Source(3)), Reads::Quiet);
     }
 }

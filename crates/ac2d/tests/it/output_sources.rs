@@ -2,7 +2,8 @@
 //! `OUT_BASE + n` carries exactly what the stream hands output `n`, so a zero-delay cable
 //! from that output reads the same samples and a transfer against it reads 0 dB, 0 delay;
 //! what an output source cannot be is refused with its reason; a resumed stream and a
-//! loaded session keep it; a replay and a paired rig take it as an input.
+//! loaded session keep it; a replay and a paired rig take it as an input; a run referenced
+//! to it must play on its output, as one referenced to the loopback's input must.
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
@@ -406,5 +407,93 @@ fn a_resumed_stream_and_a_loaded_session_keep_it() {
         panic!("{:?}", st.measurements);
     };
     assert_eq!(m.config, source_tf());
+    h.shutdown();
+}
+
+fn not_played(e: &ac2_proto::ProtoError) {
+    assert_eq!(
+        (e.code, &e.detail),
+        (
+            ErrorCode::Refused,
+            &Some(ErrorDetail::LoopbackNotClaimed { output: OUT })
+        ),
+        "{e:?}"
+    );
+}
+
+/// A sweep referenced to out 2 plays on out 2 or is refused at the arm; played, the cable's
+/// response against it reads flat at 0 dB. A level-steps run off out 2 is refused at its arm.
+#[test]
+fn a_run_referenced_to_an_output_source_plays_on_that_output() {
+    use crate::sweep::{LEVEL, arm, create, request, run_until, start};
+    init_log();
+    let backend = cabled_rig();
+    let h = Daemon::start(config(backend.clone(), inproc(&unique("out-source-run")))).unwrap();
+    let (mut c, sub) = connect(&h, &[b"evt"]);
+    let ka = Sub::connect(h.context(), h.data_endpoint(), &[b"ka"]);
+    c.ok(Command::StreamOpen {
+        config: with_source(),
+    });
+    let token = c.acquire();
+    let off = SweepConfig {
+        reference_input: SOURCE,
+        measurement_inputs: vec![0],
+        outputs: vec![0],
+        ..request(LEVEL)
+    };
+    let unheard = create(&mut c, "unheard", off.clone());
+    not_played(&c.call(arm_meas_cmd(token, unheard)).unwrap_err());
+    assert!(!c.state().generator.armed_or_firing());
+
+    let heard = create(
+        &mut c,
+        "heard",
+        SweepConfig {
+            outputs: vec![OUT],
+            ..off
+        },
+    );
+    arm(&mut c, token, heard);
+    let mut d = driver(&backend);
+    let r = start(&mut c, token, heard);
+    let done = run_until(&mut d, &mut c, &sub, &ka, token, |x| {
+        x.id == r.id && !x.active()
+    });
+    let SweepStatus::Done { traces } = done.status else {
+        panic!("sweep failed: {:?}", done.status);
+    };
+    let raw = crate::sweep::csv_columns(&c.export_text(Command::TraceExport {
+        trace: traces[0],
+        format: ExportFormat::Ac2Csv,
+    }));
+    let band: Vec<f64> = raw["freq_hz"]
+        .iter()
+        .zip(&raw["mag_db"])
+        .filter(|(f, m)| (200.0..=4000.0).contains(*f) && m.is_finite())
+        .map(|(_, m)| *m)
+        .collect();
+    assert!(band.len() > 50, "{} points", band.len());
+    assert!(band.iter().all(|m| m.abs() < 0.1), "{band:?}");
+
+    let steps = c
+        .measurement(Command::MeasCreate {
+            config: MeasConfig {
+                scope: MeasScope::Session,
+                name: "steps".into(),
+                kind: MeasKind::LevelSteps {
+                    config: LevelStepsConfig {
+                        reference_input: SOURCE,
+                        measurement_inputs: vec![0],
+                        outputs: vec![0],
+                        frequencies: vec![ac2_proto::units::Hz(1000.0)],
+                        levels: vec![Dbfs(-30.0), Dbfs(-20.0)],
+                        dwell: Seconds(0.5),
+                    },
+                },
+                stimulus: None,
+            },
+        })
+        .id;
+    not_played(&c.call(arm_meas_cmd(token, steps)).unwrap_err());
     h.shutdown();
 }

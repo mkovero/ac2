@@ -357,7 +357,8 @@ run has ended (`refused` while it plays). An arm is `refused`
 without an open stream; a spec with no routes, or a `trim`
 above 0 dB or not finite, is `invalid`. A run is checked at the arm as at its run: its level
 under the maximum, its outputs those of the stream, and, when its reference input is the
-loopback's input, the loopback's output among its outputs (`refused` with detail
+loopback's input, the loopback's output among its outputs, when it is an output source
+(`OUT_BASE + n`), output `n` among them (`refused` with detail
 `loopback_not_claimed {output}`, since the reference would record silence). `gen.fire`
 names the armed generator it fires (`not_armed` for any other); a run's generator fires
 only by its run (`sweep.run` / `dynamics.run`), so `gen.fire` of it is `refused`.
@@ -2230,7 +2231,8 @@ what plays.
   `output_owned` when the measurement's outputs changed since the arm and one of the new
   ones is another generator's (the run is refused, the arm and its claims kept; an accepted
   change moves the claims, the outputs left free once faded out); with detail `loopback_not_claimed` when the reference is
-  the loopback's input and the loopback's output is not among `outputs`. `invalid`: not a
+  the loopback's input and the loopback's output is not among `outputs`, or an output
+  source `OUT_BASE + n` and `n` is not among them. `invalid`: not a
   sweep measurement, inputs not captured, outputs not in the stream, sweep parameters the
   generator refuses at the stream's rate. A sweep walk's run of several levels is `refused`
   (a walk's sweep plays one level).
@@ -2939,7 +2941,8 @@ saved_at} (§3.2 sessions), `mic_curve_file` {line, reason} and
 `view_only` (with `refused`: the client is a viewer and the command is not one a viewer may
 send, §3.5), `not_armed` (with `refused`: the generator a fire, settings change or run needs is
 not armed), `loopback_not_claimed` {output} (with `refused`: a run whose reference is the
-loopback's input does not play on the loopback's `output`), `output_owned` {output, owner}
+loopback's input does not play on the loopback's `output`, or whose reference is the output
+source `OUT_BASE + output` does not play on `output`), `output_owned` {output, owner}
 (with `refused`: an arm, stimulus edit or run names an output generator `owner`, a `GenKey`,
 holds), `output_source` {output, refusal} (an output opened as a source, input channel
 `OUT_BASE + output`, named where it cannot serve; `refusal` (`OutputSourceRefusal`):
