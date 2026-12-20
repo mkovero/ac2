@@ -69,6 +69,8 @@ played in the 10 s before it.
   0 dBFS ≈ +14.6 dBu, loaded by the rack input, pupu in 3 and the meter in parallel (the
   monitor level is left fixed; volume is the analog fader after it);
   pupu FF400 front in 3 full scale ≈ +13.3 dBu at its current setting.
+  Unplugging the pupu tap raised the reading to 415.5 mV (+0.03 dB): the Orion output is stiff
+  (about 30 Ω if the FF400 input is 10 kΩ), so the loaded figure is the unloaded one.
 - **Where the polarity flips (12-20, patch taps, EQ off).** Pink −20 dBFS from out 5/6, each
   tap into pupu FF400 front in 3 through a Bantam→XLR→TRS adapter (top-row jacks, parallel):
 
