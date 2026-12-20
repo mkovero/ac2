@@ -44,6 +44,11 @@ played in the 10 s before it.
 - **Phase near ±180°** across the band in both channels, with the delay set to the arrival:
   12-20 at 1 kHz L 148.6°, R 153.6°; 100 Hz ≈ 159°. Same shape on 12-11, 12-13 and 12-14.
   ac2 states no polarity verdict; this is what the phase curve shows.
+  With the rack's EQ off (12-20) both channels read a straight −179.1…−179.4° from 500 Hz to
+  16 kHz (−172.6° at 100 Hz, −158° at 31 Hz: a high-pass near 12 Hz), magnitude flat within
+  ±0.2 dB from 30 Hz to 16 kHz, gain about 10 dB above the EQ-on reading. So the EQ only adds
+  its own phase shift; the 180° comes from elsewhere in the chain (DA, rack I/O, cabling, or
+  the FF400 input), not yet located.
 - **Noise at pupu's inputs:** −107.6 / −108.4 dBFS (20 Hz – 20 kHz), A-weighted
   −110.0 / −110.7 dBFS: the FF400 input floor, the rack's own noise below it.
 - **Converter at full scale:** THD steps from about −75 dB to −56…−59 dB at exactly 0 dBFS
