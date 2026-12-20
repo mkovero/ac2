@@ -3,7 +3,7 @@
 //! applies, because that rig calibrated it on its own device with its own mic, and this
 //! rig's tables (keyed by this rig's device) can never speak for it.
 
-use super::input_use::DEFAULT_KIND;
+use super::input_use::undeclared_kind;
 use super::{CurveUse, state_input_use};
 use crate::model::{
     CalEntry, CalStatus, InputKind, InputSetup, MeterFace, RemoteAudio, RemoteInput,
@@ -51,11 +51,15 @@ pub struct StreamInput<'a> {
 
 impl<'a> StreamInput<'a> {
     /// What is on it. This rig's undeclared input is [`super::default_kind`] (a measurement
-    /// on it reads dBFS as an uncalibrated mic); another rig's undeclared input has no kind
+    /// on it reads dBFS as an uncalibrated mic), an output opened as a source is digital;
+    /// another rig's undeclared input has no kind
     /// here, since only that rig could say what is on it.
     pub fn kind(&self) -> Option<&'a InputKind> {
         match self.owner {
-            InputOwner::ThisRig => Some(self.setup.map_or(&DEFAULT_KIND, |r| &r.kind)),
+            InputOwner::ThisRig => Some(
+                self.setup
+                    .map_or(undeclared_kind(self.channel), |r| &r.kind),
+            ),
             InputOwner::Remote { .. } | InputOwner::NotInStream => self.setup.map(|r| &r.kind),
         }
     }

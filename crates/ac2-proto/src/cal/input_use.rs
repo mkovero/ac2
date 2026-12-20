@@ -82,6 +82,20 @@ pub(super) static DEFAULT_KIND: InputKind = InputKind::Mic {
     curve: CurveChoice::NotChosen,
 };
 
+/// The kind of an output opened as a source: the very sample written to the output, so 0
+/// dBFS is its full scale and there is no converter or capsule to calibrate.
+static OUTPUT_SOURCE_KIND: InputKind = InputKind::Digital;
+
+/// The kind of undeclared stream channel `channel`: [`OUTPUT_SOURCE_KIND`] on an output
+/// opened as a source, [`DEFAULT_KIND`] on any other.
+pub(super) fn undeclared_kind(channel: u16) -> &'static InputKind {
+    if crate::model::output_source(channel).is_some() {
+        &OUTPUT_SOURCE_KIND
+    } else {
+        &DEFAULT_KIND
+    }
+}
+
 /// What input `channel` of capture device `device` uses (`None`: no open stream, so only
 /// calibrations of the input's mic on any device can match).
 ///
@@ -99,7 +113,7 @@ pub fn input_use<'a>(
     channel: u16,
 ) -> InputUse<'a> {
     let row = inputs.iter().find(|i| i.channel == channel);
-    let kind = row.map_or(&DEFAULT_KIND, |r| &r.kind);
+    let kind = row.map_or(undeclared_kind(channel), |r| &r.kind);
     let (mic_name, choice) = match kind {
         InputKind::Mic { mic, curve } => (mic.as_deref(), Some(curve)),
         InputKind::Line => {

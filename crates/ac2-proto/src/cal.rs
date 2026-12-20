@@ -100,15 +100,16 @@ pub fn default_kind() -> InputKind {
     }
 }
 
-/// The input setup row of `channel` (default: an undeclared mic, unpaired).
+/// The input setup row of `channel` (default: an undeclared mic, unpaired; an output opened
+/// as a source is digital, as the sample written has no converter or capsule).
 pub fn input_setup(inputs: &[InputSetup], channel: u16) -> InputSetup {
     inputs
         .iter()
         .find(|i| i.channel == channel)
         .cloned()
-        .unwrap_or(InputSetup {
+        .unwrap_or_else(|| InputSetup {
             channel,
-            kind: default_kind(),
+            kind: input_use::undeclared_kind(channel).clone(),
             pair: None,
         })
 }
@@ -311,6 +312,18 @@ mod tests {
         SensitivitySource, SplCal,
     };
     use crate::units::{Db, DbSpl, Dbfs, Hz, MvPerPa, Volts, WallNs};
+
+    /// An output opened as a source is the very sample written: digital, never an unset mic,
+    /// in its setup row and in what its meters read.
+    #[test]
+    fn an_output_source_is_digital() {
+        let ch = crate::model::OUT_BASE + 1;
+        assert_eq!(input_kind(&[], ch), InputKind::Digital);
+        let u = input_use(&[], &[], &[], &[], None, ch);
+        assert_eq!(u.kind, &InputKind::Digital);
+        assert_eq!(u.face(), MeterFace::Dbfs);
+        assert_eq!(input_kind(&[], 1), default_kind());
+    }
 
     fn curve_ref(label: &str) -> MicCurveRef {
         MicCurveRef {
