@@ -77,7 +77,13 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
 ## Build steps
 
 1. `ac2-audio`: output columns in the capture block (request field, renderer scratch,
-   render before capture in every backend, refusals). No wire change.
+   render before capture in every backend, refusals). No wire change. Built:
+   `DuplexRequest::output_columns`; refusals `RequestError::OutputColumnOutOfRange`,
+   `DuplicateOutputColumn` and `Unsupported::OutputColumnsWithoutCommonIndex` (two-device
+   Core Audio, the fake's split endpoints); a replay opens no outputs, so the request check
+   refuses any column there. Scratch: JACK 8192 frames (the server's period limit), ASIO the
+   buffer size (fixed until a reset ends the stream), Core Audio the device's buffer range
+   maximum or stated variable maximum; a larger callback drops its capture block, counted.
 2. `ac2-proto`, `ac2d`: `OUT_BASE`, stream validation (an output column does not pace the
    stream, is never the loopback input, an SPL or mic input, or calibrated), `PROTO_VERSION`
    and session format steps. Wire-bumping, alone.
@@ -91,7 +97,8 @@ Steps 3–5 can run beside each other after step 2.
 ## Risks seen in the code
 
 - Callback block sizes vary (`jack_host.rs`, buffer-size change): the scratch is sized for
-  the largest block; ASIO and Core Audio maxima unverified.
+  the largest block; the Core Audio bound is the HAL's stated range, not verified on a
+  device.
 - `check_spare_inputs` (`ac2-audio/src/backend.rs`) rejects channels above physical + spare.
 - `stream::validate` counts every non-remote channel as pacing the stream.
 - Replay of a recording that holds an output column is unverified.
