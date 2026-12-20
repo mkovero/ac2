@@ -14,9 +14,16 @@ learned on it and how to measure it so its own behaviour is not mistaken for a f
   hand after every stream teardown).
 - **Fully analog, nothing stored.** There are no settings to restore: every session starts
   from whatever the knobs are, so numbers from different days compare as reference only.
-  Fader, pan, stereo balance and compressor threshold all move the gains seen here.
+  Fader, pan, stereo balance and limiter threshold all move the gains seen here.
 
-## The compressor is linked across L/R and releases slowly
+## The limiter is linked across L/R and releases slowly
+
+The dynamics stage is a Studer 1.915.700 Dual Limiter (VCA, peak detector, hard knee; spec
+20:1, attack 1 ms, release 50 ms…5 s programme-dependent). Hardware detail lives outside ac2:
+`~/src/sys/audiorack/README.md` (the rack) and `~/src/studer-vca` (the limiter cards). The
+card in the rack changed during December (bench card with SMD VCA boards since about 12-11;
+the original master card was on the Fireface rig 12-08…12-11): check which card was in on a
+date before comparing runs across days.
 
 Measured 2026-12-20 with level steps (1 kHz, 2 s per step), build 2b38d483:
 
@@ -24,8 +31,9 @@ Measured 2026-12-20 with level steps (1 kHz, 2 s per step), build 2b38d483:
   threshold then set; above it the output rises about 0.2 dB for 4 dB more input (≈ 20:1).
   The threshold moves the knee as expected (gain reduction at 0 dBFS 1.3 → 6.1 → 4.9 dB over
   three threshold settings).
-- **One detector for both channels.** A loud end of one channel's run reduces the other
-  channel's gain too.
+- **Two detectors, one linked control voltage.** LINK joins only the gain-control drive, so
+  the louder channel's detector sets both gains: a loud end of one channel's run reduces the
+  other channel's gain too.
 - **Release of several seconds.** The channel run right after the other's 0 dBFS step starts
   3–3.4 dB low and recovers over 6–8 s (−33.9 → −32.2 → −31.4 → −31.1 → −30.9 dB over the
   first four 2 s steps). Run after a rest, the same channel is flat from −60 dBFS.
@@ -45,8 +53,11 @@ played in the 10 s before it.
   12-20 at 1 kHz L 148.6°, R 153.6°; 100 Hz ≈ 159°. Same shape on 12-11, 12-13 and 12-14.
   ac2 states no polarity verdict; this is what the phase curve shows.
   With the rack's EQ off (12-20) both channels read a straight −179.1…−179.4° from 500 Hz to
-  16 kHz (−172.6° at 100 Hz, −158° at 31 Hz: a high-pass near 12 Hz), magnitude flat within
-  ±0.2 dB from 30 Hz to 16 kHz, gain about 10 dB above the EQ-on reading. So the EQ only adds
+  16 kHz (−172.6° at 100 Hz, −158° at 31 Hz), magnitude flat within
+  ±0.2 dB from 30 Hz to 16 kHz, gain about 10 dB above the EQ-on reading. The low-frequency
+  phase with no level loss fits many low poles (coupling capacitors, two transformers, both
+  converters' DC filters), not one high-pass. A flat EQ should not cost 10 dB: either its
+  controls were not flat or the EQ loop has a level fault (raised with the owner). The EQ only adds
   its own phase shift; the 180° comes from elsewhere in the chain (DA, rack I/O, cabling, or
   the FF400 input), not yet located.
 - **Noise at pupu's inputs:** −107.6 / −108.4 dBFS (20 Hz – 20 kHz), A-weighted
