@@ -85,6 +85,10 @@ played in the 10 s before it.
   into pupu in 3, 1083 unplugged): stimulus on L only −179.4° / −23.1 dB, on R only −179.4° /
   −23.0 dB at 1 kHz, same low-frequency shape as the mains (−161° at 31 Hz).
   OUT4 is healthy: flat ±0.3 dB, THD −79…−86 dB at −20 dBFS in, noise ≤ −103 dBFS at pupu.
+  Column 14 top (aux 4, L on tip, R on ring) read into a balanced input shows no signal with
+  either channel driven: tip and ring carry the same signal, so aux 4 is most likely mono
+  inside the strip (the post-fader aux sends come from the strip's mono-sum stage) and OUT4
+  takes it from one leg or both. Not proven by a single-leg read; assumed (owner, 12-20).
 - **OUT3 (fed by AUX 1, column 11) is faulty** (12-20): at the OUT3 XLR an inverted first-order
   band-pass around 1 kHz (−49.9 dB at 31 Hz, −19.3 dB at 1 kHz, −36 dB at 16 kHz, PRE), same
   shape with the send on PRE or POST. Column 11 top (the strip's aux 1 output) reads flat
