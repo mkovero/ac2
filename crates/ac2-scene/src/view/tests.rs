@@ -325,6 +325,21 @@ fn level_fit_frames_low_signals() {
     assert_eq!(level::fit(std::iter::empty()), None);
 }
 
+/// An automatic range frames again only when the curve's peak rose clearly above it or
+/// the whole curve fell below it; a fresh fit never counts as left.
+#[test]
+fn level_left_is_the_peak_off_the_plot() {
+    let r = Range::new(-40.0, 0.0);
+    assert!(!level::left(r, [-30.0, 2.0, -90.0]));
+    assert!(!level::left(r, [5.9, f64::NAN]));
+    assert!(level::left(r, [-30.0, 6.5]));
+    assert!(level::left(r, [-45.0, -60.0]));
+    assert!(!level::left(r, [f64::NAN, f64::NEG_INFINITY]));
+    let v = [-75.0, -50.0, -48.0, -90.0];
+    let fit = level::fit(v).expect("finite");
+    assert!(!level::left(fit, v));
+}
+
 #[test]
 fn level_ticks_are_readable_at_any_span() {
     use crate::axis::{Steps, axis_with_density};

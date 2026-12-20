@@ -541,6 +541,18 @@ impl AppState {
             };
             let was = self.level_axes.framed.get(&pane);
             if was == Some(&now) {
+                // The same picture, framed automatically: once the level moved off the range
+                // ([`level::left`]: the peak well above the top, or the whole curve below
+                // the bottom) it frames again, as Shift+Home would. A range the operator
+                // set stays held.
+                if let FramedAxis::Level(slot) = now.axis
+                    && !self.level_axes.level_set.contains(&(pane, slot))
+                    && self
+                        .level_range(pane)
+                        .is_some_and(|r| level::left(r, self.level_values(pane)))
+                {
+                    self.frame_level(pane);
+                }
                 continue;
             }
             let framed = match now.axis {
