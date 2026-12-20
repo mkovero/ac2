@@ -100,11 +100,12 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
    a transfer referenced to a local output source `OUT_BASE + n` takes edges and level
    changes from output `n`'s owner only (`control/gen_feed.rs`, as the loopback's input
    does); a spectrum of one reads `n`'s owner's sine and no other (nothing firing on `n`:
-   no tone), and its bin lock applies, the column being the output's own samples
-   (`bin_lock.rs`); a sweep, dynamics or level-steps run referenced to it is refused at
-   arm and run unless it plays on `n` (`control/gen_arm.rs`, detail `reference_not_played
-   {output: n}`, no wire change). A remote output source is a remote slot: its generator
-   stays not known, as for any remote input.
+   no tone), and its bin lock applies unless the fit is off the bin, the column being the
+   output's own samples (`bin_lock.rs`); a sweep, dynamics or level-steps run referenced
+   to it is refused at arm and run unless it plays on `n` (`control/gen_arm.rs`, detail
+   `reference_not_played {output: n}`, renamed from `loopback_not_claimed`, PROTO 141). A
+   remote output source is a remote slot: its generator stays not known, as for any remote
+   input.
 4. Cross-rig: served and taken; tests on the simulated rig pair with the session on either
    rig, a stereo pair with zero L/R delay difference, a hold under clocks not agreeing.
 5. Names and pickers: `ac2-scene`, the app's stream dialog and forms, the CLI (`--ref out6`).
@@ -121,6 +122,9 @@ Steps 3–5 can run beside each other after step 2.
 - Replay of a recording that holds an output column is unverified.
 - Code assuming a local channel is below the device channel count was not searched
   exhaustively.
+- A sensitivity calibration or mic curve stored on a remote slot not yet in the stream
+  (`control/cal.rs`), later bound to another rig's output source, stays stored: SPL runs
+  on it are refused at job start, but the calibration data is not cleared.
 
 Decision 3b of `open-questions.md` ("no loopback → no internal reference") is replaced by
 this design once step 2 lands.
