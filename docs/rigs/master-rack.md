@@ -66,7 +66,8 @@ played in the 10 s before it.
   R (column 2): +1.2 dB, same shape (+4.9° at 31 Hz), THD −100…−111 dB; L/R within 0.1 dB.
 - **Absolute level (12-20, Fluke 177 across tip–ring of column 1, sine at −20 dBFS):** 418.2 mV
   at 200 Hz, 414.2 mV at 1 kHz (0.08 dB apart, the meter holds at 1 kHz). Orion monitor out
-  0 dBFS ≈ +14.6 dBu (the monitor level is left fixed; volume is the analog fader after it);
+  0 dBFS ≈ +14.6 dBu, loaded by the rack input, pupu in 3 and the meter in parallel (the
+  monitor level is left fixed; volume is the analog fader after it);
   pupu FF400 front in 3 full scale ≈ +13.3 dBu at its current setting.
 - **Where the polarity flips (12-20, patch taps, EQ off).** Pink −20 dBFS from out 5/6, each
   tap into pupu FF400 front in 3 through a Bantam→XLR→TRS adapter (top-row jacks, parallel):
