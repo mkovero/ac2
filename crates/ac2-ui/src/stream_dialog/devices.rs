@@ -574,7 +574,7 @@ impl StreamDialog {
         let first = self.physical_inputs() + self.spares;
         for channel in first..first + n {
             let device_name = Some(self.spare_port(channel).map_or_else(
-                || spare_name(channel - self.physical_inputs()),
+                || ac2_scene::meter::spare_input_name(channel),
                 str::to_owned,
             ));
             self.inputs.push(InputRow {
@@ -587,9 +587,4 @@ impl StreamDialog {
         }
         self.spares += n;
     }
-}
-
-/// What a spare input is called until a stream names its port: `spare 1`.
-fn spare_name(k: u16) -> String {
-    format!("spare {}", k + 1)
 }

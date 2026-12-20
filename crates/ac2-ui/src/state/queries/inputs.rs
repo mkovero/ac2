@@ -318,7 +318,7 @@ impl AppState {
     }
 
     /// The open stream's inputs by name alone: a named pair's side (`Ref L`), else the mic,
-    /// else `spare input N` for a spare port, else the device channel name or `Input N`.
+    /// else `Input N` for a spare port, else the device channel name or `Input N`.
     pub fn stream_input_labels(&self) -> Vec<(u16, String)> {
         let Some(o) = self.open_stream() else {
             return Vec::new();

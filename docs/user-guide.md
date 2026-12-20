@@ -3865,7 +3865,7 @@ leaves the dialog open. A list or chooser opened under a resting pointer lights 
 there; once the pointer moves over a line, the cursor goes to it. Every dialog that picks an input has it: transfer, spectrum, RTA,
 SPL, sweep, dynamics, the Programme meter's input rows. An input reads as the Inputs list
 names it: a side of a named pair by the pair and its side (*11 · Ref L*), a spare input with
-no mic named as spare (*11 · spare input 11*). An output reads as the stimulus bar names it:
+no mic named by its channel (*11 · Input 11*), as in the audio I/O dialog and the Inputs list. An output reads as the stimulus bar names it:
 its label, else *out 6*.
 
 1. **Enter** makes the measurement and **plays nothing**. It opens on a screen of its own,

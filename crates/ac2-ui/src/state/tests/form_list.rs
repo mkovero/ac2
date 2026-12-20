@@ -190,10 +190,7 @@ fn the_dialog_lists_name_pairs_spares_and_outputs_as_the_bar_does() {
             .into_iter()
             .map(|(_, n)| n)
             .collect();
-    assert_eq!(
-        &inputs[2..],
-        ["3 · Ref L", "4 · Ref R", "11 · spare input 11"]
-    );
+    assert_eq!(&inputs[2..], ["3 · Ref L", "4 · Ref R", "11 · Input 11"]);
     let outputs: Vec<String> =
         t.st.stream_output_names()
             .into_iter()

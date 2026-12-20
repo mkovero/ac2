@@ -49,7 +49,7 @@ fn spare_inputs_are_rows_after_the_physical_ones() {
     let spare = &d.inputs[4];
     assert_eq!(spare.channel, 4);
     assert!(spare.in_stream, "a spare is there to be metered");
-    assert_eq!(spare.device_name.as_deref(), Some("spare 1"));
+    assert_eq!(spare.device_name.as_deref(), Some("Input 5"));
     assert_eq!(
         d.spares_text(),
         "inputs 5–6 · connect sources to them with your JACK tools (qjackctl, jack_connect); \
