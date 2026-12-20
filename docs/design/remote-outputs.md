@@ -63,7 +63,9 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
 4. No line or warning about timing not being monitored: the operator is responsible for the
    devices being in one time domain and marked so.
 5. Offered to paired rigs: only outputs opened on the serving rig, delivered on demand, as
-   remote inputs are.
+   remote inputs are. A paired rig's subscription to an output not opened is taken as one to
+   a device input not in the stream is: accepted, and no audio is sent on it until the
+   output is opened.
 
 6. Listen, with control in the app (2026-12-20). A generator on an output is run only by the
    daemon the output is local to; its level bound and fade-out apply whoever asks, and no
