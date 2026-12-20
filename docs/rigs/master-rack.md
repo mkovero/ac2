@@ -90,6 +90,12 @@ played in the 10 s before it.
     With the threshold pot at its far end the same run gave L about 2.6:1 from −60 dBFS with
     no knee, R near-linear: a pot wiper at the end of its track reads as nonsense, not as a
     threshold.
+    Threshold range −15…+3 dBu is at the limiter's own input (column 23, insert level), per
+    sys-master-rack; −8.2 dBu was 38 % up. The card has one 50k dual pot with 12k across each
+    gang instead of the original pots (~/src/studer-vca), so the printed range and end stops
+    are not to be trusted. A second setting (threshold up a little more, 12-20) gave R a knee
+    at about −16.4 dBFS (−6.1 dBu at column 23) while L went back to the same 2.6:1 curve with
+    no knee: the L gang loses its wiper over part of the track.
 - **Where the polarity flips (12-20, patch taps, EQ off).** Pink −20 dBFS from out 5/6, each
   tap into pupu FF400 front in 3 through a Bantam→XLR→TRS adapter (top-row jacks, parallel):
 
