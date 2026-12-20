@@ -1,7 +1,8 @@
 //! Mic curves and electrical/acoustic calibration from the app.
 
 use super::harness::{
-    DEADLINE, Driver, NAME, R, connected, first_transfer, measure_from_empty, scene_texts,
+    DEADLINE, Driver, NAME, R, choose_after_open, connected, first_transfer, measure_from_empty,
+    scene_texts,
 };
 use ac2_client::ClientConfig;
 use ac2_e2e::{Setup, sim_daemon};
@@ -58,6 +59,11 @@ fn mic_curves_imported_and_switched_in_the_input_setup() -> R {
     d.key("Enter");
     d.key("Enter");
     d.until("the stream", |s| s.open_stream().is_some())?;
+    // The mic's name is set after the open: the chooser's transfer is named from it.
+    d.until("the mic named", |s| {
+        meter_label(s, 1).starts_with("MM1 34804")
+    })?;
+    choose_after_open(&mut d)?;
     first_transfer(&mut d)?;
     let m = d.st.selected_meas().cloned().ok_or("measurement")?;
     assert_eq!(m.config.name, "Reference → MM1 34804");

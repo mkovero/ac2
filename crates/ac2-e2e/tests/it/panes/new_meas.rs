@@ -17,15 +17,17 @@ fn chooser(s: &AppState) -> Option<&ChoicePrompt> {
     }
 }
 
-/// First run: a stream opened on an empty daemon asks what to measure with the chooser;
-/// Esc leaves the empty transfer pane naming Ctrl+M; Q down to the last pane keeps it and
-/// names the keys that bring more (N, Ctrl+M), never Tab.
+/// First run: a new session's audio opened on an empty daemon asks what to measure with
+/// the chooser; Esc leaves the empty transfer pane naming Ctrl+M; Q down to the last pane
+/// keeps it and names the keys that bring more (N, Ctrl+M), never Tab.
 #[test]
 fn a_fresh_stream_asks_what_to_measure() -> R {
     let (_daemon, mut d) = connected()?;
     d.synced()?;
-    d.key("Shift+O");
-    d.send(Msg::Text("O".into()));
+    d.key("Alt+S");
+    d.until("the Sessions dialog", |s| s.sessions_dialog().is_some())?;
+    // The first row: New session, then its audio settings.
+    d.key("Enter");
     d.until("the device list", |s| {
         s.overlay
             .settings()
