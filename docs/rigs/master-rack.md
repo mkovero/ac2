@@ -82,6 +82,14 @@ played in the 10 s before it.
     At pink −20 dBFS (−9.7 dBu RMS at column 23) the limiter took 8.3 dB with the threshold at
     the low end of its range; the earlier "1.6 dB lost in the limiter" was light limiting, not
     an offset. Level checks through the limiter: stimulus −32 dBFS or below, or threshold up.
+  - Limiter with the threshold turned up (12-20, 1 kHz steps −60…0 dBFS, L then R with 15 s
+    rest, read at master L/R on pupu in 5/6): both linear to −24 dBFS, knee at −18.5 dBFS
+    in on both (Orion −3.9 dBu, about −2.3 dBu at the limiter input), then 18 dB more in gives
+    0.4 dB more out (steeper than the 20:1 spec). L sits 2 dB under R in the linear range and
+    at the ceiling alike, so the L/R difference is after the limiter, not in the thresholds.
+    With the threshold pot at its far end the same run gave L about 2.6:1 from −60 dBFS with
+    no knee, R near-linear: a pot wiper at the end of its track reads as nonsense, not as a
+    threshold.
 - **Where the polarity flips (12-20, patch taps, EQ off).** Pink −20 dBFS from out 5/6, each
   tap into pupu FF400 front in 3 through a Bantam→XLR→TRS adapter (top-row jacks, parallel):
 
