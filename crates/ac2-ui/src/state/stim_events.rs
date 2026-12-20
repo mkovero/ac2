@@ -136,6 +136,10 @@ impl AppState {
                 }
             }
             StimEvent::Lost(msg) => {
+                // The app keeps its lease between runs, and a session load or new session
+                // ends every lease: lost with nothing of this app's armed or playing, it
+                // took nothing away, so it is not a fault to report.
+                let held_for = self.own_stim() != OwnStim::Idle;
                 self.rig.stimulus_idle();
                 self.rig.stimulus.stopped_unmirrored = false;
                 self.rig.stimulus.stop_rev = None;
@@ -144,7 +148,9 @@ impl AppState {
                 self.rig.sweep.releasing = false;
                 self.rig.sweep.arm_after_stop = false;
                 self.end_sweep_mode();
-                self.fault(ac2_scene::stim_bar::lease_lost(&msg));
+                if held_for {
+                    self.fault(ac2_scene::stim_bar::lease_lost(&msg));
+                }
             }
             StimEvent::Failed { call, why, msg } => self.stim_call_failed(call, why, &msg, out),
         }

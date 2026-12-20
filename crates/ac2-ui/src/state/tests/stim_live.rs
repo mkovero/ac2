@@ -481,3 +481,13 @@ fn a_late_arm_answer_arms_only_without_a_stop_since() {
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     assert_eq!(t.st.stim_state(), Some(StimState::Off));
 }
+
+/// The lease the app keeps between runs ends with nothing armed or playing (a session load
+/// or a new session ends every lease): nothing was taken away, so no fault is shown.
+#[test]
+fn a_lost_lease_with_nothing_armed_says_nothing() {
+    let mut t = T::new();
+    t.conn(ConnEvent::Stimulus(StimEvent::Lost("expired".into())));
+    assert!(!t.last_toast().contains("lease lost"), "{}", t.last_toast());
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
+}
