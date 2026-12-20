@@ -74,6 +74,13 @@ played in the 10 s before it.
   bus summing); the DA, strip input, EQ, fader, limiter and line amp do not. Bus taps read
   a few dB low because the FF400 loads the 3k3 bus feed. Low-frequency phase builds up stage by
   stage (+13° → +22° at 31 Hz), as many small poles do.
+  Cause, by design (sys-master-rack, from the strip schematic): the strip's output stage after
+  BALANCE (IC103/IC203, NE5534) is an inverting amp, gain −1.42. In a full Studer console the
+  3k3 bus feeds go into an inverting virtual-earth summing amp that undoes it; this rack has no
+  summing amp, the bus feeds the line amp's non-inverting input directly. Net one inversion on
+  every strip output (Σ and aux), mains and rear in phase with each other. Fix, owner's call:
+  feed the bus to the line amp's input b and tie input a to the strip's 0 V (details in
+  `~/src/sys/audiorack/README.md`).
 - **Noise at pupu's inputs:** −107.6 / −108.4 dBFS (20 Hz – 20 kHz), A-weighted
   −110.0 / −110.7 dBFS: the FF400 input floor, the rack's own noise below it.
 - **Converter at full scale:** THD steps from about −75 dB to −56…−59 dB at exactly 0 dBFS
