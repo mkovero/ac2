@@ -309,3 +309,27 @@ fn trace_show_reads_a_silent_capture_as_no_value() {
         "{text}"
     );
 }
+
+#[test]
+fn a_line_names_an_output_source_by_its_name_alone() {
+    use ac2_proto::model::{OUT_BASE, REMOTE_BASE, RemoteInput};
+    let remote = [
+        RemoteInput {
+            slot: 0,
+            rig: ac2_proto::units::RigId(7),
+            rig_name: "ketunkolo".into(),
+            channel: OUT_BASE + 1,
+        },
+        RemoteInput {
+            slot: 1,
+            rig: ac2_proto::units::RigId(7),
+            rig_name: "ketunkolo".into(),
+            channel: 0,
+        },
+    ];
+    let names = StreamInputNames::new(&remote, None);
+    assert_eq!(input_label(&names, 1), "in 2");
+    assert_eq!(input_label(&names, OUT_BASE + 5), "out 6");
+    assert_eq!(input_label(&names, REMOTE_BASE), "ketunkolo out 2");
+    assert_eq!(input_label(&names, REMOTE_BASE + 1), "in ketunkolo in 1");
+}

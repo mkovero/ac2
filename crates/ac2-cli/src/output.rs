@@ -608,9 +608,10 @@ fn driver_lines(o: &ac2_proto::model::OpenStream) -> String {
     t
 }
 
-fn input_label(names: &StreamInputNames<'_>, i: u16) -> String {
-    // An output source's name already says what it is: `out 2`.
-    if ac2_proto::model::output_source(i).is_some() {
+/// A stream channel in a line: an input after `in` (`in 2`, `in ketunkolo in 1`); an output
+/// source by its name alone (`out 2`, `ketunkolo out 2`), which says what it is already.
+pub(crate) fn input_label(names: &StreamInputNames<'_>, i: u16) -> String {
+    if names.is_output_source(i) {
         return names.name(i);
     }
     format!("in {}", names.name(i))

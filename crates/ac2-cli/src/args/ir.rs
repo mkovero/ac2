@@ -90,7 +90,8 @@ pub struct RecStartArgs {
 /// `ir capture`.
 #[derive(Debug, Args)]
 pub struct IrCaptureArgs {
-    /// Reference (loopback) input, e.g. `2`. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`.
+    /// Reference (loopback) input, e.g. `2`. Another rig's input in the stream: `RIG:N`, e.g.
+    /// `ketunkolo:2`; an output opened as a source: `out6`, `pupu:out6`.
     #[arg(
         long = "ref",
         value_name = "IN",

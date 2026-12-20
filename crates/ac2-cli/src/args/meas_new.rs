@@ -106,10 +106,12 @@ pub struct NewLive {
 pub struct NewTf {
     #[command(flatten)]
     pub name: NewName,
-    /// Reference input. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`.
+    /// Reference input. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`; an output
+    /// opened as a source: `out6`, `pupu:out6`.
     #[arg(long = "ref")]
     pub reference: Option<InputChannel>,
-    /// Measurement input. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`.
+    /// Measurement input. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`; an output
+    /// opened as a source: `out6`, `pupu:out6`.
     #[arg(long = "meas", value_name = "IN")]
     pub measurement: Option<InputChannels>,
     /// Resolution, the points per octave stored, `1/12`, `1/24`, `1/48` (default) or
@@ -148,7 +150,8 @@ pub struct NewTf {
 pub struct NewSpectrum {
     #[command(flatten)]
     pub name: NewName,
-    /// Input. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`.
+    /// Input. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`; an output opened as a
+    /// source: `out6`, `pupu:out6`.
     #[arg(long)]
     pub input: Option<InputChannel>,
     /// FFT length: a power of two, 64 … 65536 samples (not with `--resolution multi`).
@@ -185,7 +188,8 @@ pub struct NewSpectrum {
 pub struct NewRta {
     #[command(flatten)]
     pub name: NewName,
-    /// Input. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`.
+    /// Input. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`; an output opened as a
+    /// source: `out6`, `pupu:out6`.
     #[arg(long)]
     pub input: Option<InputChannel>,
     /// Band fraction, 1/N octave.
@@ -234,7 +238,8 @@ pub struct NewSpl {
 pub struct NewSweep {
     #[command(flatten)]
     pub name: NewName,
-    /// Reference input. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`.
+    /// Reference input. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`; an output
+    /// opened as a source: `out6`, `pupu:out6`.
     #[arg(long = "ref")]
     pub reference: Option<InputChannel>,
     /// Measurement inputs, e.g. `1,3` (each its own trace). Another rig's input in the
@@ -293,7 +298,8 @@ pub struct NewSweep {
 pub struct NewDynamics {
     #[command(flatten)]
     pub name: NewName,
-    /// Reference input. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`.
+    /// Reference input. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`; an output
+    /// opened as a source: `out6`, `pupu:out6`.
     #[arg(long = "ref")]
     pub reference: Option<InputChannel>,
     /// Measurement inputs, e.g. `1,3`. Another rig's input in the stream: `RIG:N`, e.g.
@@ -337,7 +343,8 @@ pub struct NewDynamics {
 pub struct NewSteps {
     #[command(flatten)]
     pub name: NewName,
-    /// Reference input. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`.
+    /// Reference input. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`; an output
+    /// opened as a source: `out6`, `pupu:out6`.
     #[arg(long = "ref")]
     pub reference: Option<InputChannel>,
     /// Measured inputs, e.g. `1,3` (at most 8). Another rig's input in the stream: `RIG:N`,

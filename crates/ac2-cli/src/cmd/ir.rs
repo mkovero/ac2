@@ -164,7 +164,7 @@ fn describe(r: &SweepConfig, names: &StreamInputNames<'_>) -> String {
         format!(" · crosstalk {}", names.list(&r.crosstalk_inputs))
     };
     format!(
-        "sweep {} – {}, {} s × {} at {} on out {} · in {} re in {}{crosstalk} · resolution {}{lf}",
+        "sweep {} – {}, {} s × {} at {} on out {} · in {} re {}{crosstalk} · resolution {}{lf}",
         ac2_scene::format::freq_readout(r.sweep.start.0),
         ac2_scene::format::freq_readout(r.sweep.end.0),
         ac2_scene::format::fixed(r.sweep.duration.0, 1),
@@ -172,7 +172,7 @@ fn describe(r: &SweepConfig, names: &StreamInputNames<'_>) -> String {
         ac2_scene::progress::sweep_levels(&r.levels),
         channels_text(&r.outputs),
         names.list(&r.measurement_inputs),
-        names.name(r.reference_input),
+        crate::output::input_label(names, r.reference_input),
         ac2_scene::format::resolution(r.resolution)
     )
 }

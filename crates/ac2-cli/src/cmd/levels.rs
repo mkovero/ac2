@@ -200,7 +200,7 @@ impl RemoteName<'_> {
     /// `ketunkolo in 3`.
     fn text(&self) -> String {
         match self.channel {
-            Some(c) => format!("{} in {}", self.rig(), u32::from(c) + 1),
+            Some(c) => ac2_scene::remote_inputs::remote_name(self.rig(), c, None),
             None => self.rig().to_owned(),
         }
     }

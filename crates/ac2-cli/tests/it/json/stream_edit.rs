@@ -446,3 +446,48 @@ async fn out_sources_open_and_edit() -> R {
     }
     Ok(())
 }
+
+/// `--ref out2` names the output opened as a source: the transfer is referenced to its
+/// stream channel, and the measurement's line names it by its output.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transfer_takes_an_output_source_as_its_reference() -> R {
+    use ac2_proto::model::OUT_BASE;
+    let f = Rig::on(FakeConfig {
+        outputs: 2,
+        ..FakeConfig::default()
+    })?;
+    ok_json(
+        &f,
+        &[
+            "stream",
+            "open",
+            "--backend",
+            "fake",
+            "--in",
+            "1-2",
+            "--outputs",
+            "2",
+            "--out-source",
+            "2",
+            "--json",
+        ],
+    )
+    .await?;
+    let m = ok_json(
+        &f,
+        &[
+            "meas", "new", "tf", "--name", "rack", "--ref", "out2", "--meas", "2", "--json",
+        ],
+    )
+    .await?;
+    let tf = &m["config"]["kind"]["config"];
+    assert_eq!(
+        tf["reference_input"],
+        serde_json::json!(OUT_BASE + 1),
+        "{m}"
+    );
+    let r = ac2(&f, &["meas", "list"]).await?;
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(r.stdout.contains("out 2"), "{}", r.stdout);
+    Ok(())
+}

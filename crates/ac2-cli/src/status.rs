@@ -481,7 +481,7 @@ pub(crate) fn input_line(
     link: &RemoteLink,
     verbose: bool,
 ) -> Line {
-    let name = format!("in {}", u32::from(x.channel) + 1);
+    let name = ac2_scene::remote_inputs::source_row(x.channel, None, None);
     let state = br::input_state(r, x, &|_| None);
     let trouble = state.tone.is_problem();
     let st = r.inputs.iter().find(|s| s.slot == x.slot);

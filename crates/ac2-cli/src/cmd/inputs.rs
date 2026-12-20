@@ -44,7 +44,13 @@ pub(crate) fn remote_channel(
             } else {
                 let names: Vec<String> = remote
                     .iter()
-                    .map(|x| format!("{}:{}", br::rig_name(live, x), u32::from(x.channel) + 1))
+                    .map(|x| {
+                        let at = match ac2_proto::model::output_source(x.channel) {
+                            Some(n) => format!("out{}", u32::from(n) + 1),
+                            None => (u32::from(x.channel) + 1).to_string(),
+                        };
+                        format!("{}:{at}", br::rig_name(live, x))
+                    })
                     .collect();
                 format!("remote inputs here: {}", names.join(", "))
             };
@@ -79,6 +85,7 @@ pub(crate) fn any_remote<'a>(cs: impl IntoIterator<Item = &'a InputChannel>) -> 
 pub(crate) fn resolve(c: &InputChannel, st: Option<&State>) -> Result<u16, CliError> {
     match c {
         InputChannel::Local(n) => Ok(*n),
+        InputChannel::Output(n) => Ok(ac2_proto::model::OUT_BASE + n),
         InputChannel::Remote { rig, channel } => {
             let remote = st
                 .and_then(|s| s.stream.open.as_ref())
