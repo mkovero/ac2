@@ -155,9 +155,7 @@ pub fn analyse_recording(
         return Err(SweepError::NoSignal);
     };
     let psr_db = arrival_psr_db(in_band, n, d, fs, &timing, band);
-    if psr_db.is_nan() || psr_db < Tuning::default().psr_acq_min_db {
-        return Err(SweepError::NoArrival { psr_db });
-    }
+    let carries_sweep = psr_db >= Tuning::default().psr_acq_min_db;
     // The arrival `D = d + phi`: windows stay anchored on the whole sample `d`, times and the
     // phase are referred to `D`.
     let phi = fine_peak(at, d);
@@ -267,6 +265,7 @@ pub fn analyse_recording(
         duration_s: timing.plan.duration_s(),
         repeats: cuts.len(),
         arrival_s: (d as f64 + phi) / fs,
+        carries_sweep,
         reference_db,
         first_onset_s: (onsets[0] as f64 + first_shift) / fs,
         harmonic_window_s: (pre_n as f64 / fs, win.post_n as f64 / fs),

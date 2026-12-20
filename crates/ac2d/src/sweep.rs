@@ -77,7 +77,6 @@ pub(crate) fn grid(spec: &SweepSpec) -> GridDef {
 pub(crate) fn failure(e: &SweepError) -> SweepFailure {
     match e {
         SweepError::NoReference { .. } => SweepFailure::NoReference,
-        SweepError::NoSignal | SweepError::NoArrival { .. } => SweepFailure::NoStimulus,
         _ => SweepFailure::Analysis,
     }
 }

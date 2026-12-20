@@ -614,13 +614,26 @@ impl Control {
         let meas = active.run.meas;
         let mut analyses = Vec::with_capacity(results.len());
         let mut refused = None;
-        for ((input, title), r) in inputs.iter().zip(&titles).zip(results) {
+        // The level is not measured only when no measured input carries the sweep above its
+        // noise: one that does makes it a measurement, and the others are stored as read.
+        let no_sweep = |r: &Result<SweepAnalysis, SweepError>| match r {
+            Ok(a) => !a.carries_sweep,
+            Err(e) => matches!(e, SweepError::NoSignal),
+        };
+        if !results.is_empty() && results.iter().all(no_sweep) {
+            refused = Some((
+                SweepFailure::NoStimulus,
+                not_measured::text(&titles, &Stimulus::Sweep),
+            ));
+        }
+        for (input, r) in inputs.iter().zip(results) {
+            if refused.is_some() {
+                break;
+            }
             match r {
                 Ok(a) => analyses.push(a),
                 Err(e) => {
-                    let msg = if sweep::failure(&e) == SweepFailure::NoStimulus {
-                        not_measured::text(std::slice::from_ref(title), &Stimulus::Sweep)
-                    } else if several && !matches!(e, SweepError::NoReference { .. }) {
+                    let msg = if several && !matches!(e, SweepError::NoReference { .. }) {
                         format!("input {}: {e}", input + 1)
                     } else {
                         e.to_string()

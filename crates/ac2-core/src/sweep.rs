@@ -231,12 +231,6 @@ pub enum SweepError {
     },
     /// The measurement input is silent.
     NoSignal,
-    /// No arrival stands above the noise of the measurement input's response: the input
-    /// carries no sweep (see `analyse::arrival_psr_db`).
-    NoArrival {
-        /// The strongest peak's envelope re the detection level, dB.
-        psr_db: f64,
-    },
 }
 
 impl std::fmt::Display for SweepError {
@@ -260,11 +254,6 @@ impl std::fmt::Display for SweepError {
                 "found {found} of {expected} sweeps with their silence after them"
             ),
             Self::NoSignal => write!(f, "the measurement input is silent"),
-            Self::NoArrival { psr_db } => write!(
-                f,
-                "the measurement input carries no sweep: no arrival stands above its noise \
-                 ({psr_db:+.1} dB re the detection level)"
-            ),
         }
     }
 }
@@ -440,6 +429,10 @@ pub struct SweepAnalysis {
     /// Arrival of the linear response re the reference, s: the peak of the impulse
     /// response, to a fraction of a sample.
     pub arrival_s: f64,
+    /// The arrival stands above the noise of the response by the delay finder's acquisition
+    /// measure (see `analyse::arrival_psr_db`). When not, the input carries no sweep above
+    /// its noise, and the response is that noise.
+    pub carries_sweep: bool,
     /// The reference's sweep re the emitted level (loopback gain), dB.
     pub reference_db: f64,
     /// Onset of the first sweep in the recording, s, to a fraction of a sample (output →
