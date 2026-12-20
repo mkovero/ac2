@@ -95,7 +95,12 @@ played in the 10 s before it.
     gang instead of the original pots (~/src/studer-vca), so the printed range and end stops
     are not to be trusted. A second setting (threshold up a little more, 12-20) gave R a knee
     at about −16.4 dBFS (−6.1 dBu at column 23) while L went back to the same 2.6:1 curve with
-    no knee: the L gang loses its wiper over part of the track.
+    no knee. Measured at column 9 together with master L, the L limiter output compresses
+    about 3:1 already from −60 dBFS in (−4.3 dB at −60, −36.7 dB at −6 against unity −3.0 dB),
+    the same curve at every pot position: L's threshold pinned far below its range while the
+    wiper is open. After column 9 L is fine (master L = column 9 − 9.4 dB). The owner found the
+    dual threshold pot tracking badly with a multimeter (12-20): replace the pot; until then
+    the L limiter is not usable except where it happens to make contact (−8.2 dBu worked).
 - **Where the polarity flips (12-20, patch taps, EQ off).** Pink −20 dBFS from out 5/6, each
   tap into pupu FF400 front in 3 through a Bantam→XLR→TRS adapter (top-row jacks, parallel):
 
