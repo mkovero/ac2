@@ -916,7 +916,12 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   **R** on a mic row drops the mic name); **S** *stimulus* (the outputs the stimulus plays
   on; this app's choice, remembered per rig and device; applied at once when the open stream has
   the output; on JACK connected to the playback ports when Enter opens the stream, at no other
-  moment). **Space** puts a row in or out of the stream.
+  moment); **O** *source* on an output row opens that output as a source: the stream also
+  captures what it plays, as the input *out N* (see *An output opened as a source* below),
+  which the Inputs list shows (`out 2 · digital`) and every measurement dialog offers as a
+  reference or input. Enter reopens the stream with it; an output taken out of the stream
+  (Space) stops being a source. A source is not remembered for the device as the roles are:
+  it lasts while the stream that opened it is open. **Space** puts a row in or out of the stream.
 - **Pairs**: *pair* (or **Shift+P**) on one input picks it, *pair* on a second input makes
   the pair: the lower input is left, the higher right, and both go in the stream. *pair*
   on the picked row again drops the pick; *pair* on either row of a pair
@@ -925,7 +930,8 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   rows of a pair. The Inputs list shows a pair as one row with two meters.
 - The mouse works too: boxes, the *reference* / *mic* / *line* / *digital* / *pair* chips,
   double click on a name. The foot of the page lists the keys:
-  `M mic · L line · A digital · Shift+P pair · N name`.
+  `M mic · L line · A digital · Shift+P pair · N name · S stimulus output · O output as a
+  source`.
 - **Output names**: **N** on an output names it for the whole rig (`Main L`; empty clears
   it); the stimulus bar names the stimulus outputs by it (`Main L, Main R`).
 - **Reference (loopback)**: names the reference pair in words (`Loop return (input 1) is the
@@ -1065,6 +1071,18 @@ same sample index as the inputs: a transfer referenced to it measures everything
 output, converters included. It never paces the stream (at least one input of the device is
 still needed), is never the loopback input and has no input setup or calibration. Backends
 whose input and output run on separate counters (two Core Audio devices) refuse it.
+
+An output source is named by its output everywhere an input is named: `out 6` on its own rig,
+`ketunkolo out 6` on a rig that takes it as a remote input (*Add an input from another rig…*
+lists the outputs the other rig opened as sources, `ketunkolo · out 6`). Every flag that takes
+an input of the stream takes one by the same words: `--ref out6` (or `"out 6"`) on this rig,
+`--ref pupu:out6` (or `"pupu out 6"`) for pupu's output taken as a remote input:
+
+```sh
+ac2 stream open --in 1-2 --outputs 6 --out-source 5,6
+ac2 meas new tf --name "Rack L" --ref out5 --meas 1
+ac2 meas new tf --name "Rack R" --ref ketunkolo:out6 --meas 6
+```
 
 ```sh
 ac2 stream edit --outputs 6 --add-stimulus 5,6

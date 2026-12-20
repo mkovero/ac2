@@ -1,6 +1,6 @@
 # Remote outputs: a rig's output as a source
 
-Status: design; steps 1, 2 and 3 built (below). Decisions and open questions below.
+Status: design; steps 1, 2, 3 and 5 built (below). Decisions and open questions below.
 
 ## Why
 
@@ -109,6 +109,16 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
 4. Cross-rig: served and taken; tests on the simulated rig pair with the session on either
    rig, a stereo pair with zero L/R delay difference, a hold under clocks not agreeing.
 5. Names and pickers: `ac2-scene`, the app's stream dialog and forms, the CLI (`--ref out6`).
+   Built: `ac2-scene` names an output source `out N` (`meter::output_source_name`) in input
+   names, labels, list choices, pair sides, *not captured* picks, Programme texts and another
+   rig's rows (`ketunkolo out 5`, `… does not capture out 5`); `unit_text::InputChannel`
+   parses `out6` / `out 6` (`Output`) and `pupu:out6` / `pupu out 6` (`Remote` with channel
+   `OUT_BASE + 5`), refused where an input setup is meant. App: **O** on an output row of
+   Audio I/O marks it a source (*source* chip, keytip, page keys), Enter reopens with it
+   after the device inputs; read from the open stream, not remembered per device, so no
+   `ui.toml`, session or layout change. The forms list the stream's inputs, so local and
+   remote output sources are offered as reference and input by name. CLI: log lines name an
+   output source alone (`re out 6`, `ketunkolo out 2`), no `in` before it. No wire change.
 
 Steps 3–5 can run beside each other after step 2.
 
