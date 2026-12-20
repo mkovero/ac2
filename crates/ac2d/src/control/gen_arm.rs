@@ -113,7 +113,7 @@ impl Control {
                     n + 1,
                     n + 1
                 ),
-                ErrorDetail::LoopbackNotClaimed { output: n },
+                ErrorDetail::ReferenceNotPlayed { output: n },
             ));
         }
         let Some(l) = self.stream.as_ref().and_then(|rt| rt.open.config.loopback) else {
@@ -128,7 +128,7 @@ impl Control {
                     l.input + 1,
                     l.output + 1
                 ),
-                ErrorDetail::LoopbackNotClaimed { output: l.output },
+                ErrorDetail::ReferenceNotPlayed { output: l.output },
             ));
         }
         Ok(())

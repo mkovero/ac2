@@ -554,7 +554,7 @@ fn a_loopback_referenced_run_without_the_loopback_output_is_refused_at_arm_and_f
     let e = r.b.call(arm_meas_cmd(lb.token, b)).unwrap_err();
     assert_eq!(
         e.detail,
-        Some(ErrorDetail::LoopbackNotClaimed { output: 0 }),
+        Some(ErrorDetail::ReferenceNotPlayed { output: 0 }),
         "{e:?}"
     );
     edit_sweep(&mut r.b, b, |s| s.outputs = vec![0, 1]);
@@ -563,7 +563,7 @@ fn a_loopback_referenced_run_without_the_loopback_output_is_refused_at_arm_and_f
     let e = sweep_run(&mut r.b, lb, b).unwrap_err();
     assert_eq!(
         e.detail,
-        Some(ErrorDetail::LoopbackNotClaimed { output: 0 }),
+        Some(ErrorDetail::ReferenceNotPlayed { output: 0 }),
         "{e:?}"
     );
     let s = state_of(&mut r.b, key(b)).unwrap();

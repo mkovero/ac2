@@ -174,7 +174,7 @@ The stream-stop `cut` stays global.
   outputs the run lists (`SweepConfig.outputs` / `DynamicsConfig.outputs`) and nothing else; the
   daemon never adds an output. An output another generator owns is refused (`output_owned`).
   **A run whose `reference_input` is the loopback input must list the loopback output**, else arm
-  and fire are refused (`loopback_not_claimed`): today only the app's form checks it
+  and fire are refused (`reference_not_played`): today only the app's form checks it
   (`ac2-ui/src/forms/rows.rs`). Admitted at the run's level (a dynamics programme's highest burst).
 - **A run owns its settings** (operator): it plays the run settings stored with its measurement
   (`SweepConfig` / `DynamicsConfig`: range, length, level, outputs), snapshotted when it fires. The
@@ -295,7 +295,7 @@ limited: u64
 ```
 
 `outputs` carry their trims. `GenAudit` gains `gen: Option<GenKey>`. Refusals: `output_owned
-{ output, owner }`, `loopback_not_claimed`. `WIRE_LOCK`, the Python fixtures and
+{ output, owner }`, `reference_not_played`. `WIRE_LOCK`, the Python fixtures and
 `docs/protocol.md` change in each wire step. Session `VERSION` bump (V3): `MeasConfig.stimulus` is a
 `StimSpec`; the daemon's upgrade step (`upgrade-versioning.md` §3) maps a stored stimulus
 mechanically (fields into the signal, outputs into routes at 0 dB). `ui.toml`
@@ -409,7 +409,7 @@ daemon checks it and passes it to `ac2-audio`), but no bar field or CLI flag set
 | V1a | `ac2-audio`: first commit splits `output.rs` (776) / `generator.rs` (339); then one slot per output, ownership in the handle, trims, not-finite check, clamp and count, fade-end state; today's single generator through one slot; callers (ac2d `stream.rs`, `detect.rs`, ac2-cli `selftest/mod.rs`) pass the output channel count before open | `output.rs`, `generator.rs` | — | landed |
 | V1b | `ac2-audio`: gate per slot with trip latch and one clock read per callback, stale-start safety (generation, epochs, deadline, drop reported), retired-ring stop, `LevelSink`, RMS ceiling in the handle, history from the loopback channel; bench 64 outputs firing; ac2d's `LeasedSource` (`stimulus.rs`) deleted and ac2d adapted in the same step | ac2-core `generator.rs` (952) | V1a | landed |
 | V2a | wire: `GenKey`, `Route`, `StimSpec`; state as `generators: Vec<GenState>`, `leases`, `detecting`, `limited`, `gen.stop { which }`; old arm and fire kept; consumers adapted | ac2-proto `ctrl/command.rs` (932), ac2-ui `state/stimulus.rs` (929) | V1b | landed |
-| V2b | wire: arm and fire by key, runs without `base`; `meas.update` of the armed or firing `Meas` generator's stimulus applies through today's single-generator settings path (level ramp, restart, route change), so the shown level is the played level from V2b on; interim until V4: arming a second `Meas` key fades the first out before the second can fire, and the first ends disarmed (one generator in the daemon); `Signal::Ess` dropped and the single-generator run arm in ac2d (`loopback_not_claimed`); consumers adapted | — | V2a | landed |
+| V2b | wire: arm and fire by key, runs without `base`; `meas.update` of the armed or firing `Meas` generator's stimulus applies through today's single-generator settings path (level ramp, restart, route change), so the shown level is the played level from V2b on; interim until V4: arming a second `Meas` key fades the first out before the second can fire, and the first ends disarmed (one generator in the daemon); `Signal::Ess` dropped and the single-generator run arm in ac2d (`reference_not_played`); consumers adapted | — | V2a | landed |
 | V3 | `MeasConfig.stimulus` as `StimSpec`, session bump + upgrade step, consumers; `ui.toml` ad-hoc spec | — | V2b | landed |
 | V4a | `ac2d`: generators per measurement and per client: keys, acquire without `force`, claims and release, arm/fire/stop per slot, V2b's edit path per slot, gate per firing lease and `take_tripped` drain, admission, ceiling, `limited` log; interim: a run needs every other generator stopped, and until V6 the THD tone only when exactly one sine fires, edges from all | ac2d `control/generator.rs` (612), `control/rig_meas.rs` (944) | V3 | landed, no trims |
 | V4b | `ac2d`: whole-slot fade for trim and route-set edits, claim release after the fade, deferred arm, session load waiting for fades, JACK port union | `control/remote.rs` (957), `control/working.rs` (886), `control/files.rs` (853) | V4a | landed, no trims, no JACK port union |

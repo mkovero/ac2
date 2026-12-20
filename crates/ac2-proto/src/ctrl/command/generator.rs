@@ -9,7 +9,7 @@ use crate::units::{Dbfs, LeaseToken, Rev};
 /// arm fades out whatever was armed or firing and leaves it disarmed, and cuts a loopback
 /// detection's burst. `refused` with no open stream, with no output to play on, or for a
 /// run whose reference is the loopback's input without the loopback's output among its
-/// outputs (detail `loopback_not_claimed`). Refreshes the lease.
+/// outputs (detail `reference_not_played`). Refreshes the lease.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct GenArmArgs {

@@ -109,7 +109,7 @@ pub enum ErrorDetail {
     /// `refused` from `gen.arm`, `sweep.run` or `dynamics.run`: the run's reference is the
     /// loopback's input, or the output source `OUT_BASE + output`, and that `output` is not
     /// among the outputs it plays on, so its reference would record silence.
-    LoopbackNotClaimed {
+    ReferenceNotPlayed {
         /// The loopback's output, or the output source's (zero-based).
         output: u16,
     },

@@ -479,7 +479,7 @@ fn a_sweep_off_the_loopback_output_is_refused() {
             (e.code, &e.detail),
             (
                 ErrorCode::Refused,
-                &Some(ac2_proto::ErrorDetail::LoopbackNotClaimed { output: 0 })
+                &Some(ac2_proto::ErrorDetail::ReferenceNotPlayed { output: 0 })
             ),
             "{e:?}"
         );

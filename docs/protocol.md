@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 140`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 141`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -359,7 +359,7 @@ above 0 dB or not finite, is `invalid`. A run is checked at the arm as at its ru
 under the maximum, its outputs those of the stream, and, when its reference input is the
 loopback's input, the loopback's output among its outputs, when it is an output source
 (`OUT_BASE + n`), output `n` among them (`refused` with detail
-`loopback_not_claimed {output}`, since the reference would record silence). `gen.fire`
+`reference_not_played {output}`, since the reference would record silence). `gen.fire`
 names the armed generator it fires (`not_armed` for any other); a run's generator fires
 only by its run (`sweep.run` / `dynamics.run`), so `gen.fire` of it is `refused`.
 `gen.settings` changes the ad-hoc generator of the lease it names; a measurement's generator
@@ -2230,7 +2230,7 @@ what plays.
   (one run at a time; the message names it), or without an open stream; with
   `output_owned` when the measurement's outputs changed since the arm and one of the new
   ones is another generator's (the run is refused, the arm and its claims kept; an accepted
-  change moves the claims, the outputs left free once faded out); with detail `loopback_not_claimed` when the reference is
+  change moves the claims, the outputs left free once faded out); with detail `reference_not_played` when the reference is
   the loopback's input and the loopback's output is not among `outputs`, or an output
   source `OUT_BASE + n` and `n` is not among them. `invalid`: not a
   sweep measurement, inputs not captured, outputs not in the stream, sweep parameters the
@@ -2334,7 +2334,7 @@ an A/B pair plays an identical programme. The generator's level is the highest b
 
 - Refused (`refused`) above the ceiling, while the measurement's generator is not armed
   (`not_armed`), while a loopback detection plays or another sweep or dynamics run is under
-  way (one run at a time), or without an open stream; `loopback_not_claimed` and
+  way (one run at a time), or without an open stream; `reference_not_played` and
   `output_owned` as for a sweep. `invalid`: not a dynamics measurement, inputs not captured,
   outputs not in the stream, a carrier the stream's rate cannot play (period below 12
   samples), `rests_from` not a dynamics trace or with another step count.
@@ -2397,7 +2397,7 @@ frame of the dwell: no audio of the step before is in it. THD is the harmonics p
 the trace `Run <number>`.
 
 - Refused (`refused`) as a dynamics run is (one run at a time, `not_armed`, a loopback
-  detection, no open stream, `loopback_not_claimed`, `output_owned`), and a level above the
+  detection, no open stream, `reference_not_played`, `output_owned`), and a level above the
   ceiling or the output limit. `invalid`: not a level-steps measurement, inputs not captured,
   outputs not in the stream, a frequency at or above 0.45 × the stream's rate.
 - While it plays its generator is `firing`, `run` at the highest level (the measurement's
@@ -2940,7 +2940,7 @@ saved_at} (§3.2 sessions), `mic_curve_file` {line, reason} and
 `cal_store` {path, reason} (§3.2 calibration), `sim` {reason} (§3.2 room simulation),
 `view_only` (with `refused`: the client is a viewer and the command is not one a viewer may
 send, §3.5), `not_armed` (with `refused`: the generator a fire, settings change or run needs is
-not armed), `loopback_not_claimed` {output} (with `refused`: a run whose reference is the
+not armed), `reference_not_played` {output} (with `refused`: a run whose reference is the
 loopback's input does not play on the loopback's `output`, or whose reference is the output
 source `OUT_BASE + output` does not play on `output`), `output_owned` {output, owner}
 (with `refused`: an arm, stimulus edit or run names an output generator `owner`, a `GenKey`,

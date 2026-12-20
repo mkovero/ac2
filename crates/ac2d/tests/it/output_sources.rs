@@ -415,7 +415,7 @@ fn not_played(e: &ac2_proto::ProtoError) {
         (e.code, &e.detail),
         (
             ErrorCode::Refused,
-            &Some(ErrorDetail::LoopbackNotClaimed { output: OUT })
+            &Some(ErrorDetail::ReferenceNotPlayed { output: OUT })
         ),
         "{e:?}"
     );
