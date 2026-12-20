@@ -75,6 +75,62 @@ fn out_word(s: &str, w: &str) -> Option<Result<u16, UnitError>> {
         .then(|| channel_number(s, digits))
 }
 
+/// Whether `words[j]` ends a rig's name begun at `words[i]`: a word with `:` (`rig:2`,
+/// `rig:out6`), or, after at least one word of the name, `in` or `out` before a number. A
+/// rig's name may itself hold those words (`front out`, `rack out2`), so only a word
+/// followed by its number ends it.
+fn ends_rig_name(words: &[&str], i: usize, j: usize) -> bool {
+    let x = words[j];
+    if x.contains(':') {
+        return true;
+    }
+    j > i
+        && (x.eq_ignore_ascii_case("in") || x.eq_ignore_ascii_case("out"))
+        && words.get(j + 1).is_some_and(|n| is_digits(n))
+}
+
+/// Whether `w` is a whole number word.
+fn is_digits(w: &str) -> bool {
+    !w.is_empty() && w.chars().all(|c| c.is_ascii_digit())
+}
+
+/// Whether `name` is nothing but this rig's outputs (`out5`, `out 6`).
+fn only_outputs(name: &[&str]) -> bool {
+    let mut k = 0;
+    while k < name.len() {
+        let w = name[k];
+        let out = w.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("out"));
+        if out && is_digits(&w[3..]) {
+            k += 1;
+        } else if w.eq_ignore_ascii_case("out") && name.get(k + 1).is_some_and(|n| is_digits(n)) {
+            k += 2;
+        } else {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether the words from `words[i]` name another rig's input: a word ending a rig's name
+/// comes before the next number, and the name before it is not only this rig's outputs.
+/// `out2 rack:3` is rig `out2 rack`'s input 3; `out 2 3` stays this rig's output 2 and
+/// input 3, `out5 out 6` its outputs 5 and 6.
+fn starts_rig_name(words: &[&str], i: usize) -> bool {
+    for j in i..words.len() {
+        if j > i && is_number_word(words[j]) {
+            return false;
+        }
+        if ends_rig_name(words, i, j) {
+            let mut name = words[i..j].to_vec();
+            if let Some((last, _)) = words[j].rsplit_once(':') {
+                name.push(last);
+            }
+            return !only_outputs(&name);
+        }
+    }
+    false
+}
+
 /// Another rig's stream channel as typed after its name: its input `2`, or its output
 /// `out6` opened as a source (`OUT_BASE + 5`).
 fn remote_number(s: &str, n: &str) -> Result<u16, UnitError> {
@@ -85,8 +141,8 @@ fn remote_number(s: &str, n: &str) -> Result<u16, UnitError> {
 }
 
 /// The items of `s`: comma-separated parts, each holding numbers, runs and rig inputs
-/// separated by spaces. A rig's name may hold spaces, so it runs up to the `:` or the word
-/// `in` that ends it.
+/// separated by spaces. A rig's name may hold spaces, so it runs up to the `:`, or the word
+/// `in` or `out` before a number, that ends it.
 fn items(s: &str) -> Result<Vec<Item>, UnitError> {
     let mut out = Vec::new();
     for part in s.split(',') {
@@ -97,12 +153,14 @@ fn items(s: &str) -> Result<Vec<Item>, UnitError> {
         let mut i = 0;
         while i < words.len() {
             let w = words[i];
-            if let Some(o) = out_word(s, w) {
+            let rig_name = starts_rig_name(&words, i);
+            if !rig_name && let Some(o) = out_word(s, w) {
                 out.push(Item::One(InputChannel::Output(o?)));
                 i += 1;
                 continue;
             }
-            if w.eq_ignore_ascii_case("out")
+            if !rig_name
+                && w.eq_ignore_ascii_case("out")
                 && let Some(&n) = words.get(i + 1)
                 && n.chars().all(|c| c.is_ascii_digit())
             {
@@ -118,8 +176,8 @@ fn items(s: &str) -> Result<Vec<Item>, UnitError> {
                 i += 1;
                 continue;
             }
-            // A rig's name: up to a word with `:` (`rig:N`, `rig:outN`), up to `in N` or
-            // `out N`, or up to `outN`.
+            // A rig's name: up to a word with `:` (`rig:N`, `rig:outN`), or up to `in N` or
+            // `out N`.
             let mut j = i;
             let (rig, number) = loop {
                 let Some(&x) = words.get(j) else {
@@ -131,10 +189,8 @@ fn items(s: &str) -> Result<Vec<Item>, UnitError> {
                     i = j + 1;
                     break (name.join(" "), n.to_owned());
                 }
-                if j > i && (x.eq_ignore_ascii_case("in") || x.eq_ignore_ascii_case("out")) {
-                    let Some(&n) = words.get(j + 1) else {
-                        return fail(format!("{s:?}: {EXPECTED}"));
-                    };
+                if ends_rig_name(&words, i, j) {
+                    let n = words[j + 1];
                     let name = words[i..j].join(" ");
                     i = j + 2;
                     let n = match x.eq_ignore_ascii_case("out") {
@@ -142,11 +198,6 @@ fn items(s: &str) -> Result<Vec<Item>, UnitError> {
                         false => n.to_owned(),
                     };
                     break (name, n);
-                }
-                if j > i && out_word(s, x).is_some() {
-                    let name = words[i..j].join(" ");
-                    i = j + 1;
-                    break (name, x.to_owned());
                 }
                 j += 1;
             };
@@ -319,7 +370,6 @@ mod tests {
         assert_eq!(one(" OUT6 "), InputChannel::Output(5));
         assert_eq!(one("pupu:out6"), remote_out("pupu", 6));
         assert_eq!(one("pupu out 6"), remote_out("pupu", 6));
-        assert_eq!(one("pupu out6"), remote_out("pupu", 6));
         assert_eq!(one("my rig:out2"), remote_out("my rig", 2));
         // A rig whose name starts with the word is still a rig.
         assert_eq!(one("outback:2"), remote("outback", 2));
@@ -347,6 +397,61 @@ mod tests {
         let e = this_rig_input("out6").expect_err("an output").0;
         assert!(e.contains("out 6 is an output opened as a source"), "{e}");
         assert!(this_rig_inputs("1,out6").is_err());
+    }
+
+    #[test]
+    fn a_rig_name_may_hold_the_word_out() {
+        use ac2_proto::model::OUT_BASE;
+        let one = |s: &str| {
+            s.parse::<InputChannel>()
+                .unwrap_or_else(|e| panic!("{s}: {e}"))
+        };
+        let remote_out = |rig: &str, n: u16| InputChannel::Remote {
+            rig: rig.into(),
+            channel: OUT_BASE + n - 1,
+        };
+        assert_eq!(one("front out in 2"), remote("front out", 2));
+        assert_eq!(one("front out:2"), remote("front out", 2));
+        assert_eq!(one("front out out 2"), remote_out("front out", 2));
+        assert_eq!(one("rack out2 in 3"), remote("rack out2", 3));
+        assert_eq!(one("rack out2:out3"), remote_out("rack out2", 3));
+        assert_eq!(one("out2 rack:3"), remote("out2 rack", 3));
+        assert_eq!(one("out2 rack in 3"), remote("out2 rack", 3));
+        assert_eq!(list("out2 rack:3"), [remote("out2 rack", 3)]);
+        assert_eq!(
+            list("out 2 3, out5 out 6"),
+            [
+                InputChannel::Output(1),
+                InputChannel::Local(2),
+                InputChannel::Output(4),
+                InputChannel::Output(5)
+            ]
+        );
+        // Every name the CLI prints reads back as the same input.
+        for c in [
+            remote("front out", 2),
+            remote_out("front out", 2),
+            remote("rack out2", 3),
+            remote_out("rack out2", 3),
+            remote("out2 rack", 3),
+            remote_out("out2 rack", 3),
+            remote("my out rig", 1),
+            InputChannel::Output(5),
+            InputChannel::Local(4),
+        ] {
+            let s = c.to_string();
+            assert_eq!(one(&s), c, "{s}");
+            let at = match &c {
+                InputChannel::Remote { rig, channel } => {
+                    match ac2_proto::model::output_source(*channel) {
+                        Some(n) => format!("{rig}:out{}", n + 1),
+                        None => format!("{rig}:{}", channel + 1),
+                    }
+                }
+                _ => continue,
+            };
+            assert_eq!(one(&at), c, "{at}");
+        }
     }
 
     #[test]
