@@ -1093,6 +1093,11 @@ ac2 meas new tf --name "Rack L" --ref out5 --meas 1
 ac2 meas new tf --name "Rack R" --ref ketunkolo:out6 --meas 6
 ```
 
+In a list, an item that begins with `outN` or `out N` is always this rig's output:
+`out2 pupu:3` is out 2 and pupu's input 3. A rig whose name begins so is named in double
+quotes, as an item of its own in a comma list: `--meas '1,"out2 rack":3'` or
+`'"out2 rack" in 3'`.
+
 ```sh
 ac2 stream edit --outputs 6 --add-stimulus 5,6
 ac2 stream edit --add-spare 2 --add-remote-in pupu:5 --add-remote-in pupu:6

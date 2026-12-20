@@ -94,41 +94,63 @@ fn is_digits(w: &str) -> bool {
     !w.is_empty() && w.chars().all(|c| c.is_ascii_digit())
 }
 
-/// Whether `name` is nothing but this rig's outputs (`out5`, `out 6`).
-fn only_outputs(name: &[&str]) -> bool {
-    let mut k = 0;
-    while k < name.len() {
-        let w = name[k];
-        let out = w.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("out"));
-        if out && is_digits(&w[3..]) {
-            k += 1;
-        } else if w.eq_ignore_ascii_case("out") && name.get(k + 1).is_some_and(|n| is_digits(n)) {
-            k += 2;
-        } else {
-            return false;
-        }
-    }
-    true
+/// Whether `words[i]` begins one of this rig's outputs: `out5`, or `out` before a number.
+fn is_output_word(words: &[&str], i: usize) -> bool {
+    let w = words[i];
+    let out = w.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("out"));
+    (out && is_digits(&w[3..]))
+        || (w.eq_ignore_ascii_case("out") && words.get(i + 1).is_some_and(|n| is_digits(n)))
 }
 
 /// Whether the words from `words[i]` name another rig's input: a word ending a rig's name
-/// comes before the next number, and the name before it is not only this rig's outputs.
-/// `out2 rack:3` is rig `out2 rack`'s input 3; `out 2 3` stays this rig's output 2 and
-/// input 3, `out5 out 6` its outputs 5 and 6.
+/// comes before the next number, and `words[i]` does not begin one of this rig's outputs.
+/// An item that begins with `outN` or `out N` is always this rig's output, so `out2 pupu:3`
+/// is output 2 and pupu's input 3, `out 2 3` output 2 and input 3. A rig whose name begins
+/// so is written quoted, as an item of its own ([`quoted_rig`]).
 fn starts_rig_name(words: &[&str], i: usize) -> bool {
+    if is_output_word(words, i) {
+        return false;
+    }
     for j in i..words.len() {
         if j > i && is_number_word(words[j]) {
             return false;
         }
         if ends_rig_name(words, i, j) {
-            let mut name = words[i..j].to_vec();
-            if let Some((last, _)) = words[j].rsplit_once(':') {
-                name.push(last);
-            }
-            return !only_outputs(&name);
+            return true;
         }
     }
     false
+}
+
+/// A comma-separated item that is a quoted rig's name and its input: `"out2 pupu":3`,
+/// `"out2 pupu" in 3`, `"out2 pupu":out6` or `"out2 pupu" out 6`; `None` when `part` does
+/// not begin with a quote.
+fn quoted_rig(s: &str, part: &str) -> Option<Result<InputChannel, UnitError>> {
+    let inner = part.trim().strip_prefix('"')?;
+    let Some((rig, rest)) = inner.split_once('"') else {
+        return Some(fail(format!(
+            "{s:?}: a rig's name opened with \" is not closed"
+        )));
+    };
+    let rig = rig.trim();
+    let rest = rest.trim();
+    let number = match rest.strip_prefix(':') {
+        Some(n) => Some(n.trim().to_owned()),
+        None => match rest.split_whitespace().collect::<Vec<_>>().as_slice() {
+            [w, n] if w.eq_ignore_ascii_case("in") => Some((*n).to_owned()),
+            [w, n] if w.eq_ignore_ascii_case("out") => Some(format!("out{n}")),
+            _ => None,
+        },
+    };
+    Some(match number {
+        Some(n) if !rig.is_empty() && !n.is_empty() => {
+            remote_number(s, &n).map(|channel| InputChannel::Remote {
+                rig: rig.to_owned(),
+                channel,
+            })
+        }
+        _ => fail(format!("{s:?}: {EXPECTED}")),
+    })
 }
 
 /// Another rig's stream channel as typed after its name: its input `2`, or its output
@@ -140,12 +162,16 @@ fn remote_number(s: &str, n: &str) -> Result<u16, UnitError> {
     }
 }
 
-/// The items of `s`: comma-separated parts, each holding numbers, runs and rig inputs
-/// separated by spaces. A rig's name may hold spaces, so it runs up to the `:`, or the word
-/// `in` or `out` before a number, that ends it.
+/// The items of `s`: comma-separated parts, each a quoted rig's input ([`quoted_rig`]) or
+/// numbers, runs and rig inputs separated by spaces. A rig's name may hold spaces, so it
+/// runs up to the `:`, or the word `in` or `out` before a number, that ends it.
 fn items(s: &str) -> Result<Vec<Item>, UnitError> {
     let mut out = Vec::new();
     for part in s.split(',') {
+        if let Some(c) = quoted_rig(s, part) {
+            out.push(Item::One(c?));
+            continue;
+        }
         let words: Vec<&str> = part.split_whitespace().collect();
         if words.is_empty() {
             return fail(format!("{s:?}: empty input in list"));
@@ -415,9 +441,31 @@ mod tests {
         assert_eq!(one("front out out 2"), remote_out("front out", 2));
         assert_eq!(one("rack out2 in 3"), remote("rack out2", 3));
         assert_eq!(one("rack out2:out3"), remote_out("rack out2", 3));
-        assert_eq!(one("out2 rack:3"), remote("out2 rack", 3));
-        assert_eq!(one("out2 rack in 3"), remote("out2 rack", 3));
-        assert_eq!(list("out2 rack:3"), [remote("out2 rack", 3)]);
+        // An item that begins with outN is this rig's output; a rig whose name begins so
+        // is quoted, as an item of its own.
+        assert_eq!(
+            list("out2 pupu:3"),
+            [InputChannel::Output(1), remote("pupu", 3)]
+        );
+        assert_eq!(
+            list("out2 pupu in 3"),
+            [InputChannel::Output(1), remote("pupu", 3)]
+        );
+        assert_eq!(one("\"out2 rack\":3"), remote("out2 rack", 3));
+        assert_eq!(one(" \"out2 rack\" in 3"), remote("out2 rack", 3));
+        assert_eq!(one("\"out2 rack\":out3"), remote_out("out2 rack", 3));
+        assert_eq!(one("\"out2 rack\" out 3"), remote_out("out2 rack", 3));
+        assert_eq!(
+            list("1,\"out2 rack\":3, out 4"),
+            [
+                InputChannel::Local(0),
+                remote("out2 rack", 3),
+                InputChannel::Output(3)
+            ]
+        );
+        let err = |s: &str| s.parse::<InputChannels>().expect_err(s).0;
+        assert!(err("\"out2 rack:3").contains("not closed"));
+        assert!(err("\"out2 rack\" 3").contains("expected"));
         assert_eq!(
             list("out 2 3, out5 out 6"),
             [
@@ -433,8 +481,6 @@ mod tests {
             remote_out("front out", 2),
             remote("rack out2", 3),
             remote_out("rack out2", 3),
-            remote("out2 rack", 3),
-            remote_out("out2 rack", 3),
             remote("my out rig", 1),
             InputChannel::Output(5),
             InputChannel::Local(4),
