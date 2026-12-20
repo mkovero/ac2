@@ -19,7 +19,7 @@ reasoning and the tests that prove it.
 | 1d | ±1 s default search range (configurable up to several seconds for long digital/network chains). |
 | 1e | Sub band default **20–120 Hz** (subs go below 40 Hz). Auto mode picks from measured excitation. |
 | 1f | Provisional targets stand; tuned on the rig for "useful vs too strict". |
-| 3b | Reference is required. No loopback → no internal reference. |
+| 3b | Reference is required. An input that hears the played signal (a loopback), or the stream's own output opened as a source ([remote-outputs.md](remote-outputs.md)). |
 | 4a | Generator 0 dBFS = RMS of a full-scale sine. |
 | 5a | 1024 events or 60 s replay (my call). |
 | 5b | Device or sample-rate change starts a new session epoch. |

@@ -1,6 +1,6 @@
 # Remote outputs: a rig's output as a source
 
-Status: design, not built. Decisions and open questions below; nothing here is on main as code.
+Status: design; steps 1 and 2 built (below). Decisions and open questions below.
 
 ## Why
 
@@ -86,7 +86,14 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
    maximum or stated variable maximum; a larger callback drops its capture block, counted.
 2. `ac2-proto`, `ac2d`: `OUT_BASE`, stream validation (an output column does not pace the
    stream, is never the loopback input, an SPL or mic input, or calibrated), `PROTO_VERSION`
-   and session format steps. Wire-bumping, alone.
+   and session format steps. Wire-bumping, alone. Built: `OUT_BASE` = `0x4000` and
+   `output_source()` in `ac2-proto`; refusals carry `ErrorDetail::OutputSource` {output,
+   `OutputSourceRefusal`: `not_an_output`, `loopback`, `not_an_input`} (PROTO 140). The
+   stream's block map is its device inputs, then its output sources; a replay numbers a
+   recorded output source after the device inputs, as a remote input. No session or
+   `rig.json` version step: the channel lives in `input_channels`, which both already hold.
+   CLI: `stream open --out-source`, `stream edit --out-source / --add-out-source /
+   --remove-out-source`.
 3. `ac2d`: feeding generator, bin lock and run check by the reference's output.
 4. Cross-rig: served and taken; tests on the simulated rig pair with the session on either
    rig, a stereo pair with zero L/R delay difference, a hold under clocks not agreeing.
