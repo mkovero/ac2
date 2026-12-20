@@ -89,6 +89,8 @@ fn coherence_overlay_layout() {
     assert_eq!(coh.kind, TfPaneKind::Coherence);
     assert_eq!(coh.y_axis.mapping.to_px(1.0), coh.plot.y + OVERLAY_INSET);
     assert!((coh.y_axis.mapping.to_px(0.0) - coh.plot.bottom()).abs() < 1e-3);
+    // The inset costs no ticks: 0.5 stays, labels keep one decimal.
+    assert_eq!(coh.y_axis.labels(), ["0.0", "0.5", "1.0"]);
     let s = transfer_scene(
         &t,
         &DisplayCache::default(),

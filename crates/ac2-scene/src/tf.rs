@@ -501,12 +501,16 @@ pub fn transfer_scene(
             },
             // γ² = 1 (a fully coherent path) sits the overlay's inset below the top edge:
             // on the edge the curve merges into the border line and the pane reads empty.
+            // The tick step is chosen over the whole pane height, so the inset costs no
+            // ticks (0.5 stays labelled).
             TfPaneKind::Coherence => (
-                axis::linear_axis(
+                axis::axis_with_density(
                     Range::new(0.0, 1.0),
                     plot.bottom(),
                     plot.y + OVERLAY_INSET,
                     "γ²",
+                    Steps::Decimal,
+                    plot.h,
                 ),
                 "Coherence γ²".to_string(),
             ),
