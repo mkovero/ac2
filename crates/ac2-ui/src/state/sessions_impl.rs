@@ -604,6 +604,15 @@ impl AppState {
         // A delete or rename keeps the dialog, its list read again.
         let mut relist = false;
         for d in o.done {
+            if matches!(
+                d,
+                SessionDone::New
+                    | SessionDone::Opened { .. }
+                    | SessionDone::Recovered
+                    | SessionDone::Salvaged { .. }
+            ) {
+                self.rig.stimulus.lease_ended_by_session = true;
+            }
             match d {
                 SessionDone::Saved(f) => self.toast(text::saved_toast(&f)),
                 SessionDone::Exported {
