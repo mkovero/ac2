@@ -3,7 +3,9 @@
 //! input, so the same input reads the same in the add dialog, its row, the channel pickers
 //! and the toasts.
 
-use ac2_proto::model::{MeasKind, REMOTE_BASE, RemoteInput, RemoteState, State, remote_slot};
+use ac2_proto::model::{
+    MeasKind, REMOTE_BASE, RemoteInput, RemoteState, State, output_source, remote_slot,
+};
 use ac2_proto::units::RigId;
 
 use crate::meter::InputRole;
@@ -122,8 +124,8 @@ pub fn assign_slots(
 }
 
 /// Stream channels as the CLI names them: this rig's input by its 1-based number, another
-/// rig's by that rig and its input (`ketunkolo in 1`), the words the CLI also accepts. A
-/// remote channel the stream no longer holds keeps its slot (`remote input 2`): its rig is
+/// rig's by that rig and its input (`ketunkolo in 1`), the words the CLI also accepts; an
+/// output opened as a source by its output (`out 5`, `ketunkolo out 5`). A remote channel the stream no longer holds keeps its slot (`remote input 2`): its rig is
 /// not known any more, and a bare number would read as this rig's input.
 #[derive(Debug, Clone, Copy)]
 pub struct StreamInputNames<'a> {
@@ -149,7 +151,10 @@ impl<'a> StreamInputNames<'a> {
     /// Stream channel `ch`'s name.
     pub fn name(&self, ch: u16) -> String {
         let Some(slot) = remote_slot(ch) else {
-            return (u32::from(ch) + 1).to_string();
+            return match output_source(ch) {
+                Some(n) => format!("out {}", u32::from(n) + 1),
+                None => (u32::from(ch) + 1).to_string(),
+            };
         };
         match self.remote.iter().find(|x| x.slot == slot) {
             Some(x) => {
@@ -403,6 +408,19 @@ mod tests {
         assert_eq!(n.name(REMOTE_BASE + 1), "ketunkolo in 11");
         assert_eq!(n.name(REMOTE_BASE), "remote input 1");
         assert_eq!(n.list(&[0, REMOTE_BASE + 1]), "1,ketunkolo in 11");
+    }
+
+    #[test]
+    fn an_output_source_is_named_by_its_output() {
+        let remote = [RemoteInput {
+            slot: 0,
+            rig: ac2_proto::units::RigId(7),
+            rig_name: "ketunkolo".into(),
+            channel: ac2_proto::model::OUT_BASE + 4,
+        }];
+        let n = StreamInputNames::new(&remote, None);
+        assert_eq!(n.name(ac2_proto::model::OUT_BASE), "out 1");
+        assert_eq!(n.name(REMOTE_BASE), "ketunkolo out 5");
     }
 
     #[test]
