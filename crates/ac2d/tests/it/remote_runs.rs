@@ -347,7 +347,8 @@ fn slow_a_dynamics_run_analyses_a_remote_input_and_fails_on_its_loss() {
     let token = p.ca.acquire();
 
     // The remote input hears nothing of this rig's programme (the fake rigs share no air):
-    // the run ends on the analysis's verdict about its linearity check, not on lost audio.
+    // the linearity check finds no carrier on it and the run ends not measured, not on lost
+    // audio.
     // A loaded host can hold the other rig's audio back past its slot; that run rightly
     // fails as lost audio and is run again.
     let mut tries = 0;
@@ -371,7 +372,7 @@ fn slow_a_dynamics_run_analyses_a_remote_input_and_fails_on_its_loss() {
         matches!(
             st,
             DynamicsStatus::Failed {
-                reason: DynamicsFailure::PilotNotBelowThreshold,
+                reason: DynamicsFailure::NoStimulus,
                 ..
             }
         ),

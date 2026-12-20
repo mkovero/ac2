@@ -253,6 +253,57 @@ pub(super) fn median(v: &mut [f64]) -> f64 {
     *x
 }
 
+/// The mean time of the step in `|X₁|` around `at`: the centroid of its rise over two
+/// periods either side.
+pub(super) fn rise_centroid(x: Signal<'_>, at: u64, p: u64, mx: &Mixers) -> f64 {
+    let from = at - 2 * p;
+    let mut b = Boxcar::new(x, mx, from);
+    let first = b.value(x, mx).norm();
+    let mut prev = first;
+    let mut moment = 0.0;
+    for u in from + 1..=at + 2 * p {
+        b.advance(x, mx);
+        let v = b.value(x, mx).norm();
+        moment += (u as f64 - 0.5) * (v - prev);
+        prev = v;
+    }
+    moment / (prev - first)
+}
+
+/// Noise alone passes [`carries_carrier`] with this probability: the false-peak
+/// probability of the delay finder's detection floor (`delay::Tuning::p_fa`).
+const CARRIER_FALSE_ALARM: f64 = 1e-3;
+
+/// Whether `x` holds the carrier steadily over `[from, to)`: its one-period phasors, a
+/// period apart, turn by the same angle from each to the next. A carried sine does so at
+/// any level, delay or gain reduction, so the mean of the unit turns has a length near 1.
+/// Noise turns at random: over N independent turns the mean's length R has
+/// P(R > r) ≈ e^{−N·r²}, so a length above √(ln(1/p)/N) is noise with probability p. With
+/// too few periods to tell (that bound at 1 or more) the carrier counts as held: absence is
+/// claimed only on evidence. A silent input carries nothing.
+pub(super) fn carries_carrier(x: Signal<'_>, from: u64, to: u64, mx: &Mixers) -> bool {
+    let z: Vec<Complex64> = (from..to)
+        .step_by(mx.period())
+        .map(|u| centred_at(x, u, mx))
+        .collect();
+    let mut sum = Complex64::new(0.0, 0.0);
+    let mut n = 0usize;
+    for w in z.windows(2) {
+        let turn = w[1] * w[0].conj();
+        let m = turn.norm();
+        if m > 0.0 {
+            sum += turn / m;
+            n += 1;
+        }
+    }
+    if n == 0 {
+        // Periods read and every one silent: nothing is carried.
+        return z.len() < 2;
+    }
+    let bound = ((1.0 / CARRIER_FALSE_ALARM).ln() / n as f64).sqrt();
+    bound >= 1.0 || sum.norm() / n as f64 > bound
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -300,6 +351,52 @@ mod tests {
                 break;
             }
         }
+    }
+
+    /// Uniform noise in ±`amp` from a xorshift seeded with `seed`.
+    fn noise(n: usize, amp: f64, seed: u64) -> Vec<f32> {
+        let mut s = seed | 1;
+        (0..n)
+            .map(|_| {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                (amp * ((s >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0)) as f32
+            })
+            .collect()
+    }
+
+    #[test]
+    fn noise_and_silence_carry_no_carrier_and_a_buried_tone_does() {
+        let p = 48;
+        let mx = Mixers::new(p);
+        let n = 48_000;
+        for seed in 1..20 {
+            let x = noise(n, 0.01, seed);
+            let s = Signal { x: &x, abs0: 0 };
+            assert!(!carries_carrier(s, 100, n as u64 - 100, &mx), "seed {seed}");
+        }
+        let silent = vec![0.0f32; n];
+        let s = Signal {
+            x: &silent,
+            abs0: 0,
+        };
+        assert!(!carries_carrier(s, 100, n as u64 - 100, &mx));
+        // A tone 10 dB under the noise's RMS still turns steadily from period to period.
+        let mut x = noise(n, 0.01, 7);
+        let rms = 0.01 / 3f64.sqrt();
+        for (a, b) in x
+            .iter_mut()
+            .zip(tone(p, n, 1, rms * 0.316 * 2f64.sqrt(), 0.4))
+        {
+            *a += b;
+        }
+        let s = Signal { x: &x, abs0: 0 };
+        assert!(carries_carrier(s, 100, n as u64 - 100, &mx));
+        // Too few periods to tell: not claimed absent.
+        let x = noise(4 * p, 0.01, 3);
+        let s = Signal { x: &x, abs0: 0 };
+        assert!(carries_carrier(s, 30, 3 * p as u64, &mx));
     }
 
     #[test]

@@ -413,6 +413,59 @@ fn slow_an_ended_run_leaves_its_measurement_free() {
     });
 }
 
+/// Input 3 is captured but nothing reaches it: the linearity check finds no carrier on it,
+/// and the run ends not measured, storing nothing.
+#[test]
+fn slow_a_measured_input_without_the_programme_ends_the_run_not_measured() {
+    init_log();
+    let backend = rig();
+    let h = Daemon::start(common::config(backend.clone(), inproc("dynamics-none"))).unwrap();
+    let (mut c, sub) = connect(&h, &[b"evt"]);
+    let ka = Sub::connect(h.context(), h.data_endpoint(), &[b"ka"]);
+    c.ok(Command::Hello {
+        client: "dynamics test".into(),
+    });
+    c.ok(Command::StreamOpen {
+        config: ac2_proto::model::StreamConfig {
+            input_channels: vec![0, 1, 2],
+            ..stream(true)
+        },
+    });
+    let mut d = driver(&backend);
+    let token = c.acquire();
+    let meas = create(
+        &mut c,
+        DynamicsConfig {
+            measurement_inputs: vec![2],
+            ..config()
+        },
+    );
+    arm(&mut c, token, meas);
+    let r = c
+        .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
+            lease_token: token,
+            meas,
+            name: None,
+            rests_from: None,
+        }))
+        .unwrap()
+        .dynamics();
+    assert!(r.active(), "{:?}", r.status);
+    let ended = run_to_end(&mut d, &mut c, &sub, &ka, token);
+    let DynamicsStatus::Failed { reason, msg } = ended.status else {
+        panic!("{:?}", ended.status);
+    };
+    assert_eq!(reason, DynamicsFailure::NoStimulus, "{msg}");
+    assert_eq!(
+        msg,
+        "in Input 3 carries no programme: no steady carrier at the pilot; the stimulus does \
+         not reach the measured input; not measured"
+    );
+    let st = c.state();
+    assert!(st.traces.is_empty());
+    assert!(!st.generator.firing());
+}
+
 /// A programme louder than the global maximum is made, changed and kept like any other; it is
 /// refused when it would play, against the maximum in force at that moment.
 #[test]

@@ -15,6 +15,7 @@ use std::sync::mpsc::Sender;
 use ac2_core::dynamics::{Analyser, DynamicsError, Phase, Release};
 use ac2_proto::model::DynamicsFailure;
 use ac2_proto::units::DynamicsId;
+use ac2_scene::not_measured::{self, Stimulus};
 
 use super::{Analysis, Emitter, Flush, JobCmd, StampArgs};
 use crate::control::ControlMsg;
@@ -36,6 +37,8 @@ pub(crate) struct Recorder {
     from: u64,
     /// Measured columns carrying another rig's audio, with their names.
     remote: Vec<(usize, String)>,
+    /// The measured inputs as a run's texts name them, in feed order.
+    titles: Vec<String>,
     phase: Phase,
     to: Sender<ControlMsg>,
 }
@@ -45,6 +48,7 @@ impl Recorder {
         id: DynamicsId,
         ref_idx: usize,
         in_idx: Vec<usize>,
+        titles: Vec<String>,
         analyser: Analyser,
         release: Release,
         to: Sender<ControlMsg>,
@@ -61,6 +65,7 @@ impl Recorder {
             end: None,
             from: 0,
             remote: Vec::new(),
+            titles,
             phase: Phase::Waiting,
             to,
         }
@@ -84,12 +89,19 @@ impl Recorder {
     }
 }
 
-/// The run's failure for an analysis error.
-pub(crate) fn failure(e: &DynamicsError) -> Failure {
+/// The run's failure for an analysis error; `titles` name the measured inputs.
+pub(crate) fn failure(e: &DynamicsError, titles: &[String]) -> Failure {
     let reason = match e {
         DynamicsError::NoReference => DynamicsFailure::NoReference,
         DynamicsError::PilotNotBelowThreshold { .. } => DynamicsFailure::PilotNotBelowThreshold,
         DynamicsError::Mismatch(_) => DynamicsFailure::Mismatch,
+        DynamicsError::NoCarrier { input } => {
+            let msg = match titles.get(*input) {
+                Some(t) => not_measured::text(std::slice::from_ref(t), &Stimulus::Programme),
+                None => e.to_string(),
+            };
+            return (DynamicsFailure::NoStimulus, msg);
+        }
     };
     (reason, e.to_string())
 }
@@ -147,7 +159,7 @@ impl Analysis for Recorder {
         };
         let inputs: Vec<&[f32]> = self.inputs.iter().map(Vec::as_slice).collect();
         if let Err(e) = a.push(&self.reference, &inputs) {
-            self.finish(Err(failure(&e)));
+            self.finish(Err(failure(&e, &self.titles)));
             return;
         }
         self.release.publish(a.released());
@@ -161,7 +173,7 @@ impl Analysis for Recorder {
         if phase == Phase::Done
             && let Some(a) = self.analyser.take()
         {
-            let r = a.finish().map_err(|e| failure(&e));
+            let r = a.finish().map_err(|e| failure(&e, &self.titles));
             self.finish(r);
         }
     }

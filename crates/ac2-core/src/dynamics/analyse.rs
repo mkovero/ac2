@@ -29,7 +29,7 @@ use std::collections::VecDeque;
 
 use num_complex::Complex64;
 
-use self::dsp::{Boxcar, Mixers, Signal, centred_at, median};
+use self::dsp::{Boxcar, Mixers, Signal, carries_carrier, centred_at, median, rise_centroid};
 use self::pacing::Job;
 #[cfg(test)]
 pub(super) use self::pacing::WORK_PER_SAMPLE;
@@ -251,23 +251,6 @@ pub struct Analyser {
     /// Samples of step analysis the last push ran.
     #[cfg(test)]
     pub(super) last_work: u64,
-}
-
-/// The mean time of the step in `|X₁|` around `at`: the centroid of its rise over two
-/// periods either side.
-fn rise_centroid(x: Signal<'_>, at: u64, p: u64, mx: &Mixers) -> f64 {
-    let from = at - 2 * p;
-    let mut b = Boxcar::new(x, mx, from);
-    let first = b.value(x, mx).norm();
-    let mut prev = first;
-    let mut moment = 0.0;
-    for u in from + 1..=at + 2 * p {
-        b.advance(x, mx);
-        let v = b.value(x, mx).norm();
-        moment += (u as f64 - 0.5) * (v - prev);
-        prev = v;
-    }
-    moment / (prev - first)
 }
 
 impl Analyser {
@@ -925,6 +908,10 @@ impl Analyser {
             };
             let yl = level(grid.e6 - sec(1.5), grid.e6 - sec(0.5));
             let yh = level(grid.e6 + sec(0.5), grid.e6 + sec(1.5));
+            // Without the carrier there is no gain to compare: the input is not measured.
+            if !carries_carrier(y, grid.e6 + sec(0.5), grid.e6 + sec(1.5), &self.mx) {
+                return Err(DynamicsError::NoCarrier { input: i });
+            }
             // Where the input's step is, roughly: its midpoint crossing.
             let th = (yl + yh) / 2.0;
             let from = grid.e6 - p - 1;
