@@ -18,7 +18,8 @@ use ac2_proto::model::{
     SweepFailure, TraceKind, TraceOwner,
 };
 use ac2_proto::units::{Db, MeasId, Rev, Seconds, StreamEpoch, TraceId, TransferId, WallNs};
-use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
+use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody, Warning};
+use ac2_scene::meter::output_source_name;
 use ac2_traces::session::upgrade::{Reader, Steps};
 use ac2_traces::session::{
     self, Manifest, SavedDelay, SavedMeasurement, Session as SessionData, SessionError,
@@ -562,7 +563,7 @@ impl Control {
         } = self.load_checks(&mut data, &mut ids)?;
         self.ids = ids;
         self.remote_inputs = remote_inputs;
-        let (add_outs, source_notes) = self.load_output_sources(&data);
+        let (add_outs, mut source_notes) = self.load_output_sources(&data);
         let mark = self.stream_mark();
 
         // Disarmed, no owner; a sweep or level-steps run in progress is discarded.
@@ -607,17 +608,35 @@ impl Control {
             match self.reopen_at(epoch, &add_outs) {
                 // A client's load reopened the stream in a new epoch: the stream to resume
                 // follows it as after any client's reopen. One that did not reopen keeps the
-                // stored stream.
-                Ok(_) if client.is_some() => self.resume_follow(mark),
-                Ok(_) => {}
+                // stored stream. Only a stream open with them captures the added sources;
+                // one that failed takes them into the configuration it is being reopened
+                // with, which the stopped stream shows.
+                Ok(_) => {
+                    source_notes.extend(
+                        add_outs
+                            .iter()
+                            .map(|&output| Warning::OutputSourceAdded { output }),
+                    );
+                    if !add_outs.is_empty() {
+                        let names: Vec<String> =
+                            add_outs.iter().map(|&n| output_source_name(n)).collect();
+                        tracing::info!(
+                            "session load: {} taken as output source(s) of the stream",
+                            names.join(", ")
+                        );
+                    }
+                    if client.is_some() {
+                        self.resume_follow(mark);
+                    }
+                }
                 Err(e) => {
                     tracing::warn!("session load: the audio stream did not reopen: {}", e.msg);
                 }
             }
         } else if self.audio_recovery.is_some() {
             // The stream's audio is stopped: it stays open and keeps being reopened, now in
-            // the loaded state's epoch.
-            self.rebase_recovery(epoch);
+            // the loaded state's epoch and with the output sources the session reads.
+            self.rebase_recovery(epoch, &add_outs);
         } else {
             self.commit(Change::Stream(Stream {
                 epoch,

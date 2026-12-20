@@ -43,6 +43,10 @@ pub fn warnings() -> Vec<Warning> {
             output: 2,
             why: crate::SourceNotCaptured::NotAnOutput,
         },
+        Warning::OutputSourceNotCaptured {
+            output: 1,
+            why: crate::SourceNotCaptured::SeparateClocks,
+        },
         Warning::ResumeNotStored {
             error: "No space left on device (os error 28)".into(),
         },

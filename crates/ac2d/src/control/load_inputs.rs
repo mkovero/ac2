@@ -26,8 +26,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::layout::{DynamicsSide, PaneContent, RigRef};
 use ac2_proto::model::{
-    MeasKind, MeasScope, PaneLayout, REMOTE_BASE, RemoteInput, TraceSource, output_source,
-    remote_slot,
+    ClockRelation, MeasKind, MeasScope, PaneLayout, REMOTE_BASE, RemoteInput, TraceSource,
+    output_source, remote_slot,
 };
 use ac2_proto::units::Rev;
 use ac2_proto::{ProtoError, SourceNotCaptured, Warning};
@@ -104,17 +104,22 @@ impl Control {
     }
 
     /// The outputs of this rig (zero-based) that `data`'s measurements read as sources
-    /// (`OUT_BASE + n`) and the open stream does not take yet: the load's reopen appends
-    /// them, as `stream.edit` would. One the stream has no output for, the loopback's output
-    /// (its loopback input captures it), or any on a replay (a recording plays no outputs)
-    /// stays out: its measurement reads nothing, and the log says why. With no stream open,
-    /// none: the stream opened next decides its sources. Beside them, a warning for each
-    /// output added or left out, for the load's reply.
+    /// (`OUT_BASE + n`) and the stream does not take yet: the load's reopen appends them, as
+    /// `stream.edit` would, or, with the audio stopped, the configuration it is being
+    /// reopened with. One the stream has no output for, the loopback's output (its loopback
+    /// input captures it), any on a replay (a recording plays no outputs), and any when its
+    /// inputs and outputs run on separate callbacks (an output column needs the capture's
+    /// sample index, which only one callback gives) stays out: its measurement reads
+    /// nothing, and the log says why. With no stream, none: the stream opened next decides
+    /// its sources. Beside them, a warning for each output left out, for the load's reply;
+    /// one added is said only once the stream opens with it.
     pub(super) fn load_output_sources(&self, data: &SessionData) -> (Vec<u16>, Vec<Warning>) {
-        let Some(rt) = &self.stream else {
-            return (Vec::new(), Vec::new());
+        let open = match (&self.stream, self.recovery_open()) {
+            (Some(rt), _) => &rt.open,
+            (None, Some(o)) => o,
+            (None, None) => return (Vec::new(), Vec::new()),
         };
-        let cfg = &rt.open.config;
+        let cfg = &open.config;
         let mut wanted = BTreeSet::new();
         for m in &data.measurements {
             let mut kind = m.config.kind.clone();
@@ -125,7 +130,7 @@ impl Control {
         let mut notes = Vec::new();
         for n in wanted.into_iter().filter(|n| !have.contains(n)) {
             let name = output_source_name(n);
-            let (why, words) = if rt.open.replay.is_some() {
+            let (why, words) = if open.replay.is_some() {
                 (SourceNotCaptured::Replay, "a recording plays no outputs")
             } else if n >= cfg.output_channels {
                 (
@@ -137,20 +142,17 @@ impl Control {
                     SourceNotCaptured::LoopbackOutput,
                     "it is the loopback output",
                 )
+            } else if open.clock != ClockRelation::SingleCallback {
+                (
+                    SourceNotCaptured::SeparateClocks,
+                    "the device's inputs and outputs run on separate callbacks",
+                )
             } else {
                 add.push(n);
-                notes.push(Warning::OutputSourceAdded { output: n });
                 continue;
             };
             tracing::warn!("session load: {name} is not captured: {words}");
             notes.push(Warning::OutputSourceNotCaptured { output: n, why });
-        }
-        if !add.is_empty() {
-            let names: Vec<String> = add.iter().map(|&n| output_source_name(n)).collect();
-            tracing::info!(
-                "session load: {} taken as output source(s) of the stream",
-                names.join(", ")
-            );
         }
         (add, notes)
     }

@@ -563,6 +563,8 @@ pub fn plain_warning(w: &Warning) -> Option<String> {
                 SourceNotCaptured::NotAnOutput => "not an output of the stream",
                 SourceNotCaptured::LoopbackOutput => "it is the loopback output",
                 SourceNotCaptured::Replay => "a recording plays no outputs",
+                SourceNotCaptured::SeparateClocks =>
+                    "this device's inputs and outputs run on separate callbacks",
             }
         )),
     }

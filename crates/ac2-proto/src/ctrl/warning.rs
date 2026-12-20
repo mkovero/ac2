@@ -105,4 +105,7 @@ pub enum SourceNotCaptured {
     LoopbackOutput,
     /// The stream plays a recording, which has no outputs.
     Replay,
+    /// The device's inputs and outputs run on separate callbacks: an output column needs
+    /// the capture's sample index, which only one callback for both gives.
+    SeparateClocks,
 }

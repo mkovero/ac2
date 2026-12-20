@@ -521,6 +521,96 @@ fn a_loaded_session_adds_the_output_sources_it_reads() {
     h.shutdown();
 }
 
+/// Inputs and outputs on two devices (the fake's `Split`): no sample index is common to
+/// both, so a loaded session's output source is not added, and the reply says why. The
+/// stream stays as it was and keeps running.
+#[test]
+fn a_loaded_session_on_separate_callbacks_adds_no_output_source() {
+    use ac2_audio::fake::{FAKE_INPUT_ID, FAKE_OUTPUT_ID, FakeEndpoints};
+    use ac2_proto::{SourceNotCaptured, Warning};
+    let dir = tempfile::tempdir().unwrap();
+    let backend = FakeBackend::new(FakeConfig {
+        endpoints: FakeEndpoints::Split,
+        ..cabled_rig().config().clone()
+    })
+    .unwrap();
+    let h = Daemon::start(daemon("out-source-split", dir.path(), backend, false)).unwrap();
+    let (mut c, _sub) = connect(&h, &[]);
+    let id = |s: &str| DeviceSelector::Id {
+        id: DeviceId(s.into()),
+    };
+    c.ok(Command::StreamOpen {
+        config: StreamConfig {
+            input_device: id(FAKE_INPUT_ID),
+            output_device: id(FAKE_OUTPUT_ID),
+            ..stream(false)
+        },
+    });
+    save_one(&mut c, "out2", source_tf());
+    assert_eq!(
+        load_inputs(&mut c, "out2"),
+        (
+            vec![0, 1],
+            vec![Warning::OutputSourceNotCaptured {
+                output: OUT,
+                why: SourceNotCaptured::SeparateClocks,
+            }]
+        )
+    );
+    assert!(c.state().stream.stopped.is_none());
+    h.shutdown();
+}
+
+/// A load whose reopen fails says no source was added: the stopped stream takes it into the
+/// configuration it is being reopened with. A load while the audio is stopped does the
+/// same, and the stream that comes back captures it.
+#[test]
+fn a_load_with_the_audio_stopped_takes_its_output_source_into_the_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let backend = cabled_rig();
+    let h = Daemon::start(daemon(
+        "out-source-stopped",
+        dir.path(),
+        backend.clone(),
+        false,
+    ))
+    .unwrap();
+    let (mut c, _sub) = connect(&h, &[]);
+    c.ok(Command::StreamOpen {
+        config: stream(false),
+    });
+    save_one(&mut c, "out2", source_tf());
+    save_one(&mut c, "plain", transfer("in 1 → in 2"));
+    c.ok(Command::FileNew { discard: true });
+
+    // The reopen fails: nothing said, the stopped stream shows the source.
+    backend.vanish(None);
+    assert_eq!(load_inputs(&mut c, "out2"), (vec![0, 1, SOURCE], vec![]));
+    assert!(c.state().stream.stopped.is_some());
+    backend.restore();
+    assert_eq!(back(&mut c), vec![0, 1, SOURCE]);
+
+    // Stopped without it, then a load while stopped.
+    c.ok(Command::StreamOpen {
+        config: stream(false),
+    });
+    backend.vanish(None);
+    assert_eq!(load_inputs(&mut c, "plain"), (vec![0, 1], vec![]));
+    assert!(c.state().stream.stopped.is_some());
+    assert_eq!(load_inputs(&mut c, "out2"), (vec![0, 1, SOURCE], vec![]));
+    backend.restore();
+    assert_eq!(back(&mut c), vec![0, 1, SOURCE]);
+    h.shutdown();
+}
+
+/// The inputs of the stream once its audio runs again.
+fn back(c: &mut Client) -> Vec<u16> {
+    let st = crate::resume::until(c, "the stream back", |st| {
+        st.stream.open.is_some() && st.stream.stopped.is_none()
+    });
+    st.stream.open.unwrap().config.input_channels
+}
+
 fn not_played(e: &ac2_proto::ProtoError) {
     assert_eq!(
         (e.code, &e.detail),

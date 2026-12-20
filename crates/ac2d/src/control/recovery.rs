@@ -470,13 +470,24 @@ impl Control {
         self.audio_recovery.as_ref().map(|r| &r.open.config)
     }
 
+    /// The stream a stopped stream is being reopened as.
+    pub(super) fn recovery_open(&self) -> Option<&OpenStream> {
+        self.audio_recovery.as_ref().map(|r| &r.open)
+    }
+
     /// A session file loaded while the audio is stopped: the stopped stream shows the
-    /// load's `epoch` and comes back without generator routes like any loaded session.
-    pub(super) fn rebase_recovery(&mut self, epoch: StreamEpoch) {
+    /// load's `epoch`, comes back without generator routes like any loaded session, and
+    /// takes outputs `add_outs` (zero-based, not yet its sources) as output sources after
+    /// its inputs.
+    pub(super) fn rebase_recovery(&mut self, epoch: StreamEpoch, add_outs: &[u16]) {
         let Some(r) = self.audio_recovery.as_mut() else {
             return;
         };
         r.epoch = epoch;
+        r.open
+            .config
+            .input_channels
+            .extend(add_outs.iter().map(|&n| ac2_proto::model::OUT_BASE + n));
         if let Some(st) = self.store.state().stream.stopped.clone() {
             self.commit_stopped(st.recovery);
         }

@@ -230,4 +230,14 @@ fn a_session_loads_output_source_notes_toast() {
         t.last_toast(),
         "out 3 not captured: not an output of the stream"
     );
+    t.conn(ConnEvent::Warnings(vec![
+        Warning::OutputSourceNotCaptured {
+            output: 1,
+            why: SourceNotCaptured::SeparateClocks,
+        },
+    ]));
+    assert_eq!(
+        t.last_toast(),
+        "out 2 not captured: this device's inputs and outputs run on separate callbacks"
+    );
 }
