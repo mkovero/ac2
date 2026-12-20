@@ -39,7 +39,7 @@ fn space_lists_a_channel_field_and_esc_closes_only_the_list() {
     assert_eq!(t.st.overlay, Overlay::None);
 }
 
-/// In a text field Space is a space.
+/// In a text field Space is a space, and the keys cue does not say Space lists them.
 #[test]
 fn space_in_a_text_field_types() {
     let mut t = T::new();
@@ -53,7 +53,7 @@ fn space_in_a_text_field_types() {
         .position(|x| x.id == FieldId::Name)
         .expect("name");
     f.focus_field(i);
-    // Space lists nothing here, so the cue does not say it does.
+    // A text field has no list.
     assert!(!form(&t).keys_hint().contains("Space lists them"));
     t.text("a");
     t.type_key("Space", " ");

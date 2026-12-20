@@ -2496,6 +2496,7 @@ what an integrating meter reads).
 |---|---|---|
 | `off` | each frame as it comes | `off` |
 | `exp τ 2 s` | exponential: older sound fades with time constant τ; until τ has passed, the plain power mean so far | `exp:2s` |
+| `FIFO 32 frames` | the mean of the last 32 frames, each counted equally in time | `fifo:32` |
 | `FIFO 64 frames` | the mean of the last 64 frames, each counted equally in time | `fifo:64` |
 
 A spectrum's frame is one hop of its FFT (0.18 s at 65 536 points, 48 kHz; for short ones
