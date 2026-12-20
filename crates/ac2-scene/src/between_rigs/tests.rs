@@ -190,6 +190,14 @@ fn an_input_whose_rig_is_down_says_so_with_since_when() {
         "{s:?}"
     );
     assert!(s.tone.is_problem());
+    assert_eq!(
+        audio_text(
+            RemoteAudio::NotCaptured,
+            "ketunkolo",
+            ac2_proto::model::OUT_BASE + 4
+        ),
+        "ketunkolo does not capture out 5 (open it there)"
+    );
     // Unknown to the remote state (not answered yet): the stream's name for it.
     let (mut r, i) = state(PeerRelation::Measuring, RemoteAudio::Streaming);
     r.rigs.clear();

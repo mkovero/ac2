@@ -277,6 +277,9 @@ pub(super) fn texts(s: &crate::primitives::Scene) -> Vec<String> {
 fn missing_inputs_say_which() {
     assert_eq!(missing_text(&[2]), "input 3 not in this stream");
     assert_eq!(missing_text(&[2, 3]), "inputs 3+4 not in this stream");
+    let out5 = ac2_proto::model::OUT_BASE + 4;
+    assert_eq!(missing_text(&[out5]), "out 5 not in this stream");
+    assert_eq!(inputs_text(&[0, out5]), "inputs 1, out 5");
 }
 
 #[test]

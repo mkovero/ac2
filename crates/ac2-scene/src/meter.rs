@@ -106,10 +106,14 @@ impl MeterReading {
 }
 
 /// What an input is called: the mic name the operator gave it, else the name the backend
-/// gives the channel, else `Input N` (one-based).
+/// gives the channel, else `Input N` (one-based). An output opened as a source is its
+/// output, `out 5`: it has no capsule to name and no capture port of the device.
 pub fn input_name(channel: u16, mic: Option<&str>, device_name: Option<&str>) -> String {
     fn named(s: Option<&str>) -> Option<&str> {
         s.map(str::trim).filter(|s| !s.is_empty())
+    }
+    if let Some(n) = ac2_proto::model::output_source(channel) {
+        return output_source_name(n);
     }
     named(mic).or(named(device_name)).map_or_else(
         || format!("Input {}", u32::from(channel) + 1),
@@ -121,6 +125,27 @@ pub fn input_name(channel: u16, mic: Option<&str>, device_name: Option<&str>) ->
 pub fn pair_side_name(pair: &str, right: bool) -> String {
     let mark = if right { PAIR_MARKS.1 } else { PAIR_MARKS.0 };
     format!("{pair} {mark}")
+}
+
+/// Output `output` (zero-based) opened as a source, on the rig that plays it: `out 5`.
+/// Another rig names it with its rig ([`crate::remote_inputs::remote_name`]).
+pub fn output_source_name(output: u16) -> String {
+    format!("out {}", u32::from(output) + 1)
+}
+
+/// A stream channel a dialog lists although the stream does not capture it, so an edit
+/// does not move a measurement to another input unasked: `In 3 (not captured)`,
+/// `out 5 (not captured)`, `remote input 2 (not captured)` (its rig is not known any more).
+pub fn not_captured_choice(channel: u16) -> String {
+    let name = match (
+        ac2_proto::model::output_source(channel),
+        ac2_proto::model::remote_slot(channel),
+    ) {
+        (Some(n), _) => output_source_name(n),
+        (None, Some(slot)) => format!("remote input {}", u32::from(slot) + 1),
+        (None, None) => format!("In {}", u32::from(channel) + 1),
+    };
+    format!("{name} (not captured)")
 }
 
 /// A spare input (a port held open for a connection made later) with no name of its own:
@@ -141,9 +166,10 @@ pub fn output_name(channel: u16, device_name: Option<&str>) -> String {
 }
 
 /// A channel choice in a list: `2 · Room mic`. A remote input's name already says its rig
-/// and that rig's input (`ketunkolo in 1`): it goes without a number of this rig.
+/// and that rig's input (`ketunkolo in 1`), an output source's its output (`out 5`): either
+/// goes without a number of this rig's inputs.
 pub fn channel_choice(channel: u16, name: &str) -> String {
-    if ac2_proto::model::remote_slot(channel).is_some() {
+    if names_itself(channel) {
         return name.to_owned();
     }
     format!("{} · {name}", u32::from(channel) + 1)
@@ -239,8 +265,7 @@ pub fn input_label(
     role: Option<InputRole>,
 ) -> String {
     let n = u32::from(channel) + 1;
-    // A remote input's name says its rig's input number already.
-    let generic = name == format!("Input {n}") || ac2_proto::model::remote_slot(channel).is_some();
+    let generic = name == format!("Input {n}") || names_itself(channel);
     let mut s = name.to_owned();
     if let Some(c) = curve {
         s.push_str(" · ");
@@ -256,6 +281,13 @@ pub fn input_label(
     s
 }
 
+/// Whether stream channel `channel`'s name says where it is: a remote input names its rig's
+/// input, an output source its output. Its stream channel number is no input of any rig.
+fn names_itself(channel: u16) -> bool {
+    ac2_proto::model::remote_slot(channel).is_some()
+        || ac2_proto::model::output_source(channel).is_some()
+}
+
 /// The name of a pair not named by the operator: `Main L + Main R`.
 pub fn pair_name(left: &str, right: &str) -> String {
     format!("{left} + {right}")
@@ -268,9 +300,9 @@ pub fn pair_name(left: &str, right: &str) -> String {
 /// input of any rig). `kind`: `None` when the sides' kinds are not one known kind (a side
 /// on another rig is what that rig declares), and then none is claimed.
 pub fn pair_label(sides: [(u16, &str); 2], name: &str, kind: Option<InputRole>) -> String {
-    let side = |(c, n): (u16, &str)| match ac2_proto::model::remote_slot(c) {
-        Some(_) => n.to_owned(),
-        None => (u32::from(c) + 1).to_string(),
+    let side = |(c, n): (u16, &str)| match names_itself(c) {
+        true => n.to_owned(),
+        false => (u32::from(c) + 1).to_string(),
     };
     let kind = kind.map_or_else(String::new, |k| format!(" · {}", k.name()));
     format!(
@@ -331,6 +363,28 @@ mod tests {
         assert_eq!(
             channel_choice(10, &spare_input_name(10)),
             "11 · spare input 11"
+        );
+    }
+
+    #[test]
+    fn an_output_source_is_its_output_everywhere_an_input_is_named() {
+        let out5 = ac2_proto::model::OUT_BASE + 4;
+        assert_eq!(input_name(out5, None, None), "out 5");
+        // No capsule and no capture port: a mic or device name is another channel's.
+        assert_eq!(
+            input_name(out5, Some("MM1"), Some("capture_16389")),
+            "out 5"
+        );
+        assert_eq!(channel_choice(out5, "out 5"), "out 5");
+        assert_eq!(
+            input_label(out5, "out 5", None, Some(InputRole::Digital)),
+            "out 5 · digital"
+        );
+        assert_eq!(not_captured_choice(out5), "out 5 (not captured)");
+        assert_eq!(not_captured_choice(2), "In 3 (not captured)");
+        assert_eq!(
+            not_captured_choice(ac2_proto::model::REMOTE_BASE + 1),
+            "remote input 2 (not captured)"
         );
     }
 

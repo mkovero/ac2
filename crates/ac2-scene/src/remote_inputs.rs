@@ -152,7 +152,7 @@ impl<'a> StreamInputNames<'a> {
     pub fn name(&self, ch: u16) -> String {
         let Some(slot) = remote_slot(ch) else {
             return match output_source(ch) {
-                Some(n) => format!("out {}", u32::from(n) + 1),
+                Some(n) => crate::meter::output_source_name(n),
                 None => (u32::from(ch) + 1).to_string(),
             };
         };
@@ -168,6 +168,18 @@ impl<'a> StreamInputNames<'a> {
         }
     }
 
+    /// Whether stream channel `ch` is an output opened as a source, this rig's or (through
+    /// a remote slot) another rig's.
+    pub fn is_output_source(&self, ch: u16) -> bool {
+        match remote_slot(ch) {
+            None => output_source(ch).is_some(),
+            Some(slot) => self
+                .remote
+                .iter()
+                .any(|x| x.slot == slot && output_source(x.channel).is_some()),
+        }
+    }
+
     /// Channels' names, comma-separated: `1,2,ketunkolo in 1`.
     pub fn list(&self, chs: &[u16]) -> String {
         chs.iter()
@@ -178,8 +190,12 @@ impl<'a> StreamInputNames<'a> {
 }
 
 /// An input of another rig as that rig's row says it, without the rig: `in 1 · mic MM1
-/// 34804`, `in 3 · line capture_3`, `in 2`.
+/// 34804`, `in 3 · line capture_3`, `in 2`; an output that rig opened as a source by its
+/// output alone, `out 5` (no capsule, no kind of its own to declare).
 pub fn source_row(channel: u16, role: Option<InputRole>, name: Option<&str>) -> String {
+    if let Some(n) = output_source(channel) {
+        return crate::meter::output_source_name(n);
+    }
     let mut s = format!("in {}", u32::from(channel) + 1);
     if let Some(r) = role {
         s.push_str(" · ");
@@ -421,6 +437,27 @@ mod tests {
         let n = StreamInputNames::new(&remote, None);
         assert_eq!(n.name(ac2_proto::model::OUT_BASE), "out 1");
         assert_eq!(n.name(REMOTE_BASE), "ketunkolo out 5");
+        assert_eq!(n.list(&[0, ac2_proto::model::OUT_BASE + 5]), "1,out 6");
+        assert!(n.is_output_source(ac2_proto::model::OUT_BASE));
+        assert!(n.is_output_source(REMOTE_BASE));
+        assert!(!n.is_output_source(REMOTE_BASE + 1));
+        assert!(!n.is_output_source(3));
+        assert_eq!(
+            source_row(
+                ac2_proto::model::OUT_BASE + 4,
+                Some(InputRole::Digital),
+                None
+            ),
+            "out 5"
+        );
+        assert_eq!(
+            pick_row(
+                "ketunkolo",
+                &source_row(ac2_proto::model::OUT_BASE + 4, None, None),
+                false
+            ),
+            "ketunkolo · out 5"
+        );
     }
 
     #[test]

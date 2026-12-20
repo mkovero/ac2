@@ -396,14 +396,16 @@ fn bit_rate(bytes_per_s: f64) -> String {
 }
 
 /// Where a remote input's audio stands, `channel` its rig's input: *streaming*, *ketunkolo
-/// does not capture in 1 (open it there)*, …
+/// does not capture in 1 (open it there)*, *ketunkolo does not capture out 5 …*, …
 pub fn audio_text(a: RemoteAudio, rig: &str, channel: u16) -> String {
-    let n = u32::from(channel) + 1;
     match a {
         RemoteAudio::Waiting => format!("waiting for {rig}"),
         RemoteAudio::OnThisRig => "that input is on this rig".into(),
         RemoteAudio::NoStream => format!("no audio from {rig} (no stream)"),
-        RemoteAudio::NotCaptured => format!("{rig} does not capture in {n} (open it there)"),
+        RemoteAudio::NotCaptured => format!(
+            "{rig} does not capture {} (open it there)",
+            crate::remote_inputs::source_row(channel, None, None)
+        ),
         RemoteAudio::Replaying => format!("{rig} is replaying a recording"),
         RemoteAudio::RateMismatch { theirs_hz, ours_hz } => {
             format!(

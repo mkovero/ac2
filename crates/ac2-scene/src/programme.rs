@@ -604,15 +604,28 @@ impl ProgrammePane {
     }
 }
 
+/// An input of a Programme text by number, an output source by its output: `3`, `out 5`.
+fn number_text(c: u16) -> String {
+    match ac2_proto::model::output_source(c) {
+        Some(n) => crate::meter::output_source_name(n),
+        None => (u32::from(c) + 1).to_string(),
+    }
+}
+
 /// What a Programme pane says when inputs it names are not in the stream (or no stream
-/// is open): `input 3 not in this stream`, `inputs 3+4 not in this stream`.
+/// is open): `input 3 not in this stream`, `inputs 3+4 not in this stream`, `out 5 not in
+/// this stream`.
 pub fn missing_text(inputs: &[u16]) -> String {
-    let n: Vec<String> = inputs
-        .iter()
-        .map(|c| (u32::from(*c) + 1).to_string())
-        .collect();
-    match n.len() {
-        1 => format!("input {} not in this stream", n[0]),
+    let n: Vec<String> = inputs.iter().map(|c| number_text(*c)).collect();
+    match (
+        n.len(),
+        inputs
+            .first()
+            .copied()
+            .and_then(ac2_proto::model::output_source),
+    ) {
+        (1, Some(_)) => format!("{} not in this stream", n[0]),
+        (1, None) => format!("input {} not in this stream", n[0]),
         _ => format!("inputs {} not in this stream", n.join("+")),
     }
 }
@@ -622,12 +635,9 @@ pub fn missing_text(inputs: &[u16]) -> String {
 pub const NO_METERS: &str =
     "nothing picked \u{2014} drag an input or a pair of the Inputs list here";
 
-/// What a Programme row of several inputs is called: `inputs 1, 2, 5`.
+/// What a Programme row of several inputs is called: `inputs 1, 2, 5`, `inputs 1, out 5`.
 pub fn inputs_text(inputs: &[u16]) -> String {
-    let n: Vec<String> = inputs
-        .iter()
-        .map(|c| (u32::from(*c) + 1).to_string())
-        .collect();
+    let n: Vec<String> = inputs.iter().map(|c| number_text(*c)).collect();
     format!("inputs {}", n.join(", "))
 }
 

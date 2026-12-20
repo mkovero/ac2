@@ -1,6 +1,8 @@
 //! Inputs of the stream as typed: this rig's by number, another rig's (a remote input) by
 //! its rig and that rig's input, in the words the CLI prints it: `ketunkolo:2` or
-//! `ketunkolo in 2`. Parsing is pure; the CLI resolves a name against the open stream.
+//! `ketunkolo in 2`; an output opened as a source by its output, `out6` or `out 6` on this
+//! rig, `ketunkolo:out6` or `ketunkolo out 6` on another. Parsing is pure; the CLI resolves
+//! a name against the open stream.
 
 use std::fmt;
 use std::str::FromStr;
@@ -12,12 +14,15 @@ use super::{Channel, Channels, UnitError, channel_number, fail};
 pub enum InputChannel {
     /// This rig's input, zero-based.
     Local(u16),
-    /// Another rig's input: the rig as named, and its input as that rig numbers it,
-    /// zero-based.
+    /// This rig's output opened as a source, zero-based.
+    Output(u16),
+    /// Another rig's input: the rig as named, and its stream channel as that rig numbers
+    /// it, the channel a remote input holds: its input zero-based, or `OUT_BASE + n` for
+    /// its output `n` opened as a source.
     Remote {
         /// The rig's name.
         rig: String,
-        /// Its input, zero-based.
+        /// Its stream channel.
         channel: u16,
     },
 }
@@ -26,7 +31,7 @@ impl InputChannel {
     /// The same input: a rig name matches whatever its case.
     fn same(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Local(a), Self::Local(b)) => a == b,
+            (Self::Local(a), Self::Local(b)) | (Self::Output(a), Self::Output(b)) => a == b,
             (Self::Remote { rig: a, channel: x }, Self::Remote { rig: b, channel: y }) => {
                 x == y && a.eq_ignore_ascii_case(b)
             }
@@ -39,6 +44,7 @@ impl fmt::Display for InputChannel {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Local(c) => write!(f, "{}", u32::from(*c) + 1),
+            Self::Output(n) => f.write_str(&crate::meter::output_source_name(*n)),
             Self::Remote { rig, channel } => {
                 f.write_str(&crate::remote_inputs::remote_name(rig, *channel, None))
             }
@@ -57,8 +63,26 @@ fn is_number_word(w: &str) -> bool {
     w.chars().all(|c| c.is_ascii_digit() || c == '-')
 }
 
-const EXPECTED: &str = "expected an input number like 1, or another rig's input like \
-                        ketunkolo:2 or \"ketunkolo in 2\"";
+const EXPECTED: &str = "expected an input number like 1, an output opened as a source like \
+                        out6, or another rig's input like ketunkolo:2, \"ketunkolo in 2\" or \
+                        ketunkolo:out6";
+
+/// The output number of `outN` (`out6`), zero-based; `None` when `w` is not one.
+fn out_word(s: &str, w: &str) -> Option<Result<u16, UnitError>> {
+    let rest = w.get(..3).filter(|p| p.eq_ignore_ascii_case("out"))?;
+    let digits = &w[rest.len()..];
+    (!digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()))
+        .then(|| channel_number(s, digits))
+}
+
+/// Another rig's stream channel as typed after its name: its input `2`, or its output
+/// `out6` opened as a source (`OUT_BASE + 5`).
+fn remote_number(s: &str, n: &str) -> Result<u16, UnitError> {
+    match out_word(s, n.trim()) {
+        Some(o) => o.map(|o| ac2_proto::model::OUT_BASE + o),
+        None => channel_number(s, n),
+    }
+}
 
 /// The items of `s`: comma-separated parts, each holding numbers, runs and rig inputs
 /// separated by spaces. A rig's name may hold spaces, so it runs up to the `:` or the word
@@ -73,6 +97,19 @@ fn items(s: &str) -> Result<Vec<Item>, UnitError> {
         let mut i = 0;
         while i < words.len() {
             let w = words[i];
+            if let Some(o) = out_word(s, w) {
+                out.push(Item::One(InputChannel::Output(o?)));
+                i += 1;
+                continue;
+            }
+            if w.eq_ignore_ascii_case("out")
+                && let Some(&n) = words.get(i + 1)
+                && n.chars().all(|c| c.is_ascii_digit())
+            {
+                out.push(Item::One(InputChannel::Output(channel_number(s, n)?)));
+                i += 2;
+                continue;
+            }
             if is_number_word(w) {
                 out.push(match w.split_once('-') {
                     Some((a, b)) => Item::Run(channel_number(s, a)?, channel_number(s, b)?),
@@ -81,7 +118,8 @@ fn items(s: &str) -> Result<Vec<Item>, UnitError> {
                 i += 1;
                 continue;
             }
-            // A rig's name: up to a word with `:` (`rig:N`) or up to `in N`.
+            // A rig's name: up to a word with `:` (`rig:N`, `rig:outN`), up to `in N` or
+            // `out N`, or up to `outN`.
             let mut j = i;
             let (rig, number) = loop {
                 let Some(&x) = words.get(j) else {
@@ -93,13 +131,22 @@ fn items(s: &str) -> Result<Vec<Item>, UnitError> {
                     i = j + 1;
                     break (name.join(" "), n.to_owned());
                 }
-                if j > i && x.eq_ignore_ascii_case("in") {
+                if j > i && (x.eq_ignore_ascii_case("in") || x.eq_ignore_ascii_case("out")) {
                     let Some(&n) = words.get(j + 1) else {
                         return fail(format!("{s:?}: {EXPECTED}"));
                     };
                     let name = words[i..j].join(" ");
                     i = j + 2;
-                    break (name, n.to_owned());
+                    let n = match x.eq_ignore_ascii_case("out") {
+                        true => format!("out{n}"),
+                        false => n.to_owned(),
+                    };
+                    break (name, n);
+                }
+                if j > i && out_word(s, x).is_some() {
+                    let name = words[i..j].join(" ");
+                    i = j + 1;
+                    break (name, x.to_owned());
                 }
                 j += 1;
             };
@@ -109,7 +156,7 @@ fn items(s: &str) -> Result<Vec<Item>, UnitError> {
             }
             out.push(Item::One(InputChannel::Remote {
                 rig,
-                channel: channel_number(s, &number)?,
+                channel: remote_number(s, &number)?,
             }));
         }
     }
@@ -126,8 +173,8 @@ impl FromStr for InputChannel {
     }
 }
 
-/// A list of inputs: this rig's by number and run, other rigs' by name, mixed:
-/// `1,2`, `1 2`, `3-6`, `1,ketunkolo:11`. Unique, in the order given; an input listed
+/// A list of inputs: this rig's by number and run, outputs opened as sources, other rigs'
+/// by name, mixed: `1,2`, `1 2`, `3-6`, `1,ketunkolo:11`, `out5,out6`. Unique, in the order given; an input listed
 /// twice is refused (likely a typo for another one).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputChannels(pub Vec<InputChannel>);
@@ -170,10 +217,17 @@ impl FromStr for InputChannels {
 }
 
 /// The refusal of another rig's input where only this rig's own is meant: what an input
-/// carries, its mic, calibration and pairs belong to the rig the input is on.
+/// carries, its mic, calibration and pairs belong to the rig the input is on. An output
+/// opened as a source has none of them: it carries the samples written to the output.
 fn on_its_rig(s: &str, c: &InputChannel) -> UnitError {
     let rig = match c {
         InputChannel::Remote { rig, .. } => rig.as_str(),
+        InputChannel::Output(_) => {
+            return UnitError(format!(
+                "{s:?}: {c} is an output opened as a source: it has no input setup or \
+                 calibration"
+            ));
+        }
         InputChannel::Local(_) => "its rig",
     };
     // The app refuses a change on another rig's input in the same words.
@@ -247,6 +301,52 @@ mod tests {
                 Ok(s.into())
             );
         }
+    }
+
+    #[test]
+    fn an_output_source_is_typed_by_its_output() {
+        use ac2_proto::model::OUT_BASE;
+        let one = |s: &str| {
+            s.parse::<InputChannel>()
+                .unwrap_or_else(|e| panic!("{s}: {e}"))
+        };
+        let remote_out = |rig: &str, n: u16| InputChannel::Remote {
+            rig: rig.into(),
+            channel: OUT_BASE + n - 1,
+        };
+        assert_eq!(one("out6"), InputChannel::Output(5));
+        assert_eq!(one("out 6"), InputChannel::Output(5));
+        assert_eq!(one(" OUT6 "), InputChannel::Output(5));
+        assert_eq!(one("pupu:out6"), remote_out("pupu", 6));
+        assert_eq!(one("pupu out 6"), remote_out("pupu", 6));
+        assert_eq!(one("pupu out6"), remote_out("pupu", 6));
+        assert_eq!(one("my rig:out2"), remote_out("my rig", 2));
+        // A rig whose name starts with the word is still a rig.
+        assert_eq!(one("outback:2"), remote("outback", 2));
+        // Read back as the CLI names it.
+        for s in ["out 6", "pupu out 6"] {
+            assert_eq!(one(s).to_string(), s);
+        }
+        assert_eq!(
+            list("1,out5 out 6, ketunkolo:out1"),
+            [
+                InputChannel::Local(0),
+                InputChannel::Output(4),
+                InputChannel::Output(5),
+                remote_out("ketunkolo", 1)
+            ]
+        );
+        let err = |s: &str| s.parse::<InputChannels>().expect_err(s).0;
+        assert!(err("out0").contains("numbered from 1"), "{}", err("out0"));
+        assert!(err("out6,out 6").contains("listed twice"));
+        assert!(
+            err("pupu:out").contains("channel number"),
+            "{}",
+            err("pupu:out")
+        );
+        let e = this_rig_input("out6").expect_err("an output").0;
+        assert!(e.contains("out 6 is an output opened as a source"), "{e}");
+        assert!(this_rig_inputs("1,out6").is_err());
     }
 
     #[test]
