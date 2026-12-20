@@ -249,6 +249,16 @@ impl Engine {
                 }
             },
         );
+        // An integer format rounds and clamps: the columns carry what the buffers now hold.
+        rt.renderer
+            .taps_mut()
+            .map_held(|f, o, v| match outputs.get(o) {
+                Some(ch) if !ch.format.is_float() => {
+                    // SAFETY: `f < frames`, and each half holds `frames` samples.
+                    unsafe { ch.format.read(ch.bufs[h], f) }
+                }
+                _ => v,
+            });
         let inputs = &rt.inputs;
         // Rendered first: the output columns of this block are what was just written.
         rt.renderer.taps().push_capture(

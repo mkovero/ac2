@@ -95,6 +95,12 @@ impl Format {
         }
     }
 
+    /// Whether samples are floating point, which hold every `f32` the renderer writes
+    /// unchanged.
+    pub(crate) fn is_float(self) -> bool {
+        matches!(self, Self::F32 | Self::F64)
+    }
+
     /// Sample `frame` of `buf`.
     ///
     /// # Safety

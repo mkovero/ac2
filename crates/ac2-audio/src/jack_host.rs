@@ -481,6 +481,12 @@ impl Backend for JackBackend {
         let play_lat = latency(&client, &used_playback, LatencyType::Playback);
         let frames_to_ns = |f: u32| u64::from(f) * 1_000_000_000 / u64::from(rate);
 
+        // One process callback serves both directions on the server's frame counter.
+        crate::backend::check_output_columns(
+            BackendKind::Jack,
+            &request,
+            ClockRelation::SingleCallback,
+        )?;
         // The period may change while the stream runs (a buffer-size notification), up to
         // the server's own limit.
         let max_frames = frames.max(JACK_MAX_PERIOD) as usize;

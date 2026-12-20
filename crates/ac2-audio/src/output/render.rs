@@ -435,6 +435,12 @@ impl OutputRenderer {
         &self.taps
     }
 
+    /// As [`taps`](Self::taps), for a backend that converts what it writes.
+    #[cfg_attr(not(any(test, windows)), allow(dead_code))]
+    pub(crate) fn taps_mut(&mut self) -> &mut OutputTaps {
+        &mut self.taps
+    }
+
     /// Renders one block of `stamp.frames` frames into a buffer with `channels` channels
     /// through `write(frame, channel, value)`. Channels no slot carries, and channels at or
     /// above the stream's output channel count (devices may have more), receive zeros.
@@ -503,14 +509,8 @@ impl OutputRenderer {
                         _ => 0.0,
                     };
                     write(done + f, c, v);
+                    self.taps.store(done + f, c, v);
                 }
-            }
-            if self.taps.columns() > 0 {
-                let (feed, trim, slots) = (&self.feed, &self.trim, &self.slots);
-                self.taps.record(done, n, |f, o| match feed.get(o) {
-                    Some(&s) if s != NO_OWNER => slots[usize::from(s)].scratch[f] * trim[o],
-                    _ => 0.0,
-                });
             }
             done += n;
         }

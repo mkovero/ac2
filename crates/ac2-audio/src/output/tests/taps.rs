@@ -1,6 +1,6 @@
 //! Output columns at the renderer: what a capture push appends is what the same callback's
 //! render wrote, at every block size up to the scratch, and a larger block is dropped and
-//! counted rather than pushed with columns that are not the device's samples.
+//! counted apart from ring drops rather than pushed with columns that are not the device's samples.
 
 use super::*;
 use crate::block::{BlockStamp, PushOutcome, transport};
@@ -50,7 +50,8 @@ fn columns_follow_the_block_size_and_a_block_past_the_scratch_is_dropped() {
             .push_capture(&mut p, capture_stamp(at, frames as u32), 1, |f, _| f as f32);
         if frames > 512 {
             assert_eq!(pushed, PushOutcome::Dropped, "{frames} frames");
-            assert_eq!(c.stats().blocks_dropped, 1);
+            let st = c.stats();
+            assert_eq!((st.blocks_oversize, st.blocks_dropped), (1, 0));
         } else {
             assert_eq!(pushed, PushOutcome::Pushed, "{frames} frames");
             let hdr = c.pop_into(&mut buf).expect("block");
@@ -61,9 +62,10 @@ fn columns_follow_the_block_size_and_a_block_past_the_scratch_is_dropped() {
                 assert_eq!(buf[f * 3 + 2], o[0], "column 1 is out 0");
             }
             if frames == 128 {
+                assert!(hdr.flags.contains(BlockFlags::DISCONTINUITY));
                 assert!(
-                    hdr.flags
-                        .contains(BlockFlags::OVERFLOW | BlockFlags::DISCONTINUITY)
+                    !hdr.flags.contains(BlockFlags::OVERFLOW),
+                    "the ring had room"
                 );
             }
         }

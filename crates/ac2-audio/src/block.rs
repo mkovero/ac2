@@ -184,6 +184,7 @@ pub struct TransportCounters {
     blocks_pushed: AtomicU64,
     blocks_dropped: AtomicU64,
     frames_dropped: AtomicU64,
+    blocks_oversize: AtomicU64,
 }
 
 /// Plain copy of [`TransportCounters`].
@@ -195,6 +196,9 @@ pub struct TransportStats {
     pub blocks_dropped: u64,
     /// Frames in the discarded blocks.
     pub frames_dropped: u64,
+    /// Blocks discarded, not for a full ring, but because the callback was larger than the
+    /// output column scratch: their columns could not be the device's samples.
+    pub blocks_oversize: u64,
 }
 
 impl TransportCounters {
@@ -204,6 +208,7 @@ impl TransportCounters {
             blocks_pushed: self.blocks_pushed.load(Ordering::Relaxed),
             blocks_dropped: self.blocks_dropped.load(Ordering::Relaxed),
             frames_dropped: self.frames_dropped.load(Ordering::Relaxed),
+            blocks_oversize: self.blocks_oversize.load(Ordering::Relaxed),
         }
     }
 }
@@ -213,8 +218,9 @@ impl TransportCounters {
 pub enum PushOutcome {
     /// The block is in the ring.
     Pushed,
-    /// The ring was full; the block was discarded whole and the next pushed block carries
-    /// `OVERFLOW | DISCONTINUITY`.
+    /// The block was discarded whole: the ring was full (the next pushed block carries
+    /// `OVERFLOW | DISCONTINUITY`), or the callback was larger than the output column
+    /// scratch (`DISCONTINUITY`).
     Dropped,
     /// A zero-frame block; nothing to carry.
     Empty,
@@ -299,13 +305,18 @@ impl BlockProducer {
         PushOutcome::Dropped
     }
 
-    /// Drops a block of `frames` frames without filling it, counted and flagged on the next
-    /// block as a ring drop is: for a block whose samples cannot all be supplied.
-    pub(crate) fn drop_block_unfilled(&mut self, frames: u32) -> PushOutcome {
+    /// Drops a block of `frames` frames whose output columns do not fit the scratch,
+    /// counted apart from ring drops; the next block carries `DISCONTINUITY` (not
+    /// `OVERFLOW`: the ring had room).
+    pub(crate) fn drop_block_oversize(&mut self, frames: u32) -> PushOutcome {
         if frames == 0 {
             return PushOutcome::Empty;
         }
-        self.drop_block(frames)
+        self.carry |= BlockFlags::DISCONTINUITY;
+        self.counters
+            .blocks_oversize
+            .fetch_add(1, Ordering::Relaxed);
+        PushOutcome::Dropped
     }
 
     /// Pushes one block. `sample(frame, channel)` supplies each value; it is called exactly
