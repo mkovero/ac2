@@ -500,3 +500,20 @@ fn a_spectrum_of_an_output_source_reads_its_owners_sine_on_its_bins() {
     assert_eq!(r.tone(s_src), Some(on_bin));
     r.shutdown();
 }
+
+#[test]
+fn an_output_source_hears_an_owner_that_plays_further_outputs_too() {
+    let mut r = start_with("feed-src-wide", &[1]);
+    let s_src = r.spectrum(OUT_BASE + 1, 4096, None);
+    let on_src = r.transfer(OUT_BASE + 1, 2);
+    // Out 2 is the second of the owner's outputs: it is found all the same.
+    r.c.arm_fire(r.tok, sine_on(&[1, 2], 2000.0, true));
+    let on_bin = nearest_bin(2000.0, f64::from(FS), 4096_usize);
+    assert_eq!(r.tone(s_src), Some(on_bin));
+    r.fill(on_src);
+    // An edit taking out 2 off the owner leaves it fading out there: still the owner's,
+    // so the edit reaches the transfer on it as new sound.
+    r.c.set_ok(r.tok, sine_on(&[2], 2000.0, true));
+    assert!(r.filled(on_src, 0.05) < 1.0);
+    r.shutdown();
+}

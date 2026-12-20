@@ -422,7 +422,8 @@ fn not_played(e: &ac2_proto::ProtoError) {
 }
 
 /// A sweep referenced to out 2 plays on out 2 or is refused at the arm; played, the cable's
-/// response against it reads flat at 0 dB. A level-steps run off out 2 is refused at its arm.
+/// response against it reads flat at 0 dB. A level-steps or dynamics run off out 2 is refused
+/// at its arm.
 #[test]
 fn a_run_referenced_to_an_output_source_plays_on_that_output() {
     use crate::sweep::{LEVEL, arm, create, request, run_until, start};
@@ -495,5 +496,29 @@ fn a_run_referenced_to_an_output_source_plays_on_that_output() {
         })
         .id;
     not_played(&c.call(arm_meas_cmd(token, steps)).unwrap_err());
+
+    let dynamics = c
+        .measurement(Command::MeasCreate {
+            config: MeasConfig {
+                scope: MeasScope::Session,
+                name: "dynamics".into(),
+                kind: MeasKind::Dynamics {
+                    config: DynamicsConfig {
+                        reference_input: SOURCE,
+                        measurement_inputs: vec![0],
+                        outputs: vec![0],
+                        carrier: ac2_proto::units::Hz(1000.0),
+                        onset: DynamicsOnset::Zero,
+                        pilot: Dbfs(-33.0),
+                        bursts: vec![Dbfs(-20.0)],
+                        durations: vec![Seconds(0.01)],
+                        rest_max: Seconds(4.0),
+                    },
+                },
+                stimulus: None,
+            },
+        })
+        .id;
+    not_played(&c.call(arm_meas_cmd(token, dynamics)).unwrap_err());
     h.shutdown();
 }
