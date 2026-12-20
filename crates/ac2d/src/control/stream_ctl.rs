@@ -205,17 +205,27 @@ impl Control {
     /// device change is a configuration change, so it starts a new stream epoch (5b).
     pub(super) fn reopen(&mut self) -> Result<(), ProtoError> {
         let epoch = StreamEpoch(self.epoch().0 + 1);
-        self.reopen_at(epoch)
+        self.reopen_at(epoch, &[])
     }
 
-    /// [`Self::reopen`] into a given (newer) epoch.
-    pub(super) fn reopen_at(&mut self, epoch: StreamEpoch) -> Result<(), ProtoError> {
+    /// [`Self::reopen`] into a given (newer) epoch, outputs `add_outs` (zero-based, of the
+    /// stream and not yet its sources) taken as output sources after its inputs.
+    pub(super) fn reopen_at(
+        &mut self,
+        epoch: StreamEpoch,
+        add_outs: &[u16],
+    ) -> Result<(), ProtoError> {
         let Some(rt) = self.stream.take() else {
             return Err(invalid("no open stream"));
         };
-        let config = rt.open.config.clone();
+        let mut config = rt.open.config.clone();
+        config
+            .input_channels
+            .extend(add_outs.iter().map(|&n| ac2_proto::model::OUT_BASE + n));
         let replay = rt.open.replay.clone();
-        let last_open = rt.open.clone();
+        // A device that fails to reopen is reopened later on the configuration asked now.
+        let mut last_open = rt.open.clone();
+        last_open.config = config.clone();
         let backend = match self.backend_for(Some(rt.open.backend)) {
             Ok(b) => b,
             Err(e) => {

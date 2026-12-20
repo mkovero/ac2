@@ -1071,6 +1071,9 @@ same sample index as the inputs: a transfer referenced to it measures everything
 output, converters included. It never paces the stream (at least one input of the device is
 still needed), is never the loopback input and has no input setup or calibration. Backends
 whose input and output run on separate counters (two Core Audio devices) refuse it.
+Loading a session over an open stream adds the outputs its measurements read as sources
+(`out 6` the stream does not capture yet), never removing anything; an output the stream does
+not open, or its loopback output, stays *not captured* and the daemon log says why.
 
 An output source is named by its output everywhere an input is named: `out 6` on its own rig,
 `ketunkolo out 6` on a rig that takes it as a remote input (*Add an input from another rig…*

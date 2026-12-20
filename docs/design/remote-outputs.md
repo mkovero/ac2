@@ -75,6 +75,11 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
    reference or source; a run that steps its generator (sweep, level steps, dynamics) lives on
    the daemon the output is local to, its measured inputs local or remote. All five build
    steps are in scope.
+7. Session load (2026-12-20). A session loaded over an open stream adds the local outputs its
+   measurements read (`OUT_BASE + n`) as output sources the stream lacks, in the one reopen
+   the load makes, as remote inputs are taken again at a load. Nothing leaves the stream. An
+   output the stream does not open, its loopback output, or any on a replay stays *not
+   captured*, said in the daemon log. No stream open: nothing is added.
 
 ## Build steps
 
@@ -127,6 +132,11 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
    `ui.toml`, session or layout change. The forms list the stream's inputs, so local and
    remote output sources are offered as reference and input by name. CLI: log lines name an
    output source alone (`re out 6`, `ketunkolo out 2`), no `in` before it. No wire change.
+
+6. Session load (decision 7): `ac2d` `Control::load_output_sources` (`control/load_inputs.rs`)
+   picks the outputs; `reopen_at` appends them. Test
+   `output_sources::a_loaded_session_adds_the_output_sources_it_reads`. A sweep's measured
+   output source is named `out N` in its trace. No wire, session or `rig.json` change.
 
 Steps 3–5 can run beside each other after step 2.
 

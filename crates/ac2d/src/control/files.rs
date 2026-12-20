@@ -562,6 +562,7 @@ impl Control {
         } = self.load_checks(&mut data, &mut ids)?;
         self.ids = ids;
         self.remote_inputs = remote_inputs;
+        let add_outs = self.load_output_sources(&data);
         let mark = self.stream_mark();
 
         // Disarmed, no owner; a sweep or level-steps run in progress is discarded.
@@ -598,11 +599,12 @@ impl Control {
         self.traces.clear();
 
         if self.stream.is_some() {
-            // The stream reopens on the inputs it had (a load never changes the audio I/O),
-            // without generator routes: nothing is armed after a load. A device that fails
-            // to reopen leaves the stream open with its audio stopped and being reopened
-            // (`reopen_at`); the saved state still loads.
-            match self.reopen_at(epoch) {
+            // The stream reopens on the inputs it had and the output sources the session's
+            // measurements read ([`Self::load_output_sources`]), without generator routes:
+            // nothing is armed after a load. A device that fails to reopen leaves the stream
+            // open with its audio stopped and being reopened (`reopen_at`); the saved state
+            // still loads.
+            match self.reopen_at(epoch, &add_outs) {
                 // A client's load reopened the stream in a new epoch: the stream to resume
                 // follows it as after any client's reopen. One that did not reopen keeps the
                 // stored stream.

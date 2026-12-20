@@ -1,5 +1,6 @@
 //! The working session's table of other rigs' inputs, and a session load against the open
-//! stream's. A load never changes the open audio I/O; only opening or reopening it does. A
+//! stream's. A load changes the open audio I/O only by the output sources its measurements
+//! read ([`Control::load_output_sources`]); nothing leaves the stream at a load. A
 //! session names another rig's input by a slot (`REMOTE_BASE + slot`) and keeps a table of
 //! slot to rig and input. The working session holds that table whether or not a stream is
 //! open, and a save writes it: a slot is only a number, the rig and input are what a
@@ -26,9 +27,11 @@ use ac2_proto::ProtoError;
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::layout::{DynamicsSide, PaneContent, RigRef};
 use ac2_proto::model::{
-    MeasKind, MeasScope, PaneLayout, REMOTE_BASE, RemoteInput, TraceSource, remote_slot,
+    MeasKind, MeasScope, PaneLayout, REMOTE_BASE, RemoteInput, TraceSource, output_source,
+    remote_slot,
 };
 use ac2_proto::units::Rev;
+use ac2_scene::meter::output_source_name;
 use ac2_traces::session::Session as SessionData;
 
 use super::Control;
@@ -98,6 +101,48 @@ impl Control {
         };
         data.remote_inputs.clone_from(&table);
         Ok(table)
+    }
+
+    /// The outputs of this rig (zero-based) that `data`'s measurements read as sources
+    /// (`OUT_BASE + n`) and the open stream does not take yet: the load's reopen appends
+    /// them, as `stream.edit` would. One the stream has no output for, the loopback's output
+    /// (its loopback input captures it), or any on a replay (a recording plays no outputs)
+    /// stays out: its measurement reads nothing, and the log says why. With no stream open,
+    /// none: the stream opened next decides its sources.
+    pub(super) fn load_output_sources(&self, data: &SessionData) -> Vec<u16> {
+        let Some(rt) = &self.stream else {
+            return Vec::new();
+        };
+        let cfg = &rt.open.config;
+        let mut wanted = BTreeSet::new();
+        for m in &data.measurements {
+            let mut kind = m.config.kind.clone();
+            kind_channels(&mut kind, &mut |c| wanted.extend(output_source(*c)));
+        }
+        let have = crate::stream::output_sources(cfg);
+        let mut add = Vec::new();
+        for n in wanted.into_iter().filter(|n| !have.contains(n)) {
+            let name = output_source_name(n);
+            let why = if rt.open.replay.is_some() {
+                "a recording plays no outputs"
+            } else if n >= cfg.output_channels {
+                "it is not an output of the stream"
+            } else if cfg.loopback.is_some_and(|l| l.output == n) {
+                "it is the loopback output"
+            } else {
+                add.push(n);
+                continue;
+            };
+            tracing::warn!("session load: {name} is not captured: {why}");
+        }
+        if !add.is_empty() {
+            let names: Vec<String> = add.iter().map(|&n| output_source_name(n)).collect();
+            tracing::info!(
+                "session load: {} taken as output source(s) of the stream",
+                names.join(", ")
+            );
+        }
+        add
     }
 
     /// The remote input table a session is saved with: the working session's.

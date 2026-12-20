@@ -2,7 +2,8 @@
 //! `OUT_BASE + n` carries exactly what the stream hands output `n`, so a zero-delay cable
 //! from that output reads the same samples and a transfer against it reads 0 dB, 0 delay;
 //! what an output source cannot be is refused with its reason; a resumed stream and a
-//! loaded session keep it; a replay and a paired rig take it as an input; a run referenced
+//! loaded session keep it, and a session loaded over a stream lacking one its measurements
+//! read adds it; a replay and a paired rig take it as an input; a run referenced
 //! to it must play on its output, as one referenced to the loopback's input must.
 #![allow(clippy::unwrap_used)]
 
@@ -407,6 +408,94 @@ fn a_resumed_stream_and_a_loaded_session_keep_it() {
         panic!("{:?}", st.measurements);
     };
     assert_eq!(m.config, source_tf());
+    h.shutdown();
+}
+
+/// A transfer referenced to output `out` (zero-based) against in 1.
+fn tf_off(out: u16) -> MeasConfig {
+    let mut m = source_tf();
+    let MeasKind::Transfer { config } = &mut m.kind else {
+        unreachable!()
+    };
+    config.reference_input = OUT_BASE + out;
+    m
+}
+
+/// Saves a session of one measurement, `meas`, as `name`.
+fn save_one(c: &mut Client, name: &str, meas: MeasConfig) {
+    c.ok(Command::FileNew { discard: true });
+    c.ok(Command::MeasCreate { config: meas });
+    save(c, name, false).unwrap();
+}
+
+/// Loads session `name`; returns the stream's inputs after it.
+fn load_inputs(c: &mut Client, name: &str) -> Vec<u16> {
+    c.ok(Command::FileLoad {
+        session: named(name),
+        discard: true,
+    });
+    c.state().stream.open.unwrap().config.input_channels
+}
+
+/// A loaded session whose transfer reads an output the open stream does not take as a
+/// source adds it to the stream, and the transfer runs on it. An output the stream does not
+/// have, the loopback's output and one taken already leave the stream's inputs as they were.
+#[test]
+fn a_loaded_session_adds_the_output_sources_it_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let backend = cabled_rig();
+    let h = Daemon::start(daemon(
+        "out-source-load",
+        dir.path(),
+        backend.clone(),
+        false,
+    ))
+    .unwrap();
+    let (mut c, sub) = connect(&h, &[b"d/"]);
+    c.ok(Command::StreamOpen {
+        config: stream(false),
+    });
+    save_one(&mut c, "out2", source_tf());
+    save_one(&mut c, "out3", tf_off(2));
+    save_one(&mut c, "out1", tf_off(0));
+
+    // Out 3: the stream opens two outputs.
+    assert_eq!(load_inputs(&mut c, "out3"), vec![0, 1]);
+    // Out 1 is the loopback's output.
+    c.ok(Command::StreamOpen {
+        config: stream(true),
+    });
+    assert_eq!(load_inputs(&mut c, "out1"), vec![0, 1]);
+
+    c.ok(Command::StreamOpen {
+        config: stream(false),
+    });
+    assert_eq!(load_inputs(&mut c, "out2"), vec![0, 1, SOURCE]);
+    // Taken already: not taken twice.
+    assert_eq!(load_inputs(&mut c, "out2"), vec![0, 1, SOURCE]);
+
+    let st = c.state();
+    let [m] = st.measurements.as_slice() else {
+        panic!("{:?}", st.measurements);
+    };
+    assert_eq!(m.config, source_tf());
+    c.ok(Command::MeasStart { meas: m.id });
+    let tok = c.acquire();
+    c.arm_fire(tok, pink_on_out());
+    let mut d = driver(&backend);
+    let mut f = crate::transfer::run_tf(&mut d, &sub, 0.5, 0);
+    for _ in 0..4 {
+        c.ok(Command::GenRefresh { lease_token: tok });
+        f = crate::transfer::run_tf(&mut d, &sub, 0.5, 0);
+    }
+    // The cable from out 2 to in 1 reads 0 dB against out 2.
+    let t = crate::transfer::tf(&f);
+    let cols: Vec<usize> = (0..t.mag.len())
+        .filter(|&i| (100.0..=10_000.0).contains(&tf_freq(i)))
+        .filter(|&i| t.validity[i] == ValidityMask::NONE)
+        .collect();
+    assert!(cols.len() > 200, "settled columns: {}", cols.len());
+    assert!(cols.iter().all(|&i| t.mag[i].abs() < 0.01));
     h.shutdown();
 }
 
