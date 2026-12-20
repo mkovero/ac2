@@ -21,9 +21,9 @@ Tests named `slow_…` need ~5 s+ of real time (Leq windows, recovery backoffs, 
 app runs). Profiles in `.config/nextest.toml`:
 - **Quick tier** (default, skips `slow_*`): iteration and pre-commit/pre-push; add
   `cargo test --workspace --doc` when docs changed.
-- **Full tier** (`--profile full` + doctests): only when the operator asks or for an all-OS
-  release build. CI runs the quick tier on every push; the full tier on an all-OS/release run
-  or `gh workflow run ci.yml --ref main -f full=true` (Linux only).
+- **Full tier** (`--profile full` + doctests): only when the operator asks, for a release
+  build, or for a wire/daemon change on its branch. CI runs the quick tier on every push; the
+  full tier on `gh workflow run ci.yml --ref <branch> -f full=true` (Linux only).
 - nextest `-j` = test threads; build jobs `--build-jobs N`. One area: `-p ac2d -E 'test(/^leq::/)'`.
 
 ## Crate map
@@ -63,9 +63,10 @@ app runs). Profiles in `.config/nextest.toml`:
   only one branch at a time edits that table.
 - Audio callback: no allocation, locks or syscalls.
 - CI must stay green: after pushing, check the run (`gh run list --branch main`). Pushes run
-  Linux only; macOS/Windows run before each release or on demand
-  (`gh workflow run ci.yml --ref <branch> -f all_os=true`) — dispatch that after touching
-  platform code (audio backends, paths, packaging, `cfg(windows|macos)`).
+  Linux only. macOS/Windows are frozen until the operator has test machines for them: no
+  all-OS runs (`-f all_os=true`), no work on their backends or packaging, no chasing their CI
+  flakes. Their code must still build where Linux CI checks it; a wire or daemon change gets
+  the Linux full tier on its branch (`gh workflow run ci.yml --ref <branch> -f full=true`).
 - Any change to what goes on the wire bumps `PROTO_VERSION` (pre-1.0: no compatibility);
   `fixtures/protocol/WIRE_LOCK` and its test enforce it.
 - Hover text: one line, at most 80 characters (a list: at most 4 short lines). Say what the
