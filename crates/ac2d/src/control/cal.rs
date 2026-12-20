@@ -104,11 +104,12 @@ impl Control {
 
     pub(super) fn mic_input(&self, channel: u16, what: &str) -> Result<(), ProtoError> {
         not_output_source(channel)?;
-        let kind = if ac2_proto::model::remote_slot(channel).is_some() {
+        let kind = if let Some(slot) = ac2_proto::model::remote_slot(channel) {
+            let r = self
+                .remote_input(channel)
+                .ok_or_else(|| invalid(format!("remote input {slot} is not in the stream")))?;
             // Another rig's output is as much a written sample as this rig's.
-            if let Some(r) = self.remote_input(channel) {
-                not_output_source(r.channel)?;
-            }
+            not_output_source(r.channel)?;
             self.remote_input_kind(channel)
                 .unwrap_or_else(|| cal::input_kind(&[], channel))
         } else {

@@ -187,9 +187,10 @@ pub struct SourceCurve {
 /// as a source by its output number, `ketunkolo out 5`. Daemon and clients name it
 /// alike, so a trace the daemon names reads as the input's row does.
 pub fn remote_name(rig: &str, channel: u16, mic: Option<&str>) -> String {
-    let at = match output_source(channel) {
-        Some(n) => format!("{rig} out {}", u32::from(n) + 1),
-        None => format!("{rig} in {}", u32::from(channel) + 1),
+    let (at, mic) = match output_source(channel) {
+        // An output has no capsule: a mic name on it would name another input's mic.
+        Some(n) => (format!("{rig} out {}", u32::from(n) + 1), None),
+        None => (format!("{rig} in {}", u32::from(channel) + 1), mic),
     };
     match mic.map(str::trim).filter(|m| !m.is_empty()) {
         Some(m) => format!("{m} · {at}"),

@@ -335,11 +335,15 @@ fn a_paired_rig_takes_an_opened_output_source() {
         }],
         ..stream(false)
     };
-    // Rig A refuses the source until it has read rig B's reopened stream.
+    // Rig A refuses the source until it has read rig B's reopened stream; any other
+    // refusal is the failure itself.
     let t0 = std::time::Instant::now();
     while let Err(e) = ca.call(Command::StreamOpen {
         config: take.clone(),
     }) {
+        let not_known_yet = e.code == ErrorCode::Refused
+            && e.msg == format!("rig-b does not capture in {} (open it there)", SOURCE + 1);
+        assert!(not_known_yet, "{e:?}");
         assert!(t0.elapsed() < Duration::from_secs(20), "{e:?}");
         std::thread::sleep(Duration::from_millis(100));
     }
