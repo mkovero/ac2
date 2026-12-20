@@ -16,6 +16,7 @@ mod levels;
 mod meas_stim;
 mod runs;
 mod sim;
+mod sources;
 
 fn parse(args: &[&str]) -> Result<Cli, clap::Error> {
     Cli::try_parse_from(std::iter::once("ac2").chain(args.iter().copied()))
@@ -217,36 +218,6 @@ fn plan_examples_parse() {
     assert_eq!(
         n.measurement,
         Some(InputChannels(vec![InputChannel::Local(1)]))
-    );
-
-    // An output opened as a source is typed by its output, on this rig or another.
-    let tf = |reference: &str, meas: &str| {
-        let c = ok(&[
-            "meas", "new", "tf", "--name", "m", "--ref", reference, "--meas", meas,
-        ]);
-        match c.cmd {
-            Cmd::Meas {
-                cmd: MeasCmd::New(MeasNewCmd::Tf(n)),
-            } => (n.reference, n.measurement),
-            other => panic!("not tf: {other:?}"),
-        }
-    };
-    let pupu_out6 = InputChannel::Remote {
-        rig: "pupu".into(),
-        channel: ac2_proto::model::OUT_BASE + 5,
-    };
-    assert_eq!(tf("out6", "1").0, Some(InputChannel::Output(5)));
-    assert_eq!(tf("pupu:out6", "1").0, Some(pupu_out6.clone()));
-    assert_eq!(
-        tf("pupu out 6", "out6").1,
-        Some(InputChannels(vec![InputChannel::Output(5)]))
-    );
-    assert_eq!(tf("1", "pupu:out6").1, Some(InputChannels(vec![pupu_out6])));
-    assert!(
-        parse(&[
-            "meas", "new", "tf", "--name", "m", "--ref", "out0", "--meas", "1"
-        ])
-        .is_err()
     );
 
     let c = ok(&["delay", "find", "main-l", "--insert"]);
