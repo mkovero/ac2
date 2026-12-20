@@ -42,9 +42,20 @@ impl AppState {
             FormMsg::Cycle(i, d) => {
                 if let Overlay::Form(f) = &mut self.overlay {
                     f.focus_field(i);
-                    f.cycle(d);
                 }
+                self.cycle_form(d);
             }
+        }
+    }
+
+    /// ←/→ on the open dialog: an output field steps only over the outputs the stream
+    /// connected to the device at open ([`crate::forms::Form::cycle_in`]).
+    pub(in crate::state) fn cycle_form(&mut self, d: i32) {
+        let playable: Option<Vec<u16>> = self
+            .bar_connected()
+            .map(|k| k.stimulus.iter().copied().chain(k.loopback).collect());
+        if let Overlay::Form(f) = &mut self.overlay {
+            f.cycle_in(d, playable.as_deref());
         }
     }
 

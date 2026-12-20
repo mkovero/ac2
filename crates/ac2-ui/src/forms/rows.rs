@@ -369,17 +369,21 @@ impl Form {
         true
     }
 
-    /// ←/→ on a row: the next or previous of what it can name, stopping at the ends. False
-    /// for any other field.
-    pub(super) fn cycle_row(&mut self, d: i32) -> bool {
+    /// ←/→ on a row: the next or previous of what it can name, stopping at the ends; an
+    /// output row steps only over `playable` outputs ([`Form::cycle_in`]). False for any
+    /// other field.
+    pub(super) fn cycle_row(&mut self, d: i32, playable: Option<&[u16]>) -> bool {
         let i = self.focus;
-        let Some(opts) = self.row_options(i) else {
+        let Some(mut opts) = self.row_options(i) else {
             return false;
         };
+        let cur = self.fields[i].channel_value();
+        if let Some(p) = playable.filter(|_| super::list::is_output(self.fields[i].id)) {
+            opts.retain(|o| *o == cur || o.is_none_or(|c| p.contains(&c)));
+        }
         if opts.is_empty() {
             return true;
         }
-        let cur = self.fields[i].channel_value();
         let to = match opts.iter().position(|o| *o == cur) {
             Some(at) => (at as i64 + i64::from(d.signum())).clamp(0, opts.len() as i64 - 1),
             None if d < 0 => opts.len() as i64 - 1,

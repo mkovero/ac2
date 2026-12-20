@@ -197,8 +197,8 @@ impl AppState {
                     Key::Enter => f.list_pick(None),
                     Key::ArrowUp => f.list_move(-1),
                     Key::ArrowDown => f.list_move(1),
-                    Key::ArrowLeft => f.cycle(-1),
-                    Key::ArrowRight => f.cycle(1),
+                    Key::ArrowLeft => self.cycle_form(-1),
+                    Key::ArrowRight => self.cycle_form(1),
                     _ => self.swallow_text = swallow,
                 }
                 return;
@@ -209,8 +209,8 @@ impl AppState {
                     Key::ArrowUp => f.move_focus(-1),
                     Key::Tab if chord.shift => f.move_focus(-1),
                     Key::ArrowDown | Key::Tab => f.move_focus(1),
-                    Key::ArrowLeft => f.cycle(-1),
-                    Key::ArrowRight => f.cycle(1),
+                    Key::ArrowLeft => self.cycle_form(-1),
+                    Key::ArrowRight => self.cycle_form(1),
                     Key::A if chord.command => f.select_all(),
                     _ => self.swallow_text = swallow,
                 }
