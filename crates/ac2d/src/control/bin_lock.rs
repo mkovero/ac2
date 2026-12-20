@@ -79,8 +79,8 @@ pub(super) fn resolve(
 }
 
 /// Whether a sine on a bin of the output's clock is on a bin of `input` (§5.2 of the
-/// design): an output source is the output's own samples, so it is; a remote input and a
-/// fit off the bin contradict it; a drift past its threshold
+/// design): a remote input and a fit off the bin contradict it; an output source is the
+/// output's own samples, so otherwise it is; a drift past its threshold
 /// says another clock; one callback, or a drift judged on a long enough span, says one; the
 /// rest cannot be told.
 fn classify(
@@ -91,14 +91,16 @@ fn classify(
     fit_off_bin: impl Fn() -> bool,
 ) -> BinLock {
     let off = |why| BinLock::DoesNotApply { why };
-    if output_source(input).is_some() {
-        return BinLock::Applies;
-    }
     if remote_slot(input).is_some() {
         return off(LockOff::RemoteInput);
     }
     if fit_off_bin() {
         return off(LockOff::FitOffBin);
+    }
+    // The output's own samples share its clock, so the drift and callback tests below
+    // have nothing to say about them.
+    if output_source(input).is_some() {
+        return BinLock::Applies;
     }
     let drift = state.timing.drift;
     if drift.is_some_and(|d| d.warning) {
