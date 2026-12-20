@@ -58,8 +58,22 @@ played in the 10 s before it.
   phase with no level loss fits many low poles (coupling capacitors, two transformers, both
   converters' DC filters), not one high-pass. The EQ is set far from flat when on, so
   the lower level with it on is expected (owner, 12-20). The EQ only adds
-  its own phase shift; the 180° comes from elsewhere in the chain (DA, rack I/O, cabling, or
-  the FF400 input), not yet located.
+  its own phase shift.
+- **Where the polarity flips (12-20, patch taps, EQ off).** Pink −20 dBFS from out 5/6, each
+  tap into pupu FF400 front in 3 through a Bantam→XLR→TRS adapter (top-row jacks, parallel):
+
+  | tap | phase 1 kHz | phase 31 Hz | gain |
+  |---|---|---|---|
+  | col 23 AF SEND / FADER OUT L (limiter in) | +0.5° | +13° | −10.3 dB |
+  | col 9 LIMIT OUT L | +0.5° | +15° | −11.9 dB |
+  | col 5 ch strip out 1 (Σ1) | −179.3° | −163° | −18.6 dB |
+  | col 6 ch strip out 2 (Σ2) | −179.3° | −162° | −16.0 dB |
+  | master out L (FF400 in 5) | −179.0° | −158° | −21.7 dB |
+
+  Both channels invert between the limiter output and the Σ bus (AF return, spread, balance,
+  bus summing); the DA, strip input, EQ, fader, limiter and line amp do not. Bus taps read
+  a few dB low because the FF400 loads the 3k3 bus feed. Low-frequency phase builds up stage by
+  stage (+13° → +22° at 31 Hz), as many small poles do.
 - **Noise at pupu's inputs:** −107.6 / −108.4 dBFS (20 Hz – 20 kHz), A-weighted
   −110.0 / −110.7 dBFS: the FF400 input floor, the rack's own noise below it.
 - **Converter at full scale:** THD steps from about −75 dB to −56…−59 dB at exactly 0 dBFS
