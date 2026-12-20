@@ -158,14 +158,17 @@ fn view_chains_wrap_both_ways() {
     let mut seen = vec![];
     for _ in 0..SweepMode::ALL.len() {
         seen.push(v);
-        assert_eq!(v.next().prev(), v);
-        v = v.next();
+        assert_eq!(v.next(true).prev(true), v);
+        v = v.next(true);
     }
     assert_eq!(
         (v, seen.as_slice()),
         (SweepMode::Response, &SweepMode::ALL[..])
     );
-    assert_eq!(SweepMode::Response.prev(), SweepMode::Room);
+    assert_eq!(SweepMode::Response.prev(true), SweepMode::Room);
+    // Without a mic the room parameters are not offered: ETC wraps to the response.
+    assert_eq!(SweepMode::Ir(IrMode::Etc).next(false), SweepMode::Response);
+    assert_eq!(SweepMode::Response.prev(false), SweepMode::Ir(IrMode::Etc));
     // G: curve → spectrograph → 3D → curve, one view at a time; Shift+G the other way.
     let forward: Vec<_> = std::iter::successors(Some(SpectrumMode::Spectrum), |m| {
         Some(m.next(true)).filter(|n| *n != SpectrumMode::Spectrum)

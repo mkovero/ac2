@@ -673,14 +673,25 @@ impl SweepMode {
         SweepMode::Room,
     ];
 
-    /// G: the next view, the last back to the first.
-    pub fn next(self) -> Self {
-        step(&Self::ALL, self, 1)
+    /// The views G steps through: the room parameters (the last of [`Self::ALL`]) only
+    /// with `room`, a sweep measured through a mic. An electrical path has no room decay,
+    /// so its ISO 3382-1 table would read as numbers of a room that is not there.
+    fn chain(room: bool) -> &'static [SweepMode] {
+        if room {
+            &Self::ALL
+        } else {
+            &Self::ALL[..Self::ALL.len() - 1]
+        }
+    }
+
+    /// G: the next view, the last back to the first ([`Self::chain`]).
+    pub fn next(self, room: bool) -> Self {
+        step(Self::chain(room), self, 1)
     }
 
     /// Shift+G: the previous view.
-    pub fn prev(self) -> Self {
-        step(&Self::ALL, self, -1)
+    pub fn prev(self, room: bool) -> Self {
+        step(Self::chain(room), self, -1)
     }
 
     /// The impulse-response display, in an IR view.

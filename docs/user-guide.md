@@ -1668,7 +1668,7 @@ and impulse response (**N**, then **G** the new half). The layout is remembered.
 | Pane | G steps (Shift+G the other way) |
 |---|---|
 | Transfer | magnitude → phase → coherence → impulse response linear → log → ETC → magnitude |
-| Sweep / distortion | response & distortion → impulse response linear → log → ETC → room parameters → response & distortion |
+| Sweep / distortion | response & distortion → impulse response linear → log → ETC → room parameters (only on a sweep measured through a mic) → response & distortion |
 | Spectrum / RTA | spectrum → spectrograph → 3D spectrograph → spectrum, one view at a time (the 3D view is skipped where the GPU cannot draw it); for the curve and its spectrograph at once, two panes on the measurement |
 | SPL | meter → Leq windows → meter + Leq → bands (with a band meter) → meter |
 | Programme | meters ↔ goniometer (a pair; *Programme: the goniometer needs a pair* otherwise) |
@@ -3938,7 +3938,7 @@ the note stays. **T** to traces only hides it with the cursor's values.
 | Key | Does |
 |---|---|
 | the **dB \| %** toggle in the title (or Settings › Display › Distortion in) | distortion in dB re fundamental or percent (log axis), readouts included |
-| **G** / **Shift+G** | response & distortion → **impulse response** (harmonics' impulses marked; **T** to traces only hides the marks) linear → log → ETC → **room parameters** table alone, as large as it fits (read across a room; **W** maximises) → back |
+| **G** / **Shift+G** | response & distortion → **impulse response** (harmonics' impulses marked; **T** to traces only hides the marks) linear → log → ETC → **room parameters** table alone, as large as it fits (read across a room; **W** maximises; offered only when the sweep's measurement input is a mic: an electrical path has no room) → back |
 | **Shift+I** | straight to the impulse response and back |
 | **E** | the reference input's own harmonics shown / hidden in this pane |
 | **P** | the fundamental's peaks and dips marked and listed, or not ([Peaks (P)](#peaks-p)) |
