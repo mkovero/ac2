@@ -6,6 +6,7 @@ use crate::generator::{
 };
 
 mod routes;
+mod taps;
 
 const RATE: u32 = 48_000;
 const FADE: usize = 960;
@@ -50,6 +51,7 @@ fn renderer(source: OutputSource, max_db: f64) -> (OutputRenderer, RendererParts
         sample_rate: RATE,
         max_level: MaxLevel::from_peak_db(max_db).expect("level"),
         history: Some((1, 8192)),
+        taps: OutputTaps::none(),
     })
 }
 

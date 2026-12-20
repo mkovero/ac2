@@ -185,6 +185,8 @@ impl Backend for ReplayBackend {
     }
 
     fn open(&self, mut request: DuplexRequest) -> Result<DuplexStream, AudioError> {
+        // A replay opens no outputs, so the request check already refuses every output
+        // column ([`RequestError::OutputColumnOutOfRange`](crate::RequestError)).
         request.validate()?;
         // A recording holds only what was captured: there is nothing to route in.
         crate::backend::check_spare_inputs(BackendKind::Replay, &request, u16::MAX, 0)?;
@@ -228,7 +230,7 @@ impl Backend for ReplayBackend {
             }
         }
         let block = c.block_frames.max(1);
-        let plumbing = Plumbing::new(&mut request, c.sample_rate, block as usize);
+        let plumbing = Plumbing::new(&mut request, c.sample_rate, block as usize, block as usize);
         let negotiated = Negotiated {
             backend: BackendKind::Replay,
             input_device: DeviceId(c.device_id.clone()),
@@ -546,7 +548,7 @@ mod tests {
     }
 
     #[test]
-    fn unrecorded_inputs_outputs_and_other_rates_are_refused() {
+    fn unrecorded_inputs_outputs_output_columns_and_other_rates_are_refused() {
         let b = backend(ReplaySpeed::Realtime, 1000, Vec::new());
         assert!(matches!(
             b.open(request(vec![0], 0)),
@@ -557,6 +559,18 @@ mod tests {
         assert!(matches!(
             b.open(request(vec![1], 1)),
             Err(AudioError::Unsupported(Unsupported::OutputChannels { .. }))
+        ));
+        // A replay opens no outputs, so no output can be a column.
+        let mut r = request(vec![1], 0);
+        r.output_columns = vec![0];
+        assert!(matches!(
+            b.open(r),
+            Err(AudioError::InvalidRequest(
+                crate::RequestError::OutputColumnOutOfRange {
+                    output: 0,
+                    output_channels: 0
+                }
+            ))
         ));
         let mut r = request(vec![1], 0);
         r.sample_rate = Some(44_100);

@@ -173,6 +173,7 @@ impl Runtime {
             input_map: local_inputs(cfg),
             spare_inputs: cfg.spare_inputs,
             output_channels: cfg.output_channels,
+            output_columns: Vec::new(),
             sample_rate: cfg.sample_rate_hz,
             buffer_frames: cfg.buffer_frames,
             ring_seconds: DuplexRequest::DEFAULT_RING_SECONDS,

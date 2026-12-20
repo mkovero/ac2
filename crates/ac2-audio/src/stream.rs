@@ -12,7 +12,7 @@ use crate::error::AudioError;
 use crate::events::{BackendEvents, EventSnapshot};
 use crate::history::HistoryReader;
 use crate::output::{
-    OutputRenderer, OutputShared, OutputState, OutputStats, OutputTick, RendererConfig,
+    OutputRenderer, OutputShared, OutputState, OutputStats, OutputTaps, OutputTick, RendererConfig,
     RendererParts,
 };
 use crate::stamp::StampClock;
@@ -34,10 +34,16 @@ pub(crate) struct Plumbing {
 
 impl Plumbing {
     /// Builds the plumbing for `req` at `rate`. `min_block_frames` is the smallest callback
-    /// the backend can deliver (sizes the header ring). Takes the output source out of the
-    /// request.
-    pub(crate) fn new(req: &mut DuplexRequest, rate: u32, min_block_frames: usize) -> Self {
-        let channels = req.input_map.len() as u16;
+    /// the backend can deliver (sizes the header ring), `max_block_frames` the largest
+    /// (sizes the output column scratch; a larger callback's capture block is dropped).
+    /// Takes the output source out of the request.
+    pub(crate) fn new(
+        req: &mut DuplexRequest,
+        rate: u32,
+        min_block_frames: usize,
+        max_block_frames: usize,
+    ) -> Self {
+        let channels = req.block_channels();
         let (producer, consumer) = transport(channels, req.ring_frames(rate), min_block_frames);
         let (renderer, output) = OutputRenderer::new(RendererConfig {
             source: std::mem::take(&mut req.output),
@@ -45,6 +51,7 @@ impl Plumbing {
             sample_rate: rate,
             max_level: req.max_level,
             history: req.history_frames(rate),
+            taps: OutputTaps::new(&req.output_columns, max_block_frames),
         });
         Self {
             producer,

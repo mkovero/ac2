@@ -114,6 +114,7 @@ fn simulated_callbacks_do_not_allocate() {
     );
     req.output = OutputSource::Generator(port);
     req.history = Some(HistoryRequest::channel(0));
+    req.output_columns = vec![1, 0];
     req.ring_seconds = 0.1; // Small, so the overflow path runs too.
     let (stream, mut driver) = backend.open_manual(req).expect("open");
 

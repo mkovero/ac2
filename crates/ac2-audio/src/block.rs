@@ -299,6 +299,15 @@ impl BlockProducer {
         PushOutcome::Dropped
     }
 
+    /// Drops a block of `frames` frames without filling it, counted and flagged on the next
+    /// block as a ring drop is: for a block whose samples cannot all be supplied.
+    pub(crate) fn drop_block_unfilled(&mut self, frames: u32) -> PushOutcome {
+        if frames == 0 {
+            return PushOutcome::Empty;
+        }
+        self.drop_block(frames)
+    }
+
     /// Pushes one block. `sample(frame, channel)` supplies each value; it is called exactly
     /// `frames * channels` times in interleaved order, and not at all if the block is
     /// dropped.

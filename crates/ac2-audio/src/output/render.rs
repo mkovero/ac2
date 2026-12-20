@@ -6,7 +6,7 @@ use std::sync::atomic::Ordering;
 
 use super::{
     CUT_SECONDS, FADE_SECONDS, NO_DEADLINE, OutputShared, OutputSource, OutputStamp, OutputState,
-    OutputTick, RendererConfig, RendererParts, SlotShared,
+    OutputTaps, OutputTick, RendererConfig, RendererParts, SlotShared,
 };
 use crate::generator::{
     Fire, QueuedSource, ROUTE_QUEUE, Routing, SignalSource, SlotPort, clamp_trim,
@@ -304,6 +304,7 @@ pub(crate) struct OutputRenderer {
     cut_step: u32,
     gain_step: f32,
     history_scratch: Box<[f32]>,
+    taps: OutputTaps,
     ticks: rtrb::Producer<OutputTick>,
 }
 
@@ -349,6 +350,7 @@ impl OutputRenderer {
             cut_step: fade_frames.div_ceil(cut_frames).max(1),
             gain_step: 1.0 / fade_frames as f32,
             history_scratch: vec![0.0; CHUNK].into_boxed_slice(),
+            taps: cfg.taps,
             ticks: tp,
         };
         (
@@ -428,6 +430,11 @@ impl OutputRenderer {
         }
     }
 
+    /// The output columns of the latest rendered block, for the same callback's capture.
+    pub(crate) fn taps(&self) -> &OutputTaps {
+        &self.taps
+    }
+
     /// Renders one block of `stamp.frames` frames into a buffer with `channels` channels
     /// through `write(frame, channel, value)`. Channels no slot carries, and channels at or
     /// above the stream's output channel count (devices may have more), receive zeros.
@@ -498,9 +505,17 @@ impl OutputRenderer {
                     write(done + f, c, v);
                 }
             }
+            if self.taps.columns() > 0 {
+                let (feed, trim, slots) = (&self.feed, &self.trim, &self.slots);
+                self.taps.record(done, n, |f, o| match feed.get(o) {
+                    Some(&s) if s != NO_OWNER => slots[usize::from(s)].scratch[f] * trim[o],
+                    _ => 0.0,
+                });
+            }
             done += n;
         }
 
+        self.taps.finish(stamp.start_sample, stamp.frames);
         let mut state = OutputState::Silent;
         let mut emitted = false;
         for (slot, ss) in self.slots.iter().zip(sh.slots()) {

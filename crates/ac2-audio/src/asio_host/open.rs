@@ -539,7 +539,15 @@ pub(crate) fn open_stream(
         formats.push(f);
     }
 
-    let plumbing = Plumbing::new(&mut request, rate, frames as usize);
+    // One driver callback serves both directions on its sample position.
+    crate::backend::check_output_columns(
+        crate::BackendKind::Asio,
+        &request,
+        ClockRelation::SingleCallback,
+    )?;
+    // The buffers are made once at `frames`; a driver that changes its size asks for a reset,
+    // which ends the stream, so no switch is ever larger.
+    let plumbing = Plumbing::new(&mut request, rate, frames as usize, frames as usize);
     // SAFETY: the buffers are reached only through the engine, which `AsioGuard` detaches
     // from the slot before it calls `dispose_buffers`.
     #[allow(unsafe_code)]
@@ -617,7 +625,7 @@ pub(crate) fn open_stream(
         input_device: id.clone(),
         output_device: id,
         sample_rate: rate,
-        input_channels: request.input_map.len() as u16,
+        input_channels: request.block_channels(),
         device_input_channels: ins,
         output_channels: request.output_channels,
         device_output_channels: request.output_channels,

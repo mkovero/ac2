@@ -211,6 +211,16 @@ pub enum Unsupported {
         /// Which backend.
         backend: BackendKind,
     },
+    /// Output columns on a stream whose capture and playback run in separate callbacks on
+    /// separate counters: no capture index is the index an output sample was written at.
+    #[error(
+        "outputs as capture columns: {backend:?} opened input and output on separate devices \
+         with no common sample index"
+    )]
+    OutputColumnsWithoutCommonIndex {
+        /// Which backend.
+        backend: BackendKind,
+    },
     /// No sample format this crate converts is offered in this direction.
     #[error("no supported sample format for {direction:?} at the requested rate and channels")]
     SampleFormat {
@@ -241,6 +251,20 @@ pub enum RequestError {
         channel: u16,
         /// Output channels requested.
         output_channels: u16,
+    },
+    /// An output column names an output the stream does not open.
+    #[error("output column {output}, stream has {output_channels} outputs")]
+    OutputColumnOutOfRange {
+        /// Zero-based output asked for.
+        output: u16,
+        /// Output channels requested.
+        output_channels: u16,
+    },
+    /// An output asked for as a column twice.
+    #[error("output {output} asked for as a column twice")]
+    DuplicateOutputColumn {
+        /// Zero-based output asked for.
+        output: u16,
     },
     /// A duration that must be positive and finite is not (ring or history length).
     #[error("{what} must be a positive, finite number of seconds")]

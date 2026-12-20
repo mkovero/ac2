@@ -19,10 +19,12 @@ use crate::history::HistoryReader;
 use crate::level::{Gain, MaxLevel};
 
 mod render;
+mod tap;
 #[cfg(test)]
 mod tests;
 
 pub(crate) use render::OutputRenderer;
+pub(crate) use tap::OutputTaps;
 
 /// Fade length for start, stop and source swaps (decision 6b).
 pub const FADE_SECONDS: f64 = 0.020;
@@ -303,6 +305,8 @@ pub(crate) struct RendererConfig {
     pub(crate) max_level: MaxLevel,
     /// Output channel to record and how many frames to keep.
     pub(crate) history: Option<(u16, usize)>,
+    /// Outputs captured as columns of the capture block.
+    pub(crate) taps: OutputTaps,
 }
 
 /// What the stream keeps from the renderer.

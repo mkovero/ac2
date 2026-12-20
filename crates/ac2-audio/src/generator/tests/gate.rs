@@ -33,6 +33,7 @@ fn rig() -> Rig {
         sample_rate: RATE,
         max_level: MaxLevel::from_peak_db(0.0).expect("level"),
         history: None,
+        taps: crate::output::OutputTaps::none(),
     });
     Rig { h, r, at: 0 }
 }

@@ -319,7 +319,8 @@ impl Sim {
         self.capture(start, frames as usize, true);
 
         let (map, inputs, buf) = (&self.input_map, self.device_inputs, &self.in_buf);
-        self.producer.push_with(
+        self.renderer.taps().push_capture(
+            &mut self.producer,
             BlockStamp {
                 start_sample: start,
                 frames,
@@ -327,6 +328,7 @@ impl Sim {
                 callback_ns,
                 capture_ns: self.cfg.stamps_block(block_no).then_some(capture_ns),
             },
+            map.len(),
             // A spare input (past the device's channels) has nothing routed into it.
             |f, c| {
                 let ch = map[c];

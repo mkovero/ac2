@@ -174,25 +174,28 @@ impl FakeBackend {
             .into());
         }
 
-        let plumbing = Plumbing::new(&mut request, c.sample_rate, c.block_frames as usize);
+        // The simulation runs one callback either way; two devices are reported as a
+        // host reports them, with no proof they share a clock.
+        let clock = match c.endpoints {
+            FakeEndpoints::Duplex => ClockRelation::SingleCallback,
+            FakeEndpoints::Split => ClockRelation::Unknown,
+        };
+        crate::backend::check_output_columns(BackendKind::Fake, &request, clock)?;
+        let block = c.block_frames as usize;
+        let plumbing = Plumbing::new(&mut request, c.sample_rate, block, block);
         let negotiated = Negotiated {
             backend: BackendKind::Fake,
             input_device: DeviceId(c.endpoints.id(Direction::Input).into()),
             output_device: DeviceId(c.endpoints.id(Direction::Output).into()),
             sample_rate: c.sample_rate,
-            input_channels: request.input_map.len() as u16,
+            input_channels: request.block_channels(),
             device_input_channels: c.inputs,
             output_channels: request.output_channels,
             device_output_channels: request.output_channels,
             buffer_frames: Some(c.block_frames),
             input_format: SampleFormat::F32,
             output_format: Some(SampleFormat::F32),
-            // The simulation runs one callback either way; two devices are reported as a
-            // host reports them, with no proof they share a clock.
-            clock: match c.endpoints {
-                FakeEndpoints::Duplex => ClockRelation::SingleCallback,
-                FakeEndpoints::Split => ClockRelation::Unknown,
-            },
+            clock,
             index: IndexExactness::Exact,
             latency: StaticLatency::Unknown,
             clock_source: None,

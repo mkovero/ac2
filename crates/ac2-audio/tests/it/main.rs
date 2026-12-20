@@ -7,3 +7,4 @@ mod fake_clock;
 mod jack;
 mod mixer;
 mod mixer_bench;
+mod output_columns;

@@ -44,6 +44,10 @@ use callbacks::{Active, guarded};
 /// Ports per direction. The callback gathers port buffers into fixed arrays of this size,
 /// so it never allocates.
 pub const MAX_PORTS: usize = 64;
+/// The largest period a JACK server runs (JACK2's `BUFFER_SIZE_MAX`, PipeWire's default
+/// quantum limit): output column scratch is sized for it, since the period can change
+/// under a running stream.
+const JACK_MAX_PERIOD: u32 = 8192;
 /// The only device id JACK lists: the server.
 pub const JACK_DEVICE_ID: &str = "jack";
 const AUDIO_TYPE: &str = "32 bit float mono audio";
@@ -477,7 +481,10 @@ impl Backend for JackBackend {
         let play_lat = latency(&client, &used_playback, LatencyType::Playback);
         let frames_to_ns = |f: u32| u64::from(f) * 1_000_000_000 / u64::from(rate);
 
-        let plumbing = Plumbing::new(&mut request, rate, frames as usize);
+        // The period may change while the stream runs (a buffer-size notification), up to
+        // the server's own limit.
+        let max_frames = frames.max(JACK_MAX_PERIOD) as usize;
+        let plumbing = Plumbing::new(&mut request, rate, frames as usize, max_frames);
         let events = Arc::clone(&plumbing.events);
         let process = Process {
             in_ports,
@@ -528,7 +535,7 @@ impl Backend for JackBackend {
             input_device: DeviceId(JACK_DEVICE_ID.into()),
             output_device: DeviceId(JACK_DEVICE_ID.into()),
             sample_rate: rate,
-            input_channels: request.input_map.len() as u16,
+            input_channels: request.block_channels(),
             device_input_channels: capture.len() as u16,
             output_channels: request.output_channels,
             device_output_channels: request.output_channels,
@@ -772,21 +779,6 @@ impl Process {
             .map(|t| (t.current_usecs * 1000, t.next_usecs * 1000))
             .unwrap_or((wake_ns, wake_ns));
 
-        let mut ins: [&[f32]; MAX_PORTS] = [&[]; MAX_PORTS];
-        for (slot, p) in ins.iter_mut().zip(&self.in_ports) {
-            *slot = p.as_slice(ps);
-        }
-        self.producer.push_with(
-            BlockStamp {
-                start_sample: start,
-                frames,
-                flags,
-                callback_ns: wake_ns,
-                capture_ns: Some(cycle_ns.saturating_sub(self.capture_latency_ns)),
-            },
-            |f, c| ins[c].get(f).copied().unwrap_or(0.0),
-        );
-
         let mut outs: [&mut [f32]; MAX_PORTS] = std::array::from_fn(|_| <&mut [f32]>::default());
         let channels = self.out_ports.len();
         for (slot, p) in outs.iter_mut().zip(self.out_ports.iter_mut()) {
@@ -806,6 +798,24 @@ impl Process {
                     *s = v;
                 }
             },
+        );
+
+        // Rendered first: the output columns of this block are what was just written.
+        let mut ins: [&[f32]; MAX_PORTS] = [&[]; MAX_PORTS];
+        for (slot, p) in ins.iter_mut().zip(&self.in_ports) {
+            *slot = p.as_slice(ps);
+        }
+        self.renderer.taps().push_capture(
+            &mut self.producer,
+            BlockStamp {
+                start_sample: start,
+                frames,
+                flags,
+                callback_ns: wake_ns,
+                capture_ns: Some(cycle_ns.saturating_sub(self.capture_latency_ns)),
+            },
+            self.in_ports.len(),
+            |f, c| ins[c].get(f).copied().unwrap_or(0.0),
         );
         self.load.finish(started, frames);
     }

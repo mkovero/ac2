@@ -232,23 +232,6 @@ impl Engine {
             self.estimated.store(true, Ordering::Relaxed);
         }
         flags |= rt.latch.take();
-        let inputs = &rt.inputs;
-        rt.producer.push_with(
-            BlockStamp {
-                start_sample: start,
-                frames: rt.frames,
-                flags,
-                callback_ns,
-                // The driver's system time is on another clock and, on some drivers, in
-                // milliseconds: the index carries the timing, not this.
-                capture_ns: None,
-            },
-            |f, c| {
-                let ch = &inputs[c];
-                // SAFETY: `f < frames`, and each half holds `frames` samples.
-                unsafe { ch.format.read(ch.bufs[h], f) }
-            },
-        );
         let outputs = &rt.outputs;
         rt.renderer.render(
             OutputStamp {
@@ -261,9 +244,29 @@ impl Engine {
             outputs.len(),
             |f, c, v| {
                 if let Some(ch) = outputs.get(c) {
-                    // SAFETY: as above.
+                    // SAFETY: `f < frames`, and each half holds `frames` samples.
                     unsafe { ch.format.write(ch.bufs[h], f, v) };
                 }
+            },
+        );
+        let inputs = &rt.inputs;
+        // Rendered first: the output columns of this block are what was just written.
+        rt.renderer.taps().push_capture(
+            &mut rt.producer,
+            BlockStamp {
+                start_sample: start,
+                frames: rt.frames,
+                flags,
+                callback_ns,
+                // The driver's system time is on another clock and, on some drivers, in
+                // milliseconds: the index carries the timing, not this.
+                capture_ns: None,
+            },
+            inputs.len(),
+            |f, c| {
+                let ch = &inputs[c];
+                // SAFETY: as for the outputs.
+                unsafe { ch.format.read(ch.bufs[h], f) }
             },
         );
         if rt.output_ready && !rt.driver.output_ready() {

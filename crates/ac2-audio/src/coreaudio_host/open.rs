@@ -413,7 +413,24 @@ pub(crate) fn open_stream(
 
     // Variable-size devices may deliver short cycles: size the header ring for them.
     let min_block = (frames / 4).clamp(16.min(frames), frames.max(1)) as usize;
-    let plumbing = Plumbing::new(&mut request, rate, min_block);
+    // Only one device's IOProc renders and captures on one sample time; two devices run
+    // two IOProcs on two counters.
+    crate::backend::check_output_columns(
+        BackendKind::CoreAudio,
+        &request,
+        if one_device && out_dev.is_some() {
+            ClockRelation::SingleCallback
+        } else {
+            ClockRelation::Unknown
+        },
+    )?;
+    // A variable-size device states its largest cycle, and the buffer size range bounds
+    // what the size set above can become; both are taken as the HAL's bound on a cycle
+    // (a larger one would drop its capture block, counted).
+    let max_block = frames
+        .max(in_dev.buffer_range.max)
+        .max(in_dev.variable_buffer.unwrap_or(0)) as usize;
+    let plumbing = Plumbing::new(&mut request, rate, min_block, max_block);
     let events = Arc::clone(&plumbing.events);
     let pending = Arc::new(Pending::default());
     let watcher_thread = Arc::new(std::sync::OnceLock::new());
@@ -540,7 +557,7 @@ pub(crate) fn open_stream(
                 device_id(&o.uid)
             }),
         sample_rate: rate,
-        input_channels: request.input_map.len() as u16,
+        input_channels: request.block_channels(),
         device_input_channels: device_inputs,
         output_channels: request.output_channels,
         device_output_channels: out_dev.as_ref().map_or(0, |o| {

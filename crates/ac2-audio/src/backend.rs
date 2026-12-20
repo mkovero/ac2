@@ -310,6 +310,12 @@ pub struct DuplexRequest {
     pub spare_inputs: u16,
     /// Output channels of the stream (channel `i` is device output `i`).
     pub output_channels: u16,
+    /// Stream outputs (zero-based) captured as block channels after the inputs: block
+    /// channel `input_map.len() + j` carries what output `output_columns[j]` hands the
+    /// device, after slots, trims, fades and the level clamp, at the same sample index as
+    /// the inputs. Each must be a stream output, once; only a stream whose two directions
+    /// share one callback and counter can open any ([`ClockRelation::SingleCallback`]).
+    pub output_columns: Vec<u16>,
     /// Sample rate; `None` takes the device's default.
     pub sample_rate: Option<u32>,
     /// Callback size; `None` takes the device's default.
@@ -336,6 +342,7 @@ impl DuplexRequest {
             input_map,
             spare_inputs: 0,
             output_channels,
+            output_columns: Vec::new(),
             sample_rate: None,
             buffer_frames: None,
             ring_seconds: Self::DEFAULT_RING_SECONDS,
@@ -373,6 +380,17 @@ impl DuplexRequest {
                 output_channels: self.output_channels,
             });
         }
+        for (i, &output) in self.output_columns.iter().enumerate() {
+            if output >= self.output_channels {
+                return Err(RequestError::OutputColumnOutOfRange {
+                    output,
+                    output_channels: self.output_channels,
+                });
+            }
+            if self.output_columns[..i].contains(&output) {
+                return Err(RequestError::DuplicateOutputColumn { output });
+            }
+        }
         if let Some(h) = &self.history {
             if h.channel >= self.output_channels {
                 return Err(RequestError::HistoryChannelOutOfRange {
@@ -387,6 +405,11 @@ impl DuplexRequest {
             }
         }
         Ok(())
+    }
+
+    /// Channels of each capture block: the inputs, then the output columns.
+    pub fn block_channels(&self) -> u16 {
+        (self.input_map.len() + self.output_columns.len()) as u16
     }
 
     /// Capture ring capacity in frames at `rate`.
@@ -412,7 +435,8 @@ pub struct Negotiated {
     pub output_device: DeviceId,
     /// Stream rate, Hz.
     pub sample_rate: u32,
-    /// Capture block channels (`input_map.len()`).
+    /// Capture block channels ([`DuplexRequest::block_channels`]: inputs, then output
+    /// columns).
     pub input_channels: u16,
     /// Channels the capture device delivers.
     pub device_input_channels: u16,
@@ -469,6 +493,21 @@ pub(crate) fn check_spare_inputs(
     match request.input_map.iter().find(|&&c| c >= available) {
         Some(&channel) => Err(Unsupported::InputChannel { channel, available }),
         None => Ok(()),
+    }
+}
+
+/// Checks that `request`'s output columns can be served by a stream opened with `clock`.
+/// Spare inputs are checked apart ([`check_spare_inputs`]): an output column is not a
+/// device channel, so it never counts against the capture channels.
+pub(crate) fn check_output_columns(
+    backend: BackendKind,
+    request: &DuplexRequest,
+    clock: ClockRelation,
+) -> Result<(), Unsupported> {
+    if request.output_columns.is_empty() || clock == ClockRelation::SingleCallback {
+        Ok(())
+    } else {
+        Err(Unsupported::OutputColumnsWithoutCommonIndex { backend })
     }
 }
 

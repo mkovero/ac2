@@ -100,20 +100,6 @@ impl Engine {
             };
             self.shared.out_minus_in.store(diff, Ordering::Release);
         }
-        if let Some(cap) = &mut self.capture {
-            let input = &c.input;
-            let map = &cap.map;
-            cap.producer.push_with(
-                BlockStamp {
-                    start_sample: t.index,
-                    frames: t.frames,
-                    flags,
-                    callback_ns: t.now_ns,
-                    capture_ns: t.input_ns,
-                },
-                |f, ch| input.channel(map[ch]).get(f),
-            );
-        }
         if let Some(r) = &mut self.render {
             let channels = c.output.channels();
             let out = &mut c.output;
@@ -128,6 +114,28 @@ impl Engine {
                 channels,
                 |f, ch, v| out.channel_mut(ch).set(f, v),
             );
+        }
+        // Rendered first: the output columns of this block are what was just written. Only
+        // a stream on one device has both halves here, and only that one opens columns.
+        if let Some(cap) = &mut self.capture {
+            let input = &c.input;
+            let map = &cap.map;
+            let stamp = BlockStamp {
+                start_sample: t.index,
+                frames: t.frames,
+                flags,
+                callback_ns: t.now_ns,
+                capture_ns: t.input_ns,
+            };
+            let read = |f: usize, ch: usize| input.channel(map[ch]).get(f);
+            match &self.render {
+                Some(r) => {
+                    r.renderer
+                        .taps()
+                        .push_capture(&mut cap.producer, stamp, map.len(), read)
+                }
+                None => cap.producer.push_with(stamp, read),
+            };
         }
         self.load.finish(started, t.frames);
     }
