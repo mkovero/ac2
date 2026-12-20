@@ -243,6 +243,12 @@ fn a_held_rig_taking_the_screen_brings_what_was_made_away() {
 #[test]
 fn what_to_measure_waits_for_the_rigs_state() {
     let mut t = two_rigs();
+    // Pupu's stream opened from a new session's audio setup.
+    let slot = pupu(&t).slot;
+    t.st.rig_in_slot_mut(slot)
+        .expect("pupu")
+        .due
+        .choose_after_open = true;
     to(&mut t, PUPU, ConnEvent::StreamOpened);
     pick(&mut t, RigRow::Rig(PUPU));
     assert_eq!(t.st.overlay, Overlay::None);

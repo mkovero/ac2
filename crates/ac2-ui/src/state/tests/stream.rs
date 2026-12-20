@@ -655,33 +655,19 @@ fn detect_loopback_needs_a_stimulus_output_and_a_typed_level() {
     assert!(dialog(&t).detect.is_none());
 }
 
+/// The audio opened or reopened outside a new session (Shift+O, a reopen) asks nothing,
+/// also on a daemon without measurements: what to measure is asked once per new session.
 #[test]
-fn opening_on_an_empty_daemon_asks_what_to_measure() {
+fn a_reopen_of_the_audio_asks_nothing() {
     let mut t = T::new();
     open_dialog(&mut t, backends(true));
     let r = t.key("Enter");
     assert!(opened(&r).is_some(), "{r:?}");
-    // The reply can come before the state shows the stream: the chooser waits for it, as
-    // which kinds can be made is read from that state.
     t.conn(ConnEvent::StreamOpened);
-    assert_eq!(t.st.overlay, Overlay::None);
     let mut s = daemon_state();
     s.measurements.clear();
     t.conn(mirror(s));
-    assert!(
-        matches!(&t.st.overlay, Overlay::Choose(c) if c.purpose == ChoicePurpose::NewMeasurement),
-        "{:?}",
-        t.st.overlay
-    );
-    // Esc leaves the empty state as it was, nothing created.
-    let r = t.key("Escape");
-    assert!(
-        !r.iter().any(|x| matches!(x, Request::CreateMeas { .. })),
-        "{r:?}"
-    );
     assert_eq!(t.st.overlay, Overlay::None);
-    // A daemon that has measurements by then asks nothing.
-    t.conn(mirror(daemon_state()));
     t.conn(ConnEvent::StreamOpened);
     assert_eq!(t.st.overlay, Overlay::None);
 }

@@ -1036,8 +1036,9 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   a transfer's reference is picked in its form from the captured inputs, so an external
   generator's or console's feed declared as an input serves too. Roles, kinds, pairs and mic names are remembered per rig and device
   (`ui.toml`).
-  On a daemon with no measurements yet, the stream opening brings up the **New
-  measurement** chooser (as **Ctrl+M** does): **Enter** on a kind opens its settings — the
+  In a new session with no measurements yet, the stream opening brings up the **New
+  measurement** chooser (as **Ctrl+M** does) once; a later open or reopen of the audio asks
+  nothing: **Enter** on a kind opens its settings — the
   *Programme meter* row too, a form of what to meter (see [Programme pane](#programme-pane))
   — and **Esc** leaves the empty panes, which say how to come back to it.
 

@@ -419,8 +419,11 @@ fn without_a_session_new_measurement_goes_through_the_sessions_dialog() {
     s.measurements.clear();
     t.conn(mirror(s));
     assert_eq!(chooser(&t).purpose, ChoicePurpose::NewMeasurement);
-    // With the stream open, the chooser opens directly again.
+    // A reopen of the session's audio asks nothing again.
     t.key("Escape");
+    t.conn(ConnEvent::StreamOpened);
+    assert_eq!(t.st.overlay, Overlay::None);
+    // With the stream open, the chooser opens directly again.
     t.key("Ctrl+M");
     assert_eq!(chooser(&t).purpose, ChoicePurpose::NewMeasurement);
 }

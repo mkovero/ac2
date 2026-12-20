@@ -23,6 +23,9 @@ pub(crate) struct Due {
     /// The stream dialog's stream opened: ask what to measure ([`Self::choose_first`])
     /// once the daemon's state shows it open.
     pub(super) choose_when_open: bool,
+    /// The stream open sent from a new session's audio setup: its opening asks what to
+    /// measure. A reopen of a session's audio asks nothing: once per new session.
+    pub(super) choose_after_open: bool,
     /// A row of the list was chosen: its measurement's own panes go on screen after the
     /// message.
     pub(super) own_panes_due: bool,

@@ -266,7 +266,9 @@ impl AppState {
                 }
             }
             ConnEvent::StreamOpened => {
-                self.rig.due.choose_when_open = true;
+                if std::mem::take(&mut self.rig.due.choose_after_open) {
+                    self.rig.due.choose_when_open = true;
+                }
                 self.choose_first();
             }
             ConnEvent::LeqBackfill { meas, ask, result } => {

@@ -453,6 +453,7 @@ impl AppState {
         let Overlay::Settings(s) = &mut self.overlay else {
             return;
         };
+        let new_session = s.new_session;
         let d = &mut s.stream;
         d.finish_edit();
         let plan = match d.plan() {
@@ -484,6 +485,7 @@ impl AppState {
             }
         }
         self.prefs_dirty = true;
+        self.rig.due.choose_after_open = new_session;
         out.push(Request::OpenStream {
             config: plan.config,
             inputs: plan.inputs.inputs,

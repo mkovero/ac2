@@ -25,9 +25,10 @@ impl AppState {
         }));
     }
 
-    /// After the stream dialog opened a stream, once the daemon's state shows it (the
-    /// chooser says which kinds can be made from that state): a fresh stream's first step
-    /// is choosing what to measure; one with measurements, or a window open, asks nothing.
+    /// After a new session's audio setup opened its stream, once the daemon's state shows
+    /// it (the chooser says which kinds can be made from that state): a new session's first
+    /// step is choosing what to measure; one with measurements, a window open, or a reopen
+    /// of the audio asks nothing.
     pub(super) fn choose_first(&mut self) {
         // A rig in the background asks when shown: a window acts on the rig shown.
         if !self.rig.due.choose_when_open
