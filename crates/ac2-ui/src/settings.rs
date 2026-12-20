@@ -243,8 +243,8 @@ impl CeilingEdit {
             };
         if v > g.ceiling_bound.0 {
             self.error = Some(format!(
-                "above this rig's bound {} (ac2d --max-level; only a restart with a higher bound \
-                 raises it)",
+                "above this rig's bound {} (ac2d --max-level; `ac2 gen bound` raises it until \
+                 the daemon restarts)",
                 ac2_scene::format::dbfs(g.ceiling_bound.0)
             ));
             return None;
