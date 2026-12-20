@@ -65,18 +65,16 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
 5. Offered to paired rigs: only outputs opened on the serving rig, delivered on demand, as
    remote inputs are.
 
-## Open (the operator is thinking it through; nothing past build step 1 before it is answered)
+6. Listen, with control in the app (2026-12-20). A generator on an output is run only by the
+   daemon the output is local to; its level bound and fade-out apply whoever asks, and no
+   daemon commands another daemon's generator. The app running a measurement controls the
+   output through that daemon, as it already holds several rigs. A continuous measurement
+   (transfer, spectrum, meter, recording) on any rig may take another rig's output as its
+   reference or source; a run that steps its generator (sweep, level steps, dynamics) lives on
+   the daemon the output is local to, its measured inputs local or remote. All five build
+   steps are in scope.
 
-- **Listen only, or listen and play.** *Listen*: another rig's output as a source (reference,
-  spectrum, meter, recording); somebody on the playing rig starts the sound. *Play*: a
-  measurement's generator plays on another rig's output, so a sweep, level-steps or dynamics
-  run started on the capturing rig drives the chain through the playing rig, with that
-  output as its reference. The operator's words: "anywhere where you would use outputs in
-  general" and "remote output is remote output from remote rig to another rig". Play needs
-  one daemon commanding another's generator inside a run, the level bound enforced on the
-  playing rig, and a rule for a link lost mid-run; the design above covers listen.
-
-## Build steps (listen)
+## Build steps
 
 1. `ac2-audio`: output columns in the capture block (request field, renderer scratch,
    render before capture in every backend, refusals). No wire change.
