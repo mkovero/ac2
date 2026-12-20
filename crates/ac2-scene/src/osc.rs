@@ -4,12 +4,12 @@
 
 use std::net::SocketAddr;
 
-use ac2_proto::Warning;
 use ac2_proto::model::{
     CueState, DeviceSelector, MeasScope, Measurement, OpenStream, OscArg, OscMessage, OscPath,
     RecordingRef, ResumeProgress, Rig, StreamConfig,
 };
 use ac2_proto::units::MeasId;
+use ac2_proto::{SourceNotCaptured, Warning};
 
 use crate::primitives::Color;
 use crate::theme::Theme;
@@ -510,6 +510,8 @@ pub fn reply_warning(w: &Warning, names: &[String]) -> String {
         | Warning::ArtnetNotConforming { .. }
         | Warning::ArtnetCannotOpen { .. }
         | Warning::ArtnetUniverseZero
+        | Warning::OutputSourceAdded { .. }
+        | Warning::OutputSourceNotCaptured { .. }
         | Warning::DmxSendFailed { .. } => plain_warning(w).unwrap_or_default(),
     }
 }
@@ -550,6 +552,19 @@ pub fn plain_warning(w: &Warning) -> Option<String> {
         Warning::DmxSendFailed { output, error } => {
             Some(crate::artnet::send_failed_text(*output, error))
         }
+        Warning::OutputSourceAdded { output } => Some(format!(
+            "added {} as a source",
+            crate::meter::output_source_name(*output)
+        )),
+        Warning::OutputSourceNotCaptured { output, why } => Some(format!(
+            "{} not captured: {}",
+            crate::meter::output_source_name(*output),
+            match why {
+                SourceNotCaptured::NotAnOutput => "not an output of the stream",
+                SourceNotCaptured::LoopbackOutput => "it is the loopback output",
+                SourceNotCaptured::Replay => "a recording plays no outputs",
+            }
+        )),
     }
 }
 
@@ -564,6 +579,8 @@ pub fn warning_meas(w: &Warning) -> &[MeasId] {
         | Warning::ArtnetNotConforming { .. }
         | Warning::ArtnetCannotOpen { .. }
         | Warning::ArtnetUniverseZero
+        | Warning::OutputSourceAdded { .. }
+        | Warning::OutputSourceNotCaptured { .. }
         | Warning::DmxSendFailed { .. } => &[],
     }
 }

@@ -533,6 +533,8 @@ pub(crate) fn warning_text(w: &Warning, st: Option<&State>) -> String {
         | Warning::ArtnetNotConforming { .. }
         | Warning::ArtnetCannotOpen { .. }
         | Warning::ArtnetUniverseZero
+        | Warning::OutputSourceAdded { .. }
+        | Warning::OutputSourceNotCaptured { .. }
         | Warning::DmxSendFailed { .. } => ac2_scene::osc::plain_warning(w).unwrap_or_default(),
     }
 }

@@ -428,13 +428,21 @@ fn save_one(c: &mut Client, name: &str, meas: MeasConfig) {
     save(c, name, false).unwrap();
 }
 
-/// Loads session `name`; returns the stream's inputs after it.
-fn load_inputs(c: &mut Client, name: &str) -> Vec<u16> {
-    c.ok(Command::FileLoad {
-        session: named(name),
-        discard: true,
-    });
-    c.state().stream.open.unwrap().config.input_channels
+/// Loads session `name`; returns the stream's inputs after it and the load's warnings.
+fn load_inputs(c: &mut Client, name: &str) -> (Vec<u16>, Vec<ac2_proto::Warning>) {
+    let id = c.next_id();
+    let r = c.call_req(ac2_proto::Request::new(
+        id,
+        Command::FileLoad {
+            session: named(name),
+            discard: true,
+        },
+    ));
+    assert!(r.result.is_ok(), "{:?}", r.result);
+    (
+        c.state().stream.open.unwrap().config.input_channels,
+        r.warnings,
+    )
 }
 
 /// A loaded session whose transfer reads an output the open stream does not take as a
@@ -459,20 +467,34 @@ fn a_loaded_session_adds_the_output_sources_it_reads() {
     save_one(&mut c, "out3", tf_off(2));
     save_one(&mut c, "out1", tf_off(0));
 
-    // Out 3: the stream opens two outputs.
-    assert_eq!(load_inputs(&mut c, "out3"), vec![0, 1]);
+    // Out 3: the stream opens two outputs. The reply says so.
+    use ac2_proto::{SourceNotCaptured, Warning};
+    let not = |output, why| Warning::OutputSourceNotCaptured { output, why };
+    assert_eq!(
+        load_inputs(&mut c, "out3"),
+        (vec![0, 1], vec![not(2, SourceNotCaptured::NotAnOutput)])
+    );
     // Out 1 is the loopback's output.
     c.ok(Command::StreamOpen {
         config: stream(true),
     });
-    assert_eq!(load_inputs(&mut c, "out1"), vec![0, 1]);
+    assert_eq!(
+        load_inputs(&mut c, "out1"),
+        (vec![0, 1], vec![not(0, SourceNotCaptured::LoopbackOutput)])
+    );
 
     c.ok(Command::StreamOpen {
         config: stream(false),
     });
-    assert_eq!(load_inputs(&mut c, "out2"), vec![0, 1, SOURCE]);
-    // Taken already: not taken twice.
-    assert_eq!(load_inputs(&mut c, "out2"), vec![0, 1, SOURCE]);
+    assert_eq!(
+        load_inputs(&mut c, "out2"),
+        (
+            vec![0, 1, SOURCE],
+            vec![Warning::OutputSourceAdded { output: 1 }]
+        )
+    );
+    // Taken already: not taken twice, and nothing to say.
+    assert_eq!(load_inputs(&mut c, "out2"), (vec![0, 1, SOURCE], vec![]));
 
     let st = c.state();
     let [m] = st.measurements.as_slice() else {

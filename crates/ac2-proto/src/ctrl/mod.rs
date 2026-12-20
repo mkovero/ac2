@@ -23,7 +23,7 @@ pub use error::{
     ErrorCode, ErrorDetail, ImportProblem, MicCurveFileReason, OutputSourceRefusal, ProtoError,
 };
 pub use reply::{Reply, ReplyBody, Welcome};
-pub use warning::Warning;
+pub use warning::{SourceNotCaptured, Warning};
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;

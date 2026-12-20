@@ -23,7 +23,6 @@
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 
-use ac2_proto::ProtoError;
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::layout::{DynamicsSide, PaneContent, RigRef};
 use ac2_proto::model::{
@@ -31,6 +30,7 @@ use ac2_proto::model::{
     remote_slot,
 };
 use ac2_proto::units::Rev;
+use ac2_proto::{ProtoError, SourceNotCaptured, Warning};
 use ac2_scene::meter::output_source_name;
 use ac2_traces::session::Session as SessionData;
 
@@ -108,10 +108,11 @@ impl Control {
     /// them, as `stream.edit` would. One the stream has no output for, the loopback's output
     /// (its loopback input captures it), or any on a replay (a recording plays no outputs)
     /// stays out: its measurement reads nothing, and the log says why. With no stream open,
-    /// none: the stream opened next decides its sources.
-    pub(super) fn load_output_sources(&self, data: &SessionData) -> Vec<u16> {
+    /// none: the stream opened next decides its sources. Beside them, a warning for each
+    /// output added or left out, for the load's reply.
+    pub(super) fn load_output_sources(&self, data: &SessionData) -> (Vec<u16>, Vec<Warning>) {
         let Some(rt) = &self.stream else {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         };
         let cfg = &rt.open.config;
         let mut wanted = BTreeSet::new();
@@ -121,19 +122,28 @@ impl Control {
         }
         let have = crate::stream::output_sources(cfg);
         let mut add = Vec::new();
+        let mut notes = Vec::new();
         for n in wanted.into_iter().filter(|n| !have.contains(n)) {
             let name = output_source_name(n);
-            let why = if rt.open.replay.is_some() {
-                "a recording plays no outputs"
+            let (why, words) = if rt.open.replay.is_some() {
+                (SourceNotCaptured::Replay, "a recording plays no outputs")
             } else if n >= cfg.output_channels {
-                "it is not an output of the stream"
+                (
+                    SourceNotCaptured::NotAnOutput,
+                    "it is not an output of the stream",
+                )
             } else if cfg.loopback.is_some_and(|l| l.output == n) {
-                "it is the loopback output"
+                (
+                    SourceNotCaptured::LoopbackOutput,
+                    "it is the loopback output",
+                )
             } else {
                 add.push(n);
+                notes.push(Warning::OutputSourceAdded { output: n });
                 continue;
             };
-            tracing::warn!("session load: {name} is not captured: {why}");
+            tracing::warn!("session load: {name} is not captured: {words}");
+            notes.push(Warning::OutputSourceNotCaptured { output: n, why });
         }
         if !add.is_empty() {
             let names: Vec<String> = add.iter().map(|&n| output_source_name(n)).collect();
@@ -142,7 +152,7 @@ impl Control {
                 names.join(", ")
             );
         }
-        add
+        (add, notes)
     }
 
     /// The remote input table a session is saved with: the working session's.

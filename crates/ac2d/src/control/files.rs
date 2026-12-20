@@ -562,7 +562,7 @@ impl Control {
         } = self.load_checks(&mut data, &mut ids)?;
         self.ids = ids;
         self.remote_inputs = remote_inputs;
-        let add_outs = self.load_output_sources(&data);
+        let (add_outs, source_notes) = self.load_output_sources(&data);
         let mark = self.stream_mark();
 
         // Disarmed, no owner; a sweep or level-steps run in progress is discarded.
@@ -737,6 +737,11 @@ impl Control {
         }
         self.load_walks(data.walks, data.plans);
         self.prune_layouts();
+        // A client's load says in its reply what it did to the stream's output sources; a
+        // load at start has no reply, and its log lines say it.
+        if client.is_some() {
+            self.reply_warnings.extend(source_notes);
+        }
         Ok(epoch)
     }
 }

@@ -78,4 +78,31 @@ pub enum Warning {
         /// The line full scale stored.
         full_scale: Dbu,
     },
+    /// `file.load` / `file.recover` over an open stream: the stream now captures `output`
+    /// (zero-based) as a source, as a loaded measurement reads it.
+    OutputSourceAdded {
+        /// The output, zero-based.
+        output: u16,
+    },
+    /// `file.load` / `file.recover` over an open stream: a loaded measurement reads
+    /// `output` (zero-based) as a source, but the stream cannot capture it, so the
+    /// measurement reads nothing there.
+    OutputSourceNotCaptured {
+        /// The output, zero-based.
+        output: u16,
+        /// Why.
+        why: SourceNotCaptured,
+    },
+}
+
+/// Why an output a loaded measurement reads is not captured as a source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceNotCaptured {
+    /// It is not an output of the stream.
+    NotAnOutput,
+    /// It is the stream's loopback output.
+    LoopbackOutput,
+    /// The stream plays a recording, which has no outputs.
+    Replay,
 }

@@ -38,6 +38,11 @@ pub fn warnings() -> Vec<Warning> {
             os_error: "Cannot assign requested address (os error 99)".into(),
         },
         Warning::ArtnetUniverseZero,
+        Warning::OutputSourceAdded { output: 1 },
+        Warning::OutputSourceNotCaptured {
+            output: 2,
+            why: crate::SourceNotCaptured::NotAnOutput,
+        },
         Warning::ResumeNotStored {
             error: "No space left on device (os error 28)".into(),
         },

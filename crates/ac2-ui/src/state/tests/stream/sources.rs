@@ -209,3 +209,25 @@ fn shift_o_on_an_output_row_marks_no_source() {
     t.type_key("Shift+O", "O");
     assert!(dialog(&t).outputs.iter().all(|o| !o.source));
 }
+
+#[test]
+fn a_session_loads_output_source_notes_toast() {
+    use ac2_proto::{SourceNotCaptured, Warning};
+    let mut t = T::new();
+    t.conn(mirror(with_sources()));
+    t.st.prefs.warning_toasts = false;
+    t.conn(ConnEvent::Warnings(vec![Warning::OutputSourceAdded {
+        output: 1,
+    }]));
+    assert_eq!(t.last_toast(), "added out 2 as a source");
+    t.conn(ConnEvent::Warnings(vec![
+        Warning::OutputSourceNotCaptured {
+            output: 2,
+            why: SourceNotCaptured::NotAnOutput,
+        },
+    ]));
+    assert_eq!(
+        t.last_toast(),
+        "out 3 not captured: not an output of the stream"
+    );
+}

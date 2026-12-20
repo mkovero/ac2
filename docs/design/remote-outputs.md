@@ -79,7 +79,9 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
    measurements read (`OUT_BASE + n`) as output sources the stream lacks, in the one reopen
    the load makes, as remote inputs are taken again at a load. Nothing leaves the stream. An
    output the stream does not open, its loopback output, or any on a replay stays *not
-   captured*, said in the daemon log. No stream open: nothing is added.
+   captured*, said in the daemon log and in the load's reply (warnings
+   `output_source_added` / `output_source_not_captured`, PROTO 142), which the CLI and the app
+   show. No stream open: nothing is added.
 
 ## Build steps
 
@@ -136,7 +138,8 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
 6. Session load (decision 7): `ac2d` `Control::load_output_sources` (`control/load_inputs.rs`)
    picks the outputs; `reopen_at` appends them. Test
    `output_sources::a_loaded_session_adds_the_output_sources_it_reads`. A sweep's measured
-   output source is named `out N` in its trace. No wire, session or `rig.json` change.
+   output source is named `out N` in its trace. The load's reply warnings name each output
+   added or not captured (PROTO 142); no session or `rig.json` change.
 
 Steps 3–5 can run beside each other after step 2.
 

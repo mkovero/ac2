@@ -32,6 +32,7 @@ mod remote_names_rig;
 mod sacn_rig;
 mod salvage_rig;
 mod server_rig;
+mod session_load_rig;
 mod spl_rig;
 mod tree_rig;
 mod walk_rig;

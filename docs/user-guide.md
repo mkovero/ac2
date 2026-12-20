@@ -1073,7 +1073,8 @@ still needed), is never the loopback input and has no input setup or calibration
 whose input and output run on separate counters (two Core Audio devices) refuse it.
 Loading a session over an open stream adds the outputs its measurements read as sources
 (`out 6` the stream does not capture yet), never removing anything; an output the stream does
-not open, or its loopback output, stays *not captured* and the daemon log says why.
+not open, or its loopback output, stays *not captured*. The load says each one: `added out 2
+as a source`, `out 3 not captured: not an output of the stream`.
 
 An output source is named by its output everywhere an input is named: `out 6` on its own rig,
 `ketunkolo out 6` on a rig that takes it as a remote input (*Add an input from another rig…*

@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 141`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 142`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -127,7 +127,12 @@ Warning { type: "<name>", … }
   but no Art-Net socket could be opened: nothing is sent; `rig.artnet_socket` is
   `cannot_open`),
   `dmx_send_failed` {output: `DmxOutput` (`artnet` \| `sacn`), error: str} (`artnet.test`
-  sent its frame to the other output but not to this one) and `resume_not_stored` {error:
+  sent its frame to the other output but not to this one), `output_source_added` {output:
+  u16} (`file.load` or `file.recover` over an open stream added output `output`, zero-based,
+  as a source, as a loaded measurement reads it), `output_source_not_captured` {output: u16,
+  why: `not_an_output` \| `loopback_output` \| `replay`} (a loaded measurement reads output
+  `output` as a source, but the stream has no such output, it is the loopback's output, or
+  the stream plays a recording: the measurement reads nothing there) and `resume_not_stored` {error:
   str} (`stream.open`, `stream.close`, `stream.replay`, `rig.resume_stream_at_start` or a
   `file.load` took effect, but the rig settings file does not hold the stream to resume in
   force: on every such reply while `rig.resume_not_stored` is set), and `ceiling_not_stored`
