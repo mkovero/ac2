@@ -209,11 +209,12 @@ fn a_remote_input_against_an_own_output_is_held_while_the_clocks_cannot_agree() 
     a.h.shutdown();
 }
 
-/// Cable delay of the output rig's out 1 → in 1 and out 2 → in 2, frames: equal, so a
-/// left/right difference read across the link is the link's.
-const CABLE: u32 = 48;
+/// Cable delays of the output rig's out 1 → in 1 and out 2 → in 2, frames: unequal, so
+/// output sources read swapped (out 2 as out 1) give each side the other cable's delay, and
+/// a left/right difference other than the cables' is the link's.
+const CABLE: [u32; 2] = [48, 96];
 
-/// Out 1 cabled to in 1 and out 2 to in 2, each `CABLE` late and noiseless.
+/// Out 1 cabled to in 1 and out 2 to in 2, `CABLE` late and noiseless.
 fn stereo_rig() -> FakeBackend {
     FakeBackend::new(FakeConfig {
         sample_rate: FS,
@@ -223,8 +224,8 @@ fn stereo_rig() -> FakeBackend {
         drive: FakeDrive::Thread(Pace::Realtime),
         seed: 5,
         paths: vec![
-            FakePath::loopback(0, 0, CABLE),
-            FakePath::loopback(1, 1, CABLE),
+            FakePath::loopback(0, 0, CABLE[0]),
+            FakePath::loopback(1, 1, CABLE[1]),
         ],
         ..FakeConfig::default()
     })
@@ -257,9 +258,9 @@ fn found(
     }
 }
 
-/// Rig A takes rig B's outs 1 and 2 and their returns on B's ins 1 and 2: both transfer
-/// functions read the cable's delay to the sample, so the pair has no left/right delay
-/// difference across the link.
+/// Rig A takes rig B's outs 1 and 2 and their returns on B's ins 1 and 2: each transfer
+/// function reads its own cable's delay to the sample, so the pair has no left/right delay
+/// difference across the link beyond the cables'.
 #[test]
 fn slow_two_outputs_reach_the_paired_rig_without_a_left_right_difference() {
     init_log();
@@ -297,11 +298,11 @@ fn slow_two_outputs_reach_the_paired_rig_without_a_left_right_difference() {
     a.c.ok(Command::MeasStart { meas: right.id });
     let l = found(&mut a.c, left.id, &mut b.c, lease);
     let r = found(&mut a.c, right.id, &mut b.c, lease);
-    let cable = f64::from(CABLE) / f64::from(FS);
+    let [cl, cr] = CABLE.map(|c| f64::from(c) / f64::from(FS));
     let half = 0.5 / f64::from(FS);
-    assert!((l - cable).abs() < half, "L {l} s, cable {cable} s");
-    assert!((r - cable).abs() < half, "R {r} s, cable {cable} s");
-    assert!((l - r).abs() < half, "L {l} s, R {r} s");
+    assert!((l - cl).abs() < half, "L {l} s, cable {cl} s");
+    assert!((r - cr).abs() < half, "R {r} s, cable {cr} s");
+    assert!(((l - r) - (cl - cr)).abs() < half, "L {l} s, R {r} s");
     a.h.shutdown();
     b.h.shutdown();
 }
