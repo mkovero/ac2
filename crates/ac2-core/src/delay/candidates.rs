@@ -33,7 +33,7 @@ pub(super) fn median(v: &mut [f64]) -> f64 {
 ///
 /// `region_lags` is the region's extent for N_ind: the floor is estimated from `env`, a
 /// sample of the region, while the false-peak probability belongs to the whole region.
-pub(super) fn detection_floor(
+pub(crate) fn detection_floor(
     env: &[f64],
     region_lags: usize,
     b_eff: f64,

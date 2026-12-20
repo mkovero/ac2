@@ -35,6 +35,8 @@ fn distorting_rig() -> FakeBackend {
             FakePath::loopback(0, 0, LOOP_DELAY),
             FakePath::acoustic(0, 1, LOOP_DELAY + ACOUSTIC_DELAY, vec![ACOUSTIC_GAIN], 1e-5)
                 .distorting(FAKE_RIG_DISTORTION.to_vec()),
+            // Input 3 hears only noise: no sweep plays on output 2.
+            FakePath::acoustic(1, 2, LOOP_DELAY, vec![ACOUSTIC_GAIN], 1e-5),
         ],
         ..FakeConfig::default()
     })

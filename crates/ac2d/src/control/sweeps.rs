@@ -35,6 +35,7 @@ use ac2_proto::model::SweepInputKind;
 use ac2_proto::model::TraceOwner;
 use ac2_proto::units::Dbfs;
 use ac2_proto::units::MeasId;
+use ac2_scene::not_measured::{self, Stimulus};
 use ac2_traces::meta;
 
 impl Control {
@@ -589,6 +590,21 @@ impl Control {
             driven: results,
             crosstalk: xt_results,
         } = analysed;
+        let titles: Vec<String> = self
+            .sweep
+            .as_ref()
+            .filter(|a| a.run.id == id)
+            .map(|a| {
+                a.run
+                    .measurement_inputs
+                    .iter()
+                    .zip(&a.inputs)
+                    .map(|(&i, si)| {
+                        not_measured::input_title(&si.input_name, self.remote_input(i).is_some())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         let Some(active) = self.active(id) else {
             return;
         };
@@ -598,7 +614,22 @@ impl Control {
         let meas = active.run.meas;
         let mut analyses = Vec::with_capacity(results.len());
         let mut refused = None;
+        // The level is not measured only when no measured input carries the sweep above its
+        // noise: one that does makes it a measurement, and the others are stored as read.
+        let no_sweep = |r: &Result<SweepAnalysis, SweepError>| match r {
+            Ok(a) => !a.carries_sweep,
+            Err(e) => matches!(e, SweepError::NoSignal),
+        };
+        if !results.is_empty() && results.iter().all(no_sweep) {
+            refused = Some((
+                SweepFailure::NoStimulus,
+                not_measured::text(&titles, &Stimulus::Sweep),
+            ));
+        }
         for (input, r) in inputs.iter().zip(results) {
+            if refused.is_some() {
+                break;
+            }
             match r {
                 Ok(a) => analyses.push(a),
                 Err(e) => {

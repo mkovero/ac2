@@ -43,6 +43,7 @@ use num_complex::Complex64;
 
 use estimator::{Ffts, GridShape, MeasSpectra, Pair, PeriodWork, RefSpectra, Shape, Tile, band_hi};
 
+pub(crate) use candidates::detection_floor;
 pub use stream::DelayStream;
 pub use track::{Agreement, FINE_AGREEMENT_SAMPLES, Tracker};
 

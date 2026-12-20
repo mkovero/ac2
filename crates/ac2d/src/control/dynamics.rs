@@ -192,10 +192,19 @@ impl Control {
         // The job first: it must hear the linearity check from its first period.
         let id = self.ids.dynamics();
         let analyser = core::Analyser::new(&programme, in_idx.len());
+        let titles = req
+            .measurement_inputs
+            .iter()
+            .map(|&i| {
+                let remote = self.remote_input(i).is_some();
+                ac2_scene::not_measured::input_title(&self.input_name(i), remote)
+            })
+            .collect();
         let mut job = jobs::dynamics::Recorder::new(
             id,
             ref_idx,
             in_idx,
+            titles,
             analyser,
             release,
             self.s.to_self.clone(),

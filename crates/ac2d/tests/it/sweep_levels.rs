@@ -149,3 +149,80 @@ fn slow_a_stop_during_level_two_keeps_level_one() {
     assert_eq!(st.traces.len(), 1);
     assert!(!st.generator.firing());
 }
+
+/// Input 3 is captured but carries no sweep (it hears only noise): the first level is not
+/// measured, the run ends there and stores nothing.
+#[test]
+fn slow_a_level_whose_input_carries_no_sweep_ends_the_run_not_measured() {
+    let (_h, b, mut c, sub, ka, _first, token) = setup();
+    c.ok(Command::StreamOpen {
+        config: ac2_proto::model::StreamConfig {
+            input_channels: vec![0, 1, 2],
+            ..stream(true)
+        },
+    });
+    // The reopened stream runs on a driver of its own.
+    let mut d = driver(&b);
+    let meas = create(
+        &mut c,
+        "Rack L",
+        SweepConfig {
+            measurement_inputs: vec![2],
+            ..levels(&[-40.0, -30.0])
+        },
+    );
+    arm(&mut c, token, meas);
+    let r = start(&mut c, token, meas);
+    let ended = run_until(&mut d, &mut c, &sub, &ka, token, |x| {
+        x.id == r.id && !x.active()
+    });
+    let SweepStatus::Failed {
+        reason,
+        msg,
+        traces,
+    } = ended.status
+    else {
+        panic!("{:?}", ended.status);
+    };
+    assert_eq!(reason, SweepFailure::NoStimulus, "{msg}");
+    assert_eq!(
+        msg,
+        "level 1 (\u{2212}40.0 dBFS): in Input 3 carries no sweep above its noise; not measured"
+    );
+    assert!(traces.is_empty());
+    let st = c.state();
+    assert!(st.traces.is_empty());
+    assert!(!st.generator.firing());
+}
+
+/// One measured input carries the sweep and the other only noise: the level is measured,
+/// and both inputs are stored as read.
+#[test]
+fn slow_an_input_without_the_sweep_beside_one_with_it_is_stored_as_read() {
+    let (_h, b, mut c, sub, ka, _first, token) = setup();
+    c.ok(Command::StreamOpen {
+        config: ac2_proto::model::StreamConfig {
+            input_channels: vec![0, 1, 2],
+            ..stream(true)
+        },
+    });
+    // The reopened stream runs on a driver of its own.
+    let mut d = driver(&b);
+    let meas = create(
+        &mut c,
+        "Rack L",
+        SweepConfig {
+            measurement_inputs: vec![1, 2],
+            ..levels(&[-30.0])
+        },
+    );
+    arm(&mut c, token, meas);
+    let r = start(&mut c, token, meas);
+    let done = run_until(&mut d, &mut c, &sub, &ka, token, |x| {
+        x.id == r.id && !x.active()
+    });
+    let SweepStatus::Done { traces } = done.status else {
+        panic!("{:?}", done.status);
+    };
+    assert_eq!(traces.len(), 2);
+}

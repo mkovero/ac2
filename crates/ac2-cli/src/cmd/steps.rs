@@ -5,7 +5,9 @@
 use std::fmt::Write as _;
 
 use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
-use ac2_proto::model::{LevelStepsConfig, LevelStepsData, LevelStepsStatus, MeasKind, Measurement};
+use ac2_proto::model::{
+    LevelStepsConfig, LevelStepsData, LevelStepsFailure, LevelStepsStatus, MeasKind, Measurement,
+};
 use ac2_proto::units::{LevelStepsId, TraceId};
 use ac2_proto::{Command, ReplyBody};
 use serde_json::json;
@@ -204,6 +206,9 @@ async fn foreground(
                         );
                         match trace {
                             Some(t) => break Ok(Some((t, true))),
+                            None if reason == LevelStepsFailure::NoStimulus => {
+                                break Err(CliError::Refused(format!("level-steps run: {msg}")))
+                            }
                             None => break Err(CliError::Refused(format!(
                                 "level-steps run ended before its first step: {msg}"
                             ))),

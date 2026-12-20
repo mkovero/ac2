@@ -429,6 +429,10 @@ pub struct SweepAnalysis {
     /// Arrival of the linear response re the reference, s: the peak of the impulse
     /// response, to a fraction of a sample.
     pub arrival_s: f64,
+    /// The arrival stands above the noise of the response by the delay finder's acquisition
+    /// measure (see `analyse::arrival_psr_db`). When not, the input carries no sweep above
+    /// its noise, and the response is that noise.
+    pub carries_sweep: bool,
     /// The reference's sweep re the emitted level (loopback gain), dB.
     pub reference_db: f64,
     /// Onset of the first sweep in the recording, s, to a fraction of a sample (output →

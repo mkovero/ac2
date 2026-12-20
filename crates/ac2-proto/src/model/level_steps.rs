@@ -144,6 +144,9 @@ pub enum LevelStepsFailure {
     Dropout,
     /// The reference input carries no sine: there is nothing to refer a gain to.
     NoReference,
+    /// No measured input carried the sine at any step played: nothing was measured, and no
+    /// trace is stored.
+    NoStimulus,
 }
 
 /// Where a level-steps run is.

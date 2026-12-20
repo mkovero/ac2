@@ -4,6 +4,7 @@ use std::f64::consts::{LN_2, TAU};
 
 use num_complex::Complex64;
 
+use crate::delay::Tuning;
 use crate::generator::dbfs_to_rms;
 use crate::ir_view::ImpulseResponse;
 
@@ -143,6 +144,8 @@ pub fn analyse_recording(
     for a in [&mut acc, &mut acc_m, &mut acc_r] {
         a.iter_mut().for_each(|z| *z *= scale);
     }
+    let band = (spec.ess.start_hz, spec.ess.end_hz);
+    let in_band = within(&acc, n, fs, band);
     let h = fft_inverse(acc, n);
 
     // Arrival: the strongest sample from slightly before the reference to half the
@@ -151,6 +154,8 @@ pub fn analyse_recording(
     let Some(d) = strongest(at, fs, post_roll) else {
         return Err(SweepError::NoSignal);
     };
+    let psr_db = arrival_psr_db(in_band, n, d, fs, &timing, band);
+    let carries_sweep = psr_db >= Tuning::default().psr_acq_min_db;
     // The arrival `D = d + phi`: windows stay anchored on the whole sample `d`, times and the
     // phase are referred to `D`.
     let phi = fine_peak(at, d);
@@ -260,6 +265,7 @@ pub fn analyse_recording(
         duration_s: timing.plan.duration_s(),
         repeats: cuts.len(),
         arrival_s: (d as f64 + phi) / fs,
+        carries_sweep,
         reference_db,
         first_onset_s: (onsets[0] as f64 + first_shift) / fs,
         harmonic_window_s: (pre_n as f64 / fs, win.post_n as f64 / fs),
@@ -429,6 +435,67 @@ fn strongest(at: impl Fn(i64) -> f64, fs: f64, post_roll: usize) -> Option<i64> 
         if v > bv { (i, v) } else { (bi, bv) }
     });
     (peak.partial_cmp(&0.0) == Some(std::cmp::Ordering::Greater)).then_some(d)
+}
+
+/// How far the response's envelope at the arrival `d` stands above the level noise alone
+/// reaches over the lags searched, dB: the delay finder's acquisition measure
+/// (`delay::run`), so an arrival counts on the evidence `delay find` accepts one on. The
+/// response is `in_band` (an `n`-point spectrum, [`within`] the sweep's band): outside it
+/// the division by a reference with no energy there leaves amplified noise, which says
+/// nothing of the arrival. The noise is the envelope's median over the noise region, past
+/// the system's own decay (where the sweep's noise floor is read too); the level is the one
+/// its Rayleigh maxima exceed with the finder's false-peak probability over the
+/// independent lags of the span `strongest` searched. The arrival's envelope is its largest
+/// within one band-limited pulse width (fs / (f2 − f1)) of `d`. A measured input that
+/// carries no sweep gives a response of noise only, whose strongest sample stands no
+/// higher than that level.
+fn arrival_psr_db(
+    in_band: Vec<Complex64>,
+    n: usize,
+    d: i64,
+    fs: f64,
+    timing: &SweepTiming,
+    (f1, f2): (f64, f64),
+) -> f64 {
+    let env = crate::ir_view::IrEngine::default()
+        .envelope_of(&fft_inverse(in_band, n))
+        .to_vec();
+    let at = |i: i64| env[i.rem_euclid(env.len() as i64) as usize];
+    let (end, first) = noise_region(timing.shared_roll_s, fs);
+    let noise: Vec<f64> = (first..end).map(at).collect();
+    let post_roll = timing.post_roll_samples(fs);
+    let searched = (post_roll / 2) as i64 + (EARLIEST_ARRIVAL_S * fs).round() as i64;
+    let (_, det) = crate::delay::detection_floor(
+        &noise,
+        searched.max(1) as usize,
+        f2 - f1,
+        fs,
+        Tuning::default().p_fa,
+        0.0,
+        &mut Vec::new(),
+    );
+    let w = (fs / (f2 - f1)).ceil() as i64;
+    let peak = (d - w..=d + w).map(at).fold(0.0, f64::max);
+    if det > 0.0 {
+        20.0 * (peak / det).log10()
+    } else {
+        f64::INFINITY
+    }
+}
+
+/// The bins of `acc` (an `n`-point spectrum at `fs`) within `[f1, f2]`, the rest zero.
+fn within(acc: &[Complex64], n: usize, fs: f64, (f1, f2): (f64, f64)) -> Vec<Complex64> {
+    let df = fs / n as f64;
+    acc.iter()
+        .enumerate()
+        .map(|(k, &z)| {
+            if (f1..=f2).contains(&(k as f64 * df)) {
+                z
+            } else {
+                Complex64::new(0.0, 0.0)
+            }
+        })
+        .collect()
 }
 
 /// Delay of the linear peak of the response `g` (spectrum of an `n`-point transform),

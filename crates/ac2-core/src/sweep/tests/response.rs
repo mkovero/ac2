@@ -75,6 +75,17 @@ fn refusals() {
         analyse_recording(&s, &reference, &silent, 1),
         Err(SweepError::NoSignal)
     );
+    // A measurement input of noise only: the strongest sample of its response is noise, and
+    // no arrival is claimed.
+    for seed in 1..6 {
+        let (_, noise) = record(&s, 1, |x| vec![0.0; x.len()], 1e-4, seed);
+        let r = analyse_recording(&s, &reference, &noise, 1).expect("analysis");
+        assert!(!r.carries_sweep, "seed {seed}");
+    }
+    // A sweep some 16 dB over that noise (RMS) arrives.
+    let (_, weak) = record(&s, 1, |x| x.iter().map(|v| v * 5e-3).collect(), 1e-4, 9);
+    let r = analyse_recording(&s, &reference, &weak, 1).expect("analysis");
+    assert!(r.carries_sweep);
     assert_eq!(
         SweepTiming::new(&SweepSpec { max_order: 1, ..s }),
         Err(SweepError::BadOrder)

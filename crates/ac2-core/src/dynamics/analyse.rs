@@ -29,7 +29,7 @@ use std::collections::VecDeque;
 
 use num_complex::Complex64;
 
-use self::dsp::{Boxcar, Mixers, Signal, centred_at, median};
+use self::dsp::{Boxcar, Mixers, Signal, carries_carrier, centred_at, median, rise_centroid};
 use self::pacing::Job;
 #[cfg(test)]
 pub(super) use self::pacing::WORK_PER_SAMPLE;
@@ -251,23 +251,6 @@ pub struct Analyser {
     /// Samples of step analysis the last push ran.
     #[cfg(test)]
     pub(super) last_work: u64,
-}
-
-/// The mean time of the step in `|X₁|` around `at`: the centroid of its rise over two
-/// periods either side.
-fn rise_centroid(x: Signal<'_>, at: u64, p: u64, mx: &Mixers) -> f64 {
-    let from = at - 2 * p;
-    let mut b = Boxcar::new(x, mx, from);
-    let first = b.value(x, mx).norm();
-    let mut prev = first;
-    let mut moment = 0.0;
-    for u in from + 1..=at + 2 * p {
-        b.advance(x, mx);
-        let v = b.value(x, mx).norm();
-        moment += (u as f64 - 0.5) * (v - prev);
-        prev = v;
-    }
-    moment / (prev - first)
 }
 
 impl Analyser {
@@ -914,6 +897,14 @@ impl Analyser {
         let n = self.store.inputs.len();
         let (mut delay, mut shift, mut g0) = (vec![0.0; n], vec![0i64; n], vec![0.0; n]);
         let mut worst: Option<(f64, usize)> = None;
+        // With no measured input holding the carrier there is no gain to compare: nothing is
+        // measured. One input that holds it is a run; the others read as they are.
+        if !(0..n).any(|i| {
+            let y = self.store.input(i, 0);
+            carries_carrier(y, grid.e6 + sec(0.5), grid.e6 + sec(1.5), &self.mx)
+        }) {
+            return Err(DynamicsError::NoCarrier);
+        }
         for i in 0..n {
             let y = self.store.input(i, 0);
             let level = |from: u64, to: u64| {
