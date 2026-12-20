@@ -645,6 +645,14 @@ fn a_transfer_pane_frames_again_when_the_level_leaves_its_range() {
     // The operator's zoom is held.
     t.key("Ctrl+I");
     let set = t.level(PaneKind::Transfer);
+    assert_ne!(set, again, "Ctrl+I zoomed the level axis");
+    assert!(
+        t.st.level_axes.level_set.contains(&(
+            t.pane(PaneKind::Transfer),
+            crate::state::panes::levels::LevelSlot::Transfer
+        )),
+        "the range is the operator's"
+    );
     transfer_frame(&mut t, 4, -60.0, 1.0);
     assert_eq!(t.level(PaneKind::Transfer), set);
 }

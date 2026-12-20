@@ -338,11 +338,13 @@ impl AppState {
                 for meas in self.rig.fold_data(d, &fold, out) {
                     self.forget_leq_strips(meas);
                 }
+                self.level_axes.data_in = true;
                 self.fit_first_shows();
                 self.feed_follow();
             }
             ConnEvent::Trace(t, g) => {
                 self.rig.keep_trace(t, g);
+                self.level_axes.data_in = true;
                 self.fit_new_sweep();
             }
             ConnEvent::DynamicsTable(trace, t) => self.dynamics_table_arrived(trace, *t),
