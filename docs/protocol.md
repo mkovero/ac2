@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 138`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 139`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -2261,7 +2261,9 @@ what plays.
   `measurement_inputs` order} or `failed`
   {`reason`, `msg`, `traces`}: the run is incomplete. `SweepFailure`: `stopped` (`gen.stop`, `gen.release`, a second acquire),
   `lease_expired`, `stream_closed`, `dropout` (audio lost while recording), `no_reference`
-  (the reference carries no sweep), `analysis`. A stop, dropout or refused level ends the run
+  (the reference carries no sweep), `analysis`, `no_stimulus` (a measurement input carries no
+  sweep at a level: silent, or no arrival stands above its noise; not measured). A stop,
+  dropout or refused level ends the run
   there: the audio of the level under way is discarded, the levels recorded before it are
   analysed and stored, and `failed.traces` lists them, ordered as `done`'s (empty when it
   ended in its first level). A `file.load` discards what is not stored yet.
@@ -2346,7 +2348,8 @@ an A/B pair plays an identical programme. The generator's level is the highest b
   `DynamicsFailure`: `stopped`, `lease_expired`, `stream_closed`, `dropout`, `no_reference`
   (the reference carries no programme), `pilot_not_below_threshold` (the gain at the pilot
   differs from the gain 6 dB below it), `mismatch` (the reference's edges do not match the
-  programme, or its end never came).
+  programme, or its end never came), `no_stimulus` (a measurement input holds no steady
+  carrier at the pilot in the linearity check: it carries no programme; not measured).
 - `trace.get` of a dynamics trace: `dynamics` (`DynamicsData`): `info` (`DynamicsInfo`:
   `sample_rate_hz`, `carrier`, `period` (samples), `onset`, `pilot`, `bursts`, `durations`,
   `rest_max`, `replayed`, `reference_input`, `steps`: [`DynamicsStep` {`level`, `burst`,
@@ -2397,7 +2400,9 @@ the trace `Run <number>`.
   {`reason`, `msg`, `trace` (the steps finished before it ended, stored as an incomplete
   trace; nil when none was)}. `LevelStepsFailure`: `stopped`, `lease_expired`,
   `stream_closed`, `dropout` (audio lost while a step was read), `no_reference` (the
-  reference carries no sine at a step).
+  reference carries no sine at a step), `no_stimulus` (no measured input carried the sine at
+  any step played, the loudest included: not measured, `trace` nil). The run ends so as soon
+  as no step louder than those played is left.
 - The trace: `kind: level_steps`, owned by the measurement (source `level_steps` {`meas`,
   `meas_name`, `run`, `number`, `epoch`}), `cal` `uncalibrated`, on a one-column grid at the
   first frequency whose column is a gap. `trace.get`: `level_steps` (`LevelStepsData`):

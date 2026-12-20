@@ -220,6 +220,9 @@ pub enum SweepFailure {
     NoReference,
     /// The analysis refused the recording.
     Analysis,
+    /// A measured input carried no sweep at a level: no arrival stood above its noise. That
+    /// level and those after it are not measured.
+    NoStimulus,
 }
 
 /// Where a sweep run is.
