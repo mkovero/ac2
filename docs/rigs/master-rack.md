@@ -63,6 +63,7 @@ played in the 10 s before it.
   front in 3: +1.3 dB, flat within 0.3 dB 31 Hz–16 kHz, 0.1° at 1 kHz (+4.7° at 31 Hz);
   THD −101…−112 dB, max H2 −98.9 dB (sweep at −10 dBFS); noise floor of that path about
   −104 dBFS, so OUT4's noise reading (≤ −103 dBFS) was this floor, not OUT4.
+  R (column 2): +1.2 dB, same shape (+4.9° at 31 Hz), THD −100…−111 dB; L/R within 0.1 dB.
 - **Where the polarity flips (12-20, patch taps, EQ off).** Pink −20 dBFS from out 5/6, each
   tap into pupu FF400 front in 3 through a Bantam→XLR→TRS adapter (top-row jacks, parallel):
 
