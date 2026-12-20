@@ -507,7 +507,13 @@ impl Form {
             .any(|f| matches!(f.value, Value::Choice { .. }));
         if channel {
             parts.push("←→ choose".into());
-            parts.push(list::KEYS.into());
+            // Space lists only on a channel field: elsewhere the cue would promise nothing.
+            if self
+                .channel_options(self.focus)
+                .is_some_and(|o| !o.is_empty())
+            {
+                parts.push(list::KEYS.into());
+            }
         } else if choice {
             parts.push("←→ choose".into());
         }

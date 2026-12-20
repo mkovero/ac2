@@ -53,6 +53,8 @@ fn space_in_a_text_field_types() {
         .position(|x| x.id == FieldId::Name)
         .expect("name");
     f.focus_field(i);
+    // Space lists nothing here, so the cue does not say it does.
+    assert!(!form(&t).keys_hint().contains("Space lists them"));
     t.text("a");
     t.type_key("Space", " ");
     t.text("b");

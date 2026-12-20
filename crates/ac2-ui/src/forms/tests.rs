@@ -178,6 +178,7 @@ fn spectrum_and_rta_dialogs_set_averaging_and_edit_keeps_the_rest() {
             "exp τ 10 s",
             "exp τ 30 s",
             "FIFO 16 frames",
+            "FIFO 32 frames",
             "FIFO 64 frames"
         ]
     );
