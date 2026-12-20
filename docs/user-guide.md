@@ -1047,16 +1047,24 @@ From the CLI, `ac2 stream edit` changes any setting of the open stream that `str
 sets, without typing the whole `stream open` again: `--device`, `--out-device`, `--in`,
 `--outputs`, `--rate`, `--buffer`, `--loopback-out`/`--loopback-in` (or `--no-loopback`),
 `--mic IN=NAME` (that input's mic; the other inputs keep theirs), `--link-offset`, and
-`--spare-inputs N`, `--stimulus CH`, `--remote-in RIG:IN` (each replacing the whole set). The
-spare inputs, remote inputs and stimulus outputs can also be added to or removed from:
-`--add-spare`/`--remove-spare` (a count, numbered after the ones open; removing takes the last
-ones), `--add-remote-in`/`--remove-remote-in`, `--add-stimulus`/`--remove-stimulus`; a set is
+`--spare-inputs N`, `--stimulus CH`, `--out-source CH`, `--remote-in RIG:IN` (each replacing
+the whole set). The spare inputs, remote inputs, stimulus outputs and output sources can also
+be added to or removed from: `--add-spare`/`--remove-spare` (a count, numbered after the ones
+open; removing takes the last ones), `--add-remote-in`/`--remove-remote-in`,
+`--add-stimulus`/`--remove-stimulus`, `--add-out-source`/`--remove-out-source`; a set is
 given whole or edited, not both in one command. The backend is not edited: another backend is
 another stream (`stream open`). Every option given goes into one reopen of the stream as it
 is, so its other settings, the place of every input it keeps and what fed its spare ports
 stay; outputs named with `--stimulus` or `--add-stimulus` are connected by that reopen, as at
 `stream open`. A device named with `--device` replaces the capture device only, and
 `--out-device` the playback device only.
+
+An output opened as a source (`--out-source 5,6` on `stream open` or `stream edit`) is
+captured as an input carrying exactly the samples the stream writes to that output, at the
+same sample index as the inputs: a transfer referenced to it measures everything after the
+output, converters included. It never paces the stream (at least one input of the device is
+still needed), is never the loopback input and has no input setup or calibration. Backends
+whose input and output run on separate counters (two Core Audio devices) refuse it.
 
 ```sh
 ac2 stream edit --outputs 6 --add-stimulus 5,6
@@ -5965,7 +5973,7 @@ documents each command.
 | command | what it does |
 |---|---|
 | `ac2 devices`, `ac2 status [-v]`, `ac2 daemon start / stop / status [-v]` | the daemon and its audio devices; `status` reads at a glance ([below](#ac2-status)) |
-| `ac2 stream open / edit / close / status / inputs / replay` | the audio I/O (`open --out-device` plays on another device than the capture one; `edit` adds or removes spare inputs, remote inputs and stimulus outputs in one reopen), each input's mic and active curve; replaying a recording as the audio input |
+| `ac2 stream open / edit / close / status / inputs / replay` | the audio I/O (`open --out-device` plays on another device than the capture one; `--out-source` captures outputs as sources; `edit` adds or removes spare inputs, remote inputs, stimulus outputs and output sources in one reopen), each input's mic and active curve; replaying a recording as the audio input |
 | `ac2 stream inputs [--kind IN=mic\|line\|digital] [--mic IN=NAME] [--curve IN=LABEL\|off] [--pair L,R[=NAME]] [--no-pairs]` | what each input carries, its mic and curve, the stereo pairs; alone, lists them |
 | `ac2 stream panel [--backend B] [--device D]` | opens the device's driver settings on the daemon's host (an ASIO driver's control panel, Audio MIDI Setup for Core Audio) |
 | `ac2 session new / save / save-as / load / recover / salvage / export / import / list / rename / delete / status` | the working state and saved sessions ([Sessions](#sessions)) |

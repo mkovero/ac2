@@ -66,7 +66,7 @@ pub(super) fn edited(
         .input_channels
         .iter()
         .copied()
-        .filter(|ch| remote_slot(*ch).is_none())
+        .filter(|ch| remote_slot(*ch).is_none() && output_source(*ch).is_none())
         .collect();
     let mut inputs = locals[..locals
         .len()
@@ -119,6 +119,7 @@ pub(super) fn edited(
 
     remote_edit(&mut c, st, e, &mut lines)?;
     stimulus_edit(&mut c, st, e, &mut lines)?;
+    let out_sources = out_source_edit(config, e, &mut lines)?;
 
     if let Some(n) = e.outputs
         && n != c.output_channels
@@ -161,8 +162,62 @@ pub(super) fn edited(
         lines.push(format!("link offset {} ms", t.0.0 * 1e3));
     }
 
-    let c = assemble(c, &inputs, dev, out_dev)?;
+    let c = assemble(c, &inputs, &out_sources, dev, out_dev)?;
     Ok((c, lines))
+}
+
+/// The outputs the reopened stream opens as sources: `config`'s with `e`'s changes.
+fn out_source_edit(
+    config: &StreamConfig,
+    e: &StreamEdit,
+    lines: &mut Vec<String>,
+) -> Result<Vec<u16>, CliError> {
+    let usage = CliError::Usage;
+    let outs = |chs: &[u16]| {
+        chs.iter()
+            .map(|ch| format!("out {}", u32::from(*ch) + 1))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let mut have: Vec<u16> = config
+        .input_channels
+        .iter()
+        .filter_map(|ch| output_source(*ch))
+        .collect();
+    if let Some(s) = &e.out_source {
+        if s.0 != have {
+            lines.push(format!("output sources {}", outs(&s.0)));
+        }
+        return Ok(s.0.clone());
+    }
+    let adds: Vec<u16> = e.add_out_source.iter().flat_map(|c| c.0.clone()).collect();
+    let removes: Vec<u16> = e
+        .remove_out_source
+        .iter()
+        .flat_map(|c| c.0.clone())
+        .collect();
+    for ch in &removes {
+        let Some(i) = have.iter().position(|x| x == ch) else {
+            return Err(usage(format!("{} is not an output source", outs(&[*ch]))));
+        };
+        have.remove(i);
+    }
+    if !removes.is_empty() {
+        lines.push(format!("- output sources {}", outs(&removes)));
+    }
+    for ch in &adds {
+        if have.contains(ch) {
+            return Err(usage(format!(
+                "{} is an output source already",
+                outs(&[*ch])
+            )));
+        }
+        have.push(*ch);
+    }
+    if !adds.is_empty() {
+        lines.push(format!("+ output sources {}", outs(&adds)));
+    }
+    Ok(have)
 }
 
 /// Remote inputs: each keeps its slot; a new one takes a slot no input had.

@@ -376,3 +376,73 @@ async fn stream_edit_changes_any_setting_of_the_open_stream() -> R {
     assert_eq!(epoch(&f).await?, was);
     Ok(())
 }
+
+/// `--out-source` opens outputs as sources, captured as inputs from `OUT_BASE`; an edit adds
+/// and removes them, the other inputs keeping their places.
+#[tokio::test(flavor = "multi_thread")]
+async fn out_sources_open_and_edit() -> R {
+    use ac2_proto::model::OUT_BASE;
+    let f = Rig::on(FakeConfig {
+        outputs: 4,
+        ..FakeConfig::default()
+    })?;
+    let inputs = |s: &Value| s["open"]["config"]["input_channels"].clone();
+    let open = ok_json(
+        &f,
+        &[
+            "stream",
+            "open",
+            "--backend",
+            "fake",
+            "--in",
+            "1-2",
+            "--outputs",
+            "4",
+            "--out-source",
+            "2",
+            "--json",
+        ],
+    )
+    .await?;
+    assert_eq!(inputs(&open), serde_json::json!([0, 1, OUT_BASE + 1]));
+    let r = ac2(
+        &f,
+        &[
+            "stream",
+            "edit",
+            "--add-out-source",
+            "4",
+            "--remove-out-source",
+            "2",
+        ],
+    )
+    .await?;
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("- output sources out 2") && r.stdout.contains("+ output sources out 4"),
+        "{}",
+        r.stdout
+    );
+    let status = ok_json(&f, &["stream", "status", "--json"]).await?;
+    assert_eq!(inputs(&status), serde_json::json!([0, 1, OUT_BASE + 3]));
+    for (args, says) in [
+        (
+            &["--remove-out-source", "2"][..],
+            "out 2 is not an output source",
+        ),
+        (
+            &["--add-out-source", "4"],
+            "out 4 is an output source already",
+        ),
+        (
+            &["--out-source", "5"],
+            "out 5 is not an output of the stream",
+        ),
+    ] {
+        let argv: Vec<&str> = ["stream", "edit"].iter().chain(args).copied().collect();
+        let r = ac2(&f, &argv).await?;
+        assert_ne!(r.code, 0, "{args:?}");
+        assert!(r.stderr.contains(says), "{args:?}: {}", r.stderr);
+    }
+    Ok(())
+}

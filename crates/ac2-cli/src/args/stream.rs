@@ -311,6 +311,10 @@ pub struct StreamOpen {
     /// other moment (default: none).
     #[arg(long = "stimulus", value_name = "CHANNELS")]
     pub stimulus: Option<Channels>,
+    /// Outputs opened as sources, e.g. `5,6`: each is captured as an input carrying exactly
+    /// the samples the stream writes to that output.
+    #[arg(long = "out-source", value_name = "CHANNELS")]
+    pub out_source: Option<Channels>,
     /// Mic on an input, e.g. `3=M30` (repeatable): the input setup calibrations match on.
     #[arg(long = "mic", value_name = "IN=NAME")]
     pub mics: Vec<MicAssign>,
@@ -399,6 +403,21 @@ pub struct StreamEdit {
     /// Outputs to carry the stimulus no more, e.g. `6` (repeatable).
     #[arg(long, value_name = "CHANNELS", group = "edit")]
     pub remove_stimulus: Vec<Channels>,
+    /// Outputs opened as sources, e.g. `5,6`: each is captured as an input carrying exactly
+    /// the samples the stream writes to that output. Replaces the output sources.
+    #[arg(
+        long = "out-source",
+        value_name = "CHANNELS",
+        group = "edit",
+        conflicts_with_all = ["add_out_source", "remove_out_source"]
+    )]
+    pub out_source: Option<Channels>,
+    /// Outputs to open as sources too, e.g. `6` (repeatable).
+    #[arg(long, value_name = "CHANNELS", group = "edit")]
+    pub add_out_source: Vec<Channels>,
+    /// Output sources to close, e.g. `6` (repeatable).
+    #[arg(long, value_name = "CHANNELS", group = "edit")]
+    pub remove_out_source: Vec<Channels>,
     /// Mic on an input, e.g. `3=M30` (repeatable): the input setup calibrations match on.
     /// The other inputs keep their mics.
     #[arg(long = "mic", value_name = "IN=NAME", group = "edit")]

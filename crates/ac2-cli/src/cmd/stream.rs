@@ -41,12 +41,14 @@ pub(super) fn spare_channels(dev: &DeviceInfo, n: u16) -> Result<Vec<u16>, CliEr
 }
 
 /// The config `stream open` sends: `c` with its input channels made of `inputs`, then
-/// `c.spare_inputs` spare inputs of `dev`, then the remote inputs, and checked as an open
+/// `c.spare_inputs` spare inputs of `dev`, then the outputs `out_sources` opened as sources,
+/// then the remote inputs, and checked as an open
 /// is checked before anything is sent (the daemon checks the rest before it closes the
 /// open stream). `stream edit` builds its reopen here too, so both refuse alike.
 pub(super) fn assemble(
     mut c: StreamConfig,
     inputs: &[u16],
+    out_sources: &[u16],
     dev: &DeviceInfo,
     out_dev: &DeviceInfo,
 ) -> Result<StreamConfig, CliError> {
@@ -71,6 +73,7 @@ pub(super) fn assemble(
     }
     let mut input_channels = inputs.to_vec();
     input_channels.extend(spare_channels(dev, c.spare_inputs)?);
+    input_channels.extend(out_sources.iter().map(|n| OUT_BASE + n));
     input_channels.extend(c.remote_inputs.iter().map(RemoteInput::stream_channel));
     c.input_channels = input_channels;
     Ok(c)
@@ -162,6 +165,7 @@ pub(crate) async fn stream(cli: &Cli, cmd: &StreamCmd, out: &mut Out<'_>) -> Res
                     stimulus_outputs: o.stimulus.as_ref().map(|c| c.0.clone()).unwrap_or_default(),
                 },
                 &o.inputs.0,
+                o.out_source.as_ref().map_or(&[][..], |c| &c.0),
                 dev,
                 out_dev,
             )?;
