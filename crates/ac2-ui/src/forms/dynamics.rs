@@ -120,7 +120,7 @@ impl Form {
         let mut inputs = inputs.to_vec();
         for &i in std::iter::once(&c.reference_input).chain(&c.measurement_inputs) {
             if !inputs.iter().any(|(x, _)| *x == i) {
-                inputs.push((i, format!("In {} (not captured)", i + 1)));
+                inputs.push((i, ac2_scene::meter::not_captured_choice(i)));
             }
         }
         let outputs = super::build::with_outputs(outputs, &c.outputs);

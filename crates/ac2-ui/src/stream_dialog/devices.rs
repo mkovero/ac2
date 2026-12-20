@@ -330,8 +330,38 @@ impl StreamDialog {
                     .and_then(|n| n.get(usize::from(channel)).cloned()),
                 rig_label: rig_label(&self.labels, channel),
                 stimulus: false,
+                source: false,
             })
             .collect();
+        self.load_sources();
+    }
+
+    /// The output count the sources need: one past the highest.
+    fn top_source(&self) -> u16 {
+        self.outputs
+            .iter()
+            .filter(|o| o.source)
+            .map(|o| o.channel + 1)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// The outputs the open stream captures as sources, on the rows of its own output
+    /// device: an output is a source only when opened as one, so it is not remembered for
+    /// a device as the roles are.
+    fn load_sources(&mut self) {
+        let open: Vec<u16> = match (&self.open, self.is_open_output()) {
+            (Some(o), true) => o
+                .config
+                .input_channels
+                .iter()
+                .filter_map(|&c| ac2_proto::model::output_source(c))
+                .collect(),
+            _ => Vec::new(),
+        };
+        for o in &mut self.outputs {
+            o.source = open.contains(&o.channel);
+        }
     }
 
     /// Another output device was chosen: its rows, with the stimulus outputs last used on
@@ -357,7 +387,7 @@ impl StreamDialog {
         } else {
             self.out_count
         };
-        self.out_count = wanted.max(top_stim).min(n_out);
+        self.out_count = wanted.max(top_stim).max(self.top_source()).min(n_out);
         for o in &mut self.outputs {
             o.stimulus = stimulus.contains(&o.channel);
         }
@@ -444,7 +474,7 @@ impl StreamDialog {
         self.pairs.sort_by_key(|p| p.left);
         let n_out = self.outputs.len() as u16;
         let top_stim = r.stimulus.iter().map(|s| s + 1).max().unwrap_or(0);
-        self.out_count = r.outputs.max(top_stim).min(n_out);
+        self.out_count = r.outputs.max(top_stim).max(self.top_source()).min(n_out);
         for o in &mut self.outputs {
             o.stimulus = r.stimulus.contains(&o.channel) && o.channel < self.out_count;
         }

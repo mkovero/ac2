@@ -75,6 +75,7 @@ impl StreamDialog {
                 for row in &mut self.outputs {
                     if row.channel >= n {
                         row.stimulus = false;
+                        row.source = false;
                     }
                 }
             }
@@ -102,6 +103,14 @@ impl StreamDialog {
                     }
                 }
             }
+            (Row::Output(o), RoleKey::Source) => {
+                if let Some(r) = self.outputs.get_mut(o) {
+                    r.source = !r.source;
+                    if r.source {
+                        self.out_count = self.out_count.max(r.channel + 1);
+                    }
+                }
+            }
             (Row::Output(_), _) => {
                 self.notice = Some(
                     "R, M, L, A and Shift+P mark inputs: the loopback return (R), the kind \
@@ -113,6 +122,10 @@ impl StreamDialog {
                 self.notice = Some(
                     "S marks an output: the one that feeds your speakers and the loopback".into(),
                 );
+            }
+            (Row::Input(_), RoleKey::Source) => {
+                self.notice =
+                    Some("O marks an output as a source: the stream captures what it plays".into());
             }
             _ => {
                 self.notice = Some("move to an input or output row first (↑↓)".into());

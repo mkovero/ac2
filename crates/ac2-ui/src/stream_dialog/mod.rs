@@ -18,6 +18,8 @@
 //!   lower input left. *pair* (or Shift+P) on one input picks it, on a second makes the
 //!   pair; on a paired row it unpairs. N on a paired row names the pair.
 //! - **S — Stimulus**: an output that feeds the speakers and the loopback.
+//! - **O — Source**: an output whose samples the stream also captures, as input `out N`: a
+//!   measurement may take it as its reference or source (`docs/design/remote-outputs.md`).
 //!
 //! The stream's inputs, outputs and loopback follow from the roles (and the rows put in
 //! the stream with Space). Choices are remembered per rig and device ([`UiPrefs::sessions`]).
@@ -47,6 +49,15 @@ mod plan;
 
 pub use detect::REFERENCE_HELP;
 
+/// The *source* chip of output `channel`'s row, as its hover says it.
+pub fn source_tip(channel: u16) -> String {
+    format!(
+        "O: opened as a source: the stream also captures what this output plays, as input \
+         {}, for a measurement's reference or source (Enter reopens the stream with it)",
+        ac2_scene::meter::output_source_name(channel)
+    )
+}
+
 /// What a key or chip of a channel row sets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoleKey {
@@ -62,6 +73,8 @@ pub enum RoleKey {
     Pair,
     /// S: a stimulus output.
     Stimulus,
+    /// O: an output opened as a source.
+    Source,
 }
 
 impl RoleKey {
@@ -71,7 +84,7 @@ impl RoleKey {
             Self::Mic => Some(KindPref::Mic),
             Self::Line => Some(KindPref::Line),
             Self::Digital => Some(KindPref::Digital),
-            Self::Reference | Self::Pair | Self::Stimulus => None,
+            Self::Reference | Self::Pair | Self::Stimulus | Self::Source => None,
         }
     }
 }
@@ -145,6 +158,8 @@ pub struct OutputRow {
     /// The rig's label of this output (`Main L`), kept by the daemon.
     pub rig_label: Option<String>,
     pub stimulus: bool,
+    /// Opened as a source: the stream captures what it plays as input `out N`.
+    pub source: bool,
 }
 
 impl OutputRow {

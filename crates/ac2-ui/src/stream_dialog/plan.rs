@@ -122,10 +122,17 @@ impl StreamDialog {
             output_device: DeviceSelector::Id {
                 id: out_dev.id.clone(),
             },
-            // The remote inputs stay: they are the stream's channels whatever the device.
+            // The outputs opened as sources follow the device inputs; the remote inputs
+            // stay: they are the stream's channels whatever the device.
             input_channels: inputs
                 .iter()
                 .copied()
+                .chain(
+                    self.outputs
+                        .iter()
+                        .filter(|o| o.source && o.channel < self.out_count)
+                        .map(|o| ac2_proto::model::OUT_BASE + o.channel),
+                )
                 .chain(self.remote.iter().map(RemoteInput::stream_channel))
                 .collect(),
             spare_inputs: self.spares,

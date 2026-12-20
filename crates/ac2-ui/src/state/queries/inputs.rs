@@ -379,10 +379,13 @@ impl AppState {
     }
 
     /// The name of input `c` of the open device, captured or not: its mic, else the
-    /// device's channel name; `None` when it has neither.
+    /// device's channel name; `None` when it has neither. An output source is its output.
     pub fn input_own_name(&self, c: u16) -> Option<String> {
         if let Some(n) = self.remote_input_name(c) {
             return Some(n);
+        }
+        if let Some(n) = ac2_proto::model::output_source(c) {
+            return Some(ac2_scene::meter::output_source_name(n));
         }
         let mic = self.input_setup(c).mic().map(str::to_owned);
         let dev = self

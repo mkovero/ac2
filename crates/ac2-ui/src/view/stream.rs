@@ -637,7 +637,7 @@ fn output_grid(
     msg: &mut Option<StreamMsg>,
 ) {
     egui::Grid::new("ac2-stream-outputs")
-        .num_columns(3)
+        .num_columns(4)
         .spacing(egui::vec2(10.0, 4.0))
         .min_col_width(0.0)
         .show(ui, |ui| {
@@ -677,6 +677,12 @@ fn output_grid(
                     .clicked()
                 {
                     *msg = Some(StreamMsg::Role(row, RoleKey::Stimulus));
+                }
+                if chip(ui, r.source, "source", ch.focus, ch)
+                    .on_hover_text(crate::stream_dialog::source_tip(r.channel))
+                    .clicked()
+                {
+                    *msg = Some(StreamMsg::Role(row, RoleKey::Source));
                 }
                 ui.end_row();
             }

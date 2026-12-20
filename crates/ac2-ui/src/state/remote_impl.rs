@@ -158,7 +158,7 @@ impl AppState {
                     .map(|i| {
                         let s = ac2_scene::between_rigs::input_state(r, i, &at);
                         across::unnamed(
-                            &format!("in {}: {}", u32::from(i.channel) + 1, s.text),
+                            &format!("{}: {}", words::source_row(i.channel, None, None), s.text),
                             &name,
                         )
                     })

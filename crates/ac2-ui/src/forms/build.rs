@@ -132,7 +132,7 @@ impl Form {
         // the measurement to another input unasked (Enter then says to reopen the stream).
         let mut inputs = inputs.to_vec();
         if !inputs.iter().any(|(c, _)| *c == input) {
-            inputs.push((input, format!("In {} (not captured)", input + 1)));
+            inputs.push((input, ac2_scene::meter::not_captured_choice(input)));
         }
         let mut fields = vec![
             Field::channel(FieldId::Input, "Input", &inputs, Some(input), ""),
@@ -177,7 +177,7 @@ impl Form {
         let mut inputs = inputs.to_vec();
         for i in [c.reference_input, c.measurement_input] {
             if !inputs.iter().any(|(x, _)| *x == i) {
-                inputs.push((i, format!("In {} (not captured)", i + 1)));
+                inputs.push((i, ac2_scene::meter::not_captured_choice(i)));
             }
         }
         let smoothing = SMOOTHING
@@ -455,7 +455,7 @@ impl Form {
             .chain(&c.crosstalk_inputs)
         {
             if !inputs.iter().any(|(x, _)| *x == i) {
-                inputs.push((i, format!("In {} (not captured)", i + 1)));
+                inputs.push((i, ac2_scene::meter::not_captured_choice(i)));
             }
         }
         let outputs = with_outputs(outputs, &c.outputs);

@@ -138,7 +138,7 @@ impl Form {
         self.set_rows(Rows::Output, picks);
     }
 
-    /// Input `c` as the dialog names it (`In 3` when the dialog does not list it).
+    /// Input `c` as the dialog names it (`In 3`, `out 5` when the dialog does not list it).
     pub(super) fn input_name(&self, c: u16) -> String {
         match self.field(FieldId::Reference).map(|f| &f.value) {
             Some(Value::Channel {
@@ -149,7 +149,10 @@ impl Form {
                 .and_then(|at| options.get(at).cloned()),
             _ => None,
         }
-        .unwrap_or_else(|| format!("In {}", c + 1))
+        .unwrap_or_else(|| match ac2_proto::model::output_source(c) {
+            Some(n) => ac2_scene::meter::output_source_name(n),
+            None => format!("In {}", c + 1),
+        })
     }
 
     /// The inputs no row of `set` may name: a sweep divides each measurement by its
