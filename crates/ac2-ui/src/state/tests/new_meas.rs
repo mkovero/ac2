@@ -640,3 +640,19 @@ fn shift_tab_steps_the_chooser_back() {
     t.key("Shift+Tab");
     assert_eq!(chooser(&t).index, first);
 }
+
+/// A new session starts from one empty pane, not the old session's panes.
+#[test]
+fn a_new_session_starts_from_one_pane() {
+    let mut t = T::new();
+    t.st.layout = grid();
+    t.conn(ConnEvent::Sessions(Box::new(
+        crate::sessions::SessionOutcome {
+            done: vec![crate::sessions::SessionDone::New],
+            failed: None,
+        },
+    )));
+    // One pane (the test daemon's state still lists a measurement, which it takes).
+    assert_eq!(t.st.layout.views.len(), 1);
+    assert_eq!(t.st.layout.root, Layout::default().root);
+}

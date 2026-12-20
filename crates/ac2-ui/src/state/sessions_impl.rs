@@ -624,6 +624,12 @@ impl AppState {
                 }
                 SessionDone::New => {
                     self.toast("new session: no measurements or traces");
+                    // The panes on screen showed the old session's measurements, gone
+                    // with it: a new session starts from one empty pane.
+                    self.layout = crate::state::Layout::default();
+                    self.pane_auto = true;
+                    self.rig.pending.pane_meas.clear();
+                    self.remember_layout();
                     new = true;
                 }
                 SessionDone::Opened { file, here } => {

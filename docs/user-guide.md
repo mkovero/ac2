@@ -493,7 +493,8 @@ on the simulated rig lives in a folder of its own that goes when it stops: it ne
 among your sessions (export it to keep it).
 Whenever the app connects to a daemon with no audio I/O open, the **Sessions** dialog
 (**Alt+S**) opens once; a daemon with audio open (a rig, the Pi kiosk) opens nothing. Its
-*New session* opens Settings on the Audio I/O page, headed *New session — Audio I/O*, with the
+*New session* starts from one empty pane (the old session's panes go with its measurements) and
+opens Settings on the Audio I/O page, headed *New session — Audio I/O*, with the
 input device focused (a real interface preselected); Enter opens the audio I/O, and the empty
 session then offers the New measurement chooser. *Open…* or a recent session opens that one with
 the audio I/O the daemon has. Esc leaves an empty app whose transfer pane says *No session open
