@@ -7,22 +7,24 @@ use ac2_audio::{
     AudioError, Backend, DuplexRequest, Gain, GeneratorHandle, GraphPatch, HistoryReader,
     HistoryRequest, MaxLevel, OutputSource, Route, Slot, SpareLink, generator,
 };
-use ac2_proto::ErrorCode;
-use ac2_proto::ProtoError;
-use ac2_proto::model::{OpenStream, REMOTE_BASE, Route as GenRoute, StreamConfig, remote_slot};
+use ac2_proto::model::{
+    OUT_BASE, OpenStream, REMOTE_BASE, Route as GenRoute, StreamConfig, output_source, remote_slot,
+};
 use ac2_proto::units::{StreamEpoch, WallNs};
+use ac2_proto::{ErrorCode, ErrorDetail, OutputSourceRefusal, ProtoError};
 
 use crate::control::ControlMsg;
 use crate::conv;
 use crate::fanout::Fanout;
-use crate::util::{internal, invalid, perr, wall_ns};
+use crate::util::{internal, invalid, perr, perr_detail, wall_ns};
 
 /// A running stream.
 pub(crate) struct Runtime {
     pub(crate) epoch: StreamEpoch,
     pub(crate) open: OpenStream,
     pub(crate) sample_rate: u32,
-    /// Device input channel per block channel (this rig's inputs only).
+    /// Stream channel per block channel, this rig's only: its device inputs, then the
+    /// outputs opened as sources (`OUT_BASE + n`) ([`block_map`]).
     pub(crate) input_map: Vec<u16>,
     /// The source tap and the joined feed as set up on this stream; `None` until they are.
     pub(crate) remote: Option<crate::remote::RemoteRun>,
@@ -47,17 +49,58 @@ pub(crate) fn audio_err(e: AudioError) -> ProtoError {
 }
 
 /// The channels of this rig's device among the stream's inputs, in their order: the
-/// device opens these; the remote ones come over the links.
+/// device opens these; the remote ones come over the links, the output sources from the
+/// stream's own outputs.
 pub(crate) fn local_inputs(cfg: &StreamConfig) -> Vec<u16> {
     cfg.input_channels
         .iter()
         .copied()
-        .filter(|&c| remote_slot(c).is_none())
+        .filter(|&c| remote_slot(c).is_none() && output_source(c).is_none())
         .collect()
+}
+
+/// The outputs (zero-based) the stream opens as sources, in the order of its inputs: the
+/// capture columns after the device inputs.
+pub(crate) fn output_sources(cfg: &StreamConfig) -> Vec<u16> {
+    cfg.input_channels
+        .iter()
+        .filter_map(|&c| output_source(c))
+        .collect()
+}
+
+/// Stream channel per capture block channel: the device inputs, then the output sources.
+pub(crate) fn block_map(cfg: &StreamConfig) -> Vec<u16> {
+    let mut map = local_inputs(cfg);
+    map.extend(output_sources(cfg).into_iter().map(|n| OUT_BASE + n));
+    map
+}
+
+/// The typed refusal of output `output` opened as a source for what `refusal` names.
+pub(crate) fn output_source_refusal(
+    code: ErrorCode,
+    output: u16,
+    refusal: OutputSourceRefusal,
+) -> ProtoError {
+    let n = u32::from(output) + 1;
+    let msg = match refusal {
+        OutputSourceRefusal::NotAnOutput => {
+            format!("out {n} is not an output of the stream")
+        }
+        OutputSourceRefusal::Loopback => {
+            format!("out {n} is a source: it cannot be the loopback input")
+        }
+        OutputSourceRefusal::NotAnInput => format!(
+            "out {n} is a source: it passes no converter or capsule, so it has no input \
+             setup or calibration"
+        ),
+    };
+    perr_detail(code, msg, ErrorDetail::OutputSource { output, refusal })
 }
 
 /// Checks a stream configuration without a device.
 pub(crate) fn validate(cfg: &StreamConfig) -> Result<(), ProtoError> {
+    // An output source is the stream's own output, written in the device's callback: it
+    // never paces the stream, only a device input does.
     if local_inputs(cfg).is_empty() {
         return Err(invalid(
             "no input channels on this rig: its device paces the stream",
@@ -69,7 +112,23 @@ pub(crate) fn validate(cfg: &StreamConfig) -> Result<(), ProtoError> {
             return Err(invalid(format!("input {c} listed twice")));
         }
     }
+    for n in output_sources(cfg) {
+        if n >= cfg.output_channels {
+            return Err(output_source_refusal(
+                ErrorCode::Invalid,
+                n,
+                OutputSourceRefusal::NotAnOutput,
+            ));
+        }
+    }
     if let Some(l) = cfg.loopback {
+        if let Some(n) = output_source(l.input) {
+            return Err(output_source_refusal(
+                ErrorCode::Invalid,
+                n,
+                OutputSourceRefusal::Loopback,
+            ));
+        }
         if remote_slot(l.input).is_some() {
             return Err(invalid(
                 "the loopback must be an input of this rig: it pairs with an output on the same converter",
@@ -173,7 +232,7 @@ impl Runtime {
             input_map: local_inputs(cfg),
             spare_inputs: cfg.spare_inputs,
             output_channels: cfg.output_channels,
-            output_columns: Vec::new(),
+            output_columns: output_sources(cfg),
             sample_rate: cfg.sample_rate_hz,
             buffer_frames: cfg.buffer_frames,
             ring_seconds: DuplexRequest::DEFAULT_RING_SECONDS,
@@ -227,7 +286,7 @@ impl Runtime {
             epoch,
             open,
             sample_rate: n.sample_rate,
-            input_map: local_inputs(cfg),
+            input_map: block_map(cfg),
             output_channels: cfg.output_channels,
             gen_handle,
             patch,
@@ -387,6 +446,17 @@ mod tests {
         let c = cfg(vec![REMOTE_BASE + 1, 0, 3, REMOTE_BASE], vec![0, 1]);
         validate(&c).expect("valid");
         assert_eq!(local_inputs(&c), vec![0, 3]);
+    }
+
+    #[test]
+    fn output_sources_follow_the_device_inputs_and_never_pace_the_stream() {
+        let c = cfg(vec![OUT_BASE + 1, 0, REMOTE_BASE, 3], vec![0]);
+        validate(&c).expect("valid");
+        assert_eq!(local_inputs(&c), vec![0, 3]);
+        assert_eq!(output_sources(&c), vec![1]);
+        assert_eq!(block_map(&c), vec![0, 3, OUT_BASE + 1]);
+        let e = validate(&cfg(vec![OUT_BASE], vec![])).expect_err("invalid");
+        assert!(e.msg.contains("paces the stream"), "{}", e.msg);
     }
 
     #[test]

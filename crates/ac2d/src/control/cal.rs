@@ -27,6 +27,19 @@ use crate::util::{internal, invalid, missing, refused, wall_ns};
 /// `inputs` with `channel`'s mic name set to `mic`; a new mic starts with no curve chosen
 /// (the old choice named another capsule's curve). The row is a mic's ([`Control::mic_input`]
 /// checked it).
+/// Refuses stream channel `ch` when it is an output opened as a source: the samples written
+/// to an output pass no converter or capsule, so it has no input setup or calibration.
+fn not_output_source(ch: u16) -> Result<(), ProtoError> {
+    match ac2_proto::model::output_source(ch) {
+        Some(n) => Err(crate::stream::output_source_refusal(
+            ac2_proto::ErrorCode::Refused,
+            n,
+            ac2_proto::OutputSourceRefusal::NotAnInput,
+        )),
+        None => Ok(()),
+    }
+}
+
 fn set_input_mic(inputs: &[InputSetup], channel: u16, mic: &str) -> Vec<InputSetup> {
     let mut row = cal::input_setup(inputs, channel);
     if row.kind.mic() != Some(mic) {
@@ -90,6 +103,7 @@ impl Control {
     }
 
     pub(super) fn mic_input(&self, channel: u16, what: &str) -> Result<(), ProtoError> {
+        not_output_source(channel)?;
         let kind = if ac2_proto::model::remote_slot(channel).is_some() {
             self.remote_input_kind(channel)
                 .unwrap_or_else(|| cal::input_kind(&[], channel))
@@ -177,6 +191,7 @@ impl Control {
     fn cal_target(&self, input: u16) -> Result<ac2_proto::model::DeviceId, ProtoError> {
         // A remote input's calibration is its own rig's: set there, read here.
         self.not_remote(input)?;
+        not_output_source(input)?;
         let n = nth(input);
         let Some(rt) = self.stream.as_ref() else {
             return Err(invalid(
@@ -263,6 +278,7 @@ impl Control {
     ) -> Result<ReplyBody, ProtoError> {
         let n = nth(input);
         self.cal.check()?;
+        not_output_source(input)?;
         calstore::check_mic_name(&mic)?;
         if !(calibrator_level.0.is_finite()
             && calibrator_freq.0.is_finite()
@@ -304,6 +320,7 @@ impl Control {
         a: ElectricalArgs,
     ) -> Result<ReplyBody, ProtoError> {
         self.cal.check()?;
+        not_output_source(a.input)?;
         calstore::check_mic_name(&a.mic)?;
         let input = a.input;
         let n = nth(input);
@@ -675,6 +692,7 @@ impl Control {
     /// `cal.spl_electrical` does, and the volts at 0 dBFS follow, dBu of 0 dBFS from them.
     pub(super) fn cal_line(&mut self, channel: u16, volts: Volts) -> Result<ReplyBody, ProtoError> {
         self.cal.check()?;
+        not_output_source(channel)?;
         let kind = cal::input_kind(&self.store.state().inputs, channel);
         if kind != InputKind::Line {
             return Err(invalid(format!(
@@ -775,6 +793,7 @@ impl Control {
         self.cal.check()?;
         for r in &rows {
             self.not_remote(r.channel)?;
+            not_output_source(r.channel)?;
         }
         let st = self.store.state();
         for (i, r) in rows.iter().enumerate() {

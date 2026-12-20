@@ -722,20 +722,28 @@ impl Control {
     }
 }
 
+/// Whether recorded channel `c` was an input of the recording rig's own device: a remote
+/// input or an output source was not, and a replay numbers it after the device's.
+fn recorded_device_input(c: &raw::RecordedChannel) -> bool {
+    c.remote.is_none()
+        && ac2_proto::model::remote_slot(c.input).is_none()
+        && ac2_proto::model::output_source(c.input).is_none()
+}
+
 /// The device inputs a replay offers, in file channel order: a local input keeps its number;
-/// a remote one (another rig's, joined live) becomes an input after the highest local one,
-/// named as recorded.
+/// a remote one (another rig's, joined live) or an output source becomes an input after the
+/// highest local one, named as recorded.
 fn replay_inputs(channels: &[raw::RecordedChannel]) -> Vec<u16> {
     let mut next = channels
         .iter()
-        .filter(|c| c.remote.is_none() && ac2_proto::model::remote_slot(c.input).is_none())
+        .filter(|c| recorded_device_input(c))
         .map(|c| c.input + 1)
         .max()
         .unwrap_or(0);
     channels
         .iter()
         .map(|c| {
-            if c.remote.is_none() && ac2_proto::model::remote_slot(c.input).is_none() {
+            if recorded_device_input(c) {
                 c.input
             } else {
                 next += 1;

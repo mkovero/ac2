@@ -1,0 +1,284 @@
+//! An output opened as a source (`docs/design/remote-outputs.md`): stream channel
+//! `OUT_BASE + n` carries exactly what the stream hands output `n`, so a zero-delay cable
+//! from that output reads the same samples and a transfer against it reads 0 dB, 0 delay;
+//! what an output source cannot be is refused with its reason; a resumed stream and a
+//! loaded session keep it.
+#![allow(clippy::unwrap_used)]
+
+use crate::common;
+use crate::resume::{daemon, on_disk, opened, resume};
+use crate::sessions::{named, save};
+
+use std::path::Path;
+use std::time::Duration;
+
+use ac2_audio::fake::{FakeDrive, FakePath};
+use ac2_audio::{FakeBackend, FakeConfig};
+use ac2_proto::frame::ValidityMask;
+use ac2_proto::model::*;
+use ac2_proto::units::{Dbfs, MeasId, Seconds, Volts};
+use ac2_proto::{Command, DelayFindArgs, ErrorCode, ErrorDetail, OutputSourceRefusal};
+use ac2_traces::raw::{self, WavReader};
+use ac2d::Daemon;
+use common::*;
+
+/// Out 2 (zero-based 1) is the output opened as a source.
+const OUT: u16 = 1;
+const SOURCE: u16 = OUT_BASE + OUT;
+
+/// Out 2 cabled to in 1 without delay or noise: in 1 reads exactly what left out 2.
+fn cabled_rig() -> FakeBackend {
+    FakeBackend::new(FakeConfig {
+        sample_rate: FS,
+        block_frames: BLOCK,
+        inputs: 2,
+        outputs: 2,
+        drive: FakeDrive::Manual,
+        seed: 3,
+        paths: vec![FakePath::loopback(OUT, 0, 0)],
+        ..FakeConfig::default()
+    })
+    .unwrap()
+}
+
+/// In 1, in 2 and out 2 as a source.
+fn with_source() -> StreamConfig {
+    let mut s = stream(false);
+    s.input_channels = vec![0, 1, SOURCE];
+    s
+}
+
+fn pink_on_out() -> GeneratorSettings {
+    GeneratorSettings {
+        signal: Signal::Pink,
+        level: Dbfs(-20.0),
+        band: None,
+        outputs: vec![OUT],
+    }
+}
+
+fn source_tf() -> MeasConfig {
+    let mut m = transfer("out 2 → in 1");
+    let MeasKind::Transfer { config } = &mut m.kind else {
+        unreachable!()
+    };
+    config.reference_input = SOURCE;
+    config.measurement_input = 0;
+    m
+}
+
+fn refusal(e: &ac2_proto::ProtoError) -> Option<(u16, OutputSourceRefusal)> {
+    match e.detail {
+        Some(ErrorDetail::OutputSource { output, refusal }) => Some((output, refusal)),
+        _ => None,
+    }
+}
+
+/// Every frame of `name`'s file, as rows of its channels.
+fn frames(dir: &Path, name: &str) -> Vec<Vec<f32>> {
+    let mut r = WavReader::open(&raw::audio_path(dir, name)).unwrap();
+    let ch = usize::from(r.info().channels);
+    let n = r.info().frames as usize;
+    let mut all = vec![0.0f32; n * ch];
+    let mut got = 0;
+    while got < n {
+        let k = r.read(&mut all[got * ch..]).unwrap();
+        assert!(k > 0);
+        got += k;
+    }
+    all.chunks(ch).map(<[f32]>::to_vec).collect()
+}
+
+#[test]
+fn an_output_source_carries_what_the_output_plays() {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let backend = cabled_rig();
+    let mut cfg = config(backend.clone(), inproc(&unique("out-source")));
+    cfg.lease_expiry = Duration::from_secs(60);
+    cfg.recording_dir = Some(dir.path().to_owned());
+    let h = Daemon::start(cfg).unwrap();
+    let (mut c, sub) = connect(&h, &[b"d/1/tf"]);
+    c.ok(Command::StreamOpen {
+        config: with_source(),
+    });
+    let open = c.state().stream.open.unwrap();
+    assert_eq!(open.config.input_channels, vec![0, 1, SOURCE]);
+    c.ok(Command::MeasCreate {
+        config: source_tf(),
+    });
+    c.ok(Command::MeasStart { meas: MeasId(1) });
+    let tok = c.acquire();
+    c.arm_fire(tok, pink_on_out());
+    let mut d = driver(&backend);
+    run(&mut d, 0.2);
+    c.ok(Command::RecStart {
+        request: RecordRequest {
+            inputs: vec![SOURCE, 0, 1],
+            name: Some("source".into()),
+            max_duration: Seconds(0.5),
+            max_bytes: None,
+        },
+    });
+    for _ in 0..4 {
+        crate::transfer::run_tf(&mut d, &sub, 0.5, 0);
+        c.ok(Command::GenRefresh { lease_token: tok });
+    }
+    let f = crate::transfer::run_tf(&mut d, &sub, 0.5, 0);
+    let t = crate::transfer::tf(&f);
+    let cols: Vec<usize> = (0..t.mag.len())
+        .filter(|&i| (100.0..=10_000.0).contains(&tf_freq(i)))
+        .filter(|&i| t.validity[i] == ValidityMask::NONE)
+        .collect();
+    assert!(cols.len() > 200, "settled columns: {}", cols.len());
+    for &i in &cols {
+        let at = tf_freq(i);
+        assert!(t.mag[i].abs() < 0.01, "mag at {at:.0} Hz: {}", t.mag[i]);
+        assert!(
+            t.phase[i].abs() < 0.1,
+            "phase at {at:.0} Hz: {}",
+            t.phase[i]
+        );
+        assert!(t.coh[i] > 0.999, "coherence at {at:.0} Hz: {}", t.coh[i]);
+    }
+    let found = c.delay_finding(Command::DelayFind(DelayFindArgs {
+        meas: MeasId(1),
+        band: FinderBand::Full,
+        observation: None,
+    }));
+    let DelayOutcome::Accepted { first, .. } = found.outcome else {
+        panic!("{found:?}");
+    };
+    assert!(first.delay.0.abs() < 0.5 / f64::from(FS), "{found:?}");
+
+    // The recorded source column is in 1's, sample for sample, and not silence.
+    run(&mut d, 0.6);
+    let rows = frames(dir.path(), "source");
+    assert!(rows.len() >= usize::try_from(FS / 4).unwrap());
+    assert!(rows.iter().any(|r| r[0] != 0.0));
+    for (k, r) in rows.iter().enumerate() {
+        assert_eq!(r[0].to_bits(), r[1].to_bits(), "frame {k}: {r:?}");
+    }
+    h.shutdown();
+}
+
+#[test]
+fn what_an_output_source_cannot_be_is_refused() {
+    init_log();
+    let backend = cabled_rig();
+    let h = Daemon::start(config(backend, inproc(&unique("out-source-refusals")))).unwrap();
+    let (mut c, _sub) = connect(&h, &[]);
+    let open = |c: &mut Client, s: StreamConfig| c.call(Command::StreamOpen { config: s });
+
+    // Not one of the stream's outputs.
+    let mut s = with_source();
+    s.input_channels.push(OUT_BASE + 2);
+    let e = open(&mut c, s).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Invalid);
+    assert_eq!(
+        refusal(&e),
+        Some((2, OutputSourceRefusal::NotAnOutput)),
+        "{e:?}"
+    );
+    // The loopback input.
+    let mut s = with_source();
+    s.loopback = Some(LoopbackRoute {
+        output: OUT,
+        input: SOURCE,
+    });
+    let e = open(&mut c, s).unwrap_err();
+    assert_eq!(
+        refusal(&e),
+        Some((OUT, OutputSourceRefusal::Loopback)),
+        "{e:?}"
+    );
+    // Alone: an output source never paces the stream.
+    let mut s = with_source();
+    s.input_channels = vec![SOURCE];
+    let e = open(&mut c, s).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Invalid);
+    assert!(e.msg.contains("paces the stream"), "{e:?}");
+    assert!(c.state().stream.open.is_none());
+
+    c.ok(Command::StreamOpen {
+        config: with_source(),
+    });
+    let not_input = Some((OUT, OutputSourceRefusal::NotAnInput));
+    // No input setup: a mic on it is refused.
+    let e = c
+        .call(Command::StreamInputs {
+            inputs: vec![InputSetup {
+                channel: SOURCE,
+                kind: InputKind::Mic {
+                    mic: None,
+                    curve: CurveChoice::Off,
+                },
+                pair: None,
+            }],
+            pairs: Vec::new(),
+        })
+        .unwrap_err();
+    assert_eq!(e.code, ErrorCode::Refused);
+    assert_eq!(refusal(&e), not_input, "{e:?}");
+    // No SPL meter on it.
+    let e = c
+        .call(Command::MeasCreate {
+            config: spl("spl", SOURCE),
+        })
+        .unwrap_err();
+    assert_eq!(refusal(&e), not_input, "{e:?}");
+    // No calibration.
+    let e = c
+        .call(Command::CalLine {
+            channel: SOURCE,
+            volts: Volts(1.0),
+        })
+        .unwrap_err();
+    assert_eq!(refusal(&e), not_input, "{e:?}");
+    h.shutdown();
+}
+
+/// A stream resumed at the next start opens its output source again, and a saved session
+/// whose transfer is referenced to it loads with that reference.
+#[test]
+fn a_resumed_stream_and_a_loaded_session_keep_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let backend = cabled_rig();
+    let h = Daemon::start(daemon(
+        "out-source-keep",
+        dir.path(),
+        backend.clone(),
+        false,
+    ))
+    .unwrap();
+    let (mut c, _sub) = connect(&h, &[]);
+    resume(&mut c, true);
+    c.ok(Command::StreamOpen {
+        config: with_source(),
+    });
+    c.ok(Command::MeasCreate {
+        config: source_tf(),
+    });
+    save(&mut c, "source", false).unwrap();
+    assert_eq!(
+        on_disk(dir.path()).unwrap().input_channels,
+        vec![0, 1, SOURCE]
+    );
+    h.shutdown();
+
+    let h = Daemon::start(daemon("out-source-keep-2", dir.path(), backend, false)).unwrap();
+    let (mut c, _sub) = connect(&h, &[]);
+    let open = opened(&mut c, "the stream resumed");
+    assert_eq!(open.config.input_channels, vec![0, 1, SOURCE]);
+    c.ok(Command::FileNew { discard: true });
+    c.ok(Command::FileLoad {
+        session: named("source"),
+        discard: true,
+    });
+    let st = c.state();
+    let [m] = st.measurements.as_slice() else {
+        panic!("{:?}", st.measurements);
+    };
+    assert_eq!(m.config, source_tf());
+    h.shutdown();
+}
