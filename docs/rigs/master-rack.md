@@ -56,8 +56,8 @@ played in the 10 s before it.
   16 kHz (−172.6° at 100 Hz, −158° at 31 Hz), magnitude flat within
   ±0.2 dB from 30 Hz to 16 kHz, gain about 10 dB above the EQ-on reading. The low-frequency
   phase with no level loss fits many low poles (coupling capacitors, two transformers, both
-  converters' DC filters), not one high-pass. A flat EQ should not cost 10 dB: either its
-  controls were not flat or the EQ loop has a level fault (raised with the owner). The EQ only adds
+  converters' DC filters), not one high-pass. The EQ is set far from flat when on, so
+  the lower level with it on is expected (owner, 12-20). The EQ only adds
   its own phase shift; the 180° comes from elsewhere in the chain (DA, rack I/O, cabling, or
   the FF400 input), not yet located.
 - **Noise at pupu's inputs:** −107.6 / −108.4 dBFS (20 Hz – 20 kHz), A-weighted
