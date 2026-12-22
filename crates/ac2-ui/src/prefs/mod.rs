@@ -1,6 +1,7 @@
 //! UI preferences kept between runs (`ui.toml` in the ac2 config directory): the stimulus
 //! outputs last used on each output device (decision K4), the stimulus bar's level and
-//! signal per rig, the stream dialog's choices
+//! signal per rig, the settings each kind of measurement was last made with per rig
+//! (`[[dialogs."<rig id>"]]`), the stream dialog's choices
 //! per device — which inputs and outputs were in the stream, their roles and the mic
 //! names — the Leq view's layout, whether the panes show their key hints, how long the SPL
 //! meter's number holds a reading, the theme, the record toggle's time limit, the layout
@@ -89,12 +90,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::state::{Axis, PaneId, PaneKind, PaneModes, PaneNode, TransferView};
 
+mod dialog_file;
 mod file;
 mod layout;
 mod rig_file;
 mod roles_file;
 mod stim_file;
 mod view_name;
+pub use dialog_file::LastUsed;
 pub use stim_file::StimPrefs;
 #[cfg(test)]
 mod tests;
@@ -354,6 +357,8 @@ pub struct UiPrefs {
     pub outputs: BTreeMap<(RigId, String), Vec<u16>>,
     /// The stimulus bar's level and signal per rig.
     pub stimulus: BTreeMap<RigId, StimPrefs>,
+    /// The settings each kind of measurement was last made with in its dialog, per rig.
+    pub dialogs: BTreeMap<RigId, LastUsed>,
     /// Stream dialog choices per rig and `backend/device id` ([`UiPrefs::device_key`]).
     pub sessions: BTreeMap<(RigId, String), DeviceRoles>,
     /// The focused pane's line of its most used keys (on until the operator turns it off).
@@ -492,6 +497,7 @@ impl Default for UiPrefs {
             inputs_folded: true,
             outputs: BTreeMap::new(),
             stimulus: BTreeMap::new(),
+            dialogs: BTreeMap::new(),
             sessions: BTreeMap::new(),
             key_hints: true,
             warning_toasts: true,

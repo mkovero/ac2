@@ -403,6 +403,7 @@ impl AppState {
                 .then_some(self.rig.stimulus.level),
         )
         .play_on(&self.rig.stimulus.outputs);
+        let f = self.as_last_used(f);
         self.overlay = Overlay::Form(Box::new(f));
         if self.rig.devices.is_none() {
             out.push(Request::Devices);

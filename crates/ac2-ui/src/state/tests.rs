@@ -734,6 +734,7 @@ mod stimulus;
 mod traces;
 
 mod inputs;
+mod last_used;
 
 mod stream;
 

@@ -274,6 +274,16 @@ impl Form {
         if outputs.is_empty() {
             return Err("no output to play on".into());
         }
+        // An edited measurement may keep an output the stream does not have now.
+        if self.sweep_edit.is_none()
+            && let Some(o) = open
+            && let Some(c) = outputs.iter().find(|c| **c >= o.config.output_channels)
+        {
+            return Err(format!(
+                "out {} is not open: pick another output, or reopen the audio I/O with it",
+                c + 1
+            ));
+        }
         if let Some(l) = open.and_then(|o| o.config.loopback)
             && self.channel(FieldId::Reference) == Some(l.input)
             && !outputs.contains(&l.output)
@@ -296,6 +306,24 @@ impl Form {
             ));
         }
         Ok(outputs)
+    }
+
+    /// Whether the stream captures every input a new dialog names, or which it does not. An
+    /// edited measurement may keep one that is missing now.
+    pub(super) fn new_inputs_captured(&self, open: &OpenStream) -> Result<(), String> {
+        if self.sweep_edit.is_some() {
+            return Ok(());
+        }
+        let reference = self.channel(FieldId::Reference).map(|c| ("reference", c));
+        let measured = self.sweep_inputs().into_iter().map(|c| ("measurement", c));
+        match reference
+            .into_iter()
+            .chain(measured)
+            .find(|(_, c)| !open.config.input_channels.contains(c))
+        {
+            Some((role, c)) => Err(super::build::not_captured(open, role, c)),
+            None => Ok(()),
+        }
     }
 
     /// The reference changed: the measurement rows offer one more or one fewer input.

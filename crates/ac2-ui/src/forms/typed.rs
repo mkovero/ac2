@@ -1,0 +1,91 @@
+//! Values as a text field holds them, typed back in: every digit the value has, so a dialog
+//! that shows what a measurement was made with makes the same again. A minus is ASCII.
+
+use ac2_proto::units::{Dbfs, Hz, Seconds};
+
+/// `v` with the decimals it has, at least `least` and at most six (below that is the
+/// rounding of a value computed from its text).
+fn digits(v: f64, least: usize) -> String {
+    let mut s = format!("{v:.6}");
+    let point = s.len() - 6;
+    while s.len() > point + least && s.ends_with('0') {
+        s.pop();
+    }
+    if s.ends_with('.') {
+        s.pop();
+    }
+    s
+}
+
+/// `-40.0`, `-12.35`.
+pub(super) fn level(l: Dbfs) -> String {
+    digits(l.0, 1)
+}
+
+/// `-40.0, -30.0`.
+pub(super) fn levels(l: &[Dbfs]) -> String {
+    l.iter().map(|l| level(*l)).collect::<Vec<_>>().join(", ")
+}
+
+/// `997.5 Hz`, `1 kHz`, `19.997 kHz`.
+pub(super) fn freq(f: Hz) -> String {
+    if f.0 < 1e3 {
+        format!("{} Hz", digits(f.0, 0))
+    } else {
+        format!("{} kHz", digits(f.0 / 1e3, 0))
+    }
+}
+
+/// `100, 997.5`: hertz, comma-separated.
+pub(super) fn hertz(f: &[Hz]) -> String {
+    f.iter()
+        .map(|f| digits(f.0, 0))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// `1.5ms`, `30s`.
+pub(super) fn time(t: Seconds) -> String {
+    if t.0 < 1.0 {
+        format!("{}ms", digits(t.0 * 1e3, 0))
+    } else {
+        format!("{}s", digits(t.0, 0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ac2_scene::unit_text::{Freq, LevelDbfs, Time, in_field};
+
+    /// What a field shows reads back as the value it was.
+    #[test]
+    fn a_value_reads_back_as_itself() {
+        for (v, text) in [(-40.0, "-40.0"), (-12.35, "-12.35"), (0.0, "0.0")] {
+            assert_eq!(level(Dbfs(v)), text);
+            assert_eq!(in_field::<LevelDbfs>(text, "dbfs").expect("level").0.0, v);
+        }
+        for (v, text) in [
+            (997.5, "997.5 Hz"),
+            (20.0, "20 Hz"),
+            (1000.0, "1 kHz"),
+            (19_997.0, "19.997 kHz"),
+        ] {
+            assert_eq!(freq(Hz(v)), text);
+            let read = in_field::<Freq>(text, "hz").expect("freq").0.0;
+            assert!((read - v).abs() < 1e-6, "{read}");
+        }
+        assert_eq!(hertz(&[Hz(100.0), Hz(997.5)]), "100, 997.5");
+        for (v, text) in [
+            (0.0015, "1.5ms"),
+            (0.0007, "0.7ms"),
+            (0.3, "300ms"),
+            (2.5, "2.5s"),
+            (30.0, "30s"),
+        ] {
+            assert_eq!(time(Seconds(v)), text);
+            let read = in_field::<Time>(text, "s").expect("time").0.0;
+            assert!((read - v).abs() < 1e-9, "{read}");
+        }
+    }
+}

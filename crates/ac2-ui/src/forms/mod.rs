@@ -17,6 +17,8 @@ use ac2_proto::model::{
 use ac2_proto::units::{Dbfs, Hz, MeasId, Seconds};
 
 mod build;
+mod typed;
+pub(crate) use build::form_kind;
 mod dynamics;
 mod level_steps;
 mod list;

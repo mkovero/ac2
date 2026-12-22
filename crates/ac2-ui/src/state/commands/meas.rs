@@ -21,6 +21,40 @@ impl AppState {
         });
     }
 
+    /// New dialog `f` on the settings the last measurement of its kind was made with on this
+    /// rig, when there was one.
+    pub(in crate::state) fn as_last_used(&self, f: Form) -> Form {
+        let used = self.prefs.dialogs.get(&self.rig.id);
+        match used.and_then(|u| {
+            u.iter()
+                .find(|k| crate::forms::form_kind(k) == Some(f.kind))
+        }) {
+            Some(last) => f.last_used(
+                last,
+                self.open_stream(),
+                &self.stream_input_names(),
+                &self.stream_output_names(),
+            ),
+            None => f,
+        }
+    }
+
+    /// The settings a dialog made a measurement with, kept for the next dialog of the kind:
+    /// shown there, nothing more. A math trace names measurements of this session, which
+    /// the next has not.
+    pub(in crate::state) fn note_last_used(&mut self, kind: &MeasKind) {
+        if !matches!(kind, MeasKind::Math { .. })
+            && self
+                .prefs
+                .dialogs
+                .entry(self.rig.id)
+                .or_default()
+                .note(kind)
+        {
+            self.prefs_dirty = true;
+        }
+    }
+
     /// Opens what edits `m`: the form that made it, on its settings; an SPL meter's
     /// Settings › SPL/Leq page, on that meter whatever the SPL pane shows.
     fn open_meas_edit(&mut self, m: &Measurement, out: &mut Vec<Request>) {
@@ -199,6 +233,7 @@ impl AppState {
                             .unwrap_or_default();
                         let mut f =
                             Form::measurement(kind, Some(&o), &self.measurements(), &names, &mics);
+                        f = self.as_last_used(f);
                         if kind == FormKind::Transfer {
                             self.name_transfer(&mut f);
                         }
