@@ -651,6 +651,13 @@ fn another_rigs_measurement_dropped_into_a_pane() -> R {
         a.state.active() == pupu_id && live(a)
     });
     let p = h.state().state.layout.focus;
+    // Another rig's branch starts folded the first time the app lists it: the operator
+    // unfolds it to reach its rows.
+    step_until(&mut h, "kettu's heading folded", |a| {
+        a.state.rig_folded(kettu_id)
+    });
+    h.state_mut()
+        .dispatch(ac2_ui::state::Msg::FoldRig(kettu_id));
     step_until(&mut h, "kettu's rows listed", |a| {
         a.state
             .list_rows(std::time::Instant::now())
