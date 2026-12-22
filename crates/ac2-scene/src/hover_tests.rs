@@ -102,7 +102,7 @@ fn every_hover_is_short() {
         }
     }
 
-    // A pairing at its fullest: a half that cannot be told, the clocks, the key.
+    // A pairing at its fullest: a half that cannot be told, the key.
     let unknown = Half::Unknown {
         side: Side::There,
         why: Unseen::NotHeld,
@@ -113,11 +113,7 @@ fn every_hover_is_short() {
         there_lists: unknown,
         here_admits: Half::No,
     };
-    let clocks = "clocks agree (+0.12 ppm over 60 s) · from the rigs' level frames";
-    tips.push((
-        "pairing".into(),
-        crate::pairing::tip(RIG, &h, Some(clocks), true),
-    ));
+    tips.push(("pairing".into(), crate::pairing::tip(RIG, &h, true)));
 
     // The health meter with a remote daemon and every figure.
     let d = DaemonHealth {

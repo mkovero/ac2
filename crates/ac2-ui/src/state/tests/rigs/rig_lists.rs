@@ -167,6 +167,45 @@ fn a_burst_of_messages_builds_no_tree_until_the_list_is_read() {
     assert_eq!(builds(&mut t, palette), 1, "pupu's kept");
 }
 
+/// The curves of a connected rig arrive as one message each, all in one drain: none is
+/// scanned for its level until the last is in, and then each pane of that rig once, framed
+/// for all of them. So for the rig shown and for one in the background.
+#[test]
+fn a_burst_of_curves_frames_each_pane_once() {
+    let mut t = two_rigs();
+    let panes = t.st.layout.root.leaves();
+    let main_l = |rig| {
+        let mut v = View::of(PaneKind::Transfer);
+        (v.rig, v.meas) = (rig, Some(MeasId(1)));
+        v
+    };
+    t.st.layout.views.insert(panes[0], main_l(PaneRig::Active));
+    t.st.layout
+        .views
+        .insert(panes[1], main_l(PaneRig::Rig(PUPU)));
+    for (rig, pane, top) in [(RIG, panes[0], 40.0), (PUPU, panes[1], 70.0)] {
+        let mut s = with_spl();
+        s.traces = (100..300).map(|id| captured(id, None, 0)).collect();
+        t.st.update(Msg::Conn(rig, Box::new(mirror(s))), &t.keys);
+        let slot = t.st.find_rig(rig).expect("held").slot;
+        let scans = |t: &T| t.st.level_axes.scans.load(Ordering::Relaxed);
+        let before = scans(&t);
+        for id in 100..300 {
+            // The loudest curve comes last.
+            let peak = if id == 299 { top } else { -10.0 };
+            let e = display::data(&captured(id, None, 0), vec![-20.0, peak, -20.0, -20.0]);
+            t.st.update(Msg::Conn(rig, Box::new(e)), &t.keys);
+        }
+        assert_eq!(scans(&t) - before, 0, "nothing framed midway");
+        t.st.frame_arrived_traces(slot);
+        assert_eq!(scans(&t) - before, 1, "its one pane, once");
+        let r = t.st.level_range(pane).expect("a level axis");
+        assert!(r.hi >= f64::from(top), "{r:?}");
+        t.st.frame_arrived_traces(slot);
+        assert_eq!(scans(&t) - before, 1, "nothing new came");
+    }
+}
+
 /// Pupu's state arrives with a rig meter `New meter` (8), which heads its rows; nothing
 /// else happens after the message.
 fn new_row_arrives(t: &mut T) {

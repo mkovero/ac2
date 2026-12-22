@@ -579,14 +579,8 @@ fn connection_page_asks_the_daemon_authorizes_and_revokes() {
         result: Ok(Box::new(info.clone())),
     });
     let lines = settings(&t).connection.lines();
-    assert_eq!(lines[7], ConnLine::Authorized("laptop".into()));
-    // Enter on Reconnect; Enter on Connect… asks the app for the connect dialog.
-    assert!(
-        t.key("Enter")
-            .iter()
-            .any(|r| matches!(r, Request::Reconnect))
-    );
-    t.key("Down");
+    assert_eq!(lines[8], ConnLine::Authorized("laptop".into()));
+    // Enter on Connect… asks the app for the connect dialog.
     t.key("Enter");
     assert!(t.st.want_connect_dialog);
     // The ac2d rows flip with the arrows, saved with the prefs.
@@ -602,15 +596,22 @@ fn connection_page_asks_the_daemon_authorizes_and_revokes() {
         t.key("Enter");
         assert!(!t.st.prefs.daemon.stop_on_quit);
     }
-    // Delete twice revokes the focused client (past the network's three rows).
-    for _ in 0..4 {
+    t.key("Down");
+    assert!(
+        t.key("Enter")
+            .iter()
+            .any(|r| matches!(r, Request::Reconnect))
+    );
+    // Delete twice revokes the focused client (past the clock's details and the network's
+    // three rows).
+    for _ in 0..5 {
         t.key("Down");
     }
     assert!(t.key("Delete").is_empty());
     let r = t.key("Delete");
     assert!(r.iter().any(|r| matches!(r,
         Request::ServerCall { cmd: Command::AuthRevoke { name }, .. } if name == "laptop")));
-    // A on a refused key (past the viewer and the admitted rig), a name and a role, Enter
+    // A on a refused key (past the viewer and the row that types a key), a name and a role, Enter
     // authorizes it.
     for _ in 0..3 {
         t.key("Down");
@@ -642,7 +643,7 @@ fn connection_page_switches_the_network() {
         what: None,
         result: Ok(Box::new(info.clone())),
     });
-    for _ in 0..4 {
+    for _ in 0..5 {
         t.key("Down");
     }
     assert_eq!(settings(&t).connection.focused(), Some(ConnLine::Network));

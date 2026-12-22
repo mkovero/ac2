@@ -4,7 +4,7 @@
 
 use ac2_proto::model::{
     AuthorizedClient, CeilingNotStored, ClientRole, GenAction, Generator, LocalServer, NetReason,
-    NetReasonKind, OutputSetup, Recordings, Recovery, RefusedKey, ServerInfo, State, Stream,
+    NetReasonKind, OutputSetup, Recovery, RefusedKey, ServerInfo, State, Stream,
 };
 use ac2_proto::units::{Dbfs, WallNs};
 
@@ -332,22 +332,22 @@ pub fn stimulus_outputs(channels: &[u16], labels: &[OutputSetup]) -> String {
     }
 }
 
-/// How the daemon serves clients on its own computer, in lines (the network's rows come
-/// after them: [`crate::network`]).
-pub fn local_lines(s: &ServerInfo) -> Vec<String> {
-    match &s.local {
-        Some(LocalServer::Embedded) => {
-            vec!["In-process: no client outside its program can connect.".to_owned()]
-        }
-        Some(LocalServer::Local { ctrl, .. }) => vec![
+/// How the daemon serves clients on its own computer, with its hover (the network's rows
+/// come after it: [`crate::network`]).
+pub fn local_line(s: &ServerInfo) -> Option<(String, Option<&'static str>)> {
+    Some(match s.local.as_ref()? {
+        LocalServer::Embedded => (
+            "In-process: no client outside its program can connect".to_owned(),
+            None,
+        ),
+        LocalServer::Local { ctrl, .. } => (
             format!("Local: {ctrl}"),
-            "Clients on this computer under the same user connect without keys.".to_owned(),
-        ],
-        None => Vec::new(),
-    }
+            Some("Apps of this user on this computer connect without keys"),
+        ),
+    })
 }
 
-/// What follows the network's rows: the server key, the advert, the recordings.
+/// What follows the network's rows: the server key, the advert.
 pub fn server_lines(s: &ServerInfo) -> Vec<String> {
     let n = &s.network;
     let mut v = vec![match &n.fingerprint {
@@ -360,11 +360,6 @@ pub fn server_lines(s: &ServerInfo) -> Vec<String> {
             None => "Not advertised over mDNS (clients need the address)".to_owned(),
         });
     }
-    v.push(match &s.recordings {
-        Recordings::Dir { dir } => format!("Recordings: {dir}"),
-        Recordings::Kept => "Recordings: on the rig's host".to_owned(),
-        Recordings::Off => "Recordings: this daemon does not record".to_owned(),
-    });
     v
 }
 
@@ -710,18 +705,17 @@ mod tests {
     fn server_texts() {
         let s = ac2_proto::samples::server_info();
         assert_eq!(
-            local_lines(&s),
-            vec![
-                "Local: ipc:///run/user/1000/ac2/ctrl.sock",
-                "Clients on this computer under the same user connect without keys.",
-            ]
+            local_line(&s),
+            Some((
+                "Local: ipc:///run/user/1000/ac2/ctrl.sock".to_owned(),
+                Some("Apps of this user on this computer connect without keys")
+            ))
         );
         assert_eq!(
             server_lines(&s),
             vec![
                 "Server key fingerprint: SHA256:3f1c 9a2e 77b0 51d4",
                 "Advertised over mDNS as \"foh-rig\"",
-                "Recordings: /home/fohtech/.local/share/ac2/recordings",
             ]
         );
         let authorized = &s.network.authorized;
@@ -758,19 +752,13 @@ mod tests {
         );
         assert_eq!(
             server_lines(&ac2_proto::samples::server_info_fixed()),
-            vec![
-                "Server key fingerprint: SHA256:3f1c 9a2e 77b0 51d4",
-                "Recordings: on the rig's host",
-            ]
+            vec!["Server key fingerprint: SHA256:3f1c 9a2e 77b0 51d4",]
         );
         let off = ac2_proto::samples::server_info_off();
-        assert!(local_lines(&ac2_proto::samples::server_info_fixed()).is_empty());
+        assert_eq!(local_line(&ac2_proto::samples::server_info_fixed()), None);
         assert_eq!(
             server_lines(&off),
-            vec![
-                "Server key: created when the network is first turned on",
-                "Recordings: this daemon does not record",
-            ]
+            vec!["Server key: created when the network is first turned on",]
         );
     }
 }

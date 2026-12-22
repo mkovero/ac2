@@ -156,7 +156,7 @@ and its clock tag, `48 kHz FREE` (*no stream* or *no audio I/O* when it has none
 top bar says). Two rigs at different rates read so on their two headings; a remote input
 needs both at one rate, and the heading's tooltip says *cm4 runs 48 kHz, this rig 96 kHz*.
 After the rate and tag a paired rig's second line says what else the rig shown reports of
-the pairing, in the words of *Between rigs*: *paired · streaming*, *connecting*,
+the pairing, in the words of [the Connection page](#paired-rigs): *paired · streaming*, *connecting*,
 *unreachable*, *cm4 has not admitted this rig*, a clock warning in capitals; plain
 *paired* (nothing taken from it right now) is not repeated there, a rig listed is paired.
 The tooltip says *Paired rig* (or what is wanting, *Paired rig: unreachable*) and the clock
@@ -219,8 +219,8 @@ kind, mic and calibration are set on its own rig, and changing them here is refu
 
 **A shared clock, stated.** When you know two rigs' interfaces run on one sample clock
 (one word clock feeds both), say so on the rig that takes the inputs: `ac2 auth
-peer-shared-clock ketunkolo on` (`off` takes it back), or **←/→** on its row under
-Settings › Connection › *Paired rigs*. The pair then reads *shared clock
+peer-shared-clock ketunkolo on` (`off` takes it back), or *shares a clock with
+this rig: yes* under it in Settings › Connection › *Paired rigs*. The pair then reads *shared clock
 (stated)*: its timing is no longer measured, nothing waits on or stops for it, and its
 inputs are placed by sample count. Only another sample rate, no audio, or a source that
 stamps no capture times still show. It is your word, kept with the pairing; if the clock is
@@ -306,8 +306,8 @@ is never only a colour):
   relation in words (*paired · streaming · clocks agree*, *paired · streaming · measuring
   clocks…*). With no audio from it the line reads *no audio*; when the rates differ the two
   headings' rates say it, and the tooltip *ketunkolo runs 48 kHz, this rig 96 kHz* (a
-  remote input needs both rigs at one rate). Settings › Connection's *Paired rigs* row
-  says the clocks from levels in its hover, in the same words.
+  remote input needs both rigs at one rate). Settings › Connection says
+  the clocks from levels under the rig in *Paired rigs*, in the same words.
 - **The pane:** its title names the remote side (*Transfer · TF 3 · meas from ketunkolo*,
   *· ref from ketunkolo*), its caption starts *clocks agree · ketunkolo*
   while it averages and the clocks agree, *TRACKED +7.3 ppm · cm4* while it averages on a
@@ -354,9 +354,10 @@ over larger: by what the slew moves while the servo acquires, about half a minut
 inputs taken by count for about a minute and a half before tracking resumes. All inputs of
 one rig always go together: they are never split between capture time and arrival.
 
-Settings › Connection has a *Between rigs* section (*Between rigs* in the palette, or a
-click on where the daemon runs in the top bar) with one line per other rig: its clocks, then
-whether a measurement across it and this rig runs now:
+Settings › Connection › *Paired rigs* (*Paired rigs* in the palette, or a click on where the
+daemon runs in the top bar) has a line under each rig: its clocks (left out while they are
+stated to be shared, which the row above says), then whether a measurement across it and this
+rig runs now:
 
 | line ends | when |
 |---|---|
@@ -369,7 +370,7 @@ The answer is about the rig, not about one measurement: a measurement stopped, o
 audio late, says so on its own pane. A rig the session takes no audio from is never
 measured across (*no · no audio from it*); its line still says what its always-on
 levels make of the clocks, with how long a verdict can take where the daemon bounds it:
-*ketunkolo: measuring clocks… at most 7 min · measure across: no · no audio from it* (the minutes still to count toward a verdict, or what is left of the
+*measuring clocks… at most 7 min · measure across: no · no audio from it* (the minutes still to count toward a verdict, or what is left of the
 ten-minute window filling; no figure where the report gives none). The same words head the
 tree's clock tag hover. Under each line, *details: hidden (Enter)*: **Enter** or **→** on it shows the facts
 behind the answer, **←** hides them; they are closed whenever the page opens anew. The details
@@ -389,8 +390,9 @@ give their figure only: the clock servo following it is what a measurement rests
 inputs (link offset): default (10 ms)*, sets the link offset: **Enter** on it, type a time
 (`30ms`, or `30`: a bare number is ms) or `default`, **Enter** reopens the stream with it,
 as `ac2 stream link-offset` does. A time below the least that works is raised to it, and
-the line says both (*1 ms set · 17 ms in force, the least that works*). While the stream runs, remote audio that arrives late widens the offset in force by itself (never past 500 ms, and it does not shrink until the stream reopens); the daemon logs each widening. On the rig that gives its inputs, the rigs admitted to
-it are listed there and removed with **Delete** twice.
+the line says both (*1 ms set · 17 ms in force, the least that works*). While the stream runs, remote audio that arrives late widens the offset in force by itself (never past 500 ms, and it does not shrink until the stream reopens); the daemon logs each widening. On the rig that gives its inputs, the
+rigs admitted to it are listed under *Paired rigs* too; **Delete** twice there unpairs both
+halves, `ac2 auth remove` takes back the admission alone.
 
 `ac2 status` also names every paired rig under *RIGS*, with or without remote inputs or
 audio, in the page's line (*ketunkolo   clocks agree   measure across: no · no audio from
@@ -530,7 +532,7 @@ once).
 | SPL / Leq | the SPL meter's Leq windows, limits and band meter ([below](#leq-windows-and-limits)) | **Shift+L** |
 | Recording | how long the record toggle records (this app); where the daemon records (the rig) | |
 | Display | theme, key hints, warning toasts, how long the SPL number holds, the goniometer's ember decay and glow, Leq windows / history strip / bars / scale, what the spectrum and sweep panes show, spectrum glide, 3D quality, 3D spike count, invert vertical drag (3D), distortion unit, coherence placement, resolution marker, plate background (see-through / solid), level axes | |
-| Connection | the daemon, whether the app starts and stops this computer's `ac2d`, this client's id and key, reconnect, another daemon; the daemon's mode, mDNS name, authorized clients (each an *operator*, a *viewer* or a *rig*; **←/→** twice changes an app's role) and refused keys; *Paired rigs* and *Pair with rig…* (**Enter**), unpairing (**Delete** twice), a stated shared clock (**←/→**) | |
+| Connection | the daemon, whether the app starts and stops this computer's `ac2d`, this client's id and key, reconnect, another daemon; the daemon's mode, mDNS name, authorized clients (each an *operator*, a *viewer* or a *rig*; **←/→** twice changes an app's role) and refused keys; *Paired rigs* and *Pair with rig…* (**Enter**), unpairing (**Delete** twice), a stated shared clock (a row under each rig) | |
 | Rig monitor | where the rig's OSC cues and DMX universe (Art-Net, sACN) go, whether it meters at start (the rig); how its programme meters read: *Programme meters read*, *Loudness target* (−23 LUFS by default, −36 … −5 in 1 LU steps; past either end the row says the range), *Correlation window*, *An over is above*, *Correlation gate* — **←/→** steps a value and sends each step ([Programme pane](#programme-pane)) | |
 
 #### System max level
@@ -607,9 +609,12 @@ after any device change.
 
 #### Connection
 
-The page names the rig shown (`Rig: pupu`) and its daemon, and *Connect a rig…* adds
-another ([Many rigs in one window](#many-rigs-in-one-window)). Two rows say how the app
-treats this computer's `ac2d` (**←/→** or **Enter** toggles; this app's, in `ui.toml`):
+The page has three groups: *This app*, *Daemon of pupu* (the rig shown) and
+*[Paired rigs](#paired-rigs)*. Every setting is a row that says its value.
+
+*This app* says its version and its key (what a rig's operator authorizes), and *Connect a
+rig…* adds another rig ([Many rigs in one window](#many-rigs-in-one-window)). Two rows say
+how the app treats this computer's `ac2d` (**←/→** or **Enter** toggles; kept in `ui.toml`):
 
 - *Start ac2d when none is running* (on): the app starts the `ac2d` installed beside it as
   it starts, whatever rig it shows first, and a rig on this computer added later uses that
@@ -620,7 +625,9 @@ treats this computer's `ac2d` (**←/→** or **Enter** toggles; this app's, in 
   start of `ac2d`. In the AppImage it is always on: the AppImage's files go away when the app
   quits.
 
-*Server* says how the rig's `ac2d` serves: locally (this computer, this user, no keys) and,
+*Daemon of pupu* starts with the link in one line (where the daemon is, how the link stands
+and as whom it knows this app, its software), *Reconnect now*, and the rig's clock (below).
+Then how the rig's `ac2d` serves: locally (this computer, this user, no keys) and,
 beside that, its **network**, which apps and rigs on other computers reach with an
 authorized key. On a rig whose `ac2d` runs on this computer the network is switched here,
 live (the session, audio and local apps run on):
@@ -656,17 +663,18 @@ When a rig you are connected to over the network turns its network off, the app 
 turned its network off* (a toast, the rigs drop-down, its panes, the top bar) instead of a
 lost link, and connects again once it is back on. A paired rig that turned its network off
 reads *pupu turned its network off; not heard since* on its heading in the measurement tree
-and on *Between rigs*, and its remote inputs say so in the warning colour, not as a fault.
+and under *Paired rigs*, and its remote inputs say so in the warning colour, not as a fault.
 
 Whoever reaches the local connection can turn the network on and authorize a key; on every
 OS that is only your user, through the socket folder above. On Windows key files and the
 socket folder get no ACL of their own; the per-user folders' default ACL protects them.
 
 With a server key the page lists the clients the rig accepts (name, role, key fingerprint:
-`laptop · operator · fingerprint …`, `phone · viewer · may only look · fingerprint …`,
-`rig-pupu · rig · may take this rig's inputs · fingerprint …`) and the keys it refused lately
-(fingerprint, address, how often, when). `ac2 auth list` and `ac2 server info` list them the
-same way (`laptop  operator  …`, `rig-pupu  rig <id>  …`).
+`laptop · operator · fingerprint …`, `phone · viewer · may only look · fingerprint …`) and,
+while there are any, the keys it refused lately (fingerprint, address, how often, when). A rig
+admitted to take this rig's inputs is under *Paired rigs* instead. `ac2 auth list` and `ac2
+server info` list them all, admitted rigs with their fingerprints too (`laptop  operator  …`,
+`rig-pupu  rig <id>  …`).
 
 Every app's key is authorized with a role. An **operator** drives the rig. A **viewer** sees
 everything an operator sees (the measurements, the meters, the SPL logs, the traces, which it
@@ -687,7 +695,7 @@ so (*the daemon refused this client's data connection: 8 connections with this k
 already live there …*), and the daemon log once per key. Give each device its own key rather
 than sharing one.
 
-*Clocks* gives one line per connected rig, named: *ok · system time corrected*, or the one
+*Clock* gives the shown rig's clock in one line: *ok · system time corrected*, or the one
 reason it is not (*system time not corrected (unsynchronised)*, *system time not stated by
 this OS*, *capture stamps moving too often to be watched*). Under it, *details: hidden
 (Enter)*: **Enter** or **→** shows what its daemon measures and what its OS says, nothing
@@ -808,7 +816,7 @@ the `time` line says the rig's line instead, always, so the system time's state 
 once either way. The app's hover on the rig's line says what
 the meters' wall times rest on.
 
-- **A** on a refused key, then a name and its role (`tablet viewer`, `laptop operator`),
+- **Enter** (or **A**) on a refused key, then a name and its role (`tablet viewer`, `laptop operator`),
   authorizes it; the client connects on its next retry.
 - *Authorize a client by its key…* takes a name, the key `ac2 auth show` prints and the role.
 - **←/→** twice on an app's line makes an operator a viewer or a viewer an operator. You
@@ -853,15 +861,14 @@ admitted pupu), *here → pupu: paired, admitted* this rig's (it lists pupu and 
 it: this rig may take pupu's inputs). A half it can't tell adds *can't tell: pupu
 unreachable* (or *not connected*, *did not answer*, *this rig's network is off*); the last
 line is the key that acts there, *Enter pairs the missing halves* or *Delete twice
-unpairs*, with *· ←/→ shared clock on/off* on a rig this rig lists. **Enter** is offered only when a half is seen missing and the app is connected to both
+unpairs*. **Enter** is offered only when a half is seen missing and the app is connected to both
 rigs. Once paired, the other rig is listed in the
 measurement tree beside the rig shown.
 
 - *Pair with rig…* (**Enter**) lists the rigs the app holds besides the one shown, by name,
   except those already paired both ways; **↑/↓** and **Enter** pick one, **Esc** closes the
   list. Picking one pairs both ways in one act, without a stream and without adding an
-  input: each rig admits the other (it shows under *Rigs admitted to this rig* there) and
-  lists the other. Only the halves not in place are sent, and each toast says what its rig
+  input: each rig admits the other and lists the other. Only the halves not in place are sent, and each toast says what its rig
   did (*pupu lists ketunkolo as paired*, *ketunkolo admitted pupu: it may take ketunkolo's
   inputs*). A stream running on either rig carries on: its remote inputs keep streaming,
 since only a change to a rig they come from starts them over. Both rigs must be in network
@@ -885,10 +892,16 @@ the same name cannot both be paired with one rig: unpair the one there first. Wi
   page says an admission, if any, stays. While a stream the app sees takes inputs from the other rig, unpairing is
   refused, naming them: remove those inputs first (Settings › Audio I/O). With the app not
   connected to the rig shown, unpairing is refused.
-- **←/→** on a row this rig lists states that the two rigs share one clock, or takes it
-  back, as `ac2 auth peer-shared-clock` does: sent to the rig shown only, the toast says
+- *shares a clock with this rig: yes* or *no*, under each rig this rig lists (**←/→** or
+  **Enter** changes it), is the operator's statement that the two rigs run on one word clock,
+  as `ac2 auth peer-shared-clock` makes it: sent to the rig shown only, the toast says
   *pupu: shared clock (stated) — its timing is not measured* (or *pupu: clock measured
-  again*). While stated, the row ends *· shared clock (stated)*.
+  again*).
+
+Under that a line says how the two rigs' clocks stand, unless they are stated to share one,
+and whether a measurement across them runs now; its details fold like the clock's
+([Inputs from another rig](#inputs-from-another-rig) says what they mean). Last, while the stream takes
+remote inputs, *Wait for remote inputs* is its link offset (**Enter** types it).
 
 ### Audio I/O
 
@@ -2861,7 +2874,8 @@ measurement's smoothing); averages and math traces combine unsmoothed curves.
 
 Banners say what is wrong rather than show a misleading curve: **NO REFERENCE**, **NO
 SIGNAL**, **CHECK ROUTING**, **CLIP**, **STALE** (with the age: `STALE · 3.2 s`), **NO DELAY
-ESTIMATE**, **CLOCK DRIFT** (in ppm), **OUTPUT TIMING JUMP**, **AUDIO STOPPED** (with the
+ESTIMATE**, **CLOCK DRIFT** (in ppm: the output against the loopback input; not on a pane
+that measures only inputs of a rig stated to share the clock), **OUTPUT TIMING JUMP**, **AUDIO STOPPED** (with the
 reason), **DAEMON NOT RESPONDING**, and for math traces **AVERAGE · 3 OF 4 POSITIONS** / **NO AVERAGE** / **NO RESULT**.
 
 #### Headroom advice
@@ -5955,7 +5969,7 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | Rigs… | `rigs` |
 | Connect a rig… | `connect_rig` |
 | Input from another rig… | `add_remote_input` |
-| Between rigs | `between_rigs` |
+| Paired rigs | `between_rigs` |
 | Key hints | `key_hints` |
 | Warning toasts | `warning_toasts` |
 | Stimulus outputs menu | `stimulus_outputs` |
@@ -6167,7 +6181,8 @@ The header's build is the version and the commit (`ac2d 0.1.0+202486c6`); `-v` p
 daemon's whole string. *1 late in last hour* counts a remote input's frames that came
 after the link offset in the last hour (marked `!`, as the app colours it); *+1 ppm vs
 system clock* is the interface's rate against the system clock over the last minute, and
-*corrected ±2.5 ms* the OS's stated bound on that clock.
+*corrected ±2.5 ms* the OS's stated bound on that clock. *drift* stands on the clock line only
+with a loopback: nothing else measures it.
 
 `-v` adds the identifiers (rig id, client id, incarnation, stream epoch, rev) and the long
 words, the rigs' and measurements' facts one a line (the rig under whose row a line sits is

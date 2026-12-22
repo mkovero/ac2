@@ -784,9 +784,9 @@ fn pair_with_rig_pairs_both_daemons_in_one_act() -> R {
     let kettu_id = connect_kettu(&mut h, pupu_id, &kettu, Duration::from_secs(5));
     pick_first_rig(&mut h);
     step_until(&mut h, "pupu shown", |a| a.state.active() == pupu_id);
-    // Between rigs (the palette) opens the Connection page.
+    // Paired rigs (the palette) opens the Connection page.
     h.key_press_modifiers(Modifiers::COMMAND, Key::K);
-    h.event(Event::Text("between rigs".into()));
+    h.event(Event::Text("paired rigs".into()));
     step_until(&mut h, "palette typed", |a| {
         matches!(&a.state.overlay, Overlay::Palette(_))
     });

@@ -90,6 +90,7 @@ pub use panes::pane_export::{PaneExport, pane_export_name};
 use rig::Folding;
 pub use rig::{FoldedAt, NextFrame, RigState, UNKNOWN_RIG};
 pub use rig_host::{AdvertSeen, RigMoved};
+pub use rigs::ClockFold;
 use rigs::OtherRigs;
 mod link;
 use link::Pending;
@@ -437,6 +438,7 @@ impl AppState {
                 )
         );
         let conn = matches!(msg, Msg::Conn(..));
+        let trace = matches!(&msg, Msg::Conn(_, e) if matches!(**e, ConnEvent::Trace(..)));
         // The wheel or a drag on a pane's axes, or a zoom or pan key held: many a second,
         // so the layout goes out once it rests, as a dragged split's does. No undo step: an
         // axis is no layout edit to step back through.
@@ -511,7 +513,9 @@ impl AppState {
             self.refresh_clock_folds();
         }
         self.follow_freq_home();
-        self.frame_new_pictures();
+        if !trace {
+            self.frame_new_pictures();
+        }
         self.want_dynamics_envelopes(&mut out);
         // Starting or stopping a generator changes what the plot shows; it is no work on the
         // plot, so the level axis may follow the new signal at once.

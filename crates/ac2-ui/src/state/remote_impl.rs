@@ -131,7 +131,7 @@ impl AppState {
             .collect()
     }
 
-    /// The Connection page's *Between rigs*: per other rig its line (its clocks, whether a
+    /// What the Connection page says under each paired rig: its line (its clocks, whether a
     /// measurement across it and this rig runs now), its inputs and the facts behind the
     /// answer folded under it.
     pub fn between_rigs(&self) -> Vec<super::rigs::ClockFold> {
@@ -166,6 +166,7 @@ impl AppState {
                 details.extend(across::rig_details(r, id, inputs, &at, Some(now)));
                 Some(super::rigs::ClockFold {
                     fold: crate::settings::ConnLine::BetweenDetails(id),
+                    name,
                     line,
                     tip: None,
                     details,

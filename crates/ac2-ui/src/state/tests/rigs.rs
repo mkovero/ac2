@@ -39,6 +39,10 @@ fn two_rigs() -> T {
 fn to(t: &mut T, rig: RigId, e: ConnEvent) -> Vec<(RigId, Request)> {
     let mirrored = matches!(e, ConnEvent::Mirror(_));
     let r = t.st.update(Msg::Conn(rig, Box::new(e)), &t.keys);
+    // The event is all its pass brought.
+    if let Some(slot) = t.st.find_rig(rig).map(|r| r.slot) {
+        t.st.frame_arrived_traces(slot);
+    }
     if mirrored && t.fill && t.st.find_rig(rig).is_some() {
         t.unfold_new(rig);
     }

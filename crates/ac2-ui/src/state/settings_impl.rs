@@ -108,13 +108,13 @@ impl AppState {
         }
     }
 
-    /// The Connection page's details folds, as its *Clocks* and *Between rigs* list rigs now.
+    /// The Connection page's details folds, for the rigs it lists now.
     pub(super) fn refresh_clock_folds(&mut self) {
         if !matches!(&self.overlay, Overlay::Settings(s) if s.page == Page::Connection) {
             return;
         }
         let folds: Vec<_> = self
-            .this_rig_clocks()
+            .this_rig_clock()
             .into_iter()
             .chain(self.between_rigs())
             .map(|f| f.fold)

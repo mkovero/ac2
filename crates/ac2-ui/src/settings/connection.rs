@@ -13,11 +13,11 @@ use ac2_proto::units::RigId;
 /// A line of the Connection page, by what it is (the focus is kept on one).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ConnLine {
-    /// Drop the link and connect again now.
-    Reconnect,
     /// Add a rig (another daemon, or pair with one) in the connect dialog: the rigs held
     /// stay.
     ConnectOther,
+    /// Drop the link and connect again now.
+    Reconnect,
     /// *Start ac2d when none is running* (←/→ or Enter).
     StartLocal,
     /// *Stop ac2d when the app quits* (←/→ or Enter).
@@ -28,22 +28,25 @@ pub enum ConnLine {
     Interface,
     /// Its port (Enter types it).
     Port,
-    /// An authorized client, by name.
+    /// An authorized app, by name (a rig admitted to take this rig's inputs is under *Paired
+    /// rigs*).
     Authorized(String),
     /// A refused peer, by what tells it from the others.
     Refused(RefusedId),
     /// Authorize a key typed with its name.
     AddKey,
-    /// A rig paired with this one, or half paired (Enter mends, Delete twice unpairs, ←/→
-    /// states a shared clock or takes it back).
+    /// A rig paired with this one, or half paired (Enter mends, Delete twice unpairs).
     Paired(RigId),
+    /// Whether that rig shares this rig's clock, as the operator states it (Enter, ←/→),
+    /// under each rig this rig lists.
+    SharedClock(RigId),
     /// *Pair with rig…*: Enter opens the pick of the rigs the app holds.
     PairWith,
     /// A rig in that pick (Enter pairs both ways).
     PairOffer(RigId),
-    /// The fold under a connected rig's clock line in *Clocks* (Enter, ←/→): its details.
+    /// The fold under the shown rig's clock line (Enter, ←/→): its details.
     ClockDetails(RigId),
-    /// The fold under another rig's line in *Between rigs* (Enter, ←/→): its details.
+    /// The fold under a paired rig's line (Enter, ←/→): its details.
     BetweenDetails(RigId),
     /// *Wait for remote inputs*: the stream's link offset (Enter types it), while it has
     /// remote inputs.
@@ -148,7 +151,7 @@ pub struct ConnectionPage {
     pub seen: Option<ServerSummary>,
     /// *Paired rigs* and *Pair with rig…*'s pick.
     pub pairing: Pairing,
-    /// The details folds the page lists, in its order (*Clocks*, then *Between rigs*).
+    /// The details folds the page lists: the shown rig's clock, then the other rigs'.
     pub folds: Vec<ConnLine>,
     /// The folds shown: view state, closed whenever the page is made anew.
     pub shown: Vec<ConnLine>,
@@ -158,9 +161,10 @@ pub struct ConnectionPage {
 /// while the operator watches for a new client to knock.
 pub const SERVER_INFO_EVERY_S: f64 = 2.0;
 
-/// The page's lines for `server` (the actions, then the network mode's keys, then the
-/// paired rigs and *Pair with rig…*, then the details `folds` of *Clocks* and *Between
-/// rigs*, then with remote inputs the link offset, which closes the page).
+/// The page's lines for `server`, in its three groups: this app's; the daemon's (its link,
+/// its clock's details, its network and keys); the paired rigs, each with its shared clock
+/// and its details among `folds`, then *Pair with rig…* and, with remote inputs, the link
+/// offset.
 pub fn conn_lines(
     server: Option<&ServerInfo>,
     pairing: &Pairing,
@@ -168,11 +172,16 @@ pub fn conn_lines(
     remote: bool,
 ) -> Vec<ConnLine> {
     let mut v = vec![
-        ConnLine::Reconnect,
         ConnLine::ConnectOther,
         ConnLine::StartLocal,
         ConnLine::StopOnQuit,
+        ConnLine::Reconnect,
     ];
+    let (own, between): (Vec<_>, Vec<_>) = folds
+        .iter()
+        .cloned()
+        .partition(|l| matches!(l, ConnLine::ClockDetails(_)));
+    v.extend(own);
     if server.and_then(super::network::switch).is_some() {
         v.extend([ConnLine::Network, ConnLine::Interface, ConnLine::Port]);
     }
@@ -187,24 +196,38 @@ pub fn conn_lines(
         ..
     }) = server
     {
-        // The apps, then the rigs admitted to take this rig's inputs: the page lists them
-        // apart, in this order.
         v.extend(
             authorized
                 .iter()
                 .filter(|a| a.role.rig_id().is_none())
-                .chain(authorized.iter().filter(|a| a.role.rig_id().is_some()))
                 .map(|a| ConnLine::Authorized(a.name.clone())),
         );
+        v.push(ConnLine::AddKey);
         v.extend(
             refused
                 .iter()
                 .flatten()
                 .map(|r| ConnLine::Refused(RefusedId::of(r))),
         );
-        v.push(ConnLine::AddKey);
     }
-    v.extend(pairing.rows.iter().map(|r| ConnLine::Paired(r.rig)));
+    for r in &pairing.rows {
+        v.push(ConnLine::Paired(r.rig));
+        if r.shared_clock.is_some() {
+            v.push(ConnLine::SharedClock(r.rig));
+        }
+        v.extend(
+            between
+                .iter()
+                .filter(|l| **l == ConnLine::BetweenDetails(r.rig))
+                .cloned(),
+        );
+    }
+    // A rig heard but in no pairing the app sees.
+    v.extend(
+        between
+            .into_iter()
+            .filter(|l| !matches!(l, ConnLine::BetweenDetails(r) if pairing.row(*r).is_some())),
+    );
     v.push(ConnLine::PairWith);
     v.extend(
         pairing
@@ -213,7 +236,6 @@ pub fn conn_lines(
             .flatten()
             .map(|o| ConnLine::PairOffer(o.rig)),
     );
-    v.extend(folds.iter().cloned());
     if remote {
         v.push(ConnLine::LinkOffset);
     }
@@ -367,7 +389,9 @@ impl ConnectionPage {
                 self.fold(l, !shown);
                 None
             }
-            ConnLine::StartLocal | ConnLine::StopOnQuit => self.toggle(1),
+            ConnLine::StartLocal | ConnLine::StopOnQuit | ConnLine::SharedClock(_) => {
+                self.toggle(1)
+            }
             l @ (ConnLine::Network | ConnLine::Interface | ConnLine::Port) => self.net_enter(&l),
             ConnLine::AddKey => {
                 self.edit = Some((ConnEdit::NameAndKey, String::new()));
@@ -377,15 +401,12 @@ impl ConnectionPage {
                 self.start_authorize();
                 None
             }
-            ConnLine::Authorized(name) => {
-                self.notice = Some(match self.authorized(&name).map(|a| a.role) {
-                    Some(ClientRole::Rig { .. }) => {
-                        "Delete twice revokes this rig's admission".into()
-                    }
-                    _ => "←/→ twice changes its role (operator or viewer) · Delete twice \
-                          revokes this client's key"
+            ConnLine::Authorized(_) => {
+                self.notice = Some(
+                    "←/→ twice changes its role (operator or viewer) · Delete twice revokes \
+                     this client's key"
                         .into(),
-                });
+                );
                 None
             }
             ConnLine::LinkOffset => {
@@ -435,8 +456,8 @@ impl ConnectionPage {
     }
 
     /// ←/→ (`d`) on an `ac2d` row: its choice flipped; on the network's switch as Enter; on
-    /// the interface, the next choice; on a paired rig this rig lists, its stated shared
-    /// clock flipped; nothing elsewhere.
+    /// the interface, the next choice; on a paired rig's shared clock, the statement
+    /// flipped; nothing elsewhere.
     pub fn toggle(&mut self, d: i32) -> Option<ConnAction> {
         if self.held() {
             return None;
@@ -455,7 +476,7 @@ impl ConnectionPage {
                 None
             }
             ConnLine::Authorized(name) => self.change_role(name),
-            ConnLine::Paired(rig) => {
+            ConnLine::SharedClock(rig) => {
                 let shared = self.pairing.row(rig)?.shared_clock?;
                 Some(ConnAction::SharedClock {
                     rig,
@@ -475,7 +496,7 @@ impl ConnectionPage {
     }
 
     /// ←/→ on an authorized client: an operator made a viewer or a viewer an operator, its
-    /// key kept, on the second press. A rig's admission has no such choice.
+    /// key kept, on the second press.
     fn change_role(&mut self, name: String) -> Option<ConnAction> {
         let a = self.authorized(&name)?;
         let (role, says) = match a.role {
@@ -484,13 +505,8 @@ impl ConnectionPage {
                 "a viewer: it may only look, and loses the generator (output fades out)",
             ),
             ClientRole::Viewer => (ClientRole::Operator, "an operator: it may drive the rig"),
-            ClientRole::Rig { .. } => {
-                self.notice = Some(format!(
-                    "{name} is a rig: it may take this rig's inputs, no other role (Delete twice \
-                     revokes it)"
-                ));
-                return None;
-            }
+            // Under *Paired rigs*, with no role to choose.
+            ClientRole::Rig { .. } => return None,
         };
         let key = a.key.clone();
         if self.role_confirm.as_deref() == Some(name.as_str()) {
@@ -613,60 +629,63 @@ pub struct ClientKey {
     pub key: String,
 }
 
-/// The Connection page's "this app" lines: this app's build (`build`, as `ac2 --version`
-/// prints it), what the link is, who this client is, its key.
-pub fn link_lines(
-    build: &str,
-    rig: &str,
+/// The Connection page's *This app* lines: this app's build (`build`, as `ac2 --version`
+/// prints it) and its key.
+pub fn app_lines(build: &str, key: Option<&ClientKey>) -> Vec<String> {
+    vec![
+        format!("Version: ac2-ui {build}"),
+        match key {
+            Some(k) => format!(
+                "This app's key: fingerprint {} · {} (what a rig's operator authorizes)",
+                k.fingerprint, k.key
+            ),
+            None => "This app has no key yet: pairing with a rig (Connect a rig…) makes one; this \
+                     computer's ac2d needs none"
+                .into(),
+        },
+    ]
+}
+
+/// The link to the shown rig's daemon in one line: where it is, how the link stands and as
+/// whom the daemon knows this app, its software.
+pub fn daemon_line(
     target: &str,
     state: &str,
-    server: Option<&str>,
     client_id: Option<&str>,
-    key: Option<&ClientKey>,
-) -> Vec<String> {
-    let mut v = vec![
-        format!("Version: ac2-ui {build}"),
-        format!("Rig: {rig}"),
-        format!("Daemon: {target} · {state}"),
-    ];
-    if let Some(s) = server {
-        v.push(format!("Server software: {s}"));
+    server: Option<&str>,
+) -> String {
+    let mut s = format!("{target} · {state}");
+    if let (Some(c), Some(_)) = (client_id, server) {
+        s.push_str(&format!(" as {c}"));
     }
-    if let Some(c) = client_id {
-        v.push(format!("This client is {c} on the daemon"));
+    if let Some(v) = server {
+        s.push_str(&format!(" · {v}"));
     }
-    v.push(match key {
-        Some(k) => format!(
-            "This client's key: fingerprint {} · {} (what a rig's operator authorizes)",
-            k.fingerprint, k.key
-        ),
-        None => "This client has no key yet: pairing with a rig (connect dialog) makes one; this \
-                 computer's ac2d needs none"
-            .into(),
-    });
-    v
+    s
 }
 
-/// The *Start ac2d when none is running* row.
-pub fn start_local_text(on: bool) -> String {
-    if on {
-        "Start ac2d when none is running: on (←→)".into()
+/// The *Start ac2d when none is running* row, and its hover.
+pub fn start_local_text(on: bool) -> (String, Option<&'static str>) {
+    let (v, tip) = if on {
+        ("on", None)
     } else {
-        "Start ac2d when none is running: off: the app only connects, as to a service (←→)".into()
-    }
+        ("off", Some("Off: the app only connects, as to a service"))
+    };
+    (format!("Start ac2d when none is running: {v} (←→)"), tip)
 }
 
-/// The *Stop ac2d when the app quits* row; `forced` inside an AppImage.
-pub fn stop_on_quit_text(on: bool, forced: bool) -> String {
+/// The *Stop ac2d when the app quits* row, and its hover; `forced` inside an AppImage.
+pub fn stop_on_quit_text(on: bool, forced: bool) -> (String, Option<&'static str>) {
     if forced {
-        return "Stop ac2d when the app quits: always on: the AppImage's files go away when the \
-                app quits"
-            .into();
+        return (
+            "Stop ac2d when the app quits: always on".into(),
+            Some("The AppImage's files go away when the app quits"),
+        );
     }
-    let state = if on { "on" } else { "off" };
-    format!(
-        "Stop ac2d when the app quits: {state} · the ac2d this app started; one started \
-         otherwise keeps running · from the next start of ac2d (←→)"
+    let v = if on { "on" } else { "off" };
+    (
+        format!("Stop ac2d when the app quits: {v} (←→)"),
+        Some("Only an ac2d this app started; a change applies from its next start"),
     )
 }
 
@@ -697,6 +716,7 @@ pub fn conn_line_text(l: &ConnLine, server: Option<&ServerInfo>) -> String {
         | ConnLine::StopOnQuit
         | ConnLine::LinkOffset
         | ConnLine::Paired(_)
+        | ConnLine::SharedClock(_)
         | ConnLine::PairOffer(_)
         | ConnLine::ClockDetails(_)
         | ConnLine::BetweenDetails(_) => String::new(),

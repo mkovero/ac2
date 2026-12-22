@@ -454,6 +454,8 @@ impl T {
         let r = self
             .st
             .apply(Msg::Conn(self.st.active(), Box::new(e)), &self.keys);
+        // The event is all its pass brought.
+        self.st.frame_arrived_traces(self.st.rig.slot);
         if mirrored && self.fill {
             self.pick_panes();
             self.unfold_new(self.st.active());

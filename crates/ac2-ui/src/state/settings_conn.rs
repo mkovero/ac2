@@ -62,20 +62,17 @@ impl AppState {
             ConnAction::ToggleStartLocal => {
                 self.prefs.daemon.start_local = !self.prefs.daemon.start_local;
                 self.prefs_dirty = true;
-                self.toast(crate::settings::start_local_text(
-                    self.prefs.daemon.start_local,
-                ));
+                self.toast(crate::settings::start_local_text(self.prefs.daemon.start_local).0);
             }
             ConnAction::ToggleStopOnQuit if crate::spawn::stop_forced() => {
-                self.toast(crate::settings::stop_on_quit_text(true, true));
+                self.toast(crate::settings::stop_on_quit_text(true, true).0);
             }
             ConnAction::ToggleStopOnQuit => {
                 self.prefs.daemon.stop_on_quit = !self.prefs.daemon.stop_on_quit;
                 self.prefs_dirty = true;
-                self.toast(crate::settings::stop_on_quit_text(
-                    self.prefs.daemon.stop_on_quit,
-                    false,
-                ));
+                self.toast(
+                    crate::settings::stop_on_quit_text(self.prefs.daemon.stop_on_quit, false).0,
+                );
             }
             ConnAction::Authorize { name, key, role } => out.push(Request::ServerCall {
                 what: format!(

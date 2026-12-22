@@ -528,18 +528,17 @@ fn settings_pages() -> R {
     );
     let lines = page.lines();
     assert_eq!(
-        lines[..5],
+        lines[..4],
         [
-            ConnLine::Reconnect,
             ConnLine::ConnectOther,
             ConnLine::StartLocal,
             ConnLine::StopOnQuit,
-            ConnLine::PairWith,
+            ConnLine::Reconnect,
         ]
     );
-    // Then this rig's clock line, its details folded under it.
+    // Then this rig's clock line, its details folded under it, and the paired rigs.
     assert!(
-        matches!(lines[5..], [ConnLine::ClockDetails(_)]),
+        matches!(lines[4..], [ConnLine::ClockDetails(_), ConnLine::PairWith]),
         "{lines:?}"
     );
     assert!(page.error.is_none());

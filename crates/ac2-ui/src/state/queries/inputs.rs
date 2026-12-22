@@ -410,6 +410,48 @@ impl AppState {
             .map(|s| s.trim().to_owned())
             .find(|s| !s.is_empty())
     }
+    /// `m` reads an input of a rig stated to share this rig's clock, and none of this rig's
+    /// outputs: against an output its own drift counts.
+    pub fn reads_shared_clock_rig(&self, m: &Measurement) -> bool {
+        use ac2_proto::model::MeasKind;
+        let with = |r: u16, ms: &[u16]| [&[r], ms].concat();
+        let inputs = match &m.config.kind {
+            MeasKind::Spectrum { config } => vec![config.input],
+            MeasKind::Rta { config } => vec![config.input],
+            MeasKind::Spl { config } => vec![config.input],
+            MeasKind::Transfer { config } => {
+                vec![config.reference_input, config.measurement_input]
+            }
+            MeasKind::Sweep { config } => with(config.reference_input, &config.measurement_inputs),
+            MeasKind::LevelSteps { config } => {
+                with(config.reference_input, &config.measurement_inputs)
+            }
+            MeasKind::Dynamics { config } => {
+                with(config.reference_input, &config.measurement_inputs)
+            }
+            MeasKind::Math { .. } => Vec::new(),
+        };
+        let (Some(open), Some(d)) = (self.open_stream(), self.daemon()) else {
+            return false;
+        };
+        if inputs
+            .iter()
+            .any(|&c| ac2_proto::model::output_source(c).is_some())
+        {
+            return false;
+        }
+        inputs
+            .iter()
+            .filter_map(|&c| ac2_proto::model::remote_slot(c))
+            .filter_map(|s| open.config.remote_inputs.iter().find(|r| r.slot == s))
+            .any(|r| {
+                d.remote
+                    .peers
+                    .iter()
+                    .any(|p| p.rig == r.rig && p.shared_clock)
+            })
+    }
+
     /// The inputs `m` measures, by name, as a plot's caption names them: the reference to
     /// the measured (`Loop return → Room mic`), or the one input.
     pub fn meas_inputs_text(&self, m: &Measurement) -> String {

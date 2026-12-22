@@ -379,3 +379,176 @@ fn connection_paired_rigs_long_names() {
         );
     }
 }
+
+/// The Connection page of a rig on this computer in daily use: its network on, one refused
+/// key, pupu paired both ways, its audio here and its clock stated shared, and a Pi paired
+/// but unreachable.
+#[test]
+fn connection_page() {
+    use ac2_proto::model::{
+        AuthorizedClient, CantTellReason, ClientRole, PeerClock, PeerRelation, RemoteInput,
+        RemoteLink, RemoteRig, RigPeer, StandingRig, StandingStream,
+    };
+    use ac2_proto::units::{RigId, Seconds, WallNs};
+    use ac2_ui::conn::ConnEvent;
+    use ac2_ui::state::Msg;
+    if !have_gpu("connection_page") {
+        return;
+    }
+    const PUPU: RigId = RigId(0x7075_7075);
+    const PI: RigId = RigId(0x7069);
+    let key = |c: &str| c.repeat(40);
+    let peer = |rig, name: &str, key: String, shared_clock| RigPeer {
+        rig,
+        name: name.into(),
+        ctrl: "tcp://192.168.9.27:47820".into(),
+        key,
+        shared_clock,
+    };
+    let clock = |relation| PeerClock {
+        relation,
+        ppm: None,
+        span: None,
+        last_change: None,
+        tracking: None,
+    };
+    let standing = |rig, name: &str, link, relation| StandingRig {
+        rig,
+        name: name.into(),
+        stream: (link == RemoteLink::Up).then(|| StandingStream {
+            sample_rate_hz: 96_000,
+            channels: vec![0, 4, 5],
+        }),
+        link,
+        clock: clock(relation),
+        marks_since: None,
+        counting: None,
+        rule: None,
+    };
+    let rig = Rig::start();
+    let lost = RemoteLink::Unreachable {
+        since: WallNs(1_790_000_000_000_000_000),
+    };
+    rig.edit(|s| {
+        s.remote.peers = vec![
+            peer(PUPU, "pupu", key("p"), true),
+            peer(PI, "ac2pi", key("i"), false),
+        ];
+        s.remote.standing = vec![
+            standing(PUPU, "pupu", RemoteLink::Up, PeerRelation::SharedClock),
+            standing(
+                PI,
+                "ac2pi",
+                lost,
+                PeerRelation::CantTell {
+                    reason: CantTellReason::LinkDown,
+                },
+            ),
+        ];
+        s.remote.rigs = vec![RemoteRig {
+            rig: PUPU,
+            name: "pupu".into(),
+            link: RemoteLink::Up,
+            clock: clock(PeerRelation::SharedClock),
+            bytes_per_s: 392_000.0,
+            window: 262_144,
+        }];
+        s.remote.link_offset = Some(Seconds(0.015));
+        let open = s.stream.open.as_mut().expect("a stream");
+        open.config.remote_inputs = vec![RemoteInput {
+            slot: 0,
+            rig: PUPU,
+            rig_name: "pupu".into(),
+            channel: 4,
+        }];
+    });
+    let mut h = harness(options());
+    h.set_size(egui::vec2(1100.0, 1000.0));
+    step_until(&mut h, "live frames", live);
+    let mine = crate::rig::RIG_ID;
+    let admitted = |name: &str, key: String, rig_id| AuthorizedClient {
+        name: name.into(),
+        key,
+        fingerprint: "SHA256:7c41 e08a 5f22 b913".into(),
+        role: ClientRole::Rig { rig_id },
+    };
+    let server = |rigs: Vec<AuthorizedClient>, key: String| {
+        let mut info = ac2_proto::samples::server_info();
+        info.network.server_key = Some(key);
+        let a = &mut info.network.authorized;
+        a.retain(|c| c.role.rig_id().is_none());
+        a.extend(rigs);
+        if let Some(r) = &mut info.network.refused {
+            r.truncate(1);
+        }
+        ConnEvent::Server {
+            what: None,
+            result: Ok(Box::new(info)),
+        }
+    };
+    let app = h.state_mut();
+    app.state.client_key = Some(ac2_ui::settings::ClientKey {
+        fingerprint: "SHA256:b2aa 0c3d 9e41 7f60".into(),
+        key: "Yne@$w-vo<fVvi]a<NY6T1ed:M$fCG*[IaLV{hID".into(),
+    });
+    let send = |app: &mut App, to, e| app.dispatch(Msg::Conn(to, Box::new(e)));
+    for (id, name) in [(PUPU, "pupu"), (PI, "ac2pi")] {
+        app.state
+            .add_rig("192.168.9.27".into(), Some((id, name.into())), None);
+    }
+    send(
+        app,
+        PUPU,
+        ConnEvent::Connected {
+            target: "192.168.9.27".into(),
+            server: "ac2d 0.0.0 (build test)".into(),
+            client_id: ac2_proto::units::ClientId("laptop".into()),
+            rig_id: PUPU,
+            name: "pupu".into(),
+        },
+    );
+    let mut theirs = (*rig.state()).clone();
+    theirs.remote = ac2_proto::model::RemoteState {
+        peers: vec![peer(mine, crate::rig::RIG_NAME, key("m"), false)],
+        ..Default::default()
+    };
+    send(
+        app,
+        PUPU,
+        ConnEvent::Mirror(std::sync::Arc::new(rig.mirror_of(theirs))),
+    );
+    send(
+        app,
+        PUPU,
+        server(vec![admitted("rig-sim", key("m"), mine)], key("p")),
+    );
+    send(
+        app,
+        PI,
+        ConnEvent::Failed {
+            target: "192.168.9.33".into(),
+            error: "no answer".into(),
+            down: ac2_scene::chrome::RigDown::Unreachable,
+            retry_in: std::time::Duration::from_secs(2),
+        },
+    );
+    app.dispatch(Msg::Command(ac2_ui::keys::CommandId::BetweenRigs));
+    let here = server(
+        vec![
+            admitted("rig-pupu", key("p"), PUPU),
+            admitted("rig-ac2pi", key("i"), PI),
+        ],
+        key("m"),
+    );
+    send(app, mine, here);
+    step_until(&mut h, "both paired rows", |a| {
+        a.state
+            .overlay
+            .settings()
+            .is_some_and(|s| s.connection.pairing.rows.len() == 2)
+    });
+    h.event(Event::PointerGone);
+    h.state_mut().state.toasts.list.clear();
+    h.step();
+    snapshot(&mut h, "settings_connection");
+}

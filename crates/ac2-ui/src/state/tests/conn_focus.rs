@@ -77,12 +77,12 @@ fn a_line_added_above_leaves_the_focus_on_its_line() {
 #[test]
 fn the_focused_line_gone_holds_the_action_key_until_drawn() {
     let mut t = shown(ac2_proto::samples::server_info());
-    focus(&mut t, ConnLine::Authorized("phone".into()));
+    focus(&mut t, ConnLine::Authorized("laptop".into()));
     assert!(revoked(&t.key("Delete")).is_empty(), "asks first");
-    answer(&mut t, without("phone"));
+    answer(&mut t, without("laptop"));
     assert_eq!(
         page(&t).focused(),
-        Some(ConnLine::Authorized("pupu".into()))
+        Some(ConnLine::Authorized("phone".into()))
     );
     // The second press of the pair, in the pass the line went: no revoke, of either.
     assert!(revoked(&t.key("Delete")).is_empty());
@@ -93,7 +93,7 @@ fn the_focused_line_gone_holds_the_action_key_until_drawn() {
         revoked(&t.key("Delete")).is_empty(),
         "the new line asks first"
     );
-    assert_eq!(revoked(&t.key("Delete")), vec!["pupu".to_string()]);
+    assert_eq!(revoked(&t.key("Delete")), vec!["phone".to_string()]);
 }
 
 /// Lines gone: the focus goes to the next line below that is still listed, else the nearest
@@ -179,21 +179,21 @@ fn row_of(t: &T, l: &ConnLine) -> usize {
 #[test]
 fn a_click_in_the_pass_the_focused_line_went_only_moves_the_focus() {
     let mut t = shown(ac2_proto::samples::server_info());
-    focus(&mut t, ConnLine::Authorized("phone".into()));
-    let row = row_of(&t, &ConnLine::Authorized("phone".into()));
+    focus(&mut t, ConnLine::Authorized("laptop".into()));
+    let row = row_of(&t, &ConnLine::Authorized("laptop".into()));
     assert!(revoked(&t.key("Delete")).is_empty(), "asks first");
-    answer(&mut t, without("phone"));
+    answer(&mut t, without("laptop"));
     click(&mut t, row);
     assert_eq!(
         page(&t).focused(),
-        Some(ConnLine::Authorized("pupu".into()))
+        Some(ConnLine::Authorized("phone".into()))
     );
     assert!(page(&t).focus.landed());
     assert!(revoked(&t.key("Delete")).is_empty());
     assert!(revoked(&t.key("Delete")).is_empty());
     t.tick(0.2);
     assert!(revoked(&t.key("Delete")).is_empty(), "asks first");
-    assert_eq!(revoked(&t.key("Delete")), vec!["pupu".to_string()]);
+    assert_eq!(revoked(&t.key("Delete")), vec!["phone".to_string()]);
 }
 
 /// A client added above, the focused line still listed: a click on a row as drawn is now on

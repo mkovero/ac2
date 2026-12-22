@@ -345,14 +345,18 @@ fn clock_row(i: &Input<'_>, o: &ac2_proto::model::OpenStream) -> Row {
             "the backend does not say they share one",
         ),
     };
+    // Only a loopback measures the drift: without one there is nothing to say of it.
     let (drift, warn) = match &t.drift {
-        None if o.config.loopback.is_none() => ("drift not measured (no loopback)".into(), false),
+        None if o.config.loopback.is_none() => (None, false),
         None => match ac2_scene::loopback::returns_nothing(t, o.config.loopback) {
-            Some(text) => (text, true),
-            None => ("drift not measured yet (needs a stimulus)".into(), false),
+            Some(text) => (Some(text), true),
+            None => (
+                Some("drift not measured yet (needs a stimulus)".into()),
+                false,
+            ),
         },
         Some(d) => (
-            format!(
+            Some(format!(
                 "drift {} ppm over {}{}",
                 format::signed(d.ppm, 1),
                 format::duration(d.span.0),
@@ -361,11 +365,15 @@ fn clock_row(i: &Input<'_>, o: &ac2_proto::model::OpenStream) -> Row {
                 } else {
                     ""
                 }
-            ),
+            )),
             d.warning,
         ),
     };
-    let mut row = Row::new(["clock", &format!("{relation} · {drift}")]).trouble(warn);
+    let text = match drift {
+        Some(d) => format!("{relation} · {d}"),
+        None => relation.to_owned(),
+    };
+    let mut row = Row::new(["clock", &text]).trouble(warn);
     if i.verbose {
         row = row.more(Line::plain(long));
     }

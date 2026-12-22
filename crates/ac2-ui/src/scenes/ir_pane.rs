@@ -15,7 +15,7 @@ use ac2_scene::trace::TraceKey;
 
 use super::{
     Now, eq_curve_tags, eq_prediction_note, frame, freshness, math_status, meas_color, pane_tf,
-    status,
+    status, status_no_frame,
 };
 use crate::state::{AppState, PaneId, PaneKind};
 
@@ -40,7 +40,7 @@ pub fn ir(
         theme,
     };
     // A stored trace is no live stream: none of the measurement's banners apply to it.
-    let idle = || status(st, &[], None, now);
+    let idle = || status_no_frame(st, pane, now);
     let stored = stored_irs(st, pane);
     // The pane's measurement's mode (P) says whether its arrivals are marked, on whichever
     // curve the view leads with, as the magnitude view tracks its followed curve.
