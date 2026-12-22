@@ -246,7 +246,7 @@ fn legend_cursor_delay_and_stale() {
         texts,
         [
             "Main L · ref · 1/6 oct",
-            "Delay tower · Δt +1.50 ms · inv · +3.0 dB · STALE 3.2 s",
+            "Delay tower · Δt +1.50 ms · inv · +3.0 dB · STALE 3.2 s · unsmoothed",
             "imported · indep. · +0.25 ms from arrival · 1/24 oct mag only"
         ]
     );

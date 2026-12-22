@@ -2796,8 +2796,10 @@ on a sweep).
 ### Smoothing
 
 **K** coarser (off → 1/48 → 1/24 → 1/12 → 1/6 → 1/3 octave), **Shift+K** finer, palette
-*Smoothing 1/6 oct* … sets a step. Transfer, spectrum and sweep panes; the title and each
-transfer or sweep legend row say the smoothing.
+*Smoothing 1/6 oct* … sets a step. Transfer, spectrum and sweep panes; the keys set every
+live curve the pane draws, its own and the compared ones. The title and each transfer or
+sweep legend row say the smoothing; a spectrum legend row says it when the pane's curves
+differ.
 
 - **Transfer functions** smooth the magnitude (power) **and the phase**, so phase, unwrapped
   phase and group delay read the smoothed curve. Phase is unwrapped within each run of valid
@@ -2820,8 +2822,11 @@ transfer or sweep legend row say the smoothing.
   response as a transfer function, and each order and the reference's orders as
   magnitudes (they are levels re the fundamental), so the orders read at the response's
   smoothing; THD is the sum of the smoothed orders, so it never reads below one of them.
-- On a **live measurement** the keys act on the focused pane's measurement; nothing
-  restarts.
+- On a **live measurement** the keys act on the focused pane's measurement and on every
+  measurement compared into that pane (**C**), so its live curves read at one smoothing;
+  nothing restarts. When the curves of one pane are at different smoothings anyway (a
+  compared measurement set elsewhere, a stored trace) each legend row says its own:
+  `Limiter R · cmp · unsmoothed`, `Spectrum 1 · 1/6 oct`.
 - On a **stored trace**: select it (**V** / **Shift+V**, or click it), then **K** on a
   pane that draws it, which names it in its title (`Sweep 2: smoothing off`). On a pane
   that does not draw it **K** stays with that pane's measurement. Back to live: **V** past the last trace, click

@@ -98,6 +98,33 @@ pub(crate) fn legend_entry(t: &SpectrumTrace<'_>) -> LegendEntry {
     }
 }
 
+/// Narrowband curves of one pane at different smoothings: each entry says its own
+/// (`1/6 oct`, `unsmoothed`), since a narrow peak reads lower the wider its kernel. RTA
+/// bands are no smoothing and say none.
+fn smoothing_tags(traces: &[SpectrumTrace<'_>], entries: &mut [LegendEntry]) {
+    let of = |t: &SpectrumTrace<'_>| match t.quantity {
+        Quantity::SmoothedTone(f) | Quantity::SmoothedDensity(f) => Some(Some(f)),
+        Quantity::Tone | Quantity::Density => Some(None),
+        Quantity::Band => None,
+    };
+    let mut kinds = traces.iter().filter_map(of);
+    let Some(first) = kinds.next() else {
+        return;
+    };
+    if kinds.all(|k| k == first) {
+        return;
+    }
+    for (t, e) in traces.iter().zip(entries) {
+        let Some(k) = of(t) else {
+            continue;
+        };
+        let tag = k.map_or_else(|| crate::tf::UNSMOOTHED.to_owned(), format::octave_fraction);
+        e.text.push_str(" · ");
+        e.text.push_str(&tag);
+        e.tags.push(tag);
+    }
+}
+
 /// The legend plate of `traces` ([`crate::legend::legend_plate`]) in `area`, clipped to
 /// `clip`: the spectrum's, and the spectrographs' over the one curve they draw, so a row
 /// reads and is moved the same in every view, the transfer view's too. With it, one entry
@@ -110,7 +137,8 @@ pub(crate) fn legend_of(
     clip: Rect,
     theme: &Theme,
 ) -> SpectrumLegend {
-    let entries: Vec<LegendEntry> = traces.iter().map(legend_entry).collect();
+    let mut entries: Vec<LegendEntry> = traces.iter().map(legend_entry).collect();
+    smoothing_tags(traces, &mut entries);
     legend_with(layer, traces, entries, view, area, clip, theme)
 }
 

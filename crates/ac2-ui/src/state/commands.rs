@@ -68,6 +68,7 @@ impl AppState {
                 mode: cur.map_or(SmoothingMode::MagnitudePhase, |s| s.mode),
             },
         });
+        let kind = target.kind();
         match target {
             SmoothTarget::Trace(t) => {
                 if t.edit.locked {
@@ -80,16 +81,43 @@ impl AppState {
                 let (trace, edit) = (t.id, t.edit);
                 self.call(out, Command::TraceUpdate { trace, edit }, what);
             }
-            SmoothTarget::Meas(mut m) => {
-                match &mut m.config.kind {
-                    MeasKind::Transfer { config } => config.smoothing = new,
-                    MeasKind::Spectrum { config } => config.smoothing = want,
-                    MeasKind::Math { config } => config.smoothing = new,
-                    _ => {}
+            SmoothTarget::Meas(lead) => {
+                // Every live curve the pane draws reads at one smoothing, so curves compared
+                // in it are compared under the same kernel, never a smoothed lead against
+                // an unsmoothed guest.
+                let guests: Vec<Measurement> = self
+                    .compared_into(self.layout.focus)
+                    .into_iter()
+                    .filter_map(|e| match e {
+                        EntryRef::Live { meas } | EntryRef::Group { meas } => self.meas(meas),
+                        EntryRef::Trace { .. } => None,
+                    })
+                    .filter(|m| m.id != lead.id)
+                    .filter(|m| SmoothTarget::Meas((*m).clone()).kind() == kind)
+                    .cloned()
+                    .collect();
+                for mut m in std::iter::once(lead).chain(guests) {
+                    let mode = SmoothTarget::Meas(m.clone()).smoothing().map(|s| s.mode);
+                    let new = want.map(|fraction| Smoothing {
+                        fraction,
+                        mode: mode.unwrap_or(SmoothingMode::MagnitudePhase),
+                    });
+                    match &mut m.config.kind {
+                        MeasKind::Transfer { config } => config.smoothing = new,
+                        MeasKind::Spectrum { config } => config.smoothing = want,
+                        MeasKind::Math { config } => {
+                            config.smoothing = match kind {
+                                Smoothable::Spectrum => want.map(spectrum_smoothing),
+                                _ => new,
+                            }
+                        }
+                        _ => {}
+                    }
+                    let name = m.config.name.clone();
+                    let what = format!("{name}: {}", SmoothTarget::Meas(m.clone()).caption());
+                    let cmd = self.meas_update(m.id, m.config);
+                    self.call(out, cmd, what);
                 }
-                let what = format!("{label}: {}", SmoothTarget::Meas(m.clone()).caption());
-                let cmd = self.meas_update(m.id, m.config);
-                self.call(out, cmd, what);
             }
         }
     }

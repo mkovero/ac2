@@ -216,7 +216,8 @@ pub fn defaults() -> Vec<Binding> {
         (C::Peaks, S::Transfer, k(K::P)),
         // M is min / max in both plots, beside the peaks.
         (C::MinMax, S::Transfer, k(K::M)),
-        // K steps smoothing coarser, Shift+K finer (off → 1/48 … 1/3 octave).
+        // K steps smoothing coarser, Shift+K finer (off → 1/48 … 1/3 octave), on every live
+        // curve of the pane.
         (C::SmoothCoarser, S::Transfer, k(K::K)),
         (C::SmoothFiner, S::Transfer, sh(K::K)),
         // Alt+K steps the transfer's resolution (points per octave) as K steps smoothing:

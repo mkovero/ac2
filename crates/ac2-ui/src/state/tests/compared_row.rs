@@ -5,7 +5,7 @@ use super::*;
 
 /// Limiter L (2) and Limiter R (9), two spectra; each row chosen once, so each has its own
 /// panes, then L's on screen with R ticked into its pane (C).
-fn l_with_r_compared() -> T {
+pub(super) fn l_with_r_compared() -> T {
     let mut s = daemon_state();
     s.measurements = vec![
         meas(2, "Limiter L", spectrum()),
@@ -13,15 +13,18 @@ fn l_with_r_compared() -> T {
     ];
     let mut t = T::new();
     t.conn(mirror(s));
-    t.st.apply(Msg::SelectMeas(MeasId(9)), &t.keys);
-    t.st.apply(Msg::SelectMeas(MeasId(2)), &t.keys);
+    // Each step answered, as the daemon would, so the next edit goes at once.
+    for m in [9, 2] {
+        let r = t.st.apply(Msg::SelectMeas(MeasId(m)), &t.keys);
+        t.ack(&r);
+    }
     let p = t.pane(PaneKind::Spectrum);
     assert_eq!(t.st.layout.view(p).and_then(|v| v.meas), Some(MeasId(2)));
     t.st.layout.set_focus(p);
-    t.key("C");
-    t.key("Down");
-    t.key("Enter");
-    t.key("Escape");
+    for k in ["C", "Down", "Enter", "Escape"] {
+        let r = t.key(k);
+        t.ack(&r);
+    }
     assert_eq!(t.st.compared_into(p), [EntryRef::Group { meas: MeasId(9) }]);
     t
 }
