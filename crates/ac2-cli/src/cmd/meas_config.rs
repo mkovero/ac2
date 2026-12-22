@@ -496,10 +496,15 @@ pub(crate) fn uncaptured(kind: &MeasKind, captured: &[u16]) -> Result<(), CliErr
         | MeasKind::LevelSteps { .. } => &[],
     };
     match inputs.iter().find(|i| !captured.contains(i)) {
-        Some(i) => Err(CliError::Usage(format!(
-            "input {} is not captured by the audio I/O",
-            i + 1
-        ))),
+        // An output source is typed `out5`: named so, with the edit that captures it.
+        Some(i) => Err(CliError::Usage(match ac2_proto::model::output_source(*i) {
+            Some(n) => format!(
+                "{} is not captured by the audio I/O: `ac2 stream edit --add-out-source {}` adds it",
+                ac2_scene::meter::output_source_name(n),
+                n + 1
+            ),
+            None => format!("input {} is not captured by the audio I/O", i + 1),
+        })),
         None => Ok(()),
     }
 }
