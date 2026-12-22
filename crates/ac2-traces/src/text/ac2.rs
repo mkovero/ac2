@@ -9,7 +9,8 @@ use ac2_proto::model::{
 use ac2_proto::units::Seconds;
 
 use super::table::{
-    Delim, Layout, is_comment, number, number32, on_import_grid, positional, split, table, validate,
+    Delim, Layout, Origin, is_comment, number, number32, on_import_grid, positional, split, table,
+    validate,
 };
 use super::{
     AC2_CSV_MAGIC, AC2_CSV_PREFIX, CrosstalkHeader, IR_HEADER, ImportError, Imported, IrAnnounce,
@@ -154,7 +155,7 @@ pub(super) fn kind_header(k: TraceKind) -> &'static str {
     }
 }
 
-pub(super) fn import_ac2(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
+pub(super) fn import_ac2(lines: &[(usize, &str)], origin: Origin) -> Result<Imported, ImportError> {
     let first = lines
         .iter()
         .find(|(_, l)| !l.trim().is_empty())
@@ -171,7 +172,7 @@ pub(super) fn import_ac2(lines: &[(usize, &str)]) -> Result<Imported, ImportErro
         };
         return Err(fail(Some(first.0), ImportProblem::BadHeader, msg));
     }
-    import_current(lines)
+    import_current(lines, origin)
 }
 
 /// The version an ac2 CSV first line names after its prefix (` v7` → `7`).
@@ -180,7 +181,7 @@ fn version(after_prefix: &str) -> &str {
     t.strip_prefix('v').unwrap_or(t)
 }
 
-fn import_current(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
+fn import_current(lines: &[(usize, &str)], origin: Origin) -> Result<Imported, ImportError> {
     if header_kind_of(lines) == Some(TraceKind::Dynamics) {
         return import_dynamics(lines);
     }
@@ -308,7 +309,7 @@ fn import_current(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
         ));
     }
     t.layout = layout;
-    let raw = validate(&t)?;
+    let raw = validate(&t, origin)?;
     let rows = raw.freqs.len();
     let column = |i: usize| -> Vec<f32> { t.rows.iter().map(|(_, r)| number32(&r[i])).collect() };
     let curve = |i: usize| DistortionCurve {
