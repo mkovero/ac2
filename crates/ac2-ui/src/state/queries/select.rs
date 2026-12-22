@@ -525,7 +525,11 @@ impl AppState {
             {
                 return;
             }
-            self.warn("no measurements to step through");
+            self.warn(if all.is_empty() {
+                "no measurements to step through"
+            } else {
+                "the rig's list is folded: its arrow unfolds it"
+            });
             return;
         }
         let at = match self.rig.selected_trace {

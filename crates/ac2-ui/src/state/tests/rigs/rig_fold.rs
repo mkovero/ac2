@@ -87,21 +87,17 @@ fn tab_skips_a_folded_rig() {
 }
 
 /// The fold is kept in the prefs by rig id: the file written and read back folds the same
-/// rig, in a fresh app too.
+/// rig and leaves the other unfolded, in a fresh app too.
 #[test]
 fn a_rigs_fold_survives_a_restart() {
     let (mut t, _) = two_lists();
     t.st.apply(Msg::FoldRig(PUPU), &t.keys);
     let text = t.st.prefs.to_toml();
-    assert!(
-        text.contains("folded_rigs = [\"0000000000009e9e\"]"),
-        "{text}"
-    );
     let back = crate::prefs::UiPrefs::from_toml(&text).expect("parses");
     let (mut fresh, _) = two_lists();
     fresh.st.prefs = back;
     assert_eq!(rows_of(&fresh, PUPU).len(), 1, "pupu still folded");
-    assert!(rows_of(&fresh, RIG).len() > 1, "the rig shown not");
+    assert!(rows_of(&fresh, RIG).len() > 1, "the other not");
 }
 
 /// A row of pupu still drags onto a pane when pupu's branch was folded and unfolded, and
@@ -192,12 +188,12 @@ fn tab_steps_on_into_the_next_rigs_list() {
     assert_eq!(t.st.active(), RIG, "a window open: within the rig shown");
 }
 
-/// Pupu's branch starts folded the first time the app lists it; unfolded, it stays so, in
-/// a fresh app with the saved prefs too, and the rig shown's branch never starts folded.
-#[test]
-fn another_rigs_branch_starts_folded_once() {
-    let mut t = T::new();
-    t.conn(mirror(paired(with_spl())));
+/// An app with nothing saved, started with prefs `prefs`: on the rig shown, paired with
+/// pupu, both mirrored, nothing unfolded for it.
+fn started(prefs: crate::prefs::UiPrefs) -> T {
+    let mut t = T::fresh();
+    t.st.set_prefs(prefs);
+    t.connect(paired(with_spl()));
     let slot = t.st.add_rig("pupu".into(), None, None);
     to(
         &mut t,
@@ -211,68 +207,76 @@ fn another_rigs_branch_starts_folded_once() {
         },
     );
     let mut s = with_spl();
-    s.measurements[0].config.name = "Pupu sub".into();
+    s.measurements[0].config.name = "Pupu main".into();
     to(&mut t, PUPU, mirror(s));
-    assert_eq!(rows_of(&t, PUPU).len(), 1, "pupu starts folded");
-    assert!(rows_of(&t, RIG).len() > 1, "the rig shown not");
-    assert!(t.st.prefs.seen_rigs.contains(&PUPU));
-    t.st.apply(Msg::FoldRig(PUPU), &t.keys);
-    let open = rows_of(&t, PUPU).len();
-    assert!(open > 1);
-    // More messages: the operator's unfold stays.
-    t.key("Tab");
-    assert_eq!(rows_of(&t, PUPU).len(), open);
-    let back = crate::prefs::UiPrefs::from_toml(&t.st.prefs.to_toml()).expect("parses");
-    assert!(back.seen_rigs.contains(&PUPU) && !back.folded_rigs.contains(&PUPU));
-    assert!(
-        !back.default_folded_rigs.contains(&PUPU),
-        "the operator's now"
-    );
+    t
 }
 
-/// Pupu folded by the first-sight default, then shown (a click on its heading): its rows
-/// are listed, and the rig left, now another rig's branch, folds; back, and it is the
-/// other way round. A fold the operator made stays on the rig shown too.
+/// The prefs of `t` as its file says them.
+fn reread(t: &T) -> crate::prefs::UiPrefs {
+    crate::prefs::UiPrefs::from_toml(&t.st.prefs.to_toml()).expect("parses")
+}
+
+/// With nothing saved every branch starts folded: each rig, the one shown too, every group
+/// under them, and the Inputs list.
 #[test]
-fn the_rig_shown_is_never_folded_by_the_default() {
-    let (mut t, _) = two_lists();
-    t.st.prefs.seen_rigs.clear();
-    t.st.prefs.folded_rigs.clear();
-    t.key("Escape");
-    assert_eq!(rows_of(&t, PUPU).len(), 1, "pupu starts folded");
+fn the_whole_tree_starts_folded() {
+    let mut t = started(crate::prefs::UiPrefs::default());
+    assert!(t.st.inputs_folded());
+    for rig in [RIG, PUPU] {
+        assert_eq!(rows_of(&t, rig).len(), 1, "its heading alone");
+        t.st.apply(Msg::FoldRig(rig), &t.keys);
+        let rows = rows_of(&t, rig);
+        assert!(rows.len() > 1);
+        let mut folds = rows[1..].iter().filter_map(|r| r.collapsed);
+        assert!(folds.all(|folded| folded), "{rows:?}");
+    }
+    // Shown, a rig's branch stays as it was.
+    t.st.apply(Msg::FoldRig(PUPU), &t.keys);
     t.st.update(Msg::ShowRig(PUPU), &t.keys);
     assert_eq!(t.st.active(), PUPU);
-    assert!(rows_of(&t, PUPU).len() > 1, "pupu shown lists its rows");
-    assert_eq!(rows_of(&t, RIG).len(), 1, "the rig left starts folded");
-    t.st.update(Msg::ShowRig(RIG), &t.keys);
-    assert_eq!(t.st.active(), RIG);
-    assert!(
-        rows_of(&t, RIG).len() > 1,
-        "back: the rig shown lists its rows"
-    );
-    assert_eq!(rows_of(&t, PUPU).len(), 1, "pupu folded again");
-    t.st.apply(Msg::FoldRig(RIG), &t.keys);
-    assert_eq!(rows_of(&t, RIG).len(), 1, "the operator's own fold stays");
+    assert_eq!(rows_of(&t, PUPU).len(), 1, "shown and still folded");
+    assert!(rows_of(&t, RIG).len() > 1, "left and still unfolded");
 }
 
-/// Pupu folded by the first-sight default: the file written and read back keeps it so, and
-/// a fresh app lists it folded with the rig shown open.
+/// What the operator unfolded stays so through a rig switch and a restart, each rig's
+/// measurements its own, and the rest stays folded.
 #[test]
-fn a_default_fold_survives_a_restart() {
-    let (mut t, _) = two_lists();
-    t.st.prefs.seen_rigs.clear();
-    t.st.prefs.folded_rigs.clear();
-    t.key("Escape");
-    assert_eq!(rows_of(&t, PUPU).len(), 1, "pupu starts folded");
-    let text = t.st.prefs.to_toml();
-    let back = crate::prefs::UiPrefs::from_toml(&text).expect("parses");
-    assert!(back.default_folded_rigs.contains(&PUPU), "{text}");
-    assert!(back.seen_rigs.contains(&PUPU), "{text}");
-    assert!(!back.folded_rigs.contains(&PUPU), "{text}");
-    let (mut fresh, _) = two_lists();
-    fresh.st.prefs = back;
-    assert_eq!(rows_of(&fresh, PUPU).len(), 1, "pupu still folded");
-    assert!(rows_of(&fresh, RIG).len() > 1, "the rig shown not");
+fn what_is_unfolded_survives_a_switch_and_a_restart() {
+    let mut t = started(crate::prefs::UiPrefs::default());
+    let main = TraceOwner::Meas { meas: MeasId(1) };
+    let sub = TraceOwner::Meas { meas: MeasId(2) };
+    t.st.apply(Msg::FoldInputs, &t.keys);
+    t.st.apply(Msg::FoldRig(RIG), &t.keys);
+    t.st.apply(Msg::ToggleGroup(sub), &t.keys);
+    t.st.update(Msg::ShowRig(PUPU), &t.keys);
+    t.st.apply(Msg::FoldRig(PUPU), &t.keys);
+    t.st.apply(Msg::ToggleGroup(main), &t.keys);
+    t.st.update(Msg::ShowRig(RIG), &t.keys);
+    let open = |t: &T, rig| {
+        let r = t.st.rigs().find(|r| r.id == rig).expect("held");
+        r.unfolded.clone()
+    };
+    assert_eq!(
+        (open(&t, RIG), open(&t, PUPU)),
+        ([sub].into(), [main].into())
+    );
+
+    let mut fresh = started(reread(&t));
+    assert!(!fresh.st.inputs_folded());
+    assert_eq!(
+        (open(&fresh, RIG), open(&fresh, PUPU)),
+        ([sub].into(), [main].into())
+    );
+    assert_eq!(rows_of(&fresh, RIG), rows_of(&t, RIG));
+    assert_eq!(rows_of(&fresh, PUPU), rows_of(&t, PUPU));
+
+    // Folded again, that is what the next start finds.
+    fresh.st.apply(Msg::ToggleGroup(sub), &fresh.keys);
+    fresh.st.apply(Msg::FoldRig(RIG), &fresh.keys);
+    let again = started(reread(&fresh));
+    assert!(open(&again, RIG).is_empty() && again.st.rig_folded(RIG));
+    assert_eq!(open(&again, PUPU), [main].into());
 }
 
 /// The palette searches pupu's rows inside a folded measurement too: folding pupu's

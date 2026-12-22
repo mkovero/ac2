@@ -257,13 +257,13 @@ fn average_needs_the_transfer_pane_in_focus() {
 #[test]
 fn the_inputs_list_folds_by_click_and_palette() {
     let mut t = T::new();
-    assert!(!t.st.inputs_folded());
+    assert!(t.st.inputs_folded(), "it starts folded");
     t.st.prefs_dirty = false;
     t.st.apply(Msg::FoldInputs, &t.keys);
-    assert!(t.st.inputs_folded() && t.st.prefs.inputs_folded);
+    assert!(!t.st.inputs_folded() && !t.st.prefs.inputs_folded);
     assert!(t.st.prefs_dirty);
     t.st.apply(Msg::Command(CommandId::FoldInputs), &t.keys);
-    assert!(!t.st.inputs_folded());
+    assert!(t.st.inputs_folded());
     assert!(
         t.keys
             .chords(CommandId::FoldInputs, Scope::Global)

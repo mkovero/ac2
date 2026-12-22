@@ -1177,9 +1177,9 @@ per side marked **L** and **R**: *Main L + Main R · line · pair (in 3, 4)*, *S
 digital · pair (in 5, 6)*. A **REF** / **MEAS** mark shows what the running sweep, else the
 selected measurement, uses.
 
-The arrow before **Inputs** folds the list to its title line, which counts the inputs it
-hides (*Inputs (10)*); a second click, or the palette's *Fold/unfold inputs*, unfolds it.
-The fold is this app's, kept in `ui.toml` across restarts.
+The list starts folded to its title line, which counts the inputs it hides (*Inputs (10)*).
+The arrow before **Inputs**, or the palette's *Fold/unfold inputs*, unfolds it and folds it
+again. The fold is this app's, kept in `ui.toml` across restarts.
 
 Under the bars, a line per side (marked **L** / **R** on a pair) with its max since the
 reset, then, under Type I, Type II or VU, a line per side with this frame's true peak:
@@ -3580,12 +3580,15 @@ A running transfer measurement's row adds the same average state as its pane tit
   the rig shown is not paired with has no root: the top bar's drop-down lists it. The arrow before the
   heading **folds** the rig's branch: only the heading stays, saying what it hides
   (`96 kHz FREE · 6 measurements · 12 traces · folded`, counted as the Sessions dialog counts a
-  session). Another rig's branch starts folded the first time the app lists it, so the
-  rig shown's rows lead; switch to that rig and its rows are listed, back and it folds again
-  until you unfold it, and then it stays so. The fold is this app's, kept per rig in
-  `ui.toml` across restarts. The measurements inside a branch keep their own folds. A click on
+  session). Every branch starts folded, the rig shown's too; unfolded, it stays so when you
+  switch rigs and across restarts. The fold is this app's, kept per rig in `ui.toml`. The
+  measurements inside a branch keep their own folds. A click on
   the heading itself switches to that rig, as before.
-- The arrow before a measurement **folds** it (palette *Fold/unfold measurement*).
+- The arrow before a measurement, or before Imported, unfolds it and **folds** it again
+  (palette *Fold/unfold measurement*). Each starts folded; a measurement you make, or whose
+  run is stored, opens unfolded with its rig. What is unfolded is this app's too, kept in
+  `ui.toml` per rig by the measurement's name (a restarted daemon numbers them afresh): a
+  name two measurements share is not remembered.
 - A row's dot is its curve's colour (a ring when hidden): a click on it shows or hides the
   curve (a live curve: this app's display; a stored trace: the daemon's). A click on the row
   selects it: a measurement row also puts it on screen (its own panes, or, with none and

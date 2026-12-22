@@ -262,9 +262,7 @@ impl AppState {
             C::MoveTrace => self.ask_move(),
             C::ToggleGroup => match self.selected_group() {
                 Some(g) => {
-                    if !self.rig.collapsed.remove(&g) {
-                        self.rig.collapsed.insert(g);
-                    }
+                    self.toggle_group_fold(g);
                 }
                 None => self.warn(self.select_meas_first()),
             },

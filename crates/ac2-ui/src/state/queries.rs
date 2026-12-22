@@ -288,7 +288,14 @@ impl AppState {
 
     /// The measurement tree beside the panes.
     pub fn tree_rows(&self) -> Vec<ac2_scene::meas_list::TreeRow> {
-        self.tree_rows_folded(&self.rig.collapsed)
+        let folded = self
+            .measurements()
+            .iter()
+            .map(|m| TraceOwner::Meas { meas: m.id })
+            .chain([TraceOwner::Imported])
+            .filter(|g| !self.rig.unfolded.contains(g))
+            .collect();
+        self.tree_rows_folded(&folded)
     }
 
     /// Every measurement and math trace in the tree's order, folded groups included:

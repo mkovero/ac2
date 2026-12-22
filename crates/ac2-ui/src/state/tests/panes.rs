@@ -107,6 +107,7 @@ fn q_closes_and_keeps_the_last_pane() {
 fn tab_and_a_row_click_show_the_row() {
     let mut t = empty();
     t.conn(mirror(four()));
+    t.unfold_new(RIG);
     t.key("N");
     let shows = |t: &T, id: MeasId| {
         t.st.visible_panes()

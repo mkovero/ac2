@@ -167,18 +167,32 @@ impl AppState {
         }
     }
 
-    /// Folded measurements remembered by name (ones the daemon took away) become ids once
-    /// the daemon lists a measurement of that name; after that, a rename keeps the fold on
-    /// the measurement and a new one of an old name starts open.
+    /// Unfolded measurements remembered by name (in the prefs, or ones the daemon took away)
+    /// become ids once the daemon lists a measurement of that name; after that, a rename
+    /// keeps the fold on the measurement and a new one of an old name starts folded.
     ///
     /// A name several measurements share applies to none of them, and is forgotten: the
-    /// name cannot say which was meant, and rows missing from the list read as traces lost.
+    /// name cannot say which was meant.
     /// Forgotten rather than kept waiting, so it never lands later on whichever duplicate
     /// is left after the others are deleted or renamed. A name no measurement has waits as
     /// a pane's remembered measurement does: while the daemon lists none, or once listed
     /// (it comes back with a stream reopening).
     pub(in crate::state) fn restore_meas_choices(&mut self) {
-        if self.daemon().is_none() || self.rig.pending.folded.is_empty() {
+        if self.daemon().is_none() {
+            return;
+        }
+        if self.rig.folds_of != Some(self.rig.id) {
+            let saved = self.prefs.unfolded.get(&self.rig.id);
+            self.rig.pending.unfolded =
+                saved.map_or_else(BTreeSet::new, |u| u.measurements.clone());
+            if saved.is_some_and(|u| u.imported) {
+                self.rig.unfolded.insert(TraceOwner::Imported);
+            } else {
+                self.rig.unfolded.remove(&TraceOwner::Imported);
+            }
+            self.rig.folds_of = Some(self.rig.id);
+        }
+        if self.rig.pending.unfolded.is_empty() {
             return;
         }
         let ms: Vec<(MeasId, String)> = self
@@ -200,11 +214,38 @@ impl AppState {
                 }
             });
         };
-        let mut folded = BTreeSet::new();
-        resolve(&mut self.rig.pending.folded, &mut folded);
+        let mut unfolded = BTreeSet::new();
+        resolve(&mut self.rig.pending.unfolded, &mut unfolded);
         self.rig
-            .collapsed
-            .extend(folded.into_iter().map(|meas| TraceOwner::Meas { meas }));
+            .unfolded
+            .extend(unfolded.into_iter().map(|meas| TraceOwner::Meas { meas }));
+    }
+
+    /// Saves which groups of the rig in `rig` are unfolded with the preferences when it
+    /// changed; its own branch's fold is kept there as it changes.
+    pub(in crate::state) fn remember_folds(&mut self) {
+        // Until its daemon's state is known, what the preferences say of it stands.
+        if self.daemon().is_none() || self.rig.folds_of != Some(self.rig.id) {
+            return;
+        }
+        let open = &self.rig.unfolded;
+        let measurements = self
+            .measurements()
+            .iter()
+            .filter(|m| open.contains(&TraceOwner::Meas { meas: m.id }))
+            .map(|m| m.config.name.clone())
+            .chain(self.rig.pending.unfolded.iter().cloned())
+            .collect();
+        let now = crate::prefs::Unfolded {
+            rig: !self.rig_folded(self.rig.id),
+            imported: open.contains(&TraceOwner::Imported),
+            measurements,
+        };
+        let saved = self.prefs.unfolded.get(&self.rig.id);
+        if saved.cloned().unwrap_or_default() != now {
+            self.prefs.unfolded.insert(self.rig.id, now);
+            self.prefs_dirty = true;
+        }
     }
 
     /// Saves the layout (with each pane's level axes and display settings) with the
@@ -382,6 +423,7 @@ impl AppState {
         self.view.sim_hints = prefs.sim_hints;
         self.view.jump_prominence_db = prefs.jump_prominence_db;
         self.prefs = prefs;
+        self.rig.folds_of = None;
         self.restore_meas_choices();
     }
 

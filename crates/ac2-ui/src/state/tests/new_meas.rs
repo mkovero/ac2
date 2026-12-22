@@ -581,20 +581,19 @@ fn a_new_spectrum_is_selected_and_unfolded() {
     );
 }
 
-/// A fold kept from a measurement that is gone (another session, a restarted daemon) does
-/// not fold the new one that takes its id: every kind opens unfolded, its live curve (when
-/// it has one) listed under it.
+/// With the whole tree folded, as it starts, a new measurement of every kind opens unfolded
+/// under its rig unfolded, its live curve (when it has one) listed under it.
 #[test]
 fn a_new_measurement_is_never_folded() {
     let mut t = T::new();
+    t.fill = false;
     let mut s = daemon_state();
     s.measurements.clear();
     t.conn(mirror(s));
     for (i, id) in [(0, 2), (1, 3), (2, 4), (3, 5), (4, 6)] {
-        t.st.rig
-            .collapsed
-            .insert(TraceOwner::Meas { meas: MeasId(id) });
+        t.st.prefs.unfolded.clear();
         let c = create(&mut t, i, id);
+        assert!(!t.st.rig_folded(RIG), "its row is listed");
         assert_eq!(t.st.rig.selected, Some(MeasId(id)), "{c:?}");
         let row =
             t.st.tree_rows()
@@ -613,16 +612,15 @@ fn a_new_measurement_is_never_folded() {
 }
 
 /// A fold goes with its measurement: a later one listed under the same id (a session
-/// loaded, a restarted daemon numbering afresh) starts unfolded.
+/// loaded, a restarted daemon numbering afresh) starts folded.
 #[test]
 fn a_gone_measurements_fold_is_forgotten() {
     let mut t = T::new();
     let sub = TraceOwner::Meas { meas: MeasId(2) };
-    t.st.apply(Msg::ToggleGroup(sub), &t.keys);
-    t.st.apply(Msg::ToggleGroup(TraceOwner::Imported), &t.keys);
+    assert!(t.st.rig.unfolded.contains(&sub));
     t.remirror(|s| s.measurements.retain(|m| m.id != MeasId(2)));
-    assert!(!t.st.rig.collapsed.contains(&sub));
-    assert!(t.st.rig.collapsed.contains(&TraceOwner::Imported));
+    assert!(!t.st.rig.unfolded.contains(&sub));
+    assert!(t.st.rig.unfolded.contains(&TraceOwner::Imported));
 }
 
 /// Tab steps the chooser's rows down, Shift+Tab up.

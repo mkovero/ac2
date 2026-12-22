@@ -561,6 +561,7 @@ impl AppState {
                 self.record_edit(w, ran);
             }
             self.remember_layout();
+            self.remember_folds();
             // A closed pane reports no width again: its last one would only linger.
             let views = &self.layout.views;
             self.plot_px.retain(|p, _| views.contains_key(p));
@@ -638,9 +639,7 @@ impl AppState {
             }
             Msg::ToggleShown(id) => self.toggle_shown(id, out),
             Msg::ToggleGroup(g) => {
-                if !self.rig.collapsed.remove(&g) {
-                    self.rig.collapsed.insert(g);
-                }
+                self.toggle_group_fold(g);
             }
             Msg::ToggleMeasShown(id) => self.toggle_meas_hidden(id, None, out),
             Msg::Choose(pick) => self.choose(pick, out),

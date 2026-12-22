@@ -285,9 +285,7 @@ impl AppState {
                 self.rig.dynamics_run.run = None;
                 self.rig.selected = Some(r.meas);
                 self.rig.choice.chosen = Some(r.meas);
-                self.rig
-                    .collapsed
-                    .remove(&TraceOwner::Meas { meas: r.meas });
+                self.unfold_to(TraceOwner::Meas { meas: r.meas });
                 self.rig.selected_trace = Some(trace);
                 self.release_after_sweep(out);
                 if let Some(p) = self.lead(PaneKind::Dynamics) {

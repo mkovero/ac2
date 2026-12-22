@@ -127,7 +127,8 @@ fn sidebar_lists(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
         {
             row_over = Some(Msg::RowDrag(DragMsg::OverRow(under)));
         }
-        if !listed && !st.rig_folded(shown) {
+        // A folded branch's heading says what it hides; one with nothing to hide says why.
+        if !listed && (!st.rig_folded(shown) || st.measurements().is_empty()) {
             ui.label(RichText::new(st.empty_list_text()).color(ch.dim));
         }
         if !rows.iter().any(|(_, r)| matches!(r.key, TreeKey::Trace(_))) && listed {

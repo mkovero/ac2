@@ -97,8 +97,12 @@ pub struct RigState {
     /// header → live curve → stored traces. Meaningful while it is the selected measurement
     /// and no stored trace has the keys ([`AppState::live_row_selected`]).
     pub selected_live: Option<MeasId>,
-    /// Groups of the measurement tree folded in this app (their rows not listed).
-    pub collapsed: BTreeSet<ac2_proto::model::TraceOwner>,
+    /// Groups of the measurement tree unfolded in this app; of every other only the header
+    /// is listed.
+    pub unfolded: BTreeSet<ac2_proto::model::TraceOwner>,
+    /// The rig whose remembered folds [`Self::unfolded`] started from: a link's rig is known
+    /// only once its daemon answers.
+    pub(super) folds_of: Option<RigId>,
     pub stimulus: Stimulus,
     pub sweep: SweepUi,
     /// Dynamics runs as this client runs them.
@@ -210,7 +214,8 @@ impl RigState {
             selected_trace: None,
             capturing: 0,
             selected_live: None,
-            collapsed: BTreeSet::new(),
+            unfolded: BTreeSet::new(),
+            folds_of: None,
             stimulus: Stimulus::default(),
             sweep: SweepUi::default(),
             dynamics_run: super::dynamics_run::DynamicsRunUi::default(),

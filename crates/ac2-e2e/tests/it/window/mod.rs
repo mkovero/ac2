@@ -389,8 +389,13 @@ pub fn drop_on_kind(h: &mut Harness<'_, App>, kind: PaneKind, id: MeasId) {
     settle(h, 2);
 }
 
-/// Tab until the list's row of measurement `id` is selected.
+/// Tab until the list's row of measurement `id` is selected, the rig's branch unfolded.
 pub fn tab_to(h: &mut Harness<'_, App>, id: MeasId) {
+    let rig = h.state().state.active();
+    if h.state().state.rig_folded(rig) {
+        h.state_mut().dispatch(ac2_ui::state::Msg::FoldRig(rig));
+        settle(h, 2);
+    }
     for _ in 0..8 {
         h.key_press(Key::Tab);
         settle(h, 2);

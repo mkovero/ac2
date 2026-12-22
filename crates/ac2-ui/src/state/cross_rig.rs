@@ -419,46 +419,34 @@ impl AppState {
             .collect()
     }
 
-    /// Rig `r`'s branch of the measurement list is folded: by the operator, or by the
-    /// first-sight default while another rig is shown. The rig shown is what the operator
-    /// works on, so the default never folds its rows away.
+    /// Rig `r`'s branch of the measurement list is folded: every branch is until unfolded,
+    /// the rig shown's too.
     pub fn rig_folded(&self, r: RigId) -> bool {
-        self.prefs.folded_rigs.contains(&r)
-            || (r != self.active() && self.prefs.default_folded_rigs.contains(&r))
-    }
-
-    /// A rig listed as another rig's branch for the first time starts folded: the rig
-    /// shown is what the operator works on, and a paired rig's rows would push it down.
-    /// Folded so only while another rig is shown; once the operator folds or unfolds it,
-    /// the fold is theirs, kept in the prefs.
-    pub(super) fn fold_new_rigs(&mut self) {
-        if self.others.visiting.is_some() {
-            return;
-        }
-        let new: Vec<RigId> = self
-            .paired_rigs()
-            .into_iter()
-            .map(|(id, _)| id)
-            .filter(|id| !self.prefs.seen_rigs.contains(id))
-            .collect();
-        for id in new {
-            self.prefs.seen_rigs.insert(id);
-            self.prefs.default_folded_rigs.insert(id);
-            self.prefs_dirty = true;
-        }
+        !self.prefs.unfolded.get(&r).is_some_and(|u| u.rig)
     }
 
     /// Folds or unfolds rig `r`'s branch of the list as drawn; remembered in the prefs by
-    /// rig id as the operator's fold, the first-sight default dropped.
+    /// rig id.
     pub(super) fn toggle_rig_fold(&mut self, r: RigId) {
-        let folded = self.rig_folded(r);
-        self.prefs.default_folded_rigs.remove(&r);
-        if folded {
-            self.prefs.folded_rigs.remove(&r);
-        } else {
-            self.prefs.folded_rigs.insert(r);
-        }
+        let u = self.prefs.unfolded.entry(r).or_default();
+        u.rig = !u.rig;
         self.prefs_dirty = true;
+    }
+
+    /// Folds or unfolds group `g` of the rig in `rig`.
+    pub(super) fn toggle_group_fold(&mut self, g: TraceOwner) {
+        if !self.rig.unfolded.remove(&g) {
+            self.rig.unfolded.insert(g);
+        }
+    }
+
+    /// Unfolds what hides group `g`'s rows: the group, and the branch of the rig in `rig`
+    /// it is on.
+    pub(super) fn unfold_to(&mut self, g: TraceOwner) {
+        self.rig.unfolded.insert(g);
+        if self.rig_folded(self.rig.id) {
+            self.toggle_rig_fold(self.rig.id);
+        }
     }
 
     /// The sidebar's Inputs list is folded to its title line.

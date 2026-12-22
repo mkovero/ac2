@@ -346,9 +346,7 @@ impl AppState {
         if let Some(trace) = stored {
             self.rig.selected = Some(r.meas);
             self.rig.choice.chosen = Some(r.meas);
-            self.rig
-                .collapsed
-                .remove(&TraceOwner::Meas { meas: r.meas });
+            self.unfold_to(TraceOwner::Meas { meas: r.meas });
             self.rig.selected_trace = Some(trace);
         }
         let kept = |t: &Option<TraceId>| {

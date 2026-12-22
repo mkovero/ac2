@@ -18,9 +18,6 @@ fn paired(s: State) -> State {
 /// topics and inputs.
 fn two_rigs() -> T {
     let mut t = T::new();
-    // An app that has listed both rigs before, their branches unfolded: these tests work
-    // on the rows (a rig first listed starts folded, `rig_fold`).
-    t.st.prefs.seen_rigs.extend([RIG, PUPU]);
     t.conn(mirror(paired(with_spl())));
     let slot = t.st.add_rig("pupu".into(), None, None);
     let r = to(
@@ -40,7 +37,12 @@ fn two_rigs() -> T {
 
 /// An event from `rig`'s link.
 fn to(t: &mut T, rig: RigId, e: ConnEvent) -> Vec<(RigId, Request)> {
-    t.st.update(Msg::Conn(rig, Box::new(e)), &t.keys)
+    let mirrored = matches!(e, ConnEvent::Mirror(_));
+    let r = t.st.update(Msg::Conn(rig, Box::new(e)), &t.keys);
+    if mirrored && t.fill && t.st.find_rig(rig).is_some() {
+        t.unfold_new(rig);
+    }
+    r
 }
 
 fn pupu(t: &T) -> &RigState {

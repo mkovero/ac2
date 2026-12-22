@@ -307,12 +307,13 @@ fn a_measurement_hidden_by_the_daemon_hides_here_by_id() {
     assert!(!t.st.meas_hidden(&m(&t, 1)));
 }
 
-/// A fold is kept by id, and a daemon restarting numbers afresh: the folded one waits by
-/// name and is folded again under its new id; one not folded stays open.
+/// A fold is kept by id, and a daemon restarting numbers afresh: the unfolded one waits by
+/// name and is unfolded again under its new id; one folded stays so.
 #[test]
-fn a_folded_measurement_stays_folded_across_a_daemon_restart() {
+fn a_measurements_fold_stays_across_a_daemon_restart() {
     use ac2_proto::model::TraceOwner;
-    let mut t = T::new();
+    let mut t = T::fresh();
+    t.connect(daemon_state());
     t.st.apply(
         Msg::ToggleGroup(TraceOwner::Meas { meas: MeasId(2) }),
         &t.keys,
@@ -321,7 +322,7 @@ fn a_folded_measurement_stays_folded_across_a_daemon_restart() {
     s.measurements = vec![meas(7, "Sub", spectrum()), meas(8, "Main L", transfer())];
     t.conn(mirror_of(s, 2, Some("c1")));
     assert_eq!(
-        t.st.rig.collapsed,
+        t.st.rig.unfolded,
         [TraceOwner::Meas { meas: MeasId(7) }].into()
     );
 }
