@@ -540,16 +540,8 @@ fn channel_list(
                 egui::ScrollArea::vertical()
                     .max_height(260.0)
                     .show(ui, |ui| {
-                        let parts = l.rows.first().is_some_and(|r| r.recent);
                         for (i, r) in l.rows.iter().enumerate() {
-                            let heading = match (parts, i, r.recent) {
-                                (true, 0, _) => Some(crate::forms::RECENT_HEADING),
-                                (true, _, false) if l.rows[i - 1].recent => {
-                                    Some(crate::forms::ALL_HEADING)
-                                }
-                                _ => None,
-                            };
-                            if let Some(h) = heading {
+                            if let Some(h) = l.heading(i) {
                                 ui.label(RichText::new(h).small().color(ch.dim));
                             }
                             ui.horizontal(|ui| {
@@ -899,3 +891,6 @@ mod tests {
         assert!(gone.ends_with("Enter inserts · Esc closes"), "{gone}");
     }
 }
+
+#[cfg(test)]
+mod list_tests;

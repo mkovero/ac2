@@ -3934,7 +3934,7 @@ dialog:
 **Space** on an input or output field (or a click on it) opens its **list**: everything the
 field can name, one line each, inputs with their live meters. With eight or more to choose
 from, the (up to five) the session's measurements *used last* come first, then *all* in
-channel order. The cursor starts on the first line; the field's value is the one the field
+channel order; an output's list has *all* first. The cursor starts on the first line; the field's value is the one the field
 shows. **↑/↓** move, **Enter** or **Space** picks, **Esc** closes the list and
 leaves the dialog open. A list or chooser opened under a resting pointer lights no line
 there; once the pointer moves over a line, the cursor goes to it. Every dialog that picks an input has it: transfer, spectrum, RTA,
