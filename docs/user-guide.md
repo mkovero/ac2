@@ -1410,8 +1410,9 @@ Without signal on the reference the transfer pane shows **NO REFERENCE**, with a
 
 A **new** transfer, sweep, level-steps or dynamics measurement whose reference is an own
 output (*out 5*, opened as a source) starts with exactly that output in its generator
-settings, so the bar plays what the reference records. Change the outputs afterwards as you
-like; a measurement that exists keeps its own.
+settings, so the bar plays what the reference records. With an input as the reference again,
+the dialog's outputs are the ones from before. Outputs you pick after the reference stay as
+picked; a measurement that exists keeps its own.
 
 With a loopback that also returns the generator's own output (the **R** and **S** roles,
 `stream open --loopback-out 1 --loopback-in 1` from the CLI), the daemon continuously

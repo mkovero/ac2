@@ -109,6 +109,34 @@ impl Rows {
     }
 }
 
+/// Whose the outputs of a new measurement's dialog are.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) enum OutputsBy {
+    /// The dialog's own: its default, the last used, or picked by the operator before an own
+    /// output became the reference.
+    #[default]
+    Dialog,
+    /// The reference's: exactly the own output it records. `before` are those it replaced.
+    Reference { before: Vec<u16> },
+    /// The operator's, picked while an own output is the reference.
+    Operator,
+}
+
+/// The outputs a new measurement plays on once its reference records the own output `own`
+/// (`None`: an input), from those it has `now` and whose they are. On another output than
+/// its own the reference would record silence, so it plays on exactly that one, and on the
+/// outputs from before when the reference is an input again. What the operator picks after
+/// the reference stands, whatever the reference is changed to.
+fn outputs_for(own: Option<u16>, now: Vec<u16>, by: OutputsBy) -> (Vec<u16>, OutputsBy) {
+    match (own, by) {
+        (Some(n), OutputsBy::Dialog) => (vec![n], OutputsBy::Reference { before: now }),
+        (Some(n), by @ OutputsBy::Reference { .. }) => (vec![n], by),
+        (Some(_), OutputsBy::Operator) => (now, OutputsBy::Operator),
+        (None, OutputsBy::Reference { before }) => (before, OutputsBy::Dialog),
+        (None, OutputsBy::Dialog | OutputsBy::Operator) => (now, OutputsBy::Dialog),
+    }
+}
+
 impl Form {
     /// The dialogs with rows; a transfer measurement's Measurement field is a single pick.
     fn has_rows(&self) -> bool {
@@ -286,20 +314,31 @@ impl Form {
         self
     }
 
-    /// A new measurement referenced to an own output plays on exactly that one: on another
-    /// its reference would record silence. The rows stay the operator's to change.
+    /// The reference is an own output, and the only one played on.
+    pub(super) fn plays_only_its_reference(&self) -> bool {
+        self.channel(FieldId::Reference)
+            .and_then(ac2_proto::model::output_source)
+            .is_some_and(|n| self.sweep_outputs() == [n])
+    }
+
+    /// A new measurement's outputs follow its reference ([`outputs_for`]); one that exists
+    /// keeps its own.
     pub fn play_reference(&mut self) {
-        let Some(n) = self
+        if !self.has_rows() || self.sweep_edit.is_some() {
+            return;
+        }
+        let own = self
             .channel(FieldId::Reference)
             .and_then(ac2_proto::model::output_source)
-            .filter(|_| self.sweep_edit.is_none())
-        else {
-            return;
-        };
-        if let Some(Value::Channel { channels, .. }) = self.field(FieldId::Output).map(|f| &f.value)
-            && channels.contains(&n)
-        {
-            self.set_sweep_outputs(&[n]);
+            .filter(|n| {
+                matches!(self.field(FieldId::Output).map(|f| &f.value),
+                    Some(Value::Channel { channels, .. }) if channels.contains(n))
+            });
+        let now = self.sweep_outputs();
+        let (outputs, picked) = outputs_for(own, now.clone(), std::mem::take(&mut self.outputs_by));
+        self.outputs_by = picked;
+        if outputs != now {
+            self.set_sweep_outputs(&outputs);
         }
     }
 
@@ -472,6 +511,9 @@ impl Form {
         let Some(row) = self.row_of(i, set) else {
             return false;
         };
+        if set == Rows::Output && matches!(self.outputs_by, OutputsBy::Reference { .. }) {
+            self.outputs_by = OutputsBy::Operator;
+        }
         let mut picks = self.rows(set);
         // An output picked that another row plays on moves here: that row takes this one's
         // output, or drops out.
@@ -533,6 +575,11 @@ impl Form {
             None if d < 0 => opts.len() as i64 - 1,
             None => 0,
         } as usize;
+        // At an end of the list nothing is picked.
+        if opts[to] == cur {
+            self.error = None;
+            return true;
+        }
         self.set_row(i, opts[to])
     }
 }

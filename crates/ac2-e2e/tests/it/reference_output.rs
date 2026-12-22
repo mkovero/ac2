@@ -30,7 +30,11 @@ fn make(d: &mut Driver, kind: NewKind, reference: u16) -> R<MeasId> {
     d.until("the dialog", |s| matches!(s.overlay, Overlay::Form(_)))?;
     if let Overlay::Form(f) = &mut d.st.overlay {
         let at = f.fields.iter().position(|x| x.id == FieldId::Reference);
-        f.set_channel_at(at.ok_or("reference")?, Some(reference));
+        // An own output passed on the way to the reference leaves nothing behind.
+        let at = at.ok_or("reference")?;
+        f.set_channel_at(at, Some(OUT_BASE));
+        f.set_channel_at(at, Some(OUT_BASE + 1));
+        f.set_channel_at(at, Some(reference));
         assert_eq!(f.channel(FieldId::Reference), Some(reference));
         match kind {
             NewKind::Dynamics => {

@@ -418,6 +418,8 @@ pub struct Form {
     /// A new transfer's proposed name, made again from its measurement input at each pick
     /// until the operator types in the Name field.
     name_proposal: Option<Box<NameProposal>>,
+    /// Whose the outputs of a new measurement are ([`Form::play_reference`]).
+    outputs_by: rows::OutputsBy,
 }
 
 /// What a new transfer's name is proposed from: the stream's inputs by name, the names
