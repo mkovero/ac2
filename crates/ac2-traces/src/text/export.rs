@@ -254,7 +254,11 @@ pub fn export_csv(t: &StoredTrace) -> String {
         },
     );
     line("offset_db", format!("{}", m.edit.offset.0));
-    line("smoothing", smoothing_text(m.edit.smoothing));
+    let mut smoothing = smoothing_text(m.edit.smoothing);
+    if m.edit.smoothing.is_some() && m.spectrum.as_ref().is_some_and(|s| !s.tones.is_empty()) {
+        smoothing = format!("generator's tones unsmoothed, rest {smoothing}");
+    }
+    line("smoothing", smoothing);
     line(
         "depth",
         match m.depth {

@@ -277,6 +277,19 @@ fn a_spectrum_export_keeps_its_analysis() {
     );
     let back = import(csv.as_bytes(), ImportFormat::Ac2Csv, ImportRole::Trace).unwrap();
     assert_eq!(back.spectrum.as_deref(), Some(&sc));
+    // Smoothed on the display, the file says what the smoothing leaves out, as the graph does.
+    t.meta.edit.smoothing = Some(ac2_proto::model::Smoothing {
+        fraction: ac2_proto::model::SmoothingFraction::Sixth,
+        mode: ac2_proto::model::SmoothingMode::Magnitude,
+    });
+    let smoothed = export_csv(&t);
+    assert!(
+        smoothed.contains(
+            "# smoothing: generator's tones unsmoothed, rest 1/6 octave, magnitude (display only, \
+             not applied)\n"
+        ),
+        "{smoothed}"
+    );
     // A file written before captures kept their tones has none, and the A-weighted level it
     // may hold is dropped; a crafted lobe is refused.
     let line = |v: &serde_json::Value| {

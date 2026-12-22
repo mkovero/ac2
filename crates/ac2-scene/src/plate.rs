@@ -598,8 +598,10 @@ pub(crate) fn lines_plate(
     area: Rect,
     theme: &Theme,
 ) -> PlateBox {
-    let texts: Vec<&str> = lines.iter().map(|l| l.0.as_str()).collect();
     let set = place.scale();
+    let fitting = notes_that_fit(lines, set, area, theme);
+    let lines = &fitting[..];
+    let texts: Vec<&str> = lines.iter().map(|l| l.0.as_str()).collect();
     let (w, h) = Metrics::new(theme, set).size(&texts);
     let s = fitted(set, area, w, h);
     let m = Metrics::new(theme, s);
@@ -646,6 +648,27 @@ pub(crate) fn lines_plate(
         theme,
     );
     PlateBox::new(kind, area, rect, s)
+}
+
+/// `lines` as a plate at scale `set` in `area` has room for: where the widest is wider than
+/// the plot at the smallest text the plate shrinks to, what the levels' notes say of the
+/// generator's tones goes from all of them, as it does from the axis unit of a pane that
+/// narrow.
+pub(crate) fn notes_that_fit(
+    lines: &[(String, Color)],
+    set: f32,
+    area: Rect,
+    theme: &Theme,
+) -> Vec<(String, Color)> {
+    let texts: Vec<&str> = lines.iter().map(|l| l.0.as_str()).collect();
+    let (w, _) = Metrics::new(theme, set.min(1.0)).size(&texts);
+    if w <= area.w - 2.0 * INSET {
+        return lines.to_vec();
+    }
+    lines
+        .iter()
+        .map(|(l, c)| (crate::spectrum::short_note(l), *c))
+        .collect()
 }
 
 /// How many rows of a plate at `m` fit `area` with its insets; at least one, the "+N more"

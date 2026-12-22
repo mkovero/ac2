@@ -302,7 +302,7 @@ impl SpectrographHistory {
     /// started or stopped within them.
     pub fn unit_noted(&self) -> Option<String> {
         let note = if self.tones_differ() {
-            crate::spectrum::floor_note(self.quantity())
+            crate::spectrum::rest_note(self.quantity())
         } else {
             crate::spectrum::quantity_note(self.quantity())
         };

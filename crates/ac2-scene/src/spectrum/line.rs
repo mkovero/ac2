@@ -131,9 +131,9 @@ impl SpectrumTrace<'_> {
     }
 
     /// The level column `i` is drawn at, with what it is ([`level_noted`]). On a tone kept
-    /// out of the smoothing that is the tone's own level: `−20.0 dBFS (tone, unsmoothed)`;
-    /// anywhere else (`tones unsmoothed, floor 1/6 oct smoothed`) says both, as a lobe's
-    /// skirt beside a tone is unsmoothed too.
+    /// out of the smoothing that is the tone's own level: `−20.0 dBFS (generator's tone,
+    /// unsmoothed)`; anywhere else (`generator's tones unsmoothed, rest 1/6 oct smoothed`)
+    /// says both, as a lobe's skirt beside a tone is unsmoothed too.
     pub(crate) fn drawn_noted(&self, i: usize) -> String {
         self.level_noted_in(self.drawn_value(i), i)
     }
@@ -145,7 +145,7 @@ impl SpectrumTrace<'_> {
             && s != format::NO_VALUE
             && self.tone_columns().iter().any(|(c, _)| *c == i)
         {
-            return format!("{s} (tone, unsmoothed)");
+            return format!("{s} ({})", super::units::GENERATORS_TONE);
         }
         noted(s, self.quantity)
     }

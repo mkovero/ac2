@@ -777,7 +777,7 @@ fn a_sine_starting_keeps_the_history_and_each_slot_its_own_label() {
     let read = |back: f64| h.level_noted(-90.0, back * h.slot_s());
     assert_eq!(
         read(0.5),
-        "−90.0 dBFS (tones unsmoothed, floor 1/6 oct smoothed)"
+        "−90.0 dBFS (generator's tones unsmoothed, rest 1/6 oct smoothed)"
     );
     // The slot between held what the one before it showed.
     for back in [1.5, 2.5] {
@@ -785,7 +785,7 @@ fn a_sine_starting_keeps_the_history_and_each_slot_its_own_label() {
     }
     assert_eq!(
         h.unit_noted().as_deref(),
-        Some("dBFS (floor 1/6 oct smoothed)")
+        Some("dBFS (rest 1/6 oct smoothed)")
     );
 }
 

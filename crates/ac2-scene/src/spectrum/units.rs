@@ -61,9 +61,10 @@ pub(super) fn noted(s: String, q: Quantity) -> String {
 }
 
 /// What a value of `q` is, as the axis unit's parentheses say it: `tone`, `density`,
-/// `band`, with the smoothing when there is one, and what it leaves out (`tones
-/// unsmoothed, floor 1/6 oct smoothed`). A tone and a density of the same signal
-/// differ by the bin width in dB, so a reading without it can't be compared.
+/// `band`, with the smoothing when there is one, and what it leaves out (`generator's
+/// tones unsmoothed, rest 1/6 oct smoothed`): a tone of any other source is in the rest.
+/// A tone and a density of the same signal differ by the bin width in dB, so a reading
+/// without it can't be compared.
 pub fn quantity_note(q: Quantity) -> String {
     match q {
         Quantity::Tone => "tone".to_string(),
@@ -73,9 +74,11 @@ pub fn quantity_note(q: Quantity) -> String {
         Quantity::Difference(Some(f)) => format!("{LEVEL_DIFFERENCE}, {}", smoothed_text(f)),
         Quantity::SmoothedTone(f) => format!("tone, {}", smoothed_text(f)),
         Quantity::SmoothedDensity(f) => format!("density, {}", smoothed_text(f)),
-        Quantity::SmoothedFloor(f) => format!("tones unsmoothed, floor {}", smoothed_text(f)),
+        Quantity::SmoothedFloor(f) => {
+            format!("{GENERATORS_TONES}, rest {}", smoothed_text(f))
+        }
         Quantity::SmoothedDensityFloor(f) => {
-            format!("density, tones unsmoothed, floor {}", smoothed_text(f))
+            format!("density, {GENERATORS_TONES}, rest {}", smoothed_text(f))
         }
     }
 }
@@ -83,17 +86,30 @@ pub fn quantity_note(q: Quantity) -> String {
 /// What a difference of two levels is called where its unit is said.
 pub(super) const LEVEL_DIFFERENCE: &str = "level difference";
 
+/// What a smoothing leaves out while the generator's sine is read.
+pub(super) const GENERATORS_TONES: &str = "generator's tones unsmoothed";
+
+/// What a level read on one of those tones is.
+pub(super) const GENERATORS_TONE: &str = "generator's tone, unsmoothed";
+
+/// A reading `s` with the short form of its note, where the long one has no room:
+/// `−110.0 dBFS (rest 1/6 oct smoothed)`, `−20.0 dBFS (tone, unsmoothed)`.
+pub(crate) fn short_note(s: &str) -> String {
+    s.replace(&format!("{GENERATORS_TONES}, "), "")
+        .replace(GENERATORS_TONE, "tone, unsmoothed")
+}
+
 /// `1/6 oct smoothed`.
 fn smoothed_text(f: SmoothingFraction) -> String {
     format!("{} smoothed", format::octave_fraction(f))
 }
 
 /// [`quantity_note`] of levels of `q` of which only some have the sine's tones kept out of
-/// their smoothing: that the floor is smoothed holds of all.
-pub(crate) fn floor_note(q: Quantity) -> String {
+/// their smoothing: that the rest is smoothed holds of all.
+pub(crate) fn rest_note(q: Quantity) -> String {
     match q.smoothing() {
-        Some(f) if q.is_density() => format!("density, floor {}", smoothed_text(f)),
-        Some(f) => format!("floor {}", smoothed_text(f)),
+        Some(f) if q.is_density() => format!("density, rest {}", smoothed_text(f)),
+        Some(f) => format!("rest {}", smoothed_text(f)),
         None => quantity_note(q),
     }
 }
@@ -163,7 +179,7 @@ pub fn level_unit(scale: LevelScale, q: Quantity, bin: BinWidth) -> String {
 pub fn level_unit_forms(scale: LevelScale, q: Quantity, bin: BinWidth) -> Vec<String> {
     let smoothed = q.smoothing().map(|f| {
         if q.tones_out() {
-            format!("floor {}", smoothed_text(f))
+            format!("rest {}", smoothed_text(f))
         } else {
             smoothed_text(f)
         }
@@ -172,9 +188,9 @@ pub fn level_unit_forms(scale: LevelScale, q: Quantity, bin: BinWidth) -> Vec<St
 }
 
 /// [`level_unit_forms`] for curves of `q` of which only some have the sine's tones kept
-/// out of their smoothing ([`floor_note`]).
-pub(super) fn floor_unit_forms(scale: LevelScale, q: Quantity, bin: BinWidth) -> Vec<String> {
-    unit_forms_noted(scale, q, bin, floor_note(q), Some(floor_note(q)))
+/// out of their smoothing ([`rest_note`]).
+pub(super) fn rest_unit_forms(scale: LevelScale, q: Quantity, bin: BinWidth) -> Vec<String> {
+    unit_forms_noted(scale, q, bin, rest_note(q), Some(rest_note(q)))
 }
 
 /// The forms with `note` in the longest's parentheses and `smoothed` (the smoothing alone)

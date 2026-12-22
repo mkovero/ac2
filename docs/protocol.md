@@ -3950,7 +3950,8 @@ What a daemon reads of each artefact; any other version is refused:
 `# key: value` lines with every metadata field (`name`, `kind` (a captured level difference:
 `spectrum level difference dB (operands dBFS)`, `rta level …`), `source`, `time_base`,
 `delay_ms`, `delay_nudge_ms`, `polarity`, `offset_db`, `smoothing` (display only, not
-applied), `depth`, `lf_window`, `cal`, `mic` (`name (curve: <label>, …; file …, hash …)`: in the
+applied; of a spectrum captured with the generator's tones read, `generator's tones
+unsmoothed, rest 1/6 octave, …`), `depth`, `lf_window`, `cal`, `mic` (`name (curve: <label>, …; file …, hash …)`: in the
 columns for a capture with a curve, or applied after capture as a display edit, not in the
 columns), `mic_curve` (the
 JSON `TraceMicCurve`, only when one is applied after capture), `created_ns`, `note`, `grid`

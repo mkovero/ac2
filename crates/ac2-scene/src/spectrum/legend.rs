@@ -70,7 +70,7 @@ pub(super) fn unit_forms(traces: &[SpectrumTrace<'_>]) -> (Vec<String>, Option<S
     let help = (first.quantity.is_narrow() || first.quantity.is_difference())
         .then(|| narrow_unit_help(first.quantity, bin));
     let forms = if tones_differ {
-        units::floor_unit_forms(first.scale, first.quantity, bin)
+        units::rest_unit_forms(first.scale, first.quantity, bin)
     } else {
         level_unit_forms(first.scale, first.quantity, bin)
     };
@@ -107,8 +107,10 @@ pub(crate) fn legend_entry(t: &SpectrumTrace<'_>) -> LegendEntry {
     }
 }
 
-/// A smoothed narrowband curve's entry says its smoothing (`1/6 oct`, `floor 1/6 oct` with
-/// the sine's tones kept out of it), as the axis may not (a narrow pane's short unit, a pane of mixed units); with curves of one pane at
+/// A smoothed narrowband curve's entry says its smoothing (`1/6 oct`, or `1/6 oct,
+/// generator's tones unsmoothed`: a row too long for its plate is cut at its end and keeps
+/// the smoothing), as the axis may not (a narrow pane's short unit, a pane of mixed
+/// units); with curves of one pane at
 /// different smoothings an unsmoothed one says `unsmoothed` too, since a narrow peak reads
 /// lower the wider its kernel. RTA bands are no smoothing and say none.
 fn smoothing_tags(traces: &[SpectrumTrace<'_>], entries: &mut [LegendEntry]) {
@@ -127,7 +129,7 @@ fn smoothing_tags(traces: &[SpectrumTrace<'_>], entries: &mut [LegendEntry]) {
         };
         let tag = match k.map(format::octave_fraction) {
             None => crate::tf::UNSMOOTHED.to_owned(),
-            Some(f) if t.quantity.tones_out() => format!("floor {f}"),
+            Some(f) if t.quantity.tones_out() => format!("{f}, {}", units::GENERATORS_TONES),
             Some(f) => f,
         };
         e.text.push_str(" · ");

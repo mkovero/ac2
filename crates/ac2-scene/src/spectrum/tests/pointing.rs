@@ -184,7 +184,7 @@ fn a_generator_tone_reads_its_level_at_every_pixel_on_it() {
         (Quantity::Tone, "(tone)"),
         (
             Quantity::SmoothedFloor(SmoothingFraction::Sixth),
-            "(tone, unsmoothed)",
+            "(generator's tone, unsmoothed)",
         ),
     ] {
         for f0 in tones() {
@@ -322,7 +322,10 @@ fn a_louder_tone_beside_the_generators_is_not_the_generators() {
             "at its own frequency, not the generator's: {}",
             rows[0].freq_hz
         );
-        assert!(!rows[0].text.contains("(tone, unsmoothed)"), "{w}");
+        assert!(
+            !rows[0].text.contains("(generator's tone, unsmoothed)"),
+            "{w}"
+        );
         assert!(rows.iter().all(|r| !r.text.contains("−40")), "{rows:?}");
         // The generator's own mark keeps its reading.
         let y = s.harmonics[0].marks[0].at[1];

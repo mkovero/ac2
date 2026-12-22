@@ -44,7 +44,7 @@ pub use units::{
     level_unit_forms, narrow_unit_help, quantity_note, tone_unit_help, value_unit, weighting_label,
     window_label,
 };
-pub(crate) use units::{floor_note, offset_level_text};
+pub(crate) use units::{offset_level_text, rest_note, short_note};
 
 /// What a level value means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

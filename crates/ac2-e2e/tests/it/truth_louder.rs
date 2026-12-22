@@ -30,7 +30,7 @@ const C2: f64 = 0.05;
 const SCALLOP_DB: f64 = 1.43;
 
 /// What a smoothed curve's reading says of the generator's tone and of nothing else.
-const NAMED: &str = "(tone, unsmoothed)";
+const NAMED: &str = "(generator's tone, unsmoothed)";
 
 /// One case: the generator's sine, and which of its tones shares the louder one's column.
 #[derive(Clone, Copy, Debug)]

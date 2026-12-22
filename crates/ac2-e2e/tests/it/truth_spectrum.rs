@@ -218,7 +218,7 @@ fn tone_reads_the_same_everywhere(bins: f64, smoothing: Option<SmoothingFraction
         .clone();
     let v = number_after(&pointed, "").ok_or(format!("cursor row {pointed}"))?;
     assert!(
-        (v - c1).abs() <= tol && pointed.contains("(tone"),
+        (v - c1).abs() <= tol && pointed.contains("tone"),
         "{what}: cursor on the pixel {pointed} vs curve {c1}"
     );
     d.st.view.cursor_hz = Some(f0);
@@ -238,8 +238,8 @@ fn tone_reads_the_same_everywhere(bins: f64, smoothing: Option<SmoothingFraction
     let (unit, note) = match smoothing {
         None => ("dBFS per 5.86 Hz bin (tone)", "(tone)"),
         Some(_) => (
-            "dBFS per 5.86 Hz bin (tones unsmoothed, floor 1/6 oct smoothed)",
-            "(tone, unsmoothed)",
+            "dBFS per 5.86 Hz bin (generator's tones unsmoothed, rest 1/6 oct smoothed)",
+            "(generator's tone, unsmoothed)",
         ),
     };
     assert_eq!(sc.unit, unit, "{what}");

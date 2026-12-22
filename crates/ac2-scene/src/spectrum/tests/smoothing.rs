@@ -485,11 +485,11 @@ fn a_pane_of_curves_at_different_smoothings_names_each() {
     assert_eq!(texts, ["Spectrum 1 · 1/6 oct", "Limiter R · cmp · 1/6 oct"]);
 }
 
-/// With the sine read, only the floor is smoothed: the axis and the readings away from the
-/// tones say both, a reading on a tone says the tone is unsmoothed, the legend row names
-/// the floor's smoothing.
+/// With the sine read, all but its tones is smoothed: the axis and the readings away from
+/// the tones say both, a reading on a tone says the tone is unsmoothed, the legend row
+/// names the smoothing and what it leaves out.
 #[test]
-fn a_curve_with_its_tones_kept_out_says_tones_unsmoothed_floor_smoothed() {
+fn a_curve_with_its_tones_kept_out_says_generators_tones_unsmoothed_rest_smoothed() {
     let (f, e) = columns();
     let level = with_tones(&f, &e, vec![-110.0; f.len()]);
     let h = sine();
@@ -508,18 +508,21 @@ fn a_curve_with_its_tones_kept_out_says_tones_unsmoothed_floor_smoothed() {
     let on = scene(std::slice::from_ref(&t), 1000.0);
     assert_eq!(
         on.unit,
-        "dBFS per 5.86 Hz bin (tones unsmoothed, floor 1/3 oct smoothed)"
+        "dBFS per 5.86 Hz bin (generator's tones unsmoothed, rest 1/3 oct smoothed)"
     );
-    assert_eq!(on.legend[0].text, "Spectrum 1 · floor 1/3 oct");
-    assert_eq!(said(&on), "−12.3 dBFS (tone, unsmoothed)");
+    assert_eq!(
+        on.legend[0].text,
+        "Spectrum 1 · 1/3 oct, generator's tones unsmoothed"
+    );
+    assert_eq!(said(&on), "−12.3 dBFS (generator's tone, unsmoothed)");
     assert_eq!(
         on.peaks[0].rows[0].text,
-        "1  1.00 kHz  −12.3 dBFS (tone, unsmoothed)"
+        "1  1.00 kHz  −12.3 dBFS (generator's tone, unsmoothed)"
     );
     let off = scene(std::slice::from_ref(&t), 300.0);
     assert_eq!(
         said(&off),
-        "−110.0 dBFS (tones unsmoothed, floor 1/3 oct smoothed)"
+        "−110.0 dBFS (generator's tones unsmoothed, rest 1/3 oct smoothed)"
     );
     // Beside a curve at the same smoothing without a sine, the axis is one unit and says
     // what holds of both; each row says its own.
@@ -529,10 +532,63 @@ fn a_curve_with_its_tones_kept_out_says_tones_unsmoothed_floor_smoothed() {
     other.bin_hz = t.bin_hz;
     for pair in [[t.clone(), other.clone()], [other, t]] {
         let s = scene(&pair, 300.0);
-        assert_eq!(s.unit, "dBFS per 5.86 Hz bin (floor 1/3 oct smoothed)");
+        assert_eq!(s.unit, "dBFS per 5.86 Hz bin (rest 1/3 oct smoothed)");
         let mut rows: Vec<&str> = s.legend.iter().map(|e| e.text.as_str()).collect();
         rows.sort_unstable();
-        assert_eq!(rows, ["Spectrum 1 · floor 1/3 oct", "Spectrum 2 · 1/3 oct"]);
+        assert_eq!(
+            rows,
+            [
+                "Spectrum 1 · 1/3 oct, generator's tones unsmoothed",
+                "Spectrum 2 · 1/3 oct"
+            ]
+        );
+    }
+}
+
+/// The cursor's plate and the peak list stay inside a narrow plot: there the note says the
+/// short form, and the legend's row is cut behind the smoothing it names.
+#[test]
+fn a_narrow_pane_shortens_the_note_of_the_generators_tones() {
+    let (f, e) = columns();
+    let level = with_tones(&f, &e, vec![-110.0; f.len()]);
+    let h = sine();
+    let (max, min) = tracked(&f, &level);
+    let mut t = narrow(&f, &e, &level, Quantity::SmoothedFloor(THIRD));
+    t.harmonics = Some(&h);
+    t.tracked = Some(crate::spectrum::peaks::Tracked {
+        max: &max,
+        min: &min,
+    });
+    for (w, long) in [
+        (400.0, false),
+        (480.0, false),
+        (560.0, false),
+        (640.0, true),
+    ] {
+        let s = spectrum_scene(
+            std::slice::from_ref(&t),
+            &Status::default(),
+            &view(300.0),
+            &Theme::dark(),
+            Viewport::new(w, 500.0),
+        );
+        let readout = s.readout_box.expect("cursor values");
+        for b in [readout, s.peaks_box.expect("peak list")] {
+            assert!(
+                b.rect.x >= s.plot.x && b.rect.right() <= s.plot.right(),
+                "{w}: {:?} in {:?}",
+                b.rect,
+                s.plot
+            );
+        }
+        let drawn = |t: &str| s.scene.layers[2].labels.iter().any(|l| l.text.contains(t));
+        let note = "−110.0 dBFS (generator's tones unsmoothed, rest 1/3 oct smoothed)";
+        assert_eq!(drawn(note), long, "{w}");
+        assert_eq!(drawn("−110.0 dBFS (rest 1/3 oct smoothed)"), !long, "{w}");
+        let row = &s.legend_box.as_ref().expect("legend").rows[0].0;
+        assert_eq!(drawn("dBFS (generator's tone, unsmoothed)"), long, "{w}");
+        assert_eq!(drawn("dBFS (tone, unsmoothed)"), !long, "{w}");
+        assert!(row.starts_with("Spectrum 1 · 1/3 oct"), "{w}: {row}");
     }
 }
 
@@ -544,12 +600,12 @@ fn a_density_with_its_tones_kept_out_says_so() {
     assert!(q.is_density());
     assert_eq!(
         quantity_note(q),
-        "density, tones unsmoothed, floor 1/6 oct smoothed"
+        "density, generator's tones unsmoothed, rest 1/6 oct smoothed"
     );
     assert_eq!(
         level_unit_forms(LevelScale::Dbfs, q, BinWidth::Hz(1.46)),
         [
-            "dBFS/Hz (density, tones unsmoothed, floor 1/6 oct smoothed)",
+            "dBFS/Hz (density, generator's tones unsmoothed, rest 1/6 oct smoothed)",
             "dBFS/Hz (density)",
             "dBFS/Hz"
         ]

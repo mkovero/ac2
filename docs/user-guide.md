@@ -2342,7 +2342,7 @@ plate reads for it: the window's main lobe summed, so a sine between bins stands
 level, not up to 1.4 dB lower on its highest bin. Smoothing averages the floor around
 them and never the tones themselves (a sine so low for its FFT length that its main lobe
 would reach below 0 Hz is smoothed with the floor, and the axis then does not say
-`tones unsmoothed`), so the line's peak, the **H** mark on it, the plate,
+`generator's tones unsmoothed`), so the line's peak, the **H** mark on it, the plate,
 the cursor and the peak list read one level at the tone, smoothed or not. A capture keeps
 the frequencies and levels read, so its curve is drawn the same way, at any smoothing it is
 given later; its exported columns are the bins as measured. A column always shows the highest thing in it: where another,
@@ -2862,13 +2862,15 @@ differ.
 - **Spectra** are smoothed as power over a fractional-octave window on the bins; a smoothed
   spectrum no longer reads a sine's level, so the axis says `(tone, 1/6 oct smoothed)`.
   The generator's sine and its harmonics read on the plate are the exception: they stay at
-  their own level, the floor around them smoothed
+  their own level, the rest smoothed
   ([How a live spectrum is drawn](#how-a-live-spectrum-is-drawn)). The axis then says
-  `(tones unsmoothed, floor 1/6 oct smoothed)`, the legend row `floor 1/6 oct`, and the
-  cursor or a peak on one of those tones `(tone, unsmoothed)`. A tone that is not the
-  generator's (hum, a note) is smoothed with the floor. Where one curve of a pane has its
-  tones kept out and another at the same smoothing has none, the axis says
-  `(floor 1/6 oct smoothed)` and each legend row its own.
+  `(generator's tones unsmoothed, rest 1/6 oct smoothed)`, the legend row `1/6 oct,
+  generator's tones unsmoothed`, and the cursor or a peak on one of those tones
+  `(generator's tone, unsmoothed)`; a pane too narrow for that says `(rest 1/6 oct
+  smoothed)` and `(tone, unsmoothed)`. A tone that is not the generator's (hum, a note) is
+  part of the rest and is smoothed. Where one curve of a pane
+  has its tones kept out and another at the same smoothing has none, the axis says
+  `(rest 1/6 oct smoothed)` and each legend row its own.
   Spectra start unsmoothed (`ac2 meas new spectrum --smooth 6`).
 - **RTA** bands already are fractional-octave: **K** says so and changes nothing.
 - **Sweeps**: on a sweep pane **K** smooths the run it shows (or the selected run): its

@@ -144,6 +144,7 @@ pub(crate) fn list_plate(
             )
         })
         .collect();
+    let lines = crate::plate::notes_that_fit(&lines, place.scale(), plot, theme);
     let texts: Vec<&str> = lines.iter().map(|l| l.0.as_str()).collect();
     let (w, h) = Metrics::new(theme, place.scale()).size(&texts);
     let s = crate::plate::fitted(place.scale(), plot, w, h);
