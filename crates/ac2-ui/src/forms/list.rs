@@ -1,8 +1,8 @@
 //! The list of a channel field: everything the field can name, one line each, so an input
-//! among many is found by reading down instead of stepping through them one at a time. A
-//! rig with many inputs uses a few of them again and again: the ones the session's
-//! measurements used last come first, then every one in channel order. Outputs are few and
-//! picked by number: all of them come first, so none is below the fold behind a short cut.
+//! among many is found by reading down instead of stepping through them one at a time.
+//! Every channel comes first, in the one order the Audio I/O page has too, so a channel is
+//! at the same place in every dialog; a rig with many inputs uses a few of them again and
+//! again, so the ones the session's measurements used last follow.
 
 use super::{FieldId, Form, Value, rows};
 
@@ -154,13 +154,9 @@ impl Form {
             name,
             recent: false,
         });
-        if inputs {
-            rows.extend(all);
-        } else {
-            rows.splice(..0, all);
-        }
-        // The list reads from the top (the inputs used last, when listed): the cursor starts
-        // on its first row, not on the field's value further down.
+        rows.splice(..0, all);
+        // The list reads from the top: the cursor starts on its first row, not on the field's
+        // value further down.
         self.list = Some(ChannelList {
             field: i,
             rows,

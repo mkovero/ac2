@@ -2,6 +2,19 @@
 
 use crate::state::*;
 
+/// `channels` in the order every list of the stream's inputs has: the device inputs, then
+/// the outputs opened as sources, each by number, then the remote inputs as the stream lists
+/// them. The Audio I/O page reads the same; the order the stream was opened with may differ.
+pub fn stream_order(open: &ac2_proto::model::StreamConfig, channels: &[u16]) -> Vec<u16> {
+    let mut v = channels.to_vec();
+    v.sort_by_key(|&c| {
+        let remote = open.remote_inputs.iter();
+        let at = remote.map(|r| r.stream_channel()).position(|x| x == c);
+        (c >= ac2_proto::model::REMOTE_BASE, at, c)
+    });
+    v
+}
+
 impl AppState {
     /// The multi-step operation running on the daemon (a set of sweeps), as the progress
     /// strip shows it.
@@ -155,7 +168,7 @@ impl AppState {
         };
         let reading = |c: u16| meters.get(&c).cloned().unwrap_or_else(MeterReading::none);
         let pairs = st.map(|s| s.pairs.as_slice()).unwrap_or_default();
-        let captured = &o.config.input_channels;
+        let captured = &stream_order(&o.config, &o.config.input_channels);
         let mut rows = Vec::new();
         for &c in captured {
             let pair = pairs
@@ -324,7 +337,7 @@ impl AppState {
             return Vec::new();
         };
         let device_names = self.input_channel_names();
-        let captured = &o.config.input_channels;
+        let captured = &stream_order(&o.config, &o.config.input_channels);
         let pairs = self
             .daemon()
             .map(|s| s.pairs.as_slice())

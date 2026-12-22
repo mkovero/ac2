@@ -393,7 +393,7 @@ impl AppState {
                 .keys
                 .first_chord(CommandId::LevelsReset, Scope::Programme)
                 .map(|c| c.label());
-            let captured = &o.config.input_channels;
+            let captured = &crate::state::stream_order(&o.config, &o.config.input_channels);
             let input = |c: u16| captured.contains(&c).then(|| input_of(c));
             let f = LoudnessFacts {
                 rate_hz: o.sample_rate_hz,

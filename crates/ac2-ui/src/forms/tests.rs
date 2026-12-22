@@ -831,7 +831,7 @@ fn a_sweep_records_several_mics_picked_row_by_row() {
 }
 
 /// The list of a channel field: what ←/→ would step through, one line each; with many
-/// inputs the ones used last come first. A pick sets the field and closes the list.
+/// inputs the ones used last follow. A pick sets the field and closes the list.
 #[test]
 fn channel_list_offers_what_the_field_can_name() {
     let o = wide(Some(LoopbackRoute {
@@ -848,24 +848,25 @@ fn channel_list_offers_what_the_field_can_name() {
     );
     let at = |f: &Form, id| f.fields.iter().position(|x| x.id == id).expect("field");
     // The first measurement row: every input but the reference, the cursor on the list's
-    // first line (the top of used last), not on the field's pick (input 2) below.
+    // first line, not on the field's pick (input 2) below.
     let i = at(&f, FieldId::Measurement);
     f.open_list(i, &[7, 0, 3]);
     let l = f.list.clone().expect("list");
     assert!(l.inputs);
     let lines: Vec<(Option<u16>, bool)> = l.rows.iter().map(|r| (r.channel, r.recent)).collect();
-    // Used last: 7 and 3 (0 is the reference, never a measurement), then all eleven.
-    assert_eq!(
-        lines[..3],
-        [(Some(7), true), (Some(3), true), (Some(1), false)]
-    );
+    // All eleven in stream order, then used last: 7 and 3 (0 is the reference, never a
+    // measurement).
+    let all: Vec<(Option<u16>, bool)> = (1..12).map(|c| (Some(c), false)).collect();
+    assert_eq!(lines[..11], all[..]);
+    assert_eq!(lines[11..], [(Some(7), true), (Some(3), true)]);
     assert_eq!(l.rows.len(), 2 + 11);
     assert_eq!(f.channel(FieldId::Measurement), Some(1));
     assert_eq!(l.cursor, 0);
     assert_eq!(f.keys_hint(), OPEN_KEYS);
     // ↑ from the first line goes no further.
     f.list_move(-1);
-    f.list_pick(None);
+    assert_eq!(f.list.as_ref().map(|l| l.cursor), Some(0));
+    f.list_pick(Some(11));
     assert!(f.list.is_none());
     assert_eq!(f.sweep_inputs(), [7]);
     // A further row offers `none` first; a click on a line picks it.

@@ -107,6 +107,7 @@ mod meter_form;
 mod new_meas;
 mod panes;
 mod queries;
+pub(crate) use queries::inputs::stream_order;
 pub(crate) mod sessions_impl;
 mod target;
 pub use drop_math::DropPlan;

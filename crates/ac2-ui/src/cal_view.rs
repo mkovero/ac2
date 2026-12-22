@@ -56,6 +56,9 @@ pub fn lines(s: &State) -> Vec<CalLine> {
     }
     inputs.sort_unstable();
     inputs.dedup();
+    if let Some(o) = &s.stream.open {
+        inputs = crate::state::stream_order(&o.config, &inputs);
+    }
     // An output opened as a source carries what the rig sends, not a mic or line: it has
     // no mic, curve or sensitivity to set.
     let names = ac2_scene::remote_inputs::StreamInputNames::of(s);
