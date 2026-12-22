@@ -11,21 +11,15 @@ use crate::output::Out;
 fn reading_json(r: Reading) -> serde_json::Value {
     match r {
         Reading::NotMeasured => json!({ "measured": false }),
-        Reading::BelowFloor(f) => json!({ "below_floor": true, "floor_db": f }),
+        Reading::BelowFloor(b) => json!({ "below_floor": true, "bound_db": b }),
         Reading::Level(v) => json!({ "db": v, "percent": distortion::percent(v) }),
     }
 }
 
-/// A crosstalk input of digital silence reads level and floor at the ETC's floor: below its
-/// floor, but with no floor in dB to state.
-fn silent(r: Reading) -> bool {
-    matches!(r, Reading::BelowFloor(f) if f <= ac2_core::ir_view::FLOOR_DB)
-}
-
-/// A crosstalk input's reading as JSON: one of digital silence names no floor.
-fn crosstalk_json(r: Reading) -> serde_json::Value {
-    if silent(r) {
-        json!({ "below_floor": true, "floor_db": null })
+/// A crosstalk input's reading as JSON: one of digital silence has no bound in dB to state.
+fn crosstalk_json(r: Reading, margin_db: f64) -> serde_json::Value {
+    if distortion::crosstalk_silent(r, margin_db) {
+        json!({ "below_floor": true, "bound_db": null })
     } else {
         reading_json(r)
     }
@@ -72,7 +66,7 @@ pub fn print_summary(out: &mut Out<'_>, data: &TraceData, freqs: &[f64]) {
                 "input": x.input,
                 "name": x.name,
                 "at": x.at.iter().map(|(f, r)| {
-                    let mut v = crosstalk_json(*r);
+                    let mut v = crosstalk_json(*r, s.info.floor_margin.0);
                     v["hz"] = json!(f);
                     v
                 }).collect::<Vec<_>>(),

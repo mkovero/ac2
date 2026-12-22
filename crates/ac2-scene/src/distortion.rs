@@ -1,11 +1,11 @@
 //! Sweep results: the fundamental's response over the harmonic distortion of each order and
-//! the total (THD), in dB re the fundamental or in percent, each order drawn at its own noise
-//! floor where it is within the noise (`docs/design/sweep-distortion.md`, "Display"); the
+//! the total (THD), in dB re the fundamental or in percent, each order drawn at the
+//! bound its own noise sets where it is within the noise (`docs/design/sweep-distortion.md`, "Display"); the
 //! readouts the CLI prints come from here too.
 //!
 //! A distortion value is shown only where the daemon's analysis says it is one: measured and
 //! at least `info.floor_margin` above the noise in its window ([`DistortionCurve::valid`]).
-//! Anywhere else it is "< floor" (with the floor's value), never a number that is really
+//! Anywhere else it reads "<" that bound (floor + margin), never a number that is really
 //! noise. Harmonic `k` measured at `k·f` is drawn at the fundamental `f`.
 
 use ac2_proto::model::{DistortionCurve, SweepData, TraceData};
@@ -555,8 +555,8 @@ pub fn distortion_scene(
         });
         for &(ref name, color, width, curve) in &curves {
             let readings: Vec<Reading> = cols.clone().map(|i| reading(curve, i, margin)).collect();
-            // Where the order is within the noise, its floor (what the readout says it is
-            // under), dashed; where it is valid, its level, solid.
+            // Where the order is within the noise, the bound the readout says it is under,
+            // dashed; where it is valid, its level, solid.
             let floor_ys: Vec<f32> = readings
                 .iter()
                 .map(|r| match r {
@@ -604,7 +604,7 @@ pub fn distortion_scene(
         if !reference.is_empty() {
             legend.push(sample(REFERENCE, LegendMark::Dotted));
         }
-        legend.push(sample(BELOW_FLOOR, LegendMark::Dashed));
+        legend.push(sample(&below_floor(margin), LegendMark::Dashed));
         legend.push(sample(NOISE, LegendMark::Shade));
         // Fundamental magnitude.
         let fm = y_fundamental.mapping;
@@ -659,7 +659,7 @@ pub fn distortion_scene(
         for (j, x) in s.crosstalk.iter().enumerate() {
             rows.push((
                 crosstalk_row_name(&x.name),
-                crosstalk_text(reading(&x.curve, i, margin), unit),
+                crosstalk_text(reading(&x.curve, i, margin), margin, unit),
             ));
             row_colors.push(crosstalk_color(theme, s, j));
         }

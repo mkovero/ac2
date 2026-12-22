@@ -9,7 +9,8 @@ use crate::trace::TraceKey;
 pub enum Reading {
     /// Not measured there (outside the band this order can be measured in).
     NotMeasured,
-    /// Within the noise: below this floor (dB re fundamental).
+    /// Within the noise: less than the analysis' margin above its floor, so all that is
+    /// known is that it lies under floor + margin, this bound (dB re fundamental).
     BelowFloor(f64),
     /// Distortion, dB re fundamental.
     Level(f64),
@@ -24,7 +25,7 @@ pub fn reading(c: &DistortionCurve, i: usize, margin_db: f64) -> Reading {
     } else if c.valid(i, ac2_proto::units::Db(margin_db)) {
         Reading::Level(level)
     } else {
-        Reading::BelowFloor(floor)
+        Reading::BelowFloor(floor + margin_db)
     }
 }
 
@@ -49,8 +50,29 @@ pub fn percent_text(db: f64) -> String {
     if !p.is_finite() || p <= 0.0 {
         return format::NO_VALUE.to_string();
     }
-    let decimals = (2 - p.log10().floor() as i32).clamp(0, 6) as usize;
-    format!("{} %", format::fixed(p, decimals))
+    format!("{} %", format::fixed(p, percent_decimals(p)))
+}
+
+/// Decimals that show `p` percent with three significant digits.
+fn percent_decimals(p: f64) -> usize {
+    (2 - p.log10().floor() as i32).clamp(0, 6) as usize
+}
+
+/// A bound in `unit`, rounded up in its last digit: rounded down, a value just under the
+/// bound would lie above what is printed.
+fn bound_text(db: f64, unit: DistortionUnit) -> String {
+    let up = |v: f64, decimals: usize| {
+        let k = 10f64.powi(decimals as i32);
+        (v * k).ceil() / k
+    };
+    match unit {
+        DistortionUnit::Db => db_text(up(db, 1)),
+        DistortionUnit::Percent => {
+            let p = percent(db);
+            let decimals = percent_decimals(p);
+            format!("{} %", format::fixed(up(p, decimals), decimals))
+        }
+    }
 }
 
 /// `−40.1 dB`, `+1.5 dB`: a level re the fundamental is a difference, so it reads as every
@@ -67,12 +89,11 @@ pub fn value_text(db: f64, unit: DistortionUnit) -> String {
     }
 }
 
-/// `−40.1 dB`, `< −72.0 dB` (within the noise), `—` (not measured).
+/// `−40.1 dB`, `< −66.0 dB` (within the noise: its bound), `—` (not measured).
 pub fn reading_text(r: Reading, unit: DistortionUnit) -> String {
     match r {
         Reading::NotMeasured => format::NO_VALUE.to_string(),
-        Reading::BelowFloor(f) if f.is_finite() => format!("< {}", value_text(f, unit)),
-        Reading::BelowFloor(_) => "< floor".to_string(),
+        Reading::BelowFloor(b) => format!("< {}", bound_text(b, unit)),
         Reading::Level(v) => value_text(v, unit),
     }
 }
@@ -116,11 +137,17 @@ pub struct NearReference {
 /// input of digital silence reads its level and floor here, which is no level in dB.
 pub const CROSSTALK_SILENT_DB: f64 = -200.0;
 
+/// A crosstalk input of digital silence, read under the margin `margin_db`.
+pub fn crosstalk_silent(r: Reading, margin_db: f64) -> bool {
+    matches!(r, Reading::BelowFloor(b) if b <= CROSSTALK_SILENT_DB + margin_db)
+}
+
 /// A crosstalk input's reading as [`reading_text`] says it, `—` for digital silence.
-pub fn crosstalk_text(r: Reading, unit: DistortionUnit) -> String {
-    match r {
-        Reading::BelowFloor(f) if f <= CROSSTALK_SILENT_DB => format::NO_VALUE.to_string(),
-        r => reading_text(r, unit),
+pub fn crosstalk_text(r: Reading, margin_db: f64, unit: DistortionUnit) -> String {
+    if crosstalk_silent(r, margin_db) {
+        format::NO_VALUE.to_string()
+    } else {
+        reading_text(r, unit)
     }
 }
 
@@ -137,10 +164,10 @@ pub struct CrosstalkSummary {
     pub at: Vec<(f64, Reading)>,
     /// Highest valid point: (frequency, dB re the driven fundamental).
     pub max: Option<(f64, f64)>,
-    /// Columns it reads below its floor, of the columns measured.
+    /// Columns it reads within its noise, of the columns measured.
     pub below: usize,
     pub measured: usize,
-    /// Lowest and highest frequency it reads below its floor at.
+    /// Lowest and highest frequency it reads within its noise at.
     pub below_span: Option<(f64, f64)>,
 }
 
@@ -324,7 +351,7 @@ impl SweepView<'_> {
 pub enum LegendMark {
     /// A swatch in the curve's colour.
     Line,
-    /// A dashed sample: an order within the noise, drawn at its floor in its own colour.
+    /// A dashed sample: an order within the noise, drawn at its bound in its own colour.
     Dashed,
     /// A shaded sample: under the lowest order's floor.
     Shade,
@@ -344,8 +371,11 @@ pub struct LegendEntry {
     pub selected: bool,
 }
 
-/// Legend name of the dashed floor lines.
-pub const BELOW_FLOOR: &str = "< floor";
+/// What a value within the noise is known to be: `< floor+6 dB`. The legend's name of the
+/// dashed lines.
+pub fn below_floor(margin_db: f64) -> String {
+    format!("< floor+{} dB", format::fixed(margin_db, 0))
+}
 /// Legend name of the shading under every order's floor.
 pub const NOISE: &str = "noise";
 /// Legend name of the dotted lines of the reference input's own orders: each is

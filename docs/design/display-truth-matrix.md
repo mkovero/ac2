@@ -149,7 +149,7 @@ Elements: 2.1 10, 2.2 5, 2.3 4 — **19**.
 |---|---|---|---|---|
 | table THD | dB / % | `scene/distortion/level_steps.rs:43` `figure`; `ac2-core/src/level_steps.rs:196-202` `thd` | `Ratio` whenever any harmonic resolved (`h.thd > 0`); sum of resolved orders only (`ac2-core/src/harmonics.rs:309-351`) | **R5/R6**: one barely resolved H2 makes THD a plain number and drops the unresolved orders; the sweep tests the summed THD of every order per column (`analyse.rs:705-713`). Same 6 dB margin, different quantity. |
 | table THD+N | dB / % | `ac2-core/src/level_steps.rs:205-209` `thd_n` | **no floor test**: any ratio > 0 is a number | **R5**. |
-| below-floor cell | `≤ floor`, no value | `scene/distortion/level_steps.rs:43` | — | **R6**: sweep says `< −72.0 dB`, cursor here `< −92.0 dB`, table `≤ floor`. |
+| below-floor cell | `< floor+6 dB`, no value | `scene/distortion/level_steps.rs:43` | — | **R6**: sweep says `< −72.0 dB`, cursor here `< −92.0 dB`, table `< floor + 6 dB`. |
 | cursor rows | dB / % | `level_steps.rs:331` `cursor_rows`, `:53` `reading_of` | — | as table. |
 | plotted points | dB / % | `level_steps.rs:360` `figure_y` | a bound drawn hollow | OK. |
 | gain, level dBFS | dB | `level_steps.rs:133` `table` | no-sine rows `—` | OK. |
@@ -190,7 +190,7 @@ Elements: **8**.
 
 | element | quantity / unit | value from | processing | risk |
 |---|---|---|---|---|
-| table / step cells (GR end, overshoot, times, THD, thump) | dB, ms, dB re carrier | `scene/dynamics.rs:488` `value`, `:520` `value_parts` | core analysis; words for can't-tell / below floor (`≤ floor`, `:197`) | R5 OK; R6 spelling (9). |
+| table / step cells (GR end, overshoot, times, THD, thump) | dB, ms, dB re carrier | `scene/dynamics.rs:488` `value`, `:520` `value_parts` | core analysis; words for can't-tell / below floor (`< floor+6 dB`, `:197`) | R5 OK; R6 spelling (9). |
 | `drift` cell | signed dB, 2 dp | `ac2-core/src/dynamics/analyse/step.rs:735`; shown `scene/dynamics.rs:503,523` | gain over **one carrier period ending at `b.end`** (= next burst's first sample, `analyse.rs:813`) re g₀ (pilot-level median before the first burst, `analyse.rs:960-972`) | **R2**: reads −0.8…−2.6 dB where the recording/envelope show −0.15 dB. Every other rest reading keeps p/2 off `b.end` (`step.rs:675, 726`; release points `:321-360`); drift has no guard. Likely mechanism: the window lands on the processor's pre-duck / attack onset for the next, louder burst (grows with the next step's level). *Mechanism unverified*; check: the last step (no next burst, `watch.rs:70`) should read ≈ −0.15. R3: no definition shown. |
 | baseline `Moved` | drift vs `2·0.05·τ + 0.1` | `scene/dynamics.rs:626-648` `baselines` | — | inherits drift's fault (false "moved"). |
 | envelope plot + cursor | GR dB (positive = reduction), THD | `scene/dynamics/plots.rs:286-298`, `:119` `y_of` | centred boxcar per log-spaced point | **R6**: GR positive-down vs drift signed gain: the same 0.15 dB reads `0.15` and `−0.15`. CLI prints `{:.1} dB` ASCII minus, no `+` (`ac2-cli/src/cmd/dynamics.rs:384, 448-456`) vs scene `Unit::DbRe` (`scene/dynamics.rs:479`). |
@@ -233,7 +233,7 @@ Elements: **6**. `target_curve*`, `eq*`, `stitch.rs` — *unverified*.
 | spectrum legend row | `scene/spectrum/legend.rs:73` | R3: no smoothing/averaging/weighting (1.1). |
 | dB formatters | `format::db_readout` signed 1 dp (`scene/format.rs:217`); `format::dbfs` signed (`:434`); `scaled_level` (`:444`); `spectrum::level_text` (`spectrum/units.rs:19`); `advice::step_db` 0 dp (`advice.rs:378`); `programme::lufs_text` unsigned; `format::level` unsigned (SPL); CLI dynamics `{:.1}` ASCII | **R6**: the same dBFS level reads `3.0` (SPL pane) and `+3.0 dBFS` (Programme). `format.rs` has **no floor path**: spectrum cursor, peaks, TF cursor, IR cursor and export bypass any floor (R5). |
 | % formatters | `distortion::percent_text` 3 sig. fig., max 6 dp (`distortion/reading.rs:47`, shared with CLI); `axis::percent_label`; `health::percent`; CLI capture fill | distortion consistent; 6-dp clamp is the `0.000000 %` path (3.3). |
-| floor spellings | `< −72.0 dB` / `< floor` (`distortion/reading.rs:70-76`); `≤ floor` no value (`scene/dynamics.rs:197`, level steps, CLI); `below −41` (`programme/bars.rs:113`); `—` (noise, `spectrum/harmonics.rs:397`; meters) | **R5/R6**: four spellings, three floor rules. |
+| floor spellings | `< −72.0 dB` / `< floor` (`distortion/reading.rs:70-76`); `< floor+6 dB` no value (`scene/dynamics.rs:197`, level steps, CLI); `below −41` (`programme/bars.rs:113`); `—` (noise, `spectrum/harmonics.rs:397`; meters) | **R5/R6**: four spellings, three floor rules. |
 | smoothing spellings | `1/6 oct` (`format::smoothing`), `smoothed 1/6 oct` (`meas_list.rs:184`, `trace_list.rs:138`), `tone, 1/6 oct smoothed` (axis), `smoothing 1/6 oct` (`tf.rs:279`), export `1/{f} octave, {m}` (`ac2-traces/src/text/export.rs:33`) | R6. |
 | export noise / averaging | `ac2-traces/src/text/export.rs:209` `{level:.1} {unit}`; `:187` `exp τ {} s` unrounded | **R3/R5/R6**: A-weighted noise exported as `dBFS` with no weighting, no `NOISE_DB_MIN` floor (scene shows `—`); τ unrounded vs scene 3 dp (`format.rs:333`). |
 
@@ -274,7 +274,7 @@ and state gaps.
 | 13 | Export: A-weighted noise labelled `dBFS`, no floor | R3, R5, R6 | `ac2-traces/src/text/export.rs:209` |
 | 14 | Leq limit/allowance text without weighting next to `dB SPL (A)` values | R6 | `scene/leq/columns.rs:350,363`; `scene/leq/tiles.rs:181` |
 | 15 | Sweep summary / cursor reference rows `−179.8 dB 0.000000 %`: −∞ floor passes the floor test | R5 | `ac2-proto/src/model/sweep.rs:340`; `scene/distortion/reading.rs:47-54,81`; `ac2-cli/src/cmd/ir/summary.rs:138-147` |
-| 16 | Level-steps THD a plain number once any order resolves (unresolved dropped); THD+N no floor test; `≤ floor` vs sweep `< x` | R5, R6 | `ac2-core/src/level_steps.rs:196-209`; `scene/distortion/level_steps.rs:43` |
+| 16 | Level-steps THD a plain number once any order resolves (unresolved dropped); THD+N no floor test; `< floor+6 dB` vs sweep `< x` | R5, R6 | `ac2-core/src/level_steps.rs:196-209`; `scene/distortion/level_steps.rs:43` |
 | 17 | No floor path in shared formatters: spectrum cursor/peaks, TF cursor, IR cursor print any digits | R5 | `scene/format.rs:217,434` |
 | 18 | Band Leq summary `day ≤ {} dB` unrounded | R5 | `scene/band_leq/summary.rs:40,43` |
 | 19 | Four floor spellings, three floor rules; five smoothing spellings; dB sign conventions differ (SPL unsigned vs Programme signed; GR vs drift sign; CLI ASCII) | R6 | §9; `scene/dynamics/plots.rs:286-298`; `ac2-cli/src/cmd/dynamics.rs:384` |

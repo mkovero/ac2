@@ -147,7 +147,7 @@ several dB between runs; K windows cut the spread by about √K. The averaged sp
 keeps one noisy estimate from being compared with another), gives
 `floor_k(f) = 10·log10(N(k·f)/P_1(f))` per order and the THD floor (power sum). A point is
 **valid** when `HD_k ≥ floor_k + 6 dB`: the noise inside the window then adds at most 1.25 dB.
-Otherwise it is shown and printed as `< floor` (the floor's value), never as a distortion
+Otherwise it is shown and printed as `<` that bound (`floor + 6 dB`), never as a distortion
 figure. The floor falls 3 dB per doubling of repeats, of the sweep duration (with the window
 capped) and per 3 dB more level; for white noise of variance σ² at the mic and a sweep of
 amplitude A there, `floor(F) ≈ 4·W·F·σ² / (fs·A²·L)` (for the noise test: −44.8 dB predicted,
@@ -179,8 +179,8 @@ driven into M; X's own impulse is not searched for (an undriven input has none t
 The floor is X's noise in the shared harmonic windows of the post-roll (as the orders'), its
 band power scaled by the energy ratio of the linear window to those windows (Σlw²/Σw²) and
 divided by `P_M`. A point is valid by the orders' rule (`X_c ≥ floor + margin`); elsewhere it
-reads `< floor`. An input of digital silence has no power at all: its level and floor read the
-IR view's −200 dB and every point reads `< −200.0 dB`.
+reads `<` that bound. An input of digital silence has no power at all: its level and floor read the
+IR view's −200 dB and every point reads `—`.
 
 Each crosstalk input is a curve on M's trace (`SweepData.crosstalk`: input, name as at the
 run, level and floor per column), drawn in the lower plot in its own colour after the orders',
@@ -197,7 +197,7 @@ and THD, and every number the pane shows comes from there.
   both within the noise is drawn across its own cell (half-way to each neighbour) at its level:
   the value stands for the band around the column, and a lone point would be a dot, or nothing,
   in a small pane where columns are closer than pixels.
-- **Within the noise**, an order is drawn at its own floor (the value its readout gives as
+- **Within the noise**, an order is drawn at its own floor + 6 dB (the bound its readout gives as
   `< …`): a thin dashed line in the order's colour, faded. Each harmonic has its own floor
   (`N(k·f)/P_1(f)`), so one shared floor would be wrong for every order but one; drawing each
   where it applies shows which order is limited by noise, and where, without stacking five
@@ -205,9 +205,9 @@ and THD, and every number the pane shows comes from there.
   the curve already says it is above it.
 - **Shading** fills the plot from the bottom up to the lowest order's floor at each frequency:
   below it every order is within the noise. Legend: the order names in their colours, THD, a
-  dashed sample `< floor`, a shaded sample `noise`.
+  dashed sample `< floor+6 dB`, a shaded sample `noise`.
 - **dB / %**: the toggle in the pane's title (`dB | %`; also the palette and Settings › Display, no key) switches the axis and every
-  readout, including `< floor` values. Percent is drawn on a log axis over the same ratios as
+  readout, including the bounds. Percent is drawn on a log axis over the same ratios as
   the dB view (−100…0 dB = 0.001…100 %), labelled per decade (1-2-5 when tall enough, every
   second decade when very short): equal ratios keep equal distances, so a curve does not
   change shape when the unit does, and 0.01 % stays as readable as 10 %. The fundamental's

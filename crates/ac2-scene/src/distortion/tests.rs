@@ -153,6 +153,54 @@ fn status() -> Status {
     }
 }
 
+/// What is printed is true of the value: a value printed with "<" lies under the figure
+/// beside it, whatever its floor and the margin.
+#[test]
+fn a_printed_bound_is_never_under_the_value() {
+    let printed = |t: &str| -> Option<f64> {
+        let n = t.strip_prefix("< ")?.split(' ').next()?;
+        Some(n.replace('−', "-").parse().expect("a number"))
+    };
+    let mut seed = 0x9e37_79b9_u32;
+    let mut random = |lo: f64, hi: f64| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        lo + (hi - lo) * f64::from(seed >> 8) / f64::from(1u32 << 24)
+    };
+    let mut bounds = 0;
+    for _ in 0..20_000 {
+        let floor = random(-190.0, 0.0);
+        let margin = random(0.0, 12.0);
+        let level = floor + random(-10.0, 14.0);
+        let c = DistortionCurve {
+            level_db: vec![level as f32],
+            floor_db: vec![floor as f32],
+        };
+        let level = f64::from(c.level_db[0]);
+        let r = reading(&c, 0, margin);
+        if let Some(b) = printed(&reading_text(r, DistortionUnit::Db)) {
+            assert!(level <= b, "{level} dB printed as < {b} dB");
+            bounds += 1;
+        }
+        if let Some(b) = printed(&reading_text(r, DistortionUnit::Percent)) {
+            assert!(
+                percent(level) <= b,
+                "{} % printed as < {b} %",
+                percent(level)
+            );
+        }
+    }
+    assert!(bounds > 5000, "{bounds}");
+    // A THD of −74.56 dB over a floor of −80.05 dB.
+    let c = DistortionCurve {
+        level_db: vec![-74.56],
+        floor_db: vec![-80.05],
+    };
+    assert_eq!(
+        reading_text(reading(&c, 0, 6.0), DistortionUnit::Db),
+        "< −74.0 dB"
+    );
+}
+
 #[test]
 fn readings_and_their_text() {
     let d = data();
@@ -165,7 +213,7 @@ fn readings_and_their_text() {
     );
     assert_eq!(
         reading(&s.harmonics[1].curve, at1k, 6.0),
-        Reading::BelowFloor(-70.0)
+        Reading::BelowFloor(-64.0)
     );
     let at3k = nearest_column(&f, 3000.0).unwrap();
     assert_eq!(
@@ -186,7 +234,7 @@ fn readings_and_their_text() {
     );
     assert_eq!(
         reading_text(Reading::BelowFloor(-70.0), DistortionUnit::Percent),
-        "< 0.0316 %"
+        "< 0.0317 %"
     );
     assert_eq!(reading_text(Reading::NotMeasured, DistortionUnit::Db), "—");
     assert_eq!(percent_text(-20.0), "10.0 %");
@@ -282,7 +330,10 @@ fn distortion_view_draws_valid_points_and_shades_the_floor() {
         "fundamental above distortion"
     );
     let names: Vec<&str> = sc.legend.iter().map(|e| e.name.as_str()).collect();
-    assert_eq!(names, ["1083 sweep", "H2", "H3", "THD", "< floor", "noise"]);
+    assert_eq!(
+        names,
+        ["1083 sweep", "H2", "H3", "THD", "< floor+6 dB", "noise"]
+    );
     assert_eq!(sc.legend[4].mark, LegendMark::Dashed);
     assert_eq!(sc.legend[5].mark, LegendMark::Shade);
     // The caption is the inputs (none here), the repeats × duration and the window that
@@ -318,7 +369,7 @@ fn distortion_view_draws_valid_points_and_shades_the_floor() {
         sc.summary_box.expect("summary plate").kind,
         PlateKind::Harmonics
     );
-    // H2 is drawn at −40 dB up to 2 kHz, solid; H3 (all within the noise) at its floor,
+    // H2 is drawn at −40 dB up to 2 kHz, solid; H3 (all within the noise) at its bound,
     // dashed, in its own colour.
     let data_layer = &sc.scene.layers[1];
     let at = |db: f64| sc.y_axis.mapping.to_px(db);
@@ -334,8 +385,8 @@ fn distortion_view_draws_valid_points_and_shades_the_floor() {
     let h3 = data_layer
         .polylines
         .iter()
-        .find(|p| p.clip == Some(sc.plot) && on(p, at(-70.0)))
-        .expect("H3 at its floor");
+        .find(|p| p.clip == Some(sc.plot) && on(p, at(-64.0)))
+        .expect("H3 at its bound");
     assert!(h3.stroke.dash.is_some());
     assert_eq!(
         h3.stroke.color,
@@ -346,7 +397,7 @@ fn distortion_view_draws_valid_points_and_shades_the_floor() {
         .iter()
         .filter(|p| p.clip == Some(sc.plot))
         .count();
-    assert_eq!(drawn_in_plot, 3, "H2, THD solid; H3 dashed at its floor");
+    assert_eq!(drawn_in_plot, 3, "H2, THD solid; H3 dashed at its bound");
     assert_eq!(data_layer.bands.len(), 1, "noise shaded");
     // The cursor values on their plate, each a `name  value` row in its curve's colour.
     let r = sc.readout_box.expect("cursor values' plate");
@@ -367,12 +418,12 @@ fn distortion_view_draws_valid_points_and_shades_the_floor() {
     assert_eq!(in_plate("1.00 kHz"), Theme::dark().text);
     assert_eq!(in_plate("fund  −6.0 dB"), Color::from_rgba8([1, 2, 3, 255]));
     assert_eq!(in_plate("H2  −40.0 dB"), order_color(&Theme::dark(), 2));
-    assert_eq!(in_plate("H3  < −70.0 dB"), order_color(&Theme::dark(), 3));
+    assert_eq!(in_plate("H3  < −64.0 dB"), order_color(&Theme::dark(), 3));
     let cur = sc.cursor.expect("cursor");
     assert_eq!(cur.freq, "1.00 kHz");
     let row = |n: &str| cur.rows.iter().find(|r| r.0 == n).unwrap().1.clone();
     assert_eq!(row("H2"), "−40.0 dB");
-    assert_eq!(row("H3"), "< −70.0 dB");
+    assert_eq!(row("H3"), "< −64.0 dB");
     assert_eq!(row("fund"), "−6.0 dB");
 
     // Percent: a log axis over the same ratios (0.001 … 100 %), decade labels; the curves
@@ -409,7 +460,7 @@ fn distortion_view_draws_valid_points_and_shades_the_floor() {
     let cur = pc.cursor.expect("cursor");
     let row = |n: &str| cur.rows.iter().find(|r| r.0 == n).unwrap().1.clone();
     assert_eq!(row("H2"), "1.00 %");
-    assert_eq!(row("H3"), "< 0.0316 %");
+    assert_eq!(row("H3"), "< 0.0631 %");
     assert_eq!(row("THD"), "1.01 %");
     assert_eq!(row("fund"), "−6.0 dB", "the response stays in dB");
 }
@@ -541,7 +592,7 @@ fn lone_valid_points_are_short_lines_and_noise_is_dashed() {
         size,
     );
     let y50 = sc.y_axis.mapping.to_px(-50.0);
-    let y70 = sc.y_axis.mapping.to_px(-70.0);
+    let y64 = sc.y_axis.mapping.to_px(-64.0);
     let lines = &sc.scene.layers[1].polylines;
     let solid = lines
         .iter()
@@ -554,7 +605,7 @@ fn lone_valid_points_are_short_lines_and_noise_is_dashed() {
         assert!(s[1][0] - s[0][0] > 0.5, "visible length: {s:?}");
         assert_eq!(s[0][1], s[1][1]);
     }
-    // The odd columns are the order's floor, dashed: distinguishable from the level.
+    // The odd columns are the order's bound, dashed: distinguishable from the level.
     let dashed = lines
         .iter()
         .find(|p| {
@@ -566,7 +617,7 @@ fn lone_valid_points_are_short_lines_and_noise_is_dashed() {
         dashed
             .points
             .iter()
-            .all(|q| !q[1].is_finite() || (q[1] - y70).abs() < 0.01)
+            .all(|q| !q[1].is_finite() || (q[1] - y64).abs() < 0.01)
     );
     // Cells meet: a lone level and its neighbours' floor share their edges.
     let first = segs[0][1][0];
@@ -822,7 +873,7 @@ fn the_references_own_orders_are_drawn_dotted_and_hide() {
             "H3",
             "THD",
             "reference",
-            "< floor",
+            "< floor+6 dB",
             "noise"
         ]
     );
@@ -866,7 +917,10 @@ fn the_references_own_orders_are_drawn_dotted_and_hide() {
     view.distortion.reference = false;
     let hidden = scene(&view);
     let names: Vec<&str> = hidden.legend.iter().map(|e| e.name.as_str()).collect();
-    assert_eq!(names, ["1083 sweep", "H2", "H3", "THD", "< floor", "noise"]);
+    assert_eq!(
+        names,
+        ["1083 sweep", "H2", "H3", "THD", "< floor+6 dB", "noise"]
+    );
     let in_plot = |sc: &DistortionScene| {
         sc.scene.layers[1]
             .polylines

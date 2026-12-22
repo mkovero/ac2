@@ -194,7 +194,8 @@ pub const CANT_COMPARE: &str = "can't compare";
 pub const NO_SUCH_STEP: &str = "no such step";
 pub const CANT_TELL: &str = "can't tell";
 pub const WITHIN_PERIOD: &str = "≤ 1 period";
-pub const BELOW_FLOOR: &str = "≤ floor";
+/// A level is read only 6 dB above its floor: under that it may lie on either side of it.
+pub const BELOW_FLOOR: &str = "< floor+6 dB";
 pub const NO_GR: &str = "no gain reduction";
 pub const NOT_RECOVERED: &str = "not recovered";
 

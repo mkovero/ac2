@@ -39,6 +39,8 @@ pub fn summary_text(s: &SweepData, freqs: &[f64]) -> SummaryText {
         }
     );
     let mut readings = Vec::new();
+    let margin = s.info.floor_margin.0;
+    let in_noise = in_noise(margin);
     for (f, r) in &sum.thd {
         readings.push(format!(
             "THD at {:>9}  {:>12}  {}",
@@ -59,10 +61,7 @@ pub fn summary_text(s: &SweepData, freqs: &[f64]) -> SummaryText {
                 percent_text(*v),
                 format::freq_readout(*f)
             ),
-            None => format!(
-                "max {:<3}         below the noise floor everywhere",
-                order_name(*k)
-            ),
+            None => format!("max {:<3}         {in_noise} everywhere", order_name(*k)),
         });
     }
     for (k, p) in &sum.reference_peaks {
@@ -74,11 +73,11 @@ pub fn summary_text(s: &SweepData, freqs: &[f64]) -> SummaryText {
                 percent_text(*v),
                 format::freq_readout(*f)
             ),
-            None => format!("max {name:<12} below the noise floor everywhere"),
+            None => format!("max {name:<12} {in_noise} everywhere"),
         });
     }
     for x in &sum.crosstalk {
-        readings.extend(crosstalk_lines(x, unit));
+        readings.extend(crosstalk_lines(x, margin, unit));
     }
     let near_reference = sum
         .near_reference
@@ -97,25 +96,34 @@ pub fn summary_text(s: &SweepData, freqs: &[f64]) -> SummaryText {
     }
 }
 
+/// Where a value within the noise lies: `less than 6 dB above the noise floor`.
+fn in_noise(margin_db: f64) -> String {
+    format!(
+        "less than {} dB above the noise floor",
+        format::fixed(margin_db, 0)
+    )
+}
+
 /// A crosstalk input's lines: its reading at 1 kHz and its highest point, then where it
-/// reads below its noise floor.
-fn crosstalk_lines(x: &CrosstalkSummary, unit: DistortionUnit) -> Vec<String> {
+/// reads within its noise.
+fn crosstalk_lines(x: &CrosstalkSummary, margin: f64, unit: DistortionUnit) -> Vec<String> {
     let name = crosstalk_name(&x.name);
+    let in_noise = in_noise(margin);
     let mut t = Vec::new();
     for (f, r) in &x.at {
         let highest = match x.max {
             Some((hz, db)) => format!(" · highest {} at {}", db_text(db), format::freq_readout(hz)),
-            None => " · below the noise floor everywhere".to_string(),
+            None => format!(" · {in_noise} everywhere"),
         };
         t.push(format!(
             "{name:<21} at {}  {}{highest}",
             format::freq_readout(*f),
-            crosstalk_text(*r, unit),
+            crosstalk_text(*r, margin, unit),
         ));
     }
     if let (Some((lo, hi)), true) = (x.below_span, x.below > 0) {
         t.push(format!(
-            "{name:<21} below the noise floor at {} of {} points ({} – {})",
+            "{name:<21} {in_noise} at {} of {} points ({} – {})",
             x.below,
             x.measured,
             format::freq_readout(lo),

@@ -39,13 +39,9 @@ pub fn sine_read(r: &LevelStepRow) -> bool {
     r.measured.0 > ac2_proto::frame::HARMONIC_DB_MIN
 }
 
-/// A THD or THD+N cell: `−69.4 dB`, `≤ floor`, `can't tell`.
+/// A THD or THD+N cell: `−69.4 dB`, `< −90.0 dB`, `can't tell`.
 pub fn figure(l: StepLevel) -> String {
-    match l {
-        StepLevel::Db { value } => format!("{} dB", format::signed(value.0, 1)),
-        StepLevel::BelowFloor { .. } => "≤ floor".into(),
-        StepLevel::CantTell => "can't tell".into(),
-    }
+    reading_of(l, DistortionUnit::Db)
 }
 
 /// A THD or THD+N reading in the pane's unit, as the sweep's cursor values read:

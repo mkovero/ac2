@@ -109,7 +109,7 @@ the generator.
   VCA's distortion, and changing with attack speed. So `Y_k` for k ≥ 2 uses a Hann window of
   4 periods, and each window gets a leakage floor: the reconstructed fundamental
   `Re(Y_1(t)·e^{j2πf_c t})` pushed through the same mixers. Harmonic `k` reads
-  `20·log10(|Y_k| / |Y_1|)`, printed as "≤ floor" where it is not at least 6 dB above that floor.
+  `20·log10(|Y_k| / |Y_1|)`, printed as "< floor+6 dB" where it is not at least 6 dB above that floor.
   Every sample whose 4-period window contains an edge is excluded (the boxcar-reconstructed
   fundamental smears a step differently from the real one, and an ideal limiter then reads
   20–26 dB above the floor), so harmonics are blind for 4 periods after each edge: 4 ms at 1 kHz,
@@ -175,7 +175,7 @@ Per step and measured input, `t = 0` at the burst's first sample, `t_e` at its l
 | `release_tau` | time after `t_e` for GR to fall to 37 % of `gr_end` (in dB) |
 | `recovery_2db`, `recovery_0_5db` | time after `t_e` until GR stays under 2 dB / 0.5 dB |
 | `h2`…`h5`, THD | per window: attack (first 50 ms of the burst), settled (last 10 %), release (first 1 s after `t_e`), rest (last second) |
-| `thump_peak`, `thump_rms` | in the 200 ms after each edge: the output low-passed at 200 Hz (8th-order Butterworth), dB re burst peak; carrier ≥ 950 Hz only, otherwise "can't tell". Floor: what an ideal gain change alone would put through the same filter, `r(t − δ)·|Y_1|/|R_1|` low-passed the same way (an enveloped sine has low-frequency content of its own: a 1 kHz zero-onset step reads −24 dB re burst peak through the filter with no thump at all); "≤ floor" where not 6 dB above it. The one-period gain envelope cannot follow a gain change shorter than about a period, so the floor under-reads there (an ideal limiter with a 1 ms attack on a 1 kHz carrier reads 9 dB over it): thump at a burst's start is printed only where `attack_tau` is at least 4 carrier periods, and at its end only where `release_tau` is (an ideal limiter at 3 periods, peak onset, reads 3.6 dB over the floor; at 4 periods 2.8 dB), otherwise "can't tell" |
+| `thump_peak`, `thump_rms` | in the 200 ms after each edge: the output low-passed at 200 Hz (8th-order Butterworth), dB re burst peak; carrier ≥ 950 Hz only, otherwise "can't tell". Floor: what an ideal gain change alone would put through the same filter, `r(t − δ)·|Y_1|/|R_1|` low-passed the same way (an enveloped sine has low-frequency content of its own: a 1 kHz zero-onset step reads −24 dB re burst peak through the filter with no thump at all); "< floor+6 dB" where not 6 dB above it. The one-period gain envelope cannot follow a gain change shorter than about a period, so the floor under-reads there (an ideal limiter with a 1 ms attack on a 1 kHz carrier reads 9 dB over it): thump at a burst's start is printed only where `attack_tau` is at least 4 carrier periods, and at its end only where `release_tau` is (an ideal limiter at 3 periods, peak onset, reads 3.6 dB over the floor; at 4 periods 2.8 dB), otherwise "can't tell" |
 | `drift` | final gain of the following rest re `g₀` |
 | flags | not settled, not recovered |
 
@@ -269,7 +269,7 @@ controls), and in full in the readout.
   attack τ, attack 2 dB, settle 0.5 dB, overshoot, release τ, recovery 2 dB, recovery 0.5 dB,
   THD attack / settled / release, thump start / end, drift. A cell shows A's value, or A − B
   when B is set; the readout plate gives A, B and A − B for every column of the picked step
-  (the scene also takes a hovered step; the app passes the picked one). Non-numbers print as words ("≤ 1 period", "can't tell", "≤ floor", "no gain
+  (the scene also takes a hovered step; the app passes the picked one). Non-numbers print as words ("≤ 1 period", "can't tell", "< floor+6 dB", "no gain
   reduction") and never enter a difference ("can't compare"). A − B beyond the metric's
   tolerance gets the gentle hint (faint shade, dashed edge). Starting tolerances: 0.3 dB for
   GR end, overshoot and drift; for times the larger of 25 % and one carrier period; 3 dB for THD and
@@ -351,7 +351,7 @@ baseline. No wire change: `drift` and `release_tau` are in the step table.
    the envelope, delay, edge and step analysis in `ac2-core` (pure; tested against a synthetic
    processor: a feed-forward limiter with known attack and release time constants, a
    programme-dependent two-stage release, a group delay of a few samples, a CV feedthrough
-   step, and the ideal distortion-free, thump-free limiter, which must read "≤ floor" for every
+   step, and the ideal distortion-free, thump-free limiter, which must read "< floor+6 dB" for every
    harmonic and thump column), the measurement kind, `dynamics.run`, trace storage, CSV export and import, session
    save. CLI: `meas new dynamics`, `dynamics run` (prints the step table), `trace export`.
 2. **App.** The Dynamics pane (*App: the Dynamics pane*): curves and A/B, the picked step,

@@ -207,7 +207,7 @@ fn words_never_enter_a_difference_and_tolerances_shade() {
     assert_eq!(text(DynamicsMetric::Attack2Db), "≤ 1 period");
     assert_eq!(text(DynamicsMetric::Settle05Db), "can't tell");
     assert_eq!(text(DynamicsMetric::Recovery2Db), "no gain reduction");
-    assert_eq!(text(DynamicsMetric::ThdSettled), "≤ floor");
+    assert_eq!(text(DynamicsMetric::ThdSettled), "< floor+6 dB");
     assert_eq!(text(DynamicsMetric::ReleaseTau), "2.75 s");
     assert_eq!(text(DynamicsMetric::Drift), "−0.06 dB");
 }

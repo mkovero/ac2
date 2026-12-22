@@ -402,9 +402,9 @@ fn the_summary_reads_each_crosstalk_input() -> R {
         lines,
         [
             "  crosstalk pupu in 6   at 1.00 kHz  \u{2212}86.2 dB · highest \u{2212}71.4 dB at 18.2 kHz",
-            "  crosstalk pupu in 6   below the noise floor at 3 of 6 points (20.0 Hz – 310 Hz)",
-            "  crosstalk Input 3     at 1.00 kHz  < \u{2212}118.0 dB · below the noise floor everywhere",
-            "  crosstalk Input 3     below the noise floor at 6 of 6 points (20.0 Hz – 20.0 kHz)",
+            "  crosstalk pupu in 6   less than 6 dB above the noise floor at 3 of 6 points (20.0 Hz – 310 Hz)",
+            "  crosstalk Input 3     at 1.00 kHz  < \u{2212}112.0 dB · less than 6 dB above the noise floor everywhere",
+            "  crosstalk Input 3     less than 6 dB above the noise floor at 6 of 6 points (20.0 Hz – 20.0 kHz)",
         ],
         "{human}"
     );
@@ -429,7 +429,7 @@ fn the_summary_reads_each_crosstalk_input() -> R {
             {
                 "input": 2,
                 "name": "Input 3",
-                "at": [{ "hz": 1000.0, "below_floor": true, "floor_db": db(-118.0) }],
+                "at": [{ "hz": 1000.0, "below_floor": true, "bound_db": db(-118.0) + 6.0 }],
                 "max": null,
                 "below_floor": { "points": 6, "of": 6, "lo_hz": 20.0, "hi_hz": 20_000.0 },
             },
@@ -439,7 +439,7 @@ fn the_summary_reads_each_crosstalk_input() -> R {
 }
 
 /// An undriven input of digital silence reads level and floor at the ETC's floor: no value
-/// and no floor, not −200 dB.
+/// and no bound, not −200 dB.
 #[test]
 fn a_silent_crosstalk_input_reads_no_value() -> R {
     let (mut data, freqs) = crosstalk_trace();
@@ -457,8 +457,8 @@ fn a_silent_crosstalk_input_reads_no_value() -> R {
     assert_eq!(
         lines,
         [
-            "  crosstalk Input 3     at 1.00 kHz  — · below the noise floor everywhere",
-            "  crosstalk Input 3     below the noise floor at 6 of 6 points (20.0 Hz – 20.0 kHz)",
+            "  crosstalk Input 3     at 1.00 kHz  — · less than 6 dB above the noise floor everywhere",
+            "  crosstalk Input 3     less than 6 dB above the noise floor at 6 of 6 points (20.0 Hz – 20.0 kHz)",
         ],
         "{human}"
     );
@@ -467,7 +467,7 @@ fn a_silent_crosstalk_input_reads_no_value() -> R {
     let done: serde_json::Value = serde_json::from_slice(&j)?;
     assert_eq!(
         done["crosstalk"][1]["at"],
-        json!([{ "hz": 1000.0, "below_floor": true, "floor_db": null }])
+        json!([{ "hz": 1000.0, "below_floor": true, "bound_db": null }])
     );
     Ok(())
 }

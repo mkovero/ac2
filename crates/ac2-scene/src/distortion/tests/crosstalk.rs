@@ -60,7 +60,7 @@ fn a_crosstalk_input_has_a_legend_row_and_a_cursor_row() {
             "H3",
             "THD",
             "crosstalk pupu in 6",
-            "< floor",
+            "< floor+6 dB",
             "noise"
         ]
     );
@@ -83,7 +83,7 @@ fn a_crosstalk_input_has_a_legend_row_and_a_cursor_row() {
     };
     assert_eq!(row(&sc), "\u{2212}86.2 dB");
     view.cursor_hz = Some(2000.0);
-    assert_eq!(row(&scene(&d, &view)), "< \u{2212}95.0 dB");
+    assert_eq!(row(&scene(&d, &view)), "< \u{2212}89.0 dB");
     // The unit toggle applies, as to the orders.
     view.cursor_hz = Some(500.0);
     view.distortion.unit = DistortionUnit::Percent;
@@ -112,7 +112,7 @@ fn a_silent_crosstalk_input_reads_no_value_at_the_cursor() {
 }
 
 #[test]
-fn a_crosstalk_curve_is_solid_where_valid_and_dashed_at_its_floor() {
+fn a_crosstalk_curve_is_solid_where_valid_and_dashed_at_its_bound() {
     let d = with_crosstalk();
     let sc = scene(&d, &ViewState::default());
     let color = crosstalk_color(&Theme::dark(), d.sweep.as_ref().unwrap(), 0);
@@ -137,7 +137,7 @@ fn a_crosstalk_curve_is_solid_where_valid_and_dashed_at_its_floor() {
     assert!(dashed.points.iter().all(|p| p[0] >= x1k - 30.0));
     let y = |db: f64| sc.y_axis.mapping.to_px(db);
     assert!(solid.points.iter().all(|p| (p[1] - y(-86.2)).abs() < 0.5));
-    assert!(dashed.points.iter().all(|p| (p[1] - y(-95.0)).abs() < 0.5));
+    assert!(dashed.points.iter().all(|p| (p[1] - y(-89.0)).abs() < 0.5));
 }
 
 #[test]

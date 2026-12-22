@@ -113,7 +113,7 @@ fn the_table_reads_as_the_cli_prints_it() {
     let want = "\
 in Input 2 · gain −6.0 dB at every level (within 0.1 dB)
    dBFS  out dBFS      gain         THD       THD+N
-  −40.0     −46.0   −6.0 dB     ≤ floor    −40.0 dB
+  −40.0     −46.0   −6.0 dB  < −80.0 dB    −40.0 dB
   −20.0     −26.0   −6.0 dB    −70.0 dB    −60.0 dB
     0.0      −6.0   −6.0 dB    −30.0 dB    −29.5 dB  CLIPPED
 pupu in 5 · gain −12.0 … −12.5 dB

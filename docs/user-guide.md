@@ -4074,15 +4074,16 @@ transfer pane like any capture.
 It shows one run of the sweep measurement dropped on it — the selected run when it is one of
 that sweep's, else its newest — the fundamental's response above, distortion below; the shown runs of
 sweeps ticked in (**C**) are drawn over it in their own colours and listed `Run 2 · cmp` in the
-legend. An order within the noise is drawn dashed
-at its own floor; the shading is the noise under every order's floor.
+legend. An order less than 6 dB above its own
+floor is within the noise: it is drawn dashed 6 dB above that floor, the bound it reads as
+(`< −74.0 dB`); the shading is the noise under every order's floor.
 
 The legend and the cursor values are on the plates the transfer and spectrum panes use:
 drag one to move it, drag its grip to size its text, double-click to put it back;
 *Show/hide legend* and the *Legend top-left* … entries of the palette, and the
 *plate background* setting, apply here too. The legend lists the run (its fundamental's
 colour), its orders and THD, the compared runs, then what the dotted (*reference*), dashed
-(*< floor*) and shaded (*noise*) parts of the picture are; a click on a row selects the
+(*< floor+6 dB*) and shaded (*noise*) parts of the picture are; a click on a row selects the
 row's run. The cursor (**Shift+T**, or a click) reads `fund`, every order, THD and the
 reference's orders at its frequency, each in its curve's colour. Every level in dB is
 signed, as a level difference is everywhere: the fundamental is the response re the
@@ -4180,9 +4181,9 @@ ac2 ir capture --ref 2 --mic 1 --crosstalk 6,pupu:6 --out 1,2 --level -50dbfs
   (another rig's input in the stream: `RIG:N`). It needs exactly one measurement input, and
   a crosstalk input is neither the reference nor a measurement input. The summary prints
   `  crosstalk pupu in 6   at 1.00 kHz  −86.2 dB · highest −71.4 dB at 18.2 kHz` and, where
-  it is within its noise, `  crosstalk pupu in 6   below the noise floor at 212 of 480
-  points (20.0 Hz – 310 Hz)`; `--json` adds `"crosstalk": [{ "input", "name", "at": [{ "hz",
-  "db" | "below_floor" }], "max": { "hz", "db" }, "below_floor": { "points", "of", "lo_hz",
+  it is within its noise, `  crosstalk pupu in 6   less than 6 dB above the noise
+  floor at 212 of 480 points (20.0 Hz – 310 Hz)`; `--json` adds `"crosstalk": [{ "input", "name", "at": [{ "hz",
+  "db" | "below_floor", "bound_db" }], "max": { "hz", "db" }, "below_floor": { "points", "of", "lo_hz",
   "hi_hz" } }]`. `ac2 trace export` writes a `xtalkN_db`, `xtalkN_floor_db` column pair per
   crosstalk input, named on a `# sweep_crosstalk:` line.
 - `--level` takes one level or a list (`-40dbfs,-30dbfs,-20dbfs`, at most 16): one run plays
@@ -4282,8 +4283,8 @@ ac2 trace export "Run 1" --csv vca.csv
   (gain reduction at the burst's end and the level's settled value), `attack τ`, `release τ`,
   `recov 0.5`, `THD set`. `--wide` prints every column: `step`, those, `attack 2dB`,
   `settle 0.5`, `overshoot`, `recov 2dB`, `THD atk`, `thump end`, `drift`. A time reads
-  `≤1 period`, `can't tell` or `no GR` where there is nothing to time; a level under its
-  floor reads `≤ floor`. With `--json` the stored event carries the whole table and each
+  `≤1 period`, `can't tell` or `no GR` where there is nothing to time; a level not
+  6 dB above its floor reads `< floor+6 dB`. With `--json` the stored event carries the whole table and each
   input's `verdict`.
 - The envelope delay at the carrier is not the arrival a sweep or the delay finder gives: a
   filter in the path delays 1 kHz's envelope differently from the impulse's peak.
@@ -4369,8 +4370,8 @@ ac2 trace export "Run 1" --csv amp.csv
   −28.1 dB at every level (within 0.1 dB)`, else `gain −28.1 … −31.4 dB`; no verdict), then a
   row per step: `dBFS` (played), `out dBFS` (the input's fundamental), `gain`, `THD`, `THD+N`,
   with a `freq` column first when several frequencies were played, and `CLIPPED` after a row
-  where a sample reached full scale. `--wide` adds the reference's level. A figure under its
-  floor reads `≤ floor`, one the analysis cannot read `can't tell`. With `--json` the stored
+  where a sample reached full scale. `--wide` adds the reference's level. A figure
+  whose harmonics are lost in the noise reads its upper limit (`< −92.0 dB`), one the analysis cannot read `can't tell`. With `--json` the stored
   event carries the whole table.
 - Another rig's input (`pupu in 5`) is read on that rig's clock, so the sine is not held on
   a bin of its analysis; the table says so on its head line.

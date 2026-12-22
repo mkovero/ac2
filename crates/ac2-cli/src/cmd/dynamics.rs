@@ -385,7 +385,7 @@ fn duration(s: f64) -> String {
 fn level(l: DynamicsLevel) -> String {
     match l {
         DynamicsLevel::Db { value } => format!("{:.1} dB", value.0),
-        DynamicsLevel::BelowFloor => "≤ floor".into(),
+        DynamicsLevel::BelowFloor => ac2_scene::dynamics::BELOW_FLOOR.into(),
         DynamicsLevel::CantTell => "can't tell".into(),
     }
 }

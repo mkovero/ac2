@@ -36,7 +36,7 @@ fn the_narrow_table_fits_100_columns() {
     );
     assert!(t.contains("can't tell"), "{t}");
     assert!(t.contains("CLIPPED"), "{t}");
-    assert!(t.contains("≤ floor"), "{t}");
+    assert!(t.contains("< \u{2212}92.0 dB"), "{t}");
 }
 
 #[test]

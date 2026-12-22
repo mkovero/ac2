@@ -332,7 +332,7 @@ pub struct DistortionCurve {
 
 impl DistortionCurve {
     /// Column `i` counts as distortion: measured and at least `margin` above its floor
-    /// ([`SweepInfo::floor_margin`]). Otherwise it reads "< floor".
+    /// ([`SweepInfo::floor_margin`]). Otherwise it reads "<" that bound.
     pub fn valid(&self, i: usize, margin: Db) -> bool {
         let (Some(l), Some(f)) = (self.level_db.get(i), self.floor_db.get(i)) else {
             return false;
