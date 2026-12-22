@@ -41,20 +41,24 @@ impl AppState {
         f
     }
 
+    /// What the next dialog of the kind of `kind` opens on once this one is made, with the
+    /// devices open now. `None` for a math trace: it names measurements of this session,
+    /// which the next has not.
+    pub(in crate::state) fn used_now(&self, kind: &MeasKind) -> Option<(MeasKind, Devices)> {
+        let on = Devices::of(self.open_stream()?);
+        (!matches!(kind, MeasKind::Math { .. })).then(|| (kind.clone(), on))
+    }
+
     /// The settings a dialog made a measurement with, kept without their levels for the next
-    /// dialog of the kind. A math trace names measurements of this session, which the next
-    /// has not.
-    pub(in crate::state) fn note_last_used(&mut self, kind: &MeasKind) {
-        let Some(on) = self.open_stream().map(Devices::of) else {
-            return;
-        };
-        if !matches!(kind, MeasKind::Math { .. })
+    /// dialog of the kind.
+    pub(in crate::state) fn note_last_used(&mut self, made: Option<(MeasKind, Devices)>) {
+        if let Some((kind, on)) = made
             && self
                 .prefs
                 .dialogs
                 .entry(self.rig.id)
                 .or_default()
-                .note(kind, on)
+                .note(&kind, on)
         {
             self.prefs_dirty = true;
         }

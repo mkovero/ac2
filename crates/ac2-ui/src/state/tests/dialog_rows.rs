@@ -197,7 +197,7 @@ fn rta() -> MeasKind {
 
 /// The dialogs of `kind`: new and edit, on streams narrow and wide, with a loopback and
 /// without. No wildcard: a new kind of dialog says here what its rows are.
-fn dialogs(kind: FormKind) -> Vec<Form> {
+pub(super) fn dialogs(kind: FormKind) -> Vec<Form> {
     match kind {
         FormKind::Transfer
         | FormKind::Spectrum

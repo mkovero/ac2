@@ -85,12 +85,24 @@ pub(super) fn not_open(what: String) -> String {
     }
 }
 
+/// `name`, a measurement made to run, as its creation reads once it runs.
+pub(crate) fn made_started(name: &str) -> String {
+    format!("{name} created and started")
+}
+
+const NOT_CREATED: &str = "not created";
+
+/// The daemon's own words in `e` ([`not_started`]) when no measurement was left behind.
+pub(crate) fn not_created(e: &str) -> Option<&str> {
+    e.strip_prefix(NOT_CREATED)?.strip_prefix(": ")
+}
+
 /// Why a measurement made to run does not: its start missed (`how`, `e`), then its removal
 /// (`undone`), which leaves none behind.
 pub(super) fn not_started(how: Miss, undone: Result<(), Miss>, e: &ClientError) -> String {
     use Miss::{NoAnswer, NotDone};
     let state = match (how, undone) {
-        (_, Ok(())) => "not created",
+        (_, Ok(())) => NOT_CREATED,
         (NotDone, Err(NotDone)) => "created but not started",
         (NoAnswer, Err(NotDone)) => "created, its start not confirmed",
         (NotDone, Err(NoAnswer)) => "not started, its removal not confirmed",

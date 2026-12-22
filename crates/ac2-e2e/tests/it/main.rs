@@ -38,6 +38,7 @@ mod network;
 mod panes;
 mod recorded;
 mod reference_output;
+mod refused_dialogs;
 mod run_stopped;
 mod session;
 mod spatial;

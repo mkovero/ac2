@@ -56,7 +56,10 @@ fn levels(t: &mut T, kind: NewKind) {
 fn made(t: &mut T) -> MeasConfig {
     let r = t.key("Enter");
     match r.as_slice() {
-        [Request::CreateMeas { config }] => config.clone(),
+        [Request::CreateMeas { config }] => {
+            t.created(config);
+            config.clone()
+        }
         _ => panic!("{r:?}, {:?}", form(t).error),
     }
 }

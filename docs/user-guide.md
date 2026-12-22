@@ -3949,7 +3949,8 @@ the file: a sweep opens on the stimulus bar's level as it is now, a dynamics or 
 dialog with its level rows empty. Inputs and outputs are remembered with the input and output
 device they were picked on; on another device the dialog has that device's own (*Output 2* at
 *none*). Every value is in its row, the name is a new one, and nothing plays: **Enter** makes
-the measurement, as always. In a low window the rows of a dialog scroll (the wheel, or
+the measurement, as always. What the daemon refuses opens the dialog again as typed,
+with the reason, new or edited, and is not remembered. In a low window the rows of a dialog scroll (the wheel, or
 **↑**/**↓** onto a row) while its title, buttons and any refusal stay where they show. An input or output the audio I/O does not have now stays on its
 row as *In 3 (not captured)* or *Out 6 (not open)*, and **Enter** is refused until you pick
 another or reopen the audio I/O with it.
@@ -4241,7 +4242,7 @@ ac2 trace export "Run 1" --csv vca.csv
 Dynamics pane: reference, measured inputs (one row each, as the sweep's), output, carrier,
 onset, pilot, burst levels and lengths, longest rest, name. Pilot and bursts have no default:
 they depend on the processor's threshold. A burst holds at least 3 periods of the carrier
-(3 ms at 1 kHz); settings the daemon refuses bring the form back as typed, with the reason. A loudest burst above the max level is kept, with a
+(3 ms at 1 kHz). A loudest burst above the max level is kept, with a
 note: its run is refused until the max level is raised. **Edit** on its row opens the same
 form; a change while a run plays is refused. **Space** on the pane arms its measurement (the carrier at the
 loudest burst; a measurement with runs first asks whether to adapt the rests or replay a

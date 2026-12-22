@@ -379,7 +379,7 @@ impl AppState {
         if let Overlay::Settings(s) = &mut self.overlay {
             s.cal.reply(what, &refused);
         }
-        if why == Unsent::ChangedElsewhere {
+        if why == Unsent::ChangedElsewhere && !self.form_conflict(what) {
             self.leq_conflict(what, out);
         }
     }

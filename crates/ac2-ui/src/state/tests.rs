@@ -527,6 +527,19 @@ impl T {
         });
     }
 
+    /// The daemon's answers to a dialog's `config`: made, and started where making it does.
+    fn created(&mut self, config: &MeasConfig) {
+        let id = 100 + self.st.measurements().len() as u32;
+        let m = meas(id, &config.name, config.kind.clone());
+        self.conn(ConnEvent::MeasCreated(Box::new(m)));
+        if config.kind.is_job() {
+            self.conn(ConnEvent::Reply {
+                what: crate::conn::words::made_started(&config.name),
+                result: Ok(()),
+            });
+        }
+    }
+
     /// What the daemon makes of the measurement calls in `r` (display, offset, curve
     /// settings, shown or hidden), as its mirror then shows: the success toast each names, as the reply brings it.
     fn answer(&mut self, r: &[Request]) {
@@ -753,6 +766,7 @@ mod run_refused;
 
 mod new_meas;
 
+mod dialog_refused;
 mod dialog_rows;
 mod form_list;
 mod freq_home;

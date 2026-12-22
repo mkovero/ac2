@@ -14,9 +14,8 @@ pub(crate) struct Due {
     /// The name of a measurement submitted from its form: its creation opens a screen of
     /// its own, one pane of its kind.
     pub(super) pane_on_create: Option<String>,
-    /// The dynamics dialog as sent, and what its request is called: the daemon checks the
-    /// programme as a whole, and a refusal opens the dialog again as it was, saying why.
-    pub(super) form_sent: Option<(String, Box<crate::forms::Form>)>,
+    /// The dialog sent last, until it is answered.
+    pub(super) form_sent: Option<FormSent>,
     /// The name of an alignment (or a spatial average) submitted from the math dialog, and
     /// the view its screen of its own opens in.
     pub(super) split_on_create: Option<(String, TransferView)>,
@@ -54,6 +53,19 @@ pub(crate) struct Due {
     /// What this app made and its creation answered, waiting: what a rig in the background
     /// opens when shown, the store of a made screen up or set aside ([`super::made`]).
     pub(super) made: super::made::MadeDue,
+}
+
+/// A dialog as sent: a refusal opens it again as it was, saying why.
+#[derive(Debug)]
+pub(super) struct FormSent {
+    /// What its request is called; once `starting`, the measurement's name.
+    pub what: String,
+    pub form: Box<crate::forms::Form>,
+    /// The measurement it makes and the devices it is made on: its kind's last used, once
+    /// made.
+    pub made: Option<(MeasKind, crate::prefs::Devices)>,
+    /// Made, and its start not yet answered.
+    pub starting: bool,
 }
 
 /// A child row chosen in the list: a live curve, a math trace or a stored trace.

@@ -1,5 +1,6 @@
 //! Dialog submissions: forms, the calibration view, the stream dialog, the new-log and measurement offers, averaging and math operands.
 
+use crate::state::follow::FormSent;
 use crate::state::*;
 
 impl AppState {
@@ -58,6 +59,31 @@ impl AppState {
     /// Enter on a dialog: the command goes out and the dialog closes, or the dialog says
     /// what is wrong and stays.
     pub(in crate::state) fn submit_form(&mut self, out: &mut Vec<Request>) {
+        let typed = match &self.overlay {
+            Overlay::Form(f) => f.clone(),
+            _ => return,
+        };
+        let from = out.len();
+        self.send_form(out);
+        // A Programme pane is this app's own, made whatever the daemon says of its levels.
+        if self.overlay == Overlay::None
+            && typed.kind != FormKind::Programme
+            && let Some(req) = out.get(from)
+        {
+            let made = match req {
+                Request::CreateMeas { config } => self.used_now(&config.kind),
+                _ => None,
+            };
+            self.rig.due.form_sent = Some(FormSent {
+                what: crate::conn::words::asked(&crate::conn::request_name(req)).to_owned(),
+                form: typed,
+                made,
+                starting: false,
+            });
+        }
+    }
+
+    fn send_form(&mut self, out: &mut Vec<Request>) {
         let open = self.open_stream().cloned();
         let ceiling = self.ceiling();
         if let Overlay::Form(f) = &mut self.overlay
@@ -74,7 +100,6 @@ impl AppState {
                             cmd: self.meas_update(meas, config),
                         },
                         None => {
-                            self.note_last_used(&config.kind);
                             self.rig.due.pane_on_create = Some(config.name.clone());
                             Request::CreateMeas { config }
                         }
@@ -105,19 +130,16 @@ impl AppState {
                 Ok(config) => {
                     let edit = f.sweep_edit;
                     let above = above_ceiling(&config, ceiling);
-                    let sent = f.is_dynamics().then(|| f.clone());
                     let req = match edit {
                         Some(meas) => Request::Call {
                             what: format!("{} changed: its next run uses it", config.name),
                             cmd: self.meas_update(meas, config),
                         },
                         None => {
-                            self.note_last_used(&config.kind);
                             self.rig.due.pane_on_create = Some(config.name.clone());
                             Request::CreateMeas { config }
                         }
                     };
-                    self.rig.due.form_sent = sent.map(|f| (crate::conn::request_name(&req), f));
                     out.push(req);
                     self.overlay = Overlay::None;
                     if edit.is_some() {
@@ -174,7 +196,6 @@ impl AppState {
                 cmd: self.meas_update(meas, config),
             },
             None => {
-                self.note_last_used(&config.kind);
                 if transfer {
                     config.stimulus = self.reference_stimulus(&config.kind);
                     self.rig.due.stack_on_create = Some(config.name.clone());
@@ -195,29 +216,79 @@ impl AppState {
         self.overlay = Overlay::None;
     }
 
-    /// `what` answered: `true` when it was the dynamics dialog's request, refused, and the
-    /// dialog is open again as it was sent, saying why. Not over another window, nor for a
-    /// rig not shown: there the refusal is a toast.
+    /// Measurement `m` made: a dialog's is what its kind was last used with, once it is
+    /// started too where making it starts it (one that does not start is removed again).
+    pub(in crate::state) fn form_created(&mut self, m: &Measurement) {
+        let what = crate::conn::request_name(&Request::CreateMeas {
+            config: m.config.clone(),
+        });
+        let Some(mut sent) = self.rig.due.form_sent.take_if(|s| s.what == what) else {
+            return;
+        };
+        if m.config.kind.is_job() {
+            sent.what.clone_from(&m.config.name);
+            sent.starting = true;
+            self.rig.due.form_sent = Some(sent);
+        } else {
+            self.note_last_used(sent.made);
+        }
+    }
+
+    /// `what` answered: `true` when it was a dialog's request, refused with nothing made or
+    /// changed, and the dialog is open again as it was sent, saying why. Not over another
+    /// window, nor for a rig not shown: there the refusal is a toast.
     pub(in crate::state) fn form_refused(
         &mut self,
         what: &str,
         result: &Result<(), String>,
     ) -> bool {
-        let asked = crate::conn::words::asked(what);
-        let Some((_, mut f)) = self.rig.due.form_sent.take_if(|(w, _)| w == asked) else {
+        use crate::conn::words;
+        let asked = words::asked(what);
+        let mine = |s: &mut FormSent| {
+            s.what == asked || (s.starting && asked == words::made_started(&s.what))
+        };
+        let Some(FormSent {
+            mut form,
+            made,
+            starting,
+            ..
+        }) = self.rig.due.form_sent.take_if(mine)
+        else {
             return false;
         };
-        let Err(e) = result else {
-            return false;
+        let e = match result {
+            Err(e) if !starting => e,
+            Err(e) if let Some(e) = words::not_created(e) => e,
+            // Made, whether its start is known or not.
+            _ => {
+                self.note_last_used(made);
+                return false;
+            }
         };
-        if crate::conn::words::unconfirmed(what)
+        if words::unconfirmed(what)
             || self.overlay != Overlay::None
             || self.others.visiting.is_some()
         {
             return false;
         }
-        f.error = Some(e.strip_prefix("invalid: ").unwrap_or(e).to_owned());
-        self.overlay = Overlay::Form(f);
+        form.error = Some(e.strip_prefix("invalid: ").unwrap_or(e).to_owned());
+        self.overlay = Overlay::Form(form);
+        true
+    }
+
+    /// As [`Self::form_refused`], of a dialog's edit made on a configuration changed since:
+    /// what the dialog does not show is taken from the newer one.
+    pub(in crate::state) fn form_conflict(&mut self, what: &str) -> bool {
+        let why = ac2_scene::osc::CHANGED_ELSEWHERE_ENTER.to_owned();
+        if !self.form_refused(what, &Err(why)) {
+            return false;
+        }
+        if let Overlay::Form(f) = &mut self.overlay
+            && let Some(id) = f.meas_edit.as_ref().map(|m| m.id)
+            && let Some(m) = self.rig.mirrored_meas(id)
+        {
+            f.meas_edit = Some(Box::new(m.clone()));
+        }
         true
     }
 

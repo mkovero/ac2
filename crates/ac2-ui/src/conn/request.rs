@@ -428,7 +428,7 @@ pub(super) fn handle(
                 // The dialog makes a running measurement or none: a stopped one left behind
                 // would be made again by the operator's retry.
                 let (what, result) = match ask(&c, Command::MeasStart { meas: id }).await {
-                    Ok(_) => (format!("{name} created and started"), Ok(())),
+                    Ok(_) => (super::words::made_started(&name), Ok(())),
                     Err(Missed { how, error: e }) => {
                         let undo = Command::MeasDelete {
                             meas: id,
