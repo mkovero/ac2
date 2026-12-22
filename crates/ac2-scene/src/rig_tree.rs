@@ -283,6 +283,16 @@ pub enum Away {
     Unreachable,
 }
 
+/// The palette's note on a paired rig whose rows it could not search, in the tree's word
+/// for why: `pupu: not connected, not searched`, `pupu: unreachable, not searched`.
+pub fn unsearched(name: &str, away: Away) -> String {
+    let why = match away {
+        Away::NotConnected => "not connected",
+        Away::Unreachable => "unreachable",
+    };
+    format!("{name}: {why}, not searched")
+}
+
 /// What the rig shown's daemon hears of a paired rig in its levels
 /// (`State.remote.standing`) while the link between the two is up: its stream, and the
 /// clock tag that rests on it.

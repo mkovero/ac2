@@ -266,6 +266,14 @@ impl Item {
     }
 }
 
+/// Whether the palette says which rigs it could not search, for `query` and the `items` it
+/// matched: only while a tree row could be what is looked for, so the query matched a row,
+/// or nothing at all; a query only commands match is no search of the rigs' rows.
+pub fn notes_unsearched(query: &str, items: &[Item]) -> bool {
+    !query.trim().is_empty()
+        && (items.is_empty() || items.iter().any(|i| matches!(i, Item::Row { .. })))
+}
+
 /// Commands and tree rows matching `query`, best first. A row matches by its name alone,
 /// at a command's score for the same match; with nothing typed only the commands are
 /// listed (the tree lists the rows already).
@@ -576,5 +584,23 @@ mod tests {
         assert_ne!(p.chosen(&k, Scope::Global), second);
         p.backspace();
         assert_eq!(p.query, "zoo");
+    }
+
+    /// The note on unsearched rigs: for a query a row matches, or nothing does; not for
+    /// one only commands match, nor for nothing typed.
+    #[test]
+    fn the_unsearched_note_is_for_row_searches() {
+        let k = Keymap::default();
+        let rows = [TreeName {
+            rig: RigId(1),
+            key: TreeKey::Meas(ac2_proto::units::MeasId(1)),
+            kind: "Measurement",
+            name: "Pupu sub".into(),
+        }];
+        let note = |q: &str| notes_unsearched(q, &search_all(q, &k, Scope::Global, &rows));
+        assert!(note("pupu"), "a row matches");
+        assert!(note("qqqqzzzz"), "nothing matches");
+        assert!(!note("settings"), "commands alone match");
+        assert!(!note(""), "nothing typed");
     }
 }

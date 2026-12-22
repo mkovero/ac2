@@ -255,7 +255,7 @@ fn palette(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
                 if entries.is_empty() {
                     ui.label(RichText::new("no matching command or row").color(ch.dim));
                 }
-                if !query.trim().is_empty() {
+                if crate::palette::notes_unsearched(&query, &entries) {
                     for note in &unsearched {
                         ui.label(RichText::new(note).color(ch.dim));
                     }

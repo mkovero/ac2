@@ -401,13 +401,21 @@ impl AppState {
     }
 
     /// What the palette says of the rigs it could not search: each rig paired with the rig
-    /// shown whose part of the list the app does not read (not connected to it, or its
-    /// link down), `pupu: not connected, not searched`.
+    /// shown whose part of the list the app does not read, in the tree's words: not
+    /// connected to it (`pupu: not connected, not searched`), or held with its link down
+    /// (`pupu: unreachable, not searched`).
     pub fn palette_unsearched(&self) -> Vec<String> {
         self.paired_rigs()
             .into_iter()
             .filter(|(id, _)| !self.others.rig_lists.iter().any(|l| l.rig == *id))
-            .map(|(_, name)| format!("{name}: not connected, not searched"))
+            .map(|(id, name)| {
+                let away = if self.find_rig(id).is_some() {
+                    ac2_scene::rig_tree::Away::Unreachable
+                } else {
+                    ac2_scene::rig_tree::Away::NotConnected
+                };
+                ac2_scene::rig_tree::unsearched(&name, away)
+            })
             .collect()
     }
 

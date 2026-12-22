@@ -300,6 +300,11 @@ fn a_paired_rig_whose_link_is_down_is_a_heading_alone() {
     };
     assert_eq!(head.name, "pupu");
     assert_eq!(head.details, ["paired · unreachable · retrying"]);
+    assert_eq!(
+        t.st.palette_unsearched(),
+        ["pupu: unreachable, not searched"],
+        "the palette says it in the tree's word"
+    );
     let before = *t.st.layout.view(p).expect("pane");
     drop_pupu(&mut t, p);
     assert_eq!(*t.st.layout.view(p).expect("pane"), before);

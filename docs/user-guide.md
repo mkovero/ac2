@@ -5555,8 +5555,9 @@ Everything in the app is reachable from the keyboard.
   each (`Measurement · Spec L`, `Measurement · Spec L (live)`, `Trace · pre-EQ`; another
   rig's say whose, `· pupu`), in folded groups, measurements and branches as well: **Enter**
   (or a click) on one does exactly what a click on that row of the tree does. A paired rig
-  the app is not connected to is not searched, and the palette says so
-  (`pupu: not connected, not searched`).
+  the app is not connected to, or whose link is down, is not searched, and the palette says
+  so in the tree's word (`pupu: not connected, not searched`, `pupu: unreachable, not
+  searched`) while what is typed matches a row, or nothing.
 - **Right-click a pane** to focus it and list its commands, grouped by what they act on
   (measurement, delay, view, cursor, …), runs of presets (target curves, finder bands,
   legend corners, smoothing, colour maps) a submenu each, every row with the key that runs
