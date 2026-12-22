@@ -302,11 +302,13 @@ impl Form {
             return None;
         };
         let row = self.row_of(i, set)?;
+        // Every output stays listed on every row: one picked on another row moves here
+        // ([`Form::set_row`]), so no output of the stream is out of reach.
         let taken: Vec<u16> = self
             .rows(set)
             .iter()
             .enumerate()
-            .filter(|(r, _)| *r != row)
+            .filter(|(r, _)| *r != row && set != Rows::Output)
             .filter_map(|(_, c)| *c)
             .chain(self.barred(set))
             .collect();
@@ -348,6 +350,19 @@ impl Form {
             return false;
         };
         let mut picks = self.rows(set);
+        // An output picked that another row plays on moves here: that row takes this one's
+        // output, or drops out.
+        if set == Rows::Output
+            && let Some(c) = to
+            && let Some(other) = (0..picks.len()).find(|r| *r != row && picks[*r] == Some(c))
+        {
+            picks[other] = picks[row];
+            picks[row] = to;
+            let picks: Vec<u16> = picks.into_iter().flatten().collect();
+            self.set_rows(set, &picks);
+            self.error = None;
+            return true;
+        }
         picks[row] = to;
         if set.optional() {
             let picks: Vec<u16> = picks.into_iter().flatten().collect();
@@ -381,6 +396,19 @@ impl Form {
             return false;
         };
         let cur = self.fields[i].channel_value();
+        // A step lands on no output another row plays on: the list offers those, to move.
+        if let (Some(set @ Rows::Output), Some(row)) =
+            (Rows::of(self.fields[i].id), self.row_of(i, Rows::Output))
+        {
+            let others: Vec<u16> = self
+                .rows(set)
+                .iter()
+                .enumerate()
+                .filter(|(r, _)| *r != row)
+                .filter_map(|(_, c)| *c)
+                .collect();
+            opts.retain(|o| *o == cur || o.is_none_or(|c| !others.contains(&c)));
+        }
         if let Some(p) = playable.filter(|_| super::list::is_output(self.fields[i].id)) {
             opts.retain(|o| *o == cur || o.is_none_or(|c| p.contains(&c)));
         }

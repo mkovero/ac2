@@ -138,3 +138,41 @@ fn sweep_edit_shows_its_outputs() {
         .expect("row");
     assert_eq!(e.fields[i].display(), "Out 4 (not open)");
 }
+
+/// Every output of the stream is listed on every output row: one another row plays on is
+/// there too, and picking it moves it, the other row taking this one's output.
+#[test]
+fn every_output_row_lists_every_output() {
+    let mut o = open((0..12).collect(), None);
+    o.config.output_channels = 6;
+    let outs: Vec<(u16, String)> = (0..6).map(|c| (c, format!("Out {}", c + 1))).collect();
+    let mut f = Form::sweep(Some(&o), 0, &names(&o), &outs, &[1], Some(Dbfs(-50.0)));
+    f.set_sweep_outputs(&[4, 5]);
+    let listed = |f: &Form, id: FieldId| -> Vec<Option<u16>> {
+        let i = f.fields.iter().position(|x| x.id == id).expect("row");
+        f.channel_options(i)
+            .expect("a channel row")
+            .into_iter()
+            .map(|(c, _)| c)
+            .collect()
+    };
+    let all: Vec<Option<u16>> = (0..6).map(Some).collect();
+    assert_eq!(listed(&f, FieldId::Output), all);
+    assert_eq!(listed(&f, FieldId::MoreOutput(2))[1..], all[..]);
+    // Out 6 picked on the first row: the rows swap.
+    let i = f
+        .fields
+        .iter()
+        .position(|x| x.id == FieldId::Output)
+        .expect("row");
+    f.set_channel_at(i, Some(5));
+    assert_eq!(f.sweep_outputs(), [5, 4]);
+    // Picked on the empty row: it moves there, its old row closes up.
+    let i = f
+        .fields
+        .iter()
+        .position(|x| x.id == FieldId::MoreOutput(3))
+        .expect("the empty row");
+    f.set_channel_at(i, Some(5));
+    assert_eq!(f.sweep_outputs(), [4, 5]);
+}
