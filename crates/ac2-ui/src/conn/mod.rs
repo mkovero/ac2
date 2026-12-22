@@ -38,7 +38,7 @@ mod pacing;
 mod request;
 mod role;
 mod stimulus;
-mod words;
+pub(crate) mod words;
 
 use pacing::*;
 use request::*;

@@ -5441,6 +5441,9 @@ the rig itself) changes the settings in between, the settings change is not appl
 changes to it still waiting are dropped too, and the note counts them ("Main L: 2 later edits
 not sent — it changed elsewhere, shown as it is now"). Make them again on what you now see.
 
+A request the daemon refuses, or that could not be sent, is said with *not*, then why: *TF 1
+not started: …*, *not done: curve ECM8000 deleted: …*.
+
 #### Art-Net cues
 
 A cue state can also hold DMX levels in one Art-Net universe that ac2 owns: a lamp, an LED

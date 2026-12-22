@@ -34,7 +34,8 @@ pub(super) fn request_name(r: &Request) -> String {
         Request::ExportTrace { name, .. } => format!("export {name}"),
         Request::FindDelay { .. } => "delay find".into(),
         Request::Devices => "list devices".into(),
-        Request::OpenStream { what, .. } | Request::RemoteStream { what, .. } => what.clone(),
+        Request::OpenStream { what, .. } => super::words::not_open(what.clone()),
+        Request::RemoteStream { what, .. } => super::words::not_done(what),
         Request::Preview { .. } => "device meters".into(),
         Request::PreviewStop => "close device meters".into(),
         Request::Meters(_) => "meters".into(),
@@ -52,7 +53,7 @@ pub(super) fn request_name(r: &Request) -> String {
         Request::EditLink(_) => "edit link".into(),
         Request::Reconnect => "reconnect".into(),
         Request::ServerInfo => "server info".into(),
-        Request::ServerCall { what, .. } => what.clone(),
+        Request::ServerCall { failed, .. } => failed.clone(),
         Request::Sessions(_) => "session".into(),
         Request::SessionList => "list sessions".into(),
     }
@@ -345,7 +346,7 @@ pub(super) fn handle(
                     && let Err(e) = c.call(Command::RigPair { peer }).await
                 {
                     o.send(ConnEvent::Reply {
-                        what: format!("{what}: pairing the rigs"),
+                        what: super::words::not_done(&format!("{what}: pairing the rigs")),
                         result: Err(e.to_string()),
                     });
                     return;
@@ -359,6 +360,10 @@ pub(super) fn handle(
                         &e.to_string(),
                         paired.as_deref(),
                     )),
+                };
+                let what = match &result {
+                    Ok(()) => what,
+                    Err(_) => super::words::not_done(&what),
                 };
                 o.send(ConnEvent::Reply { what, result });
             });

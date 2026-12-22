@@ -4,8 +4,20 @@
 use ac2_proto::Command;
 use ac2_proto::model::MeasKind;
 
-/// `what`, `cmd`'s toast once done, as it reads when `cmd` was refused or not sent. A call
-/// that neither starts nor stops anything keeps its words: the reducer knows it by them.
+/// What a refused request's words begin with where they have no "not" of their own.
+const NOT_DONE: &str = "not done: ";
+
+/// `what`, a request's words once done, as they read when it was refused or not sent.
+pub(crate) fn not_done(what: &str) -> String {
+    format!("{NOT_DONE}{what}")
+}
+
+/// The words a refused request was made with: the reducer knows its requests by them.
+pub(crate) fn asked(what: &str) -> &str {
+    what.strip_prefix(NOT_DONE).unwrap_or(what)
+}
+
+/// `what`, `cmd`'s toast once done, as it reads when `cmd` was refused or not sent.
 pub(super) fn refused_what(cmd: &Command, what: String) -> String {
     let done = match cmd {
         Command::MeasStart { .. } | Command::RecStart { .. } | Command::SplLogNew { .. } => {
@@ -13,7 +25,7 @@ pub(super) fn refused_what(cmd: &Command, what: String) -> String {
         }
         Command::MeasStop { .. } | Command::RecStop => " stopped",
         Command::StreamClose => " closed",
-        _ => return what,
+        _ => return not_done(&what),
     };
     // A stop's words may go on with the stimulus it stopped too, which is a call of its own.
     let own = what
@@ -21,7 +33,7 @@ pub(super) fn refused_what(cmd: &Command, what: String) -> String {
         .unwrap_or(&what);
     match own.strip_suffix(done) {
         Some(name) => format!("{name} not{done}"),
-        None => what,
+        None => not_done(&what),
     }
 }
 
@@ -29,7 +41,7 @@ pub(super) fn refused_what(cmd: &Command, what: String) -> String {
 pub(super) fn not_open(what: String) -> String {
     match what.strip_prefix("audio I/O open on ") {
         Some(device) => format!("audio I/O not open on {device}"),
-        None => what,
+        None => not_done(&what),
     }
 }
 
@@ -83,7 +95,11 @@ mod tests {
                 "audio I/O closed",
                 "audio I/O not closed",
             ),
-            (Command::MeasReset { meas }, "o5 started", "o5 started"),
+            (
+                Command::MeasReset { meas },
+                "o5 started",
+                "not done: o5 started",
+            ),
         ] {
             assert_eq!(refused_what(&cmd, what.into()), refused);
         }
@@ -91,6 +107,81 @@ mod tests {
             not_open("audio I/O open on Scarlett".into()),
             "audio I/O not open on Scarlett"
         );
+    }
+
+    /// Every command the protocol has, whatever the app calls it: refused, its words never
+    /// read as done, and the reducer still finds the request they were made with.
+    #[test]
+    fn no_refused_command_reads_as_done() {
+        for cmd in ac2_proto::samples::commands() {
+            for what in ["Rack L deleted", "Rack L started", "Rack L: 12 ms"] {
+                let said = refused_what(&cmd, what.into());
+                assert!(
+                    said == format!("not done: {what}") || said == "Rack L not started",
+                    "{}: {said}",
+                    cmd.name()
+                );
+                assert!(asked(&said) == what || said == "Rack L not started");
+            }
+        }
+    }
+
+    /// The other requests that carry words for a reply.
+    #[test]
+    fn no_other_refused_request_reads_as_done() {
+        use crate::conn::Request;
+        let cmd = Command::StreamClose;
+        let config = ac2_proto::samples::commands()
+            .into_iter()
+            .find_map(|c| match c {
+                Command::StreamOpen { config } => Some(config),
+                _ => None,
+            })
+            .expect("a stream to open");
+        for (r, said) in [
+            (
+                Request::ServerCall {
+                    cmd: cmd.clone(),
+                    what: "client a revoked".into(),
+                    failed: "cannot revoke a".into(),
+                },
+                "cannot revoke a",
+            ),
+            (
+                Request::Act {
+                    cmd: cmd.clone(),
+                    done: Some("a paired".into()),
+                    failed: "a not paired".into(),
+                },
+                "a not paired",
+            ),
+            (
+                Request::OpenStream {
+                    config: config.clone(),
+                    inputs: Vec::new(),
+                    pairs: Default::default(),
+                    what: "audio I/O open on a".into(),
+                },
+                "audio I/O not open on a",
+            ),
+            (
+                Request::RemoteStream {
+                    pair: None,
+                    config,
+                    what: "a added to the audio I/O".into(),
+                },
+                "not done: a added to the audio I/O",
+            ),
+            (
+                Request::Call {
+                    cmd,
+                    what: "audio I/O closed".into(),
+                },
+                "audio I/O not closed",
+            ),
+        ] {
+            assert_eq!(crate::conn::request::request_name(&r), said);
+        }
     }
 
     #[test]

@@ -58,7 +58,7 @@ impl AppState {
             Err(e) => {
                 self.rig.layout_queue.calls.remove(i);
                 if let Some(e) = e {
-                    self.fault(format!("{what}: {e}"));
+                    self.fault(format!("{}: {e}", crate::conn::words::not_done(what)));
                 }
             }
         }

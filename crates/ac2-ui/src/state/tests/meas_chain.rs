@@ -528,15 +528,20 @@ fn shift_a_says_its_outcome_once_for_the_group() {
         } else {
             Ok(())
         };
-        t.conn(ConnEvent::Reply {
-            what: w.clone(),
-            result,
-        });
+        let what = if result.is_ok() {
+            w.clone()
+        } else {
+            crate::conn::words::not_done(w)
+        };
+        t.conn(ConnEvent::Reply { what, result });
     }
     let said = &toasts(&t)[before..];
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(
-        said[0].contains("2 of 3 hidden") && said[0].contains("not found: trace 11"),
+        said[0].contains("2 of 3 hidden; 1 refused — could not hide ")
+            && said[0].ends_with(": not found: trace 11")
+            && !said[0].contains("hidden: not found")
+            && !said[0].contains("not done"),
         "{said:?}"
     );
 }

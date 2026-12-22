@@ -1,6 +1,7 @@
 //! Events from the daemon link: connection, mirror and data updates, stimulus events, found delays, spectrograph and peak folding.
 
 use super::*;
+use crate::conn::words::asked;
 use ac2_proto::DelayInsertArgs;
 
 /// What waits for the mirror to list it: this client's creations, and choices remembered by
@@ -354,13 +355,14 @@ impl AppState {
             }
             // Done says nothing (the bar shows it); refused falls through and says why.
             ConnEvent::Reply { what, result }
-                if self.stim_store_answered(&what) && result.is_ok() => {}
-            ConnEvent::Reply { what, result } if self.group_shown_answered(&what, &result) => {}
-            ConnEvent::Reply { what, result } if self.layout_reply(&what, &result, out) => {}
-            ConnEvent::Reply { what, result } if self.eq_reply(&what, &result, out) => {}
+                if self.stim_store_answered(asked(&what)) && result.is_ok() => {}
+            ConnEvent::Reply { what, result }
+                if self.group_shown_answered(asked(&what), &result) => {}
+            ConnEvent::Reply { what, result } if self.layout_reply(asked(&what), &result, out) => {}
+            ConnEvent::Reply { what, result } if self.eq_reply(asked(&what), &result, out) => {}
             ConnEvent::Reply { what, result } => {
                 if let Overlay::Settings(s) = &mut self.overlay {
-                    s.cal.reply(&what, &result);
+                    s.cal.reply(asked(&what), &result);
                 }
                 match result {
                     Ok(()) => self.toast(what),
@@ -376,9 +378,9 @@ impl AppState {
                 self.meas_edited(meas, what, link, result, out);
             }
             ConnEvent::Conflict { what, error } => {
-                if !self.group_shown_answered(&what, &Err(error.clone()))
-                    && !self.layout_reply(&what, &Err(error.clone()), out)
-                    && !self.eq_reply(&what, &Err(error), out)
+                if !self.group_shown_answered(asked(&what), &Err(error.clone()))
+                    && !self.layout_reply(asked(&what), &Err(error.clone()), out)
+                    && !self.eq_reply(asked(&what), &Err(error), out)
                 {
                     self.conflict(&what, out);
                 }

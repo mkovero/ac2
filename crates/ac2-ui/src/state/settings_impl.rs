@@ -206,6 +206,7 @@ impl AppState {
     /// warning toasts off: the edit did not land.
     pub(super) fn conflict(&mut self, what: &str, out: &mut Vec<Request>) {
         let rig = self.daemon().map(|s| s.rig.clone());
+        let (refused, what) = (what, crate::conn::words::asked(what));
         let mut kept = self.leq_conflict(what, out);
         if let (Overlay::Settings(s), Some(r)) = (&mut self.overlay, &rig)
             && !kept
@@ -218,7 +219,7 @@ impl AppState {
         let text = if kept {
             ac2_scene::osc::conflict_kept_toast(what)
         } else {
-            ac2_scene::osc::conflict_toast(what)
+            ac2_scene::osc::conflict_toast(refused)
         };
         self.notify(super::Severity::Warning, text, super::Muted::Never);
     }
