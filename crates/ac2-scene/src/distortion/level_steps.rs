@@ -353,7 +353,7 @@ fn cursor_rows(d: &LevelStepsData, db: f64, unit: DistortionUnit) -> Vec<(String
         .collect()
 }
 
-/// The y of a THD or THD+N figure and whether it is a bound (drawn hollow at the floor).
+/// The y of a THD or THD+N figure and whether it is a bound (drawn hollow at its bound).
 fn figure_y(l: StepLevel, unit: DistortionUnit) -> Option<(f64, bool)> {
     match l {
         StepLevel::Db { value } => Some((y_value(value.0, unit), false)),
