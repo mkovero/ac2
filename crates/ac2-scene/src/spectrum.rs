@@ -30,6 +30,7 @@ use ac2_proto::model::SpectrumStyle;
 mod draw;
 pub mod harmonics;
 mod legend;
+mod line;
 mod mark;
 pub mod peaks;
 mod units;

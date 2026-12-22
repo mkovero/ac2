@@ -289,7 +289,9 @@ fn multires_spectrum_live_and_captured() {
 
 /// A default 65 536-point spectrum publishes display columns, each the highest bin level in
 /// it, and captures every bin: the capture of the last frame holds exactly the bins the
-/// frame's columns were gathered from, and a tone between bins keeps its level live.
+/// frame's columns were gathered from. The sine's column is the exception: it is drawn at
+/// the level the sine reads, its lobe summed, which a tone between bins stands above its
+/// highest bin by the window's scallop.
 #[test]
 fn spectrum_live_columns_are_the_captured_bins_maxima() {
     let mut r = rig("spec-columns");
@@ -350,7 +352,21 @@ fn spectrum_live_columns_are_the_captured_bins_maxima() {
         finite.iter().filter(|v| !on_wire_grid(**v)).count() > finite.len() / 2,
         "the capture lost precision"
     );
+    let Some(ac2_proto::frame::HarmonicReading::Read { fundamental, .. }) =
+        live.meta.harmonics.as_ref().map(|h| h.reading.clone())
+    else {
+        panic!("the sine unread: {:?}", live.meta.harmonics)
+    };
+    let sine_bin = (1234.5 * 65_536.0 / f64::from(FS)) as u32;
+    let tone = cols
+        .first_bin
+        .windows(2)
+        .position(|w| (w[0]..w[1]).contains(&sine_bin))
+        .expect("the sine's column");
     for (c, w) in cols.first_bin.windows(2).enumerate() {
+        if c == tone {
+            continue;
+        }
         let top = bins[w[0] as usize..w[1] as usize]
             .iter()
             .copied()
@@ -362,9 +378,12 @@ fn spectrum_live_columns_are_the_captured_bins_maxima() {
             live.level[c]
         );
     }
-    // The tone: its peak bin, half a bin off centre, reads the same live.
+    // The tone, between bins: live at the sine's reading, above its peak bin by the Hann
+    // scallop (at most 1.42 dB, half a bin off centre).
     let peak = |v: &[f32]| v.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-    assert!((peak(&live.level) - peak(&bins)).abs() <= 0.005 + 1e-4);
+    assert!((f64::from(live.level[tone]) - fundamental).abs() <= 0.005 + 1e-4);
+    let scallop = f64::from(live.level[tone] - peak(&bins));
+    assert!((0.0..=1.43).contains(&scallop), "{scallop}");
     assert!(peak(&bins) > -40.0, "{}", peak(&bins));
     drop(r.backend);
     r.h.shutdown();

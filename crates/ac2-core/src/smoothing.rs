@@ -413,6 +413,22 @@ impl LinearSmoother {
         self.scratch = scratch;
     }
 
+    /// [`LinearSmoother::smooth_into`] with the bins where `valid` is false as gaps, as
+    /// [`LinearSmoother::smooth`] takes them.
+    ///
+    /// # Panics
+    /// If the slices are not `bins()` long.
+    pub fn smooth_valid_into(&mut self, power: &[f64], valid: &[bool], out: &mut [f64]) {
+        let n = self.bins();
+        assert!(
+            power.len() == n && valid.len() == n && out.len() == n,
+            "power, validity and output must be {n} bins long"
+        );
+        let mut scratch = std::mem::take(&mut self.scratch);
+        self.smooth_with(&mut scratch, power, |j| valid[j], out);
+        self.scratch = scratch;
+    }
+
     fn smooth_with(
         &self,
         s: &mut Scratch,

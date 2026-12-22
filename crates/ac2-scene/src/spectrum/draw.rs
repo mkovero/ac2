@@ -107,14 +107,7 @@ pub fn spectrum_scene(
         let back = super::layer_alpha(t.layer);
         let n = t.freqs.len().min(t.level.len());
         let cols = visible_columns(&t.freqs[..n], xm.range.lo, xm.range.hi);
-        // Bars are band power (RTA). A narrowband bin is a tone level, and thousands of bins
-        // share a pixel at the top of a log axis: drawn as bars, a single-bin tone becomes a
-        // sub-pixel sliver. A tone trace asked for bars gets the max-per-pixel line, which
-        // keeps a tone a spike.
-        let style = match t.style {
-            SpectrumStyle::Bars if t.quantity.is_narrow() => SpectrumStyle::Line,
-            s => s,
-        };
+        let style = t.drawn_style();
         if let Some(mm) = t.min_max.and_then(|m| m.edges(n, t.offset_db)) {
             // A layer's bands go under its lines and over its bars, which read through it.
             let fill = color.with_alpha(theme.fill_alpha * back);
@@ -127,7 +120,7 @@ pub fn spectrum_scene(
                     plot,
                 ),
                 SpectrumStyle::Line | SpectrumStyle::Fill => crate::min_max::band(
-                    &canvas::column_px(&t.freqs[cols.clone()], &xm),
+                    &t.column_xs(cols.clone(), &xm),
                     mm.slice(cols.clone()),
                     &ym,
                     fill,
@@ -170,7 +163,7 @@ pub fn spectrum_scene(
                 }
             }
             SpectrumStyle::Line | SpectrumStyle::Fill => {
-                let xs = canvas::column_px(&t.freqs[cols.clone()], &xm);
+                let xs = t.column_xs(cols.clone(), &xm);
                 ys.clear();
                 ys.extend(cols.clone().map(|i| ym.to_px(t.drawn_value(i))));
                 let (xs, ys) = max_per_pixel(&xs, &ys);
@@ -231,7 +224,7 @@ pub fn spectrum_scene(
                     pts
                 }
                 SpectrumStyle::Line | SpectrumStyle::Fill => {
-                    let xs = canvas::column_px(&t.freqs[cols.clone()], &xm);
+                    let xs = t.column_xs(cols.clone(), &xm);
                     ys.clear();
                     ys.extend(
                         cols.clone()

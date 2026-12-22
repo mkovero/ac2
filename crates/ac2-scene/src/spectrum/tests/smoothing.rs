@@ -40,6 +40,17 @@ fn smoothed(f: &[f64]) -> Vec<f32> {
         .collect()
 }
 
+/// `level` with the columns holding the sine's fundamental (1 kHz, −12.3 dBFS) and its
+/// second harmonic (−60 dB re it) at the levels [`sine`] reads, as the daemon draws a
+/// smoothed tone curve: the floor smoothed, the tones at their reading.
+fn with_tones(f: &[f64], e: &[(f64, f64)], mut level: Vec<f32>) -> Vec<f32> {
+    for (hz, db) in [(1000.0, -12.3), (2000.0, -72.3)] {
+        let i = crate::grid::column_at(f, e, hz).expect("a column");
+        level[i] = db;
+    }
+    level
+}
+
 /// The generator's sine as the daemon reads it, from the unsmoothed spectrum.
 fn sine() -> SpecHarmonics {
     let band = FreqRange {
@@ -251,13 +262,13 @@ fn a_smoothed_curve_reads_where_it_is_drawn() {
     assert!((top - s.y_axis.mapping.to_px(-34.0)).abs() < 1.0);
 }
 
-/// The sine's harmonics are measured on the unsmoothed spectrum. Over a smoothed tone curve
-/// a mark on the curve would sit tens of dB from the level its row reads: each mark stands
-/// at the level its row reads, and the block says the levels are unsmoothed.
+/// The sine's harmonics are measured on the unsmoothed spectrum, and a smoothed tone curve
+/// draws each read tone at that level: each mark stands on the curve at the level its row
+/// reads, and the block says the levels are unsmoothed.
 #[test]
-fn harmonic_marks_stand_at_the_level_their_rows_read() {
+fn harmonic_marks_stand_on_the_curve_at_the_level_their_rows_read() {
     let (f, e) = columns();
-    let level = smoothed(&f);
+    let level = with_tones(&f, &e, smoothed(&f));
     let h = sine();
     let mut t = narrow(&f, &e, &level, Quantity::SmoothedTone(THIRD));
     t.harmonics = Some(&h);
@@ -303,7 +314,7 @@ fn harmonic_marks_stand_at_the_level_their_rows_read() {
 #[test]
 fn a_harmonic_above_the_view_is_listed_not_marked() {
     let (f, e) = columns();
-    let level = smoothed(&f);
+    let level = with_tones(&f, &e, smoothed(&f));
     let h = sine();
     let mut t = narrow(&f, &e, &level, Quantity::SmoothedTone(THIRD));
     t.harmonics = Some(&h);

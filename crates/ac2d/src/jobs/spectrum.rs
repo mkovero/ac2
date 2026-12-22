@@ -1,7 +1,9 @@
 //! Narrowband spectrum job: tone level or power spectral density per FFT bin
 //! ([`SpecLevel`]) and input meters. A calibrated input reads dB SPL (dB SPL/Hz); its mic
 //! curve, when on, is subtracted per bin. Display smoothing, when set, power-averages the
-//! bins over a fractional-octave kernel: of a density, the density.
+//! bins over a fractional-octave kernel: of a density, the density. The generator's sine
+//! and its resolved harmonics are kept out of it and, in tone level, drawn at the level
+//! their reading gives them (`spectrum_tones.rs`).
 //!
 //! The live `spec` frame gathers the bins into display columns ([`GridDef::LogBins`]), so a
 //! 65 536-point spectrum is under a thousand columns on the wire. A tone-level column is
@@ -127,6 +129,8 @@ struct Fixed {
     analyzer: SpectrumAnalyzer,
     /// First bin of each display column, then the bin count.
     first_bin: Vec<u32>,
+    /// Lower edge of each display column, then the last one's upper edge, Hz.
+    edges: Vec<f64>,
     /// Per bin: folded power → tone power or density in the frame's scale (window gain or
     /// noise bandwidth, sensitivity and mic-curve correction as one factor).
     gain: Vec<f64>,
@@ -136,6 +140,8 @@ struct Fixed {
     power: Vec<f64>,
     /// Smoothed `power` (smoothing on).
     smoothed: Vec<f64>,
+    /// Per bin: smoothed (not in a tone's lobe).
+    keep: Vec<bool>,
 }
 
 /// The multi-resolution bands on log columns.
@@ -189,8 +195,9 @@ impl Multi {
         self.smoother = f.map(|f| Smoother::new(self.grid, conv::smoothing_fraction(f)));
     }
 
-    /// `power` power-smoothed on the columns; gaps stay gaps.
-    fn smoothed(&self, sm: &Smoother) -> Vec<f64> {
+    /// `power` power-smoothed on the columns; gaps stay gaps, and a column `keep` leaves
+    /// out passes through as it is.
+    fn smoothed(&self, sm: &Smoother, keep: &[bool]) -> Vec<f64> {
         let h: Vec<Complex64> = self
             .power
             .iter()
@@ -199,7 +206,8 @@ impl Multi {
         let valid: Vec<bool> = self
             .power
             .iter()
-            .map(|p| p.is_finite() && *p > 0.0)
+            .zip(keep)
+            .map(|(p, k)| *k && p.is_finite() && *p > 0.0)
             .collect();
         let coherence = vec![0.0; h.len()];
         let out = sm.smooth(
@@ -213,7 +221,12 @@ impl Multi {
         out.h
             .iter()
             .zip(&out.valid)
-            .map(|(z, ok)| if *ok { z.norm_sqr() } else { f64::NAN })
+            .zip(keep.iter().zip(&self.power))
+            .map(|((z, ok), (k, p))| match (*ok, *k) {
+                (true, _) => z.norm_sqr(),
+                (false, false) => *p,
+                (false, true) => f64::NAN,
+            })
             .collect()
     }
 }
@@ -298,13 +311,16 @@ impl Spectrum {
                 let smoother = cfg
                     .smoothing
                     .map(|f| LinearSmoother::new(bins, conv::smoothing_fraction(f)));
+                let columns = BinColumns::new(fs, fft_len, DISPLAY_PPO);
                 Engine::Fixed(Box::new(Fixed {
-                    first_bin: BinColumns::new(fs, fft_len, DISPLAY_PPO).first_bin,
+                    first_bin: columns.first_bin,
+                    edges: columns.edges,
                     analyzer,
                     gain: Vec::new(),
                     smoother,
                     power: vec![0.0; bins],
                     smoothed: Vec::new(),
+                    keep: Vec::new(),
                 }))
             }
             SpecResolution::Multi { grid: resolution } => {
@@ -633,7 +649,7 @@ impl Spectrum {
     /// column, multi-resolution); `false` before the first spectrum. A bin without power is a gap
     /// (−∞ dB has no place on a dB axis), as it is in a captured trace; smoothing never
     /// crosses a gap, so a capture re-smoothed at this setting reads the same as the live
-    /// frame.
+    /// frame away from the sine's tones (a capture keeps no reading of them).
     fn fill_power(&mut self) -> bool {
         match &mut self.engine {
             Engine::Fixed(e) => {
@@ -661,28 +677,45 @@ impl Spectrum {
         }
     }
 
-    /// The live frame's levels from a filled `power`: display columns (smoothed when on).
-    fn live_levels(&mut self) -> Vec<f32> {
+    /// The live frame's levels from a filled `power`: display columns (smoothed when on),
+    /// the tones of the sine `h` reads kept out of the smoothing and drawn at their reading.
+    fn live_levels(&mut self, h: Option<&SpecHarmonics>) -> Vec<f32> {
+        let lines = tones::tone_lines(h, self.cfg.level);
+        let f0 = h.map_or(0.0, |h| h.f0.0);
+        let window = conv::window(self.cfg.window);
+        let (fs, n) = (self.fs(), self.engine.finest().config().n);
         match &mut self.engine {
             Engine::Fixed(e) => {
                 let bins = e.power.len();
                 let shown = match e.smoother.as_mut().filter(|s| s.bins() == bins) {
                     Some(sm) => {
+                        tones::keep_off_lobes(&mut e.keep, bins, &lines, f0, fs, n, window);
                         e.smoothed.resize(bins, 0.0);
-                        sm.smooth_into(&e.power, &mut e.smoothed);
+                        sm.smooth_valid_into(&e.power, &e.keep, &mut e.smoothed);
                         &e.smoothed
                     }
                     None => &e.power,
                 };
-                match self.cfg.level {
+                let mut levels: Vec<f32> = match self.cfg.level {
                     SpecLevel::Tone => column_max(shown, &e.first_bin).map(db).collect(),
                     SpecLevel::Density => column_mean(shown, &e.first_bin).map(db).collect(),
-                }
+                };
+                tones::draw_lines(&mut levels, &lines, |hz| tones::bin_column(&e.edges, hz));
+                levels
             }
-            Engine::Multi(e) => match &e.smoother {
-                Some(sm) => e.smoothed(sm).into_iter().map(db).collect(),
-                None => e.power.iter().copied().map(db).collect(),
-            },
+            Engine::Multi(e) => {
+                let mut levels: Vec<f32> = match &e.smoother {
+                    Some(sm) => {
+                        let mut keep = Vec::new();
+                        let ladder = e.analyzer.ladder();
+                        tones::keep_off_lobe_columns(&mut keep, &e.grid, ladder, &lines, window);
+                        e.smoothed(sm, &keep).into_iter().map(db).collect()
+                    }
+                    None => e.power.iter().copied().map(db).collect(),
+                };
+                tones::draw_lines(&mut levels, &lines, |hz| tones::log_column(&e.grid, hz));
+                levels
+            }
         }
     }
 
@@ -876,10 +909,11 @@ impl Analysis for Spectrum {
             let at = self.result_stamp(end);
             let harmonics = self.harmonics();
             let noise = self.noise();
+            let level = self.live_levels(harmonics.as_deref());
             let live = SpecFrame {
                 meas: self.meas,
                 meta: self.meta(at.audio_sample + 1, harmonics, noise),
-                level: self.live_levels(),
+                level,
             };
             if e.send(
                 StampArgs {
@@ -922,6 +956,8 @@ impl Analysis for Spectrum {
 
 #[path = "spectrum_sine.rs"]
 mod sine;
+#[path = "spectrum_tones.rs"]
+mod tones;
 use sine::Sine;
 
 #[cfg(test)]

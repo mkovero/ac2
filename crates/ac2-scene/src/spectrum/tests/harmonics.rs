@@ -110,6 +110,8 @@ fn scene_of(h: Option<&SpecHarmonics>, v: &ViewState) -> SpectrumScene {
     let (f, e) = (g.centres(), g.edges());
     let level = levels(&f);
     let mut t = rta_trace(&f, &e, &level, LevelScale::Dbfs);
+    // A tone-level curve whose columns hold the read tones, as the daemon draws them.
+    t.quantity = Quantity::Tone;
     t.harmonics = h;
     spectrum_scene(&[t], &Status::default(), v, &Theme::dark(), SIZE)
 }
@@ -508,11 +510,9 @@ fn the_plate_stands_bottom_left_and_resolved_harmonics_are_marked() {
         ["H1", "H2", "H3"]
     );
     let (xm, ym) = (s.x_axis.mapping, s.y_axis.mapping);
-    for (m, (hz, level)) in
-        marks
-            .iter()
-            .zip([(1000.0, -12.3), (1995.26, -108.7), (3162.28, -113.5)])
-    {
+    for (m, (hz, level)) in marks.iter().zip([(1, -12.3), (2, -108.7), (3, -113.5)]) {
+        // On the line at the harmonic's own frequency: its column is drawn there.
+        let hz = 999.0234375 * f64::from(hz);
         assert!((m.at[0] - xm.to_px(hz)).abs() < 0.5, "{m:?}");
         assert!((m.at[1] - ym.to_px(level)).abs() < 0.5, "{m:?}");
         let color = crate::distortion::order_color(&theme, m.order);

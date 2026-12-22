@@ -448,37 +448,17 @@ pub(crate) fn harmonics_of(
                 });
             };
             let marks = match (ym, &h.reading) {
-                (
-                    Some(ym),
-                    HarmonicReading::Read {
-                        fundamental,
-                        harmonics,
-                        ..
-                    },
-                ) if marks => {
-                    // A smoothed tone curve spreads each harmonic's power over the kernel,
-                    // so its column reads far below the harmonic (a 1/3-octave average
-                    // takes a sine at 1 kHz down by over 20 dB on a fine FFT): the mark
-                    // stands at the level its row reads, on the same axis, offset as the
-                    // curve is. One above the shown level range is listed, not marked, as
-                    // a peak zoomed off the plot is. An unsmoothed tone's column is the
-                    // harmonic itself, so its mark on the curve is at its level. A density
-                    // axis has no place for the rows' tone levels at all: there the mark
-                    // can only show where on the curve the harmonic's frequency falls, and
-                    // the plate's note says its levels are not the curve's.
-                    let read_at = matches!(t.quantity, Quantity::SmoothedTone(_));
-                    let level = |order: u8| -> Option<f64> {
-                        read_at.then_some(())?;
-                        let re_f1 = if order == 1 {
-                            0.0
-                        } else {
-                            harmonics.iter().find(|k| k.order == order)?.level.0
-                        };
-                        Some(fundamental + re_f1 + t.offset_db)
-                    };
+                (Some(ym), HarmonicReading::Read { harmonics, .. }) if marks => {
+                    // Each mark stands on the line as drawn at its harmonic's frequency. On
+                    // a tone-level curve the daemon draws each read tone at the level its
+                    // row reads, smoothed or not, so the mark is at that level too. A
+                    // density axis has no place for the rows' tone levels at all: there the
+                    // mark can only show where on the curve the harmonic's frequency falls,
+                    // and the plate's note says its levels are not the curve's.
+                    let line = t.drawn_line(xm, ym);
                     std::iter::once(1)
                         .chain(harmonics.iter().filter(|k| k.resolved).map(|k| k.order))
-                        .filter_map(|order| mark_at(t, h.f0.0, order, level(order), xm, ym, plot))
+                        .filter_map(|order| mark_at(t, &line, h.f0.0, order, xm, ym, plot))
                         .collect()
                 }
                 _ => Vec::new(),
@@ -503,25 +483,20 @@ pub(crate) fn harmonics_of(
         .collect()
 }
 
-/// The mark of order `order` of a sine at `f0` on curve `t`: at `level` when given (dB as
-/// displayed), else on the curve's own point there (the column holding `order`·`f0`), so
-/// it sits on what is drawn whatever the column shows of the bins under it; `None` off the
-/// plot (its row stays listed, as a peak's does).
+/// The mark of order `order` of a sine at `f0` on curve `t`, drawn as `line`: on the line
+/// at the harmonic's frequency; `None` off the plot (its row stays listed, as a peak's
+/// does).
 fn mark_at(
     t: &SpectrumTrace<'_>,
+    line: &super::line::DrawnLine,
     f0: f64,
     order: u8,
-    level: Option<f64>,
     xm: &crate::axis::Mapping,
     ym: &crate::axis::Mapping,
     plot: Rect,
 ) -> Option<HarmonicMark> {
     let hz = f0 * f64::from(order);
-    let i = crate::grid::nearest_column(t.freqs, hz)?;
-    let (x, y) = (
-        xm.to_px(t.freqs[i]),
-        ym.to_px(level.unwrap_or_else(|| t.value(i))),
-    );
+    let (x, y) = (xm.to_px(hz), ym.to_px(t.drawn_at(line, hz, xm, ym)));
     let inside = x.is_finite()
         && y.is_finite()
         && x >= plot.x

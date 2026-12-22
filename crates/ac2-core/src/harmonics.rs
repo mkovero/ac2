@@ -178,16 +178,7 @@ impl<'a> Reader<'a> {
     /// the transform is zero from ±K outwards, so the lobe is the 2K − 1 bins that are not
     /// nulls; between bins it is the 2K bins between the nulls at c ± K.
     fn lobe(&self, c: f64, on_bin: bool) -> Option<Lobe> {
-        let k = self.half as f64;
-        let (lo, hi) = if on_bin {
-            (c.round() - (k - 1.0), c.round() + (k - 1.0))
-        } else {
-            ((c - k).ceil(), (c + k).floor())
-        };
-        if lo < 0.0 {
-            return None;
-        }
-        let (lo, hi) = (lo as usize, hi as usize);
+        let (lo, hi) = lobe_range(c, on_bin, self.half)?;
         let captured = if on_bin {
             1.0
         } else {
@@ -272,6 +263,37 @@ impl<'a> Reader<'a> {
         let count = (hi - lo + 1) as f64;
         level * count * self.scale / lobe.captured
     }
+}
+
+/// The main lobe of a tone centred at `c` bins under a window of lobe half-width `half`
+/// ([`Reader::lobe`]); `None` where it would reach below bin 0.
+fn lobe_range(c: f64, on_bin: bool, half: usize) -> Option<(usize, usize)> {
+    let k = half as f64;
+    let (lo, hi) = if on_bin {
+        (c.round() - (k - 1.0), c.round() + (k - 1.0))
+    } else {
+        ((c - k).ceil(), (c + k).floor())
+    };
+    (lo >= 0.0).then_some((lo as usize, hi as usize))
+}
+
+/// The bins of the main lobe [`read_harmonics`] sums for harmonic `order` (1: the
+/// fundamental) of a sine at `f0` in an `n`-point spectrum at `fs` under `window`: on a
+/// bin when the sine is, as the reading takes it. `None` where the lobe would reach below
+/// DC or `f0` is no frequency. The last bin may lie past the spectrum's.
+pub fn harmonic_lobe(
+    f0: f64,
+    order: u32,
+    fs: f64,
+    n: usize,
+    window: Window,
+) -> Option<RangeInclusive<usize>> {
+    if !(f0.is_finite() && f0 > 0.0) {
+        return None;
+    }
+    let c = f64::from(order) * f0 * n as f64 / fs;
+    let (lo, hi) = lobe_range(c, is_on_bin(f0, fs, n), window.lobe_half_width())?;
+    Some(lo..=hi)
 }
 
 /// Mean-square power (FS²) of the tone at frequency `f` in `spectrum`, which an analyzer

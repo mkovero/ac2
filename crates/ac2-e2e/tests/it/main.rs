@@ -47,5 +47,6 @@ mod stream_dialog;
 mod sweep;
 mod traces;
 mod transfer;
+mod truth_spectrum;
 mod walk;
 mod window;
