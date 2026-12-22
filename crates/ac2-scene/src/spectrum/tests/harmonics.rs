@@ -547,6 +547,7 @@ fn the_plate_stays_clear_of_the_other_plates_and_the_window_labels() {
     let level = levels(&f);
     let peaks = [Peak {
         freq_hz: 1000.0,
+        column: crate::grid::nearest_column(&f, 1000.0).expect("a column"),
         level: -12.3,
     }];
     let bands = crate::stitch::tests::bands_96k();

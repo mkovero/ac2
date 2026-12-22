@@ -44,10 +44,12 @@ fn the_legend_plate_and_tracked_peaks() {
     let peaks = [
         crate::spectrum::peaks::Peak {
             freq_hz: 1000.0,
+            column: 0,
             level: -40.0,
         },
         crate::spectrum::peaks::Peak {
             freq_hz: 100.0,
+            column: 0,
             level: -50.0,
         },
     ];
@@ -169,6 +171,7 @@ fn the_spectrograph_has_the_harmonics_plate() {
     };
     let peaks = [crate::spectrum::peaks::Peak {
         freq_hz: 1000.0,
+        column: 0,
         level: -40.0,
     }];
     let traces = [SpectrumTrace {
@@ -327,6 +330,7 @@ pub(crate) fn naked_case(stage: bool) -> crate::primitives::Scene {
     let key = crate::trace::TraceKey::Live(ac2_proto::units::MeasId(1));
     let peaks = [crate::spectrum::peaks::Peak {
         freq_hz: 1000.0,
+        column: 0,
         level: -40.0,
     }];
     let trace = SpectrumTrace {

@@ -51,10 +51,13 @@ impl Extreme {
     }
 }
 
-/// One peak (or dip): where it is and the curve's level there.
+/// One peak (or dip): where it is, its column and the curve's level there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Peak {
     pub freq_hz: f64,
+    /// The column it is, of the curve searched. The frequency is fitted between columns and
+    /// may round into the next one: what is said of the peak is read here.
+    pub column: usize,
     /// The column's own level, what the curve and the cursor read there.
     pub level: f64,
 }
@@ -240,6 +243,7 @@ fn extremes(
             i,
             Peak {
                 freq_hz,
+                column: i,
                 level: dir.height(b),
             },
         ));

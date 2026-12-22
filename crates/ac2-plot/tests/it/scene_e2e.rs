@@ -371,11 +371,13 @@ fn spectrum_tracked_peaks_solid_plates() {
     let peaks = [
         ac2_scene::spectrum::peaks::Peak {
             freq_hz: 1000.0,
+            column: 7 * 48,
             level: -20.0,
         },
         ac2_scene::spectrum::peaks::Peak {
             freq_hz: 100.0,
-            level: -64.0,
+            column: 7 * 48 - 159,
+            level: -60.1,
         },
     ];
     spectrum_golden_with(

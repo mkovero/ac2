@@ -2,7 +2,6 @@
 //! valid-resolution marker, the legend, the cursor and the tracked peaks.
 
 use super::*;
-use crate::grid::column_at;
 use crate::view::Style;
 
 pub fn spectrum_scene(
@@ -466,9 +465,9 @@ pub(crate) fn tracked_peaks(
         .iter()
         .filter_map(|t| {
             let tracked = t.tracked?;
-            // A row reads the drawn point a cursor at its frequency reads. A peak at a
-            // column holding a tone of the sine (or beside it: the vertex fitted over the
-            // tone's column may land past its edge) is the tone, at its frequency.
+            // A row reads its own column's drawn point, where its mark stands. The frequency
+            // is the one fitted, except at a column holding a tone of the sine or beside
+            // it, whose frequency is known.
             let drawn = ym.map(|ym| (t.drawn_columns(xm), ym));
             let tones = t.tone_columns();
             let rows_of = |found: &[peaks::Peak], half: f32| -> Vec<PeakRow> {
@@ -478,25 +477,18 @@ pub(crate) fn tracked_peaks(
                     .map(|(k, p)| {
                         let freq_hz = tones
                             .iter()
-                            .find(|(c, _)| {
-                                column_at(t.freqs, t.edges, p.freq_hz)
-                                    .is_some_and(|i| c.abs_diff(i) <= 1)
-                            })
+                            .find(|(c, _)| c.abs_diff(p.column) <= 1)
                             .map_or(p.freq_hz, |(_, hz)| *hz);
                         let listed = p.level + t.offset_db;
                         let (level, col, at) = match &drawn {
-                            Some((d, ym)) if d.at(freq_hz).is_some() => {
-                                let i = d.at(freq_hz).unwrap_or(0);
+                            Some((d, ym)) => {
+                                let i = d.point_of(p.column);
                                 let v = t.drawn_value(i);
                                 // A gap has no point: the row keeps the level it was found at.
                                 let v = if v.is_finite() { v } else { listed };
-                                (v, i, Some([xm.to_px(freq_hz), ym.to_px(v)]))
+                                (v, i, d.x(i).map(|x| [x, ym.to_px(v)]))
                             }
-                            _ => (
-                                listed,
-                                column_at(t.freqs, t.edges, freq_hz).unwrap_or(0),
-                                None,
-                            ),
+                            None => (listed, p.column, None),
                         };
                         let [x, y] = at.unwrap_or([f32::NAN; 2]);
                         PeakRow {

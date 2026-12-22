@@ -101,6 +101,34 @@ fn the_list_names_peaks_dips_and_the_comb() {
     assert_eq!(p.bottom(), mag.bottom() - crate::legend::INSET);
 }
 
+/// Each mark is centred on a drawn point of the curve, its column's: the frequency listed
+/// is fitted between columns, where the line is lower than the peak's level.
+#[test]
+fn each_mark_stands_on_a_drawn_point() {
+    let c = comb_cols();
+    let s = scene(&c, &view(PlotChrome::Full), &DisplayCache::default());
+    let points: Vec<[f32; 2]> = s
+        .scene
+        .layers
+        .iter()
+        .flat_map(|l| &l.polylines)
+        .filter(|p| p.points.len() > 100)
+        .flat_map(|p| p.points.iter().copied())
+        .collect();
+    let e = s.extremes.expect("extremes");
+    for r in e.max.iter().chain(&e.min) {
+        let m = r.mark.expect("marked");
+        let (x, y) = (m.x + m.w / 2.0, m.y + m.h / 2.0);
+        assert!(
+            points
+                .iter()
+                .any(|p| (p[0] - x).abs() < 1e-3 && (p[1] - y).abs() < 1e-3),
+            "{} is marked beside the curve",
+            r.text
+        );
+    }
+}
+
 #[test]
 fn traces_only_hides_the_marks() {
     let c = comb_cols();

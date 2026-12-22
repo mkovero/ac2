@@ -26,6 +26,7 @@ pub(super) fn extremes(
     max.truncate(TRACKED);
     min.truncate(TRACKED);
     let at = Marking {
+        freqs: t.freqs,
         plot: fundamental,
         xm,
         ym: fm,

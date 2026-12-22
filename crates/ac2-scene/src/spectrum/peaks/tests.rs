@@ -77,6 +77,7 @@ fn rta_band_reads_its_centre() {
         p,
         [Peak {
             freq_hz: 1000.0,
+            column: 3,
             level: -30.0
         }]
     );
@@ -236,26 +237,32 @@ fn frame(flip: bool) -> Vec<Peak> {
     let mut v = vec![
         Peak {
             freq_hz: 100.0,
+            column: 0,
             level: -10.0,
         },
         Peak {
             freq_hz: 400.0,
+            column: 0,
             level: -15.0,
         },
         Peak {
             freq_hz: 1000.0,
+            column: 0,
             level: -20.0,
         },
         Peak {
             freq_hz: 2500.0,
+            column: 0,
             level: -25.0,
         },
         Peak {
             freq_hz: 6000.0,
+            column: 0,
             level: if flip { -31.0 } else { -29.5 },
         },
         Peak {
             freq_hz: 12000.0,
+            column: 0,
             level: if flip { -29.5 } else { -31.0 },
         },
     ];
@@ -287,6 +294,7 @@ fn a_mark_that_drifts_within_the_spacing_keeps_its_row() {
     let mut t = PeakTracker::default();
     let a = |hz, l| Peak {
         freq_hz: hz,
+        column: 0,
         level: l,
     };
     t.update(&[a(1000.0, -20.0), a(3000.0, -20.5)]);
@@ -356,6 +364,7 @@ fn a_combs_dips_sit_on_its_notches() {
 fn uneven_dips_are_no_comb() {
     let d = |hz| Peak {
         freq_hz: hz,
+        column: 0,
         level: -20.0,
     };
     assert_eq!(
@@ -399,7 +408,11 @@ fn dips_follow_the_peaks_rules_mirrored() {
 /// One tracker keeps a curve's peaks and its dips, each in its own list order.
 #[test]
 fn an_extreme_tracker_keeps_peaks_and_dips_apart() {
-    let p = |freq_hz: f64, level: f64| Peak { freq_hz, level };
+    let p = |freq_hz: f64, level: f64| Peak {
+        freq_hz,
+        column: 0,
+        level,
+    };
     let mut t = ExtremeTracker::default();
     t.update(
         &[p(1000.0, -10.0), p(100.0, -20.0)],

@@ -45,8 +45,10 @@ fn tracked_peaks_are_listed_under_the_cursor_and_marked() {
     let (f, e) = (g.centres(), g.edges());
     let level = levels(&f);
     let peaks = tracked_rta(&f, &level);
+    let at_400 = crate::grid::nearest_column(&f, 400.0).expect("a column");
     let dips = [Peak {
-        freq_hz: 400.0,
+        freq_hz: f[at_400],
+        column: at_400,
         level: -70.0,
     }];
     let mut t = rta_trace(&f, &e, &level, LevelScale::Dbfs);
@@ -68,7 +70,7 @@ fn tracked_peaks_are_listed_under_the_cursor_and_marked() {
         Some(
             "max\n1  1.00 kHz  −32.0 dBFS (band)\n2  100 Hz  −40.0 dBFS (band)\n\
              3  3.98 kHz  −50.0 dBFS (band)\n4  —\n5  —\n\
-             min\n1  400 Hz  −70.0 dBFS (band)\n2  —\n3  —\n4  —\n5  —"
+             min\n1  398 Hz  −70.0 dBFS (band)\n2  —\n3  —\n4  —\n5  —"
         )
     );
     assert_eq!(s.peaks.len(), 1);

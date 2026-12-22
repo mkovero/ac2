@@ -151,8 +151,9 @@ pub(super) fn mark_arrivals(c: &mut Canvas, m: &Marking<'_>, theme: &Theme) -> V
         .iter()
         .enumerate()
         .map(|(k, p)| {
-            let y = e
-                .nearest(p.freq_hz)
+            // On its own sample's point; the time listed is the one fitted between samples.
+            let i = e.nearest(p.freq_hz);
+            let y = i
                 .and_then(|i| drawn.get(i).copied())
                 .map(|v| match m.mode {
                     IrMode::Linear => v,
@@ -162,7 +163,7 @@ pub(super) fn mark_arrivals(c: &mut Canvas, m: &Marking<'_>, theme: &Theme) -> V
                 .unwrap_or(f64::NAN);
             let half = crate::peak_marks::BOX_HALF;
             let mark = crate::peak_marks::mark_rect(
-                m.xm.to_px(p.freq_hz),
+                i.map_or(f32::NAN, |i| m.xm.to_px(e.time_of(i))),
                 m.ym.to_px(y),
                 half,
                 m.plot,
@@ -350,7 +351,10 @@ mod tests {
     }
 
     fn scene(tracks: bool, chrome: PlotChrome, axes: IrAxes) -> crate::ir::IrScene {
-        let f = frame();
+        scene_of(frame(), tracks, chrome, axes)
+    }
+
+    fn scene_of(f: IrFrame, tracks: bool, chrome: PlotChrome, axes: IrAxes) -> crate::ir::IrScene {
         let view = ViewState {
             ir: IrView {
                 mode: IrMode::Log,
@@ -383,6 +387,18 @@ mod tests {
             None,
         )
         .expect("scene")
+    }
+
+    #[test]
+    fn each_arrivals_mark_stands_on_its_sample() {
+        let s = scene_of(flanked(), true, PlotChrome::Full, IrAxes::default());
+        let xm = s.x_axis.mapping;
+        for (p, t) in s.peaks.iter().zip([0.0, 2.0]) {
+            let m = p.mark.expect("marked");
+            assert!((m.x + m.w / 2.0 - xm.to_px(t)).abs() < 1e-3, "{}", p.text);
+        }
+        // Fitted between samples, the time listed is not the sample's.
+        assert!(s.peaks[0].t_ms > 0.01, "{}", s.peaks[0].t_ms);
     }
 
     #[test]

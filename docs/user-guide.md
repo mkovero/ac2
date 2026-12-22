@@ -2981,7 +2981,8 @@ ripples by a few dB, so a mark always sits on something that stands out); peaks 
 6 dB under the crests on both sides, the deeper of two within 1/6 octave. A narrowband
 spectrum's peak or dip reads the vertex of the parabola through its bin and the two beside
 it (within a fraction of a bin of a tone between bins); an RTA's reads its band's centre.
-The value is the curve's own at that column, what the cursor reads. Gaps, invalid columns
+The value is the curve's own at that column, what the cursor reads, and the mark stands on
+that column's drawn point; the frequency listed may lie a little beside it. Gaps, invalid columns
 and a multi-resolution spectrum's unresolved columns hold no mark. Marks do not hop: a
 marked peak or dip keeps its place unless a rival beats it by more than 3 dB, and keeps its
 row unless the one below beats it by more than 1 dB.

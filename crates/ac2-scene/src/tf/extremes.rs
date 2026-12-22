@@ -66,6 +66,7 @@ pub(super) fn extremes(
         .color
         .with_alpha(if d.is_stale() { theme.stale_alpha } else { 1.0 });
     let at = Marking {
+        freqs: &freqs,
         plot,
         xm,
         ym,
@@ -101,6 +102,9 @@ pub(crate) fn find(
 /// Where a response's marks are drawn: its plot and axes, whether marks are drawn at all
 /// (not at traces only) and in which colour.
 pub(crate) struct Marking<'a> {
+    /// The columns searched, Hz: a mark stands on its column's point of the curve, not at
+    /// the frequency fitted between two.
+    pub freqs: &'a [f64],
     pub plot: Rect,
     pub xm: &'a crate::axis::Mapping,
     pub ym: &'a crate::axis::Mapping,
@@ -122,7 +126,7 @@ pub(crate) fn rows(
         .map(|(k, p)| {
             // At traces only the peaks are still listed, not marked.
             let mark = crate::peak_marks::mark_rect(
-                at.xm.to_px(p.freq_hz),
+                at.freqs.get(p.column).map_or(f32::NAN, |f| at.xm.to_px(*f)),
                 at.ym.to_px(p.level),
                 crate::peak_marks::half(dir),
                 at.plot,

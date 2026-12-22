@@ -123,7 +123,11 @@ pub(super) fn scene_posed(
 }
 
 fn peak(freq_hz: f64, level: f64) -> Peak {
-    Peak { freq_hz, level }
+    Peak {
+        freq_hz,
+        column: 0,
+        level,
+    }
 }
 
 #[test]

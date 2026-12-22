@@ -242,6 +242,55 @@ fn a_generator_tone_reads_its_level_at_every_pixel_on_it() {
     }
 }
 
+/// Any other tone (no reading of it): the curve draws its highest bin at the column's own
+/// place, within the window's scallop of its level, and every reading gives that point.
+#[test]
+fn a_tone_nobody_reads_is_read_where_it_is_drawn() {
+    for n in [65_536, 4096] {
+        let g = live(n);
+        let (f, e) = (g.centres(), g.edges());
+        for f0 in tones() {
+            let level = hann(&g, n, &[(f0, -20.0)]);
+            let (max, _) = found(&f, &level, true);
+            let mut t = rta_trace(&f, &e, &level, LevelScale::Dbfs);
+            t.quantity = Quantity::Tone;
+            t.style = SpectrumStyle::Line;
+            t.tracked = Some(Tracked {
+                max: &max,
+                min: &[],
+            });
+            let Some(p) = max.first() else { continue };
+            for w in WIDTHS {
+                let what = format!("{f0:.2} Hz, {n} points, {w} px");
+                let s = scene(&t, f0, None, w);
+                let xm = s.x_axis.mapping;
+                let i = p.column;
+                let drawn = point_at(&s, xm.to_px(f[i])).expect("a drawn point");
+                // Hann's worst scallop is 1.42 dB.
+                assert!((-21.43..=-19.99).contains(&drawn), "{what}: {drawn}");
+                let row = &s.peaks[0].rows[0];
+                assert!((row.level - drawn).abs() < PX_DB, "{what}: {}", row.text);
+                let m = row.mark.expect("marked");
+                assert!(
+                    (s.y_axis.mapping.from_px(m.y + m.h / 2.0) - drawn).abs() < PX_DB
+                        && (m.x + m.w / 2.0 - xm.to_px(f[i])).abs() < 1e-3,
+                    "{what}: the mark is off the drawn point"
+                );
+                let df = FS / f64::from(n);
+                assert!((row.freq_hz - f0).abs() < df.max(f0 * 0.006), "{what}");
+                for x in pointer(&s, e[i], f[i]) {
+                    let s = scene(&t, xm.from_px(x), None, w);
+                    assert!(
+                        (cursor(&s) - drawn).abs() < 0.051,
+                        "{what}: pointer at {x} reads {}, drawn {drawn}",
+                        cursor(&s)
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// Every whole pixel of the plot over a ragged curve, on the live columns and on a
 /// capture's every bin: the cursor reads the drawn point under it, else the point of the
 /// column it stands in; never a level between two points.
@@ -283,6 +332,17 @@ fn every_pixel_reads_a_drawn_point() {
                 .filter(|p| p[1].is_finite())
                 .map(|p| (p[0], s.y_axis.mapping.from_px(p[1])))
                 .collect();
+            for r in s.peaks[0].rows.iter().chain(&s.peaks[0].dips) {
+                let Some(m) = r.mark else { continue };
+                let x = m.x + m.w / 2.0;
+                assert!(
+                    levels
+                        .iter()
+                        .any(|(px, v)| (px - x).abs() < 1e-3 && (v - r.level).abs() < PX_DB),
+                    "{w} px: {} is on no drawn point",
+                    r.text
+                );
+            }
             let mut x = s.plot.x.ceil();
             while x < s.plot.right() {
                 let hz = xm.from_px(x);
