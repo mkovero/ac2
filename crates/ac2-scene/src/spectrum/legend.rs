@@ -98,9 +98,10 @@ pub(crate) fn legend_entry(t: &SpectrumTrace<'_>) -> LegendEntry {
     }
 }
 
-/// Narrowband curves of one pane at different smoothings: each entry says its own
-/// (`1/6 oct`, `unsmoothed`), since a narrow peak reads lower the wider its kernel. RTA
-/// bands are no smoothing and say none.
+/// A smoothed narrowband curve's entry says its smoothing (`1/6 oct`), as the axis may
+/// not (a narrow pane's short unit, a pane of mixed units); with curves of one pane at
+/// different smoothings an unsmoothed one says `unsmoothed` too, since a narrow peak reads
+/// lower the wider its kernel. RTA bands are no smoothing and say none.
 fn smoothing_tags(traces: &[SpectrumTrace<'_>], entries: &mut [LegendEntry]) {
     let of = |t: &SpectrumTrace<'_>| match t.quantity {
         Quantity::SmoothedTone(f) | Quantity::SmoothedDensity(f) => Some(Some(f)),
@@ -111,11 +112,9 @@ fn smoothing_tags(traces: &[SpectrumTrace<'_>], entries: &mut [LegendEntry]) {
     let Some(first) = kinds.next() else {
         return;
     };
-    if kinds.all(|k| k == first) {
-        return;
-    }
+    let mixed = !kinds.all(|k| k == first);
     for (t, e) in traces.iter().zip(entries) {
-        let Some(k) = of(t) else {
+        let Some(k) = of(t).filter(|k| mixed || k.is_some()) else {
             continue;
         };
         let tag = k.map_or_else(|| crate::tf::UNSMOOTHED.to_owned(), format::octave_fraction);

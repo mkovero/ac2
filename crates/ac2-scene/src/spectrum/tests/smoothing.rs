@@ -478,6 +478,7 @@ fn a_pane_of_curves_at_different_smoothings_names_each() {
         &Theme::dark(),
         SIZE,
     );
+    // At one smoothing each still names it: a narrow pane's axis may not.
     let texts: Vec<&str> = s.legend.iter().map(|e| e.text.as_str()).collect();
-    assert_eq!(texts, ["Spectrum 1", "Limiter R · cmp"]);
+    assert_eq!(texts, ["Spectrum 1 · 1/6 oct", "Limiter R · cmp · 1/6 oct"]);
 }
