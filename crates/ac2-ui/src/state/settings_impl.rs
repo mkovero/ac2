@@ -454,6 +454,8 @@ impl AppState {
             return;
         }
         let sine = self.rig.stimulus.generator == SignalKind::Sine;
+        // The bound row is drawn, and so focused, only with a daemon to state the bound.
+        let bound = self.daemon().is_some();
         let Overlay::Settings(s) = &mut self.overlay else {
             return;
         };
@@ -461,18 +463,18 @@ impl AppState {
             match chord.key {
                 Key::Enter if s.on_bound => self.apply_bound(out),
                 Key::Enter => self.apply_ceiling(out),
-                Key::ArrowUp => s.io_move(-1, sine),
-                Key::Tab if chord.shift => s.io_move(-1, sine),
-                Key::ArrowDown | Key::Tab => s.io_move(1, sine),
+                Key::ArrowUp => s.io_move(-1, sine, bound),
+                Key::Tab if chord.shift => s.io_move(-1, sine, bound),
+                Key::ArrowDown | Key::Tab => s.io_move(1, sine, bound),
                 _ => self.swallow_text = swallow,
             }
             return;
         }
         if let Some(row) = s.signal.app {
             match chord.key {
-                Key::ArrowUp => s.io_move(-1, sine),
-                Key::Tab if chord.shift => s.io_move(-1, sine),
-                Key::ArrowDown | Key::Tab => s.io_move(1, sine),
+                Key::ArrowUp => s.io_move(-1, sine, bound),
+                Key::Tab if chord.shift => s.io_move(-1, sine, bound),
+                Key::ArrowDown | Key::Tab => s.io_move(1, sine, bound),
                 _ => self.stim_row_key(row, chord, swallow, out),
             }
             return;
@@ -480,9 +482,9 @@ impl AppState {
         if let Some(row) = s.signal.focus {
             let typed = row == SignalRow::Frequency;
             match chord.key {
-                Key::ArrowUp => s.io_move(-1, sine),
-                Key::Tab if chord.shift => s.io_move(-1, sine),
-                Key::ArrowDown | Key::Tab => s.io_move(1, sine),
+                Key::ArrowUp => s.io_move(-1, sine, bound),
+                Key::Tab if chord.shift => s.io_move(-1, sine, bound),
+                Key::ArrowDown | Key::Tab => s.io_move(1, sine, bound),
                 Key::Enter if typed => self.signal_row(row, 0, out),
                 _ if typed => self.swallow_text = swallow,
                 Key::ArrowLeft => self.signal_row(row, -1, out),
@@ -511,7 +513,7 @@ impl AppState {
             }
             Key::ArrowUp | Key::ArrowDown | Key::Tab => {
                 let back = chord.key == Key::ArrowUp || (chord.key == Key::Tab && chord.shift);
-                s.io_move(if back { -1 } else { 1 }, sine);
+                s.io_move(if back { -1 } else { 1 }, sine, bound);
             }
             Key::ArrowLeft | Key::ArrowRight if d.edit.is_none() => {
                 let forward = chord.key == Key::ArrowRight;
@@ -680,14 +682,11 @@ impl AppState {
         let Overlay::Settings(s) = &mut self.overlay else {
             return;
         };
-        if let (Some((to, confirm)), Some(g)) = (s.bound.enter(g.as_ref()), &g) {
-            out.push(Request::Call {
-                what: ac2_scene::rig::bound_changed(g.ceiling_bound, to),
-                cmd: Command::GenCeilingBound(GenCeilingBoundArgs {
-                    ceiling_bound: to,
-                    confirm,
-                }),
-            });
+        if let Some((to, confirm)) = s.bound.enter(g.as_ref()) {
+            out.push(Request::CeilingBound(GenCeilingBoundArgs {
+                ceiling_bound: to,
+                confirm,
+            }));
         }
     }
 

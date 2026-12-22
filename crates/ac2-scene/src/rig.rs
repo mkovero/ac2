@@ -4,7 +4,7 @@
 
 use ac2_proto::model::{
     AuthorizedClient, CeilingNotStored, ClientRole, GenAction, Generator, LocalServer, NetReason,
-    NetReasonKind, OutputSetup, Recordings, RefusedKey, ServerInfo,
+    NetReasonKind, OutputSetup, Recordings, Recovery, RefusedKey, ServerInfo, State, Stream,
 };
 use ac2_proto::units::{Dbfs, WallNs};
 
@@ -144,33 +144,43 @@ pub const LOWER_STOPS: &str =
 
 /// The rig's bound row of the app's Settings › Audio I/O page: `bound −10.0 dBFS (ac2d
 /// --max-level) · type a level to raise or lower it until ac2d restarts`, or once changed,
-/// `bound −6.0 dBFS, changed from −10.0 dBFS until ac2d restarts · type a level to …`.
+/// `bound −6.0 dBFS, changed from −10.0 dBFS until ac2d restarts · type a level to raise or
+/// lower it`.
 pub fn bound_row(g: &Generator) -> String {
-    let whence = if g.ceiling_bound == g.ceiling_bound_at_start {
-        "(ac2d --max-level)".to_owned()
+    let now = format::dbfs(g.ceiling_bound.0);
+    if g.ceiling_bound == g.ceiling_bound_at_start {
+        format!(
+            "bound {now} (ac2d --max-level) · type a level to raise or lower it until ac2d \
+             restarts"
+        )
     } else {
         format!(
-            "changed from {} until ac2d restarts",
+            "bound {now}, changed from {} until ac2d restarts · type a level to raise or lower \
+             it",
             format::dbfs(g.ceiling_bound_at_start.0)
         )
-    };
-    format!(
-        "bound {} {whence} · type a level to raise or lower it until ac2d restarts",
-        format::dbfs(g.ceiling_bound.0)
-    )
+    }
+}
+
+/// Whether raising the bound reopens `stream`: a live stream's output limit is fixed when
+/// it opens, so only a reopen takes a raised bound; a replay plays no output.
+pub fn bound_reopens(stream: &Stream) -> bool {
+    stream.open.as_ref().is_some_and(|o| o.replay.is_none())
 }
 
 /// The confirmation a change of the rig's bound asks for: the new level, and what follows
-/// from it. A raise reopens audio I/O, since a live stream's output limit is fixed when it
-/// opens; a lowering below the max level lowers that with it.
-pub fn bound_prompt(g: &Generator, to: Dbfs) -> String {
+/// from it. A raise reopens an open live stream ([`bound_reopens`]); a lowering below the
+/// max level lowers that with it.
+pub fn bound_prompt(g: &Generator, stream: &Stream, to: Dbfs) -> String {
     let (from, new) = (format::dbfs(g.ceiling_bound.0), format::dbfs(to.0));
-    let then = if to.0 > g.ceiling_bound.0 {
-        format!(
-            "Audio I/O reopens: every average restarts. The system max level stays {} (raise \
-             it on the row above).",
-            format::dbfs(g.ceiling.0)
-        )
+    let stays = format!(
+        "The system max level stays {} (raise it on the row above).",
+        format::dbfs(g.ceiling.0)
+    );
+    let then = if to.0 > g.ceiling_bound.0 && bound_reopens(stream) {
+        format!("Audio I/O reopens: every average restarts. {stays}")
+    } else if to.0 > g.ceiling_bound.0 {
+        stays
     } else if to.0 < g.ceiling.0 {
         format!(
             "The system max level is lowered to {new} with it, at once: a stimulus armed or \
@@ -190,8 +200,47 @@ pub fn bound_prompt(g: &Generator, to: Dbfs) -> String {
     )
 }
 
-/// What a change of the rig's bound did, for the app's toast.
-pub fn bound_changed(from: Dbfs, to: Dbfs) -> String {
+/// What a refused change of the rig's bound reads as, before the daemon's words.
+pub const BOUND_NOT_CHANGED: &str = "bound not changed";
+
+/// What a change of the rig's bound did besides moving it: whether a stimulus above the new
+/// maximum was stopped, and how a reopen of audio I/O went (`None`: none was made). Read
+/// from the state before the change (`before`), the generator the daemon answered (`now`)
+/// and the stream after it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoundAfter {
+    pub stopped: bool,
+    pub reopen: Option<String>,
+}
+
+/// What a stopped stimulus reads as after a lowering of the bound.
+pub const BOUND_STOPPED: &str = "the stimulus above it was stopped";
+
+pub fn bound_after(before: &State, now: &Generator, after: &Stream) -> BoundAfter {
+    let stopped = before.generator.armed_or_firing() && !now.armed_or_firing();
+    // A raise reopens an open stream: its epoch moved, or its audio stopped on the way.
+    let reopen = if after.epoch == before.stream.epoch {
+        None
+    } else if let Some(st) = &after.stopped {
+        Some(match &st.recovery {
+            Recovery::Waiting { error, .. } => {
+                format!("audio I/O did not reopen: {error}; ac2d keeps trying")
+            }
+            Recovery::Opening { .. } => "audio I/O did not reopen yet; ac2d keeps trying".into(),
+        })
+    } else {
+        Some(format!(
+            "audio I/O reopened with the new bound (epoch {}): every average restarts",
+            after.epoch
+        ))
+    };
+    BoundAfter { stopped, reopen }
+}
+
+/// What a change of the rig's bound did, for the app's toast: `rig's bound raised to −6.0
+/// dBFS until ac2d restarts; audio I/O reopened with the new bound (epoch 3): every average
+/// restarts`, as `ac2 gen bound` says it.
+pub fn bound_changed(from: Dbfs, to: Dbfs, after: &BoundAfter) -> String {
     let verb = if to.0 > from.0 {
         "raised to"
     } else if to.0 < from.0 {
@@ -199,10 +248,19 @@ pub fn bound_changed(from: Dbfs, to: Dbfs) -> String {
     } else {
         "stays"
     };
-    format!(
+    let mut s = format!(
         "rig's bound {verb} {} until ac2d restarts",
         format::dbfs(to.0)
-    )
+    );
+    if after.stopped {
+        s.push_str("; ");
+        s.push_str(BOUND_STOPPED);
+    }
+    if let Some(r) = &after.reopen {
+        s.push_str("; ");
+        s.push_str(r);
+    }
+    s
 }
 
 /// An output as the Settings view and the stimulus name it: the rig's label, else the
@@ -393,6 +451,36 @@ mod tests {
                 at: WallNs(0),
             }),
         }
+    }
+
+    #[test]
+    fn the_bound_row_says_until_when_once() {
+        let mut g = generator(-10.0, -10.0, None);
+        assert_eq!(
+            bound_row(&g),
+            "bound \u{2212}10.0 dBFS (ac2d --max-level) · type a level to raise or lower it \
+             until ac2d restarts"
+        );
+        g.ceiling_bound_at_start = Dbfs(-20.0);
+        assert_eq!(
+            bound_row(&g),
+            "bound \u{2212}10.0 dBFS, changed from \u{2212}20.0 dBFS until ac2d restarts · \
+             type a level to raise or lower it"
+        );
+    }
+
+    /// A raise says audio I/O reopens only when a live stream is open to reopen.
+    #[test]
+    fn a_raise_promises_a_reopen_only_of_a_live_stream() {
+        let g = generator(-10.0, -10.0, None);
+        let closed = Stream {
+            epoch: ac2_proto::units::StreamEpoch(0),
+            open: None,
+            stopped: None,
+        };
+        let p = bound_prompt(&g, &closed, Dbfs(-6.0));
+        assert!(!p.contains("reopens"), "{p}");
+        assert!(p.contains("stays \u{2212}10.0 dBFS"), "{p}");
     }
 
     #[test]

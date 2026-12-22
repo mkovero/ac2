@@ -110,6 +110,9 @@ pub enum Request {
         done: Option<String>,
         failed: String,
     },
+    /// `gen.ceiling_bound`, answered with a [`ConnEvent::Reply`] saying what the change did
+    /// (a stimulus stopped, how audio I/O reopened) as `ac2 gen bound` does, or a refusal.
+    CeilingBound(ac2_proto::GenCeilingBoundArgs),
     /// Acquire the lease if none is held and arm: measurement `meas`'s generator (its
     /// stored stimulus, or a sweep's or dynamics run's), or with none, `settings` ad hoc.
     /// `store`: the stimulus stored with the measurement first (`meas.update`), for one

@@ -345,8 +345,8 @@ fn io_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &mut Op
     if let Some(e) = &s.ceiling.error {
         ui.label(RichText::new(e).color(ch.fault));
     }
-    if let Some(g) = &g {
-        bound_row(ui, s, g, ch, msg);
+    if let (Some(g), Some(d)) = (&g, app.state.daemon()) {
+        bound_row(ui, s, g, &d.stream, ch, msg);
     }
     // The max level is the page's last section: focused, it and its prompt stay in view.
     if s.on_ceiling {
@@ -359,6 +359,7 @@ fn bound_row(
     ui: &mut egui::Ui,
     s: &Settings,
     g: &ac2_proto::model::Generator,
+    stream: &ac2_proto::model::Stream,
     ch: &Chrome,
     msg: &mut Option<Msg>,
 ) {
@@ -389,7 +390,9 @@ fn bound_row(
             .corner_radius(4.0)
             .inner_margin(egui::Margin::same(8))
             .show(ui, |ui| {
-                ui.label(RichText::new(ac2_scene::rig::bound_prompt(g, c.to)).color(ch.armed));
+                ui.label(
+                    RichText::new(ac2_scene::rig::bound_prompt(g, stream, c.to)).color(ch.armed),
+                );
                 ui.horizontal(|ui| {
                     ui.label(
                         RichText::new(format!("{}▏ dBFS", c.typed))
@@ -408,7 +411,7 @@ fn bound_row(
                 ui.label(
                     RichText::new(format!(
                         "Esc keeps the bound {}",
-                        ac2_scene::format::dbfs(c.from.0)
+                        ac2_scene::format::dbfs(g.ceiling_bound.0)
                     ))
                     .small()
                     .color(ch.dim),

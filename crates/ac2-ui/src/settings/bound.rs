@@ -25,10 +25,11 @@ pub struct BoundEdit {
     pub error: Option<String>,
 }
 
-/// A typed level in dBFS, or why it is none.
+/// A typed level in dBFS, or why it is none: to the 0.1 dB the row and its confirmation
+/// show, so the bound sent is the one the operator read and confirmed.
 fn level(text: &str) -> Result<Dbfs, String> {
     ac2_scene::unit_text::in_field::<ac2_scene::unit_text::LevelDbfs>(text.trim(), "dbfs")
-        .map(|v| v.0)
+        .map(|v| Dbfs((v.0.0 * 10.0).round() / 10.0))
         .map_err(|e| e.0)
 }
 
@@ -45,7 +46,7 @@ impl BoundEdit {
             if c.typed.trim().is_empty() {
                 self.error = Some(format!(
                     "type the new bound again, or Esc to keep {}",
-                    ac2_scene::format::dbfs(c.from.0)
+                    ac2_scene::format::dbfs(g.ceiling_bound.0)
                 ));
                 return None;
             }
@@ -65,6 +66,9 @@ impl BoundEdit {
             return None;
         }
         match level(&self.text) {
+            Ok(to) if to == g.ceiling_bound => {
+                self.error = Some(format!("already {}", ac2_scene::format::dbfs(to.0)));
+            }
             Ok(to) => {
                 self.confirm = Some(BoundConfirm {
                     from: g.ceiling_bound,

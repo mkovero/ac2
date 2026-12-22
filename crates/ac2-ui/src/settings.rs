@@ -455,10 +455,18 @@ impl Settings {
     /// Shows the Audio I/O page focused on `row`.
     pub fn focus_stream_row(&mut self, row: crate::stream_dialog::Row) {
         self.show(Page::AudioIo);
-        self.on_ceiling = false;
+        self.leave_max();
         self.signal.leave();
         self.stream.detect_cancel();
         self.stream.focus_row(row);
+    }
+
+    /// The focus leaves the max level section: neither row's confirmation stays open.
+    pub fn leave_max(&mut self) {
+        self.on_ceiling = false;
+        self.on_bound = false;
+        self.ceiling = CeilingEdit::default();
+        self.bound = BoundEdit::default();
     }
 
     /// The max level row takes the focus.
@@ -559,11 +567,15 @@ impl Settings {
 
     /// ↑/↓ on the Audio I/O page: the device rows, the channel rows, the stimulus rows
     /// (`sine`: the sine's own are shown), then the max level row and the bound row,
-    /// wrapping.
-    pub fn io_move(&mut self, d: i32, sine: bool) {
+    /// wrapping; `bound`: the bound row is shown.
+    pub fn io_move(&mut self, d: i32, sine: bool, bound: bool) {
         let rows = self.stream.rows();
         let stim = StimFocus::rows(sine);
-        if self.on_ceiling && self.on_bound != (d > 0) {
+        let last = |s: &mut Self| match bound {
+            true => s.focus_bound(),
+            false => s.focus_ceiling(),
+        };
+        if self.on_ceiling && self.on_bound != (d > 0) && (bound || self.on_bound) {
             // Between the max level row and the bound row below it.
             self.ceiling.confirm = None;
             self.ceiling.error = None;
@@ -593,8 +605,8 @@ impl Settings {
                 Some(r) => self.signal.set(*r),
                 None if d > 0 => self.focus_ceiling(),
                 None => match rows.last() {
-                    Some(last) => self.stream.focus = *last,
-                    None => self.focus_bound(),
+                    Some(r) => self.stream.focus = *r,
+                    None => last(self),
                 },
             }
             return;
@@ -610,7 +622,7 @@ impl Settings {
             if d > 0 {
                 self.signal.set(stim[0]);
             } else {
-                self.focus_bound();
+                last(self);
             }
         } else {
             self.stream.detect_cancel();
