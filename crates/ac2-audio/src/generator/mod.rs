@@ -22,10 +22,11 @@
 //! dropped and reported ([`GeneratorHandle::take_dropped`]).
 //!
 //! **Gate.** Each slot has a deadline the control side moves forward while its client is
-//! alive. The callback reads the clock once per block; a sounding slot whose deadline
-//! passed fades out, moves its stop epoch (so its source is retired and never resumes) and
-//! latches the trip for the control side ([`GeneratorHandle::take_tripped`]): a stuck
-//! control thread cannot keep a slot sounding.
+//! alive. The callback reads the clock once per block, and clock and deadline again for a
+//! fire it is about to take, so a fire is judged by its own gate. A sounding slot whose
+//! deadline passed fades out, moves its stop epoch (so its source is retired and never
+//! resumes) and latches the trip for the control side ([`GeneratorHandle::take_tripped`]):
+//! a stuck control thread cannot keep a slot sounding.
 
 use std::fmt;
 use std::sync::Arc;
@@ -191,7 +192,7 @@ const RETIRED_QUEUE: usize = 8;
 /// Pending routing changes the control side may queue before the callback takes them.
 pub(crate) const ROUTE_QUEUE: usize = 4;
 /// Pending fires the control side may queue before the callback takes them.
-const FIRE_QUEUE: usize = 4;
+pub(crate) const FIRE_QUEUE: usize = 4;
 
 /// Creates a generator for a stream of `output_channels` outputs: one slot per output, none
 /// routed, none sounding. Route a slot ([`GeneratorHandle::set_routes`]), give it a source
@@ -385,9 +386,9 @@ impl GeneratorHandle {
             return Err(SlotError::QueueFull);
         }
         // The deadline before the fire: the ring's release makes it visible to the
-        // callback that takes the fire. An older generation's fire never sounds past the
-        // swap to the source that replaced it (dropped, or taken by the old source while
-        // it fades out for the swap), so it must not move that source's gate.
+        // callback, which reads it again once it has seen the fire. An older generation's
+        // fire never sounds past the swap to the source that replaced it (it is dropped),
+        // so it must not move that source's gate.
         if latest {
             ss.deadline_ns
                 .store(self.shared.deadline_ns(until), Ordering::Release);
