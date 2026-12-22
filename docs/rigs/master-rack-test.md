@@ -142,3 +142,19 @@ EQ off, balance off, pan a bit right, limiter pot as the owner left it; fader an
 - Distortion rises at exactly 0 dBFS, on both channels and in both tests.
 - Crosstalk is dB re the played channel's own output, as measured; the pan raises L→R and lowers R→L.
 - The limiter's threshold is above 0 dBFS in at this pot setting; where, this test cannot say.
+
+### Against earlier runs
+
+1 kHz level steps, CLI values. 12-14 had the EQ on. The 12-22 00:50 run had the EQ off and the new threshold pot,
+at the first of its positions that did not limit.
+
+| | 12-14 | 12-22 00:50 | 12-22 13:50 |
+|---|---|---|---|
+| Gain L / R, dB | −28.2 / −25.6 | −20.4 / −18.4 | −21.7 / −18.3 |
+| L − R, dB | −2.6 | −2.1 | −3.4 |
+| THD L at −24 / −12 / 0 dBFS, dB | −73.0 / −74.7 / −62.2 | −86.2 / −89.5 / −62.3 | −71.8 / −69.2 / −60.2 |
+| THD R at −24 / −12 / 0 dBFS, dB | −73.3 / −77.8 / −58.8 | −86.6 / −79.3 / −58.4 | −78.9 / −75.1 / −58.3 |
+
+- L's distortion below 0 dBFS was up to 20 dB lower at 00:50. It is second harmonic (−70.7 dB at −10 dBFS in,
+  the third −89 dB). It moved with the threshold pot that night too (L at −12 dBFS: −89.5, −77.5, −73.5 and
+  −72.6 dB at four positions), also where nothing limited. The pot position is the likely cause, not a proven one.
