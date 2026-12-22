@@ -28,6 +28,9 @@ pub enum OwnStim {
     Stopping,
 }
 
+/// Why Space or Enter starts nothing between a connection and the daemon's first state.
+const STATE_NOT_HERE: &str = "nothing started: the rig's state has not arrived yet";
+
 impl AppState {
     /// The one source of what Space and Enter do, and so of the keys the bar offers.
     pub fn own_stim(&self) -> OwnStim {
@@ -107,9 +110,16 @@ impl AppState {
     pub(super) fn space_key(&mut self, keymap: &Keymap, out: &mut Vec<Request>) {
         match self.own_stim() {
             _ if self.space_stops() => self.stop_shown(out),
+            OwnStim::Idle if self.stim_unseen() => self.warn(STATE_NOT_HERE),
             OwnStim::Idle => self.space(keymap, out),
             _ => {}
         }
+    }
+
+    /// Connected, with no state of the daemon here yet: the bar shows no generator, so
+    /// nothing is armed or fired that the operator cannot see. Stops go out all the same.
+    fn stim_unseen(&self) -> bool {
+        self.connected() && self.daemon().is_none()
     }
 
     /// Space stops the shown generator: one armed or playing, and one the daemon says plays
@@ -135,6 +145,7 @@ impl AppState {
     pub(super) fn enter_key(&mut self, out: &mut Vec<Request>) {
         match self.own_stim() {
             OwnStim::Playing => self.stop_shown(out),
+            OwnStim::Armed if self.stim_unseen() => self.warn(STATE_NOT_HERE),
             OwnStim::Armed if self.rig.dynamics_run.plan.is_some() => self.fire_dynamics(out),
             OwnStim::Armed if self.rig.steps_run.plan.is_some() => self.fire_steps(out),
             OwnStim::Armed if self.rig.sweep.plan.is_some() => self.fire_sweep(out),

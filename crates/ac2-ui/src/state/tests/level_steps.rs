@@ -273,7 +273,13 @@ fn space_arms_a_sine_at_the_highest_level_and_enter_runs_it() {
     t.conn(ConnEvent::Stimulus(StimEvent::LevelStepsStarted(Box::new(
         run(playing.clone()),
     ))));
-    t.remirror(|s| s.level_steps = Some(run(playing)));
+    t.remirror(|s| {
+        s.level_steps = Some(run(playing));
+        s.generator.set_owner(Some(ClientId("c1".into())));
+        s.generator.set_run(MEAS, Dbfs(-12.0), &[0]);
+        s.generator.set_armed(true);
+        s.generator.set_firing(true);
+    });
     let heading = t.st.pane_heading(p, std::time::Instant::now());
     assert!(heading.ends_with("step 2 of 3"), "{heading}");
     assert_eq!(

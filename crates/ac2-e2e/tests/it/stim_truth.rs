@@ -385,12 +385,7 @@ fn random_run(case: Case, seed: u64) -> R {
     let mut log = Vec::new();
     for _ in 0..STEPS {
         let playing = seen_playing(&r.d.st);
-        // Back from a lost link the bar is empty until a state comes; the arm's answer may
-        // be here before it.
-        let armed = match r.d.st.stim_state() {
-            Some(s) => s == StimState::Armed,
-            None => r.d.st.own_stim() == ac2_ui::state::OwnStim::Armed,
-        };
+        let armed = r.d.st.stim_state() == Some(StimState::Armed);
         let connected = r.d.st.connected() && r.d.st.overlay == Overlay::None;
         let act = x.below(20);
         log.push(act);
