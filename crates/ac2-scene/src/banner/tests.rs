@@ -494,6 +494,13 @@ fn no_reference_reminds_of_the_stimulus_keys() {
         detail(Drive::Playing),
         "reference silent: check the loopback cable"
     );
+    assert_eq!(
+        detail(Drive::Elsewhere {
+            outputs: vec![4, 5],
+            reference: 0,
+        }),
+        "the stimulus plays on out 5, 6, not out 1"
+    );
 }
 
 #[test]

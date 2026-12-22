@@ -737,6 +737,7 @@ mod traces;
 
 mod inputs;
 mod last_used;
+mod reference_output;
 
 mod stream;
 

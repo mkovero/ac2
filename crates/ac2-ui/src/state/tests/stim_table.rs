@@ -90,9 +90,9 @@ fn the_bars_keys_are_what_the_keys_do() {
                 let starts = matches!(keys, StimKeys::Off | StimKeys::Armed);
                 assert_eq!(t.st.stimulus_next().is_some(), starts, "{at}");
                 assert!(
-                    starts || matches!(t.st.drive(), Drive::Playing),
+                    starts || matches!(t.st.drive(None), Drive::Playing),
                     "{at}: {:?}",
-                    t.st.drive()
+                    t.st.drive(None)
                 );
                 let space = sent(&cell(phase, m, unmirrored).key("Space"));
                 let enter = sent(&cell(phase, m, unmirrored).key("Enter"));

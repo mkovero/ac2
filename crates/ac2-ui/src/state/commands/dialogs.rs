@@ -159,7 +159,7 @@ impl AppState {
         let edit = f.edits();
         let transfer = f.kind == FormKind::Transfer && edit.is_none();
         let own_pane = f.math.as_ref().is_some_and(|m| m.own_pane);
-        let config = match f.meas_config(open.as_ref()) {
+        let mut config = match f.meas_config(open.as_ref()) {
             Ok(c) => c,
             Err(e) => {
                 f.error = Some(e);
@@ -176,6 +176,7 @@ impl AppState {
                 if transfer {
                     self.rig.due.stack_on_create = Some(config.name.clone());
                 } else if matches!(&config.kind, MeasKind::Math { config: m } if matches!(m.expr, ac2_proto::model::MathExpr::Align { .. }))
+                    config.stimulus = self.reference_stimulus(&config.kind);
                 {
                     self.rig.due.split_on_create =
                         Some((config.name.clone(), TransferView::Alignment));

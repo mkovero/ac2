@@ -145,10 +145,11 @@ impl AppState {
         }
     }
 
-    /// What this app's stimulus does for a reference that carries nothing (NO REFERENCE):
-    /// off or armed, the banner names the keys that start it on the focused view; playing,
-    /// in flight or another client's, the patch is the suspect.
-    pub fn drive(&self) -> Drive {
+    /// What this app's stimulus does for a `reference` input that carries nothing (NO
+    /// REFERENCE): off or armed, the banner names the keys that start it on the focused
+    /// view; playing, in flight or another client's, it plays on another output than the
+    /// reference records, or the patch is the suspect.
+    pub fn drive(&self, reference: Option<u16>) -> Drive {
         let key = |c: CommandId| {
             RESERVED
                 .iter()
@@ -161,10 +162,12 @@ impl AppState {
         // output feeds the reference already, so the patch is the suspect.
         let armed = match self.own_stim() {
             OwnStim::Armed => true,
-            OwnStim::Idle if self.loopback_played() => return Drive::Playing,
+            OwnStim::Idle if self.reference_played(reference) => {
+                return self.playing(reference);
+            }
             OwnStim::Idle => false,
             OwnStim::Arming | OwnStim::Playing | OwnStim::Run | OwnStim::Stopping => {
-                return Drive::Playing;
+                return self.playing(reference);
             }
         };
         // Armed with a sweep, Enter plays the sweep; Space on a live view re-arms the
@@ -183,21 +186,65 @@ impl AppState {
         }
     }
 
-    /// A generator plays on the open stream's loopback output (or a loopback detection's
-    /// burst sounds): what a transfer against the loopback hears.
-    fn loopback_played(&self) -> bool {
-        let Some(d) = self.daemon() else {
-            return false;
+    /// The output `reference` records: itself one, or the loopback's for its input; `None`
+    /// for any other input, whose feed only the patch knows.
+    fn reference_output(&self, reference: u16) -> Option<u16> {
+        ac2_proto::model::output_source(reference).or_else(|| {
+            self.open_stream()
+                .and_then(|o| o.config.loopback)
+                .filter(|l| l.input == reference)
+                .map(|l| l.output)
+        })
+    }
+
+    /// The outputs the generators playing now play on.
+    fn played_outputs(&self) -> Vec<u16> {
+        let mut v: Vec<u16> = self
+            .daemon()
+            .into_iter()
+            .flat_map(|d| &d.generator.generators)
+            .filter(|g| g.firing)
+            .flat_map(|g| g.outputs.iter().map(|r| r.output))
+            .collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
+    /// A generator plays on the output `reference` records, else on the open stream's
+    /// loopback output (or a loopback detection's burst sounds).
+    fn reference_played(&self, reference: Option<u16>) -> bool {
+        let out = reference
+            .and_then(|r| self.reference_output(r))
+            .or_else(|| {
+                self.open_stream()
+                    .and_then(|o| o.config.loopback)
+                    .map(|l| l.output)
+            });
+        self.daemon().is_some_and(|d| d.generator.detecting)
+            || out.is_some_and(|o| self.played_outputs().contains(&o))
+    }
+
+    /// Something plays and `reference` is silent: why.
+    fn playing(&self, reference: Option<u16>) -> Drive {
+        let Some(r) = reference else {
+            return Drive::Playing;
         };
-        let out = self
-            .open_stream()
-            .and_then(|o| o.config.loopback)
-            .map(|l| l.output);
-        d.generator.detecting
-            || d.generator
-                .generators
-                .iter()
-                .any(|g| g.firing && out.is_some_and(|o| g.outputs.iter().any(|r| r.output == o)))
+        let outputs = self.played_outputs();
+        if let Some(reference) = self.reference_output(r)
+            && !outputs.is_empty()
+            && !outputs.contains(&reference)
+        {
+            return Drive::Elsewhere { outputs, reference };
+        }
+        if r < ac2_proto::model::OUT_BASE {
+            return Drive::Playing;
+        }
+        Drive::NoSignalOn {
+            reference: self
+                .input_own_name(r)
+                .unwrap_or_else(|| ac2_proto::model::input_words(r)),
+        }
     }
 
     /// The generator as the live views play it: the operator's choice, never a sweep.

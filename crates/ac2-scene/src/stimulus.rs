@@ -5,7 +5,7 @@
 //! every other view the noise generator for live measuring. Enter fires what is armed. The hint names it with its
 //! level, so the operator reads what will play before it plays.
 
-use ac2_proto::model::{OutputSetup, Signal};
+use ac2_proto::model::{OutputSetup, Signal, output_source_name};
 use ac2_proto::units::{Dbfs, Hz};
 
 use crate::format;
@@ -86,13 +86,20 @@ pub fn describe(what: &Stimulus) -> String {
 /// What this app's own stimulus is doing, for a transfer measurement whose reference
 /// carries nothing (NO REFERENCE): with nothing armed or playing here the likely cause is
 /// that nobody started it, and the texts name the keys that start it; with it playing, the
-/// patch between output and reference input is what is left to check.
+/// patch between output and reference input is what is left to check, unless it plays on
+/// another output than the one the reference records.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum Drive {
     /// Playing, a request in flight, or another client's stimulus: the loopback patch is
     /// the suspect.
     #[default]
     Playing,
+    /// Playing on `outputs` (zero-based), and not on `reference`, the output the reference
+    /// records.
+    Elsewhere { outputs: Vec<u16>, reference: u16 },
+    /// As [`Self::Playing`], for a reference no cable of this rig feeds: `reference` (an
+    /// output taken as a source, another rig's input) carries nothing.
+    NoSignalOn { reference: String },
     /// Nothing armed or playing: `arm` arms the generator on this view, `fire` plays it.
     Idle { arm: String, fire: String },
     /// The generator armed and silent: `fire` plays it.
@@ -108,6 +115,14 @@ pub enum Drive {
 pub fn no_reference_detail(d: &Drive) -> String {
     match d {
         Drive::Playing => "reference silent: check the loopback cable".into(),
+        Drive::Elsewhere { outputs, reference } => format!(
+            "the stimulus plays on {}, not {}",
+            crate::rig::stimulus_outputs(outputs, &[]),
+            output_source_name(*reference)
+        ),
+        Drive::NoSignalOn { reference } => {
+            format!("reference silent: no signal on {reference}")
+        }
         Drive::Idle { arm, fire } => format!("stimulus off: {arm} arms, {fire} starts it"),
         Drive::Armed { fire } => format!("stimulus armed: {fire} starts it"),
         Drive::SweepView => "stimulus off: arm it from a transfer pane".into(),
@@ -120,6 +135,12 @@ pub fn no_reference_detail(d: &Drive) -> String {
 pub fn no_reference_note(d: &Drive) -> String {
     match d {
         Drive::Playing => "no reference: nothing is driving the loopback".into(),
+        Drive::Elsewhere { outputs, reference } => format!(
+            "no reference: the stimulus plays on {}, not {}",
+            crate::rig::stimulus_outputs(outputs, &[]),
+            output_source_name(*reference)
+        ),
+        Drive::NoSignalOn { reference } => format!("no reference: no signal on {reference}"),
         Drive::Idle { arm, fire } => {
             format!("no reference: nothing is playing — {arm} arms, {fire} starts the stimulus")
         }

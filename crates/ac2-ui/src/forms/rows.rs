@@ -286,6 +286,23 @@ impl Form {
         self
     }
 
+    /// A new measurement referenced to an own output plays on exactly that one: on another
+    /// its reference would record silence. The rows stay the operator's to change.
+    pub fn play_reference(&mut self) {
+        let Some(n) = self
+            .channel(FieldId::Reference)
+            .and_then(ac2_proto::model::output_source)
+            .filter(|_| self.sweep_edit.is_none())
+        else {
+            return;
+        };
+        if let Some(Value::Channel { channels, .. }) = self.field(FieldId::Output).map(|f| &f.value)
+            && channels.contains(&n)
+        {
+            self.set_sweep_outputs(&[n]);
+        }
+    }
+
     /// The outputs the dialog's measurement plays on, or why it cannot play: none picked,
     /// or the reference is the loopback's input and the loopback's output is not one of
     /// them (the division by a silent reference gives nothing).
@@ -354,6 +371,7 @@ impl Form {
             self.set_sweep_inputs(&picks);
             let crosstalk = self.sweep_crosstalk();
             self.set_sweep_crosstalk(&crosstalk);
+            self.play_reference();
         }
     }
 

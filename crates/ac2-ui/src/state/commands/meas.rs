@@ -28,7 +28,7 @@ impl AppState {
         let used = self.prefs.dialogs.get(&self.rig.id);
         let open = self.open_stream();
         let is = |k: &MeasKind| crate::forms::form_kind(k) == Some(f.kind);
-        match used.zip(open).and_then(|(u, o)| u.of(is, &Devices::of(o))) {
+        let mut f = match used.zip(open).and_then(|(u, o)| u.of(is, &Devices::of(o))) {
             Some(last) => f.last_used(
                 last,
                 open,
@@ -36,7 +36,9 @@ impl AppState {
                 &self.stream_output_names(),
             ),
             None => f,
-        }
+        };
+        f.play_reference();
+        f
     }
 
     /// The settings a dialog made a measurement with, kept without their levels for the next
