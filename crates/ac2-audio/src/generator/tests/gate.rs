@@ -10,6 +10,8 @@ use super::*;
 use crate::block::BlockFlags;
 use crate::output::{OutputRenderer, OutputSource, OutputStamp, RendererConfig};
 
+mod steps;
+
 const RATE: u32 = 48_000;
 const OUTS: usize = 3;
 /// Frames of the 20 ms fade at 48 kHz.

@@ -4,12 +4,14 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+#[cfg(test)]
+use super::step::{self, Step};
 use super::{
     CUT_SECONDS, FADE_SECONDS, NO_DEADLINE, OutputShared, OutputSource, OutputStamp, OutputState,
     OutputTaps, OutputTick, RendererConfig, RendererParts, SlotShared,
 };
 use crate::generator::{
-    Fire, QueuedSource, ROUTE_QUEUE, Routing, SignalSource, SlotPort, clamp_trim,
+    FIRE_QUEUE, Fire, QueuedSource, ROUTE_QUEUE, Routing, SignalSource, SlotPort, clamp_trim,
 };
 use crate::history::{HistoryWriter, history};
 use crate::level::Gain;
@@ -58,7 +60,8 @@ struct SlotRender {
     scratch: Box<[f32]>,
 }
 
-/// The stop epochs and gate clock as read once at the start of a block.
+/// The stop epochs and gate clock as read at the start of a block; the gate and its clock
+/// again when a fire is taken ([`SlotRender::gate_for_fire`]).
 #[derive(Clone, Copy)]
 struct BlockClock {
     /// The slot's own stop epoch.
@@ -149,15 +152,65 @@ impl SlotRender {
         }
     }
 
+    /// The gate as a fire for the installed source finds it, or `None` if that fire must not
+    /// start. The control side stores the deadline, then queues the fire, so the deadline
+    /// read at the start of the block may be older than the fire just seen: it is read
+    /// again here, after the fire. What is read may by now belong to a later start:
+    /// - after a stop, which closes the gate, moves an epoch and only then can the gate open
+    ///   again. The epochs are read after the deadline, so a deadline from after the stop
+    ///   comes with the moved epoch, and the fire is stale;
+    /// - after a newer source, queued before its fire moves the gate: the queue is looked at
+    ///   after the deadline too, and a fire whose source is already replaced is dropped.
+    ///
+    /// The clock is read last: a callback held up since the block began must not start a
+    /// fire that expired meanwhile. `clock` holds the epochs the fire was issued under.
+    fn gate_for_fire(
+        &self,
+        sh: &OutputShared,
+        ss: &SlotShared,
+        clock: BlockClock,
+    ) -> Option<BlockClock> {
+        #[cfg(test)]
+        step::at(Step::FireSeen);
+        let deadline_ns = ss.deadline_ns.load(Ordering::Acquire);
+        #[cfg(test)]
+        step::at(Step::GateReread);
+        let stopped = ss.epoch.load(Ordering::Acquire) != clock.epoch
+            || sh.epoch.load(Ordering::Acquire) != clock.global;
+        let replaced = !self.sources.is_empty();
+        #[cfg(test)]
+        step::at(Step::EpochsReread);
+        let gate = BlockClock {
+            now_ns: sh.now_ns(),
+            deadline_ns,
+            ..clock
+        };
+        (!stopped && !replaced && self.current(gate) && gate.open()).then_some(gate)
+    }
+
     /// Takes or drops the queued fires. A fire is taken only for the installed source,
-    /// under the stop epochs in force and with the gate open. One issued before a stop
-    /// (older epochs) is stale. One issued after a stop this block has not seen yet (newer
-    /// epochs), or for a source still on its way, waits: at least one block, then until
-    /// `fire_timeout` frames have passed, so a block longer than the timeout still gives
-    /// the source its next block to arrive. Every other fire is dropped and its generation
-    /// reported, so the control side never believes a slot sounds that does not.
-    fn service_fires(&mut self, ss: &SlotShared, clock: BlockClock, frames: u32, timeout: u32) {
-        while let Ok(f) = self.fires.peek().copied() {
+    /// under the stop epochs in force and with the gate open as read after the fire
+    /// ([`gate_for_fire`](Self::gate_for_fire)); `clock` then holds that gate for the rest
+    /// of the block. One issued before a stop (older epochs) is stale. One issued after a
+    /// stop this block has not seen yet (newer epochs), or for a source still on its way,
+    /// waits: at least one block, then until `fire_timeout` frames have passed, so a block
+    /// longer than the timeout still gives the source its next block to arrive. Every other
+    /// fire is dropped and its generation reported, so the control side never believes a
+    /// slot sounds that does not. At most a queue's worth per block: each fire taken makes
+    /// room for another, so draining until empty would last as long as the control side
+    /// keeps queuing.
+    fn service_fires(
+        &mut self,
+        sh: &OutputShared,
+        ss: &SlotShared,
+        clock: &mut BlockClock,
+        frames: u32,
+        timeout: u32,
+    ) {
+        for _ in 0..FIRE_QUEUE {
+            let Ok(f) = self.fires.peek().copied() else {
+                return;
+            };
             let stale = f.epoch < clock.epoch || f.global < clock.global;
             let ahead = f.epoch > clock.epoch || f.global > clock.global;
             let take = if stale {
@@ -172,7 +225,11 @@ impl SlotRender {
                     None
                 }
             } else if f.generation == self.generation {
-                Some(self.current(clock) && clock.open())
+                let gate = self.gate_for_fire(sh, ss, *clock);
+                if let Some(gate) = gate {
+                    *clock = gate;
+                }
+                Some(gate.is_some())
             } else {
                 Some(false)
             };
@@ -193,7 +250,7 @@ impl SlotRender {
     /// stop epoch, for good: its source is retired, no fire issued before now starts it
     /// again, and the trip is reported. A gate closed by a stop (deadline 0) only silences
     /// the slot: the stop moves the epoch itself, and a fire issued after it must still
-    /// find its epochs current. The deadline is read once per block, so a callback that
+    /// find its epochs current. The deadline is checked once per block, so a callback that
     /// stood still past its deadline fades out over [`FADE_SECONDS`] once it runs again.
     fn check_gate(&mut self, ss: &SlotShared, clock: BlockClock) {
         if self.fired && self.current(clock) && !clock.open() {
@@ -364,40 +421,62 @@ impl OutputRenderer {
     }
 
     /// Takes each slot's queued sources, routes and fires, and its gate, for a block of
-    /// `frames` frames. The gate clock is read once, here, for every slot.
+    /// `frames` frames. The gate clock is read once, here, for every slot, and again only
+    /// for a fire that finds its source installed.
     fn begin_block(&mut self, frames: u32) {
         let sh = &*self.shared;
         if self.slots.is_empty() {
             return;
         }
-        let stopping = sh.shutdown.load(Ordering::Acquire);
         let global = sh.epoch.load(Ordering::Acquire);
+        #[cfg(test)]
+        step::at(Step::GlobalRead);
         let now_ns = sh.now_ns();
         let mut blocked = false;
         for (i, (slot, ss)) in self.slots.iter_mut().zip(sh.slots()).enumerate() {
-            // Read plainly first: a block with nothing cut writes no shared cache line. The
-            // swap's acquire sees the stop epoch the cut moved before it set the flag, so
-            // the clock below already holds the source stopped.
+            #[cfg(test)]
+            step::at(Step::ClockRead);
+            let epoch = ss.epoch.load(Ordering::Acquire);
+            #[cfg(test)]
+            step::at(Step::EpochRead);
+            // After the epoch, which a cut moves once its flag is set: a block that reads
+            // the moved epoch, and so may start what was fired after the cut, sees the flag
+            // too and takes the cut first. With the flag seen but not yet the epoch, the
+            // slot is silent and the gate below, closed before the flag was set, starts
+            // nothing. Read plainly first: a block with nothing cut writes no shared cache
+            // line.
             if ss.cut.load(Ordering::Relaxed) && ss.cut.swap(false, Ordering::AcqRel) {
                 slot.cut();
             }
-            let clock = BlockClock {
-                epoch: ss.epoch.load(Ordering::Acquire),
+            #[cfg(test)]
+            step::at(Step::CutRead);
+            let mut clock = BlockClock {
+                epoch,
                 global,
                 now_ns,
                 deadline_ns: ss.deadline_ns.load(Ordering::Acquire),
             };
+            #[cfg(test)]
+            step::at(Step::GateRead);
             slot.source_waiting = slot.service_source_queue();
             slot.retire_stopped(clock);
+            #[cfg(test)]
+            step::at(Step::SourceTaken);
+            slot.service_fires(sh, ss, &mut clock, frames, self.fire_timeout);
+            #[cfg(test)]
+            step::at(Step::FiresTaken);
+            // After the fires: a routing queued before a fire is then always seen with it,
+            // so a fire never starts on outputs its slot has already left.
             slot.route_waiting =
                 slot.service_route_queue(i as u16, &mut self.owner, &mut self.trim);
+            #[cfg(test)]
+            step::at(Step::RoutesTaken);
             blocked |= slot.route_waiting;
-            slot.service_fires(ss, clock, frames, self.fire_timeout);
             slot.check_gate(ss, clock);
             let audible = slot.fired
                 && slot.current(clock)
                 && clock.open()
-                && !stopping
+                && !sh.shutdown.load(Ordering::Acquire)
                 && !slot.source_waiting;
             // Route waiting is decided below, after every slot had its turn.
             slot.env_target = if audible { self.fade_frames } else { 0 };
@@ -416,8 +495,18 @@ impl OutputRenderer {
                 }
             }
         }
+        #[cfg(test)]
+        step::at(Step::AllRoutesTaken);
         for (slot, ss) in self.slots.iter_mut().zip(sh.slots()) {
-            if slot.route_waiting {
+            // The stop epochs once more, after every routing this block took: outputs
+            // routed after a stop are only visible together with the stop, so a stopped
+            // source never starts on them. One already sounding still has the outputs it
+            // had (a routing waits for silence), and fades out there.
+            let stopped = slot.epoch < ss.epoch.load(Ordering::Acquire)
+                || slot.global < sh.epoch.load(Ordering::Acquire);
+            #[cfg(test)]
+            step::at(Step::StopsReread);
+            if slot.route_waiting || stopped {
                 slot.env_target = 0;
             }
             slot.gain_target = Gain::from_bits(ss.gain_bits.load(Ordering::Acquire))

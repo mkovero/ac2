@@ -19,6 +19,8 @@ use crate::history::HistoryReader;
 use crate::level::{Gain, MaxLevel};
 
 mod render;
+#[cfg(test)]
+pub(crate) mod step;
 mod tap;
 #[cfg(test)]
 mod tests;
@@ -149,7 +151,8 @@ impl SlotShared {
 pub(crate) struct OutputShared {
     /// One per generator slot; empty for a silent output.
     slots: Box<[SlotShared]>,
-    /// Zero of the gate clock: the callback reads `origin.elapsed()` once per block.
+    /// Zero of the gate clock: the callback reads `origin.elapsed()` once per block, and
+    /// again for a fire it may take.
     pub(crate) origin: Instant,
     /// Moved by every stop of all slots: as each slot's own epoch, for all of them.
     pub(crate) epoch: AtomicU64,
