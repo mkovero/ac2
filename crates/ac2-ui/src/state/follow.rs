@@ -40,6 +40,10 @@ pub(crate) struct Due {
     /// come, and its curve, which one of them is to draw. `None` with `own_panes_due`: a
     /// measurement's own row, the selected one.
     pub(super) row_curve: Option<RowCurve>,
+    /// Stored curves came in that no pane is framed for yet: a connect brings hundreds, one
+    /// message each, and framing reads every curve a pane draws, so it waits for the last
+    /// ([`super::AppState::frame_arrived_traces`]).
+    pub(super) frame_traces: bool,
     /// What was sent under this app's stimulus lease and is not yet answered.
     pub(super) lease: super::stim_lease::LeaseBook,
     /// The generator the bar shows, and what is on its way for every other.

@@ -344,7 +344,7 @@ impl AppState {
             }
             ConnEvent::Trace(t, g) => {
                 self.rig.keep_trace(t, g);
-                self.level_axes.data_in = true;
+                self.rig.due.frame_traces = true;
                 self.fit_new_sweep();
             }
             ConnEvent::DynamicsTable(trace, t) => self.dynamics_table_arrived(trace, *t),

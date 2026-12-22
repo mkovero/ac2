@@ -864,6 +864,7 @@ impl App {
                 };
                 self.dispatch(Msg::Conn(rig, Box::new(e)));
             }
+            self.state.frame_arrived_traces(slot);
         }
     }
 
