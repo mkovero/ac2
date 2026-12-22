@@ -183,7 +183,17 @@ async fn session_export_writes_a_copy() -> R {
     assert_eq!(status["working"]["dirty"], false, "{status}");
 
     ok_json(&f, &["trace", "target", "tilt", "--json"]).await?;
-    ok_json(&f, &["session", "export", &out_arg, "--json"]).await?;
+    // The folder again: the next free name. The first file itself: only when told to.
+    let before = std::fs::read(&file)?;
+    let e = ok_json(&f, &["session", "export", &out_arg, "--json"]).await?;
+    assert_eq!(e["path"], file.replace(".ac2session", " (2).ac2session"));
+    assert!(
+        ok_json(&f, &["session", "export", &file, "--json"])
+            .await
+            .is_err()
+    );
+    assert_eq!(std::fs::read(&file)?, before);
+    ok_json(&f, &["session", "export", &file, "--force", "--json"]).await?;
     let status = ok_json(&f, &["session", "status", "--json"]).await?;
     assert_eq!(status["working"]["origin"], show, "{status}");
     assert_eq!(status["working"]["dirty"], true, "{status}");

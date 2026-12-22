@@ -2,7 +2,7 @@
 //! sound): made from the chooser's form, armed with Space on its Sweep / distortion pane,
 //! played with Enter, and its stored run read as the CLI's table in the pane (G).
 
-use super::harness::{R, measuring};
+use super::harness::{Driver, R, measuring};
 use ac2_proto::model::{MeasKind, TraceKind};
 use ac2_proto::samples::OneGen;
 use ac2_scene::distortion::StepsLook;
@@ -19,9 +19,8 @@ fn runs(s: &AppState) -> usize {
     })
 }
 
-#[test]
-fn a_level_steps_run_from_the_app_reads_as_the_clis_table() -> R {
-    let (_daemon, mut d) = measuring()?;
+/// Two steps of 1 s from the chooser's form: the measurement made, its pane focused.
+pub fn create(d: &mut Driver) -> R {
     d.key("Ctrl+M");
     let at = ac2_scene::new_meas::NewKind::ALL
         .iter()
@@ -51,6 +50,13 @@ fn a_level_steps_run_from_the_app_reads_as_the_clis_table() -> R {
             && s.pane_meas(s.layout.focus)
                 .is_some_and(|m| matches!(m.config.kind, MeasKind::LevelSteps { .. }))
     })?;
+    Ok(())
+}
+
+#[test]
+fn a_level_steps_run_from_the_app_reads_as_the_clis_table() -> R {
+    let (_daemon, mut d) = measuring()?;
+    create(&mut d)?;
     assert_eq!(crate::common::visible(&d.st), [PaneKind::Distortion]);
     assert!(d.st.daemon().is_some_and(|x| !x.generator.armed()));
     d.key("Space");

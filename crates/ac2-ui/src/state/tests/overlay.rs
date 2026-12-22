@@ -35,14 +35,7 @@ fn firing(t: &mut T) {
 /// The generator fired is still playing, whether the bar shows it or, focus moved by the
 /// window's own keys, another measurement's.
 fn still_firing(t: &T) -> bool {
-    t.st.rig.stimulus.phase == StimPhase::Firing
-        || t.st
-            .rig
-            .due
-            .gens
-            .parked
-            .values()
-            .any(|k| k.phase == StimPhase::Firing)
+    t.st.rig.stimulus.phase == StimPhase::Firing || t.st.other_gens().iter().any(|g| g.firing)
 }
 
 /// The windows, each with how it opens on a daemon that has what it needs.

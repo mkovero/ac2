@@ -28,6 +28,9 @@ pub enum OwnStim {
     Stopping,
 }
 
+/// Why Space or Enter starts nothing between a connection and the daemon's first state.
+const STATE_NOT_HERE: &str = "nothing started: the rig's state has not arrived yet";
+
 impl AppState {
     /// The one source of what Space and Enter do, and so of the keys the bar offers.
     pub fn own_stim(&self) -> OwnStim {
@@ -38,10 +41,7 @@ impl AppState {
             return OwnStim::Stopping;
         }
         let run_planned = self.run_planned();
-        if self.rig.sweep.run.is_some()
-            || self.rig.dynamics_run.run.is_some()
-            || self.rig.steps_run.run.is_some()
-        {
+        if self.followed_run().is_some() {
             return OwnStim::Run;
         }
         match phase {
@@ -104,21 +104,38 @@ impl AppState {
     }
 
     /// Space: stops the generator the bar shows while it plays, disarms it while it is
-    /// armed, else arms what the focused view plays. While an arm, a stop or a run is on its way it does
-    /// nothing (Esc still stops): a quick second Space is the first one pressed twice, and
-    /// must neither stop what it armed nor arm what it stopped.
+    /// armed, else arms what the focused view plays. While an arm, a stop or a run is on its
+    /// way it does nothing (Esc still stops): a quick second Space is the first one pressed
+    /// twice, and must neither stop what it armed nor arm what it stopped.
     pub(super) fn space_key(&mut self, keymap: &Keymap, out: &mut Vec<Request>) {
         match self.own_stim() {
-            OwnStim::Armed | OwnStim::Playing => self.stop_shown(out),
-            OwnStim::Arming | OwnStim::Run | OwnStim::Stopping => {}
+            _ if self.space_stops() => self.stop_shown(out),
+            OwnStim::Idle if self.stim_unseen() => self.warn(STATE_NOT_HERE),
             OwnStim::Idle => self.space(keymap, out),
+            _ => {}
+        }
+    }
+
+    /// Connected, with no state of the daemon here yet: the bar shows no generator, so
+    /// nothing is armed or fired that the operator cannot see. Stops go out all the same.
+    fn stim_unseen(&self) -> bool {
+        self.connected() && self.daemon().is_none()
+    }
+
+    /// Space stops the shown generator: one armed or playing, and one the daemon says plays
+    /// whatever is on its way; all but a run, which only Esc ends.
+    fn space_stops(&self) -> bool {
+        match self.own_stim() {
+            OwnStim::Armed | OwnStim::Playing => true,
+            OwnStim::Run => false,
+            _ => self.shown_gen_state().is_some_and(|g| g.firing),
         }
     }
 
     /// Space in the stage view: stops the generator Space stops elsewhere while it is armed
     /// or plays, and never arms one.
     pub(super) fn space_stop_only(&mut self, out: &mut Vec<Request>) {
-        if matches!(self.own_stim(), OwnStim::Armed | OwnStim::Playing) {
+        if self.space_stops() {
             self.stop_shown(out);
         }
     }
@@ -128,6 +145,7 @@ impl AppState {
     pub(super) fn enter_key(&mut self, out: &mut Vec<Request>) {
         match self.own_stim() {
             OwnStim::Playing => self.stop_shown(out),
+            OwnStim::Armed if self.stim_unseen() => self.warn(STATE_NOT_HERE),
             OwnStim::Armed if self.rig.dynamics_run.plan.is_some() => self.fire_dynamics(out),
             OwnStim::Armed if self.rig.steps_run.plan.is_some() => self.fire_steps(out),
             OwnStim::Armed if self.rig.sweep.plan.is_some() => self.fire_sweep(out),
@@ -161,8 +179,7 @@ impl AppState {
             self.rig.stimulus.phase = StimPhase::Stopping;
         }
         self.rig.stimulus.arms_due = 0;
-        self.all_stopping();
-        out.push(Request::StimStop);
+        self.send_stop(None, out);
     }
 
     /// Stops the generator the bar shows alone, and drops a re-arm waiting on a stop: Space,
@@ -179,7 +196,7 @@ impl AppState {
         }
         self.rig.stimulus.phase = StimPhase::Stopping;
         self.rig.stimulus.arms_due = 0;
-        out.push(Request::StimStopGen(self.rig.due.gens.shown));
+        self.send_stop(Some(self.rig.due.gens.shown), out);
     }
 
     /// This app's stop has landed: stops each running transfer measurement whose reference
@@ -211,7 +228,8 @@ impl AppState {
             // The toast names them all at once; each reply says only a refusal.
             out.push(Request::Act {
                 cmd: Command::MeasStop { meas: *meas },
-                done: None,
+                done: format!("{name} stopped"),
+                quiet: true,
                 failed: format!("{name} not stopped"),
             });
         }

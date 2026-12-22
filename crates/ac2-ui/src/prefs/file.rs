@@ -76,6 +76,10 @@ struct File {
     /// ([`super::stim_file::read`]): one stale table costs only itself.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     stimulus: BTreeMap<String, toml::Value>,
+    /// The settings last used in each measurement dialog per `<rig id>`, each table read on
+    /// its own ([`super::dialog_file::read`]).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    dialogs: BTreeMap<String, toml::Value>,
     /// Per `<rig id>/<backend>/<device id>` ([`rig_key`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     sessions: BTreeMap<String, RolesFile>,
@@ -680,6 +684,7 @@ impl UiPrefs {
                 .collect(),
             outputs,
             stimulus: super::stim_file::read(&f.stimulus),
+            dialogs: super::dialog_file::read(&f.dialogs),
             sessions,
             key_hints: f.key_hints.unwrap_or(true),
             inputs_folded: f.inputs_folded.unwrap_or(true),
@@ -794,6 +799,7 @@ impl UiPrefs {
                 .into_iter()
                 .filter_map(|(k, t)| Some((k, toml::Value::try_from(t).ok()?)))
                 .collect(),
+            dialogs: super::dialog_file::write(&self.dialogs),
             sessions: self
                 .sessions
                 .iter()

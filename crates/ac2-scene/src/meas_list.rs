@@ -528,6 +528,10 @@ pub fn tick_no_rows(what: &str) -> String {
 /// What C says on an SPL, Programme or Walk pane: it shows one source.
 pub const ONE_SOURCE: &str = "one source per pane: drag a row onto it";
 
+/// What C says on a level-steps pane: it draws one run.
+pub const ONE_STEPS_RUN: &str =
+    "level steps: one run per pane \u{2014} put the other measurement on a pane beside it";
+
 /// The groups in tree order: the measurements that are not math traces — the rig's
 /// first, then the session's, each by id — then the imported group.
 pub fn group_order(meas: &[&Measurement]) -> Vec<TraceOwner> {

@@ -703,9 +703,11 @@ fn electrical_calibration_from_the_input_setup_view() {
     t.text("V");
     // A refusal stays in the dialog; Enter again retries.
     t.conn(ConnEvent::Reply {
-        what: what.clone(),
+        what: crate::conn::words::not_done(&what),
         result: Err("the tone level on input 2 is not steady yet".into()),
     });
+    let said = t.last_toast();
+    assert!(said.starts_with("not done: "), "{said}");
     let d = cal_view(&t).electrical.clone().expect("still open");
     assert!(d.error.as_deref().is_some_and(|e| e.contains("not steady")));
     let r = t.key("Enter");
@@ -949,7 +951,7 @@ fn line_calibration_from_the_calibrations_view() {
     };
     assert_eq!(what, "line calibration of input 1");
     t.conn(ConnEvent::Reply {
-        what: what.clone(),
+        what: crate::conn::words::not_done(&what),
         result: Err("the tone level on input 1 is not steady yet".into()),
     });
     let d = cal_view(&t).line.clone().expect("still open");

@@ -38,9 +38,13 @@ pub(in crate::state) struct LevelAxes {
     /// The transfer and sweep panes' pictures as they were last framed ([`Framed`]): a
     /// pane whose picture differs from it frames its data, once it has some.
     pub(in crate::state) framed: BTreeMap<PaneId, Framed>,
-    /// Data came in with this message (a frame or a trace): only new data can move the
-    /// level off an automatically framed range, so only then is the curve scanned.
+    /// A frame came in with this message: only new data (a frame, or the stored curves of
+    /// `Due::frame_traces`) can move the level off an automatically framed range, so only
+    /// then is the curve scanned.
     pub(in crate::state) data_in: bool,
+    /// How many times a pane's curves were scanned for their levels.
+    #[cfg(test)]
+    pub(in crate::state) scans: std::sync::atomic::AtomicUsize,
 }
 
 /// Zoom factor of one level-zoom key press.
@@ -524,14 +528,25 @@ impl AppState {
         Some(Framed { axis, shown })
     }
 
-    /// After each message: each transfer and sweep pane whose picture is new — another view
-    /// (G), another measurement or sweep result, or just on screen — frames it as
-    /// Shift+Home does, once its data is in. A level range the operator set in that view
+    /// The stored curves that came in from the rig in `slot` with this pass are all in: its
+    /// panes are framed for them, once.
+    pub fn frame_arrived_traces(&mut self, slot: u32) {
+        let Some(rig) = self.rig_in_slot(slot).filter(|r| r.due.frame_traces) else {
+            return;
+        };
+        let id = rig.id;
+        self.visit(id, Self::frame_new_pictures);
+    }
+
+    /// After each message but a stored curve's ([`Self::frame_arrived_traces`]): each
+    /// transfer and sweep pane whose picture is new — another view (G), another measurement
+    /// or sweep result, or just on screen — frames it as Shift+Home does, once its data is in. A level range the operator set in that view
     /// stays until the pane shows other data; an impulse response's axes, each pane's own
     /// and never told apart from a default, frame on every entry, on the focused pane (the
     /// one whose picture changes: a key or the mouse acts on it).
     pub(in crate::state) fn frame_new_pictures(&mut self) {
-        let data_in = std::mem::take(&mut self.level_axes.data_in);
+        let frame = std::mem::take(&mut self.level_axes.data_in);
+        let data_in = std::mem::take(&mut self.rig.due.frame_traces) || frame;
         for pane in self.layout.root.leaves() {
             // A pane is framed with the messages of the rig it shows, that rig's data in
             // `rig`: with another rig there it reads as showing nothing, and would be framed
@@ -726,6 +741,8 @@ impl AppState {
     /// Every level pane `pane` draws in the shown frequency range, as drawn (offsets
     /// included).
     pub(in crate::state) fn level_values(&self, pane: PaneId) -> Vec<f64> {
+        #[cfg(test)]
+        (self.level_axes.scans).fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let (lo, hi) = (self.view.freq.lo, self.view.freq.hi);
         let mut v = Vec::new();
         let mut add = |freqs: &[f64], vals: &[f32], offset: f64| {

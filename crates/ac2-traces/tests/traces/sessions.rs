@@ -364,3 +364,53 @@ fn a_replaced_manifest_that_does_not_read_sweeps_nothing() {
     assert_ne!(second.traces[0].file, first.traces[0].file);
     assert!(dir.join(&first.traces[0].file).exists());
 }
+
+/// A silent input's trace has no level in any column. Whatever the kind, a session holding
+/// it opens with the same gaps; the same file given to an import is refused.
+#[test]
+fn traces_without_a_magnitude_round_trip() {
+    let scale = ac2_proto::model::LevelScale::Dbfs;
+    let rta = TraceKind::Rta { scale };
+    let spectrum = TraceKind::Spectrum {
+        scale,
+        level: ac2_proto::model::SpecLevel::Tone,
+    };
+    let mut a = [
+        delayed(1, 2, 0.0125, 0.0125, 0.95),
+        averaging::level_trace(2, spectrum, grid()),
+        averaging::level_trace(3, rta, averaging::third_octaves(-10, 10)),
+        sweep::sweep_trace(4),
+        // One column left: a narrow band, or a path that passes one band only.
+        averaging::level_trace(5, rta, averaging::third_octaves(-10, 10)),
+    ];
+    for t in &mut a {
+        t.columns.mag_db.fill(f32::NAN);
+        if let Some(p) = &mut t.columns.phase_deg {
+            p.fill(f32::NAN);
+        }
+    }
+    a[4].columns.mag_db[3] = -20.0;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("silent");
+    let s = Session {
+        saved_at: WallNs(1_790_000_000_000_000_001),
+        measurements: vec![],
+        spl_logs: vec![],
+        traces: a.to_vec(),
+        walks: vec![],
+        plans: vec![],
+        remote_inputs: vec![],
+    };
+    session::save(&dir, &s).unwrap();
+    let back = session::load(&dir).unwrap();
+    assert_eq!(back.traces.len(), a.len());
+    for (b, t) in back.traces.iter().zip(&a) {
+        // As text, where a gap (NaN) equals itself.
+        assert_eq!(format!("{:?}", b.columns), format!("{:?}", t.columns));
+        assert_eq!((&b.meta, &b.grid), (&t.meta, &t.grid));
+        for format in [ImportFormat::Ac2Csv, ImportFormat::Auto] {
+            let e = import(export_csv(t).as_bytes(), format, ImportRole::Trace).unwrap_err();
+            assert_eq!(e.problem, ImportProblem::NoData, "{:?}", t.meta.kind);
+        }
+    }
+}

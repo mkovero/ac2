@@ -77,8 +77,8 @@ fn spatial_average_from_an_empty_daemon() -> R {
         .collect();
     assert_eq!(rows[0], ("Operator".into(), "average of several".into()));
     assert_eq!(rows[3].1, "in the average", "{rows:?}");
-    assert_eq!(rows[2].1, "in the average", "{rows:?}");
-    assert!(rows[4].1.starts_with("power"), "{rows:?}");
+    assert_eq!(rows[4].1, "in the average", "{rows:?}");
+    assert!(rows[5].1.starts_with("power"), "{rows:?}");
     assert_eq!(f.text(FieldId::Name), "Spatial average");
 
     d.key("Enter");

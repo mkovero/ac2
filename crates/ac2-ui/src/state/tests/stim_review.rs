@@ -35,7 +35,7 @@ fn a_mirror_older_than_the_stop_reply_keeps_the_wait() {
     let mut t = live_pink(-20.0, true);
     let before = t.st.daemon().cloned().expect("a daemon state");
     t.key("Escape");
-    stim(&mut t, StimEvent::Stopped(Some(gen_rev())));
+    stim(&mut t, StimEvent::Stopped(Some(taken())));
     assert!(t.st.rig.stimulus.stopped_unmirrored);
     t.conn(mirror(before));
     assert!(
@@ -96,4 +96,32 @@ fn a_sweep_run_sent_again_goes_on_the_stored_edit_rev() {
         _ => None,
     });
     assert_eq!(base, Some((Rev(9_999), false)), "{r:?}");
+}
+
+/// Connected again with no state yet, the bar shows no generator: Space arms nothing, Enter
+/// fires nothing even when armed, and Esc still sends its stop.
+#[test]
+fn nothing_starts_before_the_daemons_state_is_here() {
+    for armed in [false, true] {
+        let mut t = T::new();
+        t.adhoc();
+        t.pink_at(-20.0);
+        t.st.rig.mirror = None;
+        assert!(t.st.connected());
+        let key = if armed {
+            t.st.rig.stimulus.phase = StimPhase::Armed;
+            "Enter"
+        } else {
+            "Space"
+        };
+        let r = t.key(key);
+        assert!(
+            !r.iter()
+                .any(|r| matches!(r, Request::StimArm { .. } | Request::StimFire(_))),
+            "{key}: {r:?}"
+        );
+        assert!(t.last_toast().contains("has not arrived yet"), "{key}");
+        let r = t.key("Esc");
+        assert!(r.iter().any(|r| matches!(r, Request::StimStop)), "{r:?}");
+    }
 }

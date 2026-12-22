@@ -373,6 +373,13 @@ fn the_leq_export_prompt_sends_the_export() {
     // The app writes the file where asked, making its folder.
     let wrote = crate::conn::write_new_file(&to, b"x").expect("written");
     assert_eq!(std::fs::read(&wrote).expect("read"), b"x");
+    // A file that is there stays.
+    let e = crate::conn::write_new_file(&to, b"y").expect_err("taken");
+    assert_eq!(
+        e,
+        format!("{} exists: give another file name", to.display())
+    );
+    assert_eq!(std::fs::read(&wrote).expect("read"), b"x");
     // The previous log.
     t.st.apply(Msg::Command(CommandId::SplLogExportPrevious), &t.keys);
     let Overlay::Prompt(p) = &t.st.overlay else {

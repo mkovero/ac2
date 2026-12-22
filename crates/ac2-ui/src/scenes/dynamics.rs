@@ -15,7 +15,7 @@ pub fn dynamics(
     size: Viewport,
     now: super::Now,
 ) -> DynamicsScene {
-    let status = super::status(st, &[], None, now);
+    let status = super::status_no_frame(st, pane, now);
     let modes = st.pane_modes(pane).dynamics;
     let held = st.dynamics_curves(pane);
     let curves = st.dynamics_frame_curves(&held, &modes, theme);

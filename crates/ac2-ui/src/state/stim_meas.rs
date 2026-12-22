@@ -199,6 +199,7 @@ impl AppState {
     pub(super) fn follow_stim_meas(&mut self, out: &mut Vec<Request>) {
         self.follow_bar_meas(out);
         self.follow_shown_gen();
+        self.follow_daemon(out);
     }
 
     fn follow_bar_meas(&mut self, out: &mut Vec<Request>) {
@@ -349,6 +350,26 @@ impl AppState {
             b.loaded = Some(st);
         }
         Some(cmd)
+    }
+
+    /// The stimulus a new transfer measurement starts with when its reference is an own
+    /// output: the rig's own settings, on exactly that output, so its reference records
+    /// what the bar plays. `None` for any other: only the patch knows its output.
+    pub(super) fn reference_stimulus(&self, kind: &MeasKind) -> Option<StimSpec> {
+        let MeasKind::Transfer { config } = kind else {
+            return None;
+        };
+        let n = ac2_proto::model::output_source(config.reference_input)?;
+        let mut s = self.rig.stimulus.clone();
+        if let Some(o) = s.stash.take() {
+            s.put_own(&o);
+        } else if let Some((level, _)) = s.own.take() {
+            s.level = level;
+        }
+        // The trims are the measurement's the bar shows, not this one's.
+        s.bound = None;
+        s.outputs = vec![n];
+        s.as_meas()
     }
 
     /// The source the bar names.

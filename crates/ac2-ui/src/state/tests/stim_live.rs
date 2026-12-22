@@ -41,8 +41,14 @@ pub(super) fn daemon_holds_meas(
     settings: GeneratorSettings,
     meas: MeasId,
 ) -> Vec<Request> {
-    daemon_holds(t, firing, settings);
-    t.remirror(|s| s.generator.set_meas(meas))
+    t.remirror(|s| {
+        s.generator.set_lease(gen_lease());
+        s.generator.set_owner(Some(ClientId("c1".into())));
+        s.generator.set_armed(true);
+        s.generator.set_firing(firing);
+        s.generator.set_settings(Some(settings));
+        s.generator.set_meas(meas);
+    })
 }
 
 /// The mirror showing the generator the bar shows as the app last set it, `firing` or
@@ -120,8 +126,7 @@ pub(super) fn sweep_update(r: &[Request]) -> Option<Option<Dbfs>> {
 pub(super) fn sweep_live() -> T {
     let mut t = T::new();
     super::sweep::sweep_armed(&mut t);
-    let g = t.st.rig.stimulus.settings();
-    daemon_holds(&mut t, false, g);
+    mirror_shown(&mut t, false);
     t
 }
 

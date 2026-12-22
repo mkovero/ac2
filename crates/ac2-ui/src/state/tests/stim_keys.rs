@@ -177,8 +177,10 @@ fn the_bar_follows_the_local_phase_where_the_mirror_lags() {
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(t.st.stim_state(), Some(StimState::Stopping));
-    assert!(t.key("Space").is_empty());
+    // The daemon is last known to play: Space stops it again, Enter does nothing.
+    assert!(only_stop(&t.key("Space")));
     assert!(t.key("Enter").is_empty());
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     mirror_mine(&mut t, false, false);
     assert_eq!(t.st.stim_state(), Some(StimState::Off));
     assert!(matches!(
@@ -284,7 +286,7 @@ fn an_own_stop_while_playing_stops_the_loopback_transfers() {
         // Their replies add nothing on success: the toast said it.
         assert!(
             r.iter()
-                .all(|x| !matches!(x, Request::Act { done: Some(_), .. })),
+                .all(|x| !matches!(x, Request::Act { quiet: false, .. })),
             "{key}"
         );
     }
@@ -413,6 +415,7 @@ fn settings_of(t: &T) -> &crate::settings::Settings {
 fn the_settings_rows_set_the_level_and_the_rule() {
     let mut t = T::new();
     open_signal_row(&mut t);
+    t.key("ArrowDown");
     t.key("ArrowDown");
     assert_eq!(settings_of(&t).signal.app, Some(StimRow::StopTransfers));
     t.key("ArrowRight");

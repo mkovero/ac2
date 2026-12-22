@@ -4,7 +4,7 @@
 use ac2_proto::model::Signal;
 use ac2_proto::units::Dbfs;
 
-use super::{RUN_KEYS, level_text};
+use super::{RunStop, level_text};
 use crate::format;
 
 /// Why the bar's settings cannot be changed now, said when a key asks for one.
@@ -64,18 +64,20 @@ pub fn armed_dynamics_toast(plays: &str, name: &str) -> String {
 
 /// The toast once a sweep run plays: `sweep playing: 2 × 3.5 s · Esc stops (and discards
 /// it)`.
-pub fn sweep_started(repeats: u8, seconds: f64) -> String {
+pub fn sweep_started(repeats: u8, seconds: f64, stop: RunStop) -> String {
     format!(
-        "sweep playing: {repeats} × {} s · {RUN_KEYS}",
-        format::fixed(seconds, 1)
+        "sweep playing: {repeats} × {} s · {}",
+        format::fixed(seconds, 1),
+        stop.keys()
     )
 }
 
 /// The toast once a dynamics run plays.
 pub fn dynamics_started(name: &str, longest_s: f64) -> String {
     format!(
-        "dynamics run playing: {name} · at most {} · {RUN_KEYS}",
-        format::duration(longest_s)
+        "dynamics run playing: {name} · at most {} · {}",
+        format::duration(longest_s),
+        RunStop::Discards.keys()
     )
 }
 
@@ -95,6 +97,21 @@ pub fn sweep_settings_refused(name: &str, why: &str) -> String {
     format!("{name} not run: its new settings were refused ({why}); still armed")
 }
 
+/// A fire no answer came to: it may play.
+pub fn fire_unconfirmed(why: &str) -> String {
+    format!("not confirmed: stimulus fired: {why}")
+}
+
+/// A run no answer came to: it may play, or have played.
+pub fn run_unconfirmed(why: &str) -> String {
+    format!("not confirmed: run started: {why}")
+}
+
+/// A sweep's new settings, sent before its run, no answer came to: no run was sent.
+pub fn run_settings_unconfirmed(why: &str) -> String {
+    format!("not confirmed: new settings stored, no run sent: {why}")
+}
+
 /// A re-sweep asked for while this app's stop is on its way.
 pub const RESWEEP_AFTER_STOP: &str =
     "stopping… arms the re-sweep once the stop is done (Esc cancels)";
@@ -104,6 +121,12 @@ pub const SWEEP_ANALYSING: &str = "sweep recorded: analysing";
 /// The sweep run failed in the daemon.
 pub fn sweep_failed(why: &str) -> String {
     format!("sweep failed: {why}")
+}
+
+/// A run (`what`) ended by a stop, which is no fault, and by which one: `sweep stopped: the
+/// stimulus was stopped`.
+pub fn run_stopped(what: &str, why: &str) -> String {
+    format!("{what} stopped: {why}")
 }
 
 /// What plays and where, for a dynamics run's toast: `sine 1000 Hz −14.0 dBFS → out 1`.

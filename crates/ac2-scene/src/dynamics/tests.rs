@@ -569,6 +569,42 @@ fn release_draws_bounds_hollow_and_every_level_on_a_ramp() {
     assert_ne!(all.legend[0].color, all.legend[2].color);
 }
 
+/// A step played without gain reduction has no release: the readout says that, and "no such
+/// step" only of a run that has none there.
+#[test]
+fn release_says_no_gain_reduction_of_a_step_that_had_none() {
+    let flat = table(|k, s| {
+        let mut r = row(k, s);
+        r.release_tau = DynamicsTime::NoGainReduction;
+        r.recovery_0_5db = DynamicsTime::NoGainReduction;
+        r
+    });
+    let mut other = table(row);
+    other.info.steps.retain(|s| s.level.0 > -15.0);
+    for i in &mut other.inputs {
+        i.rows.drain(..2);
+    }
+    let curves = [
+        curve(&flat, 1, 1, "VCA L · Run 1"),
+        curve(&other, 2, 1, "VCA L · Run 2"),
+    ];
+    let modes = DynamicsModes {
+        view: DynamicsView::Release,
+        step: Some(DynamicsStepPick {
+            level: Dbfs(-20.0),
+            burst: Seconds(0.01),
+        }),
+        ..DynamicsModes::default()
+    };
+    assert_eq!(
+        scene(&curves, modes).readout[1..],
+        [
+            "VCA L · Run 1  τ no gain reduction · recovery no gain reduction",
+            "VCA L · Run 2  τ no such step · recovery no such step"
+        ]
+    );
+}
+
 #[test]
 fn an_empty_pane_says_what_to_do() {
     let s = scene(&[], DynamicsModes::default());

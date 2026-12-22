@@ -59,6 +59,14 @@ fn a_taken_sweep_update_is_not_sent_again() {
     let mut t = sweep_live();
     assert!(levels(&bar(&mut t, BarMsg::Level(-1))).is_empty());
     assert_eq!(sweep_update(&t.key("Enter")), Some(Some(Dbfs(-51.0))));
+    let meas = t.st.rig.sweep.plan.as_ref().expect("a sweep set up").meas;
+    stim(
+        &mut t,
+        StimEvent::SweepStored {
+            meas,
+            edit_rev: Rev(900),
+        },
+    );
     stim(&mut t, refused(StimCall::SweepRun));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
     assert_eq!(sweep_update(&t.key("Enter")), Some(None));

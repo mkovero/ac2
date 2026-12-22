@@ -2,9 +2,10 @@
 //! (the first on [`FieldId::Measurement`], each further one on a [`FieldId::MoreMeasurement`]
 //! row), a sweep's crosstalk inputs ([`FieldId::Crosstalk`], [`FieldId::MoreCrosstalk`]) and
 //! the outputs it plays on ([`FieldId::Output`], [`FieldId::MoreOutput`]). After the last
-//! pick of each comes one empty row, to add the next in. The further rows come and go with
-//! the picks, so they sit after every other row of the dialog, set by set: a pick shifts
-//! none of the rows that are always there. One play drives every output and
+//! pick of each comes one empty row, to add the next in. The second input and the second
+//! output are always there, empty or not; the rows after them come and go with the picks,
+//! so they sit below every row that is always there, set by set: a pick shifts none of
+//! those. One play drives every output and
 //! records every input, each measurement input into its own trace and each crosstalk input
 //! as a curve on the measurement input's.
 
@@ -76,6 +77,28 @@ impl Rows {
         self == Self::Crosstalk
     }
 
+    /// The second row is always there, empty or not, on a stream of `channels`: whenever it
+    /// could be used. A second input needs a third channel, as the reference takes one.
+    fn second(self, channels: usize) -> bool {
+        match self {
+            Self::Measurement => channels > 2,
+            Self::Crosstalk => false,
+            Self::Output => channels > 1,
+        }
+    }
+
+    /// Where a further row sits: 0 above, the rows always there; then the ones that come and
+    /// go, set by set.
+    fn place(id: FieldId) -> (u8, Option<Self>) {
+        match id {
+            FieldId::MoreMeasurement(2) | FieldId::MoreOutput(2) => (1, Self::of(id)),
+            FieldId::MoreMeasurement(_) | FieldId::MoreCrosstalk(_) | FieldId::MoreOutput(_) => {
+                (2, Self::of(id))
+            }
+            _ => (0, None),
+        }
+    }
+
     /// Most rows: a sweep takes no more measurement inputs than this; the outputs are
     /// bounded by the session's own.
     fn max(self) -> usize {
@@ -83,6 +106,34 @@ impl Rows {
             Self::Measurement | Self::Crosstalk => SweepConfig::MAX_INPUTS,
             Self::Output => usize::MAX,
         }
+    }
+}
+
+/// Whose the outputs of a new measurement's dialog are.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) enum OutputsBy {
+    /// The dialog's own: its default, the last used, or picked by the operator before an own
+    /// output became the reference.
+    #[default]
+    Dialog,
+    /// The reference's: exactly the own output it records. `before` are those it replaced.
+    Reference { before: Vec<u16> },
+    /// The operator's, picked while an own output is the reference.
+    Operator,
+}
+
+/// The outputs a new measurement plays on once its reference records the own output `own`
+/// (`None`: an input), from those it has `now` and whose they are. On another output than
+/// its own the reference would record silence, so it plays on exactly that one, and on the
+/// outputs from before when the reference is an input again. What the operator picks after
+/// the reference stands, whatever the reference is changed to.
+fn outputs_for(own: Option<u16>, now: Vec<u16>, by: OutputsBy) -> (Vec<u16>, OutputsBy) {
+    match (own, by) {
+        (Some(n), OutputsBy::Dialog) => (vec![n], OutputsBy::Reference { before: now }),
+        (Some(n), by @ OutputsBy::Reference { .. }) => (vec![n], by),
+        (Some(_), OutputsBy::Operator) => (now, OutputsBy::Operator),
+        (None, OutputsBy::Reference { before }) => (before, OutputsBy::Dialog),
+        (None, OutputsBy::Dialog | OutputsBy::Operator) => (now, OutputsBy::Dialog),
     }
 }
 
@@ -140,6 +191,26 @@ impl Form {
         self.set_rows(Rows::Output, picks);
     }
 
+    /// The inputs as `from` picks them, one that is missing now among them.
+    pub(super) fn take_inputs(&mut self, from: &Self) {
+        self.take_fields(from, |id| {
+            matches!(id, FieldId::Reference | FieldId::Input)
+                || matches!(Rows::of(id), Some(Rows::Measurement | Rows::Crosstalk))
+        });
+        if self.has_rows() {
+            self.set_sweep_inputs(&from.sweep_inputs());
+            self.set_sweep_crosstalk(&from.sweep_crosstalk());
+        }
+    }
+
+    /// The outputs as `from` picks them, one that is missing now among them.
+    pub(super) fn take_outputs(&mut self, from: &Self) {
+        if self.has_rows() {
+            self.take_fields(from, |id| Rows::of(id) == Some(Rows::Output));
+            self.set_sweep_outputs(&from.sweep_outputs());
+        }
+    }
+
     /// Input `c` as the dialog names it (`In 3`, `out 5` when the dialog does not list it).
     pub(super) fn input_name(&self, c: u16) -> String {
         match self.field(FieldId::Reference).map(|f| &f.value) {
@@ -166,9 +237,9 @@ impl Form {
     }
 
     /// Lays the rows of `set` out for `picks`: the first on the set's own field, one row per
-    /// further pick, then one empty row while another channel could still be added, these
-    /// after the dialog's constant rows and the further rows of the sets before. The
-    /// focus stays on the field it was on.
+    /// further pick, then one empty row while another channel could still be added (the
+    /// second row stays without one), these where [`Rows::place`] says. The focus stays on
+    /// the field it was on.
     fn set_rows(&mut self, set: Rows, picks: &[u16]) {
         let Some(at) = self.fields.iter().position(|f| f.id == set.first()) else {
             return;
@@ -201,20 +272,21 @@ impl Form {
         let left = all
             .iter()
             .any(|(c, _)| !picks.contains(c) && !barred.contains(c));
-        if !picks.is_empty() && picks.len() < set.max() && left {
+        let more = !picks.is_empty() && picks.len() < set.max() && left;
+        let empty = match rows.is_empty() && !set.optional() {
+            true => set.second(all.len()),
+            false => more,
+        };
+        if empty {
             rows.push(None);
         }
-        let end = self
-            .fields
-            .iter()
-            .position(|f| Rows::of(f.id).is_some_and(|s| s > set && f.id != s.first()))
-            .unwrap_or(self.fields.len());
         for (i, r) in rows.into_iter().enumerate() {
             let n = u8::try_from(i + 2).unwrap_or(u8::MAX);
             let mut f = Field::channel(set.more(n), "", &all, r, set.more_hint());
             f.label = format!("{} {n}", set.label());
-            self.fields.insert(end + i, f);
+            self.fields.push(f);
         }
+        self.fields.sort_by_key(|f| Rows::place(f.id));
         if let Some(id) = focused {
             self.focus = self
                 .fields
@@ -226,11 +298,11 @@ impl Form {
 
     /// The output row becomes the first of the app's stimulus outputs (`stimulus`: the S
     /// roles of Inputs & outputs) the session has, so a new measurement plays where the I/O
-    /// settings say. Only that one: a further stimulus output would play the same signal
-    /// unseen, so further outputs are the operator's picks. The loopback's output is added
-    /// while the reference is its input: without it the reference records nothing. With no
-    /// stimulus output the session has, the rows stay as they are.
-    pub fn play_on(mut self, open: Option<&OpenStream>, stimulus: &[u16]) -> Self {
+    /// settings say. Only that one: a further output would play the same signal unseen, so
+    /// further outputs are the operator's picks, the loopback's among them (without it
+    /// [`Form::play_outputs`] says what to add). With no stimulus output the session has,
+    /// the rows stay as they are.
+    pub fn play_on(mut self, stimulus: &[u16]) -> Self {
         let offered: Vec<u16> = match self.field(FieldId::Output).map(|f| &f.value) {
             Some(Value::Channel { channels, .. }) => channels.clone(),
             _ => return self,
@@ -238,16 +310,36 @@ impl Form {
         let Some(first) = stimulus.iter().find(|o| offered.contains(o)) else {
             return self;
         };
-        let mut plays = vec![*first];
-        if let Some(l) = open.and_then(|o| o.config.loopback)
-            && self.channel(FieldId::Reference) == Some(l.input)
-            && offered.contains(&l.output)
-            && !plays.contains(&l.output)
-        {
-            plays.insert(0, l.output);
-        }
-        self.set_sweep_outputs(&plays);
+        self.set_sweep_outputs(&[*first]);
         self
+    }
+
+    /// The reference is an own output, and the only one played on.
+    pub(super) fn plays_only_its_reference(&self) -> bool {
+        self.channel(FieldId::Reference)
+            .and_then(ac2_proto::model::output_source)
+            .is_some_and(|n| self.sweep_outputs() == [n])
+    }
+
+    /// A new measurement's outputs follow its reference ([`outputs_for`]); one that exists
+    /// keeps its own.
+    pub fn play_reference(&mut self) {
+        if !self.has_rows() || self.sweep_edit.is_some() {
+            return;
+        }
+        let own = self
+            .channel(FieldId::Reference)
+            .and_then(ac2_proto::model::output_source)
+            .filter(|n| {
+                matches!(self.field(FieldId::Output).map(|f| &f.value),
+                    Some(Value::Channel { channels, .. }) if channels.contains(n))
+            });
+        let now = self.sweep_outputs();
+        let (outputs, picked) = outputs_for(own, now.clone(), std::mem::take(&mut self.outputs_by));
+        self.outputs_by = picked;
+        if outputs != now {
+            self.set_sweep_outputs(&outputs);
+        }
     }
 
     /// The outputs the dialog's measurement plays on, or why it cannot play: none picked,
@@ -257,6 +349,16 @@ impl Form {
         let outputs = self.sweep_outputs();
         if outputs.is_empty() {
             return Err("no output to play on".into());
+        }
+        // An edited measurement may keep an output the stream does not have now.
+        if self.sweep_edit.is_none()
+            && let Some(o) = open
+            && let Some(c) = outputs.iter().find(|c| **c >= o.config.output_channels)
+        {
+            return Err(format!(
+                "out {} is not open: pick another output, or reopen the audio I/O with it",
+                c + 1
+            ));
         }
         if let Some(l) = open.and_then(|o| o.config.loopback)
             && self.channel(FieldId::Reference) == Some(l.input)
@@ -282,6 +384,24 @@ impl Form {
         Ok(outputs)
     }
 
+    /// Whether the stream captures every input a new dialog names, or which it does not. An
+    /// edited measurement may keep one that is missing now.
+    pub(super) fn new_inputs_captured(&self, open: &OpenStream) -> Result<(), String> {
+        if self.sweep_edit.is_some() {
+            return Ok(());
+        }
+        let reference = self.channel(FieldId::Reference).map(|c| ("reference", c));
+        let measured = self.sweep_inputs().into_iter().map(|c| ("measurement", c));
+        match reference
+            .into_iter()
+            .chain(measured)
+            .find(|(_, c)| !open.config.input_channels.contains(c))
+        {
+            Some((role, c)) => Err(super::build::not_captured(open, role, c)),
+            None => Ok(()),
+        }
+    }
+
     /// The reference changed: the measurement rows offer one more or one fewer input.
     pub(super) fn reference_moved(&mut self) {
         if self.has_rows() && self.fields.get(self.focus).map(|f| f.id) == Some(FieldId::Reference)
@@ -290,6 +410,7 @@ impl Form {
             self.set_sweep_inputs(&picks);
             let crosstalk = self.sweep_crosstalk();
             self.set_sweep_crosstalk(&crosstalk);
+            self.play_reference();
         }
     }
 
@@ -390,6 +511,9 @@ impl Form {
         let Some(row) = self.row_of(i, set) else {
             return false;
         };
+        if set == Rows::Output && matches!(self.outputs_by, OutputsBy::Reference { .. }) {
+            self.outputs_by = OutputsBy::Operator;
+        }
         let mut picks = self.rows(set);
         // An output picked that another row plays on moves here: that row takes this one's
         // output, or drops out.
@@ -405,19 +529,9 @@ impl Form {
             return true;
         }
         picks[row] = to;
-        if set.optional() {
-            let picks: Vec<u16> = picks.into_iter().flatten().collect();
-            self.set_rows(set, &picks);
-            self.error = None;
-            return true;
-        }
-        let Some(first) = picks[0] else {
-            // Nothing on the first row yet: further rows wait for it.
-            return true;
-        };
-        let picks: Vec<u16> = std::iter::once(first)
-            .chain(picks.into_iter().skip(1).flatten())
-            .collect();
+        // The rows close up: a pick on a further row while the first names nothing is the
+        // first.
+        let picks: Vec<u16> = picks.into_iter().flatten().collect();
         self.set_rows(set, &picks);
         if set == Rows::Measurement {
             // The crosstalk rows offer one input fewer or more.
@@ -461,6 +575,11 @@ impl Form {
             None if d < 0 => opts.len() as i64 - 1,
             None => 0,
         } as usize;
+        // At an end of the list nothing is picked.
+        if opts[to] == cur {
+            self.error = None;
+            return true;
+        }
         self.set_row(i, opts[to])
     }
 }

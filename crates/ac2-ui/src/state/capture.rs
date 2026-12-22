@@ -6,7 +6,7 @@ use ac2_proto::model::{SlotHolder, TraceMeta};
 use ac2_scene::capture::{Outcome, nothing_of_pane, slot_empty, slot_toast, still_capturing};
 
 use super::{AppState, Scope, text};
-use crate::conn::{CaptureItem, Request};
+use crate::conn::{CaptureItem, CaptureResult, Miss, Request};
 
 impl AppState {
     /// Ctrl+N: every live curve the focused pane draws into slot `slot`, as `{name} S{slot}`.
@@ -46,18 +46,15 @@ impl AppState {
 
     /// The answer to a [`Request::Capture`]: one toast naming what was stored and what was
     /// not.
-    pub(super) fn captured(
-        &mut self,
-        slot: u8,
-        results: Vec<(String, Result<Box<TraceMeta>, String>)>,
-    ) {
+    pub(super) fn captured(&mut self, slot: u8, results: Vec<(String, CaptureResult)>) {
         self.rig.capturing &= !(1u16 << slot);
         let rows: Vec<(&str, Outcome<'_>)> = results
             .iter()
             .map(|(name, r)| {
                 let o = match r {
                     Ok(_) => Outcome::Captured,
-                    Err(why) => Outcome::NotStored(why),
+                    Err((Miss::NotDone, why)) => Outcome::NotStored(why),
+                    Err((Miss::NoAnswer, why)) => Outcome::NotConfirmed(why),
                 };
                 (name.as_str(), o)
             })

@@ -78,9 +78,10 @@ fn the_frequency_row_reads_a_frequency() {
     assert!(typed_sine_freq("2000k", None).is_err());
 }
 
-/// The rows of the choice in Settings: the sine's own only with a sine.
+/// The rows of the choice in Settings are the same for every signal; what the daemon plays
+/// the sine at is said of a sine only.
 #[test]
-fn a_noise_has_one_row_a_sine_two() {
+fn every_signal_has_the_same_rows() {
     let rows = |kind| -> Vec<(&'static str, String)> {
         signal_rows(kind, DEFAULT_SINE, PLAYED)
             .into_iter()
@@ -89,15 +90,24 @@ fn a_noise_has_one_row_a_sine_two() {
     };
     assert_eq!(
         rows(SignalKind::Pink),
-        [("Signal", "pink noise".to_owned())]
+        [
+            ("Signal", "pink noise".to_owned()),
+            ("Sine frequency", "1000 Hz".to_owned()),
+        ]
     );
     assert_eq!(
         rows(SignalKind::PeriodicPink),
-        [("Signal", "periodic pink noise".to_owned())]
+        [
+            ("Signal", "periodic pink noise".to_owned()),
+            ("Sine frequency", "1000 Hz".to_owned()),
+        ]
     );
     assert_eq!(
         rows(SignalKind::White),
-        [("Signal", "white noise".to_owned())]
+        [
+            ("Signal", "white noise".to_owned()),
+            ("Sine frequency", "1000 Hz".to_owned()),
+        ]
     );
     assert_eq!(
         rows(SignalKind::Sine),
@@ -264,6 +274,25 @@ fn no_reference_names_the_keys_by_phase() {
     assert_eq!(
         no_reference_note(&Drive::Playing),
         "no reference: nothing is driving the loopback"
+    );
+    let elsewhere = Drive::Elsewhere {
+        outputs: vec![5],
+        reference: 4,
+    };
+    assert_eq!(
+        no_reference_note(&elsewhere),
+        "no reference: the stimulus plays on out 6, not out 5"
+    );
+    let source = Drive::NoSignalOn {
+        reference: "out 5".into(),
+    };
+    assert_eq!(
+        no_reference_detail(&source),
+        "reference silent: no signal on out 5"
+    );
+    assert_eq!(
+        no_reference_note(&source),
+        "no reference: no signal on out 5"
     );
 }
 

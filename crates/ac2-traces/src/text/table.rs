@@ -214,7 +214,18 @@ pub(super) struct Raw {
     columns: Columns,
 }
 
-pub(super) fn validate(t: &Table) -> Result<Raw, ImportError> {
+/// Whose file is read: how many of its rows must hold a magnitude.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Origin {
+    /// A file handed to an import: fewer than two magnitudes draw no curve, so it is most
+    /// likely not the file meant.
+    Given,
+    /// A trace ac2 stored: a digitally silent input has no level in any column, and reads
+    /// back as the gaps it was stored with.
+    Stored,
+}
+
+pub(super) fn validate(t: &Table, origin: Origin) -> Result<Raw, ImportError> {
     let lay = t.layout;
     let mut freqs = Vec::with_capacity(t.rows.len());
     let mut mag = Vec::with_capacity(t.rows.len());
@@ -263,7 +274,7 @@ pub(super) fn validate(t: &Table) -> Result<Raw, ImportError> {
             c.push(number32(&r[i]));
         }
     }
-    if mag.iter().filter(|v| v.is_finite()).count() < 2 {
+    if origin == Origin::Given && mag.iter().filter(|v| v.is_finite()).count() < 2 {
         return Err(fail(
             None,
             ImportProblem::NoData,

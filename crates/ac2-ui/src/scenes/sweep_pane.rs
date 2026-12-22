@@ -8,7 +8,7 @@ use ac2_scene::ir::IrScene;
 use ac2_scene::primitives::Viewport;
 use ac2_scene::theme::Theme;
 
-use super::{Now, sim, status};
+use super::{Now, sim, status_no_frame};
 use crate::state::{AppState, PaneId};
 
 /// What the sweep pane draws.
@@ -74,7 +74,7 @@ impl SweepPane {
 /// sweep measurement it shows ([`AppState::pane_sweep`]); the distortion view draws the
 /// runs compared (C) over it. Never another measurement's run otherwise.
 pub fn sweep(st: &AppState, pane: PaneId, theme: &Theme, size: Viewport, now: Now) -> SweepPane {
-    let status = status(st, &[], None, now);
+    let status = status_no_frame(st, pane, now);
     if st.pane_steps_meas(pane).is_some() {
         return steps(st, pane, &status, theme, size);
     }

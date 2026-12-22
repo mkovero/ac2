@@ -371,14 +371,16 @@ impl BandSection {
         self.meter != BandMeter::Off
     }
 
-    /// The section's rows top to bottom, each its cells left to right: the meter alone
-    /// while it is off.
+    /// The section's rows top to bottom, each its cells left to right. The corrections are
+    /// there while the meter is off too, setting nothing: turning it on moves no row but the
+    /// limits it adds.
     pub fn grid(&self) -> Vec<Vec<BandFocus>> {
         let f = |x| vec![BandFocus::Field(x)];
-        if !self.is_on() {
-            return vec![f(BandField::Meter)];
-        }
         let mut g = vec![f(BandField::Meter)];
+        if !self.is_on() {
+            g.extend([f(BandField::Impulse), f(BandField::Tonal)]);
+            return g;
+        }
         if self.range.is_some() {
             g.push(RangeCol::ALL.map(BandFocus::Range).to_vec());
         }
@@ -767,7 +769,7 @@ mod tests {
     fn off_to_a_preset_then_edited() {
         let mut s = BandSection::new(None);
         assert_eq!(s.text(BandField::Meter), "off");
-        assert_eq!(s.grid().len(), 1, "off: the meter row alone");
+        assert_eq!(s.grid().len(), 3, "off: the meter and the two corrections");
         s.cycle(BandFocus::Field(BandField::Impulse), 1);
         assert_eq!(s.impulse, ImpulseCorrection::None);
         assert_eq!(s.config(), Ok(None));

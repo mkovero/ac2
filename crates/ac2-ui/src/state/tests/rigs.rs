@@ -39,6 +39,10 @@ fn two_rigs() -> T {
 fn to(t: &mut T, rig: RigId, e: ConnEvent) -> Vec<(RigId, Request)> {
     let mirrored = matches!(e, ConnEvent::Mirror(_));
     let r = t.st.update(Msg::Conn(rig, Box::new(e)), &t.keys);
+    // The event is all its pass brought.
+    if let Some(slot) = t.st.find_rig(rig).map(|r| r.slot) {
+        t.st.frame_arrived_traces(slot);
+    }
     if mirrored && t.fill && t.st.find_rig(rig).is_some() {
         t.unfold_new(rig);
     }
@@ -929,3 +933,22 @@ mod rig_remote;
 mod rig_screens;
 mod rig_standing;
 mod rig_system_time;
+
+/// A rig in the background follows its daemon as the shown one does: another client plays
+/// and stops the generator its bar shows.
+#[test]
+fn a_background_rigs_stimulus_is_what_its_daemon_says() {
+    let mut t = two_mirrored();
+    let mut state = with_spl();
+    let playing = vec![stim_gens::meas_gen(1, -30.0, &[0], true)];
+    for (n, gens, said) in [
+        (901, playing, StimPhase::Firing),
+        (902, vec![], StimPhase::Idle),
+    ] {
+        state.generator.rev = ac2_proto::units::Rev(n);
+        state.generator.generators = gens;
+        to(&mut t, PUPU, mirror(state.clone()));
+        assert_eq!(pupu(&t).stimulus.phase, said);
+        assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
+    }
+}

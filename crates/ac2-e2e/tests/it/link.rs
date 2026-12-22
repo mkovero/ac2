@@ -27,7 +27,7 @@ use crate::cross_rig::{net_endpoints, on_loopback};
 use crate::harness::{Cli, R};
 
 /// The simulated rig with its network on, reached through a [`Relay`] of its network pair.
-struct Relayed {
+pub(crate) struct Relayed {
     relay: Relay,
     curve: CurveClient,
     daemon: SimDaemon,
@@ -35,7 +35,7 @@ struct Relayed {
 }
 
 impl Relayed {
-    fn new(setup: Setup) -> R<Self> {
+    pub(crate) fn new(setup: Setup) -> R<Self> {
         let keys_dir = tempfile::tempdir()?;
         let app = KeyPair::generate()?;
         let keys = KeyPair::generate()?;
@@ -62,10 +62,32 @@ impl Relayed {
     }
 
     /// The link's settings: through the relay, with the app's CURVE keys.
-    fn config(&self) -> ClientConfig {
+    pub(crate) fn config(&self) -> ClientConfig {
         let mut c = ClientConfig::new(self.relay.endpoints.clone(), "ac2-ui link test");
         c.curve = Some(self.curve.clone());
         c
+    }
+
+    /// The daemon's own endpoints, past the relay.
+    pub(crate) fn endpoints(&self) -> &Endpoints {
+        self.daemon.endpoints()
+    }
+
+    /// Holds back every reply of the daemon's, its state and data still passing and the
+    /// link's requests reaching it.
+    pub(crate) fn hold_answers(&self, on: bool) {
+        self.relay.answers_held.store(on, Ordering::Release);
+    }
+
+    /// Holds back the daemon's state and data, its replies still passing.
+    pub(crate) fn hold_state(&self, on: bool) {
+        self.relay.data_held.store(on, Ordering::Release);
+    }
+
+    /// Holds back all the daemon says, the link's requests reaching it.
+    pub(crate) fn hold_all(&self, on: bool) {
+        self.hold_answers(on);
+        self.hold_state(on);
     }
 }
 
@@ -74,6 +96,10 @@ impl Relayed {
 struct Relay {
     endpoints: Endpoints,
     frozen: Arc<AtomicBool>,
+    /// What the daemon says on its ctrl endpoint is held back.
+    answers_held: Arc<AtomicBool>,
+    /// What it says on its data endpoint is.
+    data_held: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     /// Connections accepted on the ctrl endpoint: one per connection the link makes.
     ctrl_accepted: Arc<AtomicUsize>,
@@ -84,11 +110,20 @@ impl Relay {
         let frozen = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
         let ctrl_accepted = Arc::new(AtomicUsize::new(0));
-        let ctrl = relay(&daemon.ctrl, &frozen, &stop, Some(&ctrl_accepted))?;
-        let data = relay(&daemon.data, &frozen, &stop, None)?;
+        let answers_held = Arc::new(AtomicBool::new(false));
+        let data_held = Arc::new(AtomicBool::new(false));
+        let ctrl = relay(
+            &daemon.ctrl,
+            [&frozen, &answers_held],
+            &stop,
+            Some(&ctrl_accepted),
+        )?;
+        let data = relay(&daemon.data, [&frozen, &data_held], &stop, None)?;
         Ok(Self {
             endpoints: Endpoints { ctrl, data },
             frozen,
+            answers_held,
+            data_held,
             stop,
             ctrl_accepted,
         })
@@ -110,10 +145,10 @@ impl Drop for Relay {
 }
 
 /// Listens on a loopback port of its own and relays every connection to `target`
-/// (`tcp://host:port`); its endpoint.
+/// (`tcp://host:port`); its endpoint. `held` stops both directions, then the daemon's alone.
 fn relay(
     target: &str,
-    frozen: &Arc<AtomicBool>,
+    held: [&Arc<AtomicBool>; 2],
     stop: &Arc<AtomicBool>,
     accepted: Option<&Arc<AtomicUsize>>,
 ) -> R<String> {
@@ -124,7 +159,8 @@ fn relay(
     let listener = TcpListener::bind("127.0.0.1:0")?;
     listener.set_nonblocking(true)?;
     let endpoint = format!("tcp://{}", listener.local_addr()?);
-    let (frozen, stop, accepted) = (frozen.clone(), stop.clone(), accepted.cloned());
+    let held = held.map(Arc::clone);
+    let (stop, accepted) = (stop.clone(), accepted.cloned());
     std::thread::spawn(move || {
         while !stop.load(Ordering::Acquire) {
             match listener.accept() {
@@ -135,12 +171,16 @@ fn relay(
                     let Ok(b) = TcpStream::connect(&to) else {
                         continue;
                     };
-                    for (from, into) in [(&a, &b), (&b, &a)] {
+                    for (from, into, holds) in [(&a, &b, 1), (&b, &a, 2)] {
                         let (Ok(from), Ok(into)) = (from.try_clone(), into.try_clone()) else {
                             continue;
                         };
-                        let (frozen, stop) = (frozen.clone(), stop.clone());
-                        std::thread::spawn(move || pump(from, into, &frozen, &stop));
+                        let (held, stop) = (held.clone(), stop.clone());
+                        std::thread::spawn(move || {
+                            let held =
+                                || held.iter().take(holds).any(|h| h.load(Ordering::Acquire));
+                            pump(from, into, held, &stop);
+                        });
                     }
                 }
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {
@@ -153,21 +193,21 @@ fn relay(
     Ok(endpoint)
 }
 
-/// Copies `from` into `into` until either closes or the relay stops; frozen, reads nothing.
-fn pump(mut from: TcpStream, mut into: TcpStream, frozen: &AtomicBool, stop: &AtomicBool) {
+/// Copies `from` into `into` until either closes or the relay stops; `held`, reads nothing.
+fn pump(mut from: TcpStream, mut into: TcpStream, held: impl Fn() -> bool, stop: &AtomicBool) {
     let _ = from.set_nonblocking(false);
     let _ = from.set_read_timeout(Some(Duration::from_millis(10)));
     let mut buf = [0u8; 16384];
     while !stop.load(Ordering::Acquire) {
-        if frozen.load(Ordering::Acquire) {
+        if held() {
             std::thread::sleep(Duration::from_millis(5));
             continue;
         }
         match from.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => {
-                // Bytes read just as the relay froze are held, not passed, until it thaws.
-                while frozen.load(Ordering::Acquire) && !stop.load(Ordering::Acquire) {
+                // Bytes read just as the hold began are kept until it ends.
+                while held() && !stop.load(Ordering::Acquire) {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 if into.write_all(&buf[..n]).is_err() {
@@ -545,5 +585,198 @@ fn quit_with_two_rigs_stops_both_within_one_grace_period() -> R {
     assert!(took <= QUIT_GRACE + Duration::from_millis(500), "{took:?}");
     let g = generator_until(&cli, "released", |g| !g.armed() && g.owner().is_none());
     assert_eq!(g.last_action.map(|a| a.action), Some(GenAction::Release));
+    Ok(())
+}
+
+/// Every kind of request whose toast says what it did, asked of a measurement, a client, a
+/// device and rigs that are not there, so nothing can be done; with what is said of it when
+/// it was not done, and when nobody answered.
+fn said_requests() -> Vec<(Request, &'static str, &'static str)> {
+    use ac2_proto::Command;
+    use ac2_proto::units::MeasId;
+    let meas = MeasId(999);
+    let config = || {
+        let mut c = (ac2_proto::samples::commands().into_iter())
+            .find_map(|c| match c {
+                Command::StreamOpen { config } => Some(config),
+                _ => None,
+            })
+            .expect("a stream to open");
+        c.input_device = ac2_proto::model::DeviceSelector::Id {
+            id: ac2_proto::model::DeviceId("no such device".into()),
+        };
+        c.output_device = c.input_device.clone();
+        c
+    };
+    vec![
+        (
+            Request::Call {
+                cmd: Command::MeasStart { meas },
+                what: "TF 9 started".into(),
+            },
+            "TF 9 not started",
+            "not confirmed: TF 9 started",
+        ),
+        (
+            Request::Call {
+                cmd: Command::MeasDelete {
+                    meas,
+                    traces: ac2_proto::model::OwnedTraces::Delete,
+                },
+                what: "TF 9 deleted".into(),
+            },
+            "not done: TF 9 deleted",
+            "not confirmed: TF 9 deleted",
+        ),
+        (
+            Request::Call {
+                cmd: Command::MeasVisible(ac2_proto::MeasVisibleArgs {
+                    meas,
+                    visible: false,
+                }),
+                what: "TF 9 hidden: it keeps measuring · A shows it".into(),
+            },
+            "TF 9 not hidden",
+            "not confirmed: TF 9 hidden",
+        ),
+        (
+            Request::Call {
+                cmd: Command::MeasOffset {
+                    meas,
+                    offset: ac2_proto::units::Db(1.0),
+                },
+                what: "TF 9: +1 dB".into(),
+            },
+            "not done: TF 9: +1 dB",
+            "not confirmed: TF 9: +1 dB",
+        ),
+        (
+            Request::Act {
+                cmd: Command::MeasStop { meas },
+                done: "TF 9 at rest".into(),
+                quiet: true,
+                failed: "TF 9 not at rest".into(),
+            },
+            "TF 9 not at rest",
+            "not confirmed: TF 9 at rest",
+        ),
+        (
+            Request::ServerCall {
+                cmd: Command::AuthRevoke {
+                    name: "nobody".into(),
+                },
+                what: "a revoked".into(),
+                failed: "a not revoked".into(),
+            },
+            "a not revoked",
+            "not confirmed: a revoked",
+        ),
+        (
+            Request::OpenStream {
+                config: config(),
+                inputs: Vec::new(),
+                pairs: Vec::new(),
+                what: "audio I/O open on b".into(),
+            },
+            "audio I/O not open on b",
+            "not confirmed: audio I/O open on b",
+        ),
+        (
+            Request::RemoteStream {
+                pair: None,
+                config: config(),
+                what: "c added".into(),
+            },
+            "not done: c added",
+            "not confirmed: c added",
+        ),
+        (
+            Request::Capture {
+                slot: 1,
+                items: vec![ac2_ui::conn::CaptureItem {
+                    meas,
+                    label: "TF 9".into(),
+                    name: "TF 9 S1".into(),
+                    replace: None,
+                }],
+            },
+            "TF 9 NotDone",
+            "TF 9 NoAnswer",
+        ),
+    ]
+}
+
+/// What `conn` says of each of [`said_requests`], sorted.
+fn said_of_each(conn: &Conn) -> Vec<String> {
+    let requests = said_requests();
+    let n = requests.len();
+    for (r, ..) in requests {
+        conn.send(r);
+    }
+    let mut said = Vec::new();
+    wait_for(conn, "every request answered", |e| {
+        match e {
+            ConnEvent::Reply {
+                what,
+                result: Err(_),
+            }
+            | ConnEvent::Server {
+                what: Some(what),
+                result: Err(_),
+            }
+            | ConnEvent::MeasEdited {
+                what,
+                result: Err(_),
+                ..
+            } => said.push(what.clone()),
+            ConnEvent::Captured { results, .. } => {
+                for (label, r) in results {
+                    let how = r.as_ref().err().map(|(how, _)| *how);
+                    said.push(format!("{label} {:?}", how.expect("not captured")));
+                }
+            }
+            _ => {}
+        }
+        said.len() == n
+    });
+    said.sort();
+    said
+}
+
+/// Refused, or asked while not connected: not done. Sent to a daemon that went silent: not
+/// confirmed, since it may have been.
+#[test]
+fn a_request_nobody_answered_is_not_said_to_be_undone() -> R {
+    let words = |pick: fn(&(Request, &'static str, &'static str)) -> &'static str| {
+        let mut w: Vec<_> = said_requests().iter().map(|r| pick(r).to_owned()).collect();
+        w.sort();
+        w
+    };
+    let (not_done, not_confirmed) = (words(|r| r.1), words(|r| r.2));
+
+    let nobody = TcpListener::bind("127.0.0.1:0")?;
+    let at = format!("tcp://{}", nobody.local_addr()?);
+    let away = link(Endpoints {
+        ctrl: at.clone(),
+        data: at,
+    })?;
+    wait_for(&away, "not connected", |e| {
+        matches!(e, ConnEvent::Failed { .. })
+    });
+    assert_eq!(said_of_each(&away), not_done, "never sent");
+
+    let rig = Relayed::new(Setup::Demo)?;
+    let mut config = rig.config();
+    config.retry = ac2_client::Retry {
+        timeout: Duration::from_millis(500),
+        retries: 1,
+    };
+    let conn = link_with(config)?;
+    wait_for(&conn, "connected", |e| {
+        matches!(e, ConnEvent::Connected { .. })
+    });
+    assert_eq!(said_of_each(&conn), not_done, "refused");
+    rig.relay.freeze(true);
+    assert_eq!(said_of_each(&conn), not_confirmed, "unanswered");
     Ok(())
 }

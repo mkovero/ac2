@@ -9,12 +9,18 @@ impl AppState {
     pub(super) fn stim_event(&mut self, s: StimEvent, out: &mut Vec<Request>) {
         let rev = match &s {
             StimEvent::Armed(g) | StimEvent::Fired(g) | StimEvent::Set(g) => Some(g.rev),
-            StimEvent::Stopped(rev) => *rev,
+            StimEvent::Stopped(g) => g.as_ref().map(|g| g.rev),
             _ => None,
         };
         if rev.is_some() {
             let known = &mut self.rig.due.gens.shown_rev;
             *known = (*known).max(rev);
+            match &s {
+                StimEvent::Armed(_) => self.rig.due.gens.shown_said = StimPhase::Armed,
+                StimEvent::Fired(_) => self.rig.due.gens.shown_said = StimPhase::Firing,
+                StimEvent::Stopped(_) => self.rig.due.gens.shown_said = StimPhase::Idle,
+                _ => {}
+            }
         }
         match s {
             StimEvent::Armed(taken) => {
@@ -50,19 +56,25 @@ impl AppState {
                 }
             }
             StimEvent::Fired(taken) => {
-                if self.rig.stimulus.phase == StimPhase::FireRequested {
+                // Firing already: the daemon's state showed it before this reply came.
+                if matches!(
+                    self.rig.stimulus.phase,
+                    StimPhase::FireRequested | StimPhase::Firing
+                ) {
                     self.rig.stimulus.phase = StimPhase::Firing;
                     self.send_change_made_meanwhile(out);
                     self.reply_taken(&taken);
                 }
             }
             // A run started after a stop sent behind it: the stop ends it, and the bar says
-            // the stop meanwhile.
+            // the stop meanwhile. One no longer asked for was answered by the daemon's state.
             StimEvent::DynamicsStarted(_)
             | StimEvent::SweepStarted(_)
             | StimEvent::LevelStepsStarted(_)
-                if self.rig.stimulus.phase != StimPhase::FireRequested => {}
+                if self.rig.run_asked.is_none()
+                    || self.rig.stimulus.phase == StimPhase::Stopping => {}
             StimEvent::LevelStepsStarted(run) => {
+                self.run_answered();
                 self.rig.stimulus.phase = StimPhase::Firing;
                 self.rig.steps_run.run = Some(run.id);
                 self.rig.steps_run.seen = Some(run.status.clone());
@@ -74,6 +86,7 @@ impl AppState {
                 self.follow_steps(out);
             }
             StimEvent::DynamicsStarted(run) => {
+                self.run_answered();
                 self.rig.stimulus.phase = StimPhase::Firing;
                 self.rig.dynamics_run.run = Some(run.id);
                 self.rig.dynamics_run.seen = Some(run.status.clone());
@@ -85,16 +98,21 @@ impl AppState {
                 self.follow_dynamics(out);
             }
             StimEvent::SweepStarted(run) => {
+                self.run_answered();
                 self.rig.stimulus.phase = StimPhase::Firing;
                 self.rig.sweep.run = Some(run.id);
                 self.rig.sweep.seen = Some(run.status.clone());
                 self.toast(ac2_scene::stim_bar::sweep_started(
                     run.repeats,
                     run.sweep_duration.0 + run.post_roll.0,
+                    super::steps_run::sweep_stop(&run.levels),
                 ));
                 self.follow_sweep(out);
             }
             StimEvent::SweepStored { meas, edit_rev } => {
+                if let Some(s) = self.rig.run_sent.as_mut().filter(|s| s.meas == meas) {
+                    s.stored = true;
+                }
                 if let Some(p) = &mut self.rig.sweep.plan
                     && p.meas == meas
                     && p.sent.is_some()
@@ -107,7 +125,8 @@ impl AppState {
             // Only the stop this app is waiting on acts: a second stop in flight (Esc after
             // Space), or one sent with nothing live, lands on what the first already did.
             StimEvent::Stopped(_) if self.rig.stimulus.phase != StimPhase::Stopping => {}
-            StimEvent::Stopped(rev) => {
+            StimEvent::Stopped(taken) => {
+                let rev = taken.map(|g| g.rev);
                 self.rig.stimulus_idle();
                 // The mirror may still show the generator as this client left it: until one
                 // as new as the stop's reply arrives, the bar says the stop and the keys
@@ -143,6 +162,12 @@ impl AppState {
                 let by_session = std::mem::take(&mut self.rig.stimulus.lease_ended_by_session);
                 let held_for = self.own_stim() != OwnStim::Idle || self.rig.stimulus.arms_due > 0;
                 self.rig.stimulus_idle();
+                let me = self.my_client_id();
+                if (self.daemon())
+                    .is_some_and(|d| gen_mirror::own_lease(&d.generator, me).is_some())
+                {
+                    self.mirror_outdated();
+                }
                 self.rig.stimulus.stopped_unmirrored = false;
                 self.rig.stimulus.stop_rev = None;
                 self.rig.stimulus.stop_announced = false;
@@ -167,19 +192,30 @@ impl AppState {
         msg: &str,
         out: &mut Vec<Request>,
     ) {
+        if why == StimRefusal::NoAnswer && (call == StimCall::Fire || run_refused::run_call(call)) {
+            self.stim_unanswered(call, msg, out);
+            return;
+        }
         let phase = self.rig.stimulus.phase;
+        // Sent again after an answer lost, and the first one plays: nothing was refused.
+        // What plays may be another client's run, which this one was refused for.
+        if phase == StimPhase::Firing
+            && (call == StimCall::Fire
+                || (run_refused::run_call(call)
+                    && (self.rig.run_asked.is_none() || self.fired_here())))
+        {
+            return;
+        }
+        if run_refused::run_call(call) {
+            self.rig.run_asked = None;
+        }
         // The run's own arm: one overtaken by a stop and armed again is not the plan's.
         let arm =
             call == StimCall::Arm && phase == StimPhase::Arming && self.rig.stimulus.arms_due <= 1;
-        if (arm || call == StimCall::DynamicsRun)
-            && let Some(p) = &self.rig.dynamics_run.plan
+        if (arm || run_refused::run_call(call))
+            && let Some(meas) = self.planned_meas()
         {
-            let text = match why {
-                StimRefusal::MeasChanged => ac2_scene::stim_rows::plan_changed(&p.name),
-                _ => self.stim_refusal(why, msg),
-            };
-            self.rig.dynamics_run.refused =
-                Some((p.meas, ac2_scene::dynamics::refused_text(&text)));
+            self.run_call_refused(meas, why, msg);
         }
         match (call, why) {
             (StimCall::Set, _) => self.stim_set_answered(Err((why, msg))),
@@ -193,6 +229,10 @@ impl AppState {
                 StimRefusal::NotArmed,
             ) if phase == StimPhase::FireRequested => {
                 self.disarmed_by_daemon();
+                // One that moved on since may show another client's arm after the disarm.
+                if self.mirror_rev() == self.rig.due.gens.asked_at {
+                    self.mirror_outdated();
+                }
             }
             // The run's measurement changed since it was set up: it would play settings the
             // bar never showed, so the set-up ends and the stimulus disarms.
@@ -236,9 +276,8 @@ impl AppState {
                 self.rig.stimulus.stop_rev = None;
                 self.rig.stimulus.stop_announced = false;
                 self.rig.stimulus.stop_transfers = false;
-                if phase == StimPhase::Stopping {
-                    self.rig.stimulus_idle();
-                    self.end_any_plan();
+                if phase == StimPhase::Stopping && !self.stop_awaited(self.rig.due.gens.shown) {
+                    self.stop_missed(out);
                 }
                 self.stim_refused(why, msg);
             }
@@ -275,6 +314,16 @@ impl AppState {
                 self.warn(ac2_scene::stim_bar::sweep_settings_refused(&name, msg));
             }
         }
+    }
+
+    /// The generators' last action is a fire of this client's.
+    fn fired_here(&self) -> bool {
+        (self.daemon())
+            .and_then(|d| d.generator.last_action.as_ref())
+            .is_some_and(|a| {
+                a.action == ac2_proto::model::GenAction::Fire
+                    && a.client.as_ref() == self.my_client_id()
+            })
     }
 
     /// The daemon disarmed this client's lease: idle, any run set up ended, and said why.

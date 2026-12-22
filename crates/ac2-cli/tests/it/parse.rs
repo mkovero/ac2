@@ -67,7 +67,7 @@ fn session_grammar() {
     let c = ok(&["session", "export", "/media/S", "--session", "friday"]);
     assert!(matches!(
         c.cmd,
-        Cmd::Session { cmd: SessionCmd::Export { ref file, session: Some(ref s) } }
+        Cmd::Session { cmd: SessionCmd::Export { ref file, session: Some(ref s), force: false } }
             if file == std::path::Path::new("/media/S") && s == "friday"
     ));
     let c = ok(&[

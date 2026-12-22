@@ -535,6 +535,9 @@ fn band_section(ui: &mut egui::Ui, d: &LeqDialog, msg: &mut Option<LeqMsg>, ch: 
             ui,
             "Off: + adds a band window and turns the band meter on; + range… one per band.".into(),
         );
+        ui.add_space(4.0);
+        field(ui, BandField::Impulse, msg);
+        field(ui, BandField::Tonal, msg);
         return;
     }
     // Fixed widths keep the columns aligned row to row.

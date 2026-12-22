@@ -57,6 +57,9 @@ pub enum SessionCmd {
     Export {
         /// File, or a folder for the suggested file name.
         file: PathBuf,
+        /// Replace an existing file or session folder.
+        #[arg(long)]
+        force: bool,
         /// A saved session instead of the current measurements and traces.
         #[arg(long)]
         session: Option<String>,

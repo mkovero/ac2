@@ -17,12 +17,6 @@ pub const ADD: &str = "Add an input from another rig…";
 /// The Audio I/O section the remote inputs are listed in, each under its rig's heading.
 pub const SECTION: &str = "Inputs from other rigs";
 
-/// The Connection page's section on the clocks and links to the remote rigs.
-pub const BETWEEN_RIGS: &str = "Between rigs";
-
-/// The Connection page's list of the rigs that may take this rig's inputs.
-pub const ADMITTED: &str = "Rigs admitted to this rig";
-
 /// The add dialog with no other rig held by the app.
 pub const NO_OTHER_RIG: &str =
     "The app holds no other rig: add one first (Connection › Add a rig), then pick its input here.";

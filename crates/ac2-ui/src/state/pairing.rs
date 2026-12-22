@@ -19,8 +19,10 @@ fn admitted(
     match info {
         None => Err(Unseen::Asking),
         Some(Err(_)) => Err(Unseen::Unanswered),
-        // Off the network a daemon lists no keys: what it admitted is not known.
-        Some(Ok(i)) if i.network.status.endpoints().is_none() => Err(Unseen::NetworkOff),
+        // A daemon lists its keys off the network too; one that never had any does not say.
+        Some(Ok(i)) if i.network.server_key.is_none() && i.network.authorized.is_empty() => {
+            Err(Unseen::NetworkOff)
+        }
         Some(Ok(i)) => Ok(i
             .network
             .authorized
@@ -228,26 +230,17 @@ impl AppState {
                 let h = self.pair_halves(rig);
                 let unreached = self.unreached(rig);
                 let reachable = unreached.is_none() && connected(&self.rig);
-                // What the rig shown's daemon reports, only while it reports it.
-                let clocks = self
-                    .daemon()
-                    .filter(|_| connected(&self.rig))
-                    .and_then(|st| {
-                        let s = st.remote.standing.iter().find(|s| s.rig == rig)?;
-                        Some(ac2_scene::standing::evidence_line(&st.remote, s))
-                    });
                 // Not from a daemon that is away: the flip would be of what it last said.
                 let shared_clock = self
                     .daemon()
                     .filter(|_| connected(&self.rig))
                     .and_then(|st| st.remote.peers.iter().find(|p| p.rig == rig))
                     .map(|p| p.shared_clock);
-                let stated = shared_clock == Some(true);
                 PairedRow {
                     rig,
-                    text: words::with_shared_clock(words::row(&name, &h), stated),
-                    state: words::with_shared_clock(words::row_state(&h), stated),
-                    tip: words::tip(&name, &h, clocks.as_deref(), reachable),
+                    text: words::row(&name, &h),
+                    state: words::row_state(&h),
+                    tip: words::tip(&name, &h, reachable),
                     halves: h,
                     unreached,
                     shared_clock,
@@ -338,7 +331,8 @@ impl AppState {
         };
         let list = |lister: &Source, peer: &Source| Request::Act {
             cmd: Command::RigPair { peer: peer.peer() },
-            done: Some(words::listed_toast(&lister.name, &peer.name)),
+            done: words::listed_toast(&lister.name, &peer.name),
+            quiet: false,
             failed: words::not_listed(&lister.name, &peer.name),
         };
         // Admissions first: a listing whose admission is not there yet only retries.
@@ -389,7 +383,8 @@ impl AppState {
                 rig_id: rig,
                 shared,
             },
-            done: Some(words::shared_clock_toast(&name, shared)),
+            done: words::shared_clock_toast(&name, shared),
+            quiet: false,
             failed: words::not_shared_clock(&me, &name),
         });
     }
@@ -428,7 +423,8 @@ impl AppState {
         }
         let unlist = |lister: &str, drop: RigId, peer: &str| Request::Act {
             cmd: Command::RigUnpair { rig_id: drop },
-            done: Some(words::unlisted_toast(lister, peer)),
+            done: words::unlisted_toast(lister, peer),
+            quiet: false,
             failed: words::not_unlisted(lister, peer),
         };
         // By the rig's identity, so an app authorized under the same name keeps its key.

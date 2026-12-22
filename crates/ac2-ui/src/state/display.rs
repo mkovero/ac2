@@ -13,6 +13,9 @@ use ac2_scene::format;
 use super::{AppState, Overlay, PaneKind, trace_label};
 use crate::conn::Request;
 
+/// What the toast of a measurement just hidden goes on with.
+pub(crate) const KEEPS_MEASURING: &str = ": it keeps measuring";
+
 /// The calls of a Shift+A not yet answered, and what the answers said.
 #[derive(Debug)]
 pub(super) struct GroupShown {
@@ -25,6 +28,8 @@ pub(super) struct GroupShown {
     done: usize,
     /// Each refusal: the call's words and the daemon's.
     refused: Vec<String>,
+    /// Each call no answer came to, likewise.
+    unconfirmed: Vec<String>,
 }
 
 /// What a delete confirmation would delete.
@@ -296,7 +301,7 @@ impl AppState {
                     )
                 })
                 .map_or_else(|| "its dot".to_owned(), |c| c.label());
-            format!("{name} hidden: it keeps measuring · {key} shows it")
+            format!("{name} hidden{KEEPS_MEASURING} · {key} shows it")
         };
         self.call(
             out,
@@ -374,6 +379,7 @@ impl AppState {
                 .collect(),
             done: 0,
             refused: Vec::new(),
+            unconfirmed: Vec::new(),
         });
         out.extend(calls);
         self.toast(if any_shown {
@@ -385,32 +391,44 @@ impl AppState {
 
     /// The answer to call `what`, when it is one of the last Shift+A's: counted, and said
     /// with the others once all are answered. Returns whether it was one.
-    pub(super) fn group_shown_answered(&mut self, what: &str, result: &Result<(), String>) -> bool {
+    pub(super) fn group_shown_answered(&mut self, said: &str, result: &Result<(), String>) -> bool {
         let Some(g) = self.rig.group_shown.as_mut() else {
             return false;
         };
-        let Some(i) = g.waiting.iter().position(|w| w == what) else {
+        let of_this = |w: &String| crate::conn::words::said_of(said, w, g.verb);
+        let Some(i) = g.waiting.iter().position(of_this) else {
             return false;
         };
-        g.waiting.remove(i);
+        let what = g.waiting.remove(i);
         match result {
             Ok(()) => g.done += 1,
-            Err(e) => g.refused.push(format!("{what}: {e}")),
+            Err(e) => {
+                // "could not hide <name>": the row's words without what it did not become.
+                let row = what.strip_suffix(g.verb).map_or(&*what, str::trim_end);
+                let missed = if crate::conn::words::unconfirmed(said) {
+                    &mut g.unconfirmed
+                } else {
+                    &mut g.refused
+                };
+                missed.push(format!("{row}: {e}"));
+            }
         }
         if g.waiting.is_empty()
             && let Some(g) = self.rig.group_shown.take()
-            && !g.refused.is_empty()
+            && !(g.refused.is_empty() && g.unconfirmed.is_empty())
         {
-            let n = g.done + g.refused.len();
+            let n = g.done + g.refused.len() + g.unconfirmed.len();
             let not = if g.verb == "hidden" { "hide" } else { "show" };
-            self.fault(format!(
-                "{}: {} of {n} {}; {} refused — could not {not} {}",
-                g.name,
-                g.done,
-                g.verb,
-                g.refused.len(),
-                g.refused.join("; ")
-            ));
+            let mut text = format!("{}: {} of {n} {}", g.name, g.done, g.verb);
+            if !g.refused.is_empty() {
+                let (k, which) = (g.refused.len(), g.refused.join("; "));
+                text += &format!("; {k} refused — could not {not} {which}");
+            }
+            if !g.unconfirmed.is_empty() {
+                let (k, which) = (g.unconfirmed.len(), g.unconfirmed.join("; "));
+                text += &format!("; {k} not confirmed — {which}");
+            }
+            self.fault(text);
         }
         true
     }

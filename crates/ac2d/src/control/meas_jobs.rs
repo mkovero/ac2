@@ -601,16 +601,18 @@ impl Control {
                 resume: operator,
             });
         }
-        let reply = self.reply_delay(d);
+        let committed = self.commit(Change::Delay(Patch::Set(d.clone())));
+        // Not the store's rev by now: a change to a saved session has the autosave turn
+        // pending in a commit of its own, right after this one.
         debug_assert!(
-            !moved || self.store.rev() == rev,
+            !moved || committed == rev,
             "the delay's rev is its commit's"
         );
         // A typed value is no finding's arrival: the finding no longer describes the delay.
         if source == DelaySource::Typed {
             self.drop_finding(meas);
         }
-        Ok(reply)
+        Ok(ReplyBody::Delay(d))
     }
 
     pub(super) fn start_find(

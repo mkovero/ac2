@@ -290,10 +290,22 @@ impl AppState {
                         Some(m.id) != lead
                             && !matches!(m.config.kind, MeasKind::Math { .. })
                             && v.kind.shows(&m.config.kind)
+                            && self.draws_beside(pane, m)
                     })
                     .map(|m| m.id),
             )
             .collect()
+    }
+
+    /// Whether pane `pane` would draw measurement `m`: a level-steps run has a pane to
+    /// itself, so it is drawn as the lead only and nothing is drawn behind it.
+    fn draws_beside(&self, pane: PaneId, m: &Measurement) -> bool {
+        self.layout.view(pane).is_some_and(|v| {
+            v.meas == Some(m.id)
+                || (v.meas.is_none() && v.with.is_empty())
+                || !(matches!(m.config.kind, MeasKind::LevelSteps { .. })
+                    || self.pane_steps_meas(pane).is_some())
+        })
     }
 
     /// Whether pane `pane` draws measurement `id`'s group: its lead, or ticked behind it.
@@ -339,6 +351,10 @@ impl AppState {
             self.warn(format!(
                 "this pane shows {rig}: switch to it to tick what the pane draws"
             ));
+            return;
+        }
+        if self.pane_steps_meas(pane).is_some() {
+            self.warn(ac2_scene::meas_list::ONE_STEPS_RUN);
             return;
         }
         let rows = self.tick_rows(pane);
@@ -388,7 +404,7 @@ impl AppState {
         i: usize,
         _out: &mut Vec<Request>,
     ) {
-        let ChoicePurpose::Compare { pane, rows } = c.purpose else {
+        let ChoicePurpose::Compare { pane, mut rows } = c.purpose else {
             return;
         };
         let Some(&id) = rows.get(i) else {
@@ -403,6 +419,11 @@ impl AppState {
                 });
             self.toast(ac2_scene::meas_list::tick_toast(&name, on, shown));
         }
+        // The first one ticked leads: what cannot be drawn with it leaves the list.
+        rows.retain(|r| {
+            self.pane_ticks(pane, *r) || self.meas(*r).is_some_and(|m| self.draws_beside(pane, m))
+        });
+        let i = rows.iter().position(|r| *r == id).unwrap_or(0);
         self.overlay = Overlay::Choose(Box::new(self.tick_prompt(pane, rows, i)));
     }
 

@@ -295,12 +295,13 @@ fn inputs_table(st: &State, f: &StreamLevelsFrame) -> String {
         "overs",
         "CLIP",
     ]);
+    let names = StreamInputNames::of(st);
     let mut notes = Vec::new();
     for (i, &ch) in f.meta.channels.iter().enumerate() {
         let clip = if clipped(f.clip[i]) { "CLIP" } else { "" }.to_owned();
         let row = match column(st, f, ch) {
             Column::Local { ch, reads } => [
-                (u32::from(ch) + 1).to_string(),
+                names.name(ch),
                 cal::stream_input(st, ch)
                     .kind()
                     .map_or(ac2_scene::format::NO_VALUE, kind_word)
@@ -604,6 +605,17 @@ mod tests {
             let got = chans.map(|ch| ballistic_of(&st, &f, ch));
             assert_eq!(got, want, "{b:?}");
         }
+    }
+
+    /// Outputs opened as sources read `out N`, as in every other table, not by the number
+    /// their stream channel has.
+    #[test]
+    fn an_output_source_reads_as_its_output() {
+        let out = |n: u16| ac2_proto::model::OUT_BASE + n - 1;
+        let f = frame(Ballistic::TruePeak, vec![1, out(5), out(6)]);
+        let t = inputs_table(&samples::state(), &f);
+        assert!(t.contains("out 5") && t.contains("out 6"), "{t}");
+        assert!(!t.contains("1638"), "{t}");
     }
 
     /// The window the bars read is marked in the loudness table; no mark under a peak

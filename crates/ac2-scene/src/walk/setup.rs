@@ -55,8 +55,8 @@ const MIC_ROWS: [&str; WalkState::MAX_MICS] = [
 ];
 
 /// The setup window's rows for `preset`, top to bottom, with `mics` mic rows (at least one).
-/// The rows every walk has come first, so none of them moves as the preset or the mics
-/// change: then the RT (ISO 3382-1 only) and the mics.
+/// The rows every walk has come first, the first mic's among them, so none of them moves as
+/// the preset or the mics change: then the further mics and the RT (ISO 3382-1 only).
 pub fn setup_fields(preset: PresetKind, mics: usize) -> Vec<SetupField> {
     let mut v = vec![
         SetupField::Name,
@@ -66,11 +66,11 @@ pub fn setup_fields(preset: PresetKind, mics: usize) -> Vec<SetupField> {
         SetupField::Count,
         SetupField::Pattern,
     ];
+    let rows = mics.clamp(1, WalkState::MAX_MICS);
+    v.extend((0..rows).map(|k| SetupField::Mic(k as u8)));
     if preset == PresetKind::Iso3382 {
         v.push(SetupField::ReverbTime);
     }
-    let rows = mics.clamp(1, WalkState::MAX_MICS);
-    v.extend((0..rows).map(|k| SetupField::Mic(k as u8)));
     v
 }
 

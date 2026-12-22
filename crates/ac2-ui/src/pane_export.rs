@@ -24,7 +24,7 @@ pub fn export_size(size: [f32; 2], ppp: f32, max_px: u32) -> ([u32; 2], f32) {
 }
 
 /// Paints `scene` (laid out for `size` points, on `background`) at [`export_size`] and
-/// writes it to `path` as RGBA PNG, its folder made first; the pixel size written.
+/// writes it to the new file `path` as RGBA PNG, its folder made first; the pixel size written.
 pub fn write_png(
     rs: &egui_wgpu::RenderState,
     scene: &Scene,
@@ -54,7 +54,7 @@ pub fn write_png(
         *a = 255;
     }
     let png = encode(&pixels.rgba, px).map_err(|e| e.to_string())?;
-    ac2_paths::write_atomic(path, &png).map_err(|e| format!("{}: {e}", path.display()))?;
+    crate::conn::write_new_file(path, &png)?;
     Ok(px)
 }
 

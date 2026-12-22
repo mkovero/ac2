@@ -51,6 +51,7 @@ use crate::settings::{FocusWant, Page, Settings};
 use crate::stream_dialog::{RoleKey, Row, StreamDialog};
 
 mod display;
+pub(crate) use display::KEEPS_MEASURING;
 pub use display::{ChoicePrompt, ChoicePurpose, DeletePrompt, DeleteTarget, MoveWhat};
 pub(crate) use panes::display_layout::{set_display, wire_display};
 pub use panes::levels::{LEVEL_ZOOM_FACTOR, PaneLevels};
@@ -90,6 +91,7 @@ pub use panes::pane_export::{PaneExport, pane_export_name};
 use rig::Folding;
 pub use rig::{FoldedAt, NextFrame, RigState, UNKNOWN_RIG};
 pub use rig_host::{AdvertSeen, RigMoved};
+pub use rigs::ClockFold;
 use rigs::OtherRigs;
 mod link;
 use link::Pending;
@@ -97,6 +99,8 @@ use panes::meas_layout::LayoutQueue;
 mod drop_math;
 pub(crate) mod dynamics;
 mod dynamics_run;
+mod own_stops;
+mod run_refused;
 mod steps_run;
 pub use steps_run::{StepsPane, StepsPlan, StepsRunUi};
 mod form_list;
@@ -107,6 +111,7 @@ mod meter_form;
 mod new_meas;
 mod panes;
 mod queries;
+pub(crate) use queries::inputs::stream_order;
 pub(crate) mod sessions_impl;
 mod target;
 pub use drop_math::DropPlan;
@@ -131,6 +136,7 @@ mod stim_gens;
 mod stim_keys;
 mod stim_lease;
 mod stim_meas;
+mod stim_report;
 pub use stim_keys::OwnStim;
 pub use stim_meas::{OwnStimulus, StimSource};
 mod stimulus;
@@ -435,6 +441,7 @@ impl AppState {
                 )
         );
         let conn = matches!(msg, Msg::Conn(..));
+        let trace = matches!(&msg, Msg::Conn(_, e) if matches!(**e, ConnEvent::Trace(..)));
         // The wheel or a drag on a pane's axes, or a zoom or pan key held: many a second,
         // so the layout goes out once it rests, as a dragged split's does. No undo step: an
         // axis is no layout edit to step back through.
@@ -509,7 +516,9 @@ impl AppState {
             self.refresh_clock_folds();
         }
         self.follow_freq_home();
-        self.frame_new_pictures();
+        if !trace {
+            self.frame_new_pictures();
+        }
         self.want_dynamics_envelopes(&mut out);
         // Starting or stopping a generator changes what the plot shows; it is no work on the
         // plot, so the level axis may follow the new signal at once.

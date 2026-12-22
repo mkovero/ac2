@@ -272,10 +272,11 @@ impl ConnState {
 pub(crate) const STIMULUS_STOPPED_TOO: &str =
     " · stimulus stopped (no transfer measurement left running)";
 
-/// Where the operator's stimulus stands, as far as this client knows. The generator's
-/// truth is the mirrored `Generator`; this tracks requests in flight.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Where a generator stands: this app's own word only while a request of its for it is on
+/// its way, else what the daemon's newest state says ([`super::AppState::follow_daemon`]).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum StimPhase {
+    #[default]
     Idle,
     /// Lease + arm requested.
     Arming,

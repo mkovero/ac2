@@ -32,7 +32,7 @@ fn runs(s: &AppState) -> usize {
 /// Ctrl+M, the Dynamics row, the form filled for a short programme on the simulated rig
 /// (a loopback reference on in 1, the "processor" on in 2), Enter: the measurement made,
 /// on a screen of its own with its Dynamics pane focused.
-fn create(d: &mut Driver) -> R<MeasId> {
+pub fn create(d: &mut Driver) -> R<MeasId> {
     let before = dynamics_count(&d.st);
     d.key("Ctrl+M");
     let at = ac2_scene::new_meas::NewKind::ALL
@@ -162,6 +162,43 @@ fn a_dynamics_measurement_opens_its_own_pane_without_playing() -> R {
 /// Two runs from the app on the simulated rig: the first adapts its rests, the second
 /// replays them, so the two compare step by step (no "rests differ"); each view of the
 /// pane draws them, and the Envelopes view fetches the picked step's envelopes.
+/// A length the daemon refuses at the carrier typed: the dialog is open again with what was
+/// typed and the daemon's reason, and Enter on it corrected makes the measurement.
+#[test]
+fn a_refused_dynamics_dialog_comes_back_as_typed() -> R {
+    let (_daemon, mut d) = measuring()?;
+    let before = d.st.measurements().len();
+    d.key("Ctrl+M");
+    let at = ac2_scene::new_meas::NewKind::ALL
+        .iter()
+        .position(|k| *k == ac2_scene::new_meas::NewKind::Dynamics);
+    d.send(Msg::Choose(at));
+    d.until("the dialog", |s| matches!(s.overlay, Overlay::Form(_)))?;
+    if let Overlay::Form(f) = &mut d.st.overlay {
+        f.set_text(FieldId::Pilot, "-40");
+        f.set_text(FieldId::Bursts, "-20");
+        f.set_text(FieldId::Durations, "1ms, 100ms");
+    }
+    d.key("Enter");
+    d.until(
+        "the dialog back with the reason",
+        |s| matches!(&s.overlay, Overlay::Form(f) if f.error.is_some()),
+    )?;
+    if let Overlay::Form(f) = &mut d.st.overlay {
+        let e = f.error.clone().unwrap_or_default();
+        assert!(e.contains("3 carrier periods"), "{e}");
+        assert_eq!(f.text(FieldId::Pilot), "-40");
+        assert_eq!(f.text(FieldId::Durations), "1ms, 100ms");
+        f.set_text(FieldId::Durations, "3ms, 100ms");
+    }
+    d.key("Enter");
+    d.until("the measurement made", |s| {
+        s.measurements().len() == before + 1
+    })?;
+    assert_eq!(d.st.overlay, Overlay::None);
+    Ok(())
+}
+
 #[test]
 fn slow_two_dynamics_runs_compared_in_their_pane() -> R {
     let (_daemon, mut d) = measuring()?;

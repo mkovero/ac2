@@ -156,7 +156,7 @@ and its clock tag, `48 kHz FREE` (*no stream* or *no audio I/O* when it has none
 top bar says). Two rigs at different rates read so on their two headings; a remote input
 needs both at one rate, and the heading's tooltip says *cm4 runs 48 kHz, this rig 96 kHz*.
 After the rate and tag a paired rig's second line says what else the rig shown reports of
-the pairing, in the words of *Between rigs*: *paired · streaming*, *connecting*,
+the pairing, in the words of [the Connection page](#paired-rigs): *paired · streaming*, *connecting*,
 *unreachable*, *cm4 has not admitted this rig*, a clock warning in capitals; plain
 *paired* (nothing taken from it right now) is not repeated there, a rig listed is paired.
 The tooltip says *Paired rig* (or what is wanting, *Paired rig: unreachable*) and the clock
@@ -198,7 +198,7 @@ when both rigs run `ac2d` in network mode and the app holds both. On Settings �
 *Add an input from another rig…* (**Enter** on that row, or *Input from another rig…* in the
 palette) lists every rig the app holds with the inputs its stream captures, in that rig's
 own row text (`pupu · in 2 · mic MM1 34804`). **↑/↓** and **Enter** take one; **Esc**
-closes the list. Taking one:
+closes the list, which opens below the inputs. Taking one:
 
 1. asks the other rig to admit this rig (it shows on its Connection page under *Rigs
    admitted to this rig*, named `rig-` and this rig's name);
@@ -219,8 +219,8 @@ kind, mic and calibration are set on its own rig, and changing them here is refu
 
 **A shared clock, stated.** When you know two rigs' interfaces run on one sample clock
 (one word clock feeds both), say so on the rig that takes the inputs: `ac2 auth
-peer-shared-clock ketunkolo on` (`off` takes it back), or **←/→** on its row under
-Settings › Connection › *Paired rigs*. The pair then reads *shared clock
+peer-shared-clock ketunkolo on` (`off` takes it back), or *shares a clock with
+this rig: yes* under it in Settings › Connection › *Paired rigs*. The pair then reads *shared clock
 (stated)*: its timing is no longer measured, nothing waits on or stops for it, and its
 inputs are placed by sample count. Only another sample rate, no audio, or a source that
 stamps no capture times still show. It is your word, kept with the pairing; if the clock is
@@ -306,8 +306,8 @@ is never only a colour):
   relation in words (*paired · streaming · clocks agree*, *paired · streaming · measuring
   clocks…*). With no audio from it the line reads *no audio*; when the rates differ the two
   headings' rates say it, and the tooltip *ketunkolo runs 48 kHz, this rig 96 kHz* (a
-  remote input needs both rigs at one rate). Settings › Connection's *Paired rigs* row
-  says the clocks from levels in its hover, in the same words.
+  remote input needs both rigs at one rate). Settings › Connection says
+  the clocks from levels under the rig in *Paired rigs*, in the same words.
 - **The pane:** its title names the remote side (*Transfer · TF 3 · meas from ketunkolo*,
   *· ref from ketunkolo*), its caption starts *clocks agree · ketunkolo*
   while it averages and the clocks agree, *TRACKED +7.3 ppm · cm4* while it averages on a
@@ -354,9 +354,10 @@ over larger: by what the slew moves while the servo acquires, about half a minut
 inputs taken by count for about a minute and a half before tracking resumes. All inputs of
 one rig always go together: they are never split between capture time and arrival.
 
-Settings › Connection has a *Between rigs* section (*Between rigs* in the palette, or a
-click on where the daemon runs in the top bar) with one line per other rig: its clocks, then
-whether a measurement across it and this rig runs now:
+Settings › Connection › *Paired rigs* (*Paired rigs* in the palette, or a click on where the
+daemon runs in the top bar) has a line under each rig: its clocks (left out while they are
+stated to be shared, which the row above says), then whether a measurement across it and this
+rig runs now:
 
 | line ends | when |
 |---|---|
@@ -369,7 +370,7 @@ The answer is about the rig, not about one measurement: a measurement stopped, o
 audio late, says so on its own pane. A rig the session takes no audio from is never
 measured across (*no · no audio from it*); its line still says what its always-on
 levels make of the clocks, with how long a verdict can take where the daemon bounds it:
-*ketunkolo: measuring clocks… at most 7 min · measure across: no · no audio from it* (the minutes still to count toward a verdict, or what is left of the
+*measuring clocks… at most 7 min · measure across: no · no audio from it* (the minutes still to count toward a verdict, or what is left of the
 ten-minute window filling; no figure where the report gives none). The same words head the
 tree's clock tag hover. Under each line, *details: hidden (Enter)*: **Enter** or **→** on it shows the facts
 behind the answer, **←** hides them; they are closed whenever the page opens anew. The details
@@ -389,8 +390,9 @@ give their figure only: the clock servo following it is what a measurement rests
 inputs (link offset): default (10 ms)*, sets the link offset: **Enter** on it, type a time
 (`30ms`, or `30`: a bare number is ms) or `default`, **Enter** reopens the stream with it,
 as `ac2 stream link-offset` does. A time below the least that works is raised to it, and
-the line says both (*1 ms set · 17 ms in force, the least that works*). While the stream runs, remote audio that arrives late widens the offset in force by itself (never past 500 ms, and it does not shrink until the stream reopens); the daemon logs each widening. On the rig that gives its inputs, the rigs admitted to
-it are listed there and removed with **Delete** twice.
+the line says both (*1 ms set · 17 ms in force, the least that works*). While the stream runs, remote audio that arrives late widens the offset in force by itself (never past 500 ms, and it does not shrink until the stream reopens); the daemon logs each widening. On the rig that gives its inputs, the
+rigs admitted to it are listed under *Paired rigs* too; **Delete** twice there unpairs both
+halves, `ac2 auth remove` takes back the admission alone.
 
 `ac2 status` also names every paired rig under *RIGS*, with or without remote inputs or
 audio, in the page's line (*ketunkolo   clocks agree   measure across: no · no audio from
@@ -530,7 +532,7 @@ once).
 | SPL / Leq | the SPL meter's Leq windows, limits and band meter ([below](#leq-windows-and-limits)) | **Shift+L** |
 | Recording | how long the record toggle records (this app); where the daemon records (the rig) | |
 | Display | theme, key hints, warning toasts, how long the SPL number holds, the goniometer's ember decay and glow, Leq windows / history strip / bars / scale, what the spectrum and sweep panes show, spectrum glide, 3D quality, 3D spike count, invert vertical drag (3D), distortion unit, coherence placement, resolution marker, plate background (see-through / solid), level axes | |
-| Connection | the daemon, whether the app starts and stops this computer's `ac2d`, this client's id and key, reconnect, another daemon; the daemon's mode, mDNS name, authorized clients (each an *operator*, a *viewer* or a *rig*; **←/→** twice changes an app's role) and refused keys; *Paired rigs* and *Pair with rig…* (**Enter**), unpairing (**Delete** twice), a stated shared clock (**←/→**) | |
+| Connection | the daemon, whether the app starts and stops this computer's `ac2d`, this client's id and key, reconnect, another daemon; the daemon's mode, mDNS name, authorized clients (each an *operator*, a *viewer* or a *rig*; **←/→** twice changes an app's role) and refused keys; *Paired rigs* and *Pair with rig…* (**Enter**), unpairing (**Delete** twice), a stated shared clock (a row under each rig) | |
 | Rig monitor | where the rig's OSC cues and DMX universe (Art-Net, sACN) go, whether it meters at start (the rig); how its programme meters read: *Programme meters read*, *Loudness target* (−23 LUFS by default, −36 … −5 in 1 LU steps; past either end the row says the range), *Correlation window*, *An over is above*, *Correlation gate* — **←/→** steps a value and sends each step ([Programme pane](#programme-pane)) | |
 
 #### System max level
@@ -607,9 +609,12 @@ after any device change.
 
 #### Connection
 
-The page names the rig shown (`Rig: pupu`) and its daemon, and *Connect a rig…* adds
-another ([Many rigs in one window](#many-rigs-in-one-window)). Two rows say how the app
-treats this computer's `ac2d` (**←/→** or **Enter** toggles; this app's, in `ui.toml`):
+The page has three groups: *This app*, *Daemon of pupu* (the rig shown) and
+*[Paired rigs](#paired-rigs)*. Every setting is a row that says its value.
+
+*This app* says its version and its key (what a rig's operator authorizes), and *Connect a
+rig…* adds another rig ([Many rigs in one window](#many-rigs-in-one-window)). Two rows say
+how the app treats this computer's `ac2d` (**←/→** or **Enter** toggles; kept in `ui.toml`):
 
 - *Start ac2d when none is running* (on): the app starts the `ac2d` installed beside it as
   it starts, whatever rig it shows first, and a rig on this computer added later uses that
@@ -620,7 +625,9 @@ treats this computer's `ac2d` (**←/→** or **Enter** toggles; this app's, in 
   start of `ac2d`. In the AppImage it is always on: the AppImage's files go away when the app
   quits.
 
-*Server* says how the rig's `ac2d` serves: locally (this computer, this user, no keys) and,
+*Daemon of pupu* starts with the link in one line (where the daemon is, how the link stands
+and as whom it knows this app, its software), *Reconnect now*, and the rig's clock (below).
+Then how the rig's `ac2d` serves: locally (this computer, this user, no keys) and,
 beside that, its **network**, which apps and rigs on other computers reach with an
 authorized key. On a rig whose `ac2d` runs on this computer the network is switched here,
 live (the session, audio and local apps run on):
@@ -656,17 +663,18 @@ When a rig you are connected to over the network turns its network off, the app 
 turned its network off* (a toast, the rigs drop-down, its panes, the top bar) instead of a
 lost link, and connects again once it is back on. A paired rig that turned its network off
 reads *pupu turned its network off; not heard since* on its heading in the measurement tree
-and on *Between rigs*, and its remote inputs say so in the warning colour, not as a fault.
+and under *Paired rigs*, and its remote inputs say so in the warning colour, not as a fault.
 
 Whoever reaches the local connection can turn the network on and authorize a key; on every
 OS that is only your user, through the socket folder above. On Windows key files and the
 socket folder get no ACL of their own; the per-user folders' default ACL protects them.
 
 With a server key the page lists the clients the rig accepts (name, role, key fingerprint:
-`laptop · operator · fingerprint …`, `phone · viewer · may only look · fingerprint …`,
-`rig-pupu · rig · may take this rig's inputs · fingerprint …`) and the keys it refused lately
-(fingerprint, address, how often, when). `ac2 auth list` and `ac2 server info` list them the
-same way (`laptop  operator  …`, `rig-pupu  rig <id>  …`).
+`laptop · operator · fingerprint …`, `phone · viewer · may only look · fingerprint …`) and,
+while there are any, the keys it refused lately (fingerprint, address, how often, when). A rig
+admitted to take this rig's inputs is under *Paired rigs* instead. `ac2 auth list` and `ac2
+server info` list them all, admitted rigs with their fingerprints too (`laptop  operator  …`,
+`rig-pupu  rig <id>  …`).
 
 Every app's key is authorized with a role. An **operator** drives the rig. A **viewer** sees
 everything an operator sees (the measurements, the meters, the SPL logs, the traces, which it
@@ -687,7 +695,7 @@ so (*the daemon refused this client's data connection: 8 connections with this k
 already live there …*), and the daemon log once per key. Give each device its own key rather
 than sharing one.
 
-*Clocks* gives one line per connected rig, named: *ok · system time corrected*, or the one
+*Clock* gives the shown rig's clock in one line: *ok · system time corrected*, or the one
 reason it is not (*system time not corrected (unsynchronised)*, *system time not stated by
 this OS*, *capture stamps moving too often to be watched*). Under it, *details: hidden
 (Enter)*: **Enter** or **→** shows what its daemon measures and what its OS says, nothing
@@ -808,7 +816,7 @@ the `time` line says the rig's line instead, always, so the system time's state 
 once either way. The app's hover on the rig's line says what
 the meters' wall times rest on.
 
-- **A** on a refused key, then a name and its role (`tablet viewer`, `laptop operator`),
+- **Enter** (or **A**) on a refused key, then a name and its role (`tablet viewer`, `laptop operator`),
   authorizes it; the client connects on its next retry.
 - *Authorize a client by its key…* takes a name, the key `ac2 auth show` prints and the role.
 - **←/→** twice on an app's line makes an operator a viewer or a viewer an operator. You
@@ -853,15 +861,14 @@ admitted pupu), *here → pupu: paired, admitted* this rig's (it lists pupu and 
 it: this rig may take pupu's inputs). A half it can't tell adds *can't tell: pupu
 unreachable* (or *not connected*, *did not answer*, *this rig's network is off*); the last
 line is the key that acts there, *Enter pairs the missing halves* or *Delete twice
-unpairs*, with *· ←/→ shared clock on/off* on a rig this rig lists. **Enter** is offered only when a half is seen missing and the app is connected to both
+unpairs*. **Enter** is offered only when a half is seen missing and the app is connected to both
 rigs. Once paired, the other rig is listed in the
 measurement tree beside the rig shown.
 
 - *Pair with rig…* (**Enter**) lists the rigs the app holds besides the one shown, by name,
   except those already paired both ways; **↑/↓** and **Enter** pick one, **Esc** closes the
   list. Picking one pairs both ways in one act, without a stream and without adding an
-  input: each rig admits the other (it shows under *Rigs admitted to this rig* there) and
-  lists the other. Only the halves not in place are sent, and each toast says what its rig
+  input: each rig admits the other and lists the other. Only the halves not in place are sent, and each toast says what its rig
   did (*pupu lists ketunkolo as paired*, *ketunkolo admitted pupu: it may take ketunkolo's
   inputs*). A stream running on either rig carries on: its remote inputs keep streaming,
 since only a change to a rig they come from starts them over. Both rigs must be in network
@@ -885,16 +892,22 @@ the same name cannot both be paired with one rig: unpair the one there first. Wi
   page says an admission, if any, stays. While a stream the app sees takes inputs from the other rig, unpairing is
   refused, naming them: remove those inputs first (Settings › Audio I/O). With the app not
   connected to the rig shown, unpairing is refused.
-- **←/→** on a row this rig lists states that the two rigs share one clock, or takes it
-  back, as `ac2 auth peer-shared-clock` does: sent to the rig shown only, the toast says
+- *shares a clock with this rig: yes* or *no*, under each rig this rig lists (**←/→** or
+  **Enter** changes it), is the operator's statement that the two rigs run on one word clock,
+  as `ac2 auth peer-shared-clock` makes it: sent to the rig shown only, the toast says
   *pupu: shared clock (stated) — its timing is not measured* (or *pupu: clock measured
-  again*). While stated, the row ends *· shared clock (stated)*.
+  again*).
+
+Under that a line says how the two rigs' clocks stand, unless they are stated to share one,
+and whether a measurement across them runs now; its details fold like the clock's
+([Inputs from another rig](#inputs-from-another-rig) says what they mean). Last, while the stream takes
+remote inputs, *Wait for remote inputs* is its link offset (**Enter** types it).
 
 ### Audio I/O
 
 Nothing on this page is a channel number to type. Rows run in the order you decide them:
-device (backend, input and output device), inputs, outputs, the reference (loopback), sample
-rate and buffer, the stimulus signal, this app's stop and level rows, then the system max
+device (backend, input and output device, sample rate and buffer), *Add an input from
+another rig…*, what there is to say of the device (its clocks, its driver's panel), inputs, outputs, the reference (loopback), the stimulus signal, this app's stop and level rows, then the system max
 level; **↑/↓** walk them and wrap; **Enter** (or the
 *Open audio I/O* button, kept in view at the foot of the page — *Open new session* after
 Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes without opening.
@@ -959,18 +972,17 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   Reference (or says none answered and which came closest). While the burst plays every
   app on the rig shows the stimulus playing, and the stop key cuts it.
 - **Stimulus signal** (this app's, like the stimulus outputs; between the channels and
-  the max level): one row for a noise, two for a sine, each with a line under it saying
-  what it does ([The stimulus bar](#the-stimulus-bar)):
+  the max level): two rows, whatever the signal, each with a line under it saying what it
+  does ([The stimulus bar](#the-stimulus-bar)):
   - **Signal** (**←/→**): *pink noise*, *periodic pink*, *white noise* or *sine*, as the
     stimulus bar's signal menu (**0**) picks.
-  - **Sine frequency** (only with a sine): 1 kHz until you type another (`997`, `1k`,
+  - **Sine frequency**, what a sine plays (typed while a noise is chosen, it is kept for
+    the next sine and changes nothing that plays): 1 kHz until you type another (`997`, `1k`,
     `1.5 kHz`) and press **Enter**; a frequency the generator cannot play is refused in
     words under the row. While the bin lock moves the sine, the row shows both:
     `1000 Hz → 1001.95 Hz`, typed → played. The lock itself is the stimulus bar's
     ([Bin lock](#the-stimulus-bar)).
 
-  With a noise, or before a signal is chosen, **↑/↓** go from the Signal row straight to
-  the rows around the section: a noise has no frequency to set.
   A change takes effect at once while the stimulus is armed or playing.
 - **Driver control panel…** (**P**, ASIO devices): opens the driver's own settings
   window (sample rate, buffer size, clock source, routing). On a Core Audio device the same
@@ -1393,6 +1405,14 @@ Without signal on the reference the transfer pane shows **NO REFERENCE**, with a
 | armed by this app and silent | `stimulus armed: Enter starts it` |
 | on the sweep view (where Space arms a sweep) | `stimulus off: arm it from a transfer pane` |
 | a generator playing on the loopback output (this app's or another client's), or an arm or stop on its way | `reference silent: check the loopback cable` |
+| this app's generator playing, but not on the output the reference records | `the stimulus plays on out 6, not out 5` |
+| the reference an own output or another rig's channel, with nothing on it while the stimulus plays | `reference silent: no signal on out 5` |
+
+A **new** transfer, sweep, level-steps or dynamics measurement whose reference is an own
+output (*out 5*, opened as a source) starts with exactly that output in its generator
+settings, so the bar plays what the reference records. With an input as the reference again,
+the dialog's outputs are the ones from before. Outputs you pick after the reference stay as
+picked; a measurement that exists keeps its own.
 
 With a loopback that also returns the generator's own output (the **R** and **S** roles,
 `stream open --loopback-out 1 --loopback-in 1` from the CLI), the daemon continuously
@@ -1410,10 +1430,12 @@ accident:
 - **arm** (`Space`) and **fire** (`Enter`) are separate steps; the keys that start it also
   stop it: while it plays (or a fire is on its way) **Space** or **Enter** stops it, and
   while it is armed **Space** disarms it (with a sweep or dynamics run armed, Space on a
-  live view arms the bar's own stimulus in its place). While a stop is on its way, Space and Enter do
-  nothing, so a key pressed twice or held after a stop never arms or fires again. During a
+  live view arms the bar's own stimulus in its place). While a stop is on its way, Enter does
+  nothing and Space sends the stop again for as long as the daemon says it plays, so a key
+  pressed twice or held after a stop never arms or fires again. During a
   sweep or dynamics run Space and Enter do nothing either, so a second Enter never discards
-  the run; **Esc** stops it (and discards it). **Esc** stops (with a window open, Esc first closes it),
+  the run; **Esc** stops it and discards it, but for the levels finished of a sweep of several
+  and the steps finished of a level-steps run, which are kept. **Esc** stops (with a window open, Esc first closes it),
   **Shift+Esc** stops from anywhere, from any client, and with several rigs held it stops
   every rig's stimulus, not only the one shown. Connected, Esc and Shift+Esc always send
   the stop, even when the bar shows nothing armed (before the rig's state arrives, or
@@ -1523,7 +1545,9 @@ click on it does nothing. In the measurement list the row of a measurement whose
 is armed is amber, playing red; a measurement only listening is plain.
 
 At the right end, dim, what the keys do now (`Space arms`, `Space disarms`,
-`Space or Enter stops`, `Esc stops (and discards it)`), a chip per background rig whose
+`Space or Enter stops`, `Esc stops (and discards it)`, of a level-steps run
+`Esc stops (keeps the finished steps)`, of a sweep of several levels
+`Esc stops (keeps the finished levels)`), a chip per background rig whose
 stimulus is armed or playing (**▶ kettu −24 dBFS** playing, *kettu armed −24 dBFS* armed),
 while armed **▶ Fire: Enter** (amber, as
 armed is; a click plays what is armed: the mouse's fire is here, far from the badge, so a
@@ -1543,6 +1567,15 @@ full scale; noise has the RMS of that sine.
 | stopping | `STOPPING…` (also while the daemon still says it plays, until its next state arrives) | none |
 | no audio I/O open | `NO STREAM` | none |
 | no rig answers | `NOT CONNECTED` | none |
+
+What the daemon reports decides what the bar says. From Enter to the daemon's first report
+the bar says `FIRE…`; once the daemon reports the generator playing it says **▶ FIRING**,
+whether or not the answer to the Enter came. An Enter whose answer never came (a slow or
+broken link) and which no report shows done reads *not confirmed: stimulus fired: …*, *not
+confirmed: run started: …*, or, for a sweep whose changed settings are sent before its run,
+*not confirmed: new settings stored, no run sent: …*; a run's stays in the pane's title. The
+words go as soon as the daemon reports the generator playing or lists the run. A stop waits
+for no answer: it goes out at once, also right behind an Enter.
 
 A generator another client armed is shown like any other: Space disarms or stops it and
 Enter fires it (the app takes a lease of its own first if it holds none). **Esc** stops
@@ -1791,7 +1824,8 @@ traces and shown traces, and what is filed under it later) is drawn behind the l
 `cmp` in the legend and on its tree row, in this pane only. A pane with nothing picked takes the
 first measurement ticked as its lead; unticking the lead makes the next ticked one lead, and
 unticking the last leaves the pane empty. A sweep ticked over a sweep pane draws its shown run
-over the pane's run (its fundamental and harmonics in the run's own colour). Palette *Clear
+over the pane's run (its fundamental and harmonics in the run's own colour). A level-steps
+pane draws one run: **C** says so there, and a sweep's list has no level steps. Palette *Clear
 compare* takes everything but the lead out of the focused pane. On an SPL, Programme or Walk
 pane **C** says *one source per pane: drag a row onto it*: a meter is a number, read side by
 side. Compare is display only: the average, math operands and the phase reference use the
@@ -2179,7 +2213,7 @@ stays the stimulus's stop.
 Palette (Ctrl+K) **Export pane as PNG…** (no key) writes the focused pane's plot as an image
 on the computer the app runs on, for a tuning report. It asks where, suggesting
 `~/ac2-exports/<measurement>-<view>-<YYYYMMDD-HHMMSS>.png` (a name typed without an
-extension gets `.png`; the folder is made). The picture is the plot as shown: the same
+extension gets `.png`; the folder is made; a file that exists is refused, not replaced). The picture is the plot as shown: the same
 view, zoom, theme and **T** step, with its legend, axes, labels and cursor readouts as shown, drawn
 by the same renderer as the screen at twice the pane's on-screen pixels (sharper in print;
 a very large pane is held to the GPU's texture limit). The pane's title strip (number and
@@ -2902,7 +2936,8 @@ measurement's smoothing); averages and math traces combine unsmoothed curves.
 
 Banners say what is wrong rather than show a misleading curve: **NO REFERENCE**, **NO
 SIGNAL**, **CHECK ROUTING**, **CLIP**, **STALE** (with the age: `STALE · 3.2 s`), **NO DELAY
-ESTIMATE**, **CLOCK DRIFT** (in ppm), **OUTPUT TIMING JUMP**, **AUDIO STOPPED** (with the
+ESTIMATE**, **CLOCK DRIFT** (in ppm: the output against the loopback input; not on a pane
+that measures only inputs of a rig stated to share the clock), **OUTPUT TIMING JUMP**, **AUDIO STOPPED** (with the
 reason), **DAEMON NOT RESPONDING**, and for math traces **AVERAGE · 3 OF 4 POSITIONS** / **NO AVERAGE** / **NO RESULT**.
 
 #### Headroom advice
@@ -3109,7 +3144,8 @@ where either is unreliable.
 A speaker sounds different from seat to seat, so tune to the average of several mic
 positions ([spatial-average.md](design/spatial-average.md)). Make one transfer measurement
 per mic (same reference), then **Shift+M**, operator *average of several*: every curve of
-A's kind is listed and included (**←/→** leaves one out), with a method and smoothing. The
+A's kind is listed and included (**←/→** leaves one out), with a method and smoothing (a row every operator has, *off*
+where the result is not smoothed: an alignment, RTA bands). The
 legend counts: `Average of 4 · 4 positions · power avg`.
 
 In one step: **Ctrl+M**, *Spatial average* opens the same dialog on *average of several*,
@@ -3145,11 +3181,11 @@ session (`Mains · 3 of 8 captured · Hall`); **Enter** on a walk opens its pane
 the setup window. Its rows: **name**, **plan** (a plan of the library, or *New plan…*),
 **zones** (every zone, or one alone), **preset** (*Tuning* or *ISO 3382-1*), **positions** (the preset's count:
 8 for tuning, 6 / 8 / 10 by the zones' seats for ISO 3382-1), **pattern** (another
-arrangement of as many points), for ISO 3382-1 **RT** (the reverberation time its source
-distance needs) and **mic** (the transfer measurement that captures; a **mic
+arrangement of as many points), **mic** (the transfer measurement that captures; a **mic
 2** row follows while another transfer measures an input of its own: **→** adds it, and so on
 up to eight, *none* drops it; after the transfers the row offers the session's sweep
-measurements, *Sweep 1 · sweep, 2 mics in one play*, which make a **sweep walk**). **↑/↓**
+measurements, *Sweep 1 · sweep, 2 mics in one play*, which make a **sweep walk**) and, last, for ISO
+3382-1 **RT** (the reverberation time its source distance needs). **↑/↓**
 moves between rows, **←/→** changes a choice, a value is typed (no letter keys), **Enter**
 starts the walk, **Esc** closes. The plan beside the rows shows the suggested points; drag
 one to move it (snapped to 0.1 m), click to add one, right-click to delete. A rule the
@@ -3769,8 +3805,9 @@ as a level difference. A locked trace keeps its offset.
   trace (with a measurement row selected last, F2 is *Edit measurement…*);
   `ac2 trace rename <trace> <name>`.
 - Palette *Export trace…* writes it as `ac2 trace
-  export --csv` does: a file path, or a folder (named after the trace, `Main L S1.csv`); a
-  path ending in `.wav` writes its impulse response. The prompt starts in the last export's
+  export --csv` does: a file path, or a folder (named after the trace, `Main L S1.csv`, or
+  `Main L S1 (2).csv` where that is taken; the toast names the file written). A file that
+  exists is never replaced: type another name. A path ending in `.wav` writes its impulse response. The prompt starts in the last export's
   folder (first: home); the file is written on this computer, also with a remote daemon.
 - **Delete** / **Backspace** asks, naming the trace; **Delete** or **Backspace** deletes
   (**Enter** does nothing there: it is the stimulus's key), **N** or **Esc** keeps. The selection moves to the next shown trace (else the one
@@ -3863,8 +3900,9 @@ described openly by Suzuki, Takeshima and Kurakata, *Acoust. Sci. & Tech.* 45(1)
 
 ### Export and import
 
-`ac2 trace export <trace> --csv out.csv` (`-` for stdout) writes the ac2 CSV: a `#` header
-with every metadata field, then one row per column. The columns are always **as measured**:
+`ac2 trace export <trace> --csv out.csv` (`-` for stdout) writes the ac2 CSV; like every
+export of the command line it replaces a file that exists only with `--force`. The CSV is a
+`#` header with every metadata field, then one row per column. The columns are always **as measured**:
 offset, polarity, nudge, smoothing and an after-capture mic curve are listed in the header
 but not applied, so an export re-imports exactly. `ac2 trace import out.csv` restores its
 name, kind and **delay** (`# delay_ms:`); a captured level difference (**A − B** of two
@@ -3960,17 +3998,28 @@ reported from the asked start.
 ### Making and running a sweep (app)
 
 A sweep is a **measurement**. **Shift+S** (palette *New sweep…*) opens its
-dialog:
+dialog. The first one opens on the values below; after that a dialog opens on what the last
+measurement of its kind was made with on this rig (`ui.toml`), as do the transfer, spectrum,
+RTA, SPL, dynamics and level-steps dialogs. **A level is never remembered**, in the app or in
+the file: a sweep opens on the stimulus bar's level as it is now, a dynamics or level-steps
+dialog with its level rows empty. Inputs and outputs are remembered with the input and output
+device they were picked on; on another device the dialog has that device's own (*Output 2* at
+*none*). Every value is in its row, the name is a new one, and nothing plays: **Enter** makes
+the measurement, as always. What the daemon refuses opens the dialog again as typed,
+with the reason, new or edited, and is not remembered. In a low window the rows of a dialog scroll (the wheel, or
+**↑**/**↓** onto a row) while its title, buttons and any refusal stay where they show. An input or output the audio I/O does not have now stays on its
+row as *In 3 (not captured)* or *Out 6 (not open)*, and **Enter** is refused until you pick
+another or reopen the audio I/O with it.
 
 | Field | Choices |
 |---|---|
 | reference | the stream's loopback input; without a loopback mapping it reads "choose the reference" and nothing is made until one is picked |
 | measurement | by name: the first mic |
-| output | by name: the first **stimulus output** of *Inputs & outputs* (the **S** rows) alone (a second would play the same sweep unseen: further outputs are yours to add); with no stimulus output, the first other output and the loopback's. The loopback's output is always among them while the reference is its input, and a sweep without it is refused in words |
-| output 2, 3 … | further outputs the same play drives, listed after the dialog's other rows (as are measurement 2 … and crosstalk 2 …), so a pick shifts none of those: after the last an empty row (*none*) adds the next; **←/→** to *none* drops one. **Space** lists every output on every output row, one that another row plays on marked with it (*out 6 · on Output 2*): picked, it moves here, that row taking this one's output, and a toast says what moved (**←/→** steps over those). On JACK **←/→** on an output row steps only over the outputs connected at open (stimulus outputs and the loopback's); **Space** lists every output |
+| output | by name: the first **stimulus output** of *Inputs & outputs* (the **S** rows); with no stimulus output, the first other than the loopback's. *Output 2* starts at *none* unless your last sweep on this output device had one: a second output would play the same sweep unseen, so further outputs are yours to add. While the reference is the loopback's input, its output must be among them: **Enter** without it is refused, naming the output to add |
+| output 2, 3 … | further outputs the same play drives. *Measurement 2* and *Output 2* are always there, after the dialog's other rows; the rows a pick adds (measurement 3 …, crosstalk 2 …, output 3 …) come below them, so a pick shifts none of the rows always there: after the last an empty row (*none*) adds the next; **←/→** to *none* drops one. **Space** lists every output on every output row, one that another row plays on marked with it (*out 6 · on Output 2*): picked, it moves here, that row taking this one's output, and a toast says what moved (**←/→** steps over those). On JACK **←/→** on an output row steps only over the outputs connected at open (stimulus outputs and the loopback's); **Space** lists every output |
 | measurement 2, 3 … | further mics the same play records, each into its own trace: once a mic is picked an empty row (*none*) follows to add the next; **←/→** to *none* drops one. No input twice, none the reference; at most 16 |
 | crosstalk, crosstalk 2 … | *none* by default. An input you state no output drives (the other channel of a stereo path, a neighbouring channel of the rack): the same play records it and the run reads it as **crosstalk** re the measurement input, a curve on the measurement's trace, not a trace of its own and no distortion figures for it. A pick adds the next empty row; **←/→** to *none* drops one. No input twice, none the reference, none a measurement input; it needs exactly one measurement input (each of these is refused at **Enter** in words). Nothing is detected from level: what you name is read |
-| **level** | typed; the stimulus bar's level once you have set one there. Several, comma-separated (`-40, -30, -20`, at most 16): one run plays each in the order typed, a trace per level |
+| **level** | typed; the stimulus bar's level now, once you have set one there, never the last sweep's. Several, comma-separated (`-40, -30, -20`, at most 16): one run plays each in the order typed, a trace per level |
 | from, to | typed, 20 Hz and 20 kHz by default |
 | duration | 1 s quick look, 3 s default; 6 s, 10 s and 12 s lower the noise floor |
 | repeats | each doubling lowers the floor by 3 dB |
@@ -3983,9 +4032,10 @@ dialog:
 (**Ctrl+A** selects again), so typing replaces it.
 
 **Space** on an input or output field (or a click on it) opens its **list**: everything the
-field can name, one line each, inputs with their live meters. With eight or more to choose
-from, the (up to five) the session's measurements *used last* come first, then *all* in
-channel order; an output's list has *all* first. The cursor starts on the first line; the field's value is the one the field
+field can name, one line each, inputs with their live meters. *All* come first, in
+the one order every list of inputs has: the device's inputs, the outputs opened as sources,
+then other rigs' inputs, as on the Audio I/O page. With eight or more to choose from, the
+(up to five) the session's measurements *used last* follow. The cursor starts on the first line; the field's value is the one the field
 shows. **↑/↓** move, **Enter** or **Space** picks, **Esc** closes the list and
 leaves the dialog open. A list or chooser opened under a resting pointer lights no line
 there; once the pointer moves over a line, the cursor goes to it. Every dialog that picks an input has it: transfer, spectrum, RTA,
@@ -3999,7 +4049,9 @@ its label, else *out 6*.
    to.
 2. **Space** on the sweep pane arms a run with its settings, with the safety of any
    stimulus (the level, the rig's maximum, the lease).
-3. **Enter** plays it; **Esc** stops and discards it.
+3. **Enter** plays it; **Esc** stops and discards it (of a run of several levels, the
+   finished levels are kept). A run refused, failed or stopped by
+   anything but this app says why in the pane's title until the next arm or run, any client's, or until its settings change.
 4. After the run the stimulus is off and the lease given back; **Space**, **Enter** run it
    again.
 
@@ -4106,7 +4158,7 @@ Runs read *… · LF harmonics fine* in the trace list.
 While a sweep runs (from any client or the CLI), a strip over the bottom of the panes
 (never resizing them; not in full screen) shows the name and level, *sweep 1 of 2*, a bar
 and the time left, then *analysing…*. Its **Stop (Shift+Esc)** button, like **Shift+Esc**
-or **Esc** (no window open), fades out, disarms and discards the run.
+or **Esc** (no window open), fades out, disarms and discards the run (of several levels, the finished ones are kept).
 
 ### Sweeps from the CLI
 
@@ -4245,14 +4297,18 @@ ac2 trace export "Run 1" --csv vca.csv
 **New measurement… › Dynamics** opens the dynamics form on a screen of its own with one
 Dynamics pane: reference, measured inputs (one row each, as the sweep's), output, carrier,
 onset, pilot, burst levels and lengths, longest rest, name. Pilot and bursts have no default:
-they depend on the processor's threshold. A loudest burst above the max level is kept, with a
+they depend on the processor's threshold. A burst holds at least 3 periods of the carrier
+(3 ms at 1 kHz). A loudest burst above the max level is kept, with a
 note: its run is refused until the max level is raised. **Edit** on its row opens the same
 form; a change while a run plays is refused. **Space** on the pane arms its measurement (the carrier at the
 loudest burst; a measurement with runs first asks whether to adapt the rests or replay a
 run's), **Enter** plays, **Esc** stops and discards it. The pane title shows the step and
-phase while it plays; a run refused or failed
-raises a banner with the reason, and the pane title keeps it until the next run; the stored run
-joins the pane.
+phase while it plays; a run refused or failed raises a banner with the reason, and the pane
+title keeps it until the measurement is armed or run again, by any client, or its settings
+change (a sweep's and a level-steps measurement's pane too). A run ended by a
+stop did not fail: it is said once, as *dynamics run stopped: …* with which stop it was, and
+the title keeps *run stopped: …* as long, unless this app stopped it.
+The stored run joins the pane.
 
 Every measured input of every run on the pane is a curve (its measurement's runs, then each
 entry dragged on). Each curve's **verdict**, as `ac2 dynamics run` prints it, stands on a
@@ -4333,7 +4389,8 @@ with one Sweep / distortion pane, drawn against level:
   back. **V/Shift+V** steps through the measurement's runs.
 - **Space** arms the run (a sine at the first frequency, at the highest level, on its
   outputs), **Enter** plays it, **Esc** stops: the steps finished are kept as a run marked
-  incomplete. The pane's title counts the steps as they play. One run plays at a time
+  incomplete. The pane's title counts the steps as they play and says why a run was refused
+  or failed. One run plays at a time
   (sweep, dynamics or level steps).
 
 ## Sessions
@@ -4380,7 +4437,7 @@ Backspace goes up a folder; Esc goes back or closes.
 | `ac2 session load <session> [--discard]` | opens one, disarmed (`load`, because `stream open` opens the audio I/O) |
 | `ac2 session recover` | brings back what the last `new` or `load` replaced |
 | `ac2 session salvage <session>` | brings a session of another format version into the current working state (below) |
-| `ac2 session export <file> [--session <name>]` | writes an `.ac2session` file here: the working state or a saved session |
+| `ac2 session export <file> [--session <name>]` | writes an `.ac2session` file here: the working state or a saved session; into a folder under the next free name, over an existing file only with `--force` |
 | `ac2 session import <file> [--name <n>] [--force]` | stores a file or folder from here as a saved session on the daemon, without opening it |
 | `ac2 session list` | the daemon's saved sessions |
 | `ac2 session rename <session> <new name>` | renames a saved session; never replaces one |
@@ -5184,7 +5241,7 @@ can mark them on disk; older ones are dropped and the log shows a gap there.
 
 The app writes the same CSV on the computer it runs on: palette (Ctrl+K) **Export Leq log…**
 (CSV, on this computer) for the focused (or only) SPL meter, with an editable name such
-as `~/ac2-exports/FOH-SPL-leq-2026-10-17-0012.csv` (local time; the folder is made). The
+as `~/ac2-exports/FOH-SPL-leq-2026-10-17-0012.csv` (local time; the folder is made, a file that exists is refused, not replaced). The
 toast says `43200 seconds of FOH SPL written to …`. **Export previous Leq log…** does the
 same for the ended log. Both read the log page by page (`spl.log_get`) without holding up
 the app.
@@ -5225,7 +5282,8 @@ bedroom"; "receiving room" until then).
 - **+ range…** (**Shift+Insert**): **from ‹20 Hz› to ‹200 Hz› ‹LZeq 60 min› ‹Z›**; **Add**
   (Enter) adds one window per band not yet a window of that kind (× or Delete closes it).
 - The §13 **impulse** (+5 / +10 dB) and **narrowband** (+3 / +6 dB) corrections, put in
-  force while the character is heard (ac2 does not detect it).
+  force while the character is heard (ac2 does not detect it). Their rows are there while
+  the band meter is off too, and set nothing then.
 
 Enter applies. In the terminal:
 
@@ -5471,6 +5529,11 @@ the rig itself) changes the settings in between, the settings change is not appl
 changes to it still waiting are dropped too, and the note counts them ("Main L: 2 later edits
 not sent — it changed elsewhere, shown as it is now"). Make them again on what you now see.
 
+A request the daemon refuses, or that could not be sent, is said with *not*, then why: *TF 1
+not started: …*, *not done: curve ECM8000 deleted: …*. One that was sent and got no answer
+(the connection lost, the daemon restarted or too slow) may have been done, and reads *not
+confirmed*: *not confirmed: TF 1 started: …*; look at the view for how it is now.
+
 #### Art-Net cues
 
 A cue state can also hold DMX levels in one Art-Net universe that ac2 owns: a lamp, an LED
@@ -5610,7 +5673,7 @@ Everything in the app is reachable from the keyboard.
   measurement and scrolls the list to it. A paired rig
   the app is not connected to, or whose link is down, is not searched, and the palette says
   so in the tree's word (`pupu: not connected, not searched`, `pupu: unreachable, not
-  searched`) while what is typed matches a row, or nothing.
+  searched`) unless what is typed begins the words of a command and matches no row.
 - **Right-click a pane** to focus it and list its commands, grouped by what they act on
   (measurement, delay, view, cursor, …), runs of presets (target curves, finder bands,
   legend corners, smoothing, colour maps) a submenu each, every row with the key that runs
@@ -5982,7 +6045,7 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | Rigs… | `rigs` |
 | Connect a rig… | `connect_rig` |
 | Input from another rig… | `add_remote_input` |
-| Between rigs | `between_rigs` |
+| Paired rigs | `between_rigs` |
 | Key hints | `key_hints` |
 | Warning toasts | `warning_toasts` |
 | Stimulus outputs menu | `stimulus_outputs` |
@@ -6194,7 +6257,8 @@ The header's build is the version and the commit (`ac2d 0.1.0+202486c6`); `-v` p
 daemon's whole string. *1 late in last hour* counts a remote input's frames that came
 after the link offset in the last hour (marked `!`, as the app colours it); *+1 ppm vs
 system clock* is the interface's rate against the system clock over the last minute, and
-*corrected ±2.5 ms* the OS's stated bound on that clock.
+*corrected ±2.5 ms* the OS's stated bound on that clock. *drift* stands on the clock line only
+with a loopback: nothing else measures it.
 
 `-v` adds the identifiers (rig id, client id, incarnation, stream epoch, rev) and the long
 words, the rigs' and measurements' facts one a line (the rig under whose row a line sits is

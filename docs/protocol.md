@@ -374,8 +374,10 @@ only by its run (`sweep.run` / `dynamics.run`), so `gen.fire` of it is `refused`
 `gen.settings` changes the ad-hoc generator of the lease it names; a measurement's generator
 follows its measurement: a `meas.update` of the measurement whose live generator is armed
 or firing plays the new stimulus as a `gen.settings` would (a level ramps in place, a
-signal or band restarts, an output change moves it), and is `refused` whole, the
-measurement unchanged, when the generator cannot play it; removing the stimulus, or
+signal or band restarts; a change of the outputs or their trims fades out what plays, at the
+level it had, on every output, those that stay included, and starts the new spec from silence
+on the new ones), and is `refused` whole, the measurement unchanged, when the generator
+cannot play it or its last changes still wait for the audio; removing the stimulus, or
 deleting the measurement, stops and disarms it. An armed run takes the new run's level on
 the outputs it claimed, and claims the run's outputs when it fires; a run playing keeps the
 settings it started with. An edit never moves a firing generator's gate: it stays under the
@@ -927,7 +929,8 @@ inputs over a link of its own: it connects to the other rig's ctrl and data endp
 CURVE with its own server key pair as the client key. The other rig must first admit that
 key with `auth.admit_rig` {`key`, `rig_id`, `name`}: an authorized-clients entry with the
 role `rig` {`rig_id`: the admitted rig's id}.
-Admitting a name already present replaces its entry, admitting the rig's own id is
+Admitting a key already listed as that rig, under whatever name, is done already: it changes
+nothing. Admitting a name already present replaces its entry, admitting the rig's own id is
 `invalid`, and so is admitting onto an app's name (`auth.revoke` it first); a replaced or `auth.revoke`d key follows the revoke rule above (requests
 `refused`, data connection and audio dropped at once, no reconnect). `auth.revoke_rig` {`rig_id`} removes
 every entry admitted as that rig, and only those: an operator's client authorized under the

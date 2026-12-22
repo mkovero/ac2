@@ -276,11 +276,7 @@ fn progress(app: &mut App, ui: &mut egui::Ui, ch: &Chrome, p: &ac2_scene::progre
             )
             .fill(ch.fault_fill)
             .min_size(egui::vec2(96.0, 22.0));
-            if ui
-                .add(b)
-                .on_hover_text("Fades out, disarms and discards this run")
-                .clicked()
-            {
+            if ui.add(b).on_hover_text(p.stop_tip).clicked() {
                 stop = true;
             }
         });

@@ -252,6 +252,39 @@ fn write_atomic_mode(path: &Path, contents: &[u8], private: bool) -> io::Result<
     sync_dir(dir)
 }
 
+/// Writes `contents` to `path`, a file that must not exist yet: `AlreadyExists` leaves what
+/// is there as it was. A write that fails part way leaves no file.
+pub fn write_new(path: &Path, contents: &[u8]) -> io::Result<()> {
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    let written = f.write_all(contents).and_then(|()| f.sync_all());
+    drop(f);
+    if written.is_err() {
+        let _ = fs::remove_file(path);
+    }
+    written
+}
+
+/// `path`, or where that name is taken the first free one beside it: `Run 1 (2).csv`,
+/// `Run 1 (3).csv`…
+pub fn free_path(path: &Path) -> PathBuf {
+    let taken = |p: &Path| p.symlink_metadata().is_ok();
+    let part = |s: Option<&std::ffi::OsStr>| s.unwrap_or_default().to_string_lossy().into_owned();
+    let stem = part(path.file_stem());
+    let ext = path
+        .extension()
+        .map_or_else(String::new, |e| format!(".{}", e.to_string_lossy()));
+    let mut to = path.to_owned();
+    let mut n = 2;
+    while taken(&to) {
+        to = path.with_file_name(format!("{stem} ({n}){ext}"));
+        n += 1;
+    }
+    to
+}
+
 /// Syncs directory `dir`, so that a rename or a new file in it survives a power cut.
 /// Nothing on Windows, where directories cannot be opened for sync (NTFS journals them).
 pub fn sync_dir(dir: &Path) -> io::Result<()> {
@@ -355,6 +388,23 @@ mod tests {
             fs::read_dir(dir.path()).expect("dir").count(),
             stale.len() + 1
         );
+    }
+
+    #[test]
+    fn a_new_file_never_replaces_one_and_a_free_name_is_counted_up() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let p = dir.path().join("Run 1.csv");
+        for (n, name) in ["Run 1.csv", "Run 1 (2).csv", "Run 1 (3).csv"]
+            .iter()
+            .enumerate()
+        {
+            let free = free_path(&p);
+            assert_eq!(free, dir.path().join(name));
+            write_new(&free, &[n as u8]).expect("new");
+        }
+        let e = write_new(&p, b"other").expect_err("taken");
+        assert_eq!(e.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&p).expect("read"), [0]);
     }
 
     #[test]

@@ -504,6 +504,28 @@ fn an_operator_cannot_cut_itself_off() {
     rig.h.shutdown();
 }
 
+/// A rig admitted under a name of the operator's choosing is admitted: admitting its key
+/// again as that rig, under another name, is done and changes nothing. The same key as
+/// another rig is still refused.
+#[test]
+fn a_rig_already_admitted_is_admitted_whatever_its_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let rig = start(dir.path());
+    let mut laptop = rig.ctrl(&rig.laptop);
+    let key = KeyPair::generate().unwrap().public.to_z85();
+    let admit = |name: &str, id| Command::AuthAdmitRig {
+        key: key.clone(),
+        rig_id: ac2_proto::units::RigId(id),
+        name: name.into(),
+    };
+    let first = laptop.server(admit("ketun-sim", 7));
+    let again = laptop.server(admit("ketunkolo", 7));
+    assert_eq!(again.network.authorized, first.network.authorized);
+    let e = laptop.call(admit("ketunkolo", 8)).unwrap_err();
+    assert!(e.msg.contains("already authorized"), "{e:?}");
+    rig.h.shutdown();
+}
+
 /// `gen.stop` with nothing to stop changes nothing, whoever sends it.
 #[test]
 fn an_idle_gen_stop_changes_nothing() {

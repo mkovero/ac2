@@ -50,7 +50,7 @@ fn mic_curves_imported_and_switched_in_the_input_setup() -> R {
             .is_some_and(|x| x.stream.device_info().is_some())
     })?;
     // The rig's mic is on input 2, below the device rows: N names it.
-    for _ in 0..3 {
+    for _ in 0..6 {
         d.key("ArrowDown");
     }
     d.key("N");

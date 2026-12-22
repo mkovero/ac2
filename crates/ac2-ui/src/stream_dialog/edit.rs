@@ -5,19 +5,26 @@ use super::*;
 impl StreamDialog {
     // ----- focus -------------------------------------------------------------------------
 
-    /// Focus order, as the page reads top to bottom: the device rows, one row per input, the
-    /// spare input count where the device opens spares (it grows the input list above it),
-    /// one row per output, then the rate and buffer (the device's defaults suit most rigs).
+    /// Focus order, as the page reads top to bottom: the device rows with the rate and
+    /// buffer and the row that adds another rig's input, which every device has, then the
+    /// channels: one row per input, the spare input
+    /// count where the device opens spares (it grows the input list above it), one row per
+    /// output.
     pub fn rows(&self) -> Vec<Row> {
-        let mut v = vec![Row::Backend, Row::Device, Row::OutputDevice];
+        let mut v = vec![
+            Row::Backend,
+            Row::Device,
+            Row::OutputDevice,
+            Row::Rate,
+            Row::Buffer,
+            Row::AddRemote,
+        ];
         v.extend((0..self.inputs.len()).map(Row::Input));
         if self.max_spares() > 0 {
             v.push(Row::Spares);
         }
         v.extend((0..self.remote.len()).map(Row::Remote));
-        v.push(Row::AddRemote);
         v.extend((0..self.outputs.len()).map(Row::Output));
-        v.extend([Row::Rate, Row::Buffer]);
         v
     }
 

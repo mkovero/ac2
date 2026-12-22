@@ -53,12 +53,13 @@ pub(crate) async fn plan(cli: &Cli, cmd: &PlanCmd, out: &mut Out<'_>) -> Result<
             let p = save(&c, p).await?;
             out.emit(&p, || plan_text(&p))?;
         }
-        PlanCmd::Export { plan, file } => {
+        PlanCmd::Export { plan, file, force } => {
             let p = library_plan(&c, plan).await?;
             let text = serde_json::to_string_pretty(&p)
                 .map_err(|e| CliError::Io(std::io::Error::other(e)))?;
             match file {
                 Some(f) => {
+                    super::may_write(f, *force)?;
                     std::fs::write(f, format!("{text}\n")).map_err(CliError::Io)?;
                     out.emit(&serde_json::json!({ "plan": p.name, "file": f }), || {
                         format!("plan {} written to {}", p.name, f.display())

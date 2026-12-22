@@ -1,6 +1,7 @@
 //! Events from the daemon link: connection, mirror and data updates, stimulus events, found delays, spectrograph and peak folding.
 
 use super::*;
+use crate::conn::words::asked;
 use ac2_proto::DelayInsertArgs;
 
 /// What waits for the mirror to list it: this client's creations, and choices remembered by
@@ -114,6 +115,7 @@ impl AppState {
                 self.rig.drop_outdated_frames();
                 self.meas_mirrored(reborn, out);
                 self.confirm_runs();
+                self.follow_run_refused();
                 self.follow_plan_config(out);
                 self.bind_own_file();
                 let gone_traces: BTreeSet<TraceId> = match self.daemon() {
@@ -204,18 +206,20 @@ impl AppState {
                 self.refold_min_max();
                 self.rig.follow_spectrum_starts();
                 self.rig.follow_generator_edges();
+                // What was asked and is now shown done, before anything reads the phase.
+                self.follow_report(out);
+                self.follow_sweep(out);
+                self.follow_dynamics(out);
+                self.follow_steps(out);
                 // The daemon's settings are the live ones while this client's lease is
                 // armed or playing.
                 self.follow_mirror_settings();
                 // Before the level is brought under a lowered max: whether the max is why
                 // the daemon disarmed is read from the level armed.
-                self.follow_shown_mirror();
+                self.follow_daemon(out);
                 self.follow_output_device();
                 self.follow_stimulus_prefs();
                 self.follow_settings();
-                self.follow_sweep(out);
-                self.follow_dynamics(out);
-                self.follow_steps(out);
                 self.follow_leq_alarms();
                 let data = self.rig.data.clone();
                 self.follow_leq_logs(data.as_deref(), out);
@@ -286,6 +290,7 @@ impl AppState {
             ConnEvent::SessionList(r) => self.session_list(r),
             ConnEvent::WalkCreated(w) => self.walk_created(*w),
             ConnEvent::MeasCreated(m) => {
+                self.form_created(&m);
                 // A new measurement opens on a screen of its own ([`Self::open_new`]): the
                 // panes on screen stay the layout of the one they belong to (a split still
                 // being dragged is stored there first). Before it is selected: focusing a
@@ -344,7 +349,7 @@ impl AppState {
             }
             ConnEvent::Trace(t, g) => {
                 self.rig.keep_trace(t, g);
-                self.level_axes.data_in = true;
+                self.rig.due.frame_traces = true;
                 self.fit_new_sweep();
             }
             ConnEvent::DynamicsTable(trace, t) => self.dynamics_table_arrived(trace, *t),
@@ -353,13 +358,18 @@ impl AppState {
             }
             // Done says nothing (the bar shows it); refused falls through and says why.
             ConnEvent::Reply { what, result }
-                if self.stim_store_answered(&what) && result.is_ok() => {}
+                if self.stim_store_answered(asked(&what)) && result.is_ok() => {}
+            ConnEvent::Reply { what, result } if self.form_refused(&what, &result) => {}
+            ConnEvent::Reply {
+                what,
+                result: Err(e),
+            } if self.leq_refused(&what, &e, out) => {}
             ConnEvent::Reply { what, result } if self.group_shown_answered(&what, &result) => {}
             ConnEvent::Reply { what, result } if self.layout_reply(&what, &result, out) => {}
-            ConnEvent::Reply { what, result } if self.eq_reply(&what, &result, out) => {}
+            ConnEvent::Reply { what, result } if self.eq_reply(asked(&what), &result, out) => {}
             ConnEvent::Reply { what, result } => {
                 if let Overlay::Settings(s) = &mut self.overlay {
-                    s.cal.reply(&what, &result);
+                    s.cal.reply(asked(&what), &result);
                 }
                 match result {
                     Ok(()) => self.toast(what),
@@ -374,10 +384,11 @@ impl AppState {
             } => {
                 self.meas_edited(meas, what, link, result, out);
             }
+            ConnEvent::Conflict { what, .. } if self.form_conflict(&what) => {}
             ConnEvent::Conflict { what, error } => {
                 if !self.group_shown_answered(&what, &Err(error.clone()))
                     && !self.layout_reply(&what, &Err(error.clone()), out)
-                    && !self.eq_reply(&what, &Err(error), out)
+                    && !self.eq_reply(asked(&what), &Err(error), out)
                 {
                     self.conflict(&what, out);
                 }
@@ -391,10 +402,15 @@ impl AppState {
             ConnEvent::Captured { slot, results } => self.captured(slot, results),
             ConnEvent::Stimulus(s) => {
                 // Unkeyed: the stop of every generator of the rig, or the lease lost.
-                let all = matches!(s, StimEvent::Stopped(_) | StimEvent::Lost(_));
+                let all = match &s {
+                    StimEvent::Stopped(g) => Some(g.as_ref().map(|g| g.rev)),
+                    StimEvent::Lost(_) => Some(None),
+                    _ => None,
+                };
+                self.stop_answered(None, &s);
                 self.stim_event(s, out);
-                if all {
-                    self.all_stopped();
+                if let Some(rev) = all {
+                    self.all_stopped(rev);
                 }
             }
             ConnEvent::StimFor { r#gen, ev } => self.stim_for(r#gen, ev, out),
@@ -945,6 +961,7 @@ impl RigState {
             TraceOwner::Meas { meas } => !reborn && (ids.contains(meas) || Some(*meas) == keep),
             TraceOwner::Imported => true,
         });
+        self.run_refused.retain(|m, _| !reborn && ids.contains(m));
         let metas: BTreeMap<TraceId, TraceMeta> = self
             .daemon()
             .map(|st| st.traces.iter().map(|t| (t.id, t.clone())).collect())

@@ -10,6 +10,7 @@ use crate::state::*;
 use ac2_proto::model::{LevelStepsConfig, LevelStepsStatus, TraceOwner};
 use ac2_proto::units::LevelStepsId;
 use ac2_scene::distortion::StepsLook;
+use ac2_scene::stim_bar::RunStop;
 
 /// A level-steps run armed (or arming): Enter plays it.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,7 +39,27 @@ pub struct StepsPane {
     pub cursor: Option<f64>,
 }
 
+/// What a stop leaves of a sweep of `levels`.
+pub(super) fn sweep_stop(levels: &[Dbfs]) -> RunStop {
+    if levels.len() > 1 {
+        RunStop::KeepsLevels
+    } else {
+        RunStop::Discards
+    }
+}
+
 impl AppState {
+    /// What a stop leaves of the run this app plays.
+    pub(super) fn run_stop(&self) -> RunStop {
+        if self.rig.steps_run.run.is_some() {
+            return RunStop::KeepsSteps;
+        }
+        let sweep = self.daemon().and_then(|s| s.sweep.as_ref());
+        sweep
+            .filter(|r| self.rig.sweep.run == Some(r.id))
+            .map_or(RunStop::Discards, |r| sweep_stop(&r.levels))
+    }
+
     /// A sweep, dynamics or level-steps run is set up.
     pub fn run_planned(&self) -> bool {
         self.rig.sweep.plan.is_some()
@@ -199,7 +220,8 @@ impl AppState {
             &self.stream_input_names(),
             &self.stream_output_names(),
         )
-        .play_on(Some(&o), &self.rig.stimulus.outputs);
+        .play_on(&self.rig.stimulus.outputs);
+        let f = self.as_last_used(f);
         self.overlay = Overlay::Form(Box::new(f));
         if self.rig.devices.is_none() {
             out.push(Request::Devices);
@@ -246,15 +268,18 @@ impl AppState {
         else {
             return;
         };
+        self.run_again(m.id);
         if let Some(c) = self.ceiling()
             && top.0 > c.0
         {
-            self.warn(ac2_scene::stim_rows::steps_above_max(
+            let why = ac2_scene::stim_rows::steps_above_max(
                 &m.config.name,
                 top.0,
                 c,
                 ac2_scene::stim_rows::BurstFix::RaiseMaxOrEdit,
-            ));
+            );
+            self.run_refused(m.id, &why);
+            self.warn(why);
             return;
         }
         match self.rig.stimulus.phase {
@@ -297,6 +322,8 @@ impl AppState {
             return;
         };
         let meas = p.meas;
+        self.run_again(meas);
+        self.run_asked(meas);
         self.rig.stimulus.phase = StimPhase::FireRequested;
         out.push(Request::LevelStepsRun { meas });
     }
@@ -329,9 +356,10 @@ impl AppState {
         }
         self.rig.steps_run.seen = Some(r.status.clone());
         if !r.active()
+            && self.followed_run().is_some()
             && matches!(
                 self.rig.stimulus.phase,
-                StimPhase::Firing | StimPhase::FireRequested
+                StimPhase::Armed | StimPhase::Firing | StimPhase::FireRequested
             )
         {
             self.rig.stimulus_idle();
@@ -358,10 +386,15 @@ impl AppState {
         match &r.status {
             LevelStepsStatus::Failed {
                 reason: ac2_proto::model::LevelStepsFailure::Stopped,
+                msg,
                 trace,
-                ..
-            } => self.toast(format!("level-steps run stopped{}", kept(trace))),
+            } => {
+                let text = ac2_scene::stim_bar::run_stopped("level-steps run", msg);
+                self.toast(format!("{text}{}", kept(trace)));
+                self.run_stopped(r.meas, own_stops::RunId::Steps(id), msg);
+            }
             LevelStepsStatus::Failed { msg, trace, .. } => {
+                self.run_failed(r.meas, msg);
                 self.fault(format!("level-steps run failed: {msg}{}", kept(trace)));
             }
             _ => self.toast(format!("{} stored", r.name)),

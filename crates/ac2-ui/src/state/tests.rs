@@ -454,6 +454,8 @@ impl T {
         let r = self
             .st
             .apply(Msg::Conn(self.st.active(), Box::new(e)), &self.keys);
+        // The event is all its pass brought.
+        self.st.frame_arrived_traces(self.st.rig.slot);
         if mirrored && self.fill {
             self.pick_panes();
             self.unfold_new(self.st.active());
@@ -523,6 +525,19 @@ impl T {
                 m.visible = visible;
             }
         });
+    }
+
+    /// The daemon's answers to a dialog's `config`: made, and started where making it does.
+    fn created(&mut self, config: &MeasConfig) {
+        let id = 100 + self.st.measurements().len() as u32;
+        let m = meas(id, &config.name, config.kind.clone());
+        self.conn(ConnEvent::MeasCreated(Box::new(m)));
+        if config.kind.is_job() {
+            self.conn(ConnEvent::Reply {
+                what: crate::conn::words::made_started(&config.name),
+                result: Ok(()),
+            });
+        }
     }
 
     /// What the daemon makes of the measurement calls in `r` (display, offset, curve
@@ -734,6 +749,8 @@ mod stimulus;
 mod traces;
 
 mod inputs;
+mod last_used;
+mod reference_output;
 
 mod stream;
 
@@ -745,9 +762,12 @@ mod sweep_levels;
 
 mod dynamics;
 mod level_steps;
+mod run_refused;
 
 mod new_meas;
 
+mod dialog_refused;
+mod dialog_rows;
 mod form_list;
 mod freq_home;
 

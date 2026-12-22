@@ -24,7 +24,7 @@ fn with_offset(mut t: TraceMeta, db: f64) -> TraceMeta {
     t
 }
 
-fn data(meta: &TraceMeta, mag: Vec<f32>) -> ConnEvent {
+pub(super) fn data(meta: &TraceMeta, mag: Vec<f32>) -> ConnEvent {
     let grid = GridDef::Log {
         ppo: 1,
         k_min: -5,

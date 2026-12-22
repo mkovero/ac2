@@ -182,8 +182,9 @@ pub(super) fn notices(ui: &mut egui::Ui, d: &StreamDialog, ch: &Chrome) {
 
 /// The Audio I/O page below the device, in the order the operator decides: the inputs
 /// with meters, names and roles; the outputs with their labels and the stimulus; the
-/// reference (loopback) with its detection; rate and buffer; then the one button that opens
-/// the stream. `focus`: the focused row, `None` while the max level row below has it.
+/// reference (loopback) with its detection. `remote`: another rig's inputs, and the list to
+/// add one from while it is open. `focus`: the focused row, `None` while the max level row
+/// below has it.
 pub(super) fn channels_section(
     app: &App,
     ui: &mut egui::Ui,
@@ -219,8 +220,6 @@ pub(super) fn channels_section(
         *msg = Some(StreamMsg::Detect);
     }
     detect_panel(ui, d, ch, msg);
-    super::settings::section(ui, "Sample rate and buffer", "", ch);
-    rate_rows(ui, d, focus, ch, msg);
     ui.add_space(8.0);
     notices(ui, d, ch);
 }
@@ -258,15 +257,23 @@ pub(super) fn open_row(
     });
 }
 
-/// The Audio I/O page's device: backend, input and output device.
+/// The Audio I/O page's device: backend, input and output device, sample rate and buffer,
+/// and `add`, the row that adds another rig's input: the rows every device has. What only
+/// some have to say comes under them, so it moves none.
 pub(super) fn device_section(
     ui: &mut egui::Ui,
     d: &StreamDialog,
     focus: Option<Row>,
     ch: &Chrome,
     msg: &mut Option<StreamMsg>,
+    add: &dyn Fn(&mut egui::Ui, &mut Option<StreamMsg>),
 ) {
     backend_rows(ui, d, focus, ch, msg);
+    if d.backends.is_some() {
+        rate_rows(ui, d, focus, ch, msg);
+        add(ui, msg);
+        device_notes(ui, d, ch, msg);
+    }
 }
 
 fn backend_rows(
@@ -345,6 +352,10 @@ fn backend_rows(
             ch,
         },
     );
+}
+
+/// What there is to say of the chosen devices: their clocks, the driver's own panel.
+fn device_notes(ui: &mut egui::Ui, d: &StreamDialog, ch: &Chrome, msg: &mut Option<StreamMsg>) {
     if let Some(note) = d.clock_note() {
         ui.label(RichText::new(note).small().color(ch.dim));
     }

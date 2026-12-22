@@ -187,27 +187,19 @@ impl AppState {
             .collect()
     }
 
-    /// The Connection page's *Clocks*: every connected rig's line (fine, or the one reason),
-    /// the facts behind it folded under it.
-    pub fn this_rig_clocks(&self) -> Vec<ClockFold> {
-        self.rigs_in_order()
-            .into_iter()
-            .filter_map(|r| r.daemon().map(|s| (r, &s.clocks)))
-            .map(|(r, c)| {
-                let mut details = ac2_scene::clock::this_rig_details(c);
-                details.push(ac2_scene::clock::power_cut_line(c));
-                ClockFold {
-                    fold: crate::settings::ConnLine::ClockDetails(r.id),
-                    line: format!(
-                        "{}: {}",
-                        self.rig_label(r),
-                        ac2_scene::clock::this_rig_line(c)
-                    ),
-                    tip: Some(ac2_scene::clock::TRUST_TIP),
-                    details,
-                }
-            })
-            .collect()
+    /// The Connection page's line on the shown rig's clock (fine, or the one reason), the
+    /// facts behind it folded under it. Another rig's is on the page with that rig shown.
+    pub fn this_rig_clock(&self) -> Option<ClockFold> {
+        let c = &self.daemon()?.clocks;
+        let mut details = ac2_scene::clock::this_rig_details(c);
+        details.push(ac2_scene::clock::power_cut_line(c));
+        Some(ClockFold {
+            fold: crate::settings::ConnLine::ClockDetails(self.rig.id),
+            name: self.rig_label(&self.rig),
+            line: ac2_scene::clock::this_rig_line(c),
+            tip: Some(ac2_scene::clock::TRUST_TIP),
+            details,
+        })
     }
 
     /// More than one rig: the stimulus and the top bar name the rig.
@@ -954,11 +946,13 @@ fn label_of(r: &RigState, host: &str) -> String {
     }
 }
 
-/// A rig's line on the Connection page's *Clocks* or *Between rigs*, with the facts behind
-/// it under the fold `fold`.
+/// A rig's clock line on the Connection page (the shown rig's own, or a paired rig's against
+/// it), with the facts behind it under the fold `fold`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ClockFold {
     pub fold: crate::settings::ConnLine,
+    /// The rig's name, which the line leaves out: it stands under it.
+    pub name: String,
     pub line: String,
     /// The line's hover, where it has one.
     pub tip: Option<&'static str>,

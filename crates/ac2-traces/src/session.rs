@@ -46,8 +46,8 @@ use std::path::{Path, PathBuf};
 
 use ac2_proto::GridDef;
 use ac2_proto::model::{
-    ColourFamily, ImportFormat, ImportRole, MeasConfig, PaneLayout, PlanSpec, RemoteInput,
-    SplLogRow, TraceKind, TraceMeta, WalkState,
+    ColourFamily, MeasConfig, PaneLayout, PlanSpec, RemoteInput, SplLogRow, TraceKind, TraceMeta,
+    WalkState,
 };
 use ac2_proto::units::{Db, MeasId, Seconds, WallNs};
 use serde::{Deserialize, Serialize};
@@ -56,7 +56,7 @@ use thiserror::Error;
 use crate::band_log::{self, BandLogRow};
 use crate::columns::StoredTrace;
 use crate::log_files;
-use crate::text::{export_csv, import};
+use crate::text::{export_csv, read_stored};
 use ac2_proto::spl_log::{self, SplLogInfo};
 
 pub mod upgrade;
@@ -754,8 +754,7 @@ fn load_trace(dir: &Path, name: &str, t: &SavedTrace) -> Result<StoredTrace, Ses
         path: p.clone(),
         msg,
     };
-    let imp = import(&bytes, ImportFormat::Ac2Csv, ImportRole::Trace)
-        .map_err(|e| corrupt(e.to_string()))?;
+    let imp = read_stored(&bytes).map_err(|e| corrupt(e.to_string()))?;
     if imp.grid != t.grid || t.grid.id() != t.meta.grid_id {
         return Err(corrupt("data is not on the trace's grid".into()));
     }

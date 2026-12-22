@@ -60,7 +60,7 @@ pub enum ConnEvent {
     /// measurement name and the trace stored or why none was.
     Captured {
         slot: u8,
-        results: Vec<(String, Result<Box<TraceMeta>, String>)>,
+        results: Vec<(String, super::CaptureResult)>,
     },
     /// A stimulus outcome of no one generator's: a stop of every generator of the rig, a
     /// lost lease.
@@ -144,9 +144,9 @@ pub enum StimEvent {
     /// The fire ([`super::Request::StimFire`]) was taken: the generator plays.
     Fired(Box<Generator>),
     /// Output stopped and the lease released (or no lease was held and `gen.stop` was sent),
-    /// with the newest generator revision the replies carried: a mirror below it still
-    /// shows the generator as it was before the stop.
-    Stopped(Option<Rev>),
+    /// with the generator as the daemon's reply has it (`None`: nothing was sent): a mirror
+    /// below its revision still shows the generator as it was before the stop.
+    Stopped(Option<Box<Generator>>),
     /// The daemon refused a refresh: the lease expired or was taken over.
     Lost(String),
     /// `call` was refused or never reached the daemon. Each call says which it was, since
@@ -199,12 +199,14 @@ pub enum StimRefusal {
         output: u16,
         owner: ac2_proto::model::GenKey,
     },
+    /// Sent, and no answer came: it may have been done, which only the daemon's state says.
+    NoAnswer,
     /// Anything else, said in the daemon's words.
     Other,
 }
 
 impl StimRefusal {
-    /// The refusal `e` carries.
+    /// The refusal `e` carries, of a call that was sent.
     pub fn of(e: &ac2_client::ClientError) -> Self {
         match e {
             ac2_client::ClientError::Daemon(e) => match e.detail {
@@ -215,7 +217,11 @@ impl StimRefusal {
                 }
                 _ => Self::Other,
             },
-            _ => Self::Other,
+            // Never sent.
+            ac2_client::ClientError::Encode(_)
+            | ac2_client::ClientError::TooLarge { .. }
+            | ac2_client::ClientError::Invalid(_) => Self::Other,
+            _ => Self::NoAnswer,
         }
     }
 }

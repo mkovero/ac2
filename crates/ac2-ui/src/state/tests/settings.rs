@@ -579,14 +579,8 @@ fn connection_page_asks_the_daemon_authorizes_and_revokes() {
         result: Ok(Box::new(info.clone())),
     });
     let lines = settings(&t).connection.lines();
-    assert_eq!(lines[7], ConnLine::Authorized("laptop".into()));
-    // Enter on Reconnect; Enter on Connect… asks the app for the connect dialog.
-    assert!(
-        t.key("Enter")
-            .iter()
-            .any(|r| matches!(r, Request::Reconnect))
-    );
-    t.key("Down");
+    assert_eq!(lines[8], ConnLine::Authorized("laptop".into()));
+    // Enter on Connect… asks the app for the connect dialog.
     t.key("Enter");
     assert!(t.st.want_connect_dialog);
     // The ac2d rows flip with the arrows, saved with the prefs.
@@ -602,15 +596,22 @@ fn connection_page_asks_the_daemon_authorizes_and_revokes() {
         t.key("Enter");
         assert!(!t.st.prefs.daemon.stop_on_quit);
     }
-    // Delete twice revokes the focused client (past the network's three rows).
-    for _ in 0..4 {
+    t.key("Down");
+    assert!(
+        t.key("Enter")
+            .iter()
+            .any(|r| matches!(r, Request::Reconnect))
+    );
+    // Delete twice revokes the focused client (past the clock's details and the network's
+    // three rows).
+    for _ in 0..5 {
         t.key("Down");
     }
     assert!(t.key("Delete").is_empty());
     let r = t.key("Delete");
     assert!(r.iter().any(|r| matches!(r,
         Request::ServerCall { cmd: Command::AuthRevoke { name }, .. } if name == "laptop")));
-    // A on a refused key (past the viewer and the admitted rig), a name and a role, Enter
+    // A on a refused key (past the viewer and the row that types a key), a name and a role, Enter
     // authorizes it.
     for _ in 0..3 {
         t.key("Down");
@@ -642,7 +643,7 @@ fn connection_page_switches_the_network() {
         what: None,
         result: Ok(Box::new(info.clone())),
     });
-    for _ in 0..4 {
+    for _ in 0..5 {
         t.key("Down");
     }
     assert_eq!(settings(&t).connection.focused(), Some(ConnLine::Network));
@@ -758,11 +759,16 @@ fn up_down_walk_device_channels_then_the_max_level() {
         settings(&t).stream.outputs.len(),
     );
     assert!(ni > 0 && no > 0);
-    let mut want = vec![Row::Backend, Row::Device, Row::OutputDevice];
+    let mut want = vec![
+        Row::Backend,
+        Row::Device,
+        Row::OutputDevice,
+        Row::Rate,
+        Row::Buffer,
+        Row::AddRemote,
+    ];
     want.extend((0..ni).map(Row::Input));
-    want.push(Row::AddRemote);
     want.extend((0..no).map(Row::Output));
-    want.extend([Row::Rate, Row::Buffer]);
     assert_eq!(rows, want);
     // Shift+O lands on the input device.
     assert_eq!(settings(&t).stream.focus, Row::Device);
@@ -789,10 +795,12 @@ fn up_down_walk_device_channels_then_the_max_level() {
     assert_eq!(
         at(&t),
         (false, Some(SignalRow::Signal), None),
-        "the signal row after the buffer"
+        "the signal row after the channels"
     );
     use ac2_scene::stim_rows::StimRow;
     let app = |t: &T| settings(t).signal.app;
+    t.key("ArrowDown");
+    assert_eq!(at(&t), (false, Some(SignalRow::Frequency), None));
     t.key("ArrowDown");
     assert_eq!(
         app(&t),
@@ -820,10 +828,11 @@ fn up_down_walk_device_channels_then_the_max_level() {
     assert_eq!(app(&t), Some(StimRow::Level));
     t.key("ArrowUp");
     t.key("ArrowUp");
+    t.key("ArrowUp");
     assert_eq!(at(&t), (false, Some(SignalRow::Signal), None));
     t.key("ArrowUp");
-    assert_eq!(at(&t), (false, None, Some(Row::Buffer)));
-    // With a sine its frequency row stands between the signal row and the max level.
+    assert_eq!(at(&t), (false, None, want.last().copied()));
+    // A sine chosen puts no row in: its frequency is where it was.
     t.key("ArrowDown");
     t.key("ArrowLeft");
     assert_eq!(t.st.rig.stimulus.generator, SignalKind::Sine);

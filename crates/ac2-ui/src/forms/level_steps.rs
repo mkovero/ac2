@@ -4,7 +4,7 @@
 
 use super::*;
 use ac2_proto::model::LevelStepsConfig;
-use ac2_scene::format::{MINUS, fixed};
+use ac2_scene::format::fixed;
 use ac2_scene::unit_text::{Freq, LevelDbfs, in_field};
 
 /// The dwell choices, seconds: each step is read this long.
@@ -14,18 +14,13 @@ fn dwell_labels() -> [String; 4] {
     DWELLS.map(|d| format!("{} s", fixed(d, 0)))
 }
 
-/// `-20.0` from −20 (the field is typed with an ASCII minus).
-fn typed(v: f64) -> String {
-    fixed(v, 1).replace(MINUS, "-")
-}
-
 impl Form {
     pub(crate) fn is_level_steps(&self) -> bool {
         matches!(self.kind, FormKind::LevelSteps | FormKind::LevelStepsEdit)
     }
 
     /// The dialog over the stream's captured `inputs` and its `outputs`, the reference and
-    /// outputs picked as for a sweep (the loopback's, when the stream has one).
+    /// output picked as for a sweep.
     pub fn level_steps(
         open: Option<&OpenStream>,
         made: usize,
@@ -101,18 +96,26 @@ impl Form {
                 m.config.name
             ));
         };
-        let mut inputs = inputs.to_vec();
-        for &i in std::iter::once(&c.reference_input).chain(&c.measurement_inputs) {
-            if !inputs.iter().any(|(x, _)| *x == i) {
-                inputs.push((i, ac2_scene::meter::not_captured_choice(i)));
-            }
-        }
-        let outputs = super::build::with_outputs(outputs, &c.outputs);
-        let mut f = Self::level_steps(open, 0, &inputs, &outputs);
+        let mut f = Self::level_steps_of(c, &m.config.name, open, inputs, outputs);
         f.kind = FormKind::LevelStepsEdit;
         f.sweep_edit = Some(m.id);
-        let freqs: Vec<String> = c.frequencies.iter().map(|h| fixed(h.0, 0)).collect();
-        let levels: Vec<String> = c.levels.iter().map(|l| typed(l.0)).collect();
+        Ok(f)
+    }
+
+    /// The dialog showing `c`, named `name`.
+    pub(super) fn level_steps_of(
+        c: &LevelStepsConfig,
+        name: &str,
+        open: Option<&OpenStream>,
+        inputs: &[(u16, String)],
+        outputs: &[(u16, String)],
+    ) -> Self {
+        let used: Vec<u16> = std::iter::once(c.reference_input)
+            .chain(c.measurement_inputs.iter().copied())
+            .collect();
+        let inputs = super::build::with_inputs(inputs, &used);
+        let outputs = super::build::with_outputs(outputs, &c.outputs);
+        let mut f = Self::level_steps(open, 0, &inputs, &outputs);
         for field in &mut f.fields {
             match (field.id, &mut field.value) {
                 (
@@ -123,21 +126,21 @@ impl Form {
                 ) => {
                     *index = channels.iter().position(|x| *x == c.reference_input);
                 }
-                (FieldId::Frequencies, Value::Text(t)) => *t = freqs.join(", "),
-                (FieldId::Level, Value::Text(t)) => *t = levels.join(", "),
+                (FieldId::Frequencies, Value::Text(t)) => *t = typed::hertz(&c.frequencies),
+                (FieldId::Level, Value::Text(t)) => *t = typed::levels(&c.levels),
                 (FieldId::Dwell, Value::Choice { index, .. }) => {
                     *index = DWELLS
                         .iter()
                         .position(|d| (d - c.dwell.0).abs() < 1e-9)
                         .unwrap_or(1);
                 }
-                (FieldId::Name, Value::Text(t)) => t.clone_from(&m.config.name),
+                (FieldId::Name, Value::Text(t)) => *t = name.to_owned(),
                 _ => {}
             }
         }
         f.set_sweep_inputs(&c.measurement_inputs);
         f.set_sweep_outputs(&c.outputs);
-        Ok(f)
+        f
     }
 
     /// `meas.create` (or `meas.update`) of the dialog, checked as the daemon checks it.
@@ -168,6 +171,7 @@ impl Form {
             levels,
             dwell: Seconds(dwell),
         };
+        self.new_inputs_captured(open)?;
         c.check_inputs()?;
         c.check_steps()?;
         c.outputs = self.play_outputs(Some(open))?;

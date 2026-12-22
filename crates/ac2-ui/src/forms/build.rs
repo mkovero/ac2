@@ -1,6 +1,8 @@
 //! The dialogs' constructors and the `meas.create` / sweep configs they build.
 
+use super::rows::Rows;
 use super::*;
+use crate::prefs::Remembered;
 use ac2_scene::unit_text::{Freq, LevelDbfs, in_field};
 
 /// What Enter says in a dialog whose reference is not chosen.
@@ -8,7 +10,7 @@ pub(crate) const CHOOSE_REFERENCE: &str =
     "choose the reference: the input that records the loopback (a copy of the stimulus)";
 
 /// Why the dialog's `role` cannot be stream channel `c`: `open` does not capture it.
-fn not_captured(open: &OpenStream, role: &str, c: u16) -> String {
+pub(super) fn not_captured(open: &OpenStream, role: &str, c: u16) -> String {
     ac2_scene::remote_inputs::StreamInputNames::new(&open.config.remote_inputs, None).not_captured(
         role,
         c,
@@ -34,6 +36,7 @@ impl Form {
             averaging: AVERAGING.to_vec(),
             stream: None,
             name_proposal: None,
+            outputs_by: Default::default(),
         }
     }
 
@@ -125,29 +128,38 @@ impl Form {
         inputs: &[(u16, String)],
         open: Option<&OpenStream>,
     ) -> Result<Self, String> {
-        if let MeasKind::Transfer { config } = &m.config.kind {
-            return Ok(Self::edit_transfer(m, config, inputs));
-        }
-        let (kind, input, averaging) = match &m.config.kind {
+        let mut f = Self::spec_of(&m.config.kind, &m.config.name, inputs, open)
+            .ok_or_else(|| format!("{} is not a spectrum or an RTA", m.config.name))?;
+        f.meas_edit = Some(Box::new(m.clone()));
+        Ok(f)
+    }
+
+    /// The fields of a transfer, spectrum or RTA dialog showing `of`, named `name`; `None`
+    /// for a measurement of another kind.
+    pub(super) fn spec_of(
+        of: &MeasKind,
+        name: &str,
+        inputs: &[(u16, String)],
+        open: Option<&OpenStream>,
+    ) -> Option<Self> {
+        let (kind, input, averaging) = match of {
+            MeasKind::Transfer { config } => return Some(Self::transfer_of(config, name, inputs)),
             MeasKind::Spectrum { config } => {
                 (FormKind::SpectrumEdit, config.input, config.averaging)
             }
             MeasKind::Rta { config } => (FormKind::RtaEdit, config.input, config.averaging),
-            _ => return Err(format!("{} is not a spectrum or an RTA", m.config.name)),
+            _ => return None,
         };
         let mut f = Self::new(kind, Vec::new());
         f.stream = open.map(|o| (o.sample_rate_hz, o.buffer_frames));
         // An input the stream no longer captures stays listed, so the edit does not move
         // the measurement to another input unasked (Enter then says to reopen the stream).
-        let mut inputs = inputs.to_vec();
-        if !inputs.iter().any(|(c, _)| *c == input) {
-            inputs.push((input, ac2_scene::meter::not_captured_choice(input)));
-        }
+        let inputs = with_inputs(inputs, &[input]);
         let mut fields = vec![
             Field::channel(FieldId::Input, "Input", &inputs, Some(input), ""),
-            Field::text(FieldId::Name, "Name", m.config.name.clone(), ""),
+            Field::text(FieldId::Name, "Name", name, ""),
         ];
-        match &m.config.kind {
+        match of {
             MeasKind::Spectrum { config } => {
                 fields.push(Field::choice(
                     FieldId::Smoothing,
@@ -173,22 +185,12 @@ impl Form {
         }
         fields.push(f.averaging_field(averaging));
         f.fields = fields;
-        f.meas_edit = Some(Box::new(m.clone()));
-        Ok(f)
+        Some(f)
     }
 
-    pub(super) fn edit_transfer(
-        m: &Measurement,
-        c: &TransferConfig,
-        inputs: &[(u16, String)],
-    ) -> Self {
+    fn transfer_of(c: &TransferConfig, name: &str, inputs: &[(u16, String)]) -> Self {
         // Inputs the stream no longer captures stay listed, as for a spectrum's.
-        let mut inputs = inputs.to_vec();
-        for i in [c.reference_input, c.measurement_input] {
-            if !inputs.iter().any(|(x, _)| *x == i) {
-                inputs.push((i, ac2_scene::meter::not_captured_choice(i)));
-            }
-        }
+        let inputs = with_inputs(inputs, &[c.reference_input, c.measurement_input]);
         let smoothing = SMOOTHING
             .iter()
             .position(|s| s.1 == c.smoothing.map(|s| s.fraction))
@@ -209,7 +211,7 @@ impl Form {
                 Some(c.measurement_input),
                 "the measured input",
             ),
-            Field::text(FieldId::Name, "Name", m.config.name.clone(), ""),
+            Field::text(FieldId::Name, "Name", name, ""),
             Field::choice(
                 FieldId::Smoothing,
                 "Smoothing",
@@ -228,9 +230,103 @@ impl Form {
             ),
             transfer_resolution_field(c.resolution),
         ];
-        let mut f = Self::new(FormKind::TransferEdit, fields);
-        f.meas_edit = Some(Box::new(m.clone()));
-        f
+        Self::new(FormKind::TransferEdit, fields)
+    }
+
+    /// This new dialog on what was `last` used for its kind, each value shown in its field.
+    /// The name and the levels stay this dialog's own: a level belongs to the gain that was
+    /// set when it was chosen. So do the inputs and the outputs when none were remembered on
+    /// the device open now. One the stream does not have now stays picked, marked as
+    /// missing: Enter then says so, and nothing else is put in its place unasked.
+    pub fn last_used(
+        mut self,
+        last: Remembered<'_>,
+        open: Option<&OpenStream>,
+        inputs: &[(u16, String)],
+        outputs: &[(u16, String)],
+    ) -> Self {
+        let fresh = self.clone();
+        let shown = |k: &MeasKind| {
+            (form_kind(k) == Some(fresh.kind))
+                .then(|| fresh.clone().showing(k, open, inputs, outputs))
+                .flatten()
+        };
+        let Some(settings) = shown(last.settings) else {
+            return self;
+        };
+        self.averaging.clone_from(&settings.averaging);
+        self.take_fields(&settings, |id| {
+            !matches!(id, FieldId::Name | FieldId::Reference | FieldId::Input)
+                && !id.is_level()
+                && Rows::of(id).is_none()
+        });
+        if let MeasKind::Dynamics { config } = last.settings {
+            self.drop_short_lengths(config, &fresh);
+        }
+        if let Some(f) = last.inputs.and_then(shown) {
+            self.take_inputs(&f);
+        }
+        // Outputs that only followed an own-output reference are not the operator's choice:
+        // they come with that reference, not without it.
+        if let Some(f) = last.outputs.and_then(shown)
+            && !f.plays_only_its_reference()
+        {
+            self.take_outputs(&f);
+        }
+        self
+    }
+
+    /// The fields `which` names as `from` shows them.
+    pub(super) fn take_fields(&mut self, from: &Self, which: impl Fn(FieldId) -> bool) {
+        for f in self.fields.iter_mut().filter(|f| which(f.id)) {
+            if let Some(x) = from.field(f.id) {
+                f.clone_from(x);
+            }
+        }
+    }
+
+    /// A dialog of this one's kind showing the whole of `k`.
+    fn showing(
+        self,
+        k: &MeasKind,
+        open: Option<&OpenStream>,
+        inputs: &[(u16, String)],
+        outputs: &[(u16, String)],
+    ) -> Option<Self> {
+        Some(match k {
+            MeasKind::Transfer { .. } | MeasKind::Spectrum { .. } | MeasKind::Rta { .. } => {
+                return Self::spec_of(k, "", inputs, open);
+            }
+            MeasKind::Spl { config } => self.spl_of(config, inputs),
+            MeasKind::Sweep { config } => Self::sweep_of(config, "", open, inputs, outputs),
+            MeasKind::Dynamics { config } => Self::dynamics_of(config, "", open, inputs, outputs),
+            MeasKind::LevelSteps { config } => {
+                Self::level_steps_of(config, "", open, inputs, outputs)
+            }
+            MeasKind::Math { .. } => return None,
+        })
+    }
+
+    /// The SPL dialog showing what it sets of `c`.
+    fn spl_of(mut self, c: &SplConfig, inputs: &[(u16, String)]) -> Self {
+        let inputs = with_inputs(inputs, &[c.input]);
+        for f in &mut self.fields {
+            match (f.id, &mut f.value) {
+                (FieldId::Input, _) => {
+                    *f = Field::channel(FieldId::Input, "Input", &inputs, Some(c.input), "");
+                }
+                (FieldId::Weighting, Value::Choice { index, .. }) => {
+                    let at = WEIGHTINGS.iter().position(|w| w.1 == c.weighting);
+                    *index = at.unwrap_or(*index);
+                }
+                (FieldId::TimeWeighting, Value::Choice { index, .. }) => {
+                    let at = TIME_WEIGHTINGS.iter().position(|w| w.1 == c.time_weighting);
+                    *index = at.unwrap_or(*index);
+                }
+                _ => {}
+            }
+        }
+        self
     }
 
     /// The measurement this dialog edits (a math trace, a spectrum or an RTA), if any.
@@ -350,9 +446,8 @@ impl Form {
     /// name). The reference is the stream's loopback input; without one it is left for the
     /// operator to choose, because the analysis divides by it and an input picked by channel
     /// order would give a plausible but meaningless result. Mic and speaker output default
-    /// as for a transfer measurement, and the loopback output (when the stream has one) is
-    /// an output row of its own; [`Form::play_on`] puts the app's stimulus outputs there
-    /// instead. `level` is the operator's typed stimulus level, if any: there is
+    /// as for a transfer measurement, the speaker's the only output picked;
+    /// [`Form::play_on`] puts the app's stimulus output there instead. `level` is the operator's typed stimulus level, if any: there is
     /// no default.
     pub fn sweep(
         open: Option<&OpenStream>,
@@ -373,7 +468,7 @@ impl Form {
             .find(|c| Some(*c) != loopback_out)
             .or_else(|| outputs.first().map(|(c, _)| *c))
             .unwrap_or(0);
-        let level_text = level.map_or_else(String::new, |l| level_field_text(&[l]));
+        let level_text = level.map_or_else(String::new, super::typed::level);
         let hint_out = match loopback_out {
             Some(l) => {
                 let name = outputs
@@ -439,10 +534,8 @@ impl Form {
         let first: Vec<u16> = f.channel(FieldId::Measurement).into_iter().collect();
         f.set_sweep_inputs(&first);
         f.set_sweep_crosstalk(&[]);
-        let plays: Vec<u16> = std::iter::once(speaker)
-            .chain(loopback_out.filter(|l| *l != speaker && outputs.iter().any(|(c, _)| c == l)))
-            .collect();
-        f.set_sweep_outputs(&plays);
+        // One output alone: a second would play the same signal unseen, the loopback's too.
+        f.set_sweep_outputs(&[speaker]);
         f
     }
 
@@ -457,21 +550,30 @@ impl Form {
         let MeasKind::Sweep { config: c } = &m.config.kind else {
             return Err(format!("{} is not a sweep measurement", m.config.name));
         };
-        // Inputs the stream no longer captures stay listed, as for a transfer's.
-        let mut inputs = inputs.to_vec();
-        for &i in std::iter::once(&c.reference_input)
-            .chain(&c.measurement_inputs)
-            .chain(&c.crosstalk_inputs)
-        {
-            if !inputs.iter().any(|(x, _)| *x == i) {
-                inputs.push((i, ac2_scene::meter::not_captured_choice(i)));
-            }
-        }
-        let outputs = with_outputs(outputs, &c.outputs);
-        let mut f = Self::sweep(open, 0, &inputs, &outputs, &[], None);
-        f.set_text(FieldId::Level, &level_field_text(&c.levels));
+        let mut f = Self::sweep_of(c, &m.config.name, open, inputs, outputs);
         f.kind = FormKind::SweepEdit;
         f.sweep_edit = Some(m.id);
+        Ok(f)
+    }
+
+    /// The sweep dialog showing `c`, named `name`.
+    fn sweep_of(
+        c: &SweepConfig,
+        name: &str,
+        open: Option<&OpenStream>,
+        inputs: &[(u16, String)],
+        outputs: &[(u16, String)],
+    ) -> Self {
+        // Inputs the stream no longer captures stay listed, as for a transfer's.
+        let used: Vec<u16> = std::iter::once(&c.reference_input)
+            .chain(&c.measurement_inputs)
+            .chain(&c.crosstalk_inputs)
+            .copied()
+            .collect();
+        let inputs = with_inputs(inputs, &used);
+        let outputs = with_outputs(outputs, &c.outputs);
+        let mut f = Self::sweep(open, 0, &inputs, &outputs, &[], None);
+        f.set_text(FieldId::Level, &super::typed::levels(&c.levels));
         let nearest = |v: f64, opts: &[f64]| {
             opts.iter()
                 .enumerate()
@@ -491,12 +593,8 @@ impl Form {
                 ) => {
                     *index = channels.iter().position(|x| *x == c.reference_input);
                 }
-                (FieldId::From, Value::Text(t)) => {
-                    *t = ac2_scene::format::freq_readout(c.sweep.start.0)
-                }
-                (FieldId::To, Value::Text(t)) => {
-                    *t = ac2_scene::format::freq_readout(c.sweep.end.0)
-                }
+                (FieldId::From, Value::Text(t)) => *t = super::typed::freq(c.sweep.start),
+                (FieldId::To, Value::Text(t)) => *t = super::typed::freq(c.sweep.end),
                 (FieldId::Duration, Value::Choice { index, .. }) => {
                     *index = nearest(c.sweep.duration.0, &durations);
                 }
@@ -518,14 +616,14 @@ impl Form {
                         .position(|r| r.1 == c.resolution)
                         .unwrap_or(DEFAULT_RESOLUTION);
                 }
-                (FieldId::Name, Value::Text(t)) => *t = m.config.name.clone(),
+                (FieldId::Name, Value::Text(t)) => *t = name.to_owned(),
                 _ => {}
             }
         }
         f.set_sweep_inputs(&c.measurement_inputs);
         f.set_sweep_crosstalk(&c.crosstalk_inputs);
         f.set_sweep_outputs(&c.outputs);
-        Ok(f)
+        f
     }
 
     /// The sweep measurement the dialog makes (or its new settings), checked against the
@@ -808,7 +906,17 @@ impl Form {
     }
 }
 
-/// The dialog that makes a measurement of kind `k`.
+/// `inputs` with those of `used` the stream does not capture, named as missing.
+pub(super) fn with_inputs(inputs: &[(u16, String)], used: &[u16]) -> Vec<(u16, String)> {
+    let mut all = inputs.to_vec();
+    for &i in used {
+        if !all.iter().any(|(x, _)| *x == i) {
+            all.push((i, ac2_scene::meter::not_captured_choice(i)));
+        }
+    }
+    all
+}
+
 /// `outputs` with those of `used` the stream no longer has: a measurement's settings stay
 /// what they are until the operator changes them.
 pub(super) fn with_outputs(outputs: &[(u16, String)], used: &[u16]) -> Vec<(u16, String)> {
@@ -821,7 +929,8 @@ pub(super) fn with_outputs(outputs: &[(u16, String)], used: &[u16]) -> Vec<(u16,
     all
 }
 
-pub(super) fn form_kind(k: &MeasKind) -> Option<FormKind> {
+/// The dialog that makes a measurement of kind `k`.
+pub(crate) fn form_kind(k: &MeasKind) -> Option<FormKind> {
     Some(match k {
         MeasKind::Transfer { .. } => FormKind::Transfer,
         MeasKind::Spectrum { .. } => FormKind::Spectrum,
@@ -832,13 +941,4 @@ pub(super) fn form_kind(k: &MeasKind) -> Option<FormKind> {
         MeasKind::Dynamics { .. } => FormKind::Dynamics,
         MeasKind::LevelSteps { .. } => FormKind::LevelSteps,
     })
-}
-
-/// Levels as the Level field holds them, typed back in: `-50.0`, `-40.0, -30.0`.
-fn level_field_text(levels: &[Dbfs]) -> String {
-    levels
-        .iter()
-        .map(|l| ac2_scene::format::fixed(l.0, 1).replace(ac2_scene::format::MINUS, "-"))
-        .collect::<Vec<_>>()
-        .join(", ")
 }

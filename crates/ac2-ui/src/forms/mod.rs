@@ -17,6 +17,8 @@ use ac2_proto::model::{
 use ac2_proto::units::{Dbfs, Hz, MeasId, Seconds};
 
 mod build;
+mod typed;
+pub(crate) use build::form_kind;
 mod dynamics;
 mod level_steps;
 mod list;
@@ -101,13 +103,13 @@ impl FormKind {
     pub fn submit(self) -> &'static str {
         match self {
             FormKind::Sweep => {
-                "Enter creates it; nothing plays · Space on the sweep pane arms a run, Enter plays it"
+                "Enter creates it; nothing plays · Space on its Sweep / distortion pane arms a run, Enter plays it"
             }
             FormKind::Dynamics => {
                 "Enter creates it; nothing plays · Space on its Dynamics pane arms a run, Enter plays it"
             }
             FormKind::LevelSteps => {
-                "Enter creates it; nothing plays · Space on its pane arms a run, Enter plays it"
+                "Enter creates it; nothing plays · Space on its Sweep / distortion pane arms a run, Enter plays it"
             }
             FormKind::IrImport => "Enter imports it as a transfer trace",
             FormKind::TargetTilt | FormKind::TargetLoudness => ac2_scene::target_curve::SUBMIT,
@@ -262,6 +264,13 @@ pub enum FieldId {
     EmberGlow,
 }
 
+impl FieldId {
+    /// A level something plays at: no dialog remembers one.
+    pub(crate) fn is_level(self) -> bool {
+        matches!(self, Self::Level | Self::Pilot | Self::Bursts)
+    }
+}
+
 /// A field's value: typed text, one of a few options (←/→ pick), or an input of the stream
 /// by name (←/→ pick; the view shows its meter). ←/→ step through the options in order and
 /// stop at the ends.
@@ -409,6 +418,8 @@ pub struct Form {
     /// A new transfer's proposed name, made again from its measurement input at each pick
     /// until the operator types in the Name field.
     name_proposal: Option<Box<NameProposal>>,
+    /// Whose the outputs of a new measurement are ([`Form::play_reference`]).
+    outputs_by: rows::OutputsBy,
 }
 
 /// What a new transfer's name is proposed from: the stream's inputs by name, the names

@@ -22,10 +22,11 @@
 //! dropped and reported ([`GeneratorHandle::take_dropped`]).
 //!
 //! **Gate.** Each slot has a deadline the control side moves forward while its client is
-//! alive. The callback reads the clock once per block; a sounding slot whose deadline
-//! passed fades out, moves its stop epoch (so its source is retired and never resumes) and
-//! latches the trip for the control side ([`GeneratorHandle::take_tripped`]): a stuck
-//! control thread cannot keep a slot sounding.
+//! alive. The callback reads the clock once per block, and clock and deadline again for a
+//! fire it is about to take, so a fire is judged by its own gate. A sounding slot whose
+//! deadline passed fades out, moves its stop epoch (so its source is retired and never
+//! resumes) and latches the trip for the control side ([`GeneratorHandle::take_tripped`]):
+//! a stuck control thread cannot keep a slot sounding.
 
 use std::fmt;
 use std::sync::Arc;
@@ -191,7 +192,7 @@ const RETIRED_QUEUE: usize = 8;
 /// Pending routing changes the control side may queue before the callback takes them.
 pub(crate) const ROUTE_QUEUE: usize = 4;
 /// Pending fires the control side may queue before the callback takes them.
-const FIRE_QUEUE: usize = 4;
+pub(crate) const FIRE_QUEUE: usize = 4;
 
 /// Creates a generator for a stream of `output_channels` outputs: one slot per output, none
 /// routed, none sounding. Route a slot ([`GeneratorHandle::set_routes`]), give it a source
@@ -331,6 +332,16 @@ impl GeneratorHandle {
         Ok(Generation(generation))
     }
 
+    /// Whether a new source, its routing and its fire would all find room on `slot`. Only the
+    /// callback takes from the queues, so room seen here stays until the caller uses it: a
+    /// caller that must stop what plays before it replaces it asks first. A slot the
+    /// generator does not have takes nothing.
+    pub fn takes_replacement(&self, slot: Slot) -> bool {
+        self.slots.get(usize::from(slot.0)).is_some_and(|c| {
+            !(c.sources.is_full() || c.route_changes.is_full() || c.fires.is_full())
+        })
+    }
+
     /// Sets the level of `slot`'s latest source through its [`LevelSink`], after checking
     /// it against the ceiling and, with the source's declared crest, against full scale.
     pub fn set_level(&mut self, slot: Slot, rms: f64) -> Result<(), SlotError> {
@@ -385,9 +396,9 @@ impl GeneratorHandle {
             return Err(SlotError::QueueFull);
         }
         // The deadline before the fire: the ring's release makes it visible to the
-        // callback that takes the fire. An older generation's fire never sounds past the
-        // swap to the source that replaced it (dropped, or taken by the old source while
-        // it fades out for the swap), so it must not move that source's gate.
+        // callback, which reads it again once it has seen the fire. An older generation's
+        // fire never sounds past the swap to the source that replaced it (it is dropped),
+        // so it must not move that source's gate.
         if latest {
             ss.deadline_ns
                 .store(self.shared.deadline_ns(until), Ordering::Release);
@@ -503,8 +514,13 @@ impl GeneratorHandle {
     pub fn cut(&self, slot: Slot) {
         if let Some(ss) = self.shared.slot(slot) {
             ss.deadline_ns.store(0, Ordering::Release);
-            ss.epoch.fetch_add(1, Ordering::AcqRel);
+            // The flag before the epoch: what is fired after this call carries the moved
+            // epoch, and a callback that reads that epoch sees the flag with it, so the
+            // cut is always taken before such a fire and never ends what it started.
             ss.cut.store(true, Ordering::Release);
+            #[cfg(test)]
+            crate::output::step::at(crate::output::step::Step::CutHalfway);
+            ss.epoch.fetch_add(1, Ordering::AcqRel);
         }
     }
 

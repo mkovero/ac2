@@ -15,7 +15,7 @@ use crate::settings::{
     DisplayRow, Page, RecordingRow, RigPage, RigRow, SERVER_INFO_EVERY_S, Settings,
 };
 use crate::stream_dialog::{Edit, RoleKey, Row, StreamDialog};
-use ac2_scene::stimulus::{SignalKind, SignalRow};
+use ac2_scene::stimulus::SignalRow;
 
 /// What the mouse does on the Settings view (the hosted pages keep their own messages).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,13 +108,13 @@ impl AppState {
         }
     }
 
-    /// The Connection page's details folds, as its *Clocks* and *Between rigs* list rigs now.
+    /// The Connection page's details folds, for the rigs it lists now.
     pub(super) fn refresh_clock_folds(&mut self) {
         if !matches!(&self.overlay, Overlay::Settings(s) if s.page == Page::Connection) {
             return;
         }
         let folds: Vec<_> = self
-            .this_rig_clocks()
+            .this_rig_clock()
             .into_iter()
             .chain(self.between_rigs())
             .map(|f| f.fold)
@@ -206,6 +206,7 @@ impl AppState {
     /// warning toasts off: the edit did not land.
     pub(super) fn conflict(&mut self, what: &str, out: &mut Vec<Request>) {
         let rig = self.daemon().map(|s| s.rig.clone());
+        let (refused, what) = (what, crate::conn::words::asked(what));
         let mut kept = self.leq_conflict(what, out);
         if let (Overlay::Settings(s), Some(r)) = (&mut self.overlay, &rig)
             && !kept
@@ -218,9 +219,26 @@ impl AppState {
         let text = if kept {
             ac2_scene::osc::conflict_kept_toast(what)
         } else {
-            ac2_scene::osc::conflict_toast(what)
+            ac2_scene::osc::conflict_toast(refused)
         };
         self.notify(super::Severity::Warning, text, super::Muted::Never);
+    }
+
+    /// The SPL / Leq page whose Apply `what` the daemon refused for `why`: open again with
+    /// its edits, saying why. False as [`Self::leq_conflict`], when no answer came, or for a
+    /// rig not shown.
+    pub(super) fn leq_refused(&mut self, what: &str, why: &str, out: &mut Vec<Request>) -> bool {
+        if crate::conn::words::unconfirmed(what)
+            || self.others.visiting.is_some()
+            || !self.leq_conflict(crate::conn::words::asked(what), out)
+        {
+            return false;
+        }
+        if let Some(d) = self.overlay.leq_mut() {
+            d.notice = None;
+            d.error = Some(why.strip_prefix("invalid: ").unwrap_or(why).to_owned());
+        }
+        true
     }
 
     /// The SPL / Leq page whose Apply `what` was refused: open again with its edits, on the
@@ -453,7 +471,6 @@ impl AppState {
         if self.remote_key(chord, out) {
             return;
         }
-        let sine = self.rig.stimulus.generator == SignalKind::Sine;
         // The bound row is drawn, and so focused, only with a daemon to state the bound.
         let bound = self.daemon().is_some();
         let Overlay::Settings(s) = &mut self.overlay else {
@@ -463,18 +480,18 @@ impl AppState {
             match chord.key {
                 Key::Enter if s.on_bound => self.apply_bound(out),
                 Key::Enter => self.apply_ceiling(out),
-                Key::ArrowUp => s.io_move(-1, sine, bound),
-                Key::Tab if chord.shift => s.io_move(-1, sine, bound),
-                Key::ArrowDown | Key::Tab => s.io_move(1, sine, bound),
+                Key::ArrowUp => s.io_move(-1, bound),
+                Key::Tab if chord.shift => s.io_move(-1, bound),
+                Key::ArrowDown | Key::Tab => s.io_move(1, bound),
                 _ => self.swallow_text = swallow,
             }
             return;
         }
         if let Some(row) = s.signal.app {
             match chord.key {
-                Key::ArrowUp => s.io_move(-1, sine, bound),
-                Key::Tab if chord.shift => s.io_move(-1, sine, bound),
-                Key::ArrowDown | Key::Tab => s.io_move(1, sine, bound),
+                Key::ArrowUp => s.io_move(-1, bound),
+                Key::Tab if chord.shift => s.io_move(-1, bound),
+                Key::ArrowDown | Key::Tab => s.io_move(1, bound),
                 _ => self.stim_row_key(row, chord, swallow, out),
             }
             return;
@@ -482,9 +499,9 @@ impl AppState {
         if let Some(row) = s.signal.focus {
             let typed = row == SignalRow::Frequency;
             match chord.key {
-                Key::ArrowUp => s.io_move(-1, sine, bound),
-                Key::Tab if chord.shift => s.io_move(-1, sine, bound),
-                Key::ArrowDown | Key::Tab => s.io_move(1, sine, bound),
+                Key::ArrowUp => s.io_move(-1, bound),
+                Key::Tab if chord.shift => s.io_move(-1, bound),
+                Key::ArrowDown | Key::Tab => s.io_move(1, bound),
                 Key::Enter if typed => self.signal_row(row, 0, out),
                 _ if typed => self.swallow_text = swallow,
                 Key::ArrowLeft => self.signal_row(row, -1, out),
@@ -513,7 +530,7 @@ impl AppState {
             }
             Key::ArrowUp | Key::ArrowDown | Key::Tab => {
                 let back = chord.key == Key::ArrowUp || (chord.key == Key::Tab && chord.shift);
-                s.io_move(if back { -1 } else { 1 }, sine, bound);
+                s.io_move(if back { -1 } else { 1 }, bound);
             }
             Key::ArrowLeft | Key::ArrowRight if d.edit.is_none() => {
                 let forward = chord.key == Key::ArrowRight;

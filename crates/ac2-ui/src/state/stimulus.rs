@@ -145,10 +145,11 @@ impl AppState {
         }
     }
 
-    /// What this app's stimulus does for a reference that carries nothing (NO REFERENCE):
-    /// off or armed, the banner names the keys that start it on the focused view; playing,
-    /// in flight or another client's, the patch is the suspect.
-    pub fn drive(&self) -> Drive {
+    /// What this app's stimulus does for a `reference` input that carries nothing (NO
+    /// REFERENCE): off or armed, the banner names the keys that start it on the focused
+    /// view; playing, in flight or another client's, it plays on another output than the
+    /// reference records, or the patch is the suspect.
+    pub fn drive(&self, reference: Option<u16>) -> Drive {
         let key = |c: CommandId| {
             RESERVED
                 .iter()
@@ -161,10 +162,12 @@ impl AppState {
         // output feeds the reference already, so the patch is the suspect.
         let armed = match self.own_stim() {
             OwnStim::Armed => true,
-            OwnStim::Idle if self.loopback_played() => return Drive::Playing,
+            OwnStim::Idle if self.reference_played(reference) => {
+                return self.playing(reference);
+            }
             OwnStim::Idle => false,
             OwnStim::Arming | OwnStim::Playing | OwnStim::Run | OwnStim::Stopping => {
-                return Drive::Playing;
+                return self.playing(reference);
             }
         };
         // Armed with a sweep, Enter plays the sweep; Space on a live view re-arms the
@@ -183,21 +186,65 @@ impl AppState {
         }
     }
 
-    /// A generator plays on the open stream's loopback output (or a loopback detection's
-    /// burst sounds): what a transfer against the loopback hears.
-    fn loopback_played(&self) -> bool {
-        let Some(d) = self.daemon() else {
-            return false;
+    /// The output `reference` records: itself one, or the loopback's for its input; `None`
+    /// for any other input, whose feed only the patch knows.
+    fn reference_output(&self, reference: u16) -> Option<u16> {
+        ac2_proto::model::output_source(reference).or_else(|| {
+            self.open_stream()
+                .and_then(|o| o.config.loopback)
+                .filter(|l| l.input == reference)
+                .map(|l| l.output)
+        })
+    }
+
+    /// The outputs the generators playing now play on.
+    fn played_outputs(&self) -> Vec<u16> {
+        let mut v: Vec<u16> = self
+            .daemon()
+            .into_iter()
+            .flat_map(|d| &d.generator.generators)
+            .filter(|g| g.firing)
+            .flat_map(|g| g.outputs.iter().map(|r| r.output))
+            .collect();
+        v.sort_unstable();
+        v.dedup();
+        v
+    }
+
+    /// A generator plays on the output `reference` records, else on the open stream's
+    /// loopback output (or a loopback detection's burst sounds).
+    fn reference_played(&self, reference: Option<u16>) -> bool {
+        let out = reference
+            .and_then(|r| self.reference_output(r))
+            .or_else(|| {
+                self.open_stream()
+                    .and_then(|o| o.config.loopback)
+                    .map(|l| l.output)
+            });
+        self.daemon().is_some_and(|d| d.generator.detecting)
+            || out.is_some_and(|o| self.played_outputs().contains(&o))
+    }
+
+    /// Something plays and `reference` is silent: why.
+    fn playing(&self, reference: Option<u16>) -> Drive {
+        let Some(r) = reference else {
+            return Drive::Playing;
         };
-        let out = self
-            .open_stream()
-            .and_then(|o| o.config.loopback)
-            .map(|l| l.output);
-        d.generator.detecting
-            || d.generator
-                .generators
-                .iter()
-                .any(|g| g.firing && out.is_some_and(|o| g.outputs.iter().any(|r| r.output == o)))
+        let outputs = self.played_outputs();
+        if let Some(reference) = self.reference_output(r)
+            && !outputs.is_empty()
+            && !outputs.contains(&reference)
+        {
+            return Drive::Elsewhere { outputs, reference };
+        }
+        if r < ac2_proto::model::OUT_BASE {
+            return Drive::Playing;
+        }
+        Drive::NoSignalOn {
+            reference: self
+                .input_own_name(r)
+                .unwrap_or_else(|| ac2_proto::model::input_words(r)),
+        }
     }
 
     /// The generator as the live views play it: the operator's choice, never a sweep.
@@ -261,11 +308,9 @@ impl AppState {
         if let Some(c) = self.ceiling()
             && plan.config.top_level().0 > c.0
         {
-            self.warn(ac2_scene::stim_rows::sweep_above_max(
-                &plan.name,
-                plan.config.top_level(),
-                c,
-            ));
+            let why = ac2_scene::stim_rows::sweep_above_max(&plan.name, plan.config.top_level(), c);
+            self.run_refused(plan.meas, &why);
+            self.warn(why);
             return;
         }
         let stopping = self.rig.stimulus.phase == StimPhase::Stopping;
@@ -402,7 +447,8 @@ impl AppState {
                 .level_set
                 .then_some(self.rig.stimulus.level),
         )
-        .play_on(Some(&o), &self.rig.stimulus.outputs);
+        .play_on(&self.rig.stimulus.outputs);
+        let f = self.as_last_used(f);
         self.overlay = Overlay::Form(Box::new(f));
         if self.rig.devices.is_none() {
             out.push(Request::Devices);
@@ -416,6 +462,7 @@ impl AppState {
         self.rig.dynamics_run.plan = None;
         self.rig.steps_run.plan = None;
         self.rig.steps_run.plan = None;
+        self.run_again(plan.meas);
         let r = &plan.config;
         self.borrow_stimulus(r.top_level(), r.outputs.clone());
         let meas = plan.meas;
@@ -454,11 +501,10 @@ impl AppState {
         if self.rig.stimulus.clamped
             && let Some(c) = self.ceiling()
         {
-            self.warn(ac2_scene::stim_rows::sweep_above_max(
-                &plan.name,
-                plan.config.top_level(),
-                c,
-            ));
+            let meas = plan.meas;
+            let why = ac2_scene::stim_rows::sweep_above_max(&plan.name, plan.config.top_level(), c);
+            self.run_refused(meas, &why);
+            self.warn(why);
             return;
         }
         let mut c = plan.config.clone();
@@ -474,7 +520,8 @@ impl AppState {
         });
         // Taken before and not mirrored yet (its run refused): stored already, so the run
         // goes on the edit rev that update made, which the mirror will show.
-        let taken = plan.sent.as_ref() == Some(&c);
+        // Sent and never answered, they may not be: they are sent again.
+        let taken = plan.sent.as_ref() == Some(&c) && plan.stored.is_some();
         let update = (!taken && held != Some(&c)).then(|| {
             Box::new(ac2_proto::model::MeasConfig {
                 name: plan.name.clone(),
@@ -483,6 +530,13 @@ impl AppState {
                 stimulus: None,
             })
         });
+        if !taken {
+            self.rig.run_sent = update.as_ref().map(|u| run_refused::SentWithRun {
+                meas: plan.meas,
+                settings: u.kind.clone(),
+                stored: false,
+            });
+        }
         let base = match (taken, self.meas(plan.meas)) {
             (true, m) => plan
                 .stored
@@ -501,6 +555,8 @@ impl AppState {
             }
             p.sent = (taken || update.is_some()).then_some(c);
         }
+        self.run_again(meas);
+        self.run_asked(meas);
         self.rig.stimulus.phase = StimPhase::FireRequested;
         out.push(Request::Sweep {
             meas,
@@ -521,8 +577,15 @@ impl AppState {
 
     /// The first mirror after the link came back, once it names this client: a run this
     /// client followed is still followed when the daemon lists it as this client's (its
-    /// result is then shown as ever); one it does not list is gone.
+    /// result is then shown as ever); one it does not list is gone. On every mirror, so is
+    /// one a newer run took the place of, its end never seen.
     pub(super) fn confirm_runs(&mut self) {
+        if self.run_replaced() {
+            self.rig.sweep.run = None;
+            self.rig.dynamics_run.run = None;
+            self.rig.steps_run.run = None;
+            self.end_sweep_mode();
+        }
         if !self.rig.sweep.confirm_runs {
             return;
         }
@@ -692,9 +755,10 @@ impl AppState {
         }
         self.rig.sweep.seen = Some(r.status.clone());
         if !matches!(r.status, SweepStatus::Playing { .. })
+            && self.followed_run().is_some()
             && matches!(
                 self.rig.stimulus.phase,
-                StimPhase::Firing | StimPhase::FireRequested
+                StimPhase::Armed | StimPhase::Firing | StimPhase::FireRequested
             )
         {
             self.rig.stimulus_idle();
@@ -752,24 +816,41 @@ impl AppState {
                     )),
                 }
             }
-            SweepStatus::Failed { msg, traces, .. } if !traces.is_empty() => {
+            SweepStatus::Failed {
+                reason,
+                msg,
+                traces,
+            } if !traces.is_empty() => {
                 self.rig.sweep.run = None;
                 self.release_after_sweep(out);
                 let of = self
                     .meas(r.meas)
                     .map_or_else(String::new, |m| format!(" of {}", m.config.name));
                 let inputs = r.measurement_inputs.len().max(1);
-                self.fault(ac2_scene::meas_list::sweep_incomplete(
+                let text = ac2_scene::meas_list::sweep_incomplete(
                     &format!("{}{of}", r.name),
                     traces.len() / inputs,
                     r.levels.len(),
                     &msg,
-                ));
+                );
+                if reason == ac2_proto::model::SweepFailure::Stopped {
+                    self.toast(text);
+                    self.run_stopped(r.meas, own_stops::RunId::Sweep(id), &msg);
+                } else {
+                    self.run_failed(r.meas, &msg);
+                    self.fault(text);
+                }
             }
-            SweepStatus::Failed { msg, .. } => {
+            SweepStatus::Failed { reason, msg, .. } => {
                 self.rig.sweep.run = None;
                 self.release_after_sweep(out);
-                self.fault(ac2_scene::stim_bar::sweep_failed(&msg));
+                if reason == ac2_proto::model::SweepFailure::Stopped {
+                    self.toast(ac2_scene::stim_bar::run_stopped("sweep", &msg));
+                    self.run_stopped(r.meas, own_stops::RunId::Sweep(id), &msg);
+                } else {
+                    self.run_failed(r.meas, &msg);
+                    self.fault(ac2_scene::stim_bar::sweep_failed(&msg));
+                }
             }
         }
     }
@@ -790,7 +871,7 @@ impl AppState {
             self.rig.stimulus.stop_transfers = false;
             self.rig.sweep.releasing = true;
             self.rig.stimulus.arms_due = 0;
-            out.push(Request::StimStop);
+            self.send_stop(None, out);
         }
     }
 
@@ -827,7 +908,7 @@ impl AppState {
         // for the stop to take with it, and it must not come back to stop transfers.
         self.rig.stimulus.stop_transfers = false;
         self.rig.stimulus.arms_due = 0;
-        out.push(Request::StimStop);
+        self.send_stop(None, out);
         true
     }
 

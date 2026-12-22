@@ -84,8 +84,11 @@ fn no_set_up_outlives_the_arm_it_was_made_for() {
             }));
         }),
         ("stop refused", |t| {
-            t.st.rig.stimulus.phase = StimPhase::Stopping;
+            super::stim_live::mirror_shown(t, false);
+            t.key("Escape");
             t.st.rig.sweep.arm_after_stop = true;
+            // The state after the stop came, its answer did not.
+            t.remirror(|s| s.generator.set_armed(false));
             t.conn(ConnEvent::Stimulus(StimEvent::Failed {
                 why: StimRefusal::Other,
                 call: StimCall::Stop,
@@ -142,6 +145,8 @@ fn outputs_set_under_a_sweep_are_the_generators() {
     t.remirror(|s| {
         s.generator.set_armed(true);
         s.generator.set_settings(Some(held));
+        s.generator
+            .set_meas(super::fixtures::sweep_measurement().id);
         if let Some(o) = &mut s.stream.open {
             o.backend = BackendKind::Fake;
         }
@@ -258,8 +263,9 @@ fn the_settings_rows_lock_as_the_bar_does() {
     let r = t.key("ArrowRight");
     assert!(r.is_empty(), "{r:?}");
     assert_eq!(t.last_toast(), Locked::Bursts.text());
-    t.key("ArrowDown");
-    t.key("ArrowDown");
+    for _ in 0..3 {
+        t.key("ArrowDown");
+    }
     t.text("-20");
     t.key("Enter");
     let Overlay::Settings(s) = &t.st.overlay else {

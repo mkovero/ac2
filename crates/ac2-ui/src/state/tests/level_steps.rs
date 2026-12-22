@@ -8,7 +8,7 @@ use ac2_proto::samples::OneGen;
 use ac2_proto::units::LevelStepsId;
 use ac2_scene::distortion::StepsLook;
 
-const MEAS: MeasId = MeasId(13);
+pub(super) const MEAS: MeasId = MeasId(13);
 
 fn config() -> LevelStepsConfig {
     LevelStepsConfig {
@@ -22,7 +22,7 @@ fn config() -> LevelStepsConfig {
     }
 }
 
-fn measurement() -> Measurement {
+pub(super) fn measurement() -> Measurement {
     let mut m = ac2_proto::samples::level_steps_measurement();
     m.config.kind = MeasKind::LevelSteps { config: config() };
     m
@@ -57,7 +57,7 @@ fn run_data(id: u32, number: u32) -> (Arc<TraceData>, Arc<GridDef>) {
     (Arc::new(d), g)
 }
 
-fn run(status: LevelStepsStatus) -> LevelStepsRun {
+pub(super) fn run(status: LevelStepsStatus) -> LevelStepsRun {
     LevelStepsRun {
         id: LevelStepsId(3),
         meas: MEAS,
@@ -273,15 +273,69 @@ fn space_arms_a_sine_at_the_highest_level_and_enter_runs_it() {
     t.conn(ConnEvent::Stimulus(StimEvent::LevelStepsStarted(Box::new(
         run(playing.clone()),
     ))));
-    t.remirror(|s| s.level_steps = Some(run(playing)));
+    t.remirror(|s| {
+        s.level_steps = Some(run(playing));
+        s.generator.set_owner(Some(ClientId("c1".into())));
+        s.generator.set_run(MEAS, Dbfs(-12.0), &[0]);
+        s.generator.set_armed(true);
+        s.generator.set_firing(true);
+    });
     let heading = t.st.pane_heading(p, std::time::Instant::now());
     assert!(heading.ends_with("step 2 of 3"), "{heading}");
+    assert_eq!(
+        t.st.stim_bar().hint.as_deref(),
+        Some("Esc stops (keeps the finished steps)")
+    );
     t.remirror(|s| {
         s.level_steps = Some(run(LevelStepsStatus::Done { trace: TraceId(20) }));
         s.traces.push(run_meta(20, 1));
     });
     assert_eq!(t.st.rig.selected_trace, Some(TraceId(20)));
     assert!(t.st.rig.steps_run.run.is_none());
+}
+
+/// A level-steps pane draws one run: C offers no other measurement there and says why, and
+/// on a sweep's pane it lists no level steps.
+#[test]
+fn c_offers_nothing_to_draw_beside_level_steps() {
+    let mut t = T::new();
+    let mut s = with_runs(&[]);
+    let mut other = measurement();
+    other.id = MeasId(14);
+    other.config.name = "Rack R steps".into();
+    s.measurements.push(other);
+    let mut sweep = ac2_proto::samples::sweep_measurement();
+    sweep.id = MeasId(15);
+    s.measurements.push(sweep);
+    t.conn(mirror(s));
+    let p = pane(&mut t);
+    t.key("C");
+    assert_eq!(t.st.overlay, Overlay::None);
+    assert_eq!(t.last_toast(), ac2_scene::meas_list::ONE_STEPS_RUN);
+    t.st.layout.view_mut(p).expect("pane").meas = Some(MeasId(15));
+    t.key("C");
+    let Overlay::Choose(c) = &t.st.overlay else {
+        panic!("no list: {:?}", t.st.overlay);
+    };
+    assert!(
+        c.choices.iter().all(|c| !c.label.contains("steps")),
+        "{:?}",
+        c.choices
+    );
+    t.key("Escape");
+    // Nothing picked yet: level steps may lead, and then stand alone.
+    t.st.layout.view_mut(p).expect("pane").meas = None;
+    t.key("C");
+    let Overlay::Choose(c) = &t.st.overlay else {
+        panic!("no list: {:?}", t.st.overlay);
+    };
+    let at = c.choices.iter().position(|c| c.label.contains("Rack R"));
+    t.st.apply(Msg::Choose(at), &t.keys.clone());
+    let Overlay::Choose(c) = &t.st.overlay else {
+        panic!("the list closed: {:?}", t.st.overlay);
+    };
+    assert_eq!(c.choices.len(), 1, "{:?}", c.choices);
+    assert!(c.choices[0].label.contains("Rack R steps"));
 }
 
 #[test]

@@ -528,15 +528,79 @@ fn shift_a_says_its_outcome_once_for_the_group() {
         } else {
             Ok(())
         };
-        t.conn(ConnEvent::Reply {
-            what: w.clone(),
-            result,
-        });
+        let what = if result.is_ok() {
+            w.clone()
+        } else {
+            crate::conn::words::not_done(w)
+        };
+        t.conn(ConnEvent::Reply { what, result });
     }
     let said = &toasts(&t)[before..];
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(
-        said[0].contains("2 of 3 hidden") && said[0].contains("not found: trace 11"),
+        said[0].contains("2 of 3 hidden; 1 refused — could not hide ")
+            && said[0].ends_with(": not found: trace 11")
+            && !said[0].contains("hidden: not found")
+            && !said[0].contains("not done"),
         "{said:?}"
+    );
+}
+
+/// Of a group's calls one refused and one never answered: each counted as what it is.
+#[test]
+fn shift_a_tells_a_refused_call_from_an_unanswered_one() {
+    let mut t = T::new();
+    let mut mine = stored(10, Some(1), 2);
+    mine.edit.owner = TraceOwner::Meas { meas: MeasId(1) };
+    t.conn(with_traces(vec![mine]));
+    t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
+    let r = t.key("Shift+A");
+    let whats: Vec<String> = calls(&r).into_iter().map(|(_, w)| w.to_owned()).collect();
+    let [live, stored] = &whats[..] else {
+        panic!("{whats:?}");
+    };
+    t.conn(ConnEvent::Reply {
+        what: crate::conn::words::not_confirmed(live),
+        result: Err("no answer".into()),
+    });
+    t.conn(ConnEvent::Reply {
+        what: crate::conn::words::not_done(stored),
+        result: Err("not found".into()),
+    });
+    let said = t.last_toast();
+    assert!(
+        said.contains("0 of 2 hidden; 1 refused — could not hide "),
+        "{said}"
+    );
+    assert!(said.contains(": not found; 1 not confirmed — "), "{said}");
+    assert!(said.ends_with(": no answer"), "{said}");
+}
+
+/// The live curve's refusal says it is not hidden in words of its own: still one of the
+/// group's calls, counted with them and not said apart.
+#[test]
+fn shift_a_counts_a_live_curve_that_was_not_hidden() {
+    let mut t = T::new();
+    t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
+    let r = t.key("Shift+A");
+    let live = (calls(&r).into_iter())
+        .find_map(|(c, w)| matches!(c, Command::MeasVisible(_)).then(|| w.to_owned()))
+        .expect("the live curve's call");
+    let name = live.strip_suffix("hidden").expect("hides it");
+    for (_, w) in calls(&r) {
+        let (what, result) = if w == live {
+            (format!("{name}not hidden"), Err("in use".into()))
+        } else {
+            (w.to_owned(), Ok(()))
+        };
+        t.conn(ConnEvent::Reply { what, result });
+    }
+    let said = t.last_toast();
+    assert!(
+        said.ends_with(&format!(
+            "hidden; 1 refused — could not hide {}: in use",
+            name.trim_end()
+        )),
+        "{said}"
     );
 }

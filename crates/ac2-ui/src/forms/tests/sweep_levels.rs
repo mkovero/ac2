@@ -3,7 +3,10 @@
 use super::*;
 
 fn form(o: &OpenStream) -> Form {
-    Form::sweep(Some(o), 0, &names(o), &outs(), &[], Some(Dbfs(-50.0)))
+    let mut f = Form::sweep(Some(o), 0, &names(o), &outs(), &[], Some(Dbfs(-50.0)));
+    // The loopback's output too, or the reference records nothing.
+    f.set_sweep_outputs(&[0, 1]);
+    f
 }
 
 #[test]

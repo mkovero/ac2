@@ -14,6 +14,8 @@ pub(crate) struct Due {
     /// The name of a measurement submitted from its form: its creation opens a screen of
     /// its own, one pane of its kind.
     pub(super) pane_on_create: Option<String>,
+    /// The dialog sent last, until it is answered.
+    pub(super) form_sent: Option<FormSent>,
     /// The name of an alignment (or a spatial average) submitted from the math dialog, and
     /// the view its screen of its own opens in.
     pub(super) split_on_create: Option<(String, TransferView)>,
@@ -40,6 +42,10 @@ pub(crate) struct Due {
     /// come, and its curve, which one of them is to draw. `None` with `own_panes_due`: a
     /// measurement's own row, the selected one.
     pub(super) row_curve: Option<RowCurve>,
+    /// Stored curves came in that no pane is framed for yet: a connect brings hundreds, one
+    /// message each, and framing reads every curve a pane draws, so it waits for the last
+    /// ([`super::AppState::frame_arrived_traces`]).
+    pub(super) frame_traces: bool,
     /// What was sent under this app's stimulus lease and is not yet answered.
     pub(super) lease: super::stim_lease::LeaseBook,
     /// The generator the bar shows, and what is on its way for every other.
@@ -47,6 +53,19 @@ pub(crate) struct Due {
     /// What this app made and its creation answered, waiting: what a rig in the background
     /// opens when shown, the store of a made screen up or set aside ([`super::made`]).
     pub(super) made: super::made::MadeDue,
+}
+
+/// A dialog as sent: a refusal opens it again as it was, saying why.
+#[derive(Debug)]
+pub(super) struct FormSent {
+    /// What its request is called; once `starting`, the measurement's name.
+    pub what: String,
+    pub form: Box<crate::forms::Form>,
+    /// The measurement it makes and the devices it is made on: its kind's last used, once
+    /// made.
+    pub made: Option<(MeasKind, crate::prefs::Devices)>,
+    /// Made, and its start not yet answered.
+    pub starting: bool,
 }
 
 /// A child row chosen in the list: a live curve, a math trace or a stored trace.

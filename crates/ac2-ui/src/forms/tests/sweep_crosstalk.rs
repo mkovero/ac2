@@ -33,6 +33,8 @@ fn crosstalk_rows_are_added_and_dropped_row_by_row() {
         }),
     );
     let mut f = Form::sweep(Some(&o), 0, &inputs(), &outs(), &[1], Some(Dbfs(-50.0)));
+    // The loopback's output too, or the reference records nothing.
+    f.set_sweep_outputs(&[0, 1]);
     let labels: Vec<&str> = f.fields.iter().map(|x| x.label.as_str()).collect();
     let at = labels.iter().position(|l| *l == "Crosstalk").expect("row");
     assert_eq!(labels[at - 1], "Measurement");
