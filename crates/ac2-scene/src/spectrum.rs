@@ -94,7 +94,8 @@ pub struct SpectrumTrace<'a> {
     pub edges: &'a [(f64, f64)],
     pub level: &'a [f32],
     /// The levels the curve is drawn at while it glides to `level` ([`crate::curve_ease`]);
-    /// `None`: drawn at `level`. Cursor readouts and peak hold read `level`, the frame itself.
+    /// `None`: drawn at `level`. Peak hold reads `level`, the frame itself; the cursor, the
+    /// marks and the peak rows read the line where it is drawn.
     pub drawn: Option<&'a [f32]>,
     pub validity: Option<&'a [ValidityMask]>,
     /// Peak-hold values, column-aligned ([`PeakHold`]).

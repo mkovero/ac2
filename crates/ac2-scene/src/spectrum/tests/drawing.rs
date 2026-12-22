@@ -62,10 +62,10 @@ fn line_style_gaps_and_cursor() {
     );
 }
 
-/// A gliding curve is drawn where its glide has got to, while the cursor reads the
-/// newest frame itself.
+/// A gliding curve is drawn where its glide has got to, and the cursor reads it there:
+/// what is on the screen, not a frame the line has not reached yet.
 #[test]
-fn a_gliding_curve_is_drawn_between_frames_and_read_at_the_newest() {
+fn a_gliding_curve_is_drawn_between_frames_and_read_where_drawn() {
     let g = third_octaves();
     let (f, e) = (g.centres(), g.edges());
     let level = vec![-40.0f32; f.len()];
@@ -89,7 +89,7 @@ fn a_gliding_curve_is_drawn_between_frames_and_read_at_the_newest() {
     let cur = s.cursor.expect("cursor");
     assert_eq!(
         cur.rows,
-        vec![("RTA".to_string(), "−40.0 dBFS (band)".to_string())]
+        vec![("RTA".to_string(), "−50.0 dBFS (band)".to_string())]
     );
 }
 

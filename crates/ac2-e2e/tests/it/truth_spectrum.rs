@@ -205,6 +205,23 @@ fn tone_reads_the_same_everywhere(bins: f64, smoothing: Option<SmoothingFraction
             "{what}: H{order} mark {y} vs curve {level}"
         );
     }
+    // The cursor on the tone reads the curve there (its text rounds to 0.05).
+    let cursor = sc.cursor.as_ref().ok_or("no cursor")?;
+    let row = &cursor.rows.first().ok_or("no cursor row")?.1;
+    let at = number_after(row, "").ok_or(format!("cursor row {row}"))?;
+    assert!((at - c1).abs() <= tol, "{what}: cursor {row} vs curve {c1}");
+    // The tracked peak on the tone reads the curve there, at the tone's frequency.
+    let peak = &sc.peaks[0].rows[0];
+    assert!(
+        (peak.level - c1).abs() <= 0.01,
+        "{what}: peak {} vs curve {c1}",
+        peak.text
+    );
+    assert!(
+        (peak.freq_hz - f0).abs() <= 0.5 * fs / f64::from(N),
+        "{what}: peak at {} Hz",
+        peak.freq_hz
+    );
     Ok(())
 }
 
