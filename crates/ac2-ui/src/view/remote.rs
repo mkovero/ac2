@@ -13,7 +13,7 @@ use crate::state::StreamMsg;
 use crate::stream_dialog::{Row, StreamDialog};
 use crate::theme::Chrome;
 
-/// The remote inputs, the add row, and the add dialog while it is open.
+/// The remote inputs in the stream, under their heading; nothing without one.
 pub(super) fn remote_section(
     app: &App,
     ui: &mut egui::Ui,
@@ -23,6 +23,9 @@ pub(super) fn remote_section(
     msg: &mut Option<StreamMsg>,
 ) {
     let d: &StreamDialog = &s.stream;
+    if d.remote.is_empty() {
+        return;
+    }
     super::settings::section(ui, words::SECTION, "set on each input's own rig", ch);
     let rows = app.state.remote_rows();
     let mut heading: Option<&str> = None;
@@ -63,6 +66,18 @@ pub(super) fn remote_section(
             ui.label(RichText::new(&row.state).small().color(tone));
         });
     }
+}
+
+/// The row that adds another rig's input, and the add dialog while it is open. Above the
+/// channels, so the length of their list never moves it.
+pub(super) fn add_row(
+    app: &App,
+    ui: &mut egui::Ui,
+    s: &Settings,
+    focus: Option<Row>,
+    ch: &Chrome,
+    msg: &mut Option<StreamMsg>,
+) {
     let focused = focus == Some(Row::AddRemote);
     ui.horizontal(|ui| {
         let marker = if focused { "▸" } else { " " };

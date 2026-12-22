@@ -275,7 +275,10 @@ fn io_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &mut Op
     let remote = |ui: &mut egui::Ui, m: &mut Option<crate::state::StreamMsg>| {
         super::remote::remote_section(app, ui, s, focus, ch, m);
     };
-    super::stream::channels_section(app, ui, &s.stream, focus, ch, &mut m, &remote);
+    let add = |ui: &mut egui::Ui, m: &mut Option<crate::state::StreamMsg>| {
+        super::remote::add_row(app, ui, s, focus, ch, m);
+    };
+    super::stream::channels_section(app, ui, &s.stream, focus, ch, &mut m, &add, &remote);
     if let Some(m) = m {
         *msg = Some(Msg::Stream(m));
     }

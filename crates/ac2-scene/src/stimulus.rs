@@ -303,15 +303,9 @@ pub enum SignalRow {
 }
 
 impl SignalRow {
-    /// The rows shown: the sine's own only while the signal is a sine, since a noise has
-    /// no frequency to set.
-    pub fn shown(sine: bool) -> &'static [SignalRow] {
-        if sine {
-            &[SignalRow::Signal, SignalRow::Frequency]
-        } else {
-            &[SignalRow::Signal]
-        }
-    }
+    /// The rows, top to bottom. The sine's frequency is there whatever the signal: it is
+    /// what the next sine plays, and choosing one moves no row below it.
+    pub const ALL: [SignalRow; 2] = [SignalRow::Signal, SignalRow::Frequency];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -340,14 +334,16 @@ pub struct SignalRowText {
 /// The rows of the signal choice for `kind` and the sine as set; `played`: the frequency
 /// the daemon plays it at while it fires.
 pub fn signal_rows(kind: SignalKind, sine: SineSetting, played: Option<Hz>) -> Vec<SignalRowText> {
-    SignalRow::shown(kind == SignalKind::Sine)
-        .iter()
-        .map(|&row| SignalRowText {
+    SignalRow::ALL
+        .into_iter()
+        .map(|row| SignalRowText {
             row,
             title: row.title(),
             value: match row {
                 SignalRow::Signal => kind.name().to_owned(),
-                SignalRow::Frequency => sine_freq_value(sine, played),
+                SignalRow::Frequency => {
+                    sine_freq_value(sine, played.filter(|_| kind == SignalKind::Sine))
+                }
             },
         })
         .collect()
@@ -361,7 +357,8 @@ pub const SIGNAL_ROW_HINT: &str = "What the generator plays on the live views (a
      its own signal). Changed while armed or playing, it takes effect at once.";
 /// The sine frequency row.
 pub const SINE_FREQ_ROW: &str = "Sine frequency";
-pub const SINE_FREQ_HINT: &str = "Type a frequency (997, 1k, 1.5 kHz), then Enter.";
+pub const SINE_FREQ_HINT: &str =
+    "What a sine plays. Type a frequency (997, 1k, 1.5 kHz), then Enter.";
 pub const SINE_FREQ_EMPTY: &str = "type the sine's frequency (e.g. 1k), then Enter";
 /// The sine frequency row's value: the frequency typed, and after an arrow the one
 /// played when the bin lock moved it: `1000 Hz → 1001.95 Hz`.

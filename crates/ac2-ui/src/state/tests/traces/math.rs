@@ -376,7 +376,8 @@ fn math_trace_edit() {
     t.text("edit measurement");
     t.key("Enter");
     assert!(matches!(&t.st.overlay, Overlay::Form(f) if f.kind == FormKind::MathEdit));
-    // Operator, two rows above A: + → − (complex difference).
+    // Operator, three rows above A: + → − (complex difference).
+    t.key("Up");
     t.key("Up");
     t.key("Up");
     t.key("Right");

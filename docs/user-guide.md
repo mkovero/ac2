@@ -893,8 +893,8 @@ the same name cannot both be paired with one rig: unpair the one there first. Wi
 ### Audio I/O
 
 Nothing on this page is a channel number to type. Rows run in the order you decide them:
-device (backend, input and output device), inputs, outputs, the reference (loopback), sample
-rate and buffer, the stimulus signal, this app's stop and level rows, then the system max
+device (backend, input and output device, sample rate and buffer), *Add an input from
+another rig…*, inputs, outputs, the reference (loopback), the stimulus signal, this app's stop and level rows, then the system max
 level; **↑/↓** walk them and wrap; **Enter** (or the
 *Open audio I/O* button, kept in view at the foot of the page — *Open new session* after
 Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes without opening.
@@ -959,18 +959,17 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   Reference (or says none answered and which came closest). While the burst plays every
   app on the rig shows the stimulus playing, and the stop key cuts it.
 - **Stimulus signal** (this app's, like the stimulus outputs; between the channels and
-  the max level): one row for a noise, two for a sine, each with a line under it saying
-  what it does ([The stimulus bar](#the-stimulus-bar)):
+  the max level): two rows, whatever the signal, each with a line under it saying what it
+  does ([The stimulus bar](#the-stimulus-bar)):
   - **Signal** (**←/→**): *pink noise*, *periodic pink*, *white noise* or *sine*, as the
     stimulus bar's signal menu (**0**) picks.
-  - **Sine frequency** (only with a sine): 1 kHz until you type another (`997`, `1k`,
+  - **Sine frequency**, what a sine plays (typed while a noise is chosen, it is kept for
+    the next sine and changes nothing that plays): 1 kHz until you type another (`997`, `1k`,
     `1.5 kHz`) and press **Enter**; a frequency the generator cannot play is refused in
     words under the row. While the bin lock moves the sine, the row shows both:
     `1000 Hz → 1001.95 Hz`, typed → played. The lock itself is the stimulus bar's
     ([Bin lock](#the-stimulus-bar)).
 
-  With a noise, or before a signal is chosen, **↑/↓** go from the Signal row straight to
-  the rows around the section: a noise has no frequency to set.
   A change takes effect at once while the stimulus is armed or playing.
 - **Driver control panel…** (**P**, ASIO devices): opens the driver's own settings
   window (sample rate, buffer size, clock source, routing). On a Core Audio device the same
@@ -3065,7 +3064,8 @@ where either is unreliable.
 A speaker sounds different from seat to seat, so tune to the average of several mic
 positions ([spatial-average.md](design/spatial-average.md)). Make one transfer measurement
 per mic (same reference), then **Shift+M**, operator *average of several*: every curve of
-A's kind is listed and included (**←/→** leaves one out), with a method and smoothing. The
+A's kind is listed and included (**←/→** leaves one out), with a method and smoothing (a row every operator has, *off*
+where the result is not smoothed: an alignment, RTA bands). The
 legend counts: `Average of 4 · 4 positions · power avg`.
 
 In one step: **Ctrl+M**, *Spatial average* opens the same dialog on *average of several*,
@@ -3101,11 +3101,11 @@ session (`Mains · 3 of 8 captured · Hall`); **Enter** on a walk opens its pane
 the setup window. Its rows: **name**, **plan** (a plan of the library, or *New plan…*),
 **zones** (every zone, or one alone), **preset** (*Tuning* or *ISO 3382-1*), **positions** (the preset's count:
 8 for tuning, 6 / 8 / 10 by the zones' seats for ISO 3382-1), **pattern** (another
-arrangement of as many points), for ISO 3382-1 **RT** (the reverberation time its source
-distance needs) and **mic** (the transfer measurement that captures; a **mic
+arrangement of as many points), **mic** (the transfer measurement that captures; a **mic
 2** row follows while another transfer measures an input of its own: **→** adds it, and so on
 up to eight, *none* drops it; after the transfers the row offers the session's sweep
-measurements, *Sweep 1 · sweep, 2 mics in one play*, which make a **sweep walk**). **↑/↓**
+measurements, *Sweep 1 · sweep, 2 mics in one play*, which make a **sweep walk**) and, last, for ISO
+3382-1 **RT** (the reverberation time its source distance needs). **↑/↓**
 moves between rows, **←/→** changes a choice, a value is typed (no letter keys), **Enter**
 starts the walk, **Esc** closes. The plan beside the rows shows the suggested points; drag
 one to move it (snapped to 0.1 m), click to add one, right-click to delete. A rule the
@@ -3922,7 +3922,7 @@ dialog:
 | reference | the stream's loopback input; without a loopback mapping it reads "choose the reference" and nothing is made until one is picked |
 | measurement | by name: the first mic |
 | output | by name: the first **stimulus output** of *Inputs & outputs* (the **S** rows) alone (a second would play the same sweep unseen: further outputs are yours to add); with no stimulus output, the first other output and the loopback's. The loopback's output is always among them while the reference is its input, and a sweep without it is refused in words |
-| output 2, 3 … | further outputs the same play drives, listed after the dialog's other rows (as are measurement 2 … and crosstalk 2 …), so a pick shifts none of those: after the last an empty row (*none*) adds the next; **←/→** to *none* drops one. **Space** lists every output on every output row, one that another row plays on marked with it (*out 6 · on Output 2*): picked, it moves here, that row taking this one's output, and a toast says what moved (**←/→** steps over those). On JACK **←/→** on an output row steps only over the outputs connected at open (stimulus outputs and the loopback's); **Space** lists every output |
+| output 2, 3 … | further outputs the same play drives. *Measurement 2* and *Output 2* are always there, after the dialog's other rows; the rows a pick adds (measurement 3 …, crosstalk 2 …, output 3 …) come below them, so a pick shifts none of the rows always there: after the last an empty row (*none*) adds the next; **←/→** to *none* drops one. **Space** lists every output on every output row, one that another row plays on marked with it (*out 6 · on Output 2*): picked, it moves here, that row taking this one's output, and a toast says what moved (**←/→** steps over those). On JACK **←/→** on an output row steps only over the outputs connected at open (stimulus outputs and the loopback's); **Space** lists every output |
 | measurement 2, 3 … | further mics the same play records, each into its own trace: once a mic is picked an empty row (*none*) follows to add the next; **←/→** to *none* drops one. No input twice, none the reference; at most 16 |
 | crosstalk, crosstalk 2 … | *none* by default. An input you state no output drives (the other channel of a stereo path, a neighbouring channel of the rack): the same play records it and the run reads it as **crosstalk** re the measurement input, a curve on the measurement's trace, not a trace of its own and no distortion figures for it. A pick adds the next empty row; **←/→** to *none* drops one. No input twice, none the reference, none a measurement input; it needs exactly one measurement input (each of these is refused at **Enter** in words). Nothing is detected from level: what you name is read |
 | **level** | typed; the stimulus bar's level once you have set one there. Several, comma-separated (`-40, -30, -20`, at most 16): one run plays each in the order typed, a trace per level |
@@ -5180,7 +5180,8 @@ bedroom"; "receiving room" until then).
 - **+ range…** (**Shift+Insert**): **from ‹20 Hz› to ‹200 Hz› ‹LZeq 60 min› ‹Z›**; **Add**
   (Enter) adds one window per band not yet a window of that kind (× or Delete closes it).
 - The §13 **impulse** (+5 / +10 dB) and **narrowband** (+3 / +6 dB) corrections, put in
-  force while the character is heard (ac2 does not detect it).
+  force while the character is heard (ac2 does not detect it). Their rows are there while
+  the band meter is off too, and set nothing then.
 
 Enter applies. In the terminal:
 

@@ -203,18 +203,23 @@ fn a_pick_shifts_no_constant_row() {
         f.set_sweep_outputs(&[1, 2]);
         f.set_sweep_inputs(&[1, 2]);
         assert_eq!(ids(&f)[..at], constant);
+        // The second rows are there in any case.
         assert_eq!(
             ids(&f)[at..],
             [
                 FieldId::MoreMeasurement(2),
-                FieldId::MoreMeasurement(3),
                 FieldId::MoreOutput(2),
+                FieldId::MoreMeasurement(3),
                 FieldId::MoreOutput(3),
             ]
         );
         f.set_sweep_outputs(&[1]);
         f.set_sweep_inputs(&[1]);
         assert_eq!(ids(&f)[..at], constant);
+        assert_eq!(
+            ids(&f)[at..],
+            [FieldId::MoreMeasurement(2), FieldId::MoreOutput(2)]
+        );
     }
 }
 

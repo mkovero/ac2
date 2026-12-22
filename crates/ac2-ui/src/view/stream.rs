@@ -182,8 +182,9 @@ pub(super) fn notices(ui: &mut egui::Ui, d: &StreamDialog, ch: &Chrome) {
 
 /// The Audio I/O page below the device, in the order the operator decides: the inputs
 /// with meters, names and roles; the outputs with their labels and the stimulus; the
-/// reference (loopback) with its detection; rate and buffer; then the one button that opens
-/// the stream. `focus`: the focused row, `None` while the max level row below has it.
+/// reference (loopback) with its detection. `add`, `remote`: the row that adds another rig's
+/// input, and those inputs. `focus`: the focused row, `None` while the max level row below has it.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn channels_section(
     app: &App,
     ui: &mut egui::Ui,
@@ -191,6 +192,7 @@ pub(super) fn channels_section(
     focus: Option<Row>,
     ch: &Chrome,
     msg: &mut Option<StreamMsg>,
+    add: &dyn Fn(&mut egui::Ui, &mut Option<StreamMsg>),
     remote: &dyn Fn(&mut egui::Ui, &mut Option<StreamMsg>),
 ) {
     if d.backends.is_none() {
@@ -200,6 +202,7 @@ pub(super) fn channels_section(
     }
     let (meters, cal) = channel_data(app, d);
     super::settings::section(ui, "Inputs", "", ch);
+    add(ui, msg);
     input_grid(ui, d, focus, &meters, &cal, ch, msg);
     if d.max_spares() > 0 {
         spares_row(ui, d, focus == Some(Row::Spares), ch, msg);
@@ -219,8 +222,6 @@ pub(super) fn channels_section(
         *msg = Some(StreamMsg::Detect);
     }
     detect_panel(ui, d, ch, msg);
-    super::settings::section(ui, "Sample rate and buffer", "", ch);
-    rate_rows(ui, d, focus, ch, msg);
     ui.add_space(8.0);
     notices(ui, d, ch);
 }
@@ -258,7 +259,7 @@ pub(super) fn open_row(
     });
 }
 
-/// The Audio I/O page's device: backend, input and output device.
+/// The Audio I/O page's device: backend, input and output device, sample rate and buffer.
 pub(super) fn device_section(
     ui: &mut egui::Ui,
     d: &StreamDialog,
@@ -267,6 +268,9 @@ pub(super) fn device_section(
     msg: &mut Option<StreamMsg>,
 ) {
     backend_rows(ui, d, focus, ch, msg);
+    if d.backends.is_some() {
+        rate_rows(ui, d, focus, ch, msg);
+    }
 }
 
 fn backend_rows(

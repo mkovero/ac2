@@ -119,6 +119,12 @@ enum Choice {
     Average,
 }
 
+/// Whether `choice` over traces of `domain` can be smoothed: RTA bands are not, and an
+/// alignment's sum is read against its own fit, whose cancellation smoothing would blur.
+fn smooths(domain: MathDomain, choice: Choice) -> bool {
+    domain != MathDomain::Rta && choice != Choice::Align
+}
+
 /// The operators of `domain`, as the row lists them.
 fn operators(domain: MathDomain) -> Vec<(&'static str, Choice)> {
     match domain {
@@ -647,10 +653,8 @@ impl Form {
             f.hint = "the arrival the result's phase is relative to".into();
             fields.push(f);
         }
-        // An alignment's sum is read against its own fit: smoothing would blur the cancellation
-        // it shows.
-        if domain != MathDomain::Rta && p.choice != Choice::Align {
-            fields.push(Field::choice(
+        fields.push(if smooths(domain, p.choice) {
+            Field::choice(
                 FieldId::Smoothing,
                 "Smoothing",
                 &SMOOTHING.map(|s| s.0),
@@ -658,8 +662,24 @@ impl Form {
                     .iter()
                     .position(|s| s.1 == p.smoothing)
                     .unwrap_or(0),
-            ));
-        }
+            )
+        } else {
+            // The one option is `off`, which is also what the row then says.
+            Field {
+                hint: if p.choice == Choice::Align {
+                    "an alignment is not smoothed: it would blur the cancellation"
+                } else {
+                    "RTA bands are not smoothed"
+                }
+                .into(),
+                ..Field::choice(
+                    FieldId::Smoothing,
+                    "Smoothing",
+                    &SMOOTHING.map(|s| s.0)[..1],
+                    0,
+                )
+            }
+        });
         let expr = match p.choice {
             Choice::Binary(op) => p.a.zip(p.b).map(|(a, b)| MathExpr::Binary { a, op, b }),
             Choice::Align => p.a.zip(p.b).map(|(a, b)| MathExpr::Align {
@@ -687,9 +707,14 @@ impl Form {
             p.name.clone()
         };
         fields.push(Field::text(FieldId::Name, "Name", name, ""));
-        // Every other row comes and goes with the operator and A's kind: they follow the two
-        // that are always there, so a choice shifts neither.
-        fields.sort_by_key(|f| !matches!(f.id, FieldId::Operator | FieldId::Name));
+        // Every other row comes and goes with the operator and A's kind: they follow the
+        // three that are always there, so a choice shifts none of those.
+        fields.sort_by_key(|f| match f.id {
+            FieldId::Operator => 0,
+            FieldId::Name => 1,
+            FieldId::Smoothing => 2,
+            _ => 3,
+        });
         let focus = focus.or_else(|| self.fields.get(self.focus).map(|f| f.id));
         self.fields = fields;
         self.focus = focus

@@ -758,11 +758,16 @@ fn up_down_walk_device_channels_then_the_max_level() {
         settings(&t).stream.outputs.len(),
     );
     assert!(ni > 0 && no > 0);
-    let mut want = vec![Row::Backend, Row::Device, Row::OutputDevice];
+    let mut want = vec![
+        Row::Backend,
+        Row::Device,
+        Row::OutputDevice,
+        Row::Rate,
+        Row::Buffer,
+        Row::AddRemote,
+    ];
     want.extend((0..ni).map(Row::Input));
-    want.push(Row::AddRemote);
     want.extend((0..no).map(Row::Output));
-    want.extend([Row::Rate, Row::Buffer]);
     assert_eq!(rows, want);
     // Shift+O lands on the input device.
     assert_eq!(settings(&t).stream.focus, Row::Device);
@@ -789,10 +794,12 @@ fn up_down_walk_device_channels_then_the_max_level() {
     assert_eq!(
         at(&t),
         (false, Some(SignalRow::Signal), None),
-        "the signal row after the buffer"
+        "the signal row after the channels"
     );
     use ac2_scene::stim_rows::StimRow;
     let app = |t: &T| settings(t).signal.app;
+    t.key("ArrowDown");
+    assert_eq!(at(&t), (false, Some(SignalRow::Frequency), None));
     t.key("ArrowDown");
     assert_eq!(
         app(&t),
@@ -820,10 +827,11 @@ fn up_down_walk_device_channels_then_the_max_level() {
     assert_eq!(app(&t), Some(StimRow::Level));
     t.key("ArrowUp");
     t.key("ArrowUp");
+    t.key("ArrowUp");
     assert_eq!(at(&t), (false, Some(SignalRow::Signal), None));
     t.key("ArrowUp");
-    assert_eq!(at(&t), (false, None, Some(Row::Buffer)));
-    // With a sine its frequency row stands between the signal row and the max level.
+    assert_eq!(at(&t), (false, None, want.last().copied()));
+    // A sine chosen puts no row in: its frequency is where it was.
     t.key("ArrowDown");
     t.key("ArrowLeft");
     assert_eq!(t.st.rig.stimulus.generator, SignalKind::Sine);

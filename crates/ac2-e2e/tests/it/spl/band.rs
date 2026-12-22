@@ -112,12 +112,12 @@ fn slow_band_leq_from_an_empty_daemon() -> R {
     use ac2_ui::leq_dialog::{BandCol, BandFocus, BandMeter, Focus, RangeCol};
     let (_daemon, mut d, cli, meas) = spl_meter_from_an_empty_daemon()?;
 
-    // Shift+L, ↑↑↑: from the preset row up past the wrap, the cue fold and the rig scope to
-    // the band meter's row (off: its only one).
+    // Shift+L, ↑ five times: from the preset row up past the wrap, the cue fold, the rig
+    // scope and the band meter's two corrections to its own row.
     d.key("Shift+L");
     d.send(Msg::Text("L".into()));
     d.until("the Leq dialog", |s| s.overlay.leq().is_some())?;
-    for _ in 0..3 {
+    for _ in 0..5 {
         d.key("ArrowUp");
     }
     d.key("ArrowRight");

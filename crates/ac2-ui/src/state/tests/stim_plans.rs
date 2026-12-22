@@ -258,8 +258,9 @@ fn the_settings_rows_lock_as_the_bar_does() {
     let r = t.key("ArrowRight");
     assert!(r.is_empty(), "{r:?}");
     assert_eq!(t.last_toast(), Locked::Bursts.text());
-    t.key("ArrowDown");
-    t.key("ArrowDown");
+    for _ in 0..3 {
+        t.key("ArrowDown");
+    }
     t.text("-20");
     t.key("Enter");
     let Overlay::Settings(s) = &t.st.overlay else {

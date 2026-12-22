@@ -748,6 +748,7 @@ mod level_steps;
 
 mod new_meas;
 
+mod dialog_rows;
 mod form_list;
 mod freq_home;
 

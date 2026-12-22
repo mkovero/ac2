@@ -268,17 +268,22 @@ fn the_operator_and_the_name_never_shift() {
 }
 
 /// Alt+M: the operator on align, the band prefilled where the two curves are alike, the
-/// name `A ↔ B`; no smoothing or phase reference rows.
+/// name `A ↔ B`; no phase reference row, the smoothing off.
 #[test]
 fn alignment_prefills_the_band() {
     let mut f = Form::math(candidates(), None, TraceOwner::Imported).expect("two candidates");
     f.set_levels(crossing());
     f.choose_align();
     assert_eq!(
+        f.field(FieldId::Smoothing).map(Field::display),
+        Some("off".into())
+    );
+    assert_eq!(
         ids(&f),
         [
             FieldId::Operator,
             FieldId::Name,
+            FieldId::Smoothing,
             FieldId::OperandA,
             FieldId::OperandB,
             FieldId::AlignFrom,

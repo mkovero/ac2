@@ -15,7 +15,7 @@ use crate::settings::{
     DisplayRow, Page, RecordingRow, RigPage, RigRow, SERVER_INFO_EVERY_S, Settings,
 };
 use crate::stream_dialog::{Edit, RoleKey, Row, StreamDialog};
-use ac2_scene::stimulus::{SignalKind, SignalRow};
+use ac2_scene::stimulus::SignalRow;
 
 /// What the mouse does on the Settings view (the hosted pages keep their own messages).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -453,7 +453,6 @@ impl AppState {
         if self.remote_key(chord, out) {
             return;
         }
-        let sine = self.rig.stimulus.generator == SignalKind::Sine;
         // The bound row is drawn, and so focused, only with a daemon to state the bound.
         let bound = self.daemon().is_some();
         let Overlay::Settings(s) = &mut self.overlay else {
@@ -463,18 +462,18 @@ impl AppState {
             match chord.key {
                 Key::Enter if s.on_bound => self.apply_bound(out),
                 Key::Enter => self.apply_ceiling(out),
-                Key::ArrowUp => s.io_move(-1, sine, bound),
-                Key::Tab if chord.shift => s.io_move(-1, sine, bound),
-                Key::ArrowDown | Key::Tab => s.io_move(1, sine, bound),
+                Key::ArrowUp => s.io_move(-1, bound),
+                Key::Tab if chord.shift => s.io_move(-1, bound),
+                Key::ArrowDown | Key::Tab => s.io_move(1, bound),
                 _ => self.swallow_text = swallow,
             }
             return;
         }
         if let Some(row) = s.signal.app {
             match chord.key {
-                Key::ArrowUp => s.io_move(-1, sine, bound),
-                Key::Tab if chord.shift => s.io_move(-1, sine, bound),
-                Key::ArrowDown | Key::Tab => s.io_move(1, sine, bound),
+                Key::ArrowUp => s.io_move(-1, bound),
+                Key::Tab if chord.shift => s.io_move(-1, bound),
+                Key::ArrowDown | Key::Tab => s.io_move(1, bound),
                 _ => self.stim_row_key(row, chord, swallow, out),
             }
             return;
@@ -482,9 +481,9 @@ impl AppState {
         if let Some(row) = s.signal.focus {
             let typed = row == SignalRow::Frequency;
             match chord.key {
-                Key::ArrowUp => s.io_move(-1, sine, bound),
-                Key::Tab if chord.shift => s.io_move(-1, sine, bound),
-                Key::ArrowDown | Key::Tab => s.io_move(1, sine, bound),
+                Key::ArrowUp => s.io_move(-1, bound),
+                Key::Tab if chord.shift => s.io_move(-1, bound),
+                Key::ArrowDown | Key::Tab => s.io_move(1, bound),
                 Key::Enter if typed => self.signal_row(row, 0, out),
                 _ if typed => self.swallow_text = swallow,
                 Key::ArrowLeft => self.signal_row(row, -1, out),
@@ -513,7 +512,7 @@ impl AppState {
             }
             Key::ArrowUp | Key::ArrowDown | Key::Tab => {
                 let back = chord.key == Key::ArrowUp || (chord.key == Key::Tab && chord.shift);
-                s.io_move(if back { -1 } else { 1 }, sine, bound);
+                s.io_move(if back { -1 } else { 1 }, bound);
             }
             Key::ArrowLeft | Key::ArrowRight if d.edit.is_none() => {
                 let forward = chord.key == Key::ArrowRight;

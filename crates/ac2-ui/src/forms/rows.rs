@@ -2,9 +2,10 @@
 //! (the first on [`FieldId::Measurement`], each further one on a [`FieldId::MoreMeasurement`]
 //! row), a sweep's crosstalk inputs ([`FieldId::Crosstalk`], [`FieldId::MoreCrosstalk`]) and
 //! the outputs it plays on ([`FieldId::Output`], [`FieldId::MoreOutput`]). After the last
-//! pick of each comes one empty row, to add the next in. The further rows come and go with
-//! the picks, so they sit after every other row of the dialog, set by set: a pick shifts
-//! none of the rows that are always there. One play drives every output and
+//! pick of each comes one empty row, to add the next in. The second input and the second
+//! output are always there, empty or not; the rows after them come and go with the picks,
+//! so they sit below every row that is always there, set by set: a pick shifts none of
+//! those. One play drives every output and
 //! records every input, each measurement input into its own trace and each crosstalk input
 //! as a curve on the measurement input's.
 
@@ -74,6 +75,28 @@ impl Rows {
     /// A set whose first row may name nothing: a sweep needs no crosstalk input.
     fn optional(self) -> bool {
         self == Self::Crosstalk
+    }
+
+    /// The second row is always there, empty or not, on a stream of `channels`: whenever it
+    /// could be used. A second input needs a third channel, as the reference takes one.
+    fn second(self, channels: usize) -> bool {
+        match self {
+            Self::Measurement => channels > 2,
+            Self::Crosstalk => false,
+            Self::Output => channels > 1,
+        }
+    }
+
+    /// Where a further row sits: 0 above, the rows always there; then the ones that come and
+    /// go, set by set.
+    fn place(id: FieldId) -> (u8, Option<Self>) {
+        match id {
+            FieldId::MoreMeasurement(2) | FieldId::MoreOutput(2) => (1, Self::of(id)),
+            FieldId::MoreMeasurement(_) | FieldId::MoreCrosstalk(_) | FieldId::MoreOutput(_) => {
+                (2, Self::of(id))
+            }
+            _ => (0, None),
+        }
     }
 
     /// Most rows: a sweep takes no more measurement inputs than this; the outputs are
@@ -166,9 +189,9 @@ impl Form {
     }
 
     /// Lays the rows of `set` out for `picks`: the first on the set's own field, one row per
-    /// further pick, then one empty row while another channel could still be added, these
-    /// after the dialog's constant rows and the further rows of the sets before. The
-    /// focus stays on the field it was on.
+    /// further pick, then one empty row while another channel could still be added (the
+    /// second row stays without one), these where [`Rows::place`] says. The focus stays on
+    /// the field it was on.
     fn set_rows(&mut self, set: Rows, picks: &[u16]) {
         let Some(at) = self.fields.iter().position(|f| f.id == set.first()) else {
             return;
@@ -201,20 +224,21 @@ impl Form {
         let left = all
             .iter()
             .any(|(c, _)| !picks.contains(c) && !barred.contains(c));
-        if !picks.is_empty() && picks.len() < set.max() && left {
+        let more = !picks.is_empty() && picks.len() < set.max() && left;
+        let empty = match rows.is_empty() && !set.optional() {
+            true => set.second(all.len()),
+            false => more,
+        };
+        if empty {
             rows.push(None);
         }
-        let end = self
-            .fields
-            .iter()
-            .position(|f| Rows::of(f.id).is_some_and(|s| s > set && f.id != s.first()))
-            .unwrap_or(self.fields.len());
         for (i, r) in rows.into_iter().enumerate() {
             let n = u8::try_from(i + 2).unwrap_or(u8::MAX);
             let mut f = Field::channel(set.more(n), "", &all, r, set.more_hint());
             f.label = format!("{} {n}", set.label());
-            self.fields.insert(end + i, f);
+            self.fields.push(f);
         }
+        self.fields.sort_by_key(|f| Rows::place(f.id));
         if let Some(id) = focused {
             self.focus = self
                 .fields
@@ -405,19 +429,9 @@ impl Form {
             return true;
         }
         picks[row] = to;
-        if set.optional() {
-            let picks: Vec<u16> = picks.into_iter().flatten().collect();
-            self.set_rows(set, &picks);
-            self.error = None;
-            return true;
-        }
-        let Some(first) = picks[0] else {
-            // Nothing on the first row yet: further rows wait for it.
-            return true;
-        };
-        let picks: Vec<u16> = std::iter::once(first)
-            .chain(picks.into_iter().skip(1).flatten())
-            .collect();
+        // The rows close up: a pick on a further row while the first names nothing is the
+        // first.
+        let picks: Vec<u16> = picks.into_iter().flatten().collect();
         self.set_rows(set, &picks);
         if set == Rows::Measurement {
             // The crosstalk rows offer one input fewer or more.
