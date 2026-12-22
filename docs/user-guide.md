@@ -3557,7 +3557,8 @@ Beside the panes, one tree lists every measurement with what it owns
   heading **folds** the rig's branch: only the heading stays, saying what it hides
   (`96 kHz FREE · 6 measurements · 12 traces · folded`, counted as the Sessions dialog counts a
   session). Another rig's branch starts folded the first time the app lists it, so the
-  rig shown's rows lead; unfold it and it stays so. The fold is this app's, kept per rig in
+  rig shown's rows lead; switch to that rig and its rows are listed, back and it folds again
+  until you unfold it, and then it stays so. The fold is this app's, kept per rig in
   `ui.toml` across restarts. The measurements inside a branch keep their own folds. A click on
   the heading itself switches to that rig, as before.
 - The arrow before a measurement **folds** it (palette *Fold/unfold measurement*).

@@ -396,14 +396,18 @@ impl AppState {
             .collect()
     }
 
-    /// Rig `r`'s branch of the measurement list is folded.
+    /// Rig `r`'s branch of the measurement list is folded: by the operator, or by the
+    /// first-sight default while another rig is shown. The rig shown is what the operator
+    /// works on, so the default never folds its rows away.
     pub fn rig_folded(&self, r: RigId) -> bool {
         self.prefs.folded_rigs.contains(&r)
+            || (r != self.active() && self.prefs.default_folded_rigs.contains(&r))
     }
 
     /// A rig listed as another rig's branch for the first time starts folded: the rig
     /// shown is what the operator works on, and a paired rig's rows would push it down.
-    /// From then on its fold is the operator's, kept in the prefs.
+    /// Folded so only while another rig is shown; once the operator folds or unfolds it,
+    /// the fold is theirs, kept in the prefs.
     pub(super) fn fold_new_rigs(&mut self) {
         if self.others.visiting.is_some() {
             return;
@@ -416,14 +420,19 @@ impl AppState {
             .collect();
         for id in new {
             self.prefs.seen_rigs.insert(id);
-            self.prefs.folded_rigs.insert(id);
+            self.prefs.default_folded_rigs.insert(id);
             self.prefs_dirty = true;
         }
     }
 
-    /// Folds or unfolds rig `r`'s branch of the list; remembered in the prefs by rig id.
+    /// Folds or unfolds rig `r`'s branch of the list as drawn; remembered in the prefs by
+    /// rig id as the operator's fold, the first-sight default dropped.
     pub(super) fn toggle_rig_fold(&mut self, r: RigId) {
-        if !self.prefs.folded_rigs.remove(&r) {
+        let folded = self.rig_folded(r);
+        self.prefs.default_folded_rigs.remove(&r);
+        if folded {
+            self.prefs.folded_rigs.remove(&r);
+        } else {
             self.prefs.folded_rigs.insert(r);
         }
         self.prefs_dirty = true;

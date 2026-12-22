@@ -224,4 +224,33 @@ fn another_rigs_branch_starts_folded_once() {
     assert_eq!(rows_of(&t, PUPU).len(), open);
     let back = crate::prefs::UiPrefs::from_toml(&t.st.prefs.to_toml()).expect("parses");
     assert!(back.seen_rigs.contains(&PUPU) && !back.folded_rigs.contains(&PUPU));
+    assert!(
+        !back.default_folded_rigs.contains(&PUPU),
+        "the operator's now"
+    );
+}
+
+/// Pupu folded by the first-sight default, then shown (a click on its heading): its rows
+/// are listed, and the rig left, now another rig's branch, folds; back, and it is the
+/// other way round. A fold the operator made stays on the rig shown too.
+#[test]
+fn the_rig_shown_is_never_folded_by_the_default() {
+    let (mut t, _) = two_lists();
+    t.st.prefs.seen_rigs.clear();
+    t.st.prefs.folded_rigs.clear();
+    t.key("Escape");
+    assert_eq!(rows_of(&t, PUPU).len(), 1, "pupu starts folded");
+    t.st.update(Msg::ShowRig(PUPU), &t.keys);
+    assert_eq!(t.st.active(), PUPU);
+    assert!(rows_of(&t, PUPU).len() > 1, "pupu shown lists its rows");
+    assert_eq!(rows_of(&t, RIG).len(), 1, "the rig left starts folded");
+    t.st.update(Msg::ShowRig(RIG), &t.keys);
+    assert_eq!(t.st.active(), RIG);
+    assert!(
+        rows_of(&t, RIG).len() > 1,
+        "back: the rig shown lists its rows"
+    );
+    assert_eq!(rows_of(&t, PUPU).len(), 1, "pupu folded again");
+    t.st.apply(Msg::FoldRig(RIG), &t.keys);
+    assert_eq!(rows_of(&t, RIG).len(), 1, "the operator's own fold stays");
 }
