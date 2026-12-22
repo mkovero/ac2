@@ -251,6 +251,22 @@ fn ids(f: &Form) -> Vec<FieldId> {
     f.fields.iter().map(|x| x.id).collect()
 }
 
+/// Whatever the operator, it and the name keep their places: the rows an operator brings
+/// or takes come after them.
+#[test]
+fn the_operator_and_the_name_never_shift() {
+    let mut f = Form::math(candidates(), None, TraceOwner::Imported).expect("two candidates");
+    focus(&mut f, FieldId::Operator);
+    let mut seen = Vec::new();
+    for _ in 0..8 {
+        assert_eq!(ids(&f)[..2], [FieldId::Operator, FieldId::Name]);
+        seen.push(ids(&f));
+        f.cycle(1);
+    }
+    seen.dedup();
+    assert!(seen.len() > 1, "no operator changed the rows: {seen:?}");
+}
+
 /// Alt+M: the operator on align, the band prefilled where the two curves are alike, the
 /// name `A ↔ B`; no smoothing or phase reference rows.
 #[test]
@@ -261,13 +277,13 @@ fn alignment_prefills_the_band() {
     assert_eq!(
         ids(&f),
         [
-            FieldId::OperandA,
             FieldId::Operator,
+            FieldId::Name,
+            FieldId::OperandA,
             FieldId::OperandB,
             FieldId::AlignFrom,
             FieldId::AlignTo,
             FieldId::MaxDelay,
-            FieldId::Name,
         ]
     );
     assert_eq!(f.fields[f.focus].id, FieldId::OperandB);

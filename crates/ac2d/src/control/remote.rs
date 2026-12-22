@@ -13,10 +13,11 @@ use ac2_proto::model::{
     Anchor, BackendKind, CalStatus, InputKind, MeasKind, NotLockedReason, PeerClock, PeerRelation,
     RemoteAudio, RemoteInput, RemoteInputStatus, RemoteLink, RemoteRig, RemoteState, RigPeer,
     SourceCurve, SourceInput, SourceState, SourceStream, StreamConfig, StreamIncarnation,
-    TimeCorrection, remote_slot,
+    TimeCorrection, input_words, remote_slot,
 };
 use ac2_proto::units::{RigId, Seconds, StreamEpoch, WallNs};
 use ac2_proto::{ProtoError, ReplyBody};
+use ac2_scene::remote_inputs::source_row;
 use ac2_zmq::PublicKey;
 
 use crate::calstore::{self, InputCal};
@@ -222,9 +223,9 @@ fn source_refusal(src: &SourceState, channel: u16, rate: Option<u32>) -> Option<
     }
     if !s.inputs.iter().any(|i| i.channel == channel) {
         return Some(format!(
-            "{} does not capture in {} (open it there)",
+            "{} does not capture {} (open it there)",
             src.name,
-            channel + 1
+            source_row(channel, None, None)
         ));
     }
     None
@@ -951,10 +952,10 @@ impl Control {
     ) -> Result<Option<Vec<u16>>, ProtoError> {
         let mut remote: Vec<&RemoteInput> = Vec::new();
         for &c in inputs {
-            if let Some(slot) = remote_slot(c) {
+            if remote_slot(c).is_some() {
                 remote.push(
                     self.remote_input(c).ok_or_else(|| {
-                        invalid(format!("remote input {slot} is not in the stream"))
+                        invalid(format!("{} is not in the stream", input_words(c)))
                     })?,
                 );
             }

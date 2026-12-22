@@ -121,10 +121,21 @@ impl Driver {
         what: &str,
         cond: impl Fn(&AppState) -> bool,
     ) -> R {
+        self.until_mut(within, what, |st| cond(st))
+    }
+
+    /// [`Self::until_within`] for a condition that reads the lists of several rigs: reading
+    /// builds them.
+    pub fn until_mut(
+        &mut self,
+        within: Duration,
+        what: &str,
+        cond: impl Fn(&mut AppState) -> bool,
+    ) -> R {
         let end = Instant::now() + within;
         loop {
             self.pump();
-            if cond(&self.st) {
+            if cond(&mut self.st) {
                 return Ok(());
             }
             if Instant::now() > end {

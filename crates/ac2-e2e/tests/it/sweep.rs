@@ -732,6 +732,7 @@ fn slow_the_measurement_tree_from_an_empty_daemon() -> R {
             && matches!(s.meas(math_id).map(|m| &m.config.kind),
                 Some(MeasKind::Math { config }) if config.owner == TraceOwner::Imported)
     })?;
+    d.send(Msg::ToggleGroup(TraceOwner::Imported));
     let names: Vec<String> = d.st.tree_rows().iter().map(|r| r.name.clone()).collect();
     let at = names
         .iter()

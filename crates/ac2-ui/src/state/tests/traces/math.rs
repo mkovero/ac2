@@ -309,10 +309,11 @@ fn math_trace_dialog_by_name() {
     ]));
     t.key("Shift+M");
     assert!(matches!(&t.st.overlay, Overlay::Form(f) if f.kind == FormKind::Math));
-    assert_eq!(form(&t).fields[0].display(), "Main L (live)");
+    let a = form(&t).focus;
+    assert_eq!(form(&t).fields[a].id, FieldId::OperandA);
+    assert_eq!(form(&t).fields[a].display(), "Main L (live)");
     assert_eq!(form(&t).text(FieldId::Name), "Main L ÷ t4");
     // B steps on to the other stored trace; the name follows.
-    t.key("Down");
     t.key("Down");
     t.key("Right");
     assert_eq!(form(&t).text(FieldId::Name), "Main L ÷ t5");
@@ -375,8 +376,9 @@ fn math_trace_edit() {
     t.text("edit measurement");
     t.key("Enter");
     assert!(matches!(&t.st.overlay, Overlay::Form(f) if f.kind == FormKind::MathEdit));
-    // Operator: + → − (complex difference).
-    t.key("Down");
+    // Operator, two rows above A: + → − (complex difference).
+    t.key("Up");
+    t.key("Up");
     t.key("Right");
     let r = t.key("Enter");
     let [
@@ -580,11 +582,14 @@ fn alignment_by_alt_m_opens_its_own_pane() {
     t.key("Alt+M");
     assert!(matches!(&t.st.overlay, Overlay::Form(f) if f.kind == FormKind::Math));
     let f = form(&t);
-    assert_eq!(f.fields[0].display(), "Main L (live)");
+    assert_eq!(
+        f.field(FieldId::OperandA).map(|x| x.display()),
+        Some("Main L (live)".into())
+    );
     assert!(
-        f.fields[1].display().starts_with("↔  aligned"),
+        f.fields[0].display().starts_with("↔  aligned"),
         "{}",
-        f.fields[1].display()
+        f.fields[0].display()
     );
     assert_eq!(f.text(FieldId::Name), "Main L ↔ t4");
     assert_eq!(f.text(FieldId::AlignFrom), "");

@@ -3,7 +3,7 @@
 //! points keep it one mic per pending point. Pure: walk state in, walk state out.
 
 use ac2_proto::ProtoError;
-use ac2_proto::model::{PointState, WalkKind, WalkMic, WalkPoint, WalkState};
+use ac2_proto::model::{PointState, WalkKind, WalkMic, WalkPoint, WalkState, input_words};
 
 use crate::util::{invalid, missing, refused};
 
@@ -141,11 +141,11 @@ pub(super) fn check(w: &WalkState) -> Result<(), ProtoError> {
     for (i, p) in w.points.iter().enumerate() {
         if !w.mics.contains(&p.mic) {
             return Err(invalid(format!(
-                "walk {} point {}: measurement {} input {} is none of the walk's mics",
+                "walk {} point {}: measurement {} {} is none of the walk's mics",
                 w.id,
                 p.label,
                 p.mic.meas,
-                p.mic.input + 1
+                input_words(p.mic.input)
             )));
         }
         if usize::from(p.step) >= w.points.len() {

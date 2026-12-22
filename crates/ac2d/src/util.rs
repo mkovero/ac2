@@ -2,6 +2,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
+use ac2_proto::model::{RemoteInput, output_source, output_source_name};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError};
 
 /// Why a file could not be written, short where the operator's remedy is the same whatever
@@ -96,6 +97,33 @@ pub(crate) fn hex(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
+/// A run's or a generator's outputs (zero-based): at least one, none twice, each an output
+/// of the open stream (`opened` outputs; `None` with no stream open: any may be stored).
+pub(crate) fn check_outputs(outputs: &[u16], opened: Option<u16>) -> Result<(), ProtoError> {
+    if outputs.is_empty() {
+        return Err(invalid("no output channels"));
+    }
+    for (i, &o) in outputs.iter().enumerate() {
+        let name = output_source_name(o);
+        if outputs[..i].contains(&o) {
+            return Err(invalid(format!("{name} listed twice")));
+        }
+        if opened.is_some_and(|n| o >= n) {
+            return Err(invalid(format!("{name} is not an output of the stream")));
+        }
+    }
+    Ok(())
+}
+
+/// Another rig's input as a recording's channel and a run across the rigs name it:
+/// `pupu In 1`; an output that rig opened as a source by its output, `pupu out 5`.
+pub(crate) fn remote_label(r: &RemoteInput) -> String {
+    match output_source(r.channel) {
+        Some(n) => format!("{} {}", r.rig_name, output_source_name(n)),
+        None => format!("{} In {}", r.rig_name, r.channel + 1),
+    }
+}
+
 #[cfg(test)]
 mod io_reason_tests {
     use super::io_reason;
@@ -111,5 +139,36 @@ mod io_reason_tests {
             "read-only file system"
         );
         assert_eq!(io_reason(&Error::other("odd")), "odd");
+    }
+}
+
+#[cfg(test)]
+mod output_tests {
+    use super::*;
+    use ac2_proto::model::OUT_BASE;
+    use ac2_proto::units::RigId;
+
+    #[test]
+    fn outputs_are_refused_by_the_number_the_operator_reads() {
+        let e = |o: &[u16], n| check_outputs(o, n).expect_err("refused").msg;
+        assert_eq!(e(&[], None), "no output channels");
+        assert_eq!(e(&[4, 4], None), "out 5 listed twice");
+        assert_eq!(e(&[0, 4], Some(4)), "out 5 is not an output of the stream");
+        assert!(check_outputs(&[0, 4], Some(5)).is_ok());
+        assert!(check_outputs(&[40], None).is_ok());
+    }
+
+    #[test]
+    fn another_rigs_output_source_is_named_by_its_output() {
+        let label = |channel| {
+            remote_label(&RemoteInput {
+                slot: 0,
+                rig: RigId(2),
+                rig_name: "pupu".into(),
+                channel,
+            })
+        };
+        assert_eq!(label(OUT_BASE + 4), "pupu out 5");
+        assert_eq!(label(4), "pupu In 5");
     }
 }

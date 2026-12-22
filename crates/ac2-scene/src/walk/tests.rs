@@ -540,15 +540,15 @@ fn the_setup_names_its_rows_relaxed_rules_and_broken_points() {
             "plan",
             "zones",
             "preset",
-            "RT",
             "positions",
             "pattern",
+            "RT",
             "mic"
         ]
     );
     assert_eq!(v.rows[3].value, "ISO 3382-1");
-    assert_eq!(v.rows[4].value, "1.3 s");
-    assert_eq!(v.rows[5].value, "1▏");
+    assert_eq!(v.rows[4].value, "1▏");
+    assert_eq!(v.rows[6].value, "1.3 s");
 
     // Another transfer on its own input to add: a row to add it; two chosen, each a row.
     let mut more = input(Some(&plan), &labels, &breaks, &relaxed);

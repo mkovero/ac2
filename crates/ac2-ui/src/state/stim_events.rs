@@ -168,6 +168,19 @@ impl AppState {
         out: &mut Vec<Request>,
     ) {
         let phase = self.rig.stimulus.phase;
+        // The run's own arm: one overtaken by a stop and armed again is not the plan's.
+        let arm =
+            call == StimCall::Arm && phase == StimPhase::Arming && self.rig.stimulus.arms_due <= 1;
+        if (arm || call == StimCall::DynamicsRun)
+            && let Some(p) = &self.rig.dynamics_run.plan
+        {
+            let text = match why {
+                StimRefusal::MeasChanged => ac2_scene::stim_rows::plan_changed(&p.name),
+                _ => self.stim_refusal(why, msg),
+            };
+            self.rig.dynamics_run.refused =
+                Some((p.meas, ac2_scene::dynamics::refused_text(&text)));
+        }
         match (call, why) {
             (StimCall::Set, _) => self.stim_set_answered(Err((why, msg))),
             // The daemon disarmed the lease before the fire or the run reached it: nothing

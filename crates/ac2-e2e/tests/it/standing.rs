@@ -3,7 +3,7 @@
 //! them only.
 
 use crate::cross_rig::{config, device, net_endpoints, rig, stream};
-use crate::harness::{Driver, R};
+use crate::harness::{DEADLINE, Driver, R};
 use ac2_client::Client;
 use ac2_proto::model::RigPeer;
 use ac2_proto::{Command, ReplyBody};
@@ -70,7 +70,7 @@ fn paired_both_ways(dir: &std::path::Path) -> R<(ac2d::Handle, ac2d::Handle, Dri
 }
 
 /// Kettu's heading in the list: its narrowest line and its tooltip.
-fn kettu_heading(st: &AppState) -> Option<(String, String)> {
+fn kettu_heading(st: &mut AppState) -> Option<(String, String)> {
     st.list_rows(std::time::Instant::now())
         .into_iter()
         .find(|(_, r)| r.depth == 0 && r.name == "kettu")
@@ -91,7 +91,7 @@ fn heard_rate(st: &AppState) -> Option<String> {
 fn a_paired_rig_with_no_input_is_measured_from_its_levels() -> R {
     let dir = tempfile::tempdir()?;
     let (pupu, kettu, mut d) = paired_both_ways(dir.path())?;
-    d.until("kettu measuring from its levels", |st| {
+    d.until_mut(DEADLINE, "kettu measuring from its levels", |st| {
         let (Some((line, tip)), Some(rate)) = (kettu_heading(st), heard_rate(st)) else {
             return false;
         };
@@ -115,14 +115,14 @@ fn a_paired_rig_with_no_input_is_measured_from_its_levels() -> R {
 fn slow_a_paired_rig_agrees_from_its_levels() -> R {
     let dir = tempfile::tempdir()?;
     let (pupu, kettu, mut d) = paired_both_ways(dir.path())?;
-    let agreed = |st: &AppState| {
+    let agreed = |st: &mut AppState| {
         matches!(
             (kettu_heading(st), heard_rate(st)),
             (Some((line, _)), Some(rate)) if line == format!("{rate} AGREE")
         )
     };
-    d.until_within(Duration::from_secs(150), "ketunkolo tagged AGREE", agreed)?;
-    let (_, tip) = kettu_heading(&d.st).ok_or("ketunkolo's heading")?;
+    d.until_mut(Duration::from_secs(150), "ketunkolo tagged AGREE", agreed)?;
+    let (_, tip) = kettu_heading(&mut d.st).ok_or("ketunkolo's heading")?;
     assert!(
         tip.contains("\nAGREE: clocks agree with pupu within 2 ppm ("),
         "{tip}"

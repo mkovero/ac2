@@ -257,13 +257,18 @@ fn average_needs_the_transfer_pane_in_focus() {
 #[test]
 fn the_inputs_list_folds_by_click_and_palette() {
     let mut t = T::new();
-    assert!(!t.st.inputs_folded());
+    assert!(t.st.inputs_folded(), "it starts folded");
     t.st.prefs_dirty = false;
     t.st.apply(Msg::FoldInputs, &t.keys);
-    assert!(t.st.inputs_folded() && t.st.prefs.inputs_folded);
+    assert!(!t.st.inputs_folded() && !t.st.prefs.inputs_folded);
     assert!(t.st.prefs_dirty);
+    // Folding hides the picked row: its keys go back to the pane.
+    t.st.apply(Msg::InputPick(0), &t.keys);
+    assert_eq!(t.st.overlay_scope(), Some(Scope::Inputs));
     t.st.apply(Msg::Command(CommandId::FoldInputs), &t.keys);
-    assert!(!t.st.inputs_folded());
+    assert!(t.st.inputs_folded());
+    assert_eq!(t.st.rig.input_pick, None);
+    assert_eq!(t.st.overlay_scope(), None);
     assert!(
         t.keys
             .chords(CommandId::FoldInputs, Scope::Global)

@@ -514,7 +514,7 @@ impl AppState {
                         .map_or_else(|| format!("measurement {meas}"), |m| m.config.name.clone()),
                     TraceOwner::Imported => "Imported".to_owned(),
                 };
-                self.rig.collapsed.remove(&owner);
+                self.unfold_to(owner);
                 match what {
                     MoveWhat::Trace(id) => {
                         let Ok(t) = self.trace_meta(id) else {

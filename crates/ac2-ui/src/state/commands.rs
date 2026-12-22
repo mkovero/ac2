@@ -107,6 +107,7 @@ impl AppState {
             }
             SmoothTarget::Meas(lead) => {
                 for mut m in std::iter::once(lead).chain(guests) {
+                    let was = m.config.clone();
                     let mode = SmoothTarget::Meas(m.clone()).smoothing().map(|s| s.mode);
                     let new = want.map(|fraction| Smoothing {
                         fraction,
@@ -122,6 +123,10 @@ impl AppState {
                             }
                         }
                         _ => {}
+                    }
+                    // Already at it (the lead at the end of the steps): nothing to send.
+                    if m.config == was {
+                        continue;
                     }
                     let name = m.config.name.clone();
                     let what = format!("{name}: {}", SmoothTarget::Meas(m.clone()).caption());
@@ -302,6 +307,7 @@ impl AppState {
 
     pub(super) fn select_live(&mut self) {
         self.set_selected_trace(None);
+        self.show_selected_row();
         self.toast("keys act on the live measurement");
     }
 

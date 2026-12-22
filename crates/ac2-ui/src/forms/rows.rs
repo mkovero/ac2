@@ -2,7 +2,9 @@
 //! (the first on [`FieldId::Measurement`], each further one on a [`FieldId::MoreMeasurement`]
 //! row), a sweep's crosstalk inputs ([`FieldId::Crosstalk`], [`FieldId::MoreCrosstalk`]) and
 //! the outputs it plays on ([`FieldId::Output`], [`FieldId::MoreOutput`]). After the last
-//! pick of each comes one empty row, to add the next in. One play drives every output and
+//! pick of each comes one empty row, to add the next in. The further rows come and go with
+//! the picks, so they sit after every other row of the dialog, set by set: a pick shifts
+//! none of the rows that are always there. One play drives every output and
 //! records every input, each measurement input into its own trace and each crosstalk input
 //! as a curve on the measurement input's.
 
@@ -17,7 +19,7 @@ pub(crate) const NONE: &str = "none";
 pub(crate) const CROSSTALK_HINT: &str = "an undriven input, read re the measurement";
 
 /// One set of rows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Rows {
     Measurement,
     Crosstalk,
@@ -149,10 +151,7 @@ impl Form {
                 .and_then(|at| options.get(at).cloned()),
             _ => None,
         }
-        .unwrap_or_else(|| match ac2_proto::model::output_source(c) {
-            Some(n) => ac2_scene::meter::output_source_name(n),
-            None => format!("In {}", c + 1),
-        })
+        .unwrap_or_else(|| ac2_scene::meter::unlisted_name(c))
     }
 
     /// The inputs no row of `set` may name: a sweep divides each measurement by its
@@ -167,7 +166,8 @@ impl Form {
     }
 
     /// Lays the rows of `set` out for `picks`: the first on the set's own field, one row per
-    /// further pick, then one empty row while another channel could still be added. The
+    /// further pick, then one empty row while another channel could still be added, these
+    /// after the dialog's constant rows and the further rows of the sets before. The
     /// focus stays on the field it was on.
     fn set_rows(&mut self, set: Rows, picks: &[u16]) {
         let Some(at) = self.fields.iter().position(|f| f.id == set.first()) else {
@@ -204,11 +204,16 @@ impl Form {
         if !picks.is_empty() && picks.len() < set.max() && left {
             rows.push(None);
         }
+        let end = self
+            .fields
+            .iter()
+            .position(|f| Rows::of(f.id).is_some_and(|s| s > set && f.id != s.first()))
+            .unwrap_or(self.fields.len());
         for (i, r) in rows.into_iter().enumerate() {
             let n = u8::try_from(i + 2).unwrap_or(u8::MAX);
             let mut f = Field::channel(set.more(n), "", &all, r, set.more_hint());
             f.label = format!("{} {n}", set.label());
-            self.fields.insert(at + 1 + i, f);
+            self.fields.insert(end + i, f);
         }
         if let Some(id) = focused {
             self.focus = self
@@ -302,11 +307,13 @@ impl Form {
             return None;
         };
         let row = self.row_of(i, set)?;
+        // Every output stays listed on every row: one picked on another row moves here
+        // ([`Form::set_row`]), so no output of the stream is out of reach.
         let taken: Vec<u16> = self
             .rows(set)
             .iter()
             .enumerate()
-            .filter(|(r, _)| *r != row)
+            .filter(|(r, _)| *r != row && set != Rows::Output)
             .filter_map(|(_, c)| *c)
             .chain(self.barred(set))
             .collect();
@@ -322,6 +329,42 @@ impl Form {
                 )
                 .collect(),
         )
+    }
+
+    /// The output row other than field `i` that plays on output `c`, by its label; `None`
+    /// when none does or field `i` is no output row.
+    pub(super) fn other_output_row(&self, i: usize, c: u16) -> Option<&str> {
+        self.row_of(i, Rows::Output).filter(|_| self.has_rows())?;
+        self.fields
+            .iter()
+            .enumerate()
+            .filter(|(k, f)| *k != i && Rows::of(f.id) == Some(Rows::Output))
+            .find(|(_, f)| f.channel_value() == Some(c))
+            .map(|(_, f)| f.label.as_str())
+    }
+
+    /// Output `c` picked on field `i` as [`Form::set_channel_at`] does, and what moved for
+    /// it when another row played on it: `Out 6 moved from Output 2 to Output; Out 5 is on
+    /// Output 2 now`; on an empty row the output may stay where it was: `Out 6 is already on
+    /// Output`. `None` when no other row plays on it.
+    pub(super) fn move_output(&mut self, i: usize, c: u16) -> Option<String> {
+        let from = self.other_output_row(i, c)?.to_owned();
+        let given = self.fields.get(i)?.channel_value();
+        self.set_channel_at(i, Some(c));
+        let at = |c: u16| {
+            self.fields
+                .iter()
+                .find(|f| Rows::of(f.id) == Some(Rows::Output) && f.channel_value() == Some(c))
+        };
+        let to = at(c)?;
+        if to.label == from {
+            return Some(format!("{} is already on {from}", to.display()));
+        }
+        let mut s = format!("{} moved from {from} to {}", to.display(), to.label);
+        if let Some(g) = given.and_then(at) {
+            s.push_str(&format!("; {} is on {} now", g.display(), g.label));
+        }
+        Some(s)
     }
 
     /// Which row of `set` field `i` is.
@@ -348,6 +391,19 @@ impl Form {
             return false;
         };
         let mut picks = self.rows(set);
+        // An output picked that another row plays on moves here: that row takes this one's
+        // output, or drops out.
+        if set == Rows::Output
+            && let Some(c) = to
+            && let Some(other) = (0..picks.len()).find(|r| *r != row && picks[*r] == Some(c))
+        {
+            picks[other] = picks[row];
+            picks[row] = to;
+            let picks: Vec<u16> = picks.into_iter().flatten().collect();
+            self.set_rows(set, &picks);
+            self.error = None;
+            return true;
+        }
         picks[row] = to;
         if set.optional() {
             let picks: Vec<u16> = picks.into_iter().flatten().collect();
@@ -381,6 +437,19 @@ impl Form {
             return false;
         };
         let cur = self.fields[i].channel_value();
+        // A step lands on no output another row plays on: the list offers those, to move.
+        if let (Some(set @ Rows::Output), Some(row)) =
+            (Rows::of(self.fields[i].id), self.row_of(i, Rows::Output))
+        {
+            let others: Vec<u16> = self
+                .rows(set)
+                .iter()
+                .enumerate()
+                .filter(|(r, _)| *r != row)
+                .filter_map(|(_, c)| *c)
+                .collect();
+            opts.retain(|o| *o == cur || o.is_none_or(|c| !others.contains(&c)));
+        }
         if let Some(p) = playable.filter(|_| super::list::is_output(self.fields[i].id)) {
             opts.retain(|o| *o == cur || o.is_none_or(|c| p.contains(&c)));
         }

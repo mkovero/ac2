@@ -10,7 +10,7 @@
 //! hold since reset — four quantities, four words, never swapped.
 
 use ac2_proto::frame::{LevelAbsence, RemoteLevelState};
-use ac2_proto::model::{Detector, MeterFace};
+use ac2_proto::model::{Detector, MeterFace, OUT_BASE, input_words};
 
 use crate::format::{self, NO_VALUE};
 use crate::meter::FLOOR_DBFS;
@@ -606,9 +606,10 @@ impl ProgrammePane {
 
 /// An input of a Programme text by number, an output source by its output: `3`, `out 5`.
 fn number_text(c: u16) -> String {
-    match ac2_proto::model::output_source(c) {
-        Some(n) => crate::meter::output_source_name(n),
-        None => (u32::from(c) + 1).to_string(),
+    if c < OUT_BASE {
+        (c + 1).to_string()
+    } else {
+        input_words(c)
     }
 }
 
@@ -616,18 +617,11 @@ fn number_text(c: u16) -> String {
 /// is open): `input 3 not in this stream`, `inputs 3+4 not in this stream`, `out 5 not in
 /// this stream`.
 pub fn missing_text(inputs: &[u16]) -> String {
-    let n: Vec<String> = inputs.iter().map(|c| number_text(*c)).collect();
-    match (
-        n.len(),
-        inputs
-            .first()
-            .copied()
-            .and_then(ac2_proto::model::output_source),
-    ) {
-        (1, Some(_)) => format!("{} not in this stream", n[0]),
-        (1, None) => format!("input {} not in this stream", n[0]),
-        _ => format!("inputs {} not in this stream", n.join("+")),
+    if let [one] = inputs {
+        return format!("{} not in this stream", input_words(*one));
     }
+    let n: Vec<String> = inputs.iter().map(|c| number_text(*c)).collect();
+    format!("inputs {} not in this stream", n.join("+"))
 }
 
 /// A Programme pane that names nothing to meter (a layout from elsewhere): an Inputs row

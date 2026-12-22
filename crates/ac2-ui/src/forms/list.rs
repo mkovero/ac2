@@ -1,7 +1,8 @@
 //! The list of a channel field: everything the field can name, one line each, so an input
 //! among many is found by reading down instead of stepping through them one at a time. A
 //! rig with many inputs uses a few of them again and again: the ones the session's
-//! measurements used last come first, then every one in channel order.
+//! measurements used last come first, then every one in channel order. Outputs are few and
+//! picked by number: all of them come first, so none is below the fold behind a short cut.
 
 use super::{FieldId, Form, Value, rows};
 
@@ -9,13 +10,13 @@ use super::{FieldId, Form, Value, rows};
 pub(super) const KEYS: &str = "Space lists them";
 /// The footer while the list is open.
 pub const OPEN_KEYS: &str = "↑↓ move · Enter or Space picks · Esc closes the list";
-/// The heading of the first part.
+/// The heading of the channels used last.
 pub const RECENT_HEADING: &str = "used last";
-/// The heading of the second part, when there is a first.
+/// The heading of every channel, when some are listed as used last too.
 pub const ALL_HEADING: &str = "all";
-/// Most lines of the first part.
+/// Most lines used last.
 const RECENT: usize = 5;
-/// A list shorter than this is read at a glance: no first part.
+/// A list shorter than this is read at a glance: no part of those used last.
 const RECENT_FROM: usize = 8;
 
 /// One line of the list.
@@ -23,9 +24,24 @@ const RECENT_FROM: usize = 8;
 pub struct ListRow {
     /// The channel (zero-based); `None`: the row is not used.
     pub channel: Option<u16>,
+    /// The channel's name; an output another row plays on says which (`Out 6 · on
+    /// Output 2`), as picking it moves it here.
     pub name: String,
-    /// In the first part: one of the channels used last.
+    /// In the part of the channels used last.
     pub recent: bool,
+}
+
+impl ChannelList {
+    /// The heading above line `i`, where a part begins; none in a list of one part.
+    pub fn heading(&self, i: usize) -> Option<&'static str> {
+        let recent = self.rows.get(i)?.recent;
+        let begins = i == 0 || self.rows[i - 1].recent != recent;
+        (begins && self.rows.iter().any(|r| r.recent)).then_some(if recent {
+            RECENT_HEADING
+        } else {
+            ALL_HEADING
+        })
+    }
 }
 
 /// An open list.
@@ -105,9 +121,14 @@ impl Form {
     /// Opens the list of channel field `i`; `recent` are the channels of its direction the
     /// session's measurements used, the last used first. Nothing opens on any other field.
     pub fn open_list(&mut self, i: usize, recent: &[u16]) {
-        let Some(opts) = self.channel_options(i) else {
+        let Some(mut opts) = self.channel_options(i) else {
             return;
         };
+        for (c, name) in &mut opts {
+            if let Some(row) = c.and_then(|c| self.other_output_row(i, c)) {
+                name.push_str(&format!(" · on {row}"));
+            }
+        }
         if opts.is_empty() {
             return;
         }
@@ -127,18 +148,24 @@ impl Form {
                 }
             }
         }
-        rows.extend(opts.into_iter().map(|(channel, name)| ListRow {
+        let inputs = !is_output(self.fields[i].id);
+        let all = opts.into_iter().map(|(channel, name)| ListRow {
             channel,
             name,
             recent: false,
-        }));
+        });
+        if inputs {
+            rows.extend(all);
+        } else {
+            rows.splice(..0, all);
+        }
         // The list reads from the top (the inputs used last, when listed): the cursor starts
         // on its first row, not on the field's value further down.
         self.list = Some(ChannelList {
             field: i,
             rows,
             cursor: 0,
-            inputs: !is_output(self.fields[i].id),
+            inputs,
         });
     }
 
@@ -151,13 +178,15 @@ impl Form {
     }
 
     /// Enter in the open list (`row`: none) or a click on line `row`: the field names that
-    /// line's channel and the list closes.
-    pub fn list_pick(&mut self, row: Option<usize>) {
-        let Some(l) = self.list.take() else {
-            return;
-        };
-        if let Some(r) = l.rows.get(row.unwrap_or(l.cursor)) {
-            self.set_channel_at(l.field, r.channel);
+    /// line's channel and the list closes. What moved, when it was an output another row
+    /// played on.
+    pub fn list_pick(&mut self, row: Option<usize>) -> Option<String> {
+        let l = self.list.take()?;
+        let to = l.rows.get(row.unwrap_or(l.cursor))?.channel;
+        if let Some(c) = to.filter(|c| self.other_output_row(l.field, *c).is_some()) {
+            return self.move_output(l.field, c);
         }
+        self.set_channel_at(l.field, to);
+        None
     }
 }

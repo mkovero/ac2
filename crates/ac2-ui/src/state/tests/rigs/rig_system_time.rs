@@ -27,7 +27,7 @@ fn note(t: &T) -> Option<(String, String)> {
 }
 
 /// The heading of rig `id` in the list as of `at`: its widest second line and its tooltip.
-fn heading_at(t: &T, id: RigId, at: Instant) -> (String, String) {
+fn heading_at(t: &mut T, id: RigId, at: Instant) -> (String, String) {
     t.st.list_rows(at)
         .into_iter()
         .find(|(rig, r)| *rig == id && matches!(r.key, ac2_scene::meas_list::TreeKey::RigName(_)))
@@ -35,7 +35,7 @@ fn heading_at(t: &T, id: RigId, at: Instant) -> (String, String) {
         .expect("a heading")
 }
 
-fn heading(t: &T, id: RigId) -> (String, String) {
+fn heading(t: &mut T, id: RigId) -> (String, String) {
     heading_at(t, id, now())
 }
 
@@ -75,11 +75,11 @@ fn two_rigs_one_not_corrected() {
     assert_eq!(t.st.rig_row_hover(PUPU, now()).as_deref(), Some(why));
     assert!(!t.st.rig_row_text(RIG, now()).contains("not corrected"));
     assert_eq!(t.st.rig_row_hover(RIG, now()), None);
-    let (line, tip) = heading(&t, PUPU);
+    let (line, tip) = heading(&mut t, PUPU);
     // The clocks between the two cannot be told by pupu's: its tag says so before.
     assert_eq!(line, "48 kHz UNKNOWN · SYSTEM TIME NOT CORRECTED");
     assert!(tip.ends_with(&format!("\n{why}")), "{tip}");
-    assert!(!heading(&t, RIG).0.contains("NOT CORRECTED"));
+    assert!(!heading(&mut t, RIG).0.contains("NOT CORRECTED"));
 
     // A pane of pupu's beside the rig shown says it on its strip; the stage view's caption
     // of the same pane does not.
@@ -96,7 +96,7 @@ fn two_rigs_one_not_corrected() {
     pupu_time(&mut t, GOOD);
     assert_eq!(note(&t), None);
     assert_eq!(t.st.rig_row_text(PUPU, now()), "pupu");
-    assert!(!heading(&t, PUPU).0.contains("NOT CORRECTED"));
+    assert!(!heading(&mut t, PUPU).0.contains("NOT CORRECTED"));
     assert!(!t.st.pane_heading(p, now()).contains("not corrected"));
 }
 
@@ -111,7 +111,7 @@ fn not_stated_is_said_in_hovers_only() {
     assert_eq!(note(&t), None);
     assert_eq!(t.st.rig_row_text(PUPU, now()), "pupu");
     assert_eq!(t.st.rig_row_hover(PUPU, now()).as_deref(), Some(why));
-    let (line, tip) = heading(&t, PUPU);
+    let (line, tip) = heading(&mut t, PUPU);
     assert!(!line.contains("NOT"), "{line}");
     assert!(tip.ends_with(&format!("\n{why}")), "{tip}");
     assert!(!t.st.pane_heading(p, now()).contains("not stated"));
@@ -154,7 +154,7 @@ fn a_rig_not_answering_is_not_read() {
     assert_eq!(t.st.system_time_note(later), None);
     assert_eq!(t.st.rig_row_text(PUPU, later), "pupu");
     assert_eq!(t.st.rig_row_hover(PUPU, later), None);
-    let (line, tip) = heading_at(&t, PUPU, later);
+    let (line, tip) = heading_at(&mut t, PUPU, later);
     assert!(!line.contains("NOT CORRECTED"), "{line}");
     assert!(!tip.ends_with("(unsynchronised)"), "{tip}");
     to(

@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::{EssSpec, Resolution, Unresolved};
+use super::{EssSpec, Resolution, Unresolved, input_words};
 use crate::units::{ClientId, Db, Dbfs, Hz, MeasId, Seconds, SweepId, TraceId, WallNs};
 
 /// A sweep measurement's settings: what each `sweep.run` of it plays and records.
@@ -188,19 +188,19 @@ pub enum SweepInputsError {
     #[error("{0} measurement and crosstalk inputs: a sweep records at most {max}", max = SweepConfig::MAX_INPUTS)]
     TooMany(usize),
     /// A measurement input listed twice.
-    #[error("measurement input {} is listed twice", .0 + 1)]
+    #[error("measurement {} is listed twice", input_words(*.0))]
     Twice(u16),
     /// A measurement input is the reference.
-    #[error("input {} is the reference: it cannot also be a measurement input", .0 + 1)]
+    #[error("{} is the reference: it cannot also be a measurement input", input_words(*.0))]
     IsReference(u16),
     /// Crosstalk inputs with other than one measurement input (the count).
     #[error("a crosstalk input is read re the one measurement input: {0} are listed")]
     CrosstalkNeedsOne(usize),
     /// A crosstalk input is also a measurement input.
-    #[error("input {} is a measurement input: it cannot also be a crosstalk input", .0 + 1)]
+    #[error("{} is a measurement input: it cannot also be a crosstalk input", input_words(*.0))]
     CrosstalkIsMeasurement(u16),
     /// A crosstalk input listed twice.
-    #[error("crosstalk input {} is listed twice", .0 + 1)]
+    #[error("crosstalk {} is listed twice", input_words(*.0))]
     CrosstalkTwice(u16),
 }
 

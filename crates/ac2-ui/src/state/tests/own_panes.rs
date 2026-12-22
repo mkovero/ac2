@@ -572,6 +572,7 @@ fn tab_changes_the_screen_once_per_measurement() {
     s.traces = vec![trace(11, 1), trace(12, 1), trace(13, 2), trace(14, 2)];
     let mut t = T::fresh();
     t.connect(s);
+    t.unfold_new(RIG);
     let stops = 8;
     // The first round stores each measurement's first panes.
     for _ in 0..stops {

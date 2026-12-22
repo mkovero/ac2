@@ -80,13 +80,13 @@ fn pair_rules_name_the_inputs_they_refuse() {
     let e = declare(&mut c, rows.clone(), vec![pair(1, 2)]).unwrap_err();
     assert_eq!(
         e,
-        "inputs 2 and 3 are of different kinds (line input and digital input); a pair is two of one kind"
+        "input 2 and input 3 are of different kinds (line input and digital input); a pair is two of one kind"
     );
     // A microphone pairs only with a microphone.
     let e = declare(&mut c, rows.clone(), vec![pair(3, 0)]).unwrap_err();
     assert_eq!(
         e,
-        "inputs 4 and 1 are of different kinds (microphone and line input); a pair is two of one kind"
+        "input 4 and input 1 are of different kinds (microphone and line input); a pair is two of one kind"
     );
     // One pair per input, and never with itself.
     let e = declare(&mut c, rows.clone(), vec![pair(0, 1), pair(1, 2)]).unwrap_err();
@@ -374,7 +374,8 @@ fn preview_frames_carry_the_declared_kinds_and_pairs() {
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Invalid);
     assert!(
-        e.msg.starts_with("inputs 2 and 3 are of different kinds"),
+        e.msg
+            .starts_with("input 2 and input 3 are of different kinds"),
         "{}",
         e.msg
     );

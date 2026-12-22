@@ -378,6 +378,9 @@ fn measurement_tree_and_delete_choices() -> R {
     d.until("slot 3 with its data", |s| slot_with_data(s, 3))?;
     import_target(&mut d)?;
     d.until("four stored traces with data", |s| s.rig.traces.len() == 4)?;
+    for meas in [MAIN_L, DELAY_TOWER] {
+        d.send(Msg::ToggleGroup(TraceOwner::Meas { meas }));
+    }
     let names =
         |s: &AppState| -> Vec<String> { s.tree_rows().iter().map(|r| r.name.clone()).collect() };
     let n = names(&d.st);

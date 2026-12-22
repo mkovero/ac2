@@ -26,11 +26,7 @@ impl AppState {
                     self.open_form_list(Some(i));
                 }
             }
-            FormMsg::ListPick(row) => {
-                if let Overlay::Form(f) = &mut self.overlay {
-                    f.list_pick(Some(row));
-                }
-            }
+            FormMsg::ListPick(row) => self.pick_in_list(Some(row)),
             FormMsg::ListHover(row) => {
                 if let Overlay::Form(f) = &mut self.overlay
                     && let Some(l) = &mut f.list

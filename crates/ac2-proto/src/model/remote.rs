@@ -30,6 +30,22 @@ pub fn output_source(ch: u16) -> Option<u16> {
     (OUT_BASE..REMOTE_BASE).contains(&ch).then(|| ch - OUT_BASE)
 }
 
+/// Output `output` (zero-based) on the rig that plays it, as an output or opened as a
+/// source: `out 5`. Another rig names it with its rig ([`remote_name`]).
+pub fn output_source_name(output: u16) -> String {
+    format!("out {}", u32::from(output) + 1)
+}
+
+/// Stream channel `ch` in a sentence, as the operator names it: `input 3`, `out 5`,
+/// `remote input 2` (its rig's name needs the stream's table of remote inputs).
+pub fn input_words(ch: u16) -> String {
+    match (output_source(ch), remote_slot(ch)) {
+        (Some(n), _) => output_source_name(n),
+        (None, Some(slot)) => format!("remote input {}", u32::from(slot) + 1),
+        (None, None) => format!("input {}", u32::from(ch) + 1),
+    }
+}
+
 /// An input of another rig captured into this stream.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -189,7 +205,7 @@ pub struct SourceCurve {
 pub fn remote_name(rig: &str, channel: u16, mic: Option<&str>) -> String {
     let (at, mic) = match output_source(channel) {
         // An output has no capsule: a mic name on it would name another input's mic.
-        Some(n) => (format!("{rig} out {}", u32::from(n) + 1), None),
+        Some(n) => (format!("{rig} {}", output_source_name(n)), None),
         None => (format!("{rig} in {}", u32::from(channel) + 1), mic),
     };
     match mic.map(str::trim).filter(|m| !m.is_empty()) {

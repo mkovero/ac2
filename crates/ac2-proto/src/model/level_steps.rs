@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{FreqRange, SweepInputKind};
+use super::{FreqRange, SweepInputKind, input_words};
 use crate::units::{ClientId, Db, Dbfs, Hz, LevelStepsId, MeasId, Seconds, TraceId, WallNs};
 
 /// A level-steps measurement's settings: what each `level_steps.run` of it plays and reads.
@@ -62,12 +62,12 @@ impl LevelStepsConfig {
         for (i, x) in m.iter().enumerate() {
             if *x == self.reference_input {
                 return Err(format!(
-                    "input {} is the reference: it cannot also be measured",
-                    x + 1
+                    "{} is the reference: it cannot also be measured",
+                    input_words(*x)
                 ));
             }
             if m[..i].contains(x) {
-                return Err(format!("measured input {} is listed twice", x + 1));
+                return Err(format!("measured {} is listed twice", input_words(*x)));
             }
         }
         Ok(())

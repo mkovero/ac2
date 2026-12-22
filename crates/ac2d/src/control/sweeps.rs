@@ -28,7 +28,7 @@ use super::{
 };
 use crate::route::Peer;
 use crate::sweep;
-use crate::util::{internal, invalid, refused, wall_ns};
+use crate::util::{check_outputs, internal, invalid, refused, wall_ns};
 use ac2_proto::model::DynamicsFailure;
 use ac2_proto::model::GenKey;
 use ac2_proto::model::SweepInputKind;
@@ -36,6 +36,7 @@ use ac2_proto::model::TraceOwner;
 use ac2_proto::units::Dbfs;
 use ac2_proto::units::MeasId;
 use ac2_scene::not_measured::{self, Stimulus};
+use ac2_scene::remote_inputs::StreamInputNames;
 use ac2_traces::meta;
 
 impl Control {
@@ -113,12 +114,7 @@ impl Control {
         let joined = self.job_map(rt, &recorded, false)?;
         let map = joined.as_deref().unwrap_or(&rt.input_map);
         let idx = |map: &[u16], input: u16, what: &str| {
-            block_index(map, input).ok_or_else(|| {
-                invalid(format!(
-                    "{what} input {} is not captured by the stream",
-                    input + 1
-                ))
-            })
+            block_index(map, input).ok_or_else(|| self.not_captured(what, input))
         };
         let ref_idx = idx(&rt.input_map, reference, "reference")?;
         let role = |input: u16| {
@@ -152,19 +148,7 @@ impl Control {
             meta::check_edit(n, None).map_err(invalid)?;
         }
         let walk = walk.map(|p| p.at);
-        if req.outputs.is_empty() {
-            return Err(invalid("no output channels"));
-        }
-        for (i, o) in req.outputs.iter().enumerate() {
-            if req.outputs[..i].contains(o) {
-                return Err(invalid(format!("output {o} listed twice")));
-            }
-            if *o >= rt.output_channels {
-                return Err(invalid(format!(
-                    "output {o} is not an output of the stream"
-                )));
-            }
-        }
+        check_outputs(&req.outputs, Some(rt.output_channels))?;
         self.check_reference_played(&req.outputs, reference)?;
         if !(1..=SweepConfig::MAX_REPEATS).contains(&req.repeats) {
             return Err(invalid(format!(
@@ -414,6 +398,14 @@ impl Control {
             .unwrap_or_else(|| format!("Input {}", i + 1))
     }
 
+    /// The refusal of a run or job whose `role` (may be empty) reads stream channel `input`,
+    /// which the stream does not capture.
+    pub(super) fn not_captured(&self, role: &str, input: u16) -> ProtoError {
+        let live = Some(&self.store.state().remote);
+        let names = ac2_scene::remote_inputs::StreamInputNames::new(&self.remote_inputs, live);
+        invalid(names.not_captured(role, input, "the stream"))
+    }
+
     /// Ends every sweep, dynamics or level-steps run under way (a level-steps run keeps its
     /// finished steps): its recorder stops, its
     /// audio is discarded. The caller stops the output itself (it is stopping it anyway).
@@ -609,6 +601,10 @@ impl Control {
                     .collect()
             })
             .unwrap_or_default();
+        let st = self.store.state();
+        let (open, live) = (st.stream.open.clone(), st.remote.clone());
+        let remote = open.map_or_else(Vec::new, |o| o.config.remote_inputs);
+        let names = StreamInputNames::new(&remote, Some(&live));
         let Some(active) = self.active(id) else {
             return;
         };
@@ -638,7 +634,7 @@ impl Control {
                 Ok(a) => analyses.push(a),
                 Err(e) => {
                     let msg = if several && !matches!(e, SweepError::NoReference { .. }) {
-                        format!("input {}: {e}", input + 1)
+                        format!("{}: {e}", names.words(*input))
                     } else {
                         e.to_string()
                     };
@@ -663,7 +659,7 @@ impl Control {
                         crosstalk.push(sweep::crosstalk_curve(*input, name.clone(), &x));
                     }
                     Err(e) => {
-                        let msg = format!("crosstalk input {}: {e}", input + 1);
+                        let msg = format!("crosstalk {}: {e}", names.words(*input));
                         refused = Some((sweep::failure(&e), msg));
                         break;
                     }

@@ -280,6 +280,16 @@ fn missing_inputs_say_which() {
     let out5 = ac2_proto::model::OUT_BASE + 4;
     assert_eq!(missing_text(&[out5]), "out 5 not in this stream");
     assert_eq!(inputs_text(&[0, out5]), "inputs 1, out 5");
+    let remote2 = ac2_proto::model::REMOTE_BASE + 1;
+    assert_eq!(
+        missing_text(&[remote2]),
+        "remote input 2 not in this stream"
+    );
+    assert_eq!(inputs_text(&[0, remote2]), "inputs 1, remote input 2");
+    assert_eq!(
+        super::loudness::partner_text(remote2, None),
+        "loudness: remote input 2 not captured"
+    );
 }
 
 #[test]

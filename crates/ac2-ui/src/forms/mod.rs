@@ -25,7 +25,7 @@ mod rows;
 
 use options::*;
 
-pub use list::{ALL_HEADING, ChannelList, ListRow, OPEN_KEYS, RECENT_HEADING};
+pub use list::{ChannelList, ListRow, OPEN_KEYS};
 pub(crate) use options::resolution_field;
 pub use options::{
     LF_HARMONICS_HINT, RESOLUTION_HINT, TRANSFER_RESOLUTION_HINT, parse_buffer, parse_rate,

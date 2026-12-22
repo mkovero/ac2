@@ -687,6 +687,9 @@ impl Form {
             p.name.clone()
         };
         fields.push(Field::text(FieldId::Name, "Name", name, ""));
+        // Every other row comes and goes with the operator and A's kind: they follow the two
+        // that are always there, so a choice shifts neither.
+        fields.sort_by_key(|f| !matches!(f.id, FieldId::Operator | FieldId::Name));
         let focus = focus.or_else(|| self.fields.get(self.focus).map(|f| f.id));
         self.fields = fields;
         self.focus = focus

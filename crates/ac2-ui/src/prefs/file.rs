@@ -15,7 +15,7 @@ struct File {
     /// Written only when off (the default is on).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     warning_toasts: Option<bool>,
-    /// Written only when folded (the default is unfolded).
+    /// Written only when unfolded (the default is folded).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     inputs_folded: Option<bool>,
     /// Written only when off (the default is on).
@@ -100,15 +100,9 @@ struct File {
     /// The rigs held when the app last ran.
     #[serde(default, skip_serializing_if = "RigsFile::is_empty")]
     rigs: RigsFile,
-    /// Rigs whose branch of the measurement list is folded, by id (16 hex digits).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    folded_rigs: Vec<String>,
-    /// Rigs whose branch the list has shown as another rig's, by id (16 hex digits).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    seen_rigs: Vec<String>,
-    /// Rigs folded by the first-sight default while another rig is shown, by id.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    default_folded_rigs: Vec<String>,
+    /// What is unfolded of each rig's branch of the measurement list, by id (16 hex digits).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    unfolded: BTreeMap<String, super::Unfolded>,
     /// Top-level keys this version does not know: logged and left out of the next save, so
     /// one stale or mistyped setting costs only itself, never the rest of the file.
     #[serde(flatten, skip_serializing)]
@@ -679,22 +673,16 @@ impl UiPrefs {
             rigs,
             app_daemon_dropped,
             daemon: DaemonFile::parse(f.daemon.as_ref()),
-            folded_rigs: f
-                .folded_rigs
-                .iter()
-                .filter_map(|r| parse_rig_id(r))
-                .collect(),
-            seen_rigs: f.seen_rigs.iter().filter_map(|r| parse_rig_id(r)).collect(),
-            default_folded_rigs: f
-                .default_folded_rigs
-                .iter()
-                .filter_map(|r| parse_rig_id(r))
+            unfolded: f
+                .unfolded
+                .into_iter()
+                .filter_map(|(r, u)| Some((parse_rig_id(&r)?, u)))
                 .collect(),
             outputs,
             stimulus: super::stim_file::read(&f.stimulus),
             sessions,
             key_hints: f.key_hints.unwrap_or(true),
-            inputs_folded: f.inputs_folded.unwrap_or(false),
+            inputs_folded: f.inputs_folded.unwrap_or(true),
             warning_toasts: f.warning_toasts.unwrap_or(true),
             stop_transfers_with_stimulus: f.stop_transfers_with_stimulus.unwrap_or(true),
             resolution_marker: f.resolution_marker.unwrap_or(true),
@@ -755,15 +743,13 @@ impl UiPrefs {
                 app_daemon: 0,
             },
             daemon: DaemonFile::of(self.daemon),
-            folded_rigs: self.folded_rigs.iter().map(ToString::to_string).collect(),
-            seen_rigs: self.seen_rigs.iter().map(ToString::to_string).collect(),
-            default_folded_rigs: self
-                .default_folded_rigs
+            unfolded: self
+                .unfolded
                 .iter()
-                .map(ToString::to_string)
+                .map(|(r, u)| (r.to_string(), u.clone()))
                 .collect(),
             key_hints: (!self.key_hints).then_some(false),
-            inputs_folded: self.inputs_folded.then_some(true),
+            inputs_folded: (!self.inputs_folded).then_some(false),
             unknown: BTreeMap::new(),
             warning_toasts: (!self.warning_toasts).then_some(false),
             stop_transfers_with_stimulus: (!self.stop_transfers_with_stimulus).then_some(false),

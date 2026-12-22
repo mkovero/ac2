@@ -58,18 +58,23 @@ pub(crate) struct OtherRigs {
     /// it in the layout prefs, or a rig closed): the rig takes them once it is held again
     /// under that id, wherever it is reached.
     pub(super) rig_pending: BTreeMap<RigId, BTreeMap<PaneId, String>>,
-    /// The measurement list's part of each connected rig paired with the rig shown, read
-    /// with that rig swapped in after each message ([`AppState::refresh_rig_lists`]).
-    pub(super) rig_lists: Vec<cross_rig::RigList>,
+    /// The rows of the rigs paired with the rig shown, as read since the last message.
+    pub(super) rig_lists: cross_rig::RigLists,
+    /// How many times a rig's tree was built.
+    #[cfg(test)]
+    pub(super) tree_builds: std::sync::atomic::AtomicUsize,
     /// The screen of each rig held and not shown, as the app last had it. Kept for this
     /// run only.
     pub(super) screens: BTreeMap<RigId, Screen>,
     /// The rig is being shown for a row of its list chosen: that row brings the screen, so
     /// a rig shown for the first time starts on it, not on its first measurement.
     row_follows: bool,
-    /// A tree row picked in the palette: sent as a click on it once the key is done, as a
-    /// row of another rig shows that rig first.
+    /// A tree row picked in the palette: sent once the key is done, as a row of another rig
+    /// shows that rig first.
     pub(super) row_due: Option<Msg>,
+    /// The row being chosen was found by name, not clicked in the list: what hides it there
+    /// unfolds, and the list scrolls to it.
+    pub(super) row_found: bool,
 }
 
 /// A rig's screen while another rig is shown: the panes, the focus and what each pane
@@ -97,10 +102,13 @@ impl Default for OtherRigs {
             closing: Vec::new(),
             rig_names: BTreeMap::new(),
             rig_pending: BTreeMap::new(),
-            rig_lists: Vec::new(),
+            rig_lists: cross_rig::RigLists::default(),
+            #[cfg(test)]
+            tree_builds: Default::default(),
             screens: BTreeMap::new(),
             row_follows: false,
             row_due: None,
+            row_found: false,
         }
     }
 }
@@ -372,6 +380,15 @@ impl AppState {
         // shows it (refused with a window open), then the row as a click there. Folding
         // another rig's group is that rig's alone: it shows no other rig.
         let msg = match msg {
+            Msg::FindRow { rig, key } => {
+                let Some(m) = self.row_click(rig, key) else {
+                    return Vec::new();
+                };
+                self.others.row_found = true;
+                let out = self.update(m, keymap);
+                self.others.row_found = false;
+                return out;
+            }
             Msg::OnRig(r, m) if r == self.rig.id => *m,
             // A row of a rig the list no longer shows (the pairing went as it was clicked).
             Msg::OnRig(r, _) if !self.rig_in_reach(r) => return Vec::new(),
@@ -399,6 +416,10 @@ impl AppState {
             _ => false,
         };
         let conn = matches!(msg, Msg::Conn(..));
+        // Before it as well as after: what the message reads is the rigs as they are now.
+        if !tick {
+            self.others.rig_lists.outdated();
+        }
         self.settle_pins();
         let ids: Vec<(u32, RigId)> = self.rigs().map(|r| (r.slot, r.id)).collect();
         let to = self.msg_rig(&msg, keymap);
@@ -486,8 +507,7 @@ impl AppState {
             self.overlay = super::Overlay::None;
         }
         if !tick {
-            self.fold_new_rigs();
-            self.refresh_rig_lists();
+            self.others.rig_lists.outdated();
         }
         let mut out: Vec<(RigId, Request)> = out
             .into_iter()

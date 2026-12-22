@@ -4,6 +4,7 @@ use ac2_proto::model::*;
 
 use crate::CliError;
 use crate::args::*;
+use ac2_scene::remote_inputs::StreamInputNames;
 use ac2_scene::unit_text::{InputChannel, InputChannels, SampleCount};
 
 pub(super) fn weighting(w: WeightArg) -> Weighting {
@@ -484,7 +485,11 @@ pub(crate) fn meas_set(config: &MeasConfig, set: MeasSet) -> Result<MeasConfig, 
 
 /// Refuses a measurement whose job would read an input the open stream does not capture,
 /// before anything is created: the daemon would refuse its start in the same words.
-pub(crate) fn uncaptured(kind: &MeasKind, captured: &[u16]) -> Result<(), CliError> {
+pub(crate) fn uncaptured(
+    kind: &MeasKind,
+    captured: &[u16],
+    names: &StreamInputNames<'_>,
+) -> Result<(), CliError> {
     let inputs: &[u16] = match kind {
         MeasKind::Spectrum { config } => &[config.input],
         MeasKind::Rta { config } => &[config.input],
@@ -496,10 +501,7 @@ pub(crate) fn uncaptured(kind: &MeasKind, captured: &[u16]) -> Result<(), CliErr
         | MeasKind::LevelSteps { .. } => &[],
     };
     match inputs.iter().find(|i| !captured.contains(i)) {
-        Some(i) => Err(CliError::Usage(format!(
-            "input {} is not captured by the audio I/O",
-            i + 1
-        ))),
+        Some(i) => Err(CliError::Usage(names.not_captured("", *i, "the audio I/O"))),
         None => Ok(()),
     }
 }

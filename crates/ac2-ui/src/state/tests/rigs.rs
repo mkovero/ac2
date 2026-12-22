@@ -18,9 +18,6 @@ fn paired(s: State) -> State {
 /// topics and inputs.
 fn two_rigs() -> T {
     let mut t = T::new();
-    // An app that has listed both rigs before, their branches unfolded: these tests work
-    // on the rows (a rig first listed starts folded, `rig_fold`).
-    t.st.prefs.seen_rigs.extend([RIG, PUPU]);
     t.conn(mirror(paired(with_spl())));
     let slot = t.st.add_rig("pupu".into(), None, None);
     let r = to(
@@ -40,7 +37,12 @@ fn two_rigs() -> T {
 
 /// An event from `rig`'s link.
 fn to(t: &mut T, rig: RigId, e: ConnEvent) -> Vec<(RigId, Request)> {
-    t.st.update(Msg::Conn(rig, Box::new(e)), &t.keys)
+    let mirrored = matches!(e, ConnEvent::Mirror(_));
+    let r = t.st.update(Msg::Conn(rig, Box::new(e)), &t.keys);
+    if mirrored && t.fill && t.st.find_rig(rig).is_some() {
+        t.unfold_new(rig);
+    }
+    r
 }
 
 fn pupu(t: &T) -> &RigState {
@@ -659,7 +661,7 @@ fn drop_pupu(t: &mut T, p: PaneId) {
 #[test]
 fn the_list_shows_the_rig_shown_then_the_rig_paired_with_it() {
     use ac2_scene::meas_list::TreeKey;
-    let (t, _) = two_lists();
+    let (mut t, _) = two_lists();
     let rows = t.st.list_rows(std::time::Instant::now());
     let heads: Vec<RigId> = rows
         .iter()
@@ -918,6 +920,7 @@ mod rig_edits;
 mod rig_fold;
 mod rig_freq;
 mod rig_freq_layout;
+mod rig_lists;
 mod rig_made_release;
 mod rig_mixed_pane;
 mod rig_pairing;

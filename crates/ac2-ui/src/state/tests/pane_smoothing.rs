@@ -39,7 +39,7 @@ fn remirror(t: &mut T, f: impl FnOnce(&mut State)) {
 }
 
 /// Limiter R at 1/6 octave, L unsmoothed: Shift+K at L's finest step still brings R to L's
-/// smoothing, and says nothing of a limit.
+/// smoothing, sends L nothing, and says nothing of a limit.
 #[test]
 fn at_the_last_step_the_compared_curve_comes_to_the_lead() {
     let mut t = l_with_r_compared();
@@ -52,8 +52,8 @@ fn at_the_last_step_the_compared_curve_comes_to_the_lead() {
     assert_eq!(t.st.compared_into(p), [EntryRef::Group { meas: MeasId(9) }]);
     let r = t.key("Shift+K");
     let got = smoothed(&r);
-    assert!(got.contains(&(MeasId(9), None)), "{r:?}");
-    assert!(got.iter().all(|(_, s)| s.is_none()), "{got:?}");
+    // The lead, unchanged, is sent nothing (no update, so no toast of one either).
+    assert_eq!(got, [(MeasId(9), None)], "{r:?}");
     // Aligned: the limit, and nothing sent.
     remirror(&mut t, |s| {
         if let MeasKind::Spectrum { config } = &mut s.measurements[1].config.kind {

@@ -1177,9 +1177,9 @@ per side marked **L** and **R**: *Main L + Main R · line · pair (in 3, 4)*, *S
 digital · pair (in 5, 6)*. A **REF** / **MEAS** mark shows what the running sweep, else the
 selected measurement, uses.
 
-The arrow before **Inputs** folds the list to its title line, which counts the inputs it
-hides (*Inputs (10)*); a second click, or the palette's *Fold/unfold inputs*, unfolds it.
-The fold is this app's, kept in `ui.toml` across restarts.
+The list starts folded to its title line, which counts the inputs it hides (*Inputs (10)*).
+The arrow before **Inputs**, or the palette's *Fold/unfold inputs*, unfolds it and folds it
+again. The fold is this app's, kept in `ui.toml` across restarts.
 
 Under the bars, a line per side (marked **L** / **R** on a pair) with its max since the
 reset, then, under Type I, Type II or VU, a line per side with this frame's true peak:
@@ -1236,8 +1236,8 @@ hardware meter; **W** gives either the window. A pane without a pair has its met
 laid out and keyed like the measurement forms (**↑/↓** field, **←/→** choose, **Enter**,
 **Esc** closes and changes nothing):
 
-- **What to meter** — *Meter*: one of the stream's pairs, or *inputs side by side*; then
-  *Input 1* … *Input 8*, each an input by name with its meter (a pair shows both sides'
+- **What to meter** — *Meter*: one of the stream's pairs, or *inputs side by side*; the
+  inputs are the dialog's last rows, *Input 1* … *Input 8* (without pairs *Input 1* is here), each an input by name with its meter (a pair shows both sides'
   meters). An input is named once; **←** past the first input leaves a row *none*, and an
   empty row after the last waits for the next input. Mics are offered too: they show
   levels, no loudness. Switching from a pair to inputs starts with its two sides. The rows
@@ -3099,10 +3099,10 @@ positions turns it off (on by default).
 **Shift+W** opens the *Spatial walk* window: **New walk…** first, then every walk of the
 session (`Mains · 3 of 8 captured · Hall`); **Enter** on a walk opens its pane, on New walk…
 the setup window. Its rows: **name**, **plan** (a plan of the library, or *New plan…*),
-**zones** (every zone, or one alone), **preset** (*Tuning*, or *ISO 3382-1* with its **RT**
-row, the reverberation time its source distance needs), **positions** (the preset's count:
+**zones** (every zone, or one alone), **preset** (*Tuning* or *ISO 3382-1*), **positions** (the preset's count:
 8 for tuning, 6 / 8 / 10 by the zones' seats for ISO 3382-1), **pattern** (another
-arrangement of as many points) and **mic** (the transfer measurement that captures; a **mic
+arrangement of as many points), for ISO 3382-1 **RT** (the reverberation time its source
+distance needs) and **mic** (the transfer measurement that captures; a **mic
 2** row follows while another transfer measures an input of its own: **→** adds it, and so on
 up to eight, *none* drops it; after the transfers the row offers the session's sweep
 measurements, *Sweep 1 · sweep, 2 mics in one play*, which make a **sweep walk**). **↑/↓**
@@ -3580,12 +3580,18 @@ A running transfer measurement's row adds the same average state as its pane tit
   the rig shown is not paired with has no root: the top bar's drop-down lists it. The arrow before the
   heading **folds** the rig's branch: only the heading stays, saying what it hides
   (`96 kHz FREE · 6 measurements · 12 traces · folded`, counted as the Sessions dialog counts a
-  session). Another rig's branch starts folded the first time the app lists it, so the
-  rig shown's rows lead; switch to that rig and its rows are listed, back and it folds again
-  until you unfold it, and then it stays so. The fold is this app's, kept per rig in
-  `ui.toml` across restarts. The measurements inside a branch keep their own folds. A click on
+  session). Every branch starts folded, the rig shown's too; unfolded, it stays so when you
+  switch rigs and across restarts. The fold is this app's, kept per rig in `ui.toml`. The
+  measurements inside a branch keep their own folds. A click on
   the heading itself switches to that rig, as before.
-- The arrow before a measurement **folds** it (palette *Fold/unfold measurement*).
+- The arrow before a measurement, or before Imported, unfolds it and **folds** it again
+  (palette *Fold/unfold measurement*, which under a folded rig unfolds down to the selected
+  measurement). Each starts folded; a measurement you make, or whose
+  run is stored, opens unfolded with its rig, and so does the row of a curve you select
+  outside the list (the palette, **V**, **End**, a legend row, a stimulus chip): the list
+  scrolls to it. What is unfolded is this app's too, kept in
+  `ui.toml` per rig by the measurement's name (a restarted daemon numbers them afresh):
+  measurements that share a name come back unfolded together.
 - A row's dot is its curve's colour (a ring when hidden): a click on it shows or hides the
   curve (a live curve: this app's display; a stored trace: the daemon's). A click on the row
   selects it: a measurement row also puts it on screen (its own panes, or, with none and
@@ -3916,12 +3922,12 @@ dialog:
 | reference | the stream's loopback input; without a loopback mapping it reads "choose the reference" and nothing is made until one is picked |
 | measurement | by name: the first mic |
 | output | by name: the first **stimulus output** of *Inputs & outputs* (the **S** rows) alone (a second would play the same sweep unseen: further outputs are yours to add); with no stimulus output, the first other output and the loopback's. The loopback's output is always among them while the reference is its input, and a sweep without it is refused in words |
-| output 2, 3 … | further outputs the same play drives: after the last an empty row (*none*) adds the next; **←/→** to *none* drops one. On JACK **←/→** on an output row steps only over the outputs connected at open (stimulus outputs and the loopback's); **Space** lists every output |
+| output 2, 3 … | further outputs the same play drives, listed after the dialog's other rows (as are measurement 2 … and crosstalk 2 …), so a pick shifts none of those: after the last an empty row (*none*) adds the next; **←/→** to *none* drops one. **Space** lists every output on every output row, one that another row plays on marked with it (*out 6 · on Output 2*): picked, it moves here, that row taking this one's output, and a toast says what moved (**←/→** steps over those). On JACK **←/→** on an output row steps only over the outputs connected at open (stimulus outputs and the loopback's); **Space** lists every output |
 | measurement 2, 3 … | further mics the same play records, each into its own trace: once a mic is picked an empty row (*none*) follows to add the next; **←/→** to *none* drops one. No input twice, none the reference; at most 16 |
 | crosstalk, crosstalk 2 … | *none* by default. An input you state no output drives (the other channel of a stereo path, a neighbouring channel of the rack): the same play records it and the run reads it as **crosstalk** re the measurement input, a curve on the measurement's trace, not a trace of its own and no distortion figures for it. A pick adds the next empty row; **←/→** to *none* drops one. No input twice, none the reference, none a measurement input; it needs exactly one measurement input (each of these is refused at **Enter** in words). Nothing is detected from level: what you name is read |
 | **level** | typed; the stimulus bar's level once you have set one there. Several, comma-separated (`-40, -30, -20`, at most 16): one run plays each in the order typed, a trace per level |
 | from, to | typed, 20 Hz and 20 kHz by default |
-| duration | 1 s quick look, 3 s default; 6 s and 12 s lower the noise floor |
+| duration | 1 s quick look, 3 s default; 6 s, 10 s and 12 s lower the noise floor |
 | repeats | each doubling lowers the floor by 3 dB |
 | silence after | 1, 2, 4, 8 s: must hold the room's decay ([room parameters](#room-parameters-iso-3382-1)) |
 | LF harmonics | standard (default) or fine: [low-frequency harmonics](#low-frequency-harmonics-lf-harmonics-fine) |
@@ -3934,7 +3940,7 @@ dialog:
 **Space** on an input or output field (or a click on it) opens its **list**: everything the
 field can name, one line each, inputs with their live meters. With eight or more to choose
 from, the (up to five) the session's measurements *used last* come first, then *all* in
-channel order. The cursor starts on the first line; the field's value is the one the field
+channel order; an output's list has *all* first. The cursor starts on the first line; the field's value is the one the field
 shows. **↑/↓** move, **Enter** or **Space** picks, **Esc** closes the list and
 leaves the dialog open. A list or chooser opened under a resting pointer lights no line
 there; once the pointer moves over a line, the cursor goes to it. Every dialog that picks an input has it: transfer, spectrum, RTA,
@@ -4149,6 +4155,7 @@ ac2 meas new dynamics --name "Studer VCA" --ref 7 --meas 5,6 --out 3,4,5 \
     --carrier 1khz --pilot -33dbfs --bursts -8dbfs,-5dbfs,0dbfs \
     [--durations 3ms,10ms,30ms,100ms,300ms,1s,3s,10s --rest-max 30s --onset zero|peak]
 ac2 dynamics run "Studer VCA" [--name …] [--rests-from "Run 1"] [--wide] [--now]
+ac2 trace show "Run 1"            # the run's table as the pane's Table reads it
 ac2 trace export "Run 1" --csv vca.csv
 ```
 
@@ -4198,7 +4205,8 @@ note: its run is refused until the max level is raised. **Edit** on its row open
 form; a change while a run plays is refused. **Space** on the pane arms its measurement (the carrier at the
 loudest burst; a measurement with runs first asks whether to adapt the rests or replay a
 run's), **Enter** plays, **Esc** stops and discards it. The pane title shows the step and
-phase while it plays; a failed run raises a banner with the daemon's reason; the stored run
+phase while it plays; a run refused or failed
+raises a banner with the reason, and the pane title keeps it until the next run; the stored run
 joins the pane.
 
 Every measured input of every run on the pane is a curve (its measurement's runs, then each
@@ -4242,6 +4250,7 @@ and run from the CLI or the app.
 ac2 meas new steps --name "Line amp" --ref 7 --meas 5,6 --out 3 \
     --freq 100hz,1khz,10khz --levels -40dbfs,-30dbfs,-20dbfs,-10dbfs [--dwell 2s]
 ac2 steps run "Line amp" [--name …] [--wide] [--now] [--json]
+ac2 trace show "Run 1"            # the run's table as the pane's table reads it
 ac2 trace export "Run 1" --csv amp.csv
 ```
 
@@ -5552,9 +5561,11 @@ Everything in the app is reachable from the keyboard.
   words are matched, never shown. It finds the measurement tree's rows by name too, a line
   each (`Measurement · Spec L`, `Measurement · Spec L (live)`, `Trace · pre-EQ`; another
   rig's say whose, `· pupu`), in folded groups, measurements and branches as well: **Enter**
-  (or a click) on one does exactly what a click on that row of the tree does. A paired rig
-  the app is not connected to is not searched, and the palette says so
-  (`pupu: not connected, not searched`).
+  (or a click) on one does what a click on that row of the tree does, unfolds its rig and
+  measurement and scrolls the list to it. A paired rig
+  the app is not connected to, or whose link is down, is not searched, and the palette says
+  so in the tree's word (`pupu: not connected, not searched`, `pupu: unreachable, not
+  searched`) while what is typed matches a row, or nothing.
 - **Right-click a pane** to focus it and list its commands, grouped by what they act on
   (measurement, delay, view, cursor, …), runs of presets (target curves, finder bands,
   legend corners, smoothing, colour maps) a submenu each, every row with the key that runs

@@ -119,10 +119,10 @@ pub fn form(
         opened: rig,
     };
     let mut f = Form::new(kind, Vec::new());
-    f.fields = what_fields(&meter, &what);
-    f.fields.extend(rig_fields(&meter, rig));
-    f.fields.push(ember_field(&meter.ember, embers.decay_s()));
-    f.fields.push(glow_field(&meter.glow, embers.glow()));
+    let mut kept = rig_fields(&meter, rig);
+    kept.push(ember_field(&meter.ember, embers.decay_s()));
+    kept.push(glow_field(&meter.glow, embers.glow()));
+    f.fields = lay_out(&meter, &what, kept);
     f.meter = Some(Box::new(meter));
     rehead(&mut f);
     f
@@ -138,6 +138,18 @@ fn steps(now: f64, by: f64, (lo, hi): (f64, f64)) -> Vec<f64> {
         v.sort_by(f64::total_cmp);
     }
     v
+}
+
+/// The rows, top to bottom: the ones always there (the Meter field, or without pairs the
+/// first input; then `kept`, the rig's and the app's), then the input rows, which come and
+/// go with the picks and so shift none of the others.
+fn lay_out(m: &MeterForm, w: &What, kept: Vec<Field>) -> Vec<Field> {
+    let (mut fields, bars): (Vec<Field>, Vec<Field>) = what_fields(m, w)
+        .into_iter()
+        .partition(|f| f.id == FieldId::Metered || (m.pairs.is_empty() && f.id == FieldId::Bar(0)));
+    fields.extend(kept);
+    fields.extend(bars);
+    fields
 }
 
 fn what_fields(m: &MeterForm, w: &What) -> Vec<Field> {
@@ -301,9 +313,16 @@ pub fn ember_decay(f: &Form) -> Option<f32> {
 }
 
 /// The headings: what to meter over the first field, how it reads (the rig's) over the rig's,
-/// and the display (this app's) over the ember decay.
+/// the display (this app's) over the ember decay, and the input rows' own over the first of
+/// them after those.
 fn rehead(f: &mut Form) {
     let first = f.fields.first().map(|x| x.id);
+    let bar = f
+        .fields
+        .iter()
+        .skip(1)
+        .map(|x| x.id)
+        .find(|id| matches!(id, FieldId::Bar(_)));
     f.headings = first
         .map(|id| (id, words::WHAT_HEADING.to_owned()))
         .into_iter()
@@ -323,6 +342,7 @@ fn rehead(f: &mut Form) {
                 crate::settings::THIS_APP
             ),
         )])
+        .chain(bar.map(|id| (id, words::INPUTS_HEADING.to_owned())))
         .collect();
 }
 
@@ -447,8 +467,7 @@ fn relay(f: &mut Form, m: &MeterForm, w: &What, id: FieldId) {
         .filter(|x| is_rig(x.id) || matches!(x.id, FieldId::EmberDecay | FieldId::EmberGlow))
         .cloned()
         .collect();
-    f.fields = what_fields(m, w);
-    f.fields.extend(rigs);
+    f.fields = lay_out(m, w, rigs);
     if let Some(i) = f.fields.iter().position(|x| x.id == id) {
         f.focus = i;
     }

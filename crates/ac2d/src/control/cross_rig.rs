@@ -19,7 +19,7 @@ use super::{Control, DelaySource};
 use crate::conv;
 use crate::jobs::JobCmd;
 use crate::jobs::cross_rig::{ClockGate, CrossEvent, GATE_LAG_S};
-use crate::util::{invalid, refused, wall_ns};
+use crate::util::{invalid, refused, remote_label, wall_ns};
 
 /// How long a settled relock and a slip are said on the pane.
 const SHOWN_FOR: Duration = Duration::from_secs(60);
@@ -492,7 +492,7 @@ impl Control {
             let Some(r) = self.remote_input(ch) else {
                 continue;
             };
-            let name = format!("{} In {}", r.rig_name, r.channel + 1);
+            let name = remote_label(r);
             let anchor = self
                 .store
                 .state()

@@ -36,6 +36,7 @@ fn sidebar_lists(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
     let (mut under, mut row_over) = (None, None);
     let reveal = std::mem::take(&mut app.state.tree_reveal);
     let dragging = app.state.row_drag_held();
+    let rows = app.state.list_rows(crate::view::now().instant);
     {
         let st = &app.state;
         ui.horizontal_wrapped(|ui| {
@@ -63,7 +64,6 @@ fn sidebar_lists(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
             }
         });
         ui.add_space(4.0);
-        let rows = st.list_rows(crate::view::now().instant);
         let shown = st.active();
         let theme = ac2_scene::theme::Theme::by_name(st.theme);
         // The rig roots alone: nothing measured yet, unless a folded root hides it.
@@ -74,13 +74,8 @@ fn sidebar_lists(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
         let pointer = ui.ctx().pointer_latest_pos();
         for (rig, row) in &rows {
             let (rig, here) = (*rig, (*rig, row.key));
-            let reveal = reveal
-                && row.mark == Mark::Active
-                && matches!(
-                    row.key,
-                    TreeKey::Meas(_) | TreeKey::Live(_) | TreeKey::Math(_)
-                );
-            let reveal = reveal && rig == shown;
+            let reveal =
+                reveal && rig == shown && row.mark == Mark::Active && !row.key.is_heading();
             let click = st.row_click(rig, row.key);
             let (m, rect) = tree_row(
                 ui,
@@ -127,10 +122,11 @@ fn sidebar_lists(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
         {
             row_over = Some(Msg::RowDrag(DragMsg::OverRow(under)));
         }
-        if !listed && !st.rig_folded(shown) {
+        // A folded branch's heading says what it hides; one with nothing to hide says why.
+        if !listed && (!st.rig_folded(shown) || st.measurements().is_empty()) {
             ui.label(RichText::new(st.empty_list_text()).color(ch.dim));
         }
-        if !rows.iter().any(|(_, r)| matches!(r.key, TreeKey::Trace(_))) && listed {
+        if listed && !st.lists_a_trace() {
             ui.label(
                 RichText::new(format!(
                     "{} captures the focused pane's measurement under it",

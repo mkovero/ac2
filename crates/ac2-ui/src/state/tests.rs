@@ -181,6 +181,8 @@ struct T {
     /// panes most tests read stand for a layout the operator filled. Off for the tests of
     /// what an unpicked pane does.
     fill: bool,
+    /// The groups [`T::unfold_new`] has unfolded.
+    unfolded: BTreeSet<(RigId, TraceOwner)>,
 }
 
 /// The tests' daemon, as its hello reply names it.
@@ -315,6 +317,7 @@ impl T {
             st: AppState::default(),
             keys: Keymap::default(),
             fill: false,
+            unfolded: BTreeSet::new(),
         }
     }
 
@@ -453,8 +456,26 @@ impl T {
             .apply(Msg::Conn(self.st.active(), Box::new(e)), &self.keys);
         if mirrored && self.fill {
             self.pick_panes();
+            self.unfold_new(self.st.active());
         }
         r
+    }
+
+    /// Rig `r`'s branch and every group of it not listed before unfolded, as by an operator
+    /// who works on the rows (all starts folded, `rig_fold`).
+    fn unfold_new(&mut self, r: RigId) {
+        self.st.prefs.unfolded.entry(r).or_default().rig = true;
+        let new = &mut self.unfolded;
+        self.st.visit(r, |st| {
+            let ids: Vec<MeasId> = st.measurements().iter().map(|m| m.id).collect();
+            let groups = ids.into_iter().map(|meas| TraceOwner::Meas { meas });
+            for g in groups.chain([TraceOwner::Imported]) {
+                if new.insert((r, g)) {
+                    st.rig.unfolded.insert(g);
+                }
+            }
+        });
+        self.st.others.rig_lists.outdated();
     }
 
     fn key(&mut self, s: &str) -> Vec<Request> {

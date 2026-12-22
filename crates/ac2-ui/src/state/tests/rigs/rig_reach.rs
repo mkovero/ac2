@@ -36,7 +36,7 @@ fn three_rigs() -> (T, PaneId) {
 }
 
 /// The list's headings: each rig with its first line.
-fn heads(t: &T) -> Vec<(RigId, String)> {
+fn heads(t: &mut T) -> Vec<(RigId, String)> {
     t.st.list_rows(std::time::Instant::now())
         .into_iter()
         .filter(|(_, r)| matches!(r.key, TreeKey::RigName(_)))
@@ -57,9 +57,9 @@ fn pick_rig(t: &mut T, rig: RigId) {
 /// its clock's standing among the rigs listed (these rigs' clocks are not measured).
 #[test]
 fn a_rig_held_and_not_paired_is_not_listed() {
-    let (t, _) = three_rigs();
+    let (mut t, _) = three_rigs();
     assert_eq!(
-        heads(&t),
+        heads(&mut t),
         [
             (RIG, "test rig / 48 kHz UNKNOWN".to_owned()),
             (PUPU, "pupu / 48 kHz UNKNOWN".to_owned())
@@ -81,9 +81,9 @@ fn a_rig_held_and_not_paired_is_not_listed() {
 fn switching_the_rig_shown_changes_the_list() {
     let (mut t, _) = three_rigs();
     pick_rig(&mut t, KETTU);
-    assert_eq!(heads(&t), [(KETTU, "kettu / 48 kHz".to_owned())]);
+    assert_eq!(heads(&mut t), [(KETTU, "kettu / 48 kHz".to_owned())]);
     pick_rig(&mut t, PUPU);
-    let listed: Vec<RigId> = heads(&t).into_iter().map(|(r, _)| r).collect();
+    let listed: Vec<RigId> = heads(&mut t).into_iter().map(|(r, _)| r).collect();
     assert_eq!(listed, [PUPU, RIG]);
     // Plain *paired* is the tooltip's: the rig is listed because it is paired.
     let head =
@@ -108,10 +108,10 @@ fn a_rig_without_a_stream_says_so_beside_its_name() {
     let mut s = pupu(&t).daemon().cloned().expect("pupu's state");
     s.stream.open = None;
     to(&mut t, PUPU, mirror(s.clone()));
-    assert_eq!(heads(&t)[1].1, "pupu / no audio I/O");
+    assert_eq!(heads(&mut t)[1].1, "pupu / no audio I/O");
     s.measurements.clear();
     to(&mut t, PUPU, mirror(s));
-    assert_eq!(heads(&t)[1].1, "pupu / no stream");
+    assert_eq!(heads(&mut t)[1].1, "pupu / no stream");
 }
 
 /// Tab steps through the list as shown: past the rig shown's rows onto pupu's, never onto
@@ -300,6 +300,11 @@ fn a_paired_rig_whose_link_is_down_is_a_heading_alone() {
     };
     assert_eq!(head.name, "pupu");
     assert_eq!(head.details, ["paired · unreachable · retrying"]);
+    assert_eq!(
+        t.st.palette_unsearched(),
+        ["pupu: unreachable, not searched"],
+        "the palette says it in the tree's word"
+    );
     let before = *t.st.layout.view(p).expect("pane");
     drop_pupu(&mut t, p);
     assert_eq!(*t.st.layout.view(p).expect("pane"), before);
