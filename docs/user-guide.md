@@ -392,7 +392,7 @@ inputs (link offset): default (10 ms)*, sets the link offset: **Enter** on it, t
 as `ac2 stream link-offset` does. A time below the least that works is raised to it, and
 the line says both (*1 ms set · 17 ms in force, the least that works*). While the stream runs, remote audio that arrives late widens the offset in force by itself (never past 500 ms, and it does not shrink until the stream reopens); the daemon logs each widening. On the rig that gives its inputs, the
 rigs admitted to it are listed under *Paired rigs* too; **Delete** twice there unpairs both
-halves, `ac2 auth revoke` takes back the admission alone.
+halves, `ac2 auth remove` takes back the admission alone.
 
 `ac2 status` also names every paired rig under *RIGS*, with or without remote inputs or
 audio, in the page's line (*ketunkolo   clocks agree   measure across: no · no audio from
@@ -2875,7 +2875,8 @@ measurement's smoothing); averages and math traces combine unsmoothed curves.
 
 Banners say what is wrong rather than show a misleading curve: **NO REFERENCE**, **NO
 SIGNAL**, **CHECK ROUTING**, **CLIP**, **STALE** (with the age: `STALE · 3.2 s`), **NO DELAY
-ESTIMATE**, **CLOCK DRIFT** (in ppm), **OUTPUT TIMING JUMP**, **AUDIO STOPPED** (with the
+ESTIMATE**, **CLOCK DRIFT** (in ppm: the output against the loopback input; not on a pane
+that measures only inputs of a rig stated to share the clock), **OUTPUT TIMING JUMP**, **AUDIO STOPPED** (with the
 reason), **DAEMON NOT RESPONDING**, and for math traces **AVERAGE · 3 OF 4 POSITIONS** / **NO AVERAGE** / **NO RESULT**.
 
 #### Headroom advice

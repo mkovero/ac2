@@ -19,7 +19,7 @@ use ac2_scene::view::SplMode;
 
 use crate::state::{AppState, PaneId};
 
-use super::{Now, frame, freshness, status};
+use super::{Now, frame, freshness, status, status_no_frame};
 
 /// Calibration text of an SPL meter's input: the daemon's verdict with the input's mic.
 fn spl_cal(
@@ -412,7 +412,7 @@ pub fn leq_keyed(
     now: Now,
 ) -> Option<LeqScene> {
     let v = leq_view(st, pane, pane_meter(st, pane)?, keymap, now)?;
-    let status = status(st, &[], None, now);
+    let status = status_no_frame(st, pane, now);
     Some(leq_scene(&v, &status, theme, size))
 }
 

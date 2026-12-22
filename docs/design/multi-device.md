@@ -181,7 +181,9 @@ open question (§9).
 - **CLOCK DRIFT banner** (warning, below OUTPUT TIMING JUMP): `CLOCK DRIFT · 52 ppm`,
   detail `output and input clocks differ (0.52 ms per 10 s); loopback TF unaffected`. It
   stays up for the session (the clock relation does not heal, so the judged estimate is
-  kept through stimulus gaps and offset epochs) and goes when the session is reopened.
+  kept through stimulus gaps and offset epochs) and goes when the session is reopened. A
+  pane whose every measurement reads an input of a rig stated to share the clock leaves it
+  out: a stated pair gets no timing verdict.
   Asserted headless in `ac2-scene::banner` and from mirrored state in `ac2-ui`.
 - `ac2 status` prints a `clock` row under *AUDIO*: the session's clock relation in words and
   the drift, e.g. `! clock   one clock · drift +50.0 ppm over 30 s · WARNING: output and

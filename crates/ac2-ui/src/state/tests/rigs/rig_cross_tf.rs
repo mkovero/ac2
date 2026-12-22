@@ -417,3 +417,60 @@ fn the_connection_page_sets_the_link_offset() {
         before
     );
 }
+
+/// The loopback's CLOCK DRIFT is about this rig's own output and input: it stays off a
+/// transfer or sweep pane that measures an input of a rig stated to share the clock, and on
+/// one that measures that rig unstated, or this rig's own inputs.
+#[test]
+fn a_stated_shared_clock_keeps_clock_drift_off_the_panes_across_it() {
+    let shows = |stated: bool, remote: bool, sweep: bool| {
+        let mut t = two_mirrored();
+        cross_tf(&mut t, PeerRelation::Agree, CrossTfState::Running);
+        t.remirror(|s| {
+            s.remote.peers[0].shared_clock = stated;
+            s.timing.drift = Some(ac2_proto::model::Drift {
+                ppm: 3.6,
+                span: Seconds(30.0),
+                warning: true,
+                at: ac2_proto::units::WallNs(0),
+            });
+            let input = if remote { REMOTE_BASE } else { 1 };
+            s.measurements.push(sweep_measurement());
+            for m in &mut s.measurements {
+                match &mut m.config.kind {
+                    MeasKind::Transfer { config } => config.measurement_input = input,
+                    MeasKind::Sweep { config } => config.measurement_inputs = vec![input],
+                    _ => {}
+                }
+            }
+        });
+        let p = t.st.layout.focus;
+        let (kind, meas) = if sweep {
+            (PaneKind::Distortion, sweep_measurement().id)
+        } else {
+            (PaneKind::Transfer, MeasId(1))
+        };
+        let v = t.st.layout.view_mut(p).expect("a pane");
+        v.kind = kind;
+        v.meas = Some(meas);
+        assert_eq!(t.st.pane_meas(p).map(|m| m.id), Some(meas));
+        let theme = ac2_scene::theme::Theme::dark();
+        let texts: Vec<String> = if sweep {
+            crate::scenes::sweep(&t.st, p, &theme, SIZE, now())
+                .scene()
+                .layers
+                .iter()
+                .flat_map(|l| &l.labels)
+                .map(|l| l.text.clone())
+                .collect()
+        } else {
+            drawn_banners(&t.st, p)
+        };
+        texts.iter().any(|x| x.contains("CLOCK DRIFT"))
+    };
+    for sweep in [false, true] {
+        assert!(!shows(true, true, sweep), "stated, sweep {sweep}");
+        assert!(shows(false, true, sweep), "not stated, sweep {sweep}");
+        assert!(shows(true, false, sweep), "own inputs, sweep {sweep}");
+    }
+}

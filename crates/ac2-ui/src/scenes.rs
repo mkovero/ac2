@@ -127,6 +127,26 @@ fn stopped(st: &AppState, tf: &TopicFrame) -> bool {
     st.meas(meas).is_some_and(|m| !m.running)
 }
 
+/// The drift the loopback measured, for a pane showing measurements `of`. A pair stated to
+/// share a clock gets no timing verdict, so none sits on a pane that measures only across one.
+fn clock_drift(st: &AppState, of: &[&Measurement]) -> Option<f64> {
+    if !of.is_empty() && of.iter().all(|m| st.reads_shared_clock_rig(m)) {
+        return None;
+    }
+    st.daemon()
+        .and_then(|d| d.timing.drift)
+        .filter(|d| d.warning)
+        .map(|d| d.ppm)
+}
+
+/// Banner inputs for a pane that shows no live frame: runs, a history, stored curves.
+fn status_no_frame(st: &AppState, pane: PaneId, now: Now) -> Status {
+    Status {
+        clock_drift_ppm: clock_drift(st, st.pane_meas(pane).as_slice()),
+        ..status(st, &[], None, now)
+    }
+}
+
 /// Banner inputs for a pane showing `shown` frames.
 pub fn status(
     st: &AppState,
@@ -160,14 +180,15 @@ pub fn status(
     let frame_age_s = newest.map(|n| n.0);
     // Each measurement the pane shows, once, in the order shown.
     let mut inputs: Vec<String> = Vec::new();
-    let metas = shown
+    let metas: Vec<&Measurement> = shown
         .iter()
         .filter_map(|f| match f.topic {
             Topic::Data { meas, .. } => st.meas(meas),
             _ => None,
         })
-        .chain(tf_meas);
-    for m in metas {
+        .chain(tf_meas)
+        .collect();
+    for m in &metas {
         let t = st.meas_inputs_text(m);
         if !t.is_empty() && !inputs.contains(&t) {
             inputs.push(t);
@@ -186,11 +207,7 @@ pub fn status(
         frame_age_s,
         stale_after_s: newest.map(|n| n.1),
         timing: st.rig.mirror.as_ref().and_then(|m| m.timing),
-        clock_drift_ppm: st
-            .daemon()
-            .and_then(|d| d.timing.drift)
-            .filter(|d| d.warning)
-            .map(|d| d.ppm),
+        clock_drift_ppm: clock_drift(st, &metas),
         audio_stopped: audio_stopped(st, now.wall),
         no_delay_estimate: tf_meas
             .and_then(|m| no_delay_estimate(m, st.rig.delay(m.id), st.rig.delay_finding(m.id))),
