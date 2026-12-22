@@ -821,5 +821,6 @@ mod meas_display;
 mod min_max;
 mod pane_display;
 
+mod compared_row;
 mod edit_row;
 mod palette_rows;

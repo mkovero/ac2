@@ -1798,10 +1798,12 @@ A row of the measurement list clicked (or reached with **Tab** / **Shift+Tab**):
 - a **measurement row** selects the measurement and puts it on screen. One with its own
   panes brings them ([Layouts follow the measurement](#layouts-follow-the-measurement)); one
   without, which no pane shows yet, gets the panes a new measurement of its kind starts on —
-  click `FOH SPL` and its meter is there. One a pane shows already changes no pane;
+  click `FOH SPL` and its meter is there. One a pane shows already changes no pane, also
+  when it is only compared into another measurement's pane (**C**): that pane stays;
 - a **child row** — a live curve, stored trace or math trace — selects it, for the keys
   below, and puts the measurement it is listed under on screen exactly as that
-  measurement's own row does; with its panes up already nothing changes. A curve none of
+  measurement's own row does; with its panes up already, or its curve compared into a pane
+  on screen, nothing changes. A curve none of
   those panes draws (a spectrum math trace under a transfer) gets a pane of its kind below
   them, stored in that measurement's layout — never in whatever panes were open. A hidden
   curve stays hidden. A row under *Imported* is no measurement's: it only selects.
