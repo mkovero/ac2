@@ -342,6 +342,39 @@ fn a_failed_run_raises_a_banner_with_the_daemons_reason() {
     assert!(t.st.rig.dynamics_run.run.is_none());
 }
 
+/// A run the daemon refuses: the pane's heading says why until the next run is sent.
+#[test]
+fn a_refused_run_says_why_on_its_pane_until_the_next_run() {
+    let mut t = T::new();
+    t.conn(mirror(with_runs(&[])));
+    t.go(PaneKind::Spectrum);
+    let p = t.st.layout.focus;
+    let v = t.st.layout.view_mut(p).expect("a pane");
+    v.kind = PaneKind::Dynamics;
+    v.meas = Some(MEAS);
+    t.key("Space");
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
+    t.key("Enter");
+    t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+        call: StimCall::DynamicsRun,
+        why: StimRefusal::Other,
+        msg: "input 3 is not captured".into(),
+    }));
+    let heading = |t: &T| t.st.pane_heading(p, std::time::Instant::now());
+    assert!(
+        heading(&t).ends_with("run refused: stimulus: input 3 is not captured"),
+        "{}",
+        heading(&t)
+    );
+    // Still armed: Enter sends the next run, and the reason goes.
+    let r = t.key("Enter");
+    assert!(
+        r.iter().any(|x| matches!(x, Request::DynamicsRun { .. })),
+        "{r:?}"
+    );
+    assert!(!heading(&t).contains("refused"), "{}", heading(&t));
+}
+
 /// A dynamics run, fire requested or playing: Space and Enter leave it alone; Esc stops
 /// and discards it and stops no transfer.
 #[test]

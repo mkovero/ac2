@@ -168,6 +168,15 @@ impl AppState {
         out: &mut Vec<Request>,
     ) {
         let phase = self.rig.stimulus.phase;
+        if call == StimCall::DynamicsRun
+            && let Some(p) = &self.rig.dynamics_run.plan
+        {
+            let text = match why {
+                StimRefusal::MeasChanged => ac2_scene::stim_rows::plan_changed(&p.name),
+                _ => ac2_scene::stim_bar::refused(msg),
+            };
+            self.rig.dynamics_run.refused = Some((p.meas, text));
+        }
         match (call, why) {
             (StimCall::Set, _) => self.stim_set_answered(Err((why, msg))),
             // The daemon disarmed the lease before the fire or the run reached it: nothing

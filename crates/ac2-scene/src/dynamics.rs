@@ -215,6 +215,11 @@ pub fn progress_text(step: u32, steps: u32, phase: ac2_proto::model::DynamicsPha
     }
 }
 
+/// Why the last run was refused, for the pane's title until the next run: `run refused: …`.
+pub fn refused_text(why: &str) -> String {
+    format!("run refused: {why}")
+}
+
 /// The question at arm when the measurement has runs: adapt the rests, or replay a run's
 /// so two runs play the same programme (`runs`: the runs' names, newest first).
 pub fn rests_question(meas: &str, runs: &[&str]) -> (String, Vec<crate::meas_list::Choice>) {
