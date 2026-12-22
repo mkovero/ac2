@@ -3077,7 +3077,8 @@ Transfer functions combine as complex values (magnitude and phase):
 Spectra and RTA bands are levels: **A − B** is the dB difference (axis `dB (level
 difference)`, cursor `+3.2 dB (level difference)`; beside levels its legend row ends
 `level difference, dB`), **A + B** the power sum,
-the average the power mean. **A × B** with B a stored transfer function (an imported IR, a
+the average the power mean. An average of captured differences is a level difference too, in
+dB, never dBFS. **A × B** with B a stored transfer function (an imported IR, a
 capture) is A heard **through** B: each column gains B's magnitude (an RTA band the power
 mean of B over the band); **A ÷ B** takes it back out. A spectrum combines with a spectrum
 of the same FFT length, an RTA with one of the same bands; the daemon says why it refuses

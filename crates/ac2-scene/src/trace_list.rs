@@ -264,6 +264,7 @@ mod tests {
             expr,
             operands: vec![],
             phase: PhaseBasis::SharedTimeBase,
+            level_difference: false,
         }
     }
 
@@ -413,6 +414,7 @@ mod tests {
                     reference: DelayReference::Fixed {
                         delay: Seconds(0.0),
                     },
+                    level_difference: false,
                 },
                 "average",
             ),

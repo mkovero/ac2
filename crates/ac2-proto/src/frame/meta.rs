@@ -67,13 +67,13 @@ pub struct TfMeta {
 pub enum MathQuantity {
     /// The operands' own quantity: a response, or a level in the frame's scale.
     Operands,
-    /// One level less another, dB: the reference of the scale cancels, so the value is in
+    /// One level less another, dB, or a combination of stored ones: the reference of the scale cancels, so the value is in
     /// neither dBFS nor dB SPL, and is per no bin and per no hertz.
     LevelDifference,
 }
 
 impl MathQuantity {
-    /// What `expr` in `domain` gives. Levels are subtracted in dB; transfer functions are
+    /// What `expr` in `domain` gives of levels or responses. Levels are subtracted in dB; transfer functions are
     /// subtracted as complex numbers, which leaves a transfer function.
     pub fn of(expr: &MathExpr, domain: MathDomain) -> Self {
         match (expr, domain) {

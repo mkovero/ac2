@@ -461,6 +461,7 @@ impl Control {
                     time_base: None,
                     scale: None,
                     level: None,
+                    level_difference: false,
                     mic_curve: false,
                 })));
                 continue;
@@ -485,6 +486,7 @@ impl Control {
                 time_base: t.meta.source.shared_epoch(),
                 scale,
                 level,
+                level_difference: t.meta.level_difference(),
                 mic_curve,
             })));
         }

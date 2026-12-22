@@ -1963,7 +1963,8 @@ display edits and are never applied to the stored data.
   (`transfer`, `spectrum` {`scale`, `level`}, `rta` {`scale`}) with `source.math` {`meas`,
   `meas_name`, `epoch`, `at_sample`, `expr`, `operands`: [`NamedOperand` {`operand`,
   `name`}] — the operands that went into the captured result, named as at capture —,
-  `phase`: `PhaseBasis`}, `delay` its stated delay, `depth` and `mic` nil,
+  `phase`: `PhaseBasis`, `level_difference` (bool): the frame's `quantity` was
+  `level_difference`}, `delay` its stated delay, `depth` and `mic` nil,
   `uncalibrated`; `refused` when the expression lacks its operands at that moment.
 - **Slots.** `TraceEdit.slot` (1…9 or nil), per slot holder: a capture's (`source`
   `captured` or `math`) is the live curve it was taken of (`source.meas`, a measurement or
@@ -1993,7 +1994,9 @@ display edits and are never applied to the stored data.
   input captured in the same epoch (`invalid` otherwise); a power average without a shared
   time base, or with an input without phase, keeps the magnitude only. Spectrum / RTA:
   `power` only, all on one grid. A column is valid only where every input is. The result is
-  on the first trace's grid (others resampled).
+  on the first trace's grid (others resampled). `source.average` {`traces`, `method`,
+  `reference`, `level_difference` (bool): an input's levels are a difference, so the
+  average is one, in dB}.
 - `trace.import`: a WAV / RF64 file (`format: ir_wav`, or `auto` on a `RIFF` / `RF64`
   header) is an impulse response (§7.6); `ir` (`IrImport`) says how to read it and is
   `invalid` (problem `bad_options`) on a text file or with `role: target`. Otherwise the
@@ -3687,7 +3690,7 @@ filter before frequency weighting — never on `lpeak`, which stays uncorrected.
 `MathState`: `operands` [{`operand`: `Operand`, `status`: `OperandStatus`}], one per operand
 of the expression in its order, `quantity` (`operands`: the values are the operands' own
 quantity; `level_difference`: one level less another, the `subtract` of spectra or RTA bands,
-in dB whatever `scale`, `level` and the array's unit name: those are the operands'), and `phase`: `PhaseBasis` (`shared_time_base`: the phase
+or any expression with a stored level difference in it, in dB whatever `scale`, `level` and the array's unit name: those are the operands'), and `phase`: `PhaseBasis` (`shared_time_base`: the phase
 keeps the operands' relative arrival, referred to `delay`; `own_alignments`: of each operand
 as aligned by its own delay, no shared time base; `no_phase`). `OperandStatus` (tagged by
 `type`): `included` (went into this frame), `stopped` (not running), `settling` (running

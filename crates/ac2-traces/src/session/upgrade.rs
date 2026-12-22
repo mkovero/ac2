@@ -519,7 +519,8 @@ pub fn panes_of_format_51(d: &mut Value, notes: &mut Vec<String>) {
 /// Format 60 kept none, and they cannot be told from its columns: each reads as having
 /// none, so its tone is smoothed with the floor as that format showed it. The A-weighted
 /// band level it kept is dropped: the unweighted one is what the band holds. Its imports read
-/// as levels, as no file named a level difference.
+/// as levels, as no file named a level difference; a capture of levels subtracted is a
+/// difference, and so is an average of one still in the session.
 fn captured_tones_of_60(m: &mut Map<String, Value>) -> Result<(), String> {
     let Some(ts) = m.get_mut("traces") else {
         return Ok(());
@@ -527,6 +528,7 @@ fn captured_tones_of_60(m: &mut Map<String, Value>) -> Result<(), String> {
     let Value::Array(ts) = ts else {
         return Err("traces is not a list".into());
     };
+    let mut differences = Vec::new();
     for (i, t) in ts.iter_mut().enumerate() {
         let Some(Value::Object(meta)) = t.get_mut("meta") else {
             return Err(format!("trace {} has no metadata", i + 1));
@@ -534,10 +536,31 @@ fn captured_tones_of_60(m: &mut Map<String, Value>) -> Result<(), String> {
         if let Some(s) = meta.get_mut("spectrum") {
             capture_of_60(s);
         }
-        if let Some(Value::Object(s)) = meta.get_mut("source")
-            && s.get("type").and_then(Value::as_str) == Some("imported")
-        {
-            s.entry("level_difference").or_insert(Value::Bool(false));
+        let id = meta.get("id").cloned();
+        let levels = matches!(
+            meta.get("kind").and_then(|k| k.get("type")?.as_str()),
+            Some("spectrum" | "rta")
+        );
+        let Some(Value::Object(s)) = meta.get_mut("source") else {
+            continue;
+        };
+        let difference = match s.get("type").and_then(Value::as_str) {
+            Some("imported") => false,
+            Some("math") => {
+                let op = s.get("expr").and_then(|e| e.get("op")?.as_str());
+                levels && op == Some("subtract")
+            }
+            Some("average") => {
+                let of = s.get("traces").and_then(Value::as_array);
+                of.is_some_and(|of| of.iter().any(|t| differences.contains(t)))
+            }
+            _ => continue,
+        };
+        let v = s
+            .entry("level_difference")
+            .or_insert(Value::Bool(difference));
+        if *v == Value::Bool(true) {
+            differences.extend(id);
         }
     }
     Ok(())

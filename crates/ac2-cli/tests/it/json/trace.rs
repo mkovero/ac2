@@ -168,7 +168,8 @@ async fn trace_commands_json() -> R {
             "type": "average",
             "traces": [1, 2],
             "method": "complex",
-            "reference": { "type": "trace", "trace": 2 }
+            "reference": { "type": "trace", "trace": 2 },
+            "level_difference": false
         })
     );
     assert_eq!(avg["delay"], 0.01);

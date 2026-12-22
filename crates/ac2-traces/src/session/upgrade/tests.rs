@@ -468,3 +468,36 @@ fn a_captured_spectrum_of_format_60_has_no_tones() {
     let e = STEPS.upgrade_value(60, bad).unwrap_err();
     assert!(matches!(&e, UpgradeError::Step { from: 60, .. }), "{e:?}");
 }
+
+/// Format 60 named no level difference: a capture of spectra subtracted is one, and so is an
+/// average holding one; a subtraction of transfer functions, a sum of spectra and an average
+/// of levels are not.
+#[test]
+fn the_level_differences_of_format_60_are_named() {
+    let math =
+        |op: &str| serde_json::json!({ "type": "math", "expr": { "type": "binary", "op": op } });
+    let average = |of: [u32; 2]| serde_json::json!({ "type": "average", "traces": of });
+    let mut old = manifest(60);
+    old["traces"] = [
+        ("spectrum", math("subtract"), true),
+        ("transfer", math("subtract"), false),
+        ("spectrum", math("add"), false),
+        ("spectrum", average([1, 3]), true),
+        ("spectrum", average([3, 9]), false),
+        ("spectrum", average([3, 4]), true),
+    ]
+    .iter()
+    .enumerate()
+    .map(|(i, (kind, source, _))| {
+        serde_json::json!({ "meta": { "id": i + 1, "kind": { "type": kind }, "source": source } })
+    })
+    .collect();
+    let new = STEPS.upgrade_value(60, old).unwrap();
+    let named: Vec<bool> = new["traces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["meta"]["source"]["level_difference"].as_bool().unwrap())
+        .collect();
+    assert_eq!(named, [true, false, false, true, false, true]);
+}

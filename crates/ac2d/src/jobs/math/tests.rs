@@ -96,6 +96,7 @@ fn stored(db: f32, delay: f64, time_base: Option<StreamEpoch>) -> Answer {
         time_base,
         scale: None,
         level: None,
+        level_difference: false,
         mic_curve: false,
     }))
 }

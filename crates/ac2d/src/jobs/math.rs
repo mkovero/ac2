@@ -55,6 +55,8 @@ pub(crate) struct Held {
     pub(crate) scale: Option<LevelScale>,
     /// Tone level or density (spectrum).
     pub(crate) level: Option<SpecLevel>,
+    /// Its levels are one level less another, dB.
+    pub(crate) level_difference: bool,
     /// A mic curve is in its columns.
     pub(crate) mic_curve: bool,
 }

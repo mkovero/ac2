@@ -80,6 +80,8 @@ struct Value {
     validity: Option<Vec<ValidityMask>>,
     scale: Option<LevelScale>,
     level: Option<SpecLevel>,
+    /// A stored level difference; a live operand never is one (math takes no live math).
+    level_difference: bool,
     mic_curve: bool,
     /// Where a live transfer's mic curve has points (`TfMeta::mic_range`); `None` without
     /// one, and for a stored operand, which keeps no range.
@@ -165,6 +167,7 @@ fn value(a: &Answer, f: Option<&Frame>, epoch: StreamEpoch) -> Option<Value> {
             validity: None,
             scale: h.scale,
             level: h.level,
+            level_difference: h.level_difference,
             mic_curve: h.mic_curve,
             mic_range: None,
             filled: 1.0,
@@ -217,6 +220,7 @@ fn value(a: &Answer, f: Option<&Frame>, epoch: StreamEpoch) -> Option<Value> {
         validity,
         scale,
         level,
+        level_difference: false,
         mic_curve,
         mic_range,
         filled,
@@ -495,7 +499,12 @@ pub(crate) fn combine(
     let bins = stages::layout(cfg, answers, &states);
     let state = Some(Box::new(MathState {
         operands: states,
-        quantity: MathQuantity::of(&cfg.expr, cfg.domain),
+        // No sum, average or filter brings back the scale's reference a difference lost.
+        quantity: if included.iter().any(|(_, v)| v.level_difference) {
+            MathQuantity::LevelDifference
+        } else {
+            MathQuantity::of(&cfg.expr, cfg.domain)
+        },
         phase,
         align,
         range,

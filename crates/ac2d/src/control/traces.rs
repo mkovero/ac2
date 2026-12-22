@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use ac2_core::mic_curve::Correction;
 use ac2_proto::event::{Change, Patch};
-use ac2_proto::frame::{Frame, MathState, OperandStatus};
+use ac2_proto::frame::{Frame, MathQuantity, MathState, OperandStatus};
 use ac2_proto::model::{
     AverageMethod, CalState, DelayReference, DynamicsData, ExportFormat, ImportFormat, ImportRole,
     IrImport, LevelStepsData, MathConfig, MathExpr, MeasKind, Measurement, MicCurveId, MicCurveRef,
@@ -556,6 +556,7 @@ impl Control {
                 expr: config.expr.clone(),
                 operands: included,
                 phase: state.phase,
+                level_difference: state.quantity == MathQuantity::LevelDifference,
             },
             grid_id: grid.id(),
             delay,
@@ -720,6 +721,7 @@ impl Control {
             traces: ids.to_vec(),
             method,
             reference,
+            level_difference: refs.iter().any(|t| t.meta.level_difference()),
         };
         let smoothing = common_smoothing(&refs, d.kind);
         self.derived(name, source, d, &refs, smoothing)

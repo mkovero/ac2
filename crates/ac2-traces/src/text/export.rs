@@ -81,6 +81,7 @@ fn source_text(s: &TraceSource) -> String {
             traces,
             method,
             reference,
+            level_difference: _,
         } => format!(
             "{method:?} average of traces {}; phase reference {reference:?}",
             traces
@@ -97,6 +98,7 @@ fn source_text(s: &TraceSource) -> String {
             expr: _,
             operands,
             phase,
+            level_difference: _,
         } => format!(
             "captured from math trace {meas_name:?} (measurement {meas}) of {}, phase {phase:?}, stream epoch {}, sample {}",
             operands

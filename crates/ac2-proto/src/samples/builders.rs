@@ -542,6 +542,7 @@ pub(super) fn math_trace_meta() -> TraceMeta {
                 },
             ],
             phase: PhaseBasis::OwnAlignments,
+            level_difference: false,
         },
         delay: Seconds(0.0),
         depth: None,
