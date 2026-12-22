@@ -156,6 +156,14 @@ at the first of its positions that did not limit.
 | THD L at −24 / −12 / 0 dBFS, dB | −73.0 / −74.7 / −62.2 | −86.2 / −89.5 / −62.3 | −71.8 / −69.2 / −60.2 |
 | THD R at −24 / −12 / 0 dBFS, dB | −73.3 / −77.8 / −58.8 | −86.6 / −79.3 / −58.4 | −78.9 / −75.1 / −58.3 |
 
-- L's distortion below 0 dBFS was up to 20 dB lower at 00:50. It is second harmonic (−70.7 dB at −10 dBFS in,
-  the third −89 dB). It moved with the threshold pot that night too (L at −12 dBFS: −89.5, −77.5, −73.5 and
-  −72.6 dB at four positions), also where nothing limited. The pot position is the likely cause, not a proven one.
+- L's distortion at −12 dBFS in was −69 to −78 dB in nearly every run that was not limiting; the −89.5 dB of 00:50 is
+  the exception, not the normal value. It rose through that night (−89.5, −77.5, −73.5, −72.6 dB in 7 minutes) while
+  the threshold pot was moved, so the pot and time cannot be told apart. It is second harmonic (−70.7 dB at −10 dBFS
+  in, the third −89 dB), and it moved up to 2.5 dB between two runs 12 minutes apart on 12-22.
+- L's gain moved from −20.4 (00:49) to −19.4 (01:31) to −21.7 dB (13:50); R stayed within 0.1 dB. The cause is open:
+  only L moving is not what a pan alone is expected to do.
+- Below about −30 dBFS in, THD reads a residue of −118 to −130 dBFS at pupu's inputs that is there in some runs
+  (12-14, 12-20 until 04:27, 12-22 daytime) and about 10 dB lower in others (12-20 from 06:36, the night of 12-22).
+  It has the same level whatever the rack's gain, so it is not rack distortion. Judge the rack's THD from −24 dBFS up.
+- L into R crosstalk at 3 kHz is −55.5 dB (12-14: −58.1), at 1 kHz unchanged at −56.5. R into L is −63.5 dB at 1 kHz.
+- Response, L and R, is within 0.1 dB of the night run from 20 Hz to 20 kHz.
