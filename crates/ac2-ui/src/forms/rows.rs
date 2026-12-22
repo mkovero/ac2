@@ -326,6 +326,38 @@ impl Form {
         )
     }
 
+    /// The output row other than field `i` that plays on output `c`, by its label; `None`
+    /// when none does or field `i` is no output row.
+    pub(super) fn other_output_row(&self, i: usize, c: u16) -> Option<&str> {
+        self.row_of(i, Rows::Output).filter(|_| self.has_rows())?;
+        self.fields
+            .iter()
+            .enumerate()
+            .filter(|(k, f)| *k != i && Rows::of(f.id) == Some(Rows::Output))
+            .find(|(_, f)| f.channel_value() == Some(c))
+            .map(|(_, f)| f.label.as_str())
+    }
+
+    /// Output `c` picked on field `i` as [`Form::set_channel_at`] does, and what moved for
+    /// it when another row played on it: `Out 6 moved from Output 2 to Output; Out 5 is on
+    /// Output 2 now`. `None` when nothing moved.
+    pub(super) fn move_output(&mut self, i: usize, c: u16) -> Option<String> {
+        let from = self.other_output_row(i, c)?.to_owned();
+        let given = self.fields.get(i)?.channel_value();
+        self.set_channel_at(i, Some(c));
+        let at = |c: u16| {
+            self.fields
+                .iter()
+                .find(|f| Rows::of(f.id) == Some(Rows::Output) && f.channel_value() == Some(c))
+        };
+        let to = at(c).filter(|f| f.label != from)?;
+        let mut s = format!("{} moved from {from} to {}", to.display(), to.label);
+        if let Some(g) = given.and_then(at) {
+            s.push_str(&format!("; {} is on {} now", g.display(), g.label));
+        }
+        Some(s)
+    }
+
     /// Which row of `set` field `i` is.
     fn row_of(&self, i: usize, set: Rows) -> Option<usize> {
         let id = self.fields.get(i)?.id;

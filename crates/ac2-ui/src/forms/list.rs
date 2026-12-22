@@ -23,6 +23,8 @@ const RECENT_FROM: usize = 8;
 pub struct ListRow {
     /// The channel (zero-based); `None`: the row is not used.
     pub channel: Option<u16>,
+    /// The channel's name; an output another row plays on says which (`Out 6 · on
+    /// Output 2`), as picking it moves it here.
     pub name: String,
     /// In the first part: one of the channels used last.
     pub recent: bool,
@@ -105,9 +107,14 @@ impl Form {
     /// Opens the list of channel field `i`; `recent` are the channels of its direction the
     /// session's measurements used, the last used first. Nothing opens on any other field.
     pub fn open_list(&mut self, i: usize, recent: &[u16]) {
-        let Some(opts) = self.channel_options(i) else {
+        let Some(mut opts) = self.channel_options(i) else {
             return;
         };
+        for (c, name) in &mut opts {
+            if let Some(row) = c.and_then(|c| self.other_output_row(i, c)) {
+                name.push_str(&format!(" · on {row}"));
+            }
+        }
         if opts.is_empty() {
             return;
         }
@@ -151,13 +158,15 @@ impl Form {
     }
 
     /// Enter in the open list (`row`: none) or a click on line `row`: the field names that
-    /// line's channel and the list closes.
-    pub fn list_pick(&mut self, row: Option<usize>) {
-        let Some(l) = self.list.take() else {
-            return;
-        };
-        if let Some(r) = l.rows.get(row.unwrap_or(l.cursor)) {
-            self.set_channel_at(l.field, r.channel);
+    /// line's channel and the list closes. What moved, when it was an output another row
+    /// played on.
+    pub fn list_pick(&mut self, row: Option<usize>) -> Option<String> {
+        let l = self.list.take()?;
+        let to = l.rows.get(row.unwrap_or(l.cursor))?.channel;
+        if let Some(c) = to.filter(|c| self.other_output_row(l.field, *c).is_some()) {
+            return self.move_output(l.field, c);
         }
+        self.set_channel_at(l.field, to);
+        None
     }
 }

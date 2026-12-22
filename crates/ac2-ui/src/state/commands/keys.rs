@@ -206,7 +206,7 @@ impl AppState {
             // The open list of a channel field owns the keys until it closes.
             Overlay::Form(f) if f.list.is_some() => {
                 match chord.key {
-                    Key::Enter => f.list_pick(None),
+                    Key::Enter => self.pick_in_list(None),
                     Key::ArrowUp => f.list_move(-1),
                     Key::ArrowDown => f.list_move(1),
                     Key::ArrowLeft => self.cycle_form(-1),
@@ -359,10 +359,10 @@ impl AppState {
         // Space on a channel field lists what it can name; in a text field it is a space.
         // On the open list it picks, as Enter does.
         if t == " " {
-            if let Overlay::Form(f) = &mut self.overlay
+            if let Overlay::Form(f) = &self.overlay
                 && f.list.is_some()
             {
-                f.list_pick(None);
+                self.pick_in_list(None);
                 return;
             }
             if self.open_form_list(None) {

@@ -127,6 +127,53 @@ fn arrows_on_an_output_row_skip_outputs_not_connected_at_open() {
     assert!(listed.contains(&Some(0)));
 }
 
+/// The list says which outputs another row plays on, and a pick that takes one from there
+/// says what moved; a pick that moves nothing says nothing.
+#[test]
+fn an_output_taken_from_another_row_is_marked_and_said() {
+    let mut t = T::new();
+    t.remirror(|s| {
+        if let Some(o) = &mut s.stream.open {
+            o.config.output_channels = 6;
+            o.config.loopback = None;
+        }
+    });
+    t.st.rig.stimulus.outputs = vec![4];
+    t.type_key("Shift+S", "S");
+    let at = |t: &T, id| form(t).fields.iter().position(|x| x.id == id).expect("row");
+    let pick = |t: &mut T, id, c: u16| {
+        let i = at(t, id);
+        t.st.apply(Msg::Form(FormMsg::List(i)), &t.keys);
+        let l = form(t).list.clone().expect("list");
+        let row = l
+            .rows
+            .iter()
+            .position(|r| r.channel == Some(c))
+            .expect("listed");
+        t.st.apply(Msg::Form(FormMsg::ListPick(row)), &t.keys);
+        l.rows.into_iter().map(|r| r.name).collect::<Vec<_>>()
+    };
+    let said = |t: &T| -> Vec<String> { t.st.toasts.list.iter().map(|x| x.text.clone()).collect() };
+    let before = said(&t);
+    pick(&mut t, FieldId::MoreOutput(2), 5);
+    assert_eq!(form(&t).sweep_outputs(), [4, 5]);
+    assert_eq!(said(&t), before, "nothing moved");
+    let names = pick(&mut t, FieldId::Output, 5);
+    assert_eq!(names[4..], ["out 5", "out 6 · on Output 2"]);
+    assert_eq!(form(&t).sweep_outputs(), [5, 4]);
+    assert_eq!(
+        said(&t).last().map(String::as_str),
+        Some("out 6 moved from Output 2 to Output; out 5 is on Output 2 now")
+    );
+    // Onto the empty row: it closes up behind, no row takes anything in exchange.
+    pick(&mut t, FieldId::MoreOutput(3), 5);
+    assert_eq!(form(&t).sweep_outputs(), [4, 5]);
+    assert_eq!(
+        said(&t).last().map(String::as_str),
+        Some("out 6 moved from Output to Output 2")
+    );
+}
+
 /// A new transfer's proposed name follows the measurement input picked, by key or from the
 /// list, until the operator types a name of their own.
 #[test]

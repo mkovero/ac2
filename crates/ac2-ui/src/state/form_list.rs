@@ -72,4 +72,14 @@ impl AppState {
         }
         true
     }
+
+    /// Line `row` of the dialog's open list (`None`: the cursor's) picked; an output it took
+    /// from another row is said, as that row changed out of the operator's sight.
+    pub(in crate::state) fn pick_in_list(&mut self, row: Option<usize>) {
+        if let Overlay::Form(f) = &mut self.overlay
+            && let Some(moved) = f.list_pick(row)
+        {
+            self.toast(moved);
+        }
+    }
 }
