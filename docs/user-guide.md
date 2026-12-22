@@ -3585,7 +3585,8 @@ A running transfer measurement's row adds the same average state as its pane tit
   measurements inside a branch keep their own folds. A click on
   the heading itself switches to that rig, as before.
 - The arrow before a measurement, or before Imported, unfolds it and **folds** it again
-  (palette *Fold/unfold measurement*). Each starts folded; a measurement you make, or whose
+  (palette *Fold/unfold measurement*, which under a folded rig unfolds down to the selected
+  measurement). Each starts folded; a measurement you make, or whose
   run is stored, opens unfolded with its rig, and so does the row of a curve you select
   outside the list (the palette, **V**, **End**, a legend row, a stimulus chip): the list
   scrolls to it. What is unfolded is this app's too, kept in

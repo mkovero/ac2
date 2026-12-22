@@ -261,9 +261,12 @@ impl AppState {
             C::HideGroup => self.toggle_group_shown(out),
             C::MoveTrace => self.ask_move(),
             C::ToggleGroup => match self.selected_group() {
-                Some(g) => {
-                    self.toggle_group_fold(g);
+                // Under a folded rig nothing of the group shows, whatever its own fold.
+                Some(g) if self.rig_folded(self.rig.id) => {
+                    self.unfold_to(g);
+                    self.scroll_to_selected_row();
                 }
+                Some(g) => self.toggle_group_fold(g),
                 None => self.warn(self.select_meas_first()),
             },
             C::InputMics => {

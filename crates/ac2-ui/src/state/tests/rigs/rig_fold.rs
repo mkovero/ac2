@@ -397,3 +397,27 @@ fn a_row_selected_from_outside_the_list_unfolds_to_it() {
     t.st.chip_clicked(ac2_proto::model::GenKey::Meas { meas });
     assert!(shows(&t, RIG, TreeKey::Meas(meas)), "a stimulus chip");
 }
+
+/// Fold/unfold measurement with the rig folded unfolds down to the selected measurement's
+/// group, one unfolded before included; again, and it folds the group alone.
+#[test]
+fn fold_measurement_under_a_folded_rig_unfolds_to_it() {
+    use crate::keys::CommandId as C;
+    let sub = TraceOwner::Meas { meas: MeasId(2) };
+    for open in [false, true] {
+        let mut t = started(crate::prefs::UiPrefs::default());
+        t.st.rig.selected = Some(MeasId(2));
+        if open {
+            t.st.apply(Msg::ToggleGroup(sub), &t.keys);
+        }
+        let live = |t: &T| {
+            let rows = rows_of(t, RIG);
+            rows.iter().any(|r| r.key == TreeKey::Live(MeasId(2)))
+        };
+        t.st.apply(Msg::Command(C::ToggleGroup), &t.keys);
+        assert!(live(&t), "unfolded, {open}");
+        t.st.apply(Msg::Command(C::ToggleGroup), &t.keys);
+        assert!(!live(&t), "folded again, {open}");
+        assert!(!t.st.rig_folded(RIG), "the rig stays unfolded");
+    }
+}
