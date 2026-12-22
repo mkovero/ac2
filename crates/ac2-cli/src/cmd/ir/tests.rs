@@ -278,8 +278,8 @@ async fn slow_ir_capture_on_the_simulated_rig() -> R {
     let st = c.snapshot().await?.state;
     assert!(st.generator.leases.is_empty() && st.generator.generators.is_empty());
 
-    let file = tempfile::NamedTempFile::new()?;
-    let path = file.path().to_string_lossy().into_owned();
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("sweep.csv").to_string_lossy().into_owned();
     let trace = done["trace"].to_string();
     let (code, text) = ac2(&ep, &["trace", "export", &trace, "--csv", &path]).await?;
     assert_eq!(code, 0, "{text}");
