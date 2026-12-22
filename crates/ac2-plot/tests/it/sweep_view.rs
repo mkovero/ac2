@@ -180,7 +180,12 @@ fn sweep_view_cursor_mark() {
     let kinds: Vec<PlateKind> = s.plates().iter().map(|p| p.kind).collect();
     assert_eq!(
         kinds,
-        [PlateKind::Legend, PlateKind::Readout, PlateKind::Mark]
+        [
+            PlateKind::Legend,
+            PlateKind::Readout,
+            PlateKind::Mark,
+            PlateKind::Harmonics
+        ]
     );
     assert_eq!(s.near_reference.len(), 1);
     let mut r = renderer(gpu);
