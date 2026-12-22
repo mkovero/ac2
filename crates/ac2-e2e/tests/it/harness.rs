@@ -540,10 +540,9 @@ pub fn arm_new_sweep(d: &mut Driver, before: usize) -> R {
     Ok(())
 }
 
-/// One short sweep from the dialog, played and stored (the simulated rig: no real audio).
-pub fn sweep_from_the_dialog(d: &mut Driver) -> R<ac2_proto::units::TraceId> {
+/// One short sweep from the dialog, Space sent for it.
+pub fn arm_a_dialog_sweep(d: &mut Driver) -> R {
     use ac2_ui::forms::FieldId;
-    let before = d.st.sweep_traces().len();
     let sweeps_before = sweep_count(&d.st);
     d.key("Shift+S");
     d.send(Msg::Text("S".into()));
@@ -563,7 +562,13 @@ pub fn sweep_from_the_dialog(d: &mut Driver) -> R<ac2_proto::units::TraceId> {
         f.cycle(-1);
     }
     d.key("Enter");
-    arm_new_sweep(d, sweeps_before)?;
+    arm_new_sweep(d, sweeps_before)
+}
+
+/// One short sweep from the dialog, played and stored (the simulated rig: no real audio).
+pub fn sweep_from_the_dialog(d: &mut Driver) -> R<ac2_proto::units::TraceId> {
+    let before = d.st.sweep_traces().len();
+    arm_a_dialog_sweep(d)?;
     d.until("armed with the sweep", |s| {
         s.rig.stimulus.phase == StimPhase::Armed && s.daemon().is_some_and(|x| x.generator.armed())
     })?;

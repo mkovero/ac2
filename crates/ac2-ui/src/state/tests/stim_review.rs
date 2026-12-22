@@ -35,7 +35,7 @@ fn a_mirror_older_than_the_stop_reply_keeps_the_wait() {
     let mut t = live_pink(-20.0, true);
     let before = t.st.daemon().cloned().expect("a daemon state");
     t.key("Escape");
-    stim(&mut t, StimEvent::Stopped(Some(gen_rev())));
+    stim(&mut t, StimEvent::Stopped(Some(taken())));
     assert!(t.st.rig.stimulus.stopped_unmirrored);
     t.conn(mirror(before));
     assert!(

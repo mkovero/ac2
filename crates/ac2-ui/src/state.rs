@@ -98,6 +98,7 @@ use panes::meas_layout::LayoutQueue;
 mod drop_math;
 pub(crate) mod dynamics;
 mod dynamics_run;
+mod own_stops;
 mod run_refused;
 mod steps_run;
 pub use steps_run::{StepsPane, StepsPlan, StepsRunUi};

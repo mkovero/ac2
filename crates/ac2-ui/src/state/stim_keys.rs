@@ -162,7 +162,7 @@ impl AppState {
         }
         self.rig.stimulus.arms_due = 0;
         self.all_stopping();
-        out.push(Request::StimStop);
+        self.send_stop(None, out);
     }
 
     /// Stops the generator the bar shows alone, and drops a re-arm waiting on a stop: Space,
@@ -179,7 +179,7 @@ impl AppState {
         }
         self.rig.stimulus.phase = StimPhase::Stopping;
         self.rig.stimulus.arms_due = 0;
-        out.push(Request::StimStopGen(self.rig.due.gens.shown));
+        self.send_stop(Some(self.rig.due.gens.shown), out);
     }
 
     /// This app's stop has landed: stops each running transfer measurement whose reference

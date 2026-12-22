@@ -1,8 +1,9 @@
 //! Why the last run of a measurement that plays (a sweep, a dynamics or a level-steps run)
-//! was refused or failed, kept for the heading of its panes until its next run, any
-//! client's, or a change of its settings: the toast is gone while the operator still looks
-//! at the rack. A run stopped on purpose did not fail and leaves nothing there.
+//! was refused, failed or was stopped, kept for the heading of its panes until its next
+//! run, any client's, or a change of its settings: the toast is gone while the operator
+//! still looks at the rack. A stop this app itself sent leaves nothing there.
 
+use super::own_stops::RunId;
 use super::*;
 
 /// A measurement that runs: what plays is a run of its own programme.
@@ -13,7 +14,7 @@ fn runs(k: &MeasKind) -> bool {
     )
 }
 
-/// Why a run was refused or failed, and what the measurement was then.
+/// Why a run was refused, failed or was stopped, and what the measurement was then.
 #[derive(Clone, Debug)]
 pub(super) struct RunRefused {
     text: String,
@@ -23,6 +24,14 @@ pub(super) struct RunRefused {
     behind: bool,
     /// The measurement's newest run then.
     run: Option<u32>,
+    /// The run a stop ended that may be this app's own: said unless it is.
+    maybe_own: Option<RunId>,
+}
+
+impl RunRefused {
+    pub(super) fn maybe_own(&self) -> Option<RunId> {
+        self.maybe_own
+    }
 }
 
 /// The settings a sweep's Enter sent with its run, for as long as the mirror may not show
@@ -48,6 +57,16 @@ impl AppState {
         self.keep_refused(meas, text, false);
     }
 
+    /// `run` of `meas` was stopped, which is no failure. Said unless this app's own stop
+    /// ended it.
+    pub(super) fn run_stopped(&mut self, meas: MeasId, run: RunId, why: &str) {
+        let maybe_own = self.maybe_own_stop(run, meas, why);
+        self.keep_refused(meas, ac2_scene::stim_bar::run_stopped("run", why), false);
+        if let Some(r) = self.rig.run_refused.get_mut(&meas) {
+            r.maybe_own = maybe_own;
+        }
+    }
+
     fn keep_refused(&mut self, meas: MeasId, text: String, behind: bool) {
         let Some(m) = self.meas(meas) else {
             return;
@@ -61,6 +80,7 @@ impl AppState {
             settings,
             behind,
             run: self.newest_run(meas),
+            maybe_own: None,
         };
         self.rig.run_refused.insert(meas, r);
     }
@@ -100,6 +120,7 @@ impl AppState {
             same
         });
         self.rig.run_refused = kept;
+        self.forget_past_stops();
         // Shown now: the next change is somebody's own.
         let shown = self.rig.run_sent.as_ref().is_some_and(|s| {
             self.meas(s.meas)
@@ -165,7 +186,7 @@ impl AppState {
     }
 
     /// What a run says in the heading of a pane showing its measurement: any client's
-    /// progress, else why this client's last run of it was refused or failed.
+    /// progress, else why this client's last run of it was refused, failed or was stopped.
     pub(super) fn run_text(&self, pane: PaneId) -> Option<String> {
         self.dynamics_progress(pane)
             .or_else(|| self.steps_progress(pane))
@@ -177,8 +198,10 @@ impl AppState {
                     .as_ref()
                     .is_some_and(|r| r.meas == m.id && r.active());
                 (!playing)
-                    .then(|| self.rig.run_refused.get(&m.id).map(|r| r.text.clone()))
+                    .then(|| self.rig.run_refused.get(&m.id))
                     .flatten()
+                    .filter(|r| !(r.maybe_own).is_some_and(|x| self.rig.own_stop_ended(x, m.id)))
+                    .map(|r| r.text.clone())
             })
     }
 }

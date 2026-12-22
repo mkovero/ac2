@@ -293,6 +293,7 @@ impl AppState {
                 self.release_after_sweep(out);
                 if reason == DynamicsFailure::Stopped {
                     self.toast(ac2_scene::stim_bar::run_stopped("dynamics run", &msg));
+                    self.run_stopped(r.meas, own_stops::RunId::Dynamics(id), &msg);
                     return;
                 }
                 let text = ac2_scene::dynamics::failed_text(&msg);

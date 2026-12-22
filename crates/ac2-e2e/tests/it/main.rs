@@ -37,6 +37,7 @@ mod math;
 mod network;
 mod panes;
 mod recorded;
+mod run_stopped;
 mod session;
 mod spatial;
 mod spl;

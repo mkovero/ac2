@@ -1,9 +1,12 @@
-//! A run that was refused or failed says why in its panes' heading until its next run, the
+//! A run that was refused, failed or was stopped says why in its panes' heading until its next run, the
 //! same for a sweep, a dynamics and a level-steps measurement.
 
 use super::*;
 use crate::conn::GenRef;
-use ac2_proto::model::{DynamicsFailure, DynamicsStatus, LevelStepsFailure, LevelStepsStatus};
+use ac2_proto::model::{
+    DynamicsFailure, DynamicsStatus, GenAction, GenAudit, GenKey, LevelStepsFailure,
+    LevelStepsStatus,
+};
 use ac2_proto::samples::OneGen;
 
 const KINDS: [StimCall; 3] = [
@@ -224,26 +227,191 @@ fn every_failed_run_says_why_on_its_pane() {
     }
 }
 
-/// Stopped on purpose: said once, as a stop, and nothing stays in the heading.
+const BY_STOP: &str = "the stimulus was stopped";
+
+/// This app's run 3 of the measurement plays.
+fn playing(call: StimCall) -> (T, PaneId, MeasId) {
+    let (mut t, p, id) = shown(call);
+    starts(&mut t, call, id, 3);
+    (t, p, id)
+}
+
+/// This app's run `n` of `id` starts, the stimulus with it.
+fn starts(t: &mut T, call: StimCall, id: MeasId, n: u32) {
+    let ev = match call {
+        StimCall::SweepRun => {
+            let mut r = sweep_run(SweepStatus::Playing {
+                level: 1,
+                repeat: 1,
+            });
+            (r.id, r.meas) = (SweepId(n), id);
+            StimEvent::SweepStarted(Box::new(r))
+        }
+        StimCall::DynamicsRun => {
+            let mut r = dynamics::run(DynamicsStatus::Playing {
+                step: 1,
+                steps: 2,
+                phase: ac2_proto::model::DynamicsPhase::Burst,
+            });
+            (r.id, r.meas) = (ac2_proto::units::DynamicsId(n), id);
+            StimEvent::DynamicsStarted(Box::new(r))
+        }
+        _ => {
+            let mut r = level_steps::run(LevelStepsStatus::Playing { step: 1, steps: 3 });
+            (r.id, r.meas) = (ac2_proto::units::LevelStepsId(n), id);
+            StimEvent::LevelStepsStarted(Box::new(r))
+        }
+    };
+    t.remirror(|s| match &ev {
+        StimEvent::SweepStarted(r) => s.sweep = Some((**r).clone()),
+        StimEvent::DynamicsStarted(r) => s.dynamics = Some((**r).clone()),
+        StimEvent::LevelStepsStarted(r) => s.level_steps = Some((**r).clone()),
+        _ => {}
+    });
+    t.st.rig.stimulus.phase = StimPhase::FireRequested;
+    t.conn(ConnEvent::Stimulus(ev));
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing, "{call:?}");
+}
+
+/// The run ends as [`playing`] left it followed.
+fn ends(t: &mut T, call: StimCall, meas: MeasId, msg: &str) {
+    t.remirror(|s| ended(s, call, meas, 3, End::Stopped, msg));
+}
+
+/// The generator's last stop, by `client`.
+fn audit(client: &str, r#gen: Option<GenKey>) -> Option<GenAudit> {
+    Some(GenAudit {
+        action: GenAction::Stop,
+        client: Some(ClientId(client.into())),
+        r#gen,
+        at: ac2_proto::units::WallNs(0),
+    })
+}
+
+/// The answer to this app's stop: the generator as the daemon had it once it ran.
+fn stop_taken(last: Option<GenAudit>) -> ConnEvent {
+    let mut g = taken();
+    g.last_action = last;
+    ConnEvent::Stimulus(StimEvent::Stopped(Some(g)))
+}
+
+fn says_stopped(t: &T, p: PaneId, call: StimCall, why: &str) {
+    let h = heading(t, p);
+    assert!(
+        h.ends_with(&format!("run stopped: {why}")) && !h.contains("failed"),
+        "{call:?}: {h}"
+    );
+}
+
+/// Stopped by anything but this app: no failure, and why stays in the heading.
 #[test]
-fn a_run_stopped_on_purpose_did_not_fail() {
+fn a_run_stopped_by_others_says_why_on_its_pane() {
     for call in KINDS {
-        let (mut t, p, id) = shown(call);
-        own_run_ends(
-            &mut t,
-            call,
-            id,
-            3,
-            End::Stopped,
-            "the stimulus was stopped",
-        );
-        assert!(!heading(&t, p).contains("failed"), "{call:?}");
-        let said = t.last_toast();
-        assert!(
-            said.ends_with("stopped: the stimulus was stopped"),
-            "{call:?}: {said}"
-        );
-        assert!(t.st.rig.steps_run.run.is_none() && t.st.rig.sweep.run.is_none());
+        for why in [
+            BY_STOP,
+            "the system max level was lowered below the run's level",
+            "a session was loaded",
+            "the daemon is shutting down",
+            "the stimulus did not start",
+        ] {
+            let (mut t, p, id) = playing(call);
+            ends(&mut t, call, id, why);
+            says_stopped(&t, p, call, why);
+            let said = t.last_toast();
+            assert!(
+                said.ends_with(&format!("stopped: {why}")),
+                "{call:?}: {said}"
+            );
+            // It ends as the others do: a newer run by any client.
+            t.remirror(|s| ended(s, call, id, 4, End::Stopped, "stopped"));
+            assert!(!heading(&t, p).contains("stopped"), "{call:?}");
+        }
+    }
+}
+
+/// This app's own stop leaves nothing in the heading, whichever of its answer and the
+/// run's end comes first.
+#[test]
+fn a_run_this_app_stopped_leaves_no_heading() {
+    for call in KINDS {
+        for answer_first in [false, true] {
+            let (mut t, p, id) = playing(call);
+            let r = t.key("Escape");
+            assert!(
+                r.iter().any(|x| matches!(x, Request::StimStop)),
+                "{call:?}: {r:?}"
+            );
+            let answer = stop_taken(audit("c1", None));
+            if answer_first {
+                t.conn(answer);
+                ends(&mut t, call, id, BY_STOP);
+            } else {
+                ends(&mut t, call, id, BY_STOP);
+                assert!(!heading(&t, p).contains("stopped"), "{call:?}");
+                t.conn(answer);
+            }
+            t.remirror(|_| {});
+            let h = heading(&t, p);
+            assert!(
+                !h.contains("stopped") && !h.contains("failed"),
+                "{call:?}: {h}"
+            );
+        }
+    }
+}
+
+/// This app's stop sent while something else ended the run: that reason stays said.
+#[test]
+fn a_stop_of_this_app_that_came_second_hides_no_other_reason() {
+    for call in KINDS {
+        let key = |id| Some(GenKey::Meas { meas: id });
+        // Its own reason, though the daemon took this app's stop too.
+        let (mut t, p, id) = playing(call);
+        t.key("Escape");
+        let why = "the system max level was lowered below the run's level";
+        ends(&mut t, call, id, why);
+        t.conn(stop_taken(audit("c1", None)));
+        says_stopped(&t, p, call, why);
+        // Another client's stop was there first, of this generator or of all.
+        for of in [None, key(id)] {
+            let (mut t, p, id) = playing(call);
+            t.key("Escape");
+            ends(&mut t, call, id, BY_STOP);
+            t.conn(stop_taken(audit("other", of)));
+            says_stopped(&t, p, call, BY_STOP);
+        }
+        // Another client's stop of another generator is not this run's.
+        let (mut t, p, id) = playing(call);
+        t.key("Escape");
+        ends(&mut t, call, id, BY_STOP);
+        t.conn(stop_taken(audit("other", key(OTHER))));
+        assert!(!heading(&t, p).contains("stopped"), "{call:?}");
+        // This app's stop failed: it is not known to have ended anything.
+        let (mut t, p, id) = playing(call);
+        t.key("Escape");
+        ends(&mut t, call, id, BY_STOP);
+        t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+            call: StimCall::Stop,
+            why: StimRefusal::Other,
+            msg: "stop: no answer".into(),
+        }));
+        says_stopped(&t, p, call, BY_STOP);
+    }
+}
+
+/// A stop of an earlier run is not one of the next.
+#[test]
+fn a_stop_counts_only_for_the_run_it_was_sent_in() {
+    for call in KINDS {
+        let (mut t, p, id) = playing(call);
+        t.key("Escape");
+        ends(&mut t, call, id, BY_STOP);
+        t.conn(stop_taken(audit("c1", None)));
+        starts(&mut t, call, id, 4);
+        t.remirror(|s| ended(s, call, id, 4, End::Stopped, BY_STOP));
+        says_stopped(&t, p, call, BY_STOP);
+        t.st.run_again(id);
+        assert!(!heading(&t, p).contains("stopped"), "{call:?}");
     }
 }
 

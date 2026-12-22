@@ -9,7 +9,7 @@ impl AppState {
     pub(super) fn stim_event(&mut self, s: StimEvent, out: &mut Vec<Request>) {
         let rev = match &s {
             StimEvent::Armed(g) | StimEvent::Fired(g) | StimEvent::Set(g) => Some(g.rev),
-            StimEvent::Stopped(rev) => *rev,
+            StimEvent::Stopped(g) => g.as_ref().map(|g| g.rev),
             _ => None,
         };
         if rev.is_some() {
@@ -110,7 +110,8 @@ impl AppState {
             // Only the stop this app is waiting on acts: a second stop in flight (Esc after
             // Space), or one sent with nothing live, lands on what the first already did.
             StimEvent::Stopped(_) if self.rig.stimulus.phase != StimPhase::Stopping => {}
-            StimEvent::Stopped(rev) => {
+            StimEvent::Stopped(taken) => {
+                let rev = taken.map(|g| g.rev);
                 self.rig.stimulus_idle();
                 // The mirror may still show the generator as this client left it: until one
                 // as new as the stop's reply arrives, the bar says the stop and the keys

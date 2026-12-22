@@ -312,11 +312,11 @@ pub(super) async fn stop(client: &Client, key: Option<ac2_proto::model::GenKey>)
         .call(Command::GenStop { which })
         .await
         .map(|r| match r {
-            ReplyBody::Generator(g) => Some(g.rev),
+            ReplyBody::Generator(g) => Some(Box::new(g)),
             _ => None,
         });
     match r {
-        Ok(rev) => StimEvent::Stopped(rev),
+        Ok(g) => StimEvent::Stopped(g),
         Err(e) => StimEvent::Failed {
             call: StimCall::Stop,
             why: StimRefusal::of(&e),

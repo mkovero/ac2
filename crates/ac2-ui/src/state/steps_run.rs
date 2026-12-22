@@ -368,6 +368,7 @@ impl AppState {
             } => {
                 let text = ac2_scene::stim_bar::run_stopped("level-steps run", msg);
                 self.toast(format!("{text}{}", kept(trace)));
+                self.run_stopped(r.meas, own_stops::RunId::Steps(id), msg);
             }
             LevelStepsStatus::Failed { msg, trace, .. } => {
                 self.run_failed(r.meas, msg);

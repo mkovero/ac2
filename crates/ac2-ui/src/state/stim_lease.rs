@@ -61,6 +61,7 @@ impl RigState {
         self.due.gens.parked.clear();
         self.due.gens.shown_rev = None;
         self.due.gens.shown_seen = false;
+        self.stops_unanswered();
     }
 }
 

@@ -778,6 +778,7 @@ impl AppState {
                 );
                 if reason == ac2_proto::model::SweepFailure::Stopped {
                     self.toast(text);
+                    self.run_stopped(r.meas, own_stops::RunId::Sweep(id), &msg);
                 } else {
                     self.run_failed(r.meas, &msg);
                     self.fault(text);
@@ -788,6 +789,7 @@ impl AppState {
                 self.release_after_sweep(out);
                 if reason == ac2_proto::model::SweepFailure::Stopped {
                     self.toast(ac2_scene::stim_bar::run_stopped("sweep", &msg));
+                    self.run_stopped(r.meas, own_stops::RunId::Sweep(id), &msg);
                 } else {
                     self.run_failed(r.meas, &msg);
                     self.fault(ac2_scene::stim_bar::sweep_failed(&msg));
@@ -812,7 +814,7 @@ impl AppState {
             self.rig.stimulus.stop_transfers = false;
             self.rig.sweep.releasing = true;
             self.rig.stimulus.arms_due = 0;
-            out.push(Request::StimStop);
+            self.send_stop(None, out);
         }
     }
 
@@ -849,7 +851,7 @@ impl AppState {
         // for the stop to take with it, and it must not come back to stop transfers.
         self.rig.stimulus.stop_transfers = false;
         self.rig.stimulus.arms_due = 0;
-        out.push(Request::StimStop);
+        self.send_stop(None, out);
         true
     }
 

@@ -395,6 +395,7 @@ impl AppState {
             ConnEvent::Stimulus(s) => {
                 // Unkeyed: the stop of every generator of the rig, or the lease lost.
                 let all = matches!(s, StimEvent::Stopped(_) | StimEvent::Lost(_));
+                self.stop_answered(None, &s);
                 self.stim_event(s, out);
                 if all {
                     self.all_stopped();

@@ -32,7 +32,7 @@ fn runs(s: &AppState) -> usize {
 /// Ctrl+M, the Dynamics row, the form filled for a short programme on the simulated rig
 /// (a loopback reference on in 1, the "processor" on in 2), Enter: the measurement made,
 /// on a screen of its own with its Dynamics pane focused.
-fn create(d: &mut Driver) -> R<MeasId> {
+pub fn create(d: &mut Driver) -> R<MeasId> {
     let before = dynamics_count(&d.st);
     d.key("Ctrl+M");
     let at = ac2_scene::new_meas::NewKind::ALL

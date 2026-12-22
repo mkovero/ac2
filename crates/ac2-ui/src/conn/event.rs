@@ -144,9 +144,9 @@ pub enum StimEvent {
     /// The fire ([`super::Request::StimFire`]) was taken: the generator plays.
     Fired(Box<Generator>),
     /// Output stopped and the lease released (or no lease was held and `gen.stop` was sent),
-    /// with the newest generator revision the replies carried: a mirror below it still
-    /// shows the generator as it was before the stop.
-    Stopped(Option<Rev>),
+    /// with the generator as the daemon's reply has it (`None`: nothing was sent): a mirror
+    /// below its revision still shows the generator as it was before the stop.
+    Stopped(Option<Box<Generator>>),
     /// The daemon refused a refresh: the lease expired or was taken over.
     Lost(String),
     /// `call` was refused or never reached the daemon. Each call says which it was, since

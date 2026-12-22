@@ -214,6 +214,7 @@ impl AppState {
     /// The answer for generator `r`: the shown one's moves the bar; another's moves only
     /// what is kept for it.
     pub(super) fn stim_for(&mut self, r: GenRef, ev: StimEvent, out: &mut Vec<Request>) {
+        self.stop_answered(Some(r), &ev);
         let run = matches!(
             ev,
             StimEvent::SweepStarted(_)
@@ -267,7 +268,7 @@ impl AppState {
                 if k.phase == StimPhase::Stopping {
                     book.parked.remove(&r);
                 } else {
-                    k.rev = k.rev.max(rev);
+                    k.rev = k.rev.max(rev.map(|g| g.rev));
                 }
             }
             StimEvent::Failed { call, why, msg } => {
@@ -457,6 +458,6 @@ impl AppState {
                 },
             );
         }
-        out.push(Request::StimStopGen(r));
+        self.send_stop(Some(r), out);
     }
 }
