@@ -468,10 +468,7 @@ pub(crate) fn harmonics_of(
                 h,
                 t.scale,
                 t.freqs.last().copied().unwrap_or(f64::INFINITY),
-                matches!(
-                    t.quantity,
-                    Quantity::SmoothedTone(_) | Quantity::SmoothedDensity(_)
-                ),
+                t.quantity.smoothing().is_some(),
             );
             Some(SpectrumHarmonics {
                 name,

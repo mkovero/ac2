@@ -2844,9 +2844,14 @@ differ.
   when wider; the title says it (`Group delay ms · 1/12 oct`).
 - **Spectra** are smoothed as power over a fractional-octave window on the bins; a smoothed
   spectrum no longer reads a sine's level, so the axis says `(tone, 1/6 oct smoothed)`.
-  The generator's sine and its harmonics read on the plate are the exception on a live
-  spectrum: they stay at their own level, the floor around them smoothed
-  ([How a live spectrum is drawn](#how-a-live-spectrum-is-drawn)).
+  The generator's sine and its harmonics read on the plate are the exception: they stay at
+  their own level, the floor around them smoothed
+  ([How a live spectrum is drawn](#how-a-live-spectrum-is-drawn)). The axis then says
+  `(tones unsmoothed, floor 1/6 oct smoothed)`, the legend row `floor 1/6 oct`, and the
+  cursor or a peak on one of those tones `(tone, unsmoothed)`. A tone that is not the
+  generator's (hum, a note) is smoothed with the floor. Where one curve of a pane has its
+  tones kept out and another at the same smoothing has none, the axis says
+  `(floor 1/6 oct smoothed)` and each legend row its own.
   Spectra start unsmoothed (`ac2 meas new spectrum --smooth 6`).
 - **RTA** bands already are fractional-octave: **K** says so and changes nothing.
 - **Sweeps**: on a sweep pane **K** smooths the run it shows (or the selected run): its

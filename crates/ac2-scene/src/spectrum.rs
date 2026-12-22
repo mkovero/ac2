@@ -40,6 +40,7 @@ pub use legend::caption_forms;
 use legend::unit_forms;
 pub(crate) use legend::{SpectrumLegend, legend_entry, legend_of, legend_with};
 pub use mark::jump;
+pub(crate) use units::floor_note;
 pub use units::{
     BinWidth, cal_caption, density_unit_help, fraction_label, level_noted, level_text, level_unit,
     level_unit_forms, narrow_unit_help, quantity_note, tone_unit_help, value_unit, weighting_label,
@@ -55,21 +56,84 @@ pub enum Quantity {
     SmoothedTone(SmoothingFraction),
     /// Power spectral density (narrowband spectrum, per hertz).
     Density,
+    /// Tone levels with only the floor power-averaged: the generator's sine and its read
+    /// harmonics are kept out of the kernel and stand at their own level.
+    SmoothedFloor(SmoothingFraction),
     /// Densities averaged over a fractional-octave kernel (smoothed spectrum).
     SmoothedDensity(SmoothingFraction),
+    /// Densities averaged over the kernel except in the lobes of the generator's sine and
+    /// its read harmonics.
+    SmoothedDensityFloor(SmoothingFraction),
     /// Power in the band (RTA).
     Band,
 }
 
 impl Quantity {
-    /// A narrowband spectrum's quantity at `level` under `smoothing`.
-    pub fn narrow(level: SpecLevel, smoothing: Option<SmoothingFraction>) -> Self {
-        match (level, smoothing) {
-            (SpecLevel::Tone, None) => Quantity::Tone,
-            (SpecLevel::Tone, Some(f)) => Quantity::SmoothedTone(f),
-            (SpecLevel::Density, None) => Quantity::Density,
-            (SpecLevel::Density, Some(f)) => Quantity::SmoothedDensity(f),
+    /// A narrowband spectrum's quantity at `level` under `smoothing`; `tones_out`: the
+    /// tones of the generator's sine were kept out of it (they are only while one is read:
+    /// any other tone is averaged like the rest).
+    pub fn narrow(level: SpecLevel, smoothing: Option<SmoothingFraction>, tones_out: bool) -> Self {
+        match (level, smoothing, tones_out) {
+            (SpecLevel::Tone, None, _) => Quantity::Tone,
+            (SpecLevel::Tone, Some(f), false) => Quantity::SmoothedTone(f),
+            (SpecLevel::Tone, Some(f), true) => Quantity::SmoothedFloor(f),
+            (SpecLevel::Density, None, _) => Quantity::Density,
+            (SpecLevel::Density, Some(f), false) => Quantity::SmoothedDensity(f),
+            (SpecLevel::Density, Some(f), true) => Quantity::SmoothedDensityFloor(f),
         }
+    }
+
+    /// A live spectrum frame's quantity.
+    pub fn of_frame(meta: &ac2_proto::frame::SpecMeta) -> Self {
+        Self::narrow(meta.level, meta.smoothing, meta.harmonics.is_some())
+    }
+
+    /// The smoothing a narrowband level is drawn under; RTA bands are not a smoothing.
+    pub fn smoothing(self) -> Option<SmoothingFraction> {
+        match self {
+            Quantity::SmoothedTone(f)
+            | Quantity::SmoothedFloor(f)
+            | Quantity::SmoothedDensity(f)
+            | Quantity::SmoothedDensityFloor(f) => Some(f),
+            Quantity::Tone | Quantity::Density | Quantity::Band => None,
+        }
+    }
+
+    /// Smoothed with the sine's tones kept out.
+    pub fn tones_out(self) -> bool {
+        matches!(
+            self,
+            Quantity::SmoothedFloor(_) | Quantity::SmoothedDensityFloor(_)
+        )
+    }
+
+    /// A smoothed narrowband quantity with the sine's tones kept out of the smoothing or
+    /// not; any other as it is.
+    pub(crate) fn with_tones_out(self, out: bool) -> Self {
+        match (self.smoothing(), self.is_density()) {
+            (Some(f), false) if out => Quantity::SmoothedFloor(f),
+            (Some(f), false) => Quantity::SmoothedTone(f),
+            (Some(f), true) if out => Quantity::SmoothedDensityFloor(f),
+            (Some(f), true) => Quantity::SmoothedDensity(f),
+            (None, _) => self,
+        }
+    }
+
+    /// A level of tones (smoothed or not), on which a read tone has its own level.
+    pub fn is_tone(self) -> bool {
+        matches!(
+            self,
+            Quantity::Tone | Quantity::SmoothedTone(_) | Quantity::SmoothedFloor(_)
+        )
+    }
+
+    /// Whether levels of `self` and `other` can share an axis or a colour field: the same
+    /// quantity at the same smoothing. The sine starting or stopping moves its tones into
+    /// or out of the smoothing, not the levels to another unit.
+    pub fn same_axis(self, other: Self) -> bool {
+        self.is_tone() == other.is_tone()
+            && self.is_density() == other.is_density()
+            && self.smoothing() == other.smoothing()
     }
 
     /// A narrowband spectrum (tone level or density), not RTA bands.
@@ -79,7 +143,10 @@ impl Quantity {
 
     /// A density, smoothed or not.
     pub fn is_density(self) -> bool {
-        matches!(self, Quantity::Density | Quantity::SmoothedDensity(_))
+        matches!(
+            self,
+            Quantity::Density | Quantity::SmoothedDensity(_) | Quantity::SmoothedDensityFloor(_)
+        )
     }
 }
 
@@ -260,7 +327,7 @@ impl<'a> SpectrumTrace<'a> {
             min_max: None,
             tracked: None,
             scale: frame.meta.scale,
-            quantity: Quantity::narrow(frame.meta.level, frame.meta.smoothing),
+            quantity: Quantity::of_frame(&frame.meta),
             bin_hz: None,
             // The axis unit says whether the level is smoothed (`level_unit`).
             caption: format!(

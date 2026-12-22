@@ -201,7 +201,7 @@ fn unit_labels() {
     assert_eq!(
         level_unit_forms(
             LevelScale::DbSpl,
-            Quantity::narrow(SpecLevel::Tone, Some(SmoothingFraction::Third)),
+            Quantity::narrow(SpecLevel::Tone, Some(SmoothingFraction::Third), false),
             bin
         ),
         [
@@ -270,7 +270,7 @@ fn tone_unit_names_the_bin_and_fits_narrow_panes() {
         min_max: None,
         tracked: None,
         scale: LevelScale::DbSpl,
-        quantity: Quantity::narrow(SpecLevel::Tone, Some(SmoothingFraction::Third)),
+        quantity: Quantity::narrow(SpecLevel::Tone, Some(SmoothingFraction::Third), false),
         bin_hz: cols.bin_hz,
         caption: "Hann window".into(),
         freshness: None,
@@ -360,7 +360,7 @@ fn density_unit_is_per_hertz_on_any_resolution() {
     assert_eq!(
         level_unit_forms(
             LevelScale::DbSpl,
-            Quantity::narrow(SpecLevel::Density, Some(SmoothingFraction::Sixth)),
+            Quantity::narrow(SpecLevel::Density, Some(SmoothingFraction::Sixth), false),
             B::Hz(1.46)
         ),
         [

@@ -264,7 +264,7 @@ pub fn spectrum_scene(
             .filter_map(|t| {
                 column_at(t.freqs, t.edges, hz)?;
                 let v = t.drawn_at(&t.drawn_line(&xm, &ym), hz, &xm, &ym);
-                let s = level_noted(v, t.scale, t.quantity);
+                let s = t.noted_at(v, hz);
                 // An offset trace reads its displayed (offset) level, and says so.
                 let name = if t.offset_db != 0.0 {
                     offset_note(&t.name, t.offset_db)
@@ -494,7 +494,7 @@ pub(crate) fn tracked_peaks(
                             text: crate::readout::row(&[
                                 (k + 1).to_string(),
                                 format::freq_readout(freq_hz),
-                                level_noted(level, t.scale, t.quantity),
+                                t.noted_at(level, freq_hz),
                             ]),
                             mark: crate::peak_marks::mark_rect(x, y, half, plot, marks),
                         }

@@ -68,7 +68,7 @@ pub(super) fn history_cursor(
     Some(SpectrographCursor {
         freq_hz: hz,
         before_s: before,
-        lines: cursor_lines(hz, before, &s.history.level_noted(v)),
+        lines: cursor_lines(hz, before, &s.history.level_noted(v, before)),
     })
 }
 

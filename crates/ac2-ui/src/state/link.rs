@@ -707,7 +707,7 @@ impl RigState {
                 FrameData::Spec(f) => (
                     f.meas,
                     f.meta.scale,
-                    ac2_scene::spectrum::Quantity::narrow(f.meta.level, f.meta.smoothing),
+                    ac2_scene::spectrum::Quantity::of_frame(&f.meta),
                     &f.level,
                     None,
                 ),

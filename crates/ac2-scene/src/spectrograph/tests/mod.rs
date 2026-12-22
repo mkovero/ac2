@@ -665,7 +665,7 @@ fn multires_stitches_cross_the_history() {
         min_max: None,
         tracked: None,
         scale: LevelScale::Dbfs,
-        quantity: crate::spectrum::Quantity::narrow(ac2_proto::model::SpecLevel::Tone, None),
+        quantity: crate::spectrum::Quantity::narrow(ac2_proto::model::SpecLevel::Tone, None, false),
         bin_hz: None,
         caption: String::new(),
         freshness: None,
@@ -740,6 +740,51 @@ fn a_density_reads_per_hertz_and_a_level_change_starts_over() {
     h.push(&frame(3, T0 + 2 * FRAME_NS, Quantity::Tone));
     assert_eq!(h.ring().iter().flatten().count(), 1);
     assert_eq!(h.unit(), Some("dBFS"));
+}
+
+/// The sine starting on a smoothed spectrum moves its tones out of the smoothing: the
+/// history goes on, a cursor names each slot by what its own frame was, and the colour bar
+/// says what holds of all of them.
+#[test]
+fn a_sine_starting_keeps_the_history_and_each_slot_its_own_label() {
+    use crate::spectrum::Quantity;
+    use ac2_proto::model::SmoothingFraction::Sixth;
+    let mut h = SpectrographHistory::new(30);
+    let f = Feed::new(&log_bins());
+    let l = vec![-90.0f32; f.edges.len()];
+    let slot_ns = (h.slot_s() * 1e9) as u64;
+    let push = |h: &mut SpectrographHistory, k: u64, quantity| {
+        h.push(&SpectrographFrame {
+            seq: k,
+            at_ns: T0 + k * slot_ns,
+            grid: f.grid,
+            edges: &f.edges,
+            scale: LevelScale::Dbfs,
+            quantity,
+            level: &l,
+            validity: None,
+        })
+    };
+    push(&mut h, 1, Quantity::SmoothedTone(Sixth));
+    assert_eq!(
+        h.unit_noted().as_deref(),
+        Some("dBFS (tone, 1/6 oct smoothed)")
+    );
+    push(&mut h, 3, Quantity::SmoothedFloor(Sixth));
+    assert_eq!(h.ring().iter().flatten().count(), 3);
+    let read = |back: f64| h.level_noted(-90.0, back * h.slot_s());
+    assert_eq!(
+        read(0.5),
+        "−90.0 dBFS (tones unsmoothed, floor 1/6 oct smoothed)"
+    );
+    // The slot between held what the one before it showed.
+    for back in [1.5, 2.5] {
+        assert_eq!(read(back), "−90.0 dBFS (tone, 1/6 oct smoothed)");
+    }
+    assert_eq!(
+        h.unit_noted().as_deref(),
+        Some("dBFS (floor 1/6 oct smoothed)")
+    );
 }
 
 /// A column's reserve gives every frequency picture in it the spectrograph's plot edges:

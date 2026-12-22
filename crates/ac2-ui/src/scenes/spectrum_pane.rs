@@ -381,7 +381,7 @@ pub(crate) fn with_spectrum<R>(
                 TraceKind::Spectrum { scale, level } => (
                     scale,
                     // Served smoothed at its setting (`ac2_traces::smooth`).
-                    Quantity::narrow(level, t.meta.edit.smoothing.map(|s| s.fraction)),
+                    Quantity::narrow(level, t.meta.edit.smoothing.map(|s| s.fraction), false),
                 ),
                 TraceKind::Rta { scale } => (scale, Quantity::Band),
                 _ => return None,

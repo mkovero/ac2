@@ -222,6 +222,17 @@ fn tone_reads_the_same_everywhere(bins: f64, smoothing: Option<SmoothingFraction
         "{what}: peak at {} Hz",
         peak.freq_hz
     );
+    // What the readings say they are: the tone is never smoothed, the floor as set.
+    let (unit, note) = match smoothing {
+        None => ("dBFS per 5.86 Hz bin (tone)", "(tone)"),
+        Some(_) => (
+            "dBFS per 5.86 Hz bin (tones unsmoothed, floor 1/6 oct smoothed)",
+            "(tone, unsmoothed)",
+        ),
+    };
+    assert_eq!(sc.unit, unit, "{what}");
+    assert!(row.ends_with(note), "{what}: cursor {row}");
+    assert!(peak.text.ends_with(note), "{what}: peak {}", peak.text);
     Ok(())
 }
 

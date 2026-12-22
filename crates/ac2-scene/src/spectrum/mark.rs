@@ -34,14 +34,6 @@ fn point(t: &SpectrumTrace<'_>, hz: f64) -> Option<(MarkPoint, End)> {
     Some((p, End { col: j, hz }))
 }
 
-/// The smoothing a narrowband trace is drawn under; RTA bands are not a smoothing.
-fn smoothing(q: Quantity) -> Option<SmoothingFraction> {
-    match q {
-        Quantity::SmoothedTone(f) | Quantity::SmoothedDensity(f) => Some(f),
-        Quantity::Tone | Quantity::Density | Quantity::Band => None,
-    }
-}
-
 /// The cursor read against its mark on the target curve, with the comb evidence of its
 /// levels as the jumps read the view; `None` without both, or while the plot's chrome
 /// hides the cursor (T).
@@ -60,7 +52,7 @@ pub(super) fn readout(traces: &[SpectrumTrace<'_>], view: &ViewState) -> Option<
         &v,
         view.freq.range(),
         view.jump_prominence_db,
-        smoothing(t.quantity),
+        t.quantity.smoothing(),
         m_end,
         c_end,
     );

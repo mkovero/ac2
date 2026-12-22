@@ -36,17 +36,35 @@ pub fn level_noted(v: f64, scale: LevelScale, q: Quantity) -> String {
 }
 
 /// What a value of `q` is, as the axis unit's parentheses say it: `tone`, `density`,
-/// `band`, with the smoothing when there is one. A tone and a density of the same signal
+/// `band`, with the smoothing when there is one, and what it leaves out (`tones
+/// unsmoothed, floor 1/6 oct smoothed`). A tone and a density of the same signal
 /// differ by the bin width in dB, so a reading without it can't be compared.
 pub fn quantity_note(q: Quantity) -> String {
     match q {
         Quantity::Tone => "tone".to_string(),
         Quantity::Density => "density".to_string(),
         Quantity::Band => "band".to_string(),
-        Quantity::SmoothedTone(f) => format!("tone, {} smoothed", format::octave_fraction(f)),
-        Quantity::SmoothedDensity(f) => {
-            format!("density, {} smoothed", format::octave_fraction(f))
+        Quantity::SmoothedTone(f) => format!("tone, {}", smoothed_text(f)),
+        Quantity::SmoothedDensity(f) => format!("density, {}", smoothed_text(f)),
+        Quantity::SmoothedFloor(f) => format!("tones unsmoothed, floor {}", smoothed_text(f)),
+        Quantity::SmoothedDensityFloor(f) => {
+            format!("density, tones unsmoothed, floor {}", smoothed_text(f))
         }
+    }
+}
+
+/// `1/6 oct smoothed`.
+fn smoothed_text(f: SmoothingFraction) -> String {
+    format!("{} smoothed", format::octave_fraction(f))
+}
+
+/// [`quantity_note`] of levels of `q` of which only some have the sine's tones kept out of
+/// their smoothing: that the floor is smoothed holds of all.
+pub(crate) fn floor_note(q: Quantity) -> String {
+    match q.smoothing() {
+        Some(f) if q.is_density() => format!("density, floor {}", smoothed_text(f)),
+        Some(f) => format!("floor {}", smoothed_text(f)),
+        None => quantity_note(q),
     }
 }
 
@@ -113,20 +131,36 @@ pub fn level_unit(scale: LevelScale, q: Quantity, bin: BinWidth) -> String {
 /// one: what goes first is what the pane title or the RTA's own axis also says (`tone`,
 /// the smoothing), the scale always stays.
 pub fn level_unit_forms(scale: LevelScale, q: Quantity, bin: BinWidth) -> Vec<String> {
-    let s = scale.unit();
-    let smoothed = match q {
-        Quantity::SmoothedTone(f) | Quantity::SmoothedDensity(f) => {
-            Some(format!("{} smoothed", format::octave_fraction(f)))
+    let smoothed = q.smoothing().map(|f| {
+        if q.tones_out() {
+            format!("floor {}", smoothed_text(f))
+        } else {
+            smoothed_text(f)
         }
-        _ => None,
-    };
+    });
+    unit_forms_noted(scale, q, bin, quantity_note(q), smoothed)
+}
+
+/// [`level_unit_forms`] for curves of `q` of which only some have the sine's tones kept
+/// out of their smoothing ([`floor_note`]).
+pub(super) fn floor_unit_forms(scale: LevelScale, q: Quantity, bin: BinWidth) -> Vec<String> {
+    unit_forms_noted(scale, q, bin, floor_note(q), Some(floor_note(q)))
+}
+
+/// The forms with `note` in the longest's parentheses and `smoothed` (the smoothing alone)
+/// in the next one's.
+fn unit_forms_noted(
+    scale: LevelScale,
+    q: Quantity,
+    bin: BinWidth,
+    note: String,
+    smoothed: Option<String>,
+) -> Vec<String> {
+    let s = scale.unit();
     if q.is_density() {
         // A density is per hertz whatever the bin width: no bin to name.
         let d = value_unit(scale, q);
-        let what = match &smoothed {
-            Some(sm) => format!("density, {sm}"),
-            None => "density".to_string(),
-        };
+        let what = note;
         let mut v = match bin {
             BinWidth::MultiRes => vec![format!("{d} ({what}, multi-res)")],
             _ => vec![],
@@ -139,10 +173,7 @@ pub fn level_unit_forms(scale: LevelScale, q: Quantity, bin: BinWidth) -> Vec<St
         v.dedup();
         return v;
     }
-    let tone = match &smoothed {
-        Some(sm) => format!("tone, {sm}"),
-        None => "tone".to_string(),
-    };
+    let tone = note;
     let mut v = match (q, bin) {
         (Quantity::Band, _) => vec![format!("{s} (band)")],
         (_, BinWidth::Unknown) => vec![format!("{s} ({tone})")],

@@ -47,10 +47,15 @@ pub(super) fn unit_forms(traces: &[SpectrumTrace<'_>]) -> (Vec<String>, Option<S
     };
     if traces
         .iter()
-        .any(|t| t.scale != first.scale || t.quantity != first.quantity)
+        .any(|t| t.scale != first.scale || !t.quantity.same_axis(first.quantity))
     {
         return (vec!["mixed units".to_string()], None);
     }
+    // Curves at one smoothing, some with a sine kept out of it: the axis says what holds
+    // of all of them, and each legend row its own.
+    let tones_differ = traces
+        .iter()
+        .any(|t| t.quantity.tones_out() != first.quantity.tones_out());
     let bin = if traces.iter().all(|t| t.bands.is_some()) {
         BinWidth::MultiRes
     } else if traces
@@ -65,7 +70,12 @@ pub(super) fn unit_forms(traces: &[SpectrumTrace<'_>]) -> (Vec<String>, Option<S
         .quantity
         .is_narrow()
         .then(|| narrow_unit_help(first.quantity, bin));
-    (level_unit_forms(first.scale, first.quantity, bin), help)
+    let forms = if tones_differ {
+        units::floor_unit_forms(first.scale, first.quantity, bin)
+    } else {
+        level_unit_forms(first.scale, first.quantity, bin)
+    };
+    (forms, help)
 }
 
 /// Legend line of one curve: its name and what sets it apart — `cmp`, `stopped`,
@@ -98,15 +108,14 @@ pub(crate) fn legend_entry(t: &SpectrumTrace<'_>) -> LegendEntry {
     }
 }
 
-/// A smoothed narrowband curve's entry says its smoothing (`1/6 oct`), as the axis may
-/// not (a narrow pane's short unit, a pane of mixed units); with curves of one pane at
+/// A smoothed narrowband curve's entry says its smoothing (`1/6 oct`, `floor 1/6 oct` with
+/// the sine's tones kept out of it), as the axis may not (a narrow pane's short unit, a pane of mixed units); with curves of one pane at
 /// different smoothings an unsmoothed one says `unsmoothed` too, since a narrow peak reads
 /// lower the wider its kernel. RTA bands are no smoothing and say none.
 fn smoothing_tags(traces: &[SpectrumTrace<'_>], entries: &mut [LegendEntry]) {
     let of = |t: &SpectrumTrace<'_>| match t.quantity {
-        Quantity::SmoothedTone(f) | Quantity::SmoothedDensity(f) => Some(Some(f)),
-        Quantity::Tone | Quantity::Density => Some(None),
         Quantity::Band => None,
+        q => Some(q.smoothing()),
     };
     let mut kinds = traces.iter().filter_map(of);
     let Some(first) = kinds.next() else {
@@ -117,7 +126,11 @@ fn smoothing_tags(traces: &[SpectrumTrace<'_>], entries: &mut [LegendEntry]) {
         let Some(k) = of(t).filter(|k| mixed || k.is_some()) else {
             continue;
         };
-        let tag = k.map_or_else(|| crate::tf::UNSMOOTHED.to_owned(), format::octave_fraction);
+        let tag = match k.map(format::octave_fraction) {
+            None => crate::tf::UNSMOOTHED.to_owned(),
+            Some(f) if t.quantity.tones_out() => format!("floor {f}"),
+            Some(f) => f,
+        };
         e.text.push_str(" · ");
         e.text.push_str(&tag);
         e.tags.push(tag);

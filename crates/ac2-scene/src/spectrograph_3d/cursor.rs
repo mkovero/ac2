@@ -50,7 +50,8 @@ pub(super) fn cursor_cell(
     } else {
         f64::NAN
     };
-    let lines = crate::spectrograph::cursor_lines(hz, before_s, &s.history.level_noted(shown));
+    let lines =
+        crate::spectrograph::cursor_lines(hz, before_s, &s.history.level_noted(shown, before_s));
     let pj = Projector::new(f.view_proj, f.plot);
     let (a, b) = ends(f, sk, (col, j), v, &pj);
     let colour = cursor_colour();

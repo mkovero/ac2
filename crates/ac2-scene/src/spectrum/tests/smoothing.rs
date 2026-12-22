@@ -482,3 +482,74 @@ fn a_pane_of_curves_at_different_smoothings_names_each() {
     let texts: Vec<&str> = s.legend.iter().map(|e| e.text.as_str()).collect();
     assert_eq!(texts, ["Spectrum 1 · 1/6 oct", "Limiter R · cmp · 1/6 oct"]);
 }
+
+/// With the sine read, only the floor is smoothed: the axis and the readings away from the
+/// tones say both, a reading on a tone says the tone is unsmoothed, the legend row names
+/// the floor's smoothing.
+#[test]
+fn a_curve_with_its_tones_kept_out_says_tones_unsmoothed_floor_smoothed() {
+    let (f, e) = columns();
+    let level = with_tones(&f, &e, vec![-110.0; f.len()]);
+    let h = sine();
+    let (max, min) = tracked(&f, &level);
+    let mut t = narrow(&f, &e, &level, Quantity::SmoothedFloor(THIRD));
+    t.harmonics = Some(&h);
+    t.bin_hz = Some(5.859375);
+    t.tracked = Some(crate::spectrum::peaks::Tracked {
+        max: &max,
+        min: &min,
+    });
+    let scene = |traces: &[SpectrumTrace<'_>], hz: f64| {
+        spectrum_scene(traces, &Status::default(), &view(hz), &Theme::dark(), SIZE)
+    };
+    let said = |s: &SpectrumScene| s.cursor.as_ref().expect("cursor").rows[0].1.clone();
+    let on = scene(std::slice::from_ref(&t), 1000.0);
+    assert_eq!(
+        on.unit,
+        "dBFS per 5.86 Hz bin (tones unsmoothed, floor 1/3 oct smoothed)"
+    );
+    assert_eq!(on.legend[0].text, "Spectrum 1 · floor 1/3 oct");
+    assert_eq!(said(&on), "−12.3 dBFS (tone, unsmoothed)");
+    assert_eq!(
+        on.peaks[0].rows[0].text,
+        "1  1.00 kHz  −12.3 dBFS (tone, unsmoothed)"
+    );
+    let off = scene(std::slice::from_ref(&t), 300.0);
+    assert_eq!(
+        said(&off),
+        "−110.0 dBFS (tones unsmoothed, floor 1/3 oct smoothed)"
+    );
+    // Beside a curve at the same smoothing without a sine, the axis is one unit and says
+    // what holds of both; each row says its own.
+    let plain = smoothed(&f);
+    let mut other = narrow(&f, &e, &plain, Quantity::SmoothedTone(THIRD));
+    other.name = "Spectrum 2".into();
+    other.bin_hz = t.bin_hz;
+    for pair in [[t.clone(), other.clone()], [other, t]] {
+        let s = scene(&pair, 300.0);
+        assert_eq!(s.unit, "dBFS per 5.86 Hz bin (floor 1/3 oct smoothed)");
+        let mut rows: Vec<&str> = s.legend.iter().map(|e| e.text.as_str()).collect();
+        rows.sort_unstable();
+        assert_eq!(rows, ["Spectrum 1 · floor 1/3 oct", "Spectrum 2 · 1/3 oct"]);
+    }
+}
+
+/// A smoothed density keeps the sine's lobes out as well and says so.
+#[test]
+fn a_density_with_its_tones_kept_out_says_so() {
+    use crate::spectrum::{BinWidth, level_unit_forms, quantity_note};
+    let q = Quantity::SmoothedDensityFloor(SmoothingFraction::Sixth);
+    assert!(q.is_density());
+    assert_eq!(
+        quantity_note(q),
+        "density, tones unsmoothed, floor 1/6 oct smoothed"
+    );
+    assert_eq!(
+        level_unit_forms(LevelScale::Dbfs, q, BinWidth::Hz(1.46)),
+        [
+            "dBFS/Hz (density, tones unsmoothed, floor 1/6 oct smoothed)",
+            "dBFS/Hz (density)",
+            "dBFS/Hz"
+        ]
+    );
+}

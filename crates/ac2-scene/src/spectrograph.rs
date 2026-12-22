@@ -206,6 +206,10 @@ pub struct SpectrographHistory {
     quantity: Option<crate::spectrum::Quantity>,
     map: Option<Arc<RowMap>>,
     ring: Vec<Option<HeatmapColumn>>,
+    /// Per ring position, whether its levels have the sine's tones kept out of the
+    /// smoothing ([`Quantity::tones_out`](crate::spectrum::Quantity::tones_out)): the sine
+    /// starts and stops within one history.
+    tones_out: Vec<bool>,
     /// Absolute slot (audio time / slot length) of the newest frame.
     newest: Option<u64>,
     last_seq: Option<u64>,
@@ -232,6 +236,7 @@ impl SpectrographHistory {
             quantity: None,
             map: None,
             ring: vec![None; n],
+            tones_out: vec![false; n],
             newest: None,
             last_seq: None,
             broken: false,
@@ -270,21 +275,38 @@ impl SpectrographHistory {
             .map(|s| crate::spectrum::value_unit(s, self.quantity()))
     }
 
-    /// Displayed level `v` of the history as the spectrum's cursor reads one:
-    /// `−23.5 dBFS (tone)`, `94.0 dB SPL/Hz (density)`; a dash for none, or before the
-    /// first frame said what the levels are in.
-    pub fn level_noted(&self, v: f64) -> String {
-        match self.scale {
-            Some(s) => crate::spectrum::level_noted(v, s, self.quantity()),
-            None => format::NO_VALUE.to_string(),
-        }
+    /// Displayed level `v` of the history `before_s` seconds before its newest frame, as
+    /// the spectrum's cursor reads one: `−23.5 dBFS (tone)`, `94.0 dB SPL/Hz (density)`; a
+    /// dash for none, or before the first frame said what the levels are in.
+    pub fn level_noted(&self, v: f64, before_s: f64) -> String {
+        let Some(s) = self.scale else {
+            return format::NO_VALUE.to_string();
+        };
+        let out = self.position(before_s).is_some_and(|at| self.tones_out[at]);
+        crate::spectrum::level_noted(v, s, self.quantity().with_tones_out(out))
+    }
+
+    /// Whether the slots held differ in having the sine's tones kept out of the smoothing.
+    fn tones_differ(&self) -> bool {
+        let mut held = self
+            .ring
+            .iter()
+            .zip(&self.tones_out)
+            .filter_map(|(c, out)| c.as_ref().map(|_| *out));
+        held.next()
+            .is_some_and(|first| held.any(|out| out != first))
     }
 
     /// The unit with what the levels are, as the spectrum's cursor reads it:
-    /// `dBFS (tone)`, `dB SPL/Hz (density)`.
+    /// `dBFS (tone)`, `dB SPL/Hz (density)`; what holds of every slot while the sine
+    /// started or stopped within them.
     pub fn unit_noted(&self) -> Option<String> {
-        self.unit()
-            .map(|u| format!("{u} ({})", crate::spectrum::quantity_note(self.quantity())))
+        let note = if self.tones_differ() {
+            crate::spectrum::floor_note(self.quantity())
+        } else {
+            crate::spectrum::quantity_note(self.quantity())
+        };
+        self.unit().map(|u| format!("{u} ({note})"))
     }
 
     pub fn rows(&self) -> Option<&RowMap> {
@@ -364,15 +386,15 @@ impl SpectrographHistory {
         self.last_seq = Some(f.seq);
         if self.grid != Some(f.grid)
             || self.scale != Some(f.scale)
-            || self.quantity != Some(f.quantity)
+            || self.quantity.is_none_or(|q| !q.same_axis(f.quantity))
             || self.map.is_none()
         {
             self.clear();
             self.grid = Some(f.grid);
             self.scale = Some(f.scale);
-            self.quantity = Some(f.quantity);
             self.map = RowMap::new(f.edges).map(Arc::new);
         }
+        self.quantity = Some(f.quantity);
         let Some(map) = &self.map else {
             return false;
         };
@@ -398,8 +420,10 @@ impl SpectrographHistory {
                 } else {
                     self.ring[at(p)].clone()
                 };
+                let out = self.tones_out[at(p)];
                 for a in p + 1..slot {
                     self.ring[at(a)] = fill.clone();
+                    self.tones_out[at(a)] = out;
                 }
                 self.ring[at(slot)] = Some(col);
             }
@@ -410,6 +434,7 @@ impl SpectrographHistory {
                 self.generation += 1;
             }
         }
+        self.tones_out[at(slot)] = f.quantity.tones_out();
         self.newest = Some(slot);
         self.broken = false;
         self.revision += 1;
@@ -456,18 +481,22 @@ impl SpectrographHistory {
     /// The level at `hz`, `before_s` seconds before the newest frame; `None` outside the
     /// history or where there is no value.
     pub fn value_at(&self, hz: f64, before_s: f64) -> Option<f32> {
+        let at = self.position(before_s)?;
+        let row = self.rows()?.row_of(hz)?;
+        let col = self.ring[at].as_ref()?;
+        col.get(row).copied().filter(|v| v.is_finite())
+    }
+
+    /// Ring position of the slot `before_s` seconds before the newest frame; `None` outside
+    /// the history.
+    fn position(&self, before_s: f64) -> Option<usize> {
         let newest = self.newest?;
         if before_s.is_nan() || before_s < 0.0 {
             return None;
         }
         let back = (before_s / self.slot_s()).floor() as u64;
         let n = self.ring.len() as u64;
-        if back >= n || back > newest {
-            return None;
-        }
-        let row = self.rows()?.row_of(hz)?;
-        let col = self.ring[((newest - back) % n) as usize].as_ref()?;
-        col.get(row).copied().filter(|v| v.is_finite())
+        (back < n && back <= newest).then(|| ((newest - back) % n) as usize)
     }
 }
 
