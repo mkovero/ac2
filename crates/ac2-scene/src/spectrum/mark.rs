@@ -16,19 +16,19 @@ fn target(traces: &[SpectrumTrace<'_>]) -> Option<usize> {
         .or_else(|| (!traces.is_empty()).then_some(0))
 }
 
-/// `t`'s levels as drawn, one per column.
+/// `t`'s levels, one per column.
 fn values(t: &SpectrumTrace<'_>) -> Vec<f64> {
     (0..t.freqs.len()).map(|j| t.value(j)).collect()
 }
 
 /// `t` where `hz` is: the frequency as put (the spectrum's cursor stays where it was put,
-/// [`SpectrumCursor`]) and the level of the column whose band holds it (returned beside
-/// it), as drawn.
-fn point(t: &SpectrumTrace<'_>, hz: f64) -> Option<(MarkPoint, End)> {
-    let j = column_at(t.freqs, t.edges, hz)?;
+/// [`SpectrumCursor`]) and the level of the column a cursor there reads (returned beside
+/// it), as drawn: the plate's Δ is the difference of two cursor readings.
+fn point(t: &SpectrumTrace<'_>, hz: f64, xm: &axis::Mapping) -> Option<(MarkPoint, End)> {
+    let j = t.drawn_columns(xm).at(hz)?;
     let p = MarkPoint {
         hz,
-        level_db: t.value(j),
+        level_db: t.drawn_value(j),
         phase: None,
     };
     Some((p, End { col: j, hz }))
@@ -37,7 +37,11 @@ fn point(t: &SpectrumTrace<'_>, hz: f64) -> Option<(MarkPoint, End)> {
 /// The cursor read against its mark on the target curve, with the comb evidence of its
 /// levels as the jumps read the view; `None` without both, or while the plot's chrome
 /// hides the cursor (T).
-pub(super) fn readout(traces: &[SpectrumTrace<'_>], view: &ViewState) -> Option<MarkReadout> {
+pub(super) fn readout(
+    traces: &[SpectrumTrace<'_>],
+    view: &ViewState,
+    xm: &axis::Mapping,
+) -> Option<MarkReadout> {
     let (m, c) = view.cursor_mark_hz.zip(view.cursor_hz)?;
     if !view.chrome.cursor() {
         return None;
@@ -45,8 +49,8 @@ pub(super) fn readout(traces: &[SpectrumTrace<'_>], view: &ViewState) -> Option<
     let t = traces.get(target(traces)?)?;
     let name = (traces.len() > 1).then_some(t.name.as_str());
     let v = values(t);
-    let (mark, m_end) = point(t, m)?;
-    let (cursor, c_end) = point(t, c)?;
+    let (mark, m_end) = point(t, m, xm)?;
+    let (cursor, c_end) = point(t, c, xm)?;
     let comb = comb::evidence(
         t.freqs,
         &v,

@@ -410,3 +410,65 @@ pub(crate) fn naked_missing(stage: bool) -> crate::primitives::Scene {
     );
     s.scene
 }
+
+/// The cursor reads what the picture shows in its pixel: a tone's row is narrower than a
+/// pixel on a small pane and shows in the whole of it, so the whole pixel nearest a tone
+/// reads the tone; on a wide pane every pixel inside the row does.
+#[test]
+fn the_cursor_beside_a_tone_reads_the_tone_the_pixel_shows() {
+    let g = log_bins();
+    let (freqs, edges) = (g.centres(), g.edges());
+    for w in [800.0, 1600.0] {
+        let mut hz = 300.0;
+        while hz < 15_000.0 {
+            let k = crate::grid::column_at(&freqs, &edges, hz).expect("a column");
+            let mut level = vec![-100.0f32; edges.len()];
+            level[k] = -20.0;
+            let mut h = SpectrographHistory::new(30);
+            Feed::new(&g).push_levels(&mut h, T0, &level, LevelScale::Dbfs);
+            let input = SpectrographInput {
+                key: crate::trace::TraceKey::Live(ac2_proto::units::MeasId(1)),
+                history: &h,
+                name: "Main".into(),
+                range: Range::new(-100.0, 0.0),
+                offset_db: 0.0,
+                freshness: None,
+                colours: Default::default(),
+                lead_slots: 0.0,
+            };
+            let mut view = ViewState::default();
+            view.spectrum.mode = SpectrumMode::Spectrograph;
+            view.spectrum.spectrograph.cursor_at_s = ago(&h, 0.0);
+            let scene = |v: &ViewState| {
+                spectrograph_scene(
+                    &[],
+                    &Status::default(),
+                    Ok(&input),
+                    v,
+                    &Theme::dark(),
+                    Viewport::new(w, 500.0),
+                )
+            };
+            let xm = scene(&view).x_axis.mapping;
+            let (a, b) = (xm.to_px(edges[k].0), xm.to_px(edges[k].1));
+            let near = xm.to_px(hz).round();
+            let mut at: Vec<f32> = (a.ceil() as i32..b.ceil() as i32)
+                .map(|x| x as f32)
+                .collect();
+            // A row narrower than a pixel: the pixel over it.
+            if b - a < 1.0 {
+                at.push(near);
+            }
+            for x in at {
+                view.cursor_hz = Some(xm.from_px(x));
+                let lines = scene(&view).cursor.expect("cursor").lines;
+                assert!(
+                    lines[1].contains("−20.0 dBFS"),
+                    "{w} px, {hz:.1} Hz, pointer at {x}: {}",
+                    lines[1]
+                );
+            }
+            hz *= 1.0613;
+        }
+    }
+}

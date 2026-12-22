@@ -2,6 +2,7 @@
 //! valid-resolution marker, the legend, the cursor and the tracked peaks.
 
 use super::*;
+use crate::grid::column_at;
 use crate::view::Style;
 
 pub fn spectrum_scene(
@@ -255,16 +256,13 @@ pub fn spectrum_scene(
     let cursor_hz = view.cursor_hz.filter(|_| view.chrome.cursor());
     let cursor = cursor_hz.and_then(|hz| {
         // The line and the frequency stay where the cursor was put, as on the spectrograph
-        // beside it; each curve reads what it draws there, glide included (a band its bar,
-        // a line between its points).
+        // beside it; each curve reads the point it draws there, glide included.
         traces.first()?;
         let f = hz;
         let rows = traces
             .iter()
             .filter_map(|t| {
-                column_at(t.freqs, t.edges, hz)?;
-                let v = t.drawn_at(&t.drawn_line(&xm, &ym), hz, &xm, &ym);
-                let s = t.noted_at(v, hz);
+                let s = t.drawn_noted(t.drawn_columns(&xm).at(hz)?);
                 // An offset trace reads its displayed (offset) level, and says so.
                 let name = if t.offset_db != 0.0 {
                     offset_note(&t.name, t.offset_db)
@@ -302,7 +300,9 @@ pub fn spectrum_scene(
         b: legend_box,
         hits: legend_hits,
     } = legend_of(&mut c.overlay, traces, view, legend_area, plot, theme);
-    let mark = cursor.as_ref().and_then(|_| mark::readout(traces, view));
+    let mark = cursor
+        .as_ref()
+        .and_then(|_| mark::readout(traces, view, &xm));
     let mut readout_box = None;
     if let Some(cur) = &cursor {
         canvas::vline(&mut c.overlay, plot, xm.to_px(cur.freq_hz), theme.cursor);
@@ -466,35 +466,46 @@ pub(crate) fn tracked_peaks(
         .iter()
         .filter_map(|t| {
             let tracked = t.tracked?;
-            // A row reads the curve as drawn where its mark stands, the mark on the line. A
-            // peak at a column holding a tone of the sine (or beside it: the vertex fitted
-            // over the tone's column may land past its edge) is the tone, at its frequency.
-            let line = ym.map(|ym| (t.drawn_line(xm, ym), ym));
+            // A row reads the drawn point a cursor at its frequency reads. A peak at a
+            // column holding a tone of the sine (or beside it: the vertex fitted over the
+            // tone's column may land past its edge) is the tone, at its frequency.
+            let drawn = ym.map(|ym| (t.drawn_columns(xm), ym));
             let tones = t.tone_columns();
             let rows_of = |found: &[peaks::Peak], half: f32| -> Vec<PeakRow> {
                 found
                     .iter()
                     .enumerate()
                     .map(|(k, p)| {
-                        let freq_hz = column_at(t.freqs, t.edges, p.freq_hz)
-                            .and_then(|i| tones.iter().find(|(c, _)| c.abs_diff(i) <= 1))
+                        let freq_hz = tones
+                            .iter()
+                            .find(|(c, _)| {
+                                column_at(t.freqs, t.edges, p.freq_hz)
+                                    .is_some_and(|i| c.abs_diff(i) <= 1)
+                            })
                             .map_or(p.freq_hz, |(_, hz)| *hz);
-                        let drawn = line
-                            .as_ref()
-                            .map_or(f64::NAN, |(l, ym)| t.drawn_at(l, freq_hz, xm, ym));
-                        let level = if drawn.is_finite() {
-                            drawn
-                        } else {
-                            p.level + t.offset_db
+                        let listed = p.level + t.offset_db;
+                        let (level, col, at) = match &drawn {
+                            Some((d, ym)) if d.at(freq_hz).is_some() => {
+                                let i = d.at(freq_hz).unwrap_or(0);
+                                let v = t.drawn_value(i);
+                                // A gap has no point: the row keeps the level it was found at.
+                                let v = if v.is_finite() { v } else { listed };
+                                (v, i, Some([xm.to_px(freq_hz), ym.to_px(v)]))
+                            }
+                            _ => (
+                                listed,
+                                column_at(t.freqs, t.edges, freq_hz).unwrap_or(0),
+                                None,
+                            ),
                         };
-                        let (x, y) = (xm.to_px(freq_hz), ym.map_or(f32::NAN, |m| m.to_px(level)));
+                        let [x, y] = at.unwrap_or([f32::NAN; 2]);
                         PeakRow {
                             freq_hz,
                             level,
                             text: crate::readout::row(&[
                                 (k + 1).to_string(),
                                 format::freq_readout(freq_hz),
-                                t.noted_at(level, freq_hz),
+                                t.level_noted_in(level, col),
                             ]),
                             mark: crate::peak_marks::mark_rect(x, y, half, plot, marks),
                         }

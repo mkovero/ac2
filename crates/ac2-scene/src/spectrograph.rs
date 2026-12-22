@@ -487,6 +487,29 @@ impl SpectrographHistory {
         col.get(row).copied().filter(|v| v.is_finite())
     }
 
+    /// The level the picture shows at `hz` in a pixel covering `pixel` (Hz), `before_s`
+    /// seconds before the newest frame: the row holding `hz`, or where a pixel covers
+    /// several rows the highest of them, as the picture draws one (`heatmap.wgsl`).
+    pub fn value_under(&self, hz: f64, pixel: (f64, f64), before_s: f64) -> Option<f32> {
+        let rows = self.rows()?;
+        let row_oct = (rows.hi_hz() / rows.lo_hz()).log2() / rows.rows() as f64;
+        if (pixel.1 / pixel.0).log2() <= row_oct {
+            return self.value_at(hz, before_s);
+        }
+        let last = rows.rows() - 1;
+        let (a, b) = (
+            rows.row_of(pixel.0).unwrap_or(0),
+            rows.row_of(pixel.1).unwrap_or(last),
+        );
+        rows.row_of(hz)?;
+        let col = self.ring[self.position(before_s)?].as_ref()?;
+        col.get(a..=b)?
+            .iter()
+            .copied()
+            .filter(|v| v.is_finite())
+            .reduce(f32::max)
+    }
+
     /// Ring position of the slot `before_s` seconds before the newest frame; `None` outside
     /// the history.
     fn position(&self, before_s: f64) -> Option<usize> {
@@ -641,7 +664,6 @@ pub fn spectrograph_scene(
     let span = sg.map_or(ac2_proto::model::SpectrumDisplay::DEFAULT_SPAN_S, |s| {
         s.history.span_s()
     });
-    let cursor = sg.and_then(|s| history_cursor(s, cursor_hz, view, span));
     let mut c0 = Canvas::of(size, theme, naked);
     let plot_w = (size.width - m.left - right).max(1.0);
     let strip = canvas::banner_strip(&mut c0, status, m.left, plot_w, size, naked, theme);
@@ -661,6 +683,7 @@ pub fn spectrograph_scene(
         (size.height - top - caption_h - m.bottom).max(1.0),
     );
     let x_axis = axis::freq_axis(view.freq.range(), plot.x, plot.right());
+    let cursor = sg.and_then(|s| history_cursor(s, cursor_hz, view, span, &x_axis.mapping));
     let colormap = sg.map_or_else(Default::default, |s| s.colours);
     let mut time_axis = axis::linear_axis(
         Range::new(0.0, f64::from(span)),

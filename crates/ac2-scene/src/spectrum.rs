@@ -16,7 +16,6 @@ use crate::axis::{self, Axis};
 use crate::banner::{BannerRow, Status};
 use crate::canvas::{self, Canvas, Margins, anchor, gapped, label, text_width, visible_columns};
 use crate::format;
-use crate::grid::column_at;
 use crate::primitives::{
     Band, BandPoint, Color, Dash, FillRect, HAlign, Polyline, Rect, Scene, Stroke, VAlign, Viewport,
 };
@@ -194,7 +193,7 @@ pub struct SpectrumTrace<'a> {
     pub level: &'a [f32],
     /// The levels the curve is drawn at while it glides to `level` ([`crate::curve_ease`]);
     /// `None`: drawn at `level`. Peak hold reads `level`, the frame itself; the cursor, the
-    /// marks and the peak rows read the line where it is drawn.
+    /// marks and the peak rows read its drawn points.
     pub drawn: Option<&'a [f32]>,
     pub validity: Option<&'a [ValidityMask]>,
     /// Peak-hold values, column-aligned ([`PeakHold`]).

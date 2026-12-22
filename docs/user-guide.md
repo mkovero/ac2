@@ -2346,6 +2346,14 @@ the frequencies and levels read, so its curve is drawn the same way, at any smoo
 given later; its exported columns are the bins as measured. A trace captured before ac2 kept
 them (session format 60 and older) shows its tone smoothed with the floor, and says so.
 
+The cursor reads a point of the curve, never the slope of the line between two. It reads
+the column it stands in; where columns are about as narrow as a pixel, the highest point
+under the cursor's line, which is the one the pixel draws. Between two far-apart
+low-frequency points it reads the nearer one and changes over halfway (the frequency beside
+it stays the cursor's own). A bar reads its level from edge to edge. The mark's Δ is the
+difference of two such readings, and the spectrograph's cursor reads the level its pixel
+shows.
+
 Where nothing was measured no digits are shown: a level at or under −200 dBFS (below what a
 24-bit path and the longest FFT leave) reads `< −200.0 dBFS`, in the cursor, the peak list and
 the spectrograph; a transfer magnitude or an impulse response's dB value there `< −200.0 dB`
@@ -2356,7 +2364,7 @@ A long FFT updates every eighth of its window (about 6/s at 65 536 points; more 
 work but no information); a short FFT steps by 1024 samples at 48 kHz (about 47/s; the step
 scales with the rate), or by half its window when that is shorter. A new spectrum shows the
 display frame it arrives; one that updates slower than 30 a second **glides** in over that one
-display frame; the cursor, the **H** marks and the peak list read the line where it is drawn,
+display frame; the cursor, the **H** marks and the peak list read the drawn points,
 peak hold and captures use the newest spectrum itself, and stale,
 stopped or reconfigured measurements are drawn as they are. The spectrographs (flat and 3D)
 scroll on the display's clock, the same distance every display frame, with the newest

@@ -49,21 +49,23 @@ pub(super) fn tracked_marks(
 }
 
 /// The cursor on the history of `s`: put (`cursor_hz`, the view's `cursor_at_s`) within
-/// the `span` shown, it reads the history there.
+/// the `span` shown, it reads the picture in the pixel it stands on.
 pub(super) fn history_cursor(
     s: &SpectrographInput<'_>,
     cursor_hz: Option<f64>,
     view: &ViewState,
     span: u32,
+    xm: &crate::axis::Mapping,
 ) -> Option<SpectrographCursor> {
     let hz = cursor_hz?;
     let before = (s.history.newest_end_s()? - view.spectrum.spectrograph.cursor_at_s?).max(0.0);
     if before > f64::from(span) {
         return None;
     }
+    let x = xm.to_px(hz);
     let v = s
         .history
-        .value_at(hz, before)
+        .value_under(hz, (xm.from_px(x - 0.5), xm.from_px(x + 0.5)), before)
         .map_or(f64::NAN, |v| f64::from(v) + s.offset_db);
     Some(SpectrographCursor {
         freq_hz: hz,

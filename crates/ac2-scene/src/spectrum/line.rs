@@ -1,14 +1,16 @@
-//! The curve as it is drawn, for everything that reads a level off it: the cursor, the
-//! harmonics' marks and the tracked peaks read the line where they stand, so a value beside
-//! the curve is the curve's (display-truth rule 2).
+//! The curve as it is drawn, for everything that reads a level off it: the cursor and its
+//! mark, the harmonics' marks and the tracked peaks each read one drawn point, so a value
+//! beside the curve is the curve's (display-truth rule 2).
 //!
 //! A narrowband line is thinned to the highest column per pixel and drawn straight between
 //! those points; a column holding a tone of the generator's sine is drawn at the tone's own
 //! frequency rather than at the column's centre, so the line's peak is at the tone, at the
-//! level the daemon drew it from the reading (`ac2d` `spectrum_tones.rs`).
+//! level the daemon drew it from the reading (`ac2d` `spectrum_tones.rs`). The slope between
+//! two points is no measured level: beside a tone it falls tens of dB within a pixel, so
+//! nothing is read off it.
 
+use super::SpectrumTrace;
 use super::units::{noted, offset_level_text};
-use super::{SpectrumTrace, max_per_pixel};
 use crate::axis::Mapping;
 use crate::canvas::{self, visible_columns};
 use crate::format;
@@ -16,28 +18,70 @@ use crate::grid::column_at;
 use ac2_proto::frame::HarmonicReading;
 use ac2_proto::model::SpectrumStyle;
 
-/// A curve's drawn points, logical pixels (NaN: a break).
-pub(crate) struct DrawnLine {
-    pub xs: Vec<f32>,
-    pub ys: Vec<f32>,
-    /// Bars: a band reads its own level across its width.
+/// Half the width of the cursor's line, pixels: a point this near it is under it.
+const CURSOR_HALF: f32 = 0.5;
+
+/// Where a curve's columns stand on a frequency axis, and which of them its line is drawn
+/// through ([`super::max_per_pixel`]).
+pub(crate) struct DrawnColumns<'t, 'a> {
+    t: &'t SpectrumTrace<'a>,
+    cols: std::ops::Range<usize>,
+    /// Pixel x of each of `cols` as drawn.
+    xs: Vec<f32>,
+    xm: Mapping,
+    /// Bars: every column is drawn, over its own width.
     bars: bool,
 }
 
-impl DrawnLine {
-    /// The line's height at `x`, pixels: straight between the points either side, NaN
-    /// off the line or across a break.
-    fn y_at(&self, x: f32) -> f32 {
-        let i = self.xs.partition_point(|p| *p <= x);
-        match (i.checked_sub(1), self.xs.get(i)) {
-            (Some(a), _) if self.xs[a] == x => self.ys[a],
-            (Some(a), Some(&xb)) => {
-                let (ya, yb) = (self.ys[a], self.ys[i]);
-                let t = (x - self.xs[a]) / (xb - self.xs[a]);
-                ya + (yb - ya) * t
-            }
-            _ => f32::NAN,
+impl DrawnColumns<'_, '_> {
+    /// The x column `i` is drawn at, pixels; `None` off the axis.
+    pub(crate) fn x(&self, i: usize) -> Option<f32> {
+        self.xs.get(i.checked_sub(self.cols.start)?).copied()
+    }
+
+    /// The column the line is drawn through in pixel `px`: the highest there, the first of
+    /// equals.
+    fn vertex(&self, px: f32) -> Option<usize> {
+        let a = self.xs.partition_point(|x| x.floor() < px);
+        let b = self.xs.partition_point(|x| x.floor() <= px);
+        self.highest((a..b).map(|k| self.cols.start + k))
+    }
+
+    /// The highest drawn of `columns` that have a level, the first of equals.
+    fn highest(&self, columns: impl Iterator<Item = usize>) -> Option<usize> {
+        let v = |i: usize| self.t.drawn_value(i);
+        columns
+            .filter(|i| v(*i).is_finite())
+            .reduce(|best, i| if v(i) > v(best) { i } else { best })
+    }
+
+    /// The drawn point standing for column `i`: its own, or where several columns share its
+    /// pixel the one the line is drawn through.
+    pub(crate) fn point_of(&self, i: usize) -> usize {
+        if self.bars {
+            return i;
         }
+        self.x(i).and_then(|x| self.vertex(x.floor())).unwrap_or(i)
+    }
+
+    /// The column a cursor at `hz` reads: the one whose band holds it (a bar, or a point of
+    /// the line however far it stands from it), and where columns are about as narrow as
+    /// the cursor's line, the highest point of the curve under that line. A pointer moves in
+    /// whole pixels, so a tone's column narrower than one may have no pointer position in
+    /// it at all: the point seen under the cursor is then the one read.
+    pub(crate) fn at(&self, hz: f64) -> Option<usize> {
+        let t = self.t;
+        let own = self.point_of(column_at(t.freqs, t.edges, hz)?);
+        let x = self.xm.to_px(hz);
+        if self.bars || !x.is_finite() {
+            return Some(own);
+        }
+        let under = [(x - CURSOR_HALF).floor(), (x + CURSOR_HALF).floor()]
+            .into_iter()
+            .filter_map(|px| self.vertex(px))
+            .filter(|i| self.x(*i).is_some_and(|p| (p - x).abs() <= CURSOR_HALF));
+        self.highest(std::iter::once(own).chain(under))
+            .or(Some(own))
     }
 }
 
@@ -79,15 +123,19 @@ impl SpectrumTrace<'_> {
             .collect()
     }
 
-    /// Level `v`, read off the curve at `hz`, with what it is ([`level_noted`]). On a tone
-    /// kept out of the smoothing that is the tone's own level: `−20.0 dBFS (tone,
-    /// unsmoothed)`; anywhere else (`tones unsmoothed, floor 1/6 oct smoothed`) says
-    /// both, as a lobe's skirt beside a tone is unsmoothed too.
-    pub(crate) fn noted_at(&self, v: f64, hz: f64) -> String {
+    /// The level column `i` is drawn at, with what it is ([`level_noted`]). On a tone kept
+    /// out of the smoothing that is the tone's own level: `−20.0 dBFS (tone, unsmoothed)`;
+    /// anywhere else (`tones unsmoothed, floor 1/6 oct smoothed`) says both, as a lobe's
+    /// skirt beside a tone is unsmoothed too.
+    pub(crate) fn drawn_noted(&self, i: usize) -> String {
+        self.level_noted_in(self.drawn_value(i), i)
+    }
+
+    /// Level `v` of column `i`, as [`Self::drawn_noted`] says one.
+    pub(crate) fn level_noted_in(&self, v: f64, i: usize) -> String {
         let s = offset_level_text(v, self.offset_db, self.scale, self.quantity);
         if self.quantity.tones_out()
             && s != format::NO_VALUE
-            && let Some(i) = column_at(self.freqs, self.edges, hz)
             && self.tone_columns().iter().any(|(c, _)| *c == i)
         {
             return format!("{s} (tone, unsmoothed)");
@@ -106,52 +154,16 @@ impl SpectrumTrace<'_> {
         xs
     }
 
-    /// The curve as drawn on `xm` × `ym` (glide included): the thinned line, or a bar's
-    /// top across each band.
-    pub(crate) fn drawn_line(&self, xm: &Mapping, ym: &Mapping) -> DrawnLine {
+    /// The curve's columns as drawn on `xm`.
+    pub(crate) fn drawn_columns(&self, xm: &Mapping) -> DrawnColumns<'_, '_> {
         let n = self.freqs.len().min(self.level.len());
         let cols = visible_columns(&self.freqs[..n], xm.range.lo, xm.range.hi);
-        if self.drawn_style() == SpectrumStyle::Bars {
-            let mut xs = Vec::new();
-            let mut ys = Vec::new();
-            for i in cols {
-                let Some(&(e0, e1)) = self.edges.get(i) else {
-                    continue;
-                };
-                let y = ym.to_px(self.drawn_value(i));
-                xs.extend([xm.to_px(e0.max(xm.range.lo * 1e-3)), xm.to_px(e1)]);
-                ys.extend([y, y]);
-            }
-            return DrawnLine { xs, ys, bars: true };
-        }
-        let xs = self.column_xs(cols.clone(), xm);
-        let ys: Vec<f32> = cols.map(|i| ym.to_px(self.drawn_value(i))).collect();
-        let (xs, ys) = max_per_pixel(&xs, &ys);
-        DrawnLine {
-            xs,
-            ys,
-            bars: false,
-        }
-    }
-
-    /// The level the curve is drawn at at `hz` (display offset included), NaN where none
-    /// is drawn.
-    pub(crate) fn drawn_at(&self, line: &DrawnLine, hz: f64, xm: &Mapping, ym: &Mapping) -> f64 {
-        let x = xm.to_px(hz);
-        let y = if line.bars {
-            // Each band is a flat top between its edges: the band holding x.
-            line.xs
-                .chunks(2)
-                .zip(line.ys.chunks(2))
-                .find(|(e, _)| e[0] <= x && x < e[1])
-                .map_or(f32::NAN, |(_, y)| y[0])
-        } else {
-            line.y_at(x)
-        };
-        if y.is_finite() {
-            ym.from_px(y)
-        } else {
-            f64::NAN
+        DrawnColumns {
+            t: self,
+            xs: self.column_xs(cols.clone(), xm),
+            cols,
+            xm: *xm,
+            bars: self.drawn_style() == SpectrumStyle::Bars,
         }
     }
 }

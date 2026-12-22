@@ -434,16 +434,16 @@ pub(crate) fn harmonics_of(
             };
             let marks = match (ym, &h.reading) {
                 (Some(ym), HarmonicReading::Read { harmonics, .. }) if marks => {
-                    // Each mark stands on the line as drawn at its harmonic's frequency. On
+                    // Each mark stands on the drawn point of its harmonic's column. On
                     // a tone-level curve the daemon draws each read tone at the level its
                     // row reads, smoothed or not, so the mark is at that level too. A
                     // density axis has no place for the rows' tone levels at all: there the
                     // mark can only show where on the curve the harmonic's frequency falls,
                     // and the plate's note says its levels are not the curve's.
-                    let line = t.drawn_line(xm, ym);
+                    let drawn = t.drawn_columns(xm);
                     std::iter::once(1)
                         .chain(harmonics.iter().filter(|k| k.resolved).map(|k| k.order))
-                        .filter_map(|order| mark_at(t, &line, h.f0.0, order, xm, ym, plot))
+                        .filter_map(|order| mark_at(t, &drawn, h.f0.0, order, ym, plot))
                         .collect()
                 }
                 _ => Vec::new(),
@@ -465,20 +465,20 @@ pub(crate) fn harmonics_of(
         .collect()
 }
 
-/// The mark of order `order` of a sine at `f0` on curve `t`, drawn as `line`: on the line
-/// at the harmonic's frequency; `None` off the plot (its row stays listed, as a peak's
+/// The mark of order `order` of a sine at `f0` on curve `t`: on the drawn point of the
+/// column holding the harmonic; `None` off the plot (its row stays listed, as a peak's
 /// does).
 fn mark_at(
     t: &SpectrumTrace<'_>,
-    line: &super::line::DrawnLine,
+    drawn: &super::line::DrawnColumns<'_, '_>,
     f0: f64,
     order: u8,
-    xm: &crate::axis::Mapping,
     ym: &crate::axis::Mapping,
     plot: Rect,
 ) -> Option<HarmonicMark> {
     let hz = f0 * f64::from(order);
-    let (x, y) = (xm.to_px(hz), ym.to_px(t.drawn_at(line, hz, xm, ym)));
+    let i = crate::grid::column_at(t.freqs, t.edges, hz)?;
+    let (x, y) = (drawn.x(i)?, ym.to_px(t.drawn_value(i)));
     let inside = x.is_finite()
         && y.is_finite()
         && x >= plot.x

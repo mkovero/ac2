@@ -11,6 +11,7 @@ mod mark;
 mod min_max;
 pub(crate) mod naked;
 mod noise;
+mod pointing;
 mod smoothing;
 mod tracking;
 
