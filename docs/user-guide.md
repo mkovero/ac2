@@ -553,14 +553,20 @@ quiet). Type a level and **Enter**:
   level`.
 
 The row under it is the rig's **bound**: `bound −10.0 dBFS (ac2d --max-level) · type a level
-to raise or lower it until ac2d restarts` (once changed, `bound −6.0 dBFS changed from −10.0
-dBFS until ac2d restarts · …`). Type a level and **Enter**: a confirmation states the new
-bound and what follows — a **raise** reopens audio I/O, so every average restarts, and leaves
-the max level where it is (raise that on the row above); a **lowering** below the max level
-lowers that with it at once, stopping a stimulus armed or playing above it. Type the level
-again and **Enter** to apply (**Esc** keeps the bound). The daemon refuses a raise while a
-stimulus is armed or playing, or a second level that differs; the toast says its reason. A
-restart of ac2d returns to `--max-level`. CLI: `ac2 gen bound <dBFS> --confirm <dBFS>`.
+to raise or lower it until ac2d restarts` (once changed, `bound −6.0 dBFS, changed from −10.0
+dBFS until ac2d restarts · type a level to raise or lower it`). Type a level (taken to the
+0.1 dB shown; the bound in force says `already −10.0 dBFS`) and **Enter**: a confirmation
+states the new bound and what follows — a **raise** reopens an open live stream, so every
+average restarts, and leaves the max level where it is (raise that on the row above); a
+**lowering** below the max level lowers that with it at once, stopping a stimulus armed or
+playing above it. Type the level again and **Enter** to apply (**Esc** keeps the bound). The
+toast says what happened, as `ac2 gen bound` does: `rig's bound raised to −6.0 dBFS until
+ac2d restarts; audio I/O reopened with the new bound (epoch 3): every average restarts` (or
+that audio I/O did not reopen and ac2d keeps trying), or after a lowering `…; the stimulus
+above it was stopped`. The daemon refuses a raise while a stimulus is armed or playing, or a
+second level that differs: `bound not changed: refused: stop the stimulus first: raising the
+bound reopens audio I/O`. A restart of ac2d returns to `--max-level`. CLI: `ac2 gen bound
+<dBFS> --confirm <dBFS>`.
 
 Right above it, the **Stimulus level** row (this app's, for the rig shown) shows the level
 set or `not set`; type a level and **Enter**, with the same checks as **L** (whose prompt
@@ -1751,7 +1757,10 @@ opens no pane: the toast says to **Tab** to it.
 ### Choosing what a pane shows
 
 Each pane's title names its measurement in plain text (`2  TF 1`, cut short with … when the
-pane is narrow). Every pane draws that measurement's **group** as the measurement tree lists it, and nothing else of its own
+pane is narrow). A transfer pane showing its running measurement's live curve adds what the
+newest frame says about the average, in the words `ac2 tf run` waits on: `average 62 % full`,
+`average full (low frequencies still settling)`, then `settled` (nothing while the frames are
+stale or of an older configuration). Every pane draws that measurement's **group** as the measurement tree lists it, and nothing else of its own
 accord: its live curve (unless hidden), the math traces filed under it, and its shown
 stored traces of the kinds the pane draws. A math trace dropped on a pane draws its
 owner's group. A stopped measurement keeps its last curve, tagged `stopped` in the legend
@@ -3551,6 +3560,9 @@ Beside the panes, one tree lists every measurement with what it owns
 | **average** | with its inputs, when they share one |
 | **imports**, session traces of no measurement | **Imported**, listed last when it holds something |
 
+A running transfer measurement's row adds the same average state as its pane title:
+`running · average 40 % full`, then `running · settled`.
+
 - The rig shown is the first root of the tree, even when it is the only one, then each rig
   its daemon is paired with ([Many rigs](#many-rigs-in-one-window)): its heading, the rig's
   name over its stream's rate and clock tag (`96 kHz FREE`; a paired rig's line adds what
@@ -3968,6 +3980,11 @@ fundamental, through the same window, against frequency. Where it is within 6 dB
 noise it is drawn dashed at that floor, as an order is; the cursor reads `xtalk pupu in 6
 −86.2 dB`, or `< −101.3 dB` there. The **dB | %** toggle applies to it too.
 
+The run's **summary**, the lines `ac2 sweep run` prints when done (arrival and reference, THD,
+each order's and the reference's highest point, crosstalk inputs), stands on a plate of its
+own at the plot's bottom left, in the harmonics' summary's place: drag it like the other
+plates; **T** at *traces only* hides it.
+
 With no run to show the pane names its sweep and what plays one
 (`Genelec 1 m: no run yet — Space arms the sweep, Enter fires it`); with no sweep
 measurement yet, the key that sets one up. A distortion value is
@@ -4173,7 +4190,9 @@ phase while it plays; a failed run raises a banner with the daemon's reason; the
 joins the pane.
 
 Every measured input of every run on the pane is a curve (its measurement's runs, then each
-entry dragged on). Curves **A** and **B** compare step by step; the picked step (a burst
+entry dragged on). Each curve's **verdict**, as `ac2 dynamics run` prints it, stands on a
+plate at the plot's bottom left, a line per curve in its colour (`VCA L · Run 1: …`); **T** at
+*traces only* hides it. Curves **A** and **B** compare step by step; the picked step (a burst
 level and length) is shared by every view.
 
 | Key | Does |
