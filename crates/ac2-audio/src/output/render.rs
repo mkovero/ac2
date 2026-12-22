@@ -192,11 +192,13 @@ impl SlotRender {
     /// under the stop epochs in force and with the gate open as read after the fire
     /// ([`gate_for_fire`](Self::gate_for_fire)); `clock` then holds that gate for the rest
     /// of the block. One issued before a stop (older epochs) is stale. One issued after a
-    /// stop this block has not seen yet (newer epochs), or for a source still on its way, waits: at least one block, then until
-    /// `fire_timeout` frames have passed, so a block longer than the timeout still gives
-    /// the source its next block to arrive. Every other fire is dropped and its generation
-    /// reported, so the control side never believes a slot sounds that does not.
-    /// At most a queue's worth per block, however fast the control side queues more.
+    /// stop this block has not seen yet (newer epochs), or for a source still on its way,
+    /// waits: at least one block, then until `fire_timeout` frames have passed, so a block
+    /// longer than the timeout still gives the source its next block to arrive. Every other
+    /// fire is dropped and its generation reported, so the control side never believes a
+    /// slot sounds that does not. At most a queue's worth per block: each fire taken makes
+    /// room for another, so draining until empty would last as long as the control side
+    /// keeps queuing.
     fn service_fires(
         &mut self,
         sh: &OutputShared,
