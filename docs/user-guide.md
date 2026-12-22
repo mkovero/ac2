@@ -1405,6 +1405,14 @@ Without signal on the reference the transfer pane shows **NO REFERENCE**, with a
 | armed by this app and silent | `stimulus armed: Enter starts it` |
 | on the sweep view (where Space arms a sweep) | `stimulus off: arm it from a transfer pane` |
 | a generator playing on the loopback output (this app's or another client's), or an arm or stop on its way | `reference silent: check the loopback cable` |
+| this app's generator playing, but not on the output the reference records | `the stimulus plays on out 6, not out 5` |
+| the reference an own output or another rig's channel, with nothing on it while the stimulus plays | `reference silent: no signal on out 5` |
+
+A **new** transfer, sweep, level-steps or dynamics measurement whose reference is an own
+output (*out 5*, opened as a source) starts with exactly that output in its generator
+settings, so the bar plays what the reference records. With an input as the reference again,
+the dialog's outputs are the ones from before. Outputs you pick after the reference stay as
+picked; a measurement that exists keeps its own.
 
 With a loopback that also returns the generator's own output (the **R** and **S** roles,
 `stream open --loopback-out 1 --loopback-in 1` from the CLI), the daemon continuously
@@ -1426,7 +1434,8 @@ accident:
   nothing and Space sends the stop again for as long as the daemon says it plays, so a key
   pressed twice or held after a stop never arms or fires again. During a
   sweep or dynamics run Space and Enter do nothing either, so a second Enter never discards
-  the run; **Esc** stops it (and discards it). **Esc** stops (with a window open, Esc first closes it),
+  the run; **Esc** stops it and discards it, but for the levels finished of a sweep of several
+  and the steps finished of a level-steps run, which are kept. **Esc** stops (with a window open, Esc first closes it),
   **Shift+Esc** stops from anywhere, from any client, and with several rigs held it stops
   every rig's stimulus, not only the one shown. Connected, Esc and Shift+Esc always send
   the stop, even when the bar shows nothing armed (before the rig's state arrives, or
@@ -1536,7 +1545,9 @@ click on it does nothing. In the measurement list the row of a measurement whose
 is armed is amber, playing red; a measurement only listening is plain.
 
 At the right end, dim, what the keys do now (`Space arms`, `Space disarms`,
-`Space or Enter stops`, `Esc stops (and discards it)`), a chip per background rig whose
+`Space or Enter stops`, `Esc stops (and discards it)`, of a level-steps run
+`Esc stops (keeps the finished steps)`, of a sweep of several levels
+`Esc stops (keeps the finished levels)`), a chip per background rig whose
 stimulus is armed or playing (**▶ kettu −24 dBFS** playing, *kettu armed −24 dBFS* armed),
 while armed **▶ Fire: Enter** (amber, as
 armed is; a click plays what is armed: the mouse's fire is here, far from the badge, so a
@@ -1813,7 +1824,8 @@ traces and shown traces, and what is filed under it later) is drawn behind the l
 `cmp` in the legend and on its tree row, in this pane only. A pane with nothing picked takes the
 first measurement ticked as its lead; unticking the lead makes the next ticked one lead, and
 unticking the last leaves the pane empty. A sweep ticked over a sweep pane draws its shown run
-over the pane's run (its fundamental and harmonics in the run's own colour). Palette *Clear
+over the pane's run (its fundamental and harmonics in the run's own colour). A level-steps
+pane draws one run: **C** says so there, and a sweep's list has no level steps. Palette *Clear
 compare* takes everything but the lead out of the focused pane. On an SPL, Programme or Walk
 pane **C** says *one source per pane: drag a row onto it*: a meter is a number, read side by
 side. Compare is display only: the average, math operands and the phase reference use the
@@ -2201,7 +2213,7 @@ stays the stimulus's stop.
 Palette (Ctrl+K) **Export pane as PNG…** (no key) writes the focused pane's plot as an image
 on the computer the app runs on, for a tuning report. It asks where, suggesting
 `~/ac2-exports/<measurement>-<view>-<YYYYMMDD-HHMMSS>.png` (a name typed without an
-extension gets `.png`; the folder is made). The picture is the plot as shown: the same
+extension gets `.png`; the folder is made; a file that exists is refused, not replaced). The picture is the plot as shown: the same
 view, zoom, theme and **T** step, with its legend, axes, labels and cursor readouts as shown, drawn
 by the same renderer as the screen at twice the pane's on-screen pixels (sharper in print;
 a very large pane is held to the GPU's texture limit). The pane's title strip (number and
@@ -3749,8 +3761,9 @@ as a level difference. A locked trace keeps its offset.
   trace (with a measurement row selected last, F2 is *Edit measurement…*);
   `ac2 trace rename <trace> <name>`.
 - Palette *Export trace…* writes it as `ac2 trace
-  export --csv` does: a file path, or a folder (named after the trace, `Main L S1.csv`); a
-  path ending in `.wav` writes its impulse response. The prompt starts in the last export's
+  export --csv` does: a file path, or a folder (named after the trace, `Main L S1.csv`, or
+  `Main L S1 (2).csv` where that is taken; the toast names the file written). A file that
+  exists is never replaced: type another name. A path ending in `.wav` writes its impulse response. The prompt starts in the last export's
   folder (first: home); the file is written on this computer, also with a remote daemon.
 - **Delete** / **Backspace** asks, naming the trace; **Delete** or **Backspace** deletes
   (**Enter** does nothing there: it is the stimulus's key), **N** or **Esc** keeps. The selection moves to the next shown trace (else the one
@@ -3843,8 +3856,9 @@ described openly by Suzuki, Takeshima and Kurakata, *Acoust. Sci. & Tech.* 45(1)
 
 ### Export and import
 
-`ac2 trace export <trace> --csv out.csv` (`-` for stdout) writes the ac2 CSV: a `#` header
-with every metadata field, then one row per column. The columns are always **as measured**:
+`ac2 trace export <trace> --csv out.csv` (`-` for stdout) writes the ac2 CSV; like every
+export of the command line it replaces a file that exists only with `--force`. The CSV is a
+`#` header with every metadata field, then one row per column. The columns are always **as measured**:
 offset, polarity, nudge, smoothing and an after-capture mic curve are listed in the header
 but not applied, so an export re-imports exactly. `ac2 trace import out.csv` restores its
 name, kind and **delay** (`# delay_ms:`); other display settings start fresh. A **sweep**
@@ -3946,7 +3960,8 @@ the file: a sweep opens on the stimulus bar's level as it is now, a dynamics or 
 dialog with its level rows empty. Inputs and outputs are remembered with the input and output
 device they were picked on; on another device the dialog has that device's own (*Output 2* at
 *none*). Every value is in its row, the name is a new one, and nothing plays: **Enter** makes
-the measurement, as always. In a low window the rows of a dialog scroll (the wheel, or
+the measurement, as always. What the daemon refuses opens the dialog again as typed,
+with the reason, new or edited, and is not remembered. In a low window the rows of a dialog scroll (the wheel, or
 **↑**/**↓** onto a row) while its title, buttons and any refusal stay where they show. An input or output the audio I/O does not have now stays on its
 row as *In 3 (not captured)* or *Out 6 (not open)*, and **Enter** is refused until you pick
 another or reopen the audio I/O with it.
@@ -3989,7 +4004,8 @@ its label, else *out 6*.
    to.
 2. **Space** on the sweep pane arms a run with its settings, with the safety of any
    stimulus (the level, the rig's maximum, the lease).
-3. **Enter** plays it; **Esc** stops and discards it. A run refused, failed or stopped by
+3. **Enter** plays it; **Esc** stops and discards it (of a run of several levels, the
+   finished levels are kept). A run refused, failed or stopped by
    anything but this app says why in the pane's title until the next arm or run, any client's, or until its settings change.
 4. After the run the stimulus is off and the lease given back; **Space**, **Enter** run it
    again.
@@ -4097,7 +4113,7 @@ Runs read *… · LF harmonics fine* in the trace list.
 While a sweep runs (from any client or the CLI), a strip over the bottom of the panes
 (never resizing them; not in full screen) shows the name and level, *sweep 1 of 2*, a bar
 and the time left, then *analysing…*. Its **Stop (Shift+Esc)** button, like **Shift+Esc**
-or **Esc** (no window open), fades out, disarms and discards the run.
+or **Esc** (no window open), fades out, disarms and discards the run (of several levels, the finished ones are kept).
 
 ### Sweeps from the CLI
 
@@ -4236,7 +4252,8 @@ ac2 trace export "Run 1" --csv vca.csv
 **New measurement… › Dynamics** opens the dynamics form on a screen of its own with one
 Dynamics pane: reference, measured inputs (one row each, as the sweep's), output, carrier,
 onset, pilot, burst levels and lengths, longest rest, name. Pilot and bursts have no default:
-they depend on the processor's threshold. A loudest burst above the max level is kept, with a
+they depend on the processor's threshold. A burst holds at least 3 periods of the carrier
+(3 ms at 1 kHz). A loudest burst above the max level is kept, with a
 note: its run is refused until the max level is raised. **Edit** on its row opens the same
 form; a change while a run plays is refused. **Space** on the pane arms its measurement (the carrier at the
 loudest burst; a measurement with runs first asks whether to adapt the rests or replay a
@@ -4375,7 +4392,7 @@ Backspace goes up a folder; Esc goes back or closes.
 | `ac2 session load <session> [--discard]` | opens one, disarmed (`load`, because `stream open` opens the audio I/O) |
 | `ac2 session recover` | brings back what the last `new` or `load` replaced |
 | `ac2 session salvage <session>` | brings a session of another format version into the current working state (below) |
-| `ac2 session export <file> [--session <name>]` | writes an `.ac2session` file here: the working state or a saved session |
+| `ac2 session export <file> [--session <name>]` | writes an `.ac2session` file here: the working state or a saved session; into a folder under the next free name, over an existing file only with `--force` |
 | `ac2 session import <file> [--name <n>] [--force]` | stores a file or folder from here as a saved session on the daemon, without opening it |
 | `ac2 session list` | the daemon's saved sessions |
 | `ac2 session rename <session> <new name>` | renames a saved session; never replaces one |
@@ -5179,7 +5196,7 @@ can mark them on disk; older ones are dropped and the log shows a gap there.
 
 The app writes the same CSV on the computer it runs on: palette (Ctrl+K) **Export Leq log…**
 (CSV, on this computer) for the focused (or only) SPL meter, with an editable name such
-as `~/ac2-exports/FOH-SPL-leq-2026-10-17-0012.csv` (local time; the folder is made). The
+as `~/ac2-exports/FOH-SPL-leq-2026-10-17-0012.csv` (local time; the folder is made, a file that exists is refused, not replaced). The
 toast says `43200 seconds of FOH SPL written to …`. **Export previous Leq log…** does the
 same for the ended log. Both read the log page by page (`spl.log_get`) without holding up
 the app.

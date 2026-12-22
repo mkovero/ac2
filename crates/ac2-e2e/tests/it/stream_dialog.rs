@@ -304,11 +304,9 @@ fn kinds_and_a_pair_from_the_stream_dialog() -> R {
         "the line input picked"
     );
     d.key("Enter");
-    d.until("the refusal", |s| {
-        s.toasts.list.iter().any(|t| {
-            t.text
-                .contains("input 1 is a line input; an SPL meter needs a microphone")
-        })
+    d.until("the refusal in the dialog", |s| {
+        matches!(&s.overlay, Overlay::Form(f) if f.error.as_deref()
+            == Some("input 1 is a line input; an SPL meter needs a microphone"))
     })?;
     assert!(d.st.measurements().is_empty());
     Ok(())

@@ -64,7 +64,10 @@ fn type_levels(f: &mut Form) {
 fn made(t: &mut T) -> MeasConfig {
     let r = t.key("Enter");
     match r.as_slice() {
-        [Request::CreateMeas { config }] => config.clone(),
+        [Request::CreateMeas { config }] => {
+            t.created(config);
+            config.clone()
+        }
         _ => panic!("{r:?}, {:?}", form(t).error),
     }
 }
@@ -111,7 +114,7 @@ fn fill(f: &mut Form, kind: NewKind) {
             f.set_text(FieldId::To, "18.05 kHz");
         }
         NewKind::Dynamics => {
-            f.set_text(FieldId::Durations, "1.5ms, 1s");
+            f.set_text(FieldId::Durations, "3.5ms, 1s");
         }
         NewKind::LevelSteps => {
             f.set_text(FieldId::Frequencies, "100, 997.5");

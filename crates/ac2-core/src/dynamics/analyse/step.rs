@@ -8,6 +8,7 @@ use super::dsp::{Boxcar, HARMONICS, HannBank, Mixers, Signal, butterworth_lowpas
 use crate::dynamics::{
     Edge, EnvelopePoint, Overshoot, Reading, StepRow, Thump, Time, WindowHarmonics,
 };
+use crate::ir_view::FLOOR_DB;
 use crate::weighting::Biquad;
 
 /// Envelope points are a quarter period apart for this long after each edge (and before the
@@ -305,6 +306,13 @@ pub(super) struct Partial {
     pub(super) thump_excess: [[f64; 2]; 2],
 }
 
+/// Level of `y` re `r`, dB. An input that falls digitally silent inside a step (a mute, a
+/// gate shut in software) has no level in dB: it reads at the ETC's floor, beneath any
+/// converter's noise, so every reading formed from it stays a number.
+fn re_db(y: f64, r: f64) -> f64 {
+    (20.0 * (y / r).log10()).clamp(FLOOR_DB, -FLOOR_DB)
+}
+
 /// Gain reduction of `y` re `r` over `[from, to)` as one window, dB (the exact one-period
 /// average where the window is a period).
 fn window_gr(r: Signal<'_>, y: Signal<'_>, from: u64, to: u64, mx: &Mixers, g0: f64) -> f64 {
@@ -314,7 +322,7 @@ fn window_gr(r: Signal<'_>, y: Signal<'_>, from: u64, to: u64, mx: &Mixers, g0: 
         rs += c * r.get(v);
         ys += c * y.get(v);
     }
-    -(20.0 * (ys.norm() / rs.norm()).log10() - g0)
+    -(re_db(ys.norm(), rs.norm()) - g0)
 }
 
 /// The envelope points of a step: `(sample, edge, seconds from the edge)`.
@@ -553,7 +561,7 @@ impl StepJob {
             let (rc, yc) = (self.rb.value(r, mx), self.yb.value(y, mx));
             self.r_amp[i] = rc.norm() as f32;
             self.y_amp[i] = yc.norm() as f32;
-            self.gr[i] = (-(20.0 * (yc.norm() / rc.norm()).log10() - self.g0)) as f32;
+            self.gr[i] = (-(re_db(yc.norm(), rc.norm()) - self.g0)) as f32;
             self.rec[i] = (yc * mx.carrier(u).conj()).re as f32;
             if i + 1 < self.n {
                 self.rb.advance(r, mx);
@@ -702,15 +710,17 @@ impl StepJob {
         let gr = &self.gr;
         let at = |u: u64| (u - self.a0) as usize;
         // Settled: the gain over the burst's last 10 %, where the centred envelope lies
-        // wholly inside the burst.
+        // wholly inside the burst. A digitally silent tail has no gain to settle at.
         let settle_from = (b.e - tail).max(b.s + p + 1);
         let settle_to = b.e.saturating_sub(h);
-        let settled = settle_to > settle_from && settle_to - settle_from >= p && {
-            let w = &gr[at(settle_from)..at(settle_to)];
-            let q = (w.len() / 4).max(1);
-            let mean = |s: &[f32]| s.iter().map(|&v| f64::from(v)).sum::<f64>() / s.len() as f64;
-            (mean(&w[..q]) - mean(&w[w.len() - q..])).abs() < SETTLED_DB
-        };
+        let settled =
+            self.y_tail > 0.0 && settle_to > settle_from && settle_to - settle_from >= p && {
+                let w = &gr[at(settle_from)..at(settle_to)];
+                let q = (w.len() / 4).max(1);
+                let mean =
+                    |s: &[f32]| s.iter().map(|&v| f64::from(v)).sum::<f64>() / s.len() as f64;
+                (mean(&w[..q]) - mean(&w[w.len() - q..])).abs() < SETTLED_DB
+            };
 
         // The searches skip the first period plus one sample after each edge, where the
         // one-period envelope still holds the other side of the step.
@@ -847,9 +857,9 @@ pub(super) fn finish_level(
             };
             let recovery_0_5db = if no_gr { none } else { q.recovery_0_5db };
             let overshoot = settled_peaks.map(|(y_tail, r_tail)| Overshoot {
-                db: 20.0 * (q.y_peak.0 / y_tail).log10(),
+                db: re_db(q.y_peak.0, y_tail),
                 at: q.y_peak.1,
-                reference_db: 20.0 * (q.r_peak / r_tail).log10(),
+                reference_db: re_db(q.r_peak, r_tail),
             });
             // The floor follows a gain change only as fast as the one-period envelope: an
             // edge whose gain moves faster cannot be told from its floor. A burst shorter

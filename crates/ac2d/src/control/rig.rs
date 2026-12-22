@@ -488,6 +488,14 @@ impl Control {
                  rig under another name"
             )));
         }
+        // The key is what admits it: listed as this rig under whatever name, it is in.
+        if let Some(n) = &self.s.server.network.authorized
+            && let Ok(k) = PublicKey::from_z85(key.trim())
+            && let keys = n.handle.get()
+            && keys.name_of(&k).and_then(|n| keys.rig_of(n)) == Some(rig.0)
+        {
+            return Ok(ReplyBody::Server(self.server_info(client)));
+        }
         self.admit(client, name, key, Role::Rig(rig.0))
     }
 

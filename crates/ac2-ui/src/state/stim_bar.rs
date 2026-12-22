@@ -828,6 +828,7 @@ impl AppState {
             run: progress
                 .as_ref()
                 .map(|p| (p.step.as_str(), p.remaining.as_deref())),
+            run_stop: st.run_stop(),
             elsewhere: &elsewhere,
             others: &others,
             stop_key: &stop_key,

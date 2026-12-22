@@ -30,6 +30,14 @@ impl Miss {
             Self::NoAnswer
         }
     }
+
+    /// `what`, a request's name, as its miss reads: one that may have been done says so.
+    pub(super) fn said(self, what: String) -> String {
+        match self {
+            Self::NotDone => what,
+            Self::NoAnswer => words::not_confirmed(&what),
+        }
+    }
 }
 
 /// Why a request did not come back as done.

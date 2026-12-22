@@ -929,7 +929,8 @@ inputs over a link of its own: it connects to the other rig's ctrl and data endp
 CURVE with its own server key pair as the client key. The other rig must first admit that
 key with `auth.admit_rig` {`key`, `rig_id`, `name`}: an authorized-clients entry with the
 role `rig` {`rig_id`: the admitted rig's id}.
-Admitting a name already present replaces its entry, admitting the rig's own id is
+Admitting a key already listed as that rig, under whatever name, is done already: it changes
+nothing. Admitting a name already present replaces its entry, admitting the rig's own id is
 `invalid`, and so is admitting onto an app's name (`auth.revoke` it first); a replaced or `auth.revoke`d key follows the revoke rule above (requests
 `refused`, data connection and audio dropped at once, no reconnect). `auth.revoke_rig` {`rig_id`} removes
 every entry admitted as that rig, and only those: an operator's client authorized under the

@@ -260,8 +260,9 @@ pub fn armed_text(meas: &str, top: &str) -> String {
 /// are kept).
 pub fn started_text(name: &str, steps: usize, dwell_s: f64) -> String {
     format!(
-        "level steps playing: {name} · {steps} steps of {} s · Esc stops (the finished steps are kept)",
-        format::fixed(dwell_s, 1)
+        "level steps playing: {name} · {steps} steps of {} s · {}",
+        format::fixed(dwell_s, 1),
+        crate::stim_bar::RunStop::KeepsSteps.keys()
     )
 }
 

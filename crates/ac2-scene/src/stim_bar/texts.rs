@@ -4,7 +4,7 @@
 use ac2_proto::model::Signal;
 use ac2_proto::units::Dbfs;
 
-use super::{RUN_KEYS, level_text};
+use super::{RunStop, level_text};
 use crate::format;
 
 /// Why the bar's settings cannot be changed now, said when a key asks for one.
@@ -64,18 +64,20 @@ pub fn armed_dynamics_toast(plays: &str, name: &str) -> String {
 
 /// The toast once a sweep run plays: `sweep playing: 2 × 3.5 s · Esc stops (and discards
 /// it)`.
-pub fn sweep_started(repeats: u8, seconds: f64) -> String {
+pub fn sweep_started(repeats: u8, seconds: f64, stop: RunStop) -> String {
     format!(
-        "sweep playing: {repeats} × {} s · {RUN_KEYS}",
-        format::fixed(seconds, 1)
+        "sweep playing: {repeats} × {} s · {}",
+        format::fixed(seconds, 1),
+        stop.keys()
     )
 }
 
 /// The toast once a dynamics run plays.
 pub fn dynamics_started(name: &str, longest_s: f64) -> String {
     format!(
-        "dynamics run playing: {name} · at most {} · {RUN_KEYS}",
-        format::duration(longest_s)
+        "dynamics run playing: {name} · at most {} · {}",
+        format::duration(longest_s),
+        RunStop::Discards.keys()
     )
 }
 

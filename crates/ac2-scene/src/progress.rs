@@ -25,6 +25,8 @@ pub struct Progress {
     pub detail: String,
     /// Time left while it plays: `about 4 s left`; `None` once nothing is left to play.
     pub remaining: Option<String>,
+    /// The Stop button's hover: what a stop leaves of the run.
+    pub stop_tip: &'static str,
 }
 
 /// Time left, rounded up to whole seconds: `about 4 s left`, `about 1 min 05 s left`,
@@ -62,6 +64,11 @@ pub fn sweep(run: &SweepRun, in_step_s: f64) -> Option<Progress> {
     let title = format!("sweep {:?}", run.name);
     let n = run.repeats.max(1);
     let levels = u8::try_from(run.levels.len().max(1)).unwrap_or(u8::MAX);
+    let stop_tip = if levels > 1 {
+        "Fades out and disarms; the finished levels are kept"
+    } else {
+        "Fades out, disarms and discards this run"
+    };
     match run.status {
         SweepStatus::Playing { level, repeat } => {
             let lv = level.clamp(1, levels);
@@ -95,6 +102,7 @@ pub fn sweep(run: &SweepRun, in_step_s: f64) -> Option<Progress> {
                 step,
                 fraction,
                 remaining: Some(remaining(left)),
+                stop_tip,
             })
         }
         SweepStatus::Analysing => Some(Progress {
@@ -103,6 +111,7 @@ pub fn sweep(run: &SweepRun, in_step_s: f64) -> Option<Progress> {
             step: "analysing…".into(),
             fraction: 1.0,
             remaining: None,
+            stop_tip,
         }),
         SweepStatus::Done { .. } | SweepStatus::Failed { .. } => None,
     }

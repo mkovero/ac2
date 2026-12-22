@@ -224,6 +224,23 @@ impl AppState {
         self.notify(super::Severity::Warning, text, super::Muted::Never);
     }
 
+    /// The SPL / Leq page whose Apply `what` the daemon refused for `why`: open again with
+    /// its edits, saying why. False as [`Self::leq_conflict`], when no answer came, or for a
+    /// rig not shown.
+    pub(super) fn leq_refused(&mut self, what: &str, why: &str, out: &mut Vec<Request>) -> bool {
+        if crate::conn::words::unconfirmed(what)
+            || self.others.visiting.is_some()
+            || !self.leq_conflict(crate::conn::words::asked(what), out)
+        {
+            return false;
+        }
+        if let Some(d) = self.overlay.leq_mut() {
+            d.notice = None;
+            d.error = Some(why.strip_prefix("invalid: ").unwrap_or(why).to_owned());
+        }
+        true
+    }
+
     /// The SPL / Leq page whose Apply `what` was refused: open again with its edits, on the
     /// meter's current configuration. False when no such Apply is waiting, or another
     /// window is up.

@@ -275,6 +275,25 @@ fn no_reference_names_the_keys_by_phase() {
         no_reference_note(&Drive::Playing),
         "no reference: nothing is driving the loopback"
     );
+    let elsewhere = Drive::Elsewhere {
+        outputs: vec![5],
+        reference: 4,
+    };
+    assert_eq!(
+        no_reference_note(&elsewhere),
+        "no reference: the stimulus plays on out 6, not out 5"
+    );
+    let source = Drive::NoSignalOn {
+        reference: "out 5".into(),
+    };
+    assert_eq!(
+        no_reference_detail(&source),
+        "reference silent: no signal on out 5"
+    );
+    assert_eq!(
+        no_reference_note(&source),
+        "no reference: no signal on out 5"
+    );
 }
 
 #[test]

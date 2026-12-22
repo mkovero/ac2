@@ -34,6 +34,9 @@ pub enum PlanCmd {
         plan: String,
         /// Where; standard output when left out.
         file: Option<PathBuf>,
+        /// Replace an existing file.
+        #[arg(long)]
+        force: bool,
     },
 }
 

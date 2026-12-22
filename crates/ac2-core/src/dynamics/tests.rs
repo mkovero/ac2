@@ -959,3 +959,35 @@ fn edges_through_an_ac_coupled_reference_loop() {
         );
     }
 }
+
+/// An input that goes digitally silent inside a burst (a mute): every reading stays a
+/// finite number, and a silent tail settles at no gain.
+#[test]
+fn an_input_muted_in_a_burst_reads_finite() {
+    let mut cfg = config(1000.0, Onset::Zero, &[BURST], &[0.02, 0.3], 4.0);
+    cfg.replay_rests_s = Some(vec![2.0, 2.0]);
+    let prog = programme(&cfg, FS);
+    let first = run(
+        &prog,
+        &mut [Limiter::new(&prog, THRESHOLD, 0.010, 0.040)],
+        256,
+    );
+    let mut y = first.outputs[0].clone();
+    // 0.15 s before the second burst ends: two seconds of rest and a period follow it.
+    let at = y.len() - (2.15 * FS) as usize;
+    y[at..].fill(0.0);
+    let mut an = Analyser::new(&prog, 1);
+    if let Err(e) = an.push(&first.reference, &[&y]) {
+        panic!("{e}");
+    }
+    let res = an.finish().unwrap_or_else(|e| panic!("{e}"));
+    let input = &res.inputs[0];
+    let row = &input.rows[1];
+    assert!(row.gr_end.is_finite() && row.gr_end > 100.0, "{row:?}");
+    assert!(row.drift.is_finite() && row.drift < -100.0, "{row:?}");
+    assert!(!row.settled, "{row:?}");
+    let over = row.overshoot.iter().flat_map(|o| [o.db, o.reference_db]);
+    assert!(over.into_iter().all(f64::is_finite), "{row:?}");
+    let mut points = input.envelopes.iter().flatten();
+    assert!(points.all(|p| p.gr_db.is_finite()));
+}

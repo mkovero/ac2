@@ -169,6 +169,8 @@ pub struct BarInputs<'a> {
     pub running_s: Option<f64>,
     /// A run's step and time left, as its progress says them.
     pub run: Option<(&'a str, Option<&'a str>)>,
+    /// What a stop leaves of the run.
+    pub run_stop: RunStop,
     /// The rigs not shown that are armed or playing.
     pub elsewhere: &'a [Elsewhere],
     /// The other armed or playing generators of the rig shown: the bar shows one
@@ -429,8 +431,28 @@ pub const CARET: &str = "▏";
 pub const NO_KEY: &str = "—";
 /// Playing or about to: what the keys do.
 pub const PLAYING_KEYS: &str = "Space or Enter stops";
-/// A sweep or dynamics run playing or about to: what ends it.
-pub const RUN_KEYS: &str = "Esc stops (and discards it)";
+/// What a stop leaves of a run playing or about to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum RunStop {
+    /// Nothing: a sweep of one level, a dynamics run.
+    #[default]
+    Discards,
+    /// The levels finished: a sweep of several.
+    KeepsLevels,
+    /// The steps finished: a level-steps run.
+    KeepsSteps,
+}
+
+impl RunStop {
+    /// What ends the run, and what is left of it then.
+    pub fn keys(self) -> &'static str {
+        match self {
+            Self::Discards => "Esc stops (and discards it)",
+            Self::KeepsLevels => "Esc stops (keeps the finished levels)",
+            Self::KeepsSteps => "Esc stops (keeps the finished steps)",
+        }
+    }
+}
 /// What the keys do now, short.
 fn keys_text<'a>(i: &BarInputs<'a>) -> Option<&'a str> {
     match i.keys {
@@ -438,7 +460,7 @@ fn keys_text<'a>(i: &BarInputs<'a>) -> Option<&'a str> {
         StimKeys::Off => i.next.map(|(_, short)| short),
         StimKeys::Armed => Some(ARMED_KEYS),
         StimKeys::Playing => Some(PLAYING_KEYS),
-        StimKeys::Run => Some(RUN_KEYS),
+        StimKeys::Run => Some(i.run_stop.keys()),
     }
 }
 
@@ -472,7 +494,7 @@ fn badge_tip(i: &BarInputs<'_>) -> String {
         },
         (_, StimKeys::Armed) => "click: disarm (Space) · ▶ Fire plays it".to_owned(),
         (_, StimKeys::Playing) => "click: stop (Space)".to_owned(),
-        (_, StimKeys::Run) => format!("a run plays: {RUN_KEYS}"),
+        (_, StimKeys::Run) => format!("a run plays: {}", i.run_stop.keys()),
         (BarLink::NoStream, StimKeys::None) => "no audio I/O open: nothing can sound".to_owned(),
         (_, StimKeys::None) => i.state.badge().to_owned(),
     }

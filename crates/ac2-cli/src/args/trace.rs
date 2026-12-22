@@ -138,6 +138,9 @@ pub enum TraceCmd {
         /// Write the impulse response as WAV to this file (`-` = stdout).
         #[arg(long, value_name = "FILE")]
         wav: Option<PathBuf>,
+        /// Replace an existing file.
+        #[arg(long)]
+        force: bool,
     },
     /// Set a trace's display smoothing (transfer, sweep and spectrum traces): the stored
     /// columns stay as measured, so it can be changed or removed at any time.

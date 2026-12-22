@@ -210,6 +210,7 @@ fn every_hover_is_short() {
             )),
             running_s: None,
             run: None,
+            run_stop: crate::stim_bar::RunStop::Discards,
             elsewhere: &[],
             others: &[],
             stop_key: KEY,

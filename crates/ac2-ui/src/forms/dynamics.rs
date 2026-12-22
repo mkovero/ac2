@@ -7,9 +7,13 @@ use super::*;
 use ac2_proto::model::{DynamicsConfig, DynamicsOnset};
 use ac2_scene::unit_text::{Freq, LevelDbfs, Time, in_field};
 
-/// The burst lengths a new measurement offers: decades of 1-3-10 from 1 ms to 10 s, the
-/// span over which limiters' attack and release times fall.
-const DEFAULT_DURATIONS: &str = "1ms, 3ms, 10ms, 30ms, 100ms, 300ms, 1s, 3s, 10s";
+/// The fewest carrier periods a burst plays (the daemon refuses a shorter one).
+const SHORTEST_PERIODS: f64 = 3.0;
+
+/// The burst lengths a new measurement offers: decades of 1-3-10 up to 10 s, the span over
+/// which limiters' attack and release times fall, from the shortest the default carrier has
+/// (3 periods of 1 kHz).
+const DEFAULT_DURATIONS: &str = "3ms, 10ms, 30ms, 100ms, 300ms, 1s, 3s, 10s";
 const ONSETS: [(&str, DynamicsOnset); 2] = [
     ("zero crossing", DynamicsOnset::Zero),
     ("peak", DynamicsOnset::Peak),
@@ -107,6 +111,20 @@ impl Form {
         f.kind = FormKind::DynamicsEdit;
         f.sweep_edit = Some(m.id);
         Ok(f)
+    }
+
+    /// The Lengths field without those of `last` too short for its carrier, which no
+    /// measurement can be made with; as in `fresh` when that is all of them.
+    pub(super) fn drop_short_lengths(&mut self, last: &DynamicsConfig, fresh: &Self) {
+        let kept: Vec<String> = (last.durations.iter())
+            .filter(|d| (d.0 * last.carrier.0).round() >= SHORTEST_PERIODS)
+            .map(|d| typed::time(*d))
+            .collect();
+        if kept.is_empty() {
+            self.take_fields(fresh, |id| id == FieldId::Durations);
+        } else if kept.len() < last.durations.len() {
+            self.set_text(FieldId::Durations, &kept.join(", "));
+        }
     }
 
     /// The dialog showing `c`, named `name`.

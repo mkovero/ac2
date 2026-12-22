@@ -164,6 +164,77 @@ fn the_chooser_opens_the_dynamics_form_and_it_creates_without_playing() {
     assert!(!r.iter().any(|x| matches!(x, Request::StimArm { .. })));
 }
 
+/// The default lengths are valid at the default carrier: a burst holds 3 of its periods.
+#[test]
+fn the_default_lengths_are_valid_at_the_default_carrier() {
+    let mut t = T::new();
+    dynamics_dialog(&mut t);
+    let Some(Request::CreateMeas { config }) = t.key("Enter").into_iter().next() else {
+        panic!("{:?}", t.st.overlay);
+    };
+    let MeasKind::Dynamics { config: c } = &config.kind else {
+        panic!("{config:?}");
+    };
+    assert_eq!(c.carrier, Hz(1000.0));
+    let shortest = c.durations.iter().map(|d| d.0).fold(f64::MAX, f64::min);
+    assert!(shortest * c.carrier.0 >= 3.0, "{:?}", c.durations);
+    assert_eq!(c.durations.last(), Some(&Seconds(10.0)));
+}
+
+/// The dialog open with its levels typed.
+fn dynamics_dialog(t: &mut T) {
+    let at = ac2_scene::new_meas::NewKind::ALL
+        .iter()
+        .position(|k| *k == ac2_scene::new_meas::NewKind::Dynamics);
+    t.st.open_new_measurement(&t.keys.clone());
+    t.st.new_measurement_pick(at.expect("listed"), &mut Vec::new());
+    let Overlay::Form(f) = &mut t.st.overlay else {
+        panic!("no form: {:?}", t.st.overlay);
+    };
+    assert!(f.set_channel(crate::forms::FieldId::Reference, 0));
+    f.set_text(crate::forms::FieldId::Pilot, "-33");
+    f.set_text(crate::forms::FieldId::Bursts, "-20");
+}
+
+/// What the daemon refuses comes back into the dialog with everything typed; the next
+/// answer, or one over another window, does not.
+#[test]
+fn a_refused_dynamics_dialog_is_open_again_as_it_was() {
+    let refused = |t: &mut T| {
+        t.conn(ConnEvent::Reply {
+            what: "new measurement Dynamics 1".into(),
+            result: Err("invalid: a 1 ms burst is too short".into()),
+        });
+    };
+    let mut t = T::new();
+    dynamics_dialog(&mut t);
+    let Overlay::Form(f) = &mut t.st.overlay else {
+        panic!();
+    };
+    f.set_text(crate::forms::FieldId::Durations, "1ms, 5ms");
+    let typed: Vec<String> = f.fields.iter().map(|f| f.display()).collect();
+    assert_eq!(t.key("Enter").len(), 1);
+    assert_eq!(t.st.overlay, Overlay::None);
+    refused(&mut t);
+    let Overlay::Form(f) = &t.st.overlay else {
+        panic!("no dialog: {:?}", t.st.overlay);
+    };
+    assert_eq!(f.error.as_deref(), Some("a 1 ms burst is too short"));
+    let now: Vec<String> = f.fields.iter().map(|f| f.display()).collect();
+    assert_eq!(now, typed);
+    t.key("Escape");
+    refused(&mut t);
+    assert_eq!(t.st.overlay, Overlay::None);
+
+    dynamics_dialog(&mut t);
+    assert_eq!(t.key("Enter").len(), 1);
+    t.key("Ctrl+K");
+    let palette = t.st.overlay.clone();
+    refused(&mut t);
+    assert_eq!(t.st.overlay, palette);
+    assert!(t.last_toast().contains("too short"), "{}", t.last_toast());
+}
+
 #[test]
 fn every_input_of_every_run_is_a_curve_and_the_keys_change_the_picks() {
     let (mut t, p) = pane_with_run();

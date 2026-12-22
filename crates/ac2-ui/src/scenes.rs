@@ -214,7 +214,10 @@ pub fn status(
         math: None,
         log_not_saved: log_not_saved(st, now.wall),
         file_damaged: st.set_aside_files(),
-        drive: st.drive(),
+        drive: st.drive(tf_meas.and_then(|m| match &m.config.kind {
+            MeasKind::Transfer { config } => Some(config.reference_input),
+            _ => None,
+        })),
         advice: None,
         between_rigs: tf_meas
             .and_then(|m| {

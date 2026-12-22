@@ -18,8 +18,10 @@
 //! capture are display edits, listed in the header but not applied. `phase_deg` /
 //! `coherence` are present only when the trace has them. A gap is `nan`. Values are written
 //! in their shortest exact form, so an export re-imports bit-for-bit onto the grid named in
-//! the header. The import keeps the name, kind and `delay_ms` (the delay the phase is
-//! referred to); the other display edits start fresh.
+//! the header. A trace of a silent input is all gaps: a session reads it back as stored
+//! ([`read_stored`]), an import refuses a file with fewer than two magnitudes. The import
+//! keeps the name, kind and `delay_ms` (the delay the phase is referred to); the other
+//! display edits start fresh.
 //!
 //! A sweep trace adds `h2_db,h2_floor_db,…,thd_db,thd_floor_db` after `phase_deg`: each
 //! harmonic order's level and noise floor in dB re the fundamental at the row's (fundamental)
@@ -100,7 +102,7 @@ use serde::{Deserialize, Serialize};
 use crate::columns::Columns;
 
 use ac2::import_ac2;
-use table::{on_import_grid, table, validate};
+use table::{Origin, on_import_grid, table, validate};
 
 /// First line of an ac2 CSV file of this format version.
 pub const AC2_CSV_MAGIC: &str = "# ac2 trace export v7";
@@ -269,9 +271,20 @@ fn decode(content: &[u8]) -> Result<String, ImportError> {
     Ok(s.trim_start_matches('\u{feff}').to_owned())
 }
 
+fn numbered(text: &str) -> Vec<(usize, &str)> {
+    text.lines().enumerate().map(|(i, l)| (i + 1, l)).collect()
+}
+
+/// Reads back the ac2 CSV of a trace ac2 stored (a session's or the autosave's), whatever
+/// it holds: a trace of a silent input has no magnitude in any row, where [`import`] asks
+/// for two.
+pub(crate) fn read_stored(content: &[u8]) -> Result<Imported, ImportError> {
+    import_ac2(&numbered(&decode(content)?), Origin::Stored)
+}
+
 fn import_text(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
     let t = table(lines, None)?;
-    let raw = validate(&t)?;
+    let raw = validate(&t, Origin::Given)?;
     let rows = raw.freqs.len();
     let (grid, columns) = on_import_grid(raw, None)?;
     Ok(Imported {
@@ -301,7 +314,7 @@ pub fn import(
     role: ImportRole,
 ) -> Result<Imported, ImportError> {
     let text = decode(content)?;
-    let lines: Vec<(usize, &str)> = text.lines().enumerate().map(|(i, l)| (i + 1, l)).collect();
+    let lines = numbered(&text);
     let ac2 = || {
         lines
             .iter()
@@ -309,9 +322,9 @@ pub fn import(
             .is_some_and(|(_, l)| l.trim().starts_with(AC2_CSV_PREFIX))
     };
     let mut imported = match format {
-        ImportFormat::Ac2Csv => import_ac2(&lines)?,
+        ImportFormat::Ac2Csv => import_ac2(&lines, Origin::Given)?,
         ImportFormat::AnalyzerText => import_text(&lines)?,
-        ImportFormat::Auto if ac2() => import_ac2(&lines)?,
+        ImportFormat::Auto if ac2() => import_ac2(&lines, Origin::Given)?,
         ImportFormat::Auto => import_text(&lines)?,
         ImportFormat::IrWav => {
             return Err(fail(

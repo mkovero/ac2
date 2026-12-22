@@ -36,6 +36,7 @@ impl Form {
             averaging: AVERAGING.to_vec(),
             stream: None,
             name_proposal: None,
+            outputs_by: Default::default(),
         }
     }
 
@@ -259,10 +260,17 @@ impl Form {
                 && !id.is_level()
                 && Rows::of(id).is_none()
         });
+        if let MeasKind::Dynamics { config } = last.settings {
+            self.drop_short_lengths(config, &fresh);
+        }
         if let Some(f) = last.inputs.and_then(shown) {
             self.take_inputs(&f);
         }
-        if let Some(f) = last.outputs.and_then(shown) {
+        // Outputs that only followed an own-output reference are not the operator's choice:
+        // they come with that reference, not without it.
+        if let Some(f) = last.outputs.and_then(shown)
+            && !f.plays_only_its_reference()
+        {
             self.take_outputs(&f);
         }
         self
