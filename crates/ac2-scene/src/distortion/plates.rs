@@ -82,3 +82,46 @@ pub(crate) fn legend(
         hits,
     }
 }
+
+/// What a run printed when done ([`summary_text`] on the sweep pane, each curve's verdict
+/// on the dynamics pane), a line each in its colour, on the plate whose place the harmonics'
+/// summary keeps: at the plot's bottom left, `foot` above its edge, unless dragged; clear of
+/// the plates placed before it (`avoid`).
+pub(crate) fn summary_plate(
+    layer: &mut Layer,
+    lines: &[(String, Color)],
+    plot: Rect,
+    foot: f32,
+    avoid: &[Rect],
+    view: &ViewState,
+    theme: &Theme,
+) -> crate::plate::PlateBox {
+    use crate::plate::{Metrics, PlateBox, PlateKind, PlatePlace};
+    let place = &view.plates.harmonics;
+    let texts: Vec<&str> = lines.iter().map(|l| l.0.as_str()).collect();
+    let (w, h) = Metrics::new(theme, place.scale()).size(&texts);
+    let s = crate::plate::fitted(place.scale(), plot, w, h);
+    let m = Metrics::new(theme, s);
+    let (w, h) = m.size(&texts);
+    let rect = match place.at {
+        Some(at) => PlatePlace::rect_at(at, plot, w, h),
+        None => {
+            let inset = crate::legend::INSET;
+            let y = (plot.bottom() - inset - foot - h).max(plot.y + inset);
+            crate::plate::placed_clear(Rect::new(plot.x + inset, y, w, h), plot, avoid)
+        }
+    };
+    let hover = view.plate_hover.filter(|h| h.kind == PlateKind::Harmonics);
+    crate::plate::draw_lines(
+        layer,
+        rect,
+        lines,
+        HAlign::Left,
+        m,
+        true,
+        hover,
+        plot,
+        theme,
+    );
+    PlateBox::new(PlateKind::Harmonics, plot, rect, s)
+}

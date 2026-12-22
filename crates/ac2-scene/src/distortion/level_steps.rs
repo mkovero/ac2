@@ -619,6 +619,8 @@ pub fn level_steps_scene(
         extremes_list: None,
         extremes_box: None,
         near_reference: Vec::new(),
+        summary: Vec::new(),
+        summary_box: None,
         unresolved_response: Vec::new(),
         unresolved_harmonics: Vec::new(),
         note,

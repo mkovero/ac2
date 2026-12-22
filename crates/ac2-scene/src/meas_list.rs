@@ -80,6 +80,9 @@ pub struct MeasItem<'a> {
     pub cue: Option<String>,
     /// Its generator `(armed, firing)`: the row's background says it.
     pub generator: (bool, bool),
+    /// A running transfer function's average as its newest frame says it: the row says
+    /// whether it settled ([`crate::settle::Average::state`]).
+    pub settle: Option<crate::settle::Average>,
 }
 
 /// What the list highlights on a row.
@@ -117,6 +120,9 @@ pub fn meas_row(item: &MeasItem<'_>, selected: Option<MeasId>, active: bool) -> 
     // Right after the state: a curve missing from the panes must not read as a fault.
     if item.hidden {
         text.push_str(" · hidden");
+    }
+    if let Some(st) = item.settle.and_then(crate::settle::Average::state) {
+        text.push_str(&format!(" · {st}"));
     }
     if let Some(c) = &item.cue {
         text.push_str(&format!(" · {c}"));

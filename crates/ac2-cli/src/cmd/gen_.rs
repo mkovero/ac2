@@ -321,7 +321,7 @@ async fn bound(
 ) -> Result<(), CliError> {
     let c = connect(cli, false).await?;
     let before = c.snapshot().await?.state;
-    let g = before.generator;
+    let g = before.generator.clone();
     let (Some(LevelDbfs(to)), Some(LevelDbfs(confirm))) = (level, confirm) else {
         return show_ceiling(&g, out);
     };
@@ -333,26 +333,14 @@ async fn bound(
         .await?;
     super::osc::note_warnings(&c, &warnings, out).await;
     let now = expect_body!("gen.ceiling_bound", r, ReplyBody::Generator(g) => g)?;
-    let stopped = g.armed_or_firing() && !now.armed_or_firing();
-    // A raise reopens an open stream: its epoch moved, or its audio stopped on the way.
     let after = super::state(&c).await?.stream;
-    let reopen = if after.epoch == before.stream.epoch {
-        None
-    } else if let Some(st) = &after.stopped {
-        Some(match &st.recovery {
-            ac2_proto::model::Recovery::Waiting { error, .. } => {
-                format!("audio I/O did not reopen: {error}; ac2d keeps trying (ac2 stream status)")
-            }
-            ac2_proto::model::Recovery::Opening { .. } => {
-                "audio I/O did not reopen yet; ac2d keeps trying (ac2 stream status)".to_owned()
-            }
-        })
-    } else {
-        Some(format!(
-            "audio I/O reopened with the new bound (epoch {}): every average restarts",
-            after.epoch
-        ))
-    };
+    let done = rig::bound_after(&before, &now, &after);
+    let stopped = done.stopped;
+    // The app shows the stream's state itself; here the command that shows it is named.
+    let reopen = done.reopen.map(|l| match after.stopped {
+        Some(_) => format!("{l} (ac2 stream status)"),
+        None => l,
+    });
     out.emit(
         &json!({
             "ceiling": now.ceiling.0,
@@ -364,7 +352,8 @@ async fn bound(
         || {
             let mut s = format!("system max level {}", rig::ceiling_line(&now));
             if stopped {
-                s.push_str("; the stimulus above it was stopped");
+                s.push_str("; ");
+                s.push_str(rig::BOUND_STOPPED);
             }
             if let Some(l) = &reopen {
                 s.push('\n');

@@ -90,7 +90,7 @@ fn the_mark_reads_the_fundamental_on_its_own_plate() {
     let r = sc.readout_box.expect("cursor values").rect;
     assert_eq!(b.rect.right(), r.right());
     assert!(b.rect.y > r.bottom(), "{:?} under {r:?}", b.rect);
-    assert_eq!(sc.plates().len(), 3);
+    assert_eq!(sc.plates().len(), 4, "and the run's summary");
     let x = sc.x_axis.mapping.to_px(m.freq_hz);
     let dashed = sc.scene.layers[2]
         .polylines

@@ -20,6 +20,7 @@ pub(super) fn request_name(r: &Request) -> String {
     match r {
         Request::Call { what, .. } => what.clone(),
         Request::Act { failed, .. } => failed.clone(),
+        Request::CeilingBound(_) => ac2_scene::rig::BOUND_NOT_CHANGED.into(),
         Request::StimArm { .. } => "arm".into(),
         Request::StimSettings(_) => "stimulus".into(),
         Request::StimFire(_) => "fire".into(),
@@ -239,6 +240,35 @@ pub(super) fn handle(
                     (Err(_), _) => failed,
                 };
                 o.send(ConnEvent::Reply { what, result });
+            });
+        }
+        Request::CeilingBound(args) => {
+            let (c, o) = (client.clone(), out.clone());
+            tokio::spawn(async move {
+                use super::bound::BoundOutcome;
+                let outcome = async {
+                    let before = match c.snapshot().await {
+                        Ok(s) => s.state,
+                        Err(e) => return BoundOutcome::NotSent(e),
+                    };
+                    let now = match c.call_warned(Command::GenCeilingBound(args)).await {
+                        Ok((r, warnings)) => {
+                            send_warnings(&o, warnings);
+                            expect_body!("gen.ceiling_bound", r, ReplyBody::Generator(g) => g)
+                        }
+                        Err(e) => Err(e),
+                    };
+                    match now {
+                        Ok(now) => BoundOutcome::Done {
+                            now: Box::new(now),
+                            after: c.snapshot().await.map(|s| Box::new(s.state.stream)),
+                            before: Box::new(before),
+                        },
+                        Err(e) => BoundOutcome::Sent(e),
+                    }
+                }
+                .await;
+                o.send(super::bound::bound_reply(outcome));
             });
         }
         Request::ServerCall { cmd, what, failed } => {

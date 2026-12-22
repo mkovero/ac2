@@ -379,7 +379,7 @@ impl AppState {
                 | StreamMsg::Role(..)
                 | StreamMsg::EditMic(_)
         ) {
-            s.on_ceiling = false;
+            s.leave_max();
             s.signal = Default::default();
         }
         let d = &mut s.stream;

@@ -46,6 +46,10 @@ pub struct DynamicsScene {
     /// The readout plate's lines.
     pub readout: Vec<String>,
     pub readout_box: Option<PlateBox>,
+    /// Each curve's verdict as `ac2 dynamics run` prints it ([`verdict`]), `<curve>:
+    /// <verdict>`, on its plate; empty at traces only (T).
+    pub verdicts: Vec<String>,
+    pub verdicts_box: Option<PlateBox>,
     pub legend: Vec<LegendEntry>,
     pub legend_box: Option<crate::legend::LegendBox>,
     pub legend_hits: Vec<crate::legend::LegendHit>,
@@ -61,6 +65,7 @@ impl DynamicsScene {
             .map(|b| b.plate)
             .into_iter()
             .chain(self.readout_box)
+            .chain(self.verdicts_box)
             .collect()
     }
 }
@@ -124,6 +129,8 @@ pub fn dynamics_scene(
         table: Vec::new(),
         readout: Vec::new(),
         readout_box: None,
+        verdicts: Vec::new(),
+        verdicts_box: None,
         legend: Vec::new(),
         legend_box: None,
         legend_hits: Vec::new(),
@@ -219,6 +226,35 @@ pub fn dynamics_scene(
             &avoid,
             &view.plates.readout,
             view.plate_hover,
+            theme,
+        ));
+    }
+    if view.chrome.plates() {
+        let lines: Vec<(String, Color)> = curves
+            .iter()
+            .map(|k| {
+                (
+                    format!("{}: {}", k.name, verdict(k.rows(), &k.info().steps)),
+                    k.color,
+                )
+            })
+            .collect();
+        // Clear of the plates and, where the plot has room, of the Steps grid's cells.
+        let avoid: Vec<Rect> = out
+            .legend_box
+            .iter()
+            .map(|b| b.rect)
+            .chain(out.readout_box.map(|b| b.rect))
+            .chain(out.cells.iter().map(|c| c.0))
+            .collect();
+        out.verdicts = lines.iter().map(|l| l.0.clone()).collect();
+        out.verdicts_box = Some(crate::distortion::plates::summary_plate(
+            &mut c.overlay,
+            &lines,
+            area,
+            0.0,
+            &avoid,
+            view,
             theme,
         ));
     }

@@ -27,10 +27,12 @@ mod mark;
 mod peaks;
 pub(crate) mod plates;
 mod reading;
+mod summary_text;
 mod sweep_ir;
 pub use level_steps::{StepsLook, level_steps_scene};
 pub use mark::jump;
 pub use reading::*;
+pub use summary_text::{SummaryText, summary_text};
 pub use sweep_ir::{harmonic_marks, ir_frame, sweep_ir_scene};
 
 /// Cursor readout of the distortion view.
@@ -87,6 +89,10 @@ pub struct DistortionScene {
     /// readings not to trust); shown whether or not the reference's lines are, and with the
     /// readings: none at traces only (T).
     pub near_reference: Vec<String>,
+    /// The run's summary as `ac2 sweep run` prints it (its head, then a line per reading),
+    /// on its plate; empty without a run of its own, or at traces only (T).
+    pub summary: Vec<String>,
+    pub summary_box: Option<crate::plate::PlateBox>,
     /// Ranges the sweep's response does not resolve at its grid (shaded in the fundamental's
     /// pane) and those its harmonics do not (shaded in the distortion pane); empty when the
     /// marker is off or the trace does not say.
@@ -108,6 +114,7 @@ impl DistortionScene {
             .chain(self.readout_box)
             .chain(self.mark_box)
             .chain(self.extremes_box)
+            .chain(self.summary_box)
             .collect()
     }
 }
@@ -748,6 +755,25 @@ pub fn distortion_scene(
         .unzip();
     // Bottom up from the plot's lower edge, clear of the frequency labels under it.
     let row_h = theme.small_font_size * 1.25 + 2.0;
+    let summary: Vec<String> = sweep
+        .filter(|_| view.chrome.plates())
+        .map(|(t, s)| {
+            let text = summary_text(s, t.freqs);
+            std::iter::once(text.head).chain(text.readings).collect()
+        })
+        .unwrap_or_default();
+    let summary_box = (!summary.is_empty()).then(|| {
+        let avoid: Vec<Rect> = legend_box
+            .iter()
+            .map(|b| b.rect)
+            .chain(readout_box.map(|b| b.rect))
+            .chain(mark_box.map(|b| b.rect))
+            .chain(extremes_box.map(|b| b.rect))
+            .collect();
+        let foot = row_h * near_reference.len() as f32;
+        let lines: Vec<(String, Color)> = summary.iter().map(|l| (l.clone(), theme.text)).collect();
+        plates::summary_plate(&mut c.overlay, &lines, plot, foot, &avoid, view, theme)
+    });
     for (k, line) in near_reference.iter().rev().enumerate() {
         c.overlay.labels.push(label(
             line.clone(),
@@ -788,6 +814,8 @@ pub fn distortion_scene(
         extremes_list,
         extremes_box,
         near_reference,
+        summary,
+        summary_box,
         unresolved_response,
         unresolved_harmonics,
         note,

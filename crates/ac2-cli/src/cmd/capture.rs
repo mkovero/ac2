@@ -20,6 +20,7 @@ use ac2_proto::frame::{OperandStatus, ProtectionFlags};
 use ac2_proto::model::*;
 use ac2_proto::units::{MeasId, Rev};
 use ac2_proto::{Command, FrameData, ReplyBody, Stream, Subscription, Topic};
+use ac2_scene::settle::percent;
 use serde_json::Value;
 
 use super::find_meas;
@@ -108,44 +109,36 @@ impl Fill {
         })
     }
 
+    /// The same evidence as the app reads it, so both say it in the same words.
+    fn average(self) -> ac2_scene::settle::Average {
+        ac2_scene::settle::Average {
+            filled: self.filled,
+            settling: self.settling,
+            refused: self.refused,
+            current: self.current,
+            stale: self.stale,
+            awaiting_pick: self.awaiting_pick,
+        }
+    }
+
     /// The frame is evidence of the average now: live, of the current configuration, with
     /// a fill figure.
     pub(crate) fn known(self) -> bool {
-        self.filled.is_finite() && !self.stale && self.current
+        self.average().known()
     }
 
     pub(crate) fn full(self) -> bool {
-        self.known() && self.filled >= 1.0 && !self.settling && !self.refused && !self.awaiting_pick
+        self.average().full()
     }
 
     /// What keeps the average from counting as full, besides its fill.
     fn hold(self) -> Option<&'static str> {
-        if self.stale {
-            Some("the daemon's frames stopped")
-        } else if !self.filled.is_finite() {
-            Some("the frame states no fill")
-        } else if !self.current {
-            Some("computed under an older configuration")
-        } else if self.refused {
-            Some("a fault refuses its blocks")
-        } else if self.awaiting_pick {
-            Some("an ambiguous arrival waits for a pick (ac2 delay)")
-        } else if self.filled >= 1.0 && self.settling {
-            Some("low frequencies still settling")
-        } else {
-            None
-        }
+        self.average().hold()
     }
 
     /// `62 % full`, `full`; `None` when the frame is no evidence.
     fn figure(self) -> Option<String> {
-        if !self.known() {
-            None
-        } else if self.filled >= 1.0 {
-            Some("full".to_owned())
-        } else {
-            percent(self.filled).map(|p| format!("{p} % full"))
-        }
+        self.average().figure()
     }
 }
 
@@ -156,13 +149,6 @@ fn publishes_tf(k: &MeasKind) -> bool {
         MeasKind::Math { config } => config.domain == MathDomain::Transfer,
         _ => false,
     }
-}
-
-/// A fill below 1 in whole percent. Floored and kept below 100: only a frame that counts
-/// as full reads full.
-fn percent(f: f32) -> Option<u32> {
-    f.is_finite()
-        .then(|| ((f.clamp(0.0, 1.0) * 100.0).floor() as u32).min(99))
 }
 
 /// Drains frames until `done` holds for the newest one or `limit` passes; the newest seen.

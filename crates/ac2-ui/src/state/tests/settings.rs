@@ -803,11 +803,19 @@ fn up_down_walk_device_channels_then_the_max_level() {
     assert_eq!(app(&t), Some(StimRow::Level), "then the stimulus level");
     t.key("ArrowDown");
     assert_eq!(at(&t), (true, None, None), "then the max level row");
+    assert!(!settings(&t).on_bound);
     assert_eq!(app(&t), None);
+    t.key("ArrowDown");
+    assert!(at(&t).0 && settings(&t).on_bound, "then the bound row");
     t.key("ArrowDown");
     assert_eq!(at(&t), (false, None, Some(Row::Backend)), "wraps");
     t.key("ArrowUp");
-    assert!(at(&t).0, "↑ from the backend: the max level row");
+    assert!(
+        at(&t).0 && settings(&t).on_bound,
+        "↑ from the backend: the bound row"
+    );
+    t.key("ArrowUp");
+    assert!(at(&t).0 && !settings(&t).on_bound, "then the max level row");
     t.key("ArrowUp");
     assert_eq!(app(&t), Some(StimRow::Level));
     t.key("ArrowUp");
@@ -890,3 +898,5 @@ fn shift_tab_steps_back_on_the_settings_pages() {
     t.key("Shift+Tab");
     assert_eq!(settings(&t).connection.focused(), first, "Connection");
 }
+
+mod bound;

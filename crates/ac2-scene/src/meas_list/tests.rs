@@ -54,6 +54,7 @@ fn item(m: &Measurement) -> MeasItem<'_> {
         color: Color::from_rgba8([0, 0, u8::try_from(m.id.0).unwrap_or(0), 255]),
         cue: None,
         generator: (false, false),
+        settle: None,
     }
 }
 
@@ -213,6 +214,33 @@ fn spectrum_and_rta_rows_say_their_averaging() {
         format::spec_averaging(SpecAveraging::Fifo { frames: 1 }),
         "FIFO 1 frame"
     );
+}
+
+/// A running transfer function's row says whether its average settled, as `ac2 tf run`.
+#[test]
+fn a_transfer_row_says_averaging_then_settled() {
+    let m = tf(2, "TF 2");
+    let avg = |filled| crate::settle::Average {
+        filled,
+        settling: false,
+        refused: false,
+        current: true,
+        stale: false,
+        awaiting_pick: false,
+    };
+    let row = |a| {
+        meas_row(
+            &MeasItem {
+                settle: Some(a),
+                ..item(&m)
+            },
+            None,
+            true,
+        )
+        .text
+    };
+    assert_eq!(row(avg(0.4)), "TF  TF 2\n     running · average 40 % full");
+    assert_eq!(row(avg(1.0)), "TF  TF 2\n     running · settled");
 }
 
 #[test]

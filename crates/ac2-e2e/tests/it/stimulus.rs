@@ -363,11 +363,16 @@ fn settings_name_an_output_route_the_stimulus_and_set_the_max_level() -> R {
             .map(|g| g.outputs.clone());
     assert_eq!(outputs, Some(vec![1]), "plays on output 2 alone");
 
-    // The max level row: ↑ from the first row (the backend) wraps to it. −30 is below the playing −20: stopped.
+    // The max level row: ↑ from the first row (the backend) wraps to the bound row under
+    // it, then reaches it. −30 is below the playing −20: stopped.
     d.key("Ctrl+P");
     assert_eq!(d.st.overlay.settings().map(|x| x.page), Some(Page::AudioIo));
-    for _ in 0..8 {
-        if d.st.overlay.settings().is_some_and(|x| x.on_ceiling) {
+    for _ in 0..9 {
+        if d.st
+            .overlay
+            .settings()
+            .is_some_and(|x| x.on_ceiling && !x.on_bound)
+        {
             break;
         }
         d.key("ArrowUp");
@@ -427,6 +432,47 @@ fn settings_name_an_output_route_the_stimulus_and_set_the_max_level() -> R {
                 && x.generator.last_action.as_ref().map(|a| a.action)
                     == Some(ac2_proto::model::GenAction::CeilingRaised)
         })
+    })?;
+    Ok(())
+}
+
+/// Settings › Audio I/O's bound row against the daemon: a raise typed twice while the
+/// stimulus plays is refused and reads as a refusal; stopped, the same raise applies and
+/// says audio I/O reopened.
+#[test]
+fn the_bound_row_raises_the_bound_and_shows_a_refusal() -> R {
+    use ac2_ui::state::SettingsMsg;
+    let (_daemon, mut d) = super::harness::measuring()?;
+    let from = d.st.daemon().map(|x| x.generator.ceiling_bound.0);
+    let to = from.ok_or("no daemon state")? + 3.0;
+    assert!(to <= 0.0, "room to raise from {from:?}");
+    let raise = |d: &mut Driver| {
+        d.key("Ctrl+P");
+        d.send(Msg::Settings(SettingsMsg::Bound));
+        for _ in 0..2 {
+            d.send(Msg::Text(format!("{to}")));
+            d.key("Enter");
+        }
+    };
+    let said = |s: &AppState, f: &dyn Fn(&str) -> bool| s.toasts.list.iter().any(|t| f(&t.text));
+    d.fire()?;
+    raise(&mut d);
+    d.until("the refusal", |s| {
+        said(s, &|t| {
+            t.starts_with("bound not changed: ") && t.contains("stop the stimulus first")
+        })
+    })?;
+    assert_eq!(d.st.daemon().map(|x| x.generator.ceiling_bound.0), from);
+    d.key("Escape");
+    d.stop()?;
+    raise(&mut d);
+    d.until("raised, audio I/O reopened", |s| {
+        s.daemon()
+            .is_some_and(|x| x.generator.ceiling_bound.0 == to)
+            && said(s, &|t| {
+                t.starts_with("rig's bound raised to")
+                    && t.contains("audio I/O reopened with the new bound")
+            })
     })?;
     Ok(())
 }

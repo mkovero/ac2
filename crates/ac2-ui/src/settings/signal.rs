@@ -4,7 +4,7 @@
 use ac2_scene::stim_rows::StimRow;
 use ac2_scene::stimulus::SignalRow;
 
-use super::{CeilingEdit, Page, Settings};
+use super::{Page, Settings};
 
 /// The stimulus signal rows of the Audio I/O page.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -87,8 +87,7 @@ impl Settings {
     pub fn focus_signal(&mut self, row: SignalRow) {
         self.show(Page::AudioIo);
         self.focus_want = None;
-        self.on_ceiling = false;
-        self.ceiling = CeilingEdit::default();
+        self.leave_max();
         self.stream.finish_edit();
         self.stream.detect_cancel();
         self.signal.set(StimFocus::Signal(row));

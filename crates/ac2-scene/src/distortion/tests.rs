@@ -309,6 +309,15 @@ fn distortion_view_draws_valid_points_and_shades_the_floor() {
         overlay.rects.iter().any(|r| r.rect == b.swatch(5).unwrap()),
         "the noise's shaded sample"
     );
+    // The run's summary on its plate, the lines `ac2 sweep run` prints.
+    let text = summary_text(d.sweep.as_ref().expect("a sweep"), &f);
+    assert_eq!(sc.summary[0], text.head);
+    assert_eq!(sc.summary[1..], text.readings[..]);
+    assert!(sc.summary[1].starts_with("THD at"), "{:?}", sc.summary);
+    assert_eq!(
+        sc.summary_box.expect("summary plate").kind,
+        PlateKind::Harmonics
+    );
     // H2 is drawn at −40 dB up to 2 kHz, solid; H3 (all within the noise) at its floor,
     // dashed, in its own colour.
     let data_layer = &sc.scene.layers[1];
@@ -344,8 +353,8 @@ fn distortion_view_draws_valid_points_and_shades_the_floor() {
     assert_eq!(r.kind, PlateKind::Readout);
     assert_eq!(
         sc.plates().len(),
-        2,
-        "legend and cursor values; no mark set"
+        3,
+        "legend, cursor values and the run's summary; no mark set"
     );
     let in_plate = |text: &str| {
         overlay
@@ -445,7 +454,7 @@ fn the_caption_and_the_plates_keep_their_places_in_small_panes() {
             // The plates stay whole inside the distortion plot (the operator moves one off
             // another); the legend scrolls the rows a small pane has no room for.
             let plates = sc.plates();
-            assert_eq!(plates.len(), 2, "{w}×{h}");
+            assert_eq!(plates.len(), 3, "{w}×{h}");
             let legend = sc.legend_box.as_ref().unwrap();
             let r = legend.rect;
             assert!(

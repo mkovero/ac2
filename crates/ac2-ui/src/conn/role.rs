@@ -62,6 +62,7 @@ impl Request {
             | Self::PreviewStop
             | Self::DetectLoopback(_)
             | Self::CreateMeas { .. }
+            | Self::CeilingBound(_)
             | Self::BandTransfer { .. } => false,
         }
     }

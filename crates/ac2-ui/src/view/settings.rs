@@ -282,7 +282,7 @@ fn io_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &mut Op
     signal_section(app, ui, s, ch, msg);
     section(ui, "System max level", crate::settings::THE_RIG, ch);
     let g = app.state.daemon().map(|d| d.generator.clone());
-    let focused = s.on_ceiling;
+    let focused = s.on_ceiling && !s.on_bound;
     ui.horizontal(|ui| {
         let marker = if focused { "▸" } else { " " };
         ui.label(RichText::new(marker).color(ch.focus).monospace());
@@ -345,9 +345,81 @@ fn io_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &mut Op
     if let Some(e) = &s.ceiling.error {
         ui.label(RichText::new(e).color(ch.fault));
     }
+    if let (Some(g), Some(d)) = (&g, app.state.daemon()) {
+        bound_row(ui, s, g, &d.stream, ch, msg);
+    }
     // The max level is the page's last section: focused, it and its prompt stay in view.
-    if focused {
+    if s.on_ceiling {
         ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
+    }
+}
+
+/// The rig's bound row under the max level, with the confirmation a change asks for.
+fn bound_row(
+    ui: &mut egui::Ui,
+    s: &Settings,
+    g: &ac2_proto::model::Generator,
+    stream: &ac2_proto::model::Stream,
+    ch: &Chrome,
+    msg: &mut Option<Msg>,
+) {
+    let focused = s.on_ceiling && s.on_bound;
+    ui.horizontal(|ui| {
+        let marker = if focused { "▸" } else { " " };
+        ui.label(RichText::new(marker).color(ch.focus).monospace());
+        let now = ac2_scene::rig::bound_row(g);
+        let shown = if focused && s.bound.confirm.is_none() {
+            if s.bound.text.is_empty() {
+                format!("{now}   new bound: ▏")
+            } else {
+                format!("{now}   new bound: {}▏ dBFS", s.bound.text)
+            }
+        } else {
+            now
+        };
+        let t = RichText::new(shown)
+            .monospace()
+            .color(if focused { ch.focus } else { ch.text });
+        if ui.add(egui::Button::selectable(focused, t)).clicked() {
+            *msg = Some(Msg::Settings(SettingsMsg::Bound));
+        }
+    });
+    if let Some(c) = &s.bound.confirm {
+        egui::Frame::new()
+            .stroke(egui::Stroke::new(1.0, ch.armed))
+            .corner_radius(4.0)
+            .inner_margin(egui::Margin::same(8))
+            .show(ui, |ui| {
+                ui.label(
+                    RichText::new(ac2_scene::rig::bound_prompt(g, stream, c.to)).color(ch.armed),
+                );
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!("{}▏ dBFS", c.typed))
+                            .monospace()
+                            .size(15.0)
+                            .color(ch.text),
+                    );
+                    if ui
+                        .button("Apply")
+                        .on_hover_text(super::keys_cue(&[egui::Key::Enter]))
+                        .clicked()
+                    {
+                        *msg = Some(Msg::Settings(SettingsMsg::BoundApply));
+                    }
+                });
+                ui.label(
+                    RichText::new(format!(
+                        "Esc keeps the bound {}",
+                        ac2_scene::format::dbfs(g.ceiling_bound.0)
+                    ))
+                    .small()
+                    .color(ch.dim),
+                );
+            });
+    }
+    if let Some(e) = &s.bound.error {
+        ui.label(RichText::new(e).color(ch.fault));
     }
 }
 
