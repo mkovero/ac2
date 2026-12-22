@@ -533,3 +533,26 @@ fn a_lease_lost_with_an_arm_in_flight_is_a_fault() {
     stim(&mut t, StimEvent::Lost("expired".into()));
     assert!(t.last_toast().contains("lease lost"), "{}", t.last_toast());
 }
+
+/// A sweep view with no sweep measurement: the bar shows this app's own noise while it plays,
+/// and its level can be turned down there. Idle, there is no level to change.
+#[test]
+fn own_noise_is_turned_down_on_a_sweep_view_without_a_sweep_measurement() {
+    let mut t = live_pink(-30.0, true);
+    t.remirror(|s| s.measurements.clear());
+    t.go(PaneKind::Distortion);
+    assert!(t.st.sweep_view() && t.st.bar_sweep().is_none());
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
+    assert_eq!(t.st.bar_locked(false), None);
+    let r = t.key("Down");
+    let l = levels(&r);
+    assert!(l.len() == 1 && l[0] < -30.0, "{r:?}");
+    stim(&mut t, StimEvent::Stopped(None));
+    t.remirror(|s| {
+        s.generator.set_firing(false);
+        s.generator.set_armed(false);
+        s.generator.set_owner(None);
+    });
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
+    assert_eq!(t.st.bar_locked(false), Some(Locked::Sweep));
+}

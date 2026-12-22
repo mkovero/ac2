@@ -145,7 +145,13 @@ impl AppState {
         } else if !outputs && self.bar_levels().is_some() {
             // The run plays its list of levels: one level typed here would change nothing.
             Some(Locked::Levels)
-        } else if self.idle_run().is_some() || (self.sweep_view() && !self.run_planned()) {
+        } else if self.idle_run().is_some()
+            || (self.sweep_view()
+                && !self.run_planned()
+                // Without a sweep measurement the bar shows this app's own generator while it
+                // is live, and what plays can always be turned down.
+                && (self.bar_sweep().is_some() || self.rig.stimulus.phase == StimPhase::Idle))
+        {
             Some(Locked::Sweep)
         } else if outputs && self.open_stream().is_none() {
             Some(Locked::NoStream)
