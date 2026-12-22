@@ -45,13 +45,20 @@ impl AppState {
         // Every live curve the pane draws reads at one smoothing, so curves compared in it
         // are compared under the same kernel, never a smoothed lead against an unsmoothed
         // guest. A curve hidden (A) is not drawn: it keeps its own, never changed unseen.
+        // The lead's own group (its math curves) is drawn unmarked, compared ones marked:
+        // both are the pane's.
         let guests: Vec<Measurement> = match &target {
             SmoothTarget::Meas(lead) => {
                 let f = self.layout.focus;
                 let pane = self.layout.kind(f);
+                let shown = self.pane_meas(f);
                 self.measurements()
                     .into_iter()
-                    .filter(|m| m.id != lead.id && self.live_compared_on(pane, m, f))
+                    .filter(|m| {
+                        m.id != lead.id
+                            && (self.live_on_pane(pane, m, shown)
+                                || self.live_compared_on(pane, m, f))
+                    })
                     .filter(|m| SmoothTarget::Meas((*m).clone()).kind() == kind)
                     .cloned()
                     .collect()

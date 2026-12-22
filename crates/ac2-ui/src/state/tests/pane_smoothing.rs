@@ -72,3 +72,43 @@ fn k_leaves_a_hidden_compared_curve_alone() {
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0].0, MeasId(2));
 }
+
+/// A math curve of the lead's own group (L minus a stored trace) is drawn on the lead's
+/// pane unmarked: K smooths it with the lead and the compared curve, so every curve the
+/// pane draws reads at one smoothing.
+#[test]
+fn k_smooths_the_leads_own_math_curve() {
+    use ac2_proto::model::{MathConfig, MathDomain, MathExpr, MathOp, Operand, TraceOwner};
+    let mut t = l_with_r_compared();
+    remirror(&mut t, |s| {
+        s.traces = vec![stored(4, Some(2), 2)];
+        s.measurements.push(meas(
+            5,
+            "L − t4",
+            MeasKind::Math {
+                config: MathConfig::of(
+                    TraceOwner::Meas { meas: MeasId(2) },
+                    MathDomain::Spectrum,
+                    MathExpr::Binary {
+                        a: Operand::Meas { meas: MeasId(2) },
+                        op: MathOp::Subtract,
+                        b: Operand::Trace { trace: TraceId(4) },
+                    },
+                ),
+            },
+        ));
+    });
+    let r = t.key("K");
+    let mut got: Vec<MeasId> = r
+        .iter()
+        .filter_map(|r| match r {
+            Request::Call {
+                cmd: Command::MeasUpdate { meas, .. },
+                ..
+            } => Some(*meas),
+            _ => None,
+        })
+        .collect();
+    got.sort();
+    assert_eq!(got, [MeasId(2), MeasId(5), MeasId(9)], "{r:?}");
+}
