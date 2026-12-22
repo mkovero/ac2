@@ -315,7 +315,8 @@ pub struct AppState {
     pub want_connect_dialog: bool,
     /// A pane to write as PNG (the app renders it with the window's GPU and takes it).
     pub pane_export: Option<PaneExport>,
-    /// The selection moved by key: the tree brings its row into view (the view takes it).
+    /// The selection moved from outside the list: the tree brings its row into view (the view
+    /// takes it).
     pub tree_reveal: bool,
     /// A key moved the Settings page's focus (or a page was shown): the page brings the
     /// focused row into view once (the view takes it), so the wheel and the mirror's
@@ -626,16 +627,27 @@ impl AppState {
                 // What moved under the pointer is not what it rested on.
                 self.toasts.held = false;
             }
-            Msg::SelectMeas(id) => self.select_meas_row(id),
             Msg::OpenRig => self.open_settings(crate::settings::Page::Rig, out),
-            Msg::SelectLive(id) => self.select_live_row(id),
-            Msg::SelectMath(id) => self.select_math_row(id),
+            Msg::SelectMeas(id) => {
+                self.select_meas_row(id);
+                self.show_found_row();
+            }
+            Msg::SelectLive(id) => {
+                self.select_live_row(id);
+                self.show_found_row();
+            }
+            Msg::SelectMath(id) => {
+                self.select_math_row(id);
+                self.show_found_row();
+            }
             Msg::SelectTrace(id) => {
-                if self.rig.selected_trace == Some(id) {
+                // A click on the selected row lets it go; one found by name is wanted.
+                if self.rig.selected_trace == Some(id) && !self.others.row_found {
                     self.set_selected_trace(None);
                 } else {
                     self.select_trace_row(id);
                 }
+                self.show_found_row();
             }
             Msg::ToggleShown(id) => self.toggle_shown(id, out),
             Msg::ToggleGroup(g) => {
@@ -684,6 +696,8 @@ impl AppState {
             Msg::DragSplitEnd => {}
             Msg::RowDrag(m) => self.row_drag_msg(m, out),
             Msg::OnRig(_, m) => self.update_inner(*m, keymap, out),
+            // Turned into the row's own message before it gets here.
+            Msg::FindRow { .. } => {}
             Msg::ShowRig(r) => self.switch_rig(r, out),
             Msg::FoldRig(r) => self.toggle_rig_fold(r),
             Msg::FoldInputs => self.toggle_inputs_fold(),

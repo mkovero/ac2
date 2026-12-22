@@ -74,13 +74,8 @@ fn sidebar_lists(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
         let pointer = ui.ctx().pointer_latest_pos();
         for (rig, row) in &rows {
             let (rig, here) = (*rig, (*rig, row.key));
-            let reveal = reveal
-                && row.mark == Mark::Active
-                && matches!(
-                    row.key,
-                    TreeKey::Meas(_) | TreeKey::Live(_) | TreeKey::Math(_)
-                );
-            let reveal = reveal && rig == shown;
+            let reveal =
+                reveal && rig == shown && row.mark == Mark::Active && !row.key.is_heading();
             let click = st.row_click(rig, row.key);
             let (m, rect) = tree_row(
                 ui,

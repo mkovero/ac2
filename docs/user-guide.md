@@ -3586,7 +3586,9 @@ A running transfer measurement's row adds the same average state as its pane tit
   the heading itself switches to that rig, as before.
 - The arrow before a measurement, or before Imported, unfolds it and **folds** it again
   (palette *Fold/unfold measurement*). Each starts folded; a measurement you make, or whose
-  run is stored, opens unfolded with its rig. What is unfolded is this app's too, kept in
+  run is stored, opens unfolded with its rig, and so does the row of a curve you select
+  outside the list (the palette, **V**, **End**, a legend row, a stimulus chip): the list
+  scrolls to it. What is unfolded is this app's too, kept in
   `ui.toml` per rig by the measurement's name (a restarted daemon numbers them afresh): a
   name two measurements share is not remembered.
 - A row's dot is its curve's colour (a ring when hidden): a click on it shows or hides the
@@ -5557,7 +5559,8 @@ Everything in the app is reachable from the keyboard.
   words are matched, never shown. It finds the measurement tree's rows by name too, a line
   each (`Measurement · Spec L`, `Measurement · Spec L (live)`, `Trace · pre-EQ`; another
   rig's say whose, `· pupu`), in folded groups, measurements and branches as well: **Enter**
-  (or a click) on one does exactly what a click on that row of the tree does. A paired rig
+  (or a click) on one does what a click on that row of the tree does, unfolds its rig and
+  measurement and scrolls the list to it. A paired rig
   the app is not connected to, or whose link is down, is not searched, and the palette says
   so in the tree's word (`pupu: not connected, not searched`, `pupu: unreachable, not
   searched`) while what is typed matches a row, or nothing.

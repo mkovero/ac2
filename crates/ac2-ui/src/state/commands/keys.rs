@@ -127,7 +127,7 @@ impl AppState {
                         match pick {
                             Some(Pick::Command(c)) => self.command(c, keymap, out),
                             Some(Pick::Row { rig, key }) => {
-                                self.others.row_due = self.row_click(rig, key);
+                                self.others.row_due = Some(Msg::FindRow { rig, key });
                             }
                             None => {}
                         }

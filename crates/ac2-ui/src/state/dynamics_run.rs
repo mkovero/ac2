@@ -287,6 +287,7 @@ impl AppState {
                 self.rig.choice.chosen = Some(r.meas);
                 self.unfold_to(TraceOwner::Meas { meas: r.meas });
                 self.rig.selected_trace = Some(trace);
+                self.scroll_to_selected_row();
                 self.release_after_sweep(out);
                 if let Some(p) = self.lead(PaneKind::Dynamics) {
                     self.layout.set_focus(p);

@@ -449,6 +449,42 @@ impl AppState {
         }
     }
 
+    /// The row the keys act on, selected from anywhere but the list itself, on screen in
+    /// the list: its rig's branch unfolded, its group too when the row is inside it (a
+    /// measurement's own heading shows with its group folded), and scrolled to.
+    pub(super) fn show_selected_row(&mut self) {
+        let heading = self
+            .selected_meas()
+            .is_some_and(|m| !matches!(m.config.kind, MeasKind::Math { .. }))
+            && !self.keys_on_trace()
+            && !self.live_row_selected();
+        if heading {
+            if self.rig_folded(self.rig.id) {
+                self.toggle_rig_fold(self.rig.id);
+            }
+        } else if let Some(g) = self.selected_group() {
+            self.unfold_to(g);
+        } else {
+            return;
+        }
+        self.scroll_to_selected_row();
+    }
+
+    /// The list scrolls to the selected row once drawn: a row of the rig shown alone.
+    pub(super) fn scroll_to_selected_row(&mut self) {
+        if self.others.visiting.is_none() {
+            self.tree_reveal = true;
+        }
+    }
+
+    /// [`Self::show_selected_row`] when the row was found by name; a clicked one is on
+    /// screen already.
+    pub(super) fn show_found_row(&mut self) {
+        if self.others.row_found {
+            self.show_selected_row();
+        }
+    }
+
     /// The sidebar's Inputs list is folded to its title line.
     pub fn inputs_folded(&self) -> bool {
         self.prefs.inputs_folded

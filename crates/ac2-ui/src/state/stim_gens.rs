@@ -408,7 +408,10 @@ impl AppState {
             .find(|p| self.pane_meas(*p).is_some_and(|m| m.id == meas));
         match pane {
             Some(p) => self.focus_pane(p),
-            None => self.select_meas_row(meas),
+            None => {
+                self.select_meas_row(meas);
+                self.show_selected_row();
+            }
         }
     }
 

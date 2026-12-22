@@ -308,3 +308,92 @@ fn the_palette_finds_rows_of_another_rigs_folded_measurement() {
     );
     assert!(t.st.palette_unsearched().is_empty(), "pupu is searched");
 }
+
+/// Rig `rig`'s branch lists row `key`, marked as the one the keys act on, and the list
+/// scrolls to it.
+fn shows(t: &T, rig: RigId, key: TreeKey) -> bool {
+    use ac2_scene::meas_list::Mark;
+    let rows = rows_of(t, rig);
+    t.st.tree_reveal && rows.iter().any(|r| r.key == key && r.mark == Mark::Active)
+}
+
+/// The whole tree folded and `query` picked in the palette with Enter.
+fn found(query: &str) -> T {
+    let mut t = started(crate::prefs::UiPrefs::default());
+    t.remirror(|s| s.traces = vec![stored(5, None, 0)]);
+    t.key("Ctrl+K");
+    t.text(query);
+    let enter = Chord::parse("Enter").expect("Enter");
+    t.st.update(Msg::Key(enter), &t.keys);
+    t
+}
+
+/// A row picked in the palette is on screen in the folded tree: its rig unfolds, its group
+/// too when the row is inside it, and the list scrolls to it; the rest stays folded. The
+/// same for another rig's row.
+#[test]
+fn a_row_picked_in_the_palette_unfolds_to_it() {
+    let sub = TraceOwner::Meas { meas: MeasId(2) };
+    let t = found("Sub live");
+    assert!(shows(&t, RIG, TreeKey::Live(MeasId(2))));
+    assert_eq!(t.st.rig.unfolded, [sub].into(), "its group alone");
+    assert!(t.st.rig_folded(PUPU));
+
+    let t = found("t5");
+    assert!(shows(&t, RIG, TreeKey::Trace(TraceId(5))));
+
+    // A measurement's own row shows with its group folded.
+    let t = found("FOH SPL");
+    assert!(shows(&t, RIG, TreeKey::Meas(MeasId(4))));
+    assert!(t.st.rig.unfolded.is_empty());
+
+    let t = found("Pupu main live");
+    assert_eq!(t.st.active(), PUPU);
+    assert!(shows(&t, PUPU, TreeKey::Live(MeasId(2))));
+    assert!(t.st.rig_folded(RIG));
+}
+
+/// The selected trace picked in the palette again stays selected and is shown, where a
+/// second click on its row lets it go.
+#[test]
+fn the_selected_trace_picked_again_is_shown() {
+    let mut t = found("t5");
+    t.st.apply(Msg::FoldRig(RIG), &t.keys);
+    t.st.tree_reveal = false;
+    t.key("Ctrl+K");
+    t.text("t5");
+    t.key("Enter");
+    assert!(shows(&t, RIG, TreeKey::Trace(TraceId(5))));
+}
+
+/// Every other way to select a row from outside the list shows it too: a trace key, the
+/// key back to the live measurement, a legend row, a stimulus chip.
+#[test]
+fn a_row_selected_from_outside_the_list_unfolds_to_it() {
+    use crate::keys::CommandId as C;
+    let folded = || {
+        let mut t = started(crate::prefs::UiPrefs::default());
+        t.remirror(|s| s.traces = vec![stored(5, None, 0)]);
+        t.st.tree_reveal = false;
+        t
+    };
+    let trace = TreeKey::Trace(TraceId(5));
+    let mut t = folded();
+    t.st.apply(Msg::Command(C::NextTrace), &t.keys);
+    assert!(shows(&t, RIG, trace), "the trace key");
+    t.st.apply(Msg::FoldRig(RIG), &t.keys);
+    t.st.tree_reveal = false;
+    t.st.apply(Msg::Command(C::SelectLive), &t.keys);
+    let m = t.st.rig.selected.expect("a measurement");
+    assert!(shows(&t, RIG, TreeKey::Meas(m)), "the live key");
+
+    let mut t = folded();
+    let key = ac2_scene::trace::TraceKey::Stored(TraceId(5));
+    t.st.apply(Msg::LegendPick(t.st.layout.focus, key), &t.keys);
+    assert!(shows(&t, RIG, trace), "a legend row");
+
+    let mut t = folded();
+    let meas = MeasId(4);
+    t.st.chip_clicked(ac2_proto::model::GenKey::Meas { meas });
+    assert!(shows(&t, RIG, TreeKey::Meas(meas)), "a stimulus chip");
+}

@@ -307,6 +307,7 @@ impl AppState {
 
     pub(super) fn select_live(&mut self) {
         self.set_selected_trace(None);
+        self.show_selected_row();
         self.toast("keys act on the live measurement");
     }
 

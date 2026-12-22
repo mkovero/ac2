@@ -382,6 +382,10 @@ impl AppState {
                 }
             }
         }
+        // Another rig's part of the list marks no selection.
+        if self.others.visiting.is_none() {
+            self.show_selected_row();
+        }
     }
 
     /// A measurement's row in the tree chosen (click, Enter, Tab): selected, and on screen
@@ -445,14 +449,15 @@ impl AppState {
     }
 
     /// Stored trace `id` selected by a key or a command (V, a run stepped, the next one
-    /// after a delete): the trace keys act on it and no pane changes — only a row chosen
-    /// in the list brings a screen.
+    /// after a delete): the trace keys act on it, the list shows its row, and no pane
+    /// changes — only a row chosen in the list brings a screen.
     pub(in crate::state) fn select_trace(&mut self, id: TraceId) {
         if self
             .daemon()
             .is_some_and(|s| s.traces.iter().any(|t| t.id == id))
         {
             self.set_selected_trace(Some(id));
+            self.show_selected_row();
         }
     }
 

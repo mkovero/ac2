@@ -322,9 +322,7 @@ fn palette(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
         }
         Some(Pick::Row { rig, key }) => {
             app.state.overlay = Overlay::None;
-            if let Some(m) = app.state.row_click(rig, key) {
-                app.dispatch(m);
-            }
+            app.dispatch(Msg::FindRow { rig, key });
         }
         None => {}
     }
