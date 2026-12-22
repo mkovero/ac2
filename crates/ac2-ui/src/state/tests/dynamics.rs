@@ -369,6 +369,11 @@ fn space_arms_the_carrier_at_the_loudest_burst_and_enter_runs_it() {
     });
     assert_eq!(t.st.rig.selected_trace, Some(TraceId(20)));
     assert!(t.st.rig.dynamics_run.run.is_none());
+    let said = t.last_toast();
+    assert!(
+        said.contains(" of Studer VCA stored: Space runs it again"),
+        "{said}"
+    );
 }
 
 #[test]

@@ -279,13 +279,14 @@ impl AppState {
             DynamicsStatus::Playing { .. } => {}
             DynamicsStatus::Done { trace } => {
                 self.rig.dynamics_run.run = None;
-                if self.result_stored(r.meas, trace)
-                    && let Some(p) = self.pane_for_run(PaneKind::Dynamics, r.meas)
-                {
+                let acted = self.result_stored(r.meas, trace);
+                let pane = self.pane_for_run(PaneKind::Dynamics, r.meas);
+                let pane = pane.filter(|_| acted);
+                if let Some(p) = pane {
                     self.layout.set_focus(p);
                 }
                 self.release_after_sweep(out);
-                self.toast(format!("{} stored", r.name));
+                self.say_stored(&r.name, r.meas, pane.is_some());
             }
             DynamicsStatus::Failed { reason, msg } => {
                 self.rig.dynamics_run.run = None;

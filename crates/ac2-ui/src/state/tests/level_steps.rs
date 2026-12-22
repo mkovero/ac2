@@ -298,6 +298,11 @@ fn space_arms_a_sine_at_the_highest_level_and_enter_runs_it() {
     });
     assert_eq!(t.st.rig.selected_trace, Some(TraceId(20)));
     assert!(t.st.rig.steps_run.run.is_none());
+    let said = t.last_toast();
+    assert!(
+        said.contains(" of Rack L steps stored: Space runs it again"),
+        "{said}"
+    );
 }
 
 /// A level-steps pane draws one run: C offers no other measurement there and says why, and

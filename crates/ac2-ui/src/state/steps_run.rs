@@ -423,9 +423,7 @@ impl AppState {
         };
         self.rig.steps_run.run = None;
         self.release_after_sweep(out);
-        if let Some(trace) = stored {
-            self.result_stored(r.meas, trace);
-        }
+        let acted = stored.is_some_and(|trace| self.result_stored(r.meas, trace));
         let kept = |t: &Option<TraceId>| {
             t.map_or_else(String::new, |_| {
                 format!(" · the finished steps kept as {} (incomplete)", r.name)
@@ -445,7 +443,7 @@ impl AppState {
                 self.run_failed(r.meas, msg);
                 self.fault(format!("level-steps run failed: {msg}{}", kept(trace)));
             }
-            _ => self.toast(format!("{} stored", r.name)),
+            _ => self.say_stored(&r.name, r.meas, acted),
         }
     }
 }

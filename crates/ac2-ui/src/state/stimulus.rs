@@ -880,6 +880,22 @@ impl AppState {
         if self.rig.stimulus.phase != StimPhase::Idle {
             return;
         }
+    /// A dynamics or level-steps run stored: said as a sweep's is, with its measurement and
+    /// the key that runs it again where it is shown, else the one to it.
+    pub(super) fn say_stored(&mut self, run: &str, meas: MeasId, shown: bool) {
+        let of = self
+            .meas(meas)
+            .map_or_else(String::new, |m| format!(" of {}", m.config.name));
+        let stored = ac2_scene::meas_list::sweep_stored(&format!("{run}{of}"), 1, 1);
+        let next = if shown {
+            let again = Chord::key(eframe::egui::Key::Space).label();
+            format!("{again} runs it again")
+        } else {
+            format!("{} to see it in the focused pane", self.to_it())
+        };
+        self.toast(format!("{stored}: {next}"));
+    }
+
         self.end_sweep_mode();
         let mine = self
             .daemon()
