@@ -140,7 +140,7 @@ fn a_rig_down_and_back() -> R {
     pick_first_rig(&mut h);
     step_until(&mut h, "pupu shown", |a| a.state.active() == pupu_id);
     let p = h.state().state.layout.focus;
-    step_until(&mut h, "kettu's rows listed", |a| {
+    step_until_mut(&mut h, "kettu's rows listed", |a| {
         a.state
             .list_rows(std::time::Instant::now())
             .iter()
@@ -363,7 +363,7 @@ fn a_pin_finds_its_rig_on_another_address() -> R {
         a.state.active() == pupu_id && live(a)
     });
     let p = h.state().state.layout.focus;
-    step_until(&mut h, "kettu's rows listed", |a| {
+    step_until_mut(&mut h, "kettu's rows listed", |a| {
         a.state
             .list_rows(std::time::Instant::now())
             .iter()
@@ -469,7 +469,7 @@ fn rigs_not_paired_share_neither_the_list_nor_panes() -> R {
     let kettu = named("kettu", &dir.path().join("kettu-id"))?;
     let (mut h, pupu_id) = on_pupu(&pupu, &dir.path().join("keys"));
     let kettu_id = connect_kettu(&mut h, pupu_id, &kettu, Duration::from_secs(10));
-    let listed = |a: &App| {
+    let listed = |a: &mut App| {
         let mut rigs: Vec<RigId> = a
             .state
             .list_rows(std::time::Instant::now())
@@ -503,7 +503,7 @@ fn rigs_not_paired_share_neither_the_list_nor_panes() -> R {
         0,
         "kettu's screen, no pane of pupu"
     );
-    assert_eq!(listed(h.state()), [kettu_id], "kettu's list alone");
+    assert_eq!(listed(h.state_mut()), [kettu_id], "kettu's list alone");
 
     pick_first_rig(&mut h);
     step_until(&mut h, "pupu shown", |a| {
@@ -515,7 +515,7 @@ fn rigs_not_paired_share_neither_the_list_nor_panes() -> R {
         0,
         "pupu's screen, no pane of kettu"
     );
-    assert_eq!(listed(h.state()), [pupu_id], "pupu's list alone");
+    assert_eq!(listed(h.state_mut()), [pupu_id], "pupu's list alone");
     let p = h.state().state.layout.focus;
     let before = *h.state().state.layout.view(p).ok_or("pane")?;
     drop_kettus(&mut h, kettu_id, MIC_FFT, p);
@@ -526,7 +526,7 @@ fn rigs_not_paired_share_neither_the_list_nor_panes() -> R {
     );
 
     pair(&pupu, kettu_id, "kettu")?;
-    step_until(&mut h, "kettu listed under pupu", |a| {
+    step_until_mut(&mut h, "kettu listed under pupu", |a| {
         listed(a) == [pupu_id, kettu_id]
     });
     drop_kettus(&mut h, kettu_id, MIC_FFT, p);
@@ -540,7 +540,7 @@ fn rigs_not_paired_share_neither_the_list_nor_panes() -> R {
     );
 
     pupu.call(Command::RigUnpair { rig_id: kettu_id })?;
-    step_until(&mut h, "pupu's list alone again", |a| {
+    step_until_mut(&mut h, "pupu's list alone again", |a| {
         listed(a) == [pupu_id]
     });
     settle(&mut h, 2);
@@ -552,7 +552,7 @@ fn rigs_not_paired_share_neither_the_list_nor_panes() -> R {
     assert_eq!(plates(&h), 1, "{plate}");
 
     pair(&pupu, kettu_id, "kettu")?;
-    step_until(&mut h, "kettu listed under pupu", |a| {
+    step_until_mut(&mut h, "kettu listed under pupu", |a| {
         listed(a) == [pupu_id, kettu_id]
     });
     settle(&mut h, 2);
@@ -562,7 +562,7 @@ fn rigs_not_paired_share_neither_the_list_nor_panes() -> R {
     h.key_press(Key::Home);
     h.key_press(Key::ArrowDown);
     h.key_press(Key::Enter);
-    step_until(&mut h, "kettu shown, pupu listed under it", |a| {
+    step_until_mut(&mut h, "kettu shown, pupu listed under it", |a| {
         a.state.active() == kettu_id && listed(a) == [kettu_id, pupu_id]
     });
     assert!(h.state().state.layout.view(p).is_none(), "on pupu's screen");
@@ -658,7 +658,7 @@ fn another_rigs_measurement_dropped_into_a_pane() -> R {
     });
     h.state_mut()
         .dispatch(ac2_ui::state::Msg::FoldRig(kettu_id));
-    step_until(&mut h, "kettu's rows listed", |a| {
+    step_until_mut(&mut h, "kettu's rows listed", |a| {
         a.state
             .list_rows(std::time::Instant::now())
             .iter()

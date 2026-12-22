@@ -58,9 +58,11 @@ pub(crate) struct OtherRigs {
     /// it in the layout prefs, or a rig closed): the rig takes them once it is held again
     /// under that id, wherever it is reached.
     pub(super) rig_pending: BTreeMap<RigId, BTreeMap<PaneId, String>>,
-    /// The measurement list's part of each connected rig paired with the rig shown, read
-    /// with that rig swapped in after each message ([`AppState::refresh_rig_lists`]).
-    pub(super) rig_lists: Vec<cross_rig::RigList>,
+    /// The rows of the rigs paired with the rig shown, as read since the last message.
+    pub(super) rig_lists: cross_rig::RigLists,
+    /// How many times a rig's tree was built.
+    #[cfg(test)]
+    pub(super) tree_builds: std::sync::atomic::AtomicUsize,
     /// The screen of each rig held and not shown, as the app last had it. Kept for this
     /// run only.
     pub(super) screens: BTreeMap<RigId, Screen>,
@@ -100,7 +102,9 @@ impl Default for OtherRigs {
             closing: Vec::new(),
             rig_names: BTreeMap::new(),
             rig_pending: BTreeMap::new(),
-            rig_lists: Vec::new(),
+            rig_lists: cross_rig::RigLists::default(),
+            #[cfg(test)]
+            tree_builds: Default::default(),
             screens: BTreeMap::new(),
             row_follows: false,
             row_due: None,
@@ -412,6 +416,10 @@ impl AppState {
             _ => false,
         };
         let conn = matches!(msg, Msg::Conn(..));
+        // Before it as well as after: what the message reads is the rigs as they are now.
+        if !tick {
+            self.others.rig_lists.outdated();
+        }
         self.settle_pins();
         let ids: Vec<(u32, RigId)> = self.rigs().map(|r| (r.slot, r.id)).collect();
         let to = self.msg_rig(&msg, keymap);
@@ -499,7 +507,7 @@ impl AppState {
             self.overlay = super::Overlay::None;
         }
         if !tick {
-            self.refresh_rig_lists();
+            self.others.rig_lists.outdated();
         }
         let mut out: Vec<(RigId, Request)> = out
             .into_iter()

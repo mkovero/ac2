@@ -661,7 +661,7 @@ fn drop_pupu(t: &mut T, p: PaneId) {
 #[test]
 fn the_list_shows_the_rig_shown_then_the_rig_paired_with_it() {
     use ac2_scene::meas_list::TreeKey;
-    let (t, _) = two_lists();
+    let (mut t, _) = two_lists();
     let rows = t.st.list_rows(std::time::Instant::now());
     let heads: Vec<RigId> = rows
         .iter()
@@ -920,6 +920,7 @@ mod rig_edits;
 mod rig_fold;
 mod rig_freq;
 mod rig_freq_layout;
+mod rig_lists;
 mod rig_made_release;
 mod rig_mixed_pane;
 mod rig_pairing;

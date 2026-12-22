@@ -67,11 +67,7 @@ fn a_trace_found_in_the_palette_is_scrolled_to() {
     let _rig = Rig::scene("eq");
     let mut h = harness(options());
     h.set_size(egui::vec2(SIZE.x, LOW));
-    let listed = |a: &App| {
-        let rows = a.state.palette_rows();
-        rows.into_iter()
-            .find(|r| matches!(r.key, TreeKey::Trace(_)))
-    };
+    let listed = |a: &App| a.state.trace_rows().into_iter().next();
     step_until(&mut h, "the trace", |a| listed(a).is_some());
     let trace = listed(h.state()).expect("a trace");
     let row = |h: &Harness<'_, App>| {
@@ -85,7 +81,7 @@ fn a_trace_found_in_the_palette_is_scrolled_to() {
     h.state_mut().dispatch(Msg::FoldRig(rig));
     step(&mut h);
     assert!(row(&h).is_none(), "folded");
-    let key = trace.key;
+    let key = TreeKey::Trace(trace.id);
     h.state_mut().dispatch(Msg::FindRow { rig, key });
     // The scroll is animated.
     for _ in 0..60 {

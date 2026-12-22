@@ -241,7 +241,7 @@ fn slow_clocks_apart_across_rigs_are_tracked() -> R {
     // engages some 25 s after the windows tell. The heading never says the clocks are not
     // locked on the way.
     let end = Instant::now() + Duration::from_secs(150);
-    let heading = |d: &Driver| {
+    let heading = |d: &mut Driver| {
         d.st.list_rows(std::time::Instant::now())
             .iter()
             .filter(|(_, r)| r.depth == 0 && r.name.starts_with("kettu"))
@@ -250,7 +250,7 @@ fn slow_clocks_apart_across_rigs_are_tracked() -> R {
     };
     let rate = loop {
         d.pump();
-        let said = heading(&d);
+        let said = heading(&mut d);
         assert!(!said.iter().any(|t| t.contains("NOT LOCKED")), "{said:?}");
         let clock =
             d.st.daemon()
@@ -273,7 +273,7 @@ fn slow_clocks_apart_across_rigs_are_tracked() -> R {
     };
     assert!((rate - 3.2).abs() < 0.5, "{rate}");
     // The heading's tag reads the servo's rate as the daemon last sent it.
-    let tracked = |d: &Driver| {
+    let tracked = |d: &mut Driver| {
         let rate =
             d.st.daemon()
                 .and_then(|s| s.remote.rigs.iter().find(|r| r.rig == kettu_id))
@@ -284,7 +284,7 @@ fn slow_clocks_apart_across_rigs_are_tracked() -> R {
         );
         heading(d).iter().any(|t| t.starts_with(&words))
     };
-    assert!(tracked(&d), "{:?}", heading(&d));
+    assert!(tracked(&mut d), "{:?}", heading(&mut d));
     // Main L runs on: no banner says the clocks stopped it.
     let tf = crate::common::pane(&d.st, PaneKind::Transfer);
     let details = |s: &ac2_ui::state::AppState| {
@@ -308,7 +308,7 @@ fn slow_clocks_apart_across_rigs_are_tracked() -> R {
             !stopped.iter().any(|b| b.starts_with("Main L stopped")),
             "{stopped:?}"
         );
-        assert!(tracked(&d), "{:?}", heading(&d));
+        assert!(tracked(&mut d), "{:?}", heading(&mut d));
         std::thread::sleep(Duration::from_millis(100));
     }
     assert_eq!(d.st.pane_meas(tf).map(|m| m.id), Some(m.id));

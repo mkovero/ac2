@@ -316,6 +316,10 @@ impl AppState {
         &self,
         collapsed: &std::collections::BTreeSet<ac2_proto::model::TraceOwner>,
     ) -> Vec<ac2_scene::meas_list::TreeRow> {
+        #[cfg(test)]
+        self.others
+            .tree_builds
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let colours = self.curve_colours(&ac2_scene::theme::Theme::by_name(self.theme));
         ac2_scene::meas_list::tree_rows(&ac2_scene::meas_list::TreeInput {
             meas: self.meas_items(&colours),

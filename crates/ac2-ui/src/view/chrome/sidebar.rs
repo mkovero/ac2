@@ -36,6 +36,7 @@ fn sidebar_lists(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
     let (mut under, mut row_over) = (None, None);
     let reveal = std::mem::take(&mut app.state.tree_reveal);
     let dragging = app.state.row_drag_held();
+    let rows = app.state.list_rows(crate::view::now().instant);
     {
         let st = &app.state;
         ui.horizontal_wrapped(|ui| {
@@ -63,7 +64,6 @@ fn sidebar_lists(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
             }
         });
         ui.add_space(4.0);
-        let rows = st.list_rows(crate::view::now().instant);
         let shown = st.active();
         let theme = ac2_scene::theme::Theme::by_name(st.theme);
         // The rig roots alone: nothing measured yet, unless a folded root hides it.

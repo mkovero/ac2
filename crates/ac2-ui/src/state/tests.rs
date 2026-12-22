@@ -475,7 +475,7 @@ impl T {
                 }
             }
         });
-        self.st.refresh_rig_lists();
+        self.st.others.rig_lists.outdated();
     }
 
     fn key(&mut self, s: &str) -> Vec<Request> {

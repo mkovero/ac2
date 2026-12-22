@@ -21,15 +21,23 @@ use ac2_scene::rig_tree::{
     Away, ClockTag, ClockVerdict, Heard, Pairing, RigAudio, RigRoot, rig_away_heading, rig_branch,
 };
 
-/// A rig not shown, as its part of the measurement list was last read: its rows, and what
-/// each draggable row needs of a pane. Read with the rig swapped in, so between messages.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct RigList {
-    pub(crate) rig: RigId,
-    pub(crate) rows: Vec<TreeRow>,
-    pub(crate) drops: Vec<(TreeKey, RowDrop)>,
-    /// Every row, those inside folded groups too: what the palette searches.
-    pub(crate) every: Vec<TreeRow>,
+/// The rows of the rigs not shown that something has read since the last message. Each is
+/// built the first time it is read, with its rig swapped in, and kept until the next message:
+/// building one costs milliseconds, and messages come in hundreds between two frames.
+#[derive(Debug, Default)]
+pub(crate) struct RigLists {
+    /// Each rig's part of the measurement list.
+    rows: BTreeMap<RigId, Vec<TreeRow>>,
+    /// Each rig's every row, those inside folded groups too: what the palette searches.
+    every: BTreeMap<RigId, Vec<TreeRow>>,
+}
+
+impl RigLists {
+    /// A message may have changed any of them: the next read builds them again.
+    pub(super) fn outdated(&mut self) {
+        self.rows.clear();
+        self.every.clear();
+    }
 }
 
 impl AppState {
@@ -74,50 +82,32 @@ impl AppState {
         r == self.active() || self.paired_rigs().iter().any(|(id, _)| *id == r)
     }
 
-    /// Reads the part of the list of each connected rig paired with the rig shown; none
-    /// with one rig.
-    pub(super) fn refresh_rig_lists(&mut self) {
-        if self.others.visiting.is_some() {
-            return;
-        }
-        if !self.many_rigs() {
-            self.others.rig_lists.clear();
-            return;
-        }
-        let others: Vec<RigId> = self
-            .paired_rigs()
-            .into_iter()
-            .filter_map(|(id, _)| self.find_rig(id))
-            .filter(|r| r.daemon().is_some())
-            .filter(|r| matches!(r.conn, ConnState::Connected { .. }))
-            .map(|r| r.id)
-            .collect();
-        let mut v = Vec::new();
-        for id in others {
-            if let Some(l) = self.visit(id, |st| st.own_rig_list()) {
-                v.push(l);
-            }
-        }
-        self.others.rig_lists = v;
+    /// This app reads rig `r`, one paired with the rig shown: connected to it, its state
+    /// mirrored. The list has its rows; of any other paired rig it has the heading alone.
+    pub(super) fn reads(r: &RigState) -> bool {
+        r.daemon().is_some() && matches!(r.conn, ConnState::Connected { .. })
     }
 
-    /// The rig in `rig`'s part of the list: its rows (no row marked: the keys act on the
-    /// shown rig's selection) and what its rows need of a pane.
-    fn own_rig_list(&self) -> RigList {
-        let mut rows = self.tree_rows();
-        for r in &mut rows {
-            r.mark = Mark::None;
+    /// The rigs paired with the rig shown that this app reads, in the list's order.
+    fn read_rigs(&self) -> impl Iterator<Item = &RigState> {
+        self.paired_rigs()
+            .into_iter()
+            .filter_map(|(id, _)| self.find_rig(id))
+            .filter(|r| Self::reads(r))
+    }
+
+    /// Rig `id`'s part of the list, a rig not shown: no row marked, as the keys act on the
+    /// shown rig's selection.
+    pub(super) fn other_rows(&mut self, id: RigId) -> &[TreeRow] {
+        if !self.others.rig_lists.rows.contains_key(&id)
+            && let Some(mut rows) = self.visit(id, |st| st.tree_rows())
+        {
+            for r in &mut rows {
+                r.mark = Mark::None;
+            }
+            self.others.rig_lists.rows.insert(id, rows);
         }
-        let drops = rows
-            .iter()
-            .filter_map(|r| Some((r.key, self.row_drop(r.key)?)))
-            .collect();
-        RigList {
-            rig: self.rig.id,
-            rows,
-            drops,
-            every: self.tree_rows_folded(&std::collections::BTreeSet::new()),
-        }
+        self.others.rig_lists.rows.get(&id).map_or(&[], |v| v)
     }
 
     /// What rig `r`'s audio stream runs at, for its heading: the rate, else what the top
@@ -269,7 +259,21 @@ impl AppState {
     /// rows it lists; a lone rig with no daemon yet has nothing to list. A paired rig this
     /// app does not read (not connected to it, or its link down) is its heading alone: the
     /// pairing is the rig shown's to report, the measurements are not.
-    pub fn list_rows(&self, now: std::time::Instant) -> Vec<(RigId, TreeRow)> {
+    pub fn list_rows(&mut self, now: std::time::Instant) -> Vec<(RigId, TreeRow)> {
+        // A folded branch is its heading: its rows are not needed.
+        let unfolded: Vec<RigId> = self
+            .read_rigs()
+            .map(|r| r.id)
+            .filter(|id| !self.rig_folded(*id))
+            .collect();
+        for id in unfolded {
+            self.other_rows(id);
+        }
+        self.listed(now)
+    }
+
+    /// [`Self::list_rows`] once the rows of each unfolded branch are read.
+    fn listed(&self, now: std::time::Instant) -> Vec<(RigId, TreeRow)> {
         let mut v = Vec::new();
         let Some(shown) = self.find_rig(self.active()) else {
             return v;
@@ -310,22 +314,24 @@ impl AppState {
                     .zip(clock.tip.as_deref())
                     .map(|(tag, tip)| ClockTag { tag, tip }),
             });
-            let held = self.find_rig(id);
-            let list = self.others.rig_lists.iter().find(|l| l.rig == id);
-            match (held, list) {
-                (Some(r), Some(l)) => v.extend(
-                    self.rig_rows(now, r, l.rows.clone(), Some(&pairing), clock)
-                        .into_iter()
-                        .map(|row| (id, row)),
-                ),
-                (Some(r), None) => {
+            match self.find_rig(id) {
+                Some(r) if Self::reads(r) => {
+                    let rows = self.others.rig_lists.rows.get(&id);
+                    let rows = rows.cloned().unwrap_or_default();
+                    v.extend(
+                        self.rig_rows(now, r, rows, Some(&pairing), clock)
+                            .into_iter()
+                            .map(|row| (id, row)),
+                    );
+                }
+                Some(r) => {
                     let name = self.rig_label(r);
                     v.push((
                         id,
                         rig_away_heading(id, &name, &pairing, Away::Unreachable, heard),
                     ));
                 }
-                (None, _) => v.push((
+                None => v.push((
                     id,
                     rig_away_heading(id, &name, &pairing, Away::NotConnected, heard),
                 )),
@@ -338,10 +344,9 @@ impl AppState {
     pub fn lists_a_trace(&self) -> bool {
         self.daemon().is_some_and(|s| !s.traces.is_empty())
             || self
-                .others
-                .rig_lists
-                .iter()
-                .any(|l| l.every.iter().any(|r| matches!(r.key, TreeKey::Trace(_))))
+                .read_rigs()
+                .filter_map(|r| r.daemon())
+                .any(|s| !s.traces.is_empty())
     }
 
     /// What a click on row `key` of rig `rig`'s part of the list sends: a row of a rig not
@@ -369,14 +374,30 @@ impl AppState {
     }
 
     /// The tree's measurements, their live curves, stored and math traces as the palette
-    /// finds them by name: the rig shown's, then each paired rig's as its part of the list
-    /// was last read, every row in folded groups and folded branches too. Another rig's say
-    /// whose they are: two rigs may have measurements of one name.
-    pub fn palette_rows(&self) -> Vec<crate::palette::TreeName> {
+    /// finds them by name: the rig shown's, then each paired rig's this app reads, every row
+    /// in folded groups and folded branches too. Another rig's say whose they are: two rigs
+    /// may have measurements of one name.
+    pub fn palette_rows(&mut self) -> Vec<crate::palette::TreeName> {
+        let others: Vec<RigId> = self.read_rigs().map(|r| r.id).collect();
+        for id in &others {
+            if !self.others.rig_lists.every.contains_key(id)
+                && let Some(rows) = self.visit(*id, |st| st.tree_rows_folded(&BTreeSet::new()))
+            {
+                self.others.rig_lists.every.insert(*id, rows);
+            }
+        }
+        self.palette_names(&others)
+    }
+
+    /// [`Self::palette_rows`] once every row of the rigs `others` is read.
+    fn palette_names(&self, others: &[RigId]) -> Vec<crate::palette::TreeName> {
         use crate::palette::TreeName;
         let shown = self.active();
-        let own = self.tree_rows_folded(&std::collections::BTreeSet::new());
-        let lists = self.others.rig_lists.iter().map(|l| (l.rig, &l.every[..]));
+        let own = self.tree_rows_folded(&BTreeSet::new());
+        let every = &self.others.rig_lists.every;
+        let lists = others
+            .iter()
+            .filter_map(|id| Some((*id, &every.get(id)?[..])));
         std::iter::once((shown, &own[..]))
             .chain(lists)
             .flat_map(|(rig, rows)| {
@@ -417,7 +438,7 @@ impl AppState {
     pub fn palette_unsearched(&self) -> Vec<String> {
         self.paired_rigs()
             .into_iter()
-            .filter(|(id, _)| !self.others.rig_lists.iter().any(|l| l.rig == *id))
+            .filter(|(id, _)| !self.find_rig(*id).is_some_and(Self::reads))
             .map(|(id, name)| {
                 let away = if self.find_rig(id).is_some() {
                     ac2_scene::rig_tree::Away::Unreachable
@@ -510,17 +531,10 @@ impl AppState {
         self.prefs_dirty = true;
     }
 
-    /// Another rig's row as a drop, from its list as last read: none for a rig the rig
-    /// shown is not paired with, whose list is not read.
+    /// Another rig's row as a drop: none for a rig the list has no rows of.
     pub(super) fn other_row_drop(&self, rig: RigId, key: TreeKey) -> Option<RowDrop> {
-        self.others
-            .rig_lists
-            .iter()
-            .find(|l| l.rig == rig)?
-            .drops
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, d)| d.clone())
+        let r = self.read_rigs().find(|r| r.id == rig)?;
+        Self::row_drop_of(r, key)
     }
 
     /// Pane `p` shows row `key` of rig `r`, a rig not shown: as a drop of the shown rig's,

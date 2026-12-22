@@ -233,11 +233,14 @@ pub(super) fn card(ch: &Chrome) -> egui::Frame {
 }
 
 fn palette(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
+    if !matches!(app.state.overlay, Overlay::Palette(_)) {
+        return;
+    }
+    let rows = app.state.palette_rows();
     let Overlay::Palette(p) = &app.state.overlay else {
         return;
     };
     let active = app.state.scope();
-    let rows = app.state.palette_rows();
     let unsearched = app.state.palette_unsearched();
     let entries = p.items(&app.keymap, active, &rows);
     let selected = p.selected.min(entries.len().saturating_sub(1));

@@ -6,7 +6,7 @@ use super::*;
 use ac2_scene::meas_list::TreeKey;
 
 /// The rows of rig `rig` in the list as drawn.
-fn rows_of(t: &T, rig: RigId) -> Vec<ac2_scene::meas_list::TreeRow> {
+fn rows_of(t: &mut T, rig: RigId) -> Vec<ac2_scene::meas_list::TreeRow> {
     t.st.list_rows(std::time::Instant::now())
         .into_iter()
         .filter(|(r, _)| *r == rig)
@@ -18,7 +18,7 @@ fn rows_of(t: &T, rig: RigId) -> Vec<ac2_scene::meas_list::TreeRow> {
 /// arrow, and every row of its own a level under it.
 #[test]
 fn one_rig_is_the_root_of_its_rows() {
-    let t = T::new();
+    let mut t = T::new();
     let rows = t.st.list_rows(std::time::Instant::now());
     let (rig, head) = &rows[0];
     assert_eq!((*rig, head.key), (RIG, TreeKey::RigName(RIG)));
@@ -36,13 +36,13 @@ fn one_rig_is_the_root_of_its_rows() {
 #[test]
 fn a_rigs_arrow_folds_its_branch() {
     let (mut t, _) = two_lists();
-    let open = rows_of(&t, PUPU).len();
+    let open = rows_of(&mut t, PUPU).len();
     assert!(open > 1, "pupu lists its rows");
-    let shown = rows_of(&t, RIG);
+    let shown = rows_of(&mut t, RIG);
     t.st.prefs_dirty = false;
     t.st.apply(Msg::FoldRig(PUPU), &t.keys);
     assert!(t.st.prefs_dirty, "the fold is saved");
-    let folded = rows_of(&t, PUPU);
+    let folded = rows_of(&mut t, PUPU);
     assert_eq!(folded.len(), 1, "{folded:?}");
     assert_eq!(folded[0].collapsed, Some(true));
     let n = pupu(&t).daemon().expect("mirrored").measurements.len();
@@ -52,10 +52,10 @@ fn a_rigs_arrow_folds_its_branch() {
         folded[0].details
     );
     assert!(folded[0].details[0].ends_with(" · folded"));
-    assert_eq!(rows_of(&t, RIG), shown, "the shown rig's rows stay");
+    assert_eq!(rows_of(&mut t, RIG), shown, "the shown rig's rows stay");
     assert_eq!(t.st.active(), RIG, "folding shows no other rig");
     t.st.apply(Msg::FoldRig(PUPU), &t.keys);
-    assert_eq!(rows_of(&t, PUPU).len(), open);
+    assert_eq!(rows_of(&mut t, PUPU).len(), open);
 }
 
 /// Tab skips a folded rig's rows: with pupu folded it wraps within the rig shown; with the
@@ -96,8 +96,8 @@ fn a_rigs_fold_survives_a_restart() {
     let back = crate::prefs::UiPrefs::from_toml(&text).expect("parses");
     let (mut fresh, _) = two_lists();
     fresh.st.prefs = back;
-    assert_eq!(rows_of(&fresh, PUPU).len(), 1, "pupu still folded");
-    assert!(rows_of(&fresh, RIG).len() > 1, "the other not");
+    assert_eq!(rows_of(&mut fresh, PUPU).len(), 1, "pupu still folded");
+    assert!(rows_of(&mut fresh, RIG).len() > 1, "the other not");
 }
 
 /// A row of pupu still drags onto a pane when pupu's branch was folded and unfolded, and
@@ -224,9 +224,9 @@ fn the_whole_tree_starts_folded() {
     let mut t = started(crate::prefs::UiPrefs::default());
     assert!(t.st.inputs_folded());
     for rig in [RIG, PUPU] {
-        assert_eq!(rows_of(&t, rig).len(), 1, "its heading alone");
+        assert_eq!(rows_of(&mut t, rig).len(), 1, "its heading alone");
         t.st.apply(Msg::FoldRig(rig), &t.keys);
-        let rows = rows_of(&t, rig);
+        let rows = rows_of(&mut t, rig);
         assert!(rows.len() > 1);
         let mut folds = rows[1..].iter().filter_map(|r| r.collapsed);
         assert!(folds.all(|folded| folded), "{rows:?}");
@@ -235,8 +235,8 @@ fn the_whole_tree_starts_folded() {
     t.st.apply(Msg::FoldRig(PUPU), &t.keys);
     t.st.update(Msg::ShowRig(PUPU), &t.keys);
     assert_eq!(t.st.active(), PUPU);
-    assert_eq!(rows_of(&t, PUPU).len(), 1, "shown and still folded");
-    assert!(rows_of(&t, RIG).len() > 1, "left and still unfolded");
+    assert_eq!(rows_of(&mut t, PUPU).len(), 1, "shown and still folded");
+    assert!(rows_of(&mut t, RIG).len() > 1, "left and still unfolded");
 }
 
 /// What the operator unfolded stays so through a rig switch and a restart, each rig's
@@ -268,8 +268,8 @@ fn what_is_unfolded_survives_a_switch_and_a_restart() {
         (open(&fresh, RIG), open(&fresh, PUPU)),
         ([sub].into(), [main].into())
     );
-    assert_eq!(rows_of(&fresh, RIG), rows_of(&t, RIG));
-    assert_eq!(rows_of(&fresh, PUPU), rows_of(&t, PUPU));
+    assert_eq!(rows_of(&mut fresh, RIG), rows_of(&mut t, RIG));
+    assert_eq!(rows_of(&mut fresh, PUPU), rows_of(&mut t, PUPU));
 
     // Folded again, that is what the next start finds.
     fresh.st.apply(Msg::ToggleGroup(sub), &fresh.keys);
@@ -287,11 +287,11 @@ fn the_palette_finds_rows_of_another_rigs_folded_measurement() {
     let (mut t, _) = two_lists();
     let id = pupu(&t).daemon().expect("mirrored").measurements[0].id;
     let live = TreeKey::Live(id);
-    assert!(rows_of(&t, PUPU).iter().any(|r| r.key == live));
+    assert!(rows_of(&mut t, PUPU).iter().any(|r| r.key == live));
     let fold = Msg::ToggleGroup(TraceOwner::Meas { meas: id });
     t.st.update(Msg::OnRig(PUPU, Box::new(fold)), &t.keys);
     assert!(
-        !rows_of(&t, PUPU).iter().any(|r| r.key == live),
+        !rows_of(&mut t, PUPU).iter().any(|r| r.key == live),
         "folded in the list"
     );
     let found = t.st.palette_rows();
@@ -311,7 +311,7 @@ fn the_palette_finds_rows_of_another_rigs_folded_measurement() {
 
 /// Rig `rig`'s branch lists row `key`, marked as the one the keys act on, and the list
 /// scrolls to it.
-fn shows(t: &T, rig: RigId, key: TreeKey) -> bool {
+fn shows(t: &mut T, rig: RigId, key: TreeKey) -> bool {
     use ac2_scene::meas_list::Mark;
     let rows = rows_of(t, rig);
     t.st.tree_reveal && rows.iter().any(|r| r.key == key && r.mark == Mark::Active)
@@ -334,22 +334,22 @@ fn found(query: &str) -> T {
 #[test]
 fn a_row_picked_in_the_palette_unfolds_to_it() {
     let sub = TraceOwner::Meas { meas: MeasId(2) };
-    let t = found("Sub live");
-    assert!(shows(&t, RIG, TreeKey::Live(MeasId(2))));
+    let mut t = found("Sub live");
+    assert!(shows(&mut t, RIG, TreeKey::Live(MeasId(2))));
     assert_eq!(t.st.rig.unfolded, [sub].into(), "its group alone");
     assert!(t.st.rig_folded(PUPU));
 
-    let t = found("t5");
-    assert!(shows(&t, RIG, TreeKey::Trace(TraceId(5))));
+    let mut t = found("t5");
+    assert!(shows(&mut t, RIG, TreeKey::Trace(TraceId(5))));
 
     // A measurement's own row shows with its group folded.
-    let t = found("FOH SPL");
-    assert!(shows(&t, RIG, TreeKey::Meas(MeasId(4))));
+    let mut t = found("FOH SPL");
+    assert!(shows(&mut t, RIG, TreeKey::Meas(MeasId(4))));
     assert!(t.st.rig.unfolded.is_empty());
 
-    let t = found("Pupu main live");
+    let mut t = found("Pupu main live");
     assert_eq!(t.st.active(), PUPU);
-    assert!(shows(&t, PUPU, TreeKey::Live(MeasId(2))));
+    assert!(shows(&mut t, PUPU, TreeKey::Live(MeasId(2))));
     assert!(t.st.rig_folded(RIG));
 }
 
@@ -363,7 +363,7 @@ fn the_selected_trace_picked_again_is_shown() {
     t.key("Ctrl+K");
     t.text("t5");
     t.key("Enter");
-    assert!(shows(&t, RIG, TreeKey::Trace(TraceId(5))));
+    assert!(shows(&mut t, RIG, TreeKey::Trace(TraceId(5))));
 }
 
 /// Every other way to select a row from outside the list shows it too: a trace key, the
@@ -380,22 +380,22 @@ fn a_row_selected_from_outside_the_list_unfolds_to_it() {
     let trace = TreeKey::Trace(TraceId(5));
     let mut t = folded();
     t.st.apply(Msg::Command(C::NextTrace), &t.keys);
-    assert!(shows(&t, RIG, trace), "the trace key");
+    assert!(shows(&mut t, RIG, trace), "the trace key");
     t.st.apply(Msg::FoldRig(RIG), &t.keys);
     t.st.tree_reveal = false;
     t.st.apply(Msg::Command(C::SelectLive), &t.keys);
     let m = t.st.rig.selected.expect("a measurement");
-    assert!(shows(&t, RIG, TreeKey::Meas(m)), "the live key");
+    assert!(shows(&mut t, RIG, TreeKey::Meas(m)), "the live key");
 
     let mut t = folded();
     let key = ac2_scene::trace::TraceKey::Stored(TraceId(5));
     t.st.apply(Msg::LegendPick(t.st.layout.focus, key), &t.keys);
-    assert!(shows(&t, RIG, trace), "a legend row");
+    assert!(shows(&mut t, RIG, trace), "a legend row");
 
     let mut t = folded();
     let meas = MeasId(4);
     t.st.chip_clicked(ac2_proto::model::GenKey::Meas { meas });
-    assert!(shows(&t, RIG, TreeKey::Meas(meas)), "a stimulus chip");
+    assert!(shows(&mut t, RIG, TreeKey::Meas(meas)), "a stimulus chip");
 }
 
 /// Fold/unfold measurement with the rig folded unfolds down to the selected measurement's
@@ -410,14 +410,14 @@ fn fold_measurement_under_a_folded_rig_unfolds_to_it() {
         if open {
             t.st.apply(Msg::ToggleGroup(sub), &t.keys);
         }
-        let live = |t: &T| {
+        let live = |t: &mut T| {
             let rows = rows_of(t, RIG);
             rows.iter().any(|r| r.key == TreeKey::Live(MeasId(2)))
         };
         t.st.apply(Msg::Command(C::ToggleGroup), &t.keys);
-        assert!(live(&t), "unfolded, {open}");
+        assert!(live(&mut t), "unfolded, {open}");
         t.st.apply(Msg::Command(C::ToggleGroup), &t.keys);
-        assert!(!live(&t), "folded again, {open}");
+        assert!(!live(&mut t), "folded again, {open}");
         assert!(!t.st.rig_folded(RIG), "the rig stays unfolded");
     }
 }
