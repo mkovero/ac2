@@ -10,9 +10,10 @@ use crate::common;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use ac2_proto::event::Patch;
 use ac2_proto::model::*;
 use ac2_proto::units::*;
-use ac2_proto::{Change, Command};
+use ac2_proto::{Change, Command, DelaySetArgs};
 use ac2d::{AutosaveConfig, Daemon, Handle};
 use common::*;
 
@@ -800,5 +801,51 @@ fn an_autosave_with_a_delay_out_of_range_sets_its_measurement_aside() {
     assert_eq!(beside(dir.path(), "autosave.set-aside-").len(), 1);
     assert!(beside(dir.path(), "autosave.damaged").is_empty());
     drop(c);
+    h.shutdown();
+}
+
+/// A delay set while everything is on disk: its commit makes the autosave pending, a commit
+/// of its own right after it. The delay's rev stays that of the delay's commit, in the
+/// event, in the reply and in the frames computed under it, and the daemon goes on.
+#[test]
+fn a_delay_moved_on_a_saved_session_keeps_its_own_rev() {
+    let dir = tempfile::tempdir().unwrap();
+    let (h, backend) = start("autosave-delay-rev", dir.path(), true);
+    let (mut c, sub) = connect(&h, &[b"evt"]);
+    c.ok(Command::StreamOpen {
+        config: stream(true),
+    });
+    c.ok(Command::MeasCreate {
+        config: transfer("main"),
+    });
+    c.ok(Command::MeasStart { meas: MeasId(1) });
+    let mut d = driver(&backend);
+    run(&mut d, 0.5);
+    autosave_event(&sub, |a| a.state == AutosaveState::Saved);
+    while c.state().autosave.state != AutosaveState::Saved {
+        autosave_event(&sub, |a| a.state == AutosaveState::Saved);
+    }
+    let set = c.delay(Command::DelaySet(DelaySetArgs {
+        meas: MeasId(1),
+        delay: Seconds(0.002),
+    }));
+    let moved = sub
+        .event(
+            T,
+            |e| matches!(&e.change, Change::Delay(Patch::Set(d)) if d.applied == set.applied),
+        )
+        .expect("the delay's event");
+    assert_eq!(moved.rev, set.rev);
+    let pending = sub
+        .event(T, |e| matches!(&e.change, Change::Autosave(_)))
+        .expect("the autosave turns pending");
+    assert!(pending.rev > set.rev);
+    let tf = Sub::connect(h.context(), h.data_endpoint(), &[b"d/1/tf"]);
+    run(&mut d, 0.5);
+    tf.frame(T, |f| {
+        f.stamp.config_rev == set.rev
+            && matches!(&f.data, ac2_proto::FrameData::Tf(t) if t.meta.delay == set.applied)
+    })
+    .expect("a frame under the delay's rev");
     h.shutdown();
 }
