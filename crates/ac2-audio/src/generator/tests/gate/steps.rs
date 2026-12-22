@@ -42,6 +42,31 @@ struct Bench {
     last: [f32; OUTS],
 }
 
+/// Runs `act` once, at the `nth` time (from 0) the renderer reaches `at`; the flag says
+/// whether it did.
+fn inject(
+    h: &Rc<RefCell<GeneratorHandle>>,
+    (at, mut nth): (Step, usize),
+    act: impl FnOnce(&mut GeneratorHandle) + 'static,
+) -> Rc<Cell<bool>> {
+    let h = Rc::clone(h);
+    let mut act = Some(act);
+    let ran = Rc::new(Cell::new(false));
+    let done = Rc::clone(&ran);
+    step::set(move |s| {
+        if s != at {
+            return;
+        }
+        if nth > 0 {
+            nth -= 1;
+        } else if let Some(act) = act.take() {
+            act(&mut h.borrow_mut());
+            done.set(true);
+        }
+    });
+    ran
+}
+
 impl Bench {
     fn new() -> Self {
         let Rig { h, r, at } = rig();
@@ -93,18 +118,7 @@ impl Bench {
         at: Step,
         act: impl FnOnce(&mut GeneratorHandle) + 'static,
     ) -> Vec<[f32; OUTS]> {
-        let h = Rc::clone(&self.h);
-        let mut act = Some(act);
-        let ran = Rc::new(Cell::new(false));
-        let done = Rc::clone(&ran);
-        step::set(move |s| {
-            if s == at
-                && let Some(act) = act.take()
-            {
-                act(&mut h.borrow_mut());
-                done.set(true);
-            }
-        });
+        let ran = inject(&self.h, (at, 0), act);
         let out = self.blocks(1);
         step::clear();
         assert!(ran.get(), "{at:?} was never reached");
@@ -120,10 +134,23 @@ fn silent(out: &[[f32; OUTS]]) -> bool {
     out.iter().flatten().all(|&v| v == 0.0)
 }
 
-/// Every step a fire's judgement can still take into account: what happens after the last
-/// read is seen by the next block.
+/// Every step at which a stop still keeps this block silent: one after the last read is
+/// seen by the next block.
 fn before_the_last_read(s: Step) -> bool {
-    !matches!(s, Step::EpochsReread | Step::FiresTaken)
+    s != Step::StopsReread
+}
+
+/// Every step before a fire is judged by its gate and the stops: it is dropped and
+/// reported for what happens up to here.
+fn before_the_fire_is_judged(s: Step) -> bool {
+    !matches!(
+        s,
+        Step::EpochsReread
+            | Step::FiresTaken
+            | Step::RoutesTaken
+            | Step::AllRoutesTaken
+            | Step::StopsReread
+    )
 }
 
 /// Steps of a block that finds no fire for its source.
@@ -194,7 +221,9 @@ fn a_fire_with_a_passed_deadline_never_plays_whatever_the_gate_was() {
 
 #[test]
 fn a_fire_that_expires_while_the_callback_is_held_up_never_plays() {
-    for at in Step::ALL.into_iter().filter(|s| *s != Step::FiresTaken) {
+    // The clock is read right after the epochs.
+    let held_up = |s: &Step| before_the_fire_is_judged(*s) || *s == Step::EpochsReread;
+    for at in Step::ALL.into_iter().filter(held_up) {
         let (mut b, g) = Bench::armed();
         let until = Instant::now() + Duration::from_millis(20);
         b.h.borrow_mut().fire(S0, g, Some(until)).expect("fire");
@@ -236,7 +265,9 @@ fn a_stop_at_any_step_wins_over_the_fire_it_follows() {
             if before_the_last_read(at) {
                 assert!(silent(&out), "{name} at {at:?}");
                 assert!(silent(&b.blocks(6)), "{name} at {at:?}");
-                assert_eq!(b.dropped(), Some(g), "{name} at {at:?}: reported");
+                // A fire already taken is ended by the stop, not dropped.
+                let dropped = before_the_fire_is_judged(at).then_some(g);
+                assert_eq!(b.dropped(), dropped, "{name} at {at:?}: reported");
             } else {
                 // Seen by the next block, which fades the start of the fade-in back out.
                 assert_eq!(b.dropped(), None, "{name} at {at:?}");
@@ -259,7 +290,7 @@ fn the_first_half_of_a_stop_closes_the_gate_at_any_step() {
             ss.deadline_ns.store(0, Ordering::Release);
         });
         // Between the deadline and the epochs a gate read open is the one before the stop.
-        if before_the_last_read(at) && at != Step::GateReread {
+        if before_the_fire_is_judged(at) && at != Step::GateReread {
             assert!(silent(&out), "{at:?}");
         }
         b.blocks(1);
@@ -270,7 +301,9 @@ fn the_first_half_of_a_stop_closes_the_gate_at_any_step() {
 
 #[test]
 fn a_shutdown_at_any_step_keeps_a_fire_silent() {
-    for at in Step::ALL {
+    // Read once each slot's routing is taken; one after that is seen by the next block.
+    let seen = |s: &Step| !matches!(s, Step::AllRoutesTaken | Step::StopsReread);
+    for at in Step::ALL.into_iter().filter(seen) {
         let mut b = Bench::new();
         play(&mut b.h.borrow_mut(), DC);
         let shared = Arc::clone(&b.shared);
@@ -367,4 +400,160 @@ fn a_block_takes_a_bounded_number_of_fires_however_fast_they_come() {
     let out = b.blocks(6);
     assert_eq!(out[6 * BLOCK - 1][0], DC, "plays on");
     assert_eq!(b.dropped(), None);
+}
+
+#[test]
+fn a_stopped_source_never_starts_on_outputs_routed_after_the_stop() {
+    let stops: [Ending; 3] = [
+        ("stop", |h| h.stop(S0)),
+        ("stop_all", |h| h.stop_all()),
+        ("cut", |h| h.cut(S0)),
+    ];
+    for (name, stop) in stops {
+        for at in Step::ALL {
+            if name == "cut" && !before_the_last_read(at) {
+                // Then it ends what the block started with no fade, by contract.
+                continue;
+            }
+            let mut b = Bench::new();
+            play(&mut b.h.borrow_mut(), DC);
+            let mut out = b.block_with(at, move |h| {
+                stop(h);
+                h.set_routes(S0, &[Route::unity(2)]).expect("routes");
+            });
+            if before_the_last_read(at) {
+                assert!(silent(&out), "{name} at {at:?}");
+            }
+            out.extend(b.blocks(6));
+            assert!(
+                ch(&out, 2).all(|v| v == 0.0),
+                "{name} at {at:?}: new output"
+            );
+            assert!(silent(&out[2 * BLOCK..]), "{name} at {at:?}: later");
+        }
+    }
+}
+
+#[test]
+fn a_sounding_slot_stopped_and_routed_away_fades_out_where_it_was() {
+    let stops: [Ending; 2] = [("stop", |h| h.stop(S0)), ("stop_all", |h| h.stop_all())];
+    for (name, stop) in stops {
+        for at in steps_without_a_fire() {
+            let mut b = Bench::new();
+            play(&mut b.h.borrow_mut(), DC);
+            b.blocks(6);
+            assert_eq!(b.last[0], DC);
+            let mut out = b.block_with(at, move |h| {
+                stop(h);
+                h.set_routes(S0, &[Route::unity(2)]).expect("routes");
+            });
+            out.extend(b.blocks(6));
+            // The whole fade, its last sample the zero it ends on.
+            let full = if before_the_last_read(at) { 0 } else { BLOCK };
+            let sounds = ch(&out, 0).filter(|v| *v != 0.0).count();
+            assert_eq!(sounds, full + FADE - 1, "{name} at {at:?}");
+            assert!(
+                ch(&out, 2).all(|v| v == 0.0),
+                "{name} at {at:?}: new output"
+            );
+        }
+    }
+}
+
+/// Slot 0 plays +DC from output 0, slot 1 -DC from output 1.
+fn play_both(h: &mut GeneratorHandle) {
+    play(h, DC);
+    let level = SourceLevel::fixed(f64::from(DC), 1.0);
+    let g = h
+        .set_source(S1, Box::new(Constant(-DC)), level)
+        .expect("queue");
+    h.fire(S1, g, Some(later())).expect("fire");
+}
+
+/// The two slots hand each other their outputs: slot 0 gets its one in the second pass.
+fn swap_outputs(h: &mut GeneratorHandle) {
+    h.set_routes(S1, &[]).expect("release");
+    h.set_routes(S0, &[Route::unity(1)]).expect("routes");
+    h.set_routes(S1, &[Route::unity(0)]).expect("routes");
+}
+
+/// Every step of a block, in every slot.
+fn steps_of_every_slot() -> impl Iterator<Item = (Step, usize)> {
+    Step::ALL
+        .into_iter()
+        .flat_map(|s| (0..OUTS).map(move |nth| (s, nth)))
+}
+
+#[test]
+fn slots_stopped_and_swapping_outputs_never_start_on_each_others() {
+    let stops: [Ending; 2] = [
+        ("stop", |h| {
+            h.stop(S0);
+            h.stop(S1);
+        }),
+        ("stop_all", |h| h.stop_all()),
+    ];
+    for (name, stop) in stops {
+        for at in steps_of_every_slot() {
+            let mut b = Bench::new();
+            play_both(&mut b.h.borrow_mut());
+            let ran = inject(&b.h, at, move |h| {
+                stop(h);
+                swap_outputs(h);
+            });
+            let mut out = b.blocks(1);
+            step::clear();
+            if !ran.get() {
+                continue;
+            }
+            if before_the_last_read(at.0) {
+                assert!(silent(&out), "{name} at {at:?}");
+            }
+            out.extend(b.blocks(6));
+            assert!(
+                ch(&out, 0).all(|v| v >= 0.0),
+                "{name} at {at:?}: slot 1 on 0"
+            );
+            assert!(
+                ch(&out, 1).all(|v| v <= 0.0),
+                "{name} at {at:?}: slot 0 on 1"
+            );
+            assert!(silent(&out[2 * BLOCK..]), "{name} at {at:?}: later");
+        }
+    }
+}
+
+#[test]
+fn a_stop_in_a_block_that_swaps_outputs_wins_for_its_own_slot_only() {
+    for (slot, sign) in [(S0, 1.0), (S1, -1.0)] {
+        for at in steps_of_every_slot() {
+            let mut b = Bench::new();
+            {
+                let mut h = b.h.borrow_mut();
+                play_both(&mut h);
+                swap_outputs(&mut h);
+            }
+            let ran = inject(&b.h, at, move |h| h.stop(slot));
+            let mut out = b.blocks(1);
+            step::clear();
+            if !ran.get() {
+                continue;
+            }
+            // The slots read their stops in order.
+            if before_the_last_read(at.0) || at.1 < usize::from(slot.0) {
+                assert!(
+                    out.iter().flatten().all(|v| v * sign <= 0.0),
+                    "{slot:?} at {at:?}: the stopped source plays"
+                );
+            }
+            out.extend(b.blocks(6));
+            let last = out[7 * BLOCK - 1];
+            let expected = if slot == S0 { [-DC, 0.0] } else { [0.0, DC] };
+            assert_eq!(
+                last[..2],
+                expected,
+                "{slot:?} at {at:?}: the other plays on"
+            );
+        }
+    }
 }

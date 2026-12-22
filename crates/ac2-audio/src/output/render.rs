@@ -462,6 +462,8 @@ impl OutputRenderer {
             // so a fire never starts on outputs its slot has already left.
             slot.route_waiting =
                 slot.service_route_queue(i as u16, &mut self.owner, &mut self.trim);
+            #[cfg(test)]
+            step::at(Step::RoutesTaken);
             blocked |= slot.route_waiting;
             slot.check_gate(ss, clock);
             let audible = slot.fired
@@ -486,8 +488,18 @@ impl OutputRenderer {
                 }
             }
         }
+        #[cfg(test)]
+        step::at(Step::AllRoutesTaken);
         for (slot, ss) in self.slots.iter_mut().zip(sh.slots()) {
-            if slot.route_waiting {
+            // The stop epochs once more, after every routing this block took: outputs
+            // routed after a stop are only visible together with the stop, so a stopped
+            // source never starts on them. One already sounding still has the outputs it
+            // had (a routing waits for silence), and fades out there.
+            let stopped = slot.epoch < ss.epoch.load(Ordering::Acquire)
+                || slot.global < sh.epoch.load(Ordering::Acquire);
+            #[cfg(test)]
+            step::at(Step::StopsReread);
+            if slot.route_waiting || stopped {
                 slot.env_target = 0;
             }
             slot.gain_target = Gain::from_bits(ss.gain_bits.load(Ordering::Acquire))

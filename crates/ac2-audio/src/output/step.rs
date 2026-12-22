@@ -24,10 +24,16 @@ pub(crate) enum Step {
     EpochsReread,
     /// The fire queue.
     FiresTaken,
+    /// The routing queue.
+    RoutesTaken,
+    /// The routing queues of the slots that waited for an output, of all slots.
+    AllRoutesTaken,
+    /// The stop epochs again, after the routings.
+    StopsReread,
 }
 
 impl Step {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 12] = [
         Self::GlobalRead,
         Self::ClockRead,
         Self::EpochRead,
@@ -37,6 +43,9 @@ impl Step {
         Self::GateReread,
         Self::EpochsReread,
         Self::FiresTaken,
+        Self::RoutesTaken,
+        Self::AllRoutesTaken,
+        Self::StopsReread,
     ];
 }
 
