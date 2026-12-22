@@ -770,3 +770,57 @@ pub fn verdict(rows: &[DynamicsRow], steps: &[ac2_proto::model::DynamicsStep]) -
         format!("{head}; {CANT_TELL} at {}", levels_text(&cant_tell))
     }
 }
+
+/// A stored run as the pane's Table reads it, for `ac2 trace show`: a block per measured
+/// input (`name` names it, its verdict under it), a row per step (the step, then every
+/// metric's cell as the Table prints it for curve A).
+pub fn step_table(
+    d: &DynamicsTable,
+    name: impl Fn(u16) -> String,
+) -> crate::distortion::level_steps::StepsTable {
+    use crate::distortion::level_steps::{StepsBlock, StepsRow, StepsTable};
+    let i = &d.info;
+    let mut header = vec!["step".to_owned()];
+    header.extend(
+        DynamicsMetric::ALL
+            .iter()
+            .map(|m| metric_heading(*m).to_owned()),
+    );
+    let blocks = d
+        .inputs
+        .iter()
+        .map(|input| StepsBlock {
+            title: name(input.input),
+            note: Some(verdict(&input.rows, &i.steps)),
+            rows: i
+                .steps
+                .iter()
+                .enumerate()
+                .map(|(k, s)| {
+                    let mut cells = vec![pick_text(DynamicsStepPick {
+                        level: s.level,
+                        burst: s.burst,
+                    })];
+                    cells.extend(DynamicsMetric::ALL.iter().map(|m| {
+                        input.rows.get(k).map_or_else(
+                            || NO_SUCH_STEP.to_owned(),
+                            |r| value_text(value(r, *m), *m),
+                        )
+                    }));
+                    StepsRow { cells, tail: None }
+                })
+                .collect(),
+        })
+        .collect();
+    StepsTable {
+        head: format!(
+            "{} steps at {}, pilot {}{}",
+            i.steps.len(),
+            crate::format::freq_exact(i.carrier.0),
+            crate::format::dbfs(i.pilot.0),
+            if i.replayed { ", rests replayed" } else { "" }
+        ),
+        header,
+        blocks,
+    }
+}

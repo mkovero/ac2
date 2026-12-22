@@ -18,6 +18,37 @@ pub(crate) fn method(m: AverageArg) -> AverageMethod {
     }
 }
 
+/// The table of a dynamics or level-steps run as its pane shows it, for `trace show`: the
+/// metadata alone says nothing of what such a run measured. `None` for any other kind.
+pub(super) async fn run_table(
+    c: &ac2_client::Client,
+    s: &State,
+    t: &TraceMeta,
+) -> Result<Option<ac2_scene::distortion::level_steps::StepsTable>, CliError> {
+    Ok(match t.kind {
+        TraceKind::Dynamics => {
+            let d = super::dynamics::dynamics_table(c, t.id).await?;
+            let names = ac2_scene::remote_inputs::StreamInputNames::of(s);
+            // Another rig's input is named with its rig; this rig's by its number alone,
+            // which needs the word.
+            let block = |i: u16| {
+                let n = names.name(i);
+                if remote_slot(i).is_some() {
+                    n
+                } else {
+                    format!("in {n}")
+                }
+            };
+            Some(ac2_scene::dynamics::step_table(&d, block))
+        }
+        TraceKind::LevelSteps => {
+            let d = super::steps::trace_table(c, t.id).await?;
+            Some(ac2_scene::distortion::level_steps::table(&d, false))
+        }
+        _ => None,
+    })
+}
+
 /// The owner `--meas` names, or the imported group without it.
 async fn owner_of(c: &ac2_client::Client, meas: Option<&MeasRef>) -> Result<TraceOwner, CliError> {
     Ok(match meas {
@@ -86,7 +117,15 @@ pub(crate) async fn trace(cli: &Cli, cmd: &TraceCmd, out: &mut Out<'_>) -> Resul
                     )
                 })?;
             } else {
-                out.emit(&t, || output::trace_meta(&t))?;
+                let table = if out.json {
+                    None
+                } else {
+                    run_table(&c, &s, &t).await?
+                };
+                out.emit(&t, || match &table {
+                    Some(tb) => format!("{}\n{}\n{}", output::trace_meta(&t), tb.head, tb.text()),
+                    None => output::trace_meta(&t),
+                })?;
             }
         }
         TraceCmd::Rm { traces } => {

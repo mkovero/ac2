@@ -4149,6 +4149,7 @@ ac2 meas new dynamics --name "Studer VCA" --ref 7 --meas 5,6 --out 3,4,5 \
     --carrier 1khz --pilot -33dbfs --bursts -8dbfs,-5dbfs,0dbfs \
     [--durations 3ms,10ms,30ms,100ms,300ms,1s,3s,10s --rest-max 30s --onset zero|peak]
 ac2 dynamics run "Studer VCA" [--name …] [--rests-from "Run 1"] [--wide] [--now]
+ac2 trace show "Run 1"            # the run's table as the pane's Table reads it
 ac2 trace export "Run 1" --csv vca.csv
 ```
 
@@ -4242,6 +4243,7 @@ and run from the CLI or the app.
 ac2 meas new steps --name "Line amp" --ref 7 --meas 5,6 --out 3 \
     --freq 100hz,1khz,10khz --levels -40dbfs,-30dbfs,-20dbfs,-10dbfs [--dwell 2s]
 ac2 steps run "Line amp" [--name …] [--wide] [--now] [--json]
+ac2 trace show "Run 1"            # the run's table as the pane's table reads it
 ac2 trace export "Run 1" --csv amp.csv
 ```
 
