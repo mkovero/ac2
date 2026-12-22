@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::conn::MeasRefusal;
-use crate::forms::{FieldId, Form};
+use crate::forms::{FieldId, Form, Value};
 
 /// No wildcard in what makes them ([`dialog_rows::dialogs`]). A Programme pane is the app's
 /// own: the daemon refuses only the levels it sends for the rig.
@@ -225,4 +225,43 @@ fn a_refused_leq_page_is_open_again_as_typed() {
     assert_eq!(d.error.as_deref(), Some("not so"));
     assert_eq!(d.notice, None);
     assert_eq!(d.rows, rows);
+}
+
+/// Lengths an older version remembered from a refused try, too short for their carrier, do
+/// not come back; at a carrier that plays them they do. The shortest is the daemon's own.
+#[test]
+fn remembered_lengths_too_short_for_their_carrier_are_left_out() {
+    let shortest = f64::from(ac2_core::dynamics::MIN_BURST_PERIODS);
+    let open_on = |carrier: f64, durations: &[f64]| {
+        let mut t = bench();
+        let mut f = dialog_rows::dialogs(FormKind::Dynamics).remove(0);
+        f.set_text(FieldId::Pilot, "-40");
+        f.set_text(FieldId::Bursts, "-20");
+        f.set_channel(FieldId::Reference, 0);
+        let Request::CreateMeas { mut config } = sent(&mut t, &f) else {
+            panic!();
+        };
+        if let MeasKind::Dynamics { config: c } = &mut config.kind {
+            c.carrier = Hz(carrier);
+            c.durations = durations.iter().map(|d| Seconds(*d)).collect();
+        }
+        let made = t.st.used_now(&config.kind);
+        t.st.note_last_used(made);
+        t.st.open_dynamics_dialog(&t.keys.clone(), &mut Vec::new());
+        let Overlay::Form(f) = &t.st.overlay else {
+            panic!("{:?}", t.st.overlay);
+        };
+        assert!(matches!(
+            f.fields
+                .iter()
+                .find(|x| x.id == FieldId::Durations)
+                .map(|x| &x.value),
+            Some(Value::Text(_))
+        ));
+        f.text(FieldId::Durations).to_owned()
+    };
+    assert_eq!(open_on(1000.0, &[0.001, 0.003, 0.01]), "3ms, 10ms");
+    assert_eq!(open_on(4000.0, &[0.001, 0.003]), "1ms, 3ms");
+    assert_eq!(open_on(1000.0, &[shortest / 1000.0]), "3ms");
+    assert!(open_on(1000.0, &[0.001]).starts_with("3ms, 10ms"));
 }

@@ -259,6 +259,9 @@ impl Form {
                 && !id.is_level()
                 && Rows::of(id).is_none()
         });
+        if let MeasKind::Dynamics { config } = last.settings {
+            self.drop_short_lengths(config, &fresh);
+        }
         if let Some(f) = last.inputs.and_then(shown) {
             self.take_inputs(&f);
         }
