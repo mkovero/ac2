@@ -331,6 +331,71 @@ impl AppState {
         v
     }
 
+    /// What a click on row `key` of rig `rig`'s part of the list sends: a row of a rig not
+    /// shown shows that rig first. `None`: the row is no button (the session's heading, the
+    /// rig shown's own).
+    pub fn row_click(&self, rig: RigId, key: TreeKey) -> Option<Msg> {
+        let shown = self.active();
+        let on_rig = |m: Msg| {
+            if rig == shown {
+                m
+            } else {
+                Msg::OnRig(rig, Box::new(m))
+            }
+        };
+        Some(match key {
+            TreeKey::Meas(id) => on_rig(Msg::SelectMeas(id)),
+            TreeKey::Math(id) => on_rig(Msg::SelectMath(id)),
+            TreeKey::Live(id) => on_rig(Msg::SelectLive(id)),
+            TreeKey::Trace(id) => on_rig(Msg::SelectTrace(id)),
+            TreeKey::Imported => on_rig(Msg::ToggleGroup(ac2_proto::model::TraceOwner::Imported)),
+            TreeKey::Rig => on_rig(Msg::OpenRig),
+            TreeKey::RigName(r) if r != shown => Msg::ShowRig(r),
+            TreeKey::Session | TreeKey::RigName(_) => return None,
+        })
+    }
+
+    /// The tree's measurements, their live curves, stored and math traces as the palette
+    /// finds them by name: the rig shown's (in folded groups too), then each paired rig's
+    /// as its part of the list was last read (its branch folded or not). Another rig's say
+    /// whose they are: two rigs may have measurements of one name.
+    pub fn palette_rows(&self) -> Vec<crate::palette::TreeName> {
+        use crate::palette::TreeName;
+        let shown = self.active();
+        let own = self.tree_rows_folded(&std::collections::BTreeSet::new());
+        let lists = self.others.rig_lists.iter().map(|l| (l.rig, &l.rows[..]));
+        std::iter::once((shown, &own[..]))
+            .chain(lists)
+            .flat_map(|(rig, rows)| {
+                let whose = (rig != shown)
+                    .then(|| self.find_rig(rig).map(|r| self.rig_label(r)))
+                    .flatten();
+                rows.iter().filter_map(move |r| {
+                    let (kind, name) = match r.key {
+                        // A header is `TAG  name`: the palette names the measurement.
+                        TreeKey::Meas(_) => (
+                            "Measurement",
+                            r.name.split_once("  ").map_or(&r.name[..], |(_, n)| n),
+                        ),
+                        TreeKey::Live(_) => ("Measurement", &r.name[..]),
+                        TreeKey::Trace(_) | TreeKey::Math(_) => ("Trace", &r.name[..]),
+                        _ => return None,
+                    };
+                    let name = match &whose {
+                        Some(w) => format!("{name} · {w}"),
+                        None => name.to_owned(),
+                    };
+                    Some(TreeName {
+                        rig,
+                        key: r.key,
+                        kind,
+                        name,
+                    })
+                })
+            })
+            .collect()
+    }
+
     /// Rig `r`'s branch of the measurement list is folded.
     pub fn rig_folded(&self, r: RigId) -> bool {
         self.prefs.folded_rigs.contains(&r)

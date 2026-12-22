@@ -5508,7 +5508,10 @@ Everything in the app is reachable from the keyboard.
   then the rest. Typing finds
   a command by its title, its `keys.toml` name or the words a terse title leaves out
   (`unwrap` finds *Phase view*, `grid` *Plot chrome*, `polarity` *Invert polarity*); those
-  words are matched, never shown.
+  words are matched, never shown. It finds the measurement tree's rows by name too, a line
+  each (`Measurement · Spec L`, `Measurement · Spec L (live)`, `Trace · pre-EQ`; another
+  rig's say whose, `· pupu`), in folded groups and branches as well: **Enter** (or a click)
+  on one does exactly what a click on that row of the tree does.
 - **Right-click a pane** to focus it and list its commands, grouped by what they act on
   (measurement, delay, view, cursor, …), runs of presets (target curves, finder bands,
   legend corners, smoothing, colour maps) a submenu each, every row with the key that runs

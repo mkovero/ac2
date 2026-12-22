@@ -67,6 +67,9 @@ pub(crate) struct OtherRigs {
     /// The rig is being shown for a row of its list chosen: that row brings the screen, so
     /// a rig shown for the first time starts on it, not on its first measurement.
     row_follows: bool,
+    /// A tree row picked in the palette: sent as a click on it once the key is done, as a
+    /// row of another rig shows that rig first.
+    pub(super) row_due: Option<Msg>,
 }
 
 /// A rig's screen while another rig is shown: the panes, the focus and what each pane
@@ -97,6 +100,7 @@ impl Default for OtherRigs {
             rig_lists: Vec::new(),
             screens: BTreeMap::new(),
             row_follows: false,
+            row_due: None,
         }
     }
 }
@@ -488,6 +492,9 @@ impl AppState {
             .into_iter()
             .filter_map(|(s, q)| self.rig_in_slot(s).map(|r| (r.id, q)))
             .collect();
+        if let Some(m) = self.others.row_due.take() {
+            out.extend(self.update(m, keymap));
+        }
         out.extend(
             std::mem::take(&mut self.others.elsewhere)
                 .into_iter()

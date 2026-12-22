@@ -822,3 +822,4 @@ mod min_max;
 mod pane_display;
 
 mod edit_row;
+mod palette_rows;
