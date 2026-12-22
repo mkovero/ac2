@@ -36,12 +36,15 @@ pub(crate) fn asked(what: &str) -> &str {
 }
 
 /// The words of `what` that are `cmd`'s own: a stop's may go on with the stimulus it
-/// stopped too, which is a call of its own.
+/// stopped too, which is a call of its own, a hiding's with what holds once it is done.
 pub(super) fn own_words<'a>(cmd: &Command, what: &'a str) -> &'a str {
     match cmd {
         Command::MeasStop { .. } => what
             .strip_suffix(crate::state::STIMULUS_STOPPED_TOO)
             .unwrap_or(what),
+        Command::MeasVisible(_) => what
+            .rfind(crate::state::KEEPS_MEASURING)
+            .map_or(what, |at| &what[..at]),
         _ => what,
     }
 }
@@ -54,12 +57,24 @@ pub(super) fn refused_what(cmd: &Command, what: String) -> String {
         }
         Command::MeasStop { .. } | Command::RecStop => " stopped",
         Command::StreamClose => " closed",
+        Command::MeasVisible(a) if a.visible => " shown",
+        Command::MeasVisible(_) => " hidden",
         _ => return not_done(&what),
     };
     match own_words(cmd, &what).strip_suffix(done) {
         Some(name) => format!("{name} not{done}"),
         None => not_done(&what),
     }
+}
+
+/// `said` is what a missed request made with the words `what`, ending in `done`, is called.
+pub(crate) fn said_of(said: &str, what: &str, done: &str) -> bool {
+    asked(said) == what
+        || what
+            .strip_suffix(done)
+            .and_then(|name| said.strip_prefix(name))
+            .and_then(|not| not.strip_prefix("not "))
+            == Some(done)
 }
 
 /// As [`refused_what`], of opening the audio I/O.
@@ -110,6 +125,7 @@ mod tests {
             max_bytes: None,
         };
         let stopped = format!("started stopped{}", crate::state::STIMULUS_STOPPED_TOO);
+        let visible = |visible| Command::MeasVisible(ac2_proto::MeasVisibleArgs { meas, visible });
         for (cmd, what, refused) in [
             (Command::MeasStart { meas }, "o5 started", "o5 not started"),
             (Command::MeasStop { meas }, "o5 stopped", "o5 not stopped"),
@@ -134,6 +150,13 @@ mod tests {
                 "audio I/O closed",
                 "audio I/O not closed",
             ),
+            (
+                visible(false),
+                "o5 hidden: it keeps measuring · A shows it",
+                "o5 not hidden",
+            ),
+            (visible(false), "o5 hidden", "o5 not hidden"),
+            (visible(true), "o5 shown", "o5 not shown"),
             (
                 Command::MeasReset { meas },
                 "o5 started",

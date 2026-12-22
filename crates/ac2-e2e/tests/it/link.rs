@@ -590,6 +590,17 @@ fn said_requests() -> Vec<(Request, &'static str, &'static str)> {
         ),
         (
             Request::Call {
+                cmd: Command::MeasVisible(ac2_proto::MeasVisibleArgs {
+                    meas,
+                    visible: false,
+                }),
+                what: "TF 9 hidden: it keeps measuring · A shows it".into(),
+            },
+            "TF 9 not hidden",
+            "not confirmed: TF 9 hidden",
+        ),
+        (
+            Request::Call {
                 cmd: Command::MeasOffset {
                     meas,
                     offset: ac2_proto::units::Db(1.0),

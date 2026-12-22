@@ -13,6 +13,9 @@ use ac2_scene::format;
 use super::{AppState, Overlay, PaneKind, trace_label};
 use crate::conn::Request;
 
+/// What the toast of a measurement just hidden goes on with.
+pub(crate) const KEEPS_MEASURING: &str = ": it keeps measuring";
+
 /// The calls of a Shift+A not yet answered, and what the answers said.
 #[derive(Debug)]
 pub(super) struct GroupShown {
@@ -298,7 +301,7 @@ impl AppState {
                     )
                 })
                 .map_or_else(|| "its dot".to_owned(), |c| c.label());
-            format!("{name} hidden: it keeps measuring · {key} shows it")
+            format!("{name} hidden{KEEPS_MEASURING} · {key} shows it")
         };
         self.call(
             out,
@@ -389,19 +392,19 @@ impl AppState {
     /// The answer to call `what`, when it is one of the last Shift+A's: counted, and said
     /// with the others once all are answered. Returns whether it was one.
     pub(super) fn group_shown_answered(&mut self, said: &str, result: &Result<(), String>) -> bool {
-        let what = crate::conn::words::asked(said);
         let Some(g) = self.rig.group_shown.as_mut() else {
             return false;
         };
-        let Some(i) = g.waiting.iter().position(|w| w == what) else {
+        let of_this = |w: &String| crate::conn::words::said_of(said, w, g.verb);
+        let Some(i) = g.waiting.iter().position(of_this) else {
             return false;
         };
-        g.waiting.remove(i);
+        let what = g.waiting.remove(i);
         match result {
             Ok(()) => g.done += 1,
             Err(e) => {
                 // "could not hide <name>": the row's words without what it did not become.
-                let row = what.strip_suffix(g.verb).map_or(what, str::trim_end);
+                let row = what.strip_suffix(g.verb).map_or(&*what, str::trim_end);
                 let missed = if crate::conn::words::unconfirmed(said) {
                     &mut g.unconfirmed
                 } else {

@@ -51,6 +51,7 @@ use crate::settings::{FocusWant, Page, Settings};
 use crate::stream_dialog::{RoleKey, Row, StreamDialog};
 
 mod display;
+pub(crate) use display::KEEPS_MEASURING;
 pub use display::{ChoicePrompt, ChoicePurpose, DeletePrompt, DeleteTarget, MoveWhat};
 pub(crate) use panes::display_layout::{set_display, wire_display};
 pub use panes::levels::{LEVEL_ZOOM_FACTOR, PaneLevels};
