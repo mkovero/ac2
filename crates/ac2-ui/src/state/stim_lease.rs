@@ -62,7 +62,6 @@ impl RigState {
         self.due.lease = LeaseBook::default();
         self.due.gens.parked.clear();
         self.due.gens.shown_rev = None;
-        self.due.gens.shown_seen = false;
         self.stops_unanswered();
     }
 }
@@ -112,6 +111,7 @@ impl AppState {
             self.resend_stimulus(out);
         }
         self.confirmed();
+        self.rig.due.gens.asked_at = self.mirror_rev();
         self.rig.stimulus.phase = StimPhase::FireRequested;
         if shown == crate::conn::GenRef::Own {
             self.rig.due.lease.phase_with = Some(self.rig.stimulus.settings());
@@ -157,7 +157,11 @@ impl AppState {
         match answer {
             Ok(g) if counted => self.reply_taken(g),
             Ok(_) => {}
-            Err((StimRefusal::NotArmed, _)) if counted => self.disarmed_by_daemon(),
+            // Only this app arms its own generator, and never behind a change.
+            Err((StimRefusal::NotArmed, _)) if counted => {
+                self.disarmed_by_daemon();
+                self.mirror_outdated();
+            }
             // A change sent before a disarm the app has already said: the same disarm.
             Err((StimRefusal::NotArmed, _)) if self.rig.stimulus.phase == StimPhase::Idle => {}
             Err((_, why)) => {
@@ -176,9 +180,6 @@ impl AppState {
             self.rig.due.lease.know(g);
             self.settle();
         }
-        // A disarm the mirror showed while this reply was on its way was passed over then
-        // (nothing is judged while a call is): it is judged now, against the reply.
-        self.follow_shown_mirror();
     }
 
     /// This client's own generator shown, nothing on its way, armed or playing: the live

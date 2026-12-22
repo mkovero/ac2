@@ -1422,8 +1422,9 @@ accident:
 - **arm** (`Space`) and **fire** (`Enter`) are separate steps; the keys that start it also
   stop it: while it plays (or a fire is on its way) **Space** or **Enter** stops it, and
   while it is armed **Space** disarms it (with a sweep or dynamics run armed, Space on a
-  live view arms the bar's own stimulus in its place). While a stop is on its way, Space and Enter do
-  nothing, so a key pressed twice or held after a stop never arms or fires again. During a
+  live view arms the bar's own stimulus in its place). While a stop is on its way, Enter does
+  nothing and Space sends the stop again for as long as the daemon says it plays, so a key
+  pressed twice or held after a stop never arms or fires again. During a
   sweep or dynamics run Space and Enter do nothing either, so a second Enter never discards
   the run; **Esc** stops it (and discards it). **Esc** stops (with a window open, Esc first closes it),
   **Shift+Esc** stops from anywhere, from any client, and with several rigs held it stops

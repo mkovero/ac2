@@ -129,3 +129,41 @@ fn a_sweep_run_refused_for_a_changed_measurement_disarms() {
         "{r:?}"
     );
 }
+
+/// Enter on what the daemon last showed armed: neither that state again nor one older than
+/// the arm's answer takes the bar back to armed, and Enter again fires nothing more.
+#[test]
+fn a_state_older_than_an_outstanding_fire_never_overrides_it() {
+    let mut t = live_pink(-20.0, false);
+    let shown = t.st.daemon().cloned().expect("a daemon state");
+    assert!(starts(&t.key("Enter")));
+    t.conn(mirror(shown));
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::FireRequested);
+    assert!(!starts(&t.key("Enter")));
+}
+
+/// Esc covers the generators the bar does not show, and so does the end of it without an
+/// answer: each is then as the daemon shows it.
+#[test]
+fn a_lost_stop_of_all_ends_for_the_generators_not_shown() {
+    use super::stim_gens::{gens, meas_gen};
+    let mut t = T::new();
+    let both = || {
+        vec![
+            meas_gen(1, -30.0, &[0], true),
+            meas_gen(2, -40.0, &[1], true),
+        ]
+    };
+    t.go(PaneKind::Spectrum);
+    gens(&mut t, both());
+    t.go(PaneKind::Transfer);
+    t.key("Escape");
+    // The one not shown waits for the same stop.
+    t.go(PaneKind::Spectrum);
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Stopping);
+    t.go(PaneKind::Transfer);
+    stim(&mut t, refused_as(StimCall::Stop, StimRefusal::NoAnswer));
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
+    t.go(PaneKind::Spectrum);
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
+}

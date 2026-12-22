@@ -69,6 +69,13 @@ impl AppState {
             .chain(r.dynamics_run.run.map(RunId::Dynamics))
             .chain(r.steps_run.run.map(RunId::Steps))
             .collect();
+        if of.is_none() {
+            self.all_stopping();
+        }
+        // The link drops the changes still to be sent: none is answered.
+        if of.is_none_or(|g| g == GenRef::Own) {
+            self.rig.due.lease.sets_in_flight = 0;
+        }
         self.rig.own_stops.push(OwnStop {
             of,
             runs,
@@ -78,6 +85,12 @@ impl AppState {
             Some(g) => Request::StimStopGen(g),
             None => Request::StimStop,
         });
+    }
+
+    /// A stop of this app's that ends generator `r` is on its way.
+    pub(super) fn stop_awaited(&self, r: GenRef) -> bool {
+        (self.rig.own_stops.iter())
+            .any(|s| s.answer == Answer::Awaited && s.of.is_none_or(|g| g == r))
     }
 
     /// `ev` answers a stop of generator `of` (`None`: of every one), if it answers one at

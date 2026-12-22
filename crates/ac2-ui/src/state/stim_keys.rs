@@ -38,10 +38,7 @@ impl AppState {
             return OwnStim::Stopping;
         }
         let run_planned = self.run_planned();
-        if self.rig.sweep.run.is_some()
-            || self.rig.dynamics_run.run.is_some()
-            || self.rig.steps_run.run.is_some()
-        {
+        if self.followed_run().is_some() {
             return OwnStim::Run;
         }
         match phase {
@@ -104,21 +101,31 @@ impl AppState {
     }
 
     /// Space: stops the generator the bar shows while it plays, disarms it while it is
-    /// armed, else arms what the focused view plays. While an arm, a stop or a run is on its way it does
-    /// nothing (Esc still stops): a quick second Space is the first one pressed twice, and
-    /// must neither stop what it armed nor arm what it stopped.
+    /// armed, else arms what the focused view plays. While an arm, a stop or a run is on its
+    /// way it does nothing (Esc still stops): a quick second Space is the first one pressed
+    /// twice, and must neither stop what it armed nor arm what it stopped.
     pub(super) fn space_key(&mut self, keymap: &Keymap, out: &mut Vec<Request>) {
         match self.own_stim() {
-            OwnStim::Armed | OwnStim::Playing => self.stop_shown(out),
-            OwnStim::Arming | OwnStim::Run | OwnStim::Stopping => {}
+            _ if self.space_stops() => self.stop_shown(out),
             OwnStim::Idle => self.space(keymap, out),
+            _ => {}
+        }
+    }
+
+    /// Space stops the shown generator: one armed or playing, and one the daemon says plays
+    /// whatever is on its way; all but a run, which only Esc ends.
+    fn space_stops(&self) -> bool {
+        match self.own_stim() {
+            OwnStim::Armed | OwnStim::Playing => true,
+            OwnStim::Run => false,
+            _ => self.shown_gen_state().is_some_and(|g| g.firing),
         }
     }
 
     /// Space in the stage view: stops the generator Space stops elsewhere while it is armed
     /// or plays, and never arms one.
     pub(super) fn space_stop_only(&mut self, out: &mut Vec<Request>) {
-        if matches!(self.own_stim(), OwnStim::Armed | OwnStim::Playing) {
+        if self.space_stops() {
             self.stop_shown(out);
         }
     }
@@ -161,7 +168,6 @@ impl AppState {
             self.rig.stimulus.phase = StimPhase::Stopping;
         }
         self.rig.stimulus.arms_due = 0;
-        self.all_stopping();
         self.send_stop(None, out);
     }
 

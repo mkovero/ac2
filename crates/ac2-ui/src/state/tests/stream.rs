@@ -403,7 +403,7 @@ fn mic_names_must_differ_and_the_mouse_assigns_roles() {
     assert_eq!(inputs[2].mic(), None);
     // Cancel closes without touching the stimulus (Esc would stop it).
     t.st.apply(Msg::Command(CommandId::OpenStream), &t.keys);
-    t.st.rig.stimulus.phase = StimPhase::Armed;
+    super::stim_live::mirror_shown(&mut t, false);
     let r = t.st.apply(Msg::Stream(StreamMsg::Cancel), &t.keys);
     assert!(!r.iter().any(|x| matches!(x, Request::StimStop)), "{r:?}");
     assert_eq!(t.st.overlay, Overlay::None);
@@ -560,7 +560,7 @@ fn preview_renews_and_the_open_device_uses_the_stream_meters() {
 fn esc_closes_the_dialog_and_the_preview_and_leaves_the_stimulus() {
     let mut t = T::new();
     open_dialog(&mut t, backends(true));
-    t.st.rig.stimulus.phase = StimPhase::Firing;
+    super::stim_live::mirror_shown(&mut t, true);
     let r = t.key("Escape");
     assert!(!r.iter().any(|x| matches!(x, Request::StimStop)), "{r:?}");
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);

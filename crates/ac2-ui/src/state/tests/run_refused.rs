@@ -262,11 +262,22 @@ fn starts(t: &mut T, call: StimCall, id: MeasId, n: u32) {
             StimEvent::LevelStepsStarted(Box::new(r))
         }
     };
-    t.remirror(|s| match &ev {
-        StimEvent::SweepStarted(r) => s.sweep = Some((**r).clone()),
-        StimEvent::DynamicsStarted(r) => s.dynamics = Some((**r).clone()),
-        StimEvent::LevelStepsStarted(r) => s.level_steps = Some((**r).clone()),
-        _ => {}
+    // Set up, so the bar shows the measurement's generator, and played.
+    t.key("Space");
+    t.conn(ConnEvent::StimFor {
+        r#gen: GenRef::meas(id),
+        ev: StimEvent::Armed(armed_reply()),
+    });
+    t.remirror(|s| {
+        s.generator.set_armed(true);
+        s.generator.set_firing(true);
+        s.generator.set_meas(id);
+        match &ev {
+            StimEvent::SweepStarted(r) => s.sweep = Some((**r).clone()),
+            StimEvent::DynamicsStarted(r) => s.dynamics = Some((**r).clone()),
+            StimEvent::LevelStepsStarted(r) => s.level_steps = Some((**r).clone()),
+            _ => {}
+        }
     });
     t.st.rig.stimulus.phase = StimPhase::FireRequested;
     t.st.run_asked(id);
@@ -533,6 +544,16 @@ fn reports(t: &mut T, id: MeasId, firing: bool) {
         s.generator.set_armed(true);
         s.generator.set_firing(firing);
         s.generator.generators[0].key = GenKey::Meas { meas: id };
+        s.generator.last_action = Some(GenAudit {
+            action: if firing {
+                GenAction::Fire
+            } else {
+                GenAction::Arm
+            },
+            client: Some(ClientId("c1".into())),
+            r#gen: Some(GenKey::Meas { meas: id }),
+            at: ac2_proto::units::WallNs(0),
+        });
     });
 }
 

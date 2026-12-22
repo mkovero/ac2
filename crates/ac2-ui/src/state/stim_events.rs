@@ -15,6 +15,12 @@ impl AppState {
         if rev.is_some() {
             let known = &mut self.rig.due.gens.shown_rev;
             *known = (*known).max(rev);
+            match &s {
+                StimEvent::Armed(_) => self.rig.due.gens.shown_said = StimPhase::Armed,
+                StimEvent::Fired(_) => self.rig.due.gens.shown_said = StimPhase::Firing,
+                StimEvent::Stopped(_) => self.rig.due.gens.shown_said = StimPhase::Idle,
+                _ => {}
+            }
         }
         match s {
             StimEvent::Armed(taken) => {
@@ -155,6 +161,12 @@ impl AppState {
                 let by_session = std::mem::take(&mut self.rig.stimulus.lease_ended_by_session);
                 let held_for = self.own_stim() != OwnStim::Idle || self.rig.stimulus.arms_due > 0;
                 self.rig.stimulus_idle();
+                let me = self.my_client_id();
+                if (self.daemon())
+                    .is_some_and(|d| gen_mirror::own_lease(&d.generator, me).is_some())
+                {
+                    self.mirror_outdated();
+                }
                 self.rig.stimulus.stopped_unmirrored = false;
                 self.rig.stimulus.stop_rev = None;
                 self.rig.stimulus.stop_announced = false;
@@ -183,13 +195,18 @@ impl AppState {
             self.stim_unanswered(call, msg, out);
             return;
         }
-        if run_refused::run_call(call) {
-            self.rig.run_asked = None;
-        }
         let phase = self.rig.stimulus.phase;
         // Sent again after an answer lost, and the first one plays: nothing was refused.
-        if phase == StimPhase::Firing && (call == StimCall::Fire || run_refused::run_call(call)) {
+        // What plays may be another client's run, which this one was refused for.
+        if phase == StimPhase::Firing
+            && (call == StimCall::Fire
+                || (run_refused::run_call(call)
+                    && (self.rig.run_asked.is_none() || self.fired_here())))
+        {
             return;
+        }
+        if run_refused::run_call(call) {
+            self.rig.run_asked = None;
         }
         // The run's own arm: one overtaken by a stop and armed again is not the plan's.
         let arm =
@@ -211,6 +228,10 @@ impl AppState {
                 StimRefusal::NotArmed,
             ) if phase == StimPhase::FireRequested => {
                 self.disarmed_by_daemon();
+                // One that moved on since may show another client's arm after the disarm.
+                if self.mirror_rev() == self.rig.due.gens.asked_at {
+                    self.mirror_outdated();
+                }
             }
             // The run's measurement changed since it was set up: it would play settings the
             // bar never showed, so the set-up ends and the stimulus disarms.
@@ -254,7 +275,7 @@ impl AppState {
                 self.rig.stimulus.stop_rev = None;
                 self.rig.stimulus.stop_announced = false;
                 self.rig.stimulus.stop_transfers = false;
-                if phase == StimPhase::Stopping {
+                if phase == StimPhase::Stopping && !self.stop_awaited(self.rig.due.gens.shown) {
                     self.stop_missed(out);
                 }
                 self.stim_refused(why, msg);
@@ -292,6 +313,16 @@ impl AppState {
                 self.warn(ac2_scene::stim_bar::sweep_settings_refused(&name, msg));
             }
         }
+    }
+
+    /// The generators' last action is a fire of this client's.
+    fn fired_here(&self) -> bool {
+        (self.daemon())
+            .and_then(|d| d.generator.last_action.as_ref())
+            .is_some_and(|a| {
+                a.action == ac2_proto::model::GenAction::Fire
+                    && a.client.as_ref() == self.my_client_id()
+            })
     }
 
     /// The daemon disarmed this client's lease: idle, any run set up ended, and said why.

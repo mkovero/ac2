@@ -199,6 +199,7 @@ impl AppState {
     pub(super) fn follow_stim_meas(&mut self, out: &mut Vec<Request>) {
         self.follow_bar_meas(out);
         self.follow_shown_gen();
+        self.follow_daemon(out);
     }
 
     fn follow_bar_meas(&mut self, out: &mut Vec<Request>) {

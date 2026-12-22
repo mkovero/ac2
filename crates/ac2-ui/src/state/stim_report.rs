@@ -17,6 +17,14 @@ pub(super) struct RunAsked {
     before: Option<u32>,
 }
 
+/// Where a run this app follows stands in the daemon's state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Listed {
+    /// Its reply came before a state that lists it.
+    NotYet,
+    Yes,
+}
+
 /// Something asked of generator `of` that nobody answered, as the toast says it.
 #[derive(Clone, Debug)]
 pub(super) struct Unconfirmed {
@@ -31,7 +39,35 @@ impl AppState {
             meas,
             before: self.newest_run(meas),
         });
+        self.rig.due.gens.asked_at = self.mirror_rev();
         self.confirmed();
+    }
+
+    /// Each run this app follows, with the run of its kind the daemon lists.
+    fn followed_runs(&self) -> impl Iterator<Item = (u32, Option<(u32, MeasId)>)> {
+        let (r, d) = (&self.rig, self.daemon());
+        let sweep = d.and_then(|d| d.sweep.as_ref());
+        let dynamics = d.and_then(|d| d.dynamics.as_ref());
+        let steps = d.and_then(|d| d.level_steps.as_ref());
+        let sweep = (r.sweep.run).map(|i| (i.0, sweep.map(|l| (l.id.0, l.meas))));
+        let dynamics = (r.dynamics_run.run).map(|i| (i.0, dynamics.map(|l| (l.id.0, l.meas))));
+        let steps = (r.steps_run.run).map(|i| (i.0, steps.map(|l| (l.id.0, l.meas))));
+        [sweep, dynamics, steps].into_iter().flatten()
+    }
+
+    /// The run this app follows on the generator the bar shows.
+    pub(super) fn followed_run(&self) -> Option<Listed> {
+        let shown = self.rig.due.gens.shown;
+        self.followed_runs().find_map(|(id, listed)| match listed {
+            Some((l, meas)) if l == id => (shown == GenRef::meas(meas)).then_some(Listed::Yes),
+            _ => Some(Listed::NotYet),
+        })
+    }
+
+    /// A newer run took the place of one this app follows, whose end was never seen.
+    pub(super) fn run_replaced(&self) -> bool {
+        self.followed_runs()
+            .any(|(id, listed)| listed.is_some_and(|(l, _)| l > id))
     }
 
     /// The run asked for has started.
@@ -48,20 +84,9 @@ impl AppState {
         }
     }
 
-    /// The daemon's state shows the bar's generator firing, and is newer than every answer.
-    fn reported_firing(&self) -> bool {
-        let rev = self.daemon().map(|d| d.generator.rev);
-        self.shown_gen_state().is_some_and(|g| g.firing)
-            && self.rig.due.gens.shown_rev.is_none_or(|r| rev > Some(r))
-    }
-
     /// The daemon's state moved on: what it shows done is answered.
     pub(super) fn follow_report(&mut self, out: &mut Vec<Request>) {
         self.run_listed(out);
-        if self.rig.stimulus.phase == StimPhase::FireRequested && self.reported_firing() {
-            self.rig.stimulus.phase = StimPhase::Firing;
-            self.send_change_made_meanwhile(out);
-        }
         let of = self.rig.unconfirmed.as_ref().map(|u| u.of);
         if of.is_some_and(|g| self.gen_state(g).is_some_and(|s| s.firing)) {
             self.confirmed();
@@ -116,7 +141,7 @@ impl AppState {
         if call == StimCall::MeasUpdate {
             self.rig.run_asked = None;
         }
-        self.follow_shown_mirror();
+        self.follow_daemon(out);
         if self.rig.stimulus.phase == StimPhase::Firing {
             return;
         }
@@ -147,15 +172,16 @@ impl AppState {
     /// than the last answer. A run asked for and still playing is followed.
     pub(super) fn stop_missed(&mut self, out: &mut Vec<Request>) {
         let asked = self.rig.run_asked.take();
-        let rev = self.daemon().map(|d| d.generator.rev);
-        let current = self.rig.due.gens.shown_rev.is_none_or(|r| rev >= Some(r));
-        let now = stim_gens::mirrored_phase(self.shown_gen_state());
-        if current && now != StimPhase::Idle {
-            self.rig.stimulus.phase = now;
-            // The stop dropped the changes still to be sent: none is answered.
-            self.rig.due.lease.sets_in_flight = 0;
+        let current = self.mirror_rev() >= self.rig.due.gens.shown_rev;
+        let now = if current {
+            stim_gens::mirrored_phase(self.shown_gen_state())
         } else {
+            self.rig.due.gens.shown_said
+        };
+        if now == StimPhase::Idle {
             self.rig.stimulus_idle();
+        } else {
+            self.rig.stimulus.phase = now;
         }
         self.end_any_plan();
         if now == StimPhase::Firing {

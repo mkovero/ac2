@@ -208,18 +208,18 @@ impl AppState {
                 self.rig.follow_generator_edges();
                 // What was asked and is now shown done, before anything reads the phase.
                 self.follow_report(out);
+                self.follow_sweep(out);
+                self.follow_dynamics(out);
+                self.follow_steps(out);
                 // The daemon's settings are the live ones while this client's lease is
                 // armed or playing.
                 self.follow_mirror_settings();
                 // Before the level is brought under a lowered max: whether the max is why
                 // the daemon disarmed is read from the level armed.
-                self.follow_shown_mirror();
+                self.follow_daemon(out);
                 self.follow_output_device();
                 self.follow_stimulus_prefs();
                 self.follow_settings();
-                self.follow_sweep(out);
-                self.follow_dynamics(out);
-                self.follow_steps(out);
                 self.follow_leq_alarms();
                 let data = self.rig.data.clone();
                 self.follow_leq_logs(data.as_deref(), out);
@@ -395,11 +395,15 @@ impl AppState {
             ConnEvent::Captured { slot, results } => self.captured(slot, results),
             ConnEvent::Stimulus(s) => {
                 // Unkeyed: the stop of every generator of the rig, or the lease lost.
-                let all = matches!(s, StimEvent::Stopped(_) | StimEvent::Lost(_));
+                let all = match &s {
+                    StimEvent::Stopped(g) => Some(g.as_ref().map(|g| g.rev)),
+                    StimEvent::Lost(_) => Some(None),
+                    _ => None,
+                };
                 self.stop_answered(None, &s);
                 self.stim_event(s, out);
-                if all {
-                    self.all_stopped();
+                if let Some(rev) = all {
+                    self.all_stopped(rev);
                 }
             }
             ConnEvent::StimFor { r#gen, ev } => self.stim_for(r#gen, ev, out),

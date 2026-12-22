@@ -267,9 +267,10 @@ impl AppState {
         }
         self.rig.dynamics_run.seen = Some(r.status.clone());
         if !matches!(r.status, DynamicsStatus::Playing { .. })
+            && self.followed_run().is_some()
             && matches!(
                 self.rig.stimulus.phase,
-                StimPhase::Firing | StimPhase::FireRequested
+                StimPhase::Armed | StimPhase::Firing | StimPhase::FireRequested
             )
         {
             self.rig.stimulus_idle();

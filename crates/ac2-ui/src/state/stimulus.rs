@@ -530,8 +530,15 @@ impl AppState {
 
     /// The first mirror after the link came back, once it names this client: a run this
     /// client followed is still followed when the daemon lists it as this client's (its
-    /// result is then shown as ever); one it does not list is gone.
+    /// result is then shown as ever); one it does not list is gone. On every mirror, so is
+    /// one a newer run took the place of, its end never seen.
     pub(super) fn confirm_runs(&mut self) {
+        if self.run_replaced() {
+            self.rig.sweep.run = None;
+            self.rig.dynamics_run.run = None;
+            self.rig.steps_run.run = None;
+            self.end_sweep_mode();
+        }
         if !self.rig.sweep.confirm_runs {
             return;
         }
@@ -701,9 +708,10 @@ impl AppState {
         }
         self.rig.sweep.seen = Some(r.status.clone());
         if !matches!(r.status, SweepStatus::Playing { .. })
+            && self.followed_run().is_some()
             && matches!(
                 self.rig.stimulus.phase,
-                StimPhase::Firing | StimPhase::FireRequested
+                StimPhase::Armed | StimPhase::Firing | StimPhase::FireRequested
             )
         {
             self.rig.stimulus_idle();

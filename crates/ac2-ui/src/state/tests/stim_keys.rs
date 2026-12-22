@@ -177,8 +177,10 @@ fn the_bar_follows_the_local_phase_where_the_mirror_lags() {
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(t.st.stim_state(), Some(StimState::Stopping));
-    assert!(t.key("Space").is_empty());
+    // The daemon is last known to play: Space stops it again, Enter does nothing.
+    assert!(only_stop(&t.key("Space")));
     assert!(t.key("Enter").is_empty());
+    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     mirror_mine(&mut t, false, false);
     assert_eq!(t.st.stim_state(), Some(StimState::Off));
     assert!(matches!(

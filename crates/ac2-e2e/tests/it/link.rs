@@ -79,10 +79,15 @@ impl Relayed {
         self.relay.answers_held.store(on, Ordering::Release);
     }
 
+    /// Holds back the daemon's state and data, its replies still passing.
+    pub(crate) fn hold_state(&self, on: bool) {
+        self.relay.data_held.store(on, Ordering::Release);
+    }
+
     /// Holds back all the daemon says, the link's requests reaching it.
     pub(crate) fn hold_all(&self, on: bool) {
         self.hold_answers(on);
-        self.relay.data_held.store(on, Ordering::Release);
+        self.hold_state(on);
     }
 }
 

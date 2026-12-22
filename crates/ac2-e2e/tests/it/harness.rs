@@ -68,13 +68,21 @@ impl Driver {
     }
 
     pub fn send(&mut self, m: Msg) {
+        self.sent(m);
+    }
+
+    /// [`Self::send`], and what the app asked of its link for it.
+    pub fn sent(&mut self, m: Msg) -> Vec<ac2_ui::conn::Request> {
         let mut reqs = self.st.update(m, &self.keys);
         reqs.extend(self.st.sync_link());
         // The harness holds the one rig's link.
+        let mut all = Vec::new();
         for (rig, r) in reqs {
             assert_eq!(rig, self.st.active(), "{r:?} for another rig");
+            all.push(r.clone());
             self.conn.send(r);
         }
+        all
     }
 
     /// Row `key` of the shown rig's list dragged and dropped on pane `pane` (near `edge`),

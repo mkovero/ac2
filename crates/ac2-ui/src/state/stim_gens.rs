@@ -28,18 +28,11 @@ pub(crate) struct GenBook {
     pub(super) shown: GenRef,
     /// The shown generator's newest answer's revision: a mirror below it is older.
     pub(super) shown_rev: Option<Rev>,
-    /// A mirror has shown the shown generator armed or playing since the bar took it: only
-    /// then does one without it say the daemon ended it.
-    pub(super) shown_seen: bool,
+    /// The phase that answer left it in, for as long as the mirror is older.
+    pub(super) shown_said: StimPhase,
+    /// The mirror's revision when the last fire or run went out.
+    pub(super) asked_at: Option<Rev>,
     pub(super) parked: BTreeMap<GenRef, KeyDue>,
-}
-
-/// A phase the daemon has not answered yet.
-fn in_flight(p: StimPhase) -> bool {
-    matches!(
-        p,
-        StimPhase::Arming | StimPhase::FireRequested | StimPhase::Stopping
-    )
 }
 
 /// The phase the mirror's state of a generator says.
@@ -121,9 +114,10 @@ impl AppState {
         if to == from {
             return;
         }
+        let mirror = self.mirror_rev();
         let s = &mut self.rig.stimulus;
         let book = &mut self.rig.due.gens;
-        if s.phase != StimPhase::Idle {
+        if s.phase != StimPhase::Idle || mirror < book.shown_rev {
             book.parked.insert(
                 from,
                 KeyDue {
@@ -138,84 +132,102 @@ impl AppState {
         s.stop_transfers = false;
         s.stop_announced = false;
         book.shown = to;
-        book.shown_seen = false;
         let kept = book.parked.remove(&to);
-        let mirror_rev = self.daemon().map(|d| d.generator.rev);
         let mirrored = mirrored_phase(self.gen_state(to));
-        let (phase, arms_due, rev) = match kept {
-            // A fire the mirror shows done since is answered.
-            Some(k)
-                if (in_flight(k.phase)
-                    && !(k.phase == StimPhase::FireRequested
-                        && mirrored == StimPhase::Firing
-                        && mirror_rev > k.rev))
-                    || mirror_rev.is_none_or(|m| k.rev.is_some_and(|r| m < r)) =>
-            {
-                (k.phase, k.arms_due, k.rev)
-            }
-            _ => (mirrored, 0, mirror_rev),
-        };
+        let k = kept.unwrap_or(KeyDue {
+            // A stop of every generator on its way stops this one too.
+            phase: if mirrored != StimPhase::Idle && self.stop_awaited(to) {
+                StimPhase::Stopping
+            } else {
+                mirrored
+            },
+            arms_due: 0,
+            rev: mirror,
+        });
         let s = &mut self.rig.stimulus;
-        s.phase = phase;
-        s.arms_due = arms_due;
-        if phase == StimPhase::Idle {
+        s.phase = k.phase;
+        s.arms_due = k.arms_due;
+        if k.phase == StimPhase::Idle {
             s.sounding_since = None;
         }
-        self.rig.due.gens.shown_rev = rev;
+        self.rig.due.gens.shown_rev = k.rev;
+        self.rig.due.gens.shown_said = k.phase;
     }
 
-    /// After every mirror: with nothing of this app's on its way, the shown generator is as
-    /// the daemon has it, whoever armed, fired or stopped it. A run's phases are its own.
-    pub(super) fn follow_shown_mirror(&mut self) {
-        if self.shown_gen_state().is_some_and(|g| g.armed || g.firing) {
-            self.rig.due.gens.shown_seen = true;
-        }
+    /// The revision of the mirror's generators.
+    pub(super) fn mirror_rev(&self) -> Option<Rev> {
+        self.daemon().map(|d| d.generator.rev)
+    }
+
+    /// A request of this app's for generator `r`, which stands at `k`, is on its way: until
+    /// it ends, no state of the daemon's from before it may move `r`.
+    fn outstanding(&self, r: GenRef, k: &KeyDue) -> bool {
+        // A state newer than the last answer showing it firing answers a fire or a run.
+        let fired = || self.mirror_rev() > k.rev && self.gen_state(r).is_some_and(|s| s.firing);
+        k.arms_due > 0
+            || match k.phase {
+                StimPhase::FireRequested => !fired(),
+                StimPhase::Stopping => self.stop_awaited(r),
+                _ => false,
+            }
+    }
+
+    /// The one rule of what this app says plays: with no request of its own outstanding for
+    /// a generator, that is what the daemon's newest state says of it, whoever armed, fired
+    /// or stopped it. Run on every state and after every message, so on every end of a
+    /// request; it sends nothing but a change the operator made while a fire was on its way.
+    pub(super) fn follow_daemon(&mut self, out: &mut Vec<Request>) {
+        let mirror = self.mirror_rev();
+        let mut parked = std::mem::take(&mut self.rig.due.gens.parked);
+        parked.retain(|r, k| mirror < k.rev || self.outstanding(*r, k));
+        self.rig.due.gens.parked = parked;
         let s = &self.rig.stimulus;
-        if in_flight(s.phase)
-            || s.arms_due > 0
+        let shown = self.rig.due.gens.shown;
+        let k = KeyDue {
+            phase: s.phase,
+            arms_due: s.arms_due,
+            rev: self.rig.due.gens.shown_rev,
+        };
+        if mirror.is_none()
+            || mirror < k.rev
             || s.stopped_unmirrored
-            || self.rig.sweep.run.is_some()
-            || self.rig.dynamics_run.run.is_some()
-            || self.rig.steps_run.run.is_some()
-            || self.rig.sweep.releasing
+            || self.outstanding(shown, &k)
+            || self.followed_run() == Some(stim_report::Listed::NotYet)
         {
             return;
         }
-        let Some(rev) = self.daemon().map(|d| d.generator.rev) else {
-            return;
-        };
-        if self.rig.due.gens.shown_rev.is_some_and(|r| rev <= r) {
-            return;
-        }
-        let shown = self.rig.due.gens.shown;
+        let was = k.phase;
         let now = mirrored_phase(self.shown_gen_state());
-        let was = self.rig.stimulus.phase;
-        // A run set up is armed under its own settings: that it plays, whoever fired it, and
-        // its end are followed.
-        let planned = self.run_planned();
-        let armed = now == StimPhase::Armed && was != StimPhase::Firing;
-        let unseen = now == StimPhase::Idle && !self.rig.due.gens.shown_seen;
-        if now == was || (planned && (armed || unseen)) {
+        if now == was {
             return;
         }
-        if now == StimPhase::Idle && planned {
-            self.disarmed_by_daemon();
-            return;
-        }
-        if now == StimPhase::Idle {
-            // This client's own ends only by the daemon (a lowered max, an expiry): said.
-            // Another's may have been stopped by anyone; only a lowered max is said.
-            let max = self
-                .ceiling()
-                .is_some_and(|c| self.rig.stimulus.level.0 > c.0);
-            if shown == GenRef::Own || max {
-                self.disarmed_by_daemon();
-            } else {
-                self.rig.stimulus_idle();
+        if now != StimPhase::Idle {
+            self.rig.stimulus.phase = now;
+            if was == StimPhase::FireRequested {
+                self.send_change_made_meanwhile(out);
             }
             return;
         }
-        self.rig.stimulus.phase = now;
+        // This client's own, or its run set up, ends only by the daemon (a lowered max, an
+        // expiry): said. Another's may have been stopped by anyone; only a lowered max is
+        // said. A run's end is its own to say.
+        let max = self
+            .ceiling()
+            .is_some_and(|c| self.rig.stimulus.level.0 > c.0);
+        if self.followed_run().is_none() && (self.run_planned() || shown == GenRef::Own || max) {
+            self.disarmed_by_daemon();
+        } else {
+            self.rig.stimulus_idle();
+        }
+    }
+
+    /// The daemon said the shown generator is not armed: a mirror that shows it so is older
+    /// than its word.
+    pub(super) fn mirror_outdated(&mut self) {
+        let next = self.mirror_rev().map(|r| Rev(r.0 + 1));
+        let book = &mut self.rig.due.gens;
+        book.shown_rev = book.shown_rev.max(next);
+        book.shown_said = StimPhase::Idle;
     }
 
     /// The answer for generator `r`: the shown one's moves the bar; another's moves only
@@ -226,8 +238,12 @@ impl AppState {
             ev,
             StimEvent::SweepStarted(_)
                 | StimEvent::DynamicsStarted(_)
+                | StimEvent::LevelStepsStarted(_)
                 | StimEvent::SweepStored { .. }
         );
+        if run && r != self.rig.due.gens.shown {
+            self.rig.due.gens.parked.remove(&r);
+        }
         if r == self.rig.due.gens.shown || run {
             self.stim_event(ev, out);
             return;
@@ -258,8 +274,10 @@ impl AppState {
         } = &ev
             && (*call == StimCall::Fire || run_refused::run_call(*call))
         {
-            self.rig.due.gens.parked.remove(&r);
-            if !self.gen_state(r).is_some_and(|s| s.firing) {
+            // One the daemon's state answered waits no more, whatever plays now.
+            let kept = self.rig.due.gens.parked.get(&r);
+            if kept.is_some_and(|k| k.phase == StimPhase::FireRequested) {
+                self.rig.due.gens.parked.remove(&r);
                 self.not_confirmed(r, ac2_scene::stim_bar::fire_unconfirmed(msg));
             }
             return;
@@ -287,10 +305,9 @@ impl AppState {
             }
             StimEvent::Stopped(rev) => {
                 if k.phase == StimPhase::Stopping {
-                    book.parked.remove(&r);
-                } else {
-                    k.rev = k.rev.max(rev.map(|g| g.rev));
+                    k.phase = StimPhase::Idle;
                 }
+                k.rev = k.rev.max(rev.map(|g| g.rev));
             }
             StimEvent::Failed { call, why, msg } => {
                 match call {
@@ -300,11 +317,10 @@ impl AppState {
                             book.parked.remove(&r);
                         }
                     }
-                    StimCall::Fire if k.phase == StimPhase::FireRequested => {
+                    c if k.phase == StimPhase::FireRequested
+                        && (c == StimCall::Fire || run_refused::run_call(c)) =>
+                    {
                         k.phase = StimPhase::Armed;
-                    }
-                    StimCall::Stop if k.phase == StimPhase::Stopping => {
-                        book.parked.remove(&r);
                     }
                     _ => {}
                 }
@@ -374,9 +390,14 @@ impl AppState {
         }
     }
 
-    /// The stop of every generator of the rig answered: nothing kept waits any more.
-    pub(super) fn all_stopped(&mut self) {
-        self.rig.due.gens.parked.clear();
+    /// The stop of every generator of the rig answered at `rev`, or the lease lost: nothing
+    /// kept waits any more.
+    pub(super) fn all_stopped(&mut self, rev: Option<Rev>) {
+        for k in self.rig.due.gens.parked.values_mut() {
+            k.phase = StimPhase::Idle;
+            k.arms_due = 0;
+            k.rev = k.rev.max(rev);
+        }
     }
 
     /// Every armed or playing generator of the rig shown but the one the bar shows, in the
