@@ -785,11 +785,7 @@ impl AppState {
                 };
                 // The new result is selected under its measurement: listed highlighted,
                 // named in the captions, and what the trace keys change.
-                self.rig.selected = Some(r.meas);
-                self.rig.choice.chosen = Some(r.meas);
-                self.unfold_to(ac2_proto::model::TraceOwner::Meas { meas: r.meas });
-                self.rig.selected_trace = Some(trace);
-                self.scroll_to_selected_row();
+                let acted = self.result_stored(r.meas, trace);
                 self.rig.sweep.shown = Some(trace);
                 self.rig.sweep.fit = Some(trace);
                 self.fit_new_sweep();
@@ -804,7 +800,8 @@ impl AppState {
                 );
                 // A sweep pane on screen shows the result; the layout is otherwise the
                 // operator's, and the toast says where the result is.
-                match self.lead(PaneKind::Distortion) {
+                let pane = self.pane_for_run(PaneKind::Distortion, r.meas);
+                match pane.filter(|_| acted) {
                     Some(p) => {
                         self.layout.set_focus(p);
                         let ir = self
@@ -859,6 +856,21 @@ impl AppState {
                 }
             }
         }
+    }
+
+    /// A run's stored result, listed under its measurement: selected, its row in view, when
+    /// the keys act on that measurement. Says whether they do: a run's end moves nothing
+    /// off what the operator went on to.
+    pub(super) fn result_stored(&mut self, meas: MeasId, trace: TraceId) -> bool {
+        self.unfold_to(ac2_proto::model::TraceOwner::Meas { meas });
+        let acted = self.acts_on_run(meas);
+        if acted {
+            self.rig.selected = Some(meas);
+            self.rig.choice.chosen = Some(meas);
+            self.rig.selected_trace = Some(trace);
+            self.scroll_to_selected_row();
+        }
+        acted
     }
 
     /// A finished run ends sweep mode and gives the lease back, unless the operator has

@@ -81,12 +81,49 @@ impl AppState {
     }
 
     /// The measurement the bar shows and Space, S, R and X act on: the focused pane's, or the
-    /// marked row's when that is one compared on the pane, which leads no pane of its own.
-    pub(super) fn acted_meas(&self) -> Option<&Measurement> {
+    /// marked row's when that is one compared on the pane that the pane's keys can act on.
+    pub(crate) fn acted_meas(&self) -> Option<&Measurement> {
         let f = self.layout.focus;
         self.marked_meas()
-            .filter(|m| self.others.visiting.is_none() && self.compares(f, m.id))
+            .filter(|m| {
+                self.others.visiting.is_none() && self.acts_on(f, m) && self.compares(f, m.id)
+            })
             .or_else(|| self.pane_meas(f))
+    }
+
+    /// Whether the keys of pane `p` can act on `m`. A pane draws stored traces of
+    /// measurements of other kinds too: Space, Enter and S there are its own kind's.
+    fn acts_on(&self, p: PaneId, m: &Measurement) -> bool {
+        let k = &m.config.kind;
+        match self.layout.kind(p) {
+            // A sweep's runs are drawn there; it plays from the sweep pane.
+            PaneKind::Transfer => k.publishes_tf(),
+            // One pane kind for two kinds of run: its keys are its own measurement's.
+            PaneKind::Distortion => {
+                let steps = matches!(k, MeasKind::LevelSteps { .. });
+                PaneKind::Distortion.shows(k) && steps == self.pane_steps_meas(p).is_some()
+            }
+            pane => pane.shows(k),
+        }
+    }
+
+    /// What the keys act on and whose generator the bar shows.
+    pub(super) fn acted(&self) -> (Option<MeasId>, crate::conn::GenRef) {
+        (self.acted_meas().map(|m| m.id), self.bar_gen())
+    }
+
+    /// `meas`, whose run has ended, is what the keys act on.
+    pub(super) fn acts_on_run(&self, meas: MeasId) -> bool {
+        let is = |m: &Measurement| m.id == meas;
+        self.others.visiting.is_none()
+            && (self.acted_meas().is_some_and(is)
+                || (self.sweep_view() && self.sweep_meas().is_some_and(is)))
+    }
+
+    /// The pane of `kind` worked in last, unless another measurement than `meas` leads it.
+    pub(super) fn pane_for_run(&self, kind: PaneKind, meas: MeasId) -> Option<PaneId> {
+        self.lead(kind)
+            .filter(|p| self.pane_meas(*p).is_none_or(|m| m.id == meas))
     }
 
     /// Pane `p` draws a curve of measurement `id`'s group compared behind its own.
@@ -109,7 +146,12 @@ impl AppState {
             return;
         };
         let shows = |p: &PaneId| self.group_of_shown(self.pane_meas(*p)) == Some(id);
-        let compares = |p: &PaneId| self.compares(*p, id);
+        // A stored trace's row is where the trace is drawn; a measurement's own, where the
+        // keys act on it.
+        let trace = self.selected_trace_meta().is_some();
+        let compares = |p: &PaneId| {
+            self.compares(*p, id) && (trace || self.meas(id).is_some_and(|m| self.acts_on(*p, m)))
+        };
         let f = self.layout.focus;
         if shows(&f) || compares(&f) {
             return;

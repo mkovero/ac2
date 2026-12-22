@@ -144,14 +144,14 @@ impl AppState {
         }
     }
 
-    /// Alt+K / Alt+Shift+K: the focused transfer pane's measurement one resolution coarser
-    /// / finer. The daemon restarts the measurement on the new grid, so its averages fill
+    /// Alt+K / Alt+Shift+K: the transfer measurement the delay keys act on, one
+    /// resolution coarser / finer. The daemon restarts the measurement on the new grid, so its averages fill
     /// again: the toast says so, the step being one key away from smoothing, which does
     /// not.
     pub(super) fn resolution_step(&mut self, step: i32, out: &mut Vec<Request>) {
         let f = self.layout.focus;
         let Some(mut m) = (self.layout.kind(f) == PaneKind::Transfer)
-            .then(|| self.pane_meas(f))
+            .then(|| self.acted_meas())
             .flatten()
             .cloned()
         else {

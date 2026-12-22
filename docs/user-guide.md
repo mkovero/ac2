@@ -1867,8 +1867,10 @@ Which measurement the keys act on:
 
 - A row chosen in the list takes the bar, **Space**, **S**, **R** and **X** with it: the
   focus goes to a pane that shows its measurement; where a pane only draws it compared
-  behind another's, these act on the row's measurement, not on the pane's own.
-- A click inside a pane focuses it; the selection stays on the row chosen in the list.
+  behind another's, these act on the row's measurement, not on the pane's own, when it is
+  one the pane's keys can act on (a transfer on a transfer pane, a sweep on a sweep's).
+- A click inside a pane focuses it; the selection stays on the row chosen in the list. After
+  a restart of the app or the daemon the focused pane's measurement is selected.
 - A pane's keys act on what the focused pane shows, whatever row is selected in the
   list: **S** and **R** on its measurement (they say what to drag there when it shows
   none), **X** and the delay keys on a transfer pane's measurement, capture
@@ -3823,7 +3825,8 @@ as a level difference. A locked trace keeps its offset.
 
 - A run selected in the list or with **V** is the one the **Sweep / distortion** pane of
   its sweep measurement shows; **V** / **Shift+V** on that pane step through that sweep's
-  runs and select them. A finished sweep is selected. Another sweep ticked in with **C**
+  runs and select them. A finished sweep is selected, unless you went on to another
+  measurement while it played. Another sweep ticked in with **C**
   draws its shown run over the pane's run, tagged `cmp`.
 - Overlays are drawn relative to the selected trace's measured delay, so relative arrival
   between traces stays visible.

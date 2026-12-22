@@ -424,11 +424,7 @@ impl AppState {
         self.rig.steps_run.run = None;
         self.release_after_sweep(out);
         if let Some(trace) = stored {
-            self.rig.selected = Some(r.meas);
-            self.rig.choice.chosen = Some(r.meas);
-            self.unfold_to(TraceOwner::Meas { meas: r.meas });
-            self.rig.selected_trace = Some(trace);
-            self.scroll_to_selected_row();
+            self.result_stored(r.meas, trace);
         }
         let kept = |t: &Option<TraceId>| {
             t.map_or_else(String::new, |_| {

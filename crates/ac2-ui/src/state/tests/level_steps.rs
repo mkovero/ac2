@@ -28,7 +28,7 @@ pub(super) fn measurement() -> Measurement {
     m
 }
 
-fn run_meta(id: u32, number: u32) -> TraceMeta {
+pub(super) fn run_meta(id: u32, number: u32) -> TraceMeta {
     let base = fixtures::sweep_meta(id);
     TraceMeta {
         kind: TraceKind::LevelSteps,
@@ -74,7 +74,7 @@ pub(super) fn run(status: LevelStepsStatus) -> LevelStepsRun {
     }
 }
 
-fn with_runs(runs: &[(u32, u32)]) -> State {
+pub(super) fn with_runs(runs: &[(u32, u32)]) -> State {
     let mut s = daemon_state();
     s.measurements.push(measurement());
     s.generator.set_owner(Some(ClientId("c1".into())));
@@ -83,7 +83,7 @@ fn with_runs(runs: &[(u32, u32)]) -> State {
 }
 
 /// A Sweep / distortion pane on the measurement, focused.
-fn pane(t: &mut T) -> PaneId {
+pub(super) fn pane(t: &mut T) -> PaneId {
     t.go(PaneKind::Spectrum);
     let p = t.st.layout.focus;
     let v = t.st.layout.view_mut(p).expect("a pane");

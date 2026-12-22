@@ -31,7 +31,7 @@ pub(super) fn measurement() -> Measurement {
     m
 }
 
-fn run_meta(id: u32, number: u32) -> TraceMeta {
+pub(super) fn run_meta(id: u32, number: u32) -> TraceMeta {
     let base = fixtures::sweep_meta(id);
     TraceMeta {
         kind: TraceKind::Dynamics,
@@ -83,7 +83,7 @@ pub(super) fn run(status: DynamicsStatus) -> DynamicsRun {
     }
 }
 
-fn with_runs(runs: &[(u32, u32)]) -> State {
+pub(super) fn with_runs(runs: &[(u32, u32)]) -> State {
     let mut s = daemon_state();
     s.measurements.push(measurement());
     s.generator.set_owner(Some(ClientId("c1".into())));

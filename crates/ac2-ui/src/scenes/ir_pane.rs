@@ -14,8 +14,8 @@ use ac2_scene::theme::Theme;
 use ac2_scene::trace::TraceKey;
 
 use super::{
-    Now, eq_curve_tags, eq_prediction_note, frame, freshness, math_status, meas_color, pane_tf,
-    status, status_no_frame,
+    Now, delay_banner, eq_curve_tags, eq_prediction_note, frame, freshness, math_status,
+    meas_color, pane_tf, status, status_no_frame,
 };
 use crate::state::{AppState, PaneId, PaneKind};
 
@@ -104,7 +104,8 @@ pub fn ir(
     let tf = frame(st, m.id, Stream::Tf);
     let ir = frame(st, m.id, Stream::Ir);
     let shown: Vec<&TopicFrame> = [tf, ir].into_iter().flatten().collect();
-    let status = status(st, &shown, Some(m), now);
+    let mut status = status(st, &shown, Some(m), now);
+    status.no_delay_estimate = delay_banner(st, pane);
     // A stopped measurement's last IR is its final result, as its last response is: it
     // stays drawn, and its freshness tags it stopped.
     let live = ir

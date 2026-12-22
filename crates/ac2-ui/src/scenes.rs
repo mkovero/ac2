@@ -11,7 +11,7 @@ use ac2_proto::frame::ProtectionFlags;
 use ac2_proto::model::{MeasKind, Measurement, PhaseBasis};
 use ac2_proto::topic::{Stream, Topic};
 use ac2_proto::units::{MeasId, WallNs};
-use ac2_scene::banner::{Status, no_delay_estimate};
+use ac2_scene::banner::{NoDelayEstimate, Status, no_delay_estimate};
 use ac2_scene::grid::{GridColumns, columns};
 use ac2_scene::math::MathStatus;
 use ac2_scene::primitives::Viewport;
@@ -350,7 +350,18 @@ fn shown_math(
     Some((m.config.name.clone(), math_status(st, m, &f.frame.data)?))
 }
 
-/// The TF measurement the IR keys and the delay banner follow: the one the transfer pane
+/// The delay banner of pane `pane` names the keys that find or set a delay, so on the
+/// focused pane it is about the measurement they act on.
+fn delay_banner(st: &AppState, pane: PaneId) -> Option<NoDelayEstimate> {
+    let m = if pane == st.layout.focus {
+        st.acted_meas()
+    } else {
+        st.pane_meas(pane)
+    }?;
+    no_delay_estimate(m, st.rig.delay(m.id), st.rig.delay_finding(m.id))
+}
+
+/// The TF measurement the IR keys follow, whose live IR is the one drawn: the one the transfer pane
 /// worked in last shows; while that is a sweep (its runs drawn, no live curve), the live
 /// one another transfer pane shows.
 pub fn focus_tf(st: &AppState) -> Option<&Measurement> {
@@ -403,6 +414,7 @@ pub fn transfer(st: &AppState, pane: PaneId, theme: &Theme, size: Viewport, now:
         let shown: Vec<&TopicFrame> = live.iter().map(|l| l.tf).collect();
         let focus = pane_tf(st, pane);
         let mut status = status(st, &shown, focus, now);
+        status.no_delay_estimate = delay_banner(st, pane);
         // The shown math trace's operands.
         let frames: Vec<(MeasId, &TopicFrame)> = live.iter().map(|l| (l.meas.id, l.tf)).collect();
         status.math = shown_math(st, focus, &frames);

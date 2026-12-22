@@ -99,6 +99,9 @@ pub(super) struct MeasChoice {
     /// The selected measurement that went, by name, while a stand-in (or nothing) is
     /// selected: one of that name coming back is selected again.
     pub(super) lost_selection: Option<String>,
+    /// The selection this app put back or made by itself, until the focused pane has its
+    /// measurement ([`super::AppState::select_restored_lead`]).
+    pub(super) restored: Option<MeasId>,
     /// Names of the measurements the daemon has listed since this app started: a pane
     /// remembered on one of them waits for it to come back.
     pub(super) meas_seen: BTreeSet<String>,

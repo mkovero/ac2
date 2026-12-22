@@ -85,6 +85,37 @@ impl AppState {
         }
     }
 
+    /// After a restore (the app started, the daemon restarted, the stream reopened) the
+    /// highlight is on what the bar and the keys act on: the focused pane's measurement,
+    /// once it has one, unless the operator chose a row since.
+    pub(in crate::state) fn select_restored_lead(&mut self) {
+        // The panes of a rig in the background are not on screen.
+        if self.others.visiting.is_some() || self.rig.choice.restored.is_none() {
+            return;
+        }
+        let f = self.layout.focus;
+        if self.pane_meas(f).is_none() && self.rig.pending.pane_meas.contains_key(&f) {
+            return;
+        }
+        let was = self.rig.choice.restored.take();
+        if self.rig.selected != was
+            || self.rig.selected_trace.is_some()
+            || self.rig.due.own_panes_due
+            || self.group_of_shown(self.acted_meas()) == self.group_of_shown(self.selected_meas())
+        {
+            return;
+        }
+        let Some(id) = self.pane_meas(f).map(|m| m.id) else {
+            return;
+        };
+        if self.selection_is_standin() {
+            self.rig.choice.standin = Some(id);
+        }
+        self.rig.selected = Some(id);
+        self.rig.selected_live = None;
+        self.scroll_to_selected_row();
+    }
+
     /// Entries behind the leads read from `ui.toml` (the daemon's state is known): each
     /// takes the id of what has its name now, else keeps the id it was stored with.
     fn restore_with_names(&mut self) {

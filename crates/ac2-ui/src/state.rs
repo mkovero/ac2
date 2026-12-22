@@ -560,7 +560,9 @@ impl AppState {
         self.follow_stim_clock();
         self.follow_stim_meas(&mut out);
         if !tick {
+            let acted = self.acted();
             self.restore_pane_meas();
+            self.select_restored_lead();
             self.restore_meas_choices();
             self.follow_standin();
             // An undo or redo stores what it restores itself, on the owner of the edit only.
@@ -569,6 +571,10 @@ impl AppState {
             self.sync_meas_layout(panes_before, conn || undoing, rests, &mut out);
             if row {
                 self.focus_marked();
+            }
+            // The next key may come before another message: it acts on what the bar shows.
+            if self.acted() != acted {
+                self.follow_stim_meas(&mut out);
             }
             if let Some(w) = edit.filter(|_| !undoing) {
                 let ran = self.history.ran_command;

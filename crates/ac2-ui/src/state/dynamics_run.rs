@@ -279,15 +279,12 @@ impl AppState {
             DynamicsStatus::Playing { .. } => {}
             DynamicsStatus::Done { trace } => {
                 self.rig.dynamics_run.run = None;
-                self.rig.selected = Some(r.meas);
-                self.rig.choice.chosen = Some(r.meas);
-                self.unfold_to(TraceOwner::Meas { meas: r.meas });
-                self.rig.selected_trace = Some(trace);
-                self.scroll_to_selected_row();
-                self.release_after_sweep(out);
-                if let Some(p) = self.lead(PaneKind::Dynamics) {
+                if self.result_stored(r.meas, trace)
+                    && let Some(p) = self.pane_for_run(PaneKind::Dynamics, r.meas)
+                {
                     self.layout.set_focus(p);
                 }
+                self.release_after_sweep(out);
                 self.toast(format!("{} stored", r.name));
             }
             DynamicsStatus::Failed { reason, msg } => {

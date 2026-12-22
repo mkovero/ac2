@@ -185,6 +185,7 @@ impl AppState {
                     self.rig.selected = Some(id);
                     self.rig.choice.chosen = Some(id);
                     self.rig.choice.standin = None;
+                    self.rig.choice.restored = Some(id);
                     self.rig.choice.lost_selection = None;
                     if std::mem::take(&mut self.rig.choice.lost_own_panes) {
                         self.rig.choice.own_panes = Some(id);
@@ -199,6 +200,7 @@ impl AppState {
                         .map(|m| m.id);
                     self.rig.choice.chosen = self.rig.selected;
                     self.rig.choice.standin = self.rig.selected;
+                    self.rig.choice.restored = self.rig.selected;
                 }
                 self.rig.keep_listed(reborn, keep);
                 // A coherence mask changed shows other columns: the bands fold again at
