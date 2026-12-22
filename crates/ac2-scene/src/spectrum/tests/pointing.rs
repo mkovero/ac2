@@ -291,6 +291,43 @@ fn a_tone_nobody_reads_is_read_where_it_is_drawn() {
     }
 }
 
+/// The louder tone 4 Hz above the generator's is listed at its own level, and the
+/// generator's level is never given to it.
+#[test]
+fn a_louder_tone_beside_the_generators_is_not_the_generators() {
+    let n = 65_536;
+    let g = live(n);
+    let (f, e) = (g.centres(), g.edges());
+    let mut level = hann(&g, n, &[(1000.0, -40.0), (1004.0, -10.0)]);
+    let i = crate::grid::column_at(&f, &e, 1000.0).expect("a column");
+    level[i] = -40.0;
+    let h = sine(1000.0, -40.0);
+    let (max, _) = found(&f, &level, true);
+    let mut t = rta_trace(&f, &e, &level, LevelScale::Dbfs);
+    t.quantity = Quantity::SmoothedFloor(SmoothingFraction::Sixth);
+    t.style = SpectrumStyle::Line;
+    t.harmonics = Some(&h);
+    t.tracked = Some(Tracked {
+        max: &max,
+        min: &[],
+    });
+    for w in WIDTHS {
+        let s = scene(&t, 1000.0, None, w);
+        let rows = &s.peaks[0].rows;
+        assert!((rows[0].level + 10.0).abs() < 1.43, "{}", rows[0].text);
+        assert!(
+            (rows[0].freq_hz - 1004.0).abs() < 3.0,
+            "at its own frequency, not the generator's: {}",
+            rows[0].freq_hz
+        );
+        assert!(!rows[0].text.contains("(tone, unsmoothed)"), "{w}");
+        assert!(rows.iter().all(|r| !r.text.contains("−40")), "{rows:?}");
+        // The generator's own mark keeps its reading.
+        let y = s.harmonics[0].marks[0].at[1];
+        assert!((s.y_axis.mapping.from_px(y) + 40.0).abs() < PX_DB);
+    }
+}
+
 /// Every whole pixel of the plot over a ragged curve, on the live columns and on a
 /// capture's every bin: the cursor reads the drawn point under it, else the point of the
 /// column it stands in; never a level between two points.

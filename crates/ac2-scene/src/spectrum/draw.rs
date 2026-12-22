@@ -466,8 +466,8 @@ pub(crate) fn tracked_peaks(
         .filter_map(|t| {
             let tracked = t.tracked?;
             // A row reads its own column's drawn point, where its mark stands. The frequency
-            // is the one fitted, except at a column holding a tone of the sine or beside
-            // it, whose frequency is known.
+            // is the one fitted, except in a column holding a tone of the sine, whose
+            // frequency is known; a peak in the column beside it is another tone.
             let drawn = ym.map(|ym| (t.drawn_columns(xm), ym));
             let tones = t.tone_columns();
             let rows_of = |found: &[peaks::Peak], half: f32| -> Vec<PeakRow> {
@@ -477,7 +477,7 @@ pub(crate) fn tracked_peaks(
                     .map(|(k, p)| {
                         let freq_hz = tones
                             .iter()
-                            .find(|(c, _)| c.abs_diff(p.column) <= 1)
+                            .find(|(c, _)| *c == p.column)
                             .map_or(p.freq_hz, |(_, hz)| *hz);
                         let listed = p.level + t.offset_db;
                         let (level, col, at) = match &drawn {
