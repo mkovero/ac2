@@ -5,11 +5,15 @@ Short orientation; read this instead of the whole of `PLAN.md`. Versions live in
 `docs/design/backlog-done.md`.
 
 ## Where things stand
+- **Current focus (2026-12-22): display truth.** The operator must be able to trust and
+  understand every number on every pane and view; today a smoothed spectrum draws a tone
+  ~15 dB under its plate value and marks. Rules, plan and proof: `docs/design/display-truth.md`;
+  folded-in defects and what else is running or queued: `docs/design/backlog.md` top.
 - Phases 0–6 (1.0 scope) pass their CI criteria; phase 7 (post-1.0 extras) is in progress.
   Per-phase table with CI and hardware results: `PLAN.md` §9.0.
 - Hardware verified on Linux: the `pupu` rig (`docs/rigs/pupu.md`), a Pi 4 kiosk client.
   Windows and macOS: tester guides and builds in `testing/windows/`, `testing/macos/`.
-- CI on push is Linux only; macOS/Windows run before a release or on dispatch
+- CI is Linux only; macOS/Windows are frozen until the operator has test machines for them
   (`CLAUDE.md` *Rules*). Rigs run locally built binaries: `docs/rigs/pupu.md` *Deploy log*.
   A session format change on deploy is restored with `ac2 session salvage`; a `rig.json` one
   format version back is upgraded by the daemon at start, the original kept beside it

@@ -3,6 +3,53 @@
 Work found in use, not yet scheduled into a phase. Newest first. When an item lands, move it
 to `backlog-done.md` as one line with the commit.
 
+## Display truth (2026-12-22): every number on screen trusted, in every view
+
+Owner, on a smoothed spectrum of a 1 kHz sine where the plate read H1 −20.4 dBFS, the marks
+sat at −20 and the curve peaked at −35: "how I should be able to tell correct value from graph
+when legend says one, graph another and harmonics markers third?" and "I need to be able trust
+what I see on the screen and understand it. on every measurement type and view pane."
+Freeze item 32 (12-12) had reported the same; its fixes (53d3e5352, 9e293a03e, 0f0e63671)
+moved the readout and the marks and left the curve. The rules and the plan are in
+`display-truth.md`: truth matrix (every pane × view × element), truth tests per pane family
+on the real daemon with known signals, fixes per family closed only by those tests and the
+same situation on the rig, then a rig check page. A defect the owner saw is closed only when
+the same situation, set up again, no longer shows it.
+
+Folded in (each a display-truth defect):
+- Spectrum tone under smoothing drawn ~15 dB low; raw bin peak up to ~1.4 dB under the
+  plate's between-bins estimate (Hann). Decided shape: tones and harmonics drawn from the
+  plate's estimate, the floor between them from the bins, smoothed as set.
+- Smoothing against readouts in the other views (transfer, RTA, …): never checked.
+- Cursor between column centres reads ~0.6 dB off.
+- Dynamics `drift` with peak onset reads −0.8…−2.6 dB where the recording shows −0.15 dB
+  (noted 2026-11-20, never in this backlog).
+- Level-steps THD at the floor printed as plain numbers where the sweep marks `<`; the two
+  floor tests differ.
+- Sweep summary prints `max reference H3 −179.8 dB 0.000000 %`.
+
+Found lost by the 12-22 check of every owner finding (about 70 of ~90 landed; these did not),
+friction, after display truth:
+- A refused dynamics run shows only as a toast; the pane still says "no run yet".
+- `ac2 trace show` cannot print a stored dynamics or level-steps table.
+- The output list starts at out 1 and hides out 6 below the fold.
+- Dialog rows that appear or vanish (Output 3, Crosstalk 2) shift the Down count.
+- Sweep durations: no 10 s step (6 s, then 12 s).
+Need a design choice first: a silent loopback between generator runs reads only "needs a
+stimulus" and the app shows nothing; no view shows whether a spare input is fed; "below the
+input's own floor" when the noise equals an unused input's floor (item 17); a sweep on a
+remote mic takes its curve from this rig's input table. To check on the rig: the capture-key
+hint (now built from the key table).
+
+Running 2026-12-22: batch 7 (app navigation: palette finds measurements, other rigs' branches
+start folded, a compared curve's row changes no pane, K smooths every curve of a pane and the
+legend names differing smoothing, level axis follows content; branch `nav-b7`) and batch 4
+(level bound raised from the app, transfer settled state, sweep summary and dynamics verdict
+in panes; branch `app-b4`). Queued: batch 5 (dialogs remember settings, stable input order)
+with the Connection page cleanup (visible shared-clock control, no invisible settings); batch 6
+repros (Levels field focus, CLOCK DRIFT banner). Owner questions open: measurement tree
+default; the A-weighted dBFS row.
+
 ## Rack batch rerun (2026-12-14): where the work stands
 
 The rack batch (generators per measurement, level steps, sweep levels, noise rows, CLI runs

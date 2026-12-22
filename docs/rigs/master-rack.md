@@ -101,6 +101,18 @@ played in the 10 s before it.
     wiper is open. After column 9 L is fine (master L = column 9 − 9.4 dB). The owner found the
     dual threshold pot tracking badly with a multimeter (12-20): replace the pot; until then
     the L limiter is not usable except where it happens to make contact (−8.2 dBu worked).
+  - After the pot was replaced (12-22, owner: 10k lin pot with a buffer after it; same 1 kHz
+    steps −60…0 dBFS, master L/R on pupu in 5/6): both channels limit and track within 0.1 dB.
+    Threshold at min: knee about −16 dBFS in (about −5.7 dBu at column 23), then 12 dB more in
+    gives 0.4–0.5 dB more out (about 25–30:1), THD while limiting −75…−87 dB. A setting a bit
+    under half: knee about −4.6 dBFS (+5.7 dBu at column 23), 4.4 dB reduction at 0 dBFS on
+    both. Half and max: no limiting up to 0 dBFS (+10.3 dBu at column 23, the most this
+    stimulus reaches). So the knob covers about −6 dBu…above +10 dBu, all of it in roughly the
+    first quarter-to-half of its turn: rough but usable (owner: "should not be limiting range
+    now"). The printed −15…+3 dBu range does not apply to this pot. L still sits 2.1 dB under R
+    both below and above the knee, with the knees at the same input level: the difference is
+    after the detector. At 0 dBFS THD rises to −58…−62 dB on both with or without limiting
+    (headroom somewhere in the chain, not the limiter).
 - **Where the polarity flips (12-20, patch taps, EQ off).** Pink −20 dBFS from out 5/6, each
   tap into pupu FF400 front in 3 through a Bantam→XLR→TRS adapter (top-row jacks, parallel):
 
