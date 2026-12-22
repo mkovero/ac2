@@ -29,7 +29,8 @@ pub struct DynamicsRunUi {
     pub run: Option<DynamicsId>,
     /// The last status of that run acted on.
     pub seen: Option<DynamicsStatus>,
-    /// The last run of a measurement refused, and why: its panes say so until the next run.
+    /// The last run of a measurement refused or failed, in its panes' words: they say so
+    /// until the next run.
     pub refused: Option<(MeasId, String)>,
 }
 
@@ -179,7 +180,7 @@ impl AppState {
                 c,
                 ac2_scene::stim_rows::BurstFix::RaiseMaxOrEdit,
             );
-            self.rig.dynamics_run.refused = Some((meas, why.clone()));
+            self.rig.dynamics_run.refused = Some((meas, ac2_scene::dynamics::refused_text(&why)));
             self.warn(why);
             return;
         }
@@ -239,7 +240,8 @@ impl AppState {
     }
 
     /// The run's progress for the title of a Dynamics pane showing its measurement: any
-    /// client's run, as the mirror says; else why this client's last run of it was refused.
+    /// client's run, as the mirror says; else why this client's last run of it was refused
+    /// or failed.
     pub fn dynamics_progress(&self, pane: PaneId) -> Option<String> {
         let m = self.pane_meas(pane)?;
         let playing = self
@@ -253,7 +255,7 @@ impl AppState {
                 _ => None,
             });
         playing.or_else(|| match &self.rig.dynamics_run.refused {
-            Some((meas, why)) if *meas == m.id => Some(ac2_scene::dynamics::refused_text(why)),
+            Some((meas, text)) if *meas == m.id => Some(text.clone()),
             _ => None,
         })
     }
@@ -297,7 +299,9 @@ impl AppState {
             DynamicsStatus::Failed { msg, .. } => {
                 self.rig.dynamics_run.run = None;
                 self.release_after_sweep(out);
-                self.fault(format!("dynamics run failed: {msg}"));
+                let text = ac2_scene::dynamics::failed_text(&msg);
+                self.fault(format!("dynamics {text}"));
+                self.rig.dynamics_run.refused = Some((r.meas, text));
             }
         }
     }

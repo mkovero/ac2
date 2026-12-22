@@ -168,14 +168,18 @@ impl AppState {
         out: &mut Vec<Request>,
     ) {
         let phase = self.rig.stimulus.phase;
-        if call == StimCall::DynamicsRun
+        // The run's own arm: one overtaken by a stop and armed again is not the plan's.
+        let arm =
+            call == StimCall::Arm && phase == StimPhase::Arming && self.rig.stimulus.arms_due <= 1;
+        if (arm || call == StimCall::DynamicsRun)
             && let Some(p) = &self.rig.dynamics_run.plan
         {
             let text = match why {
                 StimRefusal::MeasChanged => ac2_scene::stim_rows::plan_changed(&p.name),
-                _ => ac2_scene::stim_bar::refused(msg),
+                _ => self.stim_refusal(why, msg),
             };
-            self.rig.dynamics_run.refused = Some((p.meas, text));
+            self.rig.dynamics_run.refused =
+                Some((p.meas, ac2_scene::dynamics::refused_text(&text)));
         }
         match (call, why) {
             (StimCall::Set, _) => self.stim_set_answered(Err((why, msg))),

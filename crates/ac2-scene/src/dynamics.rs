@@ -220,6 +220,12 @@ pub fn refused_text(why: &str) -> String {
     format!("run refused: {why}")
 }
 
+/// Why the last run failed once it had started, for the pane's title until the next run:
+/// `run failed: …`.
+pub fn failed_text(why: &str) -> String {
+    format!("run failed: {why}")
+}
+
 /// The question at arm when the measurement has runs: adapt the rests, or replay a run's
 /// so two runs play the same programme (`runs`: the runs' names, newest first).
 pub fn rests_question(meas: &str, runs: &[&str]) -> (String, Vec<crate::meas_list::Choice>) {

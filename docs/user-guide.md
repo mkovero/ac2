@@ -4205,7 +4205,8 @@ note: its run is refused until the max level is raised. **Edit** on its row open
 form; a change while a run plays is refused. **Space** on the pane arms its measurement (the carrier at the
 loudest burst; a measurement with runs first asks whether to adapt the rests or replay a
 run's), **Enter** plays, **Esc** stops and discards it. The pane title shows the step and
-phase while it plays; a failed run raises a banner with the daemon's reason; the stored run
+phase while it plays; a run refused or failed
+raises a banner with the reason, and the pane title keeps it until the next run; the stored run
 joins the pane.
 
 Every measured input of every run on the pane is a curve (its measurement's runs, then each
