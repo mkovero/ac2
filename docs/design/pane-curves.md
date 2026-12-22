@@ -229,9 +229,8 @@ rig — clicked, or reached by Enter or Tab (Tab cycles the whole list; with a w
 switch is refused, so Tab skips other rigs' rows) — is a rig switch
 first, then the row on that rig. The top-bar drop-down stays and names the shown rig: where
 Ctrl+M and new measurements go and whose rows the keys act on. Shape: `TreeRow` and the drag
-item carry a `RigId`; the other rigs' rows are a snapshot taken by `visit` after each
-message (as `refresh_menu_rigs`, `state/cross_rig.rs`, does for the chip today; built as
-`refresh_rig_lists` there); the row
+item carry a `RigId`; the other rigs' rows are built by `visit` when something reads them,
+once until the next message (`other_rows`, `state/cross_rig.rs`); the row
 messages (`SelectMeas`, `SelectTrace`, `ToggleShown`, rename, …) carry the `RigId` and
 switch first when it is not the shown rig; folding (`collapsed`) is per rig; a row dropped
 onto a row of another rig (the math dialog) is refused with a toast (math across rigs is
