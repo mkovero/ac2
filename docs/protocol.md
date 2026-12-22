@@ -2818,10 +2818,10 @@ the lower of 20 kHz and fs/2), `reading`: `HarmonicReading`, `thd_n`: `ThdnReadi
 `lobe_kept`: bool (a main lobe of the sine or of a resolved harmonic is kept out of the
 frame's smoothing; not for a sine so low for its FFT that its lobe would reach below DC,
 which is smoothed with the floor), `louder`: [`LouderBin` {`order`: u8, `at`: `FreqRange`}]
-(on a tone-level frame, the tones whose display column holds something higher, `at` the
-highest such bin, or the column of a `multi` spectrum, decided on the bins of its longest
-window: that column carries its own unsmoothed level, in a `multi` spectrum at least that
-bin's, not the tone's)}. The two readings stand on their own: either can be unreadable while the other reads.
+(on a tone-level frame, the tones whose display column measured more than 1 dB above them,
+`at` its highest bin, or the column of a `multi` spectrum: that column carries its measured,
+unsmoothed level, not the tone's; in a `multi` spectrum the higher of the blended column and
+the highest bin of its longest window there)}. The two readings stand on their own: either can be unreadable while the other reads.
 
 The harmonics are taken from the averaged power spectrum at full resolution, before display
 smoothing and whatever `level` is: every bin of a `fixed` spectrum's FFT; for `multi` the
@@ -3030,8 +3030,8 @@ math | eq | average | generated | sweep | dynamics}, `grid_id`, `delay`, `depth`
 `tones` ([`CapturedTone`: `order` (1: the fundamental), `freq`, `level` (in the trace's
 scale; nil on a density or before the sine was read), `lobe` (`FreqRange`: the columns whose
 centre lies in it are the tone's main lobe), `louder` (`FreqRange` | nil: the column that
-stood higher than the tone in its live display column; `trace.get` carries it as measured,
-and no `level` in it)]: the generator's sine and its resolved harmonics
+stood more than 1 dB above the tone in its live display column; `trace.get` carries it and
+the tone's own as measured, and its `level` in none)]: the generator's sine and its resolved harmonics
 as read at capture, empty without one; `trace.get`'s columns keep each lobe out of the
 trace's smoothing and carry each `level` in the column holding its `freq`, as the live frame
 does)), `cal`, `mic`, `mic_curve`, `created_at`,

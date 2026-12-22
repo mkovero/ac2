@@ -108,8 +108,8 @@ impl SpectrumTrace<'_> {
 
     /// The columns holding a tone of the sine this curve reads, each with the tone's
     /// frequency: the fundamental and every resolved harmonic, on a tone-level curve
-    /// (a density has no place for a tone's level). A column that shows something louder
-    /// than the tone in it is not the tone's: nothing read there is.
+    /// (a density has no place for a tone's level). A column that measured higher than
+    /// the tone in it shows that and is not the tone's: nothing read there is.
     pub(crate) fn tone_columns(&self) -> Vec<(usize, f64)> {
         if !self.quantity.is_tone() {
             return Vec::new();
@@ -118,12 +118,7 @@ impl SpectrumTrace<'_> {
             return self
                 .captured_tones
                 .iter()
-                .filter(|t| {
-                    let taken = |r: ac2_proto::model::FreqRange| {
-                        r.lo_hz.0 <= t.freq.0 && t.freq.0 < r.hi_hz.0
-                    };
-                    t.level.is_some() && !t.louder.is_some_and(taken)
-                })
+                .filter(|t| t.level.is_some() && t.louder.is_none())
                 .filter_map(|t| Some((column_at(self.freqs, self.edges, t.freq.0)?, t.freq.0)))
                 .collect();
         };

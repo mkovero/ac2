@@ -49,9 +49,9 @@ pub(crate) fn smooth_floor(
     out
 }
 
-/// Each read tone at its level, in the column whose band holds its frequency. What stood
-/// higher in its live display column is shown as measured (`raw`, the stored columns): on
-/// the live curve it is not smoothed either, and a tone is never drawn over it.
+/// Each read tone at its level, in the column whose band holds its frequency. One whose live
+/// display column measured higher is drawn at no level of its own: its column and the one
+/// that stood higher are shown as measured (`raw`, the stored columns), unsmoothed.
 pub(crate) fn draw(grid: &GridDef, mag_db: &mut [f32], raw: &[f32], tones: &[CapturedTone]) {
     if tones.is_empty() {
         return;
@@ -64,14 +64,20 @@ pub(crate) fn draw(grid: &GridDef, mag_db: &mut [f32], raw: &[f32], tones: &[Cap
     for t in tones {
         let Some(level) = t.level else { continue };
         let own = column(t.freq.0);
-        let louder = t.louder.and_then(|r| column(0.5 * (r.lo_hz.0 + r.hi_hz.0)));
-        if let Some(v) = own.and_then(|i| mag_db.get_mut(i)) {
-            *v = level as f32;
-        }
-        if let Some(i) = louder
-            && let (Some(v), Some(m)) = (mag_db.get_mut(i), raw.get(i))
-        {
-            *v = *m;
+        match t.louder {
+            None => {
+                if let Some(v) = own.and_then(|i| mag_db.get_mut(i)) {
+                    *v = level as f32;
+                }
+            }
+            Some(r) => {
+                let higher = column(0.5 * (r.lo_hz.0 + r.hi_hz.0));
+                for i in own.into_iter().chain(higher) {
+                    if let (Some(v), Some(m)) = (mag_db.get_mut(i), raw.get(i)) {
+                        *v = *m;
+                    }
+                }
+            }
         }
     }
 }
@@ -130,5 +136,22 @@ mod tests {
         let mut m = c.mag_db.clone();
         draw(&grid, &mut m, &c.mag_db, &[unread]);
         assert_eq!(m, c.mag_db);
+        // Where bin 45 stood higher in its live column, both bins are as measured.
+        let hidden = CapturedTone {
+            louder: Some(FreqRange {
+                lo_hz: Hz(44.5),
+                hi_hz: Hz(45.5),
+            }),
+            ..tone
+        };
+        let mut m = vec![-90.0; c.mag_db.len()];
+        draw(&grid, &mut m, &c.mag_db, &[hidden]);
+        for (i, v) in m.iter().enumerate() {
+            let want = match i {
+                41 | 45 => c.mag_db[i],
+                _ => -90.0,
+            };
+            assert_eq!(*v, want, "bin {i}");
+        }
     }
 }

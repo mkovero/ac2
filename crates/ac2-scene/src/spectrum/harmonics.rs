@@ -440,8 +440,8 @@ pub(crate) fn harmonics_of(
                     // density axis has no place for the rows' tone levels at all: there the
                     // mark can only show where on the curve the harmonic's frequency falls,
                     // and the plate's note says its levels are not the curve's. Where
-                    // something louder has the harmonic's column there is no mark: the point
-                    // drawn there is not the harmonic's.
+                    // the harmonic's column measured higher there is no mark: the point drawn
+                    // there is not the harmonic's.
                     let drawn = t.drawn_columns(xm);
                     std::iter::once(1)
                         .chain(harmonics.iter().filter(|k| k.resolved).map(|k| k.order))

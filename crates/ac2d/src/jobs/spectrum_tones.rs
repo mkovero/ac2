@@ -11,14 +11,13 @@
 //! peak at a tone is then the number the plate prints, smoothed or not; the floor between
 //! the tones is smoothed as set.
 //!
-//! A column shows the highest thing in it, so a tone's reading is drawn only where nothing
-//! else in its column stands higher: another tone there keeps the column at its own
-//! unsmoothed level (of a multi-resolution column at least the other tone's), and the frame says so ([`LouderBin`]). The reading is not compared with
-//! the tone's own bins. Without noise none of them exceeds it (a window's transform is
-//! highest at its centre: 0 dB for Hann and Blackman-Harris, 0.0044 dB of ripple for the
-//! flat-top), and all their power is in the lobe's sum; but noise rides on one bin and on
-//! the sum by different amounts, up to a few tenths of a dB on a tone 20 dB above it, and
-//! drawing the larger would lift a lone tone off the level the plate prints.
+//! A tone's column never states less than was measured by more than [`MARGIN_DB`]: its reading
+//! is drawn, under its name, only where its column's unsmoothed level is at most that much
+//! above it. Any higher and the column shows what was measured, and the frame says the
+//! tone is not what is drawn there ([`LouderBin`]). The margin is for what a lone tone's own
+//! column can stand above its reading: the flat-top's ripple (0.0044 dB), noise that rides on
+//! one bin and on the lobe's sum by different amounts, and the shorter windows of a
+//! multi-resolution column, which run ahead of the longest, the tone's, while its level moves.
 
 use ac2_core::grid::LogGrid;
 use ac2_core::harmonics::harmonic_lobe;
@@ -32,6 +31,9 @@ use ac2_proto::units::Hz;
 use super::{Engine, Fixed, Multi, Spectrum};
 use crate::conv;
 
+/// How far a column's measured level may stand above the tone's reading drawn in it, dB.
+const MARGIN_DB: f64 = 1.0;
+
 /// A tone of the sine on the live curve.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct ToneLine {
@@ -41,7 +43,7 @@ pub(super) struct ToneLine {
     /// The level the reading gives it in the frame's scale; `None` on a density axis (a
     /// tone has no density) or before the sine is read.
     pub db: Option<f64>,
-    /// What stands higher in its column, which then shows that and not `db`.
+    /// What was measured above it in its column, which then shows that and not `db`.
     pub louder: Option<FreqRange>,
 }
 
@@ -199,7 +201,7 @@ pub(super) fn log_column(grid: &LogGrid, hz: f64) -> Option<usize> {
 }
 
 /// Each read tone of `lines` drawn at its level in the column `column` gives it, or, where
-/// something louder shares that column, the column at its unsmoothed level in `raw`.
+/// that column measured higher, the column at its unsmoothed level in `raw`.
 pub(super) fn draw_lines(
     levels: &mut [f32],
     raw: &[f32],
@@ -211,7 +213,7 @@ pub(super) fn draw_lines(
             && let (Some(v), Some(raw)) = (levels.get_mut(c), raw.get(c))
         {
             *v = match l.louder {
-                Some(_) => v.max(*raw),
+                Some(_) => *raw,
                 None => db as f32,
             };
         }
@@ -219,31 +221,36 @@ pub(super) fn draw_lines(
 }
 
 impl Spectrum {
-    /// The tones `h` reads whose display column holds something louder; none on a density
-    /// axis. The column of a multi-resolution spectrum that does is raised in its `power` to
-    /// what was found: the shorter windows it blends do not part two tones the longest does,
-    /// and at a null of their beat read less than either.
+    /// The tones `h` reads whose display column measured more than [`MARGIN_DB`] above them;
+    /// none on a density axis. Such a column of a multi-resolution spectrum is raised in its
+    /// `power` to what was measured ([`measured_column`]).
     pub(super) fn louder(&mut self, h: &SpecHarmonics) -> Vec<LouderBin> {
-        let window = conv::window(self.cfg.window);
         let (fs, n) = (self.fs(), self.engine.finest().config().n);
         let mut louder = Vec::new();
         for l in tone_lines(Some(h), self.cfg.level) {
             let Some(db) = l.db else { continue };
-            let level = 10f64.powf(db / 10.0);
+            let limit = 10f64.powf((db + MARGIN_DB) / 10.0);
             let at = match &mut self.engine {
-                Engine::Fixed(e) => louder_bin(e, l.hz, level, fs, n, window),
-                Engine::Multi(e) => louder_column(e, l.hz, level, window).map(|(c, p)| {
-                    if let Some(column) = e.power.get_mut(c) {
-                        *column = column.max(p);
-                    }
-                    let (lo, hi) = e.grid.edges(c);
-                    FreqRange {
-                        lo_hz: Hz(lo),
-                        hi_hz: Hz(hi),
-                    }
-                }),
+                Engine::Fixed(e) => measured_bin(e, l.hz, fs / n as f64)
+                    .filter(|(_, p)| *p > limit)
+                    .map(|(k, _)| {
+                        let edge = |b: f64| b * fs / n as f64;
+                        (edge(k as f64 - 0.5), edge(k as f64 + 0.5))
+                    }),
+                Engine::Multi(e) => {
+                    measured_column(e, l.hz)
+                        .filter(|(_, p)| *p > limit)
+                        .map(|(c, p)| {
+                            e.power[c] = p;
+                            e.grid.edges(c)
+                        })
+                }
             };
-            if let (Some(at), Ok(order)) = (at, u8::try_from(l.order)) {
+            if let (Some((lo, hi)), Ok(order)) = (at, u8::try_from(l.order)) {
+                let at = FreqRange {
+                    lo_hz: Hz(lo),
+                    hi_hz: Hz(hi),
+                };
                 louder.push(LouderBin { order, at });
             }
         }
@@ -251,100 +258,38 @@ impl Spectrum {
     }
 }
 
-/// The highest bin in the display column of the tone at `hz`, when it stands above the
-/// tone's `level` (power) and is not the tone's own.
-fn louder_bin(
-    e: &Fixed,
-    hz: f64,
-    level: f64,
-    fs: f64,
-    n: usize,
-    window: Window,
-) -> Option<FreqRange> {
+/// The highest bin, with its power, in the display column of the tone at `hz`. The bin nearest
+/// the tone counts too where its centre is in the next column: a capture, which keeps every
+/// bin, draws the tone there.
+fn measured_bin(e: &Fixed, hz: f64, bin_hz: f64) -> Option<(usize, f64)> {
     let c = bin_column(&e.edges, hz)?;
-    let bins = *e.first_bin.get(c)? as usize..*e.first_bin.get(c + 1)? as usize;
-    let bins = bins.filter_map(|k| Some((k, *e.power.get(k)?)));
-    let (k, p) = highest_other(bins, hz * n as f64 / fs, n, window)?;
-    let edge = |b: f64| Hz(b * fs / n as f64);
-    (p > level).then(|| FreqRange {
-        lo_hz: edge(k as f64 - 0.5),
-        hi_hz: edge(k as f64 + 0.5),
-    })
-}
-
-/// The highest of `bins` (of an `n`-point FFT, each with its power) that is not one of the
-/// own bins of a tone centred on bin `centre`: those where the window's transform centred
-/// on the tone is within half its peak power. A single other tone whose highest bin is one
-/// of these lies within the lobe that was summed, so the tone's level is not below it.
-fn highest_other(
-    bins: impl Iterator<Item = (usize, f64)>,
-    centre: f64,
-    n: usize,
-    window: Window,
-) -> Option<(usize, f64)> {
-    let half = 0.5 * window.transform_power(0.0, n);
-    bins.filter(|(k, p)| p.is_finite() && window.transform_power(*k as f64 - centre, n) < half)
+    let own = (hz / bin_hz).round() as usize;
+    let column = *e.first_bin.get(c)? as usize..*e.first_bin.get(c + 1)? as usize;
+    (column.start.min(own)..column.end.max(own + 1))
+        .filter_map(|k| Some((k, *e.power.get(k)?)))
+        .filter(|(_, p)| p.is_finite())
         .max_by(|a, b| a.1.total_cmp(&b.1))
 }
 
-/// Bins on each side of a tone's lobe whose median is the noise beside it: enough for a
-/// median to ignore a line, few enough to stay local.
-const NOISE_BINS: usize = 8;
-
-/// How many times the RMS of the noise beside a tone a bin must stand over the tone's
-/// amplitude to be another tone. The highest of the hundred bins a column at 10 kHz holds
-/// has 2.1 times it on noise alone, and one bin in 10^4 has 3: on an input the tone has not
-/// arrived at, noise is not called louder than the noise read as the tone.
-const NOISE_REACH: f64 = 3.0;
-
-/// The display column of the tone at `hz` of a multi-resolution spectrum and the power of
-/// its highest bin that is not the tone's own, when that stands above the tone's `level`
-/// (power) by more than noise explains. The bins are those of the longest FFT, which the
-/// tone was read from: the column's own value blends shorter windows, which run ahead of
-/// that reading whenever the tone's level moves and ripple differently between bins, so a
-/// lone tone's column stands above its reading as readily as below it.
-fn louder_column(e: &Multi, hz: f64, level: f64, window: Window) -> Option<(usize, f64)> {
+/// The display column of the tone at `hz` of a multi-resolution spectrum and the power
+/// measured in it: the higher of its own and of the longest FFT's highest bin whose centre
+/// it covers. The shorter windows a column blends do not part two tones the longest does, and
+/// at a null of their beat read less than either.
+fn measured_column(e: &Multi, hz: f64) -> Option<(usize, f64)> {
     let longest = e.analyzer.longest();
-    let (fs, n) = (longest.config().fs, longest.config().n);
-    let folded = longest.average()?.folded();
-    let bin = |f: f64| f * n as f64 / fs;
+    let bin_hz = longest.config().fs / longest.config().n as f64;
     let c = log_column(&e.grid, hz)?;
     let (lo, hi) = e.grid.edges(c);
-    // The bins whose centre the column covers. A column narrower than a bin may cover none:
-    // the bin under it is then the tone's own.
-    let column = bin(lo).ceil() as usize..bin(hi).ceil() as usize;
-    let half = window.lobe_half_width() as f64;
-    let (below, above) = (
-        (bin(hz) - half).floor().max(0.0) as usize,
-        (bin(hz) + half).ceil() as usize,
-    );
-    let first = below.saturating_sub(NOISE_BINS).min(column.start);
-    let end = (above + NOISE_BINS).max(column.end);
+    let (first, end) = ((lo / bin_hz).ceil() as usize, (hi / bin_hz).ceil() as usize);
     let tone = longest.tone_power_factor();
-    let bins: Vec<(usize, f64)> = folded
+    let highest = longest
+        .average()?
+        .folded()
         .iter()
         .zip(e.analyzer.longest_gain())
-        .map(|(f, g)| f * g * tone)
-        .enumerate()
         .take(end)
         .skip(first)
-        .collect();
-    let within = |r: std::ops::Range<usize>| {
-        let bins = bins.iter().copied();
-        bins.filter(move |(k, _)| r.contains(k))
-    };
-    let median = |r| {
-        let mut v: Vec<f64> = within(r).map(|(_, p)| p).collect();
-        v.sort_unstable_by(f64::total_cmp);
-        v.get(v.len() / 2).copied()
-    };
-    // Another tone's skirt lifts the side it is on, never both alike: the lower is the noise.
-    let noise = median(below.saturating_sub(NOISE_BINS)..below)
-        .into_iter()
-        .chain(median(above..above + NOISE_BINS))
-        .min_by(f64::total_cmp)
-        .unwrap_or(0.0);
-    let reach = level.sqrt() + NOISE_REACH * noise.sqrt();
-    let (_, p) = highest_other(within(column), bin(hz), n, window)?;
-    (p > reach * reach).then_some((c, p))
+        .map(|(f, g)| f * g * tone)
+        .fold(*e.power.get(c)?, f64::max);
+    Some((c, highest))
 }

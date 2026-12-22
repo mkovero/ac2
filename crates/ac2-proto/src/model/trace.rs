@@ -546,9 +546,8 @@ pub struct CapturedTone {
     pub level: Option<f64>,
     /// The columns whose centre lies in here are its main lobe: kept out of a smoothing.
     pub lobe: super::FreqRange,
-    /// The column that stood higher than the tone in its live display column: it is shown as
-    /// measured, and where it holds `freq` itself the tone's level is not drawn. `None`: the
-    /// tone was the highest there.
+    /// The column that stood more than 1 dB above the tone in its live display column: it is
+    /// shown as measured and the tone's level is not drawn. `None`: nothing did.
     pub louder: Option<super::FreqRange>,
 }
 

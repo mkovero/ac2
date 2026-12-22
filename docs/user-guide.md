@@ -2345,9 +2345,11 @@ would reach below 0 Hz is smoothed with the floor, and the axis then does not sa
 `generator's tones unsmoothed`), so the line's peak, the **H** mark on it, the plate,
 the cursor and the peak list read one level at the tone, smoothed or not. A capture keeps
 the frequencies and levels read, so its curve is drawn the same way, at any smoothing it is
-given later; its exported columns are the bins as measured. A column always shows the highest thing in it: where another,
-louder tone shares the column of the generator's sine or of a harmonic, the curve, the cursor
-and the peak list read that one, unsmoothed, and the harmonic has no **H** mark there. A trace captured before ac2 kept
+given later; its exported columns are the bins as measured. The generator's level is never drawn more than 1 dB under what was measured: where
+the column of the generator's sine or of a harmonic measures higher than that above the
+plate's level (another, louder tone shares it, or the generator's level has just changed), the
+curve, the cursor and the peak list read the measured level, unsmoothed, without the
+generator's name, and the harmonic has no **H** mark there. A trace captured before ac2 kept
 them (session format 60 and older) shows its tone smoothed with the floor, and says so.
 
 The cursor reads a point of the curve, never the slope of the line between two. It reads
