@@ -183,9 +183,9 @@ pub(super) fn handle(
                         result: Ok(()),
                     });
                 });
-                if let Err(e) = result {
+                if let Err((how, e)) = result {
                     o.send(ConnEvent::Reply {
-                        what,
+                        what: how.said(what),
                         result: Err(e),
                     });
                 }
@@ -399,16 +399,18 @@ pub(super) fn handle(
             let (c, o) = (client.clone(), out.clone());
             tokio::spawn(async move {
                 let name = config.name.clone();
-                let created = c
-                    .call(Command::MeasCreate { config })
+                let created = ask(&c, Command::MeasCreate { config })
                     .await
-                    .and_then(|r| expect_body!("meas.create", r, ReplyBody::Measurement(m) => m));
+                    .and_then(|(r, _)| {
+                        expect_body!("meas.create", r, ReplyBody::Measurement(m) => m)
+                            .map_err(Missed::sent)
+                    });
                 let m = match created {
                     Ok(m) => m,
-                    Err(e) => {
+                    Err(Missed { how, error }) => {
                         o.send(ConnEvent::Reply {
-                            what: format!("new measurement {name}"),
-                            result: Err(e.to_string()),
+                            what: how.said(format!("new measurement {name}")),
+                            result: Err(error.to_string()),
                         });
                         return;
                     }
@@ -802,21 +804,21 @@ pub(super) async fn import(
     role: ImportRole,
     owner: ac2_proto::model::TraceOwner,
     ir: Option<ac2_proto::model::IrImport>,
-) -> Result<TraceMeta, String> {
+) -> Result<TraceMeta, (Miss, String)> {
     let content = tokio::task::spawn_blocking({
         let p = path.to_owned();
         move || std::fs::read(&p)
     })
     .await
-    .map_err(|e| e.to_string())?
-    .map_err(|e| format!("cannot read: {e}"))?;
+    .map_err(|e| (Miss::NotDone, e.to_string()))?
+    .map_err(|e| (Miss::NotDone, format!("cannot read: {e}")))?;
     let file_name = path.file_name().map_or_else(
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
     ac2_client::sessions::import_trace(c, file_name, &content, ImportFormat::Auto, role, ir, owner)
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| (Miss::of_sent(&e), e.to_string()))
 }
 
 /// What a typed export path asks for: its impulse response for a `.wav` file, ac2 CSV

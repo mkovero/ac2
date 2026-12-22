@@ -167,18 +167,20 @@ fn a_measurement_that_does_not_start_brings_its_dialog_back() {
     assert!(n > 0);
 }
 
-/// An edit no answer came to may have been done: said, and the dialog stays closed.
+/// A creation or an edit no answer came to may have been done: said, and the dialog stays
+/// closed, so that Enter does not make it twice and Esc still stops what plays.
 #[test]
-fn an_edit_not_answered_stays_closed() {
+fn a_dialog_not_answered_stays_closed() {
     for f in typed() {
         let mut t = bench();
         let r = sent(&mut t, &f);
-        let Request::Call { cmd, what } = &r else {
-            continue;
-        };
-        let what = crate::conn::words::not_confirmed(what);
+        let what = crate::conn::words::not_confirmed(&crate::conn::request_name(&r));
         let result = "daemon did not answer".to_owned();
-        t.conn(match crate::conn::meas_edit_target(cmd) {
+        let meas = match &r {
+            Request::Call { cmd, .. } => crate::conn::meas_edit_target(cmd),
+            _ => None,
+        };
+        t.conn(match meas {
             Some(meas) => ConnEvent::MeasEdited {
                 meas,
                 what,
