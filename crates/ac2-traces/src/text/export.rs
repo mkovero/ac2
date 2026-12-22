@@ -12,7 +12,7 @@ use ac2_proto::model::{
 
 use crate::columns::StoredTrace;
 
-use super::ac2::kind_header;
+use super::ac2::kind_line;
 use super::{AC2_CSV_MAGIC, CrosstalkHeader, IR_HEADER, IrHeader, TransferIrHeader};
 
 fn smoothing_text(s: Option<ac2_proto::model::Smoothing>) -> String {
@@ -51,6 +51,7 @@ fn source_text(s: &TraceSource) -> String {
             format,
             notes,
             ir_file,
+            level_difference: _,
         } => {
             let mut t = format!("imported from {file_name:?} ({format:?})");
             if !notes.is_empty() {
@@ -228,7 +229,7 @@ pub fn export_csv(t: &StoredTrace) -> String {
         let _ = writeln!(s, "# {k}: {}", v.replace(['\n', '\r'], " "));
     };
     line("name", m.edit.name.clone());
-    line("kind", kind_header(m.kind).into());
+    line("kind", kind_line(m.kind, m.level_difference()));
     line("source", source_text(&m.source));
     line(
         "time_base",

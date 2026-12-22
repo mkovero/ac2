@@ -404,6 +404,28 @@ fn spectrum_math_lands_on_the_spectrum_pane() -> R {
         };
         assert!(level.ends_with(unit), "{rows:?}");
     }
+    // Read back from its file (the daemon's import), the difference still reads in dB.
+    let captured = d.st.rig.traces.clone();
+    for (t, _) in d.st.rig.traces.values_mut() {
+        if t.meta.level_difference() {
+            std::sync::Arc::make_mut(t).meta.source = ac2_proto::model::TraceSource::Imported {
+                file_name: "difference.csv".into(),
+                format: ac2_proto::model::ImportFormat::Ac2Csv,
+                notes: Vec::new(),
+                ir_file: None,
+                level_difference: true,
+            };
+        }
+    }
+    let again = ac2_ui::scenes::spectrum(
+        &d.st,
+        crate::common::pane(&d.st, ac2_ui::state::PaneKind::Spectrum),
+        &Theme::dark(),
+        size,
+        now(),
+    );
+    assert_eq!(&again.cursor.as_ref().ok_or("no cursor")?.rows, rows);
+    d.st.rig.traces = captured;
     // No transfer pane draws it: the transfer measurement's own panes, brought back by
     // its row (the math opened on a screen of its own).
     let tf_meas =

@@ -791,6 +791,7 @@ impl Control {
                 format: imp.format,
                 notes: imp.notes,
                 ir_file: imp.ir_file,
+                level_difference: imp.level_difference,
             },
             grid_id: imp.grid.id(),
             delay: imp.delay.unwrap_or(Seconds(0.0)),

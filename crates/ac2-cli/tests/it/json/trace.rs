@@ -307,7 +307,7 @@ async fn trace_commands_json() -> R {
             "file_name": "rew_export.txt",
             "format": "analyzer_text",
             "notes": [],
-            "ir_file": null
+            "ir_file": null, "level_difference": false
         })
     );
     let house = fixture("house_curve.txt");

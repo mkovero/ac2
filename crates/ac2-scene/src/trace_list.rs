@@ -334,6 +334,7 @@ mod tests {
             format: ImportFormat::AnalyzerText,
             notes: Vec::new(),
             ir_file: None,
+            level_difference: false,
         };
         let imp = meta(2, "REW", Some(2), TraceKind::Transfer, imported);
         assert!(crate::math::stored_operand_label(&imp, names).ends_with("(stored, S2)"));
@@ -370,6 +371,7 @@ mod tests {
             format: ImportFormat::AnalyzerText,
             notes: vec![],
             ir_file: None,
+            level_difference: false,
         }
     }
 

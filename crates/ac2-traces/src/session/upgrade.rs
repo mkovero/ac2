@@ -518,7 +518,8 @@ pub fn panes_of_format_51(d: &mut Value, notes: &mut Vec<String>) {
 /// 60 → 61: a captured spectrum keeps the tones of the generator's sine read at capture.
 /// Format 60 kept none, and they cannot be told from its columns: each reads as having
 /// none, so its tone is smoothed with the floor as that format showed it. The A-weighted
-/// band level it kept is dropped: the unweighted one is what the band holds.
+/// band level it kept is dropped: the unweighted one is what the band holds. Its imports read
+/// as levels, as no file named a level difference.
 fn captured_tones_of_60(m: &mut Map<String, Value>) -> Result<(), String> {
     let Some(ts) = m.get_mut("traces") else {
         return Ok(());
@@ -532,6 +533,11 @@ fn captured_tones_of_60(m: &mut Map<String, Value>) -> Result<(), String> {
         };
         if let Some(s) = meta.get_mut("spectrum") {
             capture_of_60(s);
+        }
+        if let Some(Value::Object(s)) = meta.get_mut("source")
+            && s.get("type").and_then(Value::as_str) == Some("imported")
+        {
+            s.entry("level_difference").or_insert(Value::Bool(false));
         }
     }
     Ok(())

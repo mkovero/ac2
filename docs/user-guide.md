@@ -3852,7 +3852,8 @@ described openly by Suzuki, Takeshima and Kurakata, *Acoust. Sci. & Tech.* 45(1)
 with every metadata field, then one row per column. The columns are always **as measured**:
 offset, polarity, nudge, smoothing and an after-capture mic curve are listed in the header
 but not applied, so an export re-imports exactly. `ac2 trace import out.csv` restores its
-name, kind and **delay** (`# delay_ms:`); other display settings start fresh. A **sweep**
+name, kind and **delay** (`# delay_ms:`); a captured level difference (**A − B** of two
+spectra) says so in its `# kind:` line and reads in dB again, never in dBFS; other display settings start fresh. A **sweep**
 export also holds the analysis facts and its impulse response and imports as a sweep again.
 A transfer or sweep export with an impulse response holds two tables of different column
 counts: the frequency rows, then a line beginning `# impulse response:`, then the header

@@ -13,6 +13,7 @@ fn meta(imp: &Imported) -> TraceMeta {
             format: imp.format,
             notes: imp.notes.clone(),
             ir_file: imp.ir_file.clone(),
+            level_difference: imp.level_difference,
         },
         grid_id: imp.grid.id(),
         delay: imp.delay.unwrap_or(Seconds(0.0)),

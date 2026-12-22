@@ -462,6 +462,7 @@ fn level_trace(grid: GridDef, columns: Columns) -> StoredTrace {
                 format: ImportFormat::IrWav,
                 notes: Vec::new(),
                 ir_file: None,
+                level_difference: false,
             },
             grid_id: grid.id(),
             delay: Seconds(0.0),

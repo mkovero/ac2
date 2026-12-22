@@ -2004,13 +2004,14 @@ display edits and are never applied to the stored data.
   header's `name`, else the file name without extension; `delay` is the ac2 header's
   `delay_ms` (0 for other files). An ac2 sweep export with its analysis facts and impulse
   response imports as a `sweep` trace. `source.imported` {`file_name`, `format`, `notes`,
-  `ir_file`}:
+  `ir_file`, `level_difference`}:
   `notes` lists what the file held that the trace does not keep (`ImportNote`:
   `sweep_off_grid` — distortion is never resampled;
   `mic_curve_not_applied` — the export named a mic curve applied after capture, the
   columns are without it; `ir_truncated` — an impulse response longer than 65536 samples,
   cut around its peak). `ir_file` (`IrFile` \| nil) are the facts of an imported impulse
-  response (§7.6). The trace is listed under `owner` (`TraceOwner`: a measurement, or
+  response (§7.6). `level_difference` (bool): the ac2 header's `kind` named a level
+  difference, so the levels are in dB, not in the kind's `scale`. The trace is listed under `owner` (`TraceOwner`: a measurement, or
   `imported`): a target loaded for the system being tuned belongs with that system's
   measurement; `not_found` for a measurement that does not exist, `invalid` for a math
   trace (math owns no traces). A refused file is `invalid` with
@@ -3934,7 +3935,8 @@ What a daemon reads of each artefact; any other version is refused:
 
 **ac2 CSV** (`ac2_csv`, what `trace.export` writes): the first line is exactly
 `# ac2 trace export v7` (any other version is `bad_header`, the message naming the file's version and the one this build reads); then
-`# key: value` lines with every metadata field (`name`, `kind`, `source`, `time_base`,
+`# key: value` lines with every metadata field (`name`, `kind` (a captured level difference:
+`spectrum level difference dB (operands dBFS)`, `rta level …`), `source`, `time_base`,
 `delay_ms`, `delay_nudge_ms`, `polarity`, `offset_db`, `smoothing` (display only, not
 applied), `depth`, `lf_window`, `cal`, `mic` (`name (curve: <label>, …; file …, hash …)`: in the
 columns for a capture with a curve, or applied after capture as a display edit, not in the

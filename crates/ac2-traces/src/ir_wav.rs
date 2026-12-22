@@ -185,6 +185,7 @@ pub fn import(content: &[u8], opts: IrImport) -> Result<Imported, ImportError> {
         notes,
         spectrum: None,
         ir_file: Some(Box::new(ir_file)),
+        level_difference: false,
     })
 }
 

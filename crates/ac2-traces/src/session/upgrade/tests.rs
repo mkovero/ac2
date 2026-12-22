@@ -439,13 +439,13 @@ fn a_manifest_of_format_59_moves_on_unchanged() {
 
 /// Format 60's captured spectra kept no tones, and an A-weighted band level beside the
 /// plain one: each reads as having no tones and loses that level; a trace without an
-/// analysis keeps none, and nothing else of the manifest moves.
+/// analysis keeps none, an import holds levels, and nothing else of the manifest moves.
 #[test]
 fn a_captured_spectrum_of_format_60_has_no_tones() {
     let mut old = manifest(60);
     old["traces"] = serde_json::json!([
         { "meta": { "id": 1, "spectrum": { "window": "hann", "noise": null } } },
-        { "meta": { "id": 2, "spectrum": null } },
+        { "meta": { "id": 2, "spectrum": null, "source": { "type": "imported" } } },
         { "meta": { "id": 3, "spectrum": { "tones": [], "noise": { "reading":
             { "type": "read", "level": -77.5, "a_weighted": -80.0 } } } } },
     ]);
@@ -455,6 +455,8 @@ fn a_captured_spectrum_of_format_60_has_no_tones() {
         .as_object_mut()
         .unwrap();
     assert_eq!(s.remove("tones"), Some(Value::Array(Vec::new())));
+    let s = new["traces"][1]["meta"]["source"].as_object_mut().unwrap();
+    assert_eq!(s.remove("level_difference"), Some(Value::Bool(false)));
     new["version"] = Value::from(60);
     old["traces"][2]["meta"]["spectrum"]["noise"]["reading"]
         .as_object_mut()

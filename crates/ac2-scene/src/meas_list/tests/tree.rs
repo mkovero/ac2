@@ -148,6 +148,7 @@ pub(crate) fn rig() -> Rig {
                     format: ImportFormat::AnalyzerText,
                     notes: vec![],
                     ir_file: None,
+                    level_difference: false,
                 },
             ),
         ],

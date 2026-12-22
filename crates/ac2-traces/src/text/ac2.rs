@@ -45,7 +45,32 @@ fn header_kind_of(lines: &[(usize, &str)]) -> Option<TraceKind> {
         .map(|(_, l)| l.trim())
         .take_while(|l| l.is_empty() || l.starts_with('#'))
         .find_map(|l| l.strip_prefix("# kind: "))
-        .and_then(kind_from_header)
+        .and_then(kind_from_line)
+        .map(|(k, _)| k)
+}
+
+/// Between the domain and the operands' unit in a level difference's `kind`.
+const DIFFERENCE: &str = " level difference dB (operands ";
+
+/// The `kind` line of a trace: `spectrum dBFS`, or for a level difference
+/// `spectrum level difference dB (operands dBFS)`, as its values are in neither unit.
+pub(super) fn kind_line(k: TraceKind, difference: bool) -> String {
+    let h = kind_header(k);
+    match h.split_once(' ') {
+        Some((domain, unit)) if difference => format!("{domain}{DIFFERENCE}{unit})"),
+        _ => h.to_owned(),
+    }
+}
+
+/// What a `kind` line names, and whether its levels are a level difference.
+pub(super) fn kind_from_line(v: &str) -> Option<(TraceKind, bool)> {
+    match v.split_once(DIFFERENCE) {
+        Some((domain, unit)) => {
+            let k = kind_from_header(&format!("{domain} {}", unit.strip_suffix(')')?))?;
+            matches!(k, TraceKind::Spectrum { .. } | TraceKind::Rta { .. }).then_some((k, true))
+        }
+        None => kind_from_header(v).map(|k| (k, false)),
+    }
 }
 
 /// A dynamics export: its name, `delay_ms` and the dynamics part
@@ -88,6 +113,7 @@ fn import_dynamics(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
         spectrum: None,
         notes: Vec::new(),
         ir_file: None,
+        level_difference: false,
     })
 }
 
@@ -117,6 +143,7 @@ fn import_level_steps(lines: &[(usize, &str)]) -> Result<Imported, ImportError> 
         spectrum: None,
         notes: Vec::new(),
         ir_file: None,
+        level_difference: false,
     })
 }
 
@@ -190,6 +217,7 @@ fn import_current(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
     let mut name = None;
     let mut grid = None;
     let mut kind = TraceKind::Transfer;
+    let mut level_difference = false;
     let mut delay = None;
     let mut info: Option<SweepInfo> = None;
     let mut room: Option<RoomAcoustics> = None;
@@ -214,7 +242,7 @@ fn import_current(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
                 crate::check::grid(&g).map_err(|e| bad(no, "grid", &e))?;
                 grid = Some(g);
             } else if let Some(v) = m.strip_prefix("kind: ") {
-                kind = kind_from_header(v).ok_or_else(|| {
+                (kind, level_difference) = kind_from_line(v).ok_or_else(|| {
                     fail(Some(no), ImportProblem::BadHeader, format!("kind {v:?}"))
                 })?;
             } else if let Some(v) = m.strip_prefix("delay_ms: ") {
@@ -471,6 +499,7 @@ fn import_current(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
         spectrum: spectrum.filter(|_| matches!(kind, TraceKind::Spectrum { .. })),
         notes,
         ir_file: None,
+        level_difference,
     })
 }
 

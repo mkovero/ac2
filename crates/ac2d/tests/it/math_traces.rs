@@ -609,6 +609,38 @@ fn spectrum_difference_on_the_spectrum_stream() {
         slot: None,
     });
     assert!(matches!(t.kind, TraceKind::Spectrum { .. }), "{:?}", t.kind);
+    // Its file says its levels are a difference, and so does the trace read back from it:
+    // never dBFS. A captured spectrum's stays a level.
+    let level = c.trace(Command::TraceCapture {
+        meas: MeasId(4),
+        name: "level".into(),
+        slot: None,
+    });
+    for (t, kind, difference) in [
+        (
+            &t,
+            "# kind: spectrum level difference dB (operands dBFS)\n",
+            true,
+        ),
+        (&level, "# kind: spectrum dBFS\n", false),
+    ] {
+        let (file_name, content) = c.export(Command::TraceExport {
+            trace: t.id,
+            format: ac2_proto::model::ExportFormat::Ac2Csv,
+        });
+        assert!(String::from_utf8_lossy(&content.0).contains(kind), "{kind}");
+        let back = c.import_trace(Import {
+            file_name,
+            format: ImportFormat::Auto,
+            role: ImportRole::Trace,
+            ir: None,
+            content,
+            owner: ac2_proto::model::TraceOwner::Imported,
+        });
+        assert_eq!(back.kind, t.kind);
+        assert_eq!(t.level_difference(), difference);
+        assert_eq!(back.level_difference(), difference);
+    }
     // An operand keeps its FFT length while named.
     let e = c
         .update(

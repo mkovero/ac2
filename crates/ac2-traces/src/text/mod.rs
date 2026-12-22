@@ -255,6 +255,8 @@ pub struct Imported {
     pub notes: Vec<ImportNote>,
     /// An impulse-response file's facts ([`crate::ir_wav`]).
     pub ir_file: Option<Box<ac2_proto::model::IrFile>>,
+    /// An ac2 CSV's header said its levels are one level less another, dB.
+    pub level_difference: bool,
 }
 
 fn decode(content: &[u8]) -> Result<String, ImportError> {
@@ -289,6 +291,7 @@ fn import_text(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
         notes: Vec::new(),
         spectrum: None,
         ir_file: None,
+        level_difference: false,
     })
 }
 
@@ -413,6 +416,45 @@ mod tests {
                 level: SpecLevel::Density
             }),
             "spectrum dB SPL/Hz"
+        );
+    }
+
+    /// A level less another is in dB: its line never ends in the operands' unit, and reads
+    /// back with them; a kind without a level scale is never a difference.
+    #[test]
+    fn a_level_difference_is_named_one() {
+        use super::ac2::{kind_from_line, kind_line};
+        for scale in [LevelScale::Dbfs, LevelScale::DbSpl] {
+            for k in [
+                TraceKind::Rta { scale },
+                TraceKind::Spectrum {
+                    scale,
+                    level: SpecLevel::Tone,
+                },
+                TraceKind::Spectrum {
+                    scale,
+                    level: SpecLevel::Density,
+                },
+            ] {
+                for difference in [false, true] {
+                    let line = kind_line(k, difference);
+                    assert_eq!(line.contains("level difference dB"), difference, "{line}");
+                    assert_eq!(kind_from_line(&line), Some((k, difference)), "{line}");
+                }
+            }
+        }
+        assert_eq!(
+            kind_line(
+                TraceKind::Rta {
+                    scale: LevelScale::Dbfs
+                },
+                true
+            ),
+            "rta level difference dB (operands dBFS)"
+        );
+        assert_eq!(
+            kind_from_line("level level difference dB (operands steps)"),
+            None
         );
     }
 }

@@ -4,11 +4,11 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     AverageMethod, CalKey, DelayReference, DepthPolicy, DynamicsData, EssSpec, LevelScale,
-    LevelStepsData, LfHarmonics, LfWindow, MathExpr, MathOp, MicCurveRef, Operand, PhaseBasis,
-    Resolution, Smoothing, SpecAveraging, SpecLevel, SpecResolution, SweepData, SweepInputKind,
-    TraceIr, TraceOwner, Unresolved, Window,
+    LevelStepsData, LfHarmonics, LfWindow, MathDomain, MathExpr, MathOp, MicCurveRef, Operand,
+    PhaseBasis, Resolution, Smoothing, SpecAveraging, SpecLevel, SpecResolution, SweepData,
+    SweepInputKind, TraceIr, TraceOwner, Unresolved, Window,
 };
-use crate::frame::SpecNoise;
+use crate::frame::{MathQuantity, SpecNoise};
 use crate::grid::GridId;
 use crate::units::{
     Db, Dbfs, DynamicsId, Hz, LevelStepsId, MeasId, SampleIndex, Seconds, StreamEpoch, SweepId,
@@ -210,6 +210,8 @@ pub enum TraceSource {
         notes: Vec<ImportNote>,
         /// An impulse-response file's facts ([`ImportFormat::IrWav`]); `None` for text.
         ir_file: Option<Box<IrFile>>,
+        /// The file held one level less another, dB ([`TraceMeta::level_difference`]).
+        level_difference: bool,
     },
     /// Captured from a math trace: the expression and the operands that went into it.
     Math {
@@ -554,6 +556,25 @@ pub enum SlotHolder {
 }
 
 impl TraceMeta {
+    /// Whether the levels are one level less another, dB: the reference of `kind`'s scale
+    /// cancels, so they are in neither dBFS nor dB SPL.
+    pub fn level_difference(&self) -> bool {
+        let domain = match self.kind {
+            TraceKind::Spectrum { .. } => MathDomain::Spectrum,
+            TraceKind::Rta { .. } => MathDomain::Rta,
+            _ => return false,
+        };
+        match &self.source {
+            TraceSource::Math { expr, .. } => {
+                MathQuantity::of(expr, domain) == MathQuantity::LevelDifference
+            }
+            TraceSource::Imported {
+                level_difference, ..
+            } => *level_difference,
+            _ => false,
+        }
+    }
+
     /// Whose slots this trace's slot is one of.
     pub fn slot_holder(&self) -> SlotHolder {
         match (&self.source, self.edit.owner) {

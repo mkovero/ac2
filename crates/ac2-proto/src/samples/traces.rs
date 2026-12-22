@@ -155,6 +155,7 @@ pub(super) fn imported_trace_meta() -> TraceMeta {
                     ranges: Vec::new(),
                 },
             })),
+            level_difference: false,
         },
         delay: Seconds(0.003_25),
         depth: None,

@@ -155,6 +155,7 @@ fn a_over_b_of_stored_traces() {
                 format: ImportFormat::AnalyzerText,
                 notes: vec![],
                 ir_file: None,
+                level_difference: false,
             },
             0.0,
             TraceKind::Target,
