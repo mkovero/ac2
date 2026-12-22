@@ -5,7 +5,7 @@
 //! the loudest the programme plays.
 
 use crate::state::*;
-use ac2_proto::model::{DynamicsConfig, DynamicsStatus, TraceKind, TraceOwner};
+use ac2_proto::model::{DynamicsConfig, DynamicsFailure, DynamicsStatus, TraceKind, TraceOwner};
 use ac2_proto::units::DynamicsId;
 
 /// A dynamics run armed (or arming): Enter plays it.
@@ -288,9 +288,13 @@ impl AppState {
                 }
                 self.toast(format!("{} stored", r.name));
             }
-            DynamicsStatus::Failed { msg, .. } => {
+            DynamicsStatus::Failed { reason, msg } => {
                 self.rig.dynamics_run.run = None;
                 self.release_after_sweep(out);
+                if reason == DynamicsFailure::Stopped {
+                    self.toast(ac2_scene::stim_bar::run_stopped("dynamics run", &msg));
+                    return;
+                }
                 let text = ac2_scene::dynamics::failed_text(&msg);
                 self.fault(format!("dynamics {text}"));
                 self.run_failed(r.meas, &msg);

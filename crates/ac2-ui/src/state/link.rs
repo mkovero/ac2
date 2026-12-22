@@ -114,6 +114,7 @@ impl AppState {
                 self.rig.drop_outdated_frames();
                 self.meas_mirrored(reborn, out);
                 self.confirm_runs();
+                self.follow_run_refused();
                 self.follow_plan_config(out);
                 self.bind_own_file();
                 let gone_traces: BTreeSet<TraceId> = match self.daemon() {

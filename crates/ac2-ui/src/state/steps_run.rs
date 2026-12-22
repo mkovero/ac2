@@ -360,16 +360,17 @@ impl AppState {
                 format!(" · the finished steps kept as {} (incomplete)", r.name)
             })
         };
-        if let LevelStepsStatus::Failed { msg, .. } = &r.status {
-            self.run_failed(r.meas, msg);
-        }
         match &r.status {
             LevelStepsStatus::Failed {
                 reason: ac2_proto::model::LevelStepsFailure::Stopped,
+                msg,
                 trace,
-                ..
-            } => self.toast(format!("level-steps run stopped{}", kept(trace))),
+            } => {
+                let text = ac2_scene::stim_bar::run_stopped("level-steps run", msg);
+                self.toast(format!("{text}{}", kept(trace)));
+            }
             LevelStepsStatus::Failed { msg, trace, .. } => {
+                self.run_failed(r.meas, msg);
                 self.fault(format!("level-steps run failed: {msg}{}", kept(trace)));
             }
             _ => self.toast(format!("{} stored", r.name)),

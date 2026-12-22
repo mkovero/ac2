@@ -95,6 +95,9 @@ impl AppState {
                 self.follow_sweep(out);
             }
             StimEvent::SweepStored { meas, edit_rev } => {
+                if let Some(s) = self.rig.run_sent.as_mut().filter(|s| s.meas == meas) {
+                    s.stored = true;
+                }
                 if let Some(p) = &mut self.rig.sweep.plan
                     && p.meas == meas
                     && p.sent.is_some()

@@ -3965,7 +3965,7 @@ its label, else *out 6*.
 2. **Space** on the sweep pane arms a run with its settings, with the safety of any
    stimulus (the level, the rig's maximum, the lease).
 3. **Enter** plays it; **Esc** stops and discards it. A run refused or failed says why in the
-   pane's title until the next arm or run.
+   pane's title until the next arm or run, any client's, or until its settings change.
 4. After the run the stimulus is off and the lease given back; **Space**, **Enter** run it
    again.
 
@@ -4217,9 +4217,10 @@ form; a change while a run plays is refused. **Space** on the pane arms its meas
 loudest burst; a measurement with runs first asks whether to adapt the rests or replay a
 run's), **Enter** plays, **Esc** stops and discards it. The pane title shows the step and
 phase while it plays; a run refused or failed raises a banner with the reason, and the pane
-title keeps it until the measurement is armed or run again (a sweep's and a level-steps
-measurement's pane too); the stored run
-joins the pane.
+title keeps it until the measurement is armed or run again, by any client, or its settings
+change (a sweep's and a level-steps measurement's pane too). A run ended by a stop is said
+once, as *dynamics run stopped: …* with which stop it was, and leaves nothing in the title.
+The stored run joins the pane.
 
 Every measured input of every run on the pane is a curve (its measurement's runs, then each
 entry dragged on). Each curve's **verdict**, as `ac2 dynamics run` prints it, stands on a

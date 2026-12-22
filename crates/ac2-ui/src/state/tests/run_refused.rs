@@ -137,49 +137,215 @@ fn a_refusal_answered_late_reaches_its_own_pane() {
     }
 }
 
-/// Failed once it had started.
+/// How a run ended before its programme did.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum End {
+    StreamClosed,
+    LeaseExpired,
+    Stopped,
+}
+
+/// A run of `meas`, the daemon's `n`th, that ended so.
+fn ended(s: &mut State, call: StimCall, meas: MeasId, n: u32, end: End, msg: &str) {
+    use ac2_proto::model::SweepFailure;
+    let msg = msg.to_owned();
+    match call {
+        StimCall::SweepRun => {
+            let mut r = sweep_run(SweepStatus::Failed {
+                reason: match end {
+                    End::StreamClosed => SweepFailure::StreamClosed,
+                    End::LeaseExpired => SweepFailure::LeaseExpired,
+                    End::Stopped => SweepFailure::Stopped,
+                },
+                msg,
+                traces: Vec::new(),
+            });
+            (r.id, r.meas) = (SweepId(n), meas);
+            s.sweep = Some(r);
+        }
+        StimCall::DynamicsRun => {
+            let mut r = dynamics::run(DynamicsStatus::Failed {
+                reason: match end {
+                    End::StreamClosed => DynamicsFailure::StreamClosed,
+                    End::LeaseExpired => DynamicsFailure::LeaseExpired,
+                    End::Stopped => DynamicsFailure::Stopped,
+                },
+                msg,
+            });
+            (r.id, r.meas) = (ac2_proto::units::DynamicsId(n), meas);
+            s.dynamics = Some(r);
+        }
+        _ => {
+            let mut r = level_steps::run(LevelStepsStatus::Failed {
+                reason: match end {
+                    End::StreamClosed => LevelStepsFailure::StreamClosed,
+                    End::LeaseExpired => LevelStepsFailure::LeaseExpired,
+                    End::Stopped => LevelStepsFailure::Stopped,
+                },
+                msg,
+                trace: None,
+            });
+            (r.id, r.meas) = (ac2_proto::units::LevelStepsId(n), meas);
+            s.level_steps = Some(r);
+        }
+    }
+}
+
+/// This app's run `n` of the measurement ends so.
+fn own_run_ends(t: &mut T, call: StimCall, meas: MeasId, n: u32, end: End, msg: &str) {
+    match call {
+        StimCall::SweepRun => t.st.rig.sweep.run = Some(SweepId(n)),
+        StimCall::DynamicsRun => {
+            t.st.rig.dynamics_run.run = Some(ac2_proto::units::DynamicsId(n));
+        }
+        _ => t.st.rig.steps_run.run = Some(ac2_proto::units::LevelStepsId(n)),
+    }
+    t.remirror(|s| ended(s, call, meas, n, end, msg));
+}
+
+/// Failed once it had started: a lost stream and a client that went quiet are no stop.
 #[test]
 fn every_failed_run_says_why_on_its_pane() {
     for call in KINDS {
-        let (mut t, p, id) = shown(call);
-        let msg = "the stream closed".to_owned();
-        match call {
-            StimCall::SweepRun => {
-                t.st.rig.sweep.run = Some(SweepId(3));
-                t.remirror(|s| {
-                    let mut r = sweep_run(SweepStatus::Failed {
-                        reason: ac2_proto::model::SweepFailure::StreamClosed,
-                        msg,
-                        traces: Vec::new(),
-                    });
-                    (r.id, r.meas) = (SweepId(3), id);
-                    s.sweep = Some(r);
-                });
-            }
-            StimCall::DynamicsRun => {
-                let r = dynamics::run(DynamicsStatus::Failed {
-                    reason: DynamicsFailure::StreamClosed,
-                    msg,
-                });
-                t.st.rig.dynamics_run.run = Some(r.id);
-                t.remirror(|s| s.dynamics = Some(r));
-            }
-            _ => {
-                let r = level_steps::run(LevelStepsStatus::Failed {
-                    reason: LevelStepsFailure::StreamClosed,
-                    msg,
-                    trace: None,
-                });
-                t.st.rig.steps_run.run = Some(r.id);
-                t.remirror(|s| s.level_steps = Some(r));
-            }
+        for (end, msg) in [
+            (End::StreamClosed, "the stream closed"),
+            (End::LeaseExpired, "the stimulus lease expired"),
+        ] {
+            let (mut t, p, id) = shown(call);
+            own_run_ends(&mut t, call, id, 3, end, msg);
+            assert!(
+                heading(&t, p).ends_with(&format!("run failed: {msg}")),
+                "{call:?}: {}",
+                heading(&t, p)
+            );
+            t.st.run_again(id);
+            assert!(!heading(&t, p).contains("failed"), "{call:?}");
         }
-        assert!(
-            heading(&t, p).ends_with("run failed: the stream closed"),
-            "{call:?}: {}",
-            heading(&t, p)
-        );
-        t.st.run_again(id);
-        assert!(!heading(&t, p).contains("failed"), "{call:?}");
     }
+}
+
+/// Stopped on purpose: said once, as a stop, and nothing stays in the heading.
+#[test]
+fn a_run_stopped_on_purpose_did_not_fail() {
+    for call in KINDS {
+        let (mut t, p, id) = shown(call);
+        own_run_ends(
+            &mut t,
+            call,
+            id,
+            3,
+            End::Stopped,
+            "the stimulus was stopped",
+        );
+        assert!(!heading(&t, p).contains("failed"), "{call:?}");
+        let said = t.last_toast();
+        assert!(
+            said.ends_with("stopped: the stimulus was stopped"),
+            "{call:?}: {said}"
+        );
+        assert!(t.st.rig.steps_run.run.is_none() && t.st.rig.sweep.run.is_none());
+    }
+}
+
+/// Refused at its arm, on a mirror that already lists an older run of it.
+fn refused(call: StimCall) -> (T, PaneId, MeasId) {
+    let (mut t, p, id) = shown(call);
+    t.remirror(|s| ended(s, call, id, 3, End::Stopped, "stopped"));
+    t.key("Space");
+    t.conn(ConnEvent::StimFor {
+        r#gen: GenRef::meas(id),
+        ev: failed(StimCall::Arm),
+    });
+    // The daemon's next word, with nothing of this measurement in it.
+    t.remirror(|_| {});
+    assert!(heading(&t, p).ends_with(SAYS), "{call:?}");
+    (t, p, id)
+}
+
+/// Another client ran it since: what is said of the run before is past, also once that
+/// run is over; a run of another measurement leaves it.
+#[test]
+fn a_newer_run_by_any_client_ends_what_was_said() {
+    for call in KINDS {
+        let (mut t, p, _) = refused(call);
+        t.remirror(|s| ended(s, call, OTHER, 4, End::Stopped, "stopped"));
+        assert!(heading(&t, p).ends_with(SAYS), "{call:?}");
+        for failed_first in [false, true] {
+            let (mut t, p, id) = refused(call);
+            if failed_first {
+                own_run_ends(&mut t, call, id, 4, End::StreamClosed, "the stream closed");
+                assert!(heading(&t, p).contains("run failed"), "{call:?}");
+            }
+            t.remirror(|s| ended(s, call, id, 5, End::Stopped, "stopped"));
+            let h = heading(&t, p);
+            assert!(
+                !h.contains("refused") && !h.contains("failed"),
+                "{call:?}: {h}"
+            );
+        }
+    }
+}
+
+/// Its settings changed: the refusal was about others. Its name, another measurement's
+/// settings and the maximum level are not its settings.
+#[test]
+fn a_change_of_its_settings_ends_what_was_said() {
+    fn other_outputs(m: &mut Measurement) {
+        match &mut m.config.kind {
+            MeasKind::Sweep { config } => config.outputs = vec![7],
+            MeasKind::Dynamics { config } => config.outputs = vec![7],
+            MeasKind::LevelSteps { config } => config.outputs = vec![7],
+            k => panic!("no run: {k:?}"),
+        }
+    }
+    let of = |s: &mut State, id: MeasId, f: fn(&mut Measurement)| {
+        f(s.measurements.iter_mut().find(|m| m.id == id).expect("it"));
+    };
+    for call in KINDS {
+        let (mut t, p, id) = refused(call);
+        t.remirror(|s| {
+            of(s, OTHER, other_outputs);
+            of(s, id, |m| m.config.name = "Rack L".into());
+            s.generator.ceiling = Dbfs(-3.0);
+        });
+        assert!(heading(&t, p).ends_with(SAYS), "{call:?}");
+        t.remirror(|s| of(s, id, other_outputs));
+        assert!(!heading(&t, p).contains("refused"), "{call:?}");
+    }
+}
+
+/// A sweep's level typed on the bar is stored with Enter and its run then refused: the
+/// mirror showing that level is this app's own change, and the refusal stays said until
+/// the next one.
+#[test]
+fn the_settings_a_refused_run_stored_itself_leave_it_said() {
+    let (mut t, p, id) = shown(StimCall::SweepRun);
+    let answer = |t: &mut T, ev| {
+        t.conn(ConnEvent::StimFor {
+            r#gen: GenRef::meas(id),
+            ev,
+        });
+    };
+    let level = |t: &mut T, to: f64| {
+        t.remirror(|s| {
+            let m = s.measurements.iter_mut().find(|m| m.id == id);
+            if let MeasKind::Sweep { config } = &mut m.expect("it").config.kind {
+                config.levels = vec![Dbfs(to)];
+            }
+        });
+    };
+    t.key("Space");
+    answer(&mut t, StimEvent::Armed(armed_reply()));
+    t.st.rig.stimulus.level = Dbfs(-47.0);
+    t.key("Enter");
+    let edit_rev = t.st.meas(id).expect("it").edit_rev;
+    t.conn(ConnEvent::Stimulus(StimEvent::SweepStored {
+        meas: id,
+        edit_rev,
+    }));
+    answer(&mut t, failed(StimCall::SweepRun));
+    level(&mut t, -47.0);
+    assert!(heading(&t, p).ends_with(SAYS), "{}", heading(&t, p));
+    level(&mut t, -48.0);
+    assert!(!heading(&t, p).contains("refused"));
 }
