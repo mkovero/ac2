@@ -63,9 +63,9 @@ repeating the same test the same way.
 
 | App | CLI |
 |---|---|
-| Ctrl+M, *Transfer*. Reference `out 5`, measurement `pupu in 5`, name `TF-L`, Enter. | `ac2 meas new tf --name "TF L" --ref out5 --meas pupu:5 --resolution 1/48 --long-lf --stim pink --stim-level -20dbfs --stim-out 5` |
+| Ctrl+M, *Transfer*. Reference `out 5`, measurement `pupu in 5`, name `TF-L`, LF window **4 s**, Enter. | `ac2 meas new tf --name "TF L" --ref out5 --meas pupu:5 --resolution 1/48 --long-lf --stim pink --stim-level -20dbfs --stim-out 5` |
 | Bar: signal *Pink*, level `-20` (a new transfer starts from the last sine). | in the line above |
-| Space, Enter. When it has settled: X finds the delay. Wait until it has settled again and the line below 60 Hz is whole. Ctrl+1 while it still plays. Space. | `ac2 tf run "TF L" --name "TF L pink -20"` does all of it |
+| Space, Enter. When it has settled: X finds the delay. Wait until it has settled again, about 20 s. With the 1 s LF window the line below about 70 Hz stays broken however long you wait. Ctrl+1 while it still plays. Space. | `ac2 tf run "TF L" --name "TF L pink -20"` does all of it |
 
 **Good:** flat, coherence 1.00, phase near ±180° (this rack), delay about 8.8 ms and the same for L and R.
 The delay moves up to about 0.1 ms each time the audio is opened, and it was 7.4–7.5 ms until 12-20 (one audio
