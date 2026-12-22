@@ -244,10 +244,15 @@ pub fn harness(opts: AppOptions) -> Harness<'static, App> {
 
 /// Steps the UI (in real time, the link runs on its own thread) until `cond` holds.
 pub fn step_until(h: &mut Harness<'_, App>, what: &str, cond: impl Fn(&App) -> bool) {
+    step_until_mut(h, what, |a| cond(a));
+}
+
+/// [`step_until`] for a condition that reads the lists of several rigs: reading builds them.
+pub fn step_until_mut(h: &mut Harness<'_, App>, what: &str, cond: impl Fn(&mut App) -> bool) {
     let t0 = Instant::now();
     // The sidebar's input labels take the device's channel names once the list arrives.
     let named = |a: &App| a.state.open_stream().is_none() || a.state.rig.devices.is_some();
-    while !(cond(h.state()) && named(h.state())) {
+    while !(cond(h.state_mut()) && named(h.state())) {
         if t0.elapsed() > WAIT {
             let a = h.state();
             let toasts: Vec<&str> = a
@@ -389,8 +394,13 @@ pub fn drop_on_kind(h: &mut Harness<'_, App>, kind: PaneKind, id: MeasId) {
     settle(h, 2);
 }
 
-/// Tab until the list's row of measurement `id` is selected.
+/// Tab until the list's row of measurement `id` is selected, the rig's branch unfolded.
 pub fn tab_to(h: &mut Harness<'_, App>, id: MeasId) {
+    let rig = h.state().state.active();
+    if h.state().state.rig_folded(rig) {
+        h.state_mut().dispatch(ac2_ui::state::Msg::FoldRig(rig));
+        settle(h, 2);
+    }
     for _ in 0..8 {
         h.key_press(Key::Tab);
         settle(h, 2);

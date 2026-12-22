@@ -9,9 +9,9 @@ learned on it and how to measure it so its own behaviour is not mistaken for a f
 - **Clock:** both interfaces run on one word clock (Orion); the pair is stated
   *shared clock* on ketunkolo (`ac2 auth peer-shared-clock pupu on`), so runs wait for no
   clock measurement after an audio reopen.
-- **Reference until remote outputs land:** spare inputs 11/12 fed by JACK links
-  `ac2:out_5 → ac2:in_11`, `ac2:out_6 → ac2:in_12` (outside ac2, Linux only; made again by
-  hand after every stream teardown).
+- **Reference:** the played output itself, taken as a source (`--ref out5`, `--ref out6`).
+  The stream on ketunkolo is opened with `--out-source 5,6`, without spare inputs, a loopback
+  or any JACK link made by hand.
 - **Fully analog, nothing stored.** There are no settings to restore: every session starts
   from whatever the knobs are, so numbers from different days compare as reference only.
   Fader, pan, stereo balance and limiter threshold all move the gains seen here.

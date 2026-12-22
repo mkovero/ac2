@@ -44,7 +44,7 @@ use std::collections::BTreeMap;
 use ac2_proto::model::{ColourFamily, MeasKind, Measurement, TraceMeta, TraceOwner};
 use ac2_proto::units::{MeasId, TraceId};
 
-use crate::meas_list::{group_of, group_order, has_live_curve, math_group, trace_order};
+use crate::meas_list::{Members, group_order, has_live_curve};
 use crate::primitives::Color;
 use crate::theme::{FAMILIES, Theme, contrast_ratio};
 
@@ -341,8 +341,10 @@ pub fn curve_colours(
         traces: BTreeMap::new(),
         fallback: fams.neutral.base,
     };
+    let members = Members::of(meas, traces);
+    let by_id: BTreeMap<MeasId, &Measurement> = meas.iter().map(|m| (m.id, *m)).collect();
     for g in group_order(meas) {
-        let owner = g.meas().and_then(|id| meas.iter().find(|m| m.id == id));
+        let owner = g.meas().and_then(|id| by_id.get(&id).copied());
         let family = match g {
             TraceOwner::Meas { meas: id } => {
                 hues.get(&id).map_or(&fams.neutral, |c| fams.family(*c))
@@ -368,24 +370,13 @@ pub fn curve_colours(
                 family.member(k)
             }
         };
-        let owned: Vec<&TraceMeta> = traces
-            .iter()
-            .copied()
-            .filter(|t| group_of(t, meas) == g)
-            .collect();
         let mut k = 0;
-        for t in trace_order(meas, &owned) {
+        for t in members.traces(g) {
             out.traces.insert(t.id, colour(k));
             k += 1;
         }
-        let mut maths: Vec<MeasId> = meas
-            .iter()
-            .filter(|m| math_group(m, meas) == Some(g))
-            .map(|m| m.id)
-            .collect();
-        maths.sort();
-        for id in maths {
-            out.meas.insert(id, colour(k));
+        for id in members.maths(g) {
+            out.meas.insert(*id, colour(k));
             k += 1;
         }
     }

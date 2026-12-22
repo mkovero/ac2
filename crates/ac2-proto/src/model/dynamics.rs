@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::input_words;
 use crate::units::{ClientId, Db, Dbfs, DynamicsId, Hz, MeasId, Seconds, TraceId, WallNs};
 
 /// Where in the carrier's cycle a level change lands.
@@ -69,12 +70,12 @@ impl DynamicsConfig {
         for (i, x) in m.iter().enumerate() {
             if *x == self.reference_input {
                 return Err(format!(
-                    "input {} is the reference: it cannot also be measured",
-                    x + 1
+                    "{} is the reference: it cannot also be measured",
+                    input_words(*x)
                 ));
             }
             if m[..i].contains(x) {
-                return Err(format!("measured input {} is listed twice", x + 1));
+                return Err(format!("measured {} is listed twice", input_words(*x)));
             }
         }
         Ok(())
@@ -393,7 +394,7 @@ impl DynamicsData {
             .inputs
             .iter()
             .position(|x| x.input == input)
-            .ok_or_else(|| format!("input {} is not measured in this run", input + 1))?;
+            .ok_or_else(|| format!("{} is not measured in this run", input_words(input)))?;
         let edges = self
             .envelopes
             .get(i)

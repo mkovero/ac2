@@ -53,3 +53,40 @@ fn measurement_hidden_and_delete_confirm() {
         a.state.overlay == Overlay::None && a.state.measurements().len() == 4
     });
 }
+
+/// A stored trace found in the palette with its rig folded and its row below the window's
+/// edge: the row is unfolded and scrolled into view.
+#[test]
+fn a_trace_found_in_the_palette_is_scrolled_to() {
+    use ac2_scene::meas_list::TreeKey;
+    use ac2_ui::state::Msg;
+    const LOW: f32 = 300.0;
+    if !have_gpu("a_trace_found_in_the_palette_is_scrolled_to") {
+        return;
+    }
+    let _rig = Rig::scene("eq");
+    let mut h = harness(options());
+    h.set_size(egui::vec2(SIZE.x, LOW));
+    let listed = |a: &App| a.state.trace_rows().into_iter().next();
+    step_until(&mut h, "the trace", |a| listed(a).is_some());
+    let trace = listed(h.state()).expect("a trace");
+    let row = |h: &Harness<'_, App>| {
+        h.query_all_by_label_contains(&trace.name)
+            .map(|n| n.rect())
+            .find(|r| r.max.x < SIZE.x / 2.0)
+    };
+    let below = row(&h).expect("listed");
+    assert!(below.max.y > LOW, "below the edge: {below:?}");
+    let rig = h.state().state.active();
+    h.state_mut().dispatch(Msg::FoldRig(rig));
+    step(&mut h);
+    assert!(row(&h).is_none(), "folded");
+    let key = TreeKey::Trace(trace.id);
+    h.state_mut().dispatch(Msg::FindRow { rig, key });
+    // The scroll is animated.
+    for _ in 0..60 {
+        step(&mut h);
+    }
+    let r = row(&h).expect("unfolded");
+    assert!(r.min.y > 0.0 && r.max.y <= LOW, "in view: {r:?}");
+}

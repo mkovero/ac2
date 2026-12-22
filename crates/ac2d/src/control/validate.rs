@@ -11,7 +11,7 @@ use ac2_proto::{ErrorCode, ErrorDetail, ProtoError};
 
 use crate::conv;
 use crate::jobs::{self, SmoothingChange};
-use crate::util::{invalid, missing, perr, perr_detail};
+use crate::util::{check_outputs, invalid, missing, perr, perr_detail};
 
 use super::maths;
 
@@ -234,14 +234,7 @@ pub(crate) fn validate_meas(c: &MeasConfig) -> Result<(), ProtoError> {
 fn validate_level_steps(c: &ac2_proto::model::LevelStepsConfig) -> Result<(), ProtoError> {
     c.check_inputs().map_err(invalid)?;
     c.check_steps().map_err(invalid)?;
-    if c.outputs.is_empty() {
-        return Err(invalid("no output channels"));
-    }
-    for (i, o) in c.outputs.iter().enumerate() {
-        if c.outputs[..i].contains(o) {
-            return Err(invalid(format!("output {} listed twice", o + 1)));
-        }
-    }
+    check_outputs(&c.outputs, None)?;
     Ok(())
 }
 
@@ -250,14 +243,7 @@ fn validate_level_steps(c: &ac2_proto::model::LevelStepsConfig) -> Result<(), Pr
 fn validate_dynamics(c: &DynamicsConfig) -> Result<(), ProtoError> {
     let inv = |m: String| Err(invalid(m));
     c.check_inputs().map_err(invalid)?;
-    if c.outputs.is_empty() {
-        return inv("no output channels".into());
-    }
-    for (i, o) in c.outputs.iter().enumerate() {
-        if c.outputs[..i].contains(o) {
-            return inv(format!("output {o} listed twice"));
-        }
-    }
+    check_outputs(&c.outputs, None)?;
     if !(c.carrier.0.is_finite() && c.carrier.0 >= ac2_core::dynamics::MIN_CARRIER_HZ) {
         return inv(format!(
             "the carrier must be at least {} Hz",
@@ -327,14 +313,7 @@ fn validate_sweep(c: &SweepConfig) -> Result<(), ProtoError> {
     if let Err(e) = c.check_inputs() {
         return inv(e.to_string());
     }
-    if c.outputs.is_empty() {
-        return inv("no output channels".into());
-    }
-    for (i, o) in c.outputs.iter().enumerate() {
-        if c.outputs[..i].contains(o) {
-            return inv(format!("output {o} listed twice"));
-        }
-    }
+    check_outputs(&c.outputs, None)?;
     if !(1..=SweepConfig::MAX_REPEATS).contains(&c.repeats) {
         return inv(format!("repeats must be 1 … {}", SweepConfig::MAX_REPEATS));
     }

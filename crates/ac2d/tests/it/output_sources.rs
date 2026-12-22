@@ -344,7 +344,7 @@ fn a_paired_rig_takes_an_opened_output_source() {
         config: take.clone(),
     }) {
         let not_known_yet = e.code == ErrorCode::Refused
-            && e.msg == format!("rig-b does not capture in {} (open it there)", SOURCE + 1);
+            && e.msg == format!("rig-b does not capture out {} (open it there)", OUT + 1);
         assert!(not_known_yet, "{e:?}");
         assert!(t0.elapsed() < Duration::from_secs(20), "{e:?}");
         std::thread::sleep(Duration::from_millis(100));
@@ -722,4 +722,156 @@ fn a_run_referenced_to_an_output_source_plays_on_that_output() {
         .id;
     not_played(&c.call(arm_meas_cmd(token, dynamics)).unwrap_err());
     h.shutdown();
+}
+
+/// A sweep of several inputs whose analysis fails on an output source names it by its output.
+#[test]
+fn a_sweep_failing_on_an_output_source_names_its_output() {
+    use crate::sweep::{LEVEL, arm, create, request, run_until, start};
+    init_log();
+    let backend = cabled_rig();
+    let h = Daemon::start(config(backend.clone(), inproc(&unique("out-source-fail")))).unwrap();
+    let (mut c, sub) = connect(&h, &[b"evt"]);
+    let ka = Sub::connect(h.context(), h.data_endpoint(), &[b"ka"]);
+    let mut s = with_source();
+    // Out 1 plays nothing: its samples are silence.
+    s.input_channels.push(OUT_BASE);
+    c.ok(Command::StreamOpen { config: s });
+    let token = c.acquire();
+    let meas = create(
+        &mut c,
+        "silent",
+        SweepConfig {
+            reference_input: SOURCE,
+            measurement_inputs: vec![0, OUT_BASE],
+            outputs: vec![OUT],
+            ..request(LEVEL)
+        },
+    );
+    arm(&mut c, token, meas);
+    let mut d = driver(&backend);
+    let r = start(&mut c, token, meas);
+    let ended = run_until(&mut d, &mut c, &sub, &ka, token, |x| {
+        x.id == r.id && !x.active()
+    });
+    let SweepStatus::Failed { msg, .. } = ended.status else {
+        panic!("{:?}", ended.status);
+    };
+    assert_eq!(msg, "out 1: the measurement input is silent");
+    h.shutdown();
+}
+
+/// Out 2 read by a run or a measurement while the stream does not take it as a source: each
+/// refusal names it as the operator does and gives the edit that adds it.
+#[test]
+fn a_reader_of_an_uncaptured_output_source_is_told_how_to_capture_it() {
+    use crate::sweep::{LEVEL, arm, request};
+    init_log();
+    let h = Daemon::start(config(cabled_rig(), inproc(&unique("out-uncaptured")))).unwrap();
+    let mut c = connect(&h, &[]).0;
+    c.ok(Command::StreamOpen {
+        config: stream(false),
+    });
+    let told = |e: ac2_proto::ProtoError, role: &str| {
+        assert_eq!(e.code, ErrorCode::Invalid, "{e:?}");
+        assert_eq!(
+            e.msg,
+            format!(
+                "{role}out 2 is not captured by the stream: \
+                 `ac2 stream edit --add-out-source 2` adds it"
+            )
+        );
+    };
+    let tf = c.measurement(Command::MeasCreate {
+        config: source_tf(),
+    });
+    told(c.call(Command::MeasStart { meas: tf.id }).unwrap_err(), "");
+
+    h.shutdown();
+
+    // A daemon each: a run armed and refused leaves its output fading, which stands still
+    // with the audio.
+    let runs = [
+        MeasKind::Sweep {
+            config: SweepConfig {
+                reference_input: SOURCE,
+                measurement_inputs: vec![0],
+                outputs: vec![OUT],
+                ..request(LEVEL)
+            },
+        },
+        MeasKind::LevelSteps {
+            config: LevelStepsConfig {
+                reference_input: SOURCE,
+                measurement_inputs: vec![0],
+                outputs: vec![OUT],
+                frequencies: vec![ac2_proto::units::Hz(1000.0)],
+                levels: vec![Dbfs(-30.0), Dbfs(-20.0)],
+                dwell: Seconds(0.5),
+            },
+        },
+        MeasKind::Dynamics {
+            config: DynamicsConfig {
+                reference_input: SOURCE,
+                measurement_inputs: vec![0],
+                outputs: vec![OUT],
+                carrier: ac2_proto::units::Hz(1000.0),
+                onset: DynamicsOnset::Zero,
+                pilot: Dbfs(-33.0),
+                bursts: vec![Dbfs(-20.0)],
+                durations: vec![Seconds(0.01)],
+                rest_max: Seconds(4.0),
+            },
+        },
+    ];
+    for kind in runs {
+        let h = Daemon::start(config(cabled_rig(), inproc(&unique("out-uncaptured")))).unwrap();
+        let mut c = connect(&h, &[]).0;
+        c.ok(Command::StreamOpen {
+            config: stream(false),
+        });
+        let lease_token = c.acquire();
+        let make = |kind| Command::MeasCreate {
+            config: MeasConfig {
+                scope: MeasScope::Session,
+                name: "run".into(),
+                kind,
+                stimulus: None,
+            },
+        };
+        let meas = c.measurement(make(kind.clone())).id;
+        arm(&mut c, lease_token, meas);
+        let name = None;
+        let run = match &kind {
+            MeasKind::Sweep { .. } => Command::SweepRun(ac2_proto::SweepRunArgs {
+                lease_token,
+                meas,
+                name,
+            }),
+            MeasKind::LevelSteps { .. } => Command::LevelStepsRun(ac2_proto::LevelStepsRunArgs {
+                lease_token,
+                meas,
+                name,
+            }),
+            _ => Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
+                lease_token,
+                meas,
+                name,
+                rests_from: None,
+            }),
+        };
+        told(c.call(run).unwrap_err(), "reference ");
+
+        // Measured too, it is refused as the reference by the same name.
+        let mut own = kind;
+        match &mut own {
+            MeasKind::Sweep { config } => config.measurement_inputs = vec![SOURCE],
+            MeasKind::LevelSteps { config } => config.measurement_inputs = vec![SOURCE],
+            MeasKind::Dynamics { config } => config.measurement_inputs = vec![SOURCE],
+            _ => unreachable!(),
+        }
+        let e = c.call(make(own)).unwrap_err();
+        assert!(e.msg.contains("out 2 is the reference"), "{}", e.msg);
+        h.shutdown();
+    }
 }

@@ -138,3 +138,111 @@ fn sweep_edit_shows_its_outputs() {
         .expect("row");
     assert_eq!(e.fields[i].display(), "Out 4 (not open)");
 }
+
+/// Every output of the stream is listed on every output row: one another row plays on is
+/// there too, and picking it moves it, the other row taking this one's output.
+#[test]
+fn every_output_row_lists_every_output() {
+    let mut o = open((0..12).collect(), None);
+    o.config.output_channels = 6;
+    let outs: Vec<(u16, String)> = (0..6).map(|c| (c, format!("Out {}", c + 1))).collect();
+    let mut f = Form::sweep(Some(&o), 0, &names(&o), &outs, &[1], Some(Dbfs(-50.0)));
+    f.set_sweep_outputs(&[4, 5]);
+    let listed = |f: &Form, id: FieldId| -> Vec<Option<u16>> {
+        let i = f.fields.iter().position(|x| x.id == id).expect("row");
+        f.channel_options(i)
+            .expect("a channel row")
+            .into_iter()
+            .map(|(c, _)| c)
+            .collect()
+    };
+    let all: Vec<Option<u16>> = (0..6).map(Some).collect();
+    assert_eq!(listed(&f, FieldId::Output), all);
+    assert_eq!(listed(&f, FieldId::MoreOutput(2))[1..], all[..]);
+    // Out 6 picked on the first row: the rows swap.
+    let i = f
+        .fields
+        .iter()
+        .position(|x| x.id == FieldId::Output)
+        .expect("row");
+    f.set_channel_at(i, Some(5));
+    assert_eq!(f.sweep_outputs(), [5, 4]);
+    // Picked on the empty row: it moves there, its old row closes up.
+    let i = f
+        .fields
+        .iter()
+        .position(|x| x.id == FieldId::MoreOutput(3))
+        .expect("the empty row");
+    f.set_channel_at(i, Some(5));
+    assert_eq!(f.sweep_outputs(), [4, 5]);
+}
+
+/// Picks on the rows of any set add and drop rows after the dialog's constant ones, set by
+/// set, so none of those shifts.
+#[test]
+fn a_pick_shifts_no_constant_row() {
+    let o = wide(None);
+    let ids = |f: &Form| f.fields.iter().map(|x| x.id).collect::<Vec<_>>();
+    let dialogs = [
+        Form::sweep(Some(&o), 0, &names(&o), &four_outs(), &[1], None),
+        Form::dynamics(Some(&o), 0, &names(&o), &four_outs()),
+        Form::level_steps(Some(&o), 0, &names(&o), &four_outs()),
+    ];
+    for mut f in dialogs {
+        let more = |id: &FieldId| {
+            matches!(
+                id,
+                FieldId::MoreMeasurement(_) | FieldId::MoreCrosstalk(_) | FieldId::MoreOutput(_)
+            )
+        };
+        let at = ids(&f).iter().position(more).expect("an empty row");
+        let constant = ids(&f)[..at].to_vec();
+        assert!(constant.contains(&FieldId::Name));
+        // One output and one mic more than at first, the outputs first: the sets keep their
+        // order.
+        f.set_sweep_outputs(&[1, 2]);
+        f.set_sweep_inputs(&[1, 2]);
+        assert_eq!(ids(&f)[..at], constant);
+        assert_eq!(
+            ids(&f)[at..],
+            [
+                FieldId::MoreMeasurement(2),
+                FieldId::MoreMeasurement(3),
+                FieldId::MoreOutput(2),
+                FieldId::MoreOutput(3),
+            ]
+        );
+        f.set_sweep_outputs(&[1]);
+        f.set_sweep_inputs(&[1]);
+        assert_eq!(ids(&f)[..at], constant);
+    }
+}
+
+/// A reference the audio I/O does not capture is named as the operator names it: an output
+/// with the edit that captures it, another rig's by that rig.
+#[test]
+fn an_uncaptured_reference_is_named_with_its_fix() {
+    use ac2_proto::model::{OUT_BASE, REMOTE_BASE, RemoteInput};
+    let mut o = wide(None);
+    o.config.remote_inputs = vec![RemoteInput {
+        slot: 0,
+        rig: ac2_proto::units::RigId(7),
+        rig_name: "pupu".into(),
+        channel: OUT_BASE + 4,
+    }];
+    let mut inputs = names(&o);
+    inputs.push((OUT_BASE + 4, "out 5 (not captured)".into()));
+    inputs.push((REMOTE_BASE, "pupu out 5 (not captured)".into()));
+    let mut f = Form::sweep(Some(&o), 0, &inputs, &four_outs(), &[1], Some(Dbfs(-50.0)));
+    assert!(f.set_channel(FieldId::Reference, OUT_BASE + 4));
+    assert_eq!(
+        swept(&f, &o).expect_err("out 5 is not captured"),
+        "reference out 5 is not captured by the audio I/O: \
+         `ac2 stream edit --add-out-source 5` adds it"
+    );
+    assert!(f.set_channel(FieldId::Reference, REMOTE_BASE));
+    assert_eq!(
+        swept(&f, &o).expect_err("pupu out 5 is not captured"),
+        "reference pupu out 5 is not captured by the audio I/O"
+    );
+}

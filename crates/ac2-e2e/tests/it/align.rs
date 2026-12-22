@@ -51,10 +51,11 @@ fn alignment_from_an_empty_daemon() -> R {
         .iter()
         .map(|x| (x.label.clone(), x.display()))
         .collect();
-    assert!(rows[0].1.ends_with("(live)"), "{rows:?}");
-    assert!(rows[1].1.starts_with("↔  aligned"), "{rows:?}");
+    // The operator and the name, then A and B.
+    assert!(rows[0].1.starts_with("↔  aligned"), "{rows:?}");
+    assert!(rows[2].1.ends_with("(live)"), "{rows:?}");
     assert!(
-        rows[2].1.ends_with(" S1)") && rows[2].1.contains("(stored, "),
+        rows[3].1.ends_with(" S1)") && rows[3].1.contains("(stored, "),
         "{rows:?}"
     );
     assert!(!f.text(FieldId::AlignFrom).is_empty(), "{rows:?}");

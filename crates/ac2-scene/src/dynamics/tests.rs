@@ -424,6 +424,37 @@ fn the_table_lists_a_b_and_their_difference_per_step() {
     assert!(s.readout.is_empty());
 }
 
+/// `ac2 trace show`'s table of a run reads as the pane's Table of one of its inputs.
+#[test]
+fn the_printed_step_table_is_the_panes_table() {
+    let t = table(row);
+    let a = curve(&t, 1, 1, "VCA L · Run 1");
+    let modes = DynamicsModes {
+        view: DynamicsView::Table,
+        ..DynamicsModes::default()
+    };
+    let s = scene(&[a], modes);
+    let printed = super::step_table(&t, |i| format!("in {i}"));
+    let block = printed
+        .blocks
+        .iter()
+        .find(|b| b.title == "in 1")
+        .expect("input 1's block");
+    let drop_side = |r: &Vec<String>| -> Vec<String> {
+        r.iter()
+            .enumerate()
+            .filter(|(j, _)| *j != 1)
+            .map(|(_, c)| c.clone())
+            .collect()
+    };
+    assert_eq!(drop_side(&s.table[0]), printed.header);
+    let pane: Vec<Vec<String>> = s.table[1..].iter().map(drop_side).collect();
+    let cli: Vec<Vec<String>> = block.rows.iter().map(|r| r.cells.clone()).collect();
+    // The pane draws as many rows as fit; each drawn row is the printed one.
+    assert!(!pane.is_empty());
+    assert_eq!(pane[..], cli[..pane.len()]);
+}
+
 fn envelope(step: u32, gr: f32) -> DynamicsEnvelope {
     let edge = |ts: &[f32]| DynamicsEdgeCurve {
         t: ts.to_vec(),

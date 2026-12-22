@@ -6,7 +6,7 @@
 
 use crate::model::{
     CalEntry, CalStatus, CurveChoice, DeviceId, InputKind, InputSetup, LineCalEntry, Mic,
-    MicCurveRef, Pair, PairSide,
+    MicCurveRef, Pair, PairSide, input_words,
 };
 
 /// Longest mic name, characters.
@@ -194,25 +194,27 @@ pub fn check_pairs(
     pairs: &[Pair],
     captured: Option<&dyn Fn(u16) -> bool>,
 ) -> Result<(), String> {
-    let n = |ch: u16| u32::from(ch) + 1;
     for (i, p) in pairs.iter().enumerate() {
         if let Some(name) = &p.name {
             check_pair_name(name)?;
         }
         if p.left == p.right {
-            return Err(format!("input {} cannot be paired with itself", n(p.left)));
+            return Err(format!(
+                "{} cannot be paired with itself",
+                input_words(p.left)
+            ));
         }
         for ch in [p.left, p.right] {
             if let Some(c) = captured
                 && !c(ch)
             {
                 return Err(format!(
-                    "input {} is not captured by the stream, so it cannot be paired",
-                    n(ch)
+                    "{} is not captured by the stream, so it cannot be paired",
+                    input_words(ch)
                 ));
             }
             if pairs[..i].iter().any(|o| o.left == ch || o.right == ch) {
-                return Err(format!("input {} is in two pairs", n(ch)));
+                return Err(format!("{} is in two pairs", input_words(ch)));
             }
         }
         // Two mics of one pair may carry different mic names and curves: the kind is what
@@ -220,9 +222,9 @@ pub fn check_pairs(
         let (l, r) = (input_kind(inputs, p.left), input_kind(inputs, p.right));
         if l.word() != r.word() {
             return Err(format!(
-                "inputs {} and {} are of different kinds ({} and {}); a pair is two of one kind",
-                n(p.left),
-                n(p.right),
+                "{} and {} are of different kinds ({} and {}); a pair is two of one kind",
+                input_words(p.left),
+                input_words(p.right),
                 l.word(),
                 r.word()
             ));
@@ -643,19 +645,17 @@ mod tests {
         assert_eq!(check(&[pair(1, 2)]), Ok(()));
         assert_eq!(
             check(&[pair(0, 1)]).unwrap_err(),
-            "inputs 1 and 2 are of different kinds (microphone and line input); a pair is \
+            "input 1 and input 2 are of different kinds (microphone and line input); a pair is \
              two of one kind"
         );
         // An undeclared input is a mic, so it pairs with a declared mic of another name.
         assert_eq!(check(&[pair(0, 9)]), Ok(()));
-        assert!(
-            check(&[pair(1, 9)])
-                .unwrap_err()
-                .starts_with("inputs 2 and 10 are of different kinds (line input and microphone)")
-        );
+        assert!(check(&[pair(1, 9)]).unwrap_err().starts_with(
+            "input 2 and input 10 are of different kinds (line input and microphone)"
+        ));
         assert_eq!(
             check(&[pair(3, 4)]).unwrap_err(),
-            "inputs 4 and 5 are of different kinds (line input and digital input); a pair is \
+            "input 4 and input 5 are of different kinds (line input and digital input); a pair is \
              two of one kind"
         );
         assert_eq!(
@@ -665,6 +665,11 @@ mod tests {
         assert_eq!(
             check(&[pair(2, 2)]).unwrap_err(),
             "input 3 cannot be paired with itself"
+        );
+        let out5 = crate::model::OUT_BASE + 4;
+        assert_eq!(
+            check(&[pair(out5, out5)]).unwrap_err(),
+            "out 5 cannot be paired with itself"
         );
         let captured = |ch: u16| ch < 3;
         assert_eq!(

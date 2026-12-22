@@ -32,10 +32,10 @@ pub fn rate_has_loudness(rate_hz: u32) -> bool {
 /// `loudness: Main R (input 4) not captured`, `loudness: input 4 not captured` when the
 /// input has no name of its own.
 pub fn partner_text(channel: u16, name: Option<&str>) -> String {
-    let n = u32::from(channel) + 1;
+    let n = ac2_proto::model::input_words(channel);
     match name.map(str::trim).filter(|s| !s.is_empty()) {
-        Some(name) => format!("loudness: {name} (input {n}) not captured"),
-        None => format!("loudness: input {n} not captured"),
+        Some(name) => format!("loudness: {name} ({n}) not captured"),
+        None => format!("loudness: {n} not captured"),
     }
 }
 

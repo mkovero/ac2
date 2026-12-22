@@ -108,7 +108,7 @@ fn pane_details(t: &T) -> Vec<String> {
 }
 
 /// What pupu's heading in the measurement list says of its pairing.
-fn pupu_pairing(t: &T) -> String {
+fn pupu_pairing(t: &mut T) -> String {
     let rows = t.st.list_rows(std::time::Instant::now());
     let head = rows
         .iter()
@@ -175,7 +175,7 @@ fn clocks_not_locked_stop_it_and_say_so_everywhere() {
     let mut t = two_mirrored();
     cross_tf(&mut t, NOT_LOCKED, HELD);
     assert_eq!(
-        pupu_pairing(&t),
+        pupu_pairing(&mut t),
         "48 kHz FREE · CLOCKS NOT LOCKED +5.6 ppm · paired · streaming"
     );
     assert_eq!(
@@ -290,7 +290,7 @@ fn a_relock_and_the_cues_are_said_on_the_pane() {
         ]
     );
     assert_eq!(
-        pupu_pairing(&t),
+        pupu_pairing(&mut t),
         "48 kHz AGREE · LINK OFFSET TOO SMALL · paired · streaming"
     );
     let row = t.st.meas_rows().into_iter().find(|r| r.id == MeasId(1));

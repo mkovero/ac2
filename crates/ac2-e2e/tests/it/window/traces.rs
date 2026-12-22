@@ -55,6 +55,7 @@ fn pane_title_and_a_drop() -> R {
 /// daemon.
 #[test]
 fn traces_list() -> R {
+    use ac2_proto::model::TraceOwner;
     if !have_gpu("traces_list") {
         return Ok(());
     }
@@ -67,6 +68,10 @@ fn traces_list() -> R {
         crate::common::slots(&a.state)[0].is_some()
     });
     tab_to(&mut h, DELAY_TOWER);
+    h.state_mut()
+        .dispatch(ac2_ui::state::Msg::ToggleGroup(TraceOwner::Meas {
+            meas: DELAY_TOWER,
+        }));
     drop_on_kind(&mut h, PaneKind::Transfer, DELAY_TOWER);
     h.key_press_modifiers(Modifiers::COMMAND, Key::Num2);
     step_until(&mut h, "slot 2", |a| {

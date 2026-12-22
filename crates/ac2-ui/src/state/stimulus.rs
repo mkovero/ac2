@@ -717,10 +717,9 @@ impl AppState {
                 // named in the captions, and what the trace keys change.
                 self.rig.selected = Some(r.meas);
                 self.rig.choice.chosen = Some(r.meas);
-                self.rig
-                    .collapsed
-                    .remove(&ac2_proto::model::TraceOwner::Meas { meas: r.meas });
+                self.unfold_to(ac2_proto::model::TraceOwner::Meas { meas: r.meas });
                 self.rig.selected_trace = Some(trace);
+                self.scroll_to_selected_row();
                 self.rig.sweep.shown = Some(trace);
                 self.rig.sweep.fit = Some(trace);
                 self.fit_new_sweep();

@@ -233,11 +233,14 @@ pub(super) fn card(ch: &Chrome) -> egui::Frame {
 }
 
 fn palette(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
+    if !matches!(app.state.overlay, Overlay::Palette(_)) {
+        return;
+    }
+    let rows = app.state.palette_rows();
     let Overlay::Palette(p) = &app.state.overlay else {
         return;
     };
     let active = app.state.scope();
-    let rows = app.state.palette_rows();
     let unsearched = app.state.palette_unsearched();
     let entries = p.items(&app.keymap, active, &rows);
     let selected = p.selected.min(entries.len().saturating_sub(1));
@@ -255,7 +258,7 @@ fn palette(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
                 if entries.is_empty() {
                     ui.label(RichText::new("no matching command or row").color(ch.dim));
                 }
-                if !query.trim().is_empty() {
+                if crate::palette::notes_unsearched(&query, &entries) {
                     for note in &unsearched {
                         ui.label(RichText::new(note).color(ch.dim));
                     }
@@ -322,9 +325,7 @@ fn palette(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
         }
         Some(Pick::Row { rig, key }) => {
             app.state.overlay = Overlay::None;
-            if let Some(m) = app.state.row_click(rig, key) {
-                app.dispatch(m);
-            }
+            app.dispatch(Msg::FindRow { rig, key });
         }
         None => {}
     }
@@ -540,16 +541,8 @@ fn channel_list(
                 egui::ScrollArea::vertical()
                     .max_height(260.0)
                     .show(ui, |ui| {
-                        let parts = l.rows.first().is_some_and(|r| r.recent);
                         for (i, r) in l.rows.iter().enumerate() {
-                            let heading = match (parts, i, r.recent) {
-                                (true, 0, _) => Some(crate::forms::RECENT_HEADING),
-                                (true, _, false) if l.rows[i - 1].recent => {
-                                    Some(crate::forms::ALL_HEADING)
-                                }
-                                _ => None,
-                            };
-                            if let Some(h) = heading {
+                            if let Some(h) = l.heading(i) {
                                 ui.label(RichText::new(h).small().color(ch.dim));
                             }
                             ui.horizontal(|ui| {
@@ -899,3 +892,6 @@ mod tests {
         assert!(gone.ends_with("Enter inserts · Esc closes"), "{gone}");
     }
 }
+
+#[cfg(test)]
+mod list_tests;

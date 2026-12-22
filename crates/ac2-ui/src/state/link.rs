@@ -19,10 +19,10 @@ pub(crate) struct Pending {
     /// daemon's state is known, each takes the id of what has its name now (a daemon
     /// restarted numbers afresh), else keeps its id.
     pub(super) with_names: BTreeMap<PaneId, Vec<(Pick, String)>>,
-    /// Folded measurements by name, waiting for the daemon to list one of that name: a fold
-    /// is the operator's arrangement of the list, and a daemon restarting (or a stream
+    /// Unfolded measurements by name, waiting for the daemon to list one of that name: a
+    /// fold is the operator's arrangement of the list, and a daemon restarting (or a stream
     /// reopening) takes the ids it was kept by.
-    pub(super) folded: BTreeSet<String>,
+    pub(super) unfolded: BTreeSet<String>,
 }
 
 impl AppState {
@@ -330,7 +330,7 @@ impl AppState {
                 self.rig.choice.chosen = Some(m.id);
                 self.rig.selected_trace = None;
                 self.rig.selected_live = None;
-                self.rig.collapsed.remove(&TraceOwner::Meas { meas: m.id });
+                self.unfold_to(TraceOwner::Meas { meas: m.id });
                 self.rig.pending.select = Some(m.id);
             }
             ConnEvent::Data(d) => {
@@ -550,7 +550,7 @@ impl AppState {
                 }
             }
         }
-        // Folded ones wait by name as a pane's measurement does, unless one that stays has
+        // Unfolded ones wait by name as a pane's measurement does, unless one that stays has
         // that name: it is another measurement, and the choice was not its.
         let staying: BTreeSet<String> = self
             .measurements()
@@ -558,8 +558,8 @@ impl AppState {
             .filter(|m| !gone(m.id))
             .map(|m| m.config.name.clone())
             .collect();
-        let folded = &mut self.rig.pending.folded;
-        self.rig.collapsed.retain(|g| {
+        let unfolded = &mut self.rig.pending.unfolded;
+        self.rig.unfolded.retain(|g| {
             let TraceOwner::Meas { meas } = g else {
                 return true;
             };
@@ -567,7 +567,7 @@ impl AppState {
                 return true;
             }
             if let Some(n) = names.get(meas).filter(|n| !staying.contains(*n)) {
-                folded.insert(n.clone());
+                unfolded.insert(n.clone());
             }
             false
         });
@@ -939,9 +939,9 @@ impl RigState {
     /// carries over; `keep`: a measurement made here, not listed yet.
     pub(super) fn keep_listed(&mut self, reborn: bool, keep: Option<MeasId>) {
         let ids: Vec<MeasId> = self.measurements().iter().map(|m| m.id).collect();
-        // A fold belongs to the measurement folded: one listed later under its id
-        // (a session loaded, a daemon numbering afresh) starts unfolded.
-        self.collapsed.retain(|g| match g {
+        // A fold belongs to its measurement: one listed later under its id (a session
+        // loaded, a daemon numbering afresh) starts folded.
+        self.unfolded.retain(|g| match g {
             TraceOwner::Meas { meas } => !reborn && (ids.contains(meas) || Some(*meas) == keep),
             TraceOwner::Imported => true,
         });

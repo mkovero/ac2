@@ -1,0 +1,273 @@
+# all unfolded
+32343 TreeRow { key: RigName(RigId(32343)), depth: 0, last: false, name: "test rig", details: ["48 kHz UNKNOWN"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "The rig shown\nUNKNOWN: can't tell: test rig reports no sample clock · pupu reports no sample clock" }
+32343 TreeRow { key: Rig, depth: 1, last: false, name: "Rig", details: ["1 meter · OSC off", "1 meter"], collapsed: None, hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "Meters kept across session loads" }
+32343 TreeRow { key: Meas(MeasId(8)), depth: 1, last: false, name: "FFT  House", details: ["running"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "spectrum: running" }
+32343 TreeRow { key: Live(MeasId(8)), depth: 2, last: true, name: "House (live)", details: ["live"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.0, g: 0.5058824, b: 0.54901963, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "live curve · live" }
+32343 TreeRow { key: Session, depth: 1, last: false, name: "Session", details: ["saved and loaded with the session"], collapsed: None, hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "The session's measurements" }
+32343 TreeRow { key: Meas(MeasId(1)), depth: 1, last: false, name: "TF  Main L", details: ["running · delay 12.50 ms"], collapsed: Some(false), hidden: false, mark: Active, dot: None, chip: None, gen_tone: None, describe: "transfer function: running · delay 12.50 ms" }
+32343 TreeRow { key: Live(MeasId(1)), depth: 2, last: false, name: "Main L (live)", details: ["live"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.10980392, g: 0.69411767, b: 1.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "live curve · live" }
+32343 TreeRow { key: Trace(TraceId(12)), depth: 2, last: false, name: "t12", details: ["capture · slot 1 · no data yet", "capture · slot 1", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.0, g: 0.41568628, b: 0.6156863, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · slot 1 · no data yet" }
+32343 TreeRow { key: Trace(TraceId(11)), depth: 2, last: false, name: "t11", details: ["capture · no data yet", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.77254903, g: 0.9019608, b: 1.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · no data yet" }
+32343 TreeRow { key: Trace(TraceId(13)), depth: 2, last: false, name: "t13", details: ["capture · hidden · no data yet", "capture · hidden", "capture"], collapsed: None, hidden: true, mark: None, dot: Some((Color { r: 0.0, g: 0.56078434, b: 0.8235294, a: 1.0 }, false)), chip: None, gen_tone: None, describe: "capture · hidden · no data yet" }
+32343 TreeRow { key: Trace(TraceId(14)), depth: 2, last: false, name: "t14", details: ["capture · superseded · no data yet", "capture · superseded", "capture"], collapsed: None, hidden: true, mark: None, dot: Some((Color { r: 0.52156866, g: 0.8039216, b: 1.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · superseded · no data yet" }
+32343 TreeRow { key: Trace(TraceId(18)), depth: 2, last: false, name: "t11", details: ["capture · no data yet", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.0, g: 0.41568628, b: 0.6156863, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · no data yet" }
+32343 TreeRow { key: Trace(TraceId(10)), depth: 2, last: false, name: "t10", details: ["capture · no data yet", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.77254903, g: 0.9019608, b: 1.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · no data yet" }
+32343 TreeRow { key: Math(MeasId(20)), depth: 2, last: true, name: "Main / t11", details: ["math (live) · Main L ÷ t11", "math (live)"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.0, g: 0.56078434, b: 0.8235294, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "math (live) · Main L ÷ t11" }
+32343 TreeRow { key: Meas(MeasId(2)), depth: 1, last: false, name: "FFT  Kettu sub", details: ["running"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "spectrum: running" }
+32343 TreeRow { key: Live(MeasId(2)), depth: 2, last: true, name: "Kettu sub (live)", details: ["live"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.8745098, g: 0.6, b: 0.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "live curve · live" }
+32343 TreeRow { key: Meas(MeasId(4)), depth: 1, last: false, name: "SPL  FOH SPL", details: ["running"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "SPL meter: running" }
+32343 TreeRow { key: Meas(MeasId(5)), depth: 1, last: false, name: "SWEEP  Sweep 1", details: ["1 run"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "sweep measurement: 1 run" }
+32343 TreeRow { key: Trace(TraceId(40)), depth: 2, last: false, name: "t40", details: ["sweep run · 3 s −50.0 dBFS · no data yet", "sweep run · 3 s −50.0 dBFS", "sweep run"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.9019608, g: 0.85490197, b: 0.22352941, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "sweep run · 3 s −50.0 dBFS · no data yet" }
+32343 TreeRow { key: Trace(TraceId(41)), depth: 2, last: true, name: "t41", details: ["sweep run · 3 s −50.0 dBFS · no data yet", "sweep run · 3 s −50.0 dBFS", "sweep run"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.42745098, g: 0.4, b: 0.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "sweep run · 3 s −50.0 dBFS · no data yet" }
+32343 TreeRow { key: Meas(MeasId(9)), depth: 1, last: false, name: "TF  Main L", details: ["running · delay 12.50 ms"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "transfer function: running · delay 12.50 ms" }
+32343 TreeRow { key: Live(MeasId(9)), depth: 2, last: false, name: "Main L (live)", details: ["live"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.18039216, g: 0.9372549, b: 0.69411767, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "live curve · live" }
+32343 TreeRow { key: Trace(TraceId(16)), depth: 2, last: true, name: "t16", details: ["capture · slot 2 · no data yet", "capture · slot 2", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.0, g: 0.44705883, b: 0.32156864, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · slot 2 · no data yet" }
+32343 TreeRow { key: Imported, depth: 1, last: false, name: "Imported", details: ["5 traces"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "Traces under no measurement" }
+32343 TreeRow { key: Trace(TraceId(29)), depth: 2, last: false, name: "t29", details: ["capture · slot 3 · no data yet", "capture · slot 3", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.76862746, g: 0.3137255, b: 0.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · slot 3 · no data yet" }
+32343 TreeRow { key: Trace(TraceId(17)), depth: 2, last: false, name: "t17", details: ["capture · no data yet", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.52156866, g: 0.38431373, b: 0.83137256, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · no data yet" }
+32343 TreeRow { key: Trace(TraceId(30)), depth: 2, last: false, name: "t30", details: ["capture · no data yet", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 1.0, g: 0.84705883, b: 0.78039217, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · no data yet" }
+32343 TreeRow { key: Math(MeasId(12)), depth: 2, last: false, name: "Imported / t11", details: ["math (live) · Main L ÷ t11", "math (live)"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.8784314, g: 0.84705883, b: 1.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "math (live) · Main L ÷ t11" }
+32343 TreeRow { key: Math(MeasId(21)), depth: 2, last: true, name: "Gone / t11", details: ["math (live) · Main L ÷ t11", "math (live)"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.9098039, g: 0.44313726, b: 0.20392157, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "math (live) · Main L ÷ t11" }
+40606 TreeRow { key: RigName(RigId(40606)), depth: 0, last: false, name: "pupu", details: ["48 kHz UNKNOWN"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "Paired rig\nUNKNOWN: can't tell: test rig reports no sample clock · pupu reports no sample clock" }
+40606 TreeRow { key: Rig, depth: 1, last: false, name: "Rig", details: ["1 meter · OSC off", "1 meter"], collapsed: None, hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "Meters kept across session loads" }
+40606 TreeRow { key: Meas(MeasId(8)), depth: 1, last: false, name: "FFT  House", details: ["running"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "spectrum: running" }
+40606 TreeRow { key: Live(MeasId(8)), depth: 2, last: true, name: "House (live)", details: ["live"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.0, g: 0.5058824, b: 0.54901963, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "live curve · live" }
+40606 TreeRow { key: Session, depth: 1, last: false, name: "Session", details: ["saved and loaded with the session"], collapsed: None, hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "The session's measurements" }
+40606 TreeRow { key: Meas(MeasId(1)), depth: 1, last: false, name: "TF  Main L", details: ["running · delay 12.50 ms"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "transfer function: running · delay 12.50 ms" }
+40606 TreeRow { key: Live(MeasId(1)), depth: 2, last: false, name: "Main L (live)", details: ["live"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.10980392, g: 0.69411767, b: 1.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "live curve · live" }
+40606 TreeRow { key: Trace(TraceId(12)), depth: 2, last: false, name: "t12", details: ["capture · slot 1 · no data yet", "capture · slot 1", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.0, g: 0.41568628, b: 0.6156863, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · slot 1 · no data yet" }
+40606 TreeRow { key: Trace(TraceId(11)), depth: 2, last: false, name: "t11", details: ["capture · no data yet", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.77254903, g: 0.9019608, b: 1.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · no data yet" }
+40606 TreeRow { key: Trace(TraceId(13)), depth: 2, last: false, name: "t13", details: ["capture · hidden · no data yet", "capture · hidden", "capture"], collapsed: None, hidden: true, mark: None, dot: Some((Color { r: 0.0, g: 0.56078434, b: 0.8235294, a: 1.0 }, false)), chip: None, gen_tone: None, describe: "capture · hidden · no data yet" }
+40606 TreeRow { key: Trace(TraceId(14)), depth: 2, last: false, name: "t14", details: ["capture · superseded · no data yet", "capture · superseded", "capture"], collapsed: None, hidden: true, mark: None, dot: Some((Color { r: 0.52156866, g: 0.8039216, b: 1.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · superseded · no data yet" }
+40606 TreeRow { key: Trace(TraceId(18)), depth: 2, last: false, name: "t11", details: ["capture · no data yet", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.0, g: 0.41568628, b: 0.6156863, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · no data yet" }
+40606 TreeRow { key: Trace(TraceId(10)), depth: 2, last: false, name: "t10", details: ["capture · no data yet", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.77254903, g: 0.9019608, b: 1.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · no data yet" }
+40606 TreeRow { key: Math(MeasId(20)), depth: 2, last: true, name: "Main / t11", details: ["math (live) · Main L ÷ t11", "math (live)"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.0, g: 0.56078434, b: 0.8235294, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "math (live) · Main L ÷ t11" }
+40606 TreeRow { key: Meas(MeasId(2)), depth: 1, last: false, name: "FFT  Pupu sub", details: ["running"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "spectrum: running" }
+40606 TreeRow { key: Live(MeasId(2)), depth: 2, last: true, name: "Pupu sub (live)", details: ["live"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.8745098, g: 0.6, b: 0.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "live curve · live" }
+40606 TreeRow { key: Meas(MeasId(4)), depth: 1, last: false, name: "SPL  FOH SPL", details: ["running"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "SPL meter: running" }
+40606 TreeRow { key: Meas(MeasId(5)), depth: 1, last: false, name: "SWEEP  Sweep 1", details: ["1 run"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "sweep measurement: 1 run" }
+40606 TreeRow { key: Trace(TraceId(40)), depth: 2, last: false, name: "t40", details: ["sweep run · 3 s −50.0 dBFS", "sweep run"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.9019608, g: 0.85490197, b: 0.22352941, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "sweep run · 3 s −50.0 dBFS" }
+40606 TreeRow { key: Trace(TraceId(41)), depth: 2, last: true, name: "t41", details: ["sweep run · 3 s −50.0 dBFS · no data yet", "sweep run · 3 s −50.0 dBFS", "sweep run"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.42745098, g: 0.4, b: 0.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "sweep run · 3 s −50.0 dBFS · no data yet" }
+40606 TreeRow { key: Meas(MeasId(9)), depth: 1, last: false, name: "TF  Main L", details: ["running · delay 12.50 ms"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "transfer function: running · delay 12.50 ms" }
+40606 TreeRow { key: Live(MeasId(9)), depth: 2, last: false, name: "Main L (live)", details: ["live"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.18039216, g: 0.9372549, b: 0.69411767, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "live curve · live" }
+40606 TreeRow { key: Trace(TraceId(16)), depth: 2, last: true, name: "t16", details: ["capture · slot 2 · no data yet", "capture · slot 2", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.0, g: 0.44705883, b: 0.32156864, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · slot 2 · no data yet" }
+40606 TreeRow { key: Imported, depth: 1, last: false, name: "Imported", details: ["5 traces"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "Traces under no measurement" }
+40606 TreeRow { key: Trace(TraceId(29)), depth: 2, last: false, name: "t29", details: ["capture · slot 3 · no data yet", "capture · slot 3", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.76862746, g: 0.3137255, b: 0.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · slot 3 · no data yet" }
+40606 TreeRow { key: Trace(TraceId(17)), depth: 2, last: false, name: "t17", details: ["capture · no data yet", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.52156866, g: 0.38431373, b: 0.83137256, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · no data yet" }
+40606 TreeRow { key: Trace(TraceId(30)), depth: 2, last: false, name: "t30", details: ["capture · no data yet", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 1.0, g: 0.84705883, b: 0.78039217, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · no data yet" }
+40606 TreeRow { key: Math(MeasId(12)), depth: 2, last: false, name: "Imported / t11", details: ["math (live) · Main L ÷ t11", "math (live)"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.8784314, g: 0.84705883, b: 1.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "math (live) · Main L ÷ t11" }
+40606 TreeRow { key: Math(MeasId(21)), depth: 2, last: true, name: "Gone / t11", details: ["math (live) · Main L ÷ t11", "math (live)"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.9098039, g: 0.44313726, b: 0.20392157, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "math (live) · Main L ÷ t11" }
+# all unfolded, palette
+32343 Meas(MeasId(8)) Measurement · House
+32343 Live(MeasId(8)) Measurement · House (live)
+32343 Meas(MeasId(1)) Measurement · Main L
+32343 Live(MeasId(1)) Measurement · Main L (live)
+32343 Trace(TraceId(12)) Trace · t12
+32343 Trace(TraceId(11)) Trace · t11
+32343 Trace(TraceId(13)) Trace · t13
+32343 Trace(TraceId(14)) Trace · t14
+32343 Trace(TraceId(18)) Trace · t11
+32343 Trace(TraceId(10)) Trace · t10
+32343 Math(MeasId(20)) Trace · Main / t11
+32343 Meas(MeasId(2)) Measurement · Kettu sub
+32343 Live(MeasId(2)) Measurement · Kettu sub (live)
+32343 Meas(MeasId(4)) Measurement · FOH SPL
+32343 Meas(MeasId(5)) Measurement · Sweep 1
+32343 Trace(TraceId(40)) Trace · t40
+32343 Trace(TraceId(41)) Trace · t41
+32343 Meas(MeasId(9)) Measurement · Main L
+32343 Live(MeasId(9)) Measurement · Main L (live)
+32343 Trace(TraceId(16)) Trace · t16
+32343 Trace(TraceId(29)) Trace · t29
+32343 Trace(TraceId(17)) Trace · t17
+32343 Trace(TraceId(30)) Trace · t30
+32343 Math(MeasId(12)) Trace · Imported / t11
+32343 Math(MeasId(21)) Trace · Gone / t11
+40606 Meas(MeasId(8)) Measurement · House · pupu
+40606 Live(MeasId(8)) Measurement · House (live) · pupu
+40606 Meas(MeasId(1)) Measurement · Main L · pupu
+40606 Live(MeasId(1)) Measurement · Main L (live) · pupu
+40606 Trace(TraceId(12)) Trace · t12 · pupu
+40606 Trace(TraceId(11)) Trace · t11 · pupu
+40606 Trace(TraceId(13)) Trace · t13 · pupu
+40606 Trace(TraceId(14)) Trace · t14 · pupu
+40606 Trace(TraceId(18)) Trace · t11 · pupu
+40606 Trace(TraceId(10)) Trace · t10 · pupu
+40606 Math(MeasId(20)) Trace · Main / t11 · pupu
+40606 Meas(MeasId(2)) Measurement · Pupu sub · pupu
+40606 Live(MeasId(2)) Measurement · Pupu sub (live) · pupu
+40606 Meas(MeasId(4)) Measurement · FOH SPL · pupu
+40606 Meas(MeasId(5)) Measurement · Sweep 1 · pupu
+40606 Trace(TraceId(40)) Trace · t40 · pupu
+40606 Trace(TraceId(41)) Trace · t41 · pupu
+40606 Meas(MeasId(9)) Measurement · Main L · pupu
+40606 Live(MeasId(9)) Measurement · Main L (live) · pupu
+40606 Trace(TraceId(16)) Trace · t16 · pupu
+40606 Trace(TraceId(29)) Trace · t29 · pupu
+40606 Trace(TraceId(17)) Trace · t17 · pupu
+40606 Trace(TraceId(30)) Trace · t30 · pupu
+40606 Math(MeasId(12)) Trace · Imported / t11 · pupu
+40606 Math(MeasId(21)) Trace · Gone / t11 · pupu
+# groups folded
+32343 TreeRow { key: RigName(RigId(32343)), depth: 0, last: false, name: "test rig", details: ["48 kHz UNKNOWN"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "The rig shown\nUNKNOWN: can't tell: test rig reports no sample clock · pupu reports no sample clock" }
+32343 TreeRow { key: Rig, depth: 1, last: false, name: "Rig", details: ["1 meter · OSC off", "1 meter"], collapsed: None, hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "Meters kept across session loads" }
+32343 TreeRow { key: Meas(MeasId(8)), depth: 1, last: false, name: "FFT  House", details: ["running"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "spectrum: running" }
+32343 TreeRow { key: Live(MeasId(8)), depth: 2, last: true, name: "House (live)", details: ["live"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.0, g: 0.5058824, b: 0.54901963, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "live curve · live" }
+32343 TreeRow { key: Session, depth: 1, last: false, name: "Session", details: ["saved and loaded with the session"], collapsed: None, hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "The session's measurements" }
+32343 TreeRow { key: Meas(MeasId(1)), depth: 1, last: false, name: "TF  Main L", details: ["running · delay 12.50 ms · 8 folded"], collapsed: Some(true), hidden: false, mark: Active, dot: None, chip: None, gen_tone: None, describe: "transfer function: running · delay 12.50 ms · 8 folded" }
+32343 TreeRow { key: Meas(MeasId(2)), depth: 1, last: false, name: "FFT  Kettu sub", details: ["running"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "spectrum: running" }
+32343 TreeRow { key: Live(MeasId(2)), depth: 2, last: true, name: "Kettu sub (live)", details: ["live"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.8745098, g: 0.6, b: 0.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "live curve · live" }
+32343 TreeRow { key: Meas(MeasId(4)), depth: 1, last: false, name: "SPL  FOH SPL", details: ["running"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "SPL meter: running" }
+32343 TreeRow { key: Meas(MeasId(5)), depth: 1, last: false, name: "SWEEP  Sweep 1", details: ["1 run"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "sweep measurement: 1 run" }
+32343 TreeRow { key: Trace(TraceId(40)), depth: 2, last: false, name: "t40", details: ["sweep run · 3 s −50.0 dBFS · no data yet", "sweep run · 3 s −50.0 dBFS", "sweep run"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.9019608, g: 0.85490197, b: 0.22352941, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "sweep run · 3 s −50.0 dBFS · no data yet" }
+32343 TreeRow { key: Trace(TraceId(41)), depth: 2, last: true, name: "t41", details: ["sweep run · 3 s −50.0 dBFS · no data yet", "sweep run · 3 s −50.0 dBFS", "sweep run"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.42745098, g: 0.4, b: 0.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "sweep run · 3 s −50.0 dBFS · no data yet" }
+32343 TreeRow { key: Meas(MeasId(9)), depth: 1, last: false, name: "TF  Main L", details: ["running · delay 12.50 ms"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "transfer function: running · delay 12.50 ms" }
+32343 TreeRow { key: Live(MeasId(9)), depth: 2, last: false, name: "Main L (live)", details: ["live"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.18039216, g: 0.9372549, b: 0.69411767, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "live curve · live" }
+32343 TreeRow { key: Trace(TraceId(16)), depth: 2, last: true, name: "t16", details: ["capture · slot 2 · no data yet", "capture · slot 2", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.0, g: 0.44705883, b: 0.32156864, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · slot 2 · no data yet" }
+32343 TreeRow { key: Imported, depth: 1, last: false, name: "Imported", details: ["5 traces"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "Traces under no measurement" }
+32343 TreeRow { key: Trace(TraceId(29)), depth: 2, last: false, name: "t29", details: ["capture · slot 3 · no data yet", "capture · slot 3", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.76862746, g: 0.3137255, b: 0.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · slot 3 · no data yet" }
+32343 TreeRow { key: Trace(TraceId(17)), depth: 2, last: false, name: "t17", details: ["capture · no data yet", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.52156866, g: 0.38431373, b: 0.83137256, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · no data yet" }
+32343 TreeRow { key: Trace(TraceId(30)), depth: 2, last: false, name: "t30", details: ["capture · no data yet", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 1.0, g: 0.84705883, b: 0.78039217, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · no data yet" }
+32343 TreeRow { key: Math(MeasId(12)), depth: 2, last: false, name: "Imported / t11", details: ["math (live) · Main L ÷ t11", "math (live)"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.8784314, g: 0.84705883, b: 1.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "math (live) · Main L ÷ t11" }
+32343 TreeRow { key: Math(MeasId(21)), depth: 2, last: true, name: "Gone / t11", details: ["math (live) · Main L ÷ t11", "math (live)"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.9098039, g: 0.44313726, b: 0.20392157, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "math (live) · Main L ÷ t11" }
+40606 TreeRow { key: RigName(RigId(40606)), depth: 0, last: false, name: "pupu", details: ["48 kHz UNKNOWN"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "Paired rig\nUNKNOWN: can't tell: test rig reports no sample clock · pupu reports no sample clock" }
+40606 TreeRow { key: Rig, depth: 1, last: false, name: "Rig", details: ["1 meter · OSC off", "1 meter"], collapsed: None, hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "Meters kept across session loads" }
+40606 TreeRow { key: Meas(MeasId(8)), depth: 1, last: false, name: "FFT  House", details: ["running"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "spectrum: running" }
+40606 TreeRow { key: Live(MeasId(8)), depth: 2, last: true, name: "House (live)", details: ["live"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.0, g: 0.5058824, b: 0.54901963, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "live curve · live" }
+40606 TreeRow { key: Session, depth: 1, last: false, name: "Session", details: ["saved and loaded with the session"], collapsed: None, hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "The session's measurements" }
+40606 TreeRow { key: Meas(MeasId(1)), depth: 1, last: false, name: "TF  Main L", details: ["running · delay 12.50 ms · 8 folded"], collapsed: Some(true), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "transfer function: running · delay 12.50 ms · 8 folded" }
+40606 TreeRow { key: Meas(MeasId(2)), depth: 1, last: false, name: "FFT  Pupu sub", details: ["running"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "spectrum: running" }
+40606 TreeRow { key: Live(MeasId(2)), depth: 2, last: true, name: "Pupu sub (live)", details: ["live"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.8745098, g: 0.6, b: 0.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "live curve · live" }
+40606 TreeRow { key: Meas(MeasId(4)), depth: 1, last: false, name: "SPL  FOH SPL", details: ["running"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "SPL meter: running" }
+40606 TreeRow { key: Meas(MeasId(5)), depth: 1, last: false, name: "SWEEP  Sweep 1", details: ["1 run"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "sweep measurement: 1 run" }
+40606 TreeRow { key: Trace(TraceId(40)), depth: 2, last: false, name: "t40", details: ["sweep run · 3 s −50.0 dBFS", "sweep run"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.9019608, g: 0.85490197, b: 0.22352941, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "sweep run · 3 s −50.0 dBFS" }
+40606 TreeRow { key: Trace(TraceId(41)), depth: 2, last: true, name: "t41", details: ["sweep run · 3 s −50.0 dBFS · no data yet", "sweep run · 3 s −50.0 dBFS", "sweep run"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.42745098, g: 0.4, b: 0.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "sweep run · 3 s −50.0 dBFS · no data yet" }
+40606 TreeRow { key: Meas(MeasId(9)), depth: 1, last: false, name: "TF  Main L", details: ["running · delay 12.50 ms"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "transfer function: running · delay 12.50 ms" }
+40606 TreeRow { key: Live(MeasId(9)), depth: 2, last: false, name: "Main L (live)", details: ["live"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.18039216, g: 0.9372549, b: 0.69411767, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "live curve · live" }
+40606 TreeRow { key: Trace(TraceId(16)), depth: 2, last: true, name: "t16", details: ["capture · slot 2 · no data yet", "capture · slot 2", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.0, g: 0.44705883, b: 0.32156864, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · slot 2 · no data yet" }
+40606 TreeRow { key: Imported, depth: 1, last: false, name: "Imported", details: ["5 traces · folded"], collapsed: Some(true), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "Traces under no measurement" }
+# groups folded, palette
+32343 Meas(MeasId(8)) Measurement · House
+32343 Live(MeasId(8)) Measurement · House (live)
+32343 Meas(MeasId(1)) Measurement · Main L
+32343 Live(MeasId(1)) Measurement · Main L (live)
+32343 Trace(TraceId(12)) Trace · t12
+32343 Trace(TraceId(11)) Trace · t11
+32343 Trace(TraceId(13)) Trace · t13
+32343 Trace(TraceId(14)) Trace · t14
+32343 Trace(TraceId(18)) Trace · t11
+32343 Trace(TraceId(10)) Trace · t10
+32343 Math(MeasId(20)) Trace · Main / t11
+32343 Meas(MeasId(2)) Measurement · Kettu sub
+32343 Live(MeasId(2)) Measurement · Kettu sub (live)
+32343 Meas(MeasId(4)) Measurement · FOH SPL
+32343 Meas(MeasId(5)) Measurement · Sweep 1
+32343 Trace(TraceId(40)) Trace · t40
+32343 Trace(TraceId(41)) Trace · t41
+32343 Meas(MeasId(9)) Measurement · Main L
+32343 Live(MeasId(9)) Measurement · Main L (live)
+32343 Trace(TraceId(16)) Trace · t16
+32343 Trace(TraceId(29)) Trace · t29
+32343 Trace(TraceId(17)) Trace · t17
+32343 Trace(TraceId(30)) Trace · t30
+32343 Math(MeasId(12)) Trace · Imported / t11
+32343 Math(MeasId(21)) Trace · Gone / t11
+40606 Meas(MeasId(8)) Measurement · House · pupu
+40606 Live(MeasId(8)) Measurement · House (live) · pupu
+40606 Meas(MeasId(1)) Measurement · Main L · pupu
+40606 Live(MeasId(1)) Measurement · Main L (live) · pupu
+40606 Trace(TraceId(12)) Trace · t12 · pupu
+40606 Trace(TraceId(11)) Trace · t11 · pupu
+40606 Trace(TraceId(13)) Trace · t13 · pupu
+40606 Trace(TraceId(14)) Trace · t14 · pupu
+40606 Trace(TraceId(18)) Trace · t11 · pupu
+40606 Trace(TraceId(10)) Trace · t10 · pupu
+40606 Math(MeasId(20)) Trace · Main / t11 · pupu
+40606 Meas(MeasId(2)) Measurement · Pupu sub · pupu
+40606 Live(MeasId(2)) Measurement · Pupu sub (live) · pupu
+40606 Meas(MeasId(4)) Measurement · FOH SPL · pupu
+40606 Meas(MeasId(5)) Measurement · Sweep 1 · pupu
+40606 Trace(TraceId(40)) Trace · t40 · pupu
+40606 Trace(TraceId(41)) Trace · t41 · pupu
+40606 Meas(MeasId(9)) Measurement · Main L · pupu
+40606 Live(MeasId(9)) Measurement · Main L (live) · pupu
+40606 Trace(TraceId(16)) Trace · t16 · pupu
+40606 Trace(TraceId(29)) Trace · t29 · pupu
+40606 Trace(TraceId(17)) Trace · t17 · pupu
+40606 Trace(TraceId(30)) Trace · t30 · pupu
+40606 Math(MeasId(12)) Trace · Imported / t11 · pupu
+40606 Math(MeasId(21)) Trace · Gone / t11 · pupu
+# pupu folded
+32343 TreeRow { key: RigName(RigId(32343)), depth: 0, last: false, name: "test rig", details: ["48 kHz UNKNOWN"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "The rig shown\nUNKNOWN: can't tell: test rig reports no sample clock · pupu reports no sample clock" }
+32343 TreeRow { key: Rig, depth: 1, last: false, name: "Rig", details: ["1 meter · OSC off", "1 meter"], collapsed: None, hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "Meters kept across session loads" }
+32343 TreeRow { key: Meas(MeasId(8)), depth: 1, last: false, name: "FFT  House", details: ["running"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "spectrum: running" }
+32343 TreeRow { key: Live(MeasId(8)), depth: 2, last: true, name: "House (live)", details: ["live"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.0, g: 0.5058824, b: 0.54901963, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "live curve · live" }
+32343 TreeRow { key: Session, depth: 1, last: false, name: "Session", details: ["saved and loaded with the session"], collapsed: None, hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "The session's measurements" }
+32343 TreeRow { key: Meas(MeasId(1)), depth: 1, last: false, name: "TF  Main L", details: ["running · delay 12.50 ms · 8 folded"], collapsed: Some(true), hidden: false, mark: Active, dot: None, chip: None, gen_tone: None, describe: "transfer function: running · delay 12.50 ms · 8 folded" }
+32343 TreeRow { key: Meas(MeasId(2)), depth: 1, last: false, name: "FFT  Kettu sub", details: ["running"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "spectrum: running" }
+32343 TreeRow { key: Live(MeasId(2)), depth: 2, last: true, name: "Kettu sub (live)", details: ["live"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.8745098, g: 0.6, b: 0.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "live curve · live" }
+32343 TreeRow { key: Meas(MeasId(4)), depth: 1, last: false, name: "SPL  FOH SPL", details: ["running"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "SPL meter: running" }
+32343 TreeRow { key: Meas(MeasId(5)), depth: 1, last: false, name: "SWEEP  Sweep 1", details: ["1 run"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "sweep measurement: 1 run" }
+32343 TreeRow { key: Trace(TraceId(40)), depth: 2, last: false, name: "t40", details: ["sweep run · 3 s −50.0 dBFS · no data yet", "sweep run · 3 s −50.0 dBFS", "sweep run"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.9019608, g: 0.85490197, b: 0.22352941, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "sweep run · 3 s −50.0 dBFS · no data yet" }
+32343 TreeRow { key: Trace(TraceId(41)), depth: 2, last: true, name: "t41", details: ["sweep run · 3 s −50.0 dBFS · no data yet", "sweep run · 3 s −50.0 dBFS", "sweep run"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.42745098, g: 0.4, b: 0.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "sweep run · 3 s −50.0 dBFS · no data yet" }
+32343 TreeRow { key: Meas(MeasId(9)), depth: 1, last: false, name: "TF  Main L", details: ["running · delay 12.50 ms"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "transfer function: running · delay 12.50 ms" }
+32343 TreeRow { key: Live(MeasId(9)), depth: 2, last: false, name: "Main L (live)", details: ["live"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.18039216, g: 0.9372549, b: 0.69411767, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "live curve · live" }
+32343 TreeRow { key: Trace(TraceId(16)), depth: 2, last: true, name: "t16", details: ["capture · slot 2 · no data yet", "capture · slot 2", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.0, g: 0.44705883, b: 0.32156864, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · slot 2 · no data yet" }
+32343 TreeRow { key: Imported, depth: 1, last: false, name: "Imported", details: ["5 traces"], collapsed: Some(false), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "Traces under no measurement" }
+32343 TreeRow { key: Trace(TraceId(29)), depth: 2, last: false, name: "t29", details: ["capture · slot 3 · no data yet", "capture · slot 3", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.76862746, g: 0.3137255, b: 0.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · slot 3 · no data yet" }
+32343 TreeRow { key: Trace(TraceId(17)), depth: 2, last: false, name: "t17", details: ["capture · no data yet", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.52156866, g: 0.38431373, b: 0.83137256, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · no data yet" }
+32343 TreeRow { key: Trace(TraceId(30)), depth: 2, last: false, name: "t30", details: ["capture · no data yet", "capture"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 1.0, g: 0.84705883, b: 0.78039217, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "capture · no data yet" }
+32343 TreeRow { key: Math(MeasId(12)), depth: 2, last: false, name: "Imported / t11", details: ["math (live) · Main L ÷ t11", "math (live)"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.8784314, g: 0.84705883, b: 1.0, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "math (live) · Main L ÷ t11" }
+32343 TreeRow { key: Math(MeasId(21)), depth: 2, last: true, name: "Gone / t11", details: ["math (live) · Main L ÷ t11", "math (live)"], collapsed: None, hidden: false, mark: None, dot: Some((Color { r: 0.9098039, g: 0.44313726, b: 0.20392157, a: 1.0 }, true)), chip: None, gen_tone: None, describe: "math (live) · Main L ÷ t11" }
+40606 TreeRow { key: RigName(RigId(40606)), depth: 0, last: false, name: "pupu", details: ["48 kHz UNKNOWN · 9 measurements · 12 traces · folded", "48 kHz UNKNOWN · 9 measurements · folded", "48 kHz UNKNOWN"], collapsed: Some(true), hidden: false, mark: None, dot: None, chip: None, gen_tone: None, describe: "Paired rig · folded: 9 measurements · 12 traces\nUNKNOWN: can't tell: test rig reports no sample clock · pupu reports no sample clock" }
+# pupu folded, palette
+32343 Meas(MeasId(8)) Measurement · House
+32343 Live(MeasId(8)) Measurement · House (live)
+32343 Meas(MeasId(1)) Measurement · Main L
+32343 Live(MeasId(1)) Measurement · Main L (live)
+32343 Trace(TraceId(12)) Trace · t12
+32343 Trace(TraceId(11)) Trace · t11
+32343 Trace(TraceId(13)) Trace · t13
+32343 Trace(TraceId(14)) Trace · t14
+32343 Trace(TraceId(18)) Trace · t11
+32343 Trace(TraceId(10)) Trace · t10
+32343 Math(MeasId(20)) Trace · Main / t11
+32343 Meas(MeasId(2)) Measurement · Kettu sub
+32343 Live(MeasId(2)) Measurement · Kettu sub (live)
+32343 Meas(MeasId(4)) Measurement · FOH SPL
+32343 Meas(MeasId(5)) Measurement · Sweep 1
+32343 Trace(TraceId(40)) Trace · t40
+32343 Trace(TraceId(41)) Trace · t41
+32343 Meas(MeasId(9)) Measurement · Main L
+32343 Live(MeasId(9)) Measurement · Main L (live)
+32343 Trace(TraceId(16)) Trace · t16
+32343 Trace(TraceId(29)) Trace · t29
+32343 Trace(TraceId(17)) Trace · t17
+32343 Trace(TraceId(30)) Trace · t30
+32343 Math(MeasId(12)) Trace · Imported / t11
+32343 Math(MeasId(21)) Trace · Gone / t11
+40606 Meas(MeasId(8)) Measurement · House · pupu
+40606 Live(MeasId(8)) Measurement · House (live) · pupu
+40606 Meas(MeasId(1)) Measurement · Main L · pupu
+40606 Live(MeasId(1)) Measurement · Main L (live) · pupu
+40606 Trace(TraceId(12)) Trace · t12 · pupu
+40606 Trace(TraceId(11)) Trace · t11 · pupu
+40606 Trace(TraceId(13)) Trace · t13 · pupu
+40606 Trace(TraceId(14)) Trace · t14 · pupu
+40606 Trace(TraceId(18)) Trace · t11 · pupu
+40606 Trace(TraceId(10)) Trace · t10 · pupu
+40606 Math(MeasId(20)) Trace · Main / t11 · pupu
+40606 Meas(MeasId(2)) Measurement · Pupu sub · pupu
+40606 Live(MeasId(2)) Measurement · Pupu sub (live) · pupu
+40606 Meas(MeasId(4)) Measurement · FOH SPL · pupu
+40606 Meas(MeasId(5)) Measurement · Sweep 1 · pupu
+40606 Trace(TraceId(40)) Trace · t40 · pupu
+40606 Trace(TraceId(41)) Trace · t41 · pupu
+40606 Meas(MeasId(9)) Measurement · Main L · pupu
+40606 Live(MeasId(9)) Measurement · Main L (live) · pupu
+40606 Trace(TraceId(16)) Trace · t16 · pupu
+40606 Trace(TraceId(29)) Trace · t29 · pupu
+40606 Trace(TraceId(17)) Trace · t17 · pupu
+40606 Trace(TraceId(30)) Trace · t30 · pupu
+40606 Math(MeasId(12)) Trace · Imported / t11 · pupu
+40606 Math(MeasId(21)) Trace · Gone / t11 · pupu

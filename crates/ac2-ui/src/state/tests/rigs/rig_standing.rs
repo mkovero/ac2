@@ -48,7 +48,7 @@ fn pupu_not_held(s: Option<StandingRig>) -> T {
 }
 
 /// Each heading as `name / its narrowest second line`, with its tooltip.
-fn headings(t: &T) -> Vec<(String, String)> {
+fn headings(t: &mut T) -> Vec<(String, String)> {
     t.st.list_rows(std::time::Instant::now())
         .into_iter()
         .filter(|(_, r)| matches!(r.key, ac2_scene::meas_list::TreeKey::RigName(_)))
@@ -64,7 +64,7 @@ fn headings(t: &T) -> Vec<(String, String)> {
 #[test]
 fn a_paired_rig_with_no_input_is_tagged_from_its_levels() {
     let mut t = pupu_not_held(Some(up(PeerRelation::Measuring, None)));
-    let h = headings(&t);
+    let h = headings(&mut t);
     assert_eq!(h[0].0, "test rig / 48 kHz TIMING");
     assert_eq!(h[1].0, "pupu / 48 kHz TIMING");
     assert!(
@@ -86,7 +86,7 @@ fn a_paired_rig_with_no_input_is_tagged_from_its_levels() {
     );
 
     t.remirror(|s| s.remote.standing = vec![up(PeerRelation::Agree, Some(0.12))]);
-    let h = headings(&t);
+    let h = headings(&mut t);
     assert_eq!(h[1].0, "pupu / 48 kHz AGREE");
     assert!(
         h[1].1
@@ -102,7 +102,7 @@ fn a_paired_rig_with_no_input_is_tagged_from_its_levels() {
         },
     };
     t.remirror(|s| s.remote.standing = vec![up(free, Some(3.12))]);
-    let h = headings(&t);
+    let h = headings(&mut t);
     assert_eq!(h[0].0, "test rig / 48 kHz FREE");
     assert_eq!(h[1].0, "pupu / 48 kHz FREE");
 }
@@ -118,7 +118,7 @@ fn a_paired_rigs_stream_and_link_read_from_its_levels() {
         false,
         RemoteLink::Up,
     )));
-    let h = headings(&t);
+    let h = headings(&mut t);
     assert_eq!(h[0].0, "test rig / 48 kHz");
     assert_eq!(h[1].0, "pupu / no stream");
     assert!(!h[1].1.contains("clock"), "{}", h[1].1);
@@ -134,7 +134,7 @@ fn a_paired_rigs_stream_and_link_read_from_its_levels() {
             },
         )]
     });
-    let h = headings(&t);
+    let h = headings(&mut t);
     assert_eq!(
         h[1].0,
         "pupu / link from test rig: unreachable · not connected"
@@ -175,8 +175,8 @@ fn a_paired_rigs_stream_and_link_read_from_its_levels() {
 /// the heading as it was.
 #[test]
 fn no_standing_relation_leaves_the_heading_as_it_was() {
-    let t = pupu_not_held(None);
-    let h = headings(&t);
+    let mut t = pupu_not_held(None);
+    let h = headings(&mut t);
     assert_eq!(h[0].0, "test rig / 48 kHz");
     assert_eq!(h[1].0, "pupu / paired · not connected");
 }
@@ -194,7 +194,7 @@ fn levels_outweigh_system_clocks_and_a_stream_outweighs_levels() {
         },
     };
     t.remirror(|s| s.remote.standing = vec![up(free, Some(3.12))]);
-    let h = headings(&t);
+    let h = headings(&mut t);
     assert_eq!(h[1].0, "pupu / 48 kHz FREE");
     assert!(h[1].1.contains(FROM_LEVELS), "{}", h[1].1);
 
@@ -214,7 +214,7 @@ fn levels_outweigh_system_clocks_and_a_stream_outweighs_levels() {
             window: 0,
         }]
     });
-    let h = headings(&t);
+    let h = headings(&mut t);
     assert_eq!(h[1].0, "pupu / 48 kHz AGREE");
     assert!(
         h[1].1.ends_with(&format!(
@@ -261,8 +261,8 @@ fn marks_age_on_the_reporting_daemons_clock() {
     };
     let mut s = up(free, Some(3.12));
     s.marks_since = Some(ac2_proto::units::WallNs(since));
-    let t = pupu_not_held(Some(s.clone()));
-    let h = headings(&t);
+    let mut t = pupu_not_held(Some(s.clone()));
+    let h = headings(&mut t);
     assert!(h[1].1.contains(" · marks for 5 min 12 s · "), "{}", h[1].1);
 
     // The same state, the link to the daemon not yet holding an offset.
@@ -275,7 +275,7 @@ fn marks_age_on_the_reporting_daemons_clock() {
     let mut v = (*m).clone();
     v.clock_offset_ns = None;
     t.conn(ConnEvent::Mirror(std::sync::Arc::new(v)));
-    let h = headings(&t);
+    let h = headings(&mut t);
     assert_eq!(h[1].0, "pupu / 48 kHz FREE");
     assert!(!h[1].1.contains("marks for"), "{}", h[1].1);
 }
@@ -292,7 +292,7 @@ fn a_lost_rig_shown_shows_nothing_from_its_levels() {
         t.st.daemon().is_some(),
         "the lost rig keeps its last mirror"
     );
-    let h = headings(&t);
+    let h = headings(&mut t);
     assert_eq!(h[1].0, "pupu / paired · not connected");
     assert!(!h[1].1.contains("clock"), "{}", h[1].1);
 }
@@ -302,7 +302,7 @@ fn a_lost_rig_shown_shows_nothing_from_its_levels() {
 #[test]
 fn a_silent_rig_shown_shows_nothing_from_its_levels() {
     let mut t = pupu_not_held(Some(up(PeerRelation::Agree, Some(0.12))));
-    let h = headings(&t);
+    let h = headings(&mut t);
     assert_eq!(h[1].0, "pupu / 48 kHz AGREE");
     assert_eq!(
         h[1].1,
@@ -319,7 +319,7 @@ fn a_silent_rig_shown_shows_nothing_from_its_levels() {
     );
     t.conn(ConnEvent::Mirror(std::sync::Arc::new(m)));
     assert!(matches!(t.st.rig.conn, ConnState::Connected { .. }));
-    let h = headings(&t);
+    let h = headings(&mut t);
     assert_eq!(h[0], ("test rig / 48 kHz".into(), "The rig shown".into()));
     assert_eq!(
         h[1],

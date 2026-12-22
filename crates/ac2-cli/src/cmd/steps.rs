@@ -71,7 +71,10 @@ async fn steps_run(cli: &Cli, a: &StepsRunArgs, out: &mut Out<'_>) -> Result<(),
 }
 
 /// The stored run.
-async fn trace_table(c: &Client, trace: TraceId) -> Result<Box<LevelStepsData>, CliError> {
+pub(super) async fn trace_table(
+    c: &Client,
+    trace: TraceId,
+) -> Result<Box<LevelStepsData>, CliError> {
     let r = c.call(Command::TraceGet { trace }).await?;
     let d = expect_body!("trace.get", r, ReplyBody::TraceData(d) => d)?;
     d.level_steps

@@ -327,7 +327,7 @@ fn a_measurement_with_runs_asks_whether_to_replay_one_s_rests() {
 
 #[test]
 fn a_failed_run_raises_a_banner_with_the_daemons_reason() {
-    let (mut t, _) = pane_with_run();
+    let (mut t, p) = pane_with_run();
     t.st.rig.dynamics_run.run = Some(DynamicsId(3));
     t.remirror(|s| {
         s.dynamics = Some(run(DynamicsStatus::Failed {
@@ -340,6 +340,87 @@ fn a_failed_run_raises_a_banner_with_the_daemons_reason() {
         "dynamics run failed: the reference does not match the programme"
     );
     assert!(t.st.rig.dynamics_run.run.is_none());
+    // The toast goes; the pane keeps saying why until the next run is armed.
+    let heading = |t: &T| t.st.pane_heading(p, std::time::Instant::now());
+    assert!(
+        heading(&t).ends_with("run failed: the reference does not match the programme"),
+        "{}",
+        heading(&t)
+    );
+    // The question of the rests, then the arm.
+    t.key("Space");
+    t.key("Enter");
+    assert!(!heading(&t).contains("run failed"), "{}", heading(&t));
+}
+
+/// The arm of a run refused: the pane's heading says why, an owned output in the toast's
+/// words, until the next arm.
+#[test]
+fn a_run_refused_at_its_arm_says_why_on_its_pane() {
+    let refusals = [
+        (StimRefusal::Other, "stimulus: the stream closed"),
+        (
+            StimRefusal::OutputOwned {
+                output: 0,
+                owner: ac2_proto::model::GenKey::Meas { meas: MEAS },
+            },
+            "output 1 is ",
+        ),
+    ];
+    for (why, says) in refusals {
+        let mut t = T::new();
+        t.conn(mirror(with_runs(&[])));
+        t.go(PaneKind::Spectrum);
+        let p = t.st.layout.focus;
+        let v = t.st.layout.view_mut(p).expect("a pane");
+        v.kind = PaneKind::Dynamics;
+        v.meas = Some(MEAS);
+        t.key("Space");
+        t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+            call: StimCall::Arm,
+            why,
+            msg: "the stream closed".into(),
+        }));
+        let heading = |t: &T| t.st.pane_heading(p, std::time::Instant::now());
+        let h = heading(&t);
+        assert!(h.contains(&format!("run refused: {says}")), "{h}");
+        assert!(h.ends_with(&t.last_toast()), "{h} / {}", t.last_toast());
+        t.key("Space");
+        assert!(!heading(&t).contains("refused"), "{}", heading(&t));
+    }
+}
+
+/// A run the daemon refuses: the pane's heading says why until the next run is sent.
+#[test]
+fn a_refused_run_says_why_on_its_pane_until_the_next_run() {
+    let mut t = T::new();
+    t.conn(mirror(with_runs(&[])));
+    t.go(PaneKind::Spectrum);
+    let p = t.st.layout.focus;
+    let v = t.st.layout.view_mut(p).expect("a pane");
+    v.kind = PaneKind::Dynamics;
+    v.meas = Some(MEAS);
+    t.key("Space");
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
+    t.key("Enter");
+    t.conn(ConnEvent::Stimulus(StimEvent::Failed {
+        call: StimCall::DynamicsRun,
+        why: StimRefusal::Other,
+        msg: "input 3 is not captured".into(),
+    }));
+    let heading = |t: &T| t.st.pane_heading(p, std::time::Instant::now());
+    assert!(
+        heading(&t).ends_with("run refused: stimulus: input 3 is not captured"),
+        "{}",
+        heading(&t)
+    );
+    // Still armed: Enter sends the next run, and the reason goes.
+    let r = t.key("Enter");
+    assert!(
+        r.iter().any(|x| matches!(x, Request::DynamicsRun { .. })),
+        "{r:?}"
+    );
+    assert!(!heading(&t).contains("refused"), "{}", heading(&t));
 }
 
 /// A dynamics run, fire requested or playing: Space and Enter leave it alone; Esc stops

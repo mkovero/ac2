@@ -300,6 +300,18 @@ impl Inner {
         conn(app, ConnEvent::Mirror(Arc::new(self.mirror(now))));
         if !self.connected {
             self.connected = true;
+            // As an operator who works on the rows left it: all of it starts folded.
+            let folded = app.state.rig_folded(RIG_ID);
+            let ms = app.state.measurements();
+            let groups: Vec<_> = ms.iter().map(|m| TraceOwner::Meas { meas: m.id }).collect();
+            if folded {
+                app.dispatch(Msg::FoldRig(RIG_ID));
+            }
+            for g in groups.into_iter().chain([TraceOwner::Imported]) {
+                if !app.state.rig.unfolded.contains(&g) {
+                    app.dispatch(Msg::ToggleGroup(g));
+                }
+            }
             conn(app, ConnEvent::Devices(Ok(crate::recorded::backends())));
             for t in &self.traces {
                 let grid = Arc::clone(&self.grids[&t.meta.grid_id]);

@@ -215,6 +215,17 @@ pub fn progress_text(step: u32, steps: u32, phase: ac2_proto::model::DynamicsPha
     }
 }
 
+/// Why the last run was refused, for the pane's title until the next run: `run refused: …`.
+pub fn refused_text(why: &str) -> String {
+    format!("run refused: {why}")
+}
+
+/// Why the last run failed once it had started, for the pane's title until the next run:
+/// `run failed: …`.
+pub fn failed_text(why: &str) -> String {
+    format!("run failed: {why}")
+}
+
 /// The question at arm when the measurement has runs: adapt the rests, or replay a run's
 /// so two runs play the same programme (`runs`: the runs' names, newest first).
 pub fn rests_question(meas: &str, runs: &[&str]) -> (String, Vec<crate::meas_list::Choice>) {
@@ -763,5 +774,59 @@ pub fn verdict(rows: &[DynamicsRow], steps: &[ac2_proto::model::DynamicsStep]) -
         format!("{CANT_TELL} at {}", levels_text(&cant_tell))
     } else {
         format!("{head}; {CANT_TELL} at {}", levels_text(&cant_tell))
+    }
+}
+
+/// A stored run as the pane's Table reads it, for `ac2 trace show`: a block per measured
+/// input (`name` names it, its verdict under it), a row per step (the step, then every
+/// metric's cell as the Table prints it for curve A).
+pub fn step_table(
+    d: &DynamicsTable,
+    name: impl Fn(u16) -> String,
+) -> crate::distortion::level_steps::StepsTable {
+    use crate::distortion::level_steps::{StepsBlock, StepsRow, StepsTable};
+    let i = &d.info;
+    let mut header = vec!["step".to_owned()];
+    header.extend(
+        DynamicsMetric::ALL
+            .iter()
+            .map(|m| metric_heading(*m).to_owned()),
+    );
+    let blocks = d
+        .inputs
+        .iter()
+        .map(|input| StepsBlock {
+            title: name(input.input),
+            note: Some(verdict(&input.rows, &i.steps)),
+            rows: i
+                .steps
+                .iter()
+                .enumerate()
+                .map(|(k, s)| {
+                    let mut cells = vec![pick_text(DynamicsStepPick {
+                        level: s.level,
+                        burst: s.burst,
+                    })];
+                    cells.extend(DynamicsMetric::ALL.iter().map(|m| {
+                        input.rows.get(k).map_or_else(
+                            || NO_SUCH_STEP.to_owned(),
+                            |r| value_text(value(r, *m), *m),
+                        )
+                    }));
+                    StepsRow { cells, tail: None }
+                })
+                .collect(),
+        })
+        .collect();
+    StepsTable {
+        head: format!(
+            "{} steps at {}, pilot {}{}",
+            i.steps.len(),
+            crate::format::freq_exact(i.carrier.0),
+            crate::format::dbfs(i.pilot.0),
+            if i.replayed { ", rests replayed" } else { "" }
+        ),
+        header,
+        blocks,
     }
 }

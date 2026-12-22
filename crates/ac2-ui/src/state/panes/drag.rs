@@ -134,11 +134,16 @@ impl AppState {
         self.row_drop(item).map(|d| d.name)
     }
 
-    /// A row of the rig in `rig`'s list as a drop: what it is called and what draws it.
-    pub(in crate::state) fn row_drop(&self, item: TreeKey) -> Option<RowDrop> {
+    /// A row of the rig in `rig`'s list as a drop.
+    fn row_drop(&self, item: TreeKey) -> Option<RowDrop> {
+        Self::row_drop_of(&self.rig, item)
+    }
+
+    /// A row of rig `r`'s list as a drop: what it is called and what draws it.
+    pub(in crate::state) fn row_drop_of(r: &RigState, item: TreeKey) -> Option<RowDrop> {
         match item {
             TreeKey::Meas(id) | TreeKey::Live(id) | TreeKey::Math(id) => {
-                let m = self.meas(id)?;
+                let m = r.meas(id)?;
                 Some(RowDrop {
                     name: m.config.name.clone(),
                     draws: PaneKind::ALL
@@ -149,12 +154,12 @@ impl AppState {
                 })
             }
             TreeKey::Trace(id) => {
-                let t = self.trace_meta(id).ok()?;
+                let t = r.daemon()?.traces.iter().find(|t| t.id == id)?;
                 Some(RowDrop {
-                    name: trace_label(&t),
+                    name: trace_label(t),
                     draws: PaneKind::ALL
                         .into_iter()
-                        .filter(|k| drawn_in(&t, *k))
+                        .filter(|k| drawn_in(t, *k))
                         .collect(),
                     home: display::home_pane(t.kind),
                 })
@@ -163,7 +168,7 @@ impl AppState {
         }
     }
 
-    /// The dragged item as a drop: for another rig's row, from that rig's list as last read.
+    /// The dragged item as a drop.
     fn item_drop(&self, item: DragItem) -> Option<RowDrop> {
         match item {
             DragItem::Row { rig, key } if rig == self.rig.id => self.row_drop(key),

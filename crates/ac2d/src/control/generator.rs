@@ -9,7 +9,7 @@ use ac2_proto::units::{Rev, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
 
 use crate::conv;
-use crate::util::{invalid, perr_detail, refused, wall_ns};
+use crate::util::{check_outputs, invalid, perr_detail, refused, wall_ns};
 
 use super::Control;
 use super::gen_model::Gen;
@@ -341,22 +341,9 @@ impl Control {
                 st.level.0, self.s.ceiling_dbfs
             )));
         }
-        for (i, o) in st.outputs.iter().enumerate() {
-            if st.outputs[..i].contains(o) {
-                return Err(invalid(format!("output {o} listed twice")));
-            }
-        }
-        if st.outputs.is_empty() {
-            return Err(invalid("no output channels"));
-        }
+        let opened = self.stream.as_ref().map(|rt| rt.output_channels);
+        check_outputs(&st.outputs, opened)?;
         let signal = conv::signal(st.signal).ok_or_else(|| invalid("invalid signal"))?;
-        if let Some(rt) = &self.stream
-            && let Some(o) = st.outputs.iter().find(|o| **o >= rt.output_channels)
-        {
-            return Err(invalid(format!(
-                "output {o} is not an output of the stream"
-            )));
-        }
         Ok(signal)
     }
 

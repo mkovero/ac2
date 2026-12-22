@@ -515,17 +515,17 @@ fn layout_window_and_hold_round_trip() {
     }
 }
 
-/// A folded Inputs list is remembered across restarts; unfolded, the default, writes
+/// An unfolded Inputs list is remembered across restarts; folded, the default, writes
 /// nothing.
 #[test]
 fn the_inputs_fold_round_trips() {
     assert!(!UiPrefs::default().to_toml().contains("inputs_folded"));
     let p = UiPrefs {
-        inputs_folded: true,
+        inputs_folded: false,
         ..UiPrefs::default()
     };
     let text = p.to_toml();
-    assert!(text.contains("inputs_folded = true"), "{text}");
+    assert!(text.contains("inputs_folded = false"), "{text}");
     assert_eq!(UiPrefs::from_toml(&text), Ok(p));
 }
 

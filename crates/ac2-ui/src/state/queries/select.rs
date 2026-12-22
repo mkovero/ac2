@@ -382,6 +382,10 @@ impl AppState {
                 }
             }
         }
+        // Another rig's part of the list marks no selection.
+        if self.others.visiting.is_none() {
+            self.show_selected_row();
+        }
     }
 
     /// A measurement's row in the tree chosen (click, Enter, Tab): selected, and on screen
@@ -445,14 +449,15 @@ impl AppState {
     }
 
     /// Stored trace `id` selected by a key or a command (V, a run stepped, the next one
-    /// after a delete): the trace keys act on it and no pane changes — only a row chosen
-    /// in the list brings a screen.
+    /// after a delete): the trace keys act on it, the list shows its row, and no pane
+    /// changes — only a row chosen in the list brings a screen.
     pub(in crate::state) fn select_trace(&mut self, id: TraceId) {
         if self
             .daemon()
             .is_some_and(|s| s.traces.iter().any(|t| t.id == id))
         {
             self.set_selected_trace(Some(id));
+            self.show_selected_row();
         }
     }
 
@@ -525,7 +530,11 @@ impl AppState {
             {
                 return;
             }
-            self.warn("no measurements to step through");
+            self.warn(if all.is_empty() {
+                "no measurements to step through"
+            } else {
+                "the rig's list is folded: its arrow unfolds it"
+            });
             return;
         }
         let at = match self.rig.selected_trace {
@@ -596,11 +605,10 @@ impl AppState {
     }
 
     /// The first row (`d` > 0) or last row of the next rig the list shows that has a row to
-    /// step to (a folded rig lists none), from its list as last read; None when no other rig
-    /// has one or a switch could not happen now.
-    fn other_rig_stop(&self, d: i32) -> Option<(RigId, ac2_scene::meas_list::TreeKey)> {
-        if self.others.rig_lists.is_empty()
-            || self.others.visiting.is_some()
+    /// step to (a folded rig lists none), from its list; None when no other rig has one or
+    /// a switch could not happen now.
+    fn other_rig_stop(&mut self, d: i32) -> Option<(RigId, ac2_scene::meas_list::TreeKey)> {
+        if self.others.visiting.is_some()
             || !matches!(self.overlay, Overlay::None | Overlay::RigMenu(_))
         {
             return None;
@@ -614,10 +622,10 @@ impl AppState {
         let n = order.len() as i32;
         (1..n).find_map(|k| {
             let r = order[(at + d * k).rem_euclid(n) as usize];
-            if self.rig_folded(r) {
+            if self.rig_folded(r) || !self.find_rig(r).is_some_and(Self::reads) {
                 return None;
             }
-            let rows = &self.others.rig_lists.iter().find(|l| l.rig == r)?.rows;
+            let rows = self.other_rows(r);
             let mut keys = rows.iter().map(|row| row.key).filter(|k| !k.is_heading());
             let key = if d > 0 { keys.next() } else { keys.next_back() }?;
             Some((r, key))

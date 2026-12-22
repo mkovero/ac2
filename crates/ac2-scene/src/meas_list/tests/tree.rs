@@ -678,3 +678,73 @@ fn measurement_rows_are_edited_and_say_how() {
     assert_eq!(edit_hint(Some("F2")), "F2 edits");
     assert_eq!(edit_hint(None), "the pencil edits");
 }
+
+/// Each group lists what asking every trace and every math trace for its group gives, in
+/// the same order: over measurements and traces out of order, owners that are gone and
+/// owners that are math traces.
+#[test]
+fn the_groups_members_are_those_each_trace_and_math_names() {
+    let owner = |k: u32| match k % 9 {
+        0 => TraceOwner::Imported,
+        k => TraceOwner::Meas {
+            meas: MeasId(k * 3),
+        },
+    };
+    // Ids 1 to 20, 9 and every fourth of them math. The owners are 3, 6 … 24: 21 and 24 are
+    // gone, 9 and 12 are math.
+    let meas: Vec<Measurement> = (0..20u32)
+        .map(|i| i * 7 % 20 + 1)
+        .map(|id| {
+            let kind = if id % 4 == 0 || id == 9 {
+                MeasKind::Math {
+                    config: MathConfig::of(
+                        owner(id * 5),
+                        MathDomain::Transfer,
+                        MathExpr::Average {
+                            of: vec![Operand::Meas { meas: MeasId(1) }],
+                            method: AverageMethod::Power,
+                        },
+                    ),
+                }
+            } else {
+                tf(id, "x").config.kind
+            };
+            with_kind(id, "x", kind, true)
+        })
+        .collect();
+    let traces: Vec<TraceMeta> = (0..101u32)
+        .map(|i| i * 37 % 101)
+        .map(|id| {
+            let mut t = trace(id, "t", owner(id * 11), captured());
+            t.edit.order = id * 13 % 17;
+            t.edit.slot = (id % 10 == 0).then_some((id / 10) as u8);
+            t
+        })
+        .collect();
+    let ms: Vec<&Measurement> = meas.iter().collect();
+    let ts: Vec<&TraceMeta> = traces.iter().collect();
+    let members = Members::of(&ms, &ts);
+    let mut all = Vec::new();
+    for g in group_order(&ms) {
+        let mut want: Vec<&TraceMeta> = ts
+            .iter()
+            .copied()
+            .filter(|t| group_of(t, &ms) == g)
+            .collect();
+        want.sort_by_key(|t| trace_list::sort_key(t));
+        assert_eq!(members.traces(g), want, "{g:?}");
+        all.extend(want);
+        let mut want: Vec<MeasId> = ms
+            .iter()
+            .filter(|m| math_group(m, &ms) == Some(g))
+            .map(|m| m.id)
+            .collect();
+        want.sort();
+        assert_eq!(members.maths(g), want, "{g:?}");
+    }
+    assert_eq!(trace_order(&ms, &ts), all);
+    assert!(
+        all.len() < ts.len(),
+        "a trace under a math trace is not listed"
+    );
+}

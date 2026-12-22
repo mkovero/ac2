@@ -560,11 +560,14 @@ impl AppState {
         let what = if channels.is_empty() {
             "max, overs and loudness reset on every input".to_owned()
         } else {
-            let n: Vec<String> = channels
-                .iter()
-                .map(|c| (u32::from(*c) + 1).to_string())
-                .collect();
-            format!("max, overs and loudness reset on input {}", n.join(", "))
+            use ac2_scene::remote_inputs::StreamInputNames as Names;
+            let names = self
+                .daemon()
+                .map_or_else(|| Names::new(&[], None), Names::of);
+            format!(
+                "max, overs and loudness reset on {}",
+                names.sentence(&channels)
+            )
         };
         out.push(Request::Call {
             cmd: ac2_proto::Command::LevelsReset { channels },

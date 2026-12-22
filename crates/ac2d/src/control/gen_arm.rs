@@ -9,7 +9,9 @@ use ac2_audio::Slot;
 use ac2_core::generator::Signal as CoreSignal;
 use std::time::{Duration, Instant};
 
-use ac2_proto::model::{ArmWhat, Detach, GenAction, GenKey, MeasConfig, MeasKind, Route, StimSpec};
+use ac2_proto::model::{
+    ArmWhat, Detach, GenAction, GenKey, MeasConfig, MeasKind, Route, StimSpec, output_source_name,
+};
 use ac2_proto::units::{Dbfs, Hz, LeaseToken, MeasId, Rev, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
 
@@ -18,7 +20,7 @@ use super::gen_model::{DetachedVoice, Plays, Voice};
 use super::gen_wait::Armed;
 use super::generator::{at_played, not_armed};
 use crate::route::Peer;
-use crate::util::{internal, invalid, perr_detail, refused};
+use crate::util::{check_outputs, internal, invalid, perr_detail, refused};
 
 /// What a run plays, as its measurement holds it: level (a dynamics programme's loudest
 /// burst), outputs, reference input and a dynamics carrier. `None` for a live kind.
@@ -86,8 +88,9 @@ impl Control {
             .find(|r| !(r.trim.0.is_finite() && r.trim.0 <= 0.0))
         {
             return Err(invalid(format!(
-                "the trim of output {} must be a finite dB value ≤ 0, not {}",
-                r.output, r.trim.0
+                "the trim of {} must be a finite dB value ≤ 0, not {}",
+                output_source_name(r.output),
+                r.trim.0
             )));
         }
         self.check_settings(&spec.settings())
@@ -156,21 +159,8 @@ impl Control {
         {
             return Err(refused("the run's peak would exceed the output limit"));
         }
-        if run.outputs.is_empty() {
-            return Err(invalid("no output channels"));
-        }
-        for (i, o) in run.outputs.iter().enumerate() {
-            if run.outputs[..i].contains(o) {
-                return Err(invalid(format!("output {o} listed twice")));
-            }
-            if let Some(rt) = &self.stream
-                && *o >= rt.output_channels
-            {
-                return Err(invalid(format!(
-                    "output {o} is not an output of the stream"
-                )));
-            }
-        }
+        let opened = self.stream.as_ref().map(|rt| rt.output_channels);
+        check_outputs(&run.outputs, opened)?;
         self.check_reference_played(&run.outputs, run.reference)
     }
 

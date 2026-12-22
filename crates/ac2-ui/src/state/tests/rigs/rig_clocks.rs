@@ -197,7 +197,7 @@ fn measured(ppm: f64) -> Clocks {
 
 /// The list's rig headings: the first line and the tooltip of each.
 /// Each heading as `name / its narrowest second line`, with its tooltip.
-fn headings(t: &T) -> Vec<(String, String)> {
+fn headings(t: &mut T) -> Vec<(String, String)> {
     t.st.list_rows(std::time::Instant::now())
         .into_iter()
         .filter(|(_, r)| matches!(r.key, ac2_scene::meas_list::TreeKey::RigName(_)))
@@ -222,7 +222,7 @@ fn the_lists_headings_say_which_rigs_share_a_clock() {
     let (mut t, _) = two_lists();
     t.remirror(|s| s.clocks = measured(6.2));
     pupu_clocks(&mut t, measured(5.4));
-    let h = headings(&t);
+    let h = headings(&mut t);
     assert_eq!(h[0].0, "test rig / 48 kHz AGREE");
     assert_eq!(h[1].0, "pupu / 48 kHz AGREE");
     assert!(
@@ -240,14 +240,14 @@ fn the_lists_headings_say_which_rigs_share_a_clock() {
 
     // Pupu's crystal 40 ppm away: two clocks.
     pupu_clocks(&mut t, measured(46.2));
-    let h = headings(&t);
+    let h = headings(&mut t);
     assert_eq!(h[0].0, "test rig / 48 kHz FREE");
     assert_eq!(h[1].0, "pupu / 48 kHz FREE");
     assert!(h[1].1.contains("\nFREE: "), "{}", h[1].1);
 
     // Pupu's clock not measured yet: neither rig can be placed, and says why.
     pupu_clocks(&mut t, Clocks::default());
-    let h = headings(&t);
+    let h = headings(&mut t);
     assert_eq!(h[0].0, "test rig / 48 kHz UNKNOWN");
     assert_eq!(h[1].0, "pupu / 48 kHz UNKNOWN");
     assert!(
@@ -275,7 +275,7 @@ fn a_paired_rig_the_app_does_not_read_has_no_clock_tag() {
             retry_in: std::time::Duration::from_secs(2),
         },
     );
-    let h = headings(&t);
+    let h = headings(&mut t);
     assert_eq!(h[0].0, "test rig / 48 kHz");
     assert_eq!(h[1].0, "pupu / paired · unreachable · retrying");
     assert!(h.iter().all(|(_, tip)| !tip.contains("clock")), "{h:?}");
@@ -289,7 +289,7 @@ fn a_paired_rig_gone_silent_has_no_clock_tag() {
     let (mut t, _) = two_lists();
     t.remirror(|s| s.clocks = measured(6.2));
     pupu_clocks(&mut t, measured(5.4));
-    let h = headings(&t);
+    let h = headings(&mut t);
     assert_eq!(h[1].0, "pupu / 48 kHz AGREE");
     assert!(
         h[0].1.contains("AGREE: rates agree with pupu"),
@@ -306,7 +306,7 @@ fn a_paired_rig_gone_silent_has_no_clock_tag() {
     );
     to(&mut t, PUPU, ConnEvent::Mirror(std::sync::Arc::new(m)));
     assert!(matches!(pupu(&t).conn, ConnState::Connected { .. }));
-    let h = headings(&t);
+    let h = headings(&mut t);
     assert_eq!(h[0], ("test rig / 48 kHz".into(), "The rig shown".into()));
     assert_eq!(h[1], ("pupu / 48 kHz".into(), "Paired rig".into()));
 }

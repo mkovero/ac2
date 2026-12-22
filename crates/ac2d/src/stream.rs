@@ -8,7 +8,8 @@ use ac2_audio::{
     HistoryRequest, MaxLevel, OutputSource, Route, Slot, SpareLink, generator,
 };
 use ac2_proto::model::{
-    OUT_BASE, OpenStream, REMOTE_BASE, Route as GenRoute, StreamConfig, output_source, remote_slot,
+    OUT_BASE, OpenStream, REMOTE_BASE, Route as GenRoute, StreamConfig, input_words, output_source,
+    output_source_name, remote_name, remote_slot,
 };
 use ac2_proto::units::{StreamEpoch, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, OutputSourceRefusal, ProtoError};
@@ -109,7 +110,7 @@ pub(crate) fn validate(cfg: &StreamConfig) -> Result<(), ProtoError> {
     check_remote(cfg)?;
     for (i, c) in cfg.input_channels.iter().enumerate() {
         if cfg.input_channels[..i].contains(c) {
-            return Err(invalid(format!("input {c} listed twice")));
+            return Err(invalid(format!("{} listed twice", input_words(*c))));
         }
     }
     for n in output_sources(cfg) {
@@ -136,14 +137,14 @@ pub(crate) fn validate(cfg: &StreamConfig) -> Result<(), ProtoError> {
         }
         if !cfg.input_channels.contains(&l.input) {
             return Err(invalid(format!(
-                "loopback input {} is not captured",
-                l.input
+                "loopback {} is not captured",
+                input_words(l.input)
             )));
         }
         if l.output >= cfg.output_channels {
             return Err(invalid(format!(
-                "loopback output {} is not an output of the stream",
-                l.output
+                "loopback {} is not an output of the stream",
+                output_source_name(l.output)
             )));
         }
     }
@@ -155,27 +156,31 @@ pub(crate) fn validate(cfg: &StreamConfig) -> Result<(), ProtoError> {
 fn check_remote(cfg: &StreamConfig) -> Result<(), ProtoError> {
     for (i, r) in cfg.remote_inputs.iter().enumerate() {
         if r.slot >= REMOTE_BASE {
-            return Err(invalid(format!("remote slot {} out of range", r.slot)));
+            return Err(invalid(format!(
+                "remote input {} out of range",
+                u32::from(r.slot) + 1
+            )));
         }
         if cfg.remote_inputs[..i].iter().any(|o| o.slot == r.slot) {
-            return Err(invalid(format!("remote slot {} listed twice", r.slot)));
+            return Err(invalid(format!(
+                "remote input {} listed twice",
+                u32::from(r.slot) + 1
+            )));
         }
         if cfg.remote_inputs[..i]
             .iter()
             .any(|o| o.rig == r.rig && o.channel == r.channel)
         {
             return Err(invalid(format!(
-                "{} in {} listed twice",
-                r.rig_name,
-                r.channel + 1
+                "{} listed twice",
+                remote_name(&r.rig_name, r.channel, None)
             )));
         }
         if !cfg.input_channels.contains(&r.stream_channel()) {
             return Err(invalid(format!(
-                "remote input {} ({} in {}) is not captured",
-                r.slot,
-                r.rig_name,
-                r.channel + 1
+                "remote input {} ({}) is not captured",
+                u32::from(r.slot) + 1,
+                remote_name(&r.rig_name, r.channel, None)
             )));
         }
     }
@@ -184,7 +189,8 @@ fn check_remote(cfg: &StreamConfig) -> Result<(), ProtoError> {
             && !cfg.remote_inputs.iter().any(|r| r.slot == slot)
         {
             return Err(invalid(format!(
-                "input {c}: no remote input in slot {slot}"
+                "{} is no input of another rig in this stream",
+                input_words(c)
             )));
         }
     }
@@ -473,6 +479,37 @@ mod tests {
         assert_eq!(e.msg, "ketunkolo in 1 listed twice");
         // Only remote inputs: nothing paces the stream.
         assert!(validate(&cfg(vec![REMOTE_BASE], vec![0])).is_err());
+    }
+
+    /// Refusals number a channel, an output and a remote slot from 1, and an output opened
+    /// as a source by its output.
+    #[test]
+    fn a_refused_channel_is_named_as_the_operator_reads_it() {
+        let says = |c: &StreamConfig| validate(c).expect_err("refused").msg;
+        assert_eq!(says(&cfg(vec![0, 2, 2], vec![])), "input 3 listed twice");
+        assert_eq!(
+            says(&cfg(vec![0, OUT_BASE + 1, OUT_BASE + 1], vec![])),
+            "out 2 listed twice"
+        );
+        assert_eq!(
+            says(&cfg(vec![0, REMOTE_BASE + 1], vec![])),
+            "remote input 2 is no input of another rig in this stream"
+        );
+        assert_eq!(
+            says(&cfg(vec![0, REMOTE_BASE], vec![0, 0])),
+            "remote input 1 listed twice"
+        );
+        let mut c = cfg(vec![0], vec![0]);
+        c.remote_inputs[0].channel = OUT_BASE + 4;
+        assert_eq!(says(&c), "remote input 1 (ketunkolo out 5) is not captured");
+        let mut c = cfg(vec![0], vec![]);
+        c.loopback = Some(LoopbackRoute {
+            output: 5,
+            input: 1,
+        });
+        assert_eq!(says(&c), "loopback input 2 is not captured");
+        c.input_channels.push(1);
+        assert_eq!(says(&c), "loopback out 6 is not an output of the stream");
     }
 
     #[test]

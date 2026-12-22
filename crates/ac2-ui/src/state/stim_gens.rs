@@ -302,9 +302,14 @@ impl AppState {
         }
     }
 
-    /// A stimulus call refused: said, an owned output by its name and its owner's.
+    /// A stimulus call refused: said.
     pub(super) fn stim_refused(&mut self, why: StimRefusal, msg: &str) {
-        let text = match why {
+        self.fault(self.stim_refusal(why, msg));
+    }
+
+    /// Why a stimulus call was refused, an owned output by its name and its owner's.
+    pub(super) fn stim_refusal(&self, why: StimRefusal, msg: &str) -> String {
+        match why {
             StimRefusal::OutputOwned { output, owner } => {
                 let labels = self.daemon().map(|s| s.outputs.clone()).unwrap_or_default();
                 let label = format!(
@@ -321,8 +326,7 @@ impl AppState {
                 ac2_scene::stim_bar::output_owned(&label, name.as_deref())
             }
             _ => ac2_scene::stim_bar::refused(msg),
-        };
-        self.fault(text);
+        }
     }
 
     /// A stop of every generator of the rig sent: each one kept waits for it too.
@@ -408,7 +412,10 @@ impl AppState {
             .find(|p| self.pane_meas(*p).is_some_and(|m| m.id == meas));
         match pane {
             Some(p) => self.focus_pane(p),
-            None => self.select_meas_row(meas),
+            None => {
+                self.select_meas_row(meas);
+                self.show_selected_row();
+            }
         }
     }
 

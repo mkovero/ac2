@@ -37,7 +37,7 @@ use super::{
 use crate::jobs::JobHandle;
 use crate::jobs::level_steps::{StepCmd, StepRead, Stepper};
 use crate::route::Peer;
-use crate::util::{internal, invalid, refused, wall_ns};
+use crate::util::{check_outputs, internal, invalid, refused, wall_ns};
 
 pub(super) struct ActiveLevelSteps {
     pub(super) run: LevelStepsRun,
@@ -181,12 +181,7 @@ impl Control {
         let joined = self.job_map(rt, &req.measurement_inputs, false)?;
         let map = joined.as_deref().unwrap_or(&rt.input_map);
         let idx = |map: &[u16], input: u16, what: &str| {
-            block_index(map, input).ok_or_else(|| {
-                invalid(format!(
-                    "{what} input {} is not captured by the stream",
-                    input + 1
-                ))
-            })
+            block_index(map, input).ok_or_else(|| self.not_captured(what, input))
         };
         let ref_idx = idx(&rt.input_map, req.reference_input, "reference")?;
         let in_idx = req
@@ -199,19 +194,7 @@ impl Control {
             .into_iter()
             .map(|(ch, name)| idx(map, ch, "measured").map(|i| (i, name)))
             .collect::<Result<Vec<_>, _>>()?;
-        if req.outputs.is_empty() {
-            return Err(invalid("no output channels"));
-        }
-        for (i, o) in req.outputs.iter().enumerate() {
-            if req.outputs[..i].contains(o) {
-                return Err(invalid(format!("output {o} listed twice")));
-            }
-            if *o >= rt.output_channels {
-                return Err(invalid(format!(
-                    "output {o} is not an output of the stream"
-                )));
-            }
-        }
+        check_outputs(&req.outputs, Some(rt.output_channels))?;
         self.check_reference_played(&req.outputs, req.reference_input)?;
         let remote_inputs: Vec<u16> = remote
             .iter()

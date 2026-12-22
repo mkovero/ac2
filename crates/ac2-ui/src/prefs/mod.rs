@@ -324,20 +324,30 @@ pub struct RememberedRig {
     pub addr: RigAddr,
 }
 
+/// The unfolded parts of one rig's branch of the measurement list.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Unfolded {
+    /// The rig's own heading.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub rig: bool,
+    /// Its Imported group.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub imported: bool,
+    /// Its measurements, by name: a daemon restarted numbers them afresh.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub measurements: BTreeSet<String>,
+}
+
 /// What the UI remembers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct UiPrefs {
     /// The rigs held when the app last ran, in the order they were added.
     pub rigs: Vec<RememberedRig>,
-    /// Rigs whose branch of the measurement list is folded: only their heading is listed.
-    pub folded_rigs: BTreeSet<RigId>,
-    /// Rigs whose branch the list has shown as another rig's: one not among them starts
-    /// folded when it first is ([`Self::default_folded_rigs`]).
-    pub seen_rigs: BTreeSet<RigId>,
-    /// Rigs folded by that first-sight default, not by the operator: folded only while
-    /// another rig is shown, until the operator folds or unfolds the rig.
-    pub default_folded_rigs: BTreeSet<RigId>,
-    /// The sidebar's Inputs list is folded: only its title line is listed.
+    /// What is unfolded of each rig's branch of the measurement list. Everything not in it
+    /// is folded: only its heading is listed.
+    pub unfolded: BTreeMap<RigId, Unfolded>,
+    /// The sidebar's Inputs list is folded (it starts so): only its title line is listed.
     pub inputs_folded: bool,
     /// Zero-based stimulus outputs per rig and output device id: two rigs both have a
     /// `jack:system`, wired to different speakers.
@@ -478,10 +488,8 @@ impl Default for UiPrefs {
     fn default() -> Self {
         Self {
             rigs: Vec::new(),
-            folded_rigs: BTreeSet::new(),
-            seen_rigs: BTreeSet::new(),
-            default_folded_rigs: BTreeSet::new(),
-            inputs_folded: false,
+            unfolded: BTreeMap::new(),
+            inputs_folded: true,
             outputs: BTreeMap::new(),
             stimulus: BTreeMap::new(),
             sessions: BTreeMap::new(),

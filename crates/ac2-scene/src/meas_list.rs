@@ -4,7 +4,7 @@
 //! Delete asks (the confirmation, the three choices for a measurement that owns traces, or
 //! the refusal).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ac2_proto::model::{
     CueState, Delay, MeasKind, Measurement, Resolution, Rig, SpecAveraging, SpecResolution,
@@ -399,7 +399,7 @@ pub fn group_of(t: &TraceMeta, meas: &[&Measurement]) -> TraceOwner {
 }
 
 /// The group a math trace is listed in (`None`: not a math trace).
-pub(crate) fn math_group(m: &Measurement, meas: &[&Measurement]) -> Option<TraceOwner> {
+fn math_group(m: &Measurement, meas: &[&Measurement]) -> Option<TraceOwner> {
     let MeasKind::Math { config } = &m.config.kind else {
         return None;
     };
@@ -544,20 +544,69 @@ pub fn group_order(meas: &[&Measurement]) -> Vec<TraceOwner> {
         .collect()
 }
 
+/// What each group lists, worked out in one pass over the traces and the measurements: a
+/// session of hundreds of traces under tens of measurements is too many to search for each
+/// group.
+pub(crate) struct Members<'t> {
+    traces: HashMap<TraceOwner, Vec<&'t TraceMeta>>,
+    maths: HashMap<TraceOwner, Vec<MeasId>>,
+}
+
+impl<'t> Members<'t> {
+    pub(crate) fn of(meas: &[&Measurement], traces: &[&'t TraceMeta]) -> Self {
+        let is_math = |m: &Measurement| matches!(m.config.kind, MeasKind::Math { .. });
+        let all: BTreeSet<MeasId> = meas.iter().map(|m| m.id).collect();
+        let owners: BTreeSet<MeasId> = meas.iter().filter(|m| !is_math(m)).map(|m| m.id).collect();
+        let mut v = Self {
+            traces: HashMap::new(),
+            maths: HashMap::new(),
+        };
+        for &t in traces {
+            let g = listed_under(t.edit.owner, &all);
+            v.traces.entry(g).or_default().push(t);
+        }
+        for of in v.traces.values_mut() {
+            of.sort_by_key(|t| trace_list::sort_key(t));
+        }
+        for m in meas {
+            if let MeasKind::Math { config } = &m.config.kind {
+                let g = listed_under(config.owner, &owners);
+                v.maths.entry(g).or_default().push(m.id);
+            }
+        }
+        for of in v.maths.values_mut() {
+            of.sort();
+        }
+        v
+    }
+
+    /// Group `g`'s stored traces, in [`trace_list::sort_key`] order.
+    pub(crate) fn traces(&self, g: TraceOwner) -> &[&'t TraceMeta] {
+        self.traces.get(&g).map_or(&[], |v| v)
+    }
+
+    /// Group `g`'s math traces, by id.
+    pub(crate) fn maths(&self, g: TraceOwner) -> &[MeasId] {
+        self.maths.get(&g).map_or(&[], |v| v)
+    }
+}
+
+/// The group of what `owner` owns: the imported group when it is none of `there`.
+fn listed_under(owner: TraceOwner, there: &BTreeSet<MeasId>) -> TraceOwner {
+    match owner {
+        TraceOwner::Meas { meas } if there.contains(&meas) => owner,
+        _ => TraceOwner::Imported,
+    }
+}
+
 /// Stored traces in tree order (group by group, each in [`trace_list::sort_key`] order): the
 /// order V steps through and pane legends follow.
 pub fn trace_order<'t>(meas: &[&Measurement], traces: &[&'t TraceMeta]) -> Vec<&'t TraceMeta> {
-    let mut out = Vec::with_capacity(traces.len());
-    for g in group_order(meas) {
-        let mut v: Vec<&TraceMeta> = traces
-            .iter()
-            .copied()
-            .filter(|t| group_of(t, meas) == g)
-            .collect();
-        v.sort_by_key(|t| trace_list::sort_key(t));
-        out.extend(v);
-    }
-    out
+    let members = Members::of(meas, traces);
+    group_order(meas)
+        .into_iter()
+        .flat_map(|g| members.traces(g).iter().copied())
+        .collect()
 }
 
 /// The tree's rows, top to bottom.
@@ -576,14 +625,18 @@ pub fn tree_rows(input: &TreeInput<'_>) -> Vec<TreeRow> {
         (true, true) => Mark::Selected,
         (true, false) => Mark::Active,
     };
+    let metas: Vec<&TraceMeta> = input.traces.iter().map(|i| i.meta).collect();
+    let members = Members::of(&meas, &metas);
+    let trace_rows: BTreeMap<TraceId, &trace_list::TraceRow> =
+        trace_rows.iter().map(|r| (r.id, r)).collect();
+    let items: BTreeMap<MeasId, &MeasItem<'_>> =
+        input.meas.iter().map(|i| (i.meas.id, i)).collect();
     let mut rows = Vec::new();
     let rig_meters = meas.iter().filter(|m| crate::osc::on_rig(m)).count();
     let (mut rig_said, mut session_said) = (false, false);
     for g in group_order(&meas) {
         let mut children: Vec<TreeRow> = Vec::new();
-        let header_item = g
-            .meas()
-            .and_then(|id| input.meas.iter().find(|i| i.meas.id == id));
+        let header_item = g.meas().and_then(|id| items.get(&id).copied());
         if let Some(item) = header_item.filter(|i| has_live_curve(&i.meas.config.kind)) {
             let m = item.meas;
             let state = if item.hidden {
@@ -610,14 +663,9 @@ pub fn tree_rows(input: &TreeInput<'_>) -> Vec<TreeRow> {
                 describe: format!("live curve · {state}"),
             });
         }
-        let owned: Vec<&TraceMeta> = input
-            .traces
-            .iter()
-            .map(|i| i.meta)
-            .filter(|t| group_of(t, &meas) == g)
-            .collect();
-        for t in trace_order(&meas, &owned) {
-            let Some(r) = trace_rows.iter().find(|r| r.id == t.id) else {
+        let owned = members.traces(g);
+        for t in owned {
+            let Some(r) = trace_rows.get(&t.id) else {
                 continue;
             };
             children.push(TreeRow {
@@ -636,13 +684,7 @@ pub fn tree_rows(input: &TreeInput<'_>) -> Vec<TreeRow> {
                 describe: r.describe.clone(),
             });
         }
-        let mut maths: Vec<&MeasItem<'_>> = input
-            .meas
-            .iter()
-            .filter(|i| math_group(i.meas, &meas) == Some(g))
-            .collect();
-        maths.sort_by_key(|i| i.meas.id);
-        for item in maths {
+        for item in members.maths(g).iter().filter_map(|id| items.get(id)) {
             let m = item.meas;
             let state = if m.running {
                 "math (live)"

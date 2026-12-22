@@ -552,16 +552,30 @@ fn tab_skips_the_rows_of_folded_groups() {
     t.conn(mirror(tree_state()));
     let main = TraceOwner::Meas { meas: MeasId(1) };
     let sub = TraceOwner::Meas { meas: MeasId(2) };
-    t.st.rig.collapsed.insert(main);
-    t.st.rig.collapsed.insert(sub);
+    t.st.rig.unfolded.remove(&main);
+    t.st.rig.unfolded.remove(&sub);
     t.st.rig.selected = Some(MeasId(1));
     let fwd: Vec<_> = (0..3).map(|_| tab(&mut t, "Tab")).collect();
     assert_eq!(fwd, ["m2", "t5", "m1"]);
-    assert!(t.st.rig.collapsed.contains(&main) && t.st.rig.collapsed.contains(&sub));
+    assert!(!t.st.rig.unfolded.contains(&main) && !t.st.rig.unfolded.contains(&sub));
     t.st.apply(Msg::SelectTrace(TraceId(4)), &t.keys);
     assert_eq!(tab(&mut t, "Tab"), "m2");
     t.st.apply(Msg::SelectTrace(TraceId(4)), &t.keys);
     assert_eq!(tab(&mut t, "Shift+Tab"), "m1");
+}
+
+/// The rig's branch folded, as it starts: Tab says so, not that there is nothing to step to.
+#[test]
+fn tab_on_a_folded_list_says_it_is_folded() {
+    let mut t = T::new();
+    t.st.apply(Msg::FoldRig(RIG), &t.keys);
+    let selected = t.st.rig.selected;
+    t.key("Tab");
+    assert_eq!(
+        t.last_toast(),
+        "the rig's list is folded: its arrow unfolds it"
+    );
+    assert_eq!(t.st.rig.selected, selected);
 }
 
 /// No measurements: a toast says so and nothing is selected.

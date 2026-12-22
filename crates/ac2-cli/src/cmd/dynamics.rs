@@ -121,7 +121,10 @@ async fn dynamics_run(cli: &Cli, a: &DynamicsRunArgs, out: &mut Out<'_>) -> Resu
 
 /// The step table: what the CLI prints and replays, without the envelopes `trace.get`
 /// carries (tens of MB for a long high-carrier run).
-async fn dynamics_table(c: &Client, trace: TraceId) -> Result<Box<DynamicsTable>, CliError> {
+pub(super) async fn dynamics_table(
+    c: &Client,
+    trace: TraceId,
+) -> Result<Box<DynamicsTable>, CliError> {
     let r = c.call(Command::DynamicsTable { trace }).await?;
     Ok(expect_body!("dynamics.table", r, ReplyBody::DynamicsTable(d) => d)?)
 }
@@ -774,6 +777,20 @@ mod tests {
         let d = dynamics_table(&c, trace).await?;
         let names = ac2_scene::remote_inputs::StreamInputNames::new(&[], None);
         let wide = step_table(trace, &d, &names, Columns::Wide);
+        // `trace show` prints the pane's table of the run, a block per input.
+        let st = c.snapshot().await?.state;
+        let meta = st
+            .traces
+            .iter()
+            .find(|t| t.id == trace)
+            .ok_or("no such trace")?;
+        let shown = super::super::traces::run_table(&c, &st, meta)
+            .await?
+            .ok_or("no table for a dynamics trace")?;
+        assert_eq!(shown.blocks.len(), 1, "{shown:?}");
+        assert_eq!(shown.blocks[0].title, "in 2");
+        assert_eq!(shown.blocks[0].rows.len(), 2);
+        assert!(shown.text().contains("GR end"), "{}", shown.text());
         let all = words(&STEP_COLUMNS[1..].join("  "));
         assert!(wide.lines().any(|l| words(l) == all), "{wide}");
         assert!(!wide.contains("every column"), "{wide}");

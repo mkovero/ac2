@@ -21,6 +21,7 @@ use ac2_proto::event::Change;
 use ac2_proto::model::{
     CalEntry, DeviceSelector, DiscontinuityCause, MeasKind, RecordRequest, RecordingEnd,
     RecordingRef, RecordingRun, RecordingStatus, RemoteGaps, ReplayInfo, ReplayPace, StreamConfig,
+    input_words,
 };
 use ac2_proto::units::{SampleIndex, Seconds, StreamEpoch, WallNs};
 use ac2_proto::{ErrorCode, ProtoError, ReplyBody};
@@ -35,7 +36,7 @@ use crate::jobs::{self, JobHandle, block_index};
 use crate::remote::replay::ReplayMarks;
 use crate::route::Peer;
 use crate::stream::Runtime;
-use crate::util::{internal, invalid, missing, perr, refused, wall_ns};
+use crate::util::{internal, invalid, missing, perr, refused, remote_label, wall_ns};
 
 /// How long an unfinished recording's audio file must have been left alone before it is
 /// taken for one whose daemon died: a live recorder flushes its buffer every few seconds
@@ -153,11 +154,9 @@ impl Control {
         let mut cols = Vec::with_capacity(req.inputs.len());
         for (i, &input) in req.inputs.iter().enumerate() {
             if req.inputs[..i].contains(&input) {
-                return Err(invalid(format!("input {} listed twice", input + 1)));
+                return Err(invalid(format!("{} listed twice", input_words(input))));
             }
-            cols.push(block_index(map, input).ok_or_else(|| {
-                invalid(format!("input {} is not captured by the stream", input + 1))
-            })?);
+            cols.push(block_index(map, input).ok_or_else(|| self.not_captured("", input))?);
         }
         let d = req.max_duration.0;
         if !(d.is_finite() && d > 0.0 && d <= RecordRequest::MAX_DURATION_S) {
@@ -232,7 +231,7 @@ impl Control {
                         input,
                         remote: self.remote_input(input).cloned(),
                         name: match self.remote_input(input) {
-                            Some(r) => Some(format!("{} In {}", r.rig_name, r.channel + 1)),
+                            Some(r) => Some(remote_label(r)),
                             None => names.get(usize::from(input)).cloned(),
                         },
                         mic: st

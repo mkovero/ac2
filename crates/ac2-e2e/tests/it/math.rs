@@ -96,11 +96,12 @@ fn math_traces_from_an_empty_daemon() -> R {
         .iter()
         .map(|x| (x.label.clone(), x.display()))
         .collect();
-    assert_eq!(rows[0].0, "A");
-    assert!(rows[0].1.ends_with("(live)"), "{rows:?}");
-    assert_eq!(rows[1], ("Operator".into(), "÷  A relative to B".into()));
-    assert_eq!(rows[2].0, "B");
-    d.key("Down");
+    assert_eq!(rows[0], ("Operator".into(), "÷  A relative to B".into()));
+    assert_eq!(rows[2].0, "A");
+    assert!(rows[2].1.ends_with("(live)"), "{rows:?}");
+    assert_eq!(rows[3].0, "B");
+    d.key("Up");
+    d.key("Up");
     for _ in 0..5 {
         d.key("Right");
     }
@@ -113,8 +114,8 @@ fn math_traces_from_an_empty_daemon() -> R {
         .map(|x| (x.label.clone(), x.display()))
         .collect();
     assert_eq!(rows[0], ("Operator".into(), "average of several".into()));
-    assert_eq!(rows[1].1, "in the average");
     assert_eq!(rows[2].1, "in the average");
+    assert_eq!(rows[3].1, "in the average");
     assert!(
         rows.iter()
             .any(|r| r == &("Name".into(), "Average of 2".into())),

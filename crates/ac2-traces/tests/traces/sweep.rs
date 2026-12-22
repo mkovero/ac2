@@ -171,6 +171,15 @@ fn sweep_csv_and_session_round_trip() {
         "{}",
         &csv[..800]
     );
+    // A reference that was an output opened as a source, by its output.
+    let mut out = t.clone();
+    if let ac2_proto::model::TraceSource::Sweep {
+        reference_input, ..
+    } = &mut out.meta.source
+    {
+        *reference_input = ac2_proto::model::OUT_BASE + 4;
+    }
+    assert!(export_csv(&out).contains("), pupu in 5 re out 5, stream epoch 2\n"));
     let imp = import(csv.as_bytes(), ImportFormat::Ac2Csv, ImportRole::Trace).unwrap();
     assert_eq!(imp.kind, TraceKind::Sweep);
     assert_eq!(imp.grid, t.grid);

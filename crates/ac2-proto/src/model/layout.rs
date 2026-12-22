@@ -207,8 +207,8 @@ impl PaneContent {
                 Ok(())
             }
             Self::Pair { left, right, .. } if left == right => Err(format!(
-                "a pair is two inputs, not input {} twice",
-                left + 1
+                "a pair is two inputs, not {} twice",
+                super::input_words(*left)
             )),
             Self::Pair { .. } => Ok(()),
         }

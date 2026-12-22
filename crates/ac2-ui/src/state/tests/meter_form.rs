@@ -159,9 +159,8 @@ fn several_inputs_open_side_by_side() {
     to_field(&mut t, FieldId::Bar(2));
     t.key("ArrowRight");
     assert_eq!(
-        rows(&t)[..5],
+        rows(&t)[rows(&t).len() - 4..],
         [
-            "Meter: inputs side by side",
             // A named pair's inputs read by the pair and their side.
             "Input 1: 3 · Main L",
             "Input 2: 4 · Main R",

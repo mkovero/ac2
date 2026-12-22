@@ -288,7 +288,14 @@ impl AppState {
 
     /// The measurement tree beside the panes.
     pub fn tree_rows(&self) -> Vec<ac2_scene::meas_list::TreeRow> {
-        self.tree_rows_folded(&self.rig.collapsed)
+        let folded = self
+            .measurements()
+            .iter()
+            .map(|m| TraceOwner::Meas { meas: m.id })
+            .chain([TraceOwner::Imported])
+            .filter(|g| !self.rig.unfolded.contains(g))
+            .collect();
+        self.tree_rows_folded(&folded)
     }
 
     /// Every measurement and math trace in the tree's order, folded groups included:
@@ -309,6 +316,10 @@ impl AppState {
         &self,
         collapsed: &std::collections::BTreeSet<ac2_proto::model::TraceOwner>,
     ) -> Vec<ac2_scene::meas_list::TreeRow> {
+        #[cfg(test)]
+        self.others
+            .tree_builds
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let colours = self.curve_colours(&ac2_scene::theme::Theme::by_name(self.theme));
         ac2_scene::meas_list::tree_rows(&ac2_scene::meas_list::TreeInput {
             meas: self.meas_items(&colours),

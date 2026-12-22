@@ -10,6 +10,8 @@ pub const NEW_SUBMIT: &str =
 
 /// The heading over what the pane meters: the pane's own.
 pub const WHAT_HEADING: &str = "What to meter";
+/// The heading over the input rows, which come after every other row.
+pub const INPUTS_HEADING: &str = "Inputs side by side";
 /// The heading over the rig's settings (the whose words follow it).
 pub const HOW_HEADING: &str = "How it reads";
 /// The heading over the app's own display settings: the Settings page's name, since the

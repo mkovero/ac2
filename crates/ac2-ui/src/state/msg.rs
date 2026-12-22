@@ -472,6 +472,14 @@ pub enum Msg {
     /// A row of rig `.0`'s part of the measurement list: that rig is shown first (a row of
     /// the rig shown is just the message).
     OnRig(ac2_proto::units::RigId, Box<Msg>),
+    /// A row of the measurement list found by name (the palette): chosen as a click on it
+    /// chooses it, its rig and group unfolded and the list scrolled to it.
+    FindRow {
+        /// Its rig.
+        rig: ac2_proto::units::RigId,
+        /// The row.
+        key: ac2_scene::meas_list::TreeKey,
+    },
     /// A rig's heading in the measurement list clicked: that rig is shown.
     ShowRig(ac2_proto::units::RigId),
     /// A rig's fold arrow in the measurement list clicked: its branch folds or unfolds.

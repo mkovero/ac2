@@ -86,6 +86,7 @@ pub fn spectrum_level(s: &ac2_ui::state::AppState) -> ac2_scene::axis::Range {
 pub fn grid_ui_prefs() -> ac2_ui::prefs::UiPrefs {
     let mut p = ac2_ui::prefs::UiPrefs::default();
     p.layout.panes = Some(grid_prefs());
+    p.inputs_folded = false;
     // The test publishers send a frame every 200 ms: gliding bars and curves would never
     // rest for a snapshot. The glides are tested headless (`ac2_scene::bar_ease`,
     // `ac2_scene::curve_ease`).
