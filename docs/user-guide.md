@@ -1460,8 +1460,8 @@ A transfer, spectrum, RTA or SPL measurement keeps the stimulus it is measured w
 band, level and outputs) as one of its settings, stored in the session like the rest. A
 sweep or dynamics measurement plays its own and keeps none.
 
-- The bar shows the generator of the focused pane's measurement, else of the selected
-  one, and names it before the signal, in a cell of fixed width (a longer name ends in `…`,
+- The bar shows the generator of the focused pane's measurement (of the row chosen in the
+  list, when the pane draws that one compared), else of the selected one, and names it before the signal, in a cell of fixed width (a longer name ends in `…`,
   its hover the whole name), so the fields after it never move. An edit in the bar is stored with that
   measurement, with no message (the bar shows it); if the daemon refuses it, a warning says why and the bar shows what the
   measurement still holds. **Space** arms exactly what the bar shows.
@@ -1863,6 +1863,9 @@ A row of the measurement list clicked (or reached with **Tab** / **Shift+Tab**):
 
 Which measurement the keys act on:
 
+- A row chosen in the list takes the bar, **Space**, **S**, **R** and **X** with it: the
+  focus goes to a pane that shows its measurement; where a pane only draws it compared
+  behind another's, these act on the row's measurement, not on the pane's own.
 - A click inside a pane focuses it; the selection stays on the row chosen in the list.
 - A pane's keys act on what the focused pane shows, whatever row is selected in the
   list: **S** and **R** on its measurement (they say what to drag there when it shows

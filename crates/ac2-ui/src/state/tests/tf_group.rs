@@ -155,9 +155,11 @@ fn the_transfer_pane_draws_its_measurements_group_only() {
     assert_eq!(transfer_group(&t), Some(MeasId(1)));
     t.drop_meas(t.pane(PaneKind::Transfer), MeasId(3));
     assert_eq!(legend(&t), ["Delay tower", "t11"]);
-    // A trace's row only selects it.
+    // A trace's row changes no pane; the focus goes to one that draws the trace's group.
+    let pane = t.pane(PaneKind::Transfer);
     t.st.apply(Msg::SelectTrace(TraceId(13)), &t.keys);
-    assert_eq!(transfer_group(&t), Some(MeasId(3)));
+    assert_eq!(t.st.group_of_shown(t.st.pane_meas(pane)), Some(MeasId(3)));
+    t.st.apply(Msg::FocusPane(pane), &t.keys);
     assert_eq!(legend(&t), ["Delay tower", "t11"]);
     // The math trace shown on the pane draws its owner's group.
     t.drop_meas(t.pane(PaneKind::Transfer), MeasId(6));

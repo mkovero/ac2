@@ -241,7 +241,11 @@ impl AppState {
             self.warn("this pane shows another rig's measurement: a run plays on the rig shown");
             return;
         }
-        let Some(m) = self.pane_steps_meas(pane).cloned() else {
+        let Some(m) = self
+            .acted_meas()
+            .filter(|m| matches!(m.config.kind, MeasKind::LevelSteps { .. }))
+            .cloned()
+        else {
             return;
         };
         if !self.connected() {

@@ -83,8 +83,11 @@ fn a_trace_row_click_or_tab_brings_its_measurements_screen_maximised_or_not() {
         assert_eq!(t.st.layout.maximized, maximised);
         t.key("Alt+3");
         // The grid shows Sub, whose trace 16 is, and 13 is imported: nothing moves.
+        // The keys go to the pane that shows it.
+        t.st.apply(Msg::SelectTrace(TraceId(16)), &t.keys);
+        assert_eq!(t.st.layout.focus, t.pane(PaneKind::Spectrum));
         let layout = t.st.layout.clone();
-        for id in [16, 13, 16] {
+        for id in [13, 16] {
             t.st.apply(Msg::SelectTrace(TraceId(id)), &t.keys);
             assert_eq!(t.st.rig.selected_trace, Some(TraceId(id)));
             assert_eq!(t.st.layout, layout, "click on t{id}, maximised {maximised}");

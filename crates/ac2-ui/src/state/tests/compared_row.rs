@@ -56,3 +56,45 @@ fn a_row_no_pane_draws_brings_its_panes() {
     let p = t.pane(PaneKind::Spectrum);
     assert_eq!(t.st.layout.view(p).and_then(|v| v.meas), Some(MeasId(9)));
 }
+
+/// The bar and S are the row's marked in the list, though the pane its curves are on is
+/// led by another measurement: compared behind the lead, or its own layout's pane led by
+/// the one compared.
+#[test]
+fn the_bar_and_s_are_the_marked_rows() {
+    let acted = |t: &mut T, id: u32| {
+        assert_eq!(t.st.rig.selected, Some(MeasId(id)));
+        let bound = t.st.rig.stimulus.bound.as_ref().map(|b| b.meas);
+        assert_eq!(bound, Some(MeasId(id)), "the bar");
+        let r = t.key("S");
+        assert!(
+            r.iter().any(|q| matches!(
+                q,
+                Request::Call {
+                    cmd: Command::MeasStart { meas } | Command::MeasStop { meas },
+                    ..
+                } if *meas == MeasId(id)
+            )),
+            "S on {id}: {r:?}"
+        );
+        t.ack(&r);
+    };
+    let mut t = l_with_r_compared();
+    acted(&mut t, 2);
+    t.st.apply(Msg::SelectMeas(MeasId(9)), &t.keys);
+    acted(&mut t, 9);
+    // R leads L's pane, L compared behind it.
+    let p = t.pane(PaneKind::Spectrum);
+    let v = t.st.layout.view_mut(p).expect("pane");
+    v.meas = Some(MeasId(9));
+    v.with = With::default();
+    v.with.push(Pick {
+        rig: None,
+        what: EntryRef::Group { meas: MeasId(2) },
+    });
+    t.st.apply(Msg::SelectMeas(MeasId(2)), &t.keys);
+    assert_eq!(t.st.pane_meas(p).map(|m| m.id), Some(MeasId(9)));
+    acted(&mut t, 2);
+    t.st.apply(Msg::SelectMeas(MeasId(9)), &t.keys);
+    acted(&mut t, 9);
+}

@@ -62,7 +62,7 @@ impl AppState {
                 return GenRef::meas(m.id);
             }
         } else if self.layout.focus_kind() == PaneKind::Dynamics
-            && let Some(m) = self.pane_meas(self.layout.focus)
+            && let Some(m) = self.acted_meas()
         {
             return GenRef::meas(m.id);
         }

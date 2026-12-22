@@ -107,6 +107,7 @@ fn offset_steps_change_the_selected_trace() {
     // A spectrum capture selected with the transfer pane focused: the pane does not draw
     // it, so its keys stay with its own measurement.
     t.st.apply(Msg::SelectTrace(TraceId(16)), &t.keys);
+    t.st.apply(Msg::FocusPane(t.pane(PaneKind::Transfer)), &t.keys);
     let r = t.key("Alt+Up");
     assert!(
         matches!(

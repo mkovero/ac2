@@ -359,7 +359,7 @@ impl AppState {
             .and_then(|m| self.meas(m.meas));
         walk.or_else(|| {
             (self.layout.kind(f) == PaneKind::Distortion)
-                .then(|| self.pane_meas(f))
+                .then(|| self.acted_meas())
                 .flatten()
         })
         .filter(is)

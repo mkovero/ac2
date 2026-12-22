@@ -82,6 +82,7 @@ fn shift_c_steps_the_colour_map_on_a_spectrograph() {
     t.key("Alt+2");
     let pane = t.st.layout.focus;
     t.st.apply(Msg::SelectMeas(MeasId(1)), &keys);
+    t.st.apply(Msg::FocusPane(pane), &keys);
     let colours = |t: &T| {
         let m = t.st.meas(MeasId(2)).expect("Sub");
         t.st.display_of(m).spectrograph_colours

@@ -565,7 +565,11 @@ impl AppState {
             self.follow_standin();
             // An undo or redo stores what it restores itself, on the owner of the edit only.
             let undoing = std::mem::take(&mut self.history.undoing);
+            let row = self.rig.due.own_panes_due && self.others.visiting.is_none();
             self.sync_meas_layout(panes_before, conn || undoing, rests, &mut out);
+            if row {
+                self.focus_marked();
+            }
             if let Some(w) = edit.filter(|_| !undoing) {
                 let ran = self.history.ran_command;
                 self.record_edit(w, ran);

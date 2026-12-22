@@ -382,8 +382,7 @@ fn another_clients_layout_carries_the_picks() {
             .collect()
     };
     let before = picks(&t);
-    // (The grid's own spectrum pane follows the selection too.)
-    assert_eq!(before, [Some(MeasId(2)), Some(MeasId(3)), Some(MeasId(2))]);
+    assert_eq!(before, [Some(MeasId(2)), Some(MeasId(3))]);
     t.conn(ConnEvent::Reply {
         what: "Sub: 5 own panes".into(),
         result: Ok(()),

@@ -67,6 +67,60 @@ impl AppState {
         self.meas(self.rig.selected?)
     }
 
+    /// The measurement of the row marked in the list: the selected one, the owner of the
+    /// selected trace or math trace; `None` for one that is filed under Imported.
+    fn marked_meas(&self) -> Option<&Measurement> {
+        let ms = self.measurements();
+        match self.selected_trace_meta() {
+            Some(t) => self.meas(ac2_scene::meas_list::group_of(t, &ms).meas()?),
+            None => {
+                let m = self.selected_meas()?;
+                self.meas(ac2_scene::meas_list::meas_group(m, &ms).meas()?)
+            }
+        }
+    }
+
+    /// The measurement the bar shows and Space, S, R and X act on: the focused pane's, or the
+    /// marked row's when that is one compared on the pane, which leads no pane of its own.
+    pub(super) fn acted_meas(&self) -> Option<&Measurement> {
+        let f = self.layout.focus;
+        self.marked_meas()
+            .filter(|m| self.others.visiting.is_none() && self.compares(f, m.id))
+            .or_else(|| self.pane_meas(f))
+    }
+
+    /// Pane `p` draws a curve of measurement `id`'s group compared behind its own.
+    fn compares(&self, p: PaneId, id: MeasId) -> bool {
+        self.compared_into(p).iter().any(|e| match e {
+            EntryRef::Trace { trace } => self.trace_meta(*trace).is_ok_and(|t| {
+                ac2_scene::meas_list::group_of(&t, &self.measurements()).meas() == Some(id)
+            }),
+            EntryRef::Live { meas } | EntryRef::Group { meas } => {
+                self.group_of_shown(self.meas(*meas)) == Some(id)
+            }
+        })
+    }
+
+    /// After a row was chosen: when the focused pane neither shows its measurement nor draws
+    /// it compared, the focus goes to a pane that does, so the bar and the keys are the
+    /// marked row's.
+    pub(super) fn focus_marked(&mut self) {
+        let Some(id) = self.marked_meas().map(|m| m.id) else {
+            return;
+        };
+        let shows = |p: &PaneId| self.group_of_shown(self.pane_meas(*p)) == Some(id);
+        let compares = |p: &PaneId| self.compares(*p, id);
+        let f = self.layout.focus;
+        if shows(&f) || compares(&f) {
+            return;
+        }
+        let order = self.layout.root.reading_order();
+        let to = order.iter().find(|p| shows(p));
+        if let Some(p) = to.or_else(|| order.iter().find(|p| compares(p))).copied() {
+            self.layout.set_focus(p);
+        }
+    }
+
     /// Whether `m`'s live curves are hidden: the measurement's own setting, kept by its
     /// daemon, so every app showing it hides the same.
     pub fn meas_hidden(&self, m: &Measurement) -> bool {
@@ -136,12 +190,11 @@ impl AppState {
             .or(shown)
     }
 
-    /// What start/stop and reset act on: the measurement the focused pane shows, never one
-    /// selected elsewhere (an SPL meter picked in the list must not stop when S is pressed
-    /// on the transfer pane). Says what to create when there is none.
+    /// What start/stop and reset act on ([`Self::acted_meas`]). Says what to create when there
+    /// is none.
     pub(super) fn focused_pane_meas(&mut self) -> Option<Measurement> {
         let p = self.layout.focus_kind();
-        let m = self.pane_meas(self.layout.focus).cloned();
+        let m = self.acted_meas().cloned();
         if m.is_none() {
             let make = match p {
                 PaneKind::Transfer => format!(

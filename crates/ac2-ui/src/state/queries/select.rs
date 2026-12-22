@@ -237,7 +237,7 @@ impl AppState {
             return None;
         }
         let m = self
-            .pane_meas(f)
+            .acted_meas()
             .filter(|m| matches!(m.config.kind, MeasKind::Transfer { .. }))
             .cloned();
         if m.is_none() {

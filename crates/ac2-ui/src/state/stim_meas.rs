@@ -1,6 +1,6 @@
 //! A live measurement's own stimulus in the bar. The bar shows (and edits, by `meas.update`,
 //! which the daemon applies to the measurement's generator armed or playing) the stored
-//! stimulus of the focused pane's measurement, else of the selected one, whatever plays;
+//! stimulus of the measurement marked in the list (the focused pane's), whatever plays;
 //! the rig's own settings are set aside meanwhile and come back untouched. A measurement
 //! that keeps none shows and edits the rig's own settings as if none were focused: they are
 //! stored with it before its generator arms.
@@ -141,11 +141,11 @@ impl Stimulus {
 }
 
 impl AppState {
-    /// The measurement the bar follows at idle: the focused pane's when it keeps a
-    /// stimulus, else the selected one's.
+    /// The measurement the bar follows at idle ([`Self::acted_meas`]), when it keeps a
+    /// stimulus.
     fn stim_target(&self) -> Option<&Measurement> {
         let takes = |m: &&Measurement| m.config.kind.takes_stimulus();
-        self.pane_meas(self.layout.focus)
+        self.acted_meas()
             .filter(takes)
             .or_else(|| self.selected_meas().filter(takes))
     }

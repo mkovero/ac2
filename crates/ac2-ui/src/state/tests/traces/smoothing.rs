@@ -193,6 +193,7 @@ fn smoothing_keys_change_a_selected_slot() {
         Some("smoothing off")
     );
     // The transfer pane does not draw it: K there stays with the pane's measurement.
+    t.st.apply(Msg::FocusPane(t.pane(PaneKind::Transfer)), &t.keys);
     assert_eq!(smoothing_set(&t.key_acked("K")).0, "m1");
     t.key_acked("Alt+2");
     assert_eq!(

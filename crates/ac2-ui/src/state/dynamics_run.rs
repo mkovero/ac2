@@ -100,7 +100,7 @@ impl AppState {
             return;
         }
         let Some(m) = self
-            .pane_meas(pane)
+            .acted_meas()
             .filter(|m| matches!(m.config.kind, MeasKind::Dynamics { .. }))
             .cloned()
         else {
