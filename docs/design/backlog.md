@@ -41,14 +41,51 @@ input's own floor" when the noise equals an unused input's floor (item 17); a sw
 remote mic takes its curve from this rig's input table. To check on the rig: the capture-key
 hint (now built from the key table).
 
-Running 2026-12-22: batch 7 (app navigation: palette finds measurements, other rigs' branches
-start folded, a compared curve's row changes no pane, K smooths every curve of a pane and the
-legend names differing smoothing, level axis follows content; branch `nav-b7`) and batch 4
-(level bound raised from the app, transfer settled state, sweep summary and dynamics verdict
-in panes; branch `app-b4`). Queued: batch 5 (dialogs remember settings, stable input order)
-with the Connection page cleanup (visible shared-clock control, no invisible settings); batch 6
-repros (Levels field focus, CLOCK DRIFT banner). Owner questions open: measurement tree
-default; the A-weighted dBFS row.
+Where it stands, 2026-12-22 ~04:00 UTC:
+- **On main 44c6eddcc, Linux CI running, not yet deployed:** batch 7 (app navigation: Ctrl+K
+  finds measurements and traces by name and Enter acts as a row click; another rig's branch
+  starts folded the first time the app lists it, never the rig shown; a compared curve's row
+  changes no pane; K sets the smoothing of every shown curve of the pane, hidden ones left
+  alone, the legend names smoothings that differ) and batch 4 (Settings › Audio I/O bound row,
+  typed twice; a transfer's tree row and title say averaging, then settled; the sweep pane
+  shows its run summary and the dynamics pane each verdict). Two review rounds each. Round 1
+  of batch 7 found folding the shown rig made the tree two headings and no rows again (fixed);
+  batch 4's toast called a lost answer "bound not changed" though the daemon may have raised
+  it (now "not confirmed"). N5 (tone under smoothing) moved into the spectrum family below;
+  N6 (level axis left on the floor after pink → sine) not reproduced off the rig.
+- **Building:** spectrum family (`truth-f1`: tests first with known sines between and on bins,
+  then tones and harmonics drawn from the plate's estimate, cursor and peaks reading what is
+  drawn, smoothing named in every legend, RTA history not labelled tone, math difference in dB,
+  floor path in the shared formatters); friction batch (`friction-b8`: the five lost items
+  above, the "input 16390" text that should say out 5 and how to add it, and three leftovers
+  from batch 7's review).
+- **Queued, in order:** batch 5 (dialogs keep last-used settings per kind, one input order
+  everywhere, Output 2 no longer prefilled with out 6, Connection page grouped with a visible
+  shared-clock control and an audit of settings with no visible control, repros of the
+  Levels field focus and the CLOCK DRIFT banner on a pair stated to share a clock); dynamics /
+  level steps / sweep floor family (`F2`: drift's missing guard at the next burst, a −∞ floor
+  passing the floor test, one floor rule and spelling); then **one max level** (below).
+  Each batch is done only after a non-emitting UX test on the ketunkolo app shows the seen
+  situation gone (owner, 12-22); anything emitting needs the owner's permission.
+- **One max level (owner decided 12-22):** "I don't understand two different limits" and
+  "normal user does not necessarily know anything about daemon, or its flags, so the max limit
+  should be the one that is set from settings audio io page." Since item 21 any paired client
+  could raise the bound, so it protected nothing the max level did not. Plan: remove the
+  bound and `ac2d --max-level`; one stored max level per rig set on Settings › Audio I/O (new
+  rig −50 dBFS, raise typed twice and refused while anything plays, lower applies at once),
+  one CLI command `ac2 gen max-level`, who changed it named in words a person knows. Wire and
+  rig.json change; ~5–6 h builder. Replaces batch 4's bound row; hosts set once after deploy
+  (pupu −20, ketunkolo −10).
+- **Challenges:** fixes earlier closed against a narrower restatement of what the owner saw
+  (freeze item 32 moved marks only), so briefs now quote the owner and acceptance is the same
+  situation reproduced. Several owner findings were lost between batches (the audit above);
+  the backlog is the single list. Two builders share one machine, so test runs under load
+  show timing flakes (one CLI and one e2e flake on 12-22, both passed on rerun); a real
+  failure (an e2e test that dragged a row from a branch batch 7 now folds) was told apart by
+  rerunning alone. Snapshot images conflict whenever two app batches merge; they are
+  regenerated on the merged code.
+- **Owner questions open:** measurement tree default (owner: "should not be collapsed by
+  default imo"); keep, remove or hide the A-weighted dBFS row.
 
 ## Rack batch rerun (2026-12-14): where the work stands
 
