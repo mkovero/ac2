@@ -552,6 +552,16 @@ quiet). Type a level and **Enter**:
   toast says how to use it: `system max level raised to −30.0 dBFS · L sets the stimulus
   level`.
 
+The row under it is the rig's **bound**: `bound −10.0 dBFS (ac2d --max-level) · type a level
+to raise or lower it until ac2d restarts` (once changed, `bound −6.0 dBFS changed from −10.0
+dBFS until ac2d restarts · …`). Type a level and **Enter**: a confirmation states the new
+bound and what follows — a **raise** reopens audio I/O, so every average restarts, and leaves
+the max level where it is (raise that on the row above); a **lowering** below the max level
+lowers that with it at once, stopping a stimulus armed or playing above it. Type the level
+again and **Enter** to apply (**Esc** keeps the bound). The daemon refuses a raise while a
+stimulus is armed or playing, or a second level that differs; the toast says its reason. A
+restart of ac2d returns to `--max-level`. CLI: `ac2 gen bound <dBFS> --confirm <dBFS>`.
+
 Right above it, the **Stimulus level** row (this app's, for the rig shown) shows the level
 set or `not set`; type a level and **Enter**, with the same checks as **L** (whose prompt
 names the max: `Stimulus level (dBFS, max −40.0)`). Above that, **Stop transfers with the

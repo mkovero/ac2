@@ -25,12 +25,14 @@ use crate::cal_view::CalView;
 use crate::leq_dialog::LeqDialog;
 use crate::stream_dialog::StreamDialog;
 
+mod bound;
 mod connection;
 mod display;
 mod network;
 mod pairing;
 mod rig;
 mod signal;
+pub use bound::{BoundConfirm, BoundEdit};
 pub use connection::{
     ClientKey, ConnAction, ConnEdit, ConnLine, ConnectionPage, RefusedId, SERVER_INFO_EVERY_S,
     conn_line_text, conn_lines, link_lines, start_local_text, stop_on_quit_text,
@@ -132,8 +134,8 @@ impl Page {
                      O output as a source · D detects the loopback · P opens the driver's settings (ASIO panel, Audio \
                      MIDI Setup) · Delete on a remote input removes it (twice) · on the \
                      stimulus signal: ←→ change, type the sine's frequency, Enter · on Stop \
-                     transfers with the stimulus: ←→ · on the stimulus level and the max \
-                     level: type dBFS, Enter · Enter opens the stream (on Add an input from \
+                     transfers with the stimulus: ←→ · on the stimulus level, the max level \
+                     and its bound: type dBFS, Enter · Enter opens the stream (on Add an input from \
                      another rig…: picks one) · Esc closes"
                 );
             }
@@ -243,8 +245,8 @@ impl CeilingEdit {
             };
         if v > g.ceiling_bound.0 {
             self.error = Some(format!(
-                "above this rig's bound {} (ac2d --max-level; `ac2 gen bound` raises it until \
-                 the daemon restarts)",
+                "above this rig's bound {} (ac2d --max-level; the bound row below raises it \
+                 until the daemon restarts)",
                 ac2_scene::format::dbfs(g.ceiling_bound.0)
             ));
             return None;
@@ -362,9 +364,13 @@ pub struct Settings {
     pub page: Page,
     /// The Audio I/O page's device and channel rows.
     pub stream: StreamDialog,
-    /// The max level row is focused on the Audio I/O page (below the channels).
+    /// The max level section is focused on the Audio I/O page (below the channels): its
+    /// level row, or with [`Self::on_bound`] its bound row.
     pub on_ceiling: bool,
+    /// Of the focused max level section, the bound row (the section's last).
+    pub on_bound: bool,
     pub ceiling: CeilingEdit,
+    pub bound: BoundEdit,
     /// The stimulus signal rows on the Audio I/O page (between the channels and the max
     /// level), and which of them is focused.
     pub signal: SignalRows,
@@ -399,7 +405,9 @@ impl Settings {
             page,
             stream,
             on_ceiling: false,
+            on_bound: false,
             ceiling: CeilingEdit::default(),
+            bound: BoundEdit::default(),
             signal: SignalRows::default(),
             remote: Default::default(),
             cal,
@@ -455,9 +463,28 @@ impl Settings {
 
     /// The max level row takes the focus.
     pub fn focus_ceiling(&mut self) {
+        self.focus_max(false);
+    }
+
+    /// The bound row takes the focus.
+    pub fn focus_bound(&mut self) {
+        self.focus_max(true);
+    }
+
+    /// The max level row or (`bound`) the bound row takes the focus; the other row's
+    /// confirmation, if it asked for one, is dropped.
+    fn focus_max(&mut self, bound: bool) {
         self.stream.finish_edit();
         self.signal.leave();
+        if self.on_ceiling && self.on_bound != bound {
+            if bound {
+                self.ceiling = CeilingEdit::default();
+            } else {
+                self.bound = BoundEdit::default();
+            }
+        }
         self.on_ceiling = true;
+        self.on_bound = bound;
     }
 
     /// Shows `page`.
@@ -494,7 +521,11 @@ impl Settings {
     pub fn inner_open(&self) -> bool {
         match self.page {
             Page::Calibration => self.cal.electrical.is_some() || self.cal.acoustic.is_some(),
-            Page::AudioIo => self.ceiling.confirm.is_some() || self.remote.pick.is_some(),
+            Page::AudioIo => {
+                self.ceiling.confirm.is_some()
+                    || self.bound.confirm.is_some()
+                    || self.remote.pick.is_some()
+            }
             Page::Leq => self.leq.as_ref().is_some_and(|d| d.transfer.is_some()),
             Page::Connection => self.connection.pairing.offers.is_some(),
             _ => false,
@@ -513,6 +544,10 @@ impl Settings {
                 self.ceiling = CeilingEdit::default();
                 true
             }
+            Page::AudioIo if self.bound.confirm.is_some() => {
+                self.bound = BoundEdit::default();
+                true
+            }
             Page::Leq => self
                 .leq
                 .as_mut()
@@ -523,14 +558,27 @@ impl Settings {
     }
 
     /// ↑/↓ on the Audio I/O page: the device rows, the channel rows, the stimulus rows
-    /// (`sine`: the sine's own are shown), then the max level row, wrapping.
+    /// (`sine`: the sine's own are shown), then the max level row and the bound row,
+    /// wrapping.
     pub fn io_move(&mut self, d: i32, sine: bool) {
         let rows = self.stream.rows();
         let stim = StimFocus::rows(sine);
-        if self.on_ceiling {
-            self.on_ceiling = false;
+        if self.on_ceiling && self.on_bound != (d > 0) {
+            // Between the max level row and the bound row below it.
             self.ceiling.confirm = None;
             self.ceiling.error = None;
+            self.bound.confirm = None;
+            self.bound.error = None;
+            self.on_bound = d > 0;
+            return;
+        }
+        if self.on_ceiling {
+            self.on_ceiling = false;
+            self.on_bound = false;
+            self.ceiling.confirm = None;
+            self.ceiling.error = None;
+            self.bound.confirm = None;
+            self.bound.error = None;
             match (d > 0, rows.first()) {
                 (true, Some(first)) => self.stream.focus = *first,
                 (true, None) => self.signal.set(stim[0]),
@@ -543,10 +591,10 @@ impl Settings {
             self.signal.leave();
             match usize::try_from(i).ok().and_then(|i| stim.get(i)) {
                 Some(r) => self.signal.set(*r),
-                None if d > 0 => self.on_ceiling = true,
+                None if d > 0 => self.focus_ceiling(),
                 None => match rows.last() {
                     Some(last) => self.stream.focus = *last,
-                    None => self.on_ceiling = true,
+                    None => self.focus_bound(),
                 },
             }
             return;
@@ -562,7 +610,7 @@ impl Settings {
             if d > 0 {
                 self.signal.set(stim[0]);
             } else {
-                self.on_ceiling = true;
+                self.focus_bound();
             }
         } else {
             self.stream.detect_cancel();

@@ -89,6 +89,7 @@ impl Settings {
         self.focus_want = None;
         self.on_ceiling = false;
         self.ceiling = CeilingEdit::default();
+        self.bound = super::BoundEdit::default();
         self.stream.finish_edit();
         self.stream.detect_cancel();
         self.signal.set(StimFocus::Signal(row));

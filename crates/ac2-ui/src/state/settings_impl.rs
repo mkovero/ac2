@@ -2,8 +2,8 @@
 //! keys, typed text and mouse, and the requests its pages make.
 
 use ac2_proto::Command;
-use ac2_proto::GenCeilingArgs;
 use ac2_proto::model::OutputSetup;
+use ac2_proto::{GenCeilingArgs, GenCeilingBoundArgs};
 use eframe::egui::Key;
 
 use super::{AppState, Overlay, PaneKind, StimPhase, typed_char};
@@ -28,6 +28,10 @@ pub enum SettingsMsg {
     Ceiling,
     /// Apply what is typed on the max level row (or its confirmation).
     CeilingApply,
+    /// The rig's bound row.
+    Bound,
+    /// Apply what is typed on the bound row (or its confirmation).
+    BoundApply,
     /// A stimulus signal row of the Audio I/O page: focused, and ‹/› on a choice row.
     Signal(SignalRow, i32),
     /// A row of this app's stimulus settings: focused, and ‹/› on a choice row.
@@ -455,6 +459,7 @@ impl AppState {
         };
         if s.on_ceiling {
             match chord.key {
+                Key::Enter if s.on_bound => self.apply_bound(out),
                 Key::Enter => self.apply_ceiling(out),
                 Key::ArrowUp => s.io_move(-1, sine),
                 Key::Tab if chord.shift => s.io_move(-1, sine),
@@ -668,12 +673,31 @@ impl AppState {
         }
     }
 
+    /// Enter on the rig's bound row. Whether the change may happen now is the daemon's to
+    /// say: its refusal is shown as any refused call is.
+    fn apply_bound(&mut self, out: &mut Vec<Request>) {
+        let g = self.daemon().map(|s| s.generator.clone());
+        let Overlay::Settings(s) = &mut self.overlay else {
+            return;
+        };
+        if let (Some((to, confirm)), Some(g)) = (s.bound.enter(g.as_ref()), &g) {
+            out.push(Request::Call {
+                what: ac2_scene::rig::bound_changed(g.ceiling_bound, to),
+                cmd: Command::GenCeilingBound(GenCeilingBoundArgs {
+                    ceiling_bound: to,
+                    confirm,
+                }),
+            });
+        }
+    }
+
     /// Typed text on the Settings view.
     pub(super) fn settings_text(&mut self, t: &str) {
         let Overlay::Settings(s) = &mut self.overlay else {
             return;
         };
         match s.page {
+            Page::AudioIo if s.on_ceiling && s.on_bound => s.bound.type_text(t),
             Page::AudioIo if s.on_ceiling => s.ceiling.type_text(t),
             Page::AudioIo if s.signal.typed() => {
                 s.signal.error = None;
@@ -710,6 +734,7 @@ impl AppState {
             return;
         };
         match s.page {
+            Page::AudioIo if s.on_ceiling && s.on_bound => s.bound.backspace(),
             Page::AudioIo if s.on_ceiling => s.ceiling.backspace(),
             Page::AudioIo if s.signal.at().is_some() => {
                 s.signal.text.pop();
@@ -770,6 +795,17 @@ impl AppState {
                     s.focus_ceiling();
                 }
                 self.apply_ceiling(out);
+            }
+            SettingsMsg::Bound => {
+                if let Overlay::Settings(s) = &mut self.overlay {
+                    s.focus_bound();
+                }
+            }
+            SettingsMsg::BoundApply => {
+                if let Overlay::Settings(s) = &mut self.overlay {
+                    s.focus_bound();
+                }
+                self.apply_bound(out);
             }
             SettingsMsg::Display(row, d) => self.display_change(row, d),
             SettingsMsg::Connection(i) => {

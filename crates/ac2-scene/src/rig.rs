@@ -142,6 +142,69 @@ pub const RAISE_WHILE_LIVE: &str = "stop the stimulus first: the system max leve
 pub const LOWER_STOPS: &str =
     "lowering applies at once: a stimulus armed or playing above the new maximum is stopped";
 
+/// The rig's bound row of the app's Settings › Audio I/O page: `bound −10.0 dBFS (ac2d
+/// --max-level) · type a level to raise or lower it until ac2d restarts`, or once changed,
+/// `bound −6.0 dBFS, changed from −10.0 dBFS until ac2d restarts · type a level to …`.
+pub fn bound_row(g: &Generator) -> String {
+    let whence = if g.ceiling_bound == g.ceiling_bound_at_start {
+        "(ac2d --max-level)".to_owned()
+    } else {
+        format!(
+            "changed from {} until ac2d restarts",
+            format::dbfs(g.ceiling_bound_at_start.0)
+        )
+    };
+    format!(
+        "bound {} {whence} · type a level to raise or lower it until ac2d restarts",
+        format::dbfs(g.ceiling_bound.0)
+    )
+}
+
+/// The confirmation a change of the rig's bound asks for: the new level, and what follows
+/// from it. A raise reopens audio I/O, since a live stream's output limit is fixed when it
+/// opens; a lowering below the max level lowers that with it.
+pub fn bound_prompt(g: &Generator, to: Dbfs) -> String {
+    let (from, new) = (format::dbfs(g.ceiling_bound.0), format::dbfs(to.0));
+    let then = if to.0 > g.ceiling_bound.0 {
+        format!(
+            "Audio I/O reopens: every average restarts. The system max level stays {} (raise \
+             it on the row above).",
+            format::dbfs(g.ceiling.0)
+        )
+    } else if to.0 < g.ceiling.0 {
+        format!(
+            "The system max level is lowered to {new} with it, at once: a stimulus armed or \
+             playing above it is stopped."
+        )
+    } else {
+        format!("The system max level stays {}.", format::dbfs(g.ceiling.0))
+    };
+    let verb = if to.0 > g.ceiling_bound.0 {
+        "Raise"
+    } else {
+        "Lower"
+    };
+    format!(
+        "{verb} the rig's bound from {from} to {new} until ac2d restarts? {then} Type the new \
+         bound again and press Enter."
+    )
+}
+
+/// What a change of the rig's bound did, for the app's toast.
+pub fn bound_changed(from: Dbfs, to: Dbfs) -> String {
+    let verb = if to.0 > from.0 {
+        "raised to"
+    } else if to.0 < from.0 {
+        "lowered to"
+    } else {
+        "stays"
+    };
+    format!(
+        "rig's bound {verb} {} until ac2d restarts",
+        format::dbfs(to.0)
+    )
+}
+
 /// An output as the Settings view and the stimulus name it: the rig's label, else the
 /// device's channel name, else `Output N`.
 pub fn output_name(channel: u16, labels: &[OutputSetup], device_name: Option<&str>) -> String {

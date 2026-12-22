@@ -363,11 +363,16 @@ fn settings_name_an_output_route_the_stimulus_and_set_the_max_level() -> R {
             .map(|g| g.outputs.clone());
     assert_eq!(outputs, Some(vec![1]), "plays on output 2 alone");
 
-    // The max level row: ↑ from the first row (the backend) wraps to it. −30 is below the playing −20: stopped.
+    // The max level row: ↑ from the first row (the backend) wraps to the bound row under
+    // it, then reaches it. −30 is below the playing −20: stopped.
     d.key("Ctrl+P");
     assert_eq!(d.st.overlay.settings().map(|x| x.page), Some(Page::AudioIo));
-    for _ in 0..8 {
-        if d.st.overlay.settings().is_some_and(|x| x.on_ceiling) {
+    for _ in 0..9 {
+        if d.st
+            .overlay
+            .settings()
+            .is_some_and(|x| x.on_ceiling && !x.on_bound)
+        {
             break;
         }
         d.key("ArrowUp");

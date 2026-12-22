@@ -263,6 +263,69 @@ fn a_quiet_start_is_raised_to_the_bound_from_the_row() {
     assert_eq!(ceiling_call(&t.key("Enter")), Some((-10.0, true)));
 }
 
+fn bound_call(r: &[Request]) -> Option<(f64, f64)> {
+    r.iter().find_map(|r| match r {
+        Request::Call {
+            cmd:
+                Command::GenCeilingBound(ac2_proto::GenCeilingBoundArgs {
+                    ceiling_bound,
+                    confirm,
+                }),
+            ..
+        } => Some((ceiling_bound.0, confirm.0)),
+        _ => None,
+    })
+}
+
+/// The bound row under the max level: a typed level, the confirmation stating it, the
+/// level typed again; what was typed goes to the daemon as typed, which refuses a mismatch
+/// or a raise while a stimulus plays, and the refusal is shown.
+#[test]
+fn the_bound_is_typed_twice_and_the_daemon_decides() {
+    let mut t = T::new();
+    t.conn(mirror(with_ceiling(-30.0, -10.0, false)));
+    t.st.apply(Msg::Command(CommandId::InputSetup), &t.keys);
+    t.st.apply(Msg::Settings(SettingsMsg::Bound), &t.keys);
+    assert!(settings(&t).on_ceiling && settings(&t).on_bound);
+    assert!(settings(&t).bound.text.is_empty(), "nothing filled in");
+    // Empty Enter says what to type.
+    assert_eq!(bound_call(&t.key("Enter")), None);
+    assert!(settings(&t).bound.error.is_some());
+    t.type_key("Minus", "-");
+    t.text("6");
+    assert_eq!(bound_call(&t.key("Enter")), None);
+    let g = t.st.daemon().expect("mirrored").generator.clone();
+    let c = settings(&t).bound.confirm.clone().expect("asks");
+    assert_eq!((c.from, c.to), (Dbfs(-10.0), Dbfs(-6.0)));
+    let prompt = ac2_scene::rig::bound_prompt(&g, c.to);
+    assert!(prompt.contains("−6.0 dBFS") && prompt.contains("every average restarts"));
+    // Esc keeps the bound and the view.
+    t.key("Escape");
+    assert!(t.st.overlay.settings().is_some());
+    assert!(settings(&t).bound.confirm.is_none());
+    t.text("-6");
+    t.key("Enter");
+    t.text("-6");
+    let r = t.key("Enter");
+    assert_eq!(bound_call(&r), Some((-6.0, -6.0)));
+    assert!(ceiling_call(&r).is_none(), "the max level stays");
+    // The daemon's refusal is shown as said.
+    let what = ac2_scene::rig::bound_changed(Dbfs(-10.0), Dbfs(-6.0));
+    let why = "refused: stop the stimulus first: raising the bound reopens audio I/O";
+    t.conn(ConnEvent::Reply {
+        what: what.clone(),
+        result: Err(why.into()),
+    });
+    assert_eq!(t.last_toast(), format!("{what}: {why}"));
+    // Lowering below the max level asks the same, saying the max level goes down with it.
+    t.text("-40");
+    t.key("Enter");
+    let c = settings(&t).bound.confirm.clone().expect("asks");
+    assert!(ac2_scene::rig::bound_prompt(&g, c.to).contains("lowered to −40.0 dBFS"));
+    t.text("-40");
+    assert_eq!(bound_call(&t.key("Enter")), Some((-40.0, -40.0)));
+}
+
 #[test]
 fn an_output_is_named_for_every_client_on_enter() {
     let mut t = T::new();
@@ -803,11 +866,19 @@ fn up_down_walk_device_channels_then_the_max_level() {
     assert_eq!(app(&t), Some(StimRow::Level), "then the stimulus level");
     t.key("ArrowDown");
     assert_eq!(at(&t), (true, None, None), "then the max level row");
+    assert!(!settings(&t).on_bound);
     assert_eq!(app(&t), None);
+    t.key("ArrowDown");
+    assert!(at(&t).0 && settings(&t).on_bound, "then the bound row");
     t.key("ArrowDown");
     assert_eq!(at(&t), (false, None, Some(Row::Backend)), "wraps");
     t.key("ArrowUp");
-    assert!(at(&t).0, "↑ from the backend: the max level row");
+    assert!(
+        at(&t).0 && settings(&t).on_bound,
+        "↑ from the backend: the bound row"
+    );
+    t.key("ArrowUp");
+    assert!(at(&t).0 && !settings(&t).on_bound, "then the max level row");
     t.key("ArrowUp");
     assert_eq!(app(&t), Some(StimRow::Level));
     t.key("ArrowUp");
