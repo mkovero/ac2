@@ -267,11 +267,30 @@ impl Item {
 }
 
 /// Whether the palette says which rigs it could not search, for `query` and the `items` it
-/// matched: only while a tree row could be what is looked for, so the query matched a row,
-/// or nothing at all; a query only commands match is no search of the rigs' rows.
+/// matched: while a tree row could be what is looked for. A query that spells a command as
+/// far as it goes looks for that command, unless a row matches too; letters found here and
+/// there in some command's title are no such search.
 pub fn notes_unsearched(query: &str, items: &[Item]) -> bool {
     !query.trim().is_empty()
-        && (items.is_empty() || items.iter().any(|i| matches!(i, Item::Row { .. })))
+        && (items.iter().any(|i| matches!(i, Item::Row { .. }))
+            || !items
+                .iter()
+                .any(|i| matches!(i, Item::Command(e) if spells(query, e.command))))
+}
+
+/// Every word of `query` begins a word of the command's title, name or keywords.
+fn spells(query: &str, c: CommandId) -> bool {
+    let own: Vec<String> = [c.title(), c.name()]
+        .iter()
+        .chain(c.keywords())
+        .flat_map(|t| t.split(|x: char| !x.is_alphanumeric()))
+        .map(str::to_lowercase)
+        .collect();
+    query
+        .to_lowercase()
+        .split(|x: char| !x.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .all(|w| own.iter().any(|o| o.starts_with(w)))
 }
 
 /// Commands and tree rows matching `query`, best first. A row matches by its name alone,
@@ -600,7 +619,12 @@ mod tests {
         let note = |q: &str| notes_unsearched(q, &search_all(q, &k, Scope::Global, &rows));
         assert!(note("pupu"), "a row matches");
         assert!(note("qqqqzzzz"), "nothing matches");
-        assert!(!note("settings"), "commands alone match");
+        assert!(!note("settings"), "a command's word");
+        assert!(!note("smooth"), "the beginning of one");
+        assert!(!note("smoothing 1/6"), "and of several");
+        let loose = search_all("B Main", &k, Scope::Global, &rows);
+        assert!(!loose.is_empty(), "commands match the letters");
+        assert!(note("B Main"), "but none is called so");
         assert!(!note(""), "nothing typed");
     }
 }

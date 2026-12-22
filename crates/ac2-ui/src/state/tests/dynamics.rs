@@ -325,6 +325,24 @@ fn a_measurement_with_runs_asks_whether_to_replay_one_s_rests() {
     );
 }
 
+/// A finished run whose data the pane shows is not "no data yet" in the tree; one whose
+/// table is still to come is.
+#[test]
+fn the_tree_says_no_data_only_of_a_run_without_its_table() {
+    let (mut t, _) = pane_with_run();
+    let says = |t: &mut T| -> String {
+        t.st.rig.unfolded.insert(TraceOwner::Meas { meas: MEAS });
+        let rows = t.st.tree_rows();
+        let row = rows.iter().find(|r| r.name == "Run 1").expect("the run");
+        row.details[0].clone()
+    };
+    let s = says(&mut t);
+    assert!(s.contains("dynamics run") && !s.contains("no data"), "{s}");
+    t.st.rig.dynamics.tables.clear();
+    let s = says(&mut t);
+    assert!(s.contains("no data yet"), "{s}");
+}
+
 #[test]
 fn a_failed_run_raises_a_banner_with_the_daemons_reason() {
     let (mut t, p) = pane_with_run();

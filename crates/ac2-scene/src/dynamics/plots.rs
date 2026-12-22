@@ -410,12 +410,14 @@ pub(super) fn release(
     let theme = style.theme;
     let (top, bottom) = split(area);
     out.plots = vec![top, bottom];
-    // (name, colour, release τ, recovery) per drawn series.
+    // (name, colour, release τ, recovery) per drawn series, and whose steps at which level.
     let mut series: Vec<(String, Color, Vec<ReleasePoint>, Vec<ReleasePoint>)> = Vec::new();
+    let mut of: Vec<(&DynCurve<'_>, f64)> = Vec::new();
     let a = &frame.curves[ai];
     if frame.modes.all_levels {
         let lv = levels(a.info());
         for (i, l) in lv.iter().enumerate() {
+            of.push((a, *l));
             series.push((
                 level_text(*l),
                 ramp(i, lv.len()),
@@ -425,6 +427,7 @@ pub(super) fn release(
         }
     } else {
         for cv in frame.curves {
+            of.push((cv, p.level.0));
             series.push((
                 cv.name.clone(),
                 cv.color,
@@ -527,10 +530,19 @@ pub(super) fn release(
         },
         theme.text,
     )];
-    for (name, color, tau, rec) in &series {
+    for ((name, color, tau, rec), (cv, level)) in series.iter().zip(&of) {
+        // A step with no gain reduction has no point; one never played is no step.
+        let none = step_of(
+            cv.info(),
+            DynamicsStepPick {
+                level: ac2_proto::units::Dbfs(*level),
+                burst: ac2_proto::units::Seconds(at),
+            },
+        )
+        .map_or(NO_SUCH_STEP, |_| NO_GR);
         let read = |v: &[ReleasePoint]| {
             v.iter().find(|q| (q.x / at).ln().abs() < 0.05).map_or_else(
-                || NO_SUCH_STEP.to_string(),
+                || none.to_string(),
                 |q| q.bound.map_or_else(|| time_text(q.y), str::to_string),
             )
         };

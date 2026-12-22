@@ -103,13 +103,13 @@ impl FormKind {
     pub fn submit(self) -> &'static str {
         match self {
             FormKind::Sweep => {
-                "Enter creates it; nothing plays · Space on the sweep pane arms a run, Enter plays it"
+                "Enter creates it; nothing plays · Space on its Sweep / distortion pane arms a run, Enter plays it"
             }
             FormKind::Dynamics => {
                 "Enter creates it; nothing plays · Space on its Dynamics pane arms a run, Enter plays it"
             }
             FormKind::LevelSteps => {
-                "Enter creates it; nothing plays · Space on its pane arms a run, Enter plays it"
+                "Enter creates it; nothing plays · Space on its Sweep / distortion pane arms a run, Enter plays it"
             }
             FormKind::IrImport => "Enter imports it as a transfer trace",
             FormKind::TargetTilt | FormKind::TargetLoudness => ac2_scene::target_curve::SUBMIT,

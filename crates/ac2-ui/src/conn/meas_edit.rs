@@ -60,13 +60,14 @@ pub(super) fn send(
     link: u64,
     out: &Out,
 ) {
+    let refused = super::words::refused_what(&cmd, what.clone());
     let sent = match client.send_warned(cmd) {
         Ok(sent) => sent,
         Err(e) => {
             let result = Err(MeasRefusal::of(&e));
             out.send(ConnEvent::MeasEdited {
                 meas,
-                what,
+                what: refused,
                 link,
                 result,
             });
@@ -87,6 +88,7 @@ pub(super) fn send(
             }
             Err(e) => Err(MeasRefusal::of(&e)),
         };
+        let what = if result.is_ok() { what } else { refused };
         o.send(ConnEvent::MeasEdited {
             meas,
             what,

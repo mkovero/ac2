@@ -274,7 +274,8 @@ impl AppState {
             .into_iter()
             .map(|meta| ac2_scene::trace_list::TraceItem {
                 meta,
-                has_data: self.rig.traces.contains_key(&meta.id),
+                has_data: self.rig.traces.contains_key(&meta.id)
+                    || self.rig.dynamics.tables.contains_key(&meta.id),
                 color: colours.trace(meta.id),
                 eq: match meta.source {
                     ac2_proto::model::TraceSource::Eq { meas, set, .. } => self

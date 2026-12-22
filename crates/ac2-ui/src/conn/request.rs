@@ -18,7 +18,7 @@ pub(super) fn not_responding(target: &Target) -> String {
 
 pub(super) fn request_name(r: &Request) -> String {
     match r {
-        Request::Call { what, .. } => what.clone(),
+        Request::Call { cmd, what } => super::words::refused_what(cmd, what.clone()),
         Request::Act { failed, .. } => failed.clone(),
         Request::CeilingBound(_) => ac2_scene::rig::BOUND_NOT_CHANGED.into(),
         Request::StimArm { .. } => "arm".into(),
@@ -79,13 +79,14 @@ pub(super) fn handle(
         Request::Call { cmd, what } => {
             // Sent here, in the order the app made its requests; only the reply is awaited
             // apart.
+            let refused = super::words::refused_what(&cmd, what.clone());
             let sent = client.send_warned(cmd);
             let o = out.clone();
             tokio::spawn(async move {
                 match async { sent?.reply().await }.await {
                     Err(e) if e.code() == Some(ac2_proto::ErrorCode::Conflict) => {
                         o.send(ConnEvent::Conflict {
-                            what,
+                            what: refused,
                             error: e.to_string(),
                         });
                     }
@@ -93,6 +94,7 @@ pub(super) fn handle(
                         let result = r
                             .map(|(_, warnings)| send_warnings(&o, warnings))
                             .map_err(|e| e.to_string());
+                        let what = if result.is_ok() { what } else { refused };
                         o.send(ConnEvent::Reply { what, result });
                     }
                 }
@@ -311,7 +313,7 @@ pub(super) fn handle(
                     Ok((_, warnings)) => send_warnings(&o, warnings),
                     Err(e) => {
                         o.send(ConnEvent::Reply {
-                            what,
+                            what: super::words::not_open(what),
                             result: Err(e.to_string()),
                         });
                         o.send(ConnEvent::StreamOpenFailed);
@@ -401,12 +403,13 @@ pub(super) fn handle(
                     }
                 };
                 let id = m.id;
+                let waits = super::words::made_waiting(&name, &m.config.kind);
                 let job = m.config.kind.is_job();
                 o.send(ConnEvent::MeasCreated(Box::new(m)));
                 // A sweep measurement waits: only a fired run plays it.
                 if !job {
                     o.send(ConnEvent::Reply {
-                        what: format!("{name} created: Space on the sweep pane arms a run"),
+                        what: waits,
                         result: Ok(()),
                     });
                     return;
