@@ -80,3 +80,22 @@ fn enter_on_a_found_row_is_a_click_on_it() {
     assert_eq!(c.st.rig.selected, t.st.rig.selected);
     assert_eq!(c.st.layout, t.st.layout);
 }
+
+/// A highlight past the last line (the lines got fewer as the query grew) is drawn on the
+/// last line, and Enter runs that one.
+#[test]
+fn enter_runs_the_line_drawn_highlighted() {
+    let mut t = spec_lr();
+    lines(&mut t, "t5");
+    let rows = t.st.palette_rows();
+    let scope = t.st.scope();
+    let Overlay::Palette(p) = &mut t.st.overlay else {
+        panic!("{:?}", t.st.overlay);
+    };
+    let items = p.items(&t.keys, scope, &rows);
+    p.selected = items.len() + 3;
+    assert_eq!(
+        p.picked(&t.keys, scope, &rows),
+        items.last().map(Item::pick)
+    );
+}

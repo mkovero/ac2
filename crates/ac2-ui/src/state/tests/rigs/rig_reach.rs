@@ -265,6 +265,11 @@ fn a_paired_rig_not_held_is_a_heading_alone() {
         t.st.find_rig(CM4).is_none(),
         "the app connects to no rig on its own"
     );
+    assert_eq!(
+        t.st.palette_unsearched(),
+        ["cm4: not connected, not searched"],
+        "the palette says it did not search it"
+    );
     t.st.update(Msg::ShowRig(CM4), &t.keys);
     assert_eq!(t.st.active(), RIG);
 }

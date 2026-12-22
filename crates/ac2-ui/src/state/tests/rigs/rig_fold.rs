@@ -254,3 +254,33 @@ fn the_rig_shown_is_never_folded_by_the_default() {
     t.st.apply(Msg::FoldRig(RIG), &t.keys);
     assert_eq!(rows_of(&t, RIG).len(), 1, "the operator's own fold stays");
 }
+
+/// The palette searches pupu's rows inside a folded measurement too: folding pupu's
+/// measurement hides its live row from the list, never from the palette.
+#[test]
+fn the_palette_finds_rows_of_another_rigs_folded_measurement() {
+    use ac2_proto::model::TraceOwner;
+    let (mut t, _) = two_lists();
+    let id = pupu(&t).daemon().expect("mirrored").measurements[0].id;
+    let live = TreeKey::Live(id);
+    assert!(rows_of(&t, PUPU).iter().any(|r| r.key == live));
+    let fold = Msg::ToggleGroup(TraceOwner::Meas { meas: id });
+    t.st.update(Msg::OnRig(PUPU, Box::new(fold)), &t.keys);
+    assert!(
+        !rows_of(&t, PUPU).iter().any(|r| r.key == live),
+        "folded in the list"
+    );
+    let found = t.st.palette_rows();
+    let row = found
+        .iter()
+        .find(|r| r.rig == PUPU && r.key == live)
+        .expect("the palette finds it");
+    assert_eq!(row.title(), "Measurement · Pupu sub (live) · pupu");
+    assert!(
+        found
+            .iter()
+            .any(|r| r.rig == PUPU && r.title() == "Measurement · Pupu sub · pupu"),
+        "the measurement by its name: {found:?}"
+    );
+    assert!(t.st.palette_unsearched().is_empty(), "pupu is searched");
+}

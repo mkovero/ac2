@@ -238,6 +238,7 @@ fn palette(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
     };
     let active = app.state.scope();
     let rows = app.state.palette_rows();
+    let unsearched = app.state.palette_unsearched();
     let entries = p.items(&app.keymap, active, &rows);
     let selected = p.selected.min(entries.len().saturating_sub(1));
     let query = p.query.clone();
@@ -253,6 +254,11 @@ fn palette(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
                 ui.separator();
                 if entries.is_empty() {
                     ui.label(RichText::new("no matching command or row").color(ch.dim));
+                }
+                if !query.trim().is_empty() {
+                    for note in &unsearched {
+                        ui.label(RichText::new(note).color(ch.dim));
+                    }
                 }
                 let first = selected.saturating_sub(PALETTE_ROWS - 1);
                 for (i, e) in entries.iter().enumerate().skip(first).take(PALETTE_ROWS) {

@@ -325,8 +325,10 @@ impl Palette {
 
     /// What Enter would run among commands and `rows`.
     pub fn picked(&self, keymap: &Keymap, active: Scope, rows: &[TreeName]) -> Option<Pick> {
-        self.items(keymap, active, rows)
-            .get(self.selected)
+        // The highlight drawn is clamped to the lines there are; Enter runs that one.
+        let items = self.items(keymap, active, rows);
+        items
+            .get(self.selected.min(items.len().saturating_sub(1)))
             .map(Item::pick)
     }
 

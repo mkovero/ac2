@@ -28,6 +28,8 @@ pub(crate) struct RigList {
     pub(crate) rig: RigId,
     pub(crate) rows: Vec<TreeRow>,
     pub(crate) drops: Vec<(TreeKey, RowDrop)>,
+    /// Every row, those inside folded groups too: what the palette searches.
+    pub(crate) every: Vec<TreeRow>,
 }
 
 impl AppState {
@@ -114,6 +116,7 @@ impl AppState {
             rig: self.rig.id,
             rows,
             drops,
+            every: self.tree_rows_folded(&std::collections::BTreeSet::new()),
         }
     }
 
@@ -356,26 +359,27 @@ impl AppState {
     }
 
     /// The tree's measurements, their live curves, stored and math traces as the palette
-    /// finds them by name: the rig shown's (in folded groups too), then each paired rig's
-    /// as its part of the list was last read (its branch folded or not). Another rig's say
+    /// finds them by name: the rig shown's, then each paired rig's as its part of the list
+    /// was last read, every row in folded groups and folded branches too. Another rig's say
     /// whose they are: two rigs may have measurements of one name.
     pub fn palette_rows(&self) -> Vec<crate::palette::TreeName> {
         use crate::palette::TreeName;
         let shown = self.active();
         let own = self.tree_rows_folded(&std::collections::BTreeSet::new());
-        let lists = self.others.rig_lists.iter().map(|l| (l.rig, &l.rows[..]));
+        let lists = self.others.rig_lists.iter().map(|l| (l.rig, &l.every[..]));
         std::iter::once((shown, &own[..]))
             .chain(lists)
             .flat_map(|(rig, rows)| {
+                let held = self.find_rig(rig);
                 let whose = (rig != shown)
-                    .then(|| self.find_rig(rig).map(|r| self.rig_label(r)))
+                    .then(|| held.map(|r| self.rig_label(r)))
                     .flatten();
+                let meas = held.and_then(|r| r.daemon()).map(|s| &s.measurements);
                 rows.iter().filter_map(move |r| {
                     let (kind, name) = match r.key {
-                        // A header is `TAG  name`: the palette names the measurement.
-                        TreeKey::Meas(_) => (
+                        TreeKey::Meas(id) => (
                             "Measurement",
-                            r.name.split_once("  ").map_or(&r.name[..], |(_, n)| n),
+                            &meas?.iter().find(|m| m.id == id)?.config.name[..],
                         ),
                         TreeKey::Live(_) => ("Measurement", &r.name[..]),
                         TreeKey::Trace(_) | TreeKey::Math(_) => ("Trace", &r.name[..]),
@@ -393,6 +397,17 @@ impl AppState {
                     })
                 })
             })
+            .collect()
+    }
+
+    /// What the palette says of the rigs it could not search: each rig paired with the rig
+    /// shown whose part of the list the app does not read (not connected to it, or its
+    /// link down), `pupu: not connected, not searched`.
+    pub fn palette_unsearched(&self) -> Vec<String> {
+        self.paired_rigs()
+            .into_iter()
+            .filter(|(id, _)| !self.others.rig_lists.iter().any(|l| l.rig == *id))
+            .map(|(_, name)| format!("{name}: not connected, not searched"))
             .collect()
     }
 
