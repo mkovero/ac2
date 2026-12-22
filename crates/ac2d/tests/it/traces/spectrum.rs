@@ -378,13 +378,16 @@ fn spectrum_live_columns_are_the_captured_bins_maxima() {
             live.level[c]
         );
     }
-    // The tone, between bins: live at the sine's reading, above its peak bin by the Hann
-    // scallop (at most 1.42 dB, half a bin off centre).
-    let peak = |v: &[f32]| v.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    // The tone, between bins: live and in the capture's display columns at the sine's
+    // reading, above the highest bin measured by the Hann scallop (at most 1.42 dB, half a
+    // bin off centre).
     assert!((f64::from(live.level[tone]) - fundamental).abs() <= 0.005 + 1e-4);
-    let scallop = f64::from(live.level[tone] - peak(&bins));
-    assert!((0.0..=1.43).contains(&scallop), "{scallop}");
-    assert!(peak(&bins) > -40.0, "{}", peak(&bins));
+    let at = (1234.5 * 65_536.0 / f64::from(FS)).round() as usize;
+    assert!((f64::from(bins[at]) - fundamental).abs() < 1e-4);
+    let mut beside = bins.clone();
+    beside.remove(at);
+    let peak = beside.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    assert!(f64::from(peak) < fundamental && peak > -40.0, "{peak}");
     drop(r.backend);
     r.h.shutdown();
 }

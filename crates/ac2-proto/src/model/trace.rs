@@ -519,6 +519,26 @@ pub struct SpectrumCapture {
     /// The live spectrum's band levels when it was captured; `None` when a generator sine
     /// was read from it instead.
     pub noise: Option<SpecNoise>,
+    /// The generator's sine and its resolved harmonics as read from it at capture: what the
+    /// live curve kept out of its smoothing and drew at the reading's level. The columns
+    /// are as measured; a display draws the tones as the live curve did. Empty when no sine
+    /// was read, or none is known of (a file written without them).
+    pub tones: Vec<CapturedTone>,
+}
+
+/// A tone of the generator's sine in a captured spectrum.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CapturedTone {
+    /// 1: the fundamental.
+    pub order: u8,
+    /// Its frequency.
+    pub freq: Hz,
+    /// Its level in the trace's scale, the window's main lobe summed; `None` on a density
+    /// (a tone has none) or while the reading was not made yet.
+    pub level: Option<f64>,
+    /// The columns whose centre lies in here are its main lobe: kept out of a smoothing.
+    pub lobe: super::FreqRange,
 }
 
 /// Whose slots 1…9 a trace's slot is one of. A capture's slots are the live curve's it was

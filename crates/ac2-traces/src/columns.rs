@@ -58,14 +58,18 @@ pub struct StoredTrace {
 
 impl StoredTrace {
     /// The columns as displayed: the stored ones with the trace's display smoothing, then
-    /// its mic curve (the order the live transfer job applies them in).
+    /// its mic curve (the order the live transfer job applies them in). The tones a
+    /// spectrum was captured with stay out of the smoothing and read their own level, as on
+    /// the live curve.
     pub fn display_columns(&self) -> Columns {
+        let tones = self.meta.spectrum.as_ref().map_or(&[][..], |s| &s.tones);
         let mut c = match self.meta.edit.smoothing {
             Some(s) if crate::smooth::smoothable(self.meta.kind) => {
-                crate::smooth::smooth(&self.grid, &self.columns, s)
+                crate::tones::smooth_floor(&self.grid, &self.columns, s, tones)
             }
             _ => self.columns.clone(),
         };
+        crate::tones::draw(&self.grid, &mut c.mag_db, tones);
         if let Some(k) = &self.mic_curve {
             crate::mic::correct(&self.grid, &mut c.mag_db, k);
         }

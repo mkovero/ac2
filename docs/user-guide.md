@@ -2341,8 +2341,10 @@ column and the column of each harmonic read above the floor are drawn at the lev
 plate reads for it: the window's main lobe summed, so a sine between bins stands at its own
 level, not up to 1.4 dB lower on its highest bin. Smoothing averages the floor around
 them and never the tones themselves, so the line's peak, the **H** mark on it, the plate,
-the cursor and the peak list read one level at the tone, smoothed or not. Stored traces
-keep no reading of the sine: a smoothed capture still averages its tone with the floor.
+the cursor and the peak list read one level at the tone, smoothed or not. A capture keeps
+the frequencies and levels read, so its curve is drawn the same way, at any smoothing it is
+given later; its exported columns are the bins as measured. A trace captured before ac2 kept
+them (session format 60 and older) shows its tone smoothed with the floor, and says so.
 
 A long FFT updates every eighth of its window (about 6/s at 65 536 points; more overlap adds
 work but no information); a short FFT steps by 1024 samples at 48 kHz (about 47/s; the step

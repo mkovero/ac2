@@ -59,7 +59,12 @@ impl SpectrumTrace<'_> {
             return Vec::new();
         }
         let Some(h) = self.harmonics else {
-            return Vec::new();
+            return self
+                .captured_tones
+                .iter()
+                .filter(|t| t.level.is_some())
+                .filter_map(|t| Some((column_at(self.freqs, self.edges, t.freq.0)?, t.freq.0)))
+                .collect();
         };
         let HarmonicReading::Read { harmonics, .. } = &h.reading else {
             return Vec::new();

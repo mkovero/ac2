@@ -263,6 +263,25 @@ pub fn trace(t: &StoredTrace) -> Result<(), String> {
     if let Some(mc) = &t.meta.mic_curve {
         mic_f_norm(mc.f_norm.0)?;
     }
+    if let Some(c) = &t.meta.spectrum {
+        spectrum_capture(c)?;
+    }
+    Ok(())
+}
+
+/// Checks a captured spectrum's tones: each at a frequency above 0 Hz inside its lobe, at a
+/// finite level if any.
+pub fn spectrum_capture(c: &ac2_proto::model::SpectrumCapture) -> Result<(), String> {
+    for t in &c.tones {
+        let (lo, hi) = (t.lobe.lo_hz.0, t.lobe.hi_hz.0);
+        let f = t.freq.0;
+        if !(f > 0.0 && lo <= f && f <= hi && hi.is_finite()) {
+            return Err(format!("tone {}: {f} Hz in a lobe {lo}–{hi} Hz", t.order));
+        }
+        if t.level.is_some_and(|l| !l.is_finite()) {
+            return Err(format!("tone {}: its level is not finite", t.order));
+        }
+    }
     Ok(())
 }
 

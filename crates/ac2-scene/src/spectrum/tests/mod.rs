@@ -59,6 +59,7 @@ fn rta_trace<'a>(
         mic_range: None,
         bands: None,
         harmonics: None,
+        captured_tones: &[],
         no_tone: None,
         noise: None,
         style: SpectrumStyle::Bars,

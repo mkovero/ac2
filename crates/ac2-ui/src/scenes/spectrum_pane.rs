@@ -381,7 +381,11 @@ pub(crate) fn with_spectrum<R>(
                 TraceKind::Spectrum { scale, level } => (
                     scale,
                     // Served smoothed at its setting (`ac2_traces::smooth`).
-                    Quantity::narrow(level, t.meta.edit.smoothing.map(|s| s.fraction), false),
+                    Quantity::narrow(
+                        level,
+                        t.meta.edit.smoothing.map(|s| s.fraction),
+                        !captured_tones(&t.meta).is_empty(),
+                    ),
                 ),
                 TraceKind::Rta { scale } => (scale, Quantity::Band),
                 _ => return None,
@@ -434,6 +438,7 @@ pub(crate) fn with_spectrum<R>(
             compared,
             bands: None,
             harmonics: None,
+            captured_tones: captured_tones(&data.meta),
             no_tone: None,
             noise: None,
             style: st.trace_display(&data.meta).style,
@@ -471,3 +476,8 @@ pub(crate) fn with_spectrum<R>(
 /// A tracked curve's peaks before any is found.
 const NO_PEAKS: ac2_scene::spectrum::peaks::Tracked<'static> =
     ac2_scene::spectrum::peaks::Tracked { max: &[], min: &[] };
+
+/// The tones a stored spectrum was captured with, kept out of its smoothing.
+fn captured_tones(t: &ac2_proto::model::TraceMeta) -> &[ac2_proto::model::CapturedTone] {
+    t.spectrum.as_ref().map_or(&[], |s| &s.tones)
+}

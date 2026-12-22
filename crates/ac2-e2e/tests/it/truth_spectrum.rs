@@ -233,6 +233,36 @@ fn tone_reads_the_same_everywhere(bins: f64, smoothing: Option<SmoothingFraction
     assert_eq!(sc.unit, unit, "{what}");
     assert!(row.ends_with(note), "{what}: cursor {row}");
     assert!(peak.text.ends_with(note), "{what}: peak {}", peak.text);
+    // Captured, the stored curve reads at the tone what the live one reads, and beside the
+    // tone the floor, not the tone smeared over the smoothing's width.
+    cli.call(Command::TraceCapture {
+        meas: id,
+        name: "kept".into(),
+        slot: None,
+    })?;
+    let rows = |s: &AppState| -> Option<[String; 2]> {
+        let c = scene(s, p).cursor?;
+        let row = |name: &str| {
+            c.rows
+                .iter()
+                .find(|r| r.0.contains(name))
+                .map(|r| r.1.clone())
+        };
+        Some([row("truth")?, row("kept")?])
+    };
+    d.until("the stored curve under the cursor", |s| rows(s).is_some())?;
+    let [live, kept] = rows(&d.st).ok_or("no rows")?;
+    let stored = number_after(&kept, "").ok_or(format!("stored row {kept}"))?;
+    assert!((stored - h1).abs() <= tol, "{what}: {kept} vs plate {h1}");
+    assert!(kept.ends_with(note), "{what}: {kept}, live {live}");
+    // 1/12 octave up: inside the smoothing's reach, outside the lobe. Hann's sidelobes and
+    // the floor are there, over 40 dB down; the tone averaged in would stand 15 dB down.
+    d.st.view.cursor_hz = Some(f0 * 1.06);
+    let [live, kept] = rows(&d.st).ok_or("no rows beside the tone")?;
+    for row in [&live, &kept] {
+        let v = number_after(row, "").ok_or(format!("row {row}"))?;
+        assert!(v < LEVEL_DB - 40.0, "{what}: beside the tone {row}");
+    }
     Ok(())
 }
 

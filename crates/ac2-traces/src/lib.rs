@@ -26,6 +26,7 @@ pub mod session;
 pub mod smooth;
 pub mod target;
 pub mod text;
+mod tones;
 
 pub use columns::{Columns, StoredTrace, resample};
 pub use ops::{OpError, average, capture_columns};

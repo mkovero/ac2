@@ -423,16 +423,39 @@ fn a_sweep_of_format_58_lists_no_crosstalk_inputs() {
     assert!(matches!(&e, UpgradeError::Step { from: 58, .. }), "{e:?}");
 }
 
-/// Format 59 had no level-steps kind: its manifest moves to 60 unchanged but for its
-/// version.
+/// Format 59 had no level-steps kind: a manifest without traces moves on unchanged but for
+/// its version.
 #[test]
-fn a_manifest_of_format_59_moves_to_60_unchanged() {
+fn a_manifest_of_format_59_moves_on_unchanged() {
     let mut old = manifest(59);
     old["measurements"] = serde_json::json!([
         { "config": { "kind": { "type": "sweep", "config": { "levels": [-20.0] } } } },
     ]);
     let mut new = STEPS.upgrade_value(59, old.clone()).unwrap();
-    assert_eq!(new["version"], Value::from(60));
+    assert_eq!(new["version"], Value::from(VERSION));
     new["version"] = Value::from(59);
     assert_eq!(new, old);
+}
+
+/// Format 60's captured spectra kept no tones: each reads as having none; a trace without
+/// an analysis keeps none, and nothing else of the manifest moves.
+#[test]
+fn a_captured_spectrum_of_format_60_has_no_tones() {
+    let mut old = manifest(60);
+    old["traces"] = serde_json::json!([
+        { "meta": { "id": 1, "spectrum": { "window": "hann", "noise": null } } },
+        { "meta": { "id": 2, "spectrum": null } },
+    ]);
+    let mut new = STEPS.upgrade_value(60, old.clone()).unwrap();
+    assert_eq!(new["version"], Value::from(VERSION));
+    let s = new["traces"][0]["meta"]["spectrum"]
+        .as_object_mut()
+        .unwrap();
+    assert_eq!(s.remove("tones"), Some(Value::Array(Vec::new())));
+    new["version"] = Value::from(60);
+    assert_eq!(new, old);
+    let mut bad = manifest(60);
+    bad["traces"] = serde_json::json!([{ "file": "traces/1.csv" }]);
+    let e = STEPS.upgrade_value(60, bad).unwrap_err();
+    assert!(matches!(&e, UpgradeError::Step { from: 60, .. }), "{e:?}");
 }

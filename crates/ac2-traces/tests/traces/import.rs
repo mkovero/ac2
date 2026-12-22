@@ -257,6 +257,15 @@ fn a_spectrum_export_keeps_its_analysis() {
                 a_weighted: -110.25,
             },
         }),
+        tones: vec![ac2_proto::model::CapturedTone {
+            order: 2,
+            freq: Hz(2000.0),
+            level: Some(-72.125),
+            lobe: FreqRange {
+                lo_hz: Hz(1997.5),
+                hi_hz: Hz(2002.5),
+            },
+        }],
     };
     t.meta.spectrum = Some(Box::new(sc.clone()));
     let csv = export_csv(&t);
@@ -270,6 +279,19 @@ fn a_spectrum_export_keeps_its_analysis() {
     );
     let back = import(csv.as_bytes(), ImportFormat::Ac2Csv, ImportRole::Trace).unwrap();
     assert_eq!(back.spectrum.as_deref(), Some(&sc));
+    // A file written before captures kept their tones has none; a crafted lobe is refused.
+    let line = |v: &serde_json::Value| {
+        let old = csv.lines().find(|l| l.starts_with("# spectrum: ")).unwrap();
+        let file = csv.replace(old, &format!("# spectrum: {v}"));
+        import(file.as_bytes(), ImportFormat::Ac2Csv, ImportRole::Trace)
+    };
+    let mut v = serde_json::to_value(&sc).unwrap();
+    v["tones"][0]["lobe"]["hi_hz"] = 1000.0.into();
+    assert_eq!(line(&v).unwrap_err().problem, ImportProblem::BadHeader);
+    v.as_object_mut().unwrap().remove("tones");
+    let mut without = sc.clone();
+    without.tones.clear();
+    assert_eq!(line(&v).unwrap().spectrum.as_deref(), Some(&without));
     // A file without the line (or a transfer) reads without.
     let tf = export_csv(&delayed(7, 3, 0.0, 0.0, 0.97));
     assert!(!tf.contains("# spectrum: "));

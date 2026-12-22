@@ -207,6 +207,9 @@ pub struct SpectrumTrace<'a> {
     /// What a live spectrum reads of the generator's sine ([`harmonics`]); `Some` only
     /// while the generator fires one.
     pub harmonics: Option<&'a ac2_proto::frame::SpecHarmonics>,
+    /// A stored spectrum's tones of the generator's sine, which its columns carry at their
+    /// own level (a live one's are in `harmonics`); no marks or plate are drawn of them.
+    pub captured_tones: &'a [ac2_proto::model::CapturedTone],
     /// Why a live spectrum reads no sine although sines fire; it takes the harmonics'
     /// place on their plate.
     pub no_tone: Option<ac2_proto::frame::NoTone>,
@@ -296,6 +299,7 @@ impl<'a> SpectrumTrace<'a> {
             layer: 0,
             bands: None,
             harmonics: None,
+            captured_tones: &[],
             no_tone: None,
             noise: None,
         }
@@ -350,6 +354,7 @@ impl<'a> SpectrumTrace<'a> {
             layer: 0,
             bands: frame.meta.bands.as_deref(),
             harmonics: frame.meta.harmonics.as_deref(),
+            captured_tones: &[],
             no_tone: frame.meta.no_tone,
             noise: frame.meta.noise.as_deref(),
         }

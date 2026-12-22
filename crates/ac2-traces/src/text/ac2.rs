@@ -245,9 +245,16 @@ fn import_current(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
                 a.check().map_err(|e| bad(no, "transfer_ir", &e))?;
                 ir_head = Some((no, a));
             } else if let Some(v) = m.strip_prefix("spectrum: ") {
-                spectrum = Some(Box::new(
-                    serde_json::from_str(v).map_err(|e| bad(no, "spectrum", &e))?,
-                ));
+                let mut v: serde_json::Value =
+                    serde_json::from_str(v).map_err(|e| bad(no, "spectrum", &e))?;
+                // Files of this same version were written before a capture kept its tones,
+                // and a session's trace files are read where they lie: such a one has none.
+                if let Some(m) = v.as_object_mut() {
+                    m.entry("tones").or_insert_with(|| Vec::<()>::new().into());
+                }
+                let c = serde_json::from_value(v).map_err(|e| bad(no, "spectrum", &e))?;
+                crate::check::spectrum_capture(&c).map_err(|e| bad(no, "spectrum", &e))?;
+                spectrum = Some(Box::new(c));
             } else if m.starts_with("mic_curve: ") {
                 mic_curve = true;
             }

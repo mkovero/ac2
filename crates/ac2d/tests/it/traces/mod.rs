@@ -24,6 +24,7 @@ mod spectrum;
 mod stale;
 mod stopped;
 mod target;
+mod tones;
 
 const T: Duration = Duration::from_secs(10);
 

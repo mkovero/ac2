@@ -444,6 +444,7 @@ impl Control {
                         averaging: config.averaging,
                         fft: config.resolution,
                         noise: f.meta.noise.as_deref().copied(),
+                        tones: crate::jobs::spectrum::captured_tones(&f.meta, config, &grid),
                     }))
                 }
                 _ => None,

@@ -503,6 +503,15 @@ pub(super) fn spectrum_trace_meta() -> TraceMeta {
                     a_weighted: 24.5,
                 },
             }),
+            tones: vec![crate::model::CapturedTone {
+                order: 1,
+                freq: Hz(997.0),
+                level: Some(-20.25),
+                lobe: FreqRange {
+                    lo_hz: Hz(994.5),
+                    hi_hz: Hz(999.75),
+                },
+            }],
         })),
         ..trace_meta()
     }

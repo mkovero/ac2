@@ -38,6 +38,7 @@ fn trace(key: TraceKey, name: &str, compared: bool) -> SpectrumTrace<'static> {
         layer: u8::from(compared),
         bands: None,
         harmonics: None,
+        captured_tones: &[],
         no_tone: None,
         noise: None,
     }

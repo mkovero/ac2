@@ -15,8 +15,12 @@ use ac2_core::grid::LogGrid;
 use ac2_core::harmonics::harmonic_lobe;
 use ac2_core::multires::MultiResLadder;
 use ac2_core::window::Window;
-use ac2_proto::frame::{HarmonicReading, SpecHarmonics};
-use ac2_proto::model::SpecLevel;
+use ac2_proto::GridDef;
+use ac2_proto::frame::{HarmonicReading, SpecBand, SpecHarmonics, SpecMeta};
+use ac2_proto::model::{CapturedTone, FreqRange, SpecLevel, SpectrumConfig};
+use ac2_proto::units::Hz;
+
+use crate::conv;
 
 /// A tone of the sine on the live curve.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -105,6 +109,56 @@ pub(super) fn keep_off_lobe_columns(
             }
         }
     }
+}
+
+/// The tones of a capture (`meta`, of a spectrum `cfg` on `grid`) with the columns the live
+/// curve keeps out of its smoothing for each, as frequencies: a stored trace is smoothed
+/// where no FFT or window is at hand. A tone whose lobe reaches below DC has none.
+pub(crate) fn captured_tones(
+    meta: &SpecMeta,
+    cfg: &SpectrumConfig,
+    grid: &GridDef,
+) -> Vec<CapturedTone> {
+    let h = meta.harmonics.as_deref();
+    let window = conv::window(cfg.window);
+    let f0 = h.map_or(0.0, |h| h.f0.0);
+    tone_lines(h, cfg.level)
+        .into_iter()
+        .filter_map(|l| {
+            let (lo, hi) = match (grid, &meta.bands) {
+                (GridDef::Linear { fs, n }, _) => {
+                    let lobe = harmonic_lobe(f0, l.order, fs.0, *n as usize, window)?;
+                    let df = fs.0 / f64::from(*n);
+                    (
+                        (*lobe.start() as f64 - 0.5) * df,
+                        (*lobe.end() as f64 + 0.5) * df,
+                    )
+                }
+                (_, Some(b)) => {
+                    let half = window.lobe_half_width() as f64 * cell_hz(&b.bands, l.hz)?;
+                    (l.hz - half, l.hz + half)
+                }
+                _ => return None,
+            };
+            Some(CapturedTone {
+                order: u8::try_from(l.order).ok()?,
+                freq: Hz(l.hz),
+                level: l.db,
+                lobe: FreqRange {
+                    lo_hz: Hz(lo.max(0.0)),
+                    hi_hz: Hz(hi),
+                },
+            })
+        })
+        .collect()
+}
+
+/// The bin width of the coarsest of `bands` (longest window first) behind a column at `f`,
+/// as [`MultiResLadder::cell_hz`]: between two bands' own frequencies the shorter window's.
+fn cell_hz(bands: &[SpecBand], f: f64) -> Option<f64> {
+    let i = bands.partition_point(|b| b.sole.0 < f);
+    let b = bands.get(i).or(bands.last())?;
+    Some(1.0 / b.window.0)
 }
 
 /// The display column of a log-bins grid (`edges`: each column's lower edge, then the

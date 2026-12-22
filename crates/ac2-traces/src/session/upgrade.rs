@@ -160,6 +160,10 @@ pub static STEPS: Steps = Steps::new(
             from: 59,
             apply: level_steps_of_59,
         },
+        Step {
+            from: 60,
+            apply: captured_tones_of_60,
+        },
     ],
 );
 
@@ -509,6 +513,27 @@ pub fn panes_of_format_51(d: &mut Value, notes: &mut Vec<String>) {
         }
         _ => {}
     }
+}
+
+/// 60 → 61: a captured spectrum keeps the tones of the generator's sine read at capture.
+/// Format 60 kept none, and they cannot be told from its columns: each reads as having
+/// none, so its tone is smoothed with the floor as that format showed it.
+fn captured_tones_of_60(m: &mut Map<String, Value>) -> Result<(), String> {
+    let Some(ts) = m.get_mut("traces") else {
+        return Ok(());
+    };
+    let Value::Array(ts) = ts else {
+        return Err("traces is not a list".into());
+    };
+    for (i, t) in ts.iter_mut().enumerate() {
+        let Some(Value::Object(meta)) = t.get_mut("meta") else {
+            return Err(format!("trace {} has no metadata", i + 1));
+        };
+        if let Some(Value::Object(s)) = meta.get_mut("spectrum") {
+            s.insert("tones".into(), Value::Array(Vec::new()));
+        }
+    }
+    Ok(())
 }
 
 /// A sine of format 54 and before had no `on_bin`; this version's sine carries the bin

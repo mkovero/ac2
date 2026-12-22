@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 143`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 144`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -3018,7 +3018,13 @@ whatever changed: which of two copies, a reply and the mirror's, is the newer; n
 `traces` (`TraceMeta`: `id`, `edit` {name, colour, visible, locked, order, offset,
 polarity, delay_nudge, slot, smoothing, owner}, `kind`, `source` {captured | imported |
 math | eq | average | generated | sweep | dynamics}, `grid_id`, `delay`, `depth`, `lf_window`, `spectrum` (`SpectrumCapture` | nil: a captured spectrum's `window`,
-`averaging`, `fft` (`SpecResolution`) and `noise` (`SpecNoise` | nil, its band levels at capture)), `cal`, `mic`, `mic_curve`, `created_at`,
+`averaging`, `fft` (`SpecResolution`) `noise` (`SpecNoise` | nil, its band levels at capture) and
+`tones` ([`CapturedTone`: `order` (1: the fundamental), `freq`, `level` (in the trace's
+scale; nil on a density or before the sine was read), `lobe` (`FreqRange`: the columns whose
+centre lies in it are the tone's main lobe)]: the generator's sine and its resolved harmonics
+as read at capture, empty without one; `trace.get`'s columns keep each lobe out of the
+trace's smoothing and carry each `level` in the column holding its `freq`, as the live frame
+does)), `cal`, `mic`, `mic_curve`, `created_at`,
 `eq_in` ([`EqSnapshot`]: the EQ sets marked in the console when captured), `position`
 (`TracePosition` | nil: a walk's capture names its point `label`, `at: [x, y, z]`, `plan`
 and `walk`), `captured_unsettled` (captured before the walk measurement was ready),
@@ -3938,7 +3944,8 @@ as the JSON `GridDef`); a sweep trace adds `sweep_info` (the JSON `SweepInfo`),
 `sweep_ir` (JSON `{t0, dt, points}`), `sweep_unresolved` (the JSON `SweepUnresolved`) and
 `room_metrics` (the JSON `RoomAcoustics`); a transfer
 trace with an impulse response adds `transfer_ir` (JSON `{sample_rate_hz, t0, dt, points}`); a captured
-spectrum adds `spectrum` (the JSON `SpectrumCapture`, what the import reads), and for
+spectrum adds `spectrum` (the JSON `SpectrumCapture`, what the import reads; one without
+`tones`, which files written before protocol 144 lack, reads as having none), and for
 reading `analysis` (`Blackman-Harris window · FIFO 32 frames · 65536 pt`) and, with band
 levels, `band_level` (`20–20000 Hz -107.8 dBFS · A-weighted -110.2 dBFS (A)`, a level at
 the reading's floor `below floor`, or `… settling`). Then the

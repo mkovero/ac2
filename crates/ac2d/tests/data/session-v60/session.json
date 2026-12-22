@@ -1,0 +1,138 @@
+{
+  "format": "ac2-session",
+  "version": 60,
+  "saved_at": "1797914540239092208",
+  "measurements": [
+    {
+      "id": 1,
+      "config": {
+        "name": "Spec",
+        "kind": {
+          "type": "spectrum",
+          "config": {
+            "input": 1,
+            "resolution": {
+              "type": "fixed",
+              "fft_len": 1024
+            },
+            "window": "hann",
+            "averaging": {
+              "type": "fifo",
+              "frames": 4
+            },
+            "smoothing": "sixth",
+            "level": "tone",
+            "display": {
+              "style": "bars",
+              "peak": "off",
+              "spectrograph_span_s": 30,
+              "spectrograph_colours": "viridis"
+            }
+          }
+        },
+        "scope": "session",
+        "stimulus": null
+      },
+      "running": false,
+      "delay": null,
+      "colour": null,
+      "layout": null,
+      "offset": 0.0,
+      "polarity": "normal",
+      "coherence_mask": null,
+      "phase_reference": null,
+      "visible": true,
+      "eq": [],
+      "next_run": 1
+    }
+  ],
+  "spl_logs": [],
+  "traces": [
+    {
+      "meta": {
+        "id": 1,
+        "edit": {
+          "name": "Floor",
+          "colour": {
+            "r": 230,
+            "g": 159,
+            "b": 0
+          },
+          "visible": true,
+          "locked": false,
+          "order": 1,
+          "offset": 0.0,
+          "polarity": "normal",
+          "delay_nudge": 0.0,
+          "slot": null,
+          "smoothing": {
+            "fraction": "sixth",
+            "mode": "magnitude"
+          },
+          "owner": {
+            "type": "meas",
+            "meas": 1
+          }
+        },
+        "kind": {
+          "type": "spectrum",
+          "scale": "dbfs",
+          "level": "tone"
+        },
+        "source": {
+          "type": "captured",
+          "meas": 1,
+          "meas_name": "Spec",
+          "epoch": 1,
+          "at_sample": 98303
+        },
+        "grid_id": "15984536646805594369",
+        "delay": 0.0,
+        "depth": null,
+        "lf_window": null,
+        "spectrum": {
+          "window": "hann",
+          "averaging": {
+            "type": "fifo",
+            "frames": 4
+          },
+          "fft": {
+            "type": "fixed",
+            "fft_len": 1024
+          },
+          "noise": {
+            "band": {
+              "lo_hz": 70.3125,
+              "hi_hz": 20000.0
+            },
+            "reading": {
+              "type": "read",
+              "level": -77.8764727189508,
+              "a_weighted": -79.99216697410232
+            }
+          }
+        },
+        "cal": {
+          "type": "uncalibrated"
+        },
+        "mic": null,
+        "mic_curve": null,
+        "created_at": "1797914538683338182",
+        "eq_in": [],
+        "position": null,
+        "captured_unsettled": false,
+        "superseded": false
+      },
+      "grid": {
+        "type": "linear",
+        "fs": 48000.0,
+        "n": 1024
+      },
+      "file": "traces/1-e922f65b555c3a28.csv",
+      "mic_curve_points": null
+    }
+  ],
+  "walks": [],
+  "plans": [],
+  "remote_inputs": []
+}

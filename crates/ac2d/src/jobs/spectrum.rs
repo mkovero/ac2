@@ -936,6 +936,7 @@ impl Analysis for Spectrum {
         if !self.fill_power() {
             return None;
         }
+        let harmonics = self.harmonics();
         let noise = self.noise();
         let stamp = StampArgs {
             grid_id: Some(self.capture_grid_id),
@@ -945,9 +946,8 @@ impl Analysis for Spectrum {
         };
         let capture = SpecFrame {
             meas: self.meas,
-            // A capture keeps the curve and the band levels (the trace stores them); the
-            // reading of the sine is the live frame's.
-            meta: self.meta(stamp.audio_sample + 1, None, noise),
+            // The trace stores the band levels and the tones of the sine beside the curve.
+            meta: self.meta(stamp.audio_sample + 1, harmonics, noise),
             level: self.capture_levels(),
         };
         Some((stamp, FrameData::Spec(capture)))
@@ -959,6 +959,7 @@ mod sine;
 #[path = "spectrum_tones.rs"]
 mod tones;
 use sine::Sine;
+pub(crate) use tones::captured_tones;
 
 #[cfg(test)]
 #[path = "spectrum_tests.rs"]
