@@ -149,9 +149,9 @@ fn the_alignment_row_opens_the_aligned_math_dialog() {
     };
     assert_eq!(f.kind, FormKind::Math);
     assert!(
-        f.fields[1].display().starts_with("↔  aligned"),
+        f.fields[0].display().starts_with("↔  aligned"),
         "{}",
-        f.fields[1].display()
+        f.fields[0].display()
     );
     let from_row = f.fields.iter().map(|x| x.display()).collect::<Vec<_>>();
     t.key("Esc");
@@ -210,17 +210,14 @@ fn the_spatial_average_row_prefills_the_average_of_every_transfer() {
         .map(|x| (x.label.clone(), x.display()))
         .collect();
     assert_eq!(rows[0], ("Operator".into(), "average of several".into()));
-    assert_eq!(rows[1], ("Main L (live)".into(), "in the average".into()));
+    assert_eq!(rows[1], ("Name".into(), "Spatial average 2".into()));
+    assert_eq!(rows[2], ("Main L (live)".into(), "in the average".into()));
     assert_eq!(
-        rows[2],
+        rows[3],
         ("Delay tower (live)".into(), "in the average".into())
     );
-    assert_eq!(rows[3].0, "Method");
-    assert!(rows[3].1.starts_with("power"), "{rows:?}");
-    assert_eq!(
-        rows.last(),
-        Some(&("Name".into(), "Spatial average 2".into()))
-    );
+    assert_eq!(rows[4].0, "Method");
+    assert!(rows[4].1.starts_with("power"), "{rows:?}");
     assert_eq!(
         f.fields[f.focus].label, "Main L (live)",
         "the first position"
@@ -229,7 +226,7 @@ fn the_spatial_average_row_prefills_the_average_of_every_transfer() {
     // ←/→ leaves the first position out; the name stays.
     t.key("Right");
     let f = form(&t);
-    assert_eq!(f.fields[1].display(), "left out");
+    assert_eq!(f.fields[2].display(), "left out");
     assert_eq!(f.text(crate::forms::FieldId::Name), "Spatial average 2");
     t.key("Left");
 

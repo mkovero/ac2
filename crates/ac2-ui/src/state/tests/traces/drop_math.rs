@@ -310,7 +310,6 @@ fn the_math_dialog_offers_an_eq_set_as_b_only() {
     }
     assert!(!seen_a.iter().any(|a| a.contains("EQ")), "{seen_a:?}");
     t.key("Down");
-    t.key("Down");
     let mut seen_b = Vec::new();
     for _ in 0..12 {
         seen_b.push(row(&t, "B"));

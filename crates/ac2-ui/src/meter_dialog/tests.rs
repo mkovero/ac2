@@ -85,10 +85,14 @@ fn inputs_are_picked_as_bars_by_name_each_once() {
     // From the pair to inputs: its sides are the first two bars, a third waits empty.
     f.cycle(1);
     assert_eq!(
-        rows(&f)[..5],
+        rows(&f)[..2],
+        ["## What to meter", "Meter: inputs side by side"]
+    );
+    assert_eq!(rows(&f)[2..11], RIG_ROWS, "nothing above the inputs shifts");
+    assert_eq!(
+        rows(&f)[11..],
         [
-            "## What to meter",
-            "Meter: inputs side by side",
+            "## Inputs side by side",
             "Input 1: Main L (in 3)",
             "Input 2: Main R (in 4)",
             "Input 3: none",
@@ -97,15 +101,15 @@ fn inputs_are_picked_as_bars_by_name_each_once() {
     // An empty bar takes the first input no other bar meters; the next empty one follows.
     focus(&mut f, FieldId::Bar(2));
     f.cycle(1);
-    assert_eq!(rows(&f)[4..6], ["Input 3: MM1 (in 1)", "Input 4: none"]);
+    assert_eq!(rows(&f)[14..16], ["Input 3: MM1 (in 1)", "Input 4: none"]);
     f.cycle(1);
     assert_eq!(
-        rows(&f)[4],
+        rows(&f)[14],
         "Input 3: Loop (in 2)",
         "in 3 and in 4 are taken"
     );
     f.cycle(1);
-    assert_eq!(rows(&f)[4], "Input 3: Loop (in 2)", "the last free input");
+    assert_eq!(rows(&f)[14], "Input 3: Loop (in 2)", "the last free input");
     assert_eq!(
         metered(&f),
         Ok(Metered::inputs_of(&[2, 3, 1]).expect("three inputs"))
@@ -113,15 +117,14 @@ fn inputs_are_picked_as_bars_by_name_each_once() {
     // ← past the first free input: the bar meters nothing, and the empty bar after it goes.
     f.cycle(-1);
     f.cycle(-1);
-    assert_eq!(rows(&f)[4], "Input 3: none");
-    assert_eq!(rows(&f)[5], RIG_ROWS[0]);
+    assert_eq!(rows(&f)[14..], ["Input 3: none"]);
     assert_eq!(f.fields[f.focus].id, FieldId::Bar(2));
     // Bar 1 always meters an input.
     focus(&mut f, FieldId::Bar(0));
     for _ in 0..5 {
         f.cycle(-1);
     }
-    assert_eq!(rows(&f)[2], "Input 1: MM1 (in 1)");
+    assert_eq!(rows(&f)[12], "Input 1: MM1 (in 1)");
     // Back to the pair: no bars.
     focus(&mut f, FieldId::Metered);
     f.cycle(-1);
@@ -160,10 +163,9 @@ fn without_pairs_there_is_no_meter_field() {
         LevelsSettings::default(),
         Cooling::default(),
     );
-    assert_eq!(
-        rows(&f)[..3],
-        ["## What to meter", "Input 1: MM1 (in 1)", "Input 2: none"]
-    );
+    assert_eq!(rows(&f)[..2], ["## What to meter", "Input 1: MM1 (in 1)"]);
+    assert_eq!(rows(&f)[2..11], RIG_ROWS);
+    assert_eq!(rows(&f)[11..], ["## Inputs side by side", "Input 2: none"]);
     assert_eq!(f.field_meters(0), vec![0]);
 }
 
@@ -184,9 +186,6 @@ fn a_metered_set_given_fills_the_rows_and_the_rigs_odd_values() {
         [
             "## What to meter",
             "Meter: inputs side by side",
-            "Input 1: Main R (in 4)",
-            "Input 2: MM1 (in 1)",
-            "Input 3: none",
             RIG_ROWS[0],
             "Programme meters read: Type II",
             "Loudness target: −23 LUFS",
@@ -196,6 +195,10 @@ fn a_metered_set_given_fills_the_rows_and_the_rigs_odd_values() {
             "## Display · Whose: this app",
             "Ember decay: 0.4 s: a goniometer point fades out that long after it lands",
             "Ember glow: ×1: a goniometer point lands that many times as bright",
+            "## Inputs side by side",
+            "Input 1: Main R (in 4)",
+            "Input 2: MM1 (in 1)",
+            "Input 3: none",
         ]
     );
     assert_eq!(levels(&f), Some(rig));

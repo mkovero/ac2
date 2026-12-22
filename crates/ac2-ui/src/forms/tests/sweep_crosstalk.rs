@@ -20,7 +20,7 @@ fn crosstalk_rows(f: &Form) -> Vec<(String, String)> {
         .collect()
 }
 
-/// A new sweep has one empty crosstalk row, right after the measurement rows; a pick adds
+/// A new sweep has one empty crosstalk row, right after the measurement row; a pick adds
 /// the next empty row, a further row never offers the reference, a measurement input or
 /// another row's input, and ← to none drops the row again.
 #[test]
@@ -35,7 +35,7 @@ fn crosstalk_rows_are_added_and_dropped_row_by_row() {
     let mut f = Form::sweep(Some(&o), 0, &inputs(), &outs(), &[1], Some(Dbfs(-50.0)));
     let labels: Vec<&str> = f.fields.iter().map(|x| x.label.as_str()).collect();
     let at = labels.iter().position(|l| *l == "Crosstalk").expect("row");
-    assert_eq!(labels[at - 1], "Measurement 2");
+    assert_eq!(labels[at - 1], "Measurement");
     assert_eq!(labels[at + 1], "Output");
     assert_eq!(crosstalk_rows(&f), [("Crosstalk".into(), "none".into())]);
     assert_eq!(

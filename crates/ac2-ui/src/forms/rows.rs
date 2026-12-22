@@ -2,7 +2,9 @@
 //! (the first on [`FieldId::Measurement`], each further one on a [`FieldId::MoreMeasurement`]
 //! row), a sweep's crosstalk inputs ([`FieldId::Crosstalk`], [`FieldId::MoreCrosstalk`]) and
 //! the outputs it plays on ([`FieldId::Output`], [`FieldId::MoreOutput`]). After the last
-//! pick of each comes one empty row, to add the next in. One play drives every output and
+//! pick of each comes one empty row, to add the next in. The further rows come and go with
+//! the picks, so they sit after every other row of the dialog, set by set: a pick shifts
+//! none of the rows that are always there. One play drives every output and
 //! records every input, each measurement input into its own trace and each crosstalk input
 //! as a curve on the measurement input's.
 
@@ -17,7 +19,7 @@ pub(crate) const NONE: &str = "none";
 pub(crate) const CROSSTALK_HINT: &str = "an undriven input, read re the measurement";
 
 /// One set of rows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Rows {
     Measurement,
     Crosstalk,
@@ -167,7 +169,8 @@ impl Form {
     }
 
     /// Lays the rows of `set` out for `picks`: the first on the set's own field, one row per
-    /// further pick, then one empty row while another channel could still be added. The
+    /// further pick, then one empty row while another channel could still be added, these
+    /// after the dialog's constant rows and the further rows of the sets before. The
     /// focus stays on the field it was on.
     fn set_rows(&mut self, set: Rows, picks: &[u16]) {
         let Some(at) = self.fields.iter().position(|f| f.id == set.first()) else {
@@ -204,11 +207,16 @@ impl Form {
         if !picks.is_empty() && picks.len() < set.max() && left {
             rows.push(None);
         }
+        let end = self
+            .fields
+            .iter()
+            .position(|f| Rows::of(f.id).is_some_and(|s| s > set && f.id != s.first()))
+            .unwrap_or(self.fields.len());
         for (i, r) in rows.into_iter().enumerate() {
             let n = u8::try_from(i + 2).unwrap_or(u8::MAX);
             let mut f = Field::channel(set.more(n), "", &all, r, set.more_hint());
             f.label = format!("{} {n}", set.label());
-            self.fields.insert(at + 1 + i, f);
+            self.fields.insert(end + i, f);
         }
         if let Some(id) = focused {
             self.focus = self

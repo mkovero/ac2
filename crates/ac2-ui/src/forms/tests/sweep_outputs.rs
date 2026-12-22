@@ -176,3 +176,44 @@ fn every_output_row_lists_every_output() {
     f.set_channel_at(i, Some(5));
     assert_eq!(f.sweep_outputs(), [4, 5]);
 }
+
+/// Picks on the rows of any set add and drop rows after the dialog's constant ones, set by
+/// set, so none of those shifts.
+#[test]
+fn a_pick_shifts_no_constant_row() {
+    let o = wide(None);
+    let ids = |f: &Form| f.fields.iter().map(|x| x.id).collect::<Vec<_>>();
+    let dialogs = [
+        Form::sweep(Some(&o), 0, &names(&o), &four_outs(), &[1], None),
+        Form::dynamics(Some(&o), 0, &names(&o), &four_outs()),
+        Form::level_steps(Some(&o), 0, &names(&o), &four_outs()),
+    ];
+    for mut f in dialogs {
+        let more = |id: &FieldId| {
+            matches!(
+                id,
+                FieldId::MoreMeasurement(_) | FieldId::MoreCrosstalk(_) | FieldId::MoreOutput(_)
+            )
+        };
+        let at = ids(&f).iter().position(more).expect("an empty row");
+        let constant = ids(&f)[..at].to_vec();
+        assert!(constant.contains(&FieldId::Name));
+        // One output and one mic more than at first, the outputs first: the sets keep their
+        // order.
+        f.set_sweep_outputs(&[1, 2]);
+        f.set_sweep_inputs(&[1, 2]);
+        assert_eq!(ids(&f)[..at], constant);
+        assert_eq!(
+            ids(&f)[at..],
+            [
+                FieldId::MoreMeasurement(2),
+                FieldId::MoreMeasurement(3),
+                FieldId::MoreOutput(2),
+                FieldId::MoreOutput(3),
+            ]
+        );
+        f.set_sweep_outputs(&[1]);
+        f.set_sweep_inputs(&[1]);
+        assert_eq!(ids(&f)[..at], constant);
+    }
+}
