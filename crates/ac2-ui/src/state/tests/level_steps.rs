@@ -288,6 +288,50 @@ fn space_arms_a_sine_at_the_highest_level_and_enter_runs_it() {
 fn a_run_stopped_part_way_keeps_its_steps_selected() {
     let mut t = T::new();
     t.conn(mirror(with_runs(&[])));
+/// A level-steps pane draws one run: C offers no other measurement there and says why, and
+/// on a sweep's pane it lists no level steps.
+#[test]
+fn c_offers_nothing_to_draw_beside_level_steps() {
+    let mut t = T::new();
+    let mut s = with_runs(&[]);
+    let mut other = measurement();
+    other.id = MeasId(14);
+    other.config.name = "Rack R steps".into();
+    s.measurements.push(other);
+    let mut sweep = ac2_proto::samples::sweep_measurement();
+    sweep.id = MeasId(15);
+    s.measurements.push(sweep);
+    t.conn(mirror(s));
+    let p = pane(&mut t);
+    t.key("C");
+    assert_eq!(t.st.overlay, Overlay::None);
+    assert_eq!(t.last_toast(), ac2_scene::meas_list::ONE_STEPS_RUN);
+    t.st.layout.view_mut(p).expect("pane").meas = Some(MeasId(15));
+    t.key("C");
+    let Overlay::Choose(c) = &t.st.overlay else {
+        panic!("no list: {:?}", t.st.overlay);
+    };
+    assert!(
+        c.choices.iter().all(|c| !c.label.contains("steps")),
+        "{:?}",
+        c.choices
+    );
+    t.key("Escape");
+    // Nothing picked yet: level steps may lead, and then stand alone.
+    t.st.layout.view_mut(p).expect("pane").meas = None;
+    t.key("C");
+    let Overlay::Choose(c) = &t.st.overlay else {
+        panic!("no list: {:?}", t.st.overlay);
+    };
+    let at = c.choices.iter().position(|c| c.label.contains("Rack R"));
+    t.st.apply(Msg::Choose(at), &t.keys.clone());
+    let Overlay::Choose(c) = &t.st.overlay else {
+        panic!("the list closed: {:?}", t.st.overlay);
+    };
+    assert_eq!(c.choices.len(), 1, "{:?}", c.choices);
+    assert!(c.choices[0].label.contains("Rack R steps"));
+}
+
     pane(&mut t);
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));

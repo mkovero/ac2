@@ -1810,7 +1810,8 @@ traces and shown traces, and what is filed under it later) is drawn behind the l
 `cmp` in the legend and on its tree row, in this pane only. A pane with nothing picked takes the
 first measurement ticked as its lead; unticking the lead makes the next ticked one lead, and
 unticking the last leaves the pane empty. A sweep ticked over a sweep pane draws its shown run
-over the pane's run (its fundamental and harmonics in the run's own colour). Palette *Clear
+over the pane's run (its fundamental and harmonics in the run's own colour). A level-steps
+pane draws one run: **C** says so there, and a sweep's list has no level steps. Palette *Clear
 compare* takes everything but the lead out of the focused pane. On an SPL, Programme or Walk
 pane **C** says *one source per pane: drag a row onto it*: a meter is a number, read side by
 side. Compare is display only: the average, math operands and the phase reference use the
