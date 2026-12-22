@@ -29,7 +29,7 @@ use std::sync::Arc;
 
 use ac2_proto::GridId;
 use ac2_proto::frame::ValidityMask;
-use ac2_proto::model::{LevelScale, SpecLevel};
+use ac2_proto::model::LevelScale;
 
 use crate::axis::{self, Axis, Range, TickKind};
 use crate::banner::Status;
@@ -142,17 +142,35 @@ impl RowMap {
     }
 
     /// One frame's `level` per column (NaN, or a validity flag set, is no value) as rows;
-    /// a row without a value is NaN.
-    pub fn resample(&self, level: &[f32], validity: Option<&[ValidityMask]>) -> HeatmapColumn {
+    /// a row without a value is NaN. A row is the highest of its columns, so a single-bin
+    /// tone keeps its level, or with `mean` (a density) their mean in power, so a noise
+    /// reads its density as the spectrum's own columns do.
+    pub fn resample(
+        &self,
+        level: &[f32],
+        validity: Option<&[ValidityMask]>,
+        mean: bool,
+    ) -> HeatmapColumn {
         let ok =
             |i: usize| validity.is_none_or(|v| v.get(i).is_some_and(|m| *m == ValidityMask::NONE));
         self.cols
             .iter()
             .map(|&(a, b)| {
-                (a as usize..(b as usize).min(level.len()))
+                let values = (a as usize..(b as usize).min(level.len()))
                     .filter(|&i| ok(i) && level[i].is_finite())
-                    .map(|i| level[i])
-                    .fold(f32::NAN, f32::max)
+                    .map(|i| level[i]);
+                if mean {
+                    let (sum, n) = values.fold((0.0f64, 0u32), |(s, n), l| {
+                        (s + 10f64.powf(f64::from(l) / 10.0), n + 1)
+                    });
+                    if n == 0 {
+                        f32::NAN
+                    } else {
+                        (10.0 * (sum / f64::from(n)).log10()) as f32
+                    }
+                } else {
+                    values.fold(f32::NAN, f32::max)
+                }
             })
             .collect()
     }
@@ -170,8 +188,9 @@ pub struct SpectrographFrame<'a> {
     /// Band edges of the grid's columns ([`GridDef::edges`](ac2_proto::GridDef::edges)).
     pub edges: &'a [(f64, f64)],
     pub scale: LevelScale,
-    /// A narrowband spectrum's tone level or density; `None` for RTA bands.
-    pub spec_level: Option<SpecLevel>,
+    /// What the levels are: a narrowband spectrum's tone level or density, smoothed or
+    /// not, or RTA bands.
+    pub quantity: crate::spectrum::Quantity,
     pub level: &'a [f32],
     pub validity: Option<&'a [ValidityMask]>,
 }
@@ -184,7 +203,7 @@ pub struct SpectrographHistory {
     slot_ns: u64,
     grid: Option<GridId>,
     scale: Option<LevelScale>,
-    spec_level: Option<SpecLevel>,
+    quantity: Option<crate::spectrum::Quantity>,
     map: Option<Arc<RowMap>>,
     ring: Vec<Option<HeatmapColumn>>,
     /// Absolute slot (audio time / slot length) of the newest frame.
@@ -210,7 +229,7 @@ impl SpectrographHistory {
             slot_ns: u64::from(span_s) * 1_000_000_000 / n as u64,
             grid: None,
             scale: None,
-            spec_level: None,
+            quantity: None,
             map: None,
             ring: vec![None; n],
             newest: None,
@@ -240,13 +259,9 @@ impl SpectrographHistory {
         self.scale
     }
 
-    /// What the levels held are: tone or density.
+    /// What the levels held are: tone level or density (smoothed or not), or bands.
     fn quantity(&self) -> crate::spectrum::Quantity {
-        if self.spec_level == Some(SpecLevel::Density) {
-            crate::spectrum::Quantity::Density
-        } else {
-            crate::spectrum::Quantity::Tone
-        }
+        self.quantity.unwrap_or(crate::spectrum::Quantity::Tone)
     }
 
     /// The unit of the levels held: `dBFS`, `dB SPL/Hz`, …
@@ -349,19 +364,19 @@ impl SpectrographHistory {
         self.last_seq = Some(f.seq);
         if self.grid != Some(f.grid)
             || self.scale != Some(f.scale)
-            || self.spec_level != f.spec_level
+            || self.quantity != Some(f.quantity)
             || self.map.is_none()
         {
             self.clear();
             self.grid = Some(f.grid);
             self.scale = Some(f.scale);
-            self.spec_level = f.spec_level;
+            self.quantity = Some(f.quantity);
             self.map = RowMap::new(f.edges).map(Arc::new);
         }
         let Some(map) = &self.map else {
             return false;
         };
-        let col = map.resample(f.level, f.validity);
+        let col = map.resample(f.level, f.validity, f.quantity.is_density());
         let slot = f.at_ns / self.slot_ns;
         let n = self.ring.len() as u64;
         let at = |a: u64| (a % n) as usize;

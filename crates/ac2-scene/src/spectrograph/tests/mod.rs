@@ -63,7 +63,7 @@ impl Feed {
             grid: self.grid,
             edges: &self.edges,
             scale,
-            spec_level: None,
+            quantity: crate::spectrum::Quantity::Tone,
             level,
             validity: None,
         })
@@ -89,7 +89,7 @@ fn rows_are_even_in_log_frequency_and_keep_narrow_peaks() {
     let k = crate::grid::nearest_column(&freqs, 10_000.0).expect("column");
     let mut level = vec![-100.0f32; edges.len()];
     level[k] = -20.0;
-    let rows = m.resample(&level, None);
+    let rows = m.resample(&level, None, false);
     let r = m.row_of(freqs[k]).expect("row");
     assert_eq!(rows[r], -20.0);
     assert!(rows.iter().filter(|v| **v == -20.0).count() <= 2);
@@ -102,8 +102,39 @@ fn rows_are_even_in_log_frequency_and_keep_narrow_peaks() {
     assert!(r1 > r0 + 1, "{r0}..{r1}");
     let mut level = vec![f32::NAN; edges.len()];
     level[k] = -40.0;
-    let rows = m.resample(&level, None);
+    let rows = m.resample(&level, None, false);
     assert!((r0..=r1).all(|r| rows[r] == -40.0));
+}
+
+/// A density row is the power mean of its columns, as a density column of the spectrum is
+/// of its bins: on a fine linear grid, where many bins share a row, one loud bin moves a
+/// noise row by its share, as it moves the spectrum's column, not to its own level.
+#[test]
+fn a_density_row_is_the_mean_of_its_columns() {
+    let g = GridDef::Linear {
+        fs: Hz(48_000.0),
+        n: 65_536,
+    };
+    let (freqs, edges) = (g.centres(), g.edges());
+    let m = RowMap::new(&edges).expect("rows");
+    let k = crate::grid::nearest_column(&freqs, 10_000.0).expect("column");
+    let r = m.row_of(freqs[k]).expect("row");
+    let cols = (1..freqs.len())
+        .filter(|&i| m.row_of(freqs[i]) == Some(r))
+        .count();
+    assert!(cols > 1, "{cols}");
+    let mut level = vec![-100.0f32; edges.len()];
+    level[k] = -20.0;
+    let mean = 10.0 * ((1e-2 + (cols - 1) as f64 * 1e-10) / cols as f64).log10();
+    let rows = m.resample(&level, None, true);
+    // The row takes the bins its band overlaps, a bin at either edge more or less than
+    // the centres counted here: a few hundredths of a dB.
+    assert!(
+        (f64::from(rows[r]) - mean).abs() < 0.1,
+        "{} vs {mean}",
+        rows[r]
+    );
+    assert_eq!(m.resample(&level, None, false)[r], -20.0);
 }
 
 #[test]
@@ -114,7 +145,7 @@ fn bands_fill_their_rows_and_invalid_bands_are_gaps() {
     let level: Vec<f32> = (0..edges.len()).map(|i| i as f32).collect();
     let mut validity = vec![ValidityMask::NONE; edges.len()];
     validity[17] = ValidityMask(1);
-    let rows = m.resample(&level, Some(&validity));
+    let rows = m.resample(&level, Some(&validity), false);
     // The 1 kHz band (index 17) is invalid: its middle row has no value; 2 kHz (index 20)
     // reads its own level.
     assert!(rows[m.row_of(1000.0).expect("row")].is_nan());
@@ -150,7 +181,7 @@ fn frames_scroll_through_a_bounded_ring() {
         grid: f.grid,
         edges: &f.edges,
         scale: LevelScale::Dbfs,
-        spec_level: None,
+        quantity: crate::spectrum::Quantity::Tone,
         level: &level,
         validity: None,
     }));
@@ -485,7 +516,7 @@ fn the_spectrograph_alone_takes_the_pane() {
         min_max: None,
         tracked: None,
         scale: LevelScale::Dbfs,
-        quantity: crate::spectrum::Quantity::Band,
+        quantity: crate::spectrum::Quantity::Tone,
         bin_hz: None,
         caption: rig.into(),
         freshness: None,
@@ -686,27 +717,27 @@ fn multires_stitches_cross_the_history() {
 /// starts the history over: the colours of tone and density levels do not compare.
 #[test]
 fn a_density_reads_per_hertz_and_a_level_change_starts_over() {
-    use ac2_proto::model::SpecLevel;
+    use crate::spectrum::Quantity;
     let mut h = SpectrographHistory::new(30);
     let f = Feed::new(&log_bins());
     let l = vec![-90.0f32; f.edges.len()];
-    let frame = |seq: u64, at: u64, spec_level| SpectrographFrame {
+    let frame = |seq: u64, at: u64, quantity| SpectrographFrame {
         seq,
         at_ns: at,
         grid: f.grid,
         edges: &f.edges,
         scale: LevelScale::Dbfs,
-        spec_level: Some(spec_level),
+        quantity,
         level: &l,
         validity: None,
     };
-    h.push(&frame(1, T0, SpecLevel::Density));
-    h.push(&frame(2, T0 + FRAME_NS, SpecLevel::Density));
+    h.push(&frame(1, T0, Quantity::Density));
+    h.push(&frame(2, T0 + FRAME_NS, Quantity::Density));
     assert_eq!(h.unit(), Some("dBFS/Hz"));
     assert_eq!(h.ring().iter().flatten().count(), 2);
     let s = scene_of(&h, &ViewState::default());
     assert_eq!(s.caption, "Main · last 30 s · dBFS/Hz (density)");
-    h.push(&frame(3, T0 + 2 * FRAME_NS, SpecLevel::Tone));
+    h.push(&frame(3, T0 + 2 * FRAME_NS, Quantity::Tone));
     assert_eq!(h.ring().iter().flatten().count(), 1);
     assert_eq!(h.unit(), Some("dBFS"));
 }

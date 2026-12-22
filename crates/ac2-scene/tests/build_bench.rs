@@ -338,7 +338,7 @@ fn spectrograph_3d_view_with_a_full_history() {
             grid: g.id(),
             edges: &edges,
             scale: LevelScale::Dbfs,
-            spec_level: None,
+            quantity: ac2_scene::spectrum::Quantity::Tone,
             level: &l,
             validity: None,
         });

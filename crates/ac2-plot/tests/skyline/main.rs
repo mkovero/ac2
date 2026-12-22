@@ -725,7 +725,7 @@ fn bench_frame_cost() {
             grid: grid_id,
             edges: &edges,
             scale: LevelScale::Dbfs,
-            spec_level: None,
+            quantity: ac2_scene::spectrum::Quantity::Tone,
             level: &level,
             validity: None::<&[ValidityMask]>,
         });

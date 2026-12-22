@@ -173,7 +173,7 @@ fn the_spike_count_names_the_half_a_limit_holds_back() {
         grid: ac2_proto::GridId(77),
         edges: &edges,
         scale: ac2_proto::model::LevelScale::Dbfs,
-        spec_level: None,
+        quantity: ac2_scene::spectrum::Quantity::Tone,
         level: &level,
         validity: None,
     });

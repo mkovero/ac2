@@ -703,12 +703,18 @@ impl RigState {
             return;
         };
         for tf in d.latest.frames.values() {
-            let (meas, scale, spec_level, level, validity) = match &tf.frame.data {
-                FrameData::Spec(f) => (f.meas, f.meta.scale, Some(f.meta.level), &f.level, None),
+            let (meas, scale, quantity, level, validity) = match &tf.frame.data {
+                FrameData::Spec(f) => (
+                    f.meas,
+                    f.meta.scale,
+                    ac2_scene::spectrum::Quantity::narrow(f.meta.level, f.meta.smoothing),
+                    &f.level,
+                    None,
+                ),
                 FrameData::Rta(f) => (
                     f.meas,
                     f.meta.scale,
-                    None,
+                    ac2_scene::spectrum::Quantity::Band,
                     &f.level,
                     Some(f.validity.as_slice()),
                 ),
@@ -742,7 +748,7 @@ impl RigState {
                 grid,
                 edges: &cols.edges,
                 scale,
-                spec_level,
+                quantity,
                 level,
                 validity,
             });

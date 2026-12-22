@@ -59,7 +59,7 @@ impl Feed {
             grid: self.grid,
             edges: &self.edges,
             scale: LevelScale::Dbfs,
-            spec_level: None,
+            quantity: crate::spectrum::Quantity::Tone,
             level,
             validity,
         });
@@ -75,7 +75,7 @@ impl Feed {
             grid: self.grid,
             edges: &self.edges,
             scale: LevelScale::Dbfs,
-            spec_level: None,
+            quantity: crate::spectrum::Quantity::Tone,
             level: &l,
             validity: None,
         });
