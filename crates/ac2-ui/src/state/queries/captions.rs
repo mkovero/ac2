@@ -3,6 +3,36 @@
 use crate::state::*;
 
 impl AppState {
+    /// What a running transfer function's newest frame says about its average, read as
+    /// `ac2 tf run` reads it ([`ac2_scene::settle::Average`]); `None` for any other
+    /// measurement, a stopped one, or before its first frame.
+    pub fn tf_settle(&self, m: &Measurement) -> Option<ac2_scene::settle::Average> {
+        if !m.running || !m.config.kind.publishes_tf() {
+            return None;
+        }
+        let stream = m.config.kind.stream()?;
+        let f = self
+            .rig
+            .data
+            .as_ref()?
+            .latest
+            .get(&Topic::Data { meas: m.id, stream })?;
+        let ac2_proto::FrameData::Tf(x) = &f.frame.data else {
+            return None;
+        };
+        let d = self.delay(m.id);
+        let rev = d.map_or(m.config_rev, |d| d.rev.max(m.config_rev));
+        let protection = f.frame.stamp.protection.0;
+        Some(ac2_scene::settle::Average {
+            filled: x.meta.filled,
+            settling: x.meta.settling.is_some(),
+            refused: protection & ac2_proto::frame::OperandStatus::REFUSING.0 != 0,
+            current: f.frame.stamp.config_rev >= rev,
+            stale: f.stale || f.broken,
+            awaiting_pick: d.is_some_and(|d| d.awaiting_pick),
+        })
+    }
+
     /// A pane's title caption: the selected stored trace with its smoothing when its curve
     /// is drawn there, else the smoothing of the pane's measurement — `smoothing 1/6 oct`,
     /// `slot 3 (Main L S3): smoothing off`, `Sweep 2: smoothing off`; a selected target
@@ -123,6 +153,21 @@ impl AppState {
             );
         }
         v.extend(smoothing);
+        // A transfer pane's own measurement says whether its average settled, while the
+        // title is about its live curve (no stored trace named).
+        let settle = self
+            .pane_meas(id)
+            .filter(|m| {
+                pane == PaneKind::Transfer
+                    && !self.meas_hidden(m)
+                    && self.caption_trace(id).is_none()
+            })
+            .and_then(|m| self.tf_settle(m))
+            .and_then(ac2_scene::settle::Average::state);
+        if let Some(st) = settle {
+            v = v.iter().map(|s| format!("{st} · {s}")).collect();
+            v.push(st);
+        }
         // The pane's own measurement hidden: said first and kept longest, or an empty plot
         // would read as a fault.
         let hidden = self

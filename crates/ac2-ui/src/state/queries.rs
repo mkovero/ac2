@@ -352,6 +352,7 @@ impl AppState {
                         .cross_rig(m.id)
                         .and_then(|(x, ..)| ac2_scene::cross_rig::list_cue(x)),
                     generator: self.meas_gen(m.id),
+                    settle: self.tf_settle(m),
                 }
             })
             .collect()
