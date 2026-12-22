@@ -1460,7 +1460,8 @@ accident:
 A transfer, spectrum, RTA or SPL measurement keeps the stimulus it is measured with (signal,
 band, level and outputs) as one of its settings, stored in the session like the rest. A
 sweep, dynamics or level-steps measurement plays its own and keeps none: with its pane
-focused the bar shows what its run plays, before and after a run.
+focused the bar names it and shows what its run plays: before, during and after a run, whoever
+armed it.
 
 - The bar shows the generator of the focused pane's measurement (of the row chosen in the
   list, when the pane draws that one compared), else of the selected one, and names it before the signal, in a cell of fixed width (a longer name ends in `…`,
@@ -1469,7 +1470,7 @@ focused the bar shows what its run plays, before and after a run.
   measurement still holds. **Space** arms exactly what the bar shows.
 - A measurement that keeps **no stimulus yet** shows the rig's own settings (the bar says
   `<name> · rig settings`) and edits them as if none were focused: nothing is stored with
-  the measurement until Space, which stores them with it and then arms its generator. With no live
+  the measurement until Space, which stores them with it and then arms its generator. With no
   measurement focused or selected, the bar shows the rig's own settings too. The app
   remembers the rig's own per rig; a measurement's are never written there, and after a
   stimulus armed from a measurement stops, the rig's own are what they were before.
@@ -1529,7 +1530,7 @@ Left to right, for the rig shown (its name first when the app holds several rigs
 | Item | Shows | Mouse | Keys |
 |---|---|---|---|
 | **badge** | the state, below | a click does what Space would now: arm, disarm or stop; it never fires | Space |
-| **signal** | *Pink*, *Periodic pink*, *White* or *Sine*; on the sweep view `Sweep · <name>` (the sweep measurement's) or *no sweep measurement* | a click opens the list, its cursor on the current signal; under a resting pointer no other row lights, and once the pointer moves over a row the cursor goes to it (the outputs list too) | **0** opens it; **↑/↓** and **Enter** pick |
+| **signal** | *Pink*, *Periodic pink*, *White* or *Sine*; *Sweep* for a sweep measurement, *Sweep · no sweep measurement* on a sweep view without one | a click opens the list, its cursor on the current signal; under a resting pointer no other row lights, and once the pointer moves over a row the cursor goes to it (the outputs list too) | **0** opens it; **↑/↓** and **Enter** pick |
 | second field | a sine's frequency (`997 Hz`); a noise's band (`full band`, `100 Hz–10 kHz`); periodic pink's period (`65536 samples · 1.37 s`); a sweep's range · duration × repeats | a click types it; the wheel steps a sine's frequency by third octaves and doubles or halves a period | typed as in every frequency field (`997`, `1k`); a band as `100-10k`, `100-`, `-10k` or `full` |
 | **− level +** | `−50.0 dBFS`, then `max −10.0 dBFS`; + is greyed at the max | − and + step 1 dB; a click on the level types it (its hover and the key hint's say *L or click: type a level*); the wheel steps it | **L** types it; **↓/↑** step 1 dB from anywhere |
 | **outputs** | `out 1, 2`, or the outputs' names | a click opens the list: a tick per output, the last one stays ticked; on JACK each row says *stimulus output*, *loopback* or, weak, *not connected at open* (ticking one is allowed; it plays into nothing until the stream is opened with it) | — |
@@ -1870,13 +1871,17 @@ Which measurement the keys act on:
   behind another's, these act on the row's measurement, not on the pane's own, when it is
   one the pane's keys can act on (a transfer on a transfer pane, a sweep on a sweep's).
 - A click inside a pane focuses it; the selection stays on the row chosen in the list. After
-  a restart of the app or the daemon the focused pane's measurement is selected.
+  a restart of the app or the daemon, or a lost link, the row you had chosen is still chosen
+  and the focus is on a pane showing it; if its measurement is gone, or you had chosen none,
+  the focused pane's measurement is selected.
 - A pane's keys act on what the focused pane shows, whatever row is selected in the
   list: **S** and **R** on its measurement (they say what to drag there when it shows
   none), **X** and the delay keys on a transfer pane's measurement, capture
   **Ctrl+1…9**, smoothing **K** and the offset on its curve, the cursor jumps along its
   curve, min/max **M** on its curves, the average on the stored traces it shows,
-  **Space** on the sweep view on the focused sweep pane's sweep. No key reaches past its pane: on a pane that shows nothing a key
+  **Space** on the sweep view on the focused sweep pane's sweep. While a run is set up, the
+  bar, **Space** and **Enter** stay with that run wherever you focus; **S** is still the
+  focused pane's: it starts or stops that pane's measurement, not the run. No key reaches past its pane: on a pane that shows nothing a key
   can act on, the key says so and changes nothing.
 - A pane can draw several curves. The selected one gets the keys when the focused pane
   draws it: a stored trace (a click on its legend row or list row, or **V**) for **K**,
