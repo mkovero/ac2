@@ -268,6 +268,19 @@ fn slow_a_run_stopped_part_way_keeps_its_finished_steps() {
     assert_eq!(t.info.planned, 4);
     assert_eq!(t.info.steps.len(), 2);
     assert_eq!(t.inputs[0].rows.len(), 2);
+
+    // The next run counts on, whatever the first is called now.
+    let mut edit = t_meta(&mut r.c, trace).edit;
+    assert_eq!(edit.name, "Run 1");
+    edit.name = "Before the repair".into();
+    r.c.ok(Command::TraceUpdate { trace, edit });
+    r.c.arm_meas(r.token, meas);
+    assert_eq!(start(&mut r.c, r.token, meas).unwrap().name, "Run 2");
+}
+
+fn t_meta(c: &mut Client, trace: ac2_proto::units::TraceId) -> ac2_proto::model::TraceMeta {
+    let traces = c.state().traces;
+    traces.into_iter().find(|t| t.id == trace).expect("stored")
 }
 
 /// The measured input hears only noise: once every step has played with no sine on it, the

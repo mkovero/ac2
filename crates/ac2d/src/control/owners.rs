@@ -98,7 +98,7 @@ impl Control {
         (traces, maths)
     }
 
-    /// The number of measurement `meas`'s next sweep or dynamics run: past every run it
+    /// The number of measurement `meas`'s next sweep, dynamics or level-steps run: past every run it
     /// has made (a stored run raises it, a deleted one never lowers it) and the number a
     /// loaded session had reached.
     pub(super) fn next_run_number(&self, meas: MeasId) -> u32 {
@@ -117,7 +117,8 @@ impl Control {
         match change {
             Change::Trace(Patch::Set(t)) => {
                 if let TraceSource::Sweep { meas, number, .. }
-                | TraceSource::Dynamics { meas, number, .. } = &t.source
+                | TraceSource::Dynamics { meas, number, .. }
+                | TraceSource::LevelSteps { meas, number, .. } = &t.source
                 {
                     self.raise_next_run(*meas, number.saturating_add(1));
                 }
