@@ -939,6 +939,7 @@ impl RigState {
             TraceOwner::Meas { meas } => !reborn && (ids.contains(meas) || Some(*meas) == keep),
             TraceOwner::Imported => true,
         });
+        self.run_refused.retain(|m, _| !reborn && ids.contains(m));
         let metas: BTreeMap<TraceId, TraceMeta> = self
             .daemon()
             .map(|st| st.traces.iter().map(|t| (t.id, t.clone())).collect())

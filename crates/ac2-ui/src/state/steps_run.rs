@@ -247,15 +247,18 @@ impl AppState {
         else {
             return;
         };
+        self.run_again(m.id);
         if let Some(c) = self.ceiling()
             && top.0 > c.0
         {
-            self.warn(ac2_scene::stim_rows::steps_above_max(
+            let why = ac2_scene::stim_rows::steps_above_max(
                 &m.config.name,
                 top.0,
                 c,
                 ac2_scene::stim_rows::BurstFix::RaiseMaxOrEdit,
-            ));
+            );
+            self.run_refused(m.id, &why);
+            self.warn(why);
             return;
         }
         match self.rig.stimulus.phase {
@@ -298,6 +301,7 @@ impl AppState {
             return;
         };
         let meas = p.meas;
+        self.run_again(meas);
         self.rig.stimulus.phase = StimPhase::FireRequested;
         out.push(Request::LevelStepsRun { meas });
     }
@@ -356,6 +360,9 @@ impl AppState {
                 format!(" · the finished steps kept as {} (incomplete)", r.name)
             })
         };
+        if let LevelStepsStatus::Failed { msg, .. } = &r.status {
+            self.run_failed(r.meas, msg);
+        }
         match &r.status {
             LevelStepsStatus::Failed {
                 reason: ac2_proto::model::LevelStepsFailure::Stopped,

@@ -227,6 +227,21 @@ impl AppState {
         if r == GenRef::Own {
             self.own_answered_aside(&ev);
         }
+        // The bar has moved on; the panes of the measurement whose run was refused say so.
+        if let (StimEvent::Failed { call, why, msg }, GenRef::Key(GenKey::Meas { meas })) = (&ev, r)
+        {
+            let arm = *call == StimCall::Arm
+                && self
+                    .rig
+                    .due
+                    .gens
+                    .parked
+                    .get(&r)
+                    .is_some_and(|k| k.phase == StimPhase::Arming && k.arms_due <= 1);
+            if arm || run_refused::run_call(*call) {
+                self.run_call_refused(meas, *why, msg);
+            }
+        }
         let book = &mut self.rig.due.gens;
         let Some(k) = book.parked.get_mut(&r) else {
             if let StimEvent::Failed { why, msg, .. } = &ev {

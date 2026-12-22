@@ -261,11 +261,9 @@ impl AppState {
         if let Some(c) = self.ceiling()
             && plan.config.top_level().0 > c.0
         {
-            self.warn(ac2_scene::stim_rows::sweep_above_max(
-                &plan.name,
-                plan.config.top_level(),
-                c,
-            ));
+            let why = ac2_scene::stim_rows::sweep_above_max(&plan.name, plan.config.top_level(), c);
+            self.run_refused(plan.meas, &why);
+            self.warn(why);
             return;
         }
         let stopping = self.rig.stimulus.phase == StimPhase::Stopping;
@@ -417,6 +415,7 @@ impl AppState {
         self.rig.dynamics_run.plan = None;
         self.rig.steps_run.plan = None;
         self.rig.steps_run.plan = None;
+        self.run_again(plan.meas);
         let r = &plan.config;
         self.borrow_stimulus(r.top_level(), r.outputs.clone());
         let meas = plan.meas;
@@ -455,11 +454,10 @@ impl AppState {
         if self.rig.stimulus.clamped
             && let Some(c) = self.ceiling()
         {
-            self.warn(ac2_scene::stim_rows::sweep_above_max(
-                &plan.name,
-                plan.config.top_level(),
-                c,
-            ));
+            let meas = plan.meas;
+            let why = ac2_scene::stim_rows::sweep_above_max(&plan.name, plan.config.top_level(), c);
+            self.run_refused(meas, &why);
+            self.warn(why);
             return;
         }
         let mut c = plan.config.clone();
@@ -502,6 +500,7 @@ impl AppState {
             }
             p.sent = (taken || update.is_some()).then_some(c);
         }
+        self.run_again(meas);
         self.rig.stimulus.phase = StimPhase::FireRequested;
         out.push(Request::Sweep {
             meas,
@@ -760,6 +759,7 @@ impl AppState {
                     .meas(r.meas)
                     .map_or_else(String::new, |m| format!(" of {}", m.config.name));
                 let inputs = r.measurement_inputs.len().max(1);
+                self.run_failed(r.meas, &msg);
                 self.fault(ac2_scene::meas_list::sweep_incomplete(
                     &format!("{}{of}", r.name),
                     traces.len() / inputs,
@@ -770,6 +770,7 @@ impl AppState {
             SweepStatus::Failed { msg, .. } => {
                 self.rig.sweep.run = None;
                 self.release_after_sweep(out);
+                self.run_failed(r.meas, &msg);
                 self.fault(ac2_scene::stim_bar::sweep_failed(&msg));
             }
         }

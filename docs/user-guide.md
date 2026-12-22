@@ -3961,7 +3961,8 @@ its label, else *out 6*.
    to.
 2. **Space** on the sweep pane arms a run with its settings, with the safety of any
    stimulus (the level, the rig's maximum, the lease).
-3. **Enter** plays it; **Esc** stops and discards it.
+3. **Enter** plays it; **Esc** stops and discards it. A run refused or failed says why in the
+   pane's title until the next arm or run.
 4. After the run the stimulus is off and the lease given back; **Space**, **Enter** run it
    again.
 
@@ -4212,8 +4213,9 @@ note: its run is refused until the max level is raised. **Edit** on its row open
 form; a change while a run plays is refused. **Space** on the pane arms its measurement (the carrier at the
 loudest burst; a measurement with runs first asks whether to adapt the rests or replay a
 run's), **Enter** plays, **Esc** stops and discards it. The pane title shows the step and
-phase while it plays; a run refused or failed
-raises a banner with the reason, and the pane title keeps it until the next run; the stored run
+phase while it plays; a run refused or failed raises a banner with the reason, and the pane
+title keeps it until the measurement is armed or run again (a sweep's and a level-steps
+measurement's pane too); the stored run
 joins the pane.
 
 Every measured input of every run on the pane is a curve (its measurement's runs, then each
@@ -4295,7 +4297,8 @@ with one Sweep / distortion pane, drawn against level:
   back. **V/Shift+V** steps through the measurement's runs.
 - **Space** arms the run (a sine at the first frequency, at the highest level, on its
   outputs), **Enter** plays it, **Esc** stops: the steps finished are kept as a run marked
-  incomplete. The pane's title counts the steps as they play. One run plays at a time
+  incomplete. The pane's title counts the steps as they play and says why a run was refused
+  or failed. One run plays at a time
   (sweep, dynamics or level steps).
 
 ## Sessions

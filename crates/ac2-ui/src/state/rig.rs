@@ -109,6 +109,9 @@ pub struct RigState {
     pub dynamics_run: super::dynamics_run::DynamicsRunUi,
     /// Level-steps runs as this client runs them.
     pub steps_run: super::steps_run::StepsRunUi,
+    /// Why the last run of a measurement was refused or failed, in its panes' words, until
+    /// its next arm or run.
+    pub(super) run_refused: BTreeMap<MeasId, String>,
     /// The output device the stimulus outputs belong to (the open stream's).
     pub(super) stim_device: Option<String>,
     /// Band and observation X / Shift+X run the finder with.
@@ -220,6 +223,7 @@ impl RigState {
             sweep: SweepUi::default(),
             dynamics_run: super::dynamics_run::DynamicsRunUi::default(),
             steps_run: super::steps_run::StepsRunUi::default(),
+            run_refused: BTreeMap::new(),
             stim_device: None,
             finder: FinderChoice::default(),
             quit_loses: false,

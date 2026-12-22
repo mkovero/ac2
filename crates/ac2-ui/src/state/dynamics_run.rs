@@ -29,9 +29,6 @@ pub struct DynamicsRunUi {
     pub run: Option<DynamicsId>,
     /// The last status of that run acted on.
     pub seen: Option<DynamicsStatus>,
-    /// The last run of a measurement refused or failed, in its panes' words: they say so
-    /// until the next run.
-    pub refused: Option<(MeasId, String)>,
 }
 
 impl AppState {
@@ -171,7 +168,7 @@ impl AppState {
         let Some(top) = config.bursts.iter().map(|b| b.0).reduce(f64::max) else {
             return;
         };
-        self.rig.dynamics_run.refused = None;
+        self.run_again(meas);
         if let Some(c) = self.ceiling()
             && top > c.0
         {
@@ -181,7 +178,7 @@ impl AppState {
                 c,
                 ac2_scene::stim_rows::BurstFix::RaiseMaxOrEdit,
             );
-            self.rig.dynamics_run.refused = Some((meas, ac2_scene::dynamics::refused_text(&why)));
+            self.run_refused(meas, &why);
             self.warn(why);
             return;
         }
@@ -235,18 +232,16 @@ impl AppState {
             return;
         };
         let (meas, rests_from) = (p.meas, p.rests_from);
-        self.rig.dynamics_run.refused = None;
+        self.run_again(meas);
         self.rig.stimulus.phase = StimPhase::FireRequested;
         out.push(Request::DynamicsRun { meas, rests_from });
     }
 
     /// The run's progress for the title of a Dynamics pane showing its measurement: any
-    /// client's run, as the mirror says; else why this client's last run of it was refused
-    /// or failed.
+    /// client's run, as the mirror says.
     pub fn dynamics_progress(&self, pane: PaneId) -> Option<String> {
         let m = self.pane_meas(pane)?;
-        let playing = self
-            .daemon()?
+        self.daemon()?
             .dynamics
             .as_ref()
             .and_then(|r| match r.status {
@@ -254,11 +249,7 @@ impl AppState {
                     Some(ac2_scene::dynamics::progress_text(step, steps, phase))
                 }
                 _ => None,
-            });
-        playing.or_else(|| match &self.rig.dynamics_run.refused {
-            Some((meas, text)) if *meas == m.id => Some(text.clone()),
-            _ => None,
-        })
+            })
     }
 
     /// Acts on the run this client started as the mirror reports it: stored, its trace is
@@ -302,7 +293,7 @@ impl AppState {
                 self.release_after_sweep(out);
                 let text = ac2_scene::dynamics::failed_text(&msg);
                 self.fault(format!("dynamics {text}"));
-                self.rig.dynamics_run.refused = Some((r.meas, text));
+                self.run_failed(r.meas, &msg);
             }
         }
     }

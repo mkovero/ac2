@@ -25,7 +25,7 @@ fn config() -> DynamicsConfig {
     }
 }
 
-fn measurement() -> Measurement {
+pub(super) fn measurement() -> Measurement {
     let mut m = ac2_proto::samples::dynamics_measurement();
     m.config.kind = MeasKind::Dynamics { config: config() };
     m
@@ -61,7 +61,7 @@ fn table() -> DynamicsTable {
     t
 }
 
-fn run(status: DynamicsStatus) -> DynamicsRun {
+pub(super) fn run(status: DynamicsStatus) -> DynamicsRun {
     DynamicsRun {
         id: DynamicsId(3),
         meas: MEAS,
