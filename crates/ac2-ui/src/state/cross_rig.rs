@@ -334,6 +334,16 @@ impl AppState {
         v
     }
 
+    /// The list has a stored trace, in a folded group or branch too.
+    pub fn lists_a_trace(&self) -> bool {
+        self.daemon().is_some_and(|s| !s.traces.is_empty())
+            || self
+                .others
+                .rig_lists
+                .iter()
+                .any(|l| l.every.iter().any(|r| matches!(r.key, TreeKey::Trace(_))))
+    }
+
     /// What a click on row `key` of rig `rig`'s part of the list sends: a row of a rig not
     /// shown shows that rig first. `None`: the row is no button (the session's heading, the
     /// rig shown's own).
@@ -493,6 +503,10 @@ impl AppState {
     /// Folds or unfolds the Inputs list; this app's, remembered in the prefs.
     pub(super) fn toggle_inputs_fold(&mut self) {
         self.prefs.inputs_folded = !self.prefs.inputs_folded;
+        // The keys act on the picked input before the pane's: not on one no longer shown.
+        if self.prefs.inputs_folded {
+            self.rig.input_pick = None;
+        }
         self.prefs_dirty = true;
     }
 

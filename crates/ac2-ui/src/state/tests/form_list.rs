@@ -172,6 +172,14 @@ fn an_output_taken_from_another_row_is_marked_and_said() {
         said(&t).last().map(String::as_str),
         Some("out 6 moved from Output to Output 2")
     );
+    // The last output onto the empty row under it: it stays, and the pick says why nothing
+    // changed.
+    pick(&mut t, FieldId::MoreOutput(3), 5);
+    assert_eq!(form(&t).sweep_outputs(), [4, 5]);
+    assert_eq!(
+        said(&t).last().map(String::as_str),
+        Some("out 6 is already on Output 2")
+    );
 }
 
 /// A new transfer's proposed name follows the measurement input picked, by key or from the

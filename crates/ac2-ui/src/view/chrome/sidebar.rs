@@ -126,7 +126,7 @@ fn sidebar_lists(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
         if !listed && (!st.rig_folded(shown) || st.measurements().is_empty()) {
             ui.label(RichText::new(st.empty_list_text()).color(ch.dim));
         }
-        if !rows.iter().any(|(_, r)| matches!(r.key, TreeKey::Trace(_))) && listed {
+        if listed && !st.lists_a_trace() {
             ui.label(
                 RichText::new(format!(
                     "{} captures the focused pane's measurement under it",

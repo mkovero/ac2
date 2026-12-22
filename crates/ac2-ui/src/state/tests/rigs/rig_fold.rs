@@ -421,3 +421,25 @@ fn fold_measurement_under_a_folded_rig_unfolds_to_it() {
         assert!(!t.st.rig_folded(RIG), "the rig stays unfolded");
     }
 }
+
+/// The sidebar's hint on capturing is for a list with no trace: one in a folded group or a
+/// folded branch, another rig's too, is a trace.
+#[test]
+fn a_folded_trace_is_still_in_the_list() {
+    let none = started(crate::prefs::UiPrefs::default());
+    assert!(!none.st.lists_a_trace());
+
+    let mut t = started(crate::prefs::UiPrefs::default());
+    t.remirror(|s| s.traces = vec![stored(5, None, 0)]);
+    assert!(t.st.rig_folded(RIG));
+    assert!(t.st.lists_a_trace(), "under a folded branch");
+    t.st.apply(Msg::FoldRig(RIG), &t.keys);
+    assert!(t.st.lists_a_trace(), "in a folded group");
+
+    let mut t = started(crate::prefs::UiPrefs::default());
+    let mut s = with_spl();
+    s.traces = vec![stored(5, None, 0)];
+    to(&mut t, PUPU, mirror(s));
+    assert!(t.st.rig_folded(PUPU));
+    assert!(t.st.lists_a_trace(), "the other rig's");
+}

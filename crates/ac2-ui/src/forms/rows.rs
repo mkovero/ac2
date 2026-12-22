@@ -345,7 +345,8 @@ impl Form {
 
     /// Output `c` picked on field `i` as [`Form::set_channel_at`] does, and what moved for
     /// it when another row played on it: `Out 6 moved from Output 2 to Output; Out 5 is on
-    /// Output 2 now`. `None` when nothing moved.
+    /// Output 2 now`; on an empty row the output may stay where it was: `Out 6 is already on
+    /// Output`. `None` when no other row plays on it.
     pub(super) fn move_output(&mut self, i: usize, c: u16) -> Option<String> {
         let from = self.other_output_row(i, c)?.to_owned();
         let given = self.fields.get(i)?.channel_value();
@@ -355,7 +356,10 @@ impl Form {
                 .iter()
                 .find(|f| Rows::of(f.id) == Some(Rows::Output) && f.channel_value() == Some(c))
         };
-        let to = at(c).filter(|f| f.label != from)?;
+        let to = at(c)?;
+        if to.label == from {
+            return Some(format!("{} is already on {from}", to.display()));
+        }
         let mut s = format!("{} moved from {from} to {}", to.display(), to.label);
         if let Some(g) = given.and_then(at) {
             s.push_str(&format!("; {} is on {} now", g.display(), g.label));
