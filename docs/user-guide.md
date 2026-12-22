@@ -3917,21 +3917,24 @@ reported from the asked start.
 A sweep is a **measurement**. **Shift+S** (palette *New sweep…*) opens its
 dialog. The first one opens on the values below; after that a dialog opens on what the last
 measurement of its kind was made with on this rig (`ui.toml`), as do the transfer, spectrum,
-RTA, SPL, dynamics and level-steps dialogs. Every value is in its row, the name is a new one,
-and nothing plays: **Enter** makes the measurement, as always. An input or output the audio
-I/O does not have now stays on its row as *In 3 (not captured)* or *Out 6 (not open)*, and
-**Enter** is refused until you pick another or reopen the audio I/O with it.
-
+RTA, SPL, dynamics and level-steps dialogs. **A level is never remembered**, in the app or in
+the file: a sweep opens on the stimulus bar's level as it is now, a dynamics or level-steps
+dialog with its level rows empty. Inputs and outputs are remembered with the input and output
+device they were picked on; on another device the dialog has that device's own (*Output 2* at
+*none*). Every value is in its row, the name is a new one, and nothing plays: **Enter** makes
+the measurement, as always. An input or output the audio I/O does not have now stays on its
+row as *In 3 (not captured)* or *Out 6 (not open)*, and **Enter** is refused until you pick
+another or reopen the audio I/O with it.
 
 | Field | Choices |
 |---|---|
 | reference | the stream's loopback input; without a loopback mapping it reads "choose the reference" and nothing is made until one is picked |
 | measurement | by name: the first mic |
-| output | by name: the first **stimulus output** of *Inputs & outputs* (the **S** rows); with no stimulus output, the first other than the loopback's. *Output 2* starts at *none* unless your last sweep had one: a second output would play the same sweep unseen, so further outputs are yours to add. While the reference is the loopback's input, its output must be among them: **Enter** without it is refused, naming the output to add |
+| output | by name: the first **stimulus output** of *Inputs & outputs* (the **S** rows); with no stimulus output, the first other than the loopback's. *Output 2* starts at *none* unless your last sweep on this output device had one: a second output would play the same sweep unseen, so further outputs are yours to add. While the reference is the loopback's input, its output must be among them: **Enter** without it is refused, naming the output to add |
 | output 2, 3 … | further outputs the same play drives. *Measurement 2* and *Output 2* are always there, after the dialog's other rows; the rows a pick adds (measurement 3 …, crosstalk 2 …, output 3 …) come below them, so a pick shifts none of the rows always there: after the last an empty row (*none*) adds the next; **←/→** to *none* drops one. **Space** lists every output on every output row, one that another row plays on marked with it (*out 6 · on Output 2*): picked, it moves here, that row taking this one's output, and a toast says what moved (**←/→** steps over those). On JACK **←/→** on an output row steps only over the outputs connected at open (stimulus outputs and the loopback's); **Space** lists every output |
 | measurement 2, 3 … | further mics the same play records, each into its own trace: once a mic is picked an empty row (*none*) follows to add the next; **←/→** to *none* drops one. No input twice, none the reference; at most 16 |
 | crosstalk, crosstalk 2 … | *none* by default. An input you state no output drives (the other channel of a stereo path, a neighbouring channel of the rack): the same play records it and the run reads it as **crosstalk** re the measurement input, a curve on the measurement's trace, not a trace of its own and no distortion figures for it. A pick adds the next empty row; **←/→** to *none* drops one. No input twice, none the reference, none a measurement input; it needs exactly one measurement input (each of these is refused at **Enter** in words). Nothing is detected from level: what you name is read |
-| **level** | typed; the stimulus bar's level once you have set one there. Several, comma-separated (`-40, -30, -20`, at most 16): one run plays each in the order typed, a trace per level |
+| **level** | typed; the stimulus bar's level now, once you have set one there, never the last sweep's. Several, comma-separated (`-40, -30, -20`, at most 16): one run plays each in the order typed, a trace per level |
 | from, to | typed, 20 Hz and 20 kHz by default |
 | duration | 1 s quick look, 3 s default; 6 s, 10 s and 12 s lower the noise floor |
 | repeats | each doubling lowers the floor by 3 dB |

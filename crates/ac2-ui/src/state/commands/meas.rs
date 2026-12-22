@@ -1,6 +1,7 @@
 //! Key commands for sessions, recording, measurements, inputs and calibration, the delay
 //! finder and averaging state.
 
+use crate::prefs::Devices;
 use crate::state::*;
 
 impl AppState {
@@ -21,17 +22,16 @@ impl AppState {
         });
     }
 
-    /// New dialog `f` on the settings the last measurement of its kind was made with on this
-    /// rig, when there was one.
+    /// New dialog `f` on what was last used for its kind on this rig, when anything was: its
+    /// levels never, its channels when they were picked on the devices open now.
     pub(in crate::state) fn as_last_used(&self, f: Form) -> Form {
         let used = self.prefs.dialogs.get(&self.rig.id);
-        match used.and_then(|u| {
-            u.iter()
-                .find(|k| crate::forms::form_kind(k) == Some(f.kind))
-        }) {
+        let open = self.open_stream();
+        let is = |k: &MeasKind| crate::forms::form_kind(k) == Some(f.kind);
+        match used.zip(open).and_then(|(u, o)| u.of(is, &Devices::of(o))) {
             Some(last) => f.last_used(
                 last,
-                self.open_stream(),
+                open,
                 &self.stream_input_names(),
                 &self.stream_output_names(),
             ),
@@ -39,17 +39,20 @@ impl AppState {
         }
     }
 
-    /// The settings a dialog made a measurement with, kept for the next dialog of the kind:
-    /// shown there, nothing more. A math trace names measurements of this session, which
-    /// the next has not.
+    /// The settings a dialog made a measurement with, kept without their levels for the next
+    /// dialog of the kind. A math trace names measurements of this session, which the next
+    /// has not.
     pub(in crate::state) fn note_last_used(&mut self, kind: &MeasKind) {
+        let Some(on) = self.open_stream().map(Devices::of) else {
+            return;
+        };
         if !matches!(kind, MeasKind::Math { .. })
             && self
                 .prefs
                 .dialogs
                 .entry(self.rig.id)
                 .or_default()
-                .note(kind)
+                .note(kind, on)
         {
             self.prefs_dirty = true;
         }

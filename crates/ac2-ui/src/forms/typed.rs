@@ -4,8 +4,11 @@
 use ac2_proto::units::{Dbfs, Hz, Seconds};
 
 /// `v` with the decimals it has, at least `least` and at most six (below that is the
-/// rounding of a value computed from its text).
+/// rounding of a value computed from its text). Empty for one that is no number.
 fn digits(v: f64, least: usize) -> String {
+    if !v.is_finite() {
+        return String::new();
+    }
     let mut s = format!("{v:.6}");
     let point = s.len() - 6;
     while s.len() > point + least && s.ends_with('0') {

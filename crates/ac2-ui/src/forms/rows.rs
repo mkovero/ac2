@@ -163,6 +163,26 @@ impl Form {
         self.set_rows(Rows::Output, picks);
     }
 
+    /// The inputs as `from` picks them, one that is missing now among them.
+    pub(super) fn take_inputs(&mut self, from: &Self) {
+        self.take_fields(from, |id| {
+            matches!(id, FieldId::Reference | FieldId::Input)
+                || matches!(Rows::of(id), Some(Rows::Measurement | Rows::Crosstalk))
+        });
+        if self.has_rows() {
+            self.set_sweep_inputs(&from.sweep_inputs());
+            self.set_sweep_crosstalk(&from.sweep_crosstalk());
+        }
+    }
+
+    /// The outputs as `from` picks them, one that is missing now among them.
+    pub(super) fn take_outputs(&mut self, from: &Self) {
+        if self.has_rows() {
+            self.take_fields(from, |id| Rows::of(id) == Some(Rows::Output));
+            self.set_sweep_outputs(&from.sweep_outputs());
+        }
+    }
+
     /// Input `c` as the dialog names it (`In 3`, `out 5` when the dialog does not list it).
     pub(super) fn input_name(&self, c: u16) -> String {
         match self.field(FieldId::Reference).map(|f| &f.value) {

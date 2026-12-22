@@ -1,6 +1,8 @@
 //! The dialogs' constructors and the `meas.create` / sweep configs they build.
 
+use super::rows::Rows;
 use super::*;
+use crate::prefs::Remembered;
 use ac2_scene::unit_text::{Freq, LevelDbfs, in_field};
 
 /// What Enter says in a dialog whose reference is not chosen.
@@ -230,45 +232,71 @@ impl Form {
         Self::new(FormKind::TransferEdit, fields)
     }
 
-    /// This new dialog on the settings `last` one of its kind was made with, each shown in
-    /// its field; the name stays the new measurement's own. An input or output the stream
-    /// does not have now stays picked, marked as missing: Enter then says so, and nothing
-    /// else is put in its place unasked.
+    /// This new dialog on what was `last` used for its kind, each value shown in its field.
+    /// The name and the levels stay this dialog's own: a level belongs to the gain that was
+    /// set when it was chosen. So do the inputs and the outputs when none were remembered on
+    /// the device open now. One the stream does not have now stays picked, marked as
+    /// missing: Enter then says so, and nothing else is put in its place unasked.
     pub fn last_used(
-        self,
-        last: &MeasKind,
+        mut self,
+        last: Remembered<'_>,
         open: Option<&OpenStream>,
         inputs: &[(u16, String)],
         outputs: &[(u16, String)],
     ) -> Self {
-        if form_kind(last) != Some(self.kind) {
-            return self;
-        }
-        let name = self.text(FieldId::Name).to_owned();
-        let shown = match last {
-            MeasKind::Transfer { .. } | MeasKind::Spectrum { .. } | MeasKind::Rta { .. } => {
-                Self::spec_of(last, &name, inputs, open)
-            }
-            MeasKind::Spl { config } => Some(self.clone().spl_of(config, inputs)),
-            MeasKind::Sweep { config } => {
-                Some(Self::sweep_of(config, &name, open, inputs, outputs))
-            }
-            MeasKind::Dynamics { config } => {
-                Some(Self::dynamics_of(config, &name, open, inputs, outputs))
-            }
-            MeasKind::LevelSteps { config } => {
-                Some(Self::level_steps_of(config, &name, open, inputs, outputs))
-            }
-            MeasKind::Math { .. } => None,
+        let fresh = self.clone();
+        let shown = |k: &MeasKind| {
+            (form_kind(k) == Some(fresh.kind))
+                .then(|| fresh.clone().showing(k, open, inputs, outputs))
+                .flatten()
         };
-        match shown {
-            Some(f) => Self {
-                kind: self.kind,
-                stream: self.stream,
-                ..f
-            },
-            None => self,
+        let Some(settings) = shown(last.settings) else {
+            return self;
+        };
+        self.averaging.clone_from(&settings.averaging);
+        self.take_fields(&settings, |id| {
+            !matches!(id, FieldId::Name | FieldId::Reference | FieldId::Input)
+                && !id.is_level()
+                && Rows::of(id).is_none()
+        });
+        if let Some(f) = last.inputs.and_then(shown) {
+            self.take_inputs(&f);
         }
+        if let Some(f) = last.outputs.and_then(shown) {
+            self.take_outputs(&f);
+        }
+        self
+    }
+
+    /// The fields `which` names as `from` shows them.
+    pub(super) fn take_fields(&mut self, from: &Self, which: impl Fn(FieldId) -> bool) {
+        for f in self.fields.iter_mut().filter(|f| which(f.id)) {
+            if let Some(x) = from.field(f.id) {
+                f.clone_from(x);
+            }
+        }
+    }
+
+    /// A dialog of this one's kind showing the whole of `k`.
+    fn showing(
+        self,
+        k: &MeasKind,
+        open: Option<&OpenStream>,
+        inputs: &[(u16, String)],
+        outputs: &[(u16, String)],
+    ) -> Option<Self> {
+        Some(match k {
+            MeasKind::Transfer { .. } | MeasKind::Spectrum { .. } | MeasKind::Rta { .. } => {
+                return Self::spec_of(k, "", inputs, open);
+            }
+            MeasKind::Spl { config } => self.spl_of(config, inputs),
+            MeasKind::Sweep { config } => Self::sweep_of(config, "", open, inputs, outputs),
+            MeasKind::Dynamics { config } => Self::dynamics_of(config, "", open, inputs, outputs),
+            MeasKind::LevelSteps { config } => {
+                Self::level_steps_of(config, "", open, inputs, outputs)
+            }
+            MeasKind::Math { .. } => return None,
+        })
     }
 
     /// The SPL dialog showing what it sets of `c`.

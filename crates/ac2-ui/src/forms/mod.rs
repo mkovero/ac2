@@ -264,6 +264,13 @@ pub enum FieldId {
     EmberGlow,
 }
 
+impl FieldId {
+    /// A level something plays at: no dialog remembers one.
+    pub(crate) fn is_level(self) -> bool {
+        matches!(self, Self::Level | Self::Pilot | Self::Bursts)
+    }
+}
+
 /// A field's value: typed text, one of a few options (←/→ pick), or an input of the stream
 /// by name (←/→ pick; the view shows its meter). ←/→ step through the options in order and
 /// stop at the ends.

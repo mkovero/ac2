@@ -97,7 +97,7 @@ mod rig_file;
 mod roles_file;
 mod stim_file;
 mod view_name;
-pub use dialog_file::LastUsed;
+pub use dialog_file::{Devices, LastUsed, Remembered};
 pub use stim_file::StimPrefs;
 #[cfg(test)]
 mod tests;
@@ -357,7 +357,8 @@ pub struct UiPrefs {
     pub outputs: BTreeMap<(RigId, String), Vec<u16>>,
     /// The stimulus bar's level and signal per rig.
     pub stimulus: BTreeMap<RigId, StimPrefs>,
-    /// The settings each kind of measurement was last made with in its dialog, per rig.
+    /// The settings each kind of measurement was last made with in its dialog, per rig; no
+    /// level among them.
     pub dialogs: BTreeMap<RigId, LastUsed>,
     /// Stream dialog choices per rig and `backend/device id` ([`UiPrefs::device_key`]).
     pub sessions: BTreeMap<(RigId, String), DeviceRoles>,
