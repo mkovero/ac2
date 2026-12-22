@@ -41,6 +41,23 @@ impl AppState {
             }
         }
         let cur = target.smoothing();
+        let kind = target.kind();
+        // Every live curve the pane draws reads at one smoothing, so curves compared in it
+        // are compared under the same kernel, never a smoothed lead against an unsmoothed
+        // guest. A curve hidden (A) is not drawn: it keeps its own, never changed unseen.
+        let guests: Vec<Measurement> = match &target {
+            SmoothTarget::Meas(lead) => {
+                let f = self.layout.focus;
+                let pane = self.layout.kind(f);
+                self.measurements()
+                    .into_iter()
+                    .filter(|m| m.id != lead.id && self.live_compared_on(pane, m, f))
+                    .filter(|m| SmoothTarget::Meas((*m).clone()).kind() == kind)
+                    .cloned()
+                    .collect()
+            }
+            SmoothTarget::Trace(_) => Vec::new(),
+        };
         let want = match to {
             Some(f) => f,
             None => {
@@ -49,7 +66,14 @@ impl AppState {
                     .position(|f| *f == cur.map(|s| s.fraction))
                     .unwrap_or(0) as i32;
                 let j = (i + step).clamp(0, SMOOTHING_STEPS.len() as i32 - 1);
-                if i == j {
+                let lead = SMOOTHING_STEPS[i as usize];
+                let aligned = guests.iter().all(|m| {
+                    SmoothTarget::Meas(m.clone())
+                        .smoothing()
+                        .map(|s| s.fraction)
+                        == lead
+                });
+                if i == j && aligned {
                     self.toast(format!(
                         "{label}: {} is the {}",
                         target.caption(),
@@ -57,6 +81,7 @@ impl AppState {
                     ));
                     return;
                 }
+                // At the end of the steps the lead stays; the guests come to it.
                 SMOOTHING_STEPS[j as usize]
             }
         };
@@ -68,7 +93,6 @@ impl AppState {
                 mode: cur.map_or(SmoothingMode::MagnitudePhase, |s| s.mode),
             },
         });
-        let kind = target.kind();
         match target {
             SmoothTarget::Trace(t) => {
                 if t.edit.locked {
@@ -82,20 +106,6 @@ impl AppState {
                 self.call(out, Command::TraceUpdate { trace, edit }, what);
             }
             SmoothTarget::Meas(lead) => {
-                // Every live curve the pane draws reads at one smoothing, so curves compared
-                // in it are compared under the same kernel, never a smoothed lead against
-                // an unsmoothed guest.
-                let guests: Vec<Measurement> = self
-                    .compared_into(self.layout.focus)
-                    .into_iter()
-                    .filter_map(|e| match e {
-                        EntryRef::Live { meas } | EntryRef::Group { meas } => self.meas(meas),
-                        EntryRef::Trace { .. } => None,
-                    })
-                    .filter(|m| m.id != lead.id)
-                    .filter(|m| SmoothTarget::Meas((*m).clone()).kind() == kind)
-                    .cloned()
-                    .collect();
                 for mut m in std::iter::once(lead).chain(guests) {
                     let mode = SmoothTarget::Meas(m.clone()).smoothing().map(|s| s.mode);
                     let new = want.map(|fraction| Smoothing {
