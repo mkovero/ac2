@@ -28,19 +28,19 @@ const LOOP_IN: [u16; 3] = [0, 2, 3];
 /// Peak of a sine at −20 dBFS (full scale is a sine of peak 1).
 const A20: f32 = 0.1;
 /// A fade's frames at [`FS`].
-const FADE: u64 = 960;
+pub(super) const FADE: u64 = 960;
 
-struct Rig {
-    h: Handle,
-    c: Client,
-    d: FakeDriver,
+pub(super) struct Rig {
+    pub(super) h: Handle,
+    pub(super) c: Client,
+    pub(super) d: FakeDriver,
     backend: FakeBackend,
-    rec: tempfile::TempDir,
+    pub(super) rec: tempfile::TempDir,
 }
 
 /// A daemon on the three-loop rig, its stream open on every input and output with the
 /// loopback on output 0.
-fn start(name: &str) -> Rig {
+pub(super) fn start(name: &str) -> Rig {
     init_log();
     let backend = FakeBackend::new(FakeConfig {
         sample_rate: FS,
@@ -100,14 +100,14 @@ fn sine(hz: f64, outputs: &[u16]) -> StimSpec {
 }
 
 /// A transfer measurement keeping `s` as its stimulus.
-fn with_stim(c: &mut Client, name: &str, s: StimSpec) -> MeasId {
+pub(super) fn with_stim(c: &mut Client, name: &str, s: StimSpec) -> MeasId {
     let mut config = transfer(name);
     config.stimulus = Some(s);
     c.measurement(Command::MeasCreate { config }).id
 }
 
 /// Measurement `meas` keeping `s` from now: as an edit of its armed generator.
-fn restim(c: &mut Client, meas: MeasId, s: StimSpec) -> Result<(), ProtoError> {
+pub(super) fn restim(c: &mut Client, meas: MeasId, s: StimSpec) -> Result<(), ProtoError> {
     let mut config = c.meas(meas).config;
     config.stimulus = Some(s);
     c.update(meas, config).map(|_| ())
@@ -139,7 +139,7 @@ fn stop(c: &mut Client, meas: MeasId) {
     });
 }
 
-fn record(c: &mut Client, name: &str) {
+pub(super) fn record(c: &mut Client, name: &str) {
     c.ok(Command::RecStart {
         request: RecordRequest {
             inputs: LOOP_IN.to_vec(),
@@ -152,7 +152,7 @@ fn record(c: &mut Client, name: &str) {
 
 /// The recording `name` of [`LOOP_IN`]: each output's loop, and the stream sample of its
 /// first frame.
-fn recorded(dir: &Path, name: &str) -> ([Vec<f32>; 3], u64) {
+pub(super) fn recorded(dir: &Path, name: &str) -> ([Vec<f32>; 3], u64) {
     let s = raw::read_sidecar(dir, name).unwrap();
     let mut r = WavReader::open(&raw::audio_path(dir, name)).unwrap();
     let ch = usize::from(r.info().channels);
@@ -176,27 +176,27 @@ fn recorded(dir: &Path, name: &str) -> ([Vec<f32>; 3], u64) {
 }
 
 /// The capture index of stream sample `at` on a loop.
-fn at_capture(at: u64, first: u64) -> usize {
+pub(super) fn at_capture(at: u64, first: u64) -> usize {
     (at + u64::from(LOOP_DELAY) - first) as usize
 }
 
 /// The largest sample-to-sample change of `x`.
-fn largest_step(x: &[f32]) -> f32 {
+pub(super) fn largest_step(x: &[f32]) -> f32 {
     x.windows(2).fold(0.0, |m, w| m.max((w[1] - w[0]).abs()))
 }
 
 /// The largest change from one sample to the next a sine of `hz` and peak `a` makes, with
 /// 5 % to spare.
-fn sine_slope(hz: f64, a: f32) -> f32 {
+pub(super) fn sine_slope(hz: f64, a: f32) -> f32 {
     (2.0 * std::f64::consts::PI * hz / f64::from(FS)) as f32 * a * 1.05
 }
 
-fn peak(x: &[f32]) -> f32 {
+pub(super) fn peak(x: &[f32]) -> f32 {
     x.iter().fold(0.0, |m, v| m.max(v.abs()))
 }
 
 /// The quietest 1 ms window of `x`: its peak.
-fn quietest_ms(x: &[f32]) -> f32 {
+pub(super) fn quietest_ms(x: &[f32]) -> f32 {
     x.windows(48).map(peak).fold(f32::INFINITY, f32::min)
 }
 

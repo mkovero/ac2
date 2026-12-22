@@ -37,6 +37,7 @@ mod file_wait;
 mod freq_axis;
 mod gen_arm;
 mod gen_detach;
+mod gen_edits;
 mod gen_fades;
 mod gen_feed;
 mod gen_runs;

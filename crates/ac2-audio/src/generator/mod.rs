@@ -332,6 +332,16 @@ impl GeneratorHandle {
         Ok(Generation(generation))
     }
 
+    /// Whether a new source, its routing and its fire would all find room on `slot`. Only the
+    /// callback takes from the queues, so room seen here stays until the caller uses it: a
+    /// caller that must stop what plays before it replaces it asks first. A slot the
+    /// generator does not have takes nothing.
+    pub fn takes_replacement(&self, slot: Slot) -> bool {
+        self.slots.get(usize::from(slot.0)).is_some_and(|c| {
+            !(c.sources.is_full() || c.route_changes.is_full() || c.fires.is_full())
+        })
+    }
+
     /// Sets the level of `slot`'s latest source through its [`LevelSink`], after checking
     /// it against the ceiling and, with the source's declared crest, against full scale.
     pub fn set_level(&mut self, slot: Slot, rms: f64) -> Result<(), SlotError> {
