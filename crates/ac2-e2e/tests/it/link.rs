@@ -27,7 +27,7 @@ use crate::cross_rig::{net_endpoints, on_loopback};
 use crate::harness::{Cli, R};
 
 /// The simulated rig with its network on, reached through a [`Relay`] of its network pair.
-struct Relayed {
+pub(crate) struct Relayed {
     relay: Relay,
     curve: CurveClient,
     daemon: SimDaemon,
@@ -35,7 +35,7 @@ struct Relayed {
 }
 
 impl Relayed {
-    fn new(setup: Setup) -> R<Self> {
+    pub(crate) fn new(setup: Setup) -> R<Self> {
         let keys_dir = tempfile::tempdir()?;
         let app = KeyPair::generate()?;
         let keys = KeyPair::generate()?;
@@ -62,10 +62,27 @@ impl Relayed {
     }
 
     /// The link's settings: through the relay, with the app's CURVE keys.
-    fn config(&self) -> ClientConfig {
+    pub(crate) fn config(&self) -> ClientConfig {
         let mut c = ClientConfig::new(self.relay.endpoints.clone(), "ac2-ui link test");
         c.curve = Some(self.curve.clone());
         c
+    }
+
+    /// The daemon's own endpoints, past the relay.
+    pub(crate) fn endpoints(&self) -> &Endpoints {
+        self.daemon.endpoints()
+    }
+
+    /// Holds back every reply of the daemon's, its state and data still passing and the
+    /// link's requests reaching it.
+    pub(crate) fn hold_answers(&self, on: bool) {
+        self.relay.answers_held.store(on, Ordering::Release);
+    }
+
+    /// Holds back all the daemon says, the link's requests reaching it.
+    pub(crate) fn hold_all(&self, on: bool) {
+        self.hold_answers(on);
+        self.relay.data_held.store(on, Ordering::Release);
     }
 }
 
@@ -74,6 +91,10 @@ impl Relayed {
 struct Relay {
     endpoints: Endpoints,
     frozen: Arc<AtomicBool>,
+    /// What the daemon says on its ctrl endpoint is held back.
+    answers_held: Arc<AtomicBool>,
+    /// What it says on its data endpoint is.
+    data_held: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     /// Connections accepted on the ctrl endpoint: one per connection the link makes.
     ctrl_accepted: Arc<AtomicUsize>,
@@ -84,11 +105,20 @@ impl Relay {
         let frozen = Arc::new(AtomicBool::new(false));
         let stop = Arc::new(AtomicBool::new(false));
         let ctrl_accepted = Arc::new(AtomicUsize::new(0));
-        let ctrl = relay(&daemon.ctrl, &frozen, &stop, Some(&ctrl_accepted))?;
-        let data = relay(&daemon.data, &frozen, &stop, None)?;
+        let answers_held = Arc::new(AtomicBool::new(false));
+        let data_held = Arc::new(AtomicBool::new(false));
+        let ctrl = relay(
+            &daemon.ctrl,
+            [&frozen, &answers_held],
+            &stop,
+            Some(&ctrl_accepted),
+        )?;
+        let data = relay(&daemon.data, [&frozen, &data_held], &stop, None)?;
         Ok(Self {
             endpoints: Endpoints { ctrl, data },
             frozen,
+            answers_held,
+            data_held,
             stop,
             ctrl_accepted,
         })
@@ -110,10 +140,10 @@ impl Drop for Relay {
 }
 
 /// Listens on a loopback port of its own and relays every connection to `target`
-/// (`tcp://host:port`); its endpoint.
+/// (`tcp://host:port`); its endpoint. `held` stops both directions, then the daemon's alone.
 fn relay(
     target: &str,
-    frozen: &Arc<AtomicBool>,
+    held: [&Arc<AtomicBool>; 2],
     stop: &Arc<AtomicBool>,
     accepted: Option<&Arc<AtomicUsize>>,
 ) -> R<String> {
@@ -124,7 +154,8 @@ fn relay(
     let listener = TcpListener::bind("127.0.0.1:0")?;
     listener.set_nonblocking(true)?;
     let endpoint = format!("tcp://{}", listener.local_addr()?);
-    let (frozen, stop, accepted) = (frozen.clone(), stop.clone(), accepted.cloned());
+    let held = held.map(Arc::clone);
+    let (stop, accepted) = (stop.clone(), accepted.cloned());
     std::thread::spawn(move || {
         while !stop.load(Ordering::Acquire) {
             match listener.accept() {
@@ -135,12 +166,16 @@ fn relay(
                     let Ok(b) = TcpStream::connect(&to) else {
                         continue;
                     };
-                    for (from, into) in [(&a, &b), (&b, &a)] {
+                    for (from, into, holds) in [(&a, &b, 1), (&b, &a, 2)] {
                         let (Ok(from), Ok(into)) = (from.try_clone(), into.try_clone()) else {
                             continue;
                         };
-                        let (frozen, stop) = (frozen.clone(), stop.clone());
-                        std::thread::spawn(move || pump(from, into, &frozen, &stop));
+                        let (held, stop) = (held.clone(), stop.clone());
+                        std::thread::spawn(move || {
+                            let held =
+                                || held.iter().take(holds).any(|h| h.load(Ordering::Acquire));
+                            pump(from, into, held, &stop);
+                        });
                     }
                 }
                 Err(e) if e.kind() == ErrorKind::WouldBlock => {
@@ -153,21 +188,21 @@ fn relay(
     Ok(endpoint)
 }
 
-/// Copies `from` into `into` until either closes or the relay stops; frozen, reads nothing.
-fn pump(mut from: TcpStream, mut into: TcpStream, frozen: &AtomicBool, stop: &AtomicBool) {
+/// Copies `from` into `into` until either closes or the relay stops; `held`, reads nothing.
+fn pump(mut from: TcpStream, mut into: TcpStream, held: impl Fn() -> bool, stop: &AtomicBool) {
     let _ = from.set_nonblocking(false);
     let _ = from.set_read_timeout(Some(Duration::from_millis(10)));
     let mut buf = [0u8; 16384];
     while !stop.load(Ordering::Acquire) {
-        if frozen.load(Ordering::Acquire) {
+        if held() {
             std::thread::sleep(Duration::from_millis(5));
             continue;
         }
         match from.read(&mut buf) {
             Ok(0) => break,
             Ok(n) => {
-                // Bytes read just as the relay froze are held, not passed, until it thaws.
-                while frozen.load(Ordering::Acquire) && !stop.load(Ordering::Acquire) {
+                // Bytes read just as the hold began are kept until it ends.
+                while held() && !stop.load(Ordering::Acquire) {
                     std::thread::sleep(Duration::from_millis(5));
                 }
                 if into.write_all(&buf[..n]).is_err() {

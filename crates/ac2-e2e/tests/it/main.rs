@@ -33,6 +33,7 @@ mod ir_overlay;
 mod keep;
 mod level_steps;
 mod link;
+mod lost_answers;
 mod math;
 mod network;
 mod panes;

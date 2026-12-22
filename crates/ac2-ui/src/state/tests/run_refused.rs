@@ -269,6 +269,7 @@ fn starts(t: &mut T, call: StimCall, id: MeasId, n: u32) {
         _ => {}
     });
     t.st.rig.stimulus.phase = StimPhase::FireRequested;
+    t.st.run_asked(id);
     t.conn(ConnEvent::Stimulus(ev));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing, "{call:?}");
 }
@@ -516,4 +517,92 @@ fn the_settings_a_refused_run_stored_itself_leave_it_said() {
     assert!(heading(&t, p).ends_with(SAYS), "{}", heading(&t, p));
     level(&mut t, -48.0);
     assert!(!heading(&t, p).contains("refused"));
+}
+
+fn unanswered(call: StimCall) -> StimEvent {
+    StimEvent::Failed {
+        call,
+        why: StimRefusal::NoAnswer,
+        msg: "no answer".into(),
+    }
+}
+
+/// `id`'s generator armed, or playing, by the daemon's next word.
+fn reports(t: &mut T, id: MeasId, firing: bool) {
+    t.remirror(|s| {
+        s.generator.set_armed(true);
+        s.generator.set_firing(firing);
+        s.generator.generators[0].key = GenKey::Meas { meas: id };
+    });
+}
+
+/// Enter's run without an answer: not confirmed, never refused; gone from the heading and
+/// the toasts once the daemon reports it playing, and a refusal of the Enter pressed
+/// meanwhile is not said over what plays.
+#[test]
+fn an_unanswered_run_is_not_confirmed_until_the_daemon_reports_it() {
+    for call in KINDS {
+        let (mut t, p, id) = shown(call);
+        let answer = |t: &mut T, ev| {
+            t.conn(ConnEvent::StimFor {
+                r#gen: GenRef::meas(id),
+                ev,
+            });
+        };
+        t.key("Space");
+        answer(&mut t, StimEvent::Armed(armed_reply()));
+        reports(&mut t, id, false);
+        t.key("Enter");
+        answer(&mut t, unanswered(call));
+        let doubt = "not confirmed: run started: no answer";
+        assert!(
+            heading(&t, p).ends_with(doubt),
+            "{call:?}: {}",
+            heading(&t, p)
+        );
+        assert_eq!(t.last_toast(), doubt, "{call:?}");
+        assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed, "{call:?}");
+        t.key("Enter");
+        reports(&mut t, id, true);
+        assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing, "{call:?}");
+        answer(
+            &mut t,
+            StimEvent::Failed {
+                call,
+                why: StimRefusal::NotArmed,
+                msg: "not armed".into(),
+            },
+        );
+        assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing, "{call:?}");
+        assert!(!heading(&t, p).contains("refused"), "{call:?}");
+        assert!(
+            !t.st
+                .toasts
+                .list
+                .iter()
+                .any(|x| { x.text.contains("not confirmed") || x.text.contains("not armed") }),
+            "{call:?}: {:?}",
+            t.st.toasts.list
+        );
+    }
+}
+
+/// The settings sent before a sweep's run without an answer: no run was sent, and the next
+/// Enter sends them again, since the daemon may not hold them.
+#[test]
+fn unanswered_sweep_settings_are_not_confirmed_and_sent_again() {
+    let mut t = stim_live::sweep_live();
+    let level = |t: &mut T| {
+        let r = t.key("Enter");
+        stim_live::sweep_update(&r)
+    };
+    stim_live::bar(&mut t, BarMsg::Level(-1));
+    assert_eq!(level(&mut t), Some(Some(Dbfs(-51.0))));
+    t.conn(ConnEvent::Stimulus(unanswered(StimCall::MeasUpdate)));
+    assert_eq!(
+        t.last_toast(),
+        "not confirmed: new settings stored, no run sent: no answer"
+    );
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
+    assert_eq!(level(&mut t), Some(Some(Dbfs(-51.0))));
 }

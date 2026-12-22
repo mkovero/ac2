@@ -473,7 +473,8 @@ impl AppState {
         });
         // Taken before and not mirrored yet (its run refused): stored already, so the run
         // goes on the edit rev that update made, which the mirror will show.
-        let taken = plan.sent.as_ref() == Some(&c);
+        // Sent and never answered, they may not be: they are sent again.
+        let taken = plan.sent.as_ref() == Some(&c) && plan.stored.is_some();
         let update = (!taken && held != Some(&c)).then(|| {
             Box::new(ac2_proto::model::MeasConfig {
                 name: plan.name.clone(),
@@ -508,6 +509,7 @@ impl AppState {
             p.sent = (taken || update.is_some()).then_some(c);
         }
         self.run_again(meas);
+        self.run_asked(meas);
         self.rig.stimulus.phase = StimPhase::FireRequested;
         out.push(Request::Sweep {
             meas,

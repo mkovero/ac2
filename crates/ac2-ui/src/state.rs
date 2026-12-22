@@ -136,6 +136,7 @@ mod stim_gens;
 mod stim_keys;
 mod stim_lease;
 mod stim_meas;
+mod stim_report;
 pub use stim_keys::OwnStim;
 pub use stim_meas::{OwnStimulus, StimSource};
 mod stimulus;

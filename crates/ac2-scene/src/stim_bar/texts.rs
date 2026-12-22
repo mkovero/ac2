@@ -95,6 +95,21 @@ pub fn sweep_settings_refused(name: &str, why: &str) -> String {
     format!("{name} not run: its new settings were refused ({why}); still armed")
 }
 
+/// A fire no answer came to: it may play.
+pub fn fire_unconfirmed(why: &str) -> String {
+    format!("not confirmed: stimulus fired: {why}")
+}
+
+/// A run no answer came to: it may play, or have played.
+pub fn run_unconfirmed(why: &str) -> String {
+    format!("not confirmed: run started: {why}")
+}
+
+/// A sweep's new settings, sent before its run, no answer came to: no run was sent.
+pub fn run_settings_unconfirmed(why: &str) -> String {
+    format!("not confirmed: new settings stored, no run sent: {why}")
+}
+
 /// A re-sweep asked for while this app's stop is on its way.
 pub const RESWEEP_AFTER_STOP: &str =
     "stopping… arms the re-sweep once the stop is done (Esc cancels)";

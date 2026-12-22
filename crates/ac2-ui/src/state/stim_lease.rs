@@ -49,6 +49,7 @@ impl RigState {
     /// counted against the next.
     pub(super) fn stimulus_idle(&mut self) {
         self.stimulus.phase = StimPhase::Idle;
+        self.run_asked = None;
         if self.due.gens.shown == crate::conn::GenRef::Own {
             self.due.lease = LeaseBook::default();
         }
@@ -57,6 +58,7 @@ impl RigState {
     /// A new link, or none: no lease of this app's, nothing it sent answered any more.
     pub(super) fn generators_forgotten(&mut self) {
         self.stimulus.phase = StimPhase::Idle;
+        self.run_asked = None;
         self.due.lease = LeaseBook::default();
         self.due.gens.parked.clear();
         self.due.gens.shown_rev = None;
@@ -109,6 +111,7 @@ impl AppState {
         if self.sync_generator_signal() {
             self.resend_stimulus(out);
         }
+        self.confirmed();
         self.rig.stimulus.phase = StimPhase::FireRequested;
         if shown == crate::conn::GenRef::Own {
             self.rig.due.lease.phase_with = Some(self.rig.stimulus.settings());

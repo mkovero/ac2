@@ -26,6 +26,8 @@ pub(super) struct RunRefused {
     run: Option<u32>,
     /// The run a stop ended that may be this app's own: said unless it is.
     maybe_own: Option<RunId>,
+    /// Nobody answered it: past once the daemon shows the measurement playing.
+    unconfirmed: bool,
 }
 
 impl RunRefused {
@@ -67,6 +69,18 @@ impl AppState {
         }
     }
 
+    /// No answer came to a run of `meas`, or to the settings sent before it: `text`.
+    pub(super) fn run_unconfirmed(&mut self, meas: MeasId, text: String) {
+        // The settings it sent may still come: no change made since.
+        let behind = (self.rig.run_sent.as_ref()).is_some_and(|s| {
+            s.meas == meas && self.meas(meas).is_some_and(|m| m.config.kind != s.settings)
+        });
+        self.keep_refused(meas, text, behind);
+        if let Some(r) = self.rig.run_refused.get_mut(&meas) {
+            r.unconfirmed = true;
+        }
+    }
+
     fn keep_refused(&mut self, meas: MeasId, text: String, behind: bool) {
         let Some(m) = self.meas(meas) else {
             return;
@@ -81,12 +95,13 @@ impl AppState {
             behind,
             run: self.newest_run(meas),
             maybe_own: None,
+            unconfirmed: false,
         };
         self.rig.run_refused.insert(meas, r);
     }
 
     /// The newest run of `meas` the daemon lists, whoever started it.
-    fn newest_run(&self, meas: MeasId) -> Option<u32> {
+    pub(super) fn newest_run(&self, meas: MeasId) -> Option<u32> {
         let s = self.daemon()?;
         (s.sweep.as_ref().filter(|r| r.meas == meas))
             .map(|r| r.id.0)
@@ -104,11 +119,16 @@ impl AppState {
     /// again, by any client, or its settings changed.
     pub(super) fn follow_run_refused(&mut self) {
         let mut kept = std::mem::take(&mut self.rig.run_refused);
+        let unconfirmed = |k: &BTreeMap<MeasId, RunRefused>| k.values().any(|r| r.unconfirmed);
+        let waiting = unconfirmed(&kept);
         kept.retain(|meas, r| {
             let Some(m) = self.meas(*meas) else {
                 return false;
             };
             if self.newest_run(*meas).is_some_and(|n| r.run != Some(n)) {
+                return false;
+            }
+            if r.unconfirmed && self.meas_gen(*meas).1 {
                 return false;
             }
             let same = m.config.kind == r.settings;
@@ -119,7 +139,11 @@ impl AppState {
             }
             same
         });
+        let answered = waiting && !unconfirmed(&kept);
         self.rig.run_refused = kept;
+        if answered {
+            self.confirmed();
+        }
         self.forget_past_stops();
         // Shown now: the next change is somebody's own.
         let shown = self.rig.run_sent.as_ref().is_some_and(|s| {

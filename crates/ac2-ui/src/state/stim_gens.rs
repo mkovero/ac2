@@ -43,7 +43,7 @@ fn in_flight(p: StimPhase) -> bool {
 }
 
 /// The phase the mirror's state of a generator says.
-fn mirrored_phase(s: Option<&GenState>) -> StimPhase {
+pub(super) fn mirrored_phase(s: Option<&GenState>) -> StimPhase {
     match s {
         Some(s) if s.firing => StimPhase::Firing,
         Some(s) if s.armed => StimPhase::Armed,
@@ -143,8 +143,12 @@ impl AppState {
         let mirror_rev = self.daemon().map(|d| d.generator.rev);
         let mirrored = mirrored_phase(self.gen_state(to));
         let (phase, arms_due, rev) = match kept {
+            // A fire the mirror shows done since is answered.
             Some(k)
-                if in_flight(k.phase)
+                if (in_flight(k.phase)
+                    && !(k.phase == StimPhase::FireRequested
+                        && mirrored == StimPhase::Firing
+                        && mirror_rev > k.rev))
                     || mirror_rev.is_none_or(|m| k.rev.is_some_and(|r| m < r)) =>
             {
                 (k.phase, k.arms_due, k.rev)
@@ -186,9 +190,12 @@ impl AppState {
         let shown = self.rig.due.gens.shown;
         let now = mirrored_phase(self.shown_gen_state());
         let was = self.rig.stimulus.phase;
-        // A run set up is armed under its own settings: only its end is followed.
+        // A run set up is armed under its own settings: that it plays, whoever fired it, and
+        // its end are followed.
         let planned = self.run_planned();
-        if now == was || (planned && (now != StimPhase::Idle || !self.rig.due.gens.shown_seen)) {
+        let armed = now == StimPhase::Armed && was != StimPhase::Firing;
+        let unseen = now == StimPhase::Idle && !self.rig.due.gens.shown_seen;
+        if now == was || (planned && (armed || unseen)) {
             return;
         }
         if now == StimPhase::Idle && planned {
@@ -239,9 +246,23 @@ impl AppState {
                     .parked
                     .get(&r)
                     .is_some_and(|k| k.phase == StimPhase::Arming && k.arms_due <= 1);
-            if arm || run_refused::run_call(*call) {
+            if arm || (run_refused::run_call(*call) && *why != StimRefusal::NoAnswer) {
                 self.run_call_refused(meas, *why, msg);
             }
+        }
+        // Nobody answered: nothing is on its way any more, and it is as the mirror has it.
+        if let StimEvent::Failed {
+            call,
+            why: StimRefusal::NoAnswer,
+            msg,
+        } = &ev
+            && (*call == StimCall::Fire || run_refused::run_call(*call))
+        {
+            self.rig.due.gens.parked.remove(&r);
+            if !self.gen_state(r).is_some_and(|s| s.firing) {
+                self.not_confirmed(r, ac2_scene::stim_bar::fire_unconfirmed(msg));
+            }
+            return;
         }
         let book = &mut self.rig.due.gens;
         let Some(k) = book.parked.get_mut(&r) else {

@@ -50,19 +50,25 @@ impl AppState {
                 }
             }
             StimEvent::Fired(taken) => {
-                if self.rig.stimulus.phase == StimPhase::FireRequested {
+                // Firing already: the daemon's state showed it before this reply came.
+                if matches!(
+                    self.rig.stimulus.phase,
+                    StimPhase::FireRequested | StimPhase::Firing
+                ) {
                     self.rig.stimulus.phase = StimPhase::Firing;
                     self.send_change_made_meanwhile(out);
                     self.reply_taken(&taken);
                 }
             }
             // A run started after a stop sent behind it: the stop ends it, and the bar says
-            // the stop meanwhile.
+            // the stop meanwhile. One no longer asked for was answered by the daemon's state.
             StimEvent::DynamicsStarted(_)
             | StimEvent::SweepStarted(_)
             | StimEvent::LevelStepsStarted(_)
-                if self.rig.stimulus.phase != StimPhase::FireRequested => {}
+                if self.rig.run_asked.is_none()
+                    || self.rig.stimulus.phase == StimPhase::Stopping => {}
             StimEvent::LevelStepsStarted(run) => {
+                self.run_answered();
                 self.rig.stimulus.phase = StimPhase::Firing;
                 self.rig.steps_run.run = Some(run.id);
                 self.rig.steps_run.seen = Some(run.status.clone());
@@ -74,6 +80,7 @@ impl AppState {
                 self.follow_steps(out);
             }
             StimEvent::DynamicsStarted(run) => {
+                self.run_answered();
                 self.rig.stimulus.phase = StimPhase::Firing;
                 self.rig.dynamics_run.run = Some(run.id);
                 self.rig.dynamics_run.seen = Some(run.status.clone());
@@ -85,6 +92,7 @@ impl AppState {
                 self.follow_dynamics(out);
             }
             StimEvent::SweepStarted(run) => {
+                self.run_answered();
                 self.rig.stimulus.phase = StimPhase::Firing;
                 self.rig.sweep.run = Some(run.id);
                 self.rig.sweep.seen = Some(run.status.clone());
@@ -171,7 +179,18 @@ impl AppState {
         msg: &str,
         out: &mut Vec<Request>,
     ) {
+        if why == StimRefusal::NoAnswer && (call == StimCall::Fire || run_refused::run_call(call)) {
+            self.stim_unanswered(call, msg, out);
+            return;
+        }
+        if run_refused::run_call(call) {
+            self.rig.run_asked = None;
+        }
         let phase = self.rig.stimulus.phase;
+        // Sent again after an answer lost, and the first one plays: nothing was refused.
+        if phase == StimPhase::Firing && (call == StimCall::Fire || run_refused::run_call(call)) {
+            return;
+        }
         // The run's own arm: one overtaken by a stop and armed again is not the plan's.
         let arm =
             call == StimCall::Arm && phase == StimPhase::Arming && self.rig.stimulus.arms_due <= 1;
@@ -236,8 +255,7 @@ impl AppState {
                 self.rig.stimulus.stop_announced = false;
                 self.rig.stimulus.stop_transfers = false;
                 if phase == StimPhase::Stopping {
-                    self.rig.stimulus_idle();
-                    self.end_any_plan();
+                    self.stop_missed(out);
                 }
                 self.stim_refused(why, msg);
             }

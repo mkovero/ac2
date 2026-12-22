@@ -206,6 +206,8 @@ impl AppState {
                 self.refold_min_max();
                 self.rig.follow_spectrum_starts();
                 self.rig.follow_generator_edges();
+                // What was asked and is now shown done, before anything reads the phase.
+                self.follow_report(out);
                 // The daemon's settings are the live ones while this client's lease is
                 // armed or playing.
                 self.follow_mirror_settings();

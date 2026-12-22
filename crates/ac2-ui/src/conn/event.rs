@@ -199,12 +199,14 @@ pub enum StimRefusal {
         output: u16,
         owner: ac2_proto::model::GenKey,
     },
+    /// Sent, and no answer came: it may have been done, which only the daemon's state says.
+    NoAnswer,
     /// Anything else, said in the daemon's words.
     Other,
 }
 
 impl StimRefusal {
-    /// The refusal `e` carries.
+    /// The refusal `e` carries, of a call that was sent.
     pub fn of(e: &ac2_client::ClientError) -> Self {
         match e {
             ac2_client::ClientError::Daemon(e) => match e.detail {
@@ -215,7 +217,11 @@ impl StimRefusal {
                 }
                 _ => Self::Other,
             },
-            _ => Self::Other,
+            // Never sent.
+            ac2_client::ClientError::Encode(_)
+            | ac2_client::ClientError::TooLarge { .. }
+            | ac2_client::ClientError::Invalid(_) => Self::Other,
+            _ => Self::NoAnswer,
         }
     }
 }

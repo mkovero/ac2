@@ -134,7 +134,10 @@ impl AppState {
             // Enter sent the sweep's run: it plays what it was fired with, never a change
             // made before the daemon has answered.
             || (self.rig.sweep.plan.is_some()
-                && self.rig.stimulus.phase == StimPhase::FireRequested)
+                && matches!(
+                    self.rig.stimulus.phase,
+                    StimPhase::FireRequested | StimPhase::Firing
+                ))
         {
             Some(Locked::Run)
         } else if self.rig.dynamics_run.plan.is_some() {

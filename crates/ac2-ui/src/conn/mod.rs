@@ -17,7 +17,8 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use ac2_client::{
-    Client, ClientConfig, ClientError, Latest, MirrorView, OnDrop, StimulusLease, expect_body,
+    Client, ClientConfig, ClientError, Latest, MirrorView, OnDrop, SentCall, StimulusLease,
+    expect_body,
 };
 use ac2_proto::model::{
     BackendInfo, BackendKind, DelayFinding, DelayPick, DeviceId, FinderBand, Generator,

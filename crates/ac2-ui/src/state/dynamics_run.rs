@@ -233,6 +233,7 @@ impl AppState {
         };
         let (meas, rests_from) = (p.meas, p.rests_from);
         self.run_again(meas);
+        self.run_asked(meas);
         self.rig.stimulus.phase = StimPhase::FireRequested;
         out.push(Request::DynamicsRun { meas, rests_from });
     }

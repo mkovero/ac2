@@ -1556,6 +1556,15 @@ full scale; noise has the RMS of that sine.
 | no audio I/O open | `NO STREAM` | none |
 | no rig answers | `NOT CONNECTED` | none |
 
+What the daemon reports decides what the bar says. From Enter to the daemon's first report
+the bar says `FIRE…`; once the daemon reports the generator playing it says **▶ FIRING**,
+whether or not the answer to the Enter came. An Enter whose answer never came (a slow or
+broken link) and which no report shows done reads *not confirmed: stimulus fired: …*, *not
+confirmed: run started: …*, or, for a sweep whose changed settings are sent before its run,
+*not confirmed: new settings stored, no run sent: …*; a run's stays in the pane's title. The
+words go as soon as the daemon reports the generator playing or lists the run. A stop waits
+for no answer: it goes out at once, also right behind an Enter.
+
 A generator another client armed is shown like any other: Space disarms or stops it and
 Enter fires it (the app takes a lease of its own first if it holds none). **Esc** stops
 every generator of the rig shown, **Shift+Esc** every generator of every rig held; the
