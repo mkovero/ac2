@@ -642,7 +642,7 @@ pub fn distortion_scene(
     let cursor = cursor_hz.zip(sweep).and_then(|(hz, (t, s))| {
         let i = nearest_column(t.freqs, hz)?;
         let f = t.freqs[i];
-        let mut rows = vec![(FUNDAMENTAL.to_string(), format::db_readout(t.level(i)))];
+        let mut rows = vec![(FUNDAMENTAL.to_string(), format::ratio_readout(t.level(i)))];
         row_colors.push(t.color);
         for h in &s.harmonics {
             rows.push((

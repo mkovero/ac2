@@ -507,6 +507,12 @@ fn the_cursor_reads_time_and_value_in_every_mode() {
         draw(IrMode::Etc).cursor.expect("etc").text(),
         "0.4 ms · −9.0 dB"
     );
+    // An envelope held at its lowest level, −200 dB re full scale, is −190 dB re this
+    // peak of −10 dB: under that nothing is said.
+    let mut silent = f.clone();
+    silent.etc.as_mut().expect("etc")[9] = -200.0;
+    let read = cursor_reading(&silent, IrMode::Etc, &axes).expect("etc");
+    assert_eq!(read.value, "< −190.0 dB");
     // A silent sample in the log view has no level; beyond the IR the cursor stays on
     // its last sample.
     let at = |t: f64, mode| {

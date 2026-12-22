@@ -141,7 +141,7 @@ pub fn cursor_readout(traces: &[DisplayTrace], hz: f64, phase: PhaseView) -> Opt
                 key: t.key,
                 name: t.name.clone(),
                 freq: format::freq_readout(f),
-                magnitude: format::db_readout(t.magnitude_db[i]),
+                magnitude: format::ratio_readout(t.magnitude_db[i]),
                 phase,
                 coherence: format::coherence_readout(t.coherence[i]),
             }

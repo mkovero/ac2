@@ -87,7 +87,7 @@ pub(super) fn peak_points(
             label: Some(crate::readout::row(&[
                 (rank + 1).to_string(),
                 format::freq_readout(p.freq_hz),
-                crate::spectrum::level_text(level, scale, quantity),
+                crate::spectrum::offset_level_text(level, offset_db, scale, quantity),
             ])),
         });
     }

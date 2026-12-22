@@ -184,6 +184,18 @@ pub fn ir_values_re(frame: &IrFrame, mode: IrMode, re: Option<f64>) -> Option<Ve
     }
 }
 
+/// A level of `mode`, dB re the peak, as read: `−12.0 dB`, `< −140.0 dB` where the frame
+/// has none. The envelope is held at [`format::MEASURED_DB_MIN`] re full scale, so re a peak
+/// under full scale its lowest value stands higher by the peak's level.
+fn level_text(frame: &IrFrame, mode: IrMode, db: f64) -> String {
+    let least = format::MEASURED_DB_MIN;
+    let floor = match (mode, peak_ref(frame, mode)) {
+        (IrMode::Etc, Some(peak)) => least.max(least - peak),
+        _ => least,
+    };
+    format::over_floor(db, floor, format::db_readout)
+}
+
 /// The linear view's amplitude range when none was chosen: symmetric, 10 % over the peak,
 /// so both polarities of the arrival show at the same scale.
 pub fn auto_amplitude(frame: &IrFrame) -> Range {
@@ -268,7 +280,7 @@ pub fn cursor_reading(frame: &IrFrame, mode: IrMode, axes: &IrAxes) -> Option<Ir
         .unwrap_or(f64::NAN);
     let value = match mode {
         IrMode::Linear => format::amplitude_readout(v),
-        IrMode::Log | IrMode::Etc => format::db_readout(v),
+        IrMode::Log | IrMode::Etc => level_text(frame, mode, v),
     };
     Some(IrCursor {
         t_ms,

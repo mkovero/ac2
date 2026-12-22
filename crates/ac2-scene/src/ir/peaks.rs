@@ -178,7 +178,7 @@ pub(super) fn mark_arrivals(c: &mut Canvas, m: &Marking<'_>, theme: &Theme) -> V
                     "{}  {}  {}",
                     k + 1,
                     format::ir_time(p.freq_hz, e.dt_ms),
-                    format::db_readout(p.level)
+                    format::ratio_readout(p.level)
                 ),
                 mark,
             }

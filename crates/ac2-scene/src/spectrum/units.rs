@@ -20,22 +20,39 @@ pub fn value_unit(scale: LevelScale, q: Quantity) -> &'static str {
 /// A level of `q` in `scale` with its unit, as a readout says it: `−23.5 dBFS`,
 /// `+3.0 dBFS/Hz`, `94.0 dB SPL` ([`format::scaled_level`]: a digital level is signed, so
 /// one above full scale cannot read as one below); a level difference `+3.2 dB`; a dash
-/// for none.
+/// for none. A digital level where nothing was measured reads `< −200.0 dBFS`
+/// ([`format::MEASURED_DB_MIN`]).
 pub fn level_text(v: f64, scale: LevelScale, q: Quantity) -> String {
+    offset_level_text(v, 0.0, scale, q)
+}
+
+/// [`level_text`] of a level `v` drawn `offset_db` off what was measured: the floor is
+/// drawn off by as much.
+pub(crate) fn offset_level_text(v: f64, offset_db: f64, scale: LevelScale, q: Quantity) -> String {
     if q.is_difference() {
         return format::db_readout(v);
     }
-    let s = format::scaled_level(v, scale);
-    if q.is_density() && s != format::NO_VALUE {
-        s + "/Hz"
-    } else {
-        s
+    let text = |v| {
+        let s = format::scaled_level(v, scale);
+        if q.is_density() && s != format::NO_VALUE {
+            s + "/Hz"
+        } else {
+            s
+        }
+    };
+    match scale {
+        LevelScale::Dbfs => format::over_floor(v, format::MEASURED_DB_MIN + offset_db, text),
+        LevelScale::DbSpl => text(v),
     }
 }
 
 /// [`level_text`] with what the level is: `−23.5 dBFS (tone)`; a dash for none.
 pub fn level_noted(v: f64, scale: LevelScale, q: Quantity) -> String {
-    let s = level_text(v, scale, q);
+    noted(level_text(v, scale, q), q)
+}
+
+/// A level's text `s` with what a level of `q` is.
+pub(super) fn noted(s: String, q: Quantity) -> String {
     if s == format::NO_VALUE {
         s
     } else {

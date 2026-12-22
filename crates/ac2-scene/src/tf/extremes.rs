@@ -138,7 +138,7 @@ pub(crate) fn rows(
                     "{}  {}  {}",
                     k + 1,
                     format::freq_readout(p.freq_hz),
-                    format::db_readout(p.level)
+                    format::ratio_readout(p.level)
                 ),
                 mark,
             }

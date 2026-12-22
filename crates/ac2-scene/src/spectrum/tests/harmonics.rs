@@ -1,7 +1,7 @@
 use super::*;
 use crate::canvas::tests::intersects;
 use crate::plate::PlateKind;
-use crate::spectrum::harmonics::{RATIO_DB_MIN, fit_note, rows};
+use crate::spectrum::harmonics::{fit_note, rows};
 use crate::spectrum::peaks::Peak;
 use ac2_proto::frame::{
     HARMONIC_DB_MIN, HarmonicLevel, HarmonicReading, HarmonicUnreadable, SpecHarmonics,
@@ -400,7 +400,7 @@ fn digital_silence_reads_as_a_limit_never_as_minus_400() {
         },
         thd_n: thdn(HARMONIC_DB_MIN, 1000.0, 0.0),
     };
-    assert_eq!(RATIO_DB_MIN, -200.0);
+    assert_eq!(format::MEASURED_DB_MIN, -200.0);
     assert_eq!(
         text(&h, LevelScale::Dbfs),
         "sine 1000 Hz · on bin\n\

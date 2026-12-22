@@ -2346,6 +2346,12 @@ the frequencies and levels read, so its curve is drawn the same way, at any smoo
 given later; its exported columns are the bins as measured. A trace captured before ac2 kept
 them (session format 60 and older) shows its tone smoothed with the floor, and says so.
 
+Where nothing was measured no digits are shown: a level at or under −200 dBFS (below what a
+24-bit path and the longest FFT leave) reads `< −200.0 dBFS`, in the cursor, the peak list and
+the spectrograph; a transfer magnitude or an impulse response's dB value there `< −200.0 dB`
+(the ETC's limit is −200 dB re full scale, written re its peak). In dB SPL the level is
+written as it is: its limit depends on the input's sensitivity.
+
 A long FFT updates every eighth of its window (about 6/s at 65 536 points; more overlap adds
 work but no information); a short FFT steps by 1024 samples at 48 kHz (about 47/s; the step
 scales with the rate), or by half its window when that is shorter. A new spectrum shows the

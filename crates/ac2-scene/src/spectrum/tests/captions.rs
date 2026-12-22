@@ -252,6 +252,30 @@ fn a_level_difference_reads_in_db() {
     assert!(!Quantity::Difference(None).same_axis(Quantity::Density));
 }
 
+/// A digital level where the arithmetic found nothing reads as below what can be measured,
+/// in the unit of its quantity. In dB SPL that limit is not known (it is the input's
+/// sensitivity away), so the level is written.
+#[test]
+fn a_level_below_what_is_measured_reads_as_below_it() {
+    let at = |v, q| level_noted(v, LevelScale::Dbfs, q);
+    assert_eq!(at(-199.9, Quantity::Tone), "−199.9 dBFS (tone)");
+    assert_eq!(at(-240.3, Quantity::Tone), "< −200.0 dBFS (tone)");
+    assert_eq!(at(-240.3, Quantity::Band), "< −200.0 dBFS (band)");
+    assert_eq!(at(-240.3, Quantity::Density), "< −200.0 dBFS/Hz (density)");
+    assert_eq!(at(f64::NEG_INFINITY, Quantity::Tone), "—");
+    // A curve drawn 10 dB up has its limit 10 dB up.
+    let q = Quantity::Tone;
+    let up = |v| offset_level_text(v, 10.0, LevelScale::Dbfs, q);
+    assert_eq!(up(-195.0), "< −190.0 dBFS");
+    assert_eq!(up(-189.0), "−189.0 dBFS");
+    assert_eq!(level_text(-210.0, LevelScale::DbSpl, q), "−210.0 dB SPL");
+    // A difference of two levels has no floor of its own.
+    assert_eq!(
+        at(-240.3, Quantity::Difference(None)),
+        "−240.3 dB (level difference)"
+    );
+}
+
 #[test]
 fn mixed_units_are_flagged() {
     let g = third_octaves();

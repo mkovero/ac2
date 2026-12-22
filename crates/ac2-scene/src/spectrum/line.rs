@@ -7,7 +7,8 @@
 //! frequency rather than at the column's centre, so the line's peak is at the tone, at the
 //! level the daemon drew it from the reading (`ac2d` `spectrum_tones.rs`).
 
-use super::{SpectrumTrace, level_noted, level_text, max_per_pixel};
+use super::units::{noted, offset_level_text};
+use super::{SpectrumTrace, max_per_pixel};
 use crate::axis::Mapping;
 use crate::canvas::{self, visible_columns};
 use crate::format;
@@ -83,7 +84,7 @@ impl SpectrumTrace<'_> {
     /// unsmoothed)`; anywhere else (`tones unsmoothed, floor 1/6 oct smoothed`) says
     /// both, as a lobe's skirt beside a tone is unsmoothed too.
     pub(crate) fn noted_at(&self, v: f64, hz: f64) -> String {
-        let s = level_text(v, self.scale, self.quantity);
+        let s = offset_level_text(v, self.offset_db, self.scale, self.quantity);
         if self.quantity.tones_out()
             && s != format::NO_VALUE
             && let Some(i) = column_at(self.freqs, self.edges, hz)
@@ -91,7 +92,7 @@ impl SpectrumTrace<'_> {
         {
             return format!("{s} (tone, unsmoothed)");
         }
-        level_noted(v, self.scale, self.quantity)
+        noted(s, self.quantity)
     }
 
     /// The x of each of `cols` as drawn, pixels: its centre, a tone's column at the tone.

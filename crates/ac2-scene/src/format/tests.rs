@@ -224,6 +224,13 @@ fn readouts() {
     assert_eq!(db_readout(-3.249), "−3.2 dB");
     assert_eq!(db_readout(0.0), "0.0 dB");
     assert_eq!(db_readout(f64::NAN), "—");
+    // A measured ratio has a floor: no digits at or under it, and none invented for a gap.
+    assert_eq!(ratio_readout(-3.249), "−3.2 dB");
+    assert_eq!(ratio_readout(-199.9), "−199.9 dB");
+    assert_eq!(ratio_readout(-200.0), "< −200.0 dB");
+    assert_eq!(ratio_readout(-312.4), "< −200.0 dB");
+    assert_eq!(ratio_readout(f64::NAN), "—");
+    assert_eq!(ratio_readout(f64::NEG_INFINITY), "—");
     assert_eq!(phase_readout(44.6), "+45°");
     assert_eq!(phase_readout(-170.2), "−170°");
     assert_eq!(phase_readout(-0.4), "0°");

@@ -213,6 +213,32 @@ pub fn ohms(z: f64) -> String {
     format!("{} {unit}", fixed(x, needed_decimals(x, 2).max(1)))
 }
 
+/// The lowest level a measurement gives, dB re full scale for a level, re its reference for
+/// a ratio (a transfer function's magnitude, a harmonic re its fundamental). A sample path
+/// of 24-bit mantissas rounds near −144 dB re full scale and the longest FFT spreads that
+/// over some 50 dB more of bins, so nothing measured lies below about −200 dB: a value under
+/// it only says the arithmetic found nothing, and reads as below this limit.
+///
+/// A sound level in dB SPL has no such limit here: where −200 dBFS lies in dB SPL is the
+/// input's sensitivity, which a level does not carry.
+pub const MEASURED_DB_MIN: f64 = -200.0;
+
+/// `v` as `text` writes it, or `< floor` at or below `floor`: digits there would say more
+/// than was measured. A dash for no value stays one.
+pub fn over_floor(v: f64, floor: f64, text: impl Fn(f64) -> String) -> String {
+    if v.is_finite() && v <= floor {
+        format!("< {}", text(floor))
+    } else {
+        text(v)
+    }
+}
+
+/// A measured ratio: `+3.2 dB`, `−12.0 dB`, `< −200.0 dB` where nothing was measured
+/// ([`MEASURED_DB_MIN`]). A set value or a difference of two readings is [`db_readout`]'s.
+pub fn ratio_readout(db: f64) -> String {
+    over_floor(db, MEASURED_DB_MIN, db_readout)
+}
+
 /// Level difference readout: `+3.2 dB`, `−12.0 dB`.
 pub fn db_readout(db: f64) -> String {
     with_unit(signed(db, 1), " dB")

@@ -40,12 +40,12 @@ pub use legend::caption_forms;
 use legend::unit_forms;
 pub(crate) use legend::{SpectrumLegend, legend_entry, legend_of, legend_with};
 pub use mark::jump;
-pub(crate) use units::floor_note;
 pub use units::{
     BinWidth, cal_caption, density_unit_help, fraction_label, level_noted, level_text, level_unit,
     level_unit_forms, narrow_unit_help, quantity_note, tone_unit_help, value_unit, weighting_label,
     window_label,
 };
+pub(crate) use units::{floor_note, offset_level_text};
 
 /// What a level value means.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

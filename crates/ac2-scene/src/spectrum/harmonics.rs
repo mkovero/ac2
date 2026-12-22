@@ -12,13 +12,6 @@ use ac2_proto::frame::{
     SpecNoise, ThdnReading, ThdnUnreadable, Unsteady,
 };
 
-/// The lowest ratio the plate writes, dB re the fundamental. A sample path of 24-bit
-/// mantissas rounds near −144 dB re full scale and the longest FFT spreads that over
-/// some 50 dB more of bins, so nothing measured lies below about −200 dB: a ratio under
-/// it (down to the wire's `HARMONIC_DB_MIN`, a power of exactly zero) only says the
-/// arithmetic found nothing, and reads as below this limit.
-pub const RATIO_DB_MIN: f64 = -200.0;
-
 /// THD+N reads as *mostly beside the sine* when more than this share of the residual lies
 /// within ±4 bins of it: wander or modulation of the sine itself, which the figure counts
 /// but distortion and broadband noise do not explain.
@@ -118,10 +111,10 @@ pub fn unreadable_text(r: HarmonicUnreadable) -> &'static str {
 }
 
 /// A ratio re the fundamental as a reading: a level, or a limit when `limit` or below
-/// what can be measured at all ([`RATIO_DB_MIN`]).
+/// what can be measured at all ([`format::MEASURED_DB_MIN`]).
 fn ratio(db: f64, limit: bool) -> Reading {
-    if limit || db < RATIO_DB_MIN {
-        Reading::BelowFloor(db.max(RATIO_DB_MIN))
+    if limit || db < format::MEASURED_DB_MIN {
+        Reading::BelowFloor(db.max(format::MEASURED_DB_MIN))
     } else {
         Reading::Level(db)
     }
