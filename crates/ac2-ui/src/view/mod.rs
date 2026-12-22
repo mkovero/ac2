@@ -6,6 +6,7 @@ mod band_transfer;
 mod cal;
 mod chrome;
 mod eq;
+mod fixed_top;
 mod help;
 mod inputs_list;
 mod leq;

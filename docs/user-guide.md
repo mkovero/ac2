@@ -3936,7 +3936,8 @@ the file: a sweep opens on the stimulus bar's level as it is now, a dynamics or 
 dialog with its level rows empty. Inputs and outputs are remembered with the input and output
 device they were picked on; on another device the dialog has that device's own (*Output 2* at
 *none*). Every value is in its row, the name is a new one, and nothing plays: **Enter** makes
-the measurement, as always. An input or output the audio I/O does not have now stays on its
+the measurement, as always. In a low window the rows of a dialog scroll (the wheel, or
+**↑**/**↓** onto a row) while its title, buttons and any refusal stay where they show. An input or output the audio I/O does not have now stays on its
 row as *In 3 (not captured)* or *Out 6 (not open)*, and **Enter** is refused until you pick
 another or reopen the audio I/O with it.
 

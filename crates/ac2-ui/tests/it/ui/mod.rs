@@ -21,6 +21,7 @@ use eframe::egui::{self, Event, Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use egui_kittest::{Harness, SnapshotOptions};
 
+mod dialog_rows;
 mod drag;
 mod eq;
 mod overlays;

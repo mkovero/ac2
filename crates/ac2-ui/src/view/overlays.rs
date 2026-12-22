@@ -224,12 +224,15 @@ pub(super) fn backdrop(ctx: &egui::Context) {
         });
 }
 
+/// Inside a card's edge, pixels.
+pub(super) const CARD_MARGIN: i8 = 14;
+
 pub(super) fn card(ch: &Chrome) -> egui::Frame {
     egui::Frame::new()
         .fill(ch.raised)
         .stroke(egui::Stroke::new(1.0, ch.border))
         .corner_radius(6.0)
-        .inner_margin(egui::Margin::same(14))
+        .inner_margin(egui::Margin::same(CARD_MARGIN))
 }
 
 fn palette(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
@@ -370,14 +373,14 @@ fn form(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
     let mut msg = None;
     // Where the open list hangs: under its field's value.
     let mut list_at: Option<egui::Rect> = None;
-    egui::Area::new(egui::Id::new("ac2-form"))
-        .order(egui::Order::Foreground)
-        .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 90.0))
-        .show(ctx, |ui| {
-            card(ch).show(ui, |ui| {
-                ui.set_width(600.0);
-                ui.label(RichText::new(f.kind.title()).strong().size(16.0));
-                ui.add_space(8.0);
+    let id = egui::Id::new("ac2-form");
+    super::fixed_top::area(id, 90.0).show(ctx, |ui| {
+        card(ch).show(ui, |ui| {
+            ui.set_width(600.0);
+            ui.label(RichText::new(f.kind.title()).strong().size(16.0));
+            ui.add_space(8.0);
+            let grid = |ui: &mut egui::Ui| {
+                let mut in_focus = None;
                 egui::Grid::new("ac2-form-grid")
                     .num_columns(3)
                     .spacing(egui::vec2(12.0, 6.0))
@@ -394,10 +397,8 @@ fn form(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
                             } else {
                                 ch.dim
                             });
-                            if ui
-                                .add(egui::Label::new(label).sense(egui::Sense::click()))
-                                .clicked()
-                            {
+                            let name = ui.add(egui::Label::new(label).sense(egui::Sense::click()));
+                            if name.clicked() {
                                 msg = Some(FormMsg::Focus(i));
                             }
                             // Where a text field's value ends: the free space after it is the
@@ -488,9 +489,21 @@ fn form(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
                                 }
                             }
                             ui.label(RichText::new(&field.hint).small().color(ch.dim));
+                            if focused {
+                                let mut row = name.rect.union(cell.response.rect);
+                                if i == 0 {
+                                    // With the heading over it.
+                                    row.min.y = ui.min_rect().top();
+                                }
+                                in_focus = Some(row);
+                            }
                             ui.end_row();
                         }
                     });
+                in_focus
+            };
+            let mut pressed = None;
+            let under = |ui: &mut egui::Ui| {
                 if let Some(e) = &f.error {
                     ui.add_space(4.0);
                     ui.label(RichText::new(e).color(ch.fault));
@@ -503,14 +516,14 @@ fn form(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
                         .on_hover_text(keys_cue(&[egui::Key::Enter]))
                         .clicked()
                     {
-                        msg = Some(FormMsg::Submit);
+                        pressed = Some(FormMsg::Submit);
                     }
                     if ui
                         .button("Cancel")
                         .on_hover_text(keys_cue(&[egui::Key::Escape]))
                         .clicked()
                     {
-                        msg = Some(FormMsg::Cancel);
+                        pressed = Some(FormMsg::Cancel);
                     }
                 });
                 ui.add_space(4.0);
@@ -518,8 +531,12 @@ fn form(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
                 if let Some(note) = f.kind.close_note() {
                     ui.label(RichText::new(note).small().color(ch.armed));
                 }
-            });
+            };
+            let (id, focus) = (id.with(f.kind.title()), (f.focus, f.fields.len()));
+            super::fixed_top::rows_and_under(ui, id, focus, grid, under);
+            msg = pressed.or(msg.take());
         });
+    });
     if let (Some(l), Some(at)) = (&f.list, list_at)
         && let Some(row) = channel_list(ctx, ch, l, at, &meters)
     {

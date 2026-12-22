@@ -30,6 +30,9 @@ const REACH_PX: f64 = 10.0;
 const PLAN_SIZE: egui::Vec2 = egui::vec2(520.0, 400.0);
 const ROWS_WIDTH: f32 = 360.0;
 
+/// The height either window needs with its plan and a line or two under it, pixels.
+const LEAST_HEIGHT: f32 = 580.0;
+
 fn rows(ui: &mut egui::Ui, rows: &[Row], ch: &Chrome) {
     egui::Grid::new("walk-rows")
         .num_columns(2)
@@ -96,16 +99,12 @@ fn plan_view(ui: &mut egui::Ui, app: &App, pic: &PlanPicture<'_>) -> Vec<PlanMsg
 
 fn window(ctx: &egui::Context, id: &str, ch: &Chrome, body: impl FnOnce(&mut egui::Ui)) {
     backdrop(ctx);
-    egui::Area::new(egui::Id::new(id))
-        .order(egui::Order::Foreground)
-        .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 60.0))
-        .show(ctx, |ui| card(ch).show(ui, body));
+    // Higher up in a low window: the plan keeps its size, and the lines under it show.
+    let top = (ctx.content_rect().height() - LEAST_HEIGHT).clamp(0.0, 60.0);
+    super::fixed_top::area(egui::Id::new(id), top).show(ctx, |ui| card(ch).show(ui, body));
 }
 
-fn footer(ui: &mut egui::Ui, lines: &[String], error: Option<&str>, hint: &str, ch: &Chrome) {
-    for n in lines {
-        ui.label(RichText::new(n).size(13.0).color(ch.warn));
-    }
+fn footer(ui: &mut egui::Ui, error: Option<&str>, hint: &str, ch: &Chrome) {
     if let Some(e) = error {
         ui.label(RichText::new(e).size(13.0).color(ch.fault));
     }
@@ -197,7 +196,17 @@ pub(super) fn setup(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
             }
         });
         ui.add_space(6.0);
-        footer(ui, &v.notes, v.error.as_deref(), &v.hint, ch);
+        // The rows are never higher than the plan; the notes are a line per point.
+        let notes = |ui: &mut egui::Ui| {
+            for n in &v.notes {
+                ui.label(RichText::new(n).size(13.0).color(ch.warn));
+            }
+            None
+        };
+        let id = egui::Id::new("ac2-walk-setup-notes");
+        super::fixed_top::rows_and_under(ui, id, (0, v.notes.len()), notes, |ui| {
+            footer(ui, v.error.as_deref(), &v.hint, ch);
+        });
     });
     for m in msgs {
         app.dispatch(Msg::Plan(m));
@@ -261,7 +270,7 @@ pub(super) fn editor(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
         } else {
             verdict.color(ch.ok)
         });
-        footer(ui, &[], v.row_error.as_deref(), &v.hint, ch);
+        footer(ui, v.row_error.as_deref(), &v.hint, ch);
     });
     for m in msgs {
         app.dispatch(Msg::Plan(m));
