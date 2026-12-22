@@ -99,3 +99,46 @@ fn a_removed_spare_leaves_its_pair_and_other_backends_have_none() {
     open_dialog(&mut t, backends(true));
     assert!(!dialog(&t).rows().contains(&Row::Spares));
 }
+
+/// With a stream open on the device the page holds that stream, not the setup remembered
+/// for the device: no spare input it lacks. The stimulus outputs, which a stream does not
+/// carry, are the remembered ones.
+#[test]
+fn the_page_holds_the_open_stream_not_the_remembered_setup() {
+    let mut t = T::new();
+    t.st.prefs.sessions.insert(
+        (RIG, "jack/jack".into()),
+        crate::prefs::DeviceRoles {
+            inputs: vec![0, 1, 2, 3, 4, 5],
+            outputs: 2,
+            spare_inputs: 2,
+            reference: Some(4),
+            mics: vec![],
+            stimulus: vec![1],
+            mic_names: BTreeMap::new(),
+            kinds: BTreeMap::new(),
+            pairs: Vec::new(),
+            output_device: None,
+        },
+    );
+    let mut s = daemon_state();
+    let open = s.stream.open.as_mut().expect("a stream");
+    open.backend = BackendKind::Jack;
+    open.input_device = DeviceId("jack".into());
+    open.output_device = DeviceId("jack".into());
+    open.config.input_channels = vec![0, 1];
+    t.conn(mirror(s));
+    t.type_key("Shift+O", "O");
+    t.conn(ConnEvent::Devices(Ok(jack_with_spares())));
+    let d = dialog(&t);
+    assert_eq!((d.spares, d.inputs.len()), (0, 4));
+    let on: Vec<u16> = d
+        .inputs
+        .iter()
+        .filter(|r| r.in_stream)
+        .map(|r| r.channel)
+        .collect();
+    assert_eq!(on, [0, 1]);
+    assert!(d.inputs.iter().all(|r| !r.reference));
+    assert!(d.outputs[1].stimulus && !d.outputs[0].stimulus);
+}

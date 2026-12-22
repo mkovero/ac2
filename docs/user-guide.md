@@ -1070,7 +1070,8 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   also an output), and its *New measurement* row and key say so on audio I/O without them;
   a transfer's reference is picked in its form from the captured inputs, so an external
   generator's or console's feed declared as an input serves too. Roles, kinds, pairs and mic names are remembered per rig and device
-  (`ui.toml`).
+  (`ui.toml`); while a stream is open on the device, the page shows that stream's inputs and
+  spare inputs, not the remembered ones.
   In a new session with no measurements yet, the stream opening brings up the **New
   measurement** chooser (as **Ctrl+M** does) once; a later open or reopen of the audio asks
   nothing: **Enter** on a kind opens its settings — the

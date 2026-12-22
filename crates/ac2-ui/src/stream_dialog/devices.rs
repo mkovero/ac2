@@ -296,10 +296,8 @@ impl StreamDialog {
             .collect();
         let kind = self.backend_kind().unwrap_or(BackendKind::Fake);
         let key = UiPrefs::device_key(kind, &d.id.0);
-        let remembered = prefs
-            .roles_for(&key)
-            .cloned()
-            .or_else(|| self.roles_of_open_stream());
+        let known = prefs.roles_for(&key);
+        let remembered = self.roles_of_open_stream(known).or_else(|| known.cloned());
         self.out_device = remembered
             .as_ref()
             .and_then(|r| r.output_device.as_ref())
@@ -393,7 +391,10 @@ impl StreamDialog {
         }
     }
 
-    fn roles_of_open_stream(&self) -> Option<DeviceRoles> {
+    /// The device's roles as the stream open on it has them. What a stream does not carry,
+    /// its stimulus outputs and the kind of an input nobody declared, is as `known`, the
+    /// roles remembered for the device.
+    fn roles_of_open_stream(&self, known: Option<&DeviceRoles>) -> Option<DeviceRoles> {
         if !self.is_open_device() {
             return None;
         }
@@ -404,10 +405,12 @@ impl StreamDialog {
             .iter()
             .filter(|s| c.input_channels.contains(&s.channel))
             .collect();
-        let mic_names: BTreeMap<u16, String> = declared
-            .iter()
-            .filter_map(|s| Some((s.channel, s.mic()?.to_owned())))
-            .collect();
+        let mut mic_names = known.map(|k| k.mic_names.clone()).unwrap_or_default();
+        mic_names.extend(
+            declared
+                .iter()
+                .filter_map(|s| Some((s.channel, s.mic()?.to_owned()))),
+        );
         let reference = c.loopback.map(|l| l.input);
         Some(DeviceRoles {
             inputs: c.input_channels.clone(),
@@ -420,11 +423,15 @@ impl StreamDialog {
                 .map(|s| s.channel)
                 .filter(|m| Some(*m) != reference)
                 .collect(),
-            stimulus: c.loopback.map(|l| vec![l.output]).unwrap_or_default(),
+            stimulus: known.map_or_else(
+                || c.loopback.map(|l| vec![l.output]).unwrap_or_default(),
+                |k| k.stimulus.clone(),
+            ),
             mic_names,
-            kinds: declared
-                .iter()
-                .map(|s| (s.channel, KindPref::of(&s.kind)))
+            kinds: known
+                .into_iter()
+                .flat_map(|k| k.kinds.clone())
+                .chain(declared.iter().map(|s| (s.channel, KindPref::of(&s.kind))))
                 .collect(),
             pairs: self.setup_pairs.clone(),
             output_device: (open.output_device != open.input_device)
