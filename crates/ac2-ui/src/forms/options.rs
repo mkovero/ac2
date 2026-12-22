@@ -3,10 +3,11 @@
 use super::*;
 
 /// Sweep durations offered, shortest first: → is longer, ← shorter.
-pub(super) const DURATIONS: [(&str, f64); 4] = [
+pub(super) const DURATIONS: [(&str, f64); 5] = [
     ("1 s (quick look)", 1.0),
     ("3 s", 3.0),
     ("6 s (lower floor, longer windows)", 6.0),
+    ("10 s", 10.0),
     ("12 s", 12.0),
 ];
 /// The CLI's default duration, 3 s.

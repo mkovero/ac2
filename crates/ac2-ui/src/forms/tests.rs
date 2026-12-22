@@ -599,9 +599,11 @@ fn sweep_steppers_are_sorted_and_stop_at_the_ends() {
     f.cycle(1);
     assert_eq!(duration(&f).duration, Seconds(6.0));
     f.cycle(1);
+    assert_eq!(duration(&f).duration, Seconds(10.0));
+    f.cycle(1);
     f.cycle(1);
     assert_eq!(duration(&f).duration, Seconds(12.0));
-    for _ in 0..3 {
+    for _ in 0..4 {
         f.cycle(-1);
     }
     assert_eq!(duration(&f).duration, Seconds(1.0));
