@@ -181,9 +181,9 @@ pub struct BarInputs<'a> {
     pub stop_key: &'a str,
     /// A window has the keys and the mouse: nothing in the bar takes either.
     pub window: bool,
-    /// On the sweep view with nothing armed: the fields show the measurement's settings,
+    /// On a sweep, dynamics or level-steps view with nothing armed: the fields show the measurement's settings,
     /// which its own dialog edits.
-    pub sweep_idle: bool,
+    pub meas_idle: bool,
     /// A sweep or dynamics run is set up: its signal holds until the set-up ends.
     pub plan: bool,
     /// A dynamics run is set up: it plays its bursts at their own levels on its own
@@ -523,7 +523,7 @@ pub const SIGNAL_TIP: &str = "what the generator plays · click for the list";
 pub const FREQ_TIP: &str = "click and type (997, 1k) · the wheel steps third octaves";
 pub const BAND_TIP: &str = "click and type the corners (100-10k, 100-, -10k, full)";
 pub const PERIOD_TIP: &str = "click and type samples (a power of two) · the wheel doubles";
-pub const SWEEP_TIP: &str = "the sweep measurement's settings · its dialog edits them";
+pub const SWEEP_TIP: &str = "the measurement's settings · its dialog edits them";
 /// The tip of a list of levels in the level field.
 pub const LEVELS_TIP: &str = "the measurement's levels: its dialog edits them";
 /// A run's list of levels as the level field shows it: `−50.0, −40.0, −30.0 dBFS`.
@@ -652,14 +652,14 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
             None,
         ),
     };
-    // On the sweep view with nothing armed, the level and outputs are the measurement's.
-    let settable = free && !i.sweep_idle && !i.run_levels && i.levels.is_none();
+    // On a run's view with nothing armed, the level and outputs are the measurement's.
+    let settable = free && !i.meas_idle && !i.run_levels && i.levels.is_none();
     let ceiling = i.ceiling.map_or(0.0, |c| c.0.min(0.0));
     let level = field(
         i.levels.map_or_else(|| level_text(i.level), str::to_owned),
         &if i.levels.is_some() {
             LEVELS_TIP.to_owned()
-        } else if i.sweep_idle {
+        } else if i.meas_idle {
             SWEEP_TIP.to_owned()
         } else if i.run_levels {
             Locked::Bursts.text().to_owned()
@@ -731,7 +731,7 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
         plus: shows_settings && settable && i.level.0 < ceiling,
         outputs: field(
             outputs_text,
-            if i.sweep_idle {
+            if i.meas_idle {
                 SWEEP_TIP
             } else if i.run_levels {
                 Locked::Bursts.text()

@@ -585,3 +585,32 @@ fn a_dynamics_run_generator_shows_its_carrier() {
     assert!(!format!("{b:?}").contains("Sweep"), "{b:?}");
     assert_eq!(b.level.text, "−14.0 dBFS");
 }
+
+/// With its pane focused the bar shows what the dynamics run plays, before a run and once
+/// it has ended: never the stimulus of the live measurement looked at before.
+#[test]
+fn before_and_after_a_run_the_bar_shows_the_dynamics_measurements_settings() {
+    let (mut t, p) = pane_with_run();
+    let other = t.pane(PaneKind::Transfer);
+    t.st.apply(Msg::FocusPane(other), &t.keys);
+    t.st.apply(Msg::FocusPane(p), &t.keys);
+    let check = |t: &T, when: &str| {
+        let b = t.st.stim_bar();
+        let source = b.source.as_ref().map(|f| f.text.as_str());
+        assert_eq!(source, Some("Studer VCA"), "{when}");
+        assert_eq!(b.signal.text, "Sine", "{when}");
+        assert_eq!(b.level.text, "−14.0 dBFS", "{when}");
+        assert_eq!(b.outputs.text, "out 1", "{when}");
+        assert!(!b.level.editable && !b.outputs.editable && !b.signal.editable);
+        assert_eq!(
+            t.st.bar_locked(false),
+            Some(ac2_scene::stim_bar::Locked::Sweep)
+        );
+    };
+    check(&t, "before");
+    let mut out = Vec::new();
+    t.st.arm_dynamics(MEAS, None, &mut out);
+    t.st.end_sweep_mode();
+    t.st.rig.stimulus.phase = StimPhase::Idle;
+    check(&t, "after");
+}

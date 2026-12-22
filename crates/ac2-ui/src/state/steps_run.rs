@@ -67,6 +67,31 @@ impl AppState {
             || self.rig.steps_run.plan.is_some()
     }
 
+    /// What Space arms on a dynamics or level-steps pane with nothing set up: the
+    /// measurement, its first tone, its loudest level and its outputs. The bar shows it
+    /// there before and after a run, as it shows a sweep's.
+    pub(super) fn idle_run(&self) -> Option<(&Measurement, Signal, Dbfs, &[u16])> {
+        if self.run_planned()
+            || self.rig.stimulus.phase != StimPhase::Idle
+            || !self.pane_ours(self.layout.focus)
+        {
+            return None;
+        }
+        let m = self.acted_meas()?;
+        let (freq, level, outputs) = match (&m.config.kind, self.layout.focus_kind()) {
+            (MeasKind::Dynamics { config: c }, PaneKind::Dynamics) => {
+                let top = c.bursts.iter().map(|b| b.0).reduce(f64::max)?;
+                (c.carrier, Dbfs(top), &c.outputs)
+            }
+            (MeasKind::LevelSteps { config: c }, PaneKind::Distortion) => {
+                (*c.frequencies.first()?, c.highest()?, &c.outputs)
+            }
+            _ => return None,
+        };
+        let on_bin = false;
+        Some((m, Signal::Sine { freq, on_bin }, level, outputs))
+    }
+
     /// The level-steps measurement pane `pane` shows, if that is what it shows.
     pub fn pane_steps_meas(&self, pane: PaneId) -> Option<&Measurement> {
         (self.layout.kind(pane) == PaneKind::Distortion)

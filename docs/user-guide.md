@@ -1458,7 +1458,8 @@ accident:
 
 A transfer, spectrum, RTA or SPL measurement keeps the stimulus it is measured with (signal,
 band, level and outputs) as one of its settings, stored in the session like the rest. A
-sweep or dynamics measurement plays its own and keeps none.
+sweep, dynamics or level-steps measurement plays its own and keeps none: with its pane
+focused the bar shows what its run plays, before and after a run.
 
 - The bar shows the generator of the focused pane's measurement (of the row chosen in the
   list, when the pane draws that one compared), else of the selected one, and names it before the signal, in a cell of fixed width (a longer name ends in `…`,

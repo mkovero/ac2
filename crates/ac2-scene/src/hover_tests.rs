@@ -215,7 +215,7 @@ fn every_hover_is_short() {
             others: &[],
             stop_key: KEY,
             window: false,
-            sweep_idle: false,
+            meas_idle: false,
             plan: false,
             run_levels: false,
             levels: None,

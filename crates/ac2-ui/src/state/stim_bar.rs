@@ -101,6 +101,11 @@ impl AppState {
         if let Some(p) = &self.rig.steps_run.plan {
             return Some(p.config.levels.clone());
         }
+        if let Some((m, ..)) = self.idle_run()
+            && let MeasKind::LevelSteps { config } = &m.config.kind
+        {
+            return Some(config.levels.clone());
+        }
         let c = match &self.rig.sweep.plan {
             Some(p) => &p.config,
             None => match &self
@@ -146,7 +151,9 @@ impl AppState {
         } else if !outputs && self.bar_levels().is_some() {
             // The run plays its list of levels: one level typed here would change nothing.
             Some(Locked::Levels)
-        } else if self.sweep_view() && self.rig.stimulus.phase == StimPhase::Idle {
+        } else if self.idle_run().is_some()
+            || (self.sweep_view() && self.rig.stimulus.phase == StimPhase::Idle)
+        {
             Some(Locked::Sweep)
         } else if outputs && self.open_stream().is_none() {
             Some(Locked::NoStream)
@@ -719,6 +726,7 @@ impl AppState {
         });
         let idle = s.phase == StimPhase::Idle && mirrored.is_none();
         let sweep_idle = st.sweep_view() && idle;
+        let run_idle = st.idle_run().filter(|_| idle);
         // Another client's stimulus in the mirror (a take-over on its way) is never shown
         // under this app's sweep: the held state shows it instead.
         let sweep_plan = st.rig.sweep.plan.as_ref();
@@ -774,6 +782,9 @@ impl AppState {
                 ),
                 None => (Plays::NoSweep, s.level, s.outputs.clone()),
             }
+        } else if let Some((_, signal, level, outputs)) = run_idle {
+            let band = None;
+            (Plays::Generator { signal, band }, level, outputs.to_vec())
         } else {
             let plays = Plays::Generator {
                 signal: st.generator_signal(),
@@ -801,7 +812,10 @@ impl AppState {
             Plays::Generator {
                 signal: Signal::Sine { freq, on_bin },
                 ..
-            } if st.rig.dynamics_run.plan.is_none() && st.rig.steps_run.plan.is_none() => {
+            } if st.rig.dynamics_run.plan.is_none()
+                && st.rig.steps_run.plan.is_none()
+                && run_idle.is_none() =>
+            {
                 Some(st.sine_lock(freq, on_bin))
             }
             _ => None,
@@ -833,8 +847,8 @@ impl AppState {
             others: &others,
             stop_key: &stop_key,
             window: st.window_over_panes(),
-            sweep_idle,
-            plan: st.run_planned(),
+            meas_idle: sweep_idle || run_idle.is_some(),
+            plan: st.run_planned() || run_idle.is_some(),
             run_levels: st.rig.dynamics_run.plan.is_some(),
             levels: levels.as_deref(),
             lock: lock.as_ref(),
@@ -843,7 +857,9 @@ impl AppState {
             level_key: &self.global_key(CommandId::StimulusLevel),
             // A run set up or the sweep view's measurement: the bar shows none of a live
             // measurement's settings.
-            source: if sweep_plan.is_some()
+            source: if let Some((m, ..)) = run_idle {
+                ac2_scene::stim_bar::BarSource::Meas(&m.config.name)
+            } else if sweep_plan.is_some()
                 || st.rig.dynamics_run.plan.is_some()
                 || st.rig.steps_run.plan.is_some()
                 || sweep_idle

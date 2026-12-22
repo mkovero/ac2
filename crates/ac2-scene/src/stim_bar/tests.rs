@@ -35,7 +35,7 @@ pub(super) fn at(state: StimState) -> BarInputs<'static> {
         others: &[],
         stop_key: "Shift+Esc",
         window: false,
-        sweep_idle: false,
+        meas_idle: false,
         plan: false,
         run_levels: false,
         levels: None,
@@ -181,7 +181,7 @@ fn the_sweep_view_names_the_measurement_space_runs() {
         sweep: sweep(),
         repeats: 2,
     };
-    i.sweep_idle = true;
+    i.meas_idle = true;
     i.level = Dbfs(-30.0);
     i.next = Some(("Space arms: sweep Genelec 1 m · 3 s −30 dBFS", "Space arms"));
     let b = bar(&i);

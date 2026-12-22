@@ -61,7 +61,7 @@ impl AppState {
             if let Some(m) = self.sweep_meas() {
                 return GenRef::meas(m.id);
             }
-        } else if self.layout.focus_kind() == PaneKind::Dynamics
+        } else if (self.layout.focus_kind() == PaneKind::Dynamics || self.steps_focused())
             && let Some(m) = self.acted_meas()
         {
             return GenRef::meas(m.id);

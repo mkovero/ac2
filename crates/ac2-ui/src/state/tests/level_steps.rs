@@ -383,3 +383,18 @@ fn a_sweep_of_several_levels_shows_its_list_on_the_bar() {
     assert_eq!(bar.level.tip, ac2_scene::stim_bar::LEVELS_TIP);
     assert!(!bar.level.editable);
 }
+
+/// With nothing armed the bar shows the levels, tone and output the run plays.
+#[test]
+fn an_idle_steps_pane_shows_its_measurements_settings_on_the_bar() {
+    let mut t = T::new();
+    t.conn(mirror(with_runs(&[(14, 1)])));
+    pane(&mut t);
+    let b = t.st.stim_bar();
+    let source = b.source.map(|f| f.text);
+    assert_eq!(source, Some(measurement().config.name));
+    assert_eq!(b.signal.text, "Sine");
+    assert_eq!(b.level.text, "−40.0, −20.0, −12.0 dBFS");
+    assert_eq!(b.outputs.text, "out 1");
+    assert!(!b.level.editable && !b.outputs.editable && !b.signal.editable);
+}

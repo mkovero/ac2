@@ -18,7 +18,7 @@ pub enum Locked {
     /// A dynamics run is set up: it plays its bursts at their own levels on its own
     /// outputs.
     Bursts,
-    /// The sweep view with nothing armed: the measurement's own settings.
+    /// A run's view with nothing armed: the measurement's own settings.
     Sweep,
     /// A run of a list of levels: the measurement's dialog edits them.
     Levels,
@@ -38,7 +38,7 @@ impl Locked {
                 "a dynamics run is set up: it plays its bursts at their own levels on its own \
                  outputs"
             }
-            Locked::Sweep => "the sweep measurement's settings: its dialog edits them",
+            Locked::Sweep => "the measurement's settings: its dialog edits them",
             Locked::Levels => super::LEVELS_TIP,
             Locked::NoStream => "no audio I/O open: its outputs are listed once it is",
             Locked::Nothing => "nothing to type for this signal",
