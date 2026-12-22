@@ -100,7 +100,7 @@ impl AppState {
             return;
         }
         let Some(m) = self
-            .acted_meas()
+            .bar_meas()
             .filter(|m| matches!(m.config.kind, MeasKind::Dynamics { .. }))
             .cloned()
         else {

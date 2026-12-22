@@ -1,6 +1,5 @@
-//! The rig's generators as this app works them. The bar shows one generator (the focused
-//! measurement's, else the selected one's, else this client's own ad-hoc one); Space and
-//! Enter act on it alone, while the others play on and sit as chips. What was sent for a
+//! The rig's generators as this app works them. The bar shows one generator
+//! ([`AppState::bar_gen`]) and names it; Space and Enter act on it alone, while the others play on and sit as chips. What was sent for a
 //! generator and is not yet answered is kept per generator, so an answer for one never
 //! moves another; the phase the bar's keys read ([`Stimulus::phase`]) is the shown one's,
 //! and a generator the bar leaves keeps its own until it is shown again.
@@ -45,30 +44,60 @@ pub(super) fn mirrored_phase(s: Option<&GenState>) -> StimPhase {
 }
 
 impl AppState {
-    /// The generator the bar shows: a sweep's or dynamics run's set up or on its view, else
-    /// the measurement whose stimulus the bar shows, else this client's own.
+    /// The one decision of which generator the bar shows, and so of what it names and what
+    /// Space, Enter and the stops act on: the run's set up, else that of the measurement the
+    /// focused view works on, else this client's own.
     pub(super) fn bar_gen(&self) -> GenRef {
-        if let Some(p) = &self.rig.sweep.plan {
-            return GenRef::meas(p.meas);
+        if let Some((meas, _)) = self.plan_meas() {
+            return GenRef::meas(meas);
         }
-        if let Some(p) = &self.rig.dynamics_run.plan {
-            return GenRef::meas(p.meas);
+        let run_view = self.layout.focus_kind() == PaneKind::Dynamics || self.steps_focused();
+        let m = if self.sweep_view() {
+            self.sweep_meas()
+        } else if run_view {
+            self.acted_meas()
+        } else {
+            self.stim_target()
+        };
+        m.map_or(GenRef::Own, |m| GenRef::meas(m.id))
+    }
+
+    /// The measurement of the run set up, by the name it was set up under.
+    fn plan_meas(&self) -> Option<(MeasId, &str)> {
+        let r = &self.rig;
+        let sweep = r.sweep.plan.as_ref().map(|p| (p.meas, p.name.as_str()));
+        let dynamics = r.dynamics_run.plan.as_ref();
+        let steps = r.steps_run.plan.as_ref();
+        sweep
+            .or_else(|| dynamics.map(|p| (p.meas, p.name.as_str())))
+            .or_else(|| steps.map(|p| (p.meas, p.name.as_str())))
+    }
+
+    /// The measurement whose generator the bar shows; `None` for this client's own, or for
+    /// one deleted since its run was set up.
+    pub(super) fn bar_meas(&self) -> Option<&Measurement> {
+        match self.bar_gen() {
+            GenRef::Key(GenKey::Meas { meas }) => self.meas(meas),
+            _ => None,
         }
-        if let Some(p) = &self.rig.steps_run.plan {
-            return GenRef::meas(p.meas);
-        }
-        if self.sweep_view() {
-            if let Some(m) = self.sweep_meas() {
-                return GenRef::meas(m.id);
+    }
+
+    /// The source the bar names: whose generator [`Self::bar_gen`] is.
+    pub(super) fn stim_source(&self) -> ac2_scene::stim_bar::BarSource<'_> {
+        use ac2_scene::stim_bar::BarSource;
+        match (self.bar_meas(), self.plan_meas()) {
+            (Some(m), _) => {
+                let name = m.config.name.as_str();
+                if !m.config.kind.takes_stimulus() {
+                    BarSource::Run(name)
+                } else if self.rig.stimulus.meas_owned() {
+                    BarSource::Meas(name)
+                } else {
+                    BarSource::Unset(name)
+                }
             }
-        } else if (self.layout.focus_kind() == PaneKind::Dynamics || self.steps_focused())
-            && let Some(m) = self.acted_meas()
-        {
-            return GenRef::meas(m.id);
-        }
-        match &self.rig.stimulus.bound {
-            Some(b) => GenRef::meas(b.meas),
-            None => GenRef::Own,
+            (None, Some((_, name))) => BarSource::Gone(name),
+            (None, None) => BarSource::Rig,
         }
     }
 

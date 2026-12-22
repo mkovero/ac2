@@ -76,7 +76,7 @@ impl Mirrored {
                     run: false,
                 })
             }
-            // A dynamics run plays its carrier, at its loudest burst the generator's level.
+            // A dynamics or level-steps run plays a sine, its loudest the generator's level.
             GenKind::Run { level } => Some(Self {
                 signal: meas.and_then(|m| match &m.config.kind {
                     MeasKind::Dynamics { config } => Some((
@@ -86,6 +86,11 @@ impl Mirrored {
                         },
                         None,
                     )),
+                    MeasKind::LevelSteps { config } => {
+                        let freq = *config.frequencies.first()?;
+                        let on_bin = false;
+                        Some((Signal::Sine { freq, on_bin }, None))
+                    }
                     _ => None,
                 }),
                 level: *level,

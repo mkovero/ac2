@@ -1,6 +1,7 @@
 //! The stimulus: level, generator and sweep arm / fire / stop, and the sweep traces it leaves.
 
 use super::*;
+use ac2_proto::model::SweepConfig;
 
 impl AppState {
     pub(super) fn set_level_text(
@@ -114,33 +115,39 @@ impl AppState {
             OwnStim::Idle => {}
             _ => return None,
         }
-        let level = self.rig.stimulus.level;
-        match self.rig.stimulus.phase {
-            StimPhase::Armed => Some((
-                NextKey::Enter,
-                match &self.rig.sweep.plan {
-                    Some(p) => NextStimulus::Sweep {
-                        meas: p.name.clone(),
-                        duration_s: p.config.sweep.duration.0,
-                        level,
-                    },
-                    None => self.generator_stimulus(),
-                },
-            )),
-            StimPhase::Idle if self.sweep_view() => Some((
-                NextKey::Space,
-                self.sweep_meas()
-                    .and_then(|m| match &m.config.kind {
-                        MeasKind::Sweep { config } => Some(NextStimulus::Sweep {
-                            meas: m.config.name.clone(),
-                            duration_s: config.sweep.duration.0,
-                            level: config.top_level(),
-                        }),
-                        _ => None,
-                    })
-                    .unwrap_or(NextStimulus::SweepDialog),
-            )),
-            StimPhase::Idle => Some((NextKey::Space, self.generator_stimulus())),
+        let key = match self.rig.stimulus.phase {
+            StimPhase::Armed => NextKey::Enter,
+            StimPhase::Idle => NextKey::Space,
+            _ => return None,
+        };
+        let sweep = |c: &SweepConfig, level| {
+            self.bar_meas().map(|m| NextStimulus::Sweep {
+                meas: m.config.name.clone(),
+                duration_s: c.sweep.duration.0,
+                level,
+            })
+        };
+        let next = match &self.rig.sweep.plan {
+            Some(p) => sweep(&p.config, self.rig.stimulus.level),
+            None => self.bar_sweep().and_then(|c| sweep(c, c.top_level())),
+        };
+        let asks = key == NextKey::Space && self.sweep_view();
+        Some((
+            key,
+            next.unwrap_or_else(|| {
+                if asks {
+                    NextStimulus::SweepDialog
+                } else {
+                    self.generator_stimulus()
+                }
+            }),
+        ))
+    }
+
+    /// The settings of the sweep measurement the bar shows, when it shows one.
+    pub(super) fn bar_sweep(&self) -> Option<&SweepConfig> {
+        match &self.bar_meas()?.config.kind {
+            MeasKind::Sweep { config } => Some(config),
             _ => None,
         }
     }
@@ -285,7 +292,7 @@ impl AppState {
         {
             return;
         }
-        let Some(plan) = self.sweep_meas().and_then(|m| match &m.config.kind {
+        let Some(plan) = self.bar_meas().and_then(|m| match &m.config.kind {
             MeasKind::Sweep { config } => Some(SweepPlan {
                 meas: m.id,
                 name: m.config.name.clone(),
@@ -873,13 +880,6 @@ impl AppState {
         acted
     }
 
-    /// A finished run ends sweep mode and gives the lease back, unless the operator has
-    /// armed again meanwhile. Only a lease this client holds: a stop without one is the
-    /// universal stop and would silence whoever took the stimulus over.
-    pub(super) fn release_after_sweep(&mut self, out: &mut Vec<Request>) {
-        if self.rig.stimulus.phase != StimPhase::Idle {
-            return;
-        }
     /// A dynamics or level-steps run stored: said as a sweep's is, with its measurement and
     /// the key that runs it again where it is shown, else the one to it.
     pub(super) fn say_stored(&mut self, run: &str, meas: MeasId, shown: bool) {
@@ -896,6 +896,13 @@ impl AppState {
         self.toast(format!("{stored}: {next}"));
     }
 
+    /// A finished run ends sweep mode and gives the lease back, unless the operator has
+    /// armed again meanwhile. Only a lease this client holds: a stop without one is the
+    /// universal stop and would silence whoever took the stimulus over.
+    pub(super) fn release_after_sweep(&mut self, out: &mut Vec<Request>) {
+        if self.rig.stimulus.phase != StimPhase::Idle {
+            return;
+        }
         self.end_sweep_mode();
         let mine = self
             .daemon()

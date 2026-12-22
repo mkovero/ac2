@@ -795,6 +795,7 @@ mod panes;
 mod meas_layout;
 mod meas_layout_saved;
 
+mod bar_random;
 mod own_panes;
 
 mod meter_pick;

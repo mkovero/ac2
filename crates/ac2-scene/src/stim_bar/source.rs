@@ -6,16 +6,16 @@ use super::Field;
 /// Where the bar's settings come from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BarSource<'a> {
-    /// The rig's own (no live measurement focused or selected, a run set up, another
-    /// client's stimulus): nothing to name.
+    /// The rig's own (no measurement focused or selected): nothing to name.
     Rig,
     /// The measurement's stored stimulus: bar edits are stored with it, Space arms it.
     Meas(&'a str),
     /// A measurement that keeps no stimulus yet: the bar shows the rig's own, which Space
     /// (or a bar edit) stores with it.
     Unset(&'a str),
-    /// The measurement the generator was armed from, deleted since: edits go to the
-    /// generator only.
+    /// A sweep, dynamics or level-steps measurement: the bar shows its run's settings.
+    Run(&'a str),
+    /// The measurement of the run set up, deleted since.
     Gone(&'a str),
 }
 
@@ -23,7 +23,9 @@ pub enum BarSource<'a> {
 pub fn source_name(s: BarSource<'_>) -> Option<&str> {
     match s {
         BarSource::Rig => None,
-        BarSource::Meas(n) | BarSource::Unset(n) | BarSource::Gone(n) => Some(n),
+        BarSource::Meas(n) | BarSource::Unset(n) | BarSource::Run(n) | BarSource::Gone(n) => {
+            Some(n)
+        }
     }
 }
 
@@ -64,12 +66,10 @@ pub fn source(s: BarSource<'_>) -> Option<Field> {
                  them and stores them with {n}, as an edit here does."
             ),
         ),
+        BarSource::Run(n) => (name(n, ""), format!("{n}: what its run plays")),
         BarSource::Gone(n) => (
             name(n, " · deleted"),
-            format!(
-                "{n}, which this stimulus was armed from, was deleted: an edit changes the \
-                 generator only."
-            ),
+            format!("{n}, whose run this is, was deleted"),
         ),
     };
     Some(Field {

@@ -177,18 +177,22 @@ fn sweep() -> EssSpec {
 fn the_sweep_view_names_the_measurement_space_runs() {
     let mut i = at(StimState::Off);
     i.plays = Plays::Sweep {
-        name: "Genelec 1 m",
         sweep: sweep(),
         repeats: 2,
     };
+    i.source = BarSource::Run("Genelec 1 m");
     i.meas_idle = true;
     i.level = Dbfs(-30.0);
     i.next = Some(("Space arms: sweep Genelec 1 m · 3 s −30 dBFS", "Space arms"));
     let b = bar(&i);
     assert_eq!(
         line(&b),
-        "STIM OFF | Sweep · Genelec 1 m | 20 Hz–20 kHz · 3 s × 2 | −30.0 dBFS | max −10.0 dBFS \
+        "STIM OFF | Sweep | 20 Hz–20 kHz · 3 s × 2 | −30.0 dBFS | max −10.0 dBFS \
          | out 1, 2 | Space arms"
+    );
+    assert_eq!(
+        b.source.as_ref().map(|f| f.text.as_str()),
+        Some("Genelec 1 m")
     );
     // Its settings are the measurement's: its dialog edits them.
     assert!(!b.signal.editable && !b.level.editable && !b.outputs.editable);
@@ -208,7 +212,6 @@ fn a_sweep_run_says_its_step_and_esc() {
     let mut i = at(StimState::Firing);
     i.keys = StimKeys::Run;
     i.plays = Plays::Sweep {
-        name: "Genelec 1 m",
         sweep: sweep(),
         repeats: 2,
     };

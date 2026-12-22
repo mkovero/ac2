@@ -253,9 +253,9 @@ fn a_store_done_says_nothing_and_one_refused_says_why() {
     assert!(t.st.rig.stimulus.stores_sent.is_empty());
 }
 
-/// A max lowered below a sweep's level while a measurement's stimulus is shown: the sweep's
-/// level comes down and its run is refused as clamped; the measurement's stored level waits
-/// aside as stored; the rig's own comes down and is remembered so.
+/// A max lowered below a sweep's level, set up from a measurement with a stimulus: the
+/// sweep's level comes down and its run is refused as clamped; the rig's own, waiting
+/// aside, comes down and is remembered so.
 #[test]
 fn a_lowered_max_clamps_a_run_borrowing_a_measurements_stimulus() {
     let mut t = T::new();
@@ -264,7 +264,7 @@ fn a_lowered_max_clamps_a_run_borrowing_a_measurements_stimulus() {
     assert!(t.st.rig.stimulus.meas_owned());
     super::sweep::sweep_armed(&mut t);
     assert!(t.st.rig.sweep.plan.is_some());
-    assert!(t.st.rig.stimulus.meas_owned());
+    assert!(!t.st.rig.stimulus.meas_owned());
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
     // Lowered while the sweep's arm is on its way: the daemon disarms nothing it has not
     // armed yet.
@@ -275,7 +275,7 @@ fn a_lowered_max_clamps_a_run_borrowing_a_measurements_stimulus() {
     let s = &t.st.rig.stimulus;
     assert_eq!(s.level, Dbfs(-60.0));
     assert!(s.clamped);
-    assert_eq!(s.own.as_ref().map(|o| o.0), Some(Dbfs(-30.0)));
+    assert_eq!(s.own.as_ref().map(|o| o.0), Some(Dbfs(-60.0)));
     assert_eq!(
         t.st.prefs.stimulus.get(&RIG).map(|p| p.level),
         Some(Dbfs(-60.0))

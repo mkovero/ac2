@@ -240,7 +240,8 @@ fn an_armed_sweep_shows_the_level_and_outputs_it_will_play() {
     let b = t.st.stim_bar();
     assert_eq!(b.level.text, "−49.0 dBFS");
     assert_eq!(b.outputs.text, "out 1, 2");
-    assert!(b.signal.text.starts_with("Sweep · "), "{}", b.signal.text);
+    assert_eq!(b.signal.text, "Sweep");
+    assert_eq!(b.source_short.as_deref(), Some("Sweep 1"));
 }
 
 /// The badge arms, disarms and stops, never fires: a double click on it arms and then

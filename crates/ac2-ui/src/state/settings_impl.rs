@@ -612,7 +612,7 @@ impl AppState {
         let borrowed = self.rig.stimulus.own.is_some();
         // The bar shows a measurement's stored stimulus: these are the rig's own.
         let meas = (self.rig.stimulus.meas_owned())
-            .then(|| self.rig.stimulus.bound.as_ref().map(|b| b.name.clone()))
+            .then(|| self.bar_meas().map(|m| m.config.name.clone()))
             .flatten();
         let Overlay::Settings(s) = &mut self.overlay else {
             return;

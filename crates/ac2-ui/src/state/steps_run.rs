@@ -87,21 +87,18 @@ impl AppState {
 
     /// What Space arms on a dynamics or level-steps pane with nothing set up: the
     /// measurement, its first tone, its loudest level and its outputs. The bar shows it
-    /// there before and after a run, as it shows a sweep's.
+    /// there before and after a run, whoever armed or plays it, as it shows a sweep's.
     pub(super) fn idle_run(&self) -> Option<(&Measurement, Signal, Dbfs, &[u16])> {
-        if self.run_planned()
-            || self.rig.stimulus.phase != StimPhase::Idle
-            || !self.pane_ours(self.layout.focus)
-        {
+        if self.run_planned() {
             return None;
         }
-        let m = self.acted_meas()?;
-        let (freq, level, outputs) = match (&m.config.kind, self.layout.focus_kind()) {
-            (MeasKind::Dynamics { config: c }, PaneKind::Dynamics) => {
+        let m = self.bar_meas()?;
+        let (freq, level, outputs) = match &m.config.kind {
+            MeasKind::Dynamics { config: c } => {
                 let top = c.bursts.iter().map(|b| b.0).reduce(f64::max)?;
                 (c.carrier, Dbfs(top), &c.outputs)
             }
-            (MeasKind::LevelSteps { config: c }, PaneKind::Distortion) => {
+            MeasKind::LevelSteps { config: c } => {
                 (*c.frequencies.first()?, c.highest()?, &c.outputs)
             }
             _ => return None,
@@ -290,7 +287,7 @@ impl AppState {
             return;
         }
         let Some(m) = self
-            .acted_meas()
+            .bar_meas()
             .filter(|m| matches!(m.config.kind, MeasKind::LevelSteps { .. }))
             .cloned()
         else {

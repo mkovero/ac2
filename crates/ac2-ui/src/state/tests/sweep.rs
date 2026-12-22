@@ -150,7 +150,8 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
         )
     );
     // What is armed is the sweep, not the noise.
-    assert_eq!(bar.signal.text, "Sweep · Sweep 1");
+    assert_eq!(bar.signal.text, "Sweep");
+    assert_eq!(bar.source_short.as_deref(), Some("Sweep 1"));
     assert!(
         matches!(bar.second, Some((ac2_scene::stim_bar::Second::Sweep, _))),
         "{:?}",
@@ -491,7 +492,8 @@ fn space_on_the_sweep_view_during_a_stop_waits_for_it() {
         )
     );
     // What is armed is the sweep, not the noise.
-    assert_eq!(bar.signal.text, "Sweep · Sweep 1");
+    assert_eq!(bar.signal.text, "Sweep");
+    assert_eq!(bar.source_short.as_deref(), Some("Sweep 1"));
     assert!(
         matches!(bar.second, Some((ac2_scene::stim_bar::Second::Sweep, _))),
         "{:?}",

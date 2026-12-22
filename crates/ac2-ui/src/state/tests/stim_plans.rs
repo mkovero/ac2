@@ -107,18 +107,22 @@ fn no_set_up_outlives_the_arm_it_was_made_for() {
     }
 }
 
-/// A stale dynamics set-up never rides along: a sweep armed replaces it, and Space on a
-/// live view drops it and arms the generator's own signal at its own level.
+/// A dynamics set-up disarmed never rides along: a sweep armed has its own, and Space on a
+/// live view arms the generator's own signal at its own level.
 #[test]
 fn a_dynamics_set_up_gives_way_to_a_sweep_and_to_the_generator() {
-    let mut t = dynamics_armed();
-    t.st.rig.stimulus.phase = StimPhase::Idle;
+    let disarmed = || {
+        let mut t = dynamics_armed();
+        t.key("Escape");
+        t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
+        t
+    };
+    let mut t = disarmed();
     super::sweep::sweep_armed(&mut t);
     assert!(t.st.rig.dynamics_run.plan.is_none());
     assert!(t.st.rig.sweep.plan.is_some());
 
-    let mut t = dynamics_armed();
-    t.st.rig.stimulus.phase = StimPhase::Idle;
+    let mut t = disarmed();
     t.go(PaneKind::Transfer);
     let r = t.key("Space");
     let sent: Vec<(Signal, Dbfs)> = r

@@ -13,7 +13,6 @@ use super::*;
 #[derive(Clone, Debug, PartialEq)]
 pub struct StimSource {
     pub meas: MeasId,
-    pub name: String,
     /// Its stimulus as this app last read or stored it; `None`: none yet, and the bar shows
     /// the rig's own settings.
     pub loaded: Option<StimSpec>,
@@ -53,7 +52,7 @@ impl OwnStimulus {
 }
 
 impl Stimulus {
-    fn own_now(&self) -> OwnStimulus {
+    pub(super) fn own_now(&self) -> OwnStimulus {
         OwnStimulus {
             level: self.level,
             generator: self.generator,
@@ -141,29 +140,13 @@ impl Stimulus {
 }
 
 impl AppState {
-    /// The measurement the bar follows at idle ([`Self::acted_meas`]), when it keeps a
+    /// The measurement a live view's bar shows ([`Self::acted_meas`]), when it keeps a
     /// stimulus.
-    fn stim_target(&self) -> Option<&Measurement> {
+    pub(super) fn stim_target(&self) -> Option<&Measurement> {
         let takes = |m: &&Measurement| m.config.kind.takes_stimulus();
         self.acted_meas()
             .filter(takes)
             .or_else(|| self.selected_meas().filter(takes))
-    }
-
-    /// The bar follows the focused or selected measurement, whatever plays: no sweep or
-    /// dynamics set up or running, neither of their views, and the rig's own settings read.
-    fn stim_follows(&self) -> bool {
-        let s = &self.rig.stimulus;
-        s.own.is_none()
-            && self.rig.sweep.plan.is_none()
-            && self.rig.dynamics_run.plan.is_none()
-            && self.rig.steps_run.plan.is_none()
-            && self.rig.sweep.run.is_none()
-            && self.rig.dynamics_run.run.is_none()
-            && self.rig.steps_run.run.is_none()
-            && !self.sweep_view()
-            && self.layout.focus_kind() != PaneKind::Dynamics
-            && s.remembered_for == Some(self.rig.id)
     }
 
     /// `st` stored with the measurement the bar shows.
@@ -174,7 +157,10 @@ impl AppState {
         if b.loaded.as_ref() == Some(&st) {
             return;
         }
-        let (meas, name) = (b.meas, b.name.clone());
+        let meas = b.meas;
+        let Some(name) = self.meas(meas).map(|m| m.config.name.clone()) else {
+            return;
+        };
         let Some(cmd) = self.meas_stimulus_update(meas, st.clone()) else {
             return;
         };
@@ -203,25 +189,10 @@ impl AppState {
     }
 
     fn follow_bar_meas(&mut self, out: &mut Vec<Request>) {
-        // A measurement renamed while the bar stays with it is named as it is now.
-        let now = self.rig.stimulus.bound.as_ref().and_then(|b| {
-            self.meas(b.meas)
-                .map(|m| &m.config.name)
-                .filter(|n| **n != b.name)
-                .cloned()
-        });
-        if let (Some(n), Some(b)) = (now, &mut self.rig.stimulus.bound) {
-            b.name = n;
-        }
-        if !self.stim_follows() {
-            return;
-        }
-        // The edit chain reads what is stored only once this message's requests go: the
-        // measurement is followed again from the next one.
-        if std::mem::take(&mut self.rig.stimulus.write_due) {
-            if let Some(st) = self.rig.stimulus.as_meas() {
-                self.store_with_meas(st, out);
-            }
+        let s = &self.rig.stimulus;
+        // A run set up borrows the bar's settings until it ends, and until the rig's own
+        // are read there is nothing to set aside.
+        if s.own.is_some() || s.remembered_for != Some(self.rig.id) {
             return;
         }
         // The measurement's settings as this app's own edits of them make them while any
@@ -229,8 +200,20 @@ impl AppState {
         // from what this app last stored, never from the mirror's older value. With none on
         // their way it is the mirror's, so a refused store never moves the bar.
         let target = self
-            .stim_target()
-            .map(|m| (m.id, m.config.name.clone(), m.config.stimulus.clone()));
+            .bar_meas()
+            .filter(|m| m.config.kind.takes_stimulus())
+            .map(|m| (m.id, m.config.stimulus.clone()));
+        // The edit chain reads what is stored only once this message's requests go: the
+        // measurement is followed again from the next one.
+        if std::mem::take(&mut self.rig.stimulus.write_due) {
+            if let Some(st) = self.rig.stimulus.as_meas() {
+                self.store_with_meas(st, out);
+            }
+            let b = self.rig.stimulus.bound.as_ref();
+            if b.map(|b| b.meas) == target.as_ref().map(|t| t.0) {
+                return;
+            }
+        }
         let s = &mut self.rig.stimulus;
         match target {
             None => {
@@ -241,7 +224,7 @@ impl AppState {
                     s.put_own(&o);
                 }
             }
-            Some((meas, name, st)) => {
+            Some((meas, st)) => {
                 // The bar as the measurement holds it: a change the daemon answered only
                 // once a stop was on its way was neither stored nor taken back, and must not
                 // show under the measurement's name. Compared as the bar's fields carry it,
@@ -269,11 +252,7 @@ impl AppState {
                         }
                     }
                 }
-                s.bound = Some(StimSource {
-                    meas,
-                    name,
-                    loaded: st,
-                });
+                s.bound = Some(StimSource { meas, loaded: st });
             }
         }
         self.sync_generator_signal();
@@ -284,10 +263,13 @@ impl AppState {
     /// past half the stream's rate): refused, never changed under the operator.
     pub(super) fn stored_misfit(&mut self) -> bool {
         let s = &self.rig.stimulus;
-        let Some(b) = s.bound.as_ref().filter(|_| s.meas_owned()) else {
+        let Some(name) = self
+            .bar_meas()
+            .filter(|_| s.meas_owned())
+            .map(|m| m.config.name.clone())
+        else {
             return false;
         };
-        let name = b.name.clone();
         if let Some(c) = self.ceiling()
             && s.level.0 > c.0
         {
@@ -370,22 +352,6 @@ impl AppState {
         s.bound = None;
         s.outputs = vec![n];
         s.as_meas()
-    }
-
-    /// The source the bar names.
-    pub(super) fn stim_source(&self) -> ac2_scene::stim_bar::BarSource<'_> {
-        use ac2_scene::stim_bar::BarSource;
-        let s = &self.rig.stimulus;
-        let Some(b) = s.bound.as_ref() else {
-            return BarSource::Rig;
-        };
-        if self.meas(b.meas).is_none() {
-            BarSource::Gone(&b.name)
-        } else if !s.meas_owned() {
-            BarSource::Unset(&b.name)
-        } else {
-            BarSource::Meas(&b.name)
-        }
     }
 
     /// A new output device's remembered outputs while a measurement's stimulus is shown:

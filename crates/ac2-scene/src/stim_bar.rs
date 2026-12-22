@@ -100,19 +100,15 @@ pub enum BarLink {
 
 /// What the signal fields say.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Plays<'a> {
+pub enum Plays {
     /// The generator: its signal as sent (a sine on the bin it plays), its band (noise
     /// only).
     Generator {
         signal: Signal,
         band: Option<BandLimit>,
     },
-    /// A run of the sweep measurement `name`.
-    Sweep {
-        name: &'a str,
-        sweep: EssSpec,
-        repeats: u8,
-    },
+    /// A sweep measurement's run.
+    Sweep { sweep: EssSpec, repeats: u8 },
     /// The sweep view with no sweep measurement: Space asks for one.
     NoSweep,
     /// A loopback detection's burst: no level or outputs of the generator's.
@@ -153,7 +149,7 @@ pub struct BarInputs<'a> {
     pub state: StimState,
     /// More than one rig held: the rig shown, by name.
     pub rig: Option<&'a str>,
-    pub plays: Plays<'a>,
+    pub plays: Plays,
     pub level: Dbfs,
     /// The rig's max level, once known.
     pub ceiling: Option<Dbfs>,
@@ -606,13 +602,9 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
             };
             (sig, second)
         }
-        Plays::Sweep {
-            name,
-            sweep,
-            repeats,
-        } => (
+        Plays::Sweep { sweep, repeats } => (
             Field {
-                text: format!("Sweep · {name}"),
+                text: "Sweep".to_owned(),
                 tip: "Space on the sweep view runs this measurement".to_owned(),
                 ..Field::default()
             },

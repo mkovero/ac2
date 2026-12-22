@@ -683,7 +683,9 @@ fn start_stop_on_the_sweep_pane_leaves_the_selected_transfer() {
     assert!(t.last_toast().contains("sweep"), "{}", t.last_toast());
     let r = t.st.apply(Msg::Command(CommandId::ResetAverage), &t.keys);
     assert!(r.is_empty(), "{r:?}");
-    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
+    // The transfer's generator plays on, set aside while the bar is the sweep view's.
+    let parked = t.st.rig.due.gens.parked.values();
+    assert!(parked.map(|k| k.phase).eq([StimPhase::Firing]));
 }
 
 #[test]
