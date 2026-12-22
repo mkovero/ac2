@@ -3940,7 +3940,8 @@ as the JSON `GridDef`); a sweep trace adds `sweep_info` (the JSON `SweepInfo`),
 trace with an impulse response adds `transfer_ir` (JSON `{sample_rate_hz, t0, dt, points}`); a captured
 spectrum adds `spectrum` (the JSON `SpectrumCapture`, what the import reads), and for
 reading `analysis` (`Blackman-Harris window · FIFO 32 frames · 65536 pt`) and, with band
-levels, `band_level` (`20–20000 Hz -107.8 dBFS · A-weighted -110.2 dBFS`, or `… settling`). Then the
+levels, `band_level` (`20–20000 Hz -107.8 dBFS · A-weighted -110.2 dBFS (A)`, a level at
+the reading's floor `below floor`, or `… settling`). Then the
 header
 `freq_hz,mag_db[,phase_deg][,coherence]` and one row per grid column; a sweep trace
 (`kind: sweep`) adds `h2_db,h2_floor_db,…,h5_db,h5_floor_db,thd_db,thd_floor_db` after

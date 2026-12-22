@@ -7,7 +7,7 @@ use ac2_proto::model::{
     CalState, DepthPolicy, DistortionCurve, LevelScale, LfHarmonics, LfWindow, MicState, Polarity,
     RoomAcoustics, RoomRefusal, RoomValue, SmoothingFraction, SmoothingMode, SpecAveraging,
     SpecResolution, SpectrumCapture, SweepInputKind, TraceIr, TraceKind, TraceMicCurve,
-    TraceSource, Window,
+    TraceSource, Weighting, Window,
 };
 
 use crate::columns::StoredTrace;
@@ -194,20 +194,28 @@ fn spectrum_text(sc: &SpectrumCapture) -> String {
 }
 
 /// The band levels at capture for reading: `20–20000 Hz -107.8 dBFS · A-weighted -110.2
-/// dBFS`, in the trace's scale.
+/// dBFS (A)`, in the trace's scale, the weighted one in its weighted unit as the scene
+/// names it. A level at the reading's floor (digital silence) has no value in dB and reads
+/// `below floor`, as the scene's dash says.
 fn band_level_text(n: &SpecNoise, kind: TraceKind) -> String {
-    let unit = match kind {
-        TraceKind::Spectrum {
-            scale: LevelScale::DbSpl,
-            ..
-        } => "dB SPL",
-        _ => "dBFS",
+    let scale = match kind {
+        TraceKind::Spectrum { scale, .. } => scale,
+        _ => LevelScale::Dbfs,
+    };
+    let shown = |v: f64, unit: &str| {
+        if v > ac2_proto::frame::NOISE_DB_MIN {
+            format!("{v:.1} {unit}")
+        } else {
+            "below floor".to_owned()
+        }
     };
     let band = format!("{}–{} Hz", n.band.lo_hz.0, n.band.hi_hz.0);
     match n.reading {
-        NoiseReading::Read { level, a_weighted } => {
-            format!("{band} {level:.1} {unit} · A-weighted {a_weighted:.1} {unit}")
-        }
+        NoiseReading::Read { level, a_weighted } => format!(
+            "{band} {} · A-weighted {}",
+            shown(level, scale.unit()),
+            shown(a_weighted, &scale.weighted_unit(Weighting::A))
+        ),
         NoiseReading::Settling => format!("{band} settling"),
     }
 }

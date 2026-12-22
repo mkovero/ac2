@@ -265,7 +265,7 @@ fn a_spectrum_export_keeps_its_analysis() {
         "{csv}"
     );
     assert!(
-        csv.contains("# band_level: 20–20000 Hz -107.8 dBFS · A-weighted -110.2 dBFS\n"),
+        csv.contains("# band_level: 20–20000 Hz -107.8 dBFS · A-weighted -110.2 dBFS (A)\n"),
         "{csv}"
     );
     let back = import(csv.as_bytes(), ImportFormat::Ac2Csv, ImportRole::Trace).unwrap();
