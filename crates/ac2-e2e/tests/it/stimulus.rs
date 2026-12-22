@@ -436,6 +436,47 @@ fn settings_name_an_output_route_the_stimulus_and_set_the_max_level() -> R {
     Ok(())
 }
 
+/// Settings › Audio I/O's bound row against the daemon: a raise typed twice while the
+/// stimulus plays is refused and reads as a refusal; stopped, the same raise applies and
+/// says audio I/O reopened.
+#[test]
+fn the_bound_row_raises_the_bound_and_shows_a_refusal() -> R {
+    use ac2_ui::state::SettingsMsg;
+    let (_daemon, mut d) = super::harness::measuring()?;
+    let from = d.st.daemon().map(|x| x.generator.ceiling_bound.0);
+    let to = from.ok_or("no daemon state")? + 3.0;
+    assert!(to <= 0.0, "room to raise from {from:?}");
+    let raise = |d: &mut Driver| {
+        d.key("Ctrl+P");
+        d.send(Msg::Settings(SettingsMsg::Bound));
+        for _ in 0..2 {
+            d.send(Msg::Text(format!("{to}")));
+            d.key("Enter");
+        }
+    };
+    let said = |s: &AppState, f: &dyn Fn(&str) -> bool| s.toasts.list.iter().any(|t| f(&t.text));
+    d.fire()?;
+    raise(&mut d);
+    d.until("the refusal", |s| {
+        said(s, &|t| {
+            t.starts_with("bound not changed: ") && t.contains("stop the stimulus first")
+        })
+    })?;
+    assert_eq!(d.st.daemon().map(|x| x.generator.ceiling_bound.0), from);
+    d.key("Escape");
+    d.stop()?;
+    raise(&mut d);
+    d.until("raised, audio I/O reopened", |s| {
+        s.daemon()
+            .is_some_and(|x| x.generator.ceiling_bound.0 == to)
+            && said(s, &|t| {
+                t.starts_with("rig's bound raised to")
+                    && t.contains("audio I/O reopened with the new bound")
+            })
+    })?;
+    Ok(())
+}
+
 /// Settings, then Alt+4, Alt+5 and Alt+6: the Recording, Display and Connection pages; the
 /// last asks the daemon what it serves, which a daemon on a local socket answers with its
 /// mode, and lists the page's actions; the test's daemon serves in its own process, so it
