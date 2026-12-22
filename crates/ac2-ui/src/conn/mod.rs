@@ -38,6 +38,7 @@ mod pacing;
 mod request;
 mod role;
 mod stimulus;
+pub(crate) mod words;
 
 use pacing::*;
 use request::*;
@@ -771,6 +772,7 @@ async fn wait_retry(
                 }),
                 Some(Ctl::Req(Request::EditLink(n))) => wants.edit_link = n,
                 Some(Ctl::Req(Request::Call { cmd, what })) if let Some(meas) = meas_edit_target(&cmd) => {
+                    let what = words::refused_what(&cmd, what);
                     out.send(meas_edit::not_connected(meas, what, wants.edit_link));
                 }
                 Some(Ctl::Req(r)) => out.send(ConnEvent::Reply {

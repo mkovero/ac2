@@ -734,6 +734,7 @@ mod stimulus;
 mod traces;
 
 mod inputs;
+mod last_used;
 
 mod stream;
 
@@ -745,9 +746,11 @@ mod sweep_levels;
 
 mod dynamics;
 mod level_steps;
+mod run_refused;
 
 mod new_meas;
 
+mod dialog_rows;
 mod form_list;
 mod freq_home;
 

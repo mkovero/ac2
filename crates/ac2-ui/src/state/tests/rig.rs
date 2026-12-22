@@ -121,7 +121,7 @@ fn a_conflict_keeps_the_typed_target_on_the_newer_rev() {
         Some((Command::OscTarget { base: Rev(3), .. }, _))
     ));
     t.conn(ConnEvent::Conflict {
-        what: "OSC target 10.0.0.5:9000".into(),
+        what: crate::conn::words::not_done("OSC target 10.0.0.5:9000"),
         error: "conflict: stale base".into(),
     });
     assert_eq!(
@@ -157,12 +157,12 @@ fn a_conflict_on_monitor_at_start_reloads_the_page() {
     t.key("ArrowDown");
     assert!(call(&t.key("ArrowRight")).is_some());
     t.conn(ConnEvent::Conflict {
-        what: "monitor at start on".into(),
+        what: crate::conn::words::not_done("monitor at start on"),
         error: "conflict: stale base".into(),
     });
     assert_eq!(
         t.last_toast(),
-        "monitor at start on: changed elsewhere — reloaded"
+        "not done: monitor at start on: changed elsewhere — reloaded"
     );
     assert_eq!(rig_page(&t).notice, None);
 }

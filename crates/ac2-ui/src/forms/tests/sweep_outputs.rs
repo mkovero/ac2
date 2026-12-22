@@ -12,8 +12,8 @@ pub(super) fn wide(loopback: Option<LoopbackRoute>) -> OpenStream {
     o
 }
 
-/// A new sweep plays on the first stimulus output of the I/O settings and the loopback's
-/// output; further outputs are rows the operator adds or drops.
+/// A new sweep plays on the first stimulus output of the I/O settings alone, Output 2 empty;
+/// further outputs, the loopback's too, are rows the operator adds or drops.
 #[test]
 fn sweep_outputs_follow_the_stimulus_outputs() {
     let o = wide(Some(LoopbackRoute {
@@ -30,14 +30,19 @@ fn sweep_outputs_follow_the_stimulus_outputs() {
             Some(Dbfs(-50.0)),
         )
     };
-    // Without stimulus outputs: the first other output and the loopback's.
-    assert_eq!(new().sweep_outputs(), [1, 0]);
-    // Two stimulus outputs, neither the loopback's: the first plays, the loopback's is kept,
-    // first; the second stimulus output is not pre-filled.
-    assert_eq!(new().play_on(Some(&o), &[2, 3]).sweep_outputs(), [0, 2]);
-    // The loopback's output among the stimulus outputs: it alone.
-    assert_eq!(new().play_on(Some(&o), &[0, 3]).sweep_outputs(), [0]);
-    let mut f = new().play_on(Some(&o), &[2, 3]);
+    // Without stimulus outputs: the first other than the loopback's.
+    assert_eq!(new().sweep_outputs(), [1]);
+    // Two stimulus outputs, neither the loopback's: the first alone.
+    let f = new().play_on(&[2, 3]);
+    assert_eq!(f.sweep_outputs(), [2]);
+    let second = f.field(FieldId::MoreOutput(2)).expect("Output 2 is there");
+    assert_eq!(second.display(), "none");
+    // Enter does not play it on the reference's own output unasked: it says what is missing.
+    let e = swept(&f, &o).expect_err("silent reference");
+    assert!(e.contains("add Out 1 to the outputs"), "{e}");
+    // The loopback's output among the stimulus outputs: the first all the same.
+    assert_eq!(new().play_on(&[0, 3]).sweep_outputs(), [0]);
+    let mut f = new().play_on(&[2, 3]);
     f.set_sweep_outputs(&[0, 2, 3]);
     assert_eq!(swept(&f, &o).expect("sweep").outputs, [0, 2, 3]);
     // One empty row after the last pick, while an output is left.
@@ -62,7 +67,7 @@ fn sweep_outputs_follow_the_stimulus_outputs() {
     f.cycle(-1);
     assert_eq!(f.sweep_outputs(), [0, 3]);
     // Stimulus outputs the session lacks change nothing.
-    assert_eq!(new().play_on(Some(&o), &[9]).sweep_outputs(), [1, 0]);
+    assert_eq!(new().play_on(&[9]).sweep_outputs(), [1]);
 }
 
 /// The loopback's output dropped while its input is the reference: refused, in words. With
@@ -203,18 +208,23 @@ fn a_pick_shifts_no_constant_row() {
         f.set_sweep_outputs(&[1, 2]);
         f.set_sweep_inputs(&[1, 2]);
         assert_eq!(ids(&f)[..at], constant);
+        // The second rows are there in any case.
         assert_eq!(
             ids(&f)[at..],
             [
                 FieldId::MoreMeasurement(2),
-                FieldId::MoreMeasurement(3),
                 FieldId::MoreOutput(2),
+                FieldId::MoreMeasurement(3),
                 FieldId::MoreOutput(3),
             ]
         );
         f.set_sweep_outputs(&[1]);
         f.set_sweep_inputs(&[1]);
         assert_eq!(ids(&f)[..at], constant);
+        assert_eq!(
+            ids(&f)[at..],
+            [FieldId::MoreMeasurement(2), FieldId::MoreOutput(2)]
+        );
     }
 }
 

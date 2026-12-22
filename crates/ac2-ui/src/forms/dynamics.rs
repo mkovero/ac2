@@ -5,7 +5,6 @@
 
 use super::*;
 use ac2_proto::model::{DynamicsConfig, DynamicsOnset};
-use ac2_scene::format::{MINUS, fixed};
 use ac2_scene::unit_text::{Freq, LevelDbfs, Time, in_field};
 
 /// The burst lengths a new measurement offers: decades of 1-3-10 from 1 ms to 10 s, the
@@ -15,19 +14,6 @@ const ONSETS: [(&str, DynamicsOnset); 2] = [
     ("zero crossing", DynamicsOnset::Zero),
     ("peak", DynamicsOnset::Peak),
 ];
-
-/// `-20` from −20 (the field is typed with an ASCII minus).
-fn typed(v: f64) -> String {
-    fixed(v, 1).replace(MINUS, "-")
-}
-
-fn seconds_text(s: f64) -> String {
-    if s < 1.0 {
-        format!("{}ms", fixed(s * 1e3, 0))
-    } else {
-        format!("{}s", fixed(s, if s.fract() == 0.0 { 0 } else { 1 }))
-    }
-}
 
 pub(super) fn list<T>(
     s: &str,
@@ -46,7 +32,7 @@ impl Form {
     }
 
     /// The dialog over the stream's captured `inputs` and its `outputs`, the reference and
-    /// outputs picked as for a sweep (the loopback's, when the stream has one).
+    /// output picked as for a sweep.
     pub fn dynamics(
         open: Option<&OpenStream>,
         made: usize,
@@ -117,19 +103,27 @@ impl Form {
         let MeasKind::Dynamics { config: c } = &m.config.kind else {
             return Err(format!("{} is not a dynamics measurement", m.config.name));
         };
-        let mut inputs = inputs.to_vec();
-        for &i in std::iter::once(&c.reference_input).chain(&c.measurement_inputs) {
-            if !inputs.iter().any(|(x, _)| *x == i) {
-                inputs.push((i, ac2_scene::meter::not_captured_choice(i)));
-            }
-        }
-        let outputs = super::build::with_outputs(outputs, &c.outputs);
-        let mut f = Self::dynamics(open, 0, &inputs, &outputs);
+        let mut f = Self::dynamics_of(c, &m.config.name, open, inputs, outputs);
         f.kind = FormKind::DynamicsEdit;
         f.sweep_edit = Some(m.id);
-        let carrier = format!("{} Hz", fixed(c.carrier.0, 0));
-        let bursts: Vec<String> = c.bursts.iter().map(|b| typed(b.0)).collect();
-        let lengths: Vec<String> = c.durations.iter().map(|d| seconds_text(d.0)).collect();
+        Ok(f)
+    }
+
+    /// The dialog showing `c`, named `name`.
+    pub(super) fn dynamics_of(
+        c: &DynamicsConfig,
+        name: &str,
+        open: Option<&OpenStream>,
+        inputs: &[(u16, String)],
+        outputs: &[(u16, String)],
+    ) -> Self {
+        let used: Vec<u16> = std::iter::once(c.reference_input)
+            .chain(c.measurement_inputs.iter().copied())
+            .collect();
+        let inputs = super::build::with_inputs(inputs, &used);
+        let outputs = super::build::with_outputs(outputs, &c.outputs);
+        let mut f = Self::dynamics(open, 0, &inputs, &outputs);
+        let lengths: Vec<String> = c.durations.iter().map(|d| typed::time(*d)).collect();
         for field in &mut f.fields {
             match (field.id, &mut field.value) {
                 (
@@ -140,21 +134,21 @@ impl Form {
                 ) => {
                     *index = channels.iter().position(|x| *x == c.reference_input);
                 }
-                (FieldId::Carrier, Value::Text(t)) => t.clone_from(&carrier),
+                (FieldId::Carrier, Value::Text(t)) => *t = typed::freq(c.carrier),
                 (FieldId::Onset, Value::Choice { index, .. }) => {
                     *index = ONSETS.iter().position(|o| o.1 == c.onset).unwrap_or(0);
                 }
-                (FieldId::Pilot, Value::Text(t)) => *t = typed(c.pilot.0),
-                (FieldId::Bursts, Value::Text(t)) => *t = bursts.join(", "),
+                (FieldId::Pilot, Value::Text(t)) => *t = typed::level(c.pilot),
+                (FieldId::Bursts, Value::Text(t)) => *t = typed::levels(&c.bursts),
                 (FieldId::Durations, Value::Text(t)) => *t = lengths.join(", "),
-                (FieldId::RestMax, Value::Text(t)) => *t = seconds_text(c.rest_max.0),
-                (FieldId::Name, Value::Text(t)) => t.clone_from(&m.config.name),
+                (FieldId::RestMax, Value::Text(t)) => *t = typed::time(c.rest_max),
+                (FieldId::Name, Value::Text(t)) => *t = name.to_owned(),
                 _ => {}
             }
         }
         f.set_sweep_inputs(&c.measurement_inputs);
         f.set_sweep_outputs(&c.outputs);
-        Ok(f)
+        f
     }
 
     /// `meas.create` (or `meas.update`) of the dialog. The daemon checks the programme as a
@@ -177,6 +171,7 @@ impl Form {
             durations: Vec::new(),
             rest_max: Seconds(DynamicsConfig::DEFAULT_REST_MAX),
         };
+        self.new_inputs_captured(open)?;
         c.check_inputs()?;
         let outputs = self.play_outputs(Some(open))?;
         let carrier = in_field::<Freq>(self.text(FieldId::Carrier), "hz")?.0;

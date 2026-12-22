@@ -7,7 +7,9 @@ use crate::conn::Request;
 
 impl AppState {
     /// A stimulus signal row acted on: ←/→ (`d`) on a choice row, Enter on the frequency
-    /// row. The change is this app's and is sent at once while armed or playing.
+    /// row. The change is this app's and is sent at once while armed or playing; a frequency
+    /// typed while the signal is a noise is kept for the next sine and changes nothing that
+    /// plays.
     pub(super) fn signal_row(&mut self, row: SignalRow, d: i32, out: &mut Vec<Request>) {
         // The same signal as the bar's, so the same lock.
         if let Some(why) = self.signal_locked() {
@@ -29,6 +31,11 @@ impl AppState {
                     return;
                 };
                 sine.freq = freq;
+                if self.rig.stimulus.generator != SignalKind::Sine {
+                    self.rig.stimulus.sine = sine;
+                    self.remember_stimulus();
+                    return;
+                }
                 SignalKind::Sine
             }
         };

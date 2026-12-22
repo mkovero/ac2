@@ -49,7 +49,10 @@ fn answered(t: &mut T, result: Result<(), String>) -> Vec<Request> {
     t.conn(ConnEvent::MeasEdited {
         meas: MeasId(1),
         link: 0,
-        what: "EQ edit".into(),
+        what: match &result {
+            Ok(()) => "EQ edit".into(),
+            Err(_) => crate::conn::words::not_done("EQ edit"),
+        },
         result: result
             .map(|()| None)
             .map_err(crate::conn::MeasRefusal::Failed),

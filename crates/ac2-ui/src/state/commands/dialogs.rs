@@ -74,6 +74,7 @@ impl AppState {
                             cmd: self.meas_update(meas, config),
                         },
                         None => {
+                            self.note_last_used(&config.kind);
                             self.rig.due.pane_on_create = Some(config.name.clone());
                             Request::CreateMeas { config }
                         }
@@ -110,6 +111,7 @@ impl AppState {
                             cmd: self.meas_update(meas, config),
                         },
                         None => {
+                            self.note_last_used(&config.kind);
                             self.rig.due.pane_on_create = Some(config.name.clone());
                             Request::CreateMeas { config }
                         }
@@ -170,6 +172,7 @@ impl AppState {
                 cmd: self.meas_update(meas, config),
             },
             None => {
+                self.note_last_used(&config.kind);
                 if transfer {
                     self.rig.due.stack_on_create = Some(config.name.clone());
                 } else if matches!(&config.kind, MeasKind::Math { config: m } if matches!(m.expr, ac2_proto::model::MathExpr::Align { .. }))

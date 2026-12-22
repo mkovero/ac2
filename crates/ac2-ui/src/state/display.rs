@@ -395,7 +395,11 @@ impl AppState {
         g.waiting.remove(i);
         match result {
             Ok(()) => g.done += 1,
-            Err(e) => g.refused.push(format!("{what}: {e}")),
+            Err(e) => {
+                // "could not hide <name>": the row's words without what it did not become.
+                let row = what.strip_suffix(g.verb).map_or(what, str::trim_end);
+                g.refused.push(format!("{row}: {e}"));
+            }
         }
         if g.waiting.is_empty()
             && let Some(g) = self.rig.group_shown.take()

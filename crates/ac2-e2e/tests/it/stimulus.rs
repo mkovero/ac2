@@ -327,13 +327,13 @@ fn settings_name_an_output_route_the_stimulus_and_set_the_max_level() -> R {
     })?;
     let focus = |s: &AppState| s.overlay.settings().map(|x| (x.page, x.stream.focus));
     assert_eq!(focus(&d.st), Some((Page::AudioIo, Row::Device)));
-    // Output device, then the first input.
-    for _ in 0..2 {
+    // Output device, rate, buffer and the add-a-remote-input row, then the first input.
+    for _ in 0..5 {
         d.key("ArrowDown");
     }
     assert_eq!(focus(&d.st), Some((Page::AudioIo, Row::Input(0))));
-    // The other three inputs, the spare input count and the add-a-remote-input row.
-    for _ in 0..6 {
+    // The other three inputs and the spare input count.
+    for _ in 0..5 {
         d.key("ArrowDown");
     }
     assert_eq!(focus(&d.st), Some((Page::AudioIo, Row::Output(0))));

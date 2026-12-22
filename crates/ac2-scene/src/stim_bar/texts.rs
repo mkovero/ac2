@@ -106,6 +106,12 @@ pub fn sweep_failed(why: &str) -> String {
     format!("sweep failed: {why}")
 }
 
+/// A run (`what`) ended by a stop, which is no fault, and by which one: `sweep stopped: the
+/// stimulus was stopped`.
+pub fn run_stopped(what: &str, why: &str) -> String {
+    format!("{what} stopped: {why}")
+}
+
 /// What plays and where, for a dynamics run's toast: `sine 1000 Hz −14.0 dBFS → out 1`.
 pub fn plays(signal: &Signal, level: Dbfs, outputs: &str) -> String {
     format!(

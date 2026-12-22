@@ -198,7 +198,7 @@ when both rigs run `ac2d` in network mode and the app holds both. On Settings �
 *Add an input from another rig…* (**Enter** on that row, or *Input from another rig…* in the
 palette) lists every rig the app holds with the inputs its stream captures, in that rig's
 own row text (`pupu · in 2 · mic MM1 34804`). **↑/↓** and **Enter** take one; **Esc**
-closes the list. Taking one:
+closes the list, which opens below the inputs. Taking one:
 
 1. asks the other rig to admit this rig (it shows on its Connection page under *Rigs
    admitted to this rig*, named `rig-` and this rig's name);
@@ -893,8 +893,8 @@ the same name cannot both be paired with one rig: unpair the one there first. Wi
 ### Audio I/O
 
 Nothing on this page is a channel number to type. Rows run in the order you decide them:
-device (backend, input and output device), inputs, outputs, the reference (loopback), sample
-rate and buffer, the stimulus signal, this app's stop and level rows, then the system max
+device (backend, input and output device, sample rate and buffer), *Add an input from
+another rig…*, what there is to say of the device (its clocks, its driver's panel), inputs, outputs, the reference (loopback), the stimulus signal, this app's stop and level rows, then the system max
 level; **↑/↓** walk them and wrap; **Enter** (or the
 *Open audio I/O* button, kept in view at the foot of the page — *Open new session* after
 Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes without opening.
@@ -959,18 +959,17 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   Reference (or says none answered and which came closest). While the burst plays every
   app on the rig shows the stimulus playing, and the stop key cuts it.
 - **Stimulus signal** (this app's, like the stimulus outputs; between the channels and
-  the max level): one row for a noise, two for a sine, each with a line under it saying
-  what it does ([The stimulus bar](#the-stimulus-bar)):
+  the max level): two rows, whatever the signal, each with a line under it saying what it
+  does ([The stimulus bar](#the-stimulus-bar)):
   - **Signal** (**←/→**): *pink noise*, *periodic pink*, *white noise* or *sine*, as the
     stimulus bar's signal menu (**0**) picks.
-  - **Sine frequency** (only with a sine): 1 kHz until you type another (`997`, `1k`,
+  - **Sine frequency**, what a sine plays (typed while a noise is chosen, it is kept for
+    the next sine and changes nothing that plays): 1 kHz until you type another (`997`, `1k`,
     `1.5 kHz`) and press **Enter**; a frequency the generator cannot play is refused in
     words under the row. While the bin lock moves the sine, the row shows both:
     `1000 Hz → 1001.95 Hz`, typed → played. The lock itself is the stimulus bar's
     ([Bin lock](#the-stimulus-bar)).
 
-  With a noise, or before a signal is chosen, **↑/↓** go from the Signal row straight to
-  the rows around the section: a noise has no frequency to set.
   A change takes effect at once while the stimulus is armed or playing.
 - **Driver control panel…** (**P**, ASIO devices): opens the driver's own settings
   window (sample rate, buffer size, clock source, routing). On a Core Audio device the same
@@ -3065,7 +3064,8 @@ where either is unreliable.
 A speaker sounds different from seat to seat, so tune to the average of several mic
 positions ([spatial-average.md](design/spatial-average.md)). Make one transfer measurement
 per mic (same reference), then **Shift+M**, operator *average of several*: every curve of
-A's kind is listed and included (**←/→** leaves one out), with a method and smoothing. The
+A's kind is listed and included (**←/→** leaves one out), with a method and smoothing (a row every operator has, *off*
+where the result is not smoothed: an alignment, RTA bands). The
 legend counts: `Average of 4 · 4 positions · power avg`.
 
 In one step: **Ctrl+M**, *Spatial average* opens the same dialog on *average of several*,
@@ -3101,11 +3101,11 @@ session (`Mains · 3 of 8 captured · Hall`); **Enter** on a walk opens its pane
 the setup window. Its rows: **name**, **plan** (a plan of the library, or *New plan…*),
 **zones** (every zone, or one alone), **preset** (*Tuning* or *ISO 3382-1*), **positions** (the preset's count:
 8 for tuning, 6 / 8 / 10 by the zones' seats for ISO 3382-1), **pattern** (another
-arrangement of as many points), for ISO 3382-1 **RT** (the reverberation time its source
-distance needs) and **mic** (the transfer measurement that captures; a **mic
+arrangement of as many points), **mic** (the transfer measurement that captures; a **mic
 2** row follows while another transfer measures an input of its own: **→** adds it, and so on
 up to eight, *none* drops it; after the transfers the row offers the session's sweep
-measurements, *Sweep 1 · sweep, 2 mics in one play*, which make a **sweep walk**). **↑/↓**
+measurements, *Sweep 1 · sweep, 2 mics in one play*, which make a **sweep walk**) and, last, for ISO
+3382-1 **RT** (the reverberation time its source distance needs). **↑/↓**
 moves between rows, **←/→** changes a choice, a value is typed (no letter keys), **Enter**
 starts the walk, **Esc** closes. The plan beside the rows shows the suggested points; drag
 one to move it (snapped to 0.1 m), click to add one, right-click to delete. A rule the
@@ -3915,17 +3915,26 @@ reported from the asked start.
 ### Making and running a sweep (app)
 
 A sweep is a **measurement**. **Shift+S** (palette *New sweep…*) opens its
-dialog:
+dialog. The first one opens on the values below; after that a dialog opens on what the last
+measurement of its kind was made with on this rig (`ui.toml`), as do the transfer, spectrum,
+RTA, SPL, dynamics and level-steps dialogs. **A level is never remembered**, in the app or in
+the file: a sweep opens on the stimulus bar's level as it is now, a dynamics or level-steps
+dialog with its level rows empty. Inputs and outputs are remembered with the input and output
+device they were picked on; on another device the dialog has that device's own (*Output 2* at
+*none*). Every value is in its row, the name is a new one, and nothing plays: **Enter** makes
+the measurement, as always. An input or output the audio I/O does not have now stays on its
+row as *In 3 (not captured)* or *Out 6 (not open)*, and **Enter** is refused until you pick
+another or reopen the audio I/O with it.
 
 | Field | Choices |
 |---|---|
 | reference | the stream's loopback input; without a loopback mapping it reads "choose the reference" and nothing is made until one is picked |
 | measurement | by name: the first mic |
-| output | by name: the first **stimulus output** of *Inputs & outputs* (the **S** rows) alone (a second would play the same sweep unseen: further outputs are yours to add); with no stimulus output, the first other output and the loopback's. The loopback's output is always among them while the reference is its input, and a sweep without it is refused in words |
-| output 2, 3 … | further outputs the same play drives, listed after the dialog's other rows (as are measurement 2 … and crosstalk 2 …), so a pick shifts none of those: after the last an empty row (*none*) adds the next; **←/→** to *none* drops one. **Space** lists every output on every output row, one that another row plays on marked with it (*out 6 · on Output 2*): picked, it moves here, that row taking this one's output, and a toast says what moved (**←/→** steps over those). On JACK **←/→** on an output row steps only over the outputs connected at open (stimulus outputs and the loopback's); **Space** lists every output |
+| output | by name: the first **stimulus output** of *Inputs & outputs* (the **S** rows); with no stimulus output, the first other than the loopback's. *Output 2* starts at *none* unless your last sweep on this output device had one: a second output would play the same sweep unseen, so further outputs are yours to add. While the reference is the loopback's input, its output must be among them: **Enter** without it is refused, naming the output to add |
+| output 2, 3 … | further outputs the same play drives. *Measurement 2* and *Output 2* are always there, after the dialog's other rows; the rows a pick adds (measurement 3 …, crosstalk 2 …, output 3 …) come below them, so a pick shifts none of the rows always there: after the last an empty row (*none*) adds the next; **←/→** to *none* drops one. **Space** lists every output on every output row, one that another row plays on marked with it (*out 6 · on Output 2*): picked, it moves here, that row taking this one's output, and a toast says what moved (**←/→** steps over those). On JACK **←/→** on an output row steps only over the outputs connected at open (stimulus outputs and the loopback's); **Space** lists every output |
 | measurement 2, 3 … | further mics the same play records, each into its own trace: once a mic is picked an empty row (*none*) follows to add the next; **←/→** to *none* drops one. No input twice, none the reference; at most 16 |
 | crosstalk, crosstalk 2 … | *none* by default. An input you state no output drives (the other channel of a stereo path, a neighbouring channel of the rack): the same play records it and the run reads it as **crosstalk** re the measurement input, a curve on the measurement's trace, not a trace of its own and no distortion figures for it. A pick adds the next empty row; **←/→** to *none* drops one. No input twice, none the reference, none a measurement input; it needs exactly one measurement input (each of these is refused at **Enter** in words). Nothing is detected from level: what you name is read |
-| **level** | typed; the stimulus bar's level once you have set one there. Several, comma-separated (`-40, -30, -20`, at most 16): one run plays each in the order typed, a trace per level |
+| **level** | typed; the stimulus bar's level now, once you have set one there, never the last sweep's. Several, comma-separated (`-40, -30, -20`, at most 16): one run plays each in the order typed, a trace per level |
 | from, to | typed, 20 Hz and 20 kHz by default |
 | duration | 1 s quick look, 3 s default; 6 s, 10 s and 12 s lower the noise floor |
 | repeats | each doubling lowers the floor by 3 dB |
@@ -3938,9 +3947,10 @@ dialog:
 (**Ctrl+A** selects again), so typing replaces it.
 
 **Space** on an input or output field (or a click on it) opens its **list**: everything the
-field can name, one line each, inputs with their live meters. With eight or more to choose
-from, the (up to five) the session's measurements *used last* come first, then *all* in
-channel order; an output's list has *all* first. The cursor starts on the first line; the field's value is the one the field
+field can name, one line each, inputs with their live meters. *All* come first, in
+the one order every list of inputs has: the device's inputs, the outputs opened as sources,
+then other rigs' inputs, as on the Audio I/O page. With eight or more to choose from, the
+(up to five) the session's measurements *used last* follow. The cursor starts on the first line; the field's value is the one the field
 shows. **↑/↓** move, **Enter** or **Space** picks, **Esc** closes the list and
 leaves the dialog open. A list or chooser opened under a resting pointer lights no line
 there; once the pointer moves over a line, the cursor goes to it. Every dialog that picks an input has it: transfer, spectrum, RTA,
@@ -3954,7 +3964,8 @@ its label, else *out 6*.
    to.
 2. **Space** on the sweep pane arms a run with its settings, with the safety of any
    stimulus (the level, the rig's maximum, the lease).
-3. **Enter** plays it; **Esc** stops and discards it.
+3. **Enter** plays it; **Esc** stops and discards it. A run refused or failed says why in the
+   pane's title until the next arm or run, any client's, or until its settings change.
 4. After the run the stimulus is off and the lease given back; **Space**, **Enter** run it
    again.
 
@@ -4205,9 +4216,11 @@ note: its run is refused until the max level is raised. **Edit** on its row open
 form; a change while a run plays is refused. **Space** on the pane arms its measurement (the carrier at the
 loudest burst; a measurement with runs first asks whether to adapt the rests or replay a
 run's), **Enter** plays, **Esc** stops and discards it. The pane title shows the step and
-phase while it plays; a run refused or failed
-raises a banner with the reason, and the pane title keeps it until the next run; the stored run
-joins the pane.
+phase while it plays; a run refused or failed raises a banner with the reason, and the pane
+title keeps it until the measurement is armed or run again, by any client, or its settings
+change (a sweep's and a level-steps measurement's pane too). A run ended by a stop is said
+once, as *dynamics run stopped: …* with which stop it was, and leaves nothing in the title.
+The stored run joins the pane.
 
 Every measured input of every run on the pane is a curve (its measurement's runs, then each
 entry dragged on). Each curve's **verdict**, as `ac2 dynamics run` prints it, stands on a
@@ -4288,7 +4301,8 @@ with one Sweep / distortion pane, drawn against level:
   back. **V/Shift+V** steps through the measurement's runs.
 - **Space** arms the run (a sine at the first frequency, at the highest level, on its
   outputs), **Enter** plays it, **Esc** stops: the steps finished are kept as a run marked
-  incomplete. The pane's title counts the steps as they play. One run plays at a time
+  incomplete. The pane's title counts the steps as they play and says why a run was refused
+  or failed. One run plays at a time
   (sweep, dynamics or level steps).
 
 ## Sessions
@@ -5180,7 +5194,8 @@ bedroom"; "receiving room" until then).
 - **+ range…** (**Shift+Insert**): **from ‹20 Hz› to ‹200 Hz› ‹LZeq 60 min› ‹Z›**; **Add**
   (Enter) adds one window per band not yet a window of that kind (× or Delete closes it).
 - The §13 **impulse** (+5 / +10 dB) and **narrowband** (+3 / +6 dB) corrections, put in
-  force while the character is heard (ac2 does not detect it).
+  force while the character is heard (ac2 does not detect it). Their rows are there while
+  the band meter is off too, and set nothing then.
 
 Enter applies. In the terminal:
 
@@ -5426,6 +5441,9 @@ the rig itself) changes the settings in between, the settings change is not appl
 changes to it still waiting are dropped too, and the note counts them ("Main L: 2 later edits
 not sent — it changed elsewhere, shown as it is now"). Make them again on what you now see.
 
+A request the daemon refuses, or that could not be sent, is said with *not*, then why: *TF 1
+not started: …*, *not done: curve ECM8000 deleted: …*.
+
 #### Art-Net cues
 
 A cue state can also hold DMX levels in one Art-Net universe that ac2 owns: a lamp, an LED
@@ -5565,7 +5583,7 @@ Everything in the app is reachable from the keyboard.
   measurement and scrolls the list to it. A paired rig
   the app is not connected to, or whose link is down, is not searched, and the palette says
   so in the tree's word (`pupu: not connected, not searched`, `pupu: unreachable, not
-  searched`) while what is typed matches a row, or nothing.
+  searched`) unless what is typed begins the words of a command and matches no row.
 - **Right-click a pane** to focus it and list its commands, grouped by what they act on
   (measurement, delay, view, cursor, …), runs of presets (target curves, finder bands,
   legend corners, smoothing, colour maps) a submenu each, every row with the key that runs

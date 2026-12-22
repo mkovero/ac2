@@ -199,7 +199,8 @@ impl AppState {
             &self.stream_input_names(),
             &self.stream_output_names(),
         )
-        .play_on(Some(&o), &self.rig.stimulus.outputs);
+        .play_on(&self.rig.stimulus.outputs);
+        let f = self.as_last_used(f);
         self.overlay = Overlay::Form(Box::new(f));
         if self.rig.devices.is_none() {
             out.push(Request::Devices);
@@ -246,15 +247,18 @@ impl AppState {
         else {
             return;
         };
+        self.run_again(m.id);
         if let Some(c) = self.ceiling()
             && top.0 > c.0
         {
-            self.warn(ac2_scene::stim_rows::steps_above_max(
+            let why = ac2_scene::stim_rows::steps_above_max(
                 &m.config.name,
                 top.0,
                 c,
                 ac2_scene::stim_rows::BurstFix::RaiseMaxOrEdit,
-            ));
+            );
+            self.run_refused(m.id, &why);
+            self.warn(why);
             return;
         }
         match self.rig.stimulus.phase {
@@ -297,6 +301,7 @@ impl AppState {
             return;
         };
         let meas = p.meas;
+        self.run_again(meas);
         self.rig.stimulus.phase = StimPhase::FireRequested;
         out.push(Request::LevelStepsRun { meas });
     }
@@ -358,10 +363,14 @@ impl AppState {
         match &r.status {
             LevelStepsStatus::Failed {
                 reason: ac2_proto::model::LevelStepsFailure::Stopped,
+                msg,
                 trace,
-                ..
-            } => self.toast(format!("level-steps run stopped{}", kept(trace))),
+            } => {
+                let text = ac2_scene::stim_bar::run_stopped("level-steps run", msg);
+                self.toast(format!("{text}{}", kept(trace)));
+            }
             LevelStepsStatus::Failed { msg, trace, .. } => {
+                self.run_failed(r.meas, msg);
                 self.fault(format!("level-steps run failed: {msg}{}", kept(trace)));
             }
             _ => self.toast(format!("{} stored", r.name)),

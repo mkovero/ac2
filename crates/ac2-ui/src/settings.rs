@@ -566,11 +566,10 @@ impl Settings {
     }
 
     /// ↑/↓ on the Audio I/O page: the device rows, the channel rows, the stimulus rows
-    /// (`sine`: the sine's own are shown), then the max level row and the bound row,
-    /// wrapping; `bound`: the bound row is shown.
-    pub fn io_move(&mut self, d: i32, sine: bool, bound: bool) {
+    /// then the max level row and the bound row, wrapping; `bound`: the bound row is shown.
+    pub fn io_move(&mut self, d: i32, bound: bool) {
         let rows = self.stream.rows();
-        let stim = StimFocus::rows(sine);
+        let stim = StimFocus::rows();
         let last = |s: &mut Self| match bound {
             true => s.focus_bound(),
             false => s.focus_ceiling(),

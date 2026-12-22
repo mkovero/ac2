@@ -265,3 +265,57 @@ fn the_dialog_lists_name_pairs_spares_and_outputs_as_the_bar_does() {
         .collect();
     assert_eq!(hints, ["the reference", "the measured input"]);
 }
+
+/// Every dialog and list has the stream's inputs in one order, whatever order the stream was
+/// opened with: the device's by number, the outputs opened as sources, then the other rigs'
+/// inputs as the stream lists them, as on the Audio I/O page.
+#[test]
+fn every_dialog_lists_the_inputs_in_one_order() {
+    use ac2_proto::model::{OUT_BASE, REMOTE_BASE, RemoteInput};
+    let mut t = T::new();
+    let remote = |slot: u16| RemoteInput {
+        slot,
+        rig: ac2_proto::units::RigId(7),
+        rig_name: "pupu".into(),
+        channel: slot,
+    };
+    t.remirror(|s| {
+        let c = &mut s.stream.open.as_mut().expect("open").config;
+        c.remote_inputs = vec![remote(3), remote(1)];
+        c.input_channels = vec![REMOTE_BASE + 1, 1, OUT_BASE + 1, REMOTE_BASE + 3, 0];
+        c.output_channels = 2;
+        c.loopback = None;
+    });
+    let want = [0, 1, OUT_BASE + 1, REMOTE_BASE + 3, REMOTE_BASE + 1];
+    let listed: Vec<u16> = t.st.stream_inputs().iter().map(|r| r.channel).collect();
+    assert_eq!(listed, want, "the Inputs list");
+    for (new, field) in [
+        (CommandId::SweepNew, FieldId::Reference),
+        (CommandId::NewTransfer, FieldId::Reference),
+        (CommandId::NewSpectrum, FieldId::Input),
+        (CommandId::NewSpl, FieldId::Input),
+    ] {
+        t.st.apply(Msg::Command(new), &t.keys);
+        let Overlay::Form(f) = &t.st.overlay else {
+            panic!("{new:?}: no dialog");
+        };
+        let i = f.fields.iter().position(|x| x.id == field).expect("field");
+        let options = f.channel_options(i).expect("a channel field");
+        let options: Vec<u16> = options.into_iter().filter_map(|(c, _)| c).collect();
+        assert_eq!(options, want, "{new:?}");
+        t.key("Escape");
+    }
+    let s = t.st.daemon().expect("connected");
+    let cal: Vec<u16> = crate::cal_view::lines(s)
+        .iter()
+        .filter_map(|l| match l {
+            crate::cal_view::CalLine::Input(c) => Some(*c),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        cal,
+        [0, 1, REMOTE_BASE + 3, REMOTE_BASE + 1],
+        "Settings › Calibration"
+    );
+}

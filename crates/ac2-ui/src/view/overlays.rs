@@ -400,7 +400,10 @@ fn form(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
                             {
                                 msg = Some(FormMsg::Focus(i));
                             }
-                            ui.horizontal(|ui| {
+                            // Where a text field's value ends: the free space after it is the
+                            // field's too, or an empty one is only as wide as its dash.
+                            let mut text_end = None;
+                            let cell = ui.horizontal(|ui| {
                                 ui.set_min_width(250.0);
                                 match &field.value {
                                     Value::Text(t) => {
@@ -421,10 +424,11 @@ fn form(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
                                         } else {
                                             text.color(ch.text)
                                         };
-                                        if ui.add(egui::Button::selectable(focused, text)).clicked()
-                                        {
+                                        let r = ui.add(egui::Button::selectable(focused, text));
+                                        if r.clicked() {
                                             msg = Some(FormMsg::Focus(i));
                                         }
+                                        text_end = Some(r.rect.right());
                                     }
                                     Value::Choice { options, .. }
                                     | Value::Channel { options, .. } => {
@@ -475,6 +479,14 @@ fn form(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
                                     }
                                 }
                             });
+                            if let Some(x) = text_end {
+                                let mut free = cell.response.rect;
+                                free.min.x = x.min(free.max.x);
+                                let id = ui.id().with(("text-field", i));
+                                if ui.interact(free, id, egui::Sense::click()).clicked() {
+                                    msg = Some(FormMsg::Focus(i));
+                                }
+                            }
                             ui.label(RichText::new(&field.hint).small().color(ch.dim));
                             ui.end_row();
                         }

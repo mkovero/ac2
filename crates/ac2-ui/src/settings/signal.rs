@@ -26,11 +26,11 @@ pub enum StimFocus {
 }
 
 impl StimFocus {
-    /// The rows shown (`sine`: the sine's own too), top to bottom.
-    pub fn rows(sine: bool) -> Vec<StimFocus> {
-        SignalRow::shown(sine)
-            .iter()
-            .map(|r| StimFocus::Signal(*r))
+    /// The rows, top to bottom.
+    pub fn rows() -> Vec<StimFocus> {
+        SignalRow::ALL
+            .into_iter()
+            .map(StimFocus::Signal)
             .chain(StimRow::ALL.map(StimFocus::App))
             .collect()
     }

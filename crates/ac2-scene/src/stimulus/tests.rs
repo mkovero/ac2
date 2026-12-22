@@ -78,9 +78,10 @@ fn the_frequency_row_reads_a_frequency() {
     assert!(typed_sine_freq("2000k", None).is_err());
 }
 
-/// The rows of the choice in Settings: the sine's own only with a sine.
+/// The rows of the choice in Settings are the same for every signal; what the daemon plays
+/// the sine at is said of a sine only.
 #[test]
-fn a_noise_has_one_row_a_sine_two() {
+fn every_signal_has_the_same_rows() {
     let rows = |kind| -> Vec<(&'static str, String)> {
         signal_rows(kind, DEFAULT_SINE, PLAYED)
             .into_iter()
@@ -89,15 +90,24 @@ fn a_noise_has_one_row_a_sine_two() {
     };
     assert_eq!(
         rows(SignalKind::Pink),
-        [("Signal", "pink noise".to_owned())]
+        [
+            ("Signal", "pink noise".to_owned()),
+            ("Sine frequency", "1000 Hz".to_owned()),
+        ]
     );
     assert_eq!(
         rows(SignalKind::PeriodicPink),
-        [("Signal", "periodic pink noise".to_owned())]
+        [
+            ("Signal", "periodic pink noise".to_owned()),
+            ("Sine frequency", "1000 Hz".to_owned()),
+        ]
     );
     assert_eq!(
         rows(SignalKind::White),
-        [("Signal", "white noise".to_owned())]
+        [
+            ("Signal", "white noise".to_owned()),
+            ("Sine frequency", "1000 Hz".to_owned()),
+        ]
     );
     assert_eq!(
         rows(SignalKind::Sine),

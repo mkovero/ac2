@@ -414,6 +414,7 @@ fn the_settings_rows_set_the_level_and_the_rule() {
     let mut t = T::new();
     open_signal_row(&mut t);
     t.key("ArrowDown");
+    t.key("ArrowDown");
     assert_eq!(settings_of(&t).signal.app, Some(StimRow::StopTransfers));
     t.key("ArrowRight");
     assert!(!t.st.prefs.stop_transfers_with_stimulus);

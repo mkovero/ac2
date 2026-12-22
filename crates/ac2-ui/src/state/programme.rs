@@ -215,10 +215,7 @@ impl AppState {
             Some(n) => format!("{title} \u{b7} {n}"),
             None => title,
         };
-        let heading = match self
-            .dynamics_progress(id)
-            .or_else(|| self.steps_progress(id))
-        {
+        let heading = match self.run_text(id) {
             Some(p) => format!("{heading} \u{b7} {p}"),
             None => heading,
         };
@@ -393,7 +390,7 @@ impl AppState {
                 .keys
                 .first_chord(CommandId::LevelsReset, Scope::Programme)
                 .map(|c| c.label());
-            let captured = &o.config.input_channels;
+            let captured = &crate::state::stream_order(&o.config, &o.config.input_channels);
             let input = |c: u16| captured.contains(&c).then(|| input_of(c));
             let f = LoudnessFacts {
                 rate_hz: o.sample_rate_hz,

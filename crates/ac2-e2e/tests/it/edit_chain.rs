@@ -81,3 +81,41 @@ fn a_change_elsewhere_between_steps_holds_nothing_back() -> R {
     })?;
     Ok(())
 }
+
+/// A start the daemon refuses is said as not started, never as done with an error behind it.
+#[test]
+fn a_refused_start_says_not_started() -> R {
+    use ac2_proto::{Command, ReplyBody};
+    let (daemon, mut d) = crate::harness::measuring()?;
+    let cli = crate::harness::Cli::connect(daemon.endpoints())?;
+    let pane =
+        d.st.lead(ac2_ui::state::PaneKind::Transfer)
+            .ok_or("a pane")?;
+    let mut config =
+        d.st.pane_meas(pane)
+            .ok_or("its measurement")?
+            .config
+            .clone();
+    config.name = "o5".into();
+    config.stimulus = None;
+    if let ac2_proto::model::MeasKind::Transfer { config } = &mut config.kind {
+        config.reference_input = ac2_proto::model::OUT_BASE + 1;
+    }
+    let ReplyBody::Measurement(m) = cli.call(Command::MeasCreate { config })? else {
+        return Err("not made".into());
+    };
+    d.until("the measurement listed", |s| {
+        s.measurements().iter().any(|x| x.id == m.id)
+    })?;
+    d.drop_meas(pane, m.id);
+    d.until("it on the pane", |s| {
+        s.pane_meas(pane).is_some_and(|x| x.id == m.id)
+    })?;
+    d.key("S");
+    d.until("the refusal", |s| {
+        s.toasts
+            .list
+            .iter()
+            .any(|t| t.text.starts_with("o5 not started: "))
+    })
+}

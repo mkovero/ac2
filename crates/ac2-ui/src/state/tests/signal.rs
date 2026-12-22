@@ -172,7 +172,6 @@ fn the_signal_row_chooses_and_a_sine_starts_at_1_khz() {
     let mut t = T::new();
     t.st.rig.stimulus.level = Dbfs(-20.0);
     open_rows(&mut t);
-    assert_eq!(SignalRow::shown(false), [SignalRow::Signal]);
     for (key, kind) in [
         ("ArrowLeft", SignalKind::Sine),
         ("ArrowRight", SignalKind::Pink),
@@ -279,6 +278,28 @@ fn the_sine_rows_are_typed_toggled_and_sent_while_live() {
     );
     assert_eq!(signals(&r), [Signal::Pink]);
     assert_eq!(rows(&t).focus, Some(SignalRow::Signal));
+}
+
+/// The frequency row is there under a noise too: what is typed there is kept for the next
+/// sine, and what plays stays the noise it was.
+#[test]
+fn a_sine_frequency_typed_under_a_noise_changes_nothing_that_plays() {
+    let mut t = T::new();
+    t.adhoc();
+    t.pink_at(-20.0);
+    t.key("Space");
+    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
+    open_rows(&mut t);
+    t.key("ArrowDown");
+    assert_eq!(rows(&t).focus, Some(SignalRow::Frequency));
+    t.text("2k");
+    let r = t.key("Enter");
+    assert!(r.is_empty(), "{r:?}");
+    assert_eq!(t.st.rig.stimulus.generator, SignalKind::Pink);
+    assert_eq!(t.st.rig.stimulus.sine.freq, Hz(2000.0));
+    t.key("ArrowUp");
+    let r = t.key("ArrowLeft");
+    assert_eq!(signals(&r), [sine(2000.0)]);
 }
 
 fn applies(meas: &[MeasId]) -> Vec<SpectrumBinLock> {

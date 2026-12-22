@@ -13,7 +13,7 @@ fn right_click(h: &mut Harness<'_, App>, pos: egui::Pos2) {
 
 /// A click of `which` at `pos`, press and release in passes of their own as a hand makes
 /// them (kittest's node click presses and releases in one pass).
-fn click(h: &mut Harness<'_, App>, pos: egui::Pos2, which: egui::PointerButton) {
+pub(super) fn click(h: &mut Harness<'_, App>, pos: egui::Pos2, which: egui::PointerButton) {
     let button = |pressed| Event::PointerButton {
         pos,
         button: which,

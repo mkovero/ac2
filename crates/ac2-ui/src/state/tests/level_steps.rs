@@ -8,7 +8,7 @@ use ac2_proto::samples::OneGen;
 use ac2_proto::units::LevelStepsId;
 use ac2_scene::distortion::StepsLook;
 
-const MEAS: MeasId = MeasId(13);
+pub(super) const MEAS: MeasId = MeasId(13);
 
 fn config() -> LevelStepsConfig {
     LevelStepsConfig {
@@ -22,7 +22,7 @@ fn config() -> LevelStepsConfig {
     }
 }
 
-fn measurement() -> Measurement {
+pub(super) fn measurement() -> Measurement {
     let mut m = ac2_proto::samples::level_steps_measurement();
     m.config.kind = MeasKind::LevelSteps { config: config() };
     m
@@ -57,7 +57,7 @@ fn run_data(id: u32, number: u32) -> (Arc<TraceData>, Arc<GridDef>) {
     (Arc::new(d), g)
 }
 
-fn run(status: LevelStepsStatus) -> LevelStepsRun {
+pub(super) fn run(status: LevelStepsStatus) -> LevelStepsRun {
     LevelStepsRun {
         id: LevelStepsId(3),
         meas: MEAS,

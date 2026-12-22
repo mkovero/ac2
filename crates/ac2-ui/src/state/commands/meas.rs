@@ -1,6 +1,7 @@
 //! Key commands for sessions, recording, measurements, inputs and calibration, the delay
 //! finder and averaging state.
 
+use crate::prefs::Devices;
 use crate::state::*;
 
 impl AppState {
@@ -19,6 +20,42 @@ impl AppState {
             taken,
             n,
         });
+    }
+
+    /// New dialog `f` on what was last used for its kind on this rig, when anything was: its
+    /// levels never, its channels when they were picked on the devices open now.
+    pub(in crate::state) fn as_last_used(&self, f: Form) -> Form {
+        let used = self.prefs.dialogs.get(&self.rig.id);
+        let open = self.open_stream();
+        let is = |k: &MeasKind| crate::forms::form_kind(k) == Some(f.kind);
+        match used.zip(open).and_then(|(u, o)| u.of(is, &Devices::of(o))) {
+            Some(last) => f.last_used(
+                last,
+                open,
+                &self.stream_input_names(),
+                &self.stream_output_names(),
+            ),
+            None => f,
+        }
+    }
+
+    /// The settings a dialog made a measurement with, kept without their levels for the next
+    /// dialog of the kind. A math trace names measurements of this session, which the next
+    /// has not.
+    pub(in crate::state) fn note_last_used(&mut self, kind: &MeasKind) {
+        let Some(on) = self.open_stream().map(Devices::of) else {
+            return;
+        };
+        if !matches!(kind, MeasKind::Math { .. })
+            && self
+                .prefs
+                .dialogs
+                .entry(self.rig.id)
+                .or_default()
+                .note(kind, on)
+        {
+            self.prefs_dirty = true;
+        }
     }
 
     /// Opens what edits `m`: the form that made it, on its settings; an SPL meter's
@@ -199,6 +236,7 @@ impl AppState {
                             .unwrap_or_default();
                         let mut f =
                             Form::measurement(kind, Some(&o), &self.measurements(), &names, &mics);
+                        f = self.as_last_used(f);
                         if kind == FormKind::Transfer {
                             self.name_transfer(&mut f);
                         }
