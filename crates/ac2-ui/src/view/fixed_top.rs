@@ -49,7 +49,10 @@ pub(super) fn rows_and_under(
         .auto_shrink([false, true])
         // Where a row is drawn never depends on how long ago the focus moved.
         .animated(false)
-        .max_height(room);
+        .max_height(room)
+        // In its first frame the area offers the height of the dialog last drawn in it: the
+        // rows take what the window has, never less than that because the last was shorter.
+        .min_scrolled_height(room);
     if frame > kept.frame + 1 {
         scroll = scroll.vertical_scroll_offset(0.0);
         kept.seen = None;

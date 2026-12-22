@@ -37,11 +37,16 @@ fn form<'a>(h: &'a mut Harness<'_, App>) -> &'a mut Form {
 }
 
 fn open(h: &mut Harness<'_, App>, kind: NewKind) {
+    choose(h, kind);
+    frames(h);
+}
+
+/// The dialog of a new `kind`, asked for and not drawn yet.
+fn choose(h: &mut Harness<'_, App>, kind: NewKind) {
     let i = NewKind::ALL.iter().position(|k| *k == kind).expect("kind");
     h.state_mut()
         .dispatch(Msg::Command(CommandId::NewMeasurement));
     h.state_mut().dispatch(Msg::Choose(Some(i)));
-    frames(h);
 }
 
 /// `n` more rows than the dialog opened with, as more inputs and outputs picked add them.
@@ -188,6 +193,62 @@ fn moves_no_row(kind: NewKind) {
     let cancel = at(&h, "Cancel").center();
     pane_menu::click(&mut h, cancel, egui::PointerButton::Primary);
     assert_eq!(h.state().state.overlay, Overlay::None, "{kind:?}: Cancel");
+}
+
+/// The dialog's height as drawn, from its title to its buttons.
+fn height(h: &mut Harness<'_, App>) -> f32 {
+    let title = form(h).kind.title().to_owned();
+    at(h, "Cancel").bottom() - at(h, &title).top()
+}
+
+/// A dialog is as high in the first frame it is drawn in as in every later one, whatever
+/// was open before it.
+#[test]
+fn a_dialog_opens_at_its_full_height() {
+    if !have_gpu("a_dialog_opens_at_its_full_height") {
+        return;
+    }
+    let _rig = Rig::start();
+    let mut h = harness(options());
+    step_until(&mut h, "live frames", live);
+    for window in [700.0, 1000.0] {
+        h.set_size(egui::vec2(1280.0, window));
+        frames(&mut h);
+        // The kinds with a dialog of rows, with their height once drawn a while.
+        let mut kinds = Vec::new();
+        for kind in NewKind::ALL {
+            open(&mut h, kind);
+            settle(&mut h, 5);
+            if matches!(h.state().state.overlay, Overlay::Form(_)) {
+                kinds.push((kind, height(&mut h)));
+            }
+            h.state_mut().state.overlay = Overlay::None;
+            frames(&mut h);
+        }
+        assert!(kinds.len() >= 8, "{kinds:?}");
+        let shortest = (kinds.iter())
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .expect("a dialog")
+            .0;
+        let mut cut = Vec::new();
+        for (kind, full) in kinds {
+            open(&mut h, shortest);
+            h.state_mut().state.overlay = Overlay::None;
+            frames(&mut h);
+            choose(&mut h, kind);
+            step(&mut h);
+            let first = height(&mut h);
+            if (first - full).abs() > 1.0 {
+                cut.push(format!("{kind:?}: {first} px, then {full}"));
+            }
+            h.state_mut().state.overlay = Overlay::None;
+            frames(&mut h);
+        }
+        assert!(
+            cut.is_empty(),
+            "after {shortest:?}, {window} px high: {cut:#?}"
+        );
+    }
 }
 
 /// The walk setup has at most as many rows as fit beside its plan; what grows is the list of
