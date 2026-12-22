@@ -215,9 +215,16 @@ fn an_empty_sweep_pane_says_what_fills_it() {
         sweep_scene(&t).note.as_deref(),
         Some("Sweep 1: no run yet — Space arms the sweep, Enter fires it")
     );
+    let playing = SweepStatus::Playing {
+        level: 1,
+        repeat: 1,
+    };
+    t.remirror(|s| s.sweep = Some(sweep_run(playing)));
+    let plays = "Sweep 1: its run plays — drawn once it is stored";
+    assert_eq!(sweep_scene(&t).note.as_deref(), Some(plays));
     t.remirror(|s| {
         s.sweep = Some(sweep_run(SweepStatus::Analysing));
     });
-    let plays = "Sweep 1: its run plays — drawn once it is stored";
-    assert_eq!(sweep_scene(&t).note.as_deref(), Some(plays));
+    let analysed = "Sweep 1: its run has played and is analysed — drawn once it is stored";
+    assert_eq!(sweep_scene(&t).note.as_deref(), Some(analysed));
 }

@@ -142,13 +142,10 @@ pub fn sweep(st: &AppState, pane: PaneId, theme: &Theme, size: Viewport, now: No
         .collect();
     // The pane's own sweep and the keys that play a run of it; with no sweep measurement
     // on it, what the room view says there.
-    let missing = match st.pane_meas(pane) {
-        Some(m) if st.run_plays(m.id) => ac2_scene::missing::missing_text(
-            &m.config.name,
-            ac2_scene::missing::Missing::RunPlays,
-            "",
-        ),
-        Some(m) => {
+    let lead = st.pane_meas(pane);
+    let missing = match (lead, lead.and_then(|m| st.run_missing(m.id))) {
+        (Some(m), Some(run)) => ac2_scene::missing::missing_text(&m.config.name, run, ""),
+        (Some(m), None) => {
             let arm = crate::keys::RESERVED
                 .iter()
                 .find(|(_, c)| *c == crate::keys::CommandId::StimulusArm)
@@ -159,7 +156,7 @@ pub fn sweep(st: &AppState, pane: PaneId, theme: &Theme, size: Viewport, now: No
                 &arm,
             )
         }
-        None => ac2_scene::room::no_sweep_results(&st.new_sweep_key()),
+        (None, _) => ac2_scene::room::no_sweep_results(&st.new_sweep_key()),
     };
     SweepPane::Distortion(Box::new(distortion_scene(
         view, &compared, &missing, &status, &pv, theme, size,

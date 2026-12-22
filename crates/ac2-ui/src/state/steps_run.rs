@@ -10,6 +10,7 @@ use crate::state::*;
 use ac2_proto::model::{LevelStepsConfig, LevelStepsStatus, TraceOwner};
 use ac2_proto::units::LevelStepsId;
 use ac2_scene::distortion::StepsLook;
+use ac2_scene::missing::Missing;
 use ac2_scene::stim_bar::RunStop;
 
 /// A level-steps run armed (or arming): Enter plays it.
@@ -60,17 +61,21 @@ impl AppState {
             .map_or(RunStop::Discards, |r| sweep_stop(&r.levels))
     }
 
-    /// A run of measurement `id` plays now, whoever started it.
-    pub fn run_plays(&self, id: MeasId) -> bool {
-        self.daemon().is_some_and(|d| {
-            d.sweep.as_ref().is_some_and(|r| r.active() && r.meas == id)
-                || d.dynamics
-                    .as_ref()
-                    .is_some_and(|r| r.active() && r.meas == id)
-                || d.level_steps
-                    .as_ref()
-                    .is_some_and(|r| r.active() && r.meas == id)
-        })
+    /// What an empty pane says of a run of measurement `id` under way, whoever started it:
+    /// it plays, or it has played and is analysed.
+    pub fn run_missing(&self, id: MeasId) -> Option<Missing<'static>> {
+        let d = self.daemon()?;
+        if let Some(r) = d.sweep.as_ref().filter(|r| r.active() && r.meas == id) {
+            return Some(match r.status {
+                SweepStatus::Analysing => Missing::RunAnalysed,
+                _ => Missing::RunPlays,
+            });
+        }
+        let dynamics = d.dynamics.as_ref();
+        let steps = d.level_steps.as_ref();
+        (dynamics.is_some_and(|r| r.active() && r.meas == id)
+            || steps.is_some_and(|r| r.active() && r.meas == id))
+        .then_some(Missing::RunPlays)
     }
 
     /// A sweep, dynamics or level-steps run is set up.
@@ -175,9 +180,10 @@ impl AppState {
 
     /// What pane `pane` says without a run of its level-steps measurement.
     pub fn steps_missing(&self, pane: PaneId) -> String {
-        if let Some(m) = self.pane_steps_meas(pane).filter(|m| self.run_plays(m.id)) {
-            use ac2_scene::missing::{Missing, missing_text};
-            return missing_text(&m.config.name, Missing::RunPlays, "");
+        if let Some(m) = self.pane_steps_meas(pane)
+            && let Some(run) = self.run_missing(m.id)
+        {
+            return ac2_scene::missing::missing_text(&m.config.name, run, "");
         }
         let key = crate::keys::RESERVED
             .iter()
