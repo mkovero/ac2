@@ -545,3 +545,33 @@ fn shift_a_says_its_outcome_once_for_the_group() {
         "{said:?}"
     );
 }
+
+/// Of a group's calls one refused and one never answered: each counted as what it is.
+#[test]
+fn shift_a_tells_a_refused_call_from_an_unanswered_one() {
+    let mut t = T::new();
+    let mut mine = stored(10, Some(1), 2);
+    mine.edit.owner = TraceOwner::Meas { meas: MeasId(1) };
+    t.conn(with_traces(vec![mine]));
+    t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
+    let r = t.key("Shift+A");
+    let whats: Vec<String> = calls(&r).into_iter().map(|(_, w)| w.to_owned()).collect();
+    let [live, stored] = &whats[..] else {
+        panic!("{whats:?}");
+    };
+    t.conn(ConnEvent::Reply {
+        what: crate::conn::words::not_confirmed(live),
+        result: Err("no answer".into()),
+    });
+    t.conn(ConnEvent::Reply {
+        what: crate::conn::words::not_done(stored),
+        result: Err("not found".into()),
+    });
+    let said = t.last_toast();
+    assert!(
+        said.contains("0 of 2 hidden; 1 refused — could not hide "),
+        "{said}"
+    );
+    assert!(said.contains(": not found; 1 not confirmed — "), "{said}");
+    assert!(said.ends_with(": no answer"), "{said}");
+}

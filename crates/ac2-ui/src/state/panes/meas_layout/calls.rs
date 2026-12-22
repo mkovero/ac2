@@ -3,6 +3,7 @@
 //! A link that goes down or comes up answers none of them: the calls are forgotten.
 
 use super::LayoutQueue;
+use crate::conn::words::{asked, not_done, unconfirmed};
 use crate::state::*;
 use ac2_proto::model::PaneLayout;
 
@@ -29,10 +30,11 @@ impl AppState {
 
     fn layout_answered(
         &mut self,
-        what: &str,
+        said: &str,
         result: Result<(), Option<&String>>,
         out: &mut Vec<Request>,
     ) -> bool {
+        let what = asked(said);
         let Some(i) = self
             .rig
             .layout_queue
@@ -58,7 +60,11 @@ impl AppState {
             Err(e) => {
                 self.rig.layout_queue.calls.remove(i);
                 if let Some(e) = e {
-                    self.fault(format!("{}: {e}", crate::conn::words::not_done(what)));
+                    self.fault(if unconfirmed(said) {
+                        format!("{said}: {e}")
+                    } else {
+                        format!("{}: {e}", not_done(what))
+                    });
                 }
             }
         }

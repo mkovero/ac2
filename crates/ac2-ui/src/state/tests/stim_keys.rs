@@ -284,7 +284,7 @@ fn an_own_stop_while_playing_stops_the_loopback_transfers() {
         // Their replies add nothing on success: the toast said it.
         assert!(
             r.iter()
-                .all(|x| !matches!(x, Request::Act { done: Some(_), .. })),
+                .all(|x| !matches!(x, Request::Act { quiet: false, .. })),
             "{key}"
         );
     }

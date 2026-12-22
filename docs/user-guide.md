@@ -5457,7 +5457,9 @@ changes to it still waiting are dropped too, and the note counts them ("Main L: 
 not sent — it changed elsewhere, shown as it is now"). Make them again on what you now see.
 
 A request the daemon refuses, or that could not be sent, is said with *not*, then why: *TF 1
-not started: …*, *not done: curve ECM8000 deleted: …*.
+not started: …*, *not done: curve ECM8000 deleted: …*. One that was sent and got no answer
+(the connection lost, the daemon restarted or too slow) may have been done, and reads *not
+confirmed*: *not confirmed: TF 1 started: …*; look at the view for how it is now.
 
 #### Art-Net cues
 

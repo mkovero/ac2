@@ -60,7 +60,7 @@ pub enum ConnEvent {
     /// measurement name and the trace stored or why none was.
     Captured {
         slot: u8,
-        results: Vec<(String, Result<Box<TraceMeta>, String>)>,
+        results: Vec<(String, super::CaptureResult)>,
     },
     /// A stimulus outcome of no one generator's: a stop of every generator of the rig, a
     /// lost lease.

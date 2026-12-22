@@ -8,6 +8,8 @@ pub enum Outcome<'a> {
     Captured,
     /// Not stored, in the daemon's words (`TF 3: no result to capture yet`) or the link's.
     NotStored(&'a str),
+    /// Asked for, and no answer came: it may be stored.
+    NotConfirmed(&'a str),
 }
 
 /// The toast of a capture into slot `slot` of the curves named in `results`, in the pane's
@@ -19,12 +21,18 @@ pub fn slot_toast(slot: u8, results: &[(&str, Outcome<'_>)]) -> String {
         .filter(|(_, o)| *o == Outcome::Captured)
         .map(|(n, _)| *n)
         .collect();
-    let mut s = if done.is_empty() {
+    let unknown = (results.iter()).any(|(_, o)| matches!(o, Outcome::NotConfirmed(_)));
+    let mut s = if done.is_empty() && unknown {
+        format!("slot {slot}")
+    } else if done.is_empty() {
         format!("slot {slot}: nothing captured")
     } else {
         format!("slot {slot}: {} captured", done.join(", "))
     };
     for (name, o) in results {
+        if let Outcome::NotConfirmed(why) = o {
+            s.push_str(&format!(" · {name} not confirmed: {why}"));
+        }
         if let Outcome::NotStored(why) = o {
             let why = why
                 .strip_prefix(*name)
@@ -82,6 +90,18 @@ mod tests {
                 ]
             ),
             "slot 1: TF 1, TF 2 captured · TF 3: no result to capture yet"
+        );
+        assert_eq!(
+            slot_toast(
+                1,
+                &[("TF 1", Captured), ("TF 2", NotConfirmed("no answer"))]
+            ),
+            "slot 1: TF 1 captured · TF 2 not confirmed: no answer"
+        );
+        // Nothing is said of what is stored when that is not known.
+        assert_eq!(
+            slot_toast(1, &[("TF 2", NotConfirmed("no answer"))]),
+            "slot 1 · TF 2 not confirmed: no answer"
         );
         assert_eq!(
             slot_toast(4, &[("Main", Captured)]),

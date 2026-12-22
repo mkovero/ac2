@@ -1,5 +1,6 @@
 //! Requests from the UI turned into daemon calls, and their names and errors.
 
+use super::missed::{Miss, Missed, Said, ask};
 use super::*;
 use ac2_proto::DelayFindArgs;
 
@@ -73,6 +74,7 @@ pub(super) fn handle(
     stim: &mpsc::UnboundedSender<StimOp>,
     out: &Out,
 ) {
+    let said = Said::of(&r);
     match r {
         Request::Call { cmd, what } if let Some(meas) = super::meas_edit_target(&cmd) => {
             super::meas_edit::send(client, meas, cmd, what, edit_link, out);
@@ -80,25 +82,27 @@ pub(super) fn handle(
         Request::Call { cmd, what } => {
             // Sent here, in the order the app made its requests; only the reply is awaited
             // apart.
-            let refused = super::words::refused_what(&cmd, what.clone());
             let sent = client.send_warned(cmd);
             let o = out.clone();
             tokio::spawn(async move {
-                match async { sent?.reply().await }.await {
-                    Err(e) if e.code() == Some(ac2_proto::ErrorCode::Conflict) => {
-                        o.send(ConnEvent::Conflict {
-                            what: refused,
-                            error: e.to_string(),
-                        });
-                    }
-                    r => {
-                        let result = r
-                            .map(|(_, warnings)| send_warnings(&o, warnings))
-                            .map_err(|e| e.to_string());
-                        let what = if result.is_ok() { what } else { refused };
-                        o.send(ConnEvent::Reply { what, result });
-                    }
-                }
+                let (how, e) = match sent {
+                    Err(e) => (Miss::NotDone, e),
+                    Ok(sent) => match sent.reply().await {
+                        Ok((_, warnings)) => {
+                            send_warnings(&o, warnings);
+                            let result = Ok(());
+                            return o.send(ConnEvent::Reply { what, result });
+                        }
+                        Err(e) => (Miss::of_sent(&e), e),
+                    },
+                };
+                let (what, error) = (said.when(how), e.to_string());
+                o.send(if e.code() == Some(ac2_proto::ErrorCode::Conflict) {
+                    ConnEvent::Conflict { what, error }
+                } else {
+                    let result = Err(error);
+                    ConnEvent::Reply { what, result }
+                });
             });
         }
         Request::FindDelay {
@@ -138,8 +142,10 @@ pub(super) fn handle(
                     let r = match capture(&c, i.meas, slot, i.name, i.replace).await {
                         Ok(t) => Ok(Box::new(t)),
                         // The daemon's refusal names the measurement and why, in its words.
-                        Err(ClientError::Daemon(e)) => Err(e.msg),
-                        Err(e) => Err(e.to_string()),
+                        Err(m) => Err(match m.error {
+                            ClientError::Daemon(e) => (m.how, e.msg),
+                            e => (m.how, e.to_string()),
+                        }),
                     };
                     results.push((i.label, r));
                 }
@@ -229,20 +235,21 @@ pub(super) fn handle(
                 o.send(ConnEvent::Server { what: None, result });
             });
         }
-        Request::Act { cmd, done, failed } => {
+        Request::Act {
+            cmd, done, quiet, ..
+        } => {
             let (c, o) = (client.clone(), out.clone());
             tokio::spawn(async move {
-                let result = c
-                    .call_warned(cmd)
-                    .await
-                    .map(|(_, warnings)| send_warnings(&o, warnings))
-                    .map_err(|e| e.to_string());
-                let what = match (&result, done) {
-                    (Ok(()), None) => return,
-                    (Ok(()), Some(done)) => done,
-                    (Err(_), _) => failed,
+                let (what, result) = match ask(&c, cmd).await {
+                    Ok((_, warnings)) => {
+                        send_warnings(&o, warnings);
+                        (done, Ok(()))
+                    }
+                    Err(m) => (said.when(m.how), Err(m.error.to_string())),
                 };
-                o.send(ConnEvent::Reply { what, result });
+                if result.is_err() || !quiet {
+                    o.send(ConnEvent::Reply { what, result });
+                }
             });
         }
         Request::CeilingBound(args) => {
@@ -274,21 +281,19 @@ pub(super) fn handle(
                 o.send(super::bound::bound_reply(outcome));
             });
         }
-        Request::ServerCall { cmd, what, failed } => {
+        Request::ServerCall { cmd, what, .. } => {
             let (c, o) = (client.clone(), out.clone());
             tokio::spawn(async move {
                 let op = cmd.name();
-                let result = c
-                    .call(cmd)
-                    .await
-                    .and_then(|r| expect_body!(op, r, ReplyBody::Server(s) => Box::new(s)))
-                    .map_err(|e| e.to_string());
-                // The words say what happened: a refused change did not happen.
-                let what = if result.is_ok() { what } else { failed };
-                o.send(ConnEvent::Server {
-                    what: Some(what),
-                    result,
+                let r = ask(&c, cmd).await.and_then(|(r, _)| {
+                    expect_body!(op, r, ReplyBody::Server(s) => Box::new(s)).map_err(Missed::sent)
                 });
+                // The words say what happened: a refused change did not happen.
+                let (what, result) = match r {
+                    Ok(s) => (Some(what), Ok(s)),
+                    Err(m) => (Some(said.when(m.how)), Err(m.error.to_string())),
+                };
+                o.send(ConnEvent::Server { what, result });
             });
         }
         Request::Devices => {
@@ -310,23 +315,27 @@ pub(super) fn handle(
         } => {
             let (c, o) = (client.clone(), out.clone());
             tokio::spawn(async move {
-                match c.call_warned(Command::StreamOpen { config }).await {
+                match ask(&c, Command::StreamOpen { config }).await {
                     Ok((_, warnings)) => send_warnings(&o, warnings),
-                    Err(e) => {
+                    Err(m) => {
                         o.send(ConnEvent::Reply {
-                            what: super::words::not_open(what),
-                            result: Err(e.to_string()),
+                            what: said.when(m.how),
+                            result: Err(m.error.to_string()),
                         });
                         o.send(ConnEvent::StreamOpenFailed);
                         return;
                     }
                 }
                 if !inputs.is_empty()
-                    && let Err(e) = c.call(Command::StreamInputs { inputs, pairs }).await
+                    && let Err(m) = ask(&c, Command::StreamInputs { inputs, pairs }).await
                 {
+                    let not = match m.how {
+                        Miss::NotDone => "were not set",
+                        Miss::NoAnswer => "are not confirmed",
+                    };
                     o.send(ConnEvent::Reply {
-                        what: format!("{what}, but the mic names were not set"),
-                        result: Err(e.to_string()),
+                        what: format!("{what}, but the mic names {not}"),
+                        result: Err(m.error.to_string()),
                     });
                     o.send(ConnEvent::StreamOpenFailed);
                     return;
@@ -343,27 +352,24 @@ pub(super) fn handle(
             tokio::spawn(async move {
                 let paired = pair.as_ref().map(|p| p.name.clone());
                 if let Some(peer) = pair
-                    && let Err(e) = c.call(Command::RigPair { peer }).await
+                    && let Err(m) = ask(&c, Command::RigPair { peer }).await
                 {
                     o.send(ConnEvent::Reply {
-                        what: super::words::not_done(&format!("{what}: pairing the rigs")),
-                        result: Err(e.to_string()),
+                        what: format!("{}: pairing the rigs", said.when(m.how)),
+                        result: Err(m.error.to_string()),
                     });
                     return;
                 }
-                let result = match c.call_warned(Command::StreamOpen { config }).await {
+                let (what, result) = match ask(&c, Command::StreamOpen { config }).await {
                     Ok((_, warnings)) => {
                         send_warnings(&o, warnings);
-                        Ok(())
+                        (what, Ok(()))
                     }
-                    Err(e) => Err(ac2_scene::remote_inputs::open_failed(
-                        &e.to_string(),
-                        paired.as_deref(),
-                    )),
-                };
-                let what = match &result {
-                    Ok(()) => what,
-                    Err(_) => super::words::not_done(&what),
+                    Err(m) => {
+                        let (e, paired) = (m.error.to_string(), paired.as_deref());
+                        let why = ac2_scene::remote_inputs::open_failed(&e, paired);
+                        (said.when(m.how), Err(why))
+                    }
                 };
                 o.send(ConnEvent::Reply { what, result });
             });
@@ -421,17 +427,15 @@ pub(super) fn handle(
                 }
                 // The dialog makes a running measurement or none: a stopped one left behind
                 // would be made again by the operator's retry.
-                let (what, result) = match c.call(Command::MeasStart { meas: id }).await {
+                let (what, result) = match ask(&c, Command::MeasStart { meas: id }).await {
                     Ok(_) => (format!("{name} created and started"), Ok(())),
-                    Err(e) => {
+                    Err(Missed { how, error: e }) => {
                         let undo = Command::MeasDelete {
                             meas: id,
                             traces: OwnedTraces::Delete,
                         };
-                        match c.call(undo).await {
-                            Ok(_) => (name, Err(format!("not created: {e}"))),
-                            Err(_) => (name, Err(format!("created but not started: {e}"))),
-                        }
+                        let undone = ask(&c, undo).await.map(|_| ()).map_err(|m| m.how);
+                        (name, Err(super::words::not_started(how, undone, &e)))
                     }
                 };
                 o.send(ConnEvent::Reply { what, result });
@@ -598,15 +602,10 @@ pub(super) async fn capture(
     slot: u8,
     name: String,
     replace: Option<TraceId>,
-) -> Result<TraceMeta, ClientError> {
-    let r = c
-        .call(Command::TraceCapture {
-            meas,
-            name,
-            slot: Some(slot),
-        })
-        .await?;
-    let t = expect_body!("trace.capture", r, ReplyBody::Trace(t) => t)?;
+) -> Result<TraceMeta, Missed> {
+    let slot = Some(slot);
+    let (r, _) = ask(c, Command::TraceCapture { meas, name, slot }).await?;
+    let t = expect_body!("trace.capture", r, ReplyBody::Trace(t) => t).map_err(Missed::sent)?;
     // Only once the new trace is stored (a refused capture keeps the slot's old one), and
     // only if the new one displaced it: the daemon's state, read after the capture on the
     // same channel, shows it without the slot and still the same curve's. One moved or

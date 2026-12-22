@@ -211,7 +211,8 @@ impl AppState {
             // The toast names them all at once; each reply says only a refusal.
             out.push(Request::Act {
                 cmd: Command::MeasStop { meas: *meas },
-                done: None,
+                done: format!("{name} stopped"),
+                quiet: true,
                 failed: format!("{name} not stopped"),
             });
         }

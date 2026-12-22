@@ -913,3 +913,29 @@ fn a_pane_key_acts_on_the_measurement_its_pane_shows() {
     t.st.apply(Msg::FocusPane(order[1]), &t.keys);
     assert_eq!(finds(&t.key("X")), [MeasId(2)], "a pane following the row");
 }
+
+/// A layout the daemon refused was not stored; one it never answered may have been.
+#[test]
+fn a_layout_nobody_answered_is_not_said_to_be_refused() {
+    use crate::conn::words;
+    for said in [words::not_done as fn(&str) -> String, words::not_confirmed] {
+        let mut t = T::new();
+        t.conn(mirror(with_layout(1, Some(two_transfer(1)))));
+        select(&mut t, 1);
+        let what = select(&mut t, 2)
+            .into_iter()
+            .find_map(|r| match r {
+                Request::Call {
+                    cmd: Command::MeasLayout { .. },
+                    what,
+                } => Some(said(&what)),
+                _ => None,
+            })
+            .expect("a layout sent");
+        t.conn(ConnEvent::Reply {
+            what: what.clone(),
+            result: Err("why".into()),
+        });
+        assert_eq!(t.last_toast(), format!("{what}: why"));
+    }
+}

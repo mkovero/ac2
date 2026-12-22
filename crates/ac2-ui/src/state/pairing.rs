@@ -331,7 +331,8 @@ impl AppState {
         };
         let list = |lister: &Source, peer: &Source| Request::Act {
             cmd: Command::RigPair { peer: peer.peer() },
-            done: Some(words::listed_toast(&lister.name, &peer.name)),
+            done: words::listed_toast(&lister.name, &peer.name),
+            quiet: false,
             failed: words::not_listed(&lister.name, &peer.name),
         };
         // Admissions first: a listing whose admission is not there yet only retries.
@@ -382,7 +383,8 @@ impl AppState {
                 rig_id: rig,
                 shared,
             },
-            done: Some(words::shared_clock_toast(&name, shared)),
+            done: words::shared_clock_toast(&name, shared),
+            quiet: false,
             failed: words::not_shared_clock(&me, &name),
         });
     }
@@ -421,7 +423,8 @@ impl AppState {
         }
         let unlist = |lister: &str, drop: RigId, peer: &str| Request::Act {
             cmd: Command::RigUnpair { rig_id: drop },
-            done: Some(words::unlisted_toast(lister, peer)),
+            done: words::unlisted_toast(lister, peer),
+            quiet: false,
             failed: words::not_unlisted(lister, peer),
         };
         // By the rig's identity, so an app authorized under the same name keeps its key.

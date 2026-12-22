@@ -547,3 +547,185 @@ fn quit_with_two_rigs_stops_both_within_one_grace_period() -> R {
     assert_eq!(g.last_action.map(|a| a.action), Some(GenAction::Release));
     Ok(())
 }
+
+/// Every kind of request whose toast says what it did, asked of a measurement, a client, a
+/// device and rigs that are not there, so nothing can be done; with what is said of it when
+/// it was not done, and when nobody answered.
+fn said_requests() -> Vec<(Request, &'static str, &'static str)> {
+    use ac2_proto::Command;
+    use ac2_proto::units::MeasId;
+    let meas = MeasId(999);
+    let config = || {
+        let mut c = (ac2_proto::samples::commands().into_iter())
+            .find_map(|c| match c {
+                Command::StreamOpen { config } => Some(config),
+                _ => None,
+            })
+            .expect("a stream to open");
+        c.input_device = ac2_proto::model::DeviceSelector::Id {
+            id: ac2_proto::model::DeviceId("no such device".into()),
+        };
+        c.output_device = c.input_device.clone();
+        c
+    };
+    vec![
+        (
+            Request::Call {
+                cmd: Command::MeasStart { meas },
+                what: "TF 9 started".into(),
+            },
+            "TF 9 not started",
+            "not confirmed: TF 9 started",
+        ),
+        (
+            Request::Call {
+                cmd: Command::MeasDelete {
+                    meas,
+                    traces: ac2_proto::model::OwnedTraces::Delete,
+                },
+                what: "TF 9 deleted".into(),
+            },
+            "not done: TF 9 deleted",
+            "not confirmed: TF 9 deleted",
+        ),
+        (
+            Request::Call {
+                cmd: Command::MeasOffset {
+                    meas,
+                    offset: ac2_proto::units::Db(1.0),
+                },
+                what: "TF 9: +1 dB".into(),
+            },
+            "not done: TF 9: +1 dB",
+            "not confirmed: TF 9: +1 dB",
+        ),
+        (
+            Request::Act {
+                cmd: Command::MeasStop { meas },
+                done: "TF 9 at rest".into(),
+                quiet: true,
+                failed: "TF 9 not at rest".into(),
+            },
+            "TF 9 not at rest",
+            "not confirmed: TF 9 at rest",
+        ),
+        (
+            Request::ServerCall {
+                cmd: Command::AuthRevoke {
+                    name: "nobody".into(),
+                },
+                what: "a revoked".into(),
+                failed: "a not revoked".into(),
+            },
+            "a not revoked",
+            "not confirmed: a revoked",
+        ),
+        (
+            Request::OpenStream {
+                config: config(),
+                inputs: Vec::new(),
+                pairs: Vec::new(),
+                what: "audio I/O open on b".into(),
+            },
+            "audio I/O not open on b",
+            "not confirmed: audio I/O open on b",
+        ),
+        (
+            Request::RemoteStream {
+                pair: None,
+                config: config(),
+                what: "c added".into(),
+            },
+            "not done: c added",
+            "not confirmed: c added",
+        ),
+        (
+            Request::Capture {
+                slot: 1,
+                items: vec![ac2_ui::conn::CaptureItem {
+                    meas,
+                    label: "TF 9".into(),
+                    name: "TF 9 S1".into(),
+                    replace: None,
+                }],
+            },
+            "TF 9 NotDone",
+            "TF 9 NoAnswer",
+        ),
+    ]
+}
+
+/// What `conn` says of each of [`said_requests`], sorted.
+fn said_of_each(conn: &Conn) -> Vec<String> {
+    let requests = said_requests();
+    let n = requests.len();
+    for (r, ..) in requests {
+        conn.send(r);
+    }
+    let mut said = Vec::new();
+    wait_for(conn, "every request answered", |e| {
+        match e {
+            ConnEvent::Reply {
+                what,
+                result: Err(_),
+            }
+            | ConnEvent::Server {
+                what: Some(what),
+                result: Err(_),
+            }
+            | ConnEvent::MeasEdited {
+                what,
+                result: Err(_),
+                ..
+            } => said.push(what.clone()),
+            ConnEvent::Captured { results, .. } => {
+                for (label, r) in results {
+                    let how = r.as_ref().err().map(|(how, _)| *how);
+                    said.push(format!("{label} {:?}", how.expect("not captured")));
+                }
+            }
+            _ => {}
+        }
+        said.len() == n
+    });
+    said.sort();
+    said
+}
+
+/// Refused, or asked while not connected: not done. Sent to a daemon that went silent: not
+/// confirmed, since it may have been.
+#[test]
+fn a_request_nobody_answered_is_not_said_to_be_undone() -> R {
+    let words = |pick: fn(&(Request, &'static str, &'static str)) -> &'static str| {
+        let mut w: Vec<_> = said_requests().iter().map(|r| pick(r).to_owned()).collect();
+        w.sort();
+        w
+    };
+    let (not_done, not_confirmed) = (words(|r| r.1), words(|r| r.2));
+
+    let nobody = TcpListener::bind("127.0.0.1:0")?;
+    let at = format!("tcp://{}", nobody.local_addr()?);
+    let away = link(Endpoints {
+        ctrl: at.clone(),
+        data: at,
+    })?;
+    wait_for(&away, "not connected", |e| {
+        matches!(e, ConnEvent::Failed { .. })
+    });
+    assert_eq!(said_of_each(&away), not_done, "never sent");
+
+    let rig = Relayed::new(Setup::Demo)?;
+    let mut config = rig.config();
+    config.retry = ac2_client::Retry {
+        timeout: Duration::from_millis(500),
+        retries: 1,
+    };
+    let conn = link_with(config)?;
+    wait_for(&conn, "connected", |e| {
+        matches!(e, ConnEvent::Connected { .. })
+    });
+    assert_eq!(said_of_each(&conn), not_done, "refused");
+    rig.relay.freeze(true);
+    assert_eq!(said_of_each(&conn), not_confirmed, "unanswered");
+    Ok(())
+}

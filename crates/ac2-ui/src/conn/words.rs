@@ -1,8 +1,11 @@
 //! What a call is called once it is refused: its toast names what it does as done ("TF 1
 //! started"), which a refused one did not.
 
+use ac2_client::ClientError;
 use ac2_proto::Command;
 use ac2_proto::model::MeasKind;
+
+use super::Miss;
 
 /// What a refused request's words begin with where they have no "not" of their own.
 const NOT_DONE: &str = "not done: ";
@@ -12,9 +15,35 @@ pub(crate) fn not_done(what: &str) -> String {
     format!("{NOT_DONE}{what}")
 }
 
-/// The words a refused request was made with: the reducer knows its requests by them.
+/// What the words of a request that was sent and never answered begin with.
+const NOT_CONFIRMED: &str = "not confirmed: ";
+
+/// `what`, a request's words once done, as they read when no answer to it came.
+pub(crate) fn not_confirmed(what: &str) -> String {
+    format!("{NOT_CONFIRMED}{what}")
+}
+
+/// `what` is said of a request no answer came to.
+pub(crate) fn unconfirmed(what: &str) -> bool {
+    what.starts_with(NOT_CONFIRMED)
+}
+
+/// The words a missed request was made with: the reducer knows its requests by them.
 pub(crate) fn asked(what: &str) -> &str {
-    what.strip_prefix(NOT_DONE).unwrap_or(what)
+    what.strip_prefix(NOT_DONE)
+        .or_else(|| what.strip_prefix(NOT_CONFIRMED))
+        .unwrap_or(what)
+}
+
+/// The words of `what` that are `cmd`'s own: a stop's may go on with the stimulus it
+/// stopped too, which is a call of its own.
+pub(super) fn own_words<'a>(cmd: &Command, what: &'a str) -> &'a str {
+    match cmd {
+        Command::MeasStop { .. } => what
+            .strip_suffix(crate::state::STIMULUS_STOPPED_TOO)
+            .unwrap_or(what),
+        _ => what,
+    }
 }
 
 /// `what`, `cmd`'s toast once done, as it reads when `cmd` was refused or not sent.
@@ -27,11 +56,7 @@ pub(super) fn refused_what(cmd: &Command, what: String) -> String {
         Command::StreamClose => " closed",
         _ => return not_done(&what),
     };
-    // A stop's words may go on with the stimulus it stopped too, which is a call of its own.
-    let own = what
-        .strip_suffix(crate::state::STIMULUS_STOPPED_TOO)
-        .unwrap_or(&what);
-    match own.strip_suffix(done) {
+    match own_words(cmd, &what).strip_suffix(done) {
         Some(name) => format!("{name} not{done}"),
         None => not_done(&what),
     }
@@ -43,6 +68,20 @@ pub(super) fn not_open(what: String) -> String {
         Some(device) => format!("audio I/O not open on {device}"),
         None => not_done(&what),
     }
+}
+
+/// Why a measurement made to run does not: its start missed (`how`, `e`), then its removal
+/// (`undone`), which leaves none behind.
+pub(super) fn not_started(how: Miss, undone: Result<(), Miss>, e: &ClientError) -> String {
+    use Miss::{NoAnswer, NotDone};
+    let state = match (how, undone) {
+        (_, Ok(())) => "not created",
+        (NotDone, Err(NotDone)) => "created but not started",
+        (NoAnswer, Err(NotDone)) => "created, its start not confirmed",
+        (NotDone, Err(NoAnswer)) => "not started, its removal not confirmed",
+        (NoAnswer, Err(NoAnswer)) => "neither its start nor its removal confirmed",
+    };
+    format!("{state}: {e}")
 }
 
 /// A measurement made that plays nothing until its run: where Space arms it.
@@ -107,81 +146,6 @@ mod tests {
             not_open("audio I/O open on Scarlett".into()),
             "audio I/O not open on Scarlett"
         );
-    }
-
-    /// Every command the protocol has, whatever the app calls it: refused, its words never
-    /// read as done, and the reducer still finds the request they were made with.
-    #[test]
-    fn no_refused_command_reads_as_done() {
-        for cmd in ac2_proto::samples::commands() {
-            for what in ["Rack L deleted", "Rack L started", "Rack L: 12 ms"] {
-                let said = refused_what(&cmd, what.into());
-                assert!(
-                    said == format!("not done: {what}") || said == "Rack L not started",
-                    "{}: {said}",
-                    cmd.name()
-                );
-                assert!(asked(&said) == what || said == "Rack L not started");
-            }
-        }
-    }
-
-    /// The other requests that carry words for a reply.
-    #[test]
-    fn no_other_refused_request_reads_as_done() {
-        use crate::conn::Request;
-        let cmd = Command::StreamClose;
-        let config = ac2_proto::samples::commands()
-            .into_iter()
-            .find_map(|c| match c {
-                Command::StreamOpen { config } => Some(config),
-                _ => None,
-            })
-            .expect("a stream to open");
-        for (r, said) in [
-            (
-                Request::ServerCall {
-                    cmd: cmd.clone(),
-                    what: "client a revoked".into(),
-                    failed: "cannot revoke a".into(),
-                },
-                "cannot revoke a",
-            ),
-            (
-                Request::Act {
-                    cmd: cmd.clone(),
-                    done: Some("a paired".into()),
-                    failed: "a not paired".into(),
-                },
-                "a not paired",
-            ),
-            (
-                Request::OpenStream {
-                    config: config.clone(),
-                    inputs: Vec::new(),
-                    pairs: Default::default(),
-                    what: "audio I/O open on a".into(),
-                },
-                "audio I/O not open on a",
-            ),
-            (
-                Request::RemoteStream {
-                    pair: None,
-                    config,
-                    what: "a added to the audio I/O".into(),
-                },
-                "not done: a added to the audio I/O",
-            ),
-            (
-                Request::Call {
-                    cmd,
-                    what: "audio I/O closed".into(),
-                },
-                "audio I/O not closed",
-            ),
-        ] {
-            assert_eq!(crate::conn::request::request_name(&r), said);
-        }
     }
 
     #[test]

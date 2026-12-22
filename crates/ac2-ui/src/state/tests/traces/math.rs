@@ -140,11 +140,12 @@ fn ctrl_digit_captures_every_live_curve_of_the_pane() {
             ("Main L".into(), Ok(Box::new(owned_by(20, 1, 1)))),
             (
                 "TF 2".into(),
-                Err(
+                Err((
+                    crate::conn::Miss::NotDone,
                     "TF 2: no result to capture (it has not measured with its current \
                      settings)"
                         .into(),
-                ),
+                )),
             ),
         ],
     });
@@ -177,7 +178,10 @@ fn a_capture_in_flight_ends_with_its_connection() {
     assert_eq!(captures(&t.key("Ctrl+2")).len(), 1);
     t.conn(ConnEvent::Captured {
         slot: 2,
-        results: vec![("Main L".into(), Err("not connected".into()))],
+        results: vec![(
+            "Main L".into(),
+            Err((crate::conn::Miss::NotDone, "not connected".into())),
+        )],
     });
     assert_eq!(
         t.last_toast(),

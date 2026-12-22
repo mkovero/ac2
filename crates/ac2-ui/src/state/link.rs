@@ -356,9 +356,8 @@ impl AppState {
             // Done says nothing (the bar shows it); refused falls through and says why.
             ConnEvent::Reply { what, result }
                 if self.stim_store_answered(asked(&what)) && result.is_ok() => {}
-            ConnEvent::Reply { what, result }
-                if self.group_shown_answered(asked(&what), &result) => {}
-            ConnEvent::Reply { what, result } if self.layout_reply(asked(&what), &result, out) => {}
+            ConnEvent::Reply { what, result } if self.group_shown_answered(&what, &result) => {}
+            ConnEvent::Reply { what, result } if self.layout_reply(&what, &result, out) => {}
             ConnEvent::Reply { what, result } if self.eq_reply(asked(&what), &result, out) => {}
             ConnEvent::Reply { what, result } => {
                 if let Overlay::Settings(s) = &mut self.overlay {
@@ -378,8 +377,8 @@ impl AppState {
                 self.meas_edited(meas, what, link, result, out);
             }
             ConnEvent::Conflict { what, error } => {
-                if !self.group_shown_answered(asked(&what), &Err(error.clone()))
-                    && !self.layout_reply(asked(&what), &Err(error.clone()), out)
+                if !self.group_shown_answered(&what, &Err(error.clone()))
+                    && !self.layout_reply(&what, &Err(error.clone()), out)
                     && !self.eq_reply(asked(&what), &Err(error), out)
                 {
                     self.conflict(&what, out);

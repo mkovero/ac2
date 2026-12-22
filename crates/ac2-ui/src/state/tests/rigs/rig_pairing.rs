@@ -153,7 +153,7 @@ fn lists(r: &[(RigId, Request)], on: RigId) -> Vec<(RigPeer, String)> {
                 cmd: Command::RigPair { peer },
                 done,
                 ..
-            } if *rig == on => Some((peer.clone(), done.clone().unwrap_or_default())),
+            } if *rig == on => Some((peer.clone(), done.clone())),
             _ => None,
         })
         .collect()
@@ -166,7 +166,7 @@ fn unlists(r: &[(RigId, Request)], on: RigId) -> Vec<(RigId, String)> {
                 cmd: Command::RigUnpair { rig_id: gone },
                 done,
                 ..
-            } if *rig == on => Some((*gone, done.clone().unwrap_or_default())),
+            } if *rig == on => Some((*gone, done.clone())),
             _ => None,
         })
         .collect()
@@ -431,12 +431,7 @@ fn a_paired_rigs_shared_clock_has_a_row_of_its_own() {
         .collect();
     assert_eq!(
         sent,
-        vec![(
-            RIG,
-            PUPU,
-            true,
-            Some(words::shared_clock_toast("pupu", true))
-        )]
+        vec![(RIG, PUPU, true, words::shared_clock_toast("pupu", true))]
     );
     remirror(&mut t, |s| s.remote.peers[0].shared_clock = true);
     tick(&mut t);

@@ -34,12 +34,14 @@ mod bound;
 mod event;
 mod fetch;
 mod meas_edit;
+mod missed;
 mod pacing;
 mod request;
 mod role;
 mod stimulus;
 pub(crate) mod words;
 
+pub use missed::{CaptureResult, Miss};
 use pacing::*;
 use request::*;
 use stimulus::*;
@@ -104,12 +106,13 @@ pub enum Request {
     /// down or another daemon answers): the edits sent from here on are answered with it,
     /// so an answer to one sent before is told apart, in whatever order the answers come.
     EditLink(u64),
-    /// As [`Request::Call`], with words for each outcome: `done` once it is done (`None`:
+    /// As [`Request::Call`], with words for each outcome: `done` once it is done (`quiet`:
     /// an earlier toast already said it, so success says nothing), `failed` (then the
     /// daemon's words) when refused, so a refusal never reads as done.
     Act {
         cmd: Command,
-        done: Option<String>,
+        done: String,
+        quiet: bool,
         failed: String,
     },
     /// `gen.ceiling_bound`, answered with a [`ConnEvent::Reply`] saying what the change did
@@ -761,7 +764,7 @@ async fn wait_retry(
                         slot,
                         results: items
                             .into_iter()
-                            .map(|i| (i.label, Err("not connected".into())))
+                            .map(|i| (i.label, Err((Miss::NotDone, "not connected".into()))))
                             .collect(),
                     });
                 }

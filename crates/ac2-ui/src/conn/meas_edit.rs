@@ -6,7 +6,8 @@ use ac2_proto::model::Measurement;
 use ac2_proto::units::MeasId;
 use ac2_proto::{Command, ErrorCode, ErrorDetail, ReplyBody};
 
-use super::{ConnEvent, Out};
+use super::missed::{Miss, Said};
+use super::{ConnEvent, Out, Request};
 
 /// The measurement `cmd` commits, when it is one of the commands that commit a measurement
 /// and answer with it.
@@ -60,14 +61,17 @@ pub(super) fn send(
     link: u64,
     out: &Out,
 ) {
-    let refused = super::words::refused_what(&cmd, what.clone());
+    let said = Said::of(&Request::Call {
+        cmd: cmd.clone(),
+        what: what.clone(),
+    });
     let sent = match client.send_warned(cmd) {
         Ok(sent) => sent,
         Err(e) => {
             let result = Err(MeasRefusal::of(&e));
             out.send(ConnEvent::MeasEdited {
                 meas,
-                what: refused,
+                what: said.when(Miss::NotDone),
                 link,
                 result,
             });
@@ -76,19 +80,19 @@ pub(super) fn send(
     };
     let o = out.clone();
     tokio::spawn(async move {
-        let result = match sent.reply().await {
+        let (what, result) = match sent.reply().await {
             Ok((body, warnings)) => {
                 if !warnings.is_empty() {
                     o.send(ConnEvent::Warnings(warnings));
                 }
-                Ok(match body {
+                let m = match body {
                     ReplyBody::Measurement(m) => Some(Box::new(m)),
                     _ => None,
-                })
+                };
+                (what, Ok(m))
             }
-            Err(e) => Err(MeasRefusal::of(&e)),
+            Err(e) => (said.when(Miss::of_sent(&e)), Err(MeasRefusal::of(&e))),
         };
-        let what = if result.is_ok() { what } else { refused };
         o.send(ConnEvent::MeasEdited {
             meas,
             what,
