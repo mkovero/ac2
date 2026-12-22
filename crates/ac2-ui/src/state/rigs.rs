@@ -486,6 +486,7 @@ impl AppState {
             self.overlay = super::Overlay::None;
         }
         if !tick {
+            self.fold_new_rigs();
             self.refresh_rig_lists();
         }
         let mut out: Vec<(RigId, Request)> = out

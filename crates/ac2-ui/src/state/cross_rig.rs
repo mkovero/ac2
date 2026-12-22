@@ -401,6 +401,26 @@ impl AppState {
         self.prefs.folded_rigs.contains(&r)
     }
 
+    /// A rig listed as another rig's branch for the first time starts folded: the rig
+    /// shown is what the operator works on, and a paired rig's rows would push it down.
+    /// From then on its fold is the operator's, kept in the prefs.
+    pub(super) fn fold_new_rigs(&mut self) {
+        if self.others.visiting.is_some() {
+            return;
+        }
+        let new: Vec<RigId> = self
+            .paired_rigs()
+            .into_iter()
+            .map(|(id, _)| id)
+            .filter(|id| !self.prefs.seen_rigs.contains(id))
+            .collect();
+        for id in new {
+            self.prefs.seen_rigs.insert(id);
+            self.prefs.folded_rigs.insert(id);
+            self.prefs_dirty = true;
+        }
+    }
+
     /// Folds or unfolds rig `r`'s branch of the list; remembered in the prefs by rig id.
     pub(super) fn toggle_rig_fold(&mut self, r: RigId) {
         if !self.prefs.folded_rigs.remove(&r) {

@@ -191,3 +191,37 @@ fn tab_steps_on_into_the_next_rigs_list() {
     }
     assert_eq!(t.st.active(), RIG, "a window open: within the rig shown");
 }
+
+/// Pupu's branch starts folded the first time the app lists it; unfolded, it stays so, in
+/// a fresh app with the saved prefs too, and the rig shown's branch never starts folded.
+#[test]
+fn another_rigs_branch_starts_folded_once() {
+    let mut t = T::new();
+    t.conn(mirror(paired(with_spl())));
+    let slot = t.st.add_rig("pupu".into(), None, None);
+    to(
+        &mut t,
+        RigId(u64::from(slot)),
+        ConnEvent::Connected {
+            target: "pupu".into(),
+            server: "ac2d test".into(),
+            client_id: ClientId("c2".into()),
+            rig_id: PUPU,
+            name: "pupu".into(),
+        },
+    );
+    let mut s = with_spl();
+    s.measurements[0].config.name = "Pupu sub".into();
+    to(&mut t, PUPU, mirror(s));
+    assert_eq!(rows_of(&t, PUPU).len(), 1, "pupu starts folded");
+    assert!(rows_of(&t, RIG).len() > 1, "the rig shown not");
+    assert!(t.st.prefs.seen_rigs.contains(&PUPU));
+    t.st.apply(Msg::FoldRig(PUPU), &t.keys);
+    let open = rows_of(&t, PUPU).len();
+    assert!(open > 1);
+    // More messages: the operator's unfold stays.
+    t.key("Tab");
+    assert_eq!(rows_of(&t, PUPU).len(), open);
+    let back = crate::prefs::UiPrefs::from_toml(&t.st.prefs.to_toml()).expect("parses");
+    assert!(back.seen_rigs.contains(&PUPU) && !back.folded_rigs.contains(&PUPU));
+}
