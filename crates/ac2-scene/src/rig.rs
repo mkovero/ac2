@@ -216,6 +216,20 @@ pub struct BoundAfter {
 /// What a stopped stimulus reads as after a lowering of the bound.
 pub const BOUND_STOPPED: &str = "the stimulus above it was stopped";
 
+/// What a change of the rig's bound reads as when it was sent and no answer came: the
+/// daemon may or may not have applied it, so the text claims neither.
+pub const BOUND_NOT_CONFIRMED: &str = "bound change not confirmed";
+
+/// The link's error after a sent bound change, with where to read the bound in force.
+pub fn bound_not_confirmed(error: &str) -> String {
+    format!("{error} — check the bound in Settings › Audio I/O or with ac2 gen ceiling")
+}
+
+/// The stream after a done bound change, when the state after it could not be read.
+pub fn bound_stream_unknown(error: &str) -> String {
+    format!("audio I/O state unknown: {error}")
+}
+
 pub fn bound_after(before: &State, now: &Generator, after: &Stream) -> BoundAfter {
     let stopped = before.generator.armed_or_firing() && !now.armed_or_firing();
     // A raise reopens an open stream: its epoch moved, or its audio stopped on the way.
@@ -481,6 +495,87 @@ mod tests {
         let p = bound_prompt(&g, &closed, Dbfs(-6.0));
         assert!(!p.contains("reopens"), "{p}");
         assert!(p.contains("stays \u{2212}10.0 dBFS"), "{p}");
+    }
+
+    /// The four outcomes of a bound change read as `ac2 gen bound` says them.
+    #[test]
+    fn a_bound_change_says_what_it_did() {
+        use ac2_proto::model::{AudioStopped, StopCause};
+        use ac2_proto::samples::OneGen;
+        use ac2_proto::units::StreamEpoch;
+        let mut before = ac2_proto::samples::state();
+        before.generator.generators.clear();
+        let (from, to) = (Dbfs(-20.0), Dbfs(-6.0));
+        let now = before.generator.clone();
+        let epoch = before.stream.epoch.0;
+
+        // No stream open: the epoch stays, nothing reopens.
+        let mut closed = before.clone();
+        closed.stream = Stream {
+            epoch: before.stream.epoch,
+            open: None,
+            stopped: None,
+        };
+        let done = bound_after(&closed, &now, &closed.stream);
+        assert_eq!(
+            done,
+            BoundAfter {
+                stopped: false,
+                reopen: None
+            }
+        );
+        assert_eq!(
+            bound_changed(from, to, &done),
+            "rig's bound raised to \u{2212}6.0 dBFS until ac2d restarts"
+        );
+
+        // Reopened: a new epoch with audio running.
+        let mut after = before.stream.clone();
+        after.epoch = StreamEpoch(epoch + 1);
+        after.stopped = None;
+        let done = bound_after(&before, &now, &after);
+        assert_eq!(
+            bound_changed(from, to, &done),
+            format!(
+                "rig's bound raised to \u{2212}6.0 dBFS until ac2d restarts; audio I/O reopened \
+                 with the new bound (epoch {}): every average restarts",
+                epoch + 1
+            )
+        );
+
+        // Did not reopen: a new epoch whose audio stopped, the backend's words kept.
+        after.stopped = Some(AudioStopped {
+            since: WallNs(0),
+            cause: StopCause::DeviceChanged,
+            recovery: Recovery::Waiting {
+                attempt: 1,
+                error: "device busy".into(),
+                next_at: WallNs(0),
+            },
+        });
+        assert_eq!(
+            bound_changed(from, to, &bound_after(&before, &now, &after)),
+            "rig's bound raised to \u{2212}6.0 dBFS until ac2d restarts; audio I/O did not \
+             reopen: device busy; ac2d keeps trying"
+        );
+        after.stopped.as_mut().expect("stopped").recovery = Recovery::Opening {
+            attempt: 2,
+            started: WallNs(0),
+        };
+        assert!(
+            bound_changed(from, to, &bound_after(&before, &now, &after))
+                .ends_with("; audio I/O did not reopen yet; ac2d keeps trying")
+        );
+
+        // A lowering below a playing stimulus stops it; the stream stays as it was.
+        let mut playing = before.clone();
+        playing.generator.set_firing(true);
+        let done = bound_after(&playing, &now, &playing.stream);
+        assert_eq!(
+            bound_changed(to, from, &done),
+            "rig's bound lowered to \u{2212}20.0 dBFS until ac2d restarts; the stimulus above \
+             it was stopped"
+        );
     }
 
     #[test]

@@ -30,6 +30,7 @@ use ac2_proto::units::{ClientId, MeasId, Rev, RigId, Seconds, TraceId};
 use ac2_proto::{Command, ErrorDetail, GridDef, GridId, ReplyBody, Subscription};
 use tokio::sync::mpsc;
 
+mod bound;
 mod event;
 mod fetch;
 mod meas_edit;

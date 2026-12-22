@@ -116,3 +116,20 @@ fn no_daemon_no_bound_row_in_the_focus() {
         "↑ from the top: the max level row"
     );
 }
+
+/// A change whose answer was lost claims neither outcome; the row shows the bound of the
+/// next state the daemon sends.
+#[test]
+fn an_unconfirmed_change_shows_the_next_states_bound() {
+    let mut t = T::new();
+    t.conn(mirror(with_ceiling(-30.0, -10.0, false)));
+    let why = ac2_scene::rig::bound_not_confirmed("daemon did not answer");
+    t.conn(ConnEvent::Reply {
+        what: ac2_scene::rig::BOUND_NOT_CONFIRMED.into(),
+        result: Err(why.clone()),
+    });
+    assert_eq!(t.last_toast(), format!("bound change not confirmed: {why}"));
+    t.conn(mirror(with_ceiling(-30.0, -6.0, false)));
+    let g = &t.st.daemon().expect("mirrored").generator;
+    assert!(ac2_scene::rig::bound_row(g).starts_with("bound −6.0 dBFS"));
+}

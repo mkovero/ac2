@@ -245,27 +245,30 @@ pub(super) fn handle(
         Request::CeilingBound(args) => {
             let (c, o) = (client.clone(), out.clone());
             tokio::spawn(async move {
-                let result = async {
-                    let before = c.snapshot().await?.state;
-                    let (r, warnings) = c.call_warned(Command::GenCeilingBound(args)).await?;
-                    send_warnings(&o, warnings);
-                    let now = expect_body!("gen.ceiling_bound", r, ReplyBody::Generator(g) => g)?;
-                    let after = c.snapshot().await?.state.stream;
-                    let done = ac2_scene::rig::bound_after(&before, &now, &after);
-                    let (from, to) = (before.generator.ceiling_bound, now.ceiling_bound);
-                    Ok::<_, ClientError>(ac2_scene::rig::bound_changed(from, to, &done))
+                use super::bound::BoundOutcome;
+                let outcome = async {
+                    let before = match c.snapshot().await {
+                        Ok(s) => s.state,
+                        Err(e) => return BoundOutcome::NotSent(e),
+                    };
+                    let now = match c.call_warned(Command::GenCeilingBound(args)).await {
+                        Ok((r, warnings)) => {
+                            send_warnings(&o, warnings);
+                            expect_body!("gen.ceiling_bound", r, ReplyBody::Generator(g) => g)
+                        }
+                        Err(e) => Err(e),
+                    };
+                    match now {
+                        Ok(now) => BoundOutcome::Done {
+                            now: Box::new(now),
+                            after: c.snapshot().await.map(|s| Box::new(s.state.stream)),
+                            before: Box::new(before),
+                        },
+                        Err(e) => BoundOutcome::Sent(e),
+                    }
                 }
                 .await;
-                o.send(match result {
-                    Ok(what) => ConnEvent::Reply {
-                        what,
-                        result: Ok(()),
-                    },
-                    Err(e) => ConnEvent::Reply {
-                        what: ac2_scene::rig::BOUND_NOT_CHANGED.into(),
-                        result: Err(e.to_string()),
-                    },
-                });
+                o.send(super::bound::bound_reply(outcome));
             });
         }
         Request::ServerCall { cmd, what, failed } => {
