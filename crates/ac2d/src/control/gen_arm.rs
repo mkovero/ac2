@@ -77,6 +77,12 @@ fn run_of(kind: &MeasKind) -> Option<RunOf> {
     }
 }
 
+/// Whether `a` and `b`, each listing an output at most once, route the same outputs at the
+/// same trims, in any order.
+fn same_routes(a: &[Route], b: &[Route]) -> bool {
+    a.len() == b.len() && a.iter().all(|r| b.contains(r))
+}
+
 impl Control {
     /// What every command checks of a spec before the generator takes it: each trim finite
     /// and at most 0 dB (the level is the loudest any output gets, so admitting the level
@@ -414,8 +420,11 @@ impl Control {
     }
 
     /// Armed or firing live generator `key` playing `spec` from now: a level change ramps
-    /// on the source in place, a signal or band change restarts a new source, a route
-    /// change fades through silence onto the new outputs. An edit never moves the gate: a
+    /// on the source in place, a signal or band change restarts a new source. A change of
+    /// the outputs or their trims stops the source where it plays and starts a new one on
+    /// the new routes: the callback holds a routing back until the slot is silent, so
+    /// anything done to the source in place (this edit's level, or a later one's) would
+    /// sound on the outputs being left. An edit never moves the gate: a
     /// firing generator stays under the lease that fired it; `by`, the lease the command
     /// came under, has its deadline moved.
     fn edit_live(
@@ -431,11 +440,19 @@ impl Control {
         let signal = self.check_spec(&spec)?;
         self.check_claims(&spec.routes, Some(v.slot))?;
         let settings = spec.settings();
+        let before = v.plays.routes();
+        let moves = v.firing && !same_routes(&before, &spec.routes);
         // Every refusal before a route moves: a refused change leaves the playing signal
         // on the outputs it plays on, never on the refused ones, not even for a moment.
         let ready = if v.firing {
             let played = self.played_at_fire(key, &settings);
-            Some(self.ready_sound(v.slot, &settings, at_played(signal, played))?)
+            let signal = at_played(signal, played);
+            Some(if moves {
+                self.check_replaceable(v.slot)?;
+                self.ready_source(&settings, signal)?
+            } else {
+                self.ready_sound(v.slot, &settings, signal)?
+            })
         } else {
             // Armed silent, it is admitted as at its arm.
             self.build_source(&settings, signal)?;
@@ -445,9 +462,18 @@ impl Control {
             self.refresh_deadline(l);
         }
         let deadline = self.gate_of(&v);
-        let before = v.plays.routes();
+        if moves {
+            // Before the routes: a source stopped first never starts on them, and fades out
+            // at its own level where it sounds.
+            self.silence_slot(v.slot, key);
+        }
         // A route change either takes whole or leaves the routes as they were.
-        self.claim_slot(v.slot, key, &spec.routes)?;
+        if let Err(e) = self.claim_slot(v.slot, key, &spec.routes) {
+            if moves {
+                self.firing_lost(key);
+            }
+            return Err(e);
+        }
         if let Some(r) = ready
             && let Err(e) = self.play(v.slot, key, r, &settings, deadline)
         {
@@ -521,6 +547,9 @@ impl Control {
                     let signal = self.check_spec(spec)?;
                     self.check_claims(&spec.routes, Some(v.slot))?;
                     self.build_source(&spec.settings(), signal)?;
+                    if v.firing && !same_routes(&old.routes, &spec.routes) {
+                        self.check_replaceable(v.slot)?;
+                    }
                     GenFollow::Live(spec.clone())
                 }
             }

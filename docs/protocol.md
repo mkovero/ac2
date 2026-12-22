@@ -374,8 +374,10 @@ only by its run (`sweep.run` / `dynamics.run`), so `gen.fire` of it is `refused`
 `gen.settings` changes the ad-hoc generator of the lease it names; a measurement's generator
 follows its measurement: a `meas.update` of the measurement whose live generator is armed
 or firing plays the new stimulus as a `gen.settings` would (a level ramps in place, a
-signal or band restarts, an output change moves it), and is `refused` whole, the
-measurement unchanged, when the generator cannot play it; removing the stimulus, or
+signal or band restarts; a change of the outputs or their trims fades out what plays, at the
+level it had, on every output, those that stay included, and starts the new spec from silence
+on the new ones), and is `refused` whole, the measurement unchanged, when the generator
+cannot play it or its last changes still wait for the audio; removing the stimulus, or
 deleting the measurement, stops and disarms it. An armed run takes the new run's level on
 the outputs it claimed, and claims the run's outputs when it fires; a run playing keeps the
 settings it started with. An edit never moves a firing generator's gate: it stays under the

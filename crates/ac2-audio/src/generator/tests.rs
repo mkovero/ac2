@@ -90,8 +90,11 @@ fn source_queue_is_bounded_and_hands_back() {
     };
     for n in 1..=SOURCE_QUEUE as u64 {
         let (s, l) = sine();
+        assert!(h.takes_replacement(S0));
         assert_eq!(h.set_source(S0, s, l).expect("room").get(), n);
     }
+    assert!(!h.takes_replacement(S0));
+    assert!(!h.takes_replacement(Slot::new(1)), "no such slot");
     let (s, l) = sine();
     assert!(matches!(
         h.set_source(S0, s, l),

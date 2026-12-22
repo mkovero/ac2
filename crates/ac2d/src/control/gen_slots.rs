@@ -477,6 +477,19 @@ impl Control {
         }
     }
 
+    /// Refused with no stream to emit on, or while a detection plays its burst.
+    fn check_can_sound(&self) -> Result<(), ProtoError> {
+        if self.stream.is_none() {
+            return Err(refused("no open stream to emit on"));
+        }
+        if self.pending.detecting.is_some() {
+            return Err(refused(
+                "a loopback detection is playing its burst; fire once it is done",
+            ));
+        }
+        Ok(())
+    }
+
     /// Every reason `st` cannot play on `slot`, checked before anything changes: no stream,
     /// a detection's burst, a signal the generator refuses, a peak past the output limit. A
     /// new source is built here, so playing it only hands it over.
@@ -486,14 +499,7 @@ impl Control {
         st: &GeneratorSettings,
         signal: CoreSignal,
     ) -> Result<Ready, ProtoError> {
-        if self.stream.is_none() {
-            return Err(refused("no open stream to emit on"));
-        }
-        if self.pending.detecting.is_some() {
-            return Err(refused(
-                "a loopback detection is playing its burst; fire once it is done",
-            ));
-        }
+        self.check_can_sound()?;
         let key = source_key(st);
         match self.out.slots.get(&slot) {
             Some(SlotOut {
@@ -505,11 +511,35 @@ impl Control {
                 lc.check_level_dbfs(st.level.0).map_err(gen_err)?;
                 Ok(Ready::Level)
             }
-            _ => {
-                let g = self.build_source(st, signal)?;
-                Ok(Ready::Source(Box::new(g), key))
-            }
+            _ => self.ready_source(st, signal),
         }
+    }
+
+    /// As [`Self::ready_sound`], always a new source, whatever plays.
+    pub(super) fn ready_source(
+        &self,
+        st: &GeneratorSettings,
+        signal: CoreSignal,
+    ) -> Result<Ready, ProtoError> {
+        self.check_can_sound()?;
+        let g = self.build_source(st, signal)?;
+        Ok(Ready::Source(Box::new(g), source_key(st)))
+    }
+
+    /// Refused while `slot` has no room for a new source with its routes and fire: asked
+    /// before what plays there is stopped for them.
+    pub(super) fn check_replaceable(&self, slot: Slot) -> Result<(), ProtoError> {
+        if self
+            .stream
+            .as_ref()
+            .is_some_and(|rt| !rt.gen_handle.takes_replacement(slot))
+        {
+            return Err(refused(
+                "the audio is still taking the last changes of the generator: send this one \
+                 again in a moment",
+            ));
+        }
+        Ok(())
     }
 
     /// `ready` on `slot` of generator `key`, its checks passed: the new source handed over
