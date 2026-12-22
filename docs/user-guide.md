@@ -1405,7 +1405,7 @@ Without signal on the reference the transfer pane shows **NO REFERENCE**, with a
 | armed by this app and silent | `stimulus armed: Enter starts it` |
 | on the sweep view (where Space arms a sweep) | `stimulus off: arm it from a transfer pane` |
 | a generator playing on the loopback output (this app's or another client's), or an arm or stop on its way | `reference silent: check the loopback cable` |
-| a generator playing, but not on the output the reference records | `the stimulus plays on out 6, not out 5` |
+| this app's generator playing, but not on the output the reference records | `the stimulus plays on out 6, not out 5` |
 | the reference an own output or another rig's channel, with nothing on it while the stimulus plays | `reference silent: no signal on out 5` |
 
 A **new** transfer, sweep, level-steps or dynamics measurement whose reference is an own
