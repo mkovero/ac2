@@ -171,10 +171,8 @@ impl AppState {
     /// become ids once the daemon lists a measurement of that name; after that, a rename
     /// keeps the fold on the measurement and a new one of an old name starts folded.
     ///
-    /// A name several measurements share applies to none of them, and is forgotten: the
-    /// name cannot say which was meant.
-    /// Forgotten rather than kept waiting, so it never lands later on whichever duplicate
-    /// is left after the others are deleted or renamed. A name no measurement has waits as
+    /// A name several measurements share unfolds each of them: it cannot say which was
+    /// meant, and one too many unfolded hides nothing. A name no measurement has waits as
     /// a pane's remembered measurement does: while the daemon lists none, or once listed
     /// (it comes back with a stream reopening).
     pub(in crate::state) fn restore_meas_choices(&mut self) {
@@ -203,15 +201,9 @@ impl AppState {
         let seen = &self.rig.choice.meas_seen;
         let resolve = |pending: &mut BTreeSet<String>, ids: &mut BTreeSet<MeasId>| {
             pending.retain(|name| {
-                let mut of_name = ms.iter().filter(|(_, n)| n == name).map(|(id, _)| *id);
-                match (of_name.next(), of_name.next()) {
-                    (Some(id), None) => {
-                        ids.insert(id);
-                        false
-                    }
-                    (Some(_), Some(_)) => false,
-                    (None, _) => ms.is_empty() || seen.contains(name),
-                }
+                let before = ids.len();
+                ids.extend(ms.iter().filter(|(_, n)| n == name).map(|(id, _)| *id));
+                ids.len() == before && (ms.is_empty() || seen.contains(name))
             });
         };
         let mut unfolded = BTreeSet::new();

@@ -326,3 +326,29 @@ fn a_measurements_fold_stays_across_a_daemon_restart() {
         [TraceOwner::Meas { meas: MeasId(7) }].into()
     );
 }
+
+/// Measurements that share a name are saved under that one name: all of them come back
+/// unfolded, and nothing is left waiting to land on a later one.
+#[test]
+fn measurements_of_one_name_come_back_unfolded_together() {
+    use ac2_proto::model::TraceOwner;
+    let group = |n| TraceOwner::Meas { meas: MeasId(n) };
+    let state = |first| {
+        let mut s = daemon_state();
+        s.measurements = vec![
+            meas(first, "Sub", spectrum()),
+            meas(first + 1, "Sub", spectrum()),
+            meas(first + 2, "Main L", transfer()),
+        ];
+        s
+    };
+    let mut t = T::fresh();
+    t.connect(state(1));
+    t.st.apply(Msg::ToggleGroup(group(2)), &t.keys);
+    let prefs = crate::prefs::UiPrefs::from_toml(&t.st.prefs.to_toml()).expect("parses");
+    let mut t = T::fresh();
+    t.st.set_prefs(prefs);
+    t.connect(state(7));
+    assert_eq!(t.st.rig.unfolded, [group(7), group(8)].into());
+    assert!(t.st.rig.pending.unfolded.is_empty());
+}

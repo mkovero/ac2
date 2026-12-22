@@ -3590,8 +3590,8 @@ A running transfer measurement's row adds the same average state as its pane tit
   run is stored, opens unfolded with its rig, and so does the row of a curve you select
   outside the list (the palette, **V**, **End**, a legend row, a stimulus chip): the list
   scrolls to it. What is unfolded is this app's too, kept in
-  `ui.toml` per rig by the measurement's name (a restarted daemon numbers them afresh): a
-  name two measurements share is not remembered.
+  `ui.toml` per rig by the measurement's name (a restarted daemon numbers them afresh):
+  measurements that share a name come back unfolded together.
 - A row's dot is its curve's colour (a ring when hidden): a click on it shows or hides the
   curve (a live curve: this app's display; a stored trace: the daemon's). A click on the row
   selects it: a measurement row also puts it on screen (its own panes, or, with none and
