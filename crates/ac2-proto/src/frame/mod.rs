@@ -50,8 +50,8 @@ pub use encode::{encode_event_message, encode_frame};
 pub use error::{DecodeError, EncodeError};
 pub use flags::{ClipFlags, LeqFlags, ProtectionFlags, ValidityMask};
 pub use harmonics::{
-    HARMONIC_DB_MIN, HarmonicLevel, HarmonicReading, HarmonicUnreadable, NoTone, SpecHarmonics,
-    ThdnReading, ThdnUnreadable, Unsteady,
+    HARMONIC_DB_MIN, HarmonicLevel, HarmonicReading, HarmonicUnreadable, LouderBin, NoTone,
+    SpecHarmonics, ThdnReading, ThdnUnreadable, Unsteady,
 };
 pub use meta::{
     AudioHealth, BandLeqMeta, BandWindowState, Busiest, DaemonHealth, FrameHeader, FrameMeta,

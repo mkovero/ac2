@@ -383,6 +383,7 @@ def frames():
                         "close_in": 0.125,
                     },
                     "lobe_kept": True,
+                    "louder": [{"order": 2, "at": {"lo_hz": 1998.0, "hi_hz": 1998.75}}],
                 },
                 "no_tone": "several_tones",
                 "noise": {

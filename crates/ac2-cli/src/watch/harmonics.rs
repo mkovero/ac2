@@ -261,6 +261,7 @@ mod tests {
                 thd_bound: None,
             },
             lobe_kept: true,
+            louder: Vec::new(),
             thd_n: ThdnReading::Read {
                 ratio: Db(-60.0),
                 f_fit: Hz(1000.0),

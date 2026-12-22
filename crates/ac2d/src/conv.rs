@@ -139,6 +139,7 @@ pub(crate) fn spec_harmonics(
         reading,
         thd_n: thdn_reading(thd_n),
         lobe_kept: false,
+        louder: Vec::new(),
     }
 }
 

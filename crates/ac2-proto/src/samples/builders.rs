@@ -508,6 +508,10 @@ pub(super) fn spectrum_trace_meta() -> TraceMeta {
                     lo_hz: Hz(994.5),
                     hi_hz: Hz(999.75),
                 },
+                louder: Some(FreqRange {
+                    lo_hz: Hz(1000.25),
+                    hi_hz: Hz(1001.0),
+                }),
             }],
         })),
         ..trace_meta()

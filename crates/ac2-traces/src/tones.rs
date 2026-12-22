@@ -49,19 +49,29 @@ pub(crate) fn smooth_floor(
     out
 }
 
-/// Each read tone at its level, in the column whose band holds its frequency.
-pub(crate) fn draw(grid: &GridDef, mag_db: &mut [f32], tones: &[CapturedTone]) {
+/// Each read tone at its level, in the column whose band holds its frequency. What stood
+/// higher in its live display column is shown as measured (`raw`, the stored columns): on
+/// the live curve it is not smoothed either, and a tone is never drawn over it.
+pub(crate) fn draw(grid: &GridDef, mag_db: &mut [f32], raw: &[f32], tones: &[CapturedTone]) {
     if tones.is_empty() {
         return;
     }
     let edges = grid.edges();
+    let column = |f: f64| {
+        let i = edges.partition_point(|e| e.1 <= f);
+        edges.get(i).is_some_and(|e| e.0 <= f).then_some(i)
+    };
     for t in tones {
-        let i = edges.partition_point(|e| e.1 <= t.freq.0);
-        if let Some(level) = t.level
-            && edges.get(i).is_some_and(|e| e.0 <= t.freq.0)
-            && let Some(v) = mag_db.get_mut(i)
-        {
+        let Some(level) = t.level else { continue };
+        let own = column(t.freq.0);
+        let louder = t.louder.and_then(|r| column(0.5 * (r.lo_hz.0 + r.hi_hz.0)));
+        if let Some(v) = own.and_then(|i| mag_db.get_mut(i)) {
             *v = level as f32;
+        }
+        if let Some(i) = louder
+            && let (Some(v), Some(m)) = (mag_db.get_mut(i), raw.get(i))
+        {
+            *v = *m;
         }
     }
 }
@@ -96,6 +106,7 @@ mod tests {
                 lo_hz: Hz(38.5),
                 hi_hz: Hz(42.5),
             },
+            louder: None,
         };
         let s = Smoothing {
             fraction: SmoothingFraction::Third,
@@ -107,7 +118,7 @@ mod tests {
             assert!((v + 100.0).abs() < 1e-3, "bin {i}: {v}");
         }
         assert_eq!(out.mag_db[39..43], c.mag_db[39..43]);
-        draw(&grid, &mut out.mag_db, &[tone]);
+        draw(&grid, &mut out.mag_db, &c.mag_db, &[tone]);
         assert_eq!(out.mag_db[41], -20.0);
         assert_eq!(out.mag_db[40], -21.4);
         assert!(smooth_floor(&grid, &c, s, &[]).mag_db[38] > -40.0);
@@ -117,7 +128,7 @@ mod tests {
             ..tone
         };
         let mut m = c.mag_db.clone();
-        draw(&grid, &mut m, &[unread]);
+        draw(&grid, &mut m, &c.mag_db, &[unread]);
         assert_eq!(m, c.mag_db);
     }
 }

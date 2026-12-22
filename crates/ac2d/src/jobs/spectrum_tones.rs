@@ -10,16 +10,26 @@
 //! scallop between bins (up to 1.4 dB with Hann) that the highest bin keeps. The curve's
 //! peak at a tone is then the number the plate prints, smoothed or not; the floor between
 //! the tones is smoothed as set.
+//!
+//! A column shows the highest thing in it, so a tone's reading is drawn only where nothing
+//! else in its column stands higher: another tone there keeps the column at its own
+//! unsmoothed level, and the frame says so ([`LouderBin`]). The reading is not compared with
+//! the tone's own bins. Without noise none of them exceeds it (a window's transform is
+//! highest at its centre: 0 dB for Hann and Blackman-Harris, 0.0044 dB of ripple for the
+//! flat-top), and all their power is in the lobe's sum; but noise rides on one bin and on
+//! the sum by different amounts, up to a few tenths of a dB on a tone 20 dB above it, and
+//! drawing the larger would lift a lone tone off the level the plate prints.
 
 use ac2_core::grid::LogGrid;
 use ac2_core::harmonics::harmonic_lobe;
 use ac2_core::multires::MultiResLadder;
 use ac2_core::window::Window;
 use ac2_proto::GridDef;
-use ac2_proto::frame::{HarmonicReading, SpecBand, SpecHarmonics, SpecMeta};
+use ac2_proto::frame::{HarmonicReading, LouderBin, SpecBand, SpecHarmonics, SpecMeta};
 use ac2_proto::model::{CapturedTone, FreqRange, SpecLevel, SpectrumConfig};
 use ac2_proto::units::Hz;
 
+use super::{Engine, Fixed, Multi, Spectrum};
 use crate::conv;
 
 /// A tone of the sine on the live curve.
@@ -31,6 +41,8 @@ pub(super) struct ToneLine {
     /// The level the reading gives it in the frame's scale; `None` on a density axis (a
     /// tone has no density) or before the sine is read.
     pub db: Option<f64>,
+    /// What stands higher in its column, which then shows that and not `db`.
+    pub louder: Option<FreqRange>,
 }
 
 /// The tones of `h` that are kept out of the smoothing: the fundamental whenever the sine
@@ -42,6 +54,10 @@ pub(super) fn tone_lines(h: Option<&SpecHarmonics>, level: SpecLevel) -> Vec<Ton
     };
     let f0 = h.f0.0;
     let tone_axis = level == SpecLevel::Tone;
+    let louder = |order: u32| {
+        let b = h.louder.iter().find(|b| u32::from(b.order) == order)?;
+        Some(b.at)
+    };
     match &h.reading {
         HarmonicReading::Read {
             fundamental,
@@ -51,17 +67,20 @@ pub(super) fn tone_lines(h: Option<&SpecHarmonics>, level: SpecLevel) -> Vec<Ton
             order: 1,
             hz: f0,
             db: tone_axis.then_some(*fundamental),
+            louder: louder(1),
         })
         .chain(harmonics.iter().filter(|k| k.resolved).map(|k| ToneLine {
             order: u32::from(k.order),
             hz: f0 * f64::from(k.order),
             db: tone_axis.then_some(fundamental + k.level.0),
+            louder: louder(u32::from(k.order)),
         }))
         .collect(),
         HarmonicReading::Settling | HarmonicReading::Unreadable { .. } => vec![ToneLine {
             order: 1,
             hz: f0,
             db: None,
+            louder: None,
         }],
     }
 }
@@ -148,6 +167,7 @@ pub(crate) fn captured_tones(
                     lo_hz: Hz(lo.max(0.0)),
                     hi_hz: Hz(hi),
                 },
+                louder: l.louder,
             })
         })
         .collect()
@@ -178,17 +198,116 @@ pub(super) fn log_column(grid: &LogGrid, hz: f64) -> Option<usize> {
     (0..grid.len() as i64).contains(&i).then_some(i as usize)
 }
 
-/// Each read tone of `lines` drawn at its level in the column `column` gives it.
+/// Each read tone of `lines` drawn at its level in the column `column` gives it, or, where
+/// something louder shares that column, the column at its unsmoothed level in `raw`.
 pub(super) fn draw_lines(
     levels: &mut [f32],
+    raw: &[f32],
     lines: &[ToneLine],
     column: impl Fn(f64) -> Option<usize>,
 ) {
     for l in lines {
         if let (Some(db), Some(c)) = (l.db, column(l.hz))
-            && let Some(v) = levels.get_mut(c)
+            && let (Some(v), Some(raw)) = (levels.get_mut(c), raw.get(c))
         {
-            *v = db as f32;
+            *v = match l.louder {
+                Some(_) => v.max(*raw),
+                None => db as f32,
+            };
         }
     }
+}
+
+impl Spectrum {
+    /// The tones `h` reads whose display column holds something louder, from the unsmoothed
+    /// `power` the frame is drawn from; none on a density axis.
+    pub(super) fn louder(&self, h: &SpecHarmonics) -> Vec<LouderBin> {
+        let window = conv::window(self.cfg.window);
+        let (fs, n) = (self.fs(), self.engine.finest().config().n);
+        tone_lines(Some(h), self.cfg.level)
+            .iter()
+            .filter_map(|l| {
+                let level = 10f64.powf(l.db? / 10.0);
+                let at = match &self.engine {
+                    Engine::Fixed(e) => louder_bin(e, l.hz, level, fs, n, window),
+                    Engine::Multi(e) => louder_column(e, l.hz, level, window),
+                }?;
+                Some(LouderBin {
+                    order: u8::try_from(l.order).ok()?,
+                    at,
+                })
+            })
+            .collect()
+    }
+}
+
+/// The highest bin in the display column of the tone at `hz`, when it stands above the
+/// tone's `level` (power) and is not one of the tone's own: those where the window's
+/// transform centred on the tone is within half its peak power. A single other tone whose
+/// highest bin is one of these lies within the lobe that was summed, so `level` is not
+/// below it.
+fn louder_bin(
+    e: &Fixed,
+    hz: f64,
+    level: f64,
+    fs: f64,
+    n: usize,
+    window: Window,
+) -> Option<FreqRange> {
+    let c = bin_column(&e.edges, hz)?;
+    let bins = *e.first_bin.get(c)? as usize..*e.first_bin.get(c + 1)? as usize;
+    let centre = hz * n as f64 / fs;
+    let half = 0.5 * window.transform_power(0.0, n);
+    let (k, p) = bins
+        .filter_map(|k| Some((k, *e.power.get(k)?)))
+        .filter(|(k, p)| p.is_finite() && window.transform_power(*k as f64 - centre, n) < half)
+        .max_by(|a, b| a.1.total_cmp(&b.1))?;
+    let edge = |b: f64| Hz(b * fs / n as f64);
+    (p > level).then(|| FreqRange {
+        lo_hz: edge(k as f64 - 0.5),
+        hi_hz: edge(k as f64 + 0.5),
+    })
+}
+
+/// Columns on each side of a tone's lobe whose median is the noise beside it: enough for a
+/// median to ignore a line, few enough to stay local.
+const NOISE_COLUMNS: usize = 8;
+
+/// How many times the RMS of the noise beside a tone a column may add to the tone's
+/// amplitude and still be the tone alone. The part of a noise in phase with the tone has
+/// `1/sqrt(2)` of its RMS, so this is 4.2 standard deviations:
+/// about one unaveraged spectrum in 10^5.
+const NOISE_REACH: f64 = 3.0;
+
+/// The display column of the tone at `hz` of a multi-resolution spectrum, when it stands
+/// above the tone's `level` (power) by more than the noise beside it explains. Such a column
+/// blends windows of other lengths than the one the tone was read from, so there are no bins
+/// to tell the tone's own from another's: a tone of amplitude `A` in noise of RMS `r` reads
+/// at most `A + NOISE_REACH * r`.
+fn louder_column(e: &Multi, hz: f64, level: f64, window: Window) -> Option<FreqRange> {
+    let c = log_column(&e.grid, hz)?;
+    let p = *e.power.get(c)?;
+    let half = window.lobe_half_width() as f64 * e.analyzer.ladder().cell_hz(hz);
+    let median = |columns: &mut dyn Iterator<Item = usize>| {
+        let mut v: Vec<f64> = columns
+            .filter_map(|i| e.power.get(i).copied().filter(|p| p.is_finite()))
+            .take(NOISE_COLUMNS)
+            .collect();
+        v.sort_unstable_by(f64::total_cmp);
+        v.get(v.len() / 2).copied()
+    };
+    let below = median(&mut (0..c).rev().filter(|i| e.grid.frequency(*i) <= hz - half));
+    let above = median(&mut (c..e.grid.len()).filter(|i| e.grid.frequency(*i) >= hz + half));
+    // Another tone's skirt lifts the side it is on, never both alike: the lower is the noise.
+    let noise = below
+        .into_iter()
+        .chain(above)
+        .min_by(f64::total_cmp)
+        .unwrap_or(0.0);
+    let reach = level.sqrt() + NOISE_REACH * noise.sqrt();
+    let (lo, hi) = e.grid.edges(c);
+    (p > reach * reach).then_some(FreqRange {
+        lo_hz: Hz(lo),
+        hi_hz: Hz(hi),
+    })
 }

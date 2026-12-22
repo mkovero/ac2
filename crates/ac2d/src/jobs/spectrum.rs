@@ -527,6 +527,7 @@ impl Spectrum {
             self.cal.sensitivity.unwrap_or(0.0),
         );
         h.lobe_kept = self.lobe_kept(&h);
+        h.louder = self.louder(&h);
         Some(Box::new(h))
     }
 
@@ -711,7 +712,9 @@ impl Spectrum {
                     SpecLevel::Tone => column_max(shown, &e.first_bin).map(db).collect(),
                     SpecLevel::Density => column_mean(shown, &e.first_bin).map(db).collect(),
                 };
-                tones::draw_lines(&mut levels, &lines, |hz| tones::bin_column(&e.edges, hz));
+                let raw: Vec<f32> = column_max(&e.power, &e.first_bin).map(db).collect();
+                let column = |hz| tones::bin_column(&e.edges, hz);
+                tones::draw_lines(&mut levels, &raw, &lines, column);
                 levels
             }
             Engine::Multi(e) => {
@@ -724,7 +727,9 @@ impl Spectrum {
                     }
                     None => e.power.iter().copied().map(db).collect(),
                 };
-                tones::draw_lines(&mut levels, &lines, |hz| tones::log_column(&e.grid, hz));
+                let raw: Vec<f32> = e.power.iter().copied().map(db).collect();
+                let column = |hz| tones::log_column(&e.grid, hz);
+                tones::draw_lines(&mut levels, &raw, &lines, column);
                 levels
             }
         }

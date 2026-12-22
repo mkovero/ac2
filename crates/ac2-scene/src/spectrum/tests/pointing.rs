@@ -70,6 +70,7 @@ fn sine(f0: f64, db: f64) -> SpecHarmonics {
             thd_bound: None,
         },
         lobe_kept: true,
+        louder: Vec::new(),
         thd_n: ThdnReading::Unreadable {
             reason: ThdnUnreadable::Settling,
         },

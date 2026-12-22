@@ -63,7 +63,7 @@ fn device() -> R<Arc<dyn ac2_audio::Backend>> {
 }
 
 /// A number in `text` after `after` (the first one), read as the scene writes it (`−`).
-fn number_after(text: &str, after: &str) -> Option<f64> {
+pub(super) fn number_after(text: &str, after: &str) -> Option<f64> {
     let rest = &text[text.find(after)? + after.len()..];
     let t: String = rest
         .trim_start()

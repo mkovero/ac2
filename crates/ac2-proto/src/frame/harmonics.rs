@@ -27,6 +27,20 @@ pub struct SpecHarmonics {
     /// smoothing. Not when the sine is so low for its FFT that its lobe would reach below
     /// DC: it is then smoothed with the floor.
     pub lobe_kept: bool,
+    /// The tones drawn at no level of theirs on a tone-level frame: something else in the
+    /// tone's display column stands higher, and the column shows that. Empty on a density.
+    pub louder: Vec<LouderBin>,
+}
+
+/// What stands higher than a tone of the sine in the display column it falls in.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LouderBin {
+    /// The tone's order (1: the fundamental).
+    pub order: u8,
+    /// The highest bin of the column that is not the tone's own; the column itself of a
+    /// multi-resolution spectrum, which has no bins.
+    pub at: FreqRange,
 }
 
 /// Why a spectrum reads no sine although sines fire: told beside an absent

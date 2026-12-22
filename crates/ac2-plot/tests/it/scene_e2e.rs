@@ -431,6 +431,7 @@ fn spectrum_harmonics_plate() {
                 thd_bound: Some(Db(-29.3)),
             },
             lobe_kept: true,
+            louder: Vec::new(),
             thd_n: ac2_proto::frame::ThdnReading::Read {
                 ratio: Db(-27.1),
                 f_fit: Hz(1000.0),

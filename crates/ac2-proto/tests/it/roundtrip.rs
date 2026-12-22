@@ -654,6 +654,7 @@ fn harmonic_readings_roundtrip_by_name() {
             hi_hz: Hz(20_000.0),
         },
         lobe_kept: true,
+        louder: Vec::new(),
         thd_n: ThdnReading::Unreadable {
             reason: ThdnUnreadable::NotSteady {
                 f_fit: Hz(1000.4),

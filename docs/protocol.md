@@ -2814,7 +2814,10 @@ window leaks nothing), `band`: `FreqRange` (the band THD and THD+N are read in: 
 the lower of 20 kHz and fs/2), `reading`: `HarmonicReading`, `thd_n`: `ThdnReading`,
 `lobe_kept`: bool (a main lobe of the sine or of a resolved harmonic is kept out of the
 frame's smoothing; not for a sine so low for its FFT that its lobe would reach below DC,
-which is smoothed with the floor)}. The two readings stand on their own: either can be unreadable while the other reads.
+which is smoothed with the floor), `louder`: [`LouderBin` {`order`: u8, `at`: `FreqRange`}]
+(on a tone-level frame, the tones whose display column holds something higher, `at` the
+highest such bin, or the column of a `multi` spectrum: that column carries its own unsmoothed
+level, not the tone's)}. The two readings stand on their own: either can be unreadable while the other reads.
 
 The harmonics are taken from the averaged power spectrum at full resolution, before display
 smoothing and whatever `level` is: every bin of a `fixed` spectrum's FFT; for `multi` the
@@ -3022,7 +3025,9 @@ math | eq | average | generated | sweep | dynamics}, `grid_id`, `delay`, `depth`
 `averaging`, `fft` (`SpecResolution`) `noise` (`SpecNoise` | nil, its band levels at capture) and
 `tones` ([`CapturedTone`: `order` (1: the fundamental), `freq`, `level` (in the trace's
 scale; nil on a density or before the sine was read), `lobe` (`FreqRange`: the columns whose
-centre lies in it are the tone's main lobe)]: the generator's sine and its resolved harmonics
+centre lies in it are the tone's main lobe), `louder` (`FreqRange` | nil: the column that
+stood higher than the tone in its live display column; `trace.get` carries it as measured,
+and no `level` in it)]: the generator's sine and its resolved harmonics
 as read at capture, empty without one; `trace.get`'s columns keep each lobe out of the
 trace's smoothing and carry each `level` in the column holding its `freq`, as the live frame
 does)), `cal`, `mic`, `mic_curve`, `created_at`,

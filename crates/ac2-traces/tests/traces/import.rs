@@ -262,6 +262,7 @@ fn a_spectrum_export_keeps_its_analysis() {
                 lo_hz: Hz(1997.5),
                 hi_hz: Hz(2002.5),
             },
+            louder: None,
         }],
     };
     t.meta.spectrum = Some(Box::new(sc.clone()));

@@ -431,3 +431,85 @@ fn the_band_level_settles_with_the_average() {
         assert!(settling(&mut s));
     }
 }
+
+/// A lone sine in noise 30 dB under it per bin, unaveraged, on a bin and between bins: the
+/// noise puts its highest bin above the lobe's sum now and then by tenths of a dB, and the
+/// column reads the plate's level all the same, never as something louder.
+#[test]
+fn noise_on_a_lone_sine_does_not_lift_it_off_the_reading() {
+    let mut seed = 0x0AC2_1222_u64;
+    let mut uniform = move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed >> 11) as f64 / (1u64 << 53) as f64
+    };
+    // Twelve uniforms sum to a variance of 1.
+    let mut gauss = move || (0..12).map(|_| uniform()).sum::<f64>() - 6.0;
+    let bin = f64::from(FS) / 4096.0;
+    let mut lifted = 0;
+    for (window, resolution) in [
+        (Window::Hann, SpecResolution::Fixed { fft_len: 4096 }),
+        (
+            Window::BlackmanHarris4,
+            SpecResolution::Fixed { fft_len: 4096 },
+        ),
+        (Window::FlatTop, SpecResolution::Fixed { fft_len: 4096 }),
+        (Window::Hann, SpecResolution::MULTI),
+    ] {
+        for f0 in [400.0 * bin, 400.5 * bin] {
+            let cfg = WireConfig {
+                input: 0,
+                resolution,
+                window,
+                averaging: SpecAveraging::Off,
+                smoothing: None,
+                level: SpecLevel::Tone,
+                display: Default::default(),
+            };
+            let mut s = Spectrum::new(MeasId(1), cfg, FS, BLOCK, 0, InputCal::none(), Rev(1))
+                .expect("spectrum");
+            s.set_tone(tone(f0));
+            let amp = 10f64.powf(LEVEL_DBFS / 20.0);
+            let w = std::f64::consts::TAU / f64::from(FS);
+            let mut read = 0;
+            for b in 0..1500_u64 {
+                let start = b * u64::from(BLOCK);
+                let data = (start..start + u64::from(BLOCK))
+                    .map(|n| {
+                        let t = n as f64 * w;
+                        (amp * (t * f0).sin() + 0.083 * gauss()) as f32
+                    })
+                    .collect();
+                s.push(&Block::new(start, BLOCK, 1, BlockFlags::NONE, 1, data));
+                if b < 300 || b % 10 != 0 || !s.fill_power() {
+                    continue;
+                }
+                let h = *s.harmonics().expect("a sine");
+                let HarmonicReading::Read { fundamental, .. } = &h.reading else {
+                    continue;
+                };
+                let levels = s.live_levels(Some(&h));
+                let (c, raw) = match &s.engine {
+                    Engine::Fixed(e) => {
+                        let c = tones::bin_column(&e.edges, f0).expect("a column");
+                        (c, column_max(&e.power, &e.first_bin).nth(c))
+                    }
+                    Engine::Multi(e) => {
+                        let c = tones::log_column(&e.grid, f0).expect("a column");
+                        (c, e.power.get(c).copied())
+                    }
+                };
+                let raw = f64::from(db(raw.expect("a level")));
+                let at = format!("{window:?}, {resolution:?}, {f0} Hz, block {b}");
+                let louder = h.louder.iter().any(|l| l.order == 1);
+                assert!(!louder, "{at}: {fundamental} read, {raw} highest");
+                assert!((f64::from(levels[c]) - fundamental).abs() < 1e-3, "{at}");
+                lifted += usize::from(raw > fundamental + 0.05);
+                read += 1;
+            }
+            assert!(read > 50, "{read} spectra read");
+        }
+    }
+    assert!(lifted > 20, "the noise lifted {lifted} spectra");
+}

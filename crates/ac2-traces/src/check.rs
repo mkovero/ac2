@@ -278,6 +278,11 @@ pub fn spectrum_capture(c: &ac2_proto::model::SpectrumCapture) -> Result<(), Str
         if !(f > 0.0 && lo <= f && f <= hi && hi.is_finite()) {
             return Err(format!("tone {}: {f} Hz in a lobe {lo}–{hi} Hz", t.order));
         }
+        if let Some(r) = t.louder
+            && !(r.lo_hz.0 < r.hi_hz.0 && r.lo_hz.0.is_finite() && r.hi_hz.0.is_finite())
+        {
+            return Err(format!("tone {}: no range for what is louder", t.order));
+        }
         if t.level.is_some_and(|l| !l.is_finite()) {
             return Err(format!("tone {}: its level is not finite", t.order));
         }

@@ -69,7 +69,7 @@ impl StoredTrace {
             }
             _ => self.columns.clone(),
         };
-        crate::tones::draw(&self.grid, &mut c.mag_db, tones);
+        crate::tones::draw(&self.grid, &mut c.mag_db, &self.columns.mag_db, tones);
         if let Some(k) = &self.mic_curve {
             crate::mic::correct(&self.grid, &mut c.mag_db, k);
         }

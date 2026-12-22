@@ -300,7 +300,8 @@ _REMOTE_LEVELS = [("channel", None),
                   ("state", ("tagged", {"live": [("reads", None), ("face", _METER_FACE)],
                                          "absent": [("reason", None)]}))]
 _HARMONICS = ("opt", [("f0", None), ("on_bin", None), ("band", [("lo_hz", None), ("hi_hz", None)]),
-                      ("reading", _HARMONIC_READING), ("thd_n", _THDN_READING), ("lobe_kept", None)])
+                      ("reading", _HARMONIC_READING), ("thd_n", _THDN_READING), ("lobe_kept", None),
+                      ("louder", ("list", [("order", None), ("at", [("lo_hz", None), ("hi_hz", None)])]))])
 # A spectrum's level over the audio band.
 _NOISE = ("opt", [("band", [("lo_hz", None), ("hi_hz", None)]),
                   ("reading", ("tagged", {"read": [("level", None)],

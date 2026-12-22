@@ -81,6 +81,7 @@ fn sine() -> SpecHarmonics {
             thd_bound: None,
         },
         lobe_kept: true,
+        louder: Vec::new(),
         thd_n: ThdnReading::Read {
             ratio: Db(-59.0),
             f_fit: Hz(1000.0),
@@ -575,6 +576,7 @@ fn a_sine_with_no_lobe_kept_out_is_not_said_unsmoothed() {
             bands: None,
             harmonics: Some(Box::new(SpecHarmonics {
                 lobe_kept,
+                louder: Vec::new(),
                 ..sine()
             })),
             no_tone: None,

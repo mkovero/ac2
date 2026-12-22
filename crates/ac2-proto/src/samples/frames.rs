@@ -389,6 +389,13 @@ pub fn frames() -> Vec<Frame> {
                             thd_bound: Some(Db(-80.0)),
                         },
                         lobe_kept: true,
+                        louder: vec![crate::frame::LouderBin {
+                            order: 2,
+                            at: FreqRange {
+                                lo_hz: Hz(1998.0),
+                                hi_hz: Hz(1998.75),
+                            },
+                        }],
                         thd_n: ThdnReading::Read {
                             ratio: Db(-74.5),
                             f_fit: Hz(1000.25),

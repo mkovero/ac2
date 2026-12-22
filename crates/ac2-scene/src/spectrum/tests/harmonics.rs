@@ -59,6 +59,7 @@ fn on_bin() -> SpecHarmonics {
             thd_bound: Some(Db(-94.9)),
         },
         lobe_kept: true,
+        louder: Vec::new(),
         thd_n: thdn(-88.0, 999.0234375, 0.01),
     }
 }
@@ -70,6 +71,7 @@ fn unreadable(reason: HarmonicUnreadable) -> SpecHarmonics {
         band: BAND,
         reading: HarmonicReading::Unreadable { reason },
         lobe_kept: true,
+        louder: Vec::new(),
         thd_n: ThdnReading::Unreadable {
             reason: ThdnUnreadable::NoSine,
         },
@@ -401,6 +403,7 @@ fn digital_silence_reads_as_a_limit_never_as_minus_400() {
             thd_bound: Some(Db(HARMONIC_DB_MIN)),
         },
         lobe_kept: true,
+        louder: Vec::new(),
         thd_n: thdn(HARMONIC_DB_MIN, 1000.0, 0.0),
     };
     assert_eq!(format::MEASURED_DB_MIN, -200.0);

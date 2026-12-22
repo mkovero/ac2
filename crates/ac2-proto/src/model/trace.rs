@@ -541,6 +541,10 @@ pub struct CapturedTone {
     pub level: Option<f64>,
     /// The columns whose centre lies in here are its main lobe: kept out of a smoothing.
     pub lobe: super::FreqRange,
+    /// The column that stood higher than the tone in its live display column: it is shown as
+    /// measured, and where it holds `freq` itself the tone's level is not drawn. `None`: the
+    /// tone was the highest there.
+    pub louder: Option<super::FreqRange>,
 }
 
 /// Whose slots 1…9 a trace's slot is one of. A capture's slots are the live curve's it was
