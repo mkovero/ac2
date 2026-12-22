@@ -39,7 +39,8 @@ pub struct LouderBin {
     /// The tone's order (1: the fundamental).
     pub order: u8,
     /// The highest bin of the column that is not the tone's own; the column itself of a
-    /// multi-resolution spectrum, which has no bins.
+    /// multi-resolution spectrum, which has no bins (what is louder is found on its longest
+    /// window's).
     pub at: FreqRange,
 }
 

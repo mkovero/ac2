@@ -2819,8 +2819,9 @@ the lower of 20 kHz and fs/2), `reading`: `HarmonicReading`, `thd_n`: `ThdnReadi
 frame's smoothing; not for a sine so low for its FFT that its lobe would reach below DC,
 which is smoothed with the floor), `louder`: [`LouderBin` {`order`: u8, `at`: `FreqRange`}]
 (on a tone-level frame, the tones whose display column holds something higher, `at` the
-highest such bin, or the column of a `multi` spectrum: that column carries its own unsmoothed
-level, not the tone's)}. The two readings stand on their own: either can be unreadable while the other reads.
+highest such bin, or the column of a `multi` spectrum, decided on the bins of its longest
+window: that column carries its own unsmoothed level, in a `multi` spectrum at least that
+bin's, not the tone's)}. The two readings stand on their own: either can be unreadable while the other reads.
 
 The harmonics are taken from the averaged power spectrum at full resolution, before display
 smoothing and whatever `level` is: every bin of a `fixed` spectrum's FFT; for `multi` the

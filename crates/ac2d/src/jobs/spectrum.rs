@@ -978,5 +978,8 @@ use sine::Sine;
 pub(crate) use tones::captured_tones;
 
 #[cfg(test)]
+#[path = "spectrum_louder_tests.rs"]
+mod louder_tests;
+#[cfg(test)]
 #[path = "spectrum_tests.rs"]
 mod tests;
