@@ -41,6 +41,23 @@ impl AppState {
             }
         }
         let cur = target.smoothing();
+        let kind = target.kind();
+        // Every live curve the pane draws reads at one smoothing, so curves compared in it
+        // are compared under the same kernel, never a smoothed lead against an unsmoothed
+        // guest. A curve hidden (A) is not drawn: it keeps its own, never changed unseen.
+        let guests: Vec<Measurement> = match &target {
+            SmoothTarget::Meas(lead) => {
+                let f = self.layout.focus;
+                let pane = self.layout.kind(f);
+                self.measurements()
+                    .into_iter()
+                    .filter(|m| m.id != lead.id && self.live_compared_on(pane, m, f))
+                    .filter(|m| SmoothTarget::Meas((*m).clone()).kind() == kind)
+                    .cloned()
+                    .collect()
+            }
+            SmoothTarget::Trace(_) => Vec::new(),
+        };
         let want = match to {
             Some(f) => f,
             None => {
@@ -49,7 +66,14 @@ impl AppState {
                     .position(|f| *f == cur.map(|s| s.fraction))
                     .unwrap_or(0) as i32;
                 let j = (i + step).clamp(0, SMOOTHING_STEPS.len() as i32 - 1);
-                if i == j {
+                let lead = SMOOTHING_STEPS[i as usize];
+                let aligned = guests.iter().all(|m| {
+                    SmoothTarget::Meas(m.clone())
+                        .smoothing()
+                        .map(|s| s.fraction)
+                        == lead
+                });
+                if i == j && aligned {
                     self.toast(format!(
                         "{label}: {} is the {}",
                         target.caption(),
@@ -57,6 +81,7 @@ impl AppState {
                     ));
                     return;
                 }
+                // At the end of the steps the lead stays; the guests come to it.
                 SMOOTHING_STEPS[j as usize]
             }
         };
@@ -80,16 +105,29 @@ impl AppState {
                 let (trace, edit) = (t.id, t.edit);
                 self.call(out, Command::TraceUpdate { trace, edit }, what);
             }
-            SmoothTarget::Meas(mut m) => {
-                match &mut m.config.kind {
-                    MeasKind::Transfer { config } => config.smoothing = new,
-                    MeasKind::Spectrum { config } => config.smoothing = want,
-                    MeasKind::Math { config } => config.smoothing = new,
-                    _ => {}
+            SmoothTarget::Meas(lead) => {
+                for mut m in std::iter::once(lead).chain(guests) {
+                    let mode = SmoothTarget::Meas(m.clone()).smoothing().map(|s| s.mode);
+                    let new = want.map(|fraction| Smoothing {
+                        fraction,
+                        mode: mode.unwrap_or(SmoothingMode::MagnitudePhase),
+                    });
+                    match &mut m.config.kind {
+                        MeasKind::Transfer { config } => config.smoothing = new,
+                        MeasKind::Spectrum { config } => config.smoothing = want,
+                        MeasKind::Math { config } => {
+                            config.smoothing = match kind {
+                                Smoothable::Spectrum => want.map(spectrum_smoothing),
+                                _ => new,
+                            }
+                        }
+                        _ => {}
+                    }
+                    let name = m.config.name.clone();
+                    let what = format!("{name}: {}", SmoothTarget::Meas(m.clone()).caption());
+                    let cmd = self.meas_update(m.id, m.config);
+                    self.call(out, cmd, what);
                 }
-                let what = format!("{label}: {}", SmoothTarget::Meas(m.clone()).caption());
-                let cmd = self.meas_update(m.id, m.config);
-                self.call(out, cmd, what);
             }
         }
     }

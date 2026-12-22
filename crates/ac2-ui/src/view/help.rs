@@ -240,7 +240,11 @@ const PAIRS: [(CommandId, CommandId, &str); 23] = {
         (C::NextView, C::PrevView, "Next/previous view"),
         (C::TiltUp, C::TiltDown, "Tilt up/down"),
         (C::FewerSpikes, C::MoreSpikes, "Fewer/more spikes"),
-        (C::SmoothCoarser, C::SmoothFiner, "Smoothing coarser/finer"),
+        (
+            C::SmoothCoarser,
+            C::SmoothFiner,
+            "Smoothing coarser/finer, every shown curve of the pane",
+        ),
         (
             C::ResolutionCoarser,
             C::ResolutionFiner,

@@ -331,6 +331,12 @@ pub struct UiPrefs {
     pub rigs: Vec<RememberedRig>,
     /// Rigs whose branch of the measurement list is folded: only their heading is listed.
     pub folded_rigs: BTreeSet<RigId>,
+    /// Rigs whose branch the list has shown as another rig's: one not among them starts
+    /// folded when it first is ([`Self::default_folded_rigs`]).
+    pub seen_rigs: BTreeSet<RigId>,
+    /// Rigs folded by that first-sight default, not by the operator: folded only while
+    /// another rig is shown, until the operator folds or unfolds the rig.
+    pub default_folded_rigs: BTreeSet<RigId>,
     /// The sidebar's Inputs list is folded: only its title line is listed.
     pub inputs_folded: bool,
     /// Zero-based stimulus outputs per rig and output device id: two rigs both have a
@@ -473,6 +479,8 @@ impl Default for UiPrefs {
         Self {
             rigs: Vec::new(),
             folded_rigs: BTreeSet::new(),
+            seen_rigs: BTreeSet::new(),
+            default_folded_rigs: BTreeSet::new(),
             inputs_folded: false,
             outputs: BTreeMap::new(),
             stimulus: BTreeMap::new(),

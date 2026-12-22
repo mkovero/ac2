@@ -28,6 +28,8 @@ pub(crate) struct RigList {
     pub(crate) rig: RigId,
     pub(crate) rows: Vec<TreeRow>,
     pub(crate) drops: Vec<(TreeKey, RowDrop)>,
+    /// Every row, those inside folded groups too: what the palette searches.
+    pub(crate) every: Vec<TreeRow>,
 }
 
 impl AppState {
@@ -114,6 +116,7 @@ impl AppState {
             rig: self.rig.id,
             rows,
             drops,
+            every: self.tree_rows_folded(&std::collections::BTreeSet::new()),
         }
     }
 
@@ -331,14 +334,120 @@ impl AppState {
         v
     }
 
-    /// Rig `r`'s branch of the measurement list is folded.
-    pub fn rig_folded(&self, r: RigId) -> bool {
-        self.prefs.folded_rigs.contains(&r)
+    /// What a click on row `key` of rig `rig`'s part of the list sends: a row of a rig not
+    /// shown shows that rig first. `None`: the row is no button (the session's heading, the
+    /// rig shown's own).
+    pub fn row_click(&self, rig: RigId, key: TreeKey) -> Option<Msg> {
+        let shown = self.active();
+        let on_rig = |m: Msg| {
+            if rig == shown {
+                m
+            } else {
+                Msg::OnRig(rig, Box::new(m))
+            }
+        };
+        Some(match key {
+            TreeKey::Meas(id) => on_rig(Msg::SelectMeas(id)),
+            TreeKey::Math(id) => on_rig(Msg::SelectMath(id)),
+            TreeKey::Live(id) => on_rig(Msg::SelectLive(id)),
+            TreeKey::Trace(id) => on_rig(Msg::SelectTrace(id)),
+            TreeKey::Imported => on_rig(Msg::ToggleGroup(ac2_proto::model::TraceOwner::Imported)),
+            TreeKey::Rig => on_rig(Msg::OpenRig),
+            TreeKey::RigName(r) if r != shown => Msg::ShowRig(r),
+            TreeKey::Session | TreeKey::RigName(_) => return None,
+        })
     }
 
-    /// Folds or unfolds rig `r`'s branch of the list; remembered in the prefs by rig id.
+    /// The tree's measurements, their live curves, stored and math traces as the palette
+    /// finds them by name: the rig shown's, then each paired rig's as its part of the list
+    /// was last read, every row in folded groups and folded branches too. Another rig's say
+    /// whose they are: two rigs may have measurements of one name.
+    pub fn palette_rows(&self) -> Vec<crate::palette::TreeName> {
+        use crate::palette::TreeName;
+        let shown = self.active();
+        let own = self.tree_rows_folded(&std::collections::BTreeSet::new());
+        let lists = self.others.rig_lists.iter().map(|l| (l.rig, &l.every[..]));
+        std::iter::once((shown, &own[..]))
+            .chain(lists)
+            .flat_map(|(rig, rows)| {
+                let held = self.find_rig(rig);
+                let whose = (rig != shown)
+                    .then(|| held.map(|r| self.rig_label(r)))
+                    .flatten();
+                let meas = held.and_then(|r| r.daemon()).map(|s| &s.measurements);
+                rows.iter().filter_map(move |r| {
+                    let (kind, name) = match r.key {
+                        TreeKey::Meas(id) => (
+                            "Measurement",
+                            &meas?.iter().find(|m| m.id == id)?.config.name[..],
+                        ),
+                        TreeKey::Live(_) => ("Measurement", &r.name[..]),
+                        TreeKey::Trace(_) | TreeKey::Math(_) => ("Trace", &r.name[..]),
+                        _ => return None,
+                    };
+                    let name = match &whose {
+                        Some(w) => format!("{name} · {w}"),
+                        None => name.to_owned(),
+                    };
+                    Some(TreeName {
+                        rig,
+                        key: r.key,
+                        kind,
+                        name,
+                    })
+                })
+            })
+            .collect()
+    }
+
+    /// What the palette says of the rigs it could not search: each rig paired with the rig
+    /// shown whose part of the list the app does not read (not connected to it, or its
+    /// link down), `pupu: not connected, not searched`.
+    pub fn palette_unsearched(&self) -> Vec<String> {
+        self.paired_rigs()
+            .into_iter()
+            .filter(|(id, _)| !self.others.rig_lists.iter().any(|l| l.rig == *id))
+            .map(|(_, name)| format!("{name}: not connected, not searched"))
+            .collect()
+    }
+
+    /// Rig `r`'s branch of the measurement list is folded: by the operator, or by the
+    /// first-sight default while another rig is shown. The rig shown is what the operator
+    /// works on, so the default never folds its rows away.
+    pub fn rig_folded(&self, r: RigId) -> bool {
+        self.prefs.folded_rigs.contains(&r)
+            || (r != self.active() && self.prefs.default_folded_rigs.contains(&r))
+    }
+
+    /// A rig listed as another rig's branch for the first time starts folded: the rig
+    /// shown is what the operator works on, and a paired rig's rows would push it down.
+    /// Folded so only while another rig is shown; once the operator folds or unfolds it,
+    /// the fold is theirs, kept in the prefs.
+    pub(super) fn fold_new_rigs(&mut self) {
+        if self.others.visiting.is_some() {
+            return;
+        }
+        let new: Vec<RigId> = self
+            .paired_rigs()
+            .into_iter()
+            .map(|(id, _)| id)
+            .filter(|id| !self.prefs.seen_rigs.contains(id))
+            .collect();
+        for id in new {
+            self.prefs.seen_rigs.insert(id);
+            self.prefs.default_folded_rigs.insert(id);
+            self.prefs_dirty = true;
+        }
+    }
+
+    /// Folds or unfolds rig `r`'s branch of the list as drawn; remembered in the prefs by
+    /// rig id as the operator's fold, the first-sight default dropped.
     pub(super) fn toggle_rig_fold(&mut self, r: RigId) {
-        if !self.prefs.folded_rigs.remove(&r) {
+        let folded = self.rig_folded(r);
+        self.prefs.default_folded_rigs.remove(&r);
+        if folded {
+            self.prefs.folded_rigs.remove(&r);
+        } else {
             self.prefs.folded_rigs.insert(r);
         }
         self.prefs_dirty = true;

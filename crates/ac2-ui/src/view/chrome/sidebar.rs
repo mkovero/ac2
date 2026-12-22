@@ -81,7 +81,17 @@ fn sidebar_lists(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
                     TreeKey::Meas(_) | TreeKey::Live(_) | TreeKey::Math(_)
                 );
             let reveal = reveal && rig == shown;
-            let (m, rect) = tree_row(ui, (rig, shown), row, &tips, ch, &theme, reveal, dragging);
+            let click = st.row_click(rig, row.key);
+            let (m, rect) = tree_row(
+                ui,
+                (rig, shown),
+                (row, click),
+                &tips,
+                ch,
+                &theme,
+                reveal,
+                dragging,
+            );
             if let Some(m) = m {
                 msg = Some(m);
             }

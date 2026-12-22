@@ -266,6 +266,19 @@ impl AppState {
             // The row brings its measurement's latest layout itself.
             self.rig.due.theirs_on_show = false;
             let owner = row.map_or(self.rig.selected, |r| Some(r.owner));
+            // Curves a pane on screen draws already, compared into another measurement's
+            // pane: the row picks them where they are and the screen they are compared on
+            // stays, the panes still that screen's own. A measurement a pane leads is on
+            // screen as its own row puts it, below.
+            let curve = row
+                .map(|r| r.curve)
+                .or(owner.map(|meas| EntryRef::Group { meas }));
+            if let (Some(id), Some(curve)) = (owner, curve)
+                && !self.panes_show(id)
+                && self.screen_holds(curve)
+            {
+                return;
+            }
             // Panes showing a measurement that has no layout become its own, unless they
             // are another measurement's layout: that one's panes are never taken over.
             let anothers = self.rig.choice.own_panes.is_some_and(|w| {

@@ -273,6 +273,9 @@ fn legend_entry(
     }
 }
 
+/// A curve's legend tag while another curve of its pane is smoothed and it is not.
+pub const UNSMOOTHED: &str = "unsmoothed";
+
 /// What the transfer pane's title says about smoothing of the trace its keys act on:
 /// `smoothing 1/6 oct`, `smoothing off`.
 pub fn smoothing_caption(s: Option<ac2_proto::model::Smoothing>) -> String {
@@ -707,6 +710,12 @@ pub fn transfer_scene(
         marks.extend(bins::blend_marks(traces, s, bins::marked(traces, &shown)));
     }
     let forced = bins::forced(traces, view.tf.phase);
+    // Curves of one pane at different smoothings read differently at a narrow peak: each
+    // says its own then, the unsmoothed ones too. An EQ set's filter curve is computed,
+    // not measured, and takes no smoothing.
+    let measured = || shown.iter().filter(|t| !t.dashed);
+    let mixed =
+        measured().any(|t| t.smoothing.is_some()) && measured().any(|t| t.smoothing.is_none());
     let legend: Vec<LegendEntry> = shown
         .iter()
         .zip(&nudges)
@@ -715,6 +724,9 @@ pub fn transfer_scene(
         .map(|(i, ((t, (n, s, c)), src))| {
             let mut e = legend_entry(t, *n, *s, selected == Some(t.key), *c);
             let said = e.tags.len();
+            if mixed && !t.dashed && t.smoothing.is_none() {
+                e.tags.push(UNSMOOTHED.to_owned());
+            }
             let spans = spliced.as_ref().and_then(|s| s.spans.get(i));
             let tags = bins::legend_tags(
                 src,

@@ -1798,10 +1798,12 @@ A row of the measurement list clicked (or reached with **Tab** / **Shift+Tab**):
 - a **measurement row** selects the measurement and puts it on screen. One with its own
   panes brings them ([Layouts follow the measurement](#layouts-follow-the-measurement)); one
   without, which no pane shows yet, gets the panes a new measurement of its kind starts on —
-  click `FOH SPL` and its meter is there. One a pane shows already changes no pane;
+  click `FOH SPL` and its meter is there. One a pane shows already changes no pane, also
+  when it is only compared into another measurement's pane (**C**): that pane stays;
 - a **child row** — a live curve, stored trace or math trace — selects it, for the keys
   below, and puts the measurement it is listed under on screen exactly as that
-  measurement's own row does; with its panes up already nothing changes. A curve none of
+  measurement's own row does; with its panes up already, or its curve compared into a pane
+  on screen, nothing changes. A curve none of
   those panes draws (a spectrum math trace under a transfer) gets a pane of its kind below
   them, stored in that measurement's layout — never in whatever panes were open. A hidden
   curve stays hidden. A row under *Imported* is no measurement's: it only selects.
@@ -2794,8 +2796,10 @@ on a sweep).
 ### Smoothing
 
 **K** coarser (off → 1/48 → 1/24 → 1/12 → 1/6 → 1/3 octave), **Shift+K** finer, palette
-*Smoothing 1/6 oct* … sets a step. Transfer, spectrum and sweep panes; the title and each
-transfer or sweep legend row say the smoothing.
+*Smoothing 1/6 oct* … sets a step. Transfer, spectrum and sweep panes; the keys set every
+live curve the pane draws, its own and the compared ones. The title and each transfer or
+sweep legend row say the smoothing; a spectrum legend row says it when the pane's curves
+differ.
 
 - **Transfer functions** smooth the magnitude (power) **and the phase**, so phase, unwrapped
   phase and group delay read the smoothed curve. Phase is unwrapped within each run of valid
@@ -2818,8 +2822,13 @@ transfer or sweep legend row say the smoothing.
   response as a transfer function, and each order and the reference's orders as
   magnitudes (they are levels re the fundamental), so the orders read at the response's
   smoothing; THD is the sum of the smoothed orders, so it never reads below one of them.
-- On a **live measurement** the keys act on the focused pane's measurement; nothing
-  restarts.
+- On a **live measurement** the keys act on the focused pane's measurement and on every
+  measurement compared into that pane (**C**) and shown there, so its live curves read at one
+  smoothing (the key tip says `K smooth all shown`); a curve hidden (**A**) keeps its own. At
+  the last step a compared curve at another smoothing still comes to the pane's; nothing
+  restarts. When the curves of one pane are at different smoothings anyway (a
+  compared measurement set elsewhere, a stored trace) each legend row says its own:
+  `Limiter R · cmp · unsmoothed`, `Spectrum 1 · 1/6 oct`.
 - On a **stored trace**: select it (**V** / **Shift+V**, or click it), then **K** on a
   pane that draws it, which names it in its title (`Sweep 2: smoothing off`). On a pane
   that does not draw it **K** stays with that pane's measurement. Back to live: **V** past the last trace, click
@@ -3549,7 +3558,10 @@ Beside the panes, one tree lists every measurement with what it owns
   the rig shown is not paired with has no root: the top bar's drop-down lists it. The arrow before the
   heading **folds** the rig's branch: only the heading stays, saying what it hides
   (`96 kHz FREE · 6 measurements · 12 traces · folded`, counted as the Sessions dialog counts a
-  session). The fold is this app's, kept per rig in `ui.toml` across restarts. A click on
+  session). Another rig's branch starts folded the first time the app lists it, so the
+  rig shown's rows lead; switch to that rig and its rows are listed, back and it folds again
+  until you unfold it, and then it stays so. The fold is this app's, kept per rig in
+  `ui.toml` across restarts. The measurements inside a branch keep their own folds. A click on
   the heading itself switches to that rig, as before.
 - The arrow before a measurement **folds** it (palette *Fold/unfold measurement*).
 - A row's dot is its curve's colour (a ring when hidden): a click on it shows or hides the
@@ -5508,7 +5520,12 @@ Everything in the app is reachable from the keyboard.
   then the rest. Typing finds
   a command by its title, its `keys.toml` name or the words a terse title leaves out
   (`unwrap` finds *Phase view*, `grid` *Plot chrome*, `polarity` *Invert polarity*); those
-  words are matched, never shown.
+  words are matched, never shown. It finds the measurement tree's rows by name too, a line
+  each (`Measurement · Spec L`, `Measurement · Spec L (live)`, `Trace · pre-EQ`; another
+  rig's say whose, `· pupu`), in folded groups, measurements and branches as well: **Enter**
+  (or a click) on one does exactly what a click on that row of the tree does. A paired rig
+  the app is not connected to is not searched, and the palette says so
+  (`pupu: not connected, not searched`).
 - **Right-click a pane** to focus it and list its commands, grouped by what they act on
   (measurement, delay, view, cursor, …), runs of presets (target curves, finder bands,
   legend corners, smoothing, colour maps) a submenu each, every row with the key that runs
@@ -5982,8 +5999,8 @@ The least used go first on a narrow pane; `G/Shift+G` steps the pane's views for
 
 | Pane | Hint line |
 |---|---|
-| Transfer function | `G/Shift+G` view · `A` show/hide · `X` find delay · `P` peaks · `M` min/max · `K` smoothing · `Alt+K` resolution · `H` all keys |
-| Spectrum / RTA | `S` start/stop · `P` peaks · `M` min/max · `G/Shift+G` view · `K` smoothing · `Shift+Home` fit level · `W` maximise · `H` all keys |
+| Transfer function | `G/Shift+G` view · `A` show/hide · `X` find delay · `P` peaks · `M` min/max · `K` smooth all shown · `Alt+K` resolution · `H` all keys |
+| Spectrum / RTA | `S` start/stop · `P` peaks · `M` min/max · `G/Shift+G` view · `K` smooth all shown · `Shift+Home` fit level · `W` maximise · `H` all keys |
 | Transfer: impulse response view | `G/Shift+G` view · `S` start/stop · `X` find delay · `,/.` delay · `R` reset · `I` zoom time · `P` peaks · `Shift+Home` fit level · `H` all keys |
 | SPL | `G/Shift+G` view · `Shift+F` F/S/I · `Z` A/C/Z · `Shift+L` windows · `W` maximise · `H` all keys |
 | Sweep / distortion | `Shift+S` new sweep · `G/Shift+G` view · `E` reference · `←/→` peak · `P` peaks · `Alt+D` mark · `W` maximise · `Q` close pane · `H` all keys |

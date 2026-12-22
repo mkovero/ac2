@@ -71,7 +71,7 @@ fn a_picked_inputs_row_leaves_the_pane_its_keys() {
     let h = hint_texts(&t);
     assert_eq!(h[..2], ["R reset", "Shift+R reset all"], "{h:?}");
     assert!(h.contains(&"G/Shift+G view".to_owned()), "{h:?}");
-    assert!(h.contains(&"K smoothing".to_owned()), "{h:?}");
+    assert!(h.contains(&"K smooth all shown".to_owned()), "{h:?}");
     assert_eq!(h.last().map(String::as_str), Some("H all keys"));
     // Another pane's title lists its own keys alone.
     let other = t.pane(PaneKind::Transfer);

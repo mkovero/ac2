@@ -191,3 +191,96 @@ fn tab_steps_on_into_the_next_rigs_list() {
     }
     assert_eq!(t.st.active(), RIG, "a window open: within the rig shown");
 }
+
+/// Pupu's branch starts folded the first time the app lists it; unfolded, it stays so, in
+/// a fresh app with the saved prefs too, and the rig shown's branch never starts folded.
+#[test]
+fn another_rigs_branch_starts_folded_once() {
+    let mut t = T::new();
+    t.conn(mirror(paired(with_spl())));
+    let slot = t.st.add_rig("pupu".into(), None, None);
+    to(
+        &mut t,
+        RigId(u64::from(slot)),
+        ConnEvent::Connected {
+            target: "pupu".into(),
+            server: "ac2d test".into(),
+            client_id: ClientId("c2".into()),
+            rig_id: PUPU,
+            name: "pupu".into(),
+        },
+    );
+    let mut s = with_spl();
+    s.measurements[0].config.name = "Pupu sub".into();
+    to(&mut t, PUPU, mirror(s));
+    assert_eq!(rows_of(&t, PUPU).len(), 1, "pupu starts folded");
+    assert!(rows_of(&t, RIG).len() > 1, "the rig shown not");
+    assert!(t.st.prefs.seen_rigs.contains(&PUPU));
+    t.st.apply(Msg::FoldRig(PUPU), &t.keys);
+    let open = rows_of(&t, PUPU).len();
+    assert!(open > 1);
+    // More messages: the operator's unfold stays.
+    t.key("Tab");
+    assert_eq!(rows_of(&t, PUPU).len(), open);
+    let back = crate::prefs::UiPrefs::from_toml(&t.st.prefs.to_toml()).expect("parses");
+    assert!(back.seen_rigs.contains(&PUPU) && !back.folded_rigs.contains(&PUPU));
+    assert!(
+        !back.default_folded_rigs.contains(&PUPU),
+        "the operator's now"
+    );
+}
+
+/// Pupu folded by the first-sight default, then shown (a click on its heading): its rows
+/// are listed, and the rig left, now another rig's branch, folds; back, and it is the
+/// other way round. A fold the operator made stays on the rig shown too.
+#[test]
+fn the_rig_shown_is_never_folded_by_the_default() {
+    let (mut t, _) = two_lists();
+    t.st.prefs.seen_rigs.clear();
+    t.st.prefs.folded_rigs.clear();
+    t.key("Escape");
+    assert_eq!(rows_of(&t, PUPU).len(), 1, "pupu starts folded");
+    t.st.update(Msg::ShowRig(PUPU), &t.keys);
+    assert_eq!(t.st.active(), PUPU);
+    assert!(rows_of(&t, PUPU).len() > 1, "pupu shown lists its rows");
+    assert_eq!(rows_of(&t, RIG).len(), 1, "the rig left starts folded");
+    t.st.update(Msg::ShowRig(RIG), &t.keys);
+    assert_eq!(t.st.active(), RIG);
+    assert!(
+        rows_of(&t, RIG).len() > 1,
+        "back: the rig shown lists its rows"
+    );
+    assert_eq!(rows_of(&t, PUPU).len(), 1, "pupu folded again");
+    t.st.apply(Msg::FoldRig(RIG), &t.keys);
+    assert_eq!(rows_of(&t, RIG).len(), 1, "the operator's own fold stays");
+}
+
+/// The palette searches pupu's rows inside a folded measurement too: folding pupu's
+/// measurement hides its live row from the list, never from the palette.
+#[test]
+fn the_palette_finds_rows_of_another_rigs_folded_measurement() {
+    use ac2_proto::model::TraceOwner;
+    let (mut t, _) = two_lists();
+    let id = pupu(&t).daemon().expect("mirrored").measurements[0].id;
+    let live = TreeKey::Live(id);
+    assert!(rows_of(&t, PUPU).iter().any(|r| r.key == live));
+    let fold = Msg::ToggleGroup(TraceOwner::Meas { meas: id });
+    t.st.update(Msg::OnRig(PUPU, Box::new(fold)), &t.keys);
+    assert!(
+        !rows_of(&t, PUPU).iter().any(|r| r.key == live),
+        "folded in the list"
+    );
+    let found = t.st.palette_rows();
+    let row = found
+        .iter()
+        .find(|r| r.rig == PUPU && r.key == live)
+        .expect("the palette finds it");
+    assert_eq!(row.title(), "Measurement · Pupu sub (live) · pupu");
+    assert!(
+        found
+            .iter()
+            .any(|r| r.rig == PUPU && r.title() == "Measurement · Pupu sub · pupu"),
+        "the measurement by its name: {found:?}"
+    );
+    assert!(t.st.palette_unsearched().is_empty(), "pupu is searched");
+}

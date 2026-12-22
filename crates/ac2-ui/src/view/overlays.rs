@@ -9,7 +9,7 @@ use crate::keys::{CommandId, Keymap, LabelStyle, STOP_ANYWHERE, Scope};
 use crate::state::{FormMsg, HELP_LINE, Msg, Overlay};
 use crate::theme::{Chrome, c32};
 
-use crate::palette::PALETTE_ROWS;
+use crate::palette::{PALETTE_ROWS, Pick};
 
 /// Draws the open window; a full-window view (Settings) starts at `top`, under the bars
 /// that say what drives the speakers.
@@ -237,7 +237,9 @@ fn palette(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
         return;
     };
     let active = app.state.scope();
-    let entries = p.entries(&app.keymap, active);
+    let rows = app.state.palette_rows();
+    let unsearched = app.state.palette_unsearched();
+    let entries = p.items(&app.keymap, active, &rows);
     let selected = p.selected.min(entries.len().saturating_sub(1));
     let query = p.query.clone();
     backdrop(ctx);
@@ -251,7 +253,12 @@ fn palette(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
                 caret_line(ui, &format!("› {query}"), 16.0, ch);
                 ui.separator();
                 if entries.is_empty() {
-                    ui.label(RichText::new("no matching command").color(ch.dim));
+                    ui.label(RichText::new("no matching command or row").color(ch.dim));
+                }
+                if !query.trim().is_empty() {
+                    for note in &unsearched {
+                        ui.label(RichText::new(note).color(ch.dim));
+                    }
                 }
                 let first = selected.saturating_sub(PALETTE_ROWS - 1);
                 for (i, e) in entries.iter().enumerate().skip(first).take(PALETTE_ROWS) {
@@ -266,8 +273,8 @@ fn palette(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
                         underline: egui::Stroke::new(1.0, ch.focus),
                         ..base.clone()
                     };
-                    for (ci, c) in e.title.chars().enumerate() {
-                        let f = if e.positions.contains(&ci) {
+                    for (ci, c) in e.title().chars().enumerate() {
+                        let f = if e.positions().contains(&ci) {
                             hit.clone()
                         } else {
                             base.clone()
@@ -281,7 +288,7 @@ fn palette(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
-                                    if let Some(k) = &e.key {
+                                    if let Some(k) = e.key() {
                                         ui.label(RichText::new(k).monospace().color(ch.dim));
                                     }
                                 },
@@ -290,7 +297,7 @@ fn palette(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
                         })
                         .inner;
                     if r.clicked() {
-                        run = Some(e.command);
+                        run = Some(e.pick());
                     }
                 }
                 ui.separator();
@@ -308,9 +315,18 @@ fn palette(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
     if let Some(rows) = wheel_rows(ctx) {
         app.dispatch(Msg::Wheel { rows });
     }
-    if let Some(c) = run {
-        app.state.overlay = Overlay::None;
-        app.dispatch(Msg::Command(c));
+    match run {
+        Some(Pick::Command(c)) => {
+            app.state.overlay = Overlay::None;
+            app.dispatch(Msg::Command(c));
+        }
+        Some(Pick::Row { rig, key }) => {
+            app.state.overlay = Overlay::None;
+            if let Some(m) = app.state.row_click(rig, key) {
+                app.dispatch(m);
+            }
+        }
+        None => {}
     }
 }
 

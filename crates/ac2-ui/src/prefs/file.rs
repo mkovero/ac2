@@ -103,6 +103,12 @@ struct File {
     /// Rigs whose branch of the measurement list is folded, by id (16 hex digits).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     folded_rigs: Vec<String>,
+    /// Rigs whose branch the list has shown as another rig's, by id (16 hex digits).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    seen_rigs: Vec<String>,
+    /// Rigs folded by the first-sight default while another rig is shown, by id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    default_folded_rigs: Vec<String>,
     /// Top-level keys this version does not know: logged and left out of the next save, so
     /// one stale or mistyped setting costs only itself, never the rest of the file.
     #[serde(flatten, skip_serializing)]
@@ -678,6 +684,12 @@ impl UiPrefs {
                 .iter()
                 .filter_map(|r| parse_rig_id(r))
                 .collect(),
+            seen_rigs: f.seen_rigs.iter().filter_map(|r| parse_rig_id(r)).collect(),
+            default_folded_rigs: f
+                .default_folded_rigs
+                .iter()
+                .filter_map(|r| parse_rig_id(r))
+                .collect(),
             outputs,
             stimulus: super::stim_file::read(&f.stimulus),
             sessions,
@@ -744,6 +756,12 @@ impl UiPrefs {
             },
             daemon: DaemonFile::of(self.daemon),
             folded_rigs: self.folded_rigs.iter().map(ToString::to_string).collect(),
+            seen_rigs: self.seen_rigs.iter().map(ToString::to_string).collect(),
+            default_folded_rigs: self
+                .default_folded_rigs
+                .iter()
+                .map(ToString::to_string)
+                .collect(),
             key_hints: (!self.key_hints).then_some(false),
             inputs_folded: self.inputs_folded.then_some(true),
             unknown: BTreeMap::new(),

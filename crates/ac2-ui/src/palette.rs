@@ -1,6 +1,9 @@
-//! Command palette: fuzzy matching over every command's title, name and hidden keywords.
+//! Command palette: fuzzy matching over every command's title, name and hidden keywords,
+//! and over the names of the measurement tree's measurements and traces.
 
 use crate::keys::{CommandId, Keymap, Scope};
+use ac2_proto::units::RigId;
+use ac2_scene::meas_list::TreeKey;
 
 /// A match of `query` in `text`: score (higher is better) and the matched char indices.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -193,9 +196,140 @@ pub struct Palette {
     pub selected: usize,
 }
 
+/// A row of the measurement tree the palette can find: its rig, its key and what the
+/// palette calls it (`Measurement · Spec L`, `Trace · pre-EQ`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TreeName {
+    pub rig: RigId,
+    pub key: TreeKey,
+    /// The kind word, then ` · `: highlighted never, matched never.
+    pub kind: &'static str,
+    /// The row's name: what is matched.
+    pub name: String,
+}
+
+impl TreeName {
+    /// The row's palette line.
+    pub fn title(&self) -> String {
+        format!("{} · {}", self.kind, self.name)
+    }
+}
+
+/// What a palette line runs: a command, or what a click on a tree row does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Pick {
+    Command(CommandId),
+    Row { rig: RigId, key: TreeKey },
+}
+
+/// One palette line: a command's, or a tree row's.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Item {
+    Command(Entry),
+    Row {
+        row: TreeName,
+        /// Matched char indices in the line's title.
+        positions: Vec<usize>,
+    },
+}
+
+impl Item {
+    pub fn pick(&self) -> Pick {
+        match self {
+            Item::Command(e) => Pick::Command(e.command),
+            Item::Row { row, .. } => Pick::Row {
+                rig: row.rig,
+                key: row.key,
+            },
+        }
+    }
+
+    pub fn title(&self) -> String {
+        match self {
+            Item::Command(e) => e.title.to_owned(),
+            Item::Row { row, .. } => row.title(),
+        }
+    }
+
+    pub fn positions(&self) -> &[usize] {
+        match self {
+            Item::Command(e) => &e.positions,
+            Item::Row { positions, .. } => positions,
+        }
+    }
+
+    pub fn key(&self) -> Option<&str> {
+        match self {
+            Item::Command(e) => e.key.as_deref(),
+            Item::Row { .. } => None,
+        }
+    }
+}
+
+/// Commands and tree rows matching `query`, best first. A row matches by its name alone,
+/// at a command's score for the same match; with nothing typed only the commands are
+/// listed (the tree lists the rows already).
+pub fn search_all(query: &str, keymap: &Keymap, active: Scope, rows: &[TreeName]) -> Vec<Item> {
+    let commands = search(query, keymap, active);
+    if query.trim().is_empty() {
+        return commands.into_iter().map(Item::Command).collect();
+    }
+    let mut scored: Vec<(i32, usize, Item)> = commands
+        .into_iter()
+        .enumerate()
+        .map(|(i, e)| {
+            let score = [
+                command_match(query, e.command),
+                words_match(query, e.command),
+            ]
+            .into_iter()
+            .flatten()
+            .map(|m| m.score)
+            .max()
+            .unwrap_or(0);
+            let here =
+                e.command.scopes().contains(&active) || e.command.scopes().contains(&Scope::Global);
+            (score + if here { 3 } else { 0 }, i, Item::Command(e))
+        })
+        .collect();
+    let base = scored.len();
+    for (i, row) in rows.iter().enumerate() {
+        let Some(m) = fuzzy(query, &row.name) else {
+            continue;
+        };
+        // The highlight is on the name, past the kind word.
+        let skip = row.kind.chars().count() + " · ".chars().count();
+        let positions = m.positions.iter().map(|p| p + skip).collect();
+        scored.push((
+            m.score,
+            base + i,
+            Item::Row {
+                row: row.clone(),
+                positions,
+            },
+        ));
+    }
+    scored.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    scored.into_iter().map(|r| r.2).collect()
+}
+
 impl Palette {
     pub fn entries(&self, keymap: &Keymap, active: Scope) -> Vec<Entry> {
         search(&self.query, keymap, active)
+    }
+
+    /// The lines shown: commands and the tree rows `rows` matching the query.
+    pub fn items(&self, keymap: &Keymap, active: Scope, rows: &[TreeName]) -> Vec<Item> {
+        search_all(&self.query, keymap, active, rows)
+    }
+
+    /// What Enter would run among commands and `rows`.
+    pub fn picked(&self, keymap: &Keymap, active: Scope, rows: &[TreeName]) -> Option<Pick> {
+        // The highlight drawn is clamped to the lines there are; Enter runs that one.
+        let items = self.items(keymap, active, rows);
+        items
+            .get(self.selected.min(items.len().saturating_sub(1)))
+            .map(Item::pick)
     }
 
     pub fn type_text(&mut self, s: &str) {

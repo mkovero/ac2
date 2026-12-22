@@ -1,5 +1,6 @@
 //! Keyboard input: the scoped key dispatch, typed text and the prompts it fills.
 
+use crate::palette::Pick;
 use crate::state::*;
 use ac2_proto::{DelayInsertArgs, DelaySetArgs};
 
@@ -8,9 +9,12 @@ impl AppState {
     pub(in crate::state) fn wheel(&mut self, rows: i32, keymap: &Keymap) {
         let scope = self.scope();
         match &mut self.overlay {
-            Overlay::Palette(p) => {
-                let n = p.entries(keymap, scope).len();
-                p.move_by(rows, n);
+            Overlay::Palette(_) => {
+                let rows_found = self.palette_rows();
+                if let Overlay::Palette(p) = &mut self.overlay {
+                    let n = p.items(keymap, scope, &rows_found).len();
+                    p.move_by(rows, n);
+                }
             }
             Overlay::RigMenu(m) => {
                 let m = *m;
@@ -102,8 +106,12 @@ impl AppState {
                 }
                 return;
             }
-            Overlay::Palette(p) => {
-                let n = p.entries(keymap, scope).len();
+            Overlay::Palette(_) => {
+                let rows = self.palette_rows();
+                let Overlay::Palette(p) = &mut self.overlay else {
+                    return;
+                };
+                let n = p.items(keymap, scope, &rows).len();
                 let page = crate::palette::PALETTE_ROWS as i32;
                 match chord.key {
                     Key::ArrowDown | Key::ArrowUp => {
@@ -114,10 +122,14 @@ impl AppState {
                     Key::Home => p.move_by(-(n as i32), n),
                     Key::End => p.move_by(n as i32, n),
                     Key::Enter => {
-                        let c = p.chosen(keymap, scope);
+                        let pick = p.picked(keymap, scope, &rows);
                         self.overlay = Overlay::None;
-                        if let Some(c) = c {
-                            self.command(c, keymap, out);
+                        match pick {
+                            Some(Pick::Command(c)) => self.command(c, keymap, out),
+                            Some(Pick::Row { rig, key }) => {
+                                self.others.row_due = self.row_click(rig, key);
+                            }
+                            None => {}
                         }
                     }
                     _ if keymap.lookup(Scope::Global, chord) == Some(CommandId::Palette) => {

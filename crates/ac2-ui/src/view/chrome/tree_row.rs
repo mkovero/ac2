@@ -70,12 +70,13 @@ pub(in crate::view) fn fold_arrow(
 /// its name over what it is). `reveal`: the tree scrolls the row into view. Pressed and
 /// moved, a row other than a heading starts a drag onto the panes or another row (unless
 /// one is `dragging` already). The row is rig `rig`'s: a click on a row of a rig other than
-/// `shown` shows that rig first. Returns the message and where the row was drawn.
+/// `shown` shows that rig first. `row_click`: what a click on it sends
+/// ([`crate::state::AppState::row_click`]). Returns the message and where the row was drawn.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn tree_row(
     ui: &mut egui::Ui,
     (rig, shown): (RigId, RigId),
-    row: &TreeRow,
+    (row, row_click): (&TreeRow, Option<Msg>),
     tips: &RowTips,
     ch: &Chrome,
     theme: &ac2_scene::theme::Theme,
@@ -301,16 +302,7 @@ pub(super) fn tree_row(
             {
                 click = Some(on_rig(Msg::RenameTrace(id)));
             } else if r.clicked() {
-                click = Some(match row.key {
-                    TreeKey::Meas(id) => on_rig(Msg::SelectMeas(id)),
-                    TreeKey::Math(id) => on_rig(Msg::SelectMath(id)),
-                    TreeKey::Live(id) => on_rig(Msg::SelectLive(id)),
-                    TreeKey::Trace(id) => on_rig(Msg::SelectTrace(id)),
-                    TreeKey::Imported => on_rig(Msg::ToggleGroup(TraceOwner::Imported)),
-                    TreeKey::Rig => on_rig(Msg::OpenRig),
-                    TreeKey::RigName(r) if r != shown => Msg::ShowRig(r),
-                    TreeKey::Session | TreeKey::RigName(_) => return,
-                });
+                click = row_click;
             }
         })
         .response

@@ -431,3 +431,42 @@ fn compared_curves_of_other_smoothings_each_read_their_own_line() {
         }
     }
 }
+
+/// Curves of one pane at different smoothings each say theirs in the legend; at one
+/// smoothing none does (the pane's title says it).
+#[test]
+fn a_pane_of_curves_at_different_smoothings_names_each() {
+    let (f, e) = columns();
+    let level = vec![-60.0f32; f.len()];
+    let lead = narrow(
+        &f,
+        &e,
+        &level,
+        Quantity::SmoothedTone(SmoothingFraction::Sixth),
+    );
+    let mut cmp = narrow(&f, &e, &level, Quantity::Tone);
+    cmp.name = "Limiter R".into();
+    cmp.compared = true;
+    let s = spectrum_scene(
+        &[lead.clone(), cmp.clone()],
+        &Status::default(),
+        &view(1000.0),
+        &Theme::dark(),
+        SIZE,
+    );
+    let texts: Vec<&str> = s.legend.iter().map(|e| e.text.as_str()).collect();
+    assert_eq!(
+        texts,
+        ["Spectrum 1 · 1/6 oct", "Limiter R · cmp · unsmoothed"]
+    );
+    cmp.quantity = lead.quantity;
+    let s = spectrum_scene(
+        &[lead, cmp],
+        &Status::default(),
+        &view(1000.0),
+        &Theme::dark(),
+        SIZE,
+    );
+    let texts: Vec<&str> = s.legend.iter().map(|e| e.text.as_str()).collect();
+    assert_eq!(texts, ["Spectrum 1", "Limiter R · cmp"]);
+}
