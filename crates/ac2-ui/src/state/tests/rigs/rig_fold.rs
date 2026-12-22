@@ -255,6 +255,26 @@ fn the_rig_shown_is_never_folded_by_the_default() {
     assert_eq!(rows_of(&t, RIG).len(), 1, "the operator's own fold stays");
 }
 
+/// Pupu folded by the first-sight default: the file written and read back keeps it so, and
+/// a fresh app lists it folded with the rig shown open.
+#[test]
+fn a_default_fold_survives_a_restart() {
+    let (mut t, _) = two_lists();
+    t.st.prefs.seen_rigs.clear();
+    t.st.prefs.folded_rigs.clear();
+    t.key("Escape");
+    assert_eq!(rows_of(&t, PUPU).len(), 1, "pupu starts folded");
+    let text = t.st.prefs.to_toml();
+    let back = crate::prefs::UiPrefs::from_toml(&text).expect("parses");
+    assert!(back.default_folded_rigs.contains(&PUPU), "{text}");
+    assert!(back.seen_rigs.contains(&PUPU), "{text}");
+    assert!(!back.folded_rigs.contains(&PUPU), "{text}");
+    let (mut fresh, _) = two_lists();
+    fresh.st.prefs = back;
+    assert_eq!(rows_of(&fresh, PUPU).len(), 1, "pupu still folded");
+    assert!(rows_of(&fresh, RIG).len() > 1, "the rig shown not");
+}
+
 /// The palette searches pupu's rows inside a folded measurement too: folding pupu's
 /// measurement hides its live row from the list, never from the palette.
 #[test]
