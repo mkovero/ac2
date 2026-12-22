@@ -30,6 +30,7 @@ pub(super) fn at(state: StimState) -> BarInputs<'static> {
         next: (state == StimState::Off).then_some(NEXT),
         running_s: None,
         run: None,
+        run_stop: RunStop::Discards,
         elsewhere: &[],
         others: &[],
         stop_key: "Shift+Esc",
@@ -216,6 +217,17 @@ fn a_sweep_run_says_its_step_and_esc() {
     let b = bar(&i);
     assert_eq!(b.running.as_deref(), Some("sweep 1 of 2 · about 4 s left"));
     assert_eq!(b.hint.as_deref(), Some("Esc stops (and discards it)"));
+    i.run_stop = RunStop::KeepsLevels;
+    assert_eq!(
+        bar(&i).hint.as_deref(),
+        Some("Esc stops (keeps the finished levels)")
+    );
+    i.run_stop = RunStop::KeepsSteps;
+    let steps = bar(&i);
+    assert_eq!(
+        steps.hint.as_deref(),
+        Some("Esc stops (keeps the finished steps)")
+    );
     assert!(!b.badge_clickable && !b.level.editable);
 }
 
@@ -587,7 +599,7 @@ fn the_toasts_that_stay() {
         "sine 1000 Hz −14.0 dBFS → out 1"
     );
     assert_eq!(
-        sweep_started(2, 3.5),
+        sweep_started(2, 3.5, RunStop::Discards),
         "sweep playing: 2 × 3.5 s · Esc stops (and discards it)"
     );
     assert!(dynamics_started("Studer VCA", 30.0).starts_with("dynamics run playing: Studer VCA"));

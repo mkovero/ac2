@@ -10,6 +10,7 @@ use crate::state::*;
 use ac2_proto::model::{LevelStepsConfig, LevelStepsStatus, TraceOwner};
 use ac2_proto::units::LevelStepsId;
 use ac2_scene::distortion::StepsLook;
+use ac2_scene::stim_bar::RunStop;
 
 /// A level-steps run armed (or arming): Enter plays it.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,7 +39,27 @@ pub struct StepsPane {
     pub cursor: Option<f64>,
 }
 
+/// What a stop leaves of a sweep of `levels`.
+pub(super) fn sweep_stop(levels: &[Dbfs]) -> RunStop {
+    if levels.len() > 1 {
+        RunStop::KeepsLevels
+    } else {
+        RunStop::Discards
+    }
+}
+
 impl AppState {
+    /// What a stop leaves of the run this app plays.
+    pub(super) fn run_stop(&self) -> RunStop {
+        if self.rig.steps_run.run.is_some() {
+            return RunStop::KeepsSteps;
+        }
+        let sweep = self.daemon().and_then(|s| s.sweep.as_ref());
+        sweep
+            .filter(|r| self.rig.sweep.run == Some(r.id))
+            .map_or(RunStop::Discards, |r| sweep_stop(&r.levels))
+    }
+
     /// A sweep, dynamics or level-steps run is set up.
     pub fn run_planned(&self) -> bool {
         self.rig.sweep.plan.is_some()

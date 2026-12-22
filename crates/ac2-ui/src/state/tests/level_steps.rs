@@ -276,6 +276,10 @@ fn space_arms_a_sine_at_the_highest_level_and_enter_runs_it() {
     t.remirror(|s| s.level_steps = Some(run(playing)));
     let heading = t.st.pane_heading(p, std::time::Instant::now());
     assert!(heading.ends_with("step 2 of 3"), "{heading}");
+    assert_eq!(
+        t.st.stim_bar().hint.as_deref(),
+        Some("Esc stops (keeps the finished steps)")
+    );
     t.remirror(|s| {
         s.level_steps = Some(run(LevelStepsStatus::Done { trace: TraceId(20) }));
         s.traces.push(run_meta(20, 1));
@@ -284,10 +288,6 @@ fn space_arms_a_sine_at_the_highest_level_and_enter_runs_it() {
     assert!(t.st.rig.steps_run.run.is_none());
 }
 
-#[test]
-fn a_run_stopped_part_way_keeps_its_steps_selected() {
-    let mut t = T::new();
-    t.conn(mirror(with_runs(&[])));
 /// A level-steps pane draws one run: C offers no other measurement there and says why, and
 /// on a sweep's pane it lists no level steps.
 #[test]
@@ -332,6 +332,10 @@ fn c_offers_nothing_to_draw_beside_level_steps() {
     assert!(c.choices[0].label.contains("Rack R steps"));
 }
 
+#[test]
+fn a_run_stopped_part_way_keeps_its_steps_selected() {
+    let mut t = T::new();
+    t.conn(mirror(with_runs(&[])));
     pane(&mut t);
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));

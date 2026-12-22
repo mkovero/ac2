@@ -1432,7 +1432,8 @@ accident:
   live view arms the bar's own stimulus in its place). While a stop is on its way, Space and Enter do
   nothing, so a key pressed twice or held after a stop never arms or fires again. During a
   sweep or dynamics run Space and Enter do nothing either, so a second Enter never discards
-  the run; **Esc** stops it (and discards it). **Esc** stops (with a window open, Esc first closes it),
+  the run; **Esc** stops it and discards it, but for the levels finished of a sweep of several
+  and the steps finished of a level-steps run, which are kept. **Esc** stops (with a window open, Esc first closes it),
   **Shift+Esc** stops from anywhere, from any client, and with several rigs held it stops
   every rig's stimulus, not only the one shown. Connected, Esc and Shift+Esc always send
   the stop, even when the bar shows nothing armed (before the rig's state arrives, or
@@ -1542,7 +1543,9 @@ click on it does nothing. In the measurement list the row of a measurement whose
 is armed is amber, playing red; a measurement only listening is plain.
 
 At the right end, dim, what the keys do now (`Space arms`, `Space disarms`,
-`Space or Enter stops`, `Esc stops (and discards it)`), a chip per background rig whose
+`Space or Enter stops`, `Esc stops (and discards it)`, of a level-steps run
+`Esc stops (keeps the finished steps)`, of a sweep of several levels
+`Esc stops (keeps the finished levels)`), a chip per background rig whose
 stimulus is armed or playing (**▶ kettu −24 dBFS** playing, *kettu armed −24 dBFS* armed),
 while armed **▶ Fire: Enter** (amber, as
 armed is; a click plays what is armed: the mouse's fire is here, far from the badge, so a
@@ -3989,7 +3992,8 @@ its label, else *out 6*.
    to.
 2. **Space** on the sweep pane arms a run with its settings, with the safety of any
    stimulus (the level, the rig's maximum, the lease).
-3. **Enter** plays it; **Esc** stops and discards it. A run refused, failed or stopped by
+3. **Enter** plays it; **Esc** stops and discards it (of a run of several levels, the
+   finished levels are kept). A run refused, failed or stopped by
    anything but this app says why in the pane's title until the next arm or run, any client's, or until its settings change.
 4. After the run the stimulus is off and the lease given back; **Space**, **Enter** run it
    again.
@@ -4097,7 +4101,7 @@ Runs read *… · LF harmonics fine* in the trace list.
 While a sweep runs (from any client or the CLI), a strip over the bottom of the panes
 (never resizing them; not in full screen) shows the name and level, *sweep 1 of 2*, a bar
 and the time left, then *analysing…*. Its **Stop (Shift+Esc)** button, like **Shift+Esc**
-or **Esc** (no window open), fades out, disarms and discards the run.
+or **Esc** (no window open), fades out, disarms and discards the run (of several levels, the finished ones are kept).
 
 ### Sweeps from the CLI
 

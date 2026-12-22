@@ -91,6 +91,7 @@ impl AppState {
                 self.toast(ac2_scene::stim_bar::sweep_started(
                     run.repeats,
                     run.sweep_duration.0 + run.post_roll.0,
+                    super::steps_run::sweep_stop(&run.levels),
                 ));
                 self.follow_sweep(out);
             }
