@@ -160,11 +160,13 @@ fn page(
             .size(20.0)
             .color(ch.text),
     );
-    ui.label(
-        RichText::new(format!("Whose: {}", s.page.whose()))
-            .small()
-            .color(ch.dim),
-    );
+    if let Some(whose) = s.page.whose() {
+        ui.label(
+            RichText::new(format!("Whose: {whose}"))
+                .small()
+                .color(ch.dim),
+        );
+    }
     ui.add_space(8.0);
     // Audio I/O ends in what Enter does, kept in view below the scrolling settings.
     let opens = s.page == Page::AudioIo && s.stream.backends.is_some();

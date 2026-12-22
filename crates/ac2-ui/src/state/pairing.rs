@@ -19,8 +19,10 @@ fn admitted(
     match info {
         None => Err(Unseen::Asking),
         Some(Err(_)) => Err(Unseen::Unanswered),
-        // Off the network a daemon lists no keys: what it admitted is not known.
-        Some(Ok(i)) if i.network.status.endpoints().is_none() => Err(Unseen::NetworkOff),
+        // A daemon lists its keys off the network too; one that never had any does not say.
+        Some(Ok(i)) if i.network.server_key.is_none() && i.network.authorized.is_empty() => {
+            Err(Unseen::NetworkOff)
+        }
         Some(Ok(i)) => Ok(i
             .network
             .authorized

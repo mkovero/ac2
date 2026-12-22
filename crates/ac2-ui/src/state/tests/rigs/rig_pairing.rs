@@ -624,16 +624,29 @@ fn unpairing_is_refused_while_the_rig_shown_is_lost() {
     );
 }
 
-/// This rig's own network off: its admissions are not listed, so its half is said as
-/// this rig's that cannot be told; Enter says so, and unpairing says the admission stays.
+/// A rig admitted but not listed keeps its row with this rig's network off: its admission
+/// applies again once the network is on, so it stays to be seen and revoked.
+#[test]
+fn an_admission_is_seen_and_revoked_with_the_network_off() {
+    let mut t = unpaired();
+    let mut off = local_only();
+    off.network.server_key = Some(KEY_A.into());
+    off.network.authorized = vec![admitted("rig-pupu", KEY_B, PUPU)];
+    to(&mut t, RIG, server(off));
+    let l = ConnLine::Paired(PUPU);
+    assert!(conn_page(&t).lines().contains(&l));
+    delete_on(&mut t, &l);
+    let r = key(&mut t, "Delete");
+    assert_eq!(revokes(&r, RIG), vec![PUPU], "{r:?}");
+}
+
+/// This rig never on a network: its admissions are not listed, so its half is said as
+/// this rig's that cannot be told, and unpairing says the admission stays.
 #[test]
 fn this_rigs_unseen_admission_is_said_as_this_rigs() {
     let mut t = unpaired();
     paired_both(&mut t);
-    // Off the network a rig keeps its key: only its admitted rigs go unlisted.
-    let mut off = local_only();
-    off.network.server_key = Some(KEY_A.into());
-    to(&mut t, RIG, server(off));
+    to(&mut t, RIG, server(local_only()));
     let row = conn_page(&t)
         .pairing
         .row(PUPU)
@@ -641,7 +654,7 @@ fn this_rigs_unseen_admission_is_said_as_this_rigs() {
         .expect("pupu's row");
     assert_eq!(
         row.text,
-        "pupu · this rig takes its inputs · other way: can't tell"
+        "pupu · not paired · 1 of 4 halves in place · can't tell"
     );
     assert!(
         row.tip
@@ -650,11 +663,6 @@ fn this_rigs_unseen_admission_is_said_as_this_rigs() {
         row.tip
     );
     assert!(!row.tip.contains("pupu's network"), "{}", row.tip);
-    click(&mut t, &ConnLine::Paired(PUPU));
-    assert_eq!(
-        conn_page(&t).notice.as_deref(),
-        Some(words::cant_tell("pupu", &row.halves).as_str())
-    );
     delete_on(&mut t, &ConnLine::Paired(PUPU));
     let ask = conn_page(&t).notice.clone().unwrap_or_default();
     assert!(!ask.contains("both ways"), "{ask}");

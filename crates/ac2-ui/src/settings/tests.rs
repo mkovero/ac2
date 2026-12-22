@@ -31,7 +31,10 @@ fn pages_step_and_wrap() {
     assert_eq!(Page::Rig.step(1), Page::AudioIo);
     for p in Page::ALL {
         assert!(!p.title().is_empty() && !p.keys().is_empty());
-        assert!(p.whose().contains(THIS_APP) || p.whose().contains(THE_RIG));
+        match p.whose() {
+            Some(w) => assert!(w.contains(THIS_APP) || w.contains(THE_RIG)),
+            None => assert_eq!(p, Page::Connection),
+        }
     }
 }
 

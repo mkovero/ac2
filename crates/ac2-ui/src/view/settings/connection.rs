@@ -106,6 +106,9 @@ impl Rows<'_> {
             if let Some(tip) = tip {
                 b = b.on_hover_text(tip);
             }
+            if focused {
+                super::reveal_focused(&b);
+            }
             if b.clicked() {
                 *self.msg = Some(Msg::Settings(SettingsMsg::Connection(i)));
             }

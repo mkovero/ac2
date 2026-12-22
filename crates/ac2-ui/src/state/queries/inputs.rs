@@ -397,7 +397,8 @@ impl AppState {
             .map(|s| s.trim().to_owned())
             .find(|s| !s.is_empty())
     }
-    /// `m` reads an input of a rig stated to share this rig's clock.
+    /// `m` reads an input of a rig stated to share this rig's clock, and none of this rig's
+    /// outputs: against an output its own drift counts.
     pub fn reads_shared_clock_rig(&self, m: &Measurement) -> bool {
         use ac2_proto::model::MeasKind;
         let with = |r: u16, ms: &[u16]| [&[r], ms].concat();
@@ -420,6 +421,12 @@ impl AppState {
         let (Some(open), Some(d)) = (self.open_stream(), self.daemon()) else {
             return false;
         };
+        if inputs
+            .iter()
+            .any(|&c| ac2_proto::model::output_source(c).is_some())
+        {
+            return false;
+        }
         inputs
             .iter()
             .filter_map(|&c| ac2_proto::model::remote_slot(c))

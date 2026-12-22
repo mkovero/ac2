@@ -103,15 +103,15 @@ impl Page {
         }
     }
 
-    /// Whose the page's settings are, as its header says.
-    pub fn whose(self) -> &'static str {
-        match self {
+    /// Whose the page's settings are, as its header says; `None` where each group says its own.
+    pub fn whose(self) -> Option<&'static str> {
+        Some(match self {
             Page::AudioIo => "the rig — all clients · stimulus outputs and signal: this app",
             Page::Calibration | Page::Leq | Page::Rig => THE_RIG,
             Page::Recording => "the limit: this app · the folder: the rig — all clients",
             Page::Display => THIS_APP,
-            Page::Connection => "this app, the rig or both rigs, as each group says",
-        }
+            Page::Connection => return None,
+        })
     }
 
     /// The page's keys, under it, chords in the current label style.

@@ -423,7 +423,7 @@ fn the_connection_page_sets_the_link_offset() {
 /// one that measures that rig unstated, or this rig's own inputs.
 #[test]
 fn a_stated_shared_clock_keeps_clock_drift_off_the_panes_across_it() {
-    let shows = |stated: bool, remote: bool, sweep: bool| {
+    let shows_re = |reference: u16, stated: bool, remote: bool, sweep: bool| {
         let mut t = two_mirrored();
         cross_tf(&mut t, PeerRelation::Agree, CrossTfState::Running);
         t.remirror(|s| {
@@ -438,8 +438,14 @@ fn a_stated_shared_clock_keeps_clock_drift_off_the_panes_across_it() {
             s.measurements.push(sweep_measurement());
             for m in &mut s.measurements {
                 match &mut m.config.kind {
-                    MeasKind::Transfer { config } => config.measurement_input = input,
-                    MeasKind::Sweep { config } => config.measurement_inputs = vec![input],
+                    MeasKind::Transfer { config } => {
+                        config.measurement_input = input;
+                        config.reference_input = reference;
+                    }
+                    MeasKind::Sweep { config } => {
+                        config.measurement_inputs = vec![input];
+                        config.reference_input = reference;
+                    }
                     _ => {}
                 }
             }
@@ -468,7 +474,13 @@ fn a_stated_shared_clock_keeps_clock_drift_off_the_panes_across_it() {
         };
         texts.iter().any(|x| x.contains("CLOCK DRIFT"))
     };
+    let shows = |stated, remote, sweep| shows_re(0, stated, remote, sweep);
+    let output = ac2_proto::model::OUT_BASE;
     for sweep in [false, true] {
+        assert!(
+            shows_re(output, true, true, sweep),
+            "against an output, sweep {sweep}"
+        );
         assert!(!shows(true, true, sweep), "stated, sweep {sweep}");
         assert!(shows(false, true, sweep), "not stated, sweep {sweep}");
         assert!(shows(true, false, sweep), "own inputs, sweep {sweep}");
