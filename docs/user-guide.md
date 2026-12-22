@@ -4388,7 +4388,8 @@ with one Sweep / distortion pane, drawn against level:
 
 - Gain re the reference above; THD (solid) and THD+N (dashed) re the fundamental below, in
   dB or % as the title's **dB | %** toggle says. One colour per input (and frequency), the
-  steps as points joined; a figure under its floor is a hollow point at the floor. An input
+  steps as points joined; a figure within the noise is a hollow point at
+  the bound it is under. An input
   with no sine read is said in words, never as a level.
 - **←/→** or a click puts the cursor on a level; the readout reads `−12.0 dBFS · gain … ·
   THD … · THD+N …` for every curve. **G/Shift+G** shows the run as the CLI's table and

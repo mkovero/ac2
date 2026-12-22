@@ -50,7 +50,7 @@ Ctrl+M lists the kind (no key of its own); its dialog follows the dynamics dialo
 (reference, measured inputs, outputs, frequencies, levels, dwell 1/2/4/8 s, name). The
 measurement opens in the Sweep / distortion pane (no pane kind of its own, no layout field):
 level on a linear x axis, gain above, THD and THD+N below, one curve set per input ×
-frequency, points joined, a figure under its floor a hollow point at the floor. The pane's
+frequency, points joined, a figure within the noise a hollow point at its bound. The pane's
 keys are their own scope (`level_steps`): G/Shift+G curves ↔ the CLI's table (one text
 source, `ac2_scene::distortion::level_steps::table`), ←/→ a level cursor, V/Shift+V the
 runs; the curves/table choice and the cursor are per pane and not saved. Space arms the
