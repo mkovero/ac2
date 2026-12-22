@@ -432,17 +432,22 @@ impl OutputRenderer {
         let now_ns = sh.now_ns();
         let mut blocked = false;
         for (i, (slot, ss)) in self.slots.iter_mut().zip(sh.slots()).enumerate() {
-            // Read plainly first: a block with nothing cut writes no shared cache line. The
-            // swap's acquire sees the stop epoch the cut moved before it set the flag, so
-            // the clock below already holds the source stopped.
-            if ss.cut.load(Ordering::Relaxed) && ss.cut.swap(false, Ordering::AcqRel) {
-                slot.cut();
-            }
             #[cfg(test)]
             step::at(Step::ClockRead);
             let epoch = ss.epoch.load(Ordering::Acquire);
             #[cfg(test)]
             step::at(Step::EpochRead);
+            // After the epoch, which a cut moves once its flag is set: a block that reads
+            // the moved epoch, and so may start what was fired after the cut, sees the flag
+            // too and takes the cut first. With the flag seen but not yet the epoch, the
+            // slot is silent and the gate below, closed before the flag was set, starts
+            // nothing. Read plainly first: a block with nothing cut writes no shared cache
+            // line.
+            if ss.cut.load(Ordering::Relaxed) && ss.cut.swap(false, Ordering::AcqRel) {
+                slot.cut();
+            }
+            #[cfg(test)]
+            step::at(Step::CutRead);
             let mut clock = BlockClock {
                 epoch,
                 global,

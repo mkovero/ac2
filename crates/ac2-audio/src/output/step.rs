@@ -8,10 +8,12 @@ use std::cell::RefCell;
 pub(crate) enum Step {
     /// The stop epoch of all slots.
     GlobalRead,
-    /// The gate clock (and the slot's cut flag).
+    /// The gate clock.
     ClockRead,
     /// The slot's stop epoch.
     EpochRead,
+    /// The slot's cut flag.
+    CutRead,
     /// The slot's gate deadline.
     GateRead,
     /// The source queue.
@@ -30,13 +32,17 @@ pub(crate) enum Step {
     AllRoutesTaken,
     /// The stop epochs again, after the routings.
     StopsReread,
+    /// The control side between the two halves of a cut (no step of a block).
+    CutHalfway,
 }
 
 impl Step {
-    pub(crate) const ALL: [Self; 12] = [
+    /// The steps of a block, in order.
+    pub(crate) const ALL: [Self; 13] = [
         Self::GlobalRead,
         Self::ClockRead,
         Self::EpochRead,
+        Self::CutRead,
         Self::GateRead,
         Self::SourceTaken,
         Self::FireSeen,
@@ -64,9 +70,12 @@ pub(crate) fn clear() {
     HOOK.with(|h| *h.borrow_mut() = None);
 }
 
-pub(super) fn at(step: Step) {
+pub(crate) fn at(step: Step) {
     HOOK.with(|h| {
-        if let Some(hook) = h.borrow_mut().as_mut() {
+        // A step inside the action a hook runs is not a step of its own.
+        if let Ok(mut h) = h.try_borrow_mut()
+            && let Some(hook) = h.as_mut()
+        {
             hook(step);
         }
     });

@@ -504,8 +504,13 @@ impl GeneratorHandle {
     pub fn cut(&self, slot: Slot) {
         if let Some(ss) = self.shared.slot(slot) {
             ss.deadline_ns.store(0, Ordering::Release);
-            ss.epoch.fetch_add(1, Ordering::AcqRel);
+            // The flag before the epoch: what is fired after this call carries the moved
+            // epoch, and a callback that reads that epoch sees the flag with it, so the
+            // cut is always taken before such a fire and never ends what it started.
             ss.cut.store(true, Ordering::Release);
+            #[cfg(test)]
+            crate::output::step::at(crate::output::step::Step::CutHalfway);
+            ss.epoch.fetch_add(1, Ordering::AcqRel);
         }
     }
 

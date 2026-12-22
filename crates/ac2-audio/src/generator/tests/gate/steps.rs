@@ -40,6 +40,8 @@ struct Bench {
     shared: Arc<OutputShared>,
     at: u64,
     last: [f32; OUTS],
+    /// A sample may jump to zero: a cut is under test.
+    cuts: bool,
 }
 
 /// Runs `act` once, at the `nth` time (from 0) the renderer reaches `at`; the flag says
@@ -77,6 +79,7 @@ impl Bench {
             shared,
             at,
             last: [0.0; OUTS],
+            cuts: false,
         }
     }
 
@@ -104,7 +107,8 @@ impl Bench {
             self.at += BLOCK as u64;
             for f in block.iter() {
                 for (v, last) in f.iter().zip(&mut self.last) {
-                    assert!((v - *last).abs() <= DC / FADE as f32 * 1.01, "a cut");
+                    let smooth = (v - *last).abs() <= DC / FADE as f32 * 1.01;
+                    assert!(smooth || (self.cuts && *v == 0.0), "a cut");
                     *last = *v;
                 }
             }
@@ -556,4 +560,107 @@ fn a_stop_in_a_block_that_swaps_outputs_wins_for_its_own_slot_only() {
             );
         }
     }
+}
+
+#[test]
+fn what_is_fired_after_a_cut_plays_uncut_at_any_step() {
+    for at in steps_without_a_fire() {
+        let (mut b, _) = Bench::armed();
+        let mut out = b.block_with(at, |h| {
+            h.cut(S0);
+            play(h, -DC);
+        });
+        out.extend(b.blocks(6));
+        assert_eq!(b.dropped(), None, "{at:?}: dropped");
+        assert_eq!(out[7 * BLOCK - 1][0], -DC, "{at:?}: does not play");
+        // `blocks` saw no jump: the fade-in ran once, and nothing ended it.
+        let rising = ch(&out, 0).filter(|v| *v != 0.0 && *v != -DC).count();
+        assert_eq!(rising, FADE - 1, "{at:?}: one whole fade-in");
+    }
+}
+
+#[test]
+fn a_cut_ends_the_fire_before_it_and_not_the_one_after_it() {
+    for at in Step::ALL {
+        if !before_the_last_read(at) {
+            // Then it ends what the block started with no fade, by contract.
+            continue;
+        }
+        let mut b = Bench::new();
+        play(&mut b.h.borrow_mut(), DC);
+        let mut out = b.block_with(at, |h| {
+            h.cut(S0);
+            h.set_routes(S0, &[Route::unity(2)]).expect("routes");
+            play(h, -DC);
+        });
+        out.extend(b.blocks(6));
+        assert!(
+            out.iter().flatten().all(|v| *v <= 0.0),
+            "{at:?}: the cut source"
+        );
+        assert!(ch(&out, 0).all(|v| v == 0.0), "{at:?}: on the old output");
+        assert_eq!(out[7 * BLOCK - 1][2], -DC, "{at:?}: does not play");
+    }
+}
+
+#[test]
+fn a_cut_of_a_sounding_slot_is_taken_by_the_next_block_at_the_latest() {
+    for at in steps_without_a_fire() {
+        let mut b = Bench::new();
+        play(&mut b.h.borrow_mut(), DC);
+        b.blocks(6);
+        b.cuts = true;
+        let out = b.block_with(at, |h| {
+            h.cut(S0);
+            h.set_routes(S0, &[Route::unity(2)]).expect("routes");
+            play(h, -DC);
+        });
+        if matches!(at, Step::GlobalRead | Step::ClockRead | Step::EpochRead) {
+            assert!(ch(&out, 0).all(|v| v == 0.0), "{at:?}: this block is cut");
+        }
+        assert!(ch(&out, 2).all(|v| v <= 0.0), "{at:?}: on the new output");
+        let mut out = b.blocks(1);
+        b.cuts = false;
+        out.extend(b.blocks(6));
+        assert!(ch(&out, 0).all(|v| v == 0.0), "{at:?}: later");
+        assert!(ch(&out, 2).all(|v| v <= 0.0), "{at:?}: later, new output");
+        assert_eq!(out[7 * BLOCK - 1][2], -DC, "{at:?}: the new source plays");
+    }
+}
+
+#[test]
+fn a_block_between_the_steps_of_a_cut_starts_nothing() {
+    for halves in 1..=2 {
+        let mut b = Bench::new();
+        play(&mut b.h.borrow_mut(), DC);
+        {
+            let h = b.h.borrow();
+            let ss = h.shared.slot(S0).expect("slot");
+            ss.deadline_ns.store(0, Ordering::Release);
+            if halves == 2 {
+                ss.cut.store(true, Ordering::Release);
+            }
+        }
+        assert!(silent(&b.blocks(6)), "{halves}");
+    }
+}
+
+#[test]
+fn a_cut_sets_its_flag_before_its_epoch() {
+    // The other way round, a block between the two halves starts what is fired next, and
+    // the flag then ends it.
+    let b = Bench::new();
+    let shared = Arc::clone(&b.shared);
+    let seen = Rc::new(Cell::new(None));
+    let halfway = Rc::clone(&seen);
+    step::set(move |s| {
+        if s == Step::CutHalfway {
+            let ss = shared.slot(S0).expect("slot");
+            let epoch = ss.epoch.load(Ordering::Acquire);
+            halfway.set(Some((ss.cut.load(Ordering::Acquire), epoch)));
+        }
+    });
+    b.h.borrow().cut(S0);
+    step::clear();
+    assert_eq!(seen.get(), Some((true, 0)));
 }
