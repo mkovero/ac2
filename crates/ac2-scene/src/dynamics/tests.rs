@@ -368,9 +368,15 @@ fn the_readout_sits_top_right_and_follows_t() {
     assert!(bare.readout.is_empty() && bare.caption.is_empty());
     assert!(bare.plates().is_empty());
     assert_eq!(bare.cell_texts, full.cell_texts);
-    // The steps grid has no legend: its plates are the cursor values alone.
+    // The steps grid has no legend: its plates are the cursor values and the verdicts.
     let kinds: Vec<_> = full.plates().iter().map(|p| p.kind).collect();
-    assert_eq!(kinds, [crate::plate::PlateKind::Readout]);
+    assert_eq!(
+        kinds,
+        [
+            crate::plate::PlateKind::Readout,
+            crate::plate::PlateKind::Harmonics
+        ]
+    );
 }
 
 #[test]
@@ -466,8 +472,16 @@ fn envelopes_share_one_scale_and_thd_has_gaps_where_blind() {
         kinds,
         [
             crate::plate::PlateKind::Legend,
-            crate::plate::PlateKind::Readout
+            crate::plate::PlateKind::Readout,
+            crate::plate::PlateKind::Harmonics
         ]
+    );
+    // Each curve's verdict as `ac2 dynamics run` prints it, in the curve's colour.
+    assert_eq!(s.verdicts.len(), 2);
+    assert!(
+        s.verdicts[0].starts_with("VCA L · Run 1: "),
+        "{:?}",
+        s.verdicts
     );
     let lines = &s.scene.layers[1].polylines;
     // Both curves on one scale: the louder is higher (smaller y) in both plots.
