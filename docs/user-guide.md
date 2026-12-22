@@ -2336,11 +2336,20 @@ octave holding the highest bin. Tones keep their level and the cursor reads freq
 within 1/96 octave, while the stream stays small enough for WiFi. A **capture** keeps every
 bin: zoom into one for finer detail.
 
+While the generator's sine is read ([Harmonics of a sine](#harmonics-of-a-sine)), its
+column and the column of each harmonic read above the floor are drawn at the level the
+plate reads for it: the window's main lobe summed, so a sine between bins stands at its own
+level, not up to 1.4 dB lower on its highest bin. Smoothing averages the floor around
+them and never the tones themselves, so the line's peak, the **H** mark on it, the plate,
+the cursor and the peak list read one level at the tone, smoothed or not. Stored traces
+keep no reading of the sine: a smoothed capture still averages its tone with the floor.
+
 A long FFT updates every eighth of its window (about 6/s at 65 536 points; more overlap adds
 work but no information); a short FFT steps by 1024 samples at 48 kHz (about 47/s; the step
 scales with the rate), or by half its window when that is shorter. A new spectrum shows the
 display frame it arrives; one that updates slower than 30 a second **glides** in over that one
-display frame; the cursor, peak hold and captures use the newest spectrum itself, and stale,
+display frame; the cursor, the **H** marks and the peak list read the line where it is drawn,
+peak hold and captures use the newest spectrum itself, and stale,
 stopped or reconfigured measurements are drawn as they are. The spectrographs (flat and 3D)
 scroll on the display's clock, the same distance every display frame, with the newest
 spectrum in as it arrives; when the frames stop they stand still. Settings › Display ›
@@ -2835,6 +2844,9 @@ differ.
   when wider; the title says it (`Group delay ms · 1/12 oct`).
 - **Spectra** are smoothed as power over a fractional-octave window on the bins; a smoothed
   spectrum no longer reads a sine's level, so the axis says `(tone, 1/6 oct smoothed)`.
+  The generator's sine and its harmonics read on the plate are the exception on a live
+  spectrum: they stay at their own level, the floor around them smoothed
+  ([How a live spectrum is drawn](#how-a-live-spectrum-is-drawn)).
   Spectra start unsmoothed (`ac2 meas new spectrum --smooth 6`).
 - **RTA** bands already are fractional-octave: **K** says so and changes nothing.
 - **Sweeps**: on a sweep pane **K** smooths the run it shows (or the selected run): its
@@ -2845,9 +2857,11 @@ differ.
   measurement compared into that pane (**C**) and shown there, so its live curves read at one
   smoothing (the key tip says `K smooth all shown`); a curve hidden (**A**) keeps its own. At
   the last step a compared curve at another smoothing still comes to the pane's; nothing
-  restarts. When the curves of one pane are at different smoothings anyway (a
-  compared measurement set elsewhere, a stored trace) each legend row says its own:
-  `Limiter R · cmp · unsmoothed`, `Spectrum 1 · 1/6 oct`.
+  restarts. A smoothed curve's legend row always names its smoothing (`Spectrum 1 · 1/6
+  oct`), as a narrow pane or one of mixed units may not show it on the axis. When the
+  curves of one pane are at different smoothings (a compared measurement set elsewhere, a
+  stored trace) the unsmoothed rows say so too: `Limiter R · cmp · unsmoothed`. The math
+  curves of a compared measurement the pane draws are smoothed with the rest.
 - On a **stored trace**: select it (**V** / **Shift+V**, or click it), then **K** on a
   pane that draws it, which names it in its title (`Sweep 2: smoothing off`). On a pane
   that does not draw it **K** stays with that pane's measurement. Back to live: **V** past the last trace, click
