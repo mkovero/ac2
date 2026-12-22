@@ -68,7 +68,8 @@ repeating the same test the same way.
 | Space, Enter. When it has settled: X finds the delay. Wait until it has settled again and the line below 60 Hz is whole. Ctrl+1 while it still plays. Space. | `ac2 tf run "TF L" --name "TF L pink -20"` does all of it |
 
 **Good:** flat, coherence 1.00, phase near ±180° (this rack), delay about 8.8 ms and the same for L and R.
-The delay moves a few samples each time the audio is opened; the L/R comparison does not.
+The delay moves up to about 0.1 ms each time the audio is opened, and it was 7.4–7.5 ms until 12-20 (one audio
+buffer less, cause not known yet). L against R is not affected: both move together.
 
 ## 5. Sweep: distortion over frequency, crosstalk
 
