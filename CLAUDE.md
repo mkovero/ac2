@@ -84,6 +84,8 @@ What an agent reads stays in its context for the rest of the session; keep reads
 - UI changes: assert the `ac2-scene` text first; view a snapshot PNG only for the final look.
 - UI-only tests (`ac2-ui` builds no ac2d/audio; e2e tests with a daemon are `-p ac2-e2e`):
   `cargo nextest run -p ac2-ui -E 'test(/^ui::/)'`.
+- Models: every agent (builder, reviewer, planner, workflow agent) runs on Opus: pass
+  `model: "opus"`. Fable is not used for anything.
 - Delegation: one task per agent with the files and functions named in the brief; the agent
   ends when the task is done. Unrelated follow-ups go to a fresh agent, not via SendMessage.
 
