@@ -313,8 +313,7 @@ pub enum MeasCmd {
         #[arg(long = "for", value_name = "TIME", requires = "watch")]
         duration: Option<Time>,
     },
-    /// A spectrum's level over the audio band (20 Hz – 20 kHz, or to fs/2), unweighted and
-    /// A-weighted, as the app's harmonics plate shows it while no sine is read. Read from
+    /// A spectrum's level over the audio band (20 Hz – 20 kHz, or to fs/2), as the app's harmonics plate shows it while no sine is read. Read from
     /// the averaged power before smoothing, so tone and density read the same; the next
     /// reading once the average has filled by default.
     Noise {

@@ -25,7 +25,6 @@ use ac2_core::spectrum::{
     Averaging, PowerSpectrum, SpectrumAnalyzer, SpectrumConfig, column_max, column_mean,
 };
 use ac2_core::thdn::band;
-use ac2_core::weighting::Weighting;
 use ac2_proto::frame::{
     FrameData, NOISE_DB_MIN, NoTone, NoiseReading, ProtectionFlags, SpecBand, SpecBands, SpecFrame,
     SpecHarmonics, SpecMeta, SpecNoise,
@@ -529,8 +528,7 @@ impl Spectrum {
         )))
     }
 
-    /// The spectrum's level over the audio band, unweighted and A-weighted; `None` while
-    /// the generator fires a sine at it (the harmonics are read instead).
+    /// The spectrum's level over the audio band; `None` while the generator fires a sine at it (the harmonics are read instead).
     ///
     /// Read from the averaged power of [`Engine::finest`] (the multi-resolution columns
     /// blend bands and their bins overlap), with the mic curve applied per bin as the
@@ -569,10 +567,8 @@ impl Spectrum {
                     spectrum
                 };
                 let off = self.cal.sensitivity.unwrap_or(0.0);
-                let read = |w| (noise::band_level(&spectrum, band, w) + off).max(NOISE_DB_MIN);
                 NoiseReading::Read {
-                    level: read(None),
-                    a_weighted: read(Some(Weighting::A)),
+                    level: (noise::band_level(&spectrum, band) + off).max(NOISE_DB_MIN),
                 }
             }
             _ => NoiseReading::Settling,

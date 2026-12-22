@@ -247,11 +247,9 @@ fn import_current(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
             } else if let Some(v) = m.strip_prefix("spectrum: ") {
                 let mut v: serde_json::Value =
                     serde_json::from_str(v).map_err(|e| bad(no, "spectrum", &e))?;
-                // Files of this same version were written before a capture kept its tones,
-                // and a session's trace files are read where they lie: such a one has none.
-                if let Some(m) = v.as_object_mut() {
-                    m.entry("tones").or_insert_with(|| Vec::<()>::new().into());
-                }
+                // A session's trace files are read where they lie, those of its older
+                // formats included.
+                crate::session::upgrade::capture_of_60(&mut v);
                 let c = serde_json::from_value(v).map_err(|e| bad(no, "spectrum", &e))?;
                 crate::check::spectrum_capture(&c).map_err(|e| bad(no, "spectrum", &e))?;
                 spectrum = Some(Box::new(c));

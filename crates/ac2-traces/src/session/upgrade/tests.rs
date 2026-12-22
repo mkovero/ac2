@@ -437,14 +437,17 @@ fn a_manifest_of_format_59_moves_on_unchanged() {
     assert_eq!(new, old);
 }
 
-/// Format 60's captured spectra kept no tones: each reads as having none; a trace without
-/// an analysis keeps none, and nothing else of the manifest moves.
+/// Format 60's captured spectra kept no tones, and an A-weighted band level beside the
+/// plain one: each reads as having no tones and loses that level; a trace without an
+/// analysis keeps none, and nothing else of the manifest moves.
 #[test]
 fn a_captured_spectrum_of_format_60_has_no_tones() {
     let mut old = manifest(60);
     old["traces"] = serde_json::json!([
         { "meta": { "id": 1, "spectrum": { "window": "hann", "noise": null } } },
         { "meta": { "id": 2, "spectrum": null } },
+        { "meta": { "id": 3, "spectrum": { "tones": [], "noise": { "reading":
+            { "type": "read", "level": -77.5, "a_weighted": -80.0 } } } } },
     ]);
     let mut new = STEPS.upgrade_value(60, old.clone()).unwrap();
     assert_eq!(new["version"], Value::from(VERSION));
@@ -453,6 +456,10 @@ fn a_captured_spectrum_of_format_60_has_no_tones() {
         .unwrap();
     assert_eq!(s.remove("tones"), Some(Value::Array(Vec::new())));
     new["version"] = Value::from(60);
+    old["traces"][2]["meta"]["spectrum"]["noise"]["reading"]
+        .as_object_mut()
+        .unwrap()
+        .remove("a_weighted");
     assert_eq!(new, old);
     let mut bad = manifest(60);
     bad["traces"] = serde_json::json!([{ "file": "traces/1.csv" }]);

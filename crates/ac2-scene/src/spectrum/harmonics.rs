@@ -382,37 +382,29 @@ fn curve_name(t: &SpectrumTrace<'_>) -> String {
     }
 }
 
-/// The plate's rows for a spectrum's level over the audio band `n`, in `scale`:
-/// `20 Hz – 20 kHz  −107.8 dBFS` and `A-weighted  −110.2 dBFS`, `settling` in both value
-/// places until the average has filled. The rows name the band and the weighting, not what
-/// is measured: whether a programme or a noise reaches the input is not known. A level at
-/// the frame's floor (digital silence) reads `—`.
-pub fn noise_rows(n: &SpecNoise, scale: LevelScale) -> Vec<HarmonicRow> {
+/// The plate's row for a spectrum's level over the audio band `n`, in `scale`:
+/// `20 Hz – 20 kHz  −107.8 dBFS`, `settling` in the value's place until the average has
+/// filled. The row names the band, not what is measured: whether a programme or a noise
+/// reaches the input is not known. A level at the frame's floor (digital silence) reads `—`.
+pub fn noise_row(n: &SpecNoise, scale: LevelScale) -> HarmonicRow {
     let band = format!(
         "{} – {}",
         format::freq_edge(n.band.lo_hz.0),
         format::freq_edge(n.band.hi_hz.0)
     );
     // An input of digital silence reads at the frame's floor, which is no level in dB.
-    let shown = |v: f64| {
-        if v > ac2_proto::frame::NOISE_DB_MIN {
-            format::scaled_level(v, scale)
-        } else {
-            format::NO_VALUE.to_owned()
+    let (level, absent) = match n.reading {
+        NoiseReading::Read { level } if level > ac2_proto::frame::NOISE_DB_MIN => {
+            (format::scaled_level(level, scale), false)
         }
+        NoiseReading::Read { .. } => (format::NO_VALUE.to_owned(), false),
+        NoiseReading::Settling => ("settling".to_owned(), true),
     };
-    let (level, a_weighted, absent) = match n.reading {
-        NoiseReading::Read { level, a_weighted } => (shown(level), shown(a_weighted), false),
-        NoiseReading::Settling => ("settling".to_owned(), "settling".to_owned(), true),
-    };
-    [(band, level), ("A-weighted".to_owned(), a_weighted)]
-        .into_iter()
-        .map(|(name, value)| HarmonicRow {
-            text: crate::readout::row(&[name, value]),
-            order: None,
-            absent,
-        })
-        .collect()
+    HarmonicRow {
+        text: crate::readout::row(&[band, level]),
+        order: None,
+        absent,
+    }
 }
 
 /// Each live curve's reading of the sine, in `traces` order, with its marks while
@@ -442,7 +434,7 @@ pub(crate) fn harmonics_of(
                 }
                 return t.noise.map(|n| SpectrumHarmonics {
                     name: curve_name(t),
-                    rows: noise_rows(n, t.scale),
+                    rows: vec![noise_row(n, t.scale)],
                     marks: Vec::new(),
                     note: None,
                 });

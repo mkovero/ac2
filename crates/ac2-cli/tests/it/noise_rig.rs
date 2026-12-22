@@ -1,4 +1,4 @@
-//! `meas noise` against a real daemon (fake backend): the plate's two rows of the next
+//! `meas noise` against a real daemon (fake backend): the plate's row of the next
 //! settled reading, its numbers as JSON, the error while the average is still filling,
 //! and what a captured spectrum trace keeps (`trace show`).
 #![allow(clippy::unwrap_used)]
@@ -21,11 +21,10 @@ async fn noise_reads_the_band_level_of_a_spectrum() {
     let (code, text) = ac2(&ep, false, &["meas", "noise", "Spec"]).await.text();
     assert_eq!(code, 0, "{text}");
     let lines: Vec<&str> = text.lines().collect();
-    assert_eq!(lines.len(), 3, "{text}");
+    assert_eq!(lines.len(), 2, "{text}");
     assert!(lines[0].starts_with("Spec · in 1 · "), "{text}");
     // The fake input carries digital silence: no level in dB, not the frame's floor.
     assert_eq!(lines[1], "20 Hz – 20 kHz  —", "{text}");
-    assert_eq!(lines[2], "A-weighted  —", "{text}");
 
     let run = ac2(&ep, true, &["meas", "noise", "Spec"]).await;
     assert_eq!(run.code, 0, "{} {}", run.stdout, run.stderr);
@@ -37,8 +36,8 @@ async fn noise_reads_the_band_level_of_a_spectrum() {
     assert_eq!(j["scale"], "dbfs", "{j}");
     assert_eq!(j["settling"], false, "{j}");
     assert!(j["level"].is_null(), "{j}");
-    assert!(j["a_weighted"].is_null(), "{j}");
-    assert_eq!(j["text"].as_array().unwrap().len(), 2, "{j}");
+    assert!(j.get("a_weighted").is_none(), "{j}");
+    assert_eq!(j["text"].as_array().unwrap().len(), 1, "{j}");
 
     // A captured spectrum keeps its analysis and its band levels.
     let (code, text) = ac2(&ep, false, &["trace", "capture", "Spec", "--name", "Floor"])
@@ -49,8 +48,8 @@ async fn noise_reads_the_band_level_of_a_spectrum() {
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("\n  spectrum    "), "{text}");
     assert!(text.contains(" window · "), "{text}");
-    assert!(text.contains("\n  levels      20 Hz – 20 kHz  "), "{text}");
-    assert!(text.contains("\n              A-weighted  "), "{text}");
+    assert!(text.contains("\n  level       20 Hz – 20 kHz  "), "{text}");
+    assert!(!text.contains("A-weighted"), "{text}");
 
     // A long average is still settling after a short wait: said as an error.
     for args in [

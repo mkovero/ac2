@@ -1,10 +1,10 @@
-//! `meas noise`: a spectrum's level over the audio band, unweighted and A-weighted, in the
-//! rows the app's harmonics plate shows while no sine is read.
+//! `meas noise`: a spectrum's level over the audio band, in the
+//! row the app's harmonics plate shows while no sine is read.
 
 use super::*;
 use ac2_proto::frame::{NOISE_DB_MIN, NoTone, NoiseReading, SpecMeta, SpecNoise};
 use ac2_proto::model::{LevelScale, SpecAveraging};
-use ac2_scene::spectrum::harmonics::{no_tone_text, noise_rows};
+use ac2_scene::spectrum::harmonics::{no_tone_text, noise_row};
 use ac2_scene::spectrum::window_label;
 
 use super::harmonics::Shown;
@@ -33,12 +33,7 @@ fn measured(v: f64) -> Option<f64> {
     (v > NOISE_DB_MIN).then_some(v)
 }
 
-/// The plate's rows of `n` in `scale`, a level at the floor shown as no value.
-pub(crate) fn band_rows(n: &SpecNoise, scale: LevelScale) -> Vec<String> {
-    noise_rows(n, scale).into_iter().map(|r| r.text).collect()
-}
-
-/// The plate's rows of `n` in `scale`; without a reading, `no_tone` when several sines
+/// The plate's row of `n` in `scale`; without a reading, `no_tone` when several sines
 /// fire and none is read, else that a sine is read instead.
 pub(crate) fn lines(
     n: Option<&SpecNoise>,
@@ -46,13 +41,13 @@ pub(crate) fn lines(
     scale: LevelScale,
 ) -> Vec<String> {
     match n {
-        Some(n) => band_rows(n, scale),
+        Some(n) => vec![noise_row(n, scale).text],
         None => vec![no_tone.map_or(SINE_TEXT, no_tone_text).to_owned()],
     }
 }
 
-/// The figures of `n` as JSON: the band, both levels in `scale` (null while settling or at
-/// the floor) and the plate's text.
+/// The figures of `n` as JSON: the band, its level in `scale` (null while settling or at the
+/// floor) and the plate's text.
 pub(crate) fn json_of(
     n: Option<&SpecNoise>,
     no_tone: Option<NoTone>,
@@ -60,17 +55,16 @@ pub(crate) fn json_of(
 ) -> serde_json::Value {
     let text = lines(n, no_tone, scale);
     let Some(n) = n else {
-        return json!({ "band": null, "level": null, "a_weighted": null, "scale": scale,
+        return json!({ "band": null, "level": null, "scale": scale,
             "settling": false, "text": text });
     };
-    let (level, a_weighted) = match n.reading {
-        NoiseReading::Read { level, a_weighted } => (measured(level), measured(a_weighted)),
-        NoiseReading::Settling => (None, None),
+    let level = match n.reading {
+        NoiseReading::Read { level } => measured(level),
+        NoiseReading::Settling => None,
     };
     json!({
         "band": n.band,
         "level": level,
-        "a_weighted": a_weighted,
         "scale": scale,
         "settling": settling(n),
         "text": text,
@@ -186,18 +180,15 @@ mod tests {
                 lo_hz: Hz(20.0),
                 hi_hz: Hz(20_000.0),
             },
-            reading: NoiseReading::Read {
-                level: -107.84,
-                a_weighted: -110.21,
-            },
+            reading: NoiseReading::Read { level: -107.84 },
         }
     }
 
     #[test]
-    fn the_plates_rows() {
+    fn the_plates_row() {
         assert_eq!(
             lines(Some(&read()), None, LevelScale::Dbfs),
-            ["20 Hz – 20 kHz  −107.8 dBFS", "A-weighted  −110.2 dBFS"]
+            ["20 Hz – 20 kHz  −107.8 dBFS"]
         );
         assert_eq!(lines(None, None, LevelScale::Dbfs), [SINE_TEXT]);
         assert_eq!(
@@ -207,19 +198,18 @@ mod tests {
     }
 
     #[test]
-    fn json_carries_the_band_the_levels_and_the_text() {
+    fn json_carries_the_band_its_level_and_the_text() {
         let j = json_of(Some(&read()), None, LevelScale::Dbfs);
         assert_eq!(j["band"]["lo_hz"], 20.0, "{j}");
         assert_eq!(j["band"]["hi_hz"], 20_000.0, "{j}");
         assert_eq!(j["level"], -107.84, "{j}");
-        assert_eq!(j["a_weighted"], -110.21, "{j}");
         assert_eq!(j["scale"], "dbfs", "{j}");
         assert_eq!(j["settling"], false, "{j}");
-        assert_eq!(j["text"].as_array().unwrap().len(), 2, "{j}");
+        assert_eq!(j["text"].as_array().unwrap().len(), 1, "{j}");
         let mut n = read();
         n.reading = NoiseReading::Settling;
         let j = json_of(Some(&n), None, LevelScale::DbSpl);
-        assert!(j["level"].is_null() && j["a_weighted"].is_null(), "{j}");
+        assert!(j["level"].is_null(), "{j}");
         assert_eq!(j["settling"], true, "{j}");
         assert_eq!(j["scale"], "db_spl", "{j}");
     }
@@ -230,14 +220,13 @@ mod tests {
         let mut n = read();
         n.reading = NoiseReading::Read {
             level: NOISE_DB_MIN,
-            a_weighted: NOISE_DB_MIN,
         };
         assert_eq!(
             lines(Some(&n), None, LevelScale::Dbfs),
-            ["20 Hz – 20 kHz  —", "A-weighted  —"]
+            ["20 Hz – 20 kHz  —"]
         );
         let j = json_of(Some(&n), None, LevelScale::Dbfs);
-        assert!(j["level"].is_null() && j["a_weighted"].is_null(), "{j}");
+        assert!(j["level"].is_null(), "{j}");
         assert_eq!(j["settling"], false, "{j}");
     }
 }

@@ -2876,16 +2876,14 @@ live `spec` frame of a spectrum measurement carries `SpecMeta.noise` (`SpecNoise
 `NoiseReading`}); with a sine, for a math trace, and before the FFT that is read has a
 spectrum it is nil. `band` is 20 Hz to the lower of 20 kHz and fs/2; when the FFT's bin
 width exceeds 20 Hz it starts at the first bin above DC's window lobe instead.
-`NoiseReading` is tagged by `type`: `read` {`level`, `a_weighted`: f64, the band's power
-unweighted and A-weighted (0 dB at 1 kHz), in the frame's `scale`'s tone unit (dBFS or dB
+`NoiseReading` is tagged by `type`: `read` {`level`: f64, the band's power, in the frame's `scale`'s tone unit (dBFS or dB
 SPL), clamped at −400 for digital silence} or `settling` (the average has not filled since
 the measurement started, `reset_average` or the input restarted: FIFO *n* frames,
 exponential 5τ, off one frame).
 
 It is read like the harmonics, from the averaged power at full resolution before smoothing
 and whatever `level` is (for `multi` the bins of its longest window), mic curve applied:
-each bin's power counted by the share of its width inside `band` (A-weighting at the bin
-centre), the sum divided by the window's equivalent noise bandwidth, so white noise reads
+each bin's power counted by the share of its width inside `band`, the sum divided by the window's equivalent noise bandwidth, so white noise reads
 its RMS in the band and a sine its own level with any window.
 
 #### Spectrum level (`SpecLevel`)
@@ -3945,9 +3943,10 @@ as the JSON `GridDef`); a sweep trace adds `sweep_info` (the JSON `SweepInfo`),
 `room_metrics` (the JSON `RoomAcoustics`); a transfer
 trace with an impulse response adds `transfer_ir` (JSON `{sample_rate_hz, t0, dt, points}`); a captured
 spectrum adds `spectrum` (the JSON `SpectrumCapture`, what the import reads; one without
-`tones`, which files written before protocol 144 lack, reads as having none), and for
+`tones`, which files written before protocol 144 lack, reads as having none, and the A-weighted
+level those may hold is dropped), and for
 reading `analysis` (`Blackman-Harris window · FIFO 32 frames · 65536 pt`) and, with band
-levels, `band_level` (`20–20000 Hz -107.8 dBFS · A-weighted -110.2 dBFS (A)`, a level at
+levels, `band_level` (`20–20000 Hz -107.8 dBFS`, a level at
 the reading's floor `below floor`, or `… settling`). Then the
 header
 `freq_hz,mag_db[,phase_deg][,coherence]` and one row per grid column; a sweep trace

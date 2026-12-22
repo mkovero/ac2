@@ -401,10 +401,7 @@ pub fn frames() -> Vec<Frame> {
                             lo_hz: Hz(20.0),
                             hi_hz: Hz(20_000.0),
                         },
-                        reading: NoiseReading::Read {
-                            level: -98.25,
-                            a_weighted: -101.5,
-                        },
+                        reading: NoiseReading::Read { level: -98.25 },
                     })),
                 },
                 level: vec![-120.0, -20.0, f32::INFINITY, f32::NAN],

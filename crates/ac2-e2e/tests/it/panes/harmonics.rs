@@ -31,12 +31,9 @@ fn plate(s: &AppState, p: PaneId) -> Option<String> {
     sc.harmonic_list
 }
 
-/// The plate reads the band's level, unweighted and A-weighted (settled or not).
-fn band_rows(t: &str) -> bool {
-    let rows: Vec<&str> = t.lines().collect();
-    rows.len() == 2
-        && rows[0].starts_with("20 Hz – 20 kHz  ")
-        && rows[1].starts_with("A-weighted  ")
+/// The plate reads the band's level alone (settled or not).
+fn band_row(t: &str) -> bool {
+    t.lines().count() == 1 && t.starts_with("20 Hz – 20 kHz  ")
 }
 
 /// From an empty daemon, a spectrum on its own pane and a sine from another client
@@ -51,7 +48,7 @@ fn a_fired_sine_shows_the_harmonics_plate_until_it_stops() -> R {
     d.drop_meas(p, spectrum);
     // Without a sine the plate reads the band's level, once the average has filled.
     d.until("the band's level on the plate", |s| {
-        plate(s, p).is_some_and(|t| band_rows(&t) && !t.contains("settling"))
+        plate(s, p).is_some_and(|t| band_row(&t) && !t.contains("settling"))
     })?;
     let text = plate(&d.st, p).unwrap_or_default();
     assert!(text.lines().all(|l| l.ends_with(" dBFS")), "{text}");
@@ -73,7 +70,7 @@ fn a_fired_sine_shows_the_harmonics_plate_until_it_stops() -> R {
     assert!(text.starts_with("sine 1500 Hz · on bin\n"), "{text}");
     drop(lease);
     d.until("the band's level back with the sine gone", |s| {
-        plate(s, p).is_some_and(|t| band_rows(&t))
+        plate(s, p).is_some_and(|t| band_row(&t))
     })?;
     Ok(())
 }
@@ -157,7 +154,7 @@ fn a_sine_chosen_at_the_first_arm_is_fired_on_a_bin_of_the_running_spectrum() ->
     assert!(text.starts_with(&head), "{text}");
     d.stop()?;
     d.until("the band's level back with the sine gone", |s| {
-        plate(s, p).is_some_and(|t| band_rows(&t))
+        plate(s, p).is_some_and(|t| band_row(&t))
     })?;
     Ok(())
 }

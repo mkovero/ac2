@@ -1,5 +1,4 @@
-//! `ac2 meas noise`: a running spectrum's level over the audio band, unweighted and
-//! A-weighted.
+//! `ac2 meas noise`: a running spectrum's level over the audio band.
 
 use std::time::{Duration, Instant};
 

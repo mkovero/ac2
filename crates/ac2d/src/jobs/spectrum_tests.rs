@@ -271,9 +271,9 @@ fn feed_block(s: &mut Spectrum, from: u64) -> u64 {
     from + u64::from(BLOCK)
 }
 
-fn noise_read(s: &mut Spectrum) -> (f64, f64) {
+fn noise_read(s: &mut Spectrum) -> f64 {
     match s.noise().expect("no sine: a band level").reading {
-        NoiseReading::Read { level, a_weighted } => (level, a_weighted),
+        NoiseReading::Read { level } => level,
         NoiseReading::Settling => panic!("settling"),
     }
 }
@@ -291,15 +291,11 @@ fn the_band_level_stands_in_for_the_harmonics() {
     assert_eq!(s.harmonics(), None);
     let n = s.noise().expect("a band level");
     assert_eq!((n.band.lo_hz.0, n.band.hi_hz.0), (20.0, 20_000.0));
-    // The sine at −20 dBFS and its second 40 dB below: their powers add, the A-weighted
-    // each by the curve at its frequency.
-    let (level, a) = noise_read(&mut s);
+    // The sine at −20 dBFS and its second 40 dB below: their powers add.
+    let level = noise_read(&mut s);
     let p = |db: f64| 10f64.powf(db / 10.0);
     let want = 10.0 * (p(LEVEL_DBFS) + p(LEVEL_DBFS + SECOND_DBC)).log10();
     assert!((level - want).abs() < 1e-3, "{level} for {want}");
-    let wa = |f: f64| ac2_core::weighting::Weighting::A.analytic_db(f);
-    let want = 10.0 * (p(LEVEL_DBFS + wa(F0)) + p(LEVEL_DBFS + SECOND_DBC + wa(2.0 * F0))).log10();
-    assert!((a - want).abs() < 1e-3, "{a} for {want}");
     s.set_tone(tone(F0));
     assert_eq!(s.noise(), None);
     assert!(s.harmonics().is_some());
@@ -341,7 +337,7 @@ fn a_calibrated_band_level_reads_db_spl() {
     ] {
         let mut s = spectrum(resolution, level, SpecAveraging::Off, cal());
         feed(&mut s, F0, 0, 2.0);
-        let (got, _) = noise_read(&mut s);
+        let got = noise_read(&mut s);
         assert!(
             (got - want).abs() < 1e-3,
             "{resolution:?} {level:?}: {got} for {want}"

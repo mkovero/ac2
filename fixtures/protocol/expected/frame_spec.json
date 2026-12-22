@@ -125,8 +125,7 @@
      },
      "reading": {
       "type": "read",
-      "level": -98.25,
-      "a_weighted": -101.5
+      "level": -98.25
      }
     }
    }

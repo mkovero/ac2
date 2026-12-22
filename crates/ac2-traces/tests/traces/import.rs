@@ -252,10 +252,7 @@ fn a_spectrum_export_keeps_its_analysis() {
                 lo_hz: Hz(20.0),
                 hi_hz: Hz(20_000.0),
             },
-            reading: NoiseReading::Read {
-                level: -107.8125,
-                a_weighted: -110.25,
-            },
+            reading: NoiseReading::Read { level: -107.8125 },
         }),
         tones: vec![ac2_proto::model::CapturedTone {
             order: 2,
@@ -274,12 +271,13 @@ fn a_spectrum_export_keeps_its_analysis() {
         "{csv}"
     );
     assert!(
-        csv.contains("# band_level: 20–20000 Hz -107.8 dBFS · A-weighted -110.2 dBFS (A)\n"),
+        csv.contains("# band_level: 20–20000 Hz -107.8 dBFS\n"),
         "{csv}"
     );
     let back = import(csv.as_bytes(), ImportFormat::Ac2Csv, ImportRole::Trace).unwrap();
     assert_eq!(back.spectrum.as_deref(), Some(&sc));
-    // A file written before captures kept their tones has none; a crafted lobe is refused.
+    // A file written before captures kept their tones has none, and the A-weighted level it
+    // may hold is dropped; a crafted lobe is refused.
     let line = |v: &serde_json::Value| {
         let old = csv.lines().find(|l| l.starts_with("# spectrum: ")).unwrap();
         let file = csv.replace(old, &format!("# spectrum: {v}"));
@@ -289,6 +287,7 @@ fn a_spectrum_export_keeps_its_analysis() {
     v["tones"][0]["lobe"]["hi_hz"] = 1000.0.into();
     assert_eq!(line(&v).unwrap_err().problem, ImportProblem::BadHeader);
     v.as_object_mut().unwrap().remove("tones");
+    v["noise"]["reading"]["a_weighted"] = (-110.25).into();
     let mut without = sc.clone();
     without.tones.clear();
     assert_eq!(line(&v).unwrap().spectrum.as_deref(), Some(&without));

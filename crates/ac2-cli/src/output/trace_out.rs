@@ -194,7 +194,7 @@ pub fn trace_meta(t: &TraceMeta) -> String {
     )
 }
 
-/// A captured spectrum's analysis and its band levels at capture, as lines of `trace
+/// A captured spectrum's analysis and its band level at capture, as lines of `trace
 /// show`: worded as the app's caption and plate word them.
 fn spectrum_text_of(t: &TraceMeta) -> impl Fn(&ac2_proto::model::SpectrumCapture) -> String + '_ {
     move |sc| {
@@ -209,10 +209,8 @@ fn spectrum_text_of(t: &TraceMeta) -> impl Fn(&ac2_proto::model::SpectrumCapture
                 ac2_proto::model::TraceKind::Spectrum { scale, .. } => scale,
                 _ => ac2_proto::model::LevelScale::Dbfs,
             };
-            for (i, r) in crate::watch::noise::band_rows(n, scale).iter().enumerate() {
-                let label = if i == 0 { "levels" } else { "" };
-                out.push_str(&format!("\n  {label:<11} {r}"));
-            }
+            let row = ac2_scene::spectrum::harmonics::noise_row(n, scale).text;
+            out.push_str(&format!("\n  {:<11} {row}", "level"));
         }
         out
     }

@@ -517,7 +517,8 @@ pub fn panes_of_format_51(d: &mut Value, notes: &mut Vec<String>) {
 
 /// 60 → 61: a captured spectrum keeps the tones of the generator's sine read at capture.
 /// Format 60 kept none, and they cannot be told from its columns: each reads as having
-/// none, so its tone is smoothed with the floor as that format showed it.
+/// none, so its tone is smoothed with the floor as that format showed it. The A-weighted
+/// band level it kept is dropped: the unweighted one is what the band holds.
 fn captured_tones_of_60(m: &mut Map<String, Value>) -> Result<(), String> {
     let Some(ts) = m.get_mut("traces") else {
         return Ok(());
@@ -529,11 +530,25 @@ fn captured_tones_of_60(m: &mut Map<String, Value>) -> Result<(), String> {
         let Some(Value::Object(meta)) = t.get_mut("meta") else {
             return Err(format!("trace {} has no metadata", i + 1));
         };
-        if let Some(Value::Object(s)) = meta.get_mut("spectrum") {
-            s.insert("tones".into(), Value::Array(Vec::new()));
+        if let Some(s) = meta.get_mut("spectrum") {
+            capture_of_60(s);
         }
     }
     Ok(())
+}
+
+/// A captured spectrum's analysis `s` as format 60 wrote it, in the manifest or in the
+/// header of a trace's file: no tones unless it has them, no A-weighted band level.
+pub(crate) fn capture_of_60(s: &mut Value) {
+    if let Some(m) = s.as_object_mut() {
+        m.entry("tones").or_insert_with(|| Value::Array(Vec::new()));
+    }
+    if let Some(r) = s
+        .pointer_mut("/noise/reading")
+        .and_then(Value::as_object_mut)
+    {
+        r.remove("a_weighted");
+    }
 }
 
 /// A sine of format 54 and before had no `on_bin`; this version's sine carries the bin

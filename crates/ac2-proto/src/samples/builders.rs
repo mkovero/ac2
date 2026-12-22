@@ -498,10 +498,7 @@ pub(super) fn spectrum_trace_meta() -> TraceMeta {
                     lo_hz: Hz(20.0),
                     hi_hz: Hz(20_000.0),
                 },
-                reading: crate::frame::NoiseReading::Read {
-                    level: 31.25,
-                    a_weighted: 24.5,
-                },
+                reading: crate::frame::NoiseReading::Read { level: 31.25 },
             }),
             tones: vec![crate::model::CapturedTone {
                 order: 1,

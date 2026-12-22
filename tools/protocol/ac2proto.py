@@ -301,9 +301,9 @@ _REMOTE_LEVELS = [("channel", None),
                                          "absent": [("reason", None)]}))]
 _HARMONICS = ("opt", [("f0", None), ("on_bin", None), ("band", [("lo_hz", None), ("hi_hz", None)]),
                       ("reading", _HARMONIC_READING), ("thd_n", _THDN_READING)])
-# A spectrum's level over the audio band, unweighted and A-weighted.
+# A spectrum's level over the audio band.
 _NOISE = ("opt", [("band", [("lo_hz", None), ("hi_hz", None)]),
-                  ("reading", ("tagged", {"read": [("level", None), ("a_weighted", None)],
+                  ("reading", ("tagged", {"read": [("level", None)],
                                           "settling": []}))])
 _GONIO_PAIR = [("left", None), ("right", None), ("gain_dbfs", None)]
 META = {

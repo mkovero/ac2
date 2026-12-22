@@ -1,5 +1,4 @@
-//! The level a spectrum holds in a band, unweighted or A-weighted: what a noise floor reads
-//! as one number.
+//! The level a spectrum holds in a band: what a noise floor reads as one number.
 //!
 //! Every bin of a windowed spectrum is the power the window's response passes around its
 //! centre, a response whose noise bandwidth is ENBW bins wide. Neighbouring bins' responses
@@ -10,7 +9,6 @@
 
 use crate::spectrum::{PowerSpectrum, power_dbfs};
 use crate::thdn;
-use crate::weighting::Weighting;
 use crate::window::Window;
 
 /// The band a level is read in for an `n`-point transform at `fs` through `window`: the
@@ -30,15 +28,10 @@ pub fn band(fs: f64, n: usize, window: Window) -> (f64, f64) {
 }
 
 /// The level in `band` (Hz) of a spectrum's averaged power, in dBFS (0 dBFS = the mean
-/// square of a full-scale sine), weighted by `weighting` when given. A bin covers half a bin
-/// either side of its centre (DC and fs/2 only the half inside 0…fs/2) and counts by the
-/// share of that width inside the band, weighted at its centre frequency. Exactly zero
-/// power (digital silence) reads −∞.
-pub fn band_level(
-    spectrum: &PowerSpectrum<'_>,
-    band: (f64, f64),
-    weighting: Option<Weighting>,
-) -> f64 {
+/// square of a full-scale sine). A bin covers half a bin either side of its centre (DC and
+/// fs/2 only the half inside 0…fs/2) and counts by the share of that width inside the band.
+/// Exactly zero power (digital silence) reads −∞.
+pub fn band_level(spectrum: &PowerSpectrum<'_>, band: (f64, f64)) -> f64 {
     let fs = spectrum.fs();
     let n = spectrum.n();
     let df = fs / n as f64;
@@ -59,8 +52,7 @@ pub fn band_level(
         if inside <= 0.0 || width <= 0.0 {
             continue;
         }
-        let w = weighting.map_or(1.0, |wt| 10f64.powf(wt.analytic_db(centre) / 10.0));
-        sum += f * w * inside / width;
+        sum += f * inside / width;
     }
     power_dbfs(sum / (n as f64 * spectrum.gains().sum_sq))
 }
