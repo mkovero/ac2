@@ -134,6 +134,7 @@
        }
       }
      ],
+     "quantity": "operands",
      "phase": "shared_time_base",
      "align": {
       "outcome": {

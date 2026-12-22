@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use ac2_client::TopicFrame;
 use ac2_proto::FrameData;
+use ac2_proto::frame::MathQuantity;
 use ac2_proto::model::layout::EntryRef;
-use ac2_proto::model::{LevelScale, Measurement, TraceKind};
+use ac2_proto::model::{LevelScale, MathDomain, Measurement, TraceKind, TraceSource};
 use ac2_proto::units::MeasId;
 use ac2_scene::banner::Status;
 use ac2_scene::grid::{GridColumns, columns};
@@ -377,7 +378,19 @@ pub(crate) fn with_spectrum<R>(
             st.on_pane(kind, &t.meta, shown) || st.trace_compared_on(kind, &t.meta, pane)
         })
         .filter_map(|(t, g)| {
+            // A captured level difference stays one.
+            let difference = |domain| {
+                matches!(&t.meta.source, TraceSource::Math { expr, .. }
+                    if MathQuantity::of(expr, domain) == MathQuantity::LevelDifference)
+            };
             let (scale, q) = match t.meta.kind {
+                TraceKind::Spectrum { scale, .. } if difference(MathDomain::Spectrum) => (
+                    scale,
+                    Quantity::Difference(t.meta.edit.smoothing.map(|s| s.fraction)),
+                ),
+                TraceKind::Rta { scale } if difference(MathDomain::Rta) => {
+                    (scale, Quantity::BandDifference)
+                }
                 TraceKind::Spectrum { scale, level } => (
                     scale,
                     // Served smoothed at its setting (`ac2_traces::smooth`).
@@ -422,7 +435,7 @@ pub(crate) fn with_spectrum<R>(
             scale: *scale,
             quantity: *quantity,
             bin_hz: match quantity {
-                Quantity::Band => None,
+                Quantity::Band | Quantity::BandDifference => None,
                 _ => cols.bin_hz,
             },
             caption: match ac2_scene::trace::curve_note(

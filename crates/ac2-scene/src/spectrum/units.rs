@@ -3,8 +3,12 @@
 
 use super::*;
 
-/// The unit a value of `q` in `scale` reads in: `dBFS`, `dB SPL`, `dBFS/Hz`, `dB SPL/Hz`.
+/// The unit a value of `q` in `scale` reads in: `dBFS`, `dB SPL`, `dBFS/Hz`, `dB SPL/Hz`;
+/// a level difference in `dB`, whatever scale its operands are in.
 pub fn value_unit(scale: LevelScale, q: Quantity) -> &'static str {
+    if q.is_difference() {
+        return "dB";
+    }
     match (scale, q.is_density()) {
         (LevelScale::Dbfs, false) => "dBFS",
         (LevelScale::DbSpl, false) => "dB SPL",
@@ -15,8 +19,12 @@ pub fn value_unit(scale: LevelScale, q: Quantity) -> &'static str {
 
 /// A level of `q` in `scale` with its unit, as a readout says it: `−23.5 dBFS`,
 /// `+3.0 dBFS/Hz`, `94.0 dB SPL` ([`format::scaled_level`]: a digital level is signed, so
-/// one above full scale cannot read as one below); a dash for none.
+/// one above full scale cannot read as one below); a level difference `+3.2 dB`; a dash
+/// for none.
 pub fn level_text(v: f64, scale: LevelScale, q: Quantity) -> String {
+    if q.is_difference() {
+        return format::db_readout(v);
+    }
     let s = format::scaled_level(v, scale);
     if q.is_density() && s != format::NO_VALUE {
         s + "/Hz"
@@ -44,6 +52,8 @@ pub fn quantity_note(q: Quantity) -> String {
         Quantity::Tone => "tone".to_string(),
         Quantity::Density => "density".to_string(),
         Quantity::Band => "band".to_string(),
+        Quantity::Difference(None) | Quantity::BandDifference => LEVEL_DIFFERENCE.to_string(),
+        Quantity::Difference(Some(f)) => format!("{LEVEL_DIFFERENCE}, {}", smoothed_text(f)),
         Quantity::SmoothedTone(f) => format!("tone, {}", smoothed_text(f)),
         Quantity::SmoothedDensity(f) => format!("density, {}", smoothed_text(f)),
         Quantity::SmoothedFloor(f) => format!("tones unsmoothed, floor {}", smoothed_text(f)),
@@ -52,6 +62,9 @@ pub fn quantity_note(q: Quantity) -> String {
         }
     }
 }
+
+/// What a difference of two levels is called where its unit is said.
+pub(super) const LEVEL_DIFFERENCE: &str = "level difference";
 
 /// `1/6 oct smoothed`.
 fn smoothed_text(f: SmoothingFraction) -> String {
@@ -156,6 +169,16 @@ fn unit_forms_noted(
     note: String,
     smoothed: Option<String>,
 ) -> Vec<String> {
+    if q.is_difference() {
+        // The bin width cancels in a difference as the scale's reference does.
+        let mut v = vec![
+            format!("dB ({note})"),
+            format!("dB ({LEVEL_DIFFERENCE})"),
+            "dB".to_owned(),
+        ];
+        v.dedup();
+        return v;
+    }
     let s = scale.unit();
     if q.is_density() {
         // A density is per hertz whatever the bin width: no bin to name.
@@ -205,10 +228,12 @@ fn unit_forms_noted(
     v
 }
 
-/// What the level axis of a narrowband spectrum of quantity `q` means, for its tooltip and
-/// the help.
+/// What the level axis of a narrowband spectrum or a level difference of quantity `q`
+/// means, for its tooltip and the help.
 pub fn narrow_unit_help(q: Quantity, bin: BinWidth) -> String {
-    if q.is_density() {
+    if q.is_difference() {
+        "One level less another: 0 dB where they are equal".to_owned()
+    } else if q.is_density() {
         density_unit_help()
     } else {
         tone_unit_help(bin)

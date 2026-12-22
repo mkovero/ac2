@@ -374,6 +374,36 @@ fn spectrum_math_lands_on_the_spectrum_pane() -> R {
         "{}",
         spec.caption
     );
+    // This pane draws it beside Spectrum 2, whose levels are in dBFS: its row says it is dB.
+    assert_eq!(spec.unit, "mixed units");
+    assert!(
+        spec.legend
+            .iter()
+            .any(|e| e.key == live && e.text.ends_with(" · level difference, dB")),
+        "{:?}",
+        spec.legend
+    );
+    // The cursor reads each curve in its own unit, live and captured alike.
+    d.key("Ctrl+1");
+    d.until("both captured", |s| s.rig.traces.len() == 2)?;
+    d.send(Msg::CursorAt(Some(1000.0)));
+    let both = ac2_ui::scenes::spectrum(
+        &d.st,
+        crate::common::pane(&d.st, ac2_ui::state::PaneKind::Spectrum),
+        &Theme::dark(),
+        size,
+        now(),
+    );
+    let rows = &both.cursor.as_ref().ok_or("no cursor")?.rows;
+    assert_eq!(rows.len(), 4, "{rows:?}");
+    for (name, level) in rows {
+        let unit = if name.contains(" − ") {
+            " dB (level difference)"
+        } else {
+            " dBFS (tone)"
+        };
+        assert!(level.ends_with(unit), "{rows:?}");
+    }
     // No transfer pane draws it: the transfer measurement's own panes, brought back by
     // its row (the math opened on a screen of its own).
     let tf_meas =

@@ -89,7 +89,10 @@ left out as `mismatch`).
 A spectrum is combined on every bin; its live frame gathers the bins into the display
 columns a spectrum publishes, each the highest value among its bins (for a level difference,
 the largest difference in the column), and its capture keeps every bin. A level difference is
-drawn on the level axis in the first operand's scale; the caption says `level difference`.
+in dB: the frame's `math.quantity` says so (a capture's expression does), the axis reads
+`dB (level difference)` and the cursor `+3.2 dB (level difference)`. It is drawn in the level
+range of the first operand's scale; beside levels the axis reads `mixed units` and its legend
+row `level difference, dB`.
 
 ## Average (the spatial average)
 
@@ -212,7 +215,7 @@ new avg` and `ac2 trace math`. `--smooth-magnitude-only` keeps the phase unsmoot
 
 ## Open questions
 
-- A level difference is drawn on the spectrum pane's absolute level axis (in A's scale). A
+- A level difference is drawn on the spectrum pane's absolute level range (of A's scale). A
   relative axis for differences (0 dB centred) would read better; not built.
 - Math traces as operands (a chain) are refused; capture first. If wanted, the job would
   need an evaluation order and the wait budget split across levels.

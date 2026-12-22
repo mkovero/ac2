@@ -53,6 +53,7 @@
        }
       }
      ],
+     "quantity": "level_difference",
      "phase": "no_phase",
      "align": null,
      "range": null

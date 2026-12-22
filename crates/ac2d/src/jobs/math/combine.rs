@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use ac2_core::average::DelayReference as CoreReference;
 use ac2_proto::frame::{
-    Frame, FrameData, MathState, OperandState, OperandStatus, ProtectionFlags, RtaFrame, RtaMeta,
-    SpecFrame, SpecMeta, TfFrame, TfMeta, ValidityMask,
+    Frame, FrameData, MathQuantity, MathState, OperandState, OperandStatus, ProtectionFlags,
+    RtaFrame, RtaMeta, SpecFrame, SpecMeta, TfFrame, TfMeta, ValidityMask,
 };
 use ac2_proto::grid::{GridDef, GridId};
 use ac2_proto::model::{
@@ -495,6 +495,7 @@ pub(crate) fn combine(
     let bins = stages::layout(cfg, answers, &states);
     let state = Some(Box::new(MathState {
         operands: states,
+        quantity: MathQuantity::of(&cfg.expr, cfg.domain),
         phase,
         align,
         range,

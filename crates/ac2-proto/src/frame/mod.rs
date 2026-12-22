@@ -56,10 +56,10 @@ pub use harmonics::{
 pub use meta::{
     AudioHealth, BandLeqMeta, BandWindowState, Busiest, DaemonHealth, FrameHeader, FrameMeta,
     GenSummary, GonioMeta, GonioPairMeta, IrMeta, KaMeta, LeqMeta, LeqPeak, LeqRun, LevelAbsence,
-    LevelsMark, LevelsMeta, LoadOwner, LoudnessSource, LoudnessSourceMeta, MathState, MeterPair,
-    OperandState, OperandStatus, PairLevels, PreviewLevelsMeta, RemoteLevelState, RemoteLevels,
-    RtaMeta, SourceLevelsMeta, SourceLoudness, SpecBand, SpecBands, SpecMeta, SplMeta,
-    StreamLevelsMeta, TfMeta, ThreadLoad, TimingMeta, TimingWindow,
+    LevelsMark, LevelsMeta, LoadOwner, LoudnessSource, LoudnessSourceMeta, MathQuantity, MathState,
+    MeterPair, OperandState, OperandStatus, PairLevels, PreviewLevelsMeta, RemoteLevelState,
+    RemoteLevels, RtaMeta, SourceLevelsMeta, SourceLoudness, SpecBand, SpecBands, SpecMeta,
+    SplMeta, StreamLevelsMeta, TfMeta, ThreadLoad, TimingMeta, TimingWindow,
 };
 pub use noise::{NOISE_DB_MIN, NoiseReading, SpecNoise};
 pub use schema::{ArrayDesc, ArrayName, ArrayPer, Elem, FrameKind, Unit};

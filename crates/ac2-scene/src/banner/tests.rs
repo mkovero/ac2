@@ -567,7 +567,7 @@ fn a_narrow_row_keeps_the_start_max_level() {
 #[test]
 fn math_average_banners() {
     use crate::math::MathStatus;
-    use ac2_proto::frame::{MathState, OperandState, OperandStatus as MemberStatus};
+    use ac2_proto::frame::{MathQuantity, MathState, OperandState, OperandStatus as MemberStatus};
     use ac2_proto::model::{MathConfig, MathDomain, Operand, PhaseBasis};
     use ac2_proto::units::MeasId;
     let avg = |s: &[MemberStatus]| {
@@ -589,6 +589,7 @@ fn math_average_banners() {
                     status: *status,
                 })
                 .collect(),
+            quantity: MathQuantity::Operands,
             phase: PhaseBasis::SharedTimeBase,
             align: None,
         };

@@ -359,7 +359,7 @@ pub fn capture_note(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ac2_proto::frame::OperandState;
+    use ac2_proto::frame::{MathQuantity, OperandState};
     use ac2_proto::units::{MeasId, TraceId};
 
     fn meas(m: u32) -> Operand {
@@ -391,6 +391,7 @@ mod tests {
                     status: *status,
                 })
                 .collect(),
+            quantity: MathQuantity::Operands,
             phase: PhaseBasis::SharedTimeBase,
             align: None,
         };
@@ -461,6 +462,7 @@ mod tests {
                     status: b,
                 },
             ],
+            quantity: MathQuantity::Operands,
             phase,
             align: None,
         };
@@ -527,6 +529,7 @@ mod tests {
                     status: OperandStatus::Included,
                 },
             ],
+            quantity: MathQuantity::LevelDifference,
             phase: PhaseBasis::NoPhase,
             align: None,
         };
@@ -557,6 +560,7 @@ mod tests {
                     status: OperandStatus::Included,
                 })
                 .collect(),
+            quantity: MathQuantity::Operands,
             phase,
             align: None,
         };

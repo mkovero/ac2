@@ -714,7 +714,7 @@ impl RigState {
                 FrameData::Rta(f) => (
                     f.meas,
                     f.meta.scale,
-                    ac2_scene::spectrum::Quantity::Band,
+                    ac2_scene::spectrum::Quantity::of_rta(&f.meta),
                     &f.level,
                     Some(f.validity.as_slice()),
                 ),

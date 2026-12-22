@@ -20,9 +20,9 @@ use std::time::{Duration, Instant};
 use ac2_client::data::{Latest, TopicFrame};
 use ac2_client::{MirrorView, Phase};
 use ac2_proto::frame::{
-    BinLayout, BinStage, BinsFrame, BinsMeta, DaemonHealth, GenSummary, IrFrame, IrMeta, MathState,
-    OperandState, OperandStatus, ProtectionFlags, SpecFrame, SpecMeta, SplFrame, SplMeta, TfFrame,
-    TfMeta, ValidityMask,
+    BinLayout, BinStage, BinsFrame, BinsMeta, DaemonHealth, GenSummary, IrFrame, IrMeta,
+    MathQuantity, MathState, OperandState, OperandStatus, ProtectionFlags, SpecFrame, SpecMeta,
+    SplFrame, SplMeta, TfFrame, TfMeta, ValidityMask,
 };
 use ac2_proto::model::*;
 use ac2_proto::units::*;
@@ -468,6 +468,7 @@ impl Inner {
         f.meta.math = Some(Box::new(MathState {
             range: None,
             operands: self.operands(m),
+            quantity: MathQuantity::Operands,
             phase: PhaseBasis::SharedTimeBase,
             align: None,
         }));
@@ -486,6 +487,7 @@ impl Inner {
         f.meta.math = Some(Box::new(MathState {
             range: None,
             operands: self.operands(m),
+            quantity: MathQuantity::LevelDifference,
             phase: PhaseBasis::NoPhase,
             align: None,
         }));
@@ -573,6 +575,7 @@ impl Inner {
         f.meta.math = Some(Box::new(MathState {
             range: None,
             operands: self.operands(m),
+            quantity: MathQuantity::Operands,
             phase: PhaseBasis::SharedTimeBase,
             align: Some(Box::new(AlignState {
                 outcome: AlignOutcome::Fit { fit },

@@ -276,6 +276,7 @@ fn spectrum_math() {
             "{legend:?}"
         );
         assert_eq!(s.caption, "Mic 1 FFT − Mic 2 FFT · level difference");
+        assert_eq!(s.unit, "dB (level difference)");
     }
     // The pane frames a measurement newly shown on it when that one's next frame arrives
     // (the frame already in came before the pick), and the curve eases to it: the picture

@@ -3677,7 +3677,9 @@ bin, rta per band as a log-frequency power average), or, for `spl`, run as a min
 filter before frequency weighting — never on `lpeak`, which stays uncorrected.
 
 `MathState`: `operands` [{`operand`: `Operand`, `status`: `OperandStatus`}], one per operand
-of the expression in its order, and `phase`: `PhaseBasis` (`shared_time_base`: the phase
+of the expression in its order, `quantity` (`operands`: the values are the operands' own
+quantity; `level_difference`: one level less another, the `subtract` of spectra or RTA bands,
+in dB whatever `scale`, `level` and the array's unit name: those are the operands'), and `phase`: `PhaseBasis` (`shared_time_base`: the phase
 keeps the operands' relative arrival, referred to `delay`; `own_alignments`: of each operand
 as aligned by its own delay, no shared time base; `no_phase`). `OperandStatus` (tagged by
 `type`): `included` (went into this frame), `stopped` (not running), `settling` (running

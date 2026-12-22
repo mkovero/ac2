@@ -45,10 +45,11 @@ pub(super) fn unit_forms(traces: &[SpectrumTrace<'_>]) -> (Vec<String>, Option<S
     let Some(first) = traces.first() else {
         return (vec![String::new()], None);
     };
-    if traces
-        .iter()
-        .any(|t| t.scale != first.scale || !t.quantity.same_axis(first.quantity))
-    {
+    if traces.iter().any(|t| {
+        // The scale's reference cancels in a difference: any two share an axis.
+        (t.scale != first.scale && !first.quantity.is_difference())
+            || !t.quantity.same_axis(first.quantity)
+    }) {
         return (vec!["mixed units".to_string()], None);
     }
     // Curves at one smoothing, some with a sine kept out of it: the axis says what holds
@@ -66,9 +67,7 @@ pub(super) fn unit_forms(traces: &[SpectrumTrace<'_>]) -> (Vec<String>, Option<S
     } else {
         BinWidth::Mixed
     };
-    let help = first
-        .quantity
-        .is_narrow()
+    let help = (first.quantity.is_narrow() || first.quantity.is_difference())
         .then(|| narrow_unit_help(first.quantity, bin));
     let forms = if tones_differ {
         units::floor_unit_forms(first.scale, first.quantity, bin)
@@ -114,7 +113,7 @@ pub(crate) fn legend_entry(t: &SpectrumTrace<'_>) -> LegendEntry {
 /// lower the wider its kernel. RTA bands are no smoothing and say none.
 fn smoothing_tags(traces: &[SpectrumTrace<'_>], entries: &mut [LegendEntry]) {
     let of = |t: &SpectrumTrace<'_>| match t.quantity {
-        Quantity::Band => None,
+        Quantity::Band | Quantity::BandDifference => None,
         q => Some(q.smoothing()),
     };
     let mut kinds = traces.iter().filter_map(of);
@@ -137,6 +136,22 @@ fn smoothing_tags(traces: &[SpectrumTrace<'_>], entries: &mut [LegendEntry]) {
     }
 }
 
+/// A level difference drawn beside levels says so on its row: the axis, `mixed units`, does
+/// not say which curve is in dB.
+fn difference_tags(traces: &[SpectrumTrace<'_>], entries: &mut [LegendEntry]) {
+    if traces.iter().all(|t| t.quantity.is_difference()) {
+        return;
+    }
+    for (t, e) in traces.iter().zip(entries) {
+        if t.quantity.is_difference() {
+            let tag = format!("{}, dB", units::LEVEL_DIFFERENCE);
+            e.text.push_str(" · ");
+            e.text.push_str(&tag);
+            e.tags.push(tag);
+        }
+    }
+}
+
 /// The legend plate of `traces` ([`crate::legend::legend_plate`]) in `area`, clipped to
 /// `clip`: the spectrum's, and the spectrographs' over the one curve they draw, so a row
 /// reads and is moved the same in every view, the transfer view's too. With it, one entry
@@ -150,6 +165,7 @@ pub(crate) fn legend_of(
     theme: &Theme,
 ) -> SpectrumLegend {
     let mut entries: Vec<LegendEntry> = traces.iter().map(legend_entry).collect();
+    difference_tags(traces, &mut entries);
     smoothing_tags(traces, &mut entries);
     legend_with(layer, traces, entries, view, area, clip, theme)
 }

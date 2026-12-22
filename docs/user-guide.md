@@ -3055,7 +3055,9 @@ Transfer functions combine as complex values (magnitude and phase):
   stream. The phase is referred to A's delay (or the one you pick).
 - **A − B** — the complex difference.
 
-Spectra and RTA bands are levels: **A − B** is the dB difference, **A + B** the power sum,
+Spectra and RTA bands are levels: **A − B** is the dB difference (axis `dB (level
+difference)`, cursor `+3.2 dB (level difference)`; beside levels its legend row ends
+`level difference, dB`), **A + B** the power sum,
 the average the power mean. **A × B** with B a stored transfer function (an imported IR, a
 capture) is A heard **through** B: each column gains B's magnitude (an RTA band the power
 mean of B over the band); **A ÷ B** takes it back out. A spectrum combines with a spectrum

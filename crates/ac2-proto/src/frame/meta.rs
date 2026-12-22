@@ -5,9 +5,9 @@ use serde::{Deserialize, Serialize};
 use crate::grid::GridId;
 use crate::model::{
     BackendKind, Ballistic, BandFraction, BinRange, CalStatus, Detector, DeviceId, FreqRange,
-    LeqJudgement, LevelScale, MeterFace, Operand, Pair, PairSide, PeakWeighting, PhaseBasis,
-    PositionCorrection, PreviewInput, Smoothing, SmoothingFraction, SpecLevel, TimeWeighting,
-    TimingState, TimingStatus, Unresolved, Weighting, Window,
+    LeqJudgement, LevelScale, MathDomain, MathExpr, MathOp, MeterFace, Operand, Pair, PairSide,
+    PeakWeighting, PhaseBasis, PositionCorrection, PreviewInput, Smoothing, SmoothingFraction,
+    SpecLevel, TimeWeighting, TimingState, TimingStatus, Unresolved, Weighting, Window,
 };
 use crate::units::{
     DaemonIncarnation, Db, Dbfs, Dbtp, Hz, Lufs, Rev, SampleIndex, Samples, Seconds, StreamEpoch,
@@ -61,12 +61,42 @@ pub struct TfMeta {
     pub filled: f32,
 }
 
+/// What the values of a math trace's result are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MathQuantity {
+    /// The operands' own quantity: a response, or a level in the frame's scale.
+    Operands,
+    /// One level less another, dB: the reference of the scale cancels, so the value is in
+    /// neither dBFS nor dB SPL, and is per no bin and per no hertz.
+    LevelDifference,
+}
+
+impl MathQuantity {
+    /// What `expr` in `domain` gives. Levels are subtracted in dB; transfer functions are
+    /// subtracted as complex numbers, which leaves a transfer function.
+    pub fn of(expr: &MathExpr, domain: MathDomain) -> Self {
+        match (expr, domain) {
+            (
+                MathExpr::Binary {
+                    op: MathOp::Subtract,
+                    ..
+                },
+                MathDomain::Spectrum | MathDomain::Rta,
+            ) => MathQuantity::LevelDifference,
+            _ => MathQuantity::Operands,
+        }
+    }
+}
+
 /// What a math trace's frame combined.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MathState {
     /// Every operand of the expression, in expression order, with whether it went in.
     pub operands: Vec<OperandState>,
+    /// What the result's values are.
+    pub quantity: MathQuantity,
     /// What the result's phase is relative to.
     pub phase: PhaseBasis,
     /// An alignment's fit and its view's curves; `None` for every other expression.

@@ -19,7 +19,9 @@ use std::time::{Duration, Instant};
 
 use ac2_audio::fake::FakePath;
 use ac2_audio::{FakeBackend, FakeConfig, FakeDriver};
-use ac2_proto::frame::{Frame, FrameData, OperandStatus, ProtectionFlags, TfFrame, ValidityMask};
+use ac2_proto::frame::{
+    Frame, FrameData, MathQuantity, OperandStatus, ProtectionFlags, TfFrame, ValidityMask,
+};
 use ac2_proto::model::{
     AverageMethod, GeneratorSettings, ImportFormat, ImportRole, MathConfig, MathDomain, MathExpr,
     MathOp, MeasConfig, MeasKind, Operand, PhaseBasis, Signal, SpectrumConfig, TraceKind,
@@ -586,6 +588,7 @@ fn spectrum_difference_on_the_spectrum_stream() {
     let m = s.meta.math.as_ref().expect("math metadata");
     assert_eq!(m.included(), 2);
     assert_eq!(m.phase, PhaseBasis::NoPhase);
+    assert_eq!(m.quantity, MathQuantity::LevelDifference);
     // The display columns between 300 Hz and 5 kHz: the same noise 6 dB apart.
     let grid = ac2_proto::BinColumns::new(f64::from(FS), 65_536, 96);
     let mut diffs: Vec<f32> = grid

@@ -229,6 +229,29 @@ fn unit_labels() {
     assert_eq!(window_label(Window::FlatTop), "flat-top window");
 }
 
+/// The value of a level difference reads in dB, signed; no scale's unit is on it.
+#[test]
+fn a_level_difference_reads_in_db() {
+    let sixth = ac2_proto::model::SmoothingFraction::Sixth;
+    for scale in [LevelScale::Dbfs, LevelScale::DbSpl] {
+        for (q, want) in [
+            (Quantity::Difference(None), "+3.2 dB (level difference)"),
+            (Quantity::BandDifference, "+3.2 dB (level difference)"),
+            (
+                Quantity::Difference(Some(sixth)),
+                "+3.2 dB (level difference, 1/6 oct smoothed)",
+            ),
+        ] {
+            assert_eq!(level_noted(3.2, scale, q), want);
+            assert_eq!(value_unit(scale, q), "dB");
+            assert_eq!(q.with_tones_out(true), q);
+            assert_eq!(level_noted(f64::NAN, scale, q), format::NO_VALUE);
+        }
+    }
+    assert!(!Quantity::BandDifference.same_axis(Quantity::Band));
+    assert!(!Quantity::Difference(None).same_axis(Quantity::Density));
+}
+
 #[test]
 fn mixed_units_are_flagged() {
     let g = third_octaves();
@@ -430,9 +453,33 @@ fn density_unit_is_per_hertz_on_any_resolution() {
     assert_eq!(s.unit, "dBFS/Hz (density)");
     let help = s.unit_help.as_deref().expect("help");
     assert_eq!(help, "Power per hertz: noise reads true, a sine reads low");
-    let mut tone = tb;
+    let mut tone = tb.clone();
     tone.quantity = Quantity::Tone;
-    assert_eq!(scene(&[ta, tone]).unit, "mixed units");
+    assert_eq!(scene(&[ta.clone(), tone.clone()]).unit, "mixed units");
+    // A difference of two levels is in dB, whatever scale and bin width its operands have,
+    // and says so on its row beside a level.
+    let sixth = ac2_proto::model::SmoothingFraction::Sixth;
+    let mut diff = ta;
+    diff.quantity = Quantity::Difference(None);
+    let mut spl = tb;
+    spl.scale = LevelScale::DbSpl;
+    spl.quantity = Quantity::Difference(None);
+    let s = scene(&[diff.clone(), spl]);
+    assert_eq!(s.unit, "dB (level difference)");
+    assert_eq!(
+        s.unit_help.as_deref(),
+        Some("One level less another: 0 dB where they are equal")
+    );
+    assert!(s.legend.iter().all(|e| e.tags.is_empty()), "{:?}", s.legend);
+    let s = scene(&[diff.clone(), tone]);
+    assert_eq!(s.unit, "mixed units");
+    assert_eq!(s.legend[0].text, "S1 · level difference, dB");
+    assert_eq!(s.legend[1].text, "S2");
+    diff.quantity = Quantity::Difference(Some(sixth));
+    assert_eq!(
+        scene(&[diff]).unit,
+        "dB (level difference, 1/6 oct smoothed)"
+    );
 }
 
 /// The unit's label and the drawn caption never overlap.

@@ -7,12 +7,12 @@ use crate::frame::{
     BinsMeta, Busiest, ClipFlags, DaemonHealth, Frame, FrameData, FrameStamp, GONIO_POINTS,
     GenSummary, GonioFrame, GonioPair, HarmonicLevel, HarmonicReading, IrFrame, IrMeta, KaMeta,
     LeqFlags, LeqFrame, LeqMeta, LeqPeak, LeqRun, LevelAbsence, LevelsFrame, LevelsMark,
-    LevelsMeta, LoadOwner, LoudnessSource, LoudnessSourceMeta, MathState, MeterPair, NoTone,
-    NoiseReading, OperandState, OperandStatus, PairLevels, PreviewLevelsFrame, PreviewLevelsMeta,
-    ProtectionFlags, RemoteLevelState, RemoteLevels, RtaFrame, RtaMeta, SourceLevelsFrame,
-    SourceLevelsMeta, SourceLoudness, SpecBand, SpecBands, SpecFrame, SpecHarmonics, SpecMeta,
-    SpecNoise, SplFrame, SplMeta, StreamLevelsFrame, StreamLevelsMeta, TfFrame, TfMeta,
-    ThdnReading, ThreadLoad, TimingMeta, TimingWindow, ValidityMask,
+    LevelsMeta, LoadOwner, LoudnessSource, LoudnessSourceMeta, MathQuantity, MathState, MeterPair,
+    NoTone, NoiseReading, OperandState, OperandStatus, PairLevels, PreviewLevelsFrame,
+    PreviewLevelsMeta, ProtectionFlags, RemoteLevelState, RemoteLevels, RtaFrame, RtaMeta,
+    SourceLevelsFrame, SourceLevelsMeta, SourceLoudness, SpecBand, SpecBands, SpecFrame,
+    SpecHarmonics, SpecMeta, SpecNoise, SplFrame, SplMeta, StreamLevelsFrame, StreamLevelsMeta,
+    TfFrame, TfMeta, ThdnReading, ThreadLoad, TimingMeta, TimingWindow, ValidityMask,
 };
 use crate::grid::GridDef;
 use crate::model::*;
@@ -119,6 +119,7 @@ pub fn tf_frame() -> Frame {
                             status: OperandStatus::Stopped,
                         },
                     ],
+                    quantity: MathQuantity::Operands,
                     phase: PhaseBasis::SharedTimeBase,
                     align: Some(Box::new(AlignState {
                         outcome: AlignOutcome::Fit {
@@ -334,6 +335,7 @@ pub fn frames() -> Vec<Frame> {
                                 status: OperandStatus::Mismatch,
                             },
                         ],
+                        quantity: MathQuantity::LevelDifference,
                         phase: PhaseBasis::NoPhase,
                         align: None,
                     })),

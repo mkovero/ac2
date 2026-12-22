@@ -156,6 +156,7 @@ def tf_frame():
                     },
                     {"operand": {"type": "meas", "meas": 5}, "status": {"type": "stopped"}},
                 ],
+                "quantity": "operands",
                 "phase": "shared_time_base",
                 "align": {
                     "outcome": {
@@ -335,6 +336,7 @@ def frames():
                         {"operand": {"type": "meas", "meas": 3}, "status": {"type": "included"}},
                         {"operand": {"type": "trace", "trace": 8}, "status": {"type": "mismatch"}},
                     ],
+                    "quantity": "level_difference",
                     "phase": "no_phase",
                     "align": None,
                     "range": None,

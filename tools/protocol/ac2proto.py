@@ -264,7 +264,7 @@ _ALIGN = ("opt", [("outcome", ("tagged", {
                                    "no_weight": []}))],
 }))])
 _MATH = ("opt", [("operands", ("list", [("operand", _OPERAND), ("status", _OPERAND_STATUS)])),
-                 ("phase", None), ("align", _ALIGN),
+                 ("quantity", None), ("phase", None), ("align", _ALIGN),
                  ("range", ("opt", ("tagged", {"too_few": [], "envelope": [("positions", None)],
                                                "percentiles": [("positions", None)]})))])
 _POSITION = [("level", None), ("peak", None)]

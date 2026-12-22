@@ -66,6 +66,11 @@ pub enum Quantity {
     SmoothedDensityFloor(SmoothingFraction),
     /// Power in the band (RTA).
     Band,
+    /// One narrowband level less another, dB, smoothed or not: in neither scale, per no bin
+    /// and per no hertz.
+    Difference(Option<SmoothingFraction>),
+    /// One band level less another, dB.
+    BandDifference,
 }
 
 impl Quantity {
@@ -85,7 +90,19 @@ impl Quantity {
 
     /// A live spectrum frame's quantity.
     pub fn of_frame(meta: &ac2_proto::frame::SpecMeta) -> Self {
+        if is_difference(meta.math.as_deref()) {
+            return Quantity::Difference(meta.smoothing);
+        }
         Self::narrow(meta.level, meta.smoothing, meta.harmonics.is_some())
+    }
+
+    /// A live RTA frame's quantity.
+    pub fn of_rta(meta: &ac2_proto::frame::RtaMeta) -> Self {
+        if is_difference(meta.math.as_deref()) {
+            Quantity::BandDifference
+        } else {
+            Quantity::Band
+        }
     }
 
     /// The smoothing a narrowband level is drawn under; RTA bands are not a smoothing.
@@ -95,7 +112,8 @@ impl Quantity {
             | Quantity::SmoothedFloor(f)
             | Quantity::SmoothedDensity(f)
             | Quantity::SmoothedDensityFloor(f) => Some(f),
-            Quantity::Tone | Quantity::Density | Quantity::Band => None,
+            Quantity::Difference(f) => f,
+            Quantity::Tone | Quantity::Density | Quantity::Band | Quantity::BandDifference => None,
         }
     }
 
@@ -110,6 +128,9 @@ impl Quantity {
     /// A smoothed narrowband quantity with the sine's tones kept out of the smoothing or
     /// not; any other as it is.
     pub(crate) fn with_tones_out(self, out: bool) -> Self {
+        if self.is_difference() {
+            return self;
+        }
         match (self.smoothing(), self.is_density()) {
             (Some(f), false) if out => Quantity::SmoothedFloor(f),
             (Some(f), false) => Quantity::SmoothedTone(f),
@@ -128,17 +149,24 @@ impl Quantity {
     }
 
     /// Whether levels of `self` and `other` can share an axis or a colour field: the same
-    /// quantity at the same smoothing. The sine starting or stopping moves its tones into
+    /// quantity at the same smoothing, levels or level differences. The sine starting or stopping moves its tones into
     /// or out of the smoothing, not the levels to another unit.
     pub fn same_axis(self, other: Self) -> bool {
         self.is_tone() == other.is_tone()
             && self.is_density() == other.is_density()
+            && self.is_difference() == other.is_difference()
+            && self.is_narrow() == other.is_narrow()
             && self.smoothing() == other.smoothing()
     }
 
-    /// A narrowband spectrum (tone level or density), not RTA bands.
+    /// A narrowband spectrum (tone level, density or their difference), not RTA bands.
     pub fn is_narrow(self) -> bool {
-        self != Quantity::Band
+        !matches!(self, Quantity::Band | Quantity::BandDifference)
+    }
+
+    /// One level less another, not a level.
+    pub fn is_difference(self) -> bool {
+        matches!(self, Quantity::Difference(_) | Quantity::BandDifference)
     }
 
     /// A density, smoothed or not.
@@ -148,6 +176,10 @@ impl Quantity {
             Quantity::Density | Quantity::SmoothedDensity(_) | Quantity::SmoothedDensityFloor(_)
         )
     }
+}
+
+fn is_difference(math: Option<&ac2_proto::frame::MathState>) -> bool {
+    math.is_some_and(|m| m.quantity == ac2_proto::frame::MathQuantity::LevelDifference)
 }
 
 /// One spectrum or RTA trace.
@@ -282,7 +314,7 @@ impl<'a> SpectrumTrace<'a> {
             min_max: None,
             tracked: None,
             scale: frame.meta.scale,
-            quantity: Quantity::Band,
+            quantity: Quantity::of_rta(&frame.meta),
             bin_hz: None,
             caption: format!(
                 "{} · {}{}",
