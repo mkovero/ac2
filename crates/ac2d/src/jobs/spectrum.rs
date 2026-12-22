@@ -17,7 +17,7 @@
 //! and where the columns are finer than the band behind them resolves.
 
 use ac2_core::grid::LogGrid;
-use ac2_core::harmonics::{is_on_bin, read_harmonics};
+use ac2_core::harmonics::{harmonic_lobe, is_on_bin, read_harmonics};
 use ac2_core::multires::{MultiResAnalyzer, MultiResConfig, MultiResLadder};
 use ac2_core::noise;
 use ac2_core::smoothing::{LinearSmoother, Smoother, SmoothingMode, TfColumns};
@@ -518,14 +518,29 @@ impl Spectrum {
         } else {
             Some(read_harmonics(&spectrum, window, f0, HARMONIC_MAX_ORDER))
         };
-        Some(Box::new(conv::spec_harmonics(
+        let mut h = conv::spec_harmonics(
             f0,
             on_bin,
             band,
             reading,
             thd_n,
             self.cal.sensitivity.unwrap_or(0.0),
-        )))
+        );
+        h.lobe_kept = self.lobe_kept(&h);
+        Some(Box::new(h))
+    }
+
+    /// Whether a tone `h` reads has bins (columns, multi-resolution) of its own to keep out
+    /// of the smoothing, as [`Self::live_levels`] and [`captured_tones`] do.
+    fn lobe_kept(&self, h: &SpecHarmonics) -> bool {
+        let window = conv::window(self.cfg.window);
+        let (fs, n) = (self.fs(), self.engine.finest().config().n);
+        tones::tone_lines(Some(h), self.cfg.level)
+            .iter()
+            .any(|l| match &self.engine {
+                Engine::Fixed(_) => harmonic_lobe(h.f0.0, l.order, fs, n, window).is_some(),
+                Engine::Multi(_) => true,
+            })
     }
 
     /// The spectrum's level over the audio band; `None` while the generator fires a sine at it (the harmonics are read instead).

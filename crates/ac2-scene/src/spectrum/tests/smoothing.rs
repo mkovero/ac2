@@ -80,6 +80,7 @@ fn sine() -> SpecHarmonics {
             thd: Some(Db(-60.0)),
             thd_bound: None,
         },
+        lobe_kept: true,
         thd_n: ThdnReading::Read {
             ratio: Db(-59.0),
             f_fit: Hz(1000.0),
@@ -552,4 +553,33 @@ fn a_density_with_its_tones_kept_out_says_so() {
             "dBFS/Hz"
         ]
     );
+}
+
+/// A sine so low for its FFT that no lobe is kept out is smoothed with the floor: the
+/// frame's axis does not say its tones are unsmoothed.
+#[test]
+fn a_sine_with_no_lobe_kept_out_is_not_said_unsmoothed() {
+    for (lobe_kept, want) in [
+        (true, Quantity::SmoothedFloor(THIRD)),
+        (false, Quantity::SmoothedTone(THIRD)),
+    ] {
+        let meta = ac2_proto::frame::SpecMeta {
+            window: ac2_proto::model::Window::BlackmanHarris4,
+            scale: LevelScale::Dbfs,
+            level: ac2_proto::model::SpecLevel::Tone,
+            cal: ac2_proto::model::CalStatus::Uncalibrated,
+            mic_curve: false,
+            mic_range: None,
+            smoothing: Some(THIRD),
+            math: None,
+            bands: None,
+            harmonics: Some(Box::new(SpecHarmonics {
+                lobe_kept,
+                ..sine()
+            })),
+            no_tone: None,
+            noise: None,
+        };
+        assert_eq!(Quantity::of_frame(&meta), want);
+    }
 }

@@ -2811,8 +2811,10 @@ every live `spec` frame of a spectrum measurement carries `SpecMeta.harmonics`
 that is read has a spectrum it is nil. `SpecHarmonics` {`f0`: Hz
 (the generator's frequency as played: its `GenState.played`), `on_bin`: bool (`f0` is a bin centre of the FFT read, so the
 window leaks nothing), `band`: `FreqRange` (the band THD and THD+N are read in: 20 Hz to
-the lower of 20 kHz and fs/2), `reading`: `HarmonicReading`, `thd_n`: `ThdnReading`}. The
-two readings stand on their own: either can be unreadable while the other reads.
+the lower of 20 kHz and fs/2), `reading`: `HarmonicReading`, `thd_n`: `ThdnReading`,
+`lobe_kept`: bool (a main lobe of the sine or of a resolved harmonic is kept out of the
+frame's smoothing; not for a sine so low for its FFT that its lobe would reach below DC,
+which is smoothed with the floor)}. The two readings stand on their own: either can be unreadable while the other reads.
 
 The harmonics are taken from the averaged power spectrum at full resolution, before display
 smoothing and whatever `level` is: every bin of a `fixed` spectrum's FFT; for `multi` the

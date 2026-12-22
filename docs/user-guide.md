@@ -2340,7 +2340,9 @@ While the generator's sine is read ([Harmonics of a sine](#harmonics-of-a-sine))
 column and the column of each harmonic read above the floor are drawn at the level the
 plate reads for it: the window's main lobe summed, so a sine between bins stands at its own
 level, not up to 1.4 dB lower on its highest bin. Smoothing averages the floor around
-them and never the tones themselves, so the line's peak, the **H** mark on it, the plate,
+them and never the tones themselves (a sine so low for its FFT length that its main lobe
+would reach below 0 Hz is smoothed with the floor, and the axis then does not say
+`tones unsmoothed`), so the line's peak, the **H** mark on it, the plate,
 the cursor and the peak list read one level at the tone, smoothed or not. A capture keeps
 the frequencies and levels read, so its curve is drawn the same way, at any smoothing it is
 given later; its exported columns are the bins as measured. A trace captured before ac2 kept

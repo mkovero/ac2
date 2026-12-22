@@ -23,6 +23,10 @@ pub struct SpecHarmonics {
     pub reading: HarmonicReading,
     /// THD+N by sine fit; readable or not independently of `reading`.
     pub thd_n: ThdnReading,
+    /// A main lobe of the sine or of a resolved harmonic is kept out of the live frame's
+    /// smoothing. Not when the sine is so low for its FFT that its lobe would reach below
+    /// DC: it is then smoothed with the floor.
+    pub lobe_kept: bool,
 }
 
 /// Why a spectrum reads no sine although sines fire: told beside an absent

@@ -653,6 +653,7 @@ fn harmonic_readings_roundtrip_by_name() {
             lo_hz: Hz(20.0),
             hi_hz: Hz(20_000.0),
         },
+        lobe_kept: true,
         thd_n: ThdnReading::Unreadable {
             reason: ThdnUnreadable::NotSteady {
                 f_fit: Hz(1000.4),

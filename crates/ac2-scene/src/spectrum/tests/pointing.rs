@@ -69,6 +69,7 @@ fn sine(f0: f64, db: f64) -> SpecHarmonics {
             thd: None,
             thd_bound: None,
         },
+        lobe_kept: true,
         thd_n: ThdnReading::Unreadable {
             reason: ThdnUnreadable::Settling,
         },

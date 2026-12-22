@@ -301,6 +301,65 @@ fn the_band_level_stands_in_for_the_harmonics() {
     assert!(s.harmonics().is_some());
 }
 
+/// The frame says a lobe is kept out of its smoothing exactly when one is, and exactly when a capture keeps a tone: a sine whose lobe
+/// would reach below DC (30 Hz on a 4096-point FFT) is smoothed with the floor in both.
+#[test]
+fn a_kept_lobe_is_said_only_when_one_is_kept() {
+    let fixed = |fft_len| SpecResolution::Fixed { fft_len };
+    let multi = SpecResolution::MULTI;
+    for (resolution, f0, kept) in [
+        (fixed(4096), 30.0, false),
+        // Its lobe's first bin is DC's: just kept.
+        (fixed(4096), 40.0, true),
+        (fixed(4096), 1000.0, true),
+        (fixed(16_384), 40.0, true),
+        (multi, 40.0, true),
+    ] {
+        let cfg = WireConfig {
+            input: 0,
+            resolution,
+            window: Window::BlackmanHarris4,
+            averaging: SpecAveraging::Off,
+            smoothing: Some(ac2_proto::model::SmoothingFraction::Sixth),
+            level: SpecLevel::Tone,
+            display: Default::default(),
+        };
+        let mut s = Spectrum::new(
+            MeasId(1),
+            cfg.clone(),
+            FS,
+            BLOCK,
+            0,
+            InputCal::none(),
+            Rev(1),
+        )
+        .expect("spectrum");
+        s.set_tone(tone(f0));
+        feed(&mut s, f0, 0, 2.0);
+        let at = format!("{f0} Hz, {resolution:?}");
+        let h = s.harmonics().expect("a sine and a spectrum");
+        assert_eq!(h.lobe_kept, kept, "{at}");
+        assert!(s.fill_power());
+        // The smoothing alone: the column drawn at the tone's own level is left out.
+        let mut unread = (*h).clone();
+        unread.reading = HarmonicReading::Settling;
+        let with = s.live_levels(Some(&unread));
+        let out = match &s.engine {
+            Engine::Fixed(e) => e.keep.contains(&false),
+            Engine::Multi(_) => with != s.live_levels(None),
+        };
+        assert_eq!(out, kept, "{at}");
+        let config = ac2_proto::model::SpectrumConfig {
+            window: cfg.window,
+            resolution,
+            ..ac2_proto::model::SpectrumConfig::on_input(0)
+        };
+        let meta = s.meta(0, Some(h), None);
+        let tones = captured_tones(&meta, &config, &capture_grid(&cfg, FS));
+        assert_eq!(!tones.is_empty(), kept, "{at}");
+    }
+}
+
 /// With several sines firing and none its own, the frame says so and reads neither the
 /// harmonics nor the band level; told a sine again, it reads that.
 #[test]

@@ -382,6 +382,7 @@ def frames():
                         "f_fit_sigma": 0.5e-6,
                         "close_in": 0.125,
                     },
+                    "lobe_kept": True,
                 },
                 "no_tone": "several_tones",
                 "noise": {

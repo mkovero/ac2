@@ -96,7 +96,7 @@ fn harmonic_ratio_db(r: f64) -> ac2_proto::units::Db {
 /// The reading of the sine at `f0` as the frame carries it. `on_bin` is told apart from
 /// the reading because a sine that cannot be read is on a bin or not all the same;
 /// `reading` is `None` while the averaged spectrum still holds the sine before; `band` is
-/// where THD and THD+N were summed; `sensitivity_db` takes the fundamental from dBFS to
+/// where THD and THD+N were summed; `lobe_kept` is the caller's to set, from the reading; `sensitivity_db` takes the fundamental from dBFS to
 /// the frame's scale.
 pub(crate) fn spec_harmonics(
     f0: f64,
@@ -138,6 +138,7 @@ pub(crate) fn spec_harmonics(
         },
         reading,
         thd_n: thdn_reading(thd_n),
+        lobe_kept: false,
     }
 }
 

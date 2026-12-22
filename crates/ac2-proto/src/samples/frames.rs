@@ -388,6 +388,7 @@ pub fn frames() -> Vec<Frame> {
                             thd: Some(Db(-80.25)),
                             thd_bound: Some(Db(-80.0)),
                         },
+                        lobe_kept: true,
                         thd_n: ThdnReading::Read {
                             ratio: Db(-74.5),
                             f_fit: Hz(1000.25),

@@ -165,6 +165,7 @@ fn the_spectrograph_has_the_harmonics_plate() {
         reading: HarmonicReading::Unreadable {
             reason: HarmonicUnreadable::RectangularOffBin,
         },
+        lobe_kept: true,
         thd_n: ac2_proto::frame::ThdnReading::Unreadable {
             reason: ac2_proto::frame::ThdnUnreadable::Settling,
         },

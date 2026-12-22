@@ -92,7 +92,9 @@ impl Quantity {
         if is_difference(meta.math.as_deref()) {
             return Quantity::Difference(meta.smoothing);
         }
-        Self::narrow(meta.level, meta.smoothing, meta.harmonics.is_some())
+        // A sine too low for its FFT is smoothed with the floor: nothing is unsmoothed.
+        let kept = meta.harmonics.as_deref().is_some_and(|h| h.lobe_kept);
+        Self::narrow(meta.level, meta.smoothing, kept)
     }
 
     /// A live RTA frame's quantity.
