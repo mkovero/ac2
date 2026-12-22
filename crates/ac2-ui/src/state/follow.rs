@@ -14,6 +14,9 @@ pub(crate) struct Due {
     /// The name of a measurement submitted from its form: its creation opens a screen of
     /// its own, one pane of its kind.
     pub(super) pane_on_create: Option<String>,
+    /// The dynamics dialog as sent, and what its request is called: the daemon checks the
+    /// programme as a whole, and a refusal opens the dialog again as it was, saying why.
+    pub(super) form_sent: Option<(String, Box<crate::forms::Form>)>,
     /// The name of an alignment (or a spatial average) submitted from the math dialog, and
     /// the view its screen of its own opens in.
     pub(super) split_on_create: Option<(String, TransferView)>,

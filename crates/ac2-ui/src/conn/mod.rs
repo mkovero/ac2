@@ -49,6 +49,7 @@ use stimulus::*;
 pub use event::{ConnEvent, GenRef, StimCall, StimEvent, StimRefusal};
 pub use meas_edit::{Edited, MeasRefusal, target as meas_edit_target};
 pub use pacing::{mirror_differs, same_picture};
+pub(crate) use request::request_name;
 pub use request::{export_format, write_new_file};
 
 /// Where to connect.

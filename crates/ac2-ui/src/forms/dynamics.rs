@@ -7,9 +7,10 @@ use super::*;
 use ac2_proto::model::{DynamicsConfig, DynamicsOnset};
 use ac2_scene::unit_text::{Freq, LevelDbfs, Time, in_field};
 
-/// The burst lengths a new measurement offers: decades of 1-3-10 from 1 ms to 10 s, the
-/// span over which limiters' attack and release times fall.
-const DEFAULT_DURATIONS: &str = "1ms, 3ms, 10ms, 30ms, 100ms, 300ms, 1s, 3s, 10s";
+/// The burst lengths a new measurement offers: decades of 1-3-10 up to 10 s, the span over
+/// which limiters' attack and release times fall, from the shortest the default carrier has
+/// (3 periods of 1 kHz).
+const DEFAULT_DURATIONS: &str = "3ms, 10ms, 30ms, 100ms, 300ms, 1s, 3s, 10s";
 const ONSETS: [(&str, DynamicsOnset); 2] = [
     ("zero crossing", DynamicsOnset::Zero),
     ("peak", DynamicsOnset::Peak),

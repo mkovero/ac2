@@ -4235,7 +4235,8 @@ ac2 trace export "Run 1" --csv vca.csv
 **New measurement… › Dynamics** opens the dynamics form on a screen of its own with one
 Dynamics pane: reference, measured inputs (one row each, as the sweep's), output, carrier,
 onset, pilot, burst levels and lengths, longest rest, name. Pilot and bursts have no default:
-they depend on the processor's threshold. A loudest burst above the max level is kept, with a
+they depend on the processor's threshold. A burst holds at least 3 periods of the carrier
+(3 ms at 1 kHz); settings the daemon refuses bring the form back as typed, with the reason. A loudest burst above the max level is kept, with a
 note: its run is refused until the max level is raised. **Edit** on its row opens the same
 form; a change while a run plays is refused. **Space** on the pane arms its measurement (the carrier at the
 loudest burst; a measurement with runs first asks whether to adapt the rests or replay a

@@ -288,6 +288,7 @@ impl AppState {
             ConnEvent::SessionList(r) => self.session_list(r),
             ConnEvent::WalkCreated(w) => self.walk_created(*w),
             ConnEvent::MeasCreated(m) => {
+                self.rig.due.form_sent = None;
                 // A new measurement opens on a screen of its own ([`Self::open_new`]): the
                 // panes on screen stay the layout of the one they belong to (a split still
                 // being dragged is stored there first). Before it is selected: focusing a
@@ -356,6 +357,7 @@ impl AppState {
             // Done says nothing (the bar shows it); refused falls through and says why.
             ConnEvent::Reply { what, result }
                 if self.stim_store_answered(asked(&what)) && result.is_ok() => {}
+            ConnEvent::Reply { what, result } if self.form_refused(&what, &result) => {}
             ConnEvent::Reply { what, result } if self.group_shown_answered(&what, &result) => {}
             ConnEvent::Reply { what, result } if self.layout_reply(&what, &result, out) => {}
             ConnEvent::Reply { what, result } if self.eq_reply(asked(&what), &result, out) => {}

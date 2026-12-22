@@ -105,6 +105,7 @@ impl AppState {
                 Ok(config) => {
                     let edit = f.sweep_edit;
                     let above = above_ceiling(&config, ceiling);
+                    let sent = f.is_dynamics().then(|| f.clone());
                     let req = match edit {
                         Some(meas) => Request::Call {
                             what: format!("{} changed: its next run uses it", config.name),
@@ -116,6 +117,7 @@ impl AppState {
                             Request::CreateMeas { config }
                         }
                     };
+                    self.rig.due.form_sent = sent.map(|f| (crate::conn::request_name(&req), f));
                     out.push(req);
                     self.overlay = Overlay::None;
                     if edit.is_some() {
@@ -174,9 +176,9 @@ impl AppState {
             None => {
                 self.note_last_used(&config.kind);
                 if transfer {
+                    config.stimulus = self.reference_stimulus(&config.kind);
                     self.rig.due.stack_on_create = Some(config.name.clone());
                 } else if matches!(&config.kind, MeasKind::Math { config: m } if matches!(m.expr, ac2_proto::model::MathExpr::Align { .. }))
-                    config.stimulus = self.reference_stimulus(&config.kind);
                 {
                     self.rig.due.split_on_create =
                         Some((config.name.clone(), TransferView::Alignment));
@@ -191,6 +193,32 @@ impl AppState {
         };
         out.push(req);
         self.overlay = Overlay::None;
+    }
+
+    /// `what` answered: `true` when it was the dynamics dialog's request, refused, and the
+    /// dialog is open again as it was sent, saying why. Not over another window, nor for a
+    /// rig not shown: there the refusal is a toast.
+    pub(in crate::state) fn form_refused(
+        &mut self,
+        what: &str,
+        result: &Result<(), String>,
+    ) -> bool {
+        let asked = crate::conn::words::asked(what);
+        let Some((_, mut f)) = self.rig.due.form_sent.take_if(|(w, _)| w == asked) else {
+            return false;
+        };
+        let Err(e) = result else {
+            return false;
+        };
+        if crate::conn::words::unconfirmed(what)
+            || self.overlay != Overlay::None
+            || self.others.visiting.is_some()
+        {
+            return false;
+        }
+        f.error = Some(e.strip_prefix("invalid: ").unwrap_or(e).to_owned());
+        self.overlay = Overlay::Form(f);
+        true
     }
 
     /// Keys of the calibrations view.
