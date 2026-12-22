@@ -344,7 +344,7 @@ fn a_paired_rig_takes_an_opened_output_source() {
         config: take.clone(),
     }) {
         let not_known_yet = e.code == ErrorCode::Refused
-            && e.msg == format!("rig-b does not capture in {} (open it there)", SOURCE + 1);
+            && e.msg == format!("rig-b does not capture out {} (open it there)", OUT + 1);
         assert!(not_known_yet, "{e:?}");
         assert!(t0.elapsed() < Duration::from_secs(20), "{e:?}");
         std::thread::sleep(Duration::from_millis(100));
@@ -721,6 +721,43 @@ fn a_run_referenced_to_an_output_source_plays_on_that_output() {
         })
         .id;
     not_played(&c.call(arm_meas_cmd(token, dynamics)).unwrap_err());
+    h.shutdown();
+}
+
+/// A sweep of several inputs whose analysis fails on an output source names it by its output.
+#[test]
+fn a_sweep_failing_on_an_output_source_names_its_output() {
+    use crate::sweep::{LEVEL, arm, create, request, run_until, start};
+    init_log();
+    let backend = cabled_rig();
+    let h = Daemon::start(config(backend.clone(), inproc(&unique("out-source-fail")))).unwrap();
+    let (mut c, sub) = connect(&h, &[b"evt"]);
+    let ka = Sub::connect(h.context(), h.data_endpoint(), &[b"ka"]);
+    let mut s = with_source();
+    // Out 1 plays nothing: its samples are silence.
+    s.input_channels.push(OUT_BASE);
+    c.ok(Command::StreamOpen { config: s });
+    let token = c.acquire();
+    let meas = create(
+        &mut c,
+        "silent",
+        SweepConfig {
+            reference_input: SOURCE,
+            measurement_inputs: vec![0, OUT_BASE],
+            outputs: vec![OUT],
+            ..request(LEVEL)
+        },
+    );
+    arm(&mut c, token, meas);
+    let mut d = driver(&backend);
+    let r = start(&mut c, token, meas);
+    let ended = run_until(&mut d, &mut c, &sub, &ka, token, |x| {
+        x.id == r.id && !x.active()
+    });
+    let SweepStatus::Failed { msg, .. } = ended.status else {
+        panic!("{:?}", ended.status);
+    };
+    assert_eq!(msg, "out 1: the measurement input is silent");
     h.shutdown();
 }
 

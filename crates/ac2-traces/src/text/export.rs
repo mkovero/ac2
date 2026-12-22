@@ -121,7 +121,7 @@ fn source_text(s: &TraceSource) -> String {
             input_name,
             input_kind: _,
         } => format!(
-            "run {number} of sweep measurement {meas_name:?} (measurement {meas}, sweep {}; {} Hz – {} Hz, {} s, {} dBFS, {repeats}×{}), {input_name} re input {}, stream epoch {}",
+            "run {number} of sweep measurement {meas_name:?} (measurement {meas}, sweep {}; {} Hz – {} Hz, {} s, {} dBFS, {repeats}×{}), {input_name} re {}, stream epoch {}",
             run.0,
             sweep.start.0,
             sweep.end.0,
@@ -131,7 +131,7 @@ fn source_text(s: &TraceSource) -> String {
                 LfHarmonics::Standard => "",
                 LfHarmonics::Fine => ", LF harmonics fine",
             },
-            u32::from(*reference_input) + 1,
+            ac2_proto::model::input_words(*reference_input),
             epoch.0
         ),
         TraceSource::Dynamics {

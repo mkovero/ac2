@@ -168,15 +168,33 @@ impl<'a> StreamInputNames<'a> {
         }
     }
 
+    /// Stream channel `ch` in a sentence: `input 3`, `out 5`, `pupu out 5`.
+    pub fn words(&self, ch: u16) -> String {
+        match remote_slot(ch) {
+            Some(_) => self.name(ch),
+            None => input_words(ch),
+        }
+    }
+
+    /// Channels in a sentence: `input 1, 2`, `out 5`, `input 1, pupu in 2`.
+    pub fn sentence(&self, chs: &[u16]) -> String {
+        let Some((first, rest)) = chs.split_first() else {
+            return String::new();
+        };
+        let mut s = self.words(*first);
+        for c in rest {
+            s.push_str(", ");
+            s.push_str(&self.name(*c));
+        }
+        s
+    }
+
     /// Why nothing reads `role`'s channel `ch` (`role` may be empty) from `source` (`the
     /// stream`, `the audio I/O`): `reference input 3 is not captured by the stream`,
     /// `measured pupu out 5 is not captured …`; for an output of this rig, the edit that
     /// captures it too, as `out5` is captured only when asked for.
     pub fn not_captured(&self, role: &str, ch: u16, source: &str) -> String {
-        let name = match remote_slot(ch) {
-            Some(_) => self.name(ch),
-            None => input_words(ch),
-        };
+        let name = self.words(ch);
         let gap = if role.is_empty() { "" } else { " " };
         let mut s = format!("{role}{gap}{name} is not captured by {source}");
         if let Some(n) = output_source(ch) {
@@ -490,6 +508,12 @@ mod tests {
         }];
         let names = StreamInputNames::new(&table, None);
         let says = |role: &str, ch| names.not_captured(role, ch, "the stream");
+        let out5 = ac2_proto::model::OUT_BASE + 4;
+        assert_eq!(
+            names.sentence(&[0, 1, REMOTE_BASE + 1]),
+            "input 1, 2, pupu out 5"
+        );
+        assert_eq!(names.sentence(&[out5]), "out 5");
         assert_eq!(
             says("reference", ac2_proto::model::OUT_BASE + 5),
             "reference out 6 is not captured by the stream: \

@@ -367,9 +367,12 @@ impl AppState {
                 {
                     let mut row = self.input_setup(input);
                     let Some(mic) = row.mic().map(str::to_owned) else {
+                        let words = self.daemon().map_or_else(
+                            || ac2_proto::model::input_words(input),
+                            |s| ac2_scene::remote_inputs::StreamInputNames::of(s).words(input),
+                        );
                         self.warn(format!(
-                            "input {} has no mic name: name it first (palette: Input setup…)",
-                            u32::from(input) + 1
+                            "{words} has no mic name: name it first (palette: Input setup…)"
                         ));
                         return;
                     };

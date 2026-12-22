@@ -30,8 +30,8 @@ pub fn output_source(ch: u16) -> Option<u16> {
     (OUT_BASE..REMOTE_BASE).contains(&ch).then(|| ch - OUT_BASE)
 }
 
-/// Output `output` (zero-based) opened as a source, on the rig that plays it: `out 5`.
-/// Another rig names it with its rig ([`remote_name`]).
+/// Output `output` (zero-based) on the rig that plays it, as an output or opened as a
+/// source: `out 5`. Another rig names it with its rig ([`remote_name`]).
 pub fn output_source_name(output: u16) -> String {
     format!("out {}", u32::from(output) + 1)
 }

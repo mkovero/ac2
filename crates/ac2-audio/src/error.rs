@@ -152,7 +152,7 @@ pub enum Unsupported {
         fixed: Option<u32>,
     },
     /// An input channel index beyond the device.
-    #[error("input channel {channel} (device has {available})")]
+    #[error("input channel {} (device has {available})", u32::from(*.channel) + 1)]
     InputChannel {
         /// Zero-based device channel asked for.
         channel: u16,
@@ -171,7 +171,7 @@ pub enum Unsupported {
         max: u16,
     },
     /// A replay was asked for an input its recording does not hold.
-    #[error("input {channel} was not recorded")]
+    #[error("input {} was not recorded", u32::from(*.channel) + 1)]
     InputNotRecorded {
         /// Zero-based device channel asked for.
         channel: u16,
@@ -245,15 +245,15 @@ pub enum RequestError {
         output_channels: u16,
     },
     /// The history channel is not one of the stream's output channels.
-    #[error("history channel {channel}, stream has {output_channels} outputs")]
+    #[error("history of out {}, stream has {output_channels} outputs", u32::from(*.channel) + 1)]
     HistoryChannelOutOfRange {
-        /// Requested channel.
+        /// Zero-based output asked for.
         channel: u16,
         /// Output channels requested.
         output_channels: u16,
     },
     /// An output column names an output the stream does not open.
-    #[error("output column {output}, stream has {output_channels} outputs")]
+    #[error("column of out {}, stream has {output_channels} outputs", u32::from(*.output) + 1)]
     OutputColumnOutOfRange {
         /// Zero-based output asked for.
         output: u16,
@@ -261,7 +261,7 @@ pub enum RequestError {
         output_channels: u16,
     },
     /// An output asked for as a column twice.
-    #[error("output {output} asked for as a column twice")]
+    #[error("out {} asked for as a column twice", u32::from(*.output) + 1)]
     DuplicateOutputColumn {
         /// Zero-based output asked for.
         output: u16,
@@ -283,6 +283,50 @@ pub enum RequestError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Channels are counted from zero here and from 1 by every operator who reads these.
+    #[test]
+    fn a_channel_in_an_error_is_counted_from_one() {
+        let input = [
+            (
+                Unsupported::InputChannel {
+                    channel: 8,
+                    available: 8,
+                },
+                "input channel 9 (device has 8)",
+            ),
+            (
+                Unsupported::InputNotRecorded { channel: 2 },
+                "input 3 was not recorded",
+            ),
+        ];
+        let output = [
+            (
+                RequestError::HistoryChannelOutOfRange {
+                    channel: 4,
+                    output_channels: 2,
+                },
+                "history of out 5, stream has 2 outputs",
+            ),
+            (
+                RequestError::OutputColumnOutOfRange {
+                    output: 4,
+                    output_channels: 2,
+                },
+                "column of out 5, stream has 2 outputs",
+            ),
+            (
+                RequestError::DuplicateOutputColumn { output: 0 },
+                "out 1 asked for as a column twice",
+            ),
+        ];
+        for (e, text) in input {
+            assert_eq!(e.to_string(), text);
+        }
+        for (e, text) in output {
+            assert_eq!(e.to_string(), text);
+        }
+    }
 
     #[test]
     fn no_asio_driver_names_flexasio_for_devices_without_one() {

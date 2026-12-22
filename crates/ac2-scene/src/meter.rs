@@ -115,6 +115,10 @@ pub fn input_name(channel: u16, mic: Option<&str>, device_name: Option<&str>) ->
     if let Some(n) = ac2_proto::model::output_source(channel) {
         return output_source_name(n);
     }
+    // A remote channel is numbered by its slot: its own number says nothing here.
+    if ac2_proto::model::remote_slot(channel).is_some() {
+        return named(mic).map_or_else(|| ac2_proto::model::input_words(channel), str::to_owned);
+    }
     named(mic).or(named(device_name)).map_or_else(
         || format!("Input {}", u32::from(channel) + 1),
         str::to_owned,
@@ -133,15 +137,17 @@ pub use ac2_proto::model::output_source_name;
 /// does not move a measurement to another input unasked: `In 3 (not captured)`,
 /// `out 5 (not captured)`, `remote input 2 (not captured)` (its rig is not known any more).
 pub fn not_captured_choice(channel: u16) -> String {
-    let name = match (
-        ac2_proto::model::output_source(channel),
-        ac2_proto::model::remote_slot(channel),
-    ) {
-        (Some(n), _) => output_source_name(n),
-        (None, Some(slot)) => format!("remote input {}", u32::from(slot) + 1),
-        (None, None) => format!("In {}", u32::from(channel) + 1),
-    };
-    format!("{name} (not captured)")
+    format!("{} (not captured)", unlisted_name(channel))
+}
+
+/// A stream channel no list names, as a dialog's row would: `In 3`, `out 5`,
+/// `remote input 2`.
+pub fn unlisted_name(channel: u16) -> String {
+    if channel < ac2_proto::model::OUT_BASE {
+        format!("In {}", channel + 1)
+    } else {
+        ac2_proto::model::input_words(channel)
+    }
 }
 
 /// A spare input (a port held open for a connection made later) with no name of its own:
@@ -352,6 +358,17 @@ mod tests {
         assert_eq!(input_name(2, None, Some("capture_3")), "capture_3");
         assert_eq!(input_name(2, Some("M30 FOH"), Some("capture_3")), "M30 FOH");
         assert_eq!(input_name(0, Some("  "), Some("")), "Input 1");
+        let (out5, remote2) = (
+            ac2_proto::model::OUT_BASE + 4,
+            ac2_proto::model::REMOTE_BASE + 1,
+        );
+        assert_eq!(input_name(out5, None, None), "out 5");
+        assert_eq!(input_name(remote2, None, None), "remote input 2");
+        assert_eq!(input_name(remote2, Some("M30 FOH"), None), "M30 FOH");
+        assert_eq!(
+            [2, out5, remote2].map(unlisted_name),
+            ["In 3", "out 5", "remote input 2"]
+        );
         assert_eq!(output_name(1, None), "Output 2");
         assert_eq!(output_name(1, Some("playback_2")), "playback_2");
         assert_eq!(channel_choice(1, "Room mic"), "2 · Room mic");

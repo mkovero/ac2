@@ -394,7 +394,7 @@ impl DynamicsData {
             .inputs
             .iter()
             .position(|x| x.input == input)
-            .ok_or_else(|| format!("input {} is not measured in this run", input + 1))?;
+            .ok_or_else(|| format!("{} is not measured in this run", input_words(input)))?;
         let edges = self
             .envelopes
             .get(i)

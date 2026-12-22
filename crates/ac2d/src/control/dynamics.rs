@@ -36,7 +36,7 @@ use super::{
 };
 use crate::jobs::JobHandle;
 use crate::route::Peer;
-use crate::util::{internal, invalid, refused, wall_ns};
+use crate::util::{check_outputs, internal, invalid, refused, wall_ns};
 
 /// How long past the programme's longest run the job may take to see its end: the capture
 /// latency and the analysis of the last rest, with room to spare.
@@ -146,19 +146,7 @@ impl Control {
             .into_iter()
             .map(|(ch, name)| idx(map, ch, "measured").map(|i| (i, name)))
             .collect::<Result<Vec<_>, _>>()?;
-        if req.outputs.is_empty() {
-            return Err(invalid("no output channels"));
-        }
-        for (i, o) in req.outputs.iter().enumerate() {
-            if req.outputs[..i].contains(o) {
-                return Err(invalid(format!("output {o} listed twice")));
-            }
-            if *o >= rt.output_channels {
-                return Err(invalid(format!(
-                    "output {o} is not an output of the stream"
-                )));
-            }
-        }
+        check_outputs(&req.outputs, Some(rt.output_channels))?;
         self.check_reference_played(&req.outputs, req.reference_input)?;
         let programme = Arc::new(programme);
         let release = Release::new();

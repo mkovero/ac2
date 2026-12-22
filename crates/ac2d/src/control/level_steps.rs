@@ -37,7 +37,7 @@ use super::{
 use crate::jobs::JobHandle;
 use crate::jobs::level_steps::{StepCmd, StepRead, Stepper};
 use crate::route::Peer;
-use crate::util::{internal, invalid, refused, wall_ns};
+use crate::util::{check_outputs, internal, invalid, refused, wall_ns};
 
 pub(super) struct ActiveLevelSteps {
     pub(super) run: LevelStepsRun,
@@ -194,19 +194,7 @@ impl Control {
             .into_iter()
             .map(|(ch, name)| idx(map, ch, "measured").map(|i| (i, name)))
             .collect::<Result<Vec<_>, _>>()?;
-        if req.outputs.is_empty() {
-            return Err(invalid("no output channels"));
-        }
-        for (i, o) in req.outputs.iter().enumerate() {
-            if req.outputs[..i].contains(o) {
-                return Err(invalid(format!("output {o} listed twice")));
-            }
-            if *o >= rt.output_channels {
-                return Err(invalid(format!(
-                    "output {o} is not an output of the stream"
-                )));
-            }
-        }
+        check_outputs(&req.outputs, Some(rt.output_channels))?;
         self.check_reference_played(&req.outputs, req.reference_input)?;
         let remote_inputs: Vec<u16> = remote
             .iter()

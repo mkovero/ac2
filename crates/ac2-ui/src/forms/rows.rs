@@ -151,10 +151,7 @@ impl Form {
                 .and_then(|at| options.get(at).cloned()),
             _ => None,
         }
-        .unwrap_or_else(|| match ac2_proto::model::output_source(c) {
-            Some(n) => ac2_scene::meter::output_source_name(n),
-            None => format!("In {}", c + 1),
-        })
+        .unwrap_or_else(|| ac2_scene::meter::unlisted_name(c))
     }
 
     /// The inputs no row of `set` may name: a sweep divides each measurement by its

@@ -12,10 +12,10 @@ impl AppState {
         let r = self.daemon()?.recording.as_ref()?;
         let names = self.stream_input_labels();
         Some(recording_label(r, |input| {
-            names
-                .iter()
-                .find(|(c, _)| *c == input)
-                .map_or_else(|| format!("Input {}", input + 1), |(_, n)| n.clone())
+            names.iter().find(|(c, _)| *c == input).map_or_else(
+                || ac2_scene::meter::input_name(input, None, None),
+                |(_, n)| n.clone(),
+            )
         }))
     }
 

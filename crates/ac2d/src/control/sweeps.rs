@@ -28,7 +28,7 @@ use super::{
 };
 use crate::route::Peer;
 use crate::sweep;
-use crate::util::{internal, invalid, refused, wall_ns};
+use crate::util::{check_outputs, internal, invalid, refused, wall_ns};
 use ac2_proto::model::DynamicsFailure;
 use ac2_proto::model::GenKey;
 use ac2_proto::model::SweepInputKind;
@@ -36,6 +36,7 @@ use ac2_proto::model::TraceOwner;
 use ac2_proto::units::Dbfs;
 use ac2_proto::units::MeasId;
 use ac2_scene::not_measured::{self, Stimulus};
+use ac2_scene::remote_inputs::StreamInputNames;
 use ac2_traces::meta;
 
 impl Control {
@@ -147,19 +148,7 @@ impl Control {
             meta::check_edit(n, None).map_err(invalid)?;
         }
         let walk = walk.map(|p| p.at);
-        if req.outputs.is_empty() {
-            return Err(invalid("no output channels"));
-        }
-        for (i, o) in req.outputs.iter().enumerate() {
-            if req.outputs[..i].contains(o) {
-                return Err(invalid(format!("output {o} listed twice")));
-            }
-            if *o >= rt.output_channels {
-                return Err(invalid(format!(
-                    "output {o} is not an output of the stream"
-                )));
-            }
-        }
+        check_outputs(&req.outputs, Some(rt.output_channels))?;
         self.check_reference_played(&req.outputs, reference)?;
         if !(1..=SweepConfig::MAX_REPEATS).contains(&req.repeats) {
             return Err(invalid(format!(
@@ -612,6 +601,10 @@ impl Control {
                     .collect()
             })
             .unwrap_or_default();
+        let st = self.store.state();
+        let (open, live) = (st.stream.open.clone(), st.remote.clone());
+        let remote = open.map_or_else(Vec::new, |o| o.config.remote_inputs);
+        let names = StreamInputNames::new(&remote, Some(&live));
         let Some(active) = self.active(id) else {
             return;
         };
@@ -641,7 +634,7 @@ impl Control {
                 Ok(a) => analyses.push(a),
                 Err(e) => {
                     let msg = if several && !matches!(e, SweepError::NoReference { .. }) {
-                        format!("input {}: {e}", input + 1)
+                        format!("{}: {e}", names.words(*input))
                     } else {
                         e.to_string()
                     };
@@ -666,7 +659,7 @@ impl Control {
                         crosstalk.push(sweep::crosstalk_curve(*input, name.clone(), &x));
                     }
                     Err(e) => {
-                        let msg = format!("crosstalk input {}: {e}", input + 1);
+                        let msg = format!("crosstalk {}: {e}", names.words(*input));
                         refused = Some((sweep::failure(&e), msg));
                         break;
                     }

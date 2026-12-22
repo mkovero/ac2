@@ -3,7 +3,7 @@
 //! and the max level in force then.
 
 use ac2_proto::ProtoError;
-use ac2_proto::model::{MeasConfig, NoiseColour, StimSignal, StimSpec};
+use ac2_proto::model::{MeasConfig, NoiseColour, StimSignal, StimSpec, output_source_name};
 
 use super::Control;
 use crate::conv;
@@ -35,14 +35,15 @@ pub(super) fn check_static(c: &MeasConfig) -> Result<(), ProtoError> {
     for (i, r) in s.routes.iter().enumerate() {
         if s.routes[..i].iter().any(|o| o.output == r.output) {
             return Err(invalid(format!(
-                "stimulus output {} listed twice",
-                r.output
+                "{} listed twice",
+                output_source_name(r.output)
             )));
         }
         if !(r.trim.0.is_finite() && r.trim.0 <= 0.0) {
             return Err(invalid(format!(
-                "the trim of stimulus output {} must be a finite dB value ≤ 0, not {}",
-                r.output, r.trim.0
+                "the trim of {} must be a finite dB value ≤ 0, not {}",
+                output_source_name(r.output),
+                r.trim.0
             )));
         }
     }
@@ -93,8 +94,8 @@ impl Control {
         };
         if let Some(r) = s.routes.iter().find(|r| r.output >= rt.output_channels) {
             return Err(invalid(format!(
-                "stimulus output {} is not an output of the stream",
-                r.output
+                "stimulus: {} is not an output of the stream",
+                output_source_name(r.output)
             )));
         }
         let settings = s.settings();

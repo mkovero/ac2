@@ -88,7 +88,10 @@ impl AppState {
                         .stream_input_names()
                         .into_iter()
                         .find(|(c, _)| *c == mic.input)
-                        .map_or_else(|| format!("Input {}", mic.input + 1), |(_, n)| n),
+                        .map_or_else(
+                            || ac2_scene::meter::input_name(mic.input, None, None),
+                            |(_, n)| n,
+                        ),
                     (WalkKind::LiveTransfer, None) => m.config.name.clone(),
                 }
             })

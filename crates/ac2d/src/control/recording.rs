@@ -36,7 +36,7 @@ use crate::jobs::{self, JobHandle, block_index};
 use crate::remote::replay::ReplayMarks;
 use crate::route::Peer;
 use crate::stream::Runtime;
-use crate::util::{internal, invalid, missing, perr, refused, wall_ns};
+use crate::util::{internal, invalid, missing, perr, refused, remote_label, wall_ns};
 
 /// How long an unfinished recording's audio file must have been left alone before it is
 /// taken for one whose daemon died: a live recorder flushes its buffer every few seconds
@@ -231,7 +231,7 @@ impl Control {
                         input,
                         remote: self.remote_input(input).cloned(),
                         name: match self.remote_input(input) {
-                            Some(r) => Some(format!("{} In {}", r.rig_name, r.channel + 1)),
+                            Some(r) => Some(remote_label(r)),
                             None => names.get(usize::from(input)).cloned(),
                         },
                         mic: st
