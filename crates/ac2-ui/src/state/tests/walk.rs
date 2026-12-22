@@ -155,7 +155,6 @@ fn the_setup_window_follows_k9() {
     assert!(s.fields().contains(&SetupField::ReverbTime));
     // A typed count: the letters a pane would take are text here.
     t.key("Down");
-    t.key("Down");
     assert_eq!(setup(&t).focus, SetupField::Count);
     t.type_key("X", "x");
     assert_eq!(setup(&t).typed.as_deref(), Some("x"));

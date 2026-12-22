@@ -21,10 +21,10 @@ pub enum SetupField {
     Plan,
     Zones,
     Preset,
-    /// The reverberation time ISO 3382-1's source distance needs.
-    ReverbTime,
     Count,
     Pattern,
+    /// The reverberation time ISO 3382-1's source distance needs.
+    ReverbTime,
     /// The walk's k-th mic (a transfer measurement); past the chosen ones, a row to add one.
     Mic(u8),
 }
@@ -54,19 +54,21 @@ const MIC_ROWS: [&str; WalkState::MAX_MICS] = [
     "mic", "mic 2", "mic 3", "mic 4", "mic 5", "mic 6", "mic 7", "mic 8",
 ];
 
-/// The setup window's rows for `preset`, top to bottom (the RT only for ISO 3382-1), with
-/// `mics` mic rows (at least one).
+/// The setup window's rows for `preset`, top to bottom, with `mics` mic rows (at least one).
+/// The rows every walk has come first, so none of them moves as the preset or the mics
+/// change: then the RT (ISO 3382-1 only) and the mics.
 pub fn setup_fields(preset: PresetKind, mics: usize) -> Vec<SetupField> {
     let mut v = vec![
         SetupField::Name,
         SetupField::Plan,
         SetupField::Zones,
         SetupField::Preset,
+        SetupField::Count,
+        SetupField::Pattern,
     ];
     if preset == PresetKind::Iso3382 {
         v.push(SetupField::ReverbTime);
     }
-    v.extend([SetupField::Count, SetupField::Pattern]);
     let rows = mics.clamp(1, WalkState::MAX_MICS);
     v.extend((0..rows).map(|k| SetupField::Mic(k as u8)));
     v

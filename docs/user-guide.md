@@ -3099,10 +3099,10 @@ positions turns it off (on by default).
 **Shift+W** opens the *Spatial walk* window: **New walk…** first, then every walk of the
 session (`Mains · 3 of 8 captured · Hall`); **Enter** on a walk opens its pane, on New walk…
 the setup window. Its rows: **name**, **plan** (a plan of the library, or *New plan…*),
-**zones** (every zone, or one alone), **preset** (*Tuning*, or *ISO 3382-1* with its **RT**
-row, the reverberation time its source distance needs), **positions** (the preset's count:
+**zones** (every zone, or one alone), **preset** (*Tuning* or *ISO 3382-1*), **positions** (the preset's count:
 8 for tuning, 6 / 8 / 10 by the zones' seats for ISO 3382-1), **pattern** (another
-arrangement of as many points) and **mic** (the transfer measurement that captures; a **mic
+arrangement of as many points), for ISO 3382-1 **RT** (the reverberation time its source
+distance needs) and **mic** (the transfer measurement that captures; a **mic
 2** row follows while another transfer measures an input of its own: **→** adds it, and so on
 up to eight, *none* drops it; after the transfers the row offers the session's sweep
 measurements, *Sweep 1 · sweep, 2 mics in one play*, which make a **sweep walk**). **↑/↓**
