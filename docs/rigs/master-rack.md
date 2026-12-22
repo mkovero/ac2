@@ -2,6 +2,8 @@
 
 A stereo analog master rack measured from ketunkolo through pupu. This page holds what ac2
 learned on it and how to measure it so its own behaviour is not mistaken for a fault.
+The test itself, step by step in the app and in the CLI, with the results of 2026-12-22:
+[`master-rack-test.md`](master-rack-test.md).
 
 - **Chain:** ketunkolo ac2 out 5/6 → `system:playback_5/6` → Orion DA → master rack →
   FF400 in 5/6 on pupu → ketunkolo's ac2d as remote inputs `pupu:5` (L), `pupu:6` (R).

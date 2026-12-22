@@ -480,6 +480,12 @@ fn connection_page() {
         a.extend(rigs);
         if let Some(r) = &mut info.network.refused {
             r.truncate(1);
+            // Shown as an age, so it is counted back from now: the picture stays the same on any day.
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .expect("a clock after 1970");
+            let age = std::time::Duration::from_secs(91 * 86_400 + 3_600);
+            r[0].last_at = WallNs((now - age).as_nanos() as _);
         }
         ConnEvent::Server {
             what: None,
