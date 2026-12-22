@@ -464,6 +464,10 @@ async fn new_log(cli: &Cli, n: &LeqNew, out: &mut Out<'_>) -> Result<(), CliErro
             m.config.name
         )));
     }
+    // Before the log ends, not after.
+    if let Some(path) = &n.export {
+        super::may_write(path, n.force)?;
+    }
     c.call(Command::SplLogNew { meas: m.id }).await?;
     let file = match &n.export {
         Some(path) => {
@@ -521,6 +525,7 @@ async fn export(cli: &Cli, e: &LeqExport, out: &mut Out<'_>) -> Result<(), CliEr
     let rows = d.rows;
     match &e.out {
         Some(path) => {
+            super::may_write(path, e.force)?;
             std::fs::write(path, csv.as_bytes())?;
             let first = rows.first().map(|r| ac2_proto::spl_log::utc_iso(r.start.0));
             let last = rows.last().map(|r| ac2_proto::spl_log::utc_iso(r.start.0));

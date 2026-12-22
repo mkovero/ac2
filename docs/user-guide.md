@@ -2191,7 +2191,7 @@ stays the stimulus's stop.
 Palette (Ctrl+K) **Export pane as PNG…** (no key) writes the focused pane's plot as an image
 on the computer the app runs on, for a tuning report. It asks where, suggesting
 `~/ac2-exports/<measurement>-<view>-<YYYYMMDD-HHMMSS>.png` (a name typed without an
-extension gets `.png`; the folder is made). The picture is the plot as shown: the same
+extension gets `.png`; the folder is made; a file that exists is refused, not replaced). The picture is the plot as shown: the same
 view, zoom, theme and **T** step, with its legend, axes, labels and cursor readouts as shown, drawn
 by the same renderer as the screen at twice the pane's on-screen pixels (sharper in print;
 a very large pane is held to the GPU's texture limit). The pane's title strip (number and
@@ -3739,8 +3739,9 @@ as a level difference. A locked trace keeps its offset.
   trace (with a measurement row selected last, F2 is *Edit measurement…*);
   `ac2 trace rename <trace> <name>`.
 - Palette *Export trace…* writes it as `ac2 trace
-  export --csv` does: a file path, or a folder (named after the trace, `Main L S1.csv`); a
-  path ending in `.wav` writes its impulse response. The prompt starts in the last export's
+  export --csv` does: a file path, or a folder (named after the trace, `Main L S1.csv`, or
+  `Main L S1 (2).csv` where that is taken; the toast names the file written). A file that
+  exists is never replaced: type another name. A path ending in `.wav` writes its impulse response. The prompt starts in the last export's
   folder (first: home); the file is written on this computer, also with a remote daemon.
 - **Delete** / **Backspace** asks, naming the trace; **Delete** or **Backspace** deletes
   (**Enter** does nothing there: it is the stimulus's key), **N** or **Esc** keeps. The selection moves to the next shown trace (else the one
@@ -3833,8 +3834,9 @@ described openly by Suzuki, Takeshima and Kurakata, *Acoust. Sci. & Tech.* 45(1)
 
 ### Export and import
 
-`ac2 trace export <trace> --csv out.csv` (`-` for stdout) writes the ac2 CSV: a `#` header
-with every metadata field, then one row per column. The columns are always **as measured**:
+`ac2 trace export <trace> --csv out.csv` (`-` for stdout) writes the ac2 CSV; like every
+export of the command line it replaces a file that exists only with `--force`. The CSV is a
+`#` header with every metadata field, then one row per column. The columns are always **as measured**:
 offset, polarity, nudge, smoothing and an after-capture mic curve are listed in the header
 but not applied, so an export re-imports exactly. `ac2 trace import out.csv` restores its
 name, kind and **delay** (`# delay_ms:`); other display settings start fresh. A **sweep**
@@ -4365,7 +4367,7 @@ Backspace goes up a folder; Esc goes back or closes.
 | `ac2 session load <session> [--discard]` | opens one, disarmed (`load`, because `stream open` opens the audio I/O) |
 | `ac2 session recover` | brings back what the last `new` or `load` replaced |
 | `ac2 session salvage <session>` | brings a session of another format version into the current working state (below) |
-| `ac2 session export <file> [--session <name>]` | writes an `.ac2session` file here: the working state or a saved session |
+| `ac2 session export <file> [--session <name>]` | writes an `.ac2session` file here: the working state or a saved session; into a folder under the next free name, over an existing file only with `--force` |
 | `ac2 session import <file> [--name <n>] [--force]` | stores a file or folder from here as a saved session on the daemon, without opening it |
 | `ac2 session list` | the daemon's saved sessions |
 | `ac2 session rename <session> <new name>` | renames a saved session; never replaces one |
@@ -5169,7 +5171,7 @@ can mark them on disk; older ones are dropped and the log shows a gap there.
 
 The app writes the same CSV on the computer it runs on: palette (Ctrl+K) **Export Leq log…**
 (CSV, on this computer) for the focused (or only) SPL meter, with an editable name such
-as `~/ac2-exports/FOH-SPL-leq-2026-10-17-0012.csv` (local time; the folder is made). The
+as `~/ac2-exports/FOH-SPL-leq-2026-10-17-0012.csv` (local time; the folder is made, a file that exists is refused, not replaced). The
 toast says `43200 seconds of FOH SPL written to …`. **Export previous Leq log…** does the
 same for the ended log. Both read the log page by page (`spl.log_get`) without holding up
 the app.

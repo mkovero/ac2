@@ -359,6 +359,44 @@ fn no_session_hint_stays_with_an_imported_target() -> R {
     Ok(())
 }
 
+/// Every trace of a name exported into one folder is a file of its own, and the toast names
+/// the file written; a file name that is there is refused and the file kept.
+#[test]
+fn an_export_never_replaces_a_file() -> R {
+    let (_daemon, mut d) = connected()?;
+    d.synced()?;
+    import_target(&mut d)?;
+    let id = d.st.stored_traces()[0].id;
+    let name = d.st.stored_traces()[0].edit.name.clone();
+    d.send(Msg::SelectTrace(id));
+    let dir = tempfile::tempdir()?;
+    let mut export = |to: &std::path::Path, said: &str| -> R {
+        d.send(Msg::Command(CommandId::TraceExport));
+        let Overlay::Prompt(p) = &mut d.st.overlay else {
+            return Err("no export prompt".into());
+        };
+        p.text = to.display().to_string();
+        d.key("Enter");
+        d.until(said, |s| {
+            s.toasts.list.iter().any(|t| t.text.contains(said))
+        })
+    };
+    let (first, second) = (
+        dir.path().join(format!("{name}.csv")),
+        dir.path().join(format!("{name} (2).csv")),
+    );
+    export(dir.path(), &format!("exported to {} (", first.display()))?;
+    std::fs::write(&first, "the operator's")?;
+    export(dir.path(), &format!("exported to {} (", second.display()))?;
+    export(
+        &first,
+        &format!("{} exists: give another file name", first.display()),
+    )?;
+    assert_eq!(std::fs::read_to_string(&first)?, "the operator's");
+    assert!(std::fs::read_to_string(&second)?.starts_with('#'));
+    Ok(())
+}
+
 /// The measurement tree: Main L's two captures under it, Delay tower's capture and the
 /// target (imported with Delay tower on screen) under Delay tower, nothing under Imported;
 /// Delay tower's group folds. Delete on Main L, which owns traces, asks what becomes of

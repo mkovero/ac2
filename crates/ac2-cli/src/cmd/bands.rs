@@ -464,6 +464,7 @@ async fn log(cli: &Cli, a: &BandsLog, out: &mut Out<'_>) -> Result<(), CliError>
     let l = expect_body!("spl.band_log_get", r, ReplyBody::SplBandLog(l) => l)?;
     if let Some(p) = &a.levels_out {
         let text = levels_file_text(&m.config.name, &l, offset_s)?;
+        super::may_write(p, a.force)?;
         std::fs::write(p, text).map_err(CliError::Io)?;
     }
     out.emit(&l, || log_text(&m.config.name, &l, offset_s))?;

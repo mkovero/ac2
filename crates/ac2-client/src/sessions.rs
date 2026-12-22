@@ -354,7 +354,7 @@ pub fn export_names_working(role: ClientRole) -> bool {
 
 /// Downloads `session` (`None`: the working state) to `path`: an `.ac2session` file, a
 /// session folder (replaced whole: the archive is unpacked beside it first), or another
-/// folder (the suggested file name inside it). Nothing there is replaced until the new
+/// folder (the suggested file name inside it, or the next free one). Nothing there is replaced until the new
 /// content is complete. Returns where it went, the archive's size, and whether the working
 /// state now belongs to that file or folder: only a working state that already belongs to
 /// a file on a client's machine follows its export, when this client may
@@ -373,7 +373,10 @@ pub async fn export(
     let (target, written) = if ac2_archive::is_session_dir(path) {
         (path.to_owned(), replace_folder(path, &data))
     } else {
-        let target = export_target(path, &t.file_name);
+        let mut target = export_target(path, &t.file_name);
+        if path.is_dir() {
+            target = ac2_paths::free_path(&target);
+        }
         let w = ac2_paths::write_private_atomic(&target, &data).map_err(|source| ClientError::Io {
             path: target.clone(),
             source,

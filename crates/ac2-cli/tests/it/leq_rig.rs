@@ -232,19 +232,23 @@ async fn slow_leq_set_watch_and_export() {
     assert_eq!(code, 1, "{text}");
     assert!(text.contains("this ends FOH SPL's SPL log"), "{text}");
     assert!(text.contains("--yes"), "{text}");
+    // A file in the way refuses it before the log ends.
     let ended = dir.path().join("soundcheck.csv");
-    let (code, text) = run(
-        &ep,
-        &[
-            "spl",
-            "leq",
-            "new",
-            "--yes",
-            "--export",
-            ended.to_str().unwrap(),
-        ],
-    )
-    .await;
+    std::fs::write(&ended, "kept").unwrap();
+    let new = [
+        "spl",
+        "leq",
+        "new",
+        "--yes",
+        "--export",
+        ended.to_str().unwrap(),
+    ];
+    let (code, text) = run(&ep, &new).await;
+    assert_eq!(code, 4, "{text}");
+    assert!(text.contains("exists: pass --force"), "{text}");
+    assert_eq!(std::fs::read_to_string(&ended).unwrap(), "kept");
+    std::fs::remove_file(&ended).unwrap();
+    let (code, text) = run(&ep, &new).await;
     assert_eq!(code, 0, "{text}");
     let summary = document(&text);
     let exported = summary["exported_rows"].as_u64().unwrap();

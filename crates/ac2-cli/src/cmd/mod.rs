@@ -54,6 +54,18 @@ use crate::args::{Cli, Cmd, MeasRef, StreamCmd};
 use crate::output::Out;
 use crate::{BUILD_ID, CliError};
 
+/// Refuses to write an export over a file that exists, unless `force`; a device or a pipe
+/// (`/dev/stdout`) holds nothing to lose.
+pub(crate) fn may_write(path: &std::path::Path, force: bool) -> Result<(), CliError> {
+    if path.is_file() && !force {
+        return Err(CliError::Refused(format!(
+            "{} exists: pass --force to replace it",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
 pub(crate) async fn dispatch(cli: &Cli, out: &mut Out<'_>) -> Result<(), CliError> {
     match &cli.cmd {
         Cmd::Devices => stream::devices(cli, out).await,

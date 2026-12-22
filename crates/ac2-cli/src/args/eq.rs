@@ -264,6 +264,9 @@ pub enum MeasEqCmd {
         /// APO: write what the format expresses and list the rest as comments at the top.
         #[arg(long)]
         skip_unsupported: bool,
+        /// Replace an existing file.
+        #[arg(long)]
+        force: bool,
         #[command(flatten)]
         pick: SetPick,
     },

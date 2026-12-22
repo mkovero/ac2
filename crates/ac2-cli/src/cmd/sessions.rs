@@ -169,6 +169,23 @@ fn packing(notices: &Notices) -> impl FnMut(sessions::Progress) + Send {
     }
 }
 
+/// Refuses `session export` to a file or session folder that exists, unless `force`; into
+/// another folder it takes a free name.
+fn may_export(path: &Path, force: bool) -> Result<(), CliError> {
+    let target = if path.is_dir() {
+        path.to_owned()
+    } else {
+        sessions::export_target(path, "")
+    };
+    if !force && ac2_archive::is_session_dir(&target) {
+        return Err(CliError::Refused(format!(
+            "{} exists: pass --force to replace it",
+            target.display()
+        )));
+    }
+    super::may_write(&target, force)
+}
+
 async fn export_working(c: &Client, path: &Path, out: &mut Out<'_>) -> Result<(), CliError> {
     let (p, bytes, _) = sessions::export(c, None, path, packing(&out.notices)).await?;
     let p = p.to_string_lossy().into_owned();
@@ -329,10 +346,18 @@ pub(crate) async fn session(
                 )
             })?;
         }
-        SessionCmd::Export { file, session } => match session {
-            None => export_working(c, file, out).await?,
+        SessionCmd::Export {
+            file,
+            session,
+            force,
+        } => match session {
+            None => {
+                may_export(file, *force)?;
+                export_working(c, file, out).await?;
+            }
             Some(s) => {
                 let r = session_ref(s, here)?;
+                may_export(file, *force)?;
                 let (p, bytes, _) =
                     sessions::export(c, Some(r), file, packing(&out.notices)).await?;
                 let p = p.to_string_lossy().into_owned();

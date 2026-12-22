@@ -17,7 +17,7 @@ pub(super) fn not_responding(target: &Target) -> String {
     format!("not responding{}", target.config.not_responding_hints())
 }
 
-pub(super) fn request_name(r: &Request) -> String {
+pub(crate) fn request_name(r: &Request) -> String {
     match r {
         Request::Call { cmd, what } => super::words::refused_what(cmd, what.clone()),
         Request::Act { failed, .. } => failed.clone(),
@@ -819,9 +819,6 @@ pub(super) async fn import(
         .map_err(|e| e.to_string())
 }
 
-/// `trace.export`s `trace` and writes it to `path` (into it, under the daemon's suggested
-/// name, when `path` is a folder); returns where it went and its size. A `.wav` path takes
-/// the trace's impulse response as WAV, anything else ac2 CSV.
 /// What a typed export path asks for: its impulse response for a `.wav` file, ac2 CSV
 /// otherwise (a folder too).
 pub fn export_format(path: &std::path::Path) -> ac2_proto::model::ExportFormat {
@@ -836,6 +833,9 @@ pub fn export_format(path: &std::path::Path) -> ac2_proto::model::ExportFormat {
     }
 }
 
+/// `trace.export`s `trace` and writes it to `path` (into it, under the daemon's suggested
+/// name or the next free one, when `path` is a folder); returns where it went and its size.
+/// A `.wav` path takes the trace's impulse response as WAV, anything else ac2 CSV.
 pub(super) async fn export_trace(
     c: &Client,
     trace: TraceId,
@@ -846,15 +846,13 @@ pub(super) async fn export_trace(
         .map_err(|e| e.to_string())?;
     tokio::task::spawn_blocking(move || {
         let path = if path.is_dir() {
-            path.join(file_name)
+            ac2_paths::free_path(&path.join(file_name))
         } else {
             path
         };
         // Said back absolute: a relative path is relative to where the app was started.
         let path = std::path::absolute(&path).unwrap_or(path);
-        std::fs::write(&path, &content)
-            .map(|()| (path.clone(), content.len()))
-            .map_err(|e| format!("cannot write {}: {e}", path.display()))
+        write_new(&path, &content).map(|()| (path, content.len()))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -884,16 +882,26 @@ pub(super) async fn export_leq_log(
     .map_err(|e| e.to_string())?
 }
 
-/// Writes `bytes` to `path`, making its folder first; returns the path made absolute (a
-/// relative one is relative to where the app was started).
+/// Writes `bytes` to the new file `path`, making its folder first; one that exists is left
+/// as it is and refused. Returns the path made absolute (a relative one is relative to where
+/// the app was started).
 pub fn write_new_file(path: &std::path::Path, bytes: &[u8]) -> Result<std::path::PathBuf, String> {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("cannot make {}: {e}", dir.display()))?;
     }
-    std::fs::write(&path, bytes)
-        .map(|()| path.clone())
-        .map_err(|e| format!("cannot write {}: {e}", path.display()))
+    write_new(&path, bytes).map(|()| path)
+}
+
+/// Writes `bytes` to the new file `path`, in a folder that is there.
+fn write_new(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    ac2_paths::write_new(path, bytes).map_err(|e| match e.kind() {
+        // A folder is no file of that name.
+        std::io::ErrorKind::AlreadyExists if !path.is_dir() => {
+            format!("{} exists: give another file name", path.display())
+        }
+        _ => format!("cannot write {}: {e}", path.display()),
+    })
 }
 
 /// Reads `path` and imports it into the mic library; returns the curve's label.

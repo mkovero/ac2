@@ -310,7 +310,12 @@ pub(crate) async fn trace(cli: &Cli, cmd: &TraceCmd, out: &mut Out<'_>) -> Resul
                 s
             })?;
         }
-        TraceCmd::Export { trace, csv, wav } => {
+        TraceCmd::Export {
+            trace,
+            csv,
+            wav,
+            force,
+        } => {
             let s = state(&c).await?;
             let t = find_trace(&s, trace)?;
             let (format, path) = match (csv, wav) {
@@ -325,6 +330,7 @@ pub(crate) async fn trace(cli: &Cli, cmd: &TraceCmd, out: &mut Out<'_>) -> Resul
                 out.w.flush()?;
                 return Ok(());
             }
+            super::may_write(path, *force)?;
             std::fs::write(path, &content)?;
             let n = content.len();
             out.emit(

@@ -206,6 +206,9 @@ pub struct BandsLog {
     /// Write the span's per-band averages (dB SPL) to FILE as `<Hz> <dB>` lines.
     #[arg(long, value_name = "FILE")]
     pub levels_out: Option<std::path::PathBuf>,
+    /// Replace an existing file.
+    #[arg(long)]
+    pub force: bool,
 }
 
 /// `spl set`.
@@ -366,6 +369,9 @@ pub struct LeqExport {
     /// Write to this file (default: standard output).
     #[arg(long, short = 'o', value_name = "FILE")]
     pub out: Option<PathBuf>,
+    /// Replace an existing file.
+    #[arg(long)]
+    pub force: bool,
     /// The log `spl leq new` ended last (kept until the next new log or a daemon restart).
     #[arg(long)]
     pub previous: bool,
@@ -379,6 +385,9 @@ pub struct LeqNew {
     /// Write the ended log to this file as CSV (as `spl leq export`), all of it.
     #[arg(long, value_name = "FILE")]
     pub export: Option<PathBuf>,
+    /// Replace an existing file.
+    #[arg(long)]
+    pub force: bool,
     /// Go ahead: the current log's windows, alarms, run clock and total are discarded.
     #[arg(long)]
     pub yes: bool,

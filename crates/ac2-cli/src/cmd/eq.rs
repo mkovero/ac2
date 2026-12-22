@@ -555,6 +555,7 @@ pub(crate) async fn meas_eq(
             file,
             format,
             skip_unsupported,
+            force,
             pick,
         } => {
             let m = find_meas(&s, meas)?;
@@ -573,6 +574,7 @@ pub(crate) async fn meas_eq(
                     ))
                 })?,
             };
+            super::may_write(file, *force)?;
             std::fs::write(file, &content)?;
             let path = file.display().to_string();
             // The mark says what the console holds; it is not part of any filter.

@@ -177,20 +177,25 @@ async fn eq_sets_by_section_number() {
         "4 · high-pass: Bessel sections sit at different frequencies",
     )
     .await;
-    ok(
+    let again = [
+        "meas",
+        "eq",
+        "export",
+        l,
+        p,
+        "--format",
+        "apo",
+        "--skip-unsupported",
+        "--force",
+    ];
+    refused(
         ep,
-        &[
-            "meas",
-            "eq",
-            "export",
-            l,
-            p,
-            "--format",
-            "apo",
-            "--skip-unsupported",
-        ],
+        &again[..8],
+        "eq1-apo.txt exists: pass --force to replace it",
     )
     .await;
+    assert_eq!(std::fs::read_to_string(p).unwrap(), apo_text);
+    ok(ep, &again).await;
     assert!(
         std::fs::read_to_string(p)
             .unwrap()
