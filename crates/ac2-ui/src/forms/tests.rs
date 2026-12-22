@@ -544,6 +544,8 @@ fn resolution_in_the_transfer_and_sweep_dialogs() {
     assert_eq!(b.meas_config(Some(&o)).expect("same"), bins.config);
 
     let mut s = Form::sweep(Some(&o), 0, &names(&o), &outs(), &[], Some(Dbfs(-50.0)));
+    // The loopback's output too, or the reference records nothing.
+    s.set_sweep_outputs(&[0, 1]);
     assert_eq!(
         swept(&s, &o).expect("sweep").resolution,
         Resolution::FortyEighth
@@ -591,6 +593,8 @@ fn sweep_steppers_are_sorted_and_stop_at_the_ends() {
         }),
     );
     let mut f = Form::sweep(Some(&o), 0, &names(&o), &outs(), &[], Some(Dbfs(-50.0)));
+    // The loopback's output too, or the reference records nothing.
+    f.set_sweep_outputs(&[0, 1]);
     let duration = |f: &Form| swept(f, &o).expect("plan").sweep;
     let repeats = |f: &Form| swept(f, &o).expect("plan").repeats;
     assert_eq!(duration(&f).duration, Seconds(3.0));
@@ -647,7 +651,9 @@ fn sweep_reference_is_the_loopback_or_chosen() {
             input: 2,
         }),
     );
-    let f = Form::sweep(Some(&o), 0, &names(&o), &outs(), &[1], Some(Dbfs(-50.0)));
+    let mut f = Form::sweep(Some(&o), 0, &names(&o), &outs(), &[1], Some(Dbfs(-50.0)));
+    // The loopback's output too, or the reference records nothing.
+    f.set_sweep_outputs(&[0, 1]);
     assert_eq!(f.channel(FieldId::Reference), Some(2));
     assert_eq!(f.channel(FieldId::Measurement), Some(1));
     assert!(swept(&f, &o).is_ok());
@@ -727,6 +733,8 @@ fn a_sweep_records_several_mics_picked_row_by_row() {
         (3, "Spare".into()),
     ];
     let mut f = Form::sweep(Some(&o), 0, &inputs, &outs(), &[1], Some(Dbfs(-50.0)));
+    // The loopback's output too, or the reference records nothing.
+    f.set_sweep_outputs(&[0, 1]);
     let rows = |f: &Form| -> Vec<(String, String)> {
         f.fields
             .iter()

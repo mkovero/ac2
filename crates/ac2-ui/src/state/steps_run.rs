@@ -199,7 +199,7 @@ impl AppState {
             &self.stream_input_names(),
             &self.stream_output_names(),
         )
-        .play_on(Some(&o), &self.rig.stimulus.outputs);
+        .play_on(&self.rig.stimulus.outputs);
         self.overlay = Overlay::Form(Box::new(f));
         if self.rig.devices.is_none() {
             out.push(Request::Devices);

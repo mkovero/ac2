@@ -250,11 +250,11 @@ impl Form {
 
     /// The output row becomes the first of the app's stimulus outputs (`stimulus`: the S
     /// roles of Inputs & outputs) the session has, so a new measurement plays where the I/O
-    /// settings say. Only that one: a further stimulus output would play the same signal
-    /// unseen, so further outputs are the operator's picks. The loopback's output is added
-    /// while the reference is its input: without it the reference records nothing. With no
-    /// stimulus output the session has, the rows stay as they are.
-    pub fn play_on(mut self, open: Option<&OpenStream>, stimulus: &[u16]) -> Self {
+    /// settings say. Only that one: a further output would play the same signal unseen, so
+    /// further outputs are the operator's picks, the loopback's among them (without it
+    /// [`Form::play_outputs`] says what to add). With no stimulus output the session has,
+    /// the rows stay as they are.
+    pub fn play_on(mut self, stimulus: &[u16]) -> Self {
         let offered: Vec<u16> = match self.field(FieldId::Output).map(|f| &f.value) {
             Some(Value::Channel { channels, .. }) => channels.clone(),
             _ => return self,
@@ -262,15 +262,7 @@ impl Form {
         let Some(first) = stimulus.iter().find(|o| offered.contains(o)) else {
             return self;
         };
-        let mut plays = vec![*first];
-        if let Some(l) = open.and_then(|o| o.config.loopback)
-            && self.channel(FieldId::Reference) == Some(l.input)
-            && offered.contains(&l.output)
-            && !plays.contains(&l.output)
-        {
-            plays.insert(0, l.output);
-        }
-        self.set_sweep_outputs(&plays);
+        self.set_sweep_outputs(&[*first]);
         self
     }
 

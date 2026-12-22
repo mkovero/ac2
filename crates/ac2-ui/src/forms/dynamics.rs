@@ -46,7 +46,7 @@ impl Form {
     }
 
     /// The dialog over the stream's captured `inputs` and its `outputs`, the reference and
-    /// outputs picked as for a sweep (the loopback's, when the stream has one).
+    /// output picked as for a sweep.
     pub fn dynamics(
         open: Option<&OpenStream>,
         made: usize,

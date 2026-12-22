@@ -402,7 +402,7 @@ impl AppState {
                 .level_set
                 .then_some(self.rig.stimulus.level),
         )
-        .play_on(Some(&o), &self.rig.stimulus.outputs);
+        .play_on(&self.rig.stimulus.outputs);
         self.overlay = Overlay::Form(Box::new(f));
         if self.rig.devices.is_none() {
             out.push(Request::Devices);

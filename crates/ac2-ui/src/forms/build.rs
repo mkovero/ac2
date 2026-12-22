@@ -350,9 +350,8 @@ impl Form {
     /// name). The reference is the stream's loopback input; without one it is left for the
     /// operator to choose, because the analysis divides by it and an input picked by channel
     /// order would give a plausible but meaningless result. Mic and speaker output default
-    /// as for a transfer measurement, and the loopback output (when the stream has one) is
-    /// an output row of its own; [`Form::play_on`] puts the app's stimulus outputs there
-    /// instead. `level` is the operator's typed stimulus level, if any: there is
+    /// as for a transfer measurement, the speaker's the only output picked;
+    /// [`Form::play_on`] puts the app's stimulus output there instead. `level` is the operator's typed stimulus level, if any: there is
     /// no default.
     pub fn sweep(
         open: Option<&OpenStream>,
@@ -439,10 +438,8 @@ impl Form {
         let first: Vec<u16> = f.channel(FieldId::Measurement).into_iter().collect();
         f.set_sweep_inputs(&first);
         f.set_sweep_crosstalk(&[]);
-        let plays: Vec<u16> = std::iter::once(speaker)
-            .chain(loopback_out.filter(|l| *l != speaker && outputs.iter().any(|(c, _)| c == l)))
-            .collect();
-        f.set_sweep_outputs(&plays);
+        // One output alone: a second would play the same signal unseen, the loopback's too.
+        f.set_sweep_outputs(&[speaker]);
         f
     }
 
