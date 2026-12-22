@@ -483,3 +483,84 @@ fn a_cursor_in_the_undrawn_0_hz_column_reads_nothing() {
         }
     }
 }
+
+/// The flat-top window's transform `d` bins off a tone, re its peak: a pair of the Hann
+/// kernel's sincs per cosine term.
+fn flat_top(d: f64) -> f64 {
+    let sinc = |x: f64| {
+        if x.abs() < 1e-9 {
+            1.0
+        } else {
+            (std::f64::consts::PI * x).sin() / (std::f64::consts::PI * x)
+        }
+    };
+    [1.0, 1.938_337_9, 1.304_520_2, 0.402_827_0, 0.035_066_5]
+        .iter()
+        .enumerate()
+        .map(|(m, a)| 0.5 * a * (sinc(d - m as f64) + sinc(d + m as f64)))
+        .sum()
+}
+
+/// A flat-top window reads a lone tone alike on its three middle bins, to its ripple and the
+/// noise: whichever is higher, the first peak is the generator's tone at its own frequency
+/// and level. A tone really louder than it in the column beside it is still its own row.
+#[test]
+fn a_flat_top_tone_keeps_its_peak_row_whichever_bin_is_higher() {
+    let n = 4096;
+    let g = live(n);
+    let (f, e) = (g.centres(), g.edges());
+    let df = FS / f64::from(n);
+    let mut seed = 0x9e37_79b9_u32;
+    let mut noise = || {
+        seed ^= seed << 13;
+        seed ^= seed >> 17;
+        seed ^= seed << 5;
+        2.0 * f64::from(seed) / f64::from(u32::MAX) - 1.0
+    };
+    let mut beside = 0;
+    for k in 0..300 {
+        // From where the columns' edges fall anywhere between the bins.
+        let f0 = 2000.0 * 2f64.powf(f64::from(k) / 100.0);
+        // The highest bin of each column, noise up to 74 dB under the tone on each.
+        let mut level: Vec<f32> = e
+            .iter()
+            .map(|(lo, hi)| {
+                ((lo / df).ceil() as i64..(hi / df).ceil() as i64)
+                    .map(|b| {
+                        let a = flat_top(b as f64 - f0 / df) + 2e-4 * noise();
+                        20.0 * a.abs().max(1e-5).log10() - 20.0
+                    })
+                    .fold(f64::NEG_INFINITY, f64::max) as f32
+            })
+            .collect();
+        let i = crate::grid::column_at(&f, &e, f0).expect("a column");
+        level[i] = -20.0;
+        let h = sine(f0, -20.0);
+        for louder in [false, true] {
+            if louder {
+                level[i + 1] = -19.8;
+            }
+            let (max, _) = found(&f, &level, true);
+            beside += usize::from(!louder && max[0].column != i);
+            let mut t = rta_trace(&f, &e, &level, LevelScale::Dbfs);
+            t.quantity = Quantity::SmoothedFloor(SmoothingFraction::Sixth);
+            t.style = SpectrumStyle::Line;
+            t.harmonics = Some(&h);
+            t.tracked = Some(Tracked {
+                max: &max,
+                min: &[],
+            });
+            for w in WIDTHS {
+                let row = &scene(&t, f0, None, w).peaks[0].rows[0];
+                let what = format!("{f0:.2} Hz, {w} px: {}", row.text);
+                let own = row
+                    .text
+                    .ends_with("−20.0 dBFS (generator's tone, unsmoothed)");
+                assert_eq!(own, !louder, "{what}");
+                assert_eq!(row.freq_hz == f0, !louder, "{what}");
+                assert_eq!(row.level == -20.0, !louder, "{what}");
+            }
+        }
+    }
+    assert!(beside > 20, "the bin beside was higher {beside} times");
+}

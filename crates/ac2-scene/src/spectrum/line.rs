@@ -21,6 +21,14 @@ use ac2_proto::model::SpectrumStyle;
 /// Half the width of the cursor's line, pixels: a point this near it is under it.
 const CURSOR_HALF: f32 = 0.5;
 
+/// How far above a tone's own column one beside it on the same lobe may stand and the peak
+/// still be the tone, dB: half the last digit a level is read to. A flat-top window's lobe
+/// ripples by 0.0044 dB over its middle bins, and noise adds to one or the other of them.
+const SAME_PEAK_DB: f64 = 0.05;
+
+/// Two columns are on one lobe while nothing between them falls this far below, dB.
+const LOBE_DB: f64 = 3.0;
+
 /// Where a curve's columns stand on a frequency axis, and which of them its line is drawn
 /// through ([`super::max_per_pixel`]).
 pub(crate) struct DrawnColumns<'t, 'a> {
@@ -130,6 +138,25 @@ impl SpectrumTrace<'_> {
                 Some((column_at(self.freqs, self.edges, hz)?, hz))
             })
             .collect()
+    }
+
+    /// Which of `tones` ([`Self::tone_columns`]) the peak in `column` is: the one there, or
+    /// the one beside it on the same lobe and at the same level, which that column is
+    /// higher than only by the window's ripple.
+    pub(crate) fn tone_at_peak(
+        &self,
+        tones: &[(usize, f64)],
+        column: usize,
+    ) -> Option<(usize, f64)> {
+        let own = tones.iter().find(|(c, _)| *c == column);
+        own.or_else(|| {
+            tones.iter().find(|(c, _)| {
+                let tone = self.value(*c);
+                (0.0..=SAME_PEAK_DB).contains(&(self.value(column) - tone))
+                    && (*c.min(&column)..=*c.max(&column)).all(|i| self.value(i) > tone - LOBE_DB)
+            })
+        })
+        .copied()
     }
 
     /// The level column `i` is drawn at, with what it is ([`level_noted`]). On a tone kept

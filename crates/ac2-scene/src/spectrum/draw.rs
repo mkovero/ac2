@@ -467,7 +467,7 @@ pub(crate) fn tracked_peaks(
             let tracked = t.tracked?;
             // A row reads its own column's drawn point, where its mark stands. The frequency
             // is the one fitted, except in a column holding a tone of the sine, whose
-            // frequency is known; a peak in the column beside it is another tone.
+            // frequency is known; a higher peak in the column beside it is another tone.
             let drawn = ym.map(|ym| (t.drawn_columns(xm), ym));
             let tones = t.tone_columns();
             let rows_of = |found: &[peaks::Peak], half: f32| -> Vec<PeakRow> {
@@ -475,20 +475,28 @@ pub(crate) fn tracked_peaks(
                     .iter()
                     .enumerate()
                     .map(|(k, p)| {
-                        let freq_hz = tones
-                            .iter()
-                            .find(|(c, _)| *c == p.column)
-                            .map_or(p.freq_hz, |(_, hz)| *hz);
-                        let listed = p.level + t.offset_db;
+                        let tone = t.tone_at_peak(&tones, p.column);
+                        let (column, freq_hz) = tone.unwrap_or((p.column, p.freq_hz));
+                        let listed = match tone {
+                            Some((c, _)) => t.value(c),
+                            None => p.level + t.offset_db,
+                        };
                         let (level, col, at) = match &drawn {
                             Some((d, ym)) => {
-                                let i = d.point_of(p.column);
+                                // The tone's own column also where its pixel's point is the
+                                // one beside it, higher by the ripple alone.
+                                let i = match d.point_of(column) {
+                                    i if tone.is_some() && t.tone_at_peak(&tones, i) == tone => {
+                                        column
+                                    }
+                                    i => i,
+                                };
                                 let v = t.drawn_value(i);
                                 // A gap has no point: the row keeps the level it was found at.
                                 let v = if v.is_finite() { v } else { listed };
                                 (v, i, d.x(i).map(|x| [x, ym.to_px(v)]))
                             }
-                            None => (listed, p.column, None),
+                            None => (listed, column, None),
                         };
                         let [x, y] = at.unwrap_or([f32::NAN; 2]);
                         PeakRow {
