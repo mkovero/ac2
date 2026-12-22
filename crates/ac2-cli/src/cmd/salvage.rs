@@ -32,6 +32,7 @@ use ac2_proto::model::{
     MeasKind, Operand, PaneLayout, TraceEdit, TraceKind, TraceOwner,
 };
 use ac2_proto::units::{MeasId, TraceId};
+use ac2_scene::remote_inputs::StreamInputNames;
 
 use super::meas::meas_call;
 use super::meas_config::uncaptured;
@@ -576,7 +577,9 @@ async fn start_running(
     if running.is_empty() {
         return Ok(());
     }
-    let open = state(c).await?.stream.open;
+    let st = state(c).await?;
+    let names = StreamInputNames::of(&st);
+    let open = &st.stream.open;
     for (row, id, kind) in running {
         let Some(item) = items.get_mut(row) else {
             continue;
@@ -584,9 +587,9 @@ async fn start_running(
         if !kind.is_job() {
             continue;
         }
-        let why = match &open {
+        let why = match open {
             None => Some("no audio I/O is open".to_owned()),
-            Some(o) => uncaptured(&kind, &o.config.input_channels)
+            Some(o) => uncaptured(&kind, &o.config.input_channels, &names)
                 .err()
                 .map(|e| e.to_string()),
         };

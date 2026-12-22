@@ -7,6 +7,15 @@ use ac2_scene::unit_text::{Freq, LevelDbfs, in_field};
 pub(crate) const CHOOSE_REFERENCE: &str =
     "choose the reference: the input that records the loopback (a copy of the stimulus)";
 
+/// Why the dialog's `role` cannot be stream channel `c`: `open` does not capture it.
+fn not_captured(open: &OpenStream, role: &str, c: u16) -> String {
+    ac2_scene::remote_inputs::StreamInputNames::new(&open.config.remote_inputs, None).not_captured(
+        role,
+        c,
+        "the audio I/O",
+    )
+}
+
 impl Form {
     pub(crate) fn new(kind: FormKind, fields: Vec<Field>) -> Self {
         Self {
@@ -528,38 +537,31 @@ impl Form {
     ) -> Result<MeasConfig, String> {
         let open = open.ok_or("audio I/O not open")?;
         let captured = &open.config.input_channels;
-        let input = |id: FieldId, what: &str| -> Result<u16, String> {
-            let c = self
-                .channel(id)
-                .ok_or_else(|| format!("{what}: the audio I/O captures no input"))?;
+        let read = |role: &str, c: u16| -> Result<u16, String> {
             if captured.contains(&c) {
                 Ok(c)
             } else {
-                Err(format!("{what} {} is not captured by the audio I/O", c + 1))
+                Err(not_captured(open, role, c))
             }
+        };
+        let input = |id: FieldId, role: &str| -> Result<u16, String> {
+            let c = self
+                .channel(id)
+                .ok_or_else(|| format!("{role} input: the audio I/O captures no input"))?;
+            read(role, c)
         };
         if self.channel(FieldId::Reference).is_none() {
             return Err(CHOOSE_REFERENCE.into());
         }
-        let reference = input(FieldId::Reference, "reference input")?;
-        input(FieldId::Measurement, "measurement input")?;
+        let reference = input(FieldId::Reference, "reference")?;
+        input(FieldId::Measurement, "measurement")?;
         let measurement = self.sweep_inputs();
         for &m in &measurement {
-            if !captured.contains(&m) {
-                return Err(format!(
-                    "measurement input {} is not captured by the audio I/O",
-                    m + 1
-                ));
-            }
+            read("measurement", m)?;
         }
         let crosstalk = self.sweep_crosstalk();
         for &x in &crosstalk {
-            if !captured.contains(&x) {
-                return Err(format!(
-                    "crosstalk input {} is not captured by the audio I/O",
-                    x + 1
-                ));
-            }
+            read("crosstalk", x)?;
         }
         if let Err(e) = ac2_proto::model::check_sweep_inputs(reference, &measurement, &crosstalk) {
             return Err(match e {
@@ -665,15 +667,20 @@ impl Form {
     /// `meas.create` of the dialog. Inputs must be captured by the open stream.
     pub fn meas_config(&self, open: Option<&OpenStream>) -> Result<MeasConfig, String> {
         let captured = open.map(|o| o.config.input_channels.as_slice());
-        let input = |id: FieldId, what: &str| -> Result<u16, String> {
-            let c = self
-                .channel(id)
-                .ok_or_else(|| format!("{what}: the audio I/O captures no input"))?;
-            match captured {
-                Some(cap) if !cap.contains(&c) => Err(format!(
-                    "{what} {} is not captured by the audio I/O: reopen it with that input (Space on its row)",
-                    c + 1
-                )),
+        let input = |id: FieldId, role: &str| -> Result<u16, String> {
+            let c = self.channel(id).ok_or_else(|| {
+                format!("{role} input: the audio I/O captures no input")
+                    .trim_start()
+                    .to_owned()
+            })?;
+            match open {
+                Some(o) if !o.config.input_channels.contains(&c) => {
+                    let mut e = not_captured(o, role, c);
+                    if c < ac2_proto::model::OUT_BASE {
+                        e.push_str(": reopen it with that input (Space on its row)");
+                    }
+                    Err(e)
+                }
                 _ => Ok(c),
             }
         };
@@ -705,8 +712,8 @@ impl Form {
                 {
                     return Err(CHOOSE_REFERENCE.into());
                 }
-                let r = input(FieldId::Reference, "reference input")?;
-                let m = input(FieldId::Measurement, "measurement input")?;
+                let r = input(FieldId::Reference, "reference")?;
+                let m = input(FieldId::Measurement, "measurement")?;
                 if r == m {
                     return Err(
                         "the reference and the measurement are the same input: pick the mic as \
@@ -739,7 +746,7 @@ impl Form {
                 MeasKind::Transfer { config }
             }
             FormKind::Spectrum | FormKind::SpectrumEdit => {
-                let input = input(FieldId::Input, "input")?;
+                let input = input(FieldId::Input, "")?;
                 let base = match base {
                     Some(MeasKind::Spectrum { config }) => config.clone(),
                     _ => SpectrumConfig::on_input(input),
@@ -765,7 +772,7 @@ impl Form {
                 }
             }
             FormKind::Rta | FormKind::RtaEdit => {
-                let input = input(FieldId::Input, "input")?;
+                let input = input(FieldId::Input, "")?;
                 let fraction = FRACTIONS[pick(FieldId::Fraction).min(FRACTIONS.len() - 1)].1;
                 let base = match base {
                     Some(MeasKind::Rta { config }) => config.clone(),
@@ -782,7 +789,7 @@ impl Form {
             }
             FormKind::Spl => MeasKind::Spl {
                 config: SplConfig::on_input(
-                    input(FieldId::Input, "input")?,
+                    input(FieldId::Input, "")?,
                     WEIGHTINGS[pick(FieldId::Weighting).min(WEIGHTINGS.len() - 1)].1,
                     TIME_WEIGHTINGS[pick(FieldId::TimeWeighting).min(TIME_WEIGHTINGS.len() - 1)].1,
                 ),

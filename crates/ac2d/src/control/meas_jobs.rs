@@ -119,11 +119,7 @@ impl Control {
             matches!(m.config.kind, MeasKind::Transfer { .. }),
         )?;
         let map = joined.as_deref().unwrap_or(&rt.input_map);
-        let idx = |input: u16| {
-            block_index(map, input).ok_or_else(|| {
-                invalid(format!("input {} is not captured by the stream", input + 1))
-            })
-        };
+        let idx = |input: u16| block_index(map, input).ok_or_else(|| self.not_captured("", input));
         let (analysis, grid): (Box<dyn Analysis>, Option<GridDef>) = match &m.config.kind {
             MeasKind::Transfer { config } => {
                 let d = self

@@ -133,12 +133,7 @@ impl Control {
         let joined = self.job_map(rt, &req.measurement_inputs, false)?;
         let map = joined.as_deref().unwrap_or(&rt.input_map);
         let idx = |map: &[u16], input: u16, what: &str| {
-            block_index(map, input).ok_or_else(|| {
-                invalid(format!(
-                    "{what} input {} is not captured by the stream",
-                    input + 1
-                ))
-            })
+            block_index(map, input).ok_or_else(|| self.not_captured(what, input))
         };
         let ref_idx = idx(&rt.input_map, req.reference_input, "reference")?;
         let in_idx = req

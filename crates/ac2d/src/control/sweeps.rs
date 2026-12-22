@@ -113,12 +113,7 @@ impl Control {
         let joined = self.job_map(rt, &recorded, false)?;
         let map = joined.as_deref().unwrap_or(&rt.input_map);
         let idx = |map: &[u16], input: u16, what: &str| {
-            block_index(map, input).ok_or_else(|| {
-                invalid(format!(
-                    "{what} input {} is not captured by the stream",
-                    input + 1
-                ))
-            })
+            block_index(map, input).ok_or_else(|| self.not_captured(what, input))
         };
         let ref_idx = idx(&rt.input_map, reference, "reference")?;
         let role = |input: u16| {
@@ -412,6 +407,14 @@ impl Control {
             .map(|s| s.trim().to_owned())
             .find(|s| !s.is_empty())
             .unwrap_or_else(|| format!("Input {}", i + 1))
+    }
+
+    /// The refusal of a run or job whose `role` (may be empty) reads stream channel `input`,
+    /// which the stream does not capture.
+    pub(super) fn not_captured(&self, role: &str, input: u16) -> ProtoError {
+        let live = Some(&self.store.state().remote);
+        let names = ac2_scene::remote_inputs::StreamInputNames::new(&self.remote_inputs, live);
+        invalid(names.not_captured(role, input, "the stream"))
     }
 
     /// Ends every sweep, dynamics or level-steps run under way (a level-steps run keeps its

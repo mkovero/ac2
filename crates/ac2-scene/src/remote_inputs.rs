@@ -4,7 +4,7 @@
 //! and the toasts.
 
 use ac2_proto::model::{
-    MeasKind, REMOTE_BASE, RemoteInput, RemoteState, State, output_source, remote_slot,
+    MeasKind, REMOTE_BASE, RemoteInput, RemoteState, State, input_words, output_source, remote_slot,
 };
 use ac2_proto::units::RigId;
 
@@ -166,6 +166,26 @@ impl<'a> StreamInputNames<'a> {
             }
             None => format!("remote input {}", u32::from(slot) + 1),
         }
+    }
+
+    /// Why nothing reads `role`'s channel `ch` (`role` may be empty) from `source` (`the
+    /// stream`, `the audio I/O`): `reference input 3 is not captured by the stream`,
+    /// `measured pupu out 5 is not captured …`; for an output of this rig, the edit that
+    /// captures it too, as `out5` is captured only when asked for.
+    pub fn not_captured(&self, role: &str, ch: u16, source: &str) -> String {
+        let name = match remote_slot(ch) {
+            Some(_) => self.name(ch),
+            None => input_words(ch),
+        };
+        let gap = if role.is_empty() { "" } else { " " };
+        let mut s = format!("{role}{gap}{name} is not captured by {source}");
+        if let Some(n) = output_source(ch) {
+            s.push_str(&format!(
+                ": `ac2 stream edit --add-out-source {}` adds it",
+                u32::from(n) + 1
+            ));
+        }
+        s
     }
 
     /// Whether stream channel `ch` is an output opened as a source, this rig's or (through
@@ -458,6 +478,32 @@ mod tests {
             ),
             "ketunkolo · out 5"
         );
+    }
+
+    #[test]
+    fn a_channel_not_captured_is_named_as_the_operator_names_it() {
+        let table = [RemoteInput {
+            slot: 1,
+            rig: RigId(7),
+            rig_name: "pupu".into(),
+            channel: ac2_proto::model::OUT_BASE + 4,
+        }];
+        let names = StreamInputNames::new(&table, None);
+        let says = |role: &str, ch| names.not_captured(role, ch, "the stream");
+        assert_eq!(
+            says("reference", ac2_proto::model::OUT_BASE + 5),
+            "reference out 6 is not captured by the stream: \
+             `ac2 stream edit --add-out-source 6` adds it"
+        );
+        assert_eq!(
+            says("measured", REMOTE_BASE + 1),
+            "measured pupu out 5 is not captured by the stream"
+        );
+        assert_eq!(
+            says("", REMOTE_BASE + 2),
+            "remote input 3 is not captured by the stream"
+        );
+        assert_eq!(says("", 2), "input 3 is not captured by the stream");
     }
 
     #[test]

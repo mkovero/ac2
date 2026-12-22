@@ -36,10 +36,12 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
             let remote = super::inputs::any_remote(n.inputs());
             let st = super::inputs::state_if(&c, remote || n.start()).await?;
             let config = meas_config(n, st.as_ref())?;
-            if let Some(open) = st.as_ref().and_then(|s| s.stream.open.as_ref())
+            if let Some(st) = &st
+                && let Some(open) = &st.stream.open
                 && n.start()
             {
-                uncaptured(&config.kind, &open.config.input_channels)?;
+                let names = StreamInputNames::of(st);
+                uncaptured(&config.kind, &open.config.input_channels, &names)?;
             }
             let mut m = meas_call(&c, Command::MeasCreate { config }).await?;
             if n.start() {

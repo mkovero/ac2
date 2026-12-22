@@ -21,6 +21,7 @@ use ac2_proto::event::Change;
 use ac2_proto::model::{
     CalEntry, DeviceSelector, DiscontinuityCause, MeasKind, RecordRequest, RecordingEnd,
     RecordingRef, RecordingRun, RecordingStatus, RemoteGaps, ReplayInfo, ReplayPace, StreamConfig,
+    input_words,
 };
 use ac2_proto::units::{SampleIndex, Seconds, StreamEpoch, WallNs};
 use ac2_proto::{ErrorCode, ProtoError, ReplyBody};
@@ -153,11 +154,9 @@ impl Control {
         let mut cols = Vec::with_capacity(req.inputs.len());
         for (i, &input) in req.inputs.iter().enumerate() {
             if req.inputs[..i].contains(&input) {
-                return Err(invalid(format!("input {} listed twice", input + 1)));
+                return Err(invalid(format!("{} listed twice", input_words(input))));
             }
-            cols.push(block_index(map, input).ok_or_else(|| {
-                invalid(format!("input {} is not captured by the stream", input + 1))
-            })?);
+            cols.push(block_index(map, input).ok_or_else(|| self.not_captured("", input))?);
         }
         let d = req.max_duration.0;
         if !(d.is_finite() && d > 0.0 && d <= RecordRequest::MAX_DURATION_S) {

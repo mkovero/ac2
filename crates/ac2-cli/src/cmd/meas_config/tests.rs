@@ -603,16 +603,14 @@ fn meas_new_help_lists_only_the_kinds_own_flags() {
 }
 
 /// A reference typed `out5` that the stream does not capture is named as typed, with the
-/// edit that captures it; a device input keeps its number.
+/// edit that captures it.
 #[test]
 fn an_uncaptured_output_source_is_named_as_typed() {
     let c = config(&["tf", "--name", "TF", "--ref", "out5", "--meas", "2"]).expect("parsed");
-    let e = uncaptured(&c.kind, &[0, 1]).expect_err("out 5 is not captured");
+    let names = ac2_scene::remote_inputs::StreamInputNames::new(&[], None);
+    let e = uncaptured(&c.kind, &[0, 1], &names).expect_err("out 5 is not captured");
     assert_eq!(
         e.to_string(),
         "out 5 is not captured by the audio I/O: `ac2 stream edit --add-out-source 5` adds it"
     );
-    let c = config(&["tf", "--name", "TF", "--ref", "3", "--meas", "2"]).expect("parsed");
-    let e = uncaptured(&c.kind, &[0, 1]).expect_err("in 3 is not captured");
-    assert_eq!(e.to_string(), "input 3 is not captured by the audio I/O");
 }

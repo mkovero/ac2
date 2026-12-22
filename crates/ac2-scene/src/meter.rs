@@ -127,11 +127,7 @@ pub fn pair_side_name(pair: &str, right: bool) -> String {
     format!("{pair} {mark}")
 }
 
-/// Output `output` (zero-based) opened as a source, on the rig that plays it: `out 5`.
-/// Another rig names it with its rig ([`crate::remote_inputs::remote_name`]).
-pub fn output_source_name(output: u16) -> String {
-    format!("out {}", u32::from(output) + 1)
-}
+pub use ac2_proto::model::output_source_name;
 
 /// A stream channel a dialog lists although the stream does not capture it, so an edit
 /// does not move a measurement to another input unasked: `In 3 (not captured)`,

@@ -217,3 +217,32 @@ fn a_pick_shifts_no_constant_row() {
         assert_eq!(ids(&f)[..at], constant);
     }
 }
+
+/// A reference the audio I/O does not capture is named as the operator names it: an output
+/// with the edit that captures it, another rig's by that rig.
+#[test]
+fn an_uncaptured_reference_is_named_with_its_fix() {
+    use ac2_proto::model::{OUT_BASE, REMOTE_BASE, RemoteInput};
+    let mut o = wide(None);
+    o.config.remote_inputs = vec![RemoteInput {
+        slot: 0,
+        rig: ac2_proto::units::RigId(7),
+        rig_name: "pupu".into(),
+        channel: OUT_BASE + 4,
+    }];
+    let mut inputs = names(&o);
+    inputs.push((OUT_BASE + 4, "out 5 (not captured)".into()));
+    inputs.push((REMOTE_BASE, "pupu out 5 (not captured)".into()));
+    let mut f = Form::sweep(Some(&o), 0, &inputs, &four_outs(), &[1], Some(Dbfs(-50.0)));
+    assert!(f.set_channel(FieldId::Reference, OUT_BASE + 4));
+    assert_eq!(
+        swept(&f, &o).expect_err("out 5 is not captured"),
+        "reference out 5 is not captured by the audio I/O: \
+         `ac2 stream edit --add-out-source 5` adds it"
+    );
+    assert!(f.set_channel(FieldId::Reference, REMOTE_BASE));
+    assert_eq!(
+        swept(&f, &o).expect_err("pupu out 5 is not captured"),
+        "reference pupu out 5 is not captured by the audio I/O"
+    );
+}
