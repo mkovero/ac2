@@ -3712,7 +3712,8 @@ hundredths rounded down (`u8`):
 a client leaves a column out of the band where that is below its coherence mask, as it
 would blank a single curve there. Live only: a capture of the average keeps no band. A spectrum math result's live frame gathers its bins into display columns like a
 spectrum's, each the highest value among its bins (a level difference: the largest in the
-column; the mean power for a density result, as a density spectrum's); its capture keeps
+column; for a density result the mean power, as a density spectrum's, a difference's the mean
+of its bins' power ratios); its capture keeps
 every bin. Its `level` is its operands'.
 
 The unit of `level` must match `meta.scale`. A required array missing, an array listed

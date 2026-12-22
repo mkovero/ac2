@@ -87,8 +87,10 @@ one band layout, one level scale (dBFS and dB SPL do not mix; an operand in anot
 left out as `mismatch`).
 
 A spectrum is combined on every bin; its live frame gathers the bins into the display
-columns a spectrum publishes, each the highest value among its bins (for a level difference,
-the largest difference in the column), and its capture keeps every bin. A level difference is
+columns a spectrum publishes, and its capture keeps every bin. Of tone levels each column is
+the highest value among its bins (for A − B the largest difference); of densities it is
+their mean power, as a density spectrum's is (for A − B the mean of the bins' power ratios,
+in dB, not the highest). A level difference is
 in dB: the frame's `math.quantity` says so (a capture's expression does), the axis reads
 `dB (level difference)` and the cursor `+3.2 dB (level difference)`. It is drawn in the level
 range of the first operand's scale; beside levels the axis reads `mixed units` and its legend

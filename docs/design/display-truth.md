@@ -14,9 +14,9 @@ pane and view keeps, and how they are proved.
    mark placed there and any plate or legend value that names that point read the same value,
    within the drawing's resolution (one pixel, or the stated rounding).
 3. **A value from other processing says so.** Smoothed, averaged, held, estimated between
-   bins, band-summed, A-weighted: the legend or the plate row names it where the value is
-   shown. A value that is not of the axis quantity (a band level, an A-weighted figure, a
-   percentage) carries its own unit and is never drawn against the axis.
+   bins, band-summed: the legend or the plate row names it where the value is shown. A value
+   that is not of the axis quantity (a band level, a percentage) carries its own unit and is
+   never drawn against the axis.
 4. **Tones and noise are different quantities.** A tone's level is independent of the bin
    width; noise per bin is not. Processing that suits one (power-average smoothing for noise)
    must not be applied to the other on the same axis. In tone units a detected tone and its

@@ -84,8 +84,8 @@ Where it stands, 2026-12-22 ~04:00 UTC:
   failure (an e2e test that dragged a row from a branch batch 7 now folds) was told apart by
   rerunning alone. Snapshot images conflict whenever two app batches merge; they are
   regenerated on the merged code.
-- **Owner questions open:** measurement tree default (owner: "should not be collapsed by
-  default imo"); keep, remove or hide the A-weighted dBFS row.
+- **Owner question open:** measurement tree default (owner: "should not be collapsed by
+  default imo").
 
 ## Rack batch rerun (2026-12-14): where the work stands
 
