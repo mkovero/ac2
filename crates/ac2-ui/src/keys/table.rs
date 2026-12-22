@@ -396,7 +396,7 @@ pub fn hints(scope: Scope) -> &'static [Hint] {
                     hint(C::InsertDelay, "find delay", 70),
                     hint(C::Peaks, "peaks", 55),
                     hint(C::MinMax, "min/max", 54),
-                    hint(C::SmoothCoarser, "smoothing", 60),
+                    hint(C::SmoothCoarser, "smooth all shown", 60),
                     hint(C::ResolutionCoarser, "resolution", 50),
                 ]
             }
@@ -408,7 +408,7 @@ pub fn hints(scope: Scope) -> &'static [Hint] {
                     hint(C::Peaks, "peaks", 75),
                     hint(C::MinMax, "min/max", 45),
                     hint(C::NextView, "view", 65),
-                    hint(C::SmoothCoarser, "smoothing", 60),
+                    hint(C::SmoothCoarser, "smooth all shown", 60),
                     hint(C::LevelFit, "fit level", 55),
                     hint(C::MaximisePane, "maximise", 40),
                 ]

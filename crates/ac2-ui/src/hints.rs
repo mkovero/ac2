@@ -152,7 +152,7 @@ mod tests {
                 "X find delay",
                 "P peaks",
                 "M min/max",
-                "K smoothing",
+                "K smooth all shown",
                 "Alt+K resolution",
                 "H all keys"
             ]
@@ -164,7 +164,7 @@ mod tests {
                 "P peaks",
                 "M min/max",
                 "G/Shift+G view",
-                "K smoothing",
+                "K smooth all shown",
                 "Shift+Home fit level",
                 "W maximise",
                 "H all keys"
@@ -243,7 +243,7 @@ mod tests {
                 "P peaks",
                 "M min/max",
                 "G/Shift+G view",
-                "K smoothing",
+                "K smooth all shown",
                 "Shift+Home fit level",
                 "W maximise",
                 "H all keys"

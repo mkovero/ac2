@@ -2823,8 +2823,10 @@ differ.
   magnitudes (they are levels re the fundamental), so the orders read at the response's
   smoothing; THD is the sum of the smoothed orders, so it never reads below one of them.
 - On a **live measurement** the keys act on the focused pane's measurement and on every
-  measurement compared into that pane (**C**), so its live curves read at one smoothing;
-  nothing restarts. When the curves of one pane are at different smoothings anyway (a
+  measurement compared into that pane (**C**) and shown there, so its live curves read at one
+  smoothing (the key tip says `K smooth all shown`); a curve hidden (**A**) keeps its own. At
+  the last step a compared curve at another smoothing still comes to the pane's; nothing
+  restarts. When the curves of one pane are at different smoothings anyway (a
   compared measurement set elsewhere, a stored trace) each legend row says its own:
   `Limiter R · cmp · unsmoothed`, `Spectrum 1 · 1/6 oct`.
 - On a **stored trace**: select it (**V** / **Shift+V**, or click it), then **K** on a
@@ -5997,8 +5999,8 @@ The least used go first on a narrow pane; `G/Shift+G` steps the pane's views for
 
 | Pane | Hint line |
 |---|---|
-| Transfer function | `G/Shift+G` view · `A` show/hide · `X` find delay · `P` peaks · `M` min/max · `K` smoothing · `Alt+K` resolution · `H` all keys |
-| Spectrum / RTA | `S` start/stop · `P` peaks · `M` min/max · `G/Shift+G` view · `K` smoothing · `Shift+Home` fit level · `W` maximise · `H` all keys |
+| Transfer function | `G/Shift+G` view · `A` show/hide · `X` find delay · `P` peaks · `M` min/max · `K` smooth all shown · `Alt+K` resolution · `H` all keys |
+| Spectrum / RTA | `S` start/stop · `P` peaks · `M` min/max · `G/Shift+G` view · `K` smooth all shown · `Shift+Home` fit level · `W` maximise · `H` all keys |
 | Transfer: impulse response view | `G/Shift+G` view · `S` start/stop · `X` find delay · `,/.` delay · `R` reset · `I` zoom time · `P` peaks · `Shift+Home` fit level · `H` all keys |
 | SPL | `G/Shift+G` view · `Shift+F` F/S/I · `Z` A/C/Z · `Shift+L` windows · `W` maximise · `H` all keys |
 | Sweep / distortion | `Shift+S` new sweep · `G/Shift+G` view · `E` reference · `←/→` peak · `P` peaks · `Alt+D` mark · `W` maximise · `Q` close pane · `H` all keys |
