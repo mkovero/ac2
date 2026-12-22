@@ -210,6 +210,18 @@ fn tone_reads_the_same_everywhere(bins: f64, smoothing: Option<SmoothingFraction
     let row = &cursor.rows.first().ok_or("no cursor row")?.1;
     let at = number_after(row, "").ok_or(format!("cursor row {row}"))?;
     assert!((at - c1).abs() <= tol, "{what}: cursor {row} vs curve {c1}");
+    // So does a cursor where a pointer puts it, on the whole pixel nearest the tone.
+    let xm = sc.x_axis.mapping;
+    d.st.view.cursor_hz = Some(xm.from_px(xm.to_px(f0).round()));
+    let pointed = scene(&d.st, p).cursor.ok_or("no cursor on the pixel")?.rows[0]
+        .1
+        .clone();
+    let v = number_after(&pointed, "").ok_or(format!("cursor row {pointed}"))?;
+    assert!(
+        (v - c1).abs() <= tol && pointed.contains("(tone"),
+        "{what}: cursor on the pixel {pointed} vs curve {c1}"
+    );
+    d.st.view.cursor_hz = Some(f0);
     // The tracked peak on the tone reads the curve there, at the tone's frequency.
     let peak = &sc.peaks[0].rows[0];
     assert!(
