@@ -176,20 +176,16 @@ impl AppState {
                 self.park_gone_meas(&names, !reborn, &gone_traces, |id| {
                     Some(id) != keep && (reborn || !ids.contains(&id))
                 });
-                if let Some(id) = self.rig.choice.lost_selection.as_ref().and_then(|n| {
-                    self.measurements()
-                        .iter()
-                        .find(|m| m.config.name == *n)
-                        .map(|m| m.id)
-                }) {
+                if let Some(id) = self.back_again(&self.rig.choice.lost_selection) {
                     self.rig.selected = Some(id);
                     self.rig.choice.chosen = Some(id);
                     self.rig.choice.standin = None;
                     self.rig.choice.restored = Some(id);
                     self.rig.choice.lost_selection = None;
-                    if std::mem::take(&mut self.rig.choice.lost_own_panes) {
-                        self.rig.choice.own_panes = Some(id);
-                    }
+                }
+                if let Some(id) = self.back_again(&self.rig.choice.lost_own_panes) {
+                    self.rig.choice.lost_own_panes = None;
+                    self.rig.choice.own_panes.get_or_insert(id);
                 }
                 if !waiting && self.rig.selected.is_none() {
                     self.rig.selected = self
@@ -595,7 +591,6 @@ impl AppState {
                 && let Some(n) = names.get(&id)
             {
                 self.rig.choice.lost_selection = Some(n.clone());
-                self.rig.choice.lost_own_panes = self.rig.choice.own_panes == Some(id);
             }
             self.rig.selected = None;
             self.rig.choice.standin = None;
@@ -603,8 +598,9 @@ impl AppState {
         if self.rig.choice.chosen.is_some_and(&gone) {
             self.rig.choice.chosen = None;
         }
-        // Its panes stay on screen, nobody's own until a row is chosen.
-        if self.rig.choice.own_panes.is_some_and(&gone) {
+        // Its panes stay on screen, nobody's own until it is back or a row is chosen.
+        if let Some(id) = self.rig.choice.own_panes.filter(|id| gone(*id)) {
+            self.rig.choice.lost_own_panes = names.get(&id).cloned();
             self.rig.choice.own_panes = None;
         }
     }
@@ -620,7 +616,6 @@ impl AppState {
         {
             self.rig.choice.standin = None;
             self.rig.choice.lost_selection = None;
-            self.rig.choice.lost_own_panes = false;
         }
     }
 

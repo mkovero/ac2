@@ -308,30 +308,175 @@ fn tower_focused() -> T {
     t.fill = false;
     let ir = t.ir_pane();
     t.st.layout.view_mut(ir).expect("pane").meas = Some(TOWER);
-    t.st.rig.selected = Some(MAIN_L);
+    t.st.apply(Msg::SelectMeas(MAIN_L), &t.keys);
     t.st.apply(Msg::FocusPane(ir), &t.keys);
     assert_eq!(t.st.rig.selected, Some(MAIN_L));
     assert_eq!(t.st.bar_gen(), GenRef::meas(TOWER));
     t
 }
 
-/// A daemon restarted makes its measurements again: the row marked is the focused pane's,
-/// whether they come at once or one by one.
+/// The bar and the marked row are of `id`, and the focused pane shows it.
+#[track_caller]
+fn agree_on(t: &T, id: MeasId) {
+    assert_eq!(t.st.rig.selected, Some(id));
+    assert_eq!(t.st.bar_gen(), GenRef::meas(id));
+    let f = t.st.layout.focus;
+    assert_eq!(t.st.pane_meas(f).map(|m| m.id), Some(id));
+}
+
+/// A daemon restarted makes its measurements again: the row the operator had chosen stays
+/// chosen and the focus goes to its pane, whether they come at once or one by one; only
+/// with that one gone is it the focused pane's.
 #[test]
-fn after_a_restart_the_marked_row_is_the_focused_panes() {
+fn after_a_restart_the_chosen_row_stays_and_its_pane_has_the_focus() {
     let mut t = tower_focused();
     t.conn(mirror_of(four(), 77, None));
-    assert_eq!(t.st.bar_gen(), GenRef::meas(TOWER));
-    assert_eq!(t.st.rig.selected, Some(TOWER));
+    agree_on(&t, MAIN_L);
+
+    let without = |id: MeasId| {
+        let mut s = four();
+        s.measurements.retain(|m| m.id != id);
+        s
+    };
+    let mut t = tower_focused();
+    t.conn(mirror_of(without(TOWER), 77, None));
+    agree_on(&t, MAIN_L);
+    t.conn(mirror_of(four(), 77, None));
+    agree_on(&t, MAIN_L);
 
     let mut t = tower_focused();
-    let mut only_l = four();
-    only_l.measurements.retain(|m| m.id != TOWER);
-    t.conn(mirror_of(only_l, 77, None));
-    assert_eq!(t.st.rig.selected, Some(MAIN_L), "the pane still waits");
-    t.conn(mirror_of(four(), 77, None));
-    assert_eq!(t.st.bar_gen(), GenRef::meas(TOWER));
-    assert_eq!(t.st.rig.selected, Some(TOWER));
+    t.conn(mirror_of(without(MAIN_L), 77, None));
+    agree_on(&t, TOWER);
+}
+
+/// The link lost and found, as the link says it, the daemon as it was.
+fn lose_the_link(t: &mut T) {
+    let s = t.st.daemon().cloned().expect("a state");
+    t.conn(ConnEvent::Failed {
+        target: "local daemon".into(),
+        error: "gone".into(),
+        down: ac2_scene::chrome::RigDown::Unreachable,
+        retry_in: std::time::Duration::from_secs(1),
+    });
+    t.connect(s);
+}
+
+/// The panes on screen stay the measurement's whose row brought them however often the link
+/// goes, with a guest's pane or a compared row marked: an edit is stored with it.
+#[test]
+fn the_panes_keep_their_owner_through_link_losses() {
+    for compared in [false, true] {
+        let mut t = T::new();
+        t.fill = false;
+        t.conn(mirror(four()));
+        t.st.apply(Msg::SelectMeas(MAIN_L), &t.keys);
+        let own = t.st.layout.focus;
+        t.st.legend_pick(own, ac2_scene::trace::TraceKey::Live(MAIN_L));
+        if compared {
+            compare(&mut t, own, EntryRef::Group { meas: TOWER });
+        } else {
+            t.key("N");
+            let f = t.st.layout.focus;
+            t.st.layout.view_mut(f).expect("a pane").meas = Some(TOWER);
+        }
+        let p = t.st.layout.focus;
+        t.st.legend_pick(p, ac2_scene::trace::TraceKey::Live(TOWER));
+        assert_eq!(t.st.rig.choice.own_panes, Some(MAIN_L));
+        for loss in 1..=3 {
+            lose_the_link(&mut t);
+            assert_eq!(t.st.rig.selected, Some(TOWER), "{compared} {loss}");
+            assert_eq!(t.st.bar_gen(), GenRef::meas(TOWER), "{compared} {loss}");
+            let r = t.key("N");
+            let stored: Vec<MeasId> = calls(&r)
+                .iter()
+                .filter_map(|(c, _)| match c {
+                    Command::MeasLayout { meas, .. } => Some(*meas),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(stored, [MAIN_L], "{compared} {loss}: {r:?}");
+            t.st.apply(Msg::FocusPane(p), &t.keys);
+        }
+    }
+}
+
+/// Main L chosen, then a run's measurement on its pane; its run plays under another client,
+/// or under this one through a link lost and found: the bar names what the keys act on.
+#[test]
+fn a_run_playing_is_named_on_the_bar() {
+    let run_of = |s: &mut State, id: MeasId, owner: &str, firing: bool| {
+        let mut g = meas_gen(id.0, -20.0, &[0], firing);
+        g.kind = ac2_proto::model::GenKind::Run { level: Dbfs(-20.0) };
+        s.generator.generators = vec![g];
+        let owner = ClientId(owner.into());
+        if !firing {
+            return;
+        }
+        if id == STEPS {
+            let mut r = super::level_steps::run(LevelStepsStatus::Playing { step: 1, steps: 3 });
+            r.owner = owner;
+            s.level_steps = Some(r);
+        } else if id == DYN {
+            let mut r = super::dynamics::run(DynamicsStatus::Playing {
+                step: 1,
+                steps: 4,
+                phase: ac2_proto::model::DynamicsPhase::Burst,
+            });
+            r.owner = owner;
+            s.dynamics = Some(r);
+        } else {
+            let mut r = sweep_run(SweepStatus::Playing {
+                level: 1,
+                repeat: 1,
+            });
+            r.owner = owner;
+            s.sweep = Some(r);
+        }
+    };
+    for (id, kind) in [
+        (SWEEP, PaneKind::Distortion),
+        (DYN, PaneKind::Dynamics),
+        (STEPS, PaneKind::Distortion),
+    ] {
+        let start = || {
+            let mut t = T::new();
+            let mut s = super::level_steps::with_runs(&[]);
+            s.measurements.push(sweep_measurement());
+            s.measurements.push(super::dynamics::measurement());
+            t.conn(mirror(s));
+            t.fill = false;
+            t.go(PaneKind::Spectrum);
+            let p = t.st.layout.focus;
+            t.go(PaneKind::Transfer);
+            assert_eq!(source(&t).as_deref(), Some("Main L · rig settings"));
+            let v = t.st.layout.view_mut(p).expect("a pane");
+            (v.kind, v.meas) = (kind, Some(id));
+            t.st.apply(Msg::FocusPane(p), &t.keys);
+            t
+        };
+        let named = |t: &T, what: &str| {
+            let name = t.st.meas(id).expect("listed").config.name.clone();
+            assert_eq!(source(t), Some(name), "{what}");
+            assert_eq!(t.st.rig.due.gens.shown, GenRef::meas(id), "{what}");
+        };
+        let mut t = start();
+        named(&t, "idle");
+        t.remirror(|s| run_of(s, id, "c2", false));
+        named(&t, "another client's, armed");
+        t.remirror(|s| run_of(s, id, "c2", true));
+        named(&t, "another client's, playing");
+
+        let mut t = start();
+        t.key("Space");
+        named(&t, "arming");
+        t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
+        named(&t, "armed");
+        t.key("Enter");
+        named(&t, "fired");
+        t.remirror(|s| run_of(s, id, "c1", true));
+        lose_the_link(&mut t);
+        named(&t, "playing, the link back");
+    }
 }
 
 /// A row the operator chose while the pane still waited stays chosen.

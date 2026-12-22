@@ -304,8 +304,8 @@ fn renumbered(l: &PaneLayout, from: MeasId, to: MeasId) -> PaneLayout {
 }
 
 /// Pupu's daemon restarted while away (another incarnation) with another client's layout:
-/// as on a rig shown, its panes stay and are nobody's own until a row is chosen, so the
-/// waiting layout goes; shown, pupu's screen is as left and nothing is stored.
+/// as on a rig shown, its panes are its own again under its name, so shown, pupu's screen
+/// is the other client's layout and nothing is stored.
 #[test]
 fn a_daemon_restarted_while_away_brings_its_layout() {
     let mut t = two_mirrored();
@@ -319,9 +319,9 @@ fn a_daemon_restarted_while_away_brings_its_layout() {
     assert!(layout_calls(&r).is_empty(), "{r:?}");
     let r = pick(&mut t, RigRow::Rig(PUPU));
     assert!(layout_calls(&r).is_empty(), "{r:?}");
-    assert_eq!(t.st.rig.choice.own_panes, None);
+    assert_eq!(t.st.rig.choice.own_panes, Some(meas));
     assert!(!t.st.rig.due.theirs_on_show);
-    assert_eq!(t.st.pane_layout(), l, "pupu's screen as left");
+    assert_eq!(t.st.pane_layout(), after);
 }
 
 /// A rig with a layout waiting, closed before it is shown, or never shown: the screen up

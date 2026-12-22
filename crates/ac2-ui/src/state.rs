@@ -562,7 +562,7 @@ impl AppState {
         if !tick {
             let acted = self.acted();
             self.restore_pane_meas();
-            self.select_restored_lead();
+            self.select_restored();
             self.restore_meas_choices();
             self.follow_standin();
             // An undo or redo stores what it restores itself, on the owner of the edit only.

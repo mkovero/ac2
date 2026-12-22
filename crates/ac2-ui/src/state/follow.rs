@@ -91,8 +91,10 @@ pub(super) struct MeasChoice {
     /// panes. While it is selected, another client's edit of its layout shows here too; no
     /// other measurement's does: a viewer nobody touches keeps its panes.
     pub(super) own_panes: Option<MeasId>,
-    /// The lost selection's own panes were on screen: they follow it when it comes back.
-    pub(super) lost_own_panes: bool,
+    /// The measurement `own_panes` was when it went, by name: the panes on screen are its
+    /// own again when one of that name is back, whatever row is chosen or marked, unless
+    /// they became another's meanwhile.
+    pub(super) lost_own_panes: Option<String>,
     /// The measurement this app selected by itself, the one it had gone (or none chosen
     /// yet): a stand-in while it stays selected, whose own panes never come on screen.
     pub(super) standin: Option<MeasId>,
@@ -100,7 +102,7 @@ pub(super) struct MeasChoice {
     /// selected: one of that name coming back is selected again.
     pub(super) lost_selection: Option<String>,
     /// The selection this app put back or made by itself, until the focused pane has its
-    /// measurement ([`super::AppState::select_restored_lead`]).
+    /// measurement ([`super::AppState::select_restored`]).
     pub(super) restored: Option<MeasId>,
     /// Names of the measurements the daemon has listed since this app started: a pane
     /// remembered on one of them waits for it to come back.

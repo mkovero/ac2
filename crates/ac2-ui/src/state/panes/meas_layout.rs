@@ -285,6 +285,7 @@ impl AppState {
                 Some(w) != owner && self.own_layout(w).is_some_and(|l| self.on_screen(&l))
             });
             self.rig.choice.own_panes = owner;
+            self.rig.choice.lost_own_panes = None;
             let own = owner.and_then(|id| self.own_layout(id));
             // The row asks for all of its panes: one alone (W) would hide the rest until
             // something else lays the panes out again (N's split shows them all). The stage

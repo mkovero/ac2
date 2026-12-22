@@ -85,32 +85,44 @@ impl AppState {
         }
     }
 
+    /// The measurement listed now under the name of one that went.
+    pub(in crate::state) fn back_again(&self, name: &Option<String>) -> Option<MeasId> {
+        let name = name.as_ref()?;
+        let listed = self.measurements();
+        let m = listed.iter().find(|m| m.config.name == *name)?;
+        Some(m.id)
+    }
+
     /// After a restore (the app started, the daemon restarted, the stream reopened) the
-    /// highlight is on what the bar and the keys act on: the focused pane's measurement,
-    /// once it has one, unless the operator chose a row since.
-    pub(in crate::state) fn select_restored_lead(&mut self) {
+    /// highlight is on what the bar and the keys act on: the row the operator had chosen
+    /// stays chosen and a pane showing it takes the focus; with that one gone, or none
+    /// chosen, the focused pane's measurement is selected, once it has one. A row chosen
+    /// since is left alone.
+    pub(in crate::state) fn select_restored(&mut self) {
         // The panes of a rig in the background are not on screen.
         if self.others.visiting.is_some() || self.rig.choice.restored.is_none() {
             return;
         }
         let f = self.layout.focus;
-        if self.pane_meas(f).is_none() && self.rig.pending.pane_meas.contains_key(&f) {
+        let theirs = !self.selection_is_standin() || self.rig.selected_trace.is_some();
+        if !theirs && self.pane_meas(f).is_none() && self.rig.pending.pane_meas.contains_key(&f) {
             return;
         }
         let was = self.rig.choice.restored.take();
-        if self.rig.selected != was
-            || self.rig.selected_trace.is_some()
-            || self.rig.due.own_panes_due
-            || self.group_of_shown(self.acted_meas()) == self.group_of_shown(self.selected_meas())
-        {
+        if self.rig.selected != was || self.rig.due.own_panes_due {
+            return;
+        }
+        if theirs {
+            self.focus_marked();
+            return;
+        }
+        if self.group_of_shown(self.acted_meas()) == self.group_of_shown(self.selected_meas()) {
             return;
         }
         let Some(id) = self.pane_meas(f).map(|m| m.id) else {
             return;
         };
-        if self.selection_is_standin() {
-            self.rig.choice.standin = Some(id);
-        }
+        self.rig.choice.standin = Some(id);
         self.rig.selected = Some(id);
         self.rig.selected_live = None;
         self.scroll_to_selected_row();

@@ -89,8 +89,9 @@ fn picks_and_level_ranges_survive_a_reconnect_and_reach_a_fresh_app() {
         retry_in: std::time::Duration::from_secs(1),
     });
     t.connect(daemon());
-    // The focused pane is the one led by `Spectrum 1`: what the bar and the keys act on.
-    assert_eq!(t.st.rig.selected, Some(s1));
+    // The chosen row stays chosen, and the bar and the keys are its.
+    assert_eq!(t.st.rig.selected, Some(s2));
+    assert_eq!(t.st.bar_gen(), crate::conn::GenRef::meas(s2));
     assert_eq!(t.st.pane_layout(), stored, "after a reconnect");
     assert_eq!(shown(&t), [Some(s2), Some(s1), Some(s2)]);
     let mut u = T::fresh();

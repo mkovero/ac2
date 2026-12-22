@@ -392,6 +392,7 @@ impl AppState {
         self.panes_only = s.panes_only;
         // Another rig's measurement is no owner here: its ids name nothing on this rig.
         self.rig.choice.own_panes = s.own_panes.filter(|m| s.rig == rig && ids.contains(m));
+        self.rig.choice.lost_own_panes = None;
         if !self.spectrograph_shown() {
             self.rig.folded.spectrographs.clear();
             self.view.spectrum.spectrograph.cursor_at_s = None;
