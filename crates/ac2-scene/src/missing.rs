@@ -19,6 +19,8 @@ pub enum Missing<'a> {
     /// A sweep measurement none of whose runs has been played: the key arms one and Enter
     /// (the stimulus's own key in every keymap) fires it.
     NoRun,
+    /// A sweep, dynamics or level-steps measurement with nothing to draw yet while a run of it plays.
+    RunPlays,
     /// The pane has no measurement of the `kind` its view draws (`transfer`); the key
     /// makes one. It has no name to say.
     NoMeasurement { kind: &'static str },
@@ -40,6 +42,7 @@ pub fn missing_text(name: &str, why: Missing<'_>, key: &str) -> String {
             after: Some(after),
         } => format!("{name}: no {what} yet: {after}"),
         Missing::NoRun => format!("{name}: no run yet — {key} arms the sweep, Enter fires it"),
+        Missing::RunPlays => format!("{name}: its run plays — drawn once it is stored"),
         Missing::NoBandMeter => format!(
             "{name}: no band meter — turn it on in the SPL / Leq settings (or `ac2 spl bands set`)"
         ),
@@ -103,6 +106,10 @@ mod tests {
         assert_eq!(
             missing_text("Genelec 1 m", Missing::NoRun, "Space"),
             "Genelec 1 m: no run yet — Space arms the sweep, Enter fires it"
+        );
+        assert_eq!(
+            missing_text("Genelec 1 m", Missing::RunPlays, "Space"),
+            "Genelec 1 m: its run plays — drawn once it is stored"
         );
         assert_eq!(
             missing_text("", Missing::NoMeasurement { kind: "transfer" }, "Ctrl+M"),

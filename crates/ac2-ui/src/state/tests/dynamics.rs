@@ -614,3 +614,34 @@ fn before_and_after_a_run_the_bar_shows_the_dynamics_measurements_settings() {
     t.st.rig.stimulus.phase = StimPhase::Idle;
     check(&t, "after");
 }
+
+/// Without a run the pane names both keys; while one plays it asks for neither.
+#[test]
+fn an_empty_dynamics_pane_says_space_arms_and_enter_plays() {
+    let (mut t, p) = pane_with_run();
+    t.conn(mirror(with_runs(&[])));
+    let note = |t: &T| {
+        let now = crate::scenes::Now {
+            instant: std::time::Instant::now(),
+            wall: WallNs(0),
+        };
+        let theme = ac2_scene::theme::Theme::dark();
+        let size = ac2_scene::primitives::Viewport::new(1200.0, 700.0);
+        crate::scenes::dynamics(&t.st, p, &t.keys, &theme, size, now).note
+    };
+    assert_eq!(
+        note(&t).as_deref(),
+        Some("no run of Studer VCA yet: Space arms one, Enter plays it")
+    );
+    t.remirror(|s| {
+        s.dynamics = Some(run(DynamicsStatus::Playing {
+            step: 1,
+            steps: 4,
+            phase: ac2_proto::model::DynamicsPhase::Burst,
+        }));
+    });
+    assert_eq!(
+        note(&t).as_deref(),
+        Some("Studer VCA: its run plays — drawn once it is stored")
+    );
+}

@@ -247,11 +247,11 @@ pub fn armed_text(meas: &str, top: &str, rests_from: Option<&str>) -> String {
     format!("armed: a run of {meas} up to {top}{rests} · Enter plays it · Esc stops")
 }
 
-/// What an empty Dynamics pane says: with a dynamics measurement on it, the key that runs
-/// it (`run`); without one, how to get one (`new`).
+/// What an empty Dynamics pane says: with a dynamics measurement on it, the key that arms
+/// a run (`run`); without one, how to get one (`new`).
 pub fn missing_text(meas: Option<&str>, run: &str, new: &str) -> String {
     match meas {
-        Some(m) => format!("no run of {m} yet: {run} runs it"),
+        Some(m) => format!("no run of {m} yet: {run} arms one, Enter plays it"),
         None => format!("no dynamics run on this pane: {new} makes a dynamics measurement"),
     }
 }

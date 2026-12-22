@@ -143,6 +143,11 @@ pub fn sweep(st: &AppState, pane: PaneId, theme: &Theme, size: Viewport, now: No
     // The pane's own sweep and the keys that play a run of it; with no sweep measurement
     // on it, what the room view says there.
     let missing = match st.pane_meas(pane) {
+        Some(m) if st.run_plays(m.id) => ac2_scene::missing::missing_text(
+            &m.config.name,
+            ac2_scene::missing::Missing::RunPlays,
+            "",
+        ),
         Some(m) => {
             let arm = crate::keys::RESERVED
                 .iter()

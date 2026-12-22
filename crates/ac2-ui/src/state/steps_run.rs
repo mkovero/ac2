@@ -60,6 +60,19 @@ impl AppState {
             .map_or(RunStop::Discards, |r| sweep_stop(&r.levels))
     }
 
+    /// A run of measurement `id` plays now, whoever started it.
+    pub fn run_plays(&self, id: MeasId) -> bool {
+        self.daemon().is_some_and(|d| {
+            d.sweep.as_ref().is_some_and(|r| r.active() && r.meas == id)
+                || d.dynamics
+                    .as_ref()
+                    .is_some_and(|r| r.active() && r.meas == id)
+                || d.level_steps
+                    .as_ref()
+                    .is_some_and(|r| r.active() && r.meas == id)
+        })
+    }
+
     /// A sweep, dynamics or level-steps run is set up.
     pub fn run_planned(&self) -> bool {
         self.rig.sweep.plan.is_some()
@@ -162,6 +175,10 @@ impl AppState {
 
     /// What pane `pane` says without a run of its level-steps measurement.
     pub fn steps_missing(&self, pane: PaneId) -> String {
+        if let Some(m) = self.pane_steps_meas(pane).filter(|m| self.run_plays(m.id)) {
+            use ac2_scene::missing::{Missing, missing_text};
+            return missing_text(&m.config.name, Missing::RunPlays, "");
+        }
         let key = crate::keys::RESERVED
             .iter()
             .find(|(_, c)| *c == crate::keys::CommandId::StimulusArm)

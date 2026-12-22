@@ -235,6 +235,12 @@ fn without_a_run_the_pane_says_how_to_make_one() {
             .any(|x| x.starts_with("Rack L steps: no run yet — Space arms the level steps")),
         "{x:?}"
     );
+    t.remirror(|s| {
+        s.level_steps = Some(run(LevelStepsStatus::Playing { step: 1, steps: 3 }));
+    });
+    let x = texts(&t, p);
+    let plays = "Rack L steps: its run plays — drawn once it is stored";
+    assert!(x.iter().any(|x| x == plays), "{x:?}");
 }
 
 #[test]
