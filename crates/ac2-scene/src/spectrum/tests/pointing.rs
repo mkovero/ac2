@@ -456,3 +456,30 @@ fn every_pixel_on_a_bar_reads_that_bar() {
         assert!(read as f32 > 0.8 * s.plot.w, "{read} pixels over bars");
     }
 }
+
+/// The 0 Hz column of a 1024-point FFT reaches up to 23.4 Hz and has no place on a log
+/// axis: a cursor there reads nothing, never the offset of the signal, and the next column
+/// from its own edge up.
+#[test]
+fn a_cursor_in_the_undrawn_0_hz_column_reads_nothing() {
+    let g = live(1024);
+    let (f, e) = (g.centres(), g.edges());
+    let mut level = vec![-60.0f32; f.len()];
+    level[0] = -3.0;
+    level[1] = -50.0;
+    assert_eq!((f[0], e[0].1), (0.0, 23.4375));
+    let mut t = rta_trace(&f, &e, &level, LevelScale::Dbfs);
+    t.quantity = Quantity::Tone;
+    t.style = SpectrumStyle::Line;
+    for w in WIDTHS {
+        for hz in [20.0, 21.7, 23.4] {
+            let s = scene(&t, hz, Some(1000.0), w);
+            let c = s.cursor.as_ref().expect("cursor");
+            assert_eq!(c.rows, [], "{hz} Hz, {w}");
+            assert!(s.mark.is_none(), "{hz} Hz, {w}: a Δ to nothing");
+        }
+        for hz in [23.5, 46.9] {
+            assert_eq!(cursor(&scene(&t, hz, None, w)), -50.0, "{hz} Hz, {w}");
+        }
+    }
+}

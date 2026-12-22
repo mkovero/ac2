@@ -40,10 +40,10 @@ impl DrawnColumns<'_, '_> {
     }
 
     /// The column the line is drawn through in pixel `px`: the highest there, the first of
-    /// equals.
+    /// equals. A 0 Hz column has no x on a log axis (NaN) and comes before every pixel.
     fn vertex(&self, px: f32) -> Option<usize> {
-        let a = self.xs.partition_point(|x| x.floor() < px);
-        let b = self.xs.partition_point(|x| x.floor() <= px);
+        let a = self.xs.partition_point(|x| x.is_nan() || x.floor() < px);
+        let b = self.xs.partition_point(|x| x.is_nan() || x.floor() <= px);
         self.highest((a..b).map(|k| self.cols.start + k))
     }
 
@@ -68,7 +68,9 @@ impl DrawnColumns<'_, '_> {
     /// the line however far it stands from it), and where columns are about as narrow as
     /// the cursor's line, the highest point of the curve under that line. A pointer moves in
     /// whole pixels, so a tone's column narrower than one may have no pointer position in
-    /// it at all: the point seen under the cursor is then the one read.
+    /// it at all: the point seen under the cursor is then the one read. `None` in the band of
+    /// a column with no place on the axis: 0 Hz on a log one, whose band a short FFT carries
+    /// up to where the axis begins (23.4 Hz for 1024 points at 48 kHz).
     pub(crate) fn at(&self, hz: f64) -> Option<usize> {
         let t = self.t;
         let own = self.point_of(column_at(t.freqs, t.edges, hz)?);
@@ -76,12 +78,12 @@ impl DrawnColumns<'_, '_> {
         if self.bars || !x.is_finite() {
             return Some(own);
         }
+        let own = Some(own).filter(|i| self.x(*i).is_none_or(f32::is_finite));
         let under = [(x - CURSOR_HALF).floor(), (x + CURSOR_HALF).floor()]
             .into_iter()
             .filter_map(|px| self.vertex(px))
             .filter(|i| self.x(*i).is_some_and(|p| (p - x).abs() <= CURSOR_HALF));
-        self.highest(std::iter::once(own).chain(under))
-            .or(Some(own))
+        self.highest(own.into_iter().chain(under)).or(own)
     }
 }
 
