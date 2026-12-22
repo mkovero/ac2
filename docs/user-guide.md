@@ -198,7 +198,7 @@ when both rigs run `ac2d` in network mode and the app holds both. On Settings �
 *Add an input from another rig…* (**Enter** on that row, or *Input from another rig…* in the
 palette) lists every rig the app holds with the inputs its stream captures, in that rig's
 own row text (`pupu · in 2 · mic MM1 34804`). **↑/↓** and **Enter** take one; **Esc**
-closes the list. Taking one:
+closes the list, which opens below the inputs. Taking one:
 
 1. asks the other rig to admit this rig (it shows on its Connection page under *Rigs
    admitted to this rig*, named `rig-` and this rig's name);
@@ -894,7 +894,7 @@ the same name cannot both be paired with one rig: unpair the one there first. Wi
 
 Nothing on this page is a channel number to type. Rows run in the order you decide them:
 device (backend, input and output device, sample rate and buffer), *Add an input from
-another rig…*, inputs, outputs, the reference (loopback), the stimulus signal, this app's stop and level rows, then the system max
+another rig…*, what there is to say of the device (its clocks, its driver's panel), inputs, outputs, the reference (loopback), the stimulus signal, this app's stop and level rows, then the system max
 level; **↑/↓** walk them and wrap; **Enter** (or the
 *Open audio I/O* button, kept in view at the foot of the page — *Open new session* after
 Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes without opening.

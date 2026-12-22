@@ -73,6 +73,157 @@ fn audio_io_stimulus_signal_rows() {
     snapshot(&mut h, "settings_stimulus_signal");
 }
 
+/// Where the Audio I/O page draws the rows every device has: the device rows, the rate, the
+/// buffer and the row that adds another rig's input stay on their line whatever device is
+/// chosen and whatever there is to say of it, and the list that row opens pushes neither
+/// them nor the inputs down.
+///
+/// The accepted exception: the input and output rows are as many as the device has
+/// channels, so what is below them (the reference, the stimulus, the levels) follows that
+/// count. Nothing below the inputs is asked to hold its line here.
+#[test]
+fn audio_io_rows_every_device_has_are_drawn_on_one_line() {
+    use ac2_proto::model::{Availability, BackendKind, ClockRelation, ClockSource, DeviceId};
+    use ac2_ui::conn::ConnEvent;
+    use ac2_ui::state::{Msg, StreamMsg};
+    use ac2_ui::stream_dialog::Row;
+    if !have_gpu("audio_io_rows_every_device_has_are_drawn_on_one_line") {
+        return;
+    }
+    const CONSTANT: [&str; 6] = [
+        "Backend",
+        "Input device",
+        "Output device",
+        "Sample rate",
+        "Buffer",
+        "Add an input from another rig…",
+    ];
+    // One device after another: nothing to say of it; two clocks; no output; many channels.
+    // Then a backend with a driver panel and named clock sources.
+    let mut list = crate::recorded::backends();
+    list[0].devices.truncate(1);
+    let plain = list[0].devices[0].clone();
+    let mut two_clocks = plain.clone();
+    two_clocks.id = DeviceId("two clocks".into());
+    two_clocks.name = "two clocks".into();
+    two_clocks.duplex_clock = ClockRelation::Unknown;
+    let mut input_only = plain.clone();
+    input_only.id = DeviceId("input only".into());
+    input_only.name = "input only".into();
+    input_only.output = None;
+    let mut big = plain.clone();
+    big.id = DeviceId("big".into());
+    big.name = "big".into();
+    if let Some(i) = &mut big.input {
+        i.max_channels = 32;
+        i.channel_names = None;
+    }
+    list[0].devices.extend([two_clocks, input_only, big]);
+    let mut asio = list[0].clone();
+    asio.kind = BackendKind::Asio;
+    asio.description = "ASIO".into();
+    asio.devices.truncate(1);
+    asio.devices[0].backend = BackendKind::Asio;
+    asio.devices[0].clock_sources = vec![ClockSource {
+        name: "Word Clock".into(),
+        current: true,
+    }];
+    let mut absent = list[0].clone();
+    absent.kind = BackendKind::Jack;
+    absent.availability = Availability::Unavailable {
+        reason: "JACK server not running".into(),
+    };
+    absent.devices.clear();
+    list.extend([asio, absent]);
+
+    let _rig = Rig::start();
+    let mut h = harness(options());
+    step_until(&mut h, "live frames", live);
+    h.state_mut()
+        .dispatch(Msg::Command(ac2_ui::keys::CommandId::AddRemoteInput));
+    h.key_press(Key::Escape);
+    let rig = h.state().state.rig.id;
+    h.state_mut()
+        .dispatch(Msg::Conn(rig, Box::new(ConnEvent::Devices(Ok(list)))));
+    step_until(&mut h, "the devices", |a| {
+        a.state
+            .overlay
+            .settings()
+            .is_some_and(|s| s.remote.pick.is_none() && s.stream.backends.is_some())
+    });
+    let drawn = |h: &mut Harness<'_, App>| -> Vec<(String, f32)> {
+        settle(h, 3);
+        CONSTANT
+            .iter()
+            .map(|r| {
+                let y = h
+                    .get_all_by_label_contains(r)
+                    .map(|n| n.rect().top())
+                    .fold(f32::INFINITY, f32::min);
+                ((*r).to_owned(), y)
+            })
+            .collect()
+    };
+    let first = drawn(&mut h);
+    assert!(
+        first.windows(2).all(|w| w[0].1 < w[1].1),
+        "top to bottom: {first:?}"
+    );
+    let mut said = std::collections::BTreeSet::new();
+    let mut moves = Vec::new();
+    let mut step = |h: &mut Harness<'_, App>, row: Row, d: i32| {
+        h.state_mut()
+            .dispatch(Msg::Stream(StreamMsg::Cycle(row, d)));
+        let at = drawn(h);
+        let s = &h.state().state.overlay.settings().expect("the page").stream;
+        said.extend(
+            [
+                s.clock_note().map(|_| "clock note"),
+                s.clock_sources_text().map(|_| "clock source"),
+                s.panel_target().map(|_| "driver panel"),
+            ]
+            .into_iter()
+            .flatten(),
+        );
+        if at != first {
+            moves.push(format!("{row:?} {d}: {at:?}, not {first:?}"));
+        }
+    };
+    for _ in 0..4 {
+        step(&mut h, Row::Device, 1);
+        for _ in 0..4 {
+            step(&mut h, Row::OutputDevice, 1);
+        }
+    }
+    for d in [1, 1, -1, -1] {
+        step(&mut h, Row::Backend, d);
+    }
+    assert_eq!(
+        said.into_iter().collect::<Vec<_>>(),
+        ["clock note", "clock source", "driver panel"],
+        "the lines that come and go did"
+    );
+    assert!(moves.is_empty(), "rows moved:\n{}", moves.join("\n"));
+
+    // The list of the row that adds another rig's input opens under the inputs, and pushes
+    // nothing above it: every line as far below the page's first as it was.
+    let mic = |h: &Harness<'_, App>| -> f32 {
+        h.get_all_by_label_contains("Room mic")
+            .map(|n| n.rect().top())
+            .fold(f32::NEG_INFINITY, f32::max)
+    };
+    let lines = |h: &mut Harness<'_, App>| -> Vec<f32> {
+        let mut y: Vec<f32> = drawn(h).iter().map(|(_, y)| *y).collect();
+        y.push(mic(h));
+        y.iter().map(|v| v - y[0]).collect()
+    };
+    let before = lines(&mut h);
+    h.state_mut().dispatch(Msg::Stream(StreamMsg::AddRemote));
+    assert_eq!(lines(&mut h), before);
+    let list = h.get_by_label("↑↓ move · Enter takes the input · Esc closes");
+    assert!(list.rect().top() > mic(&h));
+}
+
 /// The stimulus bar armed: a 997 Hz sine at −20 dBFS on out 1, the edge and badge amber.
 #[test]
 fn stimulus_bar_armed() {

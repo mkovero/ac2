@@ -326,6 +326,7 @@ impl AppState {
         let Overlay::Settings(s) = &mut self.overlay else {
             return;
         };
+        self.settings_reveal = true;
         s.remote.pick = Some(RemotePick::default());
         s.remote.confirm = None;
         out.push(Request::ServerInfo);

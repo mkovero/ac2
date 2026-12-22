@@ -13,7 +13,8 @@ use crate::state::StreamMsg;
 use crate::stream_dialog::{Row, StreamDialog};
 use crate::theme::Chrome;
 
-/// The remote inputs in the stream, under their heading; nothing without one.
+/// The remote inputs in the stream, under their heading, nothing without one; then the list
+/// to add one from while it is open: where the input it adds will be, below this rig's.
 pub(super) fn remote_section(
     app: &App,
     ui: &mut egui::Ui,
@@ -23,9 +24,23 @@ pub(super) fn remote_section(
     msg: &mut Option<StreamMsg>,
 ) {
     let d: &StreamDialog = &s.stream;
-    if d.remote.is_empty() {
-        return;
+    if !d.remote.is_empty() {
+        remote_rows(app, ui, s, focus, ch, msg);
     }
+    if let Some(p) = &s.remote.pick {
+        pick_window(app, ui, p, ch, msg);
+    }
+}
+
+fn remote_rows(
+    app: &App,
+    ui: &mut egui::Ui,
+    s: &Settings,
+    focus: Option<Row>,
+    ch: &Chrome,
+    msg: &mut Option<StreamMsg>,
+) {
+    let d: &StreamDialog = &s.stream;
     super::settings::section(ui, words::SECTION, "set on each input's own rig", ch);
     let rows = app.state.remote_rows();
     let mut heading: Option<&str> = None;
@@ -68,10 +83,9 @@ pub(super) fn remote_section(
     }
 }
 
-/// The row that adds another rig's input, and the add dialog while it is open. Above the
-/// channels, so the length of their list never moves it.
+/// The row that adds another rig's input. Above the channels, so the length of their list
+/// never moves it.
 pub(super) fn add_row(
-    app: &App,
     ui: &mut egui::Ui,
     s: &Settings,
     focus: Option<Row>,
@@ -87,13 +101,15 @@ pub(super) fn add_row(
         } else {
             ch.text
         });
-        if ui.add(egui::Button::selectable(focused, t)).clicked() {
+        let r = ui.add(egui::Button::selectable(focused, t));
+        if r.clicked() {
             *msg = Some(StreamMsg::AddRemote);
         }
+        // While its list is open that is what the keys move in.
+        if focused && s.remote.pick.is_none() {
+            super::settings::reveal_focused(&r);
+        }
     });
-    if let Some(p) = &s.remote.pick {
-        pick_window(app, ui, p, ch, msg);
-    }
 }
 
 fn pick_window(
@@ -106,7 +122,7 @@ fn pick_window(
     let lines = app.state.remote_pick_lines();
     let n = lines.iter().filter(|l| l.pick().is_some()).count();
     let focus = p.focus.min(n.saturating_sub(1));
-    egui::Frame::new()
+    let shown = egui::Frame::new()
         .stroke(egui::Stroke::new(1.0, ch.focus))
         .corner_radius(4.0)
         .inner_margin(egui::Margin::same(8))
@@ -134,7 +150,11 @@ fn pick_window(
                                 (false, false) => ch.text,
                             };
                             let t = RichText::new(text).color(color);
-                            if ui.add(egui::Button::selectable(focused, t)).clicked()
+                            let r = ui.add(egui::Button::selectable(focused, t));
+                            if focused {
+                                super::settings::reveal_focused(&r);
+                            }
+                            if r.clicked()
                                 && let Some((rig, c)) = pick
                             {
                                 *msg = Some(StreamMsg::PickRemote(rig, c));
@@ -155,4 +175,6 @@ fn pick_window(
                     .color(ch.dim),
             );
         });
+    // The row that opens it is above the channels: a long list of those hides it.
+    super::settings::reveal_focused(&shown.response);
 }
