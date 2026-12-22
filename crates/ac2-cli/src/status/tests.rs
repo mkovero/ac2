@@ -555,6 +555,25 @@ fn a_lone_rig_with_one_mic_has_no_rigs_or_measurements() {
     golden("lone_verbose", &v);
 }
 
+/// Without a loopback nothing can measure the drift, so the clock line does not name it.
+#[test]
+fn without_a_loopback_the_clock_line_says_nothing_of_drift() {
+    let mut st = lone(vec![0, 1]);
+    st.timing.drift = None;
+    let line = |st: &State| {
+        let t = page("lone", st, false);
+        t.lines()
+            .find(|l| l.contains(" clock  "))
+            .map(str::to_owned)
+    };
+    assert_eq!(
+        line(&st).as_deref(),
+        Some("  clock   one clock · drift not measured yet (needs a stimulus)")
+    );
+    st.stream.open.as_mut().expect("a stream").config.loopback = None;
+    assert_eq!(line(&st).as_deref(), Some("  clock   one clock"));
+}
+
 #[test]
 fn a_daemon_with_no_session_open_says_closed() {
     let mut st = lone(vec![]);

@@ -186,7 +186,8 @@ open question (§9).
 - `ac2 status` prints a `clock` row under *AUDIO*: the session's clock relation in words and
   the drift, e.g. `! clock   one clock · drift +50.0 ppm over 30 s · WARNING: output and
   input on different clocks` (`-v` adds *one callback for input and output*; the fake rig claims one callback
-  and simulates two clocks: the relation is a prior, the measurement decides). `ac2 status
+  and simulates two clocks: the relation is a prior, the measurement decides). Without a
+  loopback nothing measures the drift and the row is the relation alone. `ac2 status
   --json` carries the whole `timing` status; `ac2 timing` keeps its drift line.
 - The session dialog notes, for an open session whose output plays on another device than
   its input (`ClockRelation::Unknown`): the two devices may run on different clocks, which

@@ -6149,7 +6149,8 @@ The header's build is the version and the commit (`ac2d 0.1.0+202486c6`); `-v` p
 daemon's whole string. *1 late in last hour* counts a remote input's frames that came
 after the link offset in the last hour (marked `!`, as the app colours it); *+1 ppm vs
 system clock* is the interface's rate against the system clock over the last minute, and
-*corrected ±2.5 ms* the OS's stated bound on that clock.
+*corrected ±2.5 ms* the OS's stated bound on that clock. *drift* stands on the clock line only
+with a loopback: nothing else measures it.
 
 `-v` adds the identifiers (rig id, client id, incarnation, stream epoch, rev) and the long
 words, the rigs' and measurements' facts one a line (the rig under whose row a line sits is
