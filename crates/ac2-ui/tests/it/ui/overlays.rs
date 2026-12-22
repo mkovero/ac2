@@ -357,3 +357,56 @@ fn a_bar_menu_under_a_resting_pointer_keeps_one_highlight() {
     settle(&mut h, 3);
     assert_eq!(index(h.state()), Some(white));
 }
+
+/// A click anywhere on a text field's row focuses it, an empty one's too: on its name, on
+/// the dash that stands for no value, on the free space where a value is typed.
+#[test]
+fn a_click_on_an_empty_text_field_focuses_it() {
+    use ac2_ui::forms::FieldId;
+    if !have_gpu("a_click_on_an_empty_text_field_focuses_it") {
+        return;
+    }
+    let _rig = Rig::start();
+    let mut h = harness(options());
+    step_until(&mut h, "live frames", live);
+    let kinds = ac2_scene::new_meas::NewKind::ALL;
+    let i = kinds
+        .iter()
+        .position(|k| *k == ac2_scene::new_meas::NewKind::LevelSteps)
+        .expect("kind");
+    let new = ac2_ui::state::Msg::Command(ac2_ui::keys::CommandId::NewMeasurement);
+    h.state_mut().dispatch(new);
+    h.state_mut().dispatch(ac2_ui::state::Msg::Choose(Some(i)));
+    let focus = |a: &App| match &a.state.overlay {
+        Overlay::Form(f) => f.fields[f.focus].id,
+        o => panic!("no dialog: {o:?}"),
+    };
+    step_until(&mut h, "the dialog", |a| {
+        matches!(a.state.overlay, Overlay::Form(_))
+    });
+    h.step();
+    h.step();
+    let row = h.get_by_label("Levels").rect();
+    // The value of the row above starts where this one's does.
+    let value = h.get_by_label("1000").rect().left();
+    let mut missed = Vec::new();
+    for (place, x) in [
+        ("the name", row.center().x),
+        ("the dash", value + 8.0),
+        ("40 px in", value + 40.0),
+        ("the middle of the value", value + 125.0),
+    ] {
+        h.state_mut()
+            .dispatch(ac2_ui::state::Msg::Form(ac2_ui::state::FormMsg::Focus(0)));
+        h.step();
+        h.step();
+        let at = egui::pos2(x, row.center().y);
+        pane_menu::click(&mut h, at, egui::PointerButton::Primary);
+        h.step();
+        h.step();
+        if focus(h.state()) != FieldId::Level {
+            missed.push(format!("{place}: {:?}", focus(h.state())));
+        }
+    }
+    assert!(missed.is_empty(), "{missed:?}");
+}
