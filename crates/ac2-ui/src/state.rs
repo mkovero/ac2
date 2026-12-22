@@ -594,6 +594,9 @@ impl AppState {
             Msg::Backspace => self.backspace(out),
             Msg::Bar(m) => self.bar_msg(m, keymap, out),
             Msg::Wheel { rows } => self.wheel(rows, keymap),
+            Msg::Command(c) if matches!(self.overlay, Overlay::Palette(_)) => {
+                self.palette_command(c, keymap, out);
+            }
             Msg::Command(c) => self.command(c, keymap, out),
             Msg::Conn(_, e) => self.conn_event(*e, out),
             Msg::Form(m) => self.form_msg(m, out),
@@ -782,7 +785,7 @@ impl AppState {
         let pops = !self.naked_stage()
             && match muted {
                 Muted::Never => true,
-                Muted::WithWarningToasts => self.prefs.warning_toasts,
+                Muted::WithWarningToasts => self.prefs.warning_toasts || self.toasts.asked,
             };
         if pops {
             self.toasts

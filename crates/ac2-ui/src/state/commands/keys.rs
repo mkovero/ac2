@@ -125,7 +125,7 @@ impl AppState {
                         let pick = p.picked(keymap, scope, &rows);
                         self.overlay = Overlay::None;
                         match pick {
-                            Some(Pick::Command(c)) => self.command(c, keymap, out),
+                            Some(Pick::Command(c)) => self.palette_command(c, keymap, out),
                             Some(Pick::Row { rig, key }) => {
                                 self.others.row_due = Some(Msg::FindRow { rig, key });
                             }

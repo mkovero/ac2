@@ -309,6 +309,9 @@ pub struct Toasts {
     pub list: Vec<Toast>,
     /// The pointer is over the toasts: none expires while the operator reads them.
     pub held: bool,
+    /// A command picked in the palette runs: why it cannot act is its answer, shown
+    /// though warnings are kept out of the corner.
+    pub(super) asked: bool,
     pub(super) seq: u64,
 }
 

@@ -43,6 +43,20 @@ pub(super) const SHOW_SLOT: [CommandId; 9] = {
 };
 
 impl AppState {
+    /// A command picked in the palette, which closes: one that cannot act says why, with
+    /// warning toasts off too.
+    pub(super) fn palette_command(
+        &mut self,
+        c: CommandId,
+        keymap: &Keymap,
+        out: &mut Vec<Request>,
+    ) {
+        self.overlay = Overlay::None;
+        self.toasts.asked = true;
+        self.command(c, keymap, out);
+        self.toasts.asked = false;
+    }
+
     /// What a trace command without a selected trace says, naming the trace keys bound.
     pub(super) fn select_trace_first(&self) -> String {
         let k = |c| self.keys.label(c, Scope::Global);

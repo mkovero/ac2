@@ -322,10 +322,7 @@ fn palette(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
         app.dispatch(Msg::Wheel { rows });
     }
     match run {
-        Some(Pick::Command(c)) => {
-            app.state.overlay = Overlay::None;
-            app.dispatch(Msg::Command(c));
-        }
+        Some(Pick::Command(c)) => app.dispatch(Msg::Command(c)),
         Some(Pick::Row { rig, key }) => {
             app.state.overlay = Overlay::None;
             app.dispatch(Msg::FindRow { rig, key });

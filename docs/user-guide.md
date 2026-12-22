@@ -5762,7 +5762,8 @@ to the open window or the stimulus).
 **Warning toasts** (Settings › Display, or palette *Warning toasts*; on by default,
 `warning_toasts = false` in `ui.toml`) off keeps warnings and Leq limit alarms out of the
 corner while you go over a limit on purpose (testing a limiter); they still go to
-*Notifications…* and the SPL displays still turn the limit colour.
+*Notifications…* and the SPL displays still turn the limit colour. A command picked in the
+palette that cannot act still says why in the corner.
 
 **Notifications…** (**Shift+E**, or the palette, type `notif`) lists the app's last 50, newest first, with
 kind, age and repeat count; Esc or Enter closes it. The log lasts as long as the app runs.

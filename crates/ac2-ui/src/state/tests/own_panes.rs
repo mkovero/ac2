@@ -720,3 +720,33 @@ fn another_rigs_row_brings_its_screen_alone() {
         [(PaneKind::Spectrum, TransferView::Magnitude, Some(2))]
     );
 }
+
+/// Export trace from the palette with no trace selected, as after a second click on one,
+/// says so, with warning toasts off too.
+#[test]
+fn export_trace_without_a_selected_trace_says_so() {
+    let mut t = T::new();
+    t.conn(with_traces(vec![captured(13, Some(2), 2)]));
+    for _ in 0..2 {
+        t.st.apply(Msg::SelectTrace(TraceId(13)), &t.keys);
+    }
+    assert_eq!(t.st.rig.selected_trace, None);
+    t.st.prefs.warning_toasts = false;
+    for click in [false, true] {
+        t.st.toasts.list.clear();
+        t.key("Ctrl+K");
+        t.text("export trace");
+        if click {
+            t.st.apply(Msg::Command(CommandId::TraceExport), &t.keys);
+        } else {
+            t.key("Enter");
+        }
+        assert_eq!(t.st.overlay, Overlay::None);
+        let said = t.last_toast();
+        assert!(said.starts_with("select a stored trace first"), "{said:?}");
+    }
+    // A key's warning stays out of the corner.
+    t.st.toasts.list.clear();
+    t.st.apply(Msg::Command(CommandId::TraceExport), &t.keys);
+    assert_eq!(t.last_toast(), "");
+}
