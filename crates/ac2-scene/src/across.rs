@@ -212,20 +212,21 @@ pub fn rigs(r: &RemoteState) -> Vec<(RigId, String)> {
         .collect()
 }
 
-/// A rig's line on the Connection page: *ac2pi: TRACKED +7.5 ppm, its clock followed ·
-/// measure across: yes*.
+/// The line under a rig's name on the Connection page: *TRACKED +7.5 ppm, its clock followed
+/// · measure across: yes*. A stated shared clock is the row above it, so it is not said again.
 pub fn rig_line(
     r: &RemoteState,
     rig: RigId,
     inputs: &[RemoteInput],
     now: Option<WallNs>,
 ) -> Option<String> {
-    let name = rigs(r).into_iter().find(|(id, _)| *id == rig)?.1;
-    Some(format!(
-        "{name}: {} · {}",
-        clocks_words(r, rig, now)?,
-        across_text(&measure_across(r, rig, inputs)?)
-    ))
+    let words = relation_words(r, rig, now)?;
+    let across = across_text(&measure_across(r, rig, inputs)?);
+    Some(if words == SHARED_CLOCK {
+        across
+    } else {
+        format!("{words} · {across}")
+    })
 }
 
 /// A line under rig `name`'s own line with the rig said as *it*: the line already names it.

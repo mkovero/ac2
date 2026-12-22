@@ -50,18 +50,18 @@ fn a_background_rigs_stimulus_is_a_chip() {
     assert!(chips(&t).is_empty(), "{:?}", chips(&t));
 }
 
-fn lines(t: &T) -> Vec<String> {
-    t.st.this_rig_clocks().into_iter().map(|f| f.line).collect()
+fn line(t: &T) -> String {
+    t.st.this_rig_clock().expect("a mirror").line
 }
 
-fn details(t: &T, k: usize) -> Vec<String> {
-    t.st.this_rig_clocks()[k].details.clone()
+fn details(t: &T) -> Vec<String> {
+    t.st.this_rig_clock().expect("a mirror").details
 }
 
-/// Each connected rig in one line, named; the facts behind it (the sample clock as stated,
+/// The shown rig's clock in one line; the facts behind it (the sample clock as stated,
 /// a minute's measuring in words, the OS's bound, the capture stamps, a power cut) under it.
 #[test]
-fn the_connection_page_says_each_rigs_clock() {
+fn the_connection_page_says_the_shown_rigs_clock() {
     let mut t = T::new();
     t.remirror(|s| {
         s.clocks = Clocks {
@@ -75,18 +75,14 @@ fn the_connection_page_says_each_rigs_clock() {
             stamp_watch: None,
         }
     });
-    let name = t.st.rig_label(&t.st.rig);
-    assert_eq!(
-        lines(&t),
-        vec![format!("{name}: ok · system time corrected")]
-    );
+    assert_eq!(line(&t), "ok · system time corrected");
     // Its hover says what the meters' wall times rest on.
     assert_eq!(
-        t.st.this_rig_clocks()[0].tip,
+        t.st.this_rig_clock().and_then(|f| f.tip),
         Some(ac2_scene::clock::TRUST_TIP)
     );
     assert_eq!(
-        details(&t, 0),
+        details(&t),
         [
             "sample clock measuring…",
             "system time OS bound ±0.5 ms",
@@ -106,7 +102,7 @@ fn the_connection_page_says_each_rigs_clock() {
         })
     });
     assert_eq!(
-        details(&t, 0)[2],
+        details(&t)[2],
         "capture stamps: scatter ±38 µs · moves told beyond ±250 µs · no moves since the \
          stream opened"
     );
@@ -129,12 +125,12 @@ fn the_connection_page_says_each_rigs_clock() {
         stamp_watch: None,
     };
     to(&mut t, PUPU, mirror(s));
-    let l = lines(&t);
-    assert_eq!(l.len(), 2, "{l:?}");
-    assert_eq!(l[1], "pupu: system time not corrected (unsynchronised)");
-    assert!(l[0].ends_with(": ok · system time corrected"), "{l:?}");
+    // Another rig's clock is said with that rig shown.
+    assert_eq!(line(&t), "ok · system time corrected");
+    pick(&mut t, RigRow::Rig(PUPU));
+    assert_eq!(line(&t), "system time not corrected (unsynchronised)");
     assert_eq!(
-        details(&t, 1),
+        details(&t),
         [
             "sample clock +6 ppm against this computer's own clock over the last 60 s",
             "system time OS bound ±16.0 s",
@@ -150,7 +146,7 @@ fn the_clock_details_fold_closed_by_default() {
     let mut t = T::new();
     t.st.open_settings(crate::settings::Page::Connection, &mut Vec::new());
     t.tick(0.1);
-    let fold = t.st.this_rig_clocks()[0].fold.clone();
+    let fold = t.st.this_rig_clock().expect("a mirror").fold;
     let page = |t: &T| {
         t.st.overlay
             .settings()

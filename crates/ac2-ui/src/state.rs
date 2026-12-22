@@ -90,6 +90,7 @@ pub use panes::pane_export::{PaneExport, pane_export_name};
 use rig::Folding;
 pub use rig::{FoldedAt, NextFrame, RigState, UNKNOWN_RIG};
 pub use rig_host::{AdvertSeen, RigMoved};
+pub use rigs::ClockFold;
 use rigs::OtherRigs;
 mod link;
 use link::Pending;

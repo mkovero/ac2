@@ -187,17 +187,18 @@ fn connection_lines_authorize_and_revoke() {
         ..ConnectionPage::default()
     };
     let lines = p.lines();
-    assert_eq!(lines[0], ConnLine::Reconnect);
-    assert_eq!(lines[1], ConnLine::ConnectOther);
-    assert_eq!(lines[2], ConnLine::StartLocal);
-    assert_eq!(lines[3], ConnLine::StopOnQuit);
+    assert_eq!(lines[0], ConnLine::ConnectOther);
+    assert_eq!(lines[1], ConnLine::StartLocal);
+    assert_eq!(lines[2], ConnLine::StopOnQuit);
+    assert_eq!(lines[3], ConnLine::Reconnect);
     // The rig's own daemon on this computer: its network is switched here.
     assert_eq!(lines[4], ConnLine::Network);
     assert_eq!(lines[5], ConnLine::Interface);
     assert_eq!(lines[6], ConnLine::Port);
     assert_eq!(lines[7], ConnLine::Authorized("laptop".into()));
     assert_eq!(lines[8], ConnLine::Authorized("phone".into()));
-    assert_eq!(lines[9], ConnLine::Authorized("pupu".into()));
+    // The admitted rig is no client: it is under the paired rigs.
+    assert_eq!(lines[9], ConnLine::AddKey);
     assert!(matches!(&lines[10], ConnLine::Refused(RefusedId::Key(_))));
     assert_eq!(
         lines[11],
@@ -205,7 +206,8 @@ fn connection_lines_authorize_and_revoke() {
             address: "192.168.1.41".into()
         })
     );
-    assert_eq!(lines[12], ConnLine::AddKey);
+    assert_eq!(p.enter(), Some(ConnAction::ConnectOther));
+    p.focus = crate::focus_line::LineFocus::on(ConnLine::Reconnect);
     assert_eq!(p.enter(), Some(ConnAction::Reconnect));
     assert_eq!(p.toggle(1), None);
 
@@ -286,32 +288,56 @@ fn connection_lines_authorize_and_revoke() {
     );
 }
 
+/// This app's lines and the daemon's, each fact once.
 #[test]
-fn link_lines_say_who_and_which_key() {
+fn the_link_and_the_key_are_said_once() {
     let k = ClientKey {
         fingerprint: "1a2b-3c4d".into(),
         key: "Z85KEY".into(),
     };
     assert_eq!(
-        link_lines(
-            "0.1.0+0123456789ab",
-            "foh",
-            "foh-rig",
-            "connected",
-            Some("ac2d 0.1"),
-            Some("laptop"),
-            Some(&k)
-        ),
-        vec![
+        app_lines("0.1.0+0123456789ab", Some(&k)),
+        [
             "Version: ac2-ui 0.1.0+0123456789ab",
-            "Rig: foh",
-            "Daemon: foh-rig · connected",
-            "Server software: ac2d 0.1",
-            "This client is laptop on the daemon",
-            "This client's key: fingerprint 1a2b-3c4d · Z85KEY (what a rig's operator \
+            "This app's key: fingerprint 1a2b-3c4d · Z85KEY (what a rig's operator \
              authorizes)",
         ]
     );
+    assert_eq!(
+        daemon_line("foh-rig", "connected", Some("laptop"), Some("ac2d 0.1")),
+        "foh-rig · connected as laptop · ac2d 0.1"
+    );
+    // The name the daemon knew this app by says nothing while there is no link.
+    assert_eq!(
+        daemon_line("foh-rig", "timed out", Some("laptop"), None),
+        "foh-rig · timed out"
+    );
+}
+
+/// The app's own choices say their value on the row; the rest is one short hover line.
+#[test]
+fn the_ac2d_rows_say_their_value() {
+    for (on, v) in [(true, "on"), (false, "off")] {
+        assert_eq!(
+            start_local_text(on).0,
+            format!("Start ac2d when none is running: {v} (←→)")
+        );
+        assert_eq!(
+            stop_on_quit_text(on, false).0,
+            format!("Stop ac2d when the app quits: {v} (←→)")
+        );
+    }
+    // Inside an AppImage there is no choice to step.
+    let forced = stop_on_quit_text(false, true);
+    assert_eq!(forced.0, "Stop ac2d when the app quits: always on");
+    for tip in [
+        start_local_text(false).1,
+        stop_on_quit_text(true, false).1,
+        forced.1,
+    ] {
+        let tip = tip.expect("a hover");
+        assert!(tip.chars().count() <= 80 && !tip.contains('\n'), "{tip}");
+    }
 }
 
 /// The Leq page's range key is written in the label style.

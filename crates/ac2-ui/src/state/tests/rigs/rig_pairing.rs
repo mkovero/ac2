@@ -313,8 +313,7 @@ fn enter_on_a_half_paired_row_sends_the_missing_halves_only() {
         "pupu · it takes this rig's inputs · not the other way"
     );
     assert!(
-        row.tip
-            .ends_with("\nEnter pairs the missing halves · ←/→ shared clock on/off"),
+        row.tip.ends_with("\nEnter pairs the missing halves"),
         "{}",
         row.tip
     );
@@ -388,16 +387,36 @@ fn delete_twice_unpairs_both_ways() {
     assert_eq!(conn_page(&t).notice, None);
 }
 
-/// ←/→ on a paired row flips the shared clock the rig shown states of that rig, sent to the
-/// rig shown only (as `ac2 auth peer-shared-clock`); the row says it once stated.
+/// The shared clock the rig shown states of a paired rig is a row under it, which says it
+/// and which ←/→ or Enter flips, sent to the rig shown only (as `ac2 auth
+/// peer-shared-clock`). The paired row itself neither says nor flips it.
 #[test]
-fn left_right_on_a_paired_row_flips_its_stated_shared_clock() {
+fn a_paired_rigs_shared_clock_has_a_row_of_its_own() {
     let mut t = unpaired();
     paired_both(&mut t);
     tick(&mut t);
-    if let Overlay::Settings(s) = &mut t.st.overlay {
-        assert!(s.connection.focus_line(ConnLine::Paired(PUPU)), "the line");
-    }
+    let focus = |t: &mut T, l: ConnLine| {
+        if let Overlay::Settings(s) = &mut t.st.overlay {
+            assert!(s.connection.focus_line(l), "the line");
+        }
+    };
+    focus(&mut t, ConnLine::Paired(PUPU));
+    assert!(key(&mut t, "Right").is_empty(), "no setting on this row");
+    assert_eq!(
+        conn_page(&t)
+            .pairing
+            .row(PUPU)
+            .expect("the row")
+            .shared_clock,
+        Some(false)
+    );
+    let lines = conn_page(&t).lines();
+    let at = lines
+        .iter()
+        .position(|l| *l == ConnLine::Paired(PUPU))
+        .expect("listed");
+    assert_eq!(lines[at + 1], ConnLine::SharedClock(PUPU), "{lines:?}");
+    focus(&mut t, ConnLine::SharedClock(PUPU));
     let r = key(&mut t, "Right");
     let sent: Vec<_> = r
         .iter()
@@ -422,8 +441,9 @@ fn left_right_on_a_paired_row_flips_its_stated_shared_clock() {
     remirror(&mut t, |s| s.remote.peers[0].shared_clock = true);
     tick(&mut t);
     let row = conn_page(&t).pairing.row(PUPU).expect("the row").clone();
-    assert_eq!(row.state, "paired both ways · shared clock (stated)");
-    let r = key(&mut t, "Left");
+    assert_eq!(row.state, "paired both ways");
+    assert_eq!(row.shared_clock, Some(true));
+    let r = key(&mut t, "Enter");
     assert!(
         r.iter().any(|(rig, q)| *rig == RIG
             && matches!(
@@ -510,12 +530,7 @@ fn a_rig_not_held_is_unpaired_on_this_side_only() {
         "{}",
         row.tip
     );
-    assert!(
-        row.tip
-            .ends_with("\nDelete twice unpairs · ←/→ shared clock on/off"),
-        "{}",
-        row.tip
-    );
+    assert!(row.tip.ends_with("\nDelete twice unpairs"), "{}", row.tip);
     // Enter claims nothing: it says what cannot be told.
     click(&mut t, &ConnLine::Paired(KETUNKOLO));
     assert_eq!(
@@ -712,5 +727,22 @@ fn pairing_under_a_name_another_rig_holds_is_refused() {
     assert!(
         admits(&r, PUPU).is_empty() && lists(&r, RIG).is_empty(),
         "{r:?}"
+    );
+}
+
+/// Every rig this rig admitted has its row under *Paired rigs*, where it is unpaired, and is
+/// not listed among the clients; each setting of the page is a row, once.
+#[test]
+fn an_admitted_rig_is_listed_once_under_the_paired_rigs() {
+    let mut t = unpaired();
+    paired_both(&mut t);
+    tick(&mut t);
+    let lines = conn_page(&t).lines();
+    let rows = |l: &ConnLine| lines.iter().filter(|x| *x == l).count();
+    assert_eq!(rows(&ConnLine::Paired(PUPU)), 1, "{lines:?}");
+    assert_eq!(rows(&ConnLine::SharedClock(PUPU)), 1, "{lines:?}");
+    assert!(
+        !lines.iter().any(|l| matches!(l, ConnLine::Authorized(_))),
+        "{lines:?}"
     );
 }

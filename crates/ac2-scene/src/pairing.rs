@@ -292,11 +292,9 @@ pub fn cant_tell(rig: &str, h: &Halves) -> String {
 }
 
 /// A *Paired rigs* row's hover, at most four lines: each direction's two halves, why a
-/// half cannot be told, the clocks as this rig's daemon hears them in `rig`'s levels
-/// (`clocks`: [`crate::standing::evidence_line`], `None` when it lists no standing relation
-/// with it), then the key. `reachable`: the app is connected to both rigs, so Enter can
+/// half cannot be told, then the key. `reachable`: the app is connected to both rigs, so Enter can
 /// pair the missing halves.
-pub fn tip(rig: &str, h: &Halves, clocks: Option<&str>, reachable: bool) -> String {
+pub fn tip(rig: &str, h: &Halves, reachable: bool) -> String {
     let mut why: Vec<String> = Vec::new();
     let mut word = |half: &Half, yes: &str, no: &str| match half {
         Half::Yes => yes.to_owned(),
@@ -325,35 +323,30 @@ pub fn tip(rig: &str, h: &Halves, clocks: Option<&str>, reachable: bool) -> Stri
     if !why.is_empty() {
         lines.push(format!("can't tell: {}", why.join("; ")));
     }
-    lines.extend(clocks.map(str::to_owned));
-    if lines.len() < 4 {
-        let key = if h.missing() && reachable && !h.both_ways() {
+    lines.push(
+        if h.missing() && reachable && !h.both_ways() {
             "Enter pairs the missing halves"
         } else {
             "Delete twice unpairs"
-        };
-        // Only a rig this rig lists can be stated to share its clock.
-        lines.push(
-            if matches!(h.here_lists, Half::Yes | Half::Unchecked { .. }) {
-                format!("{key} · ←/→ {SHARED_CLOCK_KEY}")
-            } else {
-                key.to_owned()
-            },
-        );
-    }
+        }
+        .to_owned(),
+    );
     lines.join("\n")
 }
 
-/// What ←/→ does on a *Paired rigs* row this rig lists.
-const SHARED_CLOCK_KEY: &str = "shared clock on/off";
+/// The row under a rig this rig lists: whether the operator states that the two run on one
+/// clock.
+pub fn shared_clock_row(shared: bool) -> String {
+    let v = if shared { "yes" } else { "no" };
+    format!("shares a clock with this rig: {v} (←→)")
+}
 
-/// A *Paired rigs* row's text or state, with the shared clock this rig states of it said
-/// when stated.
-pub fn with_shared_clock(s: String, shared: bool) -> String {
+/// The hover of [`shared_clock_row`]: what the choice does.
+pub fn shared_clock_tip(shared: bool) -> &'static str {
     if shared {
-        format!("{s} · {}", crate::between_rigs::SHARED_CLOCK)
+        "Stated by the operator: its timing is not measured"
     } else {
-        s
+        "Its timing is measured; yes only where both rigs run on one word clock"
     }
 }
 
@@ -591,9 +584,9 @@ mod tests {
         let all = halves(Yes, Yes, Yes, Yes);
         assert_eq!(row("ketunkolo", &all), "ketunkolo · paired both ways");
         assert_eq!(
-            tip("ketunkolo", &all, None, true),
+            tip("ketunkolo", &all, true),
             "ketunkolo → here: paired, admitted\nhere → ketunkolo: paired, admitted\nDelete \
-             twice unpairs · ←/→ shared clock on/off"
+             twice unpairs"
         );
         let one = halves(Yes, No, Yes, Yes);
         assert_eq!(
@@ -602,21 +595,11 @@ mod tests {
         );
         // Enter is promised only where it can pair the missing halves.
         assert_eq!(
-            tip("ketunkolo", &one, None, true),
+            tip("ketunkolo", &one, true),
             "ketunkolo → here: paired, not admitted\nhere → ketunkolo: paired, admitted\nEnter \
-             pairs the missing halves · ←/→ shared clock on/off"
+             pairs the missing halves"
         );
-        assert!(
-            tip("ketunkolo", &one, None, false)
-                .ends_with("\nDelete twice unpairs · ←/→ shared clock on/off")
-        );
-        // The clocks the levels show read between the halves and the keys.
-        let clocks = "clocks agree · +0.12 ppm over 60 s · from the rigs' level frames";
-        assert!(
-            tip("ketunkolo", &all, Some(clocks), true).ends_with(&format!(
-                "here → ketunkolo: paired, admitted\n{clocks}\nDelete twice unpairs · ←/→ shared clock on/off"
-            ))
-        );
+        assert!(tip("ketunkolo", &one, false).ends_with("\nDelete twice unpairs"));
         let two = halves(No, Yes, Yes, No);
         assert_eq!(
             row("ketunkolo", &two),
@@ -639,15 +622,12 @@ mod tests {
         };
         let h = halves(Yes, there, there, Yes);
         assert_eq!(row("ketunkolo", &h), "ketunkolo · can't tell its side");
-        let t = tip("ketunkolo", &h, None, false);
-        assert!(
-            t.ends_with("\nDelete twice unpairs · ←/→ shared clock on/off"),
-            "{t}"
-        );
+        let t = tip("ketunkolo", &h, false);
+        assert!(t.ends_with("\nDelete twice unpairs"), "{t}");
         assert_eq!(
             t,
             "ketunkolo → here: paired, can't tell\nhere → ketunkolo: can't tell, admitted\n\
-             can't tell: ketunkolo not connected\nDelete twice unpairs · ←/→ shared clock on/off"
+             can't tell: ketunkolo not connected\nDelete twice unpairs"
         );
         assert!(!h.missing() && !h.both_ways() && h.any());
         assert_eq!(
@@ -669,13 +649,10 @@ mod tests {
             row("ketunkolo", &h),
             "ketunkolo · this rig takes its inputs · other way: can't tell"
         );
-        let t = tip("ketunkolo", &h, None, true);
+        let t = tip("ketunkolo", &h, true);
+        assert!(t.ends_with("\nDelete twice unpairs"), "{t}");
         assert!(
-            t.ends_with("\nDelete twice unpairs · ←/→ shared clock on/off"),
-            "{t}"
-        );
-        assert!(
-            t.ends_with("here → ketunkolo: paired, can't tell\ncan't tell: this rig's network is off\nDelete twice unpairs · ←/→ shared clock on/off"),
+            t.ends_with("here → ketunkolo: paired, can't tell\ncan't tell: this rig's network is off\nDelete twice unpairs"),
             "{t}"
         );
         assert!(!t.contains("ketunkolo's network"), "{t}");
@@ -718,7 +695,7 @@ mod tests {
             row("ketunkolo", &halves(key, unseen, unseen, unseen)),
             "ketunkolo · listed by this rig · can't tell its side"
         );
-        let t = tip("ketunkolo", &h, None, false);
+        let t = tip("ketunkolo", &h, false);
         assert!(
             t.starts_with("ketunkolo → here: paired (key unchecked), can't tell\n"),
             "{t}"
@@ -867,26 +844,25 @@ mod tests {
         );
     }
 
-    /// A stated shared clock reads on the row; ←/→ is offered where this rig lists the
-    /// other rig; the toasts say what `ac2 auth peer-shared-clock` says.
+    /// The shared clock has a row of its own, its hover one short line; the toasts say what
+    /// `ac2 auth peer-shared-clock` says.
     #[test]
     fn shared_clock_words() {
         use Half::*;
-        let both = halves(Yes, Yes, Yes, Yes);
         assert_eq!(
-            with_shared_clock(row("ketunkolo", &both), true),
-            "ketunkolo · paired both ways · shared clock (stated)"
+            shared_clock_row(true),
+            "shares a clock with this rig: yes (←→)"
         );
         assert_eq!(
-            with_shared_clock(row_state(&both), false),
-            "paired both ways"
+            shared_clock_row(false),
+            "shares a clock with this rig: no (←→)"
         );
-        assert!(
-            tip("ketunkolo", &both, None, true)
-                .ends_with("\nDelete twice unpairs · ←/→ shared clock on/off")
-        );
+        for shared in [true, false] {
+            let tip = shared_clock_tip(shared);
+            assert!(tip.chars().count() <= 80 && !tip.contains('\n'), "{tip}");
+        }
         let gives = halves(No, No, Yes, Yes);
-        assert!(tip("ketunkolo", &gives, None, false).ends_with("\nDelete twice unpairs"));
+        assert!(tip("ketunkolo", &gives, false).ends_with("\nDelete twice unpairs"));
         assert_eq!(
             shared_clock_toast("ketunkolo", true),
             "ketunkolo: shared clock (stated) — its timing is not measured"

@@ -22,8 +22,8 @@ pub struct PairedRow {
     /// Why the app cannot reach that rig's daemon now (it is not held, or not connected):
     /// pairing waits and unpairing reaches this rig's side only. `None`: it can.
     pub unreached: Option<Unseen>,
-    /// Whether the rig shown states that this rig shares its clock; `None` while it does
-    /// not list this rig (nothing to state it of).
+    /// Whether the rig shown states that this rig shares its clock (a row of its own); `None`
+    /// while it does not list this rig (nothing to state it of).
     pub shared_clock: Option<bool>,
 }
 

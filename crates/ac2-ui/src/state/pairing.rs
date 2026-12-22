@@ -228,26 +228,17 @@ impl AppState {
                 let h = self.pair_halves(rig);
                 let unreached = self.unreached(rig);
                 let reachable = unreached.is_none() && connected(&self.rig);
-                // What the rig shown's daemon reports, only while it reports it.
-                let clocks = self
-                    .daemon()
-                    .filter(|_| connected(&self.rig))
-                    .and_then(|st| {
-                        let s = st.remote.standing.iter().find(|s| s.rig == rig)?;
-                        Some(ac2_scene::standing::evidence_line(&st.remote, s))
-                    });
                 // Not from a daemon that is away: the flip would be of what it last said.
                 let shared_clock = self
                     .daemon()
                     .filter(|_| connected(&self.rig))
                     .and_then(|st| st.remote.peers.iter().find(|p| p.rig == rig))
                     .map(|p| p.shared_clock);
-                let stated = shared_clock == Some(true);
                 PairedRow {
                     rig,
-                    text: words::with_shared_clock(words::row(&name, &h), stated),
-                    state: words::with_shared_clock(words::row_state(&h), stated),
-                    tip: words::tip(&name, &h, clocks.as_deref(), reachable),
+                    text: words::row(&name, &h),
+                    state: words::row_state(&h),
+                    tip: words::tip(&name, &h, reachable),
                     halves: h,
                     unreached,
                     shared_clock,

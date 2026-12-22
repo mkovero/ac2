@@ -189,12 +189,12 @@ fn the_live_rig_reads_at_a_glance() {
     let (r, i) = live();
     assert_eq!(
         rig_line(&r, PI, &i, Some(NOW)).as_deref(),
-        Some("ac2pi: TRACKED +7.5 ppm, its clock followed · measure across: yes")
+        Some("TRACKED +7.5 ppm, its clock followed · measure across: yes")
     );
     assert_eq!(
         rig_line(&r, KETUNKOLO, &i, Some(NOW)).as_deref(),
         Some(
-            "ketunkolo: measuring clocks… at most 7 min · measure across: no · \
+            "measuring clocks… at most 7 min · measure across: no · \
              no audio from it"
         )
     );
@@ -245,6 +245,24 @@ fn the_live_rig_reads_at_a_glance() {
             "from the rigs' level frames",
         ]
     );
+}
+
+/// A stated shared clock is said by the row above the line: the line answers only whether
+/// a measurement across runs, whether the audio's relation or the pairing holds the statement.
+#[test]
+fn a_stated_shared_clock_is_not_said_again_on_the_line() {
+    let (mut r, i) = live();
+    r.rigs[0].clock.relation = PeerRelation::SharedClock;
+    r.rigs[0].clock.tracking = None;
+    let line = rig_line(&r, PI, &i, Some(NOW)).expect("held");
+    assert!(line.starts_with("measure across: "), "{line}");
+    for p in &mut r.peers {
+        p.shared_clock = true;
+    }
+    for rig in [PI, KETUNKOLO] {
+        let line = rig_line(&r, rig, &i, Some(NOW)).expect("held");
+        assert!(!line.contains(SHARED_CLOCK), "{line}");
+    }
 }
 
 /// The details hold each fact once, and none the rig's line already says.
@@ -651,7 +669,7 @@ fn a_tracked_rig_says_its_servo_beside_yes() {
     let line = |r: &RemoteState| rig_line(r, PI, &i, Some(NOW)).expect("held");
     assert_eq!(
         line(&r),
-        "ac2pi: TRACKED +7.5 ppm, its clock followed · measure across: yes"
+        "TRACKED +7.5 ppm, its clock followed · measure across: yes"
     );
     for (mode, said) in [
         (

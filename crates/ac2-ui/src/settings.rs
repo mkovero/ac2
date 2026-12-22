@@ -35,7 +35,7 @@ mod signal;
 pub use bound::{BoundConfirm, BoundEdit};
 pub use connection::{
     ClientKey, ConnAction, ConnEdit, ConnLine, ConnectionPage, RefusedId, SERVER_INFO_EVERY_S,
-    conn_line_text, conn_lines, link_lines, start_local_text, stop_on_quit_text,
+    app_lines, conn_line_text, conn_lines, daemon_line, start_local_text, stop_on_quit_text,
 };
 pub use display::{
     DisplayRow, DisplaySwitches, PaneViews, QUALITY_3D_UNAVAILABLE, SPL_HOLDS_MS, SpikePlaces,
@@ -110,10 +110,7 @@ impl Page {
             Page::Calibration | Page::Leq | Page::Rig => THE_RIG,
             Page::Recording => "the limit: this app · the folder: the rig — all clients",
             Page::Display => THIS_APP,
-            Page::Connection => {
-                "the link and this client's key: this app · server and client keys: the rig — \
-                 all clients"
-            }
+            Page::Connection => "this app, the rig or both rigs, as each group says",
         }
     }
 
@@ -157,12 +154,8 @@ impl Page {
             Page::Recording => "↑↓ move · type minutes, Enter applies · Esc closes",
             Page::Display => "↑↓ move · ←→ change · Enter resets the level axes · Esc closes",
             Page::Connection => {
-                "↑↓ move · Enter acts on the line · ←→ or Enter on the ac2d rows · A authorizes a \
-                 refused key (type its name and viewer or operator) · ←→ on a client changes its \
-                 role (twice) · Delete revokes a client (twice) · Enter on Pair \
-                 with rig… lists the rigs held, Enter on one pairs both ways · Delete unpairs a \
-                 paired rig (twice) · ←→ on a paired rig states a shared clock or takes it back · Enter or → shows a rig's clock details, ← hides them · Esc \
-                 closes"
+                "↑↓ move · Enter acts on the line · ←→ changes it (a client's role: twice) · \
+                 Delete twice revokes a client or unpairs a rig · Esc closes"
             }
             Page::Rig => {
                 "↑↓ Tab move · type a target or a test, ←→ Home End move the caret, Delete \

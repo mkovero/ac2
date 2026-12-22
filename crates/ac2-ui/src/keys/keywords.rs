@@ -17,6 +17,7 @@ impl CommandId {
             C::ConnectRig => &["daemon", "add", "host", "pair", "network", "remote"],
             C::AddRemoteInput => &["add", "remote", "input", "mic", "rig", "pair", "stream"],
             C::BetweenRigs => &[
+                "between",
                 "connection",
                 "clocks",
                 "link",

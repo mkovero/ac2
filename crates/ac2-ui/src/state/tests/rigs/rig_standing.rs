@@ -226,10 +226,10 @@ fn levels_outweigh_system_clocks_and_a_stream_outweighs_levels() {
     );
 }
 
-/// The Connection page's *Paired rigs* row says the levels' relation in its hover, nothing
-/// on the row.
+/// The levels' relation is the line under the rig on the Connection page, with what it is
+/// from in the details: neither the rig's row nor its hover says it again.
 #[test]
-fn the_paired_rigs_row_says_the_clocks_from_levels_in_its_hover() {
+fn the_clocks_from_levels_are_said_once_under_the_paired_rig() {
     let mut t = pupu_not_held(Some(up(PeerRelation::Agree, Some(0.12))));
     t.st.open_settings(crate::settings::Page::Connection, &mut Vec::new());
     t.remirror(|_| {});
@@ -237,13 +237,14 @@ fn the_paired_rigs_row_says_the_clocks_from_levels_in_its_hover() {
         panic!("settings open");
     };
     let row = s.connection.pairing.row(PUPU).expect("pupu's row");
-    assert!(!row.text.contains("clocks"), "{}", row.text);
+    assert!(!row.text.contains("clock"), "{}", row.text);
+    assert!(!row.tip.contains("clock"), "{}", row.tip);
+    let under = t.st.between_rigs();
+    assert_eq!(under.len(), 1);
+    assert!(under[0].line.starts_with("clocks agree · "), "{under:?}");
     assert!(
-        row.tip.contains(&format!(
-            "\nclocks agree (+0.12 ppm over 60 s) · {FROM_LEVELS}"
-        )),
-        "{}",
-        row.tip
+        under[0].details.iter().any(|d| d == FROM_LEVELS),
+        "{under:?}"
     );
 }
 

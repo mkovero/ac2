@@ -218,9 +218,14 @@ impl Rig {
 
     /// The rigs the rig lists as paired, in the state the app is about to mirror.
     pub fn set_peers(&self, peers: Vec<RigPeer>) {
+        self.edit(|s| s.remote.peers = peers);
+    }
+
+    /// The state the app is about to mirror, changed by `f`.
+    pub fn edit(&self, f: impl FnOnce(&mut State)) {
         let mut inner = self.inner.borrow_mut();
         assert!(!inner.connected, "the app has the state already");
-        Arc::make_mut(&mut inner.state).remote.peers = peers;
+        f(Arc::make_mut(&mut inner.state));
     }
 
     /// Transfer measurement `name` at the `bins` resolution, unsmoothed, in the state the app
@@ -241,6 +246,14 @@ impl Rig {
         config.resolution = TransferResolution::Bins;
         // A smoothed curve keeps its grid: the bins are drawn unsmoothed only.
         config.smoothing = None;
+    }
+
+    /// What another daemon, in `state`, sends the app.
+    pub fn mirror_of(&self, state: State) -> MirrorView {
+        MirrorView {
+            state: Some(Arc::new(state)),
+            ..self.inner.borrow().mirror(Instant::now())
+        }
     }
 
     /// The recorded state.
