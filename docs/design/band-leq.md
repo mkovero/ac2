@@ -300,7 +300,9 @@ Decisions and why:
 - The transfer lives in the meter's configuration, not the calibration store: it belongs to
   a FOH position and a place, not to a mic, and travels with the session and autosave.
 - The measuring-position correction is not applied to the band meter: it is set on A/C
-  levels at the measuring position, and the band limits are at the place.
+  levels at the measuring position, and the band limits are at the place. The meter's Leq
+  tiles have it in, so the band pane and `ac2 spl bands watch` say `position correction not
+  applied` while the meter has one.
 - Without a transfer the limits are judged at the mic as typed, so a monitor at the place
   and FOH limits typed by hand both work.
 - Weighting is an offset at the mid-band frequency, not a filter per weighting (*Weighting a

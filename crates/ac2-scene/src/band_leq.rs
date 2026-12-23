@@ -13,8 +13,8 @@
 use ac2_proto::frame::BandLeqFrame;
 use ac2_proto::model::{
     BAND_NOMINAL_HZ, BandLeqConfig, BandLeqPreset, BandLimitPlace, BandPeriod, BandTransferBand,
-    BandTransferSet, BandWindow, LeqJudgement, LevelScale, PredictedLeq, TransferOrigin, Weighting,
-    band_index,
+    BandTransferSet, BandWindow, LeqJudgement, LevelScale, PositionCorrection, PredictedLeq,
+    TransferOrigin, Weighting, band_index,
 };
 
 use crate::banner::{BannerRow, Status};
@@ -181,6 +181,16 @@ pub struct BandRowText {
     /// The key to the thin mark under it: `next 1 min: stay ≤` (`until full: stay ≤`); none
     /// when no band has one.
     pub allowed_key: Option<String>,
+}
+
+/// Said of a band meter whose meter has a measuring-position correction in its other levels
+/// (a correction to dB SPL means nothing on dBFS): the band levels are at the microphone, so
+/// they differ from the meter's Leq by it.
+pub fn not_corrected(
+    position: Option<&PositionCorrection>,
+    scale: LevelScale,
+) -> Option<&'static str> {
+    (position.is_some() && scale == LevelScale::DbSpl).then_some("position correction not applied")
 }
 
 impl BandRowText {

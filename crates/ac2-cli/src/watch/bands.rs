@@ -11,7 +11,7 @@ pub async fn bands(
     until: Option<Instant>,
     out: &mut Out<'_>,
 ) -> Result<(), CliError> {
-    use ac2_scene::band_leq::band_leq_text;
+    use ac2_scene::band_leq::{band_leq_text, not_corrected};
     let topic = Topic::Data {
         meas,
         stream: Stream::BandLeq,
@@ -95,7 +95,13 @@ pub async fn bands(
                 age_text(tf)
             ));
             lines.push(t.headline.clone());
-            let info: Vec<String> = t.limits_from.iter().chain(&t.correction).cloned().collect();
+            let info: Vec<String> = t
+                .limits_from
+                .iter()
+                .chain(&t.correction)
+                .cloned()
+                .chain(not_corrected(config.position.as_ref(), meta.scale).map(str::to_owned))
+                .collect();
             if !info.is_empty() {
                 lines.push(info.join(" · "));
             }

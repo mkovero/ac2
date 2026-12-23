@@ -7,7 +7,9 @@ use ac2_proto::model::{MeasKind, Measurement};
 use ac2_proto::topic::Stream;
 use ac2_proto::units::MeasId;
 use ac2_proto::{Frame, FrameData};
-use ac2_scene::band_leq::{BandLeqScene, BandLeqView, band_leq_scene, band_leq_text};
+use ac2_scene::band_leq::{
+    BandLeqScene, BandLeqView, band_leq_scene, band_leq_text, not_corrected,
+};
 use ac2_scene::format;
 use ac2_scene::leq::{LeqScene, LeqView, leq_scene, leq_tiles};
 use ac2_scene::meter_leq::{MeterLeqScene, meter_leq_scene};
@@ -138,6 +140,7 @@ fn band_view<'a>(
         BandLeqView {
             meter: m.config.name.clone(),
             cal: spl_cal(st, config.input, f.meta.cal, f.meta.mic_curve, now),
+            not_corrected: not_corrected(config.position.as_ref(), f.meta.scale),
             text,
             stale,
             chrome,

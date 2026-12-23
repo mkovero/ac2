@@ -14,6 +14,8 @@ pub struct BandLeqView {
     pub meter: String,
     /// Calibration text, with the mic.
     pub cal: String,
+    /// [`not_corrected`] of the meter.
+    pub not_corrected: Option<&'static str>,
     pub text: BandLeqText,
     /// `STALE 3.2 s`.
     pub stale: Option<String>,
@@ -98,6 +100,7 @@ pub fn band_leq_scene(
         v.meter.as_str(),
         status.inputs.as_str(),
         &format!("band Leq {}, {}", t.bands, t.unit),
+        v.not_corrected.unwrap_or_default(),
     ]);
     let right = match &v.stale {
         Some(s) => format!("{s} · {}", v.cal),

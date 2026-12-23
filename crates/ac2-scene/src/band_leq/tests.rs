@@ -481,6 +481,7 @@ fn view(c: &BandLeqConfig, f: &BandLeqFrame) -> BandLeqView {
     BandLeqView {
         meter: "FOH SPL".into(),
         cal: "M30 · calibrated".into(),
+        not_corrected: None,
         text: band_leq_text(c, f, PlotChrome::Full),
         stale: None,
         chrome: PlotChrome::Full,
@@ -949,6 +950,23 @@ fn the_band_view_names_its_input() {
         "{:?}",
         texts(&s)
     );
+}
+
+/// The band levels leave the measuring-position correction out, which the same meter's Leq
+/// tiles have in: the caption says so while the meter's levels in dB SPL carry one.
+#[test]
+fn the_band_view_says_the_position_correction_is_not_applied() {
+    use ac2_proto::model::PositionCorrection;
+    let p = Some(PositionCorrection::both(3.0));
+    assert_eq!(not_corrected(None, LevelScale::DbSpl), None);
+    assert_eq!(not_corrected(p.as_ref(), LevelScale::Dbfs), None);
+    let v = BandLeqView {
+        not_corrected: not_corrected(p.as_ref(), LevelScale::DbSpl),
+        ..view(&cfg(), &frame())
+    };
+    let s = band_leq_scene(&v, &Status::default(), &Theme::default(), SIZE);
+    let want = "FOH SPL · band Leq 20–200 Hz, dB SPL · position correction not applied";
+    assert!(texts(&s).contains(&want.to_string()), "{:?}", texts(&s));
 }
 
 /// The bands' columns of two windows, the reading stale, with every banner up

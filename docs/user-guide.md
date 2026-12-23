@@ -5359,6 +5359,9 @@ transfer's summary).
 **G** in the SPL pane steps on from meter + Leq to the **bands** (with a band meter; palette
 *Band Leq view*).
 
+- The band levels, the prediction included, leave the meter's measuring-position correction
+  out: while the meter has one the caption says `position correction not applied`, and its
+  own Leq differs from the bands' by it.
 - Windows of one length, weighting and day/night scheme share a row of bars, low band to
   high, captioned ("LZeq 60 min · night limits (22–07)"). Each bar is the band's Leq at the
   mic with its limit line: green, amber near, red over; with its headroom ("≤ 81.2") or, over,
