@@ -96,6 +96,7 @@ pub(super) fn gate_of(rel: &PeerRelation, basis: &GateBasis) -> ClockGate {
         // which no relation between the clocks covers. The joiner moves the input to system
         // time as soon as it can, and the relation measures again from there. Tracked: the
         // input resampled onto this rig's clock from capture stamps on system time.
+        PeerRelation::SharedClock if runs(rel, basis.anchor) => ClockGate::RunStated,
         _ if runs(rel, basis.anchor) => ClockGate::Run,
         PeerRelation::Agree | PeerRelation::Measuring | PeerRelation::Tracked => {
             stop(StopWhy::Measuring, 0.0)
@@ -244,7 +245,7 @@ impl CrossTf {
         }
         self.sent = Some(gate);
         match gate {
-            ClockGate::Run => {
+            ClockGate::Run | ClockGate::RunStated => {
                 if self.ran
                     && let Some((since, from)) = self.stopped.take()
                 {

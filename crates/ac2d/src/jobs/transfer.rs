@@ -296,6 +296,17 @@ impl Transfer {
             }
             None => {}
         }
+        self.watch_delay();
+    }
+
+    /// Between rigs whose clocks are judged the arrival is watched while tracking is off: a
+    /// rate too small for the clocks' own bounds shows only in it.
+    fn watch_delay(&mut self) {
+        match self.cross.as_ref().map(CrossRig::gate) {
+            Some(ClockGate::Run) => self.finder.watch(true),
+            Some(ClockGate::RunStated) => self.finder.watch(false),
+            Some(ClockGate::Stop { .. }) | None => {}
+        }
     }
 
     /// The remote input slipped: the arrival moves by exactly the slip, without waiting for
@@ -310,6 +321,7 @@ impl Transfer {
         self.finder.restart();
         self.finder
             .set_held(held(self.delay_samples, self.nudged_samples));
+        self.finder.watch_slipped(by);
         if let Some(x) = &mut self.cross {
             x.slipped(by);
         }
@@ -320,8 +332,12 @@ impl Transfer {
     /// gaps, the kept results and the delay's drift.
     fn cross_block(&mut self, b: &Block, late: bool) {
         let end = b.end_sample();
-        let arrival_s = self.arrival() / self.fs;
-        let tracking = self.finder.tracking();
+        // Tracked, the arrival is the delay's; else where the watch sees it, once it does.
+        let arrival = if self.finder.tracking() {
+            Some(self.arrival())
+        } else {
+            self.finder.watched()
+        };
         let filled = self.mtw.fill() > 0.0;
         let cols = [self.ref_idx, self.meas_idx];
         let Some(x) = &mut self.cross else {
@@ -347,12 +363,14 @@ impl Transfer {
             events.push(CrossEvent::Gaps(g));
         }
         let t = end as f64 / self.fs;
-        if x.running() && tracking && x.drift.due(t) {
-            if let Some(c) = x.drift.add(t, arrival_s) {
-                events.push(CrossEvent::Drift(c));
+        match arrival {
+            Some(a) if x.running() && x.drift.due(t) => {
+                if let Some(c) = x.drift.add(t, a / self.fs) {
+                    events.push(CrossEvent::Drift(c));
+                }
             }
-        } else if !tracking && x.drift.clear() {
-            events.push(CrossEvent::Drift(None));
+            None if x.drift.clear() => events.push(CrossEvent::Drift(None)),
+            _ => {}
         }
         let due = x.snapshot_due(end) && filled;
         for e in events {
@@ -364,6 +382,13 @@ impl Transfer {
             if let Some(x) = &mut self.cross {
                 x.keep(end, stamp, shown, raw);
             }
+        }
+    }
+
+    /// Starts the drift's fit over, a cue it gave said off.
+    fn forget_drift(&mut self) {
+        if self.cross.as_mut().is_some_and(|x| x.drift.clear()) {
+            self.tell(CrossEvent::Drift(None));
         }
     }
 
@@ -728,8 +753,10 @@ impl Analysis for Transfer {
                 self.finder.set_held(held(samples, nudged_samples));
                 if resume {
                     self.finder.set_paused(false);
-                    if self.cross.as_mut().is_some_and(|x| x.drift.clear()) {
-                        self.tell(CrossEvent::Drift(None));
+                    // A tracked arrival starts over from the delay set; a watched one is
+                    // where the audio arrives, whatever delay is set.
+                    if self.finder.tracking() {
+                        self.forget_drift();
                     }
                 }
             }
@@ -755,6 +782,8 @@ impl Analysis for Transfer {
             JobCmd::Track { enabled } => {
                 self.finder
                     .track(enabled, held(self.delay_samples, self.nudged_samples));
+                self.forget_drift();
+                self.watch_delay();
             }
             // Averages over blocks of two stimuli describe neither, so a new stimulus
             // starts them over as a reset does, and their fill counts from it.

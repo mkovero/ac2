@@ -257,7 +257,8 @@ lock; until then no rig is called locked.
 
 ### 3.2 The delay track: a cue, not a verdict
 
-A running cross-rig transfer function's tracked delay can drift for reasons that are not
+A running cross-rig transfer function's delay (tracked, or with tracking off only watched by
+the finder; not watched for a pair stated to share a clock) can drift for reasons that are not
 clocks: a 30 m acoustic path moves ~0.16 ms per °C, and wind moves it more
 (`multi-device.md` §7 left method C's floor open for this reason). So a steady delay drift
 of more than 0.05 ms a minute (≈ 0.8 ppm) over 2 minutes is shown as a cue on the pane and

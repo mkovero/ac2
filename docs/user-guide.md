@@ -254,7 +254,8 @@ moves the delay by exactly the slip (said a minute); a gap restarts the averages
 the delay. *ketunkolo's audio had 5 gaps in the last minute (48.0 ms missing) ·
 averages restarted* says how many there were, so a result read after them is known to rest
 on less audio. *delay drifting 0.09 ms/min* means the delay moved more than 0.05 ms a minute
-over two minutes: a path or the clocks are moving. *link offset too small* means the
+over two minutes: a path or the clocks are moving. With delay tracking off the finder looks for
+it too and only says it, the delay you set stays (not for a pair stated to share a clock). *link offset too small* means the
 remote audio keeps arriving after the link offset (lost packets do not count): raise it on Settings › Connection
 (*Wait for remote inputs*, below) or with `ac2 stream link-offset 30ms` (`default` for
 the least that works, at most 500 ms; the remote inputs anchor again and every average on

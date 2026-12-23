@@ -30,6 +30,10 @@ pub(crate) struct Finder {
     /// Band tracking runs in: the band of the last finding that was not refused.
     track_band: Band,
     tracking: Option<(DelayStream, Tracker)>,
+    /// The stream above only watches: it follows the arrival and moves no delay.
+    watching: bool,
+    /// The arrival as the watch last saw it, samples.
+    watched: Option<f64>,
     /// An ambiguous finding awaits the operator's pick (decision 1c): tracking observes
     /// nothing until it is resolved, so it cannot move the delay to one of the candidates
     /// on its own.
@@ -121,6 +125,8 @@ impl Finder {
             scratch: FinderScratch::new(),
             track_band: Band::FullRange,
             tracking: None,
+            watching: false,
+            watched: None,
             paused: false,
             clock_hold: false,
             relocking: None,
@@ -182,6 +188,10 @@ impl Finder {
             match stream.poll_tracking(tracker.held()) {
                 Ok(Some(res)) => {
                     let moved = tracker.observe(&res);
+                    if self.watching {
+                        self.watched = moved.or(self.watched);
+                        continue;
+                    }
                     if moved.is_some() {
                         out.moved = moved;
                     }
@@ -235,8 +245,12 @@ impl Finder {
             if let Some((s, t)) = &mut self.tracking {
                 s.reset();
                 t.reset();
+                if self.watching {
+                    t.set_held(None);
+                    self.watched = None;
+                }
             }
-            self.relocking = (relock && self.tracking.is_some()).then_some(None);
+            self.relocking = (relock && self.tracking()).then_some(None);
         }
         if hold {
             self.relocking = None;
@@ -246,16 +260,47 @@ impl Finder {
 
     /// Tracking is on.
     pub(crate) fn tracking(&self) -> bool {
-        self.tracking.is_some()
+        self.tracking.is_some() && !self.watching
     }
 
-    /// Turns tracking on (from the held delay) or off.
+    /// Turns tracking on (from the held delay) or off, a watch with it.
     pub(crate) fn track(&mut self, enabled: bool, held: i64) {
+        self.start_stream(enabled, Some(held));
+        self.watching = false;
+        self.watched = None;
+    }
+
+    /// With tracking off, follows the arrival without moving the delay: what the operator
+    /// set stays, and [`Self::watched`] says where the audio arrives. It holds nothing at
+    /// first: the applied delay need not be the arrival.
+    pub(crate) fn watch(&mut self, on: bool) {
+        if self.tracking() || on == self.watching {
+            return;
+        }
+        self.start_stream(on, None);
+        self.watching = on;
+        self.watched = None;
+    }
+
+    /// The arrival a watch follows, samples, once two windows agreed on one.
+    pub(crate) fn watched(&self) -> Option<f64> {
+        self.watched
+    }
+
+    /// The remote input slipped by `by` samples: a watched arrival moved by exactly that.
+    pub(crate) fn watch_slipped(&mut self, by: i64) {
+        if let (true, Some((_, t))) = (self.watching, &mut self.tracking) {
+            t.set_held(t.held().map(|h| h + by));
+            self.watched = self.watched.map(|w| w + by as f64);
+        }
+    }
+
+    fn start_stream(&mut self, enabled: bool, held: Option<i64>) {
         self.tracking = if enabled {
             match DelayStream::new(FinderConfig::new(self.fs, self.track_band)) {
                 Ok(s) => {
                     let mut t = Tracker::new(Agreement::for_band(self.track_band, self.fs));
-                    t.set_held(Some(held));
+                    t.set_held(held);
                     Some((s, t))
                 }
                 Err(e) => {
@@ -290,7 +335,7 @@ impl Finder {
 
     /// The operator set the delay.
     pub(crate) fn set_held(&mut self, held: i64) {
-        if let Some((_, t)) = &mut self.tracking {
+        if let (false, Some((_, t))) = (self.watching, &mut self.tracking) {
             t.set_held(Some(held));
         }
     }
@@ -387,7 +432,10 @@ impl Finder {
         .map_err(|e| e.to_string())?;
         if !matches!(res.outcome, Outcome::NoEstimate { .. }) && res.band != self.track_band {
             self.track_band = res.band;
-            if self.tracking.is_some() {
+            if self.watching {
+                self.start_stream(true, None);
+                self.watched = None;
+            } else if self.tracking() {
                 self.track(true, held);
             }
         }

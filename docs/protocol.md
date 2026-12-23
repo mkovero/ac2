@@ -3201,7 +3201,8 @@ and `find_again` stay until a pick, a typed delay or a find), `slip` (`DelaySlip
 `gaps` (`GapsSeen` \| nil {`spans`, `missing` (s, summed)}: spans of the remote audio that
 never arrived over the last minute of the job's audio, each one restarting the averages; a
 span across blocks counts once; a change is sent at most once a second),
-`delay_drift` (s per minute \| nil: the delay drifts above 0.05 ms/min over 2 min),
+`delay_drift` (s per minute \| nil: the delay drifts above 0.05 ms/min over 2 min; with
+tracking off the finder watches the arrival for it and moves nothing, except under `shared_clock`),
 `late` (remote audio keeps arriving after the link offset: raise it)}], one per transfer
 function with exactly one channel on a remote rig), `standing` ([`StandingRig` {`rig`,
 `name`, `link` (as `RemoteRig`), `stream` (`StandingStream` \| nil {`sample_rate_hz`,

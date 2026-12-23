@@ -32,7 +32,7 @@ const SNAPSHOTS: usize = 5;
 const _: () = assert!(
     (SNAPSHOTS - 1) as f64 * SNAPSHOT_S >= LONGEST_WINDOW_S + GATE_LAG_S + MAX_LINK_OFFSET_S
 );
-/// The tracked delay's drift is fitted over this much audio, s.
+/// The delay's drift is fitted over this much audio, s.
 const DRIFT_SPAN_S: f64 = 120.0;
 /// A steady drift beyond this is a cue, s per minute (0.05 ms/min ≈ 0.8 ppm: below it an
 /// 8 s average slides ≤ 7 µs, ≤ 25° at 10 kHz).
@@ -55,6 +55,9 @@ const GAPS_TELL_S: f64 = 1.0;
 pub(crate) enum ClockGate {
     /// The clocks agree.
     Run,
+    /// The operator states one clock: nothing measured of the pair says otherwise, so the
+    /// delay is not watched for it either.
+    RunStated,
     /// They do not, or cannot be told to: `window_s` reaches from the job's newest audio
     /// back to the start of the evidence that failed (the result before it is held).
     Stop { why: StopWhy, window_s: f64 },
@@ -73,7 +76,7 @@ pub(crate) enum CrossEvent {
     FindAgain,
     /// The remote input slipped: the arrival moved by this many samples.
     Slipped { by: i64 },
-    /// The tracked delay drifts steadily, s per minute; `None`: it does not (any more).
+    /// The delay drifts steadily, tracked or only watched, s per minute; `None`: it does not (any more).
     Drift(Option<f64>),
     /// The remote input is late often enough that the measurement never settles.
     Late(bool),
@@ -134,8 +137,12 @@ impl CrossRig {
         }
     }
 
+    pub(crate) fn gate(&self) -> ClockGate {
+        self.gate
+    }
+
     pub(crate) fn running(&self) -> bool {
-        self.gate == ClockGate::Run
+        !matches!(self.gate, ClockGate::Stop { .. })
     }
 
     /// The result shown while stopped; `None` while running or with nothing held.
@@ -182,13 +189,13 @@ impl CrossRig {
                 }
                 Some(true)
             }
-            ClockGate::Run if !was_running => {
+            ClockGate::Run | ClockGate::RunStated if !was_running => {
                 self.snapshots.clear();
                 self.cutoff = None;
                 self.next_snapshot = end + (SNAPSHOT_S * self.fs) as u64;
                 Some(false)
             }
-            ClockGate::Run => None,
+            ClockGate::Run | ClockGate::RunStated => None,
         }
     }
 
@@ -209,7 +216,7 @@ impl CrossRig {
     }
 }
 
-/// A line through the tracked arrival over the last [`DRIFT_SPAN_S`], one point a second.
+/// A line through the arrival, tracked or only watched, over the last [`DRIFT_SPAN_S`], one point a second.
 #[derive(Debug, Default)]
 pub(crate) struct DriftFit {
     points: VecDeque<(f64, f64)>,

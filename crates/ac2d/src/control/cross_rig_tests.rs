@@ -450,7 +450,7 @@ fn agreement_on_audio_placed_on_arrival_waits() {
     // its clocks is being measured.
     assert_eq!(
         gate_of(&PeerRelation::SharedClock, &arrival),
-        ClockGate::Run
+        ClockGate::RunStated
     );
     assert_eq!(
         gate_of(&PeerRelation::SharedClock, &unplaced),
@@ -474,7 +474,7 @@ fn a_stop_window_reaches_back_past_the_lag_and_the_own_line() {
     };
     let window = |rel| match gate_of(&rel, &basis) {
         ClockGate::Stop { window_s, .. } => window_s,
-        ClockGate::Run => panic!("running"),
+        ClockGate::Run | ClockGate::RunStated => panic!("running"),
     };
     let cross = PeerRelation::NotLocked {
         reason: NotLockedReason::CrossRate {
@@ -570,7 +570,7 @@ fn a_tracked_rig_runs_and_its_stops_reach_back_past_the_unvouched_span() {
     ] {
         match gate_of(&rel, &basis) {
             ClockGate::Stop { window_s, .. } => assert!((window_s - 33.58).abs() < 1e-9),
-            ClockGate::Run => panic!("{rel:?} runs"),
+            ClockGate::Run | ClockGate::RunStated => panic!("{rel:?} runs"),
         }
     }
 }

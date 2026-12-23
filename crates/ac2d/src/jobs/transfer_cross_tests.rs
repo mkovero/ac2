@@ -457,6 +457,71 @@ fn the_tracked_delay_drifting_steadily_is_a_cue() {
     );
 }
 
+/// Runs `seconds` of the arrival sliding at `ppm`, the delay never set; the last cue said.
+fn sliding(r: &mut Rig, ppm: f64, seconds: usize) -> Option<f64> {
+    let from = r.delay;
+    let mut cue = None;
+    for t in 1..=seconds {
+        r.run(1.0);
+        r.delay = from + (t as f64 * ppm * 1e-6 * f64::from(FS)) as usize;
+        for e in r.events() {
+            if let CrossEvent::Drift(c) = e {
+                cue = c;
+            }
+        }
+    }
+    cue
+}
+
+/// With tracking off nothing else says that the applied delay goes stale: the drift is a
+/// cue all the same, and the delay stays where the operator set it, here not even at the
+/// arrival.
+#[test]
+fn a_drift_is_a_cue_with_tracking_off_and_moves_nothing() {
+    let mut r = rig(480, false, true);
+    r.apply(300.0);
+    r.gate(ClockGate::Run);
+    let c = sliding(&mut r, 1.5, 130).expect("a drift cue");
+    assert!((c * 1e3 - 0.09).abs() < 0.02, "{} ms/min", c * 1e3);
+    assert_eq!(r.tracked(), Vec::<f64>::new());
+    assert_eq!(r.job.arrival(), 300.0);
+    // Tracking on: the fit starts over on the tracked delay.
+    r.job.command(JobCmd::Track { enabled: true });
+    let ev = r.events();
+    assert!(
+        ev.iter().any(|e| matches!(e, CrossEvent::Drift(None))),
+        "{ev:?}"
+    );
+}
+
+/// A slip moves a watched arrival by a known count: no drift, and none is said.
+#[test]
+fn a_slip_is_no_drift_of_a_watched_arrival() {
+    let mut r = rig(480, false, true);
+    r.gate(ClockGate::Run);
+    r.run(65.0);
+    r.delay = 720;
+    r.block(|m| m.slip(REMOTE, 240));
+    r.run(65.0);
+    let ev = r.events();
+    assert!(
+        !ev.iter().any(|e| matches!(e, CrossEvent::Drift(_))),
+        "{ev:?}"
+    );
+    assert_eq!(r.job.finder.watched().map(f64::round), Some(720.0));
+}
+
+/// The operator's word that one clock runs both: the arrival is not watched for it.
+#[test]
+fn a_stated_clock_gives_no_drift_cue_with_tracking_off() {
+    let mut r = rig(480, false, true);
+    r.gate(ClockGate::RunStated);
+    assert_eq!(sliding(&mut r, 5.0, 130), None);
+    // Measured again without a stop between, it is.
+    r.gate(ClockGate::Run);
+    assert!(sliding(&mut r, 5.0, 130).is_some());
+}
+
 /// The newest result kept before audio `t` s, as `capture` stamps it, s.
 fn held_at(r: &mut Rig) -> Option<f64> {
     r.job
