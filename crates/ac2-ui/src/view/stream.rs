@@ -208,6 +208,9 @@ pub(super) fn channels_section(
     remote(ui, msg);
     super::settings::section(ui, "Outputs", "stimulus: this app", ch);
     output_grid(ui, d, focus, ch, msg);
+    if let Some(t) = d.sources_note() {
+        ui.label(RichText::new(t).small().color(ch.dim));
+    }
     super::settings::section(ui, "Reference (loopback)", "", ch);
     ui.label(RichText::new(d.reference_text()).color(ch.text));
     ui.label(
@@ -648,7 +651,7 @@ fn output_grid(
     msg: &mut Option<StreamMsg>,
 ) {
     egui::Grid::new("ac2-stream-outputs")
-        .num_columns(4)
+        .num_columns(3)
         .spacing(egui::vec2(10.0, 4.0))
         .min_col_width(0.0)
         .show(ui, |ui| {
@@ -684,16 +687,10 @@ fn output_grid(
                     super::settings::reveal_focused(&resp);
                 }
                 if chip(ui, r.stimulus, "stimulus", ch.armed, ch)
-                    .on_hover_text("S: plays the stimulus, to the speakers and the loopback")
+                    .on_hover_text(d.stimulus_tip(r.channel))
                     .clicked()
                 {
                     *msg = Some(StreamMsg::Role(row, RoleKey::Stimulus));
-                }
-                if chip(ui, r.source, "source", ch.focus, ch)
-                    .on_hover_text(crate::stream_dialog::source_tip(r.channel))
-                    .clicked()
-                {
-                    *msg = Some(StreamMsg::Role(row, RoleKey::Source));
                 }
                 ui.end_row();
             }

@@ -55,7 +55,12 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
 
 ## Decided (operator, 2026-12-14)
 
-1. An output is opened as a source explicitly (stream dialog, `stream open`, `stream edit`).
+1. Superseded 2026-12-23: in the app an output marked stimulus (S) is opened as a source too,
+   from the next Enter; there is no source mark of its own. The CLI (`stream open`,
+   `stream edit`) still opens one explicitly, for an output another app plays on. A source
+   whose output is not among the stream's `stimulus_outputs` was opened that way or by a
+   session load, and the app's reopen keeps it while its output stays in the stream. Before:
+   an output was opened as a source explicitly everywhere.
 2. Wording follows inputs: "out 5" on the rig itself, "ketunkolo out 5" from a paired rig;
    the concept is "remote output". No "virtual loopback" in any text.
 3. Delay is shown both raw and with the device latency the backend states subtracted. Where
@@ -128,10 +133,10 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
    names, labels, list choices, pair sides, *not captured* picks, Programme texts and another
    rig's rows (`ketunkolo out 5`, `… does not capture out 5`); `unit_text::InputChannel`
    parses `out6` / `out 6` (`Output`) and `pupu:out6` / `pupu out 6` (`Remote` with channel
-   `OUT_BASE + 5`), refused where an input setup is meant. App: **O** on an output row of
-   Audio I/O marks it a source (*source* chip, keytip, page keys), Enter reopens with it
-   after the device inputs; read from the open stream, not remembered per device, so no
-   `ui.toml`, session or layout change. The forms list the stream's inputs, so local and
+   `OUT_BASE + 5`), refused where an input setup is meant. App: **S** on an output
+   row of Audio I/O marks it stimulus and source (decision 1), Enter reopens with it after
+   the device inputs; derived from the marks and the open stream, so no `ui.toml`, session
+   or layout change. The forms list the stream's inputs, so local and
    remote output sources are offered as reference and input by name. CLI: log lines name an
    output source alone (`re out 6`, `ketunkolo out 2`), no `in` before it. No wire change.
 

@@ -127,8 +127,8 @@ impl Page {
                 return format!(
                     "↑↓ move · ←→ backend / input / output device, a mic's curve · type the rate \
                      or buffer · Space in stream · R reference · M mic · L line · A digital · \
-                     {pair} pair · N name (the mic, the pair or an output) · S stimulus output · \
-                     O output as a source · D detects the loopback · P opens the driver's settings (ASIO panel, Audio \
+                     {pair} pair · N name (the mic, the pair or an output) · S stimulus output, \
+                     a source too · D detects the loopback · P opens the driver's settings (ASIO panel, Audio \
                      MIDI Setup) · Delete on a remote input removes it (twice) · on the \
                      stimulus signal: ←→ change, type the sine's frequency, Enter · on Stop \
                      transfers with the stimulus: ←→ · on the stimulus level, the max level \

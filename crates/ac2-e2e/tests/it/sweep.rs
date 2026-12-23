@@ -186,7 +186,10 @@ fn slow_room_parameters_of_a_sweep_from_the_app() -> R {
     d.key("Enter");
     d.until("the stream", |s| s.open_stream().is_some())?;
     let open = d.st.open_stream().cloned().ok_or("stream")?;
-    assert_eq!(open.config.input_channels, vec![0, 1, 2]);
+    assert_eq!(
+        open.config.input_channels,
+        vec![0, 1, 2, crate::harness::OUT_1]
+    );
     assert_eq!(d.st.overlay, Overlay::None);
 
     let sweeps_before = sweep_count(&d.st);
@@ -311,7 +314,7 @@ fn input_meters_and_a_stopped_sweep_set_from_the_app() -> R {
     // Every captured input, named with its role, metering the rig's signal.
     d.until("the input meters with names", |s| {
         let rows = s.stream_inputs();
-        rows.len() == 2
+        rows.len() == 3
             && s.rig.devices.is_some()
             && rows.iter().all(|r| r.reading.state != MeterState::NoData)
     })?;

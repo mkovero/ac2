@@ -1,7 +1,7 @@
 //! The stream dialog and the Sessions dialog against a real daemon: a mic named, the
 //! loopback detected, kinds and a pair; Save as by name.
 
-use crate::harness::{Driver, NAME, R, connected, measure_from_empty};
+use crate::harness::{Driver, NAME, OUT_1, R, connected, measure_from_empty};
 use ac2_proto::samples::OneGen;
 use ac2_ui::forms::FormKind;
 use ac2_ui::keys::CommandId;
@@ -94,19 +94,22 @@ fn a_mic_named_and_the_loopback_detected_from_the_stream_dialog() -> R {
 
     d.key("Enter");
     // The mic's name is set after the open: the chooser's transfer is named from it.
-    d.until("the stream, its two inputs metered, the mic named", |s| {
-        s.open_stream().is_some()
-            && s.input_meters().len() == 2
-            && s.stream_inputs()
-                .iter()
-                .any(|r| r.channel == 1 && r.label.starts_with("M30 FOH"))
-    })?;
+    d.until(
+        "the stream, two inputs and out 1 metered, the mic named",
+        |s| {
+            s.open_stream().is_some()
+                && s.input_meters().len() == 3
+                && s.stream_inputs()
+                    .iter()
+                    .any(|r| r.channel == 1 && r.label.starts_with("M30 FOH"))
+        },
+    )?;
     // The audio opened outside a new session asks nothing: Ctrl+M asks.
     assert_eq!(d.st.overlay, Overlay::None);
     d.key("Ctrl+M");
     d.until("the chooser", new_meas_chooser)?;
     let open = d.st.open_stream().cloned().ok_or("stream")?;
-    assert_eq!(open.config.input_channels, vec![0, 1]);
+    assert_eq!(open.config.input_channels, vec![0, 1, OUT_1]);
     assert_eq!(
         open.config.loopback.map(|l| (l.output, l.input)),
         Some((0, 0))
@@ -125,7 +128,7 @@ fn a_mic_named_and_the_loopback_detected_from_the_stream_dialog() -> R {
     // The transfer dialog meters the stream's inputs too.
     d.send(Msg::Command(CommandId::NewTransfer));
     d.until("the transfer dialog with its meters", |s| {
-        matches!(s.overlay, Overlay::Form(_)) && s.input_meters().len() == 2
+        matches!(s.overlay, Overlay::Form(_)) && s.input_meters().len() == 3
     })?;
     d.key("Escape");
     assert_eq!(d.st.overlay, Overlay::None);
@@ -260,11 +263,14 @@ fn kinds_and_a_pair_from_the_stream_dialog() -> R {
     );
 
     d.key("Enter");
-    d.until("the stream with the pair, four inputs metered", |s| {
-        s.daemon()
-            .is_some_and(|x| x.stream.open.is_some() && x.pairs.len() == 1)
-            && s.input_meters().len() == 4
-    })?;
+    d.until(
+        "the stream with the pair, four inputs and out 1 metered",
+        |s| {
+            s.daemon()
+                .is_some_and(|x| x.stream.open.is_some() && x.pairs.len() == 1)
+                && s.input_meters().len() == 5
+        },
+    )?;
     let state = d.st.daemon().ok_or("state")?.clone();
     let setup = |c: u16| state.inputs.iter().find(|i| i.channel == c).cloned();
     assert_eq!(setup(0).map(|i| i.kind), Some(InputKind::Line));
@@ -281,7 +287,8 @@ fn kinds_and_a_pair_from_the_stream_dialog() -> R {
     assert_eq!(d.st.overlay, Overlay::None);
     let rows = d.st.stream_inputs();
     let labels: Vec<&str> = rows.iter().map(|r| r.label.as_str()).collect();
-    assert_eq!(labels.len(), 3, "{labels:?}");
+    assert_eq!(labels.len(), 4, "{labels:?}");
+    assert_eq!(labels[3], "out 1 · digital");
     assert!(labels[0].ends_with(" · reference (in 1)"), "{labels:?}");
     assert!(labels[1].contains(" · mic (in 2)"), "{labels:?}");
     assert_eq!(labels[2], "Main · line · pair (in 3, 4)");

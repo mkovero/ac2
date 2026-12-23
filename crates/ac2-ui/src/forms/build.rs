@@ -338,7 +338,8 @@ impl Form {
     /// reference is the stream's loopback input; without one it is left for the operator
     /// to choose, as in every dialog with a reference: an input picked by channel order
     /// would give a plausible but meaningless result. The measurement input defaults to
-    /// the first mic (`mics`: the inputs of mic kind), else the first other captured input.
+    /// the first mic (`mics`: the inputs of mic kind), else the first other captured input;
+    /// never an output the stream captures, which only the operator picks.
     pub fn measurement(
         kind: FormKind,
         open: Option<&OpenStream>,
@@ -346,7 +347,11 @@ impl Form {
         inputs: &[(u16, String)],
         mics: &[u16],
     ) -> Self {
-        let captured: Vec<u16> = inputs.iter().map(|(c, _)| *c).collect();
+        let captured: Vec<u16> = inputs
+            .iter()
+            .map(|(c, _)| *c)
+            .filter(|c| ac2_proto::model::output_source(*c).is_none())
+            .collect();
         let reference = open
             .and_then(|o| o.config.loopback.map(|l| l.input))
             .filter(|r| captured.contains(r));

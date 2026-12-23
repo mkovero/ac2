@@ -306,7 +306,14 @@ impl StreamDialog {
             .unwrap_or_else(|| self.default_output());
         self.load_outputs();
         let n_out = self.outputs.len() as u16;
-        let roles = remembered.unwrap_or_else(|| default_roles(kind, n_in, n_out));
+        let mut roles = remembered.unwrap_or_else(|| default_roles(kind, n_in, n_out));
+        // An S mark on open audio plays at once, without the Enter that remembers the roles:
+        // the marks are where the stimulus plays now.
+        if self.is_open_output()
+            && let Some(now) = self.output_info().and_then(|d| prefs.outputs_for(&d.id.0))
+        {
+            roles.stimulus = now.to_vec();
+        }
         self.spares = 0;
         self.add_spare_rows(roles.spare_inputs.min(self.max_spares()), false);
         self.apply_roles(&roles);
@@ -329,37 +336,102 @@ impl StreamDialog {
                     .and_then(|n| n.get(usize::from(channel)).cloned()),
                 rig_label: rig_label(&self.labels, channel),
                 stimulus: false,
-                source: false,
+                kept_source: false,
             })
             .collect();
         self.load_sources();
     }
 
-    /// The output count the sources need: one past the highest.
+    /// The output count the kept sources need: one past the highest.
     fn top_source(&self) -> u16 {
         self.outputs
             .iter()
-            .filter(|o| o.source)
+            .filter(|o| o.kept_source)
             .map(|o| o.channel + 1)
             .max()
             .unwrap_or(0)
     }
 
-    /// The outputs the open stream captures as sources, on the rows of its own output
-    /// device: an output is a source only when opened as one, so it is not remembered for
-    /// a device as the roles are.
+    /// The outputs the open stream captures as sources.
+    fn open_sources(&self) -> Vec<u16> {
+        self.open
+            .iter()
+            .flat_map(|o| &o.config.input_channels)
+            .filter_map(|&c| ac2_proto::model::output_source(c))
+            .collect()
+    }
+
+    /// Marks the sources of the open stream that no stimulus mark opened, on the rows of its
+    /// own output device. One opened as a stimulus output is a source by that mark alone, so
+    /// it ends with the mark, also when the page was closed in between.
     fn load_sources(&mut self) {
-        let open: Vec<u16> = match (&self.open, self.is_open_output()) {
-            (Some(o), true) => o
-                .config
-                .input_channels
-                .iter()
-                .filter_map(|&c| ac2_proto::model::output_source(c))
+        let kept: Vec<u16> = match (&self.open, self.is_open_output()) {
+            (Some(o), true) => self
+                .open_sources()
+                .into_iter()
+                .filter(|n| !o.config.stimulus_outputs.contains(n))
                 .collect(),
             _ => Vec::new(),
         };
         for o in &mut self.outputs {
-            o.source = open.contains(&o.channel);
+            o.kept_source = kept.contains(&o.channel);
+        }
+    }
+
+    /// The chosen devices can give an output as a source: that takes the capture's sample
+    /// index, which only one callback for both directions gives.
+    fn gives_sources(&self) -> bool {
+        let clock = match (&self.open, self.device_info(), self.output_info()) {
+            (Some(o), ..) if self.is_open_output() => o.clock,
+            (_, Some(d), Some(out)) if out.id == d.id => d.duplex_clock,
+            _ => ClockRelation::Unknown,
+        };
+        clock == ClockRelation::SingleCallback
+    }
+
+    /// The outputs Enter opens as sources: the stimulus outputs and the kept ones.
+    pub fn sources(&self) -> Vec<u16> {
+        if !self.gives_sources() {
+            return Vec::new();
+        }
+        self.outputs
+            .iter()
+            .filter(|o| (o.stimulus || o.kept_source) && o.channel < self.out_count)
+            .map(|o| o.channel)
+            .collect()
+    }
+
+    /// Which outputs Enter makes sources of the open stream and which stop being one, or
+    /// that the stimulus outputs cannot be sources on this device.
+    pub fn sources_note(&self) -> Option<String> {
+        self.output_info()?;
+        let (now, then) = (self.open_sources(), self.sources());
+        let less = |a: &[u16], b: &[u16]| -> Vec<u16> {
+            a.iter().copied().filter(|c| !b.contains(c)).collect()
+        };
+        let starts = if self.open.is_some() {
+            less(&then, &now)
+        } else {
+            Vec::new()
+        };
+        let only_stimulus: Vec<u16> = self
+            .outputs
+            .iter()
+            .filter(|o| o.stimulus && !self.gives_sources())
+            .map(|o| o.channel)
+            .collect();
+        ac2_scene::stim_rows::sources_note(&starts, &less(&now, &then), &only_stimulus)
+    }
+
+    /// The *stimulus* chip of output `channel`'s row, as its hover says it.
+    pub fn stimulus_tip(&self, channel: u16) -> String {
+        if self.gives_sources() {
+            format!(
+                "S: plays the stimulus; a measurement can read it as {}",
+                ac2_scene::meter::output_source_name(channel)
+            )
+        } else {
+            "S: plays the stimulus, to the speakers and the loopback".into()
         }
     }
 

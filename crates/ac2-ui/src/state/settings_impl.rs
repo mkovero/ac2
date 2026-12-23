@@ -558,7 +558,6 @@ impl AppState {
             Key::L if plain => d.assign(RoleKey::Line),
             Key::A if plain => d.assign(RoleKey::Digital),
             Key::P if plain && chord.shift => d.assign(RoleKey::Pair),
-            Key::O if plain && !chord.shift => d.assign(RoleKey::Source),
             Key::S if plain => {
                 d.assign(RoleKey::Stimulus);
                 if matches!(d.focus, Row::Output(_)) {

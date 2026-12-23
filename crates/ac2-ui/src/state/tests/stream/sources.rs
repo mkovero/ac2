@@ -1,55 +1,162 @@
-//! Reducer tests of outputs opened as sources: O on an output row of the Audio I/O page marks
-//! it, Enter opens the stream capturing it as input `out N`, and the measurement dialogs offer
-//! it (and another rig's output taken as a remote input) by that name.
+//! Reducer tests of outputs as sources: an output marked S on the Audio I/O page is opened as
+//! input `out N` too, and the measurement dialogs offer it (and another rig's output taken as
+//! a remote input) by that name.
 
 use super::*;
 use crate::forms::FieldId;
 use ac2_proto::model::{OUT_BASE, REMOTE_BASE, RemoteInput};
 
-#[test]
-fn o_marks_an_output_as_a_source_and_enter_opens_it() {
-    let mut t = T::new();
-    open_dialog(&mut t, backends(true));
-    focus(&mut t, Row::Output(1));
-    t.type_key("O", "o");
-    let d = dialog(&t);
-    assert!(d.outputs[1].source && !d.outputs[0].source);
-    assert_eq!(d.out_count, 2, "a source is an output of the stream");
-    assert!(crate::stream_dialog::source_tip(1).contains("as input out 2"));
-    assert!(
-        crate::settings::Page::AudioIo
-            .keys()
-            .contains("O output as a source")
-    );
-
+/// The sources of the stream Enter opens.
+fn sources_on_enter(t: &mut T) -> Vec<u16> {
     let r = t.key("Enter");
     let (c, _) = opened(&r).expect("stream.open");
-    assert!(c.input_channels.contains(&(OUT_BASE + 1)), "{c:?}");
-    assert!(c.output_channels >= 2);
+    (c.input_channels.iter())
+        .filter_map(|&c| ac2_proto::model::output_source(c))
+        .collect()
+}
+
+/// The page over `s`, its device listed as `b`.
+fn page_over(s: State, b: Vec<BackendInfo>) -> T {
+    let mut t = T::new();
+    t.conn(mirror(s));
+    t.type_key("Shift+O", "O");
+    t.conn(ConnEvent::Devices(Ok(b)));
+    t
+}
+
+/// A stream on the simulated rig with `sources`, opened with `stimulus` as its stimulus
+/// outputs, which are also the S marks remembered for the device.
+fn stream_with(sources: &[u16], stimulus: &[u16]) -> State {
+    let mut s = daemon_state();
+    let open = s.stream.open.as_mut().expect("stream");
+    open.backend = BackendKind::Fake;
+    open.config.input_channels = vec![0, 1];
+    (open.config.input_channels).extend(sources.iter().map(|n| OUT_BASE + n));
+    open.config.stimulus_outputs = stimulus.to_vec();
+    s
+}
+
+fn s_on(t: &mut T, output: usize) {
+    focus(t, Row::Output(output));
+    t.type_key("S", "s");
 }
 
 #[test]
-fn a_source_leaves_with_its_output_and_o_on_an_input_says_what_it_marks() {
+fn a_stimulus_output_is_opened_as_a_source_the_loopbacks_too() {
+    let mut t = T::new();
+    open_dialog(&mut t, backends(true));
+    let d = dialog(&t);
+    assert!(d.outputs[0].stimulus && !d.outputs[1].stimulus);
+    assert_eq!(d.sources_note(), None, "no audio open: nothing changes");
+    s_on(&mut t, 1);
+    let r = t.key("Enter");
+    let (c, _) = opened(&r).expect("stream.open");
+    assert_eq!(c.stimulus_outputs, [0, 1]);
+    assert_eq!(c.loopback.map(|l| l.output), Some(0));
+    assert_eq!(
+        c.input_channels[c.input_channels.len() - 2..],
+        [OUT_BASE, OUT_BASE + 1]
+    );
+}
+
+#[test]
+fn a_mark_on_open_audio_is_a_source_from_the_next_enter() {
+    let mut t = page_over(stream_with(&[], &[]), backends(true));
+    s_on(&mut t, 1);
+    let d = dialog(&t);
+    assert!(d.outputs[1].stimulus);
+    assert_eq!(
+        d.sources_note().as_deref(),
+        Some("on Enter: out 2 becomes a source")
+    );
+    assert_eq!(sources_on_enter(&mut t), [1]);
+}
+
+#[test]
+fn a_source_ends_with_its_mark_also_after_the_page_was_closed() {
+    let s = stream_with(&[0, 1], &[0, 1]);
+    let mut t = page_over(s, backends(true));
+    s_on(&mut t, 0);
+    s_on(&mut t, 1);
+    assert_eq!(dialog(&t).sources_note(), None);
+    s_on(&mut t, 1);
+    let ends = Some("on Enter: out 2 stops being a source");
+    assert_eq!(dialog(&t).sources_note().as_deref(), ends);
+    t.key("Escape");
+    t.type_key("Shift+O", "O");
+    t.conn(ConnEvent::Devices(Ok(backends(true))));
+    assert_eq!(dialog(&t).sources_note().as_deref(), ends);
+    assert_eq!(sources_on_enter(&mut t), [0]);
+}
+
+/// Opened by the CLI or added by a session load: kept without a mark, and through S on and
+/// off, while its output stays in the stream.
+#[test]
+fn a_source_no_mark_opened_is_kept_until_its_output_leaves() {
+    let mut t = page_over(stream_with(&[1], &[]), backends(true));
+    assert!(!dialog(&t).outputs[1].stimulus);
+    s_on(&mut t, 1);
+    s_on(&mut t, 1);
+    assert_eq!(dialog(&t).sources(), [1]);
+    assert_eq!(dialog(&t).sources_note(), None);
+    // Space on the row takes the output, and so its source, out of the stream.
+    t.type_key("Space", " ");
+    assert_eq!(dialog(&t).out_count, 1);
+    assert_eq!(
+        dialog(&t).sources_note().as_deref(),
+        Some("on Enter: out 2 stops being a source")
+    );
+    assert_eq!(sources_on_enter(&mut t), [] as [u16; 0]);
+}
+
+#[test]
+fn separate_callbacks_leave_a_stimulus_output_no_source() {
+    let mut b = backends(true);
+    b[0].devices[0].duplex_clock = ClockRelation::Unknown;
+    let mut t = T::new();
+    open_dialog(&mut t, b);
+    let d = dialog(&t);
+    assert!(d.outputs[0].stimulus);
+    assert_eq!(
+        d.sources_note().as_deref(),
+        Some("out 1 stimulus only, not a source: inputs and outputs run on separate callbacks")
+    );
+    assert!(!d.stimulus_tip(0).contains("out 1"));
+    let r = t.key("Enter");
+    let (c, _) = opened(&r).expect("stream.open");
+    assert_eq!(c.stimulus_outputs, [0]);
+    assert!(c.input_channels.iter().all(|c| *c < OUT_BASE), "{c:?}");
+}
+
+#[test]
+fn o_marks_nothing_and_the_page_names_s_alone() {
     let mut t = T::new();
     open_dialog(&mut t, backends(true));
     focus(&mut t, Row::Output(1));
+    let before = dialog(&t).clone();
     t.type_key("O", "o");
-    // Space on the row takes the output, and so its source, out of the stream.
-    t.type_key("Space", " ");
-    let d = dialog(&t);
-    assert_eq!(d.out_count, 1);
-    assert!(!d.outputs[1].source);
-    focus(&mut t, Row::Input(0));
-    t.type_key("O", "o");
-    let d = dialog(&t);
-    assert!(
-        d.notice
-            .as_deref()
-            .is_some_and(|n| n.starts_with("O marks an output as a source")),
-        "{:?}",
-        d.notice
-    );
-    assert!(d.outputs.iter().all(|o| !o.source));
+    assert_eq!(dialog(&t), &before);
+    let keys = crate::settings::Page::AudioIo.keys();
+    assert!(keys.contains("S stimulus output, a source too"), "{keys}");
+    assert!(!keys.contains("O output"), "{keys}");
+    for o in [0, 99] {
+        let tip = before.stimulus_tip(o);
+        assert!(tip.contains(&format!("out {}", o + 1)), "{tip}");
+        assert!(tip.chars().count() <= 80, "{tip}");
+    }
+}
+
+/// A lone mic beside its stimulus output: a new measurement listens on the mic, never on
+/// the output by default.
+#[test]
+fn a_new_measurement_never_starts_on_an_output() {
+    let mut s = stream_with(&[0], &[0]);
+    let open = s.stream.open.as_mut().expect("stream");
+    open.config.input_channels = vec![1, OUT_BASE];
+    let mut t = T::fresh();
+    t.connect(s);
+    t.st.apply(Msg::Command(CommandId::NewSpectrum), &t.keys);
+    assert_eq!(form(&t).channel(FieldId::Input), Some(1));
 }
 
 /// A stream with this rig's output 2 and ketunkolo's output 5 as sources.
@@ -74,11 +181,7 @@ fn the_dialog_over_the_stream_shows_its_sources() {
     t.type_key("Shift+O", "O");
     t.conn(ConnEvent::Devices(Ok(backends(true))));
     let d = dialog(&t);
-    assert!(
-        d.outputs[1].source && !d.outputs[0].source,
-        "{:?}",
-        d.outputs
-    );
+    assert!(d.sources().contains(&1), "{:?}", d.outputs);
     // Enter keeps it, after the device inputs and before the remote input.
     let r = t.key("Enter");
     let (c, _) = opened(&r).expect("stream.open");
@@ -157,12 +260,11 @@ fn four_outputs() -> Vec<BackendInfo> {
 }
 
 #[test]
-fn o_above_the_output_count_raises_it() {
+fn s_above_the_output_count_raises_it() {
     let mut t = T::new();
     open_dialog(&mut t, four_outputs());
     assert_eq!(dialog(&t).out_count, 2);
-    focus(&mut t, Row::Output(3));
-    t.type_key("O", "o");
+    s_on(&mut t, 3);
     assert_eq!(dialog(&t).out_count, 4);
     let r = t.key("Enter");
     let (c, _) = opened(&r).expect("stream.open");
@@ -197,17 +299,8 @@ fn remembered_roles_with_fewer_outputs_keep_the_streams_source() {
     t.type_key("Shift+O", "O");
     t.conn(ConnEvent::Devices(Ok(four_outputs())));
     let d = dialog(&t);
-    assert!(d.outputs[3].source, "{:?}", d.outputs);
+    assert_eq!(d.sources(), [3], "{:?}", d.outputs);
     assert_eq!(d.out_count, 4, "the source stays an output of the stream");
-}
-
-#[test]
-fn shift_o_on_an_output_row_marks_no_source() {
-    let mut t = T::new();
-    open_dialog(&mut t, backends(true));
-    focus(&mut t, Row::Output(1));
-    t.type_key("Shift+O", "O");
-    assert!(dialog(&t).outputs.iter().all(|o| !o.source));
 }
 
 #[test]

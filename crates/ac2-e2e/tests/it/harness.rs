@@ -35,6 +35,8 @@ pub fn played(s: &ac2_proto::model::State) -> Option<ac2_proto::model::Generator
 
 pub const DEADLINE: Duration = Duration::from_secs(30);
 pub const NAME: &str = "ac2-ui e2e test";
+/// The stream's input of output 1, a source because the stimulus plays on it.
+pub const OUT_1: u16 = ac2_proto::model::OUT_BASE;
 
 /// The app without its window: messages through the reducer, its requests to the link.
 pub struct Driver {
@@ -438,7 +440,10 @@ pub fn measure_from_empty(d: &mut Driver) -> R {
     d.key("Enter");
     d.until("the stream", |s| s.open_stream().is_some())?;
     let open = d.st.open_stream().cloned().ok_or("stream")?;
-    assert_eq!(open.config.input_channels, vec![0, 1]);
+    // Two devices share no callback: the stimulus output is no source there.
+    let one_callback = open.clock == ac2_proto::model::ClockRelation::SingleCallback;
+    let sources: &[u16] = if one_callback { &[OUT_1] } else { &[] };
+    assert_eq!(open.config.input_channels, [&[0, 1], sources].concat());
     assert_eq!(
         open.config.loopback.map(|l| (l.output, l.input)),
         Some((0, 0))

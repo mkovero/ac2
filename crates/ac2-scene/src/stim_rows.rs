@@ -140,6 +140,35 @@ pub fn outputs_rig_own(names: &str, meas: &str) -> String {
     format!("the rig's own stimulus plays on {names} (this app); {meas} keeps its stored outputs")
 }
 
+/// What reopening the audio I/O (Enter) changes of the outputs read as sources, zero-based:
+/// `starts` become sources, `ends` stop being one. `only_stimulus`: stimulus outputs of a
+/// device that cannot give its outputs as sources. `None` when there is nothing to say.
+pub fn sources_note(starts: &[u16], ends: &[u16], only_stimulus: &[u16]) -> Option<String> {
+    let outs = |c: &[u16]| crate::rig::stimulus_outputs(c, &[]);
+    let one =
+        |c: &[u16], one: &'static str, more: &'static str| if c.len() == 1 { one } else { more };
+    let mut changes = Vec::new();
+    if !starts.is_empty() {
+        let verb = one(starts, "becomes a source", "become sources");
+        changes.push(format!("{} {verb}", outs(starts)));
+    }
+    if !ends.is_empty() {
+        let verb = one(ends, "stops being a source", "stop being sources");
+        changes.push(format!("{} {verb}", outs(ends)));
+    }
+    let mut said = Vec::new();
+    if !only_stimulus.is_empty() {
+        said.push(format!(
+            "{} stimulus only, not a source: inputs and outputs run on separate callbacks",
+            outs(only_stimulus)
+        ));
+    }
+    if !changes.is_empty() {
+        said.push(format!("on Enter: {}", changes.join(", ")));
+    }
+    (!said.is_empty()).then(|| said.join(" · "))
+}
+
 /// The daemon disarmed this app's stimulus by itself: the max level brought below the
 /// armed level (`max`), or the lease taken over.
 pub fn disarmed_by_daemon(max: Option<Dbfs>) -> String {
@@ -228,6 +257,22 @@ mod tests {
         assert_eq!(
             stopped_with(&["TF 1".into(), "TF 2".into()]),
             "stimulus stopped · TF 1, TF 2 stopped"
+        );
+    }
+
+    #[test]
+    fn a_reopen_says_which_outputs_change_as_sources() {
+        assert_eq!(sources_note(&[], &[], &[]), None);
+        assert_eq!(
+            sources_note(&[0, 1, 5], &[2], &[]).as_deref(),
+            Some("on Enter: out 1, 2, 6 become sources, out 3 stops being a source")
+        );
+        assert_eq!(
+            sources_note(&[], &[2], &[0, 1]).as_deref(),
+            Some(
+                "out 1, 2 stimulus only, not a source: inputs and outputs run on separate \
+                 callbacks · on Enter: out 3 stops being a source"
+            )
         );
     }
 

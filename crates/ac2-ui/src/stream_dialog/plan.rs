@@ -128,10 +128,9 @@ impl StreamDialog {
                 .iter()
                 .copied()
                 .chain(
-                    self.outputs
-                        .iter()
-                        .filter(|o| o.source && o.channel < self.out_count)
-                        .map(|o| ac2_proto::model::OUT_BASE + o.channel),
+                    self.sources()
+                        .into_iter()
+                        .map(|n| ac2_proto::model::OUT_BASE + n),
                 )
                 .chain(self.remote.iter().map(RemoteInput::stream_channel))
                 .collect(),

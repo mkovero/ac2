@@ -959,12 +959,17 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   **R** on a mic row drops the mic name); **S** *stimulus* (the outputs the stimulus plays
   on; this app's choice, remembered per rig and device; applied at once when the open stream has
   the output; on JACK connected to the playback ports when Enter opens the stream, at no other
-  moment); **O** *source* on an output row opens that output as a source: the stream also
-  captures what it plays, as the input *out N* (see *An output opened as a source* below),
-  which the Inputs list shows (`out 2 · digital`) and every measurement dialog offers as a
-  reference or input. Enter reopens the stream with it; an output taken out of the stream
-  (Space) stops being a source. A source is not remembered for the device as the roles are:
-  it lasts while the stream that opened it is open. **Space** puts a row in or out of the stream.
+  moment). An output marked **S** is a *source* too, the loopback's output included: the stream
+  also captures what it plays, as the input *out N* (see *An output opened as a source*
+  below), which the Inputs list shows (`out 2 · digital`) and every measurement dialog offers
+  as a reference or input; a new measurement never starts on it by itself. Marked while audio
+  is open, it plays at once but becomes a source when Enter reopens the stream; one whose **S** is
+  taken away stops being a source then; until Enter a line under the outputs says so
+  (`on Enter: out 2 becomes a source`). A source opened from the CLI or added by a
+  session load on an output without **S** is kept when the app reopens the stream, as long as
+  its output stays in it. On a device whose inputs and outputs run on separate callbacks **S**
+  is the stimulus only, and the same line says that. **Space** puts a row in or out of the
+  stream.
 - **Pairs**: *pair* (or **Shift+P**) on one input picks it, *pair* on a second input makes
   the pair: the lower input is left, the higher right, and both go in the stream. *pair*
   on the picked row again drops the pick; *pair* on either row of a pair
@@ -973,8 +978,7 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   rows of a pair. The Inputs list shows a pair as one row with two meters.
 - The mouse works too: boxes, the *reference* / *mic* / *line* / *digital* / *pair* chips,
   double click on a name. The foot of the page lists the keys:
-  `M mic · L line · A digital · Shift+P pair · N name · S stimulus output · O output as a
-  source`.
+  `M mic · L line · A digital · Shift+P pair · N name · S stimulus output, a source too`.
 - **Output names**: **N** on an output names it for the whole rig (`Main L`; empty clears
   it); the stimulus bar names the stimulus outputs by it (`Main L, Main R`).
 - **Reference (loopback)**: names the reference pair in words (`Loop return (input 1) is the
@@ -1109,9 +1113,10 @@ stay; outputs named with `--stimulus` or `--add-stimulus` are connected by that 
 `stream open`. A device named with `--device` replaces the capture device only, and
 `--out-device` the playback device only.
 
-An output opened as a source (`--out-source 5,6` on `stream open` or `stream edit`) is
-captured as an input carrying exactly the samples the stream writes to that output, at the
-same sample index as the inputs: a transfer referenced to it measures everything after the
+An output opened as a source (**S** on its row in Audio I/O; from the CLI `--out-source 5,6`
+on `stream open` or `stream edit`, for an output another app plays on) is captured as an
+input carrying exactly the samples the stream writes to that output, at the same sample index
+as the inputs: a transfer referenced to it measures everything after the
 output, converters included. It never paces the stream (at least one input of the device is
 still needed), is never the loopback input and has no input setup or calibration. Backends
 whose input and output run on separate counters (two Core Audio devices) refuse it.

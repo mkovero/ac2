@@ -304,7 +304,7 @@ fn second_mic(d: &mut Driver) -> R {
     d.key("Enter");
     d.until("the stream with three inputs", |s| {
         s.open_stream()
-            .is_some_and(|o| o.config.input_channels == [0, 1, 2])
+            .is_some_and(|o| o.config.input_channels == [0, 1, 2, crate::harness::OUT_1])
     })?;
     Ok(())
 }

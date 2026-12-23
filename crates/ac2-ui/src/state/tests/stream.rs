@@ -268,7 +268,8 @@ fn stream_dialog_opens_a_stream_from_roles() {
     let r = t.key("Enter");
     let (config, inputs) = opened(&r).expect("stream.open");
     assert_eq!(config.backend, Some(BackendKind::Fake));
-    assert_eq!(config.input_channels, vec![0, 1]);
+    let out_1 = ac2_proto::model::OUT_BASE;
+    assert_eq!(config.input_channels, vec![0, 1, out_1]);
     assert_eq!(config.output_channels, 2);
     assert_eq!(
         config.loopback,
@@ -398,7 +399,8 @@ fn mic_names_must_differ_and_the_mouse_assigns_roles() {
     let r = t.st.apply(Msg::Stream(StreamMsg::Submit), &t.keys);
     let (config, inputs) = opened(&r).expect("open");
     assert_eq!(config.loopback.map(|l| l.input), Some(2));
-    assert_eq!(config.input_channels, vec![0, 1, 2]);
+    let out_1 = ac2_proto::model::OUT_BASE;
+    assert_eq!(config.input_channels, vec![0, 1, 2, out_1]);
     assert_eq!(inputs[1].mic(), Some("ECM"));
     assert_eq!(inputs[2].mic(), None);
     // Cancel closes without touching the stimulus (Esc would stop it).

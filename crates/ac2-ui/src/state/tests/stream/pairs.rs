@@ -84,7 +84,8 @@ fn kinds_and_pairs_by_key() {
     assert_eq!(dialog(&t).pairs.len(), 1);
     let r = t.key("Enter");
     let (config, inputs) = opened(&r).expect("open");
-    assert_eq!(config.input_channels, vec![0, 1, 2, 3]);
+    let out_1 = ac2_proto::model::OUT_BASE;
+    assert_eq!(config.input_channels, vec![0, 1, 2, 3, out_1]);
     let setup = |c: u16| inputs.iter().find(|i| i.channel == c).expect("setup");
     assert_eq!(setup(2).kind, InputKind::Line);
     assert_eq!(setup(2).pair, Some(PairSide::Left));
