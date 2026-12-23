@@ -367,7 +367,7 @@ fn distortion_view_draws_valid_points_and_shades_the_floor() {
     assert!(sc.summary[1].starts_with("THD at"), "{:?}", sc.summary);
     assert_eq!(
         sc.summary_box.expect("summary plate").kind,
-        PlateKind::Harmonics
+        PlateKind::Summary
     );
     // H2 is drawn at −40 dB up to 2 kHz, solid; H3 (all within the noise) at its bound,
     // dashed, in its own colour.

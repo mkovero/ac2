@@ -381,7 +381,7 @@ fn the_readout_sits_top_right_and_follows_t() {
         kinds,
         [
             crate::plate::PlateKind::Readout,
-            crate::plate::PlateKind::Harmonics
+            crate::plate::PlateKind::Verdict
         ]
     );
 }
@@ -511,7 +511,7 @@ fn envelopes_share_one_scale_and_thd_has_gaps_where_blind() {
         [
             crate::plate::PlateKind::Legend,
             crate::plate::PlateKind::Readout,
-            crate::plate::PlateKind::Harmonics
+            crate::plate::PlateKind::Verdict
         ]
     );
     // Each curve's verdict as `ac2 dynamics run` prints it, in the curve's colour.
@@ -610,6 +610,63 @@ fn release_says_no_gain_reduction_of_a_step_that_had_none() {
             "VCA L · Run 2  τ no such step · recovery no such step"
         ]
     );
+}
+
+/// At its automatic place the verdicts' plate covers no number of the Table or the Steps grid,
+/// however little room they leave; a pane too small for both keeps the numbers. Dragged, it
+/// lies where it was dropped and the numbers keep the whole plot.
+#[test]
+fn the_verdicts_never_cover_a_number_at_their_own_place() {
+    let t = table(row);
+    let curves = [
+        curve(&t, 1, 1, "VCA L · Run 1"),
+        curve(&t, 1, 2, "VCA R · Run 1"),
+    ];
+    let at = |view: DynamicsView, h: f32, v: &ViewState| {
+        let frame = DynamicsFrame {
+            curves: &curves,
+            modes: DynamicsModes {
+                view,
+                ..DynamicsModes::default()
+            },
+            pointer: None,
+            missing: "",
+        };
+        dynamics_scene(
+            &frame,
+            &Status::default(),
+            v,
+            &Theme::dark(),
+            Viewport::new(1400.0, h),
+        )
+    };
+    let auto = ViewState::default();
+    let half = Theme::dark().small_font_size / 2.0;
+    // Every number of the two views is a label of the data layer.
+    let covers = |s: &DynamicsScene, r: crate::primitives::Rect| {
+        s.scene.layers[1]
+            .labels
+            .iter()
+            .any(|l| l.pos[1] + half > r.y && l.pos[1] - half < r.bottom() && l.pos[0] > r.x)
+    };
+    for view in [DynamicsView::Table, DynamicsView::Steps] {
+        for h in [110.0, 160.0, 220.0, 300.0, 380.0, 460.0, 700.0] {
+            let s = at(view, h, &auto);
+            assert!(!s.scene.layers[1].labels.is_empty(), "{view:?} {h}");
+            match s.verdicts_box {
+                Some(b) => {
+                    assert_eq!(b.kind, crate::plate::PlateKind::Verdict);
+                    assert!(!covers(&s, b.rect), "{view:?} {h}: {:?}", b.rect);
+                }
+                None => assert!(h < 220.0 && s.verdicts.is_empty(), "{view:?} {h}"),
+            }
+        }
+    }
+    let mut dragged = auto;
+    dragged.plates.harmonics.move_to(0.0, 1.0);
+    let s = at(DynamicsView::Table, 300.0, &dragged);
+    let b = s.verdicts_box.expect("dragged").rect;
+    assert!(covers(&s, b), "the whole plot is the table's");
 }
 
 #[test]

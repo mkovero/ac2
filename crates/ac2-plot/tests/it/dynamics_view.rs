@@ -41,7 +41,7 @@ fn row(level: f64, length: f64, gr_scale: f64) -> DynamicsRow {
     r.attack_tau = secs(0.005);
     r.release_tau = secs(0.3 * gr_scale);
     r.recovery_0_5db = secs(0.3 * gr_scale * (reached / 0.5).ln().max(0.0));
-    r.drift = Db(0.0);
+    r.drift = Db(-0.08 * gr_scale);
     r
 }
 

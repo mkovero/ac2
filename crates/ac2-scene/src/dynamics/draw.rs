@@ -158,9 +158,43 @@ pub fn dynamics_scene(
         Some(Match::RestsDiffer) => Some(RESTS_DIFFER.to_string()),
         _ => None,
     };
+    // Table and Steps fill the plot with numbers: at its automatic place the verdicts' plate
+    // has a band of its own under them. Where that would leave them no room the numbers stay
+    // and the plate goes, as neither can be read through the other.
+    let mut verdicts: Vec<(String, Color)> = if view.chrome.plates() {
+        curves
+            .iter()
+            .map(|k| {
+                (
+                    format!("{}: {}", k.name, verdict(k.rows(), &k.info().steps)),
+                    k.color,
+                )
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let least = match frame.modes.view {
+        DynamicsView::Table => Some(ROW_H * if compared.is_some() { 4.0 } else { 2.0 }),
+        DynamicsView::Steps => Some(HEAD_H + ROW_H * levels(curves[ai].info()).len() as f32),
+        DynamicsView::Envelopes | DynamicsView::Release => None,
+    };
+    let mut numbers = area;
+    let mut band = None;
+    if let Some(least) = least
+        && !verdicts.is_empty()
+        && let Some((w, h)) = crate::distortion::plates::summary_band(&verdicts, area, view, theme)
+    {
+        if area.h - h >= least {
+            numbers.h -= h;
+            band = Some(Rect::new(area.x, numbers.bottom(), w, h));
+        } else {
+            verdicts.clear();
+        }
+    }
     let lines: Vec<(String, Color)> = match frame.modes.view {
-        DynamicsView::Steps => steps(&mut c, &mut out, frame, (ai, compared), p, area, theme),
-        DynamicsView::Table => table(&mut c, &mut out, frame, ai, compared, area, theme),
+        DynamicsView::Steps => steps(&mut c, &mut out, frame, (ai, compared), p, numbers, theme),
+        DynamicsView::Table => table(&mut c, &mut out, frame, ai, compared, numbers, theme),
         DynamicsView::Envelopes => super::plots::envelopes(&mut c, &mut out, frame, p, area, style),
         DynamicsView::Release => super::plots::release(&mut c, &mut out, frame, ai, p, area, style),
     };
@@ -217,7 +251,13 @@ pub fn dynamics_scene(
                 u.bottom().max(r.bottom()) - y,
             )
         });
-        let avoid: Vec<Rect> = out.legend_box.iter().map(|b| b.rect).chain(cells).collect();
+        let avoid: Vec<Rect> = out
+            .legend_box
+            .iter()
+            .map(|b| b.rect)
+            .chain(cells)
+            .chain(band)
+            .collect();
         out.readout = lines.iter().map(|l| l.0.clone()).collect();
         out.readout_box = Some(crate::plate::readout(
             &mut c.overlay,
@@ -229,16 +269,7 @@ pub fn dynamics_scene(
             theme,
         ));
     }
-    if view.chrome.plates() {
-        let lines: Vec<(String, Color)> = curves
-            .iter()
-            .map(|k| {
-                (
-                    format!("{}: {}", k.name, verdict(k.rows(), &k.info().steps)),
-                    k.color,
-                )
-            })
-            .collect();
+    if !verdicts.is_empty() {
         // Clear of the plates and, where the plot has room, of the Steps grid's cells.
         let avoid: Vec<Rect> = out
             .legend_box
@@ -247,10 +278,11 @@ pub fn dynamics_scene(
             .chain(out.readout_box.map(|b| b.rect))
             .chain(out.cells.iter().map(|c| c.0))
             .collect();
-        out.verdicts = lines.iter().map(|l| l.0.clone()).collect();
+        out.verdicts = verdicts.iter().map(|l| l.0.clone()).collect();
         out.verdicts_box = Some(crate::distortion::plates::summary_plate(
             &mut c.overlay,
-            &lines,
+            crate::plate::PlateKind::Verdict,
+            &verdicts,
             area,
             0.0,
             &avoid,

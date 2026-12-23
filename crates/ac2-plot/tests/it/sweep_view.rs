@@ -184,7 +184,7 @@ fn sweep_view_cursor_mark() {
             PlateKind::Legend,
             PlateKind::Readout,
             PlateKind::Mark,
-            PlateKind::Harmonics
+            PlateKind::Summary
         ]
     );
     assert_eq!(s.near_reference.len(), 1);

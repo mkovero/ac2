@@ -305,7 +305,7 @@ fn p_floating(p: &ProgrammePane) -> ProgrammePane {
 
 #[test]
 fn plate_kind_loudness() {
-    assert_eq!(PlateKind::ALL.len(), 6);
+    assert_eq!(PlateKind::ALL.len(), 8);
     assert_eq!(PlateKind::ALL[5], PlateKind::Loudness);
     assert_eq!(PlateKind::Loudness.name(), "loudness readout");
     let mut plates = crate::plate::Plates::default();

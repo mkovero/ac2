@@ -4111,7 +4111,7 @@ noise it is drawn dashed at that floor, as an order is; the cursor reads `xtalk 
 
 The run's **summary**, the lines `ac2 sweep run` prints when done (arrival and reference, THD,
 each order's and the reference's highest point, crosstalk inputs), stands on a plate of its
-own at the plot's bottom left, in the harmonics' summary's place: drag it like the other
+own (*run summary*) at the plot's bottom left: drag it like the other
 plates; **T** at *traces only* hides it.
 
 With no run to show the pane names its sweep and what plays one
@@ -4330,8 +4330,9 @@ The stored run joins the pane.
 
 Every measured input of every run on the pane is a curve (its measurement's runs, then each
 entry dragged on). Each curve's **verdict**, as `ac2 dynamics run` prints it, stands on a
-plate at the plot's bottom left, a line per curve in its colour (`VCA L · Run 1: …`); **T** at
-*traces only* hides it. Curves **A** and **B** compare step by step; the picked step (a burst
+plate (*verdict*) at the plot's bottom left, a line per curve in its colour (`VCA L · Run 1:
+…`); **T** at *traces only* hides it. The Steps grid and the Table end above it, so it covers
+no value until it is dragged over one; a pane with no room for both shows the values alone. Curves **A** and **B** compare step by step; the picked step (a burst
 level and length) is shared by every view.
 
 | Key | Does |

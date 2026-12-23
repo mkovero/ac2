@@ -83,12 +83,46 @@ pub(crate) fn legend(
     }
 }
 
+/// The metrics and size of [`summary_plate`]'s plate with `lines` in `plot`.
+fn summary_size(
+    lines: &[(String, Color)],
+    plot: Rect,
+    view: &ViewState,
+    theme: &Theme,
+) -> (f32, crate::plate::Metrics, f32, f32) {
+    use crate::plate::Metrics;
+    let place = &view.plates.harmonics;
+    let texts: Vec<&str> = lines.iter().map(|l| l.0.as_str()).collect();
+    let (w, h) = Metrics::new(theme, place.scale()).size(&texts);
+    let s = crate::plate::fitted(place.scale(), plot, w, h);
+    let m = Metrics::new(theme, s);
+    let (w, h) = m.size(&texts);
+    (s, m, w, h)
+}
+
+/// The width and height [`summary_plate`] takes at the bottom left of `plot` at its automatic
+/// place, its insets included; `None` once it was dragged.
+pub(crate) fn summary_band(
+    lines: &[(String, Color)],
+    plot: Rect,
+    view: &ViewState,
+    theme: &Theme,
+) -> Option<(f32, f32)> {
+    let auto = view.plates.harmonics.at.is_none();
+    auto.then(|| {
+        let (_, _, w, h) = summary_size(lines, plot, view, theme);
+        let inset = 2.0 * crate::legend::INSET;
+        (w + inset, h + inset)
+    })
+}
+
 /// What a run printed when done ([`summary_text`] on the sweep pane, each curve's verdict
-/// on the dynamics pane), a line each in its colour, on the plate whose place the harmonics'
-/// summary keeps: at the plot's bottom left, `foot` above its edge, unless dragged; clear of
+/// on the dynamics pane), a line each in its colour, on plate `kind`: at the plot's bottom left, `foot` above its edge, unless dragged; clear of
 /// the plates placed before it (`avoid`).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn summary_plate(
     layer: &mut Layer,
+    kind: crate::plate::PlateKind,
     lines: &[(String, Color)],
     plot: Rect,
     foot: f32,
@@ -96,13 +130,9 @@ pub(crate) fn summary_plate(
     view: &ViewState,
     theme: &Theme,
 ) -> crate::plate::PlateBox {
-    use crate::plate::{Metrics, PlateBox, PlateKind, PlatePlace};
+    use crate::plate::{PlateBox, PlatePlace};
     let place = &view.plates.harmonics;
-    let texts: Vec<&str> = lines.iter().map(|l| l.0.as_str()).collect();
-    let (w, h) = Metrics::new(theme, place.scale()).size(&texts);
-    let s = crate::plate::fitted(place.scale(), plot, w, h);
-    let m = Metrics::new(theme, s);
-    let (w, h) = m.size(&texts);
+    let (s, m, w, h) = summary_size(lines, plot, view, theme);
     let rect = match place.at {
         Some(at) => PlatePlace::rect_at(at, plot, w, h),
         None => {
@@ -111,7 +141,7 @@ pub(crate) fn summary_plate(
             crate::plate::placed_clear(Rect::new(plot.x + inset, y, w, h), plot, avoid)
         }
     };
-    let hover = view.plate_hover.filter(|h| h.kind == PlateKind::Harmonics);
+    let hover = view.plate_hover.filter(|h| h.kind == kind);
     crate::plate::draw_lines(
         layer,
         rect,
@@ -123,5 +153,5 @@ pub(crate) fn summary_plate(
         plot,
         theme,
     );
-    PlateBox::new(PlateKind::Harmonics, plot, rect, s)
+    PlateBox::new(kind, plot, rect, s)
 }

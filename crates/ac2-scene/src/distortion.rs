@@ -772,7 +772,16 @@ pub fn distortion_scene(
             .collect();
         let foot = row_h * near_reference.len() as f32;
         let lines: Vec<(String, Color)> = summary.iter().map(|l| (l.clone(), theme.text)).collect();
-        plates::summary_plate(&mut c.overlay, &lines, plot, foot, &avoid, view, theme)
+        plates::summary_plate(
+            &mut c.overlay,
+            crate::plate::PlateKind::Summary,
+            &lines,
+            plot,
+            foot,
+            &avoid,
+            view,
+            theme,
+        )
     });
     for (k, line) in near_reference.iter().rev().enumerate() {
         c.overlay.labels.push(label(

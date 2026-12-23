@@ -70,16 +70,23 @@ pub enum PlateKind {
     Harmonics,
     /// A Programme pane's one loudness source: Int, Mom, Short, the maxima, LRA, TP max.
     Loudness,
+    /// What a sweep's run printed when done (sweep view). A pane draws at most one of this,
+    /// [`Self::Verdict`] and [`Self::Harmonics`], so they share one kept place.
+    Summary,
+    /// Each curve's verdict (dynamics view).
+    Verdict,
 }
 
 impl PlateKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Legend,
         Self::Readout,
         Self::Mark,
         Self::Peaks,
         Self::Harmonics,
         Self::Loudness,
+        Self::Summary,
+        Self::Verdict,
     ];
 
     /// What it is called in a hint.
@@ -91,6 +98,8 @@ impl PlateKind {
             Self::Peaks => "peak list",
             Self::Harmonics => "harmonics",
             Self::Loudness => "loudness readout",
+            Self::Summary => "run summary",
+            Self::Verdict => "verdict",
         }
     }
 }
@@ -201,7 +210,7 @@ impl Plates {
             PlateKind::Readout => &self.readout,
             PlateKind::Mark => &self.mark,
             PlateKind::Peaks => &self.peaks,
-            PlateKind::Harmonics => &self.harmonics,
+            PlateKind::Harmonics | PlateKind::Summary | PlateKind::Verdict => &self.harmonics,
             PlateKind::Loudness => &self.loudness,
         }
     }
@@ -212,7 +221,7 @@ impl Plates {
             PlateKind::Readout => &mut self.readout,
             PlateKind::Mark => &mut self.mark,
             PlateKind::Peaks => &mut self.peaks,
-            PlateKind::Harmonics => &mut self.harmonics,
+            PlateKind::Harmonics | PlateKind::Summary | PlateKind::Verdict => &mut self.harmonics,
             PlateKind::Loudness => &mut self.loudness,
         }
     }
