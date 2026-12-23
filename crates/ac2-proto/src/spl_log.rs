@@ -2,7 +2,7 @@
 //! SPL meter and what `ac2 spl leq export` writes for compliance records.
 //!
 //! ```text
-//! # ac2 spl log v5
+//! # ac2 spl log v6
 //! # meas: 4
 //! # name: FOH SPL
 //! # input: 2
@@ -23,7 +23,9 @@
 //! Levels are written in the unit of their row (dB SPL when a sensitivity was in force,
 //! else dBFS) with four decimals: 10⁻⁴ dB is far below anything a one-second level is read
 //! to, and keeps a day's log near 9 MB. Reading back recovers dBFS by subtracting the
-//! sensitivity. The levels are what was measured: a measuring-position correction in force
+//! sensitivity. A dBFS row's peak is written as the meter shows it, 0 at a full-scale sine's
+//! peak ([`PEAK_OVER_RMS_DB`] below the row's, which is over 0 dBFS as an RMS level). A log of
+//! version 5 differs only there: it holds the row's own peak. The levels are what was measured: a measuring-position correction in force
 //! is recorded beside them (energy, peak), never added in.
 
 use crate::model::{LogBoardClock, LogClock, LogGap, LogSystemTime, PositionCorrection, SplLogRow};
@@ -36,14 +38,21 @@ mod tests;
 
 pub use read::{LogRead, LogRow, read_log};
 
-/// The version this build writes and reads.
-pub const VERSION: u32 = 5;
+/// The version this build writes; it reads [`V5_LINE`]'s too.
+pub const VERSION: u32 = 6;
 /// First line of every SPL log file.
-pub const HEADER_LINE: &str = "# ac2 spl log v5";
+pub const HEADER_LINE: &str = "# ac2 spl log v6";
+/// First line of a log of version 5, whose `dBFS` rows hold the peak over 0 dBFS as an RMS
+/// level. Rows of this version never follow it: [`as_current`] first.
+const V5_LINE: &str = "# ac2 spl log v5";
 /// What the first line of an SPL log of any version starts with.
 pub const HEADER_PREFIX: &str = "# ac2 spl log v";
 const COLUMNS: &str = "second,run,start_utc,start_ns,system_time,board_clock,gap,measured_s,unit,\
                        laeq_1s,lceq_1s,lzeq_1s,lcpeak_1s,lafmax_1s,sensitivity_db,position_db,position_peak_db";
+
+/// A sine's peak over its RMS level, 10·lg 2 to the four decimals of the log, so that a
+/// version 5 log's peaks convert digit for digit.
+const PEAK_OVER_RMS_DB: f64 = 3.0103;
 
 /// Highest level a row can hold, dBFS. The meter squares f32 samples, so no mean square or
 /// peak exceeds `f32::MAX²`: 20·log10(f32::MAX) ≈ 770.6 dB. A higher level is not a
@@ -297,6 +306,11 @@ pub fn push_row(s: &mut String, r: &SplLogRow) {
         Some(Db(o)) => ("dB SPL", o),
         None => ("dBFS", 0.0),
     };
+    let peak = match r.sensitivity {
+        Some(_) => r.lcpeak.0 + off,
+        // Rounded first: a full-scale sine's reads 0.0000, never -0.0000.
+        None => (r.lcpeak.0 * 1e4).round() / 1e4 - PEAK_OVER_RMS_DB,
+    };
     let db = |d: Option<f64>| d.map_or_else(String::new, |d| format!("{d:.4}"));
     let _ = writeln!(
         s,
@@ -312,7 +326,7 @@ pub fn push_row(s: &mut String, r: &SplLogRow) {
         level(r.laeq.0 + off),
         level(r.lceq.0 + off),
         level(r.lzeq.0 + off),
-        level(r.lcpeak.0 + off),
+        level(peak),
         level(r.lafmax.0 + off),
         db(r.sensitivity.map(|d| d.0)),
         db(r.position.map(|p| p.level.0)),
@@ -347,10 +361,35 @@ impl LogRow for SplLogRow {
     }
 }
 
-/// Reads an SPL log back ([`read_log`]: header, rows, where an append carries on).
+/// Whether `bytes` start as a log of version 5 does.
+fn is_v5(bytes: &[u8]) -> bool {
+    let first = bytes.split(|b| *b == b'\n').next().unwrap_or_default();
+    first.trim_ascii_end() == V5_LINE.as_bytes()
+}
+
+/// The log of version 5 in `bytes` as this version's file, every whole row kept; `None`
+/// when `bytes` are of any other version.
+pub fn as_current(bytes: &[u8]) -> Result<Option<String>, SplLogError> {
+    if !is_v5(bytes) {
+        return Ok(None);
+    }
+    let r = import_csv(bytes)?;
+    Ok(Some(export_csv(&r.info, &r.rows)))
+}
+
+/// Reads an SPL log back ([`read_log`]: header, rows, where an append carries on), one of
+/// version 5 with its own peaks.
 pub fn import_csv(bytes: &[u8]) -> Result<SplLogRead, SplLogError> {
-    read_log(bytes, HEADER_PREFIX, VERSION, COLUMNS, |l, line| {
-        let row = parse_row(l, line)?;
+    let (version, dbfs_peak) = if is_v5(bytes) {
+        (5, 0.0)
+    } else {
+        (VERSION, PEAK_OVER_RMS_DB)
+    };
+    read_log(bytes, HEADER_PREFIX, version, COLUMNS, |l, line| {
+        let mut row = parse_row(l, line)?;
+        if row.sensitivity.is_none() {
+            row.lcpeak.0 += dbfs_peak;
+        }
         check_row(&row).map_err(|msg| SplLogError::Line {
             line,
             msg: msg.to_owned(),

@@ -22,7 +22,8 @@
 //! written stays in memory and is tried again with the next append.
 //!
 //! A file is written whole only when it starts (a new meter, a loaded session, a new log),
-//! after a failed append, and when it has grown [`COMPACT_SLACK`] rows past the retention
+//! before the first append to one of an older version (its peaks are on another scale, which
+//! one file never mixes), after a failed append, and when it has grown [`COMPACT_SLACK`] rows past the retention
 //! (once a day of logging), each time renamed into place complete.
 
 use std::collections::BTreeMap;
@@ -537,7 +538,23 @@ impl SplFiles {
                 }
                 Ok(())
             })
-            .and_then(|()| OpenOptions::new().append(true).open(&p));
+            .and_then(|()| match f.kind {
+                Kind::Spl => fs::read(&p),
+                Kind::Bands => Ok(Vec::new()),
+            })
+            .and_then(|b| spl_log::as_current(&b).map_err(io::Error::other));
+        // From the file's own rows, so that those past the retention stay too.
+        if let Ok(Some(text)) = &opened {
+            if let Err(e) = write_whole(&p, text.as_bytes()) {
+                // Left as it is, whole and readable: the next append writes the log anew
+                // over it.
+                self.failed(f, &p, &e);
+                f.rel = Some(r.file);
+                return true;
+            }
+            self.bytes += text.len() as u64;
+        }
+        let opened = opened.and_then(|_| OpenOptions::new().append(true).open(&p));
         match opened {
             Ok(file) => {
                 f.file = Some(file);

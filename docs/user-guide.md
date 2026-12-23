@@ -5313,7 +5313,9 @@ Windows) and `board_clock` (`agrees` when the battery-backed board clock vouched
 time, else `none`), and on a run's first row
 whether the time since the run before is `known` or `unknown`. The levels are measured
 seconds: a wall clock stepped back or a power cut changes the times beside them, never their
-order. The header names the zone the meter's host was in; a host that gives its zone only
+order. Without a calibration the levels are dBFS and the peak (`lcpeak_1s`) reads as on
+screen: 0 for a full-scale sine. (A log whose first line says `v5` has those peaks 3.01 dB
+higher.) The header names the zone the meter's host was in; a host that gives its zone only
 as a rule (a POSIX `TZ` value) is named by the offset in force when the log started. No Leq window reaches back across
 an `unknown`: after it the windows start over, and they stay so through later restarts.
 Should the disk stop answering, the log holds the last 10 minutes of rows until the meter

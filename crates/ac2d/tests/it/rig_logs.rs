@@ -788,7 +788,7 @@ fn logs_of_the_version_before_are_kept_whole_and_the_meter_logs_anew() {
     let (log, bands) = (named[0].1.clone(), named[0].2.clone().expect("a band log"));
     let mut old = Vec::new();
     for (file, prev) in [
-        (&log, ac2_proto::spl_log::VERSION - 1),
+        (&log, ac2_proto::spl_log::VERSION - 2),
         (&bands, ac2_traces::band_log::VERSION - 1),
     ] {
         let p = rig_logs(dir).join(file);
@@ -827,7 +827,7 @@ fn logs_of_the_version_before_are_kept_whole_and_the_meter_logs_anew() {
         .iter()
         .find(|d| d.path.ends_with(log.as_str()))
         .unwrap_or_else(|| panic!("{log} not listed: {:?}", st.rig.damaged_files));
-    let (found, reads) = (ac2_proto::spl_log::VERSION - 1, ac2_proto::spl_log::VERSION);
+    let (found, reads) = (ac2_proto::spl_log::VERSION - 2, ac2_proto::spl_log::VERSION);
     assert_eq!(
         listed.cause,
         SetAsideCause::OtherVersion { found, reads },

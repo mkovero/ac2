@@ -427,7 +427,7 @@ fn a_log_that_cannot_be_set_aside_costs_only_itself() {
     let m = ac2_traces::session::read_manifest(&s.folder).unwrap();
     let file = m.spl_logs[0].file.clone();
     let path = s.folder.join(&file);
-    let found = spl_log::VERSION - 1;
+    let found = spl_log::VERSION - 2;
     let old = std::fs::read_to_string(&path).unwrap().replacen(
         spl_log::HEADER_LINE,
         &format!("{}{found}", spl_log::HEADER_PREFIX),

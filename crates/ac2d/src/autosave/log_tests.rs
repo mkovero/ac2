@@ -143,7 +143,7 @@ fn a_log_of_another_version_is_set_aside_by_its_version() {
     write(&dir, &with_meter(1), &files.linked(&[meter().id]), &STEPS).expect("write");
     let path = files.path_of(MeasId(1)).expect("log file");
     files.close_all();
-    let (reads, found) = (spl_log::VERSION, spl_log::VERSION - 1);
+    let (reads, found) = (spl_log::VERSION, spl_log::VERSION - 2);
     let old = fs::read_to_string(&path).expect("log").replacen(
         spl_log::HEADER_LINE,
         &format!("{}{found}", spl_log::HEADER_PREFIX),
@@ -542,5 +542,93 @@ fn the_kept_session_manifest_names_a_band_file_when_it_appears() {
     assert_eq!(said, Some(Said::Failing));
     assert_eq!(k.due(), None, "the control thread retries");
     assert_eq!(k.follow(&blocked, &files, t0 + RETRY * 2, &STEPS), None);
+    files.close_all();
+}
+
+/// Dir with one uncalibrated log of `n` rows as the previous build left it (version 5: a
+/// full-scale sine's dBFS peak is 3.0103), its rows, and where it stands.
+fn left_by_v5(dir: &Path, n: u64) -> (Vec<ac2_proto::model::SplLogRow>, PathBuf, Resume) {
+    let rows: Vec<_> = (0..n).map(uncalibrated).collect();
+    let v5 = spl_log::export_csv(&spec(&shared(&[]), None).info, &rows)
+        .replacen(spl_log::HEADER_LINE, "# ac2 spl log v5", 1)
+        .replace(",0.0000,", ",3.0103,");
+    assert_eq!(v5.matches(",3.0103,").count() as u64, n);
+    let file = format!("{}/1-5.csv", session::SPL_DIR);
+    let path = dir.join(&file);
+    fs::create_dir_all(dir.join(session::SPL_DIR)).expect("spl");
+    fs::write(&path, format!("{v5}{n},0,2026-")).expect("a log with a torn row");
+    let resume = Resume {
+        file,
+        rows: n,
+        complete_len: v5.len() as u64,
+    };
+    (rows, path, resume)
+}
+
+fn uncalibrated(k: u64) -> ac2_proto::model::SplLogRow {
+    ac2_proto::model::SplLogRow {
+        lcpeak: Dbfs(3.0103),
+        sensitivity: None,
+        ..row(k)
+    }
+}
+
+fn shared(rows: &[ac2_proto::model::SplLogRow]) -> SharedLog {
+    Arc::new(Mutex::new(LeqLog::from_rows(rows.to_vec(), Vec::new())))
+}
+
+/// `path` is one whole log of this build's version holding seconds `0..n`, every peak the
+/// same.
+fn reads_whole(path: &Path, n: u64) {
+    let text = fs::read_to_string(path).expect("log");
+    assert!(text.starts_with(spl_log::HEADER_LINE), "{text}");
+    assert_eq!(text.matches(",0.0000,").count() as u64, n, "{text}");
+    let r = spl_log::import_csv(text.as_bytes()).expect("reads");
+    assert_eq!(r.tail, 0);
+    let seconds: Vec<u64> = r.rows.iter().map(|r| r.second).collect();
+    assert_eq!(seconds, (0..n).collect::<Vec<_>>());
+    assert!(r.rows.iter().all(|r| (r.lcpeak.0 - 3.0103).abs() < 1e-9));
+}
+
+/// A version 5 log carried on in is rewritten as this version's before its first append:
+/// same file, no row lost (those the memory no longer holds included), one scale.
+#[test]
+fn a_version_5_log_is_converted_before_it_is_appended_to() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dir = root.path().join("a");
+    let (rows, path, resume) = left_by_v5(&dir, 5);
+    let log = shared(&rows);
+    let mut files = SplFiles::new(dir, Instant::now());
+    files.apply(vec![spec(&log, Some(resume))]);
+    assert_eq!(files.path_of(MeasId(1)), Some(path.clone()));
+    reads_whole(&path, 5);
+    crate::leq_log::lock(&log).push_row(uncalibrated(5));
+    files.close_all();
+    reads_whole(&path, 6);
+}
+
+/// The conversion fails (a full disk): the version 5 file stays whole, readable and named,
+/// nothing is appended to it, and the next append writes it anew.
+#[test]
+fn a_version_5_log_that_cannot_be_converted_stays_until_it_can() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dir = root.path().join("a");
+    let (rows, path, resume) = left_by_v5(&dir, 5);
+    // What the whole-file write writes to first cannot be made.
+    let blocker = path.with_file_name(format!(".1-5.csv.tmp-{}", std::process::id()));
+    fs::create_dir(&blocker).expect("block");
+    let log = shared(&rows);
+    let mut files = SplFiles::new(dir, Instant::now());
+    files.apply(vec![spec(&log, Some(resume))]);
+    crate::leq_log::lock(&log).push_row(uncalibrated(5));
+    files.append_all();
+    assert_eq!(files.linked(&[MeasId(1)])[0].file, "spl/1-5.csv");
+    let old = fs::read(&path).expect("log");
+    assert!(old.starts_with(b"# ac2 spl log v5\n"));
+    assert_eq!(spl_log::import_csv(&old).expect("reads").rows.len(), 5);
+
+    fs::remove_dir(&blocker).expect("unblock");
+    files.append_all();
+    reads_whole(&path, 6);
     files.close_all();
 }

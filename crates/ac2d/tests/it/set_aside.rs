@@ -584,7 +584,7 @@ fn an_spl_log_of_another_version_is_reported_with_what_went_with_it() {
     provision_rig_meter(dir, with_bands(rig_meter("Stage")));
     let logs = dir.join("rig-logs");
     let l = log_with_bands(dir, "set-aside-spl-log-seed", &logs, RIG_METER);
-    let found = spl_log::VERSION - 1;
+    let found = spl_log::VERSION - 2;
     let old = old_log(&l, found);
 
     let (h, backend) = start("set-aside-spl-log", dir, false);
@@ -636,7 +636,7 @@ fn an_autosaved_spl_log_of_another_version_names_what_went_with_it() {
     h.shutdown();
     let logs = dir.join("autosave");
     let l = log_with_bands(dir, "set-aside-autosave-log-seed", &logs, id);
-    let found = spl_log::VERSION - 1;
+    let found = spl_log::VERSION - 2;
     old_log(&l, found);
 
     let (h, backend) = start("set-aside-autosave-log", dir, false);

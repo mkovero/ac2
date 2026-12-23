@@ -117,7 +117,7 @@ fn round_trip() {
     assert_eq!(
         lines[9],
         "1,0,2026-09-21T14:17:26.000Z,1790000246000000000,corrected,none,,0.25,dBFS,-inf,-90.1250,\
-         -80.0000,-70.0000,-inf,,,"
+         -80.0000,-73.0103,-inf,,,"
     );
     let read = import_csv(csv.as_bytes()).expect("reads back");
     assert_eq!(read.info, info());
@@ -217,13 +217,67 @@ fn refuses_what_it_did_not_write() {
     ));
 }
 
-/// A log of the previous version is named as such, never read as this one.
+/// Rows of a dBFS and a dB SPL second with a full-scale sine's peak.
+fn sine_rows() -> [SplLogRow; 2] {
+    let peak = Dbfs(10.0 * 2f64.log10());
+    [
+        SplLogRow {
+            lcpeak: peak,
+            sensitivity: None,
+            position: None,
+            ..rows()[0]
+        },
+        SplLogRow {
+            lcpeak: peak,
+            sensitivity: Some(Db(120.0)),
+            ..rows()[1]
+        },
+    ]
+}
+
+fn peak_column(csv: &str) -> Vec<&str> {
+    let rows = csv.lines().skip_while(|l| *l != COLUMNS).skip(1);
+    rows.map(|l| l.split(',').nth(12).expect("lcpeak_1s"))
+        .collect()
+}
+
+/// A full-scale sine's peak is 0 dBFS uncalibrated, as on screen, and the peak pressure's
+/// level with a sensitivity; read back, both rows hold the same peak.
+#[test]
+fn a_full_scale_sines_peak_is_0_dbfs() {
+    let csv = export_csv(&info(), &sine_rows());
+    assert_eq!(peak_column(&csv), ["0.0000", "123.0103"]);
+    for r in import_csv(csv.as_bytes()).expect("reads back").rows {
+        assert!((r.lcpeak.0 - 3.0103).abs() < 1e-9, "{r:?}");
+    }
+}
+
+/// A version 5 log reads with its own dBFS peaks, and converts with nothing else changed.
+#[test]
+fn a_version_5_log_reads_and_converts() {
+    let v6 = export_csv(&info(), &sine_rows());
+    let v5 = v6
+        .replacen(HEADER_LINE, V5_LINE, 1)
+        .replacen(",0.0000,", ",3.0103,", 1);
+    assert_eq!(peak_column(&v5), ["3.0103", "123.0103"]);
+    let read = import_csv(v5.as_bytes()).expect("v5 reads");
+    assert_eq!(read.complete_len, v5.len());
+    for r in &read.rows {
+        assert!((r.lcpeak.0 - 3.0103).abs() < 1e-9, "{r:?}");
+    }
+    // A torn last row goes, as it does from any log.
+    let torn = format!("{v5}2,0,2026-");
+    assert_eq!(as_current(torn.as_bytes()), Ok(Some(v6.clone())));
+    assert_eq!(as_current(v6.as_bytes()), Ok(None));
+}
+
+/// A log of a version before 5 is named as such, never read as this one.
 #[test]
 fn another_version_is_named() {
     let v4 = "# ac2 spl log v4\n# meas: 4\nstart_utc,start_ns,measured_s\n";
     assert_eq!(
         import_csv(v4.as_bytes()),
-        Err(SplLogError::Version { found: 4, reads: 5 })
+        Err(SplLogError::Version { found: 4, reads: 6 })
     );
 }
 

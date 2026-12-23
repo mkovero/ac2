@@ -4179,7 +4179,7 @@ each as `<meter>: no log this run`.
 ### 7.4 SPL log (CSV)
 
 What sessions store and `ac2 spl leq export` writes: the first line is exactly
-`# ac2 spl log v5`, then `# key: value` lines (`meas`, `name`, `input` (1-based), `mic`
+`# ac2 spl log v6`, then `# key: value` lines (`meas`, `name`, `input` (1-based), `mic`
 (only with one), `zone` (the rig's zone: its IANA name when the host gives one, else the
 offset `±hh:mm` in force when the log started; a name is also read from `TZ` when the zone
 database has a file of that name, as `EST5EDT`),
@@ -4192,7 +4192,7 @@ second's start and the same in Unix ns (as read: an annotation), what it rests o
 that says so is damaged), `gap` (`known` or `unknown` on a run's
 first row, empty on the others), the measured time, `dB SPL` or `dBFS`, the five levels in
 that unit as measured (4 decimals; `-inf` for digital silence; a full-scale sine's
-`lcpeak_1s` is 3.0103 in a `dBFS` row), the sensitivity (empty
+`lcpeak_1s` is 0.0000 in a `dBFS` row, 3.0103 below the row's `lcpeak`, as the meter shows it), the sensitivity (empty
 uncalibrated) and the measuring-position correction in force, energy and peak (empty without
 one): a corrected level is the row's level plus the correction, which the row records but
 never applies. Rows are in key order (`second` rising; `run` rising, changing only on a row
@@ -4247,7 +4247,10 @@ stretch.
 
 Reading takes every whole line: a last line without its newline (an append cut by a power
 cut), or zeros or garbage after the last newline, is left out and cut off before the next
-append. An SPL log or band log of another version is refused naming both versions (`a log of
+append. A version 5 SPL log is read too: it differs only in the `lcpeak_1s` of `dBFS` rows,
+which is the row's own `lcpeak` (3.0103 for a full-scale sine). The autosave rewrites one it
+carries on in as version 6 before the first append, every row kept, renamed into place
+complete. An SPL log or band log of any other version is refused naming both versions (`a log of
 version N; this build reads version M`): a session holding one does not load
 (`unsupported`), the autosave sets it aside (§7.3), and `file.salvage` reports it.
 
