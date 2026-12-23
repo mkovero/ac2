@@ -1,8 +1,9 @@
 # Tracked clocks: a transfer function with a rig whose interface runs free
 
-Status: **designed, not built** (2026-11-25). Extends `remote-inputs.md` (§3.5 there is the
-background and the measurements; this note puts the resampler on the taking rig instead of
-the source). Built beforehand: `ac2-resampler` (`Resampler`, `Kernel::measurement`, `Servo`).
+Status: **stage 1 built**: tracking on the capture stamps (*TRACKED*). **Not built:** stage 2,
+the audio trim and the state LOCKED (§5, §6, and wherever the text below names them). Extends
+`remote-inputs.md` (§3.5 there is the background and the measurements; this note puts the
+resampler on the taking rig instead of the source).
 
 ## What the operator gets
 
@@ -18,7 +19,7 @@ LOCKED +7.3 ppm*, and nothing the operator can do on site changes that. With thi
    *TRACKED +7.3 ppm* and the transfer function averages. pupu resamples the mic's stream onto
    its own sample clock, steered by the capture stamps both rigs already send; the CM4 is
    unchanged.
-3. While the transfer function runs with signal, its measured delay trims the resampler; once
+3. Stage 2, not built: while the transfer function runs with signal, its measured delay trims the resampler; once
    the audio has matched the clock model for half a minute, its pane reads *LOCKED +7.3 ppm*.
    With the noise off it stays LOCKED for about two minutes, then reads TRACKED again.
 4. A pair whose clocks agree (both interfaces on the Orion) reads *clocks agree* as today and
