@@ -816,6 +816,72 @@ fn an_input_without_signal_has_no_gain_reduction_and_no_drift() {
     );
 }
 
+/// Where nothing says whether the baseline held, no drift number stands beside it.
+#[test]
+fn a_baseline_that_cannot_tell_shows_no_drift() {
+    let r = row(0, &ac2_proto::samples::dynamics_data().info.steps[0]);
+    let text = |b| value_text(value(&r, b, DynamicsMetric::Drift), DynamicsMetric::Drift);
+    assert_eq!(text(Baseline::CantTell), "can't tell");
+    assert_eq!(text(Baseline::Steady), "0.00 dB");
+    assert_eq!(text(Baseline::NotRecovered), "0.00 dB");
+}
+
+/// A linear path whose decay outlasts its rests: the burst never builds up, which reads as
+/// gain reduction, and the rest ends above the baseline. A gain that has yet to come back
+/// from a reduction ends below it, and a gate still open claims no reduction.
+#[test]
+fn verdict_cannot_tell_a_long_decay_from_gain_reduction() {
+    let drifting = |d: f64| {
+        verdict_of(|l| {
+            let mut r = with_gr(l, Some(l + 21.0));
+            r.drift = Some(Db(d));
+            Some(r)
+        })
+    };
+    assert_eq!(
+        drifting(24.3),
+        "can't tell: the gain is up to 24.3 dB above its baseline after a burst"
+    );
+    for held in [0.5, -6.0] {
+        assert!(drifting(held).starts_with("gain reduction"), "{held}");
+    }
+    let gate = table(|k, s| {
+        let mut r = row(k, s);
+        r.gr_end = Some(Db(-20.0));
+        r.attack_tau = DynamicsTime::NoGainReduction;
+        r.drift = Some(Db(20.0));
+        r
+    });
+    assert_eq!(
+        verdict(&gate.inputs[0].rows, &gate.info.steps),
+        "no gain reduction at any level"
+    );
+}
+
+/// The same path with rests long enough for its decay: no burst settles and the output is above
+/// its baseline from the first period after each. A slow attack whose release is timed, and a
+/// limiter within a period, keep their verdict.
+#[test]
+fn verdict_needs_a_time_to_claim_gain_reduction() {
+    let of = |attack, release| {
+        verdict_of(|l| {
+            let mut r = with_gr(l, None);
+            (r.attack_tau, r.attack_2db, r.settle_0_5db) = (attack, attack, attack);
+            (r.release_tau, r.recovery_2db, r.recovery_0_5db) = (release, release, release);
+            Some(r)
+        })
+    };
+    let (ct, within) = (DynamicsTime::CantTell, DynamicsTime::WithinPeriod);
+    assert_eq!(
+        of(ct, within),
+        "can't tell at \u{2212}20.0, \u{2212}14.0, \u{2212}8.0 dBFS"
+    );
+    for (attack, release) in [(ct, secs(0.1)), (within, within)] {
+        let v = of(attack, release);
+        assert!(v.starts_with("gain reduction from"), "{v}");
+    }
+}
+
 #[test]
 fn verdict_says_no_gain_reduction_at_any_level() {
     assert_eq!(verdict_of(|_| None), "no gain reduction at any level");

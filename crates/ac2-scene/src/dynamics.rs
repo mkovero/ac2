@@ -500,8 +500,9 @@ fn level(l: DynamicsLevel) -> Value {
     }
 }
 
-/// Metric `m` of `row`, whose baseline is `base` ([`baselines`]).
-pub fn value(row: &DynamicsRow, _base: Baseline, m: DynamicsMetric) -> Value {
+/// Metric `m` of `row`, whose baseline is `base` ([`baselines`]): where nothing says whether
+/// the baseline held, neither does the drift.
+pub fn value(row: &DynamicsRow, base: Baseline, m: DynamicsMetric) -> Value {
     match m {
         DynamicsMetric::GrEnd => row
             .gr_end
@@ -522,6 +523,7 @@ pub fn value(row: &DynamicsRow, _base: Baseline, m: DynamicsMetric) -> Value {
         DynamicsMetric::ThumpEnd => level(row.thump_end.peak),
         DynamicsMetric::Drift => match row.drift {
             None => Value::Word(NO_SIGNAL),
+            Some(_) if base == Baseline::CantTell => Value::Word(CANT_TELL),
             Some(d) => Value::Num(d.0, Unit::Db),
         },
     }
@@ -713,24 +715,33 @@ fn levels_text(levels: &[f64]) -> String {
     format!("{} dBFS", l.join(", "))
 }
 
-/// Whether every time of the step reads "can't tell".
+/// From this much gain above the baseline at a rest's end on, dB, a verdict claims no gain
+/// reduction: the least a level is said to reduce its gain by. A processor that reduces gain
+/// comes back to its baseline from below. An output above it may still ring with the burst, and
+/// what rings on had not built up during the burst either: that shortfall would read as gain
+/// reduction.
+pub const RINGING_DB: f64 = 1.0;
+
+/// Whether nothing in the step times a gain reduction: its attack never settled, and after the
+/// burst no gain was seen to come back. An output that only builds up more slowly than the
+/// burst lasts reads so too: at the burst's end it is short of its level, and from the first
+/// period after it above it.
 fn untimed(r: &DynamicsRow) -> bool {
-    [
-        r.attack_tau,
-        r.attack_2db,
-        r.settle_0_5db,
-        r.release_tau,
-        r.recovery_2db,
-        r.recovery_0_5db,
-    ]
-    .iter()
-    .all(|t| *t == DynamicsTime::CantTell)
+    use DynamicsTime::{CantTell, NoGainReduction, WithinPeriod};
+    [r.attack_tau, r.attack_2db, r.settle_0_5db]
+        .iter()
+        .all(|t| *t == CantTell)
+        && [r.release_tau, r.recovery_2db, r.recovery_0_5db]
+            .iter()
+            .all(|t| matches!(t, CantTell | WithinPeriod | NoGainReduction))
 }
 
 /// One input's verdict, from its rows alone (`rows[k]` is step `k` of `steps`): whether the
 /// device reduced gain, from which level, and the largest gain reduction it reached. A level
 /// counts as reducing gain when any of its steps has an attack; levels where nothing is timed
-/// ([`untimed`]) are "can't tell", named apart and draw no verdict, as are levels without a signal.
+/// ([`untimed`]) are "can't tell", named apart and draw no verdict, as are levels without a signal. A path
+/// that may still ring at a rest's end ([`RINGING_DB`]) can't tell gain reduction at any level:
+/// how a path rings does not depend on the level.
 pub fn verdict(rows: &[DynamicsRow], steps: &[ac2_proto::model::DynamicsStep]) -> String {
     let mut levels: Vec<f64> = steps.iter().map(|s| s.level.0).collect();
     levels.sort_by(f64::total_cmp);
@@ -767,6 +778,17 @@ pub fn verdict(rows: &[DynamicsRow], steps: &[ac2_proto::model::DynamicsStep]) -
             at(*l).any(|r| r.gr_end.is_some() && r.attack_tau != DynamicsTime::NoGainReduction)
         })
         .collect();
+    let above = rows
+        .iter()
+        .filter_map(|r| r.drift)
+        .map(|d| d.0)
+        .fold(0.0, f64::max);
+    if !gr.is_empty() && above >= RINGING_DB {
+        return format!(
+            "{CANT_TELL}: the gain is up to {} dB above its baseline after a burst",
+            fixed(above, 1)
+        );
+    }
     let head = if gr.is_empty() {
         if told.is_empty() {
             String::new()

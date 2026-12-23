@@ -310,11 +310,19 @@ to zero): `release_tau` alone reads the fast stage of a two-stage release (100 m
 5 s tail would give r ≈ 0.005 dB against a real residual of about 0.25 dB), and a step's baseline **moved** when
 `|drift| > 2r + 0.1 dB` (bench: 0.41 dB at τ = 3.1 s; the card's ch 1 was at −0.85 dB). A step
 that hit `rest_max` reads "not recovered" instead; where neither term of `τ_tail` is a
-number the check reads "can't tell". A moved step and the step after it carry a hatched corner in Steps and
+number the check reads "can't tell", and so does the drift's cell. A moved step and the step after it carry a hatched corner in Steps and
 Table, "baseline moved −0.85 dB" in the readout (a measured number, no cause), and Envelopes
 draws the following step's curve dashed. The drift metric in Steps shows the whole picture,
 including a slow thermal ramp, which crosses the threshold only once it is as large as a moved
 baseline. No wire change: `drift` and `release_tau` are in the step table.
+
+A verdict of gain reduction also needs its baseline from below: a processor recovers towards
+`g₀` from a lower gain. A rest that ends 1 dB or more above `g₀` (the least gain reduction a
+verdict claims) is a path that may still ring with the burst, whose slow build-up reads as gain
+reduction; the verdict is then "can't tell" with that number. A
+level where no burst settled and no release took longer than a period is "can't tell" too: with
+rests long enough such a path ends them at its baseline, but is above it from the first period
+after a burst.
 
 ### Making and running one
 
