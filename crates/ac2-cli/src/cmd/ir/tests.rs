@@ -471,3 +471,47 @@ fn a_silent_crosstalk_input_reads_no_value() -> R {
     );
     Ok(())
 }
+
+/// A digital loopback's reference has no noise: its orders' residue is under what a 24-bit
+/// sample resolves, and reads as that bound, not as a level.
+#[test]
+fn a_digital_loopbacks_residue_reads_as_a_bound() -> R {
+    let (mut data, freqs) = crosstalk_trace();
+    let n = freqs.len();
+    let s = data.sweep.as_mut().expect("sweep");
+    s.reference_harmonics = Some(vec![ac2_proto::model::HarmonicCurve {
+        order: 3,
+        curve: ac2_proto::model::DistortionCurve {
+            level_db: vec![-179.8; n],
+            floor_db: vec![f32::NEG_INFINITY; n],
+        },
+    }]);
+    s.thd = ac2_proto::model::DistortionCurve {
+        level_db: vec![-179.8; n],
+        floor_db: vec![f32::NEG_INFINITY; n],
+    };
+    let mut human = Vec::new();
+    print_summary(&mut Out::new(false, &mut human), &data, &freqs);
+    let human = String::from_utf8(human)?;
+    assert!(
+        human.contains("  max reference H3 < \u{2212}144.4 dB everywhere\n"),
+        "{human}"
+    );
+    assert!(
+        human.contains("  THD at  1.00 kHz   < \u{2212}144.4 dB"),
+        "{human}"
+    );
+    assert!(!human.contains("179.8"), "{human}");
+    let mut j = Vec::new();
+    print_summary(&mut Out::new(true, &mut j), &data, &freqs);
+    let done: serde_json::Value = serde_json::from_slice(&j)?;
+    assert_eq!(
+        done["reference_max"],
+        json!([{ "order": 3, "hz": null, "db": null, "below_floor": true, "bound_db": -144.4 }])
+    );
+    assert_eq!(
+        done["thd"][1],
+        json!({ "hz": 1000.0, "below_floor": true, "bound_db": -144.4 })
+    );
+    Ok(())
+}

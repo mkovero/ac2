@@ -9,8 +9,9 @@ use crate::trace::TraceKey;
 pub enum Reading {
     /// Not measured there (outside the band this order can be measured in).
     NotMeasured,
-    /// Within the noise: less than the analysis' margin above its floor, so all that is
-    /// known is that it lies under floor + margin, this bound (dB re fundamental).
+    /// Within the noise: less than the analysis' margin above its floor, or under what a
+    /// sample resolves, so all that is known is that it lies under this bound (dB re
+    /// fundamental).
     BelowFloor(f64),
     /// Distortion, dB re fundamental.
     Level(f64),
@@ -20,13 +21,35 @@ pub enum Reading {
 pub fn reading(c: &DistortionCurve, i: usize, margin_db: f64) -> Reading {
     let level = c.level_db.get(i).map_or(f64::NAN, |v| f64::from(*v));
     let floor = c.floor_db.get(i).map_or(f64::NAN, |v| f64::from(*v));
-    if !level.is_finite() {
-        Reading::NotMeasured
-    } else if c.valid(i, ac2_proto::units::Db(margin_db)) {
+    if level.is_nan() || level == f64::INFINITY {
+        return Reading::NotMeasured;
+    }
+    // An input of digital silence keeps its own bound: it is told by it
+    // ([`crosstalk_silent`]).
+    if level == CROSSTALK_SILENT_DB && floor == CROSSTALK_SILENT_DB {
+        return Reading::BelowFloor(floor + margin_db);
+    }
+    let margin = ac2_proto::units::Db(margin_db);
+    if c.valid(i, margin) {
         Reading::Level(level)
     } else {
-        Reading::BelowFloor(floor + margin_db)
+        Reading::BelowFloor(c.bound(i, margin))
     }
+}
+
+/// The highest bound of `c`'s columns within their noise, where one of them reads under what
+/// a sample resolves ([`DistortionCurve::SAMPLE_LIMIT_DB`]) instead of its floor and the
+/// margin: "less than 6 dB above the noise floor" is then not true of all of them, "<" this is.
+pub fn sample_bound(c: &DistortionCurve, freqs: &[f64], margin_db: f64) -> Option<f64> {
+    let bounds: Vec<f64> = (0..freqs.len())
+        .filter_map(|i| match reading(c, i, margin_db) {
+            Reading::BelowFloor(b) => Some(b),
+            _ => None,
+        })
+        .collect();
+    bounds
+        .contains(&DistortionCurve::SAMPLE_LIMIT_DB)
+        .then(|| bounds.iter().copied().fold(f64::NEG_INFINITY, f64::max))
 }
 
 /// dB re fundamental as percent.

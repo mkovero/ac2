@@ -104,6 +104,7 @@ mod sweep;
 mod sweep_crosstalk;
 mod sweep_inputs;
 mod sweep_levels;
+mod sweep_loopback;
 mod sync;
 mod traces;
 mod tracked;

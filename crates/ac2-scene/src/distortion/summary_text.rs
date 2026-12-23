@@ -3,7 +3,7 @@
 //! few frequencies, each order's highest point, the reference's own, each crosstalk input,
 //! and where an order comes near the reference's own.
 
-use ac2_proto::model::SweepData;
+use ac2_proto::model::{DistortionCurve, HarmonicCurve, SweepData};
 
 use super::reading::*;
 use crate::format;
@@ -40,7 +40,11 @@ pub fn summary_text(s: &SweepData, freqs: &[f64]) -> SummaryText {
     );
     let mut readings = Vec::new();
     let margin = s.info.floor_margin.0;
-    let in_noise = in_noise(margin);
+    let harmonic = |all: &[HarmonicCurve], k: u8| {
+        let c = all.iter().find(|h| h.order == k).map(|h| &h.curve);
+        in_noise(c, freqs, margin)
+    };
+    let reference = s.reference_harmonics.as_deref().unwrap_or_default();
     for (f, r) in &sum.thd {
         readings.push(format!(
             "THD at {:>9}  {:>12}  {}",
@@ -61,7 +65,11 @@ pub fn summary_text(s: &SweepData, freqs: &[f64]) -> SummaryText {
                 percent_text(*v),
                 format::freq_readout(*f)
             ),
-            None => format!("max {:<3}         {in_noise} everywhere", order_name(*k)),
+            None => format!(
+                "max {:<3}         {} everywhere",
+                order_name(*k),
+                harmonic(&s.harmonics, *k)
+            ),
         });
     }
     for (k, p) in &sum.reference_peaks {
@@ -73,11 +81,12 @@ pub fn summary_text(s: &SweepData, freqs: &[f64]) -> SummaryText {
                 percent_text(*v),
                 format::freq_readout(*f)
             ),
-            None => format!("max {name:<12} {in_noise} everywhere"),
+            None => format!("max {name:<12} {} everywhere", harmonic(reference, *k)),
         });
     }
-    for x in &sum.crosstalk {
-        readings.extend(crosstalk_lines(x, margin, unit));
+    for (x, c) in sum.crosstalk.iter().zip(&s.crosstalk) {
+        let in_noise = in_noise(Some(&c.curve), freqs, margin);
+        readings.extend(crosstalk_lines(x, &in_noise, margin, unit));
     }
     let near_reference = sum
         .near_reference
@@ -96,19 +105,27 @@ pub fn summary_text(s: &SweepData, freqs: &[f64]) -> SummaryText {
     }
 }
 
-/// Where a value within the noise lies: `less than 6 dB above the noise floor`.
-fn in_noise(margin_db: f64) -> String {
-    format!(
-        "less than {} dB above the noise floor",
-        format::fixed(margin_db, 0)
-    )
+/// Where a curve's values within the noise lie: `less than 6 dB above the noise floor`, or
+/// `< −144.4 dB` where a sample resolves no less ([`sample_bound`]).
+fn in_noise(c: Option<&DistortionCurve>, freqs: &[f64], margin_db: f64) -> String {
+    match c.and_then(|c| sample_bound(c, freqs, margin_db)) {
+        Some(b) => reading_text(Reading::BelowFloor(b), DistortionUnit::Db),
+        None => format!(
+            "less than {} dB above the noise floor",
+            format::fixed(margin_db, 0)
+        ),
+    }
 }
 
 /// A crosstalk input's lines: its reading at 1 kHz and its highest point, then where it
 /// reads within its noise.
-fn crosstalk_lines(x: &CrosstalkSummary, margin: f64, unit: DistortionUnit) -> Vec<String> {
+fn crosstalk_lines(
+    x: &CrosstalkSummary,
+    in_noise: &str,
+    margin: f64,
+    unit: DistortionUnit,
+) -> Vec<String> {
     let name = crosstalk_name(&x.name);
-    let in_noise = in_noise(margin);
     let mut t = Vec::new();
     for (f, r) in &x.at {
         let highest = match x.max {

@@ -4118,7 +4118,9 @@ With no run to show the pane names its sweep and what plays one
 (`Genelec 1 m: no run yet — Space arms the sweep, Enter fires it`); with no sweep
 measurement yet, the key that sets one up. A distortion value is
 shown only where it is at least 6 dB above the noise in its window; elsewhere it reads
-`< −72.0 dB` (`< 0.0251 %`). Lower the floor with repeats or a longer sweep, not with more
+`< −72.0 dB` (`< 0.0251 %`). Nothing reads under −144.4 dB, what a 24-bit sample resolves: a
+digital loopback has no noise of its own, and its harmonics read `< −144.4 dB`
+(`< 0.000007 %`), in the summary `max reference H3 < −144.4 dB everywhere`. Lower the floor with repeats or a longer sweep, not with more
 level than the speaker should take.
 
 Behind the measurement's orders, **dotted and faint** in each order's colour, are the

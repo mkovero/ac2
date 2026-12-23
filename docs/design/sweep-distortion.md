@@ -148,7 +148,8 @@ keeps one noisy estimate from being compared with another), gives
 `floor_k(f) = 10·log10(N(k·f)/P_1(f))` per order and the THD floor (power sum). A point is
 **valid** when `HD_k ≥ floor_k + 6 dB`: the noise inside the window then adds at most 1.25 dB.
 Otherwise it is shown and printed as `<` that bound (`floor + 6 dB`), never as a distortion
-figure. The floor falls 3 dB per doubling of repeats, of the sweep duration (with the window
+figure. A digital path has no noise: its floor is −∞ or rounding residue (−180 dB and lower), so
+the bound is never under what a 24-bit sample resolves (2⁻²⁴, read as `< −144.4 dB`). The floor falls 3 dB per doubling of repeats, of the sweep duration (with the window
 capped) and per 3 dB more level; for white noise of variance σ² at the mic and a sweep of
 amplitude A there, `floor(F) ≈ 4·W·F·σ² / (fs·A²·L)` (for the noise test: −44.8 dB predicted,
 −44.2 dB measured).

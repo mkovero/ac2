@@ -1,7 +1,7 @@
 //! The summary of a stored sweep trace, printed when its run is done: THD, each order's
 //! highest point, the reference's own, its crosstalk inputs, the room parameters.
 
-use ac2_proto::model::{SweepInputKind, TraceData, TraceSource};
+use ac2_proto::model::{HarmonicCurve, SweepInputKind, TraceData, TraceSource};
 use ac2_scene::distortion::{self, Reading};
 use ac2_scene::room::{BandSet, room_table};
 use serde_json::json;
@@ -25,6 +25,29 @@ fn crosstalk_json(r: Reading, margin_db: f64) -> serde_json::Value {
     }
 }
 
+/// An order's highest point as JSON; for one that is nowhere above what a sample resolves,
+/// the bound it is under.
+fn max_json(
+    order: u8,
+    peak: Option<(f64, f64)>,
+    curves: &[HarmonicCurve],
+    freqs: &[f64],
+    margin_db: f64,
+) -> serde_json::Value {
+    let mut v = json!({
+        "order": order,
+        "hz": peak.map(|x| x.0),
+        "db": peak.map(|x| x.1),
+    });
+    let curve = curves.iter().find(|h| h.order == order).map(|h| &h.curve);
+    let bound = curve.and_then(|c| distortion::sample_bound(c, freqs, margin_db));
+    if let (None, Some(b)) = (peak, bound) {
+        v["below_floor"] = json!(true);
+        v["bound_db"] = json!(b);
+    }
+    v
+}
+
 /// The summary of a stored sweep: THD at 100 Hz / 1 kHz / 10 kHz, each order's highest
 /// valid point, the arrival and the reference level.
 pub fn print_summary(out: &mut Out<'_>, data: &TraceData, freqs: &[f64]) {
@@ -46,16 +69,12 @@ pub fn print_summary(out: &mut Out<'_>, data: &TraceData, freqs: &[f64]) {
                 v["hz"] = json!(f);
                 v
             }).collect::<Vec<_>>(),
-            "max": sum.peaks.iter().map(|(k, p)| json!({
-                "order": k,
-                "hz": p.map(|x| x.0),
-                "db": p.map(|x| x.1),
-            })).collect::<Vec<_>>(),
-            "reference_max": sum.reference_peaks.iter().map(|(k, p)| json!({
-                "order": k,
-                "hz": p.map(|x| x.0),
-                "db": p.map(|x| x.1),
-            })).collect::<Vec<_>>(),
+            "max": sum.peaks.iter().map(|(k, p)| {
+                max_json(*k, *p, s.harmonics.as_slice(), freqs, s.info.floor_margin.0)
+            }).collect::<Vec<_>>(),
+            "reference_max": sum.reference_peaks.iter().map(|(k, p)| {
+                max_json(*k, *p, s.reference_harmonics.as_deref().unwrap_or_default(), freqs, s.info.floor_margin.0)
+            }).collect::<Vec<_>>(),
             "near_reference": sum.near_reference.iter().map(|n| json!({
                 "order": n.order,
                 "points": n.columns,

@@ -331,13 +331,26 @@ pub struct DistortionCurve {
 }
 
 impl DistortionCurve {
-    /// Column `i` counts as distortion: measured and at least `margin` above its floor
-    /// ([`SweepInfo::floor_margin`]). Otherwise it reads "<" that bound.
+    /// What a sample resolves, dB: under 2^−24 of the fundamental (−144.5 dB, a 24-bit
+    /// sample's step) a digital path's harmonics are the arithmetic's rounding, not its
+    /// distortion. Rounded up to a tenth, so that "<" it is true of every value under it.
+    pub const SAMPLE_LIMIT_DB: f64 = -144.4;
+
+    /// Below this, dB re the fundamental, column `i` is not told from its noise: `margin`
+    /// above its floor, and never under [`Self::SAMPLE_LIMIT_DB`]. A digital path has no
+    /// noise: its floor is −∞, or the rounding residue in the gaps beside the harmonic, and
+    /// neither says what the samples resolve.
+    pub fn bound(&self, i: usize, margin: Db) -> f64 {
+        let floor = self.floor_db.get(i).map_or(f64::NAN, |v| f64::from(*v));
+        (floor + margin.0).max(Self::SAMPLE_LIMIT_DB)
+    }
+
+    /// Column `i` counts as distortion: measured and at least its [`Self::bound`].
+    /// Otherwise it reads "<" that bound.
     pub fn valid(&self, i: usize, margin: Db) -> bool {
-        let (Some(l), Some(f)) = (self.level_db.get(i), self.floor_db.get(i)) else {
-            return false;
-        };
-        l.is_finite() && (!f.is_finite() || f64::from(*l) >= f64::from(*f) + margin.0)
+        self.level_db
+            .get(i)
+            .is_some_and(|l| l.is_finite() && f64::from(*l) >= self.bound(i, margin))
     }
 }
 
