@@ -72,14 +72,14 @@ impl RigState {
                 e.band = MinMax::default();
                 e.at = None;
             }
-            match FoldedAt::next(e.at, stamp) {
+            match FoldedAt::next(e.at, &tf.frame) {
                 NextFrame::Seen => continue,
                 NextFrame::Newer => {}
-                // Another daemon's measurement under this id may be another one.
+                // Another daemon's measurement under this id, or another calibration.
                 NextFrame::Afresh => e.band = MinMax::default(),
             }
             e.band.update(level, validity);
-            e.at = Some(FoldedAt::of(stamp));
+            e.at = Some(FoldedAt::of(&tf.frame));
         }
     }
 }

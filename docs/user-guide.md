@@ -2439,7 +2439,8 @@ so only RTA traces become bars; a narrowband spectrum in bars is drawn as the li
 one-bin tone as a bar would be thinner than a pixel. The fill follows the line exactly: a
 tone stays a spike, a gap in the line is a gap in the fill, stale traces dim, and the peak
 hold stays a line on top. **P** steps the peaks (below): the peak hold is the highest level
-of each bin since it was turned on, drawn as a thin line over the curve.
+of each bin since it was turned on, drawn as a thin line over the curve; new settings or
+another calibration on the input start it over.
 
 The style, the peak mode and the spectrograph's history and colours belong to the
 measurement, not the app or the pane: **B**, **P**, **Shift+B** and the colour maps change
@@ -3081,8 +3082,8 @@ wanders both ways, where the hold (**P**) keeps only the top. It is the pane's, 
 measurement's: another pane of the same curve shows it only with its own **M**. A transfer
 function's band is of its magnitude only (a wrapped phase has no lowest or highest value).
 Invalid and coherence-blanked columns add nothing. **R**, a change of the measurement's
-settings (what it measures, not its delay or how it is drawn) and a new frequency grid
-start it over; **M** again drops it. Over a curve drawn filled (**B**) the band is shaded
+settings (what it measures, not its delay or how it is drawn), another calibration on its
+input and a new frequency grid start it over; **M** again drops it. Over a curve drawn filled (**B**) the band is shaded
 stronger than the fill and edged by a thin line at its lowest and highest values. The switch
 is saved with the pane's layout, as its views are: it is on again after a restart, a session
 load and on another app showing the measurement's panes. What the band held is not saved: it

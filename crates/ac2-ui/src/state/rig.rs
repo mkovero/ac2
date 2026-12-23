@@ -12,10 +12,38 @@ pub const UNKNOWN_RIG: RigId = RigId(0);
 /// restarted, or another one answers at the address) starts a count of its own, however
 /// small its `seq`, and is never an old frame. A link that drops and reaches the same
 /// daemon again finds its count going on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FoldedAt {
     pub incarnation: ac2_proto::units::DaemonIncarnation,
     pub seq: u64,
+    reading: Option<Reading>,
+}
+
+/// What a level frame's numbers mean: its unit, the calibration behind them and whether the
+/// mic's curve is in them. The same sound reads another number under another one, so a hold
+/// over two of them is of neither.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Reading {
+    scale: ac2_proto::model::LevelScale,
+    cal: ac2_proto::model::CalStatus,
+    mic_curve: bool,
+}
+
+impl Reading {
+    /// `None` for a frame without levels (a transfer function is a ratio).
+    fn of(d: &ac2_proto::FrameData) -> Option<Self> {
+        use ac2_proto::FrameData;
+        let (scale, cal, mic_curve) = match d {
+            FrameData::Spec(f) => (f.meta.scale, f.meta.cal, f.meta.mic_curve),
+            FrameData::Rta(f) => (f.meta.scale, f.meta.cal, f.meta.mic_curve),
+            _ => return None,
+        };
+        Some(Self {
+            scale,
+            cal,
+            mic_curve,
+        })
+    }
 }
 
 /// What a frame is to a fold over its topic.
@@ -25,26 +53,31 @@ pub enum NextFrame {
     Seen,
     /// The next of the stream folded so far.
     Newer,
-    /// The first frame, or the first of another incarnation.
+    /// The first frame, or the first of another incarnation or of levels read otherwise
+    /// ([`Reading`]).
     Afresh,
 }
 
 impl FoldedAt {
-    pub fn of(s: &ac2_proto::frame::FrameStamp) -> Self {
+    pub fn of(f: &ac2_proto::Frame) -> Self {
         Self {
-            incarnation: s.daemon_incarnation,
-            seq: s.seq,
+            incarnation: f.stamp.daemon_incarnation,
+            seq: f.stamp.seq,
+            reading: Reading::of(&f.data),
         }
     }
 
-    /// What frame `s` is to a fold that last took `last` (`None`: none yet).
-    pub fn next(last: Option<Self>, s: &ac2_proto::frame::FrameStamp) -> NextFrame {
+    /// What frame `f` is to a fold that last took `last` (`None`: none yet).
+    pub fn next(last: Option<Self>, f: &ac2_proto::Frame) -> NextFrame {
+        let s = &f.stamp;
         match last {
             Some(l) if l.incarnation == s.daemon_incarnation => {
-                if s.seq > l.seq {
+                if s.seq <= l.seq {
+                    NextFrame::Seen
+                } else if l.reading == Reading::of(&f.data) {
                     NextFrame::Newer
                 } else {
-                    NextFrame::Seen
+                    NextFrame::Afresh
                 }
             }
             _ => NextFrame::Afresh,

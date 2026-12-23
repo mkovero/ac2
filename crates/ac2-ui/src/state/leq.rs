@@ -389,8 +389,8 @@ impl RigState {
             let e = self.leq.history.entry(f.meas).or_default();
             // A restarted daemon's frames go on the same history: it is on the daemon's
             // wall clock, and what the new daemon's log holds is rebuilt under it.
-            if FoldedAt::next(e.0, stamp) != NextFrame::Seen {
-                e.0 = Some(FoldedAt::of(stamp));
+            if FoldedAt::next(e.0, &tf.frame) != NextFrame::Seen {
+                e.0 = Some(FoldedAt::of(&tf.frame));
                 e.1.push(cfg, f, stamp.capture_wall_ns.0 as f64 / 1e9);
             }
         }

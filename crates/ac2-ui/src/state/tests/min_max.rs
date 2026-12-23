@@ -509,3 +509,63 @@ fn each_curve_is_blanked_by_its_own_measurements_mask() {
     assert_eq!(drawn(&t), [true, false]);
     assert_eq!(banded(&t), drawn(&t));
 }
+
+/// Another calibration in force on the input: the same sound reads another number, so the
+/// peak hold and the band over the old one start over, without any new configuration.
+#[test]
+fn another_calibration_starts_the_hold_and_the_band_over() {
+    use ac2_proto::FrameData;
+    use ac2_proto::model::{CalBasis, CalStatus, LevelScale};
+    let mut t = T::new();
+    t.key("Alt+2");
+    t.key_answered("P");
+    t.key("M");
+    let id = MeasId(2);
+    // One frame of the measurement's level, at a calibration taken at `cal` s.
+    let frame = |t: &mut T, seq: u64, level: f32, cal: Option<u64>| {
+        let stamp = ac2_proto::samples::stamp(None);
+        let mut from = T::new();
+        super::meas_display::spectra_of(
+            &mut from,
+            &[(id.0, vec![level; 5])],
+            seq,
+            stamp.daemon_incarnation,
+        );
+        let d = from.st.rig.data.clone().expect("data");
+        let mut latest = d.latest.clone();
+        for f in latest.frames.values_mut() {
+            let mut frame = (*f.frame).clone();
+            if let (FrameData::Spec(s), Some(at)) = (&mut frame.data, cal) {
+                s.meta.scale = LevelScale::DbSpl;
+                s.meta.cal = CalStatus::Verified {
+                    calibrated_at: WallNs(at * 1_000_000_000),
+                    basis: CalBasis::Acoustic {
+                        calibrator_level: ac2_proto::units::DbSpl(94.0),
+                    },
+                };
+            }
+            f.frame = Arc::new(frame);
+        }
+        t.conn(ConnEvent::Data(Arc::new(crate::conn::DataSnapshot {
+            latest,
+            grids: d.grids.clone(),
+            drained: Instant::now(),
+        })));
+        let f = &t.st.rig.folded;
+        let band = &f.min_max[&id].band;
+        (f.peaks[&id].2.values()[1], format!("{band:?}"))
+    };
+    let fresh = |level: f32, cal: Option<u64>| {
+        let mut t = T::new();
+        t.key("Alt+2");
+        t.key_answered("P");
+        t.key("M");
+        frame(&mut t, 1, level, cal)
+    };
+    let (spl, again) = (fresh(80.0, Some(1)), fresh(70.0, Some(2)));
+    assert_eq!(frame(&mut t, 1, -20.0, None).0, -20.0);
+    assert_eq!(frame(&mut t, 2, -30.0, None).0, -20.0, "held");
+    assert_eq!(frame(&mut t, 3, 80.0, Some(1)), spl, "calibrated");
+    assert_eq!(frame(&mut t, 4, 75.0, Some(1)).0, 80.0, "held");
+    assert_eq!(frame(&mut t, 5, 70.0, Some(2)), again, "recalibrated");
+}

@@ -776,7 +776,8 @@ impl RigState {
     /// magnitude where its own panes draw it (its coherence mask leaves columns out). Any
     /// new configuration (smoothing, averaging, window, input…) makes the curve differently,
     /// and a hold over a differently made curve is not a hold of this one: it starts over
-    /// with the measurement's configuration revision, as the min / max band does. A delay
+    /// with the measurement's configuration revision, as the min / max band does, and with
+    /// another calibration ([`FoldedAt`]). A delay
     /// has its own revision and moves neither: a tracked delay steps it all the time, and
     /// the magnitude they hold stands.
     pub(super) fn fold_peaks(&mut self, d: &DataSnapshot) {
@@ -819,10 +820,10 @@ impl RigState {
                 .peaks
                 .entry(meas)
                 .or_insert_with(|| (None, at, PeakHold::new(0.0), rev));
-            match FoldedAt::next(e.0, stamp) {
+            match FoldedAt::next(e.0, &tf.frame) {
                 NextFrame::Seen => continue,
                 NextFrame::Newer => {}
-                // Another daemon's measurement under this id may be another one, and its
+                // Another calibration, or another daemon's measurement under this id, whose
                 // clock says nothing of the time since the held frame.
                 NextFrame::Afresh => {
                     e.1 = at;
@@ -831,7 +832,7 @@ impl RigState {
             }
             let dt = (at.saturating_sub(e.1)) as f32 / 1e9;
             e.2.update(level, validity, dt);
-            e.0 = Some(FoldedAt::of(stamp));
+            e.0 = Some(FoldedAt::of(&tf.frame));
             e.1 = at;
         }
     }
@@ -871,10 +872,10 @@ impl RigState {
                 continue;
             };
             let e = self.folded.peak_tracks.entry(meas).or_default();
-            match FoldedAt::next(e.0, &tf.frame.stamp) {
+            match FoldedAt::next(e.0, &tf.frame) {
                 NextFrame::Seen => continue,
                 NextFrame::Newer => {}
-                // Another daemon's measurement under this id may be another one.
+                // Another daemon's measurement under this id, or another calibration.
                 NextFrame::Afresh => e.1.reset(),
             }
             let cols = ac2_scene::grid::columns(grid);
@@ -886,7 +887,7 @@ impl RigState {
                 narrow,
             };
             e.1.update(&find_peaks(&input), &find_dips(&input));
-            e.0 = Some(FoldedAt::of(&tf.frame.stamp));
+            e.0 = Some(FoldedAt::of(&tf.frame));
         }
     }
 }
