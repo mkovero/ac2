@@ -55,11 +55,11 @@ fn table(row: impl Fn(usize, &DynamicsStep) -> DynamicsRow) -> DynamicsTable {
 /// GR rising with the level, release τ 0.1 s, recovery 1 s, no drift.
 fn row(_: usize, s: &DynamicsStep) -> DynamicsRow {
     let mut r = ac2_proto::samples::dynamics_data().inputs[0].rows[0].clone();
-    r.gr_end = Db(s.level.0 + 26.0);
+    r.gr_end = Some(Db(s.level.0 + 26.0));
     r.release_tau = secs(0.1);
     r.recovery_0_5db = secs(1.0);
     r.attack_tau = secs(0.002);
-    r.drift = Db(0.0);
+    r.drift = Some(Db(0.0));
     r
 }
 
@@ -201,7 +201,7 @@ fn words_never_enter_a_difference_and_tolerances_shade() {
     assert_eq!(diff_text(Diff::Num(0.3, Unit::Db, false)), "+0.30 dB");
 
     let r = ac2_proto::samples::dynamics_data().inputs[0].rows[0].clone();
-    let text = |m| value_text(value(&r, m), m);
+    let text = |m| value_text(value(&r, Baseline::Steady, m), m);
     assert_eq!(text(DynamicsMetric::GrEnd), "7.5 dB");
     assert_eq!(text(DynamicsMetric::AttackTau), "1.80 ms");
     assert_eq!(text(DynamicsMetric::Attack2Db), "≤ 1 period");
@@ -225,11 +225,11 @@ fn a_baseline_moves_beyond_twice_the_tails_residual() {
     // ≈ 0.31 s, r ≈ 0.016 dB, moved beyond ≈ 0.13 dB.
     let t = table(|k, s| {
         let mut r = row(k, s);
-        r.drift = Db(match k {
+        r.drift = Some(Db(match k {
             2 => -0.12,
             3 => -0.14,
             _ => 0.0,
-        });
+        }));
         r
     });
     let b = baselines(&t.info, &t.inputs[0].rows);
@@ -242,7 +242,7 @@ fn a_baseline_moves_beyond_twice_the_tails_residual() {
     let slow = table(|k, s| {
         let mut r = row(k, s);
         r.recovery_0_5db = secs(15.0);
-        r.drift = Db(-0.3);
+        r.drift = Some(Db(-0.3));
         r
     });
     let b = baselines(&slow.info, &slow.inputs[0].rows);
@@ -251,7 +251,7 @@ fn a_baseline_moves_beyond_twice_the_tails_residual() {
     // Under 1 dB GR the recovery term is not used; with no release either, can't tell.
     let none = table(|k, s| {
         let mut r = row(k, s);
-        r.gr_end = Db(0.8);
+        r.gr_end = Some(Db(0.8));
         r.release_tau = DynamicsTime::CantTell;
         r
     });
@@ -269,10 +269,11 @@ fn a_baseline_moves_beyond_twice_the_tails_residual() {
 fn steps_show_a_minus_b_and_flagged_steps_cant_compare() {
     let mut t = table(|k, s| {
         let mut r = row(k, s);
-        r.drift = Db(if k == 3 { -0.85 } else { 0.0 });
+        r.drift = Some(Db(if k == 3 { -0.85 } else { 0.0 }));
         r
     });
-    t.inputs[1].rows[1].gr_end = Db(t.inputs[1].rows[1].gr_end.0 - 0.5);
+    // 6 dB, as [`row`] has it at −20 dBFS, less a half.
+    t.inputs[1].rows[1].gr_end = Some(Db(5.5));
     let a = curve(&t, 1, 1, "VCA L · Run 1");
     let b = curve(&t, 1, 2, "VCA R · Run 1");
     let s = scene(&[a, b], DynamicsModes::default());
@@ -765,7 +766,7 @@ fn verdict_of(gr: impl Fn(f64) -> Option<DynamicsRow>) -> String {
     let t = table(|_, s| {
         gr(s.level.0).unwrap_or_else(|| {
             let mut r = row(0, s);
-            r.gr_end = Db(0.0);
+            r.gr_end = Some(Db(0.0));
             r.gr_settled = Some(Db(0.0));
             r.attack_tau = DynamicsTime::NoGainReduction;
             r
@@ -777,9 +778,42 @@ fn verdict_of(gr: impl Fn(f64) -> Option<DynamicsRow>) -> String {
 fn with_gr(level: f64, settled: Option<f64>) -> DynamicsRow {
     let mut r = row(0, &ac2_proto::samples::dynamics_data().info.steps[0]);
     r.attack_tau = secs(0.002);
-    r.gr_end = Db(level + 20.0);
+    r.gr_end = Some(Db(level + 20.0));
     r.gr_settled = settled.map(Db);
     r
+}
+
+/// A silent input's row, as the daemon sends it.
+fn silent(mut r: DynamicsRow) -> DynamicsRow {
+    (r.gr_end, r.gr_settled, r.drift) = (None, None, None);
+    r.attack_tau = DynamicsTime::CantTell;
+    r.release_tau = DynamicsTime::CantTell;
+    r.recovery_0_5db = DynamicsTime::CantTell;
+    r
+}
+
+#[test]
+fn an_input_without_signal_has_no_gain_reduction_and_no_drift() {
+    let r = silent(row(0, &ac2_proto::samples::dynamics_data().info.steps[0]));
+    for m in [DynamicsMetric::GrEnd, DynamicsMetric::Drift] {
+        assert_eq!(value_text(value(&r, Baseline::CantTell, m), m), "no signal");
+    }
+    // Every step, or the loudest level's only.
+    assert_eq!(
+        verdict_of(|l| Some(silent(with_gr(l, None)))),
+        "no signal at any level"
+    );
+    let v = verdict_of(|l| {
+        Some(match l {
+            -8.0 => silent(with_gr(l, None)),
+            _ => with_gr(l, Some(l + 21.0)),
+        })
+    });
+    assert_eq!(
+        v,
+        "gain reduction from \u{2212}20.0 dBFS up: 7.0 dB at \u{2212}14.0 dBFS (settled); \
+         no signal at \u{2212}8.0 dBFS"
+    );
 }
 
 #[test]

@@ -16,9 +16,11 @@
 //!    fed (so no block carries a whole step) and finished at once in the run's last block; a
 //!    level's rows are finished when its last step is.
 
+mod check;
 mod dsp;
 mod pacing;
 mod step;
+mod times;
 pub use step::max_envelope_points;
 mod watch;
 
@@ -29,7 +31,7 @@ use std::collections::VecDeque;
 
 use num_complex::Complex64;
 
-use self::dsp::{Boxcar, Mixers, Signal, carries_carrier, centred_at, median, rise_centroid};
+use self::dsp::{Mixers, Signal};
 use self::pacing::Job;
 #[cfg(test)]
 pub(super) use self::pacing::WORK_PER_SAMPLE;
@@ -154,7 +156,9 @@ struct Found {
 #[derive(Debug, Clone)]
 struct Cal {
     shift: Vec<i64>,
-    g0: Vec<f64>,
+    /// Gain at the pilot, dB; `None` for an input that carried nothing there: it is not
+    /// analysed, and its rows say so.
+    g0: Vec<Option<f64>>,
 }
 
 impl Cal {
@@ -291,8 +295,8 @@ impl Analyser {
             infos: Vec::new(),
             results: vec![
                 InputResult {
-                    delay_samples: 0.0,
-                    g0_db: 0.0,
+                    delay_samples: None,
+                    g0_db: None,
                     rows: Vec::new(),
                     envelopes: Vec::new(),
                 };
@@ -880,111 +884,4 @@ impl Analyser {
             .then(|| self.steps.last().and_then(|f| f.e))
             .flatten()
     }
-
-    // -----------------------------------------------------------------------------------
-    // Linearity check
-
-    fn run_check(&mut self) -> Result<(), DynamicsError> {
-        let Some(grid) = self.grid else {
-            return Ok(());
-        };
-        let p = self.p;
-        let h = self.h();
-        let b0 = grid.e6 + u64::from(self.prog.check_periods) * p;
-        let fs = self.fs;
-        let sec = |s: f64| (s * fs).round() as u64;
-        let r = self.store.reference();
-        let n = self.store.inputs.len();
-        let (mut delay, mut shift, mut g0) = (vec![0.0; n], vec![0i64; n], vec![0.0; n]);
-        let mut worst: Option<(f64, usize)> = None;
-        // With no measured input holding the carrier there is no gain to compare: nothing is
-        // measured. One input that holds it is a run; the others read as they are.
-        if !(0..n).any(|i| {
-            let y = self.store.input(i, 0);
-            carries_carrier(y, grid.e6 + sec(0.5), grid.e6 + sec(1.5), &self.mx)
-        }) {
-            return Err(DynamicsError::NoCarrier);
-        }
-        for i in 0..n {
-            let y = self.store.input(i, 0);
-            let level = |from: u64, to: u64| {
-                let mut v: Vec<f64> = (from..to)
-                    .step_by(p as usize)
-                    .map(|u| centred_at(y, u, &self.mx).norm())
-                    .collect();
-                median(&mut v)
-            };
-            let yl = level(grid.e6 - sec(1.5), grid.e6 - sec(0.5));
-            let yh = level(grid.e6 + sec(0.5), grid.e6 + sec(1.5));
-            // Where the input's step is, roughly: its midpoint crossing.
-            let th = (yl + yh) / 2.0;
-            let from = grid.e6 - p - 1;
-            let mut b = Boxcar::new(y, &self.mx, from);
-            let mut prev = b.value(y, &self.mx).norm();
-            let mut x_y = None;
-            for u in from + 1..=grid.e6 + sec(MAX_DELAY_SECONDS) {
-                b.advance(y, &self.mx);
-                let v = b.value(y, &self.mx).norm();
-                if prev < th && v >= th {
-                    x_y = Some((u - 1) as f64 + (th - prev) / (v - prev));
-                    break;
-                }
-                prev = v;
-            }
-            // The delay is the difference of the two steps' mean times (the centroids of
-            // their envelopes' rise). A delay shifts the envelope's magnitude whole, so the
-            // centroid moves with it exactly; a midpoint crossing would not do: a zero-onset
-            // step's envelope is nearly flat at its midpoint, and any small level change
-            // there (an even-order distortion's DC stepping with the level) moves the
-            // crossing by samples.
-            let dl = x_y.map_or(0.0, |x| {
-                let i0 = grid.x6.round() as u64;
-                rise_centroid(y, x.round() as u64, p, &self.mx) - rise_centroid(r, i0, p, &self.mx)
-            });
-            let d = dl.round() as i64;
-            let ys = self.store.input(i, d);
-            let gain = |from: u64, to: u64| {
-                let mut rb = Boxcar::new(r, &self.mx, from);
-                let mut yb = Boxcar::new(ys, &self.mx, from);
-                let mut v = Vec::with_capacity((to - from) as usize);
-                for _ in from..to {
-                    v.push(
-                        20.0 * (yb.value(ys, &self.mx).norm() / rb.value(r, &self.mx).norm())
-                            .log10(),
-                    );
-                    rb.advance(r, &self.mx);
-                    yb.advance(ys, &self.mx);
-                }
-                median(&mut v)
-            };
-            let low = gain(grid.e6 - sec(1.0), grid.e6 - p - h);
-            let high = gain(b0 - sec(1.0), b0 - p - h);
-            let diff = if (high - low).is_finite() {
-                high - low
-            } else {
-                f64::INFINITY
-            };
-            if diff.abs() > PILOT_GATE_DB && worst.is_none_or(|w| diff.abs() > w.0.abs()) {
-                worst = Some((diff, i));
-            }
-            delay[i] = dl;
-            shift[i] = d;
-            g0[i] = high;
-        }
-        if let Some((diff_db, input)) = worst {
-            return Err(DynamicsError::PilotNotBelowThreshold { diff_db, input });
-        }
-        for (res, (&dl, &g)) in self.results.iter_mut().zip(delay.iter().zip(&g0)) {
-            res.delay_samples = dl;
-            res.g0_db = g;
-        }
-        let cal = Cal { shift, g0 };
-        let keep = self.ctx().pre() + self.ctx().margin() + cal.shift_abs() + p;
-        self.cal = Some(cal);
-        self.store.trim(b0.saturating_sub(keep));
-        Ok(())
-    }
-
-    // -----------------------------------------------------------------------------------
-    // Steps
 }

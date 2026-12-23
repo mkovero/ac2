@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 147`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 148`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -2390,17 +2390,19 @@ an A/B pair plays an identical programme. The generator's level is the highest b
   `rest_max`, `replayed`, `reference_input`, `steps`: [`DynamicsStep` {`level`, `burst`,
   `rest` (as played), `recovered` (false: the rest reached `rest_max`)}]), `inputs`:
   [`DynamicsInput` {`input`, `name`, `delay` (the processor's envelope delay), `g0` (gain at
-  the pilot re the reference), `rows`: one `DynamicsRow` per step}], `envelopes`: per input
+  the pilot re the reference; both nil: the input held no carrier in the linearity check, so it
+  has no readings and no envelope points; the run goes on while another input does), `rows`: one `DynamicsRow` per step}], `envelopes`: per input
   (as `inputs`), one `DynamicsEdges` {`start`, `end`} per step, each edge a
   `DynamicsEdgeCurve` of parallel f32 arrays of one length {`t` (s from the edge), `gr_db`,
   `h_db` (four arrays, H2…H5 re the fundamental, NaN where blind)}, as `dynamics.envelope`. A long run at a
   high carrier holds tens of MB of envelopes, over the ctrl message limit (`too_large`):
   `dynamics.table` reads its step table, `dynamics.envelope` one step's envelopes of one
-  input, `trace.export` all of it. `DynamicsRow`: `gr_end`, `gr_settled`
-  (nil: no burst at the level settled), `settled`, `attack_tau`, `attack_2db`, `settle_0_5db`,
+  input, `trace.export` all of it. `gr_db` is NaN where the input is silent.
+  `DynamicsRow`: `gr_end` (nil: no carrier at the burst's end), `gr_settled`
+  (nil: no burst at the level settled, or no carrier at this one's end), `settled`, `attack_tau`, `attack_2db`, `settle_0_5db`,
   `overshoot` ({`level`, `at`, `reference`} \| nil), `release_tau`, `recovery_2db`,
   `recovery_0_5db`, `harmonics` ({`attack`, `settled`, `release`, `rest`}, each {`h`: four
-  levels, `thd`}), `thump_start`, `thump_end` ({`peak`, `rms`}), `drift`. A time is a
+  levels, `thd`}), `thump_start`, `thump_end` ({`peak`, `rms`}), `drift` (nil: no carrier at the rest's end). A time is a
   `DynamicsTime` (tagged by `type`): `seconds` {`value`}, `within_period`, `cant_tell`,
   `no_gain_reduction`; a level a `DynamicsLevel`: `db` {`value`}, `below_floor`,
   `cant_tell`. Smoothing, averages and math traces refuse a dynamics trace.
@@ -4004,7 +4006,7 @@ columns is `bad_header`.
 
 A dynamics trace (`kind: dynamics`) has no frequency rows: after the common header lines
 (without `grid`) come `# dynamics_info:` (the JSON `DynamicsInfo`), `# dynamics_inputs:`
-(JSON [{`input`, `name`, `delay`, `g0`}]), then the step table announced by
+(JSON [{`input`, `name`, `delay`, `g0`}], the last two `null` for an input without signal), then the step table announced by
 `# dynamics_steps: {"rows":n}` with the header
 `input,step,level_dbfs,burst_s,rest_s,recovered,gr_end_db,gr_settled_db,settled,
 attack_tau_s,attack_2db_s,settle_0_5db_s,overshoot_db,overshoot_t_s,overshoot_ref_db,
@@ -4014,7 +4016,8 @@ release_tau_s,recovery_2db_s,recovery_0_5db_s`, then `<w>_h2_db…<w>_h5_db,<w>_
 envelopes announced by `# dynamics_envelopes: {"rows":m}` with the header
 `input,step,edge,t_s,gr_db,h2_db,h3_db,h4_db,h5_db`. Inputs and steps are 1-based; a time cell
 reads seconds, `within_period`, `cant_tell` or `no_gain_reduction`, a level cell dB,
-`below_floor` or `cant_tell`; envelope gaps read `nan`. Import restores the trace exactly.
+`below_floor` or `cant_tell`; `gr_end_db` and `drift_db` read `no_signal` where the input held
+no carrier; envelope gaps read `nan`. Import restores the trace exactly.
 Import takes at most 6 144 000 envelope rows (128 steps × 8 inputs × 6000 points), its own
 cap in place of the 65536-row table cap.
 

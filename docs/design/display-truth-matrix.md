@@ -195,6 +195,9 @@ Elements: **8**.
 | baseline `Moved` | drift vs `2·0.05·τ + 0.1` | `scene/dynamics.rs:626-648` `baselines` | — | inherits drift's fault (false "moved"). |
 | envelope plot + cursor | GR dB (positive = reduction), THD | `scene/dynamics/plots.rs:286-298`, `:119` `y_of` | centred boxcar per log-spaced point | **R6**: GR positive-down vs drift signed gain: the same 0.15 dB reads `0.15` and `−0.15`. CLI prints `{:.1} dB` ASCII minus, no `+` (`ac2-cli/src/cmd/dynamics.rs:384, 448-456`) vs scene `Unit::DbRe` (`scene/dynamics.rs:479`). |
 
+**Fixed**: a muted input reads `no signal` (GR end, drift) or `can't tell`, never ±200 dB, a
+THD over 0 dB or a time; one silent input no longer fails the run; recoveries and envelopes end 10 ms before the next burst.
+
 Elements: **4**.
 
 ## 7. Walk

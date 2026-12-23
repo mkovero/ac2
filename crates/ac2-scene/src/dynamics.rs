@@ -193,6 +193,8 @@ pub const RESTS_DIFFER: &str = "rests differ";
 pub const CANT_COMPARE: &str = "can't compare";
 pub const NO_SUCH_STEP: &str = "no such step";
 pub const CANT_TELL: &str = "can't tell";
+/// The input held no carrier there: a mute, a dead cable.
+pub const NO_SIGNAL: &str = "no signal";
 pub const WITHIN_PERIOD: &str = "≤ 1 period";
 /// A level is read only 6 dB above its floor: under that it may lie on either side of it.
 pub const BELOW_FLOOR: &str = "< floor+6 dB";
@@ -498,10 +500,12 @@ fn level(l: DynamicsLevel) -> Value {
     }
 }
 
-/// Metric `m` of `row`.
-pub fn value(row: &DynamicsRow, m: DynamicsMetric) -> Value {
+/// Metric `m` of `row`, whose baseline is `base` ([`baselines`]).
+pub fn value(row: &DynamicsRow, _base: Baseline, m: DynamicsMetric) -> Value {
     match m {
-        DynamicsMetric::GrEnd => Value::Num(row.gr_end.0, Unit::Db),
+        DynamicsMetric::GrEnd => row
+            .gr_end
+            .map_or(Value::Word(NO_SIGNAL), |g| Value::Num(g.0, Unit::Db)),
         DynamicsMetric::AttackTau => time(row.attack_tau),
         DynamicsMetric::Attack2Db => time(row.attack_2db),
         DynamicsMetric::Settle05Db => time(row.settle_0_5db),
@@ -516,7 +520,10 @@ pub fn value(row: &DynamicsRow, m: DynamicsMetric) -> Value {
         DynamicsMetric::ThdRelease => level(row.harmonics.release.thd),
         DynamicsMetric::ThumpStart => level(row.thump_start.peak),
         DynamicsMetric::ThumpEnd => level(row.thump_end.peak),
-        DynamicsMetric::Drift => Value::Num(row.drift.0, Unit::Db),
+        DynamicsMetric::Drift => match row.drift {
+            None => Value::Word(NO_SIGNAL),
+            Some(d) => Value::Num(d.0, Unit::Db),
+        },
     }
 }
 
@@ -598,7 +605,7 @@ pub enum Baseline {
     Moved(f64),
     /// The rest reached its longest without recovering.
     NotRecovered,
-    /// No time constant at the level to judge by.
+    /// No time constant at the level to judge by, or no signal at the rest's end.
     CantTell,
 }
 
@@ -626,9 +633,10 @@ fn tail_taus(info: &DynamicsInfo, rows: &[DynamicsRow]) -> Vec<Option<f64>> {
                     _ => None,
                 };
                 let recovery = match r.recovery_0_5db {
-                    DynamicsTime::Seconds { value } if r.gr_end.0 >= TAIL_MIN_GR_DB => {
-                        Some(value.0 / (r.gr_end.0 / 0.5).ln())
-                    }
+                    DynamicsTime::Seconds { value } => r
+                        .gr_end
+                        .filter(|g| g.0 >= TAIL_MIN_GR_DB)
+                        .map(|g| value.0 / (g.0 / 0.5).ln()),
                     _ => None,
                 };
                 [release, recovery]
@@ -647,6 +655,9 @@ pub fn baselines(info: &DynamicsInfo, rows: &[DynamicsRow]) -> Vec<Baseline> {
         .zip(rows)
         .zip(taus)
         .map(|((s, r), tau)| {
+            let Some(drift) = r.drift else {
+                return Baseline::CantTell;
+            };
             if !s.recovered {
                 return Baseline::NotRecovered;
             }
@@ -654,8 +665,8 @@ pub fn baselines(info: &DynamicsInfo, rows: &[DynamicsRow]) -> Vec<Baseline> {
                 return Baseline::CantTell;
             };
             let limit = 2.0 * RESIDUAL_DB_PER_S * tau + MOVED_MARGIN_DB;
-            if r.drift.0.abs() > limit {
-                Baseline::Moved(r.drift.0)
+            if drift.0.abs() > limit {
+                Baseline::Moved(drift.0)
             } else {
                 Baseline::Steady
             }
@@ -697,8 +708,13 @@ pub fn thd_db(h: [f32; 4]) -> f32 {
     }
 }
 
-/// Every time of `r`: a level whose times all read "can't tell" gives no verdict.
-fn times(r: &DynamicsRow) -> [DynamicsTime; 6] {
+fn levels_text(levels: &[f64]) -> String {
+    let l: Vec<String> = levels.iter().map(|v| fixed(*v, 1)).collect();
+    format!("{} dBFS", l.join(", "))
+}
+
+/// Whether every time of the step reads "can't tell".
+fn untimed(r: &DynamicsRow) -> bool {
     [
         r.attack_tau,
         r.attack_2db,
@@ -707,17 +723,14 @@ fn times(r: &DynamicsRow) -> [DynamicsTime; 6] {
         r.recovery_2db,
         r.recovery_0_5db,
     ]
-}
-
-fn levels_text(levels: &[f64]) -> String {
-    let l: Vec<String> = levels.iter().map(|v| fixed(*v, 1)).collect();
-    format!("{} dBFS", l.join(", "))
+    .iter()
+    .all(|t| *t == DynamicsTime::CantTell)
 }
 
 /// One input's verdict, from its rows alone (`rows[k]` is step `k` of `steps`): whether the
 /// device reduced gain, from which level, and the largest gain reduction it reached. A level
-/// counts as reducing gain when any of its steps has an attack; levels whose every time reads
-/// "can't tell" are named apart and draw no verdict.
+/// counts as reducing gain when any of its steps has an attack; levels where nothing is timed
+/// ([`untimed`]) are "can't tell", named apart and draw no verdict, as are levels without a signal.
 pub fn verdict(rows: &[DynamicsRow], steps: &[ac2_proto::model::DynamicsStep]) -> String {
     let mut levels: Vec<f64> = steps.iter().map(|s| s.level.0).collect();
     levels.sort_by(f64::total_cmp);
@@ -728,26 +741,39 @@ pub fn verdict(rows: &[DynamicsRow], steps: &[ac2_proto::model::DynamicsStep]) -
             .filter(move |(_, s)| s.level.0 == l)
             .map(|(r, _)| r)
     };
+    let silent: Vec<f64> = levels
+        .iter()
+        .copied()
+        .filter(|l| at(*l).all(|r| r.gr_end.is_none()))
+        .collect();
+    if silent.len() == levels.len() {
+        return format!("{NO_SIGNAL} at any level");
+    }
     let cant_tell: Vec<f64> = levels
         .iter()
         .copied()
-        .filter(|l| at(*l).flat_map(times).all(|t| t == DynamicsTime::CantTell))
+        .filter(|l| !silent.contains(l))
+        .filter(|l| at(*l).all(untimed))
         .collect();
     let told: Vec<f64> = levels
         .iter()
         .copied()
-        .filter(|l| !cant_tell.contains(l))
+        .filter(|l| !cant_tell.contains(l) && !silent.contains(l))
         .collect();
     let gr: Vec<f64> = told
         .iter()
         .copied()
-        .filter(|l| at(*l).any(|r| r.attack_tau != DynamicsTime::NoGainReduction))
+        .filter(|l| {
+            at(*l).any(|r| r.gr_end.is_some() && r.attack_tau != DynamicsTime::NoGainReduction)
+        })
         .collect();
     let head = if gr.is_empty() {
-        match (told.is_empty(), cant_tell.is_empty()) {
-            (_, true) => format!("{NO_GAIN_REDUCTION} at any level"),
-            (true, false) => String::new(),
-            (false, false) => format!("{NO_GAIN_REDUCTION} at {}", levels_text(&told)),
+        if told.is_empty() {
+            String::new()
+        } else if told.len() == levels.len() {
+            format!("{NO_GAIN_REDUCTION} at any level")
+        } else {
+            format!("{NO_GAIN_REDUCTION} at {}", levels_text(&told))
         }
     } else {
         let largest = |f: fn(&DynamicsRow) -> Option<f64>| {
@@ -758,7 +784,7 @@ pub fn verdict(rows: &[DynamicsRow], steps: &[ac2_proto::model::DynamicsStep]) -
         let (g, l, how) = match largest(|r| r.gr_settled.map(|g| g.0)) {
             Some((g, l)) => (g, l, "settled"),
             None => {
-                let (g, l) = largest(|r| Some(r.gr_end.0)).unwrap_or((0.0, gr[0]));
+                let (g, l) = largest(|r| r.gr_end.map(|g| g.0)).unwrap_or((0.0, gr[0]));
                 (g, l, "at burst end")
             }
         };
@@ -773,13 +799,14 @@ pub fn verdict(rows: &[DynamicsRow], steps: &[ac2_proto::model::DynamicsStep]) -
             fixed(l, 1)
         )
     };
-    if cant_tell.is_empty() {
-        head
-    } else if head.is_empty() {
-        format!("{CANT_TELL} at {}", levels_text(&cant_tell))
-    } else {
-        format!("{head}; {CANT_TELL} at {}", levels_text(&cant_tell))
+    let mut parts = vec![head];
+    for (word, levels) in [(CANT_TELL, &cant_tell), (NO_SIGNAL, &silent)] {
+        if !levels.is_empty() {
+            parts.push(format!("{word} at {}", levels_text(levels)));
+        }
     }
+    parts.retain(|p| !p.is_empty());
+    parts.join("; ")
 }
 
 /// A stored run as the pane's Table reads it, for `ac2 trace show`: a block per measured
@@ -800,7 +827,8 @@ pub fn step_table(
     let blocks = d
         .inputs
         .iter()
-        .map(|input| StepsBlock {
+        .map(|input| (input, baselines(i, &input.rows)))
+        .map(|(input, base)| StepsBlock {
             title: name(input.input),
             note: Some(verdict(&input.rows, &i.steps)),
             rows: i
@@ -813,9 +841,9 @@ pub fn step_table(
                         burst: s.burst,
                     })];
                     cells.extend(DynamicsMetric::ALL.iter().map(|m| {
-                        input.rows.get(k).map_or_else(
+                        input.rows.get(k).zip(base.get(k)).map_or_else(
                             || NO_SUCH_STEP.to_owned(),
-                            |r| value_text(value(r, *m), *m),
+                            |(r, b)| value_text(value(r, *b, *m), *m),
                         )
                     }));
                     StepsRow { cells, tail: None }

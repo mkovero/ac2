@@ -9,6 +9,7 @@ use super::*;
 use crate::generator::{BandLimit, Generator, GeneratorConfig, Signal};
 
 mod paths;
+mod silent;
 use paths::Converter;
 
 // ---------------------------------------------------------------------------------------
@@ -311,6 +312,11 @@ fn secs(t: Time) -> f64 {
     }
 }
 
+/// A gain the input gives evidence of.
+fn gain(g: Option<f64>) -> f64 {
+    g.unwrap_or_else(|| panic!("no signal"))
+}
+
 fn assert_near(what: &str, got: f64, want: f64, tol: f64) {
     assert!(
         (got - want).abs() <= tol,
@@ -367,14 +373,14 @@ fn limiter_constants_read_back() {
         );
     }
     for input in &res.inputs {
-        assert_near("delay", input.delay_samples, 3.0, 0.05);
-        assert_near("g0", input.g0_db, 0.0, 0.01);
+        assert_near("delay", gain(input.delay_samples), 3.0, 0.05);
+        assert_near("g0", gain(input.g0_db), 0.0, 0.01);
     }
     let ideal = &res.inputs[0];
     let long = &ideal.rows[1];
     assert!(long.settled);
-    assert_near("gr_end", long.gr_end, GR, 0.05);
-    assert_eq!(long.gr_settled, Some(long.gr_end));
+    assert_near("gr_end", gain(long.gr_end), GR, 0.05);
+    assert_eq!(long.gr_settled, long.gr_end);
     // The detector sees the new peak a quarter period in, and releases a quarter period
     // after the last one.
     assert_near("attack_tau", secs(long.attack_tau), 0.010 + p / 4.0, p);
@@ -397,7 +403,7 @@ fn limiter_constants_read_back() {
         0.040 * (GR / 2.0).ln() + p / 4.0,
         p,
     );
-    assert_near("drift", long.drift, 0.0, 0.01);
+    assert_near("drift", gain(long.drift), 0.0, 0.01);
     // The first quarter period passes unreduced.
     let o = long.overshoot.unwrap_or_else(|| panic!("no overshoot"));
     // The detector charges for the quarter period up to the first peak: 0.2 dB.
@@ -408,11 +414,11 @@ fn limiter_constants_read_back() {
     let short = &ideal.rows[0];
     assert_near(
         "short gr_end",
-        short.gr_end,
+        gain(short.gr_end),
         GR * (1.0 - (-2.0f64).exp()),
         0.5,
     );
-    assert_eq!(short.gr_settled, Some(long.gr_end));
+    assert_eq!(short.gr_settled, long.gr_end);
     // It came within 2 dB of the settled reduction (at 1.8 τ), never within 0.5 dB (3.2 τ).
     assert_near(
         "short attack_2db",
@@ -509,7 +515,7 @@ fn a_level_under_threshold_reads_no_gain_reduction() {
     let run = run(&prog, &mut [ideal], 1024);
     let row = &result(&run).inputs[0].rows[0];
     assert!(row.settled);
-    assert!(row.gr_end.abs() < 0.01, "{row:?}");
+    assert!(gain(row.gr_end).abs() < 0.01, "{row:?}");
     for t in [
         row.attack_tau,
         row.attack_2db,
@@ -883,36 +889,4 @@ fn step_analysis_is_spread_over_the_following_blocks() {
         Err(e) => panic!("analysis failed: {e}"),
     };
     assert_eq!(r.steps.len(), 4);
-}
-
-/// An input that goes digitally silent inside a burst (a mute): every reading stays a
-/// finite number, and a silent tail settles at no gain.
-#[test]
-fn an_input_muted_in_a_burst_reads_finite() {
-    let mut cfg = config(1000.0, Onset::Zero, &[BURST], &[0.02, 0.3], 4.0);
-    cfg.replay_rests_s = Some(vec![2.0, 2.0]);
-    let prog = programme(&cfg, FS);
-    let first = run(
-        &prog,
-        &mut [Limiter::new(&prog, THRESHOLD, 0.010, 0.040)],
-        256,
-    );
-    let mut y = first.outputs[0].clone();
-    // 0.15 s before the second burst ends: two seconds of rest and a period follow it.
-    let at = y.len() - (2.15 * FS) as usize;
-    y[at..].fill(0.0);
-    let mut an = Analyser::new(&prog, 1);
-    if let Err(e) = an.push(&first.reference, &[&y]) {
-        panic!("{e}");
-    }
-    let res = an.finish().unwrap_or_else(|e| panic!("{e}"));
-    let input = &res.inputs[0];
-    let row = &input.rows[1];
-    assert!(row.gr_end.is_finite() && row.gr_end > 100.0, "{row:?}");
-    assert!(row.drift.is_finite() && row.drift < -100.0, "{row:?}");
-    assert!(!row.settled, "{row:?}");
-    let over = row.overshoot.iter().flat_map(|o| [o.db, o.reference_db]);
-    assert!(over.into_iter().all(f64::is_finite), "{row:?}");
-    let mut points = input.envelopes.iter().flatten();
-    assert!(points.all(|p| p.gr_db.is_finite()));
 }

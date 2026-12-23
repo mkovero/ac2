@@ -295,8 +295,10 @@ pub(super) fn envelopes(
             let v = nearest(&edge.t, t).map_or(f32::NAN, |i| y_of(edge, i, thd));
             let text = if v.is_finite() {
                 format!("{} dB", fixed(f64::from(v), 1))
-            } else {
+            } else if thd {
                 BELOW_FLOOR.to_string()
+            } else {
+                NO_SIGNAL.to_string()
             };
             lines.push((format!("{}  {text}", cv.name), cv.color));
         }

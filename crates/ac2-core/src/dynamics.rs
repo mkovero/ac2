@@ -487,8 +487,8 @@ pub struct Overshoot {
 /// One step of one measured input.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StepRow {
-    /// Gain reduction over the burst's last period, dB.
-    pub gr_end: f64,
+    /// Gain reduction over the burst's last period, dB; `None`: no signal there.
+    pub gr_end: Option<f64>,
     /// The level's settled gain reduction, dB; `None` when no burst at the level settled.
     pub gr_settled: Option<f64>,
     /// The burst's gain changed less than 0.05 dB over its last 10 %.
@@ -499,7 +499,7 @@ pub struct StepRow {
     pub attack_2db: Time,
     /// The same within 0.5 dB.
     pub settle_0_5db: Time,
-    /// `None` when the level has no settled burst.
+    /// `None` when the level has no settled burst, or this one lost its signal.
     pub overshoot: Option<Overshoot>,
     /// Time after the burst for GR to fall to 37 % of `gr_end`.
     pub release_tau: Time,
@@ -513,7 +513,8 @@ pub struct StepRow {
     pub thump: [Thump; 2],
     /// Gain of the rest after the burst re `g₀`, dB, over one period shortly before the next
     /// burst: negative where the processor passes less than it did.
-    pub drift: f64,
+    /// `None`: no signal there.
+    pub drift: Option<f64>,
 }
 
 /// One point of a step's envelope.
@@ -523,7 +524,7 @@ pub struct EnvelopePoint {
     pub edge: Edge,
     /// Seconds from the edge (negative before the burst).
     pub t: f64,
-    /// Gain reduction, dB.
+    /// Gain reduction, dB; NaN where the input is silent.
     pub gr_db: f32,
     /// `h2 … h5` re the fundamental, dB; NaN where blind (a window holding an edge) or not
     /// 6 dB above the floor.
@@ -533,13 +534,15 @@ pub struct EnvelopePoint {
 /// One measured input of a run.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InputResult {
-    /// The processor's envelope delay, samples (whole samples are compensated).
-    pub delay_samples: f64,
-    /// Baseline gain at the pilot, dB.
-    pub g0_db: f64,
+    /// The processor's envelope delay, samples (whole samples are compensated); `None` as
+    /// `g0_db`.
+    pub delay_samples: Option<f64>,
+    /// Baseline gain at the pilot, dB; `None`: the input carried nothing in the linearity
+    /// check, and no row of it has a reading.
+    pub g0_db: Option<f64>,
     /// One row per step.
     pub rows: Vec<StepRow>,
-    /// One envelope per step.
+    /// One envelope per step (without points for an input that carried nothing).
     pub envelopes: Vec<Vec<EnvelopePoint>>,
 }
 
@@ -587,7 +590,7 @@ pub enum DynamicsError {
     NoReference,
     /// The gain at the pilot differs from the gain 6 dB below it.
     PilotNotBelowThreshold {
-        /// Difference, dB, of the worst input.
+        /// Difference, dB, of the worst input; infinite: it passes nothing 6 dB below.
         diff_db: f64,
         /// That input, in feed order.
         input: usize,
@@ -602,6 +605,10 @@ impl std::fmt::Display for DynamicsError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::NoReference => write!(f, "the reference input carries no programme"),
+            Self::PilotNotBelowThreshold { diff_db, .. } if diff_db.is_infinite() => write!(
+                f,
+                "pilot is not below threshold: no signal passes 6 dB below it"
+            ),
             Self::PilotNotBelowThreshold { diff_db, .. } => write!(
                 f,
                 "pilot is not below threshold: its gain differs by {diff_db:.2} dB from 6 dB below it"

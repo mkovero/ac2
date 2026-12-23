@@ -305,43 +305,54 @@ pub(super) fn legend_row(c: &DynCurve<'_>, name: String, color: Color) -> Legend
     }
 }
 
-/// A − B (or A) of metric `m` at step `k`, as a cell shows it, and whether it is beyond the
-/// tolerance (never where either curve's baseline is flagged).
-fn cell(
-    a: &DynCurve<'_>,
-    b: Option<(&DynCurve<'_>, &[bool])>,
-    a_flags: &[bool],
-    k: usize,
-    m: DynamicsMetric,
-) -> (String, bool) {
-    let (text, _, beyond) = cell_parts(a, b, a_flags, k, m);
-    (text, beyond)
+/// A curve with what each of its steps' baselines says.
+struct Judged<'a> {
+    curve: &'a DynCurve<'a>,
+    base: Vec<Baseline>,
+    flags: Vec<bool>,
 }
 
-/// [`cell`] with the number apart from its unit: `None` for a word, which a cell drawn
-/// naked does not show.
-fn cell_parts(
-    a: &DynCurve<'_>,
-    b: Option<(&DynCurve<'_>, &[bool])>,
-    a_flags: &[bool],
+impl<'a> Judged<'a> {
+    fn new(curve: &'a DynCurve<'a>) -> Self {
+        let base = baselines(curve.info(), curve.rows());
+        let flags = flagged(&base);
+        Self { curve, base, flags }
+    }
+
+    /// Metric `m` at step `k`; `None` past its steps.
+    fn value(&self, k: usize, m: DynamicsMetric) -> Option<Value> {
+        Some(value(self.curve.rows().get(k)?, *self.base.get(k)?, m))
+    }
+
+    fn flagged(&self, k: usize) -> bool {
+        self.flags.get(k) == Some(&true)
+    }
+}
+
+/// A − B (or A) of metric `m` at step `k`, as a cell shows it, the number apart from its unit
+/// (`None` for a word, which a cell drawn naked does not show), and whether it is beyond the
+/// tolerance (never where either curve's baseline is flagged).
+fn cell(
+    a: &Judged<'_>,
+    b: Option<&Judged<'_>>,
     k: usize,
     m: DynamicsMetric,
 ) -> (String, Option<String>, bool) {
-    let Some(ra) = a.rows().get(k) else {
+    let Some(va) = a.value(k, m) else {
         return (NO_SUCH_STEP.to_string(), None, false);
     };
-    let va = value(ra, m);
-    let Some((b, b_flags)) = b else {
+    let Some(b) = b else {
         return (value_text(va, m), value_parts(va, m).map(|p| p.0), false);
     };
-    let Some(rb) = b.rows().get(k) else {
+    let Some(vb) = b.value(k, m) else {
         return (NO_SUCH_STEP.to_string(), None, false);
     };
-    if a_flags.get(k) == Some(&true) || b_flags.get(k) == Some(&true) {
+    if a.flagged(k) || b.flagged(k) {
         return (CANT_COMPARE.to_string(), None, false);
     }
-    let period = f64::from(a.info().period) / a.info().sample_rate_hz.0;
-    let d = diff(va, value(rb, m), period);
+    let info = a.curve.info();
+    let period = f64::from(info.period) / info.sample_rate_hz.0;
+    let d = diff(va, vb, period);
     let beyond = matches!(d, Diff::Num(_, _, true));
     (diff_text(d), diff_parts(d).map(|p| p.0), beyond)
 }
@@ -349,11 +360,12 @@ fn cell_parts(
 /// The readout of step `k`: the pick, A and B, every metric of both and their difference,
 /// and each curve's baseline.
 fn step_readout(
-    a: &DynCurve<'_>,
-    b: Option<&DynCurve<'_>>,
+    ja: &Judged<'_>,
+    jb: Option<&Judged<'_>>,
     k: usize,
     theme: &Theme,
 ) -> Vec<(String, Color)> {
+    let (a, b) = (ja.curve, jb.map(|b| b.curve));
     let mut lines = Vec::new();
     let Some(s) = a.info().steps.get(k) else {
         return lines;
@@ -370,34 +382,26 @@ fn step_readout(
         ),
         theme.text,
     ));
-    let ba = baselines(a.info(), a.rows());
-    let fa = flagged(&ba);
     lines.push((format!("A {}", a.name), a.color));
-    let bb = b.map(|b| baselines(b.info(), b.rows()));
     if let Some(b) = b {
         lines.push((format!("B {}", b.name), b.color));
     }
     for m in DynamicsMetric::ALL {
-        let Some(ra) = a.rows().get(k) else { break };
-        let va = value_text(value(ra, m), m);
-        let line = match b.and_then(|b| Some((b, b.rows().get(k)?))) {
-            Some((b, rb)) => {
-                let fb = flagged(bb.as_deref().unwrap_or(&[]));
-                let (d, _) = cell(a, Some((b, &fb)), &fa, k, m);
-                format!(
-                    "{}  {va} · {} · Δ {d}",
-                    metric_name(m),
-                    value_text(value(rb, m), m)
-                )
+        let Some(va) = ja.value(k, m) else { break };
+        let va = value_text(va, m);
+        let line = match jb.and_then(|b| b.value(k, m)) {
+            Some(vb) => {
+                let (d, _, _) = cell(ja, jb, k, m);
+                format!("{}  {va} · {} · Δ {d}", metric_name(m), value_text(vb, m))
             }
             None => format!("{}  {va}", metric_name(m)),
         };
         lines.push((line, theme.text));
     }
-    if let Some(x) = ba.get(k) {
+    if let Some(x) = ja.base.get(k) {
         lines.push((format!("A {}", baseline_text(*x)), theme.text_dim));
     }
-    if let Some(x) = bb.as_ref().and_then(|v| v.get(k)) {
+    if let Some(x) = jb.and_then(|b| b.base.get(k)) {
         lines.push((format!("B {}", baseline_text(*x)), theme.text_dim));
     }
     lines
@@ -425,8 +429,7 @@ fn steps(
     if lv.is_empty() || ln.is_empty() {
         return Vec::new();
     }
-    let fa = flagged(&baselines(info, a.rows()));
-    let fb = b.map(|b| flagged(&baselines(b.info(), b.rows())));
+    let (ja, jb) = (Judged::new(a), b.map(Judged::new));
     let grid = Rect::new(
         area.x + HEAD_W,
         area.y + HEAD_H,
@@ -468,7 +471,7 @@ fn steps(
             };
             let k = step_of(info, sp);
             let (text, number, beyond) = match k {
-                Some(k) => cell_parts(a, b.zip(fb.as_deref()), &fa, k, frame.modes.metric),
+                Some(k) => cell(&ja, jb.as_ref(), k, frame.modes.metric),
                 None => (NO_SUCH_STEP.to_string(), None, false),
             };
             if beyond {
@@ -482,7 +485,7 @@ fn steps(
                 ));
             }
             if let Some(k) = k
-                && (fa.get(k) == Some(&true) || fb.as_ref().and_then(|f| f.get(k)) == Some(&true))
+                && (ja.flagged(k) || jb.as_ref().is_some_and(|b| b.flagged(k)))
             {
                 hatch(c, r, theme);
             }
@@ -531,7 +534,7 @@ fn steps(
         ));
     }
     match hovered.or(picked) {
-        Some(k) => step_readout(a, b, k, theme),
+        Some(k) => step_readout(&ja, jb.as_ref(), k, theme),
         None => vec![(NO_SUCH_STEP.to_string(), theme.text_dim)],
     }
 }
@@ -588,8 +591,7 @@ fn table(
     let a = &frame.curves[ai];
     let b = bi.map(|b| &frame.curves[b]);
     let info = a.info();
-    let fa = flagged(&baselines(info, a.rows()));
-    let fb = b.map(|b| flagged(&baselines(b.info(), b.rows())));
+    let (ja, jb) = (Judged::new(a), b.map(Judged::new));
     let mut heading = vec!["step".to_string(), String::new()];
     heading.extend(
         DynamicsMetric::ALL
@@ -604,14 +606,11 @@ fn table(
             burst: s.burst,
         });
         // Each metric's text and, apart, its number alone (none for a word).
-        let values = |cv: &DynCurve<'_>| -> Vec<(String, Option<String>)> {
+        let values = |cv: &Judged<'_>| -> Vec<(String, Option<String>)> {
             DynamicsMetric::ALL
                 .iter()
-                .map(|m| match cv.rows().get(k) {
-                    Some(r) => {
-                        let v = value(r, *m);
-                        (value_text(v, *m), value_parts(v, *m).map(|p| p.0))
-                    }
+                .map(|m| match cv.value(k, *m) {
+                    Some(v) => (value_text(v, *m), value_parts(v, *m).map(|p| p.0)),
                     None => (NO_SUCH_STEP.to_string(), None),
                 })
                 .collect()
@@ -624,19 +623,19 @@ fn table(
             n.extend(numbers);
             (r, n)
         };
-        let flag = fa.get(k) == Some(&true);
-        let (ra, na) = row(step.clone(), "A", values(a));
+        let flag = ja.flagged(k);
+        let (ra, na) = row(step.clone(), "A", values(&ja));
         rows.push((ra, a.color, Some((k, flag))));
         numbers.push(na);
-        if let Some(b) = b {
-            let (rb, nb) = row(String::new(), "B", values(b));
+        if let Some(jb) = &jb {
+            let b = jb.curve;
+            let (rb, nb) = row(String::new(), "B", values(jb));
             rows.push((rb, b.color, None));
             numbers.push(nb);
             let diffs = DynamicsMetric::ALL
                 .iter()
                 .map(|m| {
-                    let (t, n, _) =
-                        cell_parts(a, Some((b, fb.as_deref().unwrap_or(&[]))), &fa, k, *m);
+                    let (t, n, _) = cell(&ja, Some(jb), k, *m);
                     (t, n)
                 })
                 .collect();

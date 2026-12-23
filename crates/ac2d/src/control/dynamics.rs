@@ -455,8 +455,8 @@ impl Control {
                 .map(|(i, (&input, name))| DynamicsInput {
                     input,
                     name: name.clone(),
-                    delay: Seconds(i.delay_samples / fs),
-                    g0: Db(i.g0_db),
+                    delay: i.delay_samples.map(|d| Seconds(d / fs)),
+                    g0: i.g0_db.map(Db),
                     rows: i.rows.iter().map(row).collect(),
                 })
                 .collect(),
@@ -552,7 +552,7 @@ fn thump(t: &core::Thump) -> DynamicsThump {
 fn row(r: &core::StepRow) -> DynamicsRow {
     let [attack, settled, release, rest] = &r.harmonics;
     DynamicsRow {
-        gr_end: Db(r.gr_end),
+        gr_end: r.gr_end.map(Db),
         gr_settled: r.gr_settled.map(Db),
         settled: r.settled,
         attack_tau: time(r.attack_tau),
@@ -574,7 +574,7 @@ fn row(r: &core::StepRow) -> DynamicsRow {
         },
         thump_start: thump(&r.thump[0]),
         thump_end: thump(&r.thump[1]),
-        drift: Db(r.drift),
+        drift: r.drift.map(Db),
     }
 }
 

@@ -16,8 +16,10 @@ pub(in crate::dynamics) const WORK_PER_SAMPLE: u64 = 4;
 #[derive(Debug)]
 pub(super) struct Job {
     step: usize,
+    bounds: Bounds,
     input: usize,
-    run: StepJob,
+    /// `None`: the input carried nothing at the pilot, and there is nothing to analyse.
+    run: Option<StepJob>,
     parts: Vec<Partial>,
 }
 
@@ -59,8 +61,9 @@ impl Analyser {
                 let y = self.store.input(0, cal.shift[0]);
                 self.job = Some(Job {
                     step: i,
+                    bounds: b,
                     input: 0,
-                    run: StepJob::new(&ctx, r, y, cal.g0[0], b),
+                    run: cal.g0[0].map(|g0| StepJob::new(&ctx, r, y, g0, b)),
                     parts: Vec::with_capacity(inputs),
                 });
             }
@@ -71,7 +74,10 @@ impl Analyser {
             let y = self.store.input(job.input, cal.shift[job.input]);
             #[cfg(test)]
             let before = budget;
-            let part = job.run.run(&ctx, r, y, &mut budget);
+            let part = match job.run.as_mut() {
+                Some(run) => run.run(&ctx, r, y, &mut budget),
+                None => Some(Partial::silent(job.bounds)),
+            };
             #[cfg(test)]
             {
                 self.last_work += before - budget;
@@ -79,13 +85,13 @@ impl Analyser {
             let Some(part) = part else {
                 continue;
             };
-            let b = part.bounds;
+            let b = job.bounds;
             job.parts.push(part);
             job.input += 1;
             if job.input < inputs {
                 let k = job.input;
                 let y = self.store.input(k, cal.shift[k]);
-                job.run = StepJob::new(&ctx, r, y, cal.g0[k], b);
+                job.run = cal.g0[k].map(|g0| StepJob::new(&ctx, r, y, g0, b));
                 continue;
             }
             let Some(job) = self.job.take() else {

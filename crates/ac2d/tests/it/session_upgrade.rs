@@ -541,6 +541,17 @@ fn every_version_from_the_floor_has_a_step_and_a_fixture_that_restores() {
         let (h, _backend) = start_with(&format!("upgrade-fixture-{v}"), tmp.path(), false, |_| {});
         let (mut c, _sub) = connect(&h, &[]);
         let st = c.state();
+        if v == 62 {
+            // Its dynamics trace, a number in every cell, reads as it did.
+            let data = c.trace_data(ac2_proto::Command::TraceGet {
+                trace: st.traces[0].id,
+            });
+            let input = &data.dynamics.unwrap().inputs[0];
+            assert!(input.g0.is_some() && input.delay.is_some());
+            let (gr, drift) = (input.rows[0].gr_end, input.rows[0].drift);
+            assert!(gr.unwrap().0.abs() < 0.5, "{gr:?}");
+            assert!(drift.unwrap().0.abs() < 0.5, "{drift:?}");
+        }
         drop(c);
         h.shutdown();
         assert!(

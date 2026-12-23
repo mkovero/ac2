@@ -419,13 +419,15 @@ pub fn dynamics(d: &DynamicsData) -> Result<(), String> {
         if i.rows.len() != n || envelopes.len() != n {
             return Err("dynamics: an input without one row and one envelope per step".into());
         }
-        if !i.delay.0.is_finite() || !i.g0.0.is_finite() {
+        if i.delay.is_some_and(|d| !d.0.is_finite()) || i.g0.is_some_and(|g| !g.0.is_finite()) {
             return Err("dynamics: an input's delay or baseline gain is not finite".into());
         }
         for r in &i.rows {
             let w = &r.harmonics;
-            let ok = r.gr_end.0.is_finite()
-                && r.drift.0.is_finite()
+            let ok = [r.gr_end, r.drift]
+                .iter()
+                .flatten()
+                .all(|g| g.0.is_finite())
                 && r.gr_settled.is_none_or(|g| g.0.is_finite())
                 && r.overshoot.is_none_or(|o| {
                     o.level.0.is_finite() && o.at.0.is_finite() && o.reference.0.is_finite()

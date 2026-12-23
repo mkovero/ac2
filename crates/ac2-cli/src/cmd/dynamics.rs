@@ -12,7 +12,7 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::{DynamicsId, TraceId};
 use ac2_proto::{Command, ReplyBody};
-use ac2_scene::dynamics::{CANT_TELL, length_text, time_text};
+use ac2_scene::dynamics::{Baseline, CANT_TELL, NO_SIGNAL, length_text, time_text};
 use ac2_scene::format::{fixed, signed};
 use serde_json::json;
 
@@ -369,8 +369,8 @@ pub(crate) const STEP_COLUMNS: [&str; 18] = [
 ];
 
 /// One metric's cell, as the pane's Table prints it.
-fn cell(r: &DynamicsRow, m: DynamicsMetric) -> String {
-    ac2_scene::dynamics::value_text(ac2_scene::dynamics::value(r, m), m)
+fn cell(r: &DynamicsRow, base: Baseline, m: DynamicsMetric) -> String {
+    ac2_scene::dynamics::value_text(ac2_scene::dynamics::value(r, base, m), m)
 }
 
 /// Which columns of [`STEP_COLUMNS`] the step table prints.
@@ -423,31 +423,33 @@ pub(crate) fn step_table(
                 .rows
                 .iter()
                 .zip(&i.steps)
+                .zip(ac2_scene::dynamics::baselines(i, &input.rows))
                 .enumerate()
-                .map(|(k, (r, s))| {
+                .map(|(k, ((r, s), base))| {
+                    let cell = |m| cell(r, base, m);
                     let all = [
                         names.name(input.input),
                         format!("{}", k + 1),
                         fixed(s.level.0, 1),
                         length_text(s.burst.0),
                         format!("{:.1} s{}", s.rest.0, if s.recovered { "" } else { "*" }),
-                        cell(r, DynamicsMetric::GrEnd),
+                        cell(DynamicsMetric::GrEnd),
                         r.gr_settled
                             .map_or_else(|| CANT_TELL.into(), |g| format!("{} dB", fixed(g.0, 1))),
-                        cell(r, DynamicsMetric::AttackTau),
-                        cell(r, DynamicsMetric::Attack2Db),
-                        cell(r, DynamicsMetric::Settle05Db),
+                        cell(DynamicsMetric::AttackTau),
+                        cell(DynamicsMetric::Attack2Db),
+                        cell(DynamicsMetric::Settle05Db),
                         r.overshoot.map_or_else(
                             || CANT_TELL.into(),
                             |o| format!("{} dB @ {}", fixed(o.level.0, 1), time_text(o.at.0)),
                         ),
-                        cell(r, DynamicsMetric::ReleaseTau),
-                        cell(r, DynamicsMetric::Recovery2Db),
-                        cell(r, DynamicsMetric::Recovery05Db),
-                        cell(r, DynamicsMetric::ThdAttack),
-                        cell(r, DynamicsMetric::ThdSettled),
-                        cell(r, DynamicsMetric::ThumpEnd),
-                        cell(r, DynamicsMetric::Drift),
+                        cell(DynamicsMetric::ReleaseTau),
+                        cell(DynamicsMetric::Recovery2Db),
+                        cell(DynamicsMetric::Recovery05Db),
+                        cell(DynamicsMetric::ThdAttack),
+                        cell(DynamicsMetric::ThdSettled),
+                        cell(DynamicsMetric::ThumpEnd),
+                        cell(DynamicsMetric::Drift),
                     ];
                     shown.iter().map(|c| all[*c].clone()).collect()
                 })
@@ -488,14 +490,20 @@ pub(crate) fn step_table(
         let name = names.name(input.input);
         let _ = writeln!(
             s,
-            "{}{name} · envelope delay at the carrier {} · gain at pilot {} dB",
+            "{}{name} · {}",
             if ac2_proto::model::remote_slot(input.input).is_some() {
                 ""
             } else {
                 "in "
             },
-            ac2_scene::format::delay(input.delay.0),
-            signed(input.g0.0, 2)
+            match input.delay.zip(input.g0) {
+                Some((delay, g0)) => format!(
+                    "envelope delay at the carrier {} · gain at pilot {} dB",
+                    ac2_scene::format::delay(delay.0),
+                    signed(g0.0, 2)
+                ),
+                None => format!("{NO_SIGNAL} at the pilot"),
+            }
         );
         let _ = writeln!(
             s,
@@ -792,7 +800,7 @@ mod tests {
             info: d.info,
             inputs: d.inputs,
         };
-        t.inputs[0].delay = ac2_proto::units::Seconds(0.007_515);
+        t.inputs[0].delay = Some(ac2_proto::units::Seconds(0.007_515));
         let names = ac2_scene::remote_inputs::StreamInputNames::new(&[], None);
         let text = step_table(TraceId(3), &t, &names, Columns::Narrow);
         assert!(
@@ -812,13 +820,13 @@ mod tests {
             info: d.info,
             inputs: d.inputs,
         };
-        t.inputs[0].g0 = ac2_proto::units::Db(-0.25);
+        t.inputs[0].g0 = Some(ac2_proto::units::Db(-0.25));
         let r = &mut t.inputs[0].rows[0];
-        r.gr_end = ac2_proto::units::Db(-0.04);
+        r.gr_end = Some(ac2_proto::units::Db(-0.04));
         r.gr_settled = Some(ac2_proto::units::Db(-1.5));
         r.attack_tau = DynamicsTime::WithinPeriod;
         r.release_tau = DynamicsTime::NoGainReduction;
-        r.drift = ac2_proto::units::Db(-0.15);
+        r.drift = Some(ac2_proto::units::Db(-0.15));
         let r = r.clone();
         let names = ac2_scene::remote_inputs::StreamInputNames::new(&[], None);
         let text = step_table(TraceId(3), &t, &names, Columns::Wide);
@@ -831,7 +839,7 @@ mod tests {
             M::ThumpEnd,
             M::Drift,
         ] {
-            let cell = value_text(value(&r, m), m);
+            let cell = value_text(value(&r, Baseline::CantTell, m), m);
             assert!(text.contains(&cell), "{m:?} {cell} in\n{text}");
         }
         assert!(text.contains(metric_heading(M::Drift)), "{text}");
@@ -880,7 +888,7 @@ mod tests {
         (r.attack_tau, r.attack_2db, r.settle_0_5db) = (ct, ct, ct);
         (r.release_tau, r.recovery_2db, r.recovery_0_5db) = (ct, ct, ct);
         r.gr_settled = None;
-        r.gr_end = ac2_proto::units::Db(-60.0);
+        r.gr_end = Some(ac2_proto::units::Db(-60.0));
         r.harmonics.settled.thd = DynamicsLevel::CantTell;
         let mut t = two_inputs(&r, 3);
         for s in &mut t.info.steps {
@@ -890,8 +898,8 @@ mod tests {
             s.recovered = false;
         }
         for i in &mut t.inputs {
-            i.delay = ac2_proto::units::Seconds(-0.123_456);
-            i.g0 = ac2_proto::units::Db(-60.0);
+            i.delay = Some(ac2_proto::units::Seconds(-0.123_456));
+            i.g0 = Some(ac2_proto::units::Db(-60.0));
         }
         let remote = remote();
         let names = ac2_scene::remote_inputs::StreamInputNames::new(&remote, None);

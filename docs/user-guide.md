@@ -4320,6 +4320,9 @@ ac2 trace export "Run 1" --csv vca.csv
   up: 6.3 dB at 0.0 dBFS (settled)` (the levels listed when they are not the top ones; the
   largest at the burst's end when no burst settled), and names the levels where every time
   reads `can't tell`, which give no verdict.
+- A muted or dead input reads `no signal` for `GR end` and `gain drift`, and `can't tell` for
+  the times that need them. An input silent from the start reads `no signal at the pilot`; the
+  other inputs of the run are kept.
 - By default a row has the nine columns that fit a terminal: `dBFS` (burst level), `burst`,
   `rest` (as played; `*` reached `--rest-max` without recovering), `GR end` and `GR set`
   (gain reduction at the burst's end and the level's settled value), `attack τ`, `release τ`,

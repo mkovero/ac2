@@ -160,6 +160,13 @@ the generator.
   columns need `GR_s` of at least 3 dB.
 - **Recovered.** As in *Adaptive rest*; the drift of each rest's final gain from `g₀` is stored
   per step, since VCA temperature drift over a long run is itself worth seeing.
+- **Silence.** Where a measured input holds no carrier there is no gain to read: `gr_end` and
+  `drift` are "no signal", and what is timed or judged from them "can't tell". Two tests. An
+  output 120 dB under what the burst gives at the baseline gain is f32 rounding, not signal. And
+  the carrier must hold its phase from one period to the next over the last 28 periods: the
+  mean of n random phase turns exceeds √(ln 1000 / n) once in 1000, which is ½ at 28. Harmonics
+  as large as the carrier are noise in a window that has none: "can't tell". An input without
+  carrier in the linearity check is left out; the run fails only when all are.
 
 ### What a step reports
 

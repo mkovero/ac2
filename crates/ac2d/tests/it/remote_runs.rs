@@ -347,7 +347,7 @@ fn slow_a_dynamics_run_analyses_a_remote_input_and_fails_on_its_loss() {
     let token = p.ca.acquire();
 
     // The remote input hears nothing of this rig's programme (the fake rigs share no air):
-    // the run ends on the analysis's verdict about its linearity check, not on lost audio.
+    // it reads no signal beside the local input's result, and does not fail the run.
     // A loaded host can hold the other rig's audio back past its slot; that run rightly
     // fails as lost audio and is run again.
     let mut tries = 0;
@@ -367,16 +367,17 @@ fn slow_a_dynamics_run_analyses_a_remote_input_and_fails_on_its_loss() {
             break st;
         }
     };
-    assert!(
-        matches!(
-            st,
-            DynamicsStatus::Failed {
-                reason: DynamicsFailure::PilotNotBelowThreshold,
-                ..
-            }
-        ),
-        "{st:?}"
-    );
+    let DynamicsStatus::Done { trace } = st else {
+        panic!("{st:?}");
+    };
+    let data = p.ca.trace_data(Command::TraceGet { trace }).dynamics;
+    let inputs = data.expect("dynamics data").inputs;
+    assert_eq!((inputs[0].input, inputs[1].input), (1, REMOTE_BASE));
+    assert!(inputs[0].g0.is_some());
+    assert_eq!((inputs[1].g0, inputs[1].delay), (None, None));
+    for r in &inputs[1].rows {
+        assert_eq!((r.gr_end, r.drift), (None, None), "{r:?}");
+    }
 
     dynamics_run(&mut p.ca, token, meas).unwrap();
     let mut closed = false;

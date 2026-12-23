@@ -43,7 +43,7 @@ fn trace(id: u32) -> StoredTrace {
             thd: levels[(k + o) % 3],
         };
         DynamicsRow {
-            gr_end: Db(6.5 + k as f64 / 7.0),
+            gr_end: (k != 3).then_some(Db(6.5 + k as f64 / 7.0)),
             gr_settled: (k != 1).then_some(Db(7.0)),
             settled: k.is_multiple_of(2),
             attack_tau: times[k % 4],
@@ -71,7 +71,7 @@ fn trace(id: u32) -> StoredTrace {
                 peak: levels[(k + 2) % 3],
                 rms: levels[k % 3],
             },
-            drift: Db(-0.0625 * k as f64),
+            drift: (k != 2).then_some(Db(-0.0625 * k as f64)),
         }
     };
     let envelope = |k: usize| {
@@ -91,8 +91,8 @@ fn trace(id: u32) -> StoredTrace {
         .map(|&input| DynamicsInput {
             input,
             name: format!("VCA {input}"),
-            delay: Seconds(3.0 / 44_100.0),
-            g0: Db(-0.02),
+            delay: (input != 5).then_some(Seconds(3.0 / 44_100.0)),
+            g0: (input != 5).then_some(Db(-0.02)),
             rows: (0..4).map(row).collect(),
         })
         .collect();
@@ -162,6 +162,7 @@ fn dynamics_csv_and_session_round_trip() {
         "cant_tell",
         "no_gain_reduction",
         "below_floor",
+        "no_signal",
     ] {
         assert!(csv.contains(token), "{token}");
     }

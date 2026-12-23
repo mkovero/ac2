@@ -2,7 +2,7 @@
 //! from `rest_min` on whether the medians of its last two 1 s windows agree, which is when the
 //! processor has stopped releasing and the next step may play.
 
-use super::dsp::median;
+use super::dsp::{centred_at, median};
 use super::*;
 
 impl Analyser {
@@ -46,8 +46,10 @@ impl Analyser {
         let r = self.store.reference();
         let rc = centred_at(r, t, &self.mx).norm();
         for (i, g) in w.g.iter_mut().enumerate() {
-            let y = centred_at(self.store.input(i, cal.shift[i]), t, &self.mx).norm();
-            g.push(20.0 * (y / rc).log10() - cal.g0[i]);
+            if let Some(g0) = cal.g0[i] {
+                let y = centred_at(self.store.input(i, cal.shift[i]), t, &self.mx).norm();
+                g.push(20.0 * (y / rc).log10() - g0);
+            }
         }
         w.next += self.watch_step();
         let since = t - w.e;
@@ -90,17 +92,24 @@ impl Analyser {
         }
     }
 
-    /// The medians of the last two windows agree on every input.
+    /// The medians of the last two windows agree on every input that has a signal: one that
+    /// carries nothing, or has fallen digitally silent (−∞ dB in both windows), recovers from
+    /// nothing and must not hold the others' rests to their longest.
     pub(super) fn flat(&self, w: &Watch) -> bool {
         let n =
             ((FLAT_WINDOW_SECONDS * self.fs / self.watch_step() as f64).round() as usize).max(1);
-        w.g.iter().all(|g| {
+        let measured = |i: usize| self.cal.as_ref().is_some_and(|c| c.g0[i].is_some());
+        w.g.iter().enumerate().all(|(i, g)| {
+            if !measured(i) {
+                return true;
+            }
             if g.len() < 2 * n {
                 return false;
             }
             let mut a = g[g.len() - 2 * n..g.len() - n].to_vec();
             let mut b = g[g.len() - n..].to_vec();
-            (median(&mut a) - median(&mut b)).abs() < FLAT_DB
+            let (a, b) = (median(&mut a), median(&mut b));
+            a == b || (a - b).abs() < FLAT_DB
         })
     }
 }

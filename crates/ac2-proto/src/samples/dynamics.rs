@@ -130,7 +130,7 @@ fn harmonics(first: DynamicsLevel) -> DynamicsHarmonics {
 pub fn dynamics_data() -> DynamicsData {
     let level = |v| DynamicsLevel::Db { value: Db(v) };
     let row = DynamicsRow {
-        gr_end: Db(7.5),
+        gr_end: Some(Db(7.5)),
         gr_settled: Some(Db(8.0)),
         settled: true,
         attack_tau: DynamicsTime::Seconds {
@@ -164,7 +164,7 @@ pub fn dynamics_data() -> DynamicsData {
             peak: DynamicsLevel::CantTell,
             rms: DynamicsLevel::CantTell,
         },
-        drift: Db(-0.0625),
+        drift: Some(Db(-0.0625)),
     };
     let h_db = [-40.5, f32::NAN, -70.0, f32::NAN];
     let mut edges = DynamicsEdges::default();
@@ -193,8 +193,8 @@ pub fn dynamics_data() -> DynamicsData {
         inputs: vec![DynamicsInput {
             input: 4,
             name: "VCA L".into(),
-            delay: Seconds(0.0000625),
-            g0: Db(-0.25),
+            delay: Some(Seconds(0.0000625)),
+            g0: Some(Db(-0.25)),
             rows: vec![row],
         }],
         envelopes: vec![vec![edges]],

@@ -242,16 +242,16 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
     assert_eq!(input.input, 1);
     // The acoustic path re the loopback: its gain and delay.
     let g0 = 20.0 * f64::from(ACOUSTIC_GAIN).log10();
-    assert!((input.g0.0 - g0).abs() < 0.1, "g0 {}", input.g0.0);
+    assert!((input.g0.unwrap().0 - g0).abs() < 0.1, "g0 {:?}", input.g0);
     let delay = f64::from(ACOUSTIC_DELAY) / f64::from(FS);
     assert!(
-        (input.delay.0 - delay).abs() < 2.0 / f64::from(FS),
-        "delay {}",
-        input.delay.0
+        (input.delay.unwrap().0 - delay).abs() < 2.0 / f64::from(FS),
+        "delay {:?}",
+        input.delay
     );
     for row in &input.rows {
         // A linear path: nothing to time.
-        assert!(row.gr_end.0.abs() < 0.5, "{row:?}");
+        assert!(row.gr_end.unwrap().0.abs() < 0.5, "{row:?}");
         assert_eq!(row.attack_tau, DynamicsTime::NoGainReduction, "{row:?}");
         assert_eq!(row.release_tau, DynamicsTime::NoGainReduction, "{row:?}");
     }
@@ -799,4 +799,76 @@ fn a_trace_bigger_than_a_ctrl_message_imports_and_exports() {
         assert_eq!(ea, eb);
         assert_eq!(ea.start.t.len() + ea.end.t.len(), 1500);
     }
+}
+
+/// A dead cable beside a good one: the run is kept, the good input reads as ever, the silent
+/// one has no numbers, and the trace's file says so too.
+#[test]
+fn slow_a_silent_input_keeps_the_others_result() {
+    init_log();
+    let backend = rig();
+    let h = Daemon::start(common::config(backend.clone(), inproc("dynamics-silent"))).unwrap();
+    let (mut c, sub) = connect(&h, &[b"evt"]);
+    let ka = Sub::connect(h.context(), h.data_endpoint(), &[b"ka"]);
+    c.ok(Command::Hello {
+        client: "dynamics test".into(),
+    });
+    c.ok(Command::StreamOpen {
+        config: ac2_proto::model::StreamConfig {
+            input_channels: vec![0, 1, 2],
+            ..stream(true)
+        },
+    });
+    let mut d = driver(&backend);
+    let token = c.acquire();
+    let meas = create(
+        &mut c,
+        DynamicsConfig {
+            measurement_inputs: vec![2, 1],
+            ..config()
+        },
+    );
+    let trace = play(&mut d, &mut c, &sub, &ka, token, meas, None);
+    let data = c
+        .trace_data(Command::TraceGet { trace })
+        .dynamics
+        .expect("dynamics data");
+    let [silent, good] = &data.inputs[..] else {
+        panic!("{:?}", data.inputs);
+    };
+    assert_eq!((silent.input, silent.g0, silent.delay), (2, None, None));
+    for r in &silent.rows {
+        assert_eq!((r.gr_end, r.drift), (None, None), "{r:?}");
+        assert_eq!(r.attack_tau, DynamicsTime::CantTell, "{r:?}");
+    }
+    assert!(good.g0.is_some());
+    for r in &good.rows {
+        assert!(r.gr_end.unwrap().0.abs() < 0.5, "{r:?}");
+        assert_eq!(r.attack_tau, DynamicsTime::NoGainReduction, "{r:?}");
+    }
+    assert!(
+        data.info
+            .steps
+            .iter()
+            .all(|s| s.recovered && s.rest.0 < 3.0)
+    );
+
+    let csv = c.export_text(Command::TraceExport {
+        trace,
+        format: ExportFormat::Ac2Csv,
+    });
+    let back = c.import_trace(Import {
+        file_name: "dynamics.csv".into(),
+        format: ImportFormat::Auto,
+        role: ImportRole::Trace,
+        ir: None,
+        content: Blob(csv.into_bytes()),
+        owner: TraceOwner::Imported,
+    });
+    let again = c
+        .trace_data(Command::TraceGet { trace: back.id })
+        .dynamics
+        .expect("dynamics data");
+    assert_eq!(again.inputs[0].rows, silent.rows);
+    assert_eq!((again.inputs[0].g0, again.inputs[0].delay), (None, None));
 }

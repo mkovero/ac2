@@ -168,6 +168,10 @@ pub static STEPS: Steps = Steps::new(
             from: 61,
             apply: rta_weighting_of_61,
         },
+        Step {
+            from: 62,
+            apply: dynamics_signal_of_62,
+        },
     ],
 );
 
@@ -590,6 +594,14 @@ fn rta_weighting_of_61(m: &mut Map<String, Value>) -> Result<(), String> {
             kind.entry("weighting").or_insert(Value::Null);
         }
     }
+    Ok(())
+}
+
+/// 62 → 63: a dynamics trace's file says `no_signal` where an input held no carrier, which a
+/// build of format 62 refuses. A file of format 62 has a number there and reads as it did,
+/// and its manifest is the same.
+#[allow(clippy::unnecessary_wraps)]
+fn dynamics_signal_of_62(_: &mut Map<String, Value>) -> Result<(), String> {
     Ok(())
 }
 

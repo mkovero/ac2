@@ -171,7 +171,7 @@ fn drift_is_the_rest_gain_not_the_next_burst() {
         let mut path = |x: &[f32]| x.iter().map(|&v| loopback.next(v)).collect::<Vec<_>>();
         let run = run_path(&prog, &prog, &mut procs, 256, 777, Some(&mut path));
         for (input, late) in result(&run).inputs.iter().zip(lates) {
-            let drifts: Vec<f64> = input.rows.iter().map(|r| r.drift).collect();
+            let drifts: Vec<f64> = input.rows.iter().map(|r| gain(r.drift)).collect();
             worst = drifts.iter().fold(worst, |w, d| w.max((d + 0.15).abs()));
             seen.push(format!(
                 "{carrier} Hz {onset:?} {late:+} samples: {drifts:.3?}"

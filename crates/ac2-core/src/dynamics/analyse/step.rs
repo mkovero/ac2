@@ -4,11 +4,14 @@
 
 use num_complex::Complex64;
 
-use super::dsp::{Boxcar, HARMONICS, HannBank, Mixers, Signal, butterworth_lowpass_8, cascade};
+use super::dsp::{
+    Boxcar, HARMONICS, HannBank, Mixers, Signal, butterworth_lowpass_8, carries_carrier, cascade,
+    centred_at,
+};
+use super::times::{GrTrace, first_at_most, last_at_least};
 use crate::dynamics::{
     Edge, EnvelopePoint, Overshoot, Reading, StepRow, Thump, Time, WindowHarmonics,
 };
-use crate::ir_view::FLOOR_DB;
 use crate::weighting::Biquad;
 
 /// Envelope points are a quarter period apart for this long after each edge (and before the
@@ -33,7 +36,7 @@ pub fn max_envelope_points(fs: f64, period: u32, burst: f64, rest: f64) -> usize
     (3.0 * linear + log(burst) + log(rest)) as usize
 }
 
-/// The drift is read this long before the next burst, s (half a period where that is longer).
+/// The rest is read up to this long before the next burst, s (half a period where that is longer).
 /// Converters ring ahead of a step, for tens of samples whatever the carrier, and an input
 /// lies up to half a sample off the reference: a period that ends at the burst's first sample
 /// holds some of a burst tens of dB louder than the pilot, unequally in the two.
@@ -55,6 +58,17 @@ pub const FLOOR_MARGIN_DB: f64 = 6.0;
 /// leakage floor says: a steady fundamental has no leakage, so its floor alone would let
 /// rounding noise read as distortion.
 pub const ARITHMETIC_FLOOR_DB: f64 = -120.0;
+
+/// An input whose carrier is this far below what the burst would give at the baseline gain,
+/// dB, is silent: what is left there is the rounding of f32 audio (as a harmonic this far
+/// under its fundamental is), and a ratio of it is no gain.
+const SILENT_DB: f64 = ARITHMETIC_FLOOR_DB;
+
+/// A burst's end and a rest's end are readings of the carrier only where the input holds it
+/// steadily over this many periods up to there. An analogue mute leaves noise, which has a
+/// level but no gain. Over 28 periods noise passes for a carrier, one time in a thousand,
+/// with a mean turn of length √(ln 1000 / 28) = ½: halfway between noise's 0 and a carrier's 1.
+const CARRIER_PERIODS: u64 = 28;
 
 /// Thump is read over this long after each edge, s.
 pub const THUMP_WINDOW_SECONDS: f64 = 0.200;
@@ -135,6 +149,16 @@ impl Ctx<'_> {
         self.secs(2.0 * ENVELOPE_LINEAR_SECONDS)
     }
 
+    /// Where the readings of the rest end: [`DRIFT_GUARD_SECONDS`] before the next burst.
+    fn rest_end(&self, b: Bounds) -> u64 {
+        b.end - self.secs(DRIFT_GUARD_SECONDS).max(self.p() / 2)
+    }
+
+    /// The sample after the last centre whose one-period average ends by [`Self::rest_end`].
+    fn rest_to(&self, b: Bounds) -> u64 {
+        self.rest_end(b).saturating_sub(self.p() / 2)
+    }
+
     /// Samples beyond `[lo, hi)` the per-sample passes read on either side: the Hann's two
     /// periods, the boxcar's half period, and one more for the boxcar under the Hann's edge.
     pub(super) fn margin(&self) -> u64 {
@@ -143,115 +167,16 @@ impl Ctx<'_> {
     }
 }
 
-/// The gain-reduction curve over a burst, reduced to what the attack and settle times need
-/// once the level's settled GR is known: its first value, the running maximum's records
-/// (first crossings upward), and the running maximum and minimum from the end (the last
-/// excursion outside a band). Records are rare once the curve settles, so a long burst
-/// costs little.
-#[derive(Debug, Clone, Default)]
-pub(super) struct GrTrace {
-    /// Absolute sample of the first searched point.
-    a: u64,
-    /// Samples searched.
-    n: u64,
-    first: f32,
-    /// `(offset, value before, value)` where the running maximum grows.
-    rise: Vec<(u64, f32, f32)>,
-    /// `(offset, value, value after)` where the maximum from the end grows.
-    hi: Vec<(u64, f32, f32)>,
-    /// The same for the minimum from the end.
-    lo: Vec<(u64, f32, f32)>,
-}
+/// A window whose harmonics nothing can be said of.
+const NO_HARMONICS: WindowHarmonics = WindowHarmonics {
+    h: [Reading::CantTell; HARMONICS],
+    thd: Reading::CantTell,
+};
 
-impl GrTrace {
-    fn new(gr: &[f32], a: u64) -> Self {
-        let mut t = Self {
-            a,
-            n: gr.len() as u64,
-            ..Self::default()
-        };
-        let Some(&first) = gr.first() else {
-            return t;
-        };
-        t.first = first;
-        let mut best = first;
-        for j in 1..gr.len() {
-            if gr[j] > best {
-                best = gr[j];
-                t.rise.push((j as u64, gr[j - 1], gr[j]));
-            }
-        }
-        let last = gr.len() - 1;
-        let (mut mx, mut mn) = (gr[last], gr[last]);
-        t.hi.push((last as u64, gr[last], gr[last]));
-        t.lo.push((last as u64, gr[last], gr[last]));
-        for j in (0..last).rev() {
-            if gr[j] > mx {
-                mx = gr[j];
-                t.hi.push((j as u64, gr[j], gr[j + 1]));
-            }
-            if gr[j] < mn {
-                mn = gr[j];
-                t.lo.push((j as u64, gr[j], gr[j + 1]));
-            }
-        }
-        t
-    }
-
-    /// First time from `from` the curve reaches `x`.
-    fn first_at_least(&self, x: f64, from: u64, fs: f64) -> Time {
-        if self.n == 0 {
-            return Time::CantTell;
-        }
-        if f64::from(self.first) >= x {
-            return Time::WithinPeriod;
-        }
-        match self.rise.iter().find(|r| f64::from(r.2) >= x) {
-            None => Time::CantTell,
-            Some(&(j, before, at)) => {
-                let frac = crossing(f64::from(before), f64::from(at), x);
-                Time::Seconds(((self.a + j - 1) as f64 + frac - from as f64) / fs)
-            }
-        }
-    }
-
-    /// First time from `from` after which the curve stays within `band` of `centre`.
-    fn settles(&self, centre: f64, band: f64, from: u64, fs: f64) -> Time {
-        if self.n == 0 {
-            return Time::CantTell;
-        }
-        let (top, bottom) = (centre + band, centre - band);
-        let above = self.hi.iter().find(|r| f64::from(r.1) > top);
-        let below = self.lo.iter().find(|r| f64::from(r.1) < bottom);
-        let last = match (above, below) {
-            (None, None) => return Time::WithinPeriod,
-            (Some(a), None) => (a, top),
-            (None, Some(b)) => (b, bottom),
-            (Some(a), Some(b)) => {
-                if a.0 >= b.0 {
-                    (a, top)
-                } else {
-                    (b, bottom)
-                }
-            }
-        };
-        let (&(j, at, after), edge) = last;
-        if j + 1 >= self.n {
-            return Time::CantTell;
-        }
-        let frac = crossing(f64::from(at), f64::from(after), edge);
-        Time::Seconds(((self.a + j) as f64 + frac - from as f64) / fs)
-    }
-}
-
-/// Where between two samples a line through them crosses `x` (0 … 1).
-fn crossing(a: f64, b: f64, x: f64) -> f64 {
-    if (b - a).abs() < f64::MIN_POSITIVE {
-        0.0
-    } else {
-        ((x - a) / (b - a)).clamp(0.0, 1.0)
-    }
-}
+const NO_THUMP: Thump = Thump {
+    peak: Reading::CantTell,
+    rms: Reading::CantTell,
+};
 
 /// One harmonic window's sums of per-sample power ratios re the fundamental.
 #[derive(Debug, Clone, Copy, Default)]
@@ -262,12 +187,12 @@ struct HarmonicSums {
 }
 
 impl HarmonicSums {
+    /// Harmonics that together outweigh the fundamental are not its distortion (a sine
+    /// clipped to a square wave has −8 dB of H2 to H5): the carrier is missing from part of
+    /// the window, and the window can't tell.
     fn reading(&self) -> WindowHarmonics {
         if self.n == 0 {
-            return WindowHarmonics {
-                h: [Reading::CantTell; HARMONICS],
-                thd: Reading::CantTell,
-            };
+            return NO_HARMONICS;
         }
         let n = self.n as f64;
         let read = |h: f64, f: f64| {
@@ -277,12 +202,16 @@ impl HarmonicSums {
                 Reading::Db(10.0 * h.log10())
             }
         };
+        let thd = read(
+            self.h.iter().sum::<f64>() / n,
+            self.floor.iter().sum::<f64>() / n,
+        );
+        if matches!(thd, Reading::Db(v) if v >= 0.0) {
+            return NO_HARMONICS;
+        }
         WindowHarmonics {
             h: std::array::from_fn(|k| read(self.h[k] / n, self.floor[k] / n)),
-            thd: read(
-                self.h.iter().sum::<f64>() / n,
-                self.floor.iter().sum::<f64>() / n,
-            ),
+            thd,
         }
     }
 }
@@ -291,7 +220,8 @@ impl HarmonicSums {
 #[derive(Debug, Clone)]
 pub(super) struct Partial {
     pub(super) bounds: Bounds,
-    pub(super) gr_end: f64,
+    /// `None`: no signal at the burst's end.
+    pub(super) gr_end: Option<f64>,
     pub(super) settled: bool,
     attack: GrTrace,
     /// Largest |y| in the burst and when (s from its first sample); the same over its last
@@ -305,33 +235,47 @@ pub(super) struct Partial {
     recovery_0_5db: Time,
     harmonics: [WindowHarmonics; 4],
     thump: [Thump; 2],
-    drift: f64,
+    /// `None`: no signal at the rest's end.
+    drift: Option<f64>,
     pub(super) envelope: Vec<EnvelopePoint>,
     /// Thump peak and RMS over their floors per edge, dB, before any gate.
     #[cfg(test)]
     pub(super) thump_excess: [[f64; 2]; 2],
 }
 
-/// Level of `y` re `r`, dB. An input that falls digitally silent inside a step (a mute, a
-/// gate shut in software) has no level in dB: it reads at the ETC's floor, beneath any
-/// converter's noise, so every reading formed from it stays a number.
-fn re_db(y: f64, r: f64) -> f64 {
-    (20.0 * (y / r).log10()).clamp(FLOOR_DB, -FLOOR_DB)
+impl Partial {
+    /// A step of an input that carried nothing at the pilot: there is no gain to read.
+    pub(super) fn silent(bounds: Bounds) -> Self {
+        Self {
+            bounds,
+            gr_end: None,
+            settled: false,
+            attack: GrTrace::default(),
+            y_peak: (0.0, 0.0),
+            y_tail_peak: 0.0,
+            r_peak: 0.0,
+            r_tail_peak: 0.0,
+            release_tau: Time::CantTell,
+            recovery_2db: Time::CantTell,
+            recovery_0_5db: Time::CantTell,
+            harmonics: [NO_HARMONICS; 4],
+            thump: [NO_THUMP; 2],
+            drift: None,
+            envelope: Vec::new(),
+            #[cfg(test)]
+            thump_excess: [[f64::NAN; 2]; 2],
+        }
+    }
 }
 
-/// Gain reduction of `y` re `r` over `[from, to)` as one window, dB (the exact one-period
-/// average where the window is a period).
-fn window_gr(r: Signal<'_>, y: Signal<'_>, from: u64, to: u64, mx: &Mixers, g0: f64) -> f64 {
-    let (mut rs, mut ys) = (Complex64::new(0.0, 0.0), Complex64::new(0.0, 0.0));
-    for v in from..to {
-        let c = mx.carrier(v);
-        rs += c * r.get(v);
-        ys += c * y.get(v);
-    }
-    -(re_db(ys.norm(), rs.norm()) - g0)
+/// Level of `y` re `r`, dB.
+fn re_db(y: f64, r: f64) -> f64 {
+    20.0 * (y / r).log10()
 }
 
 /// The envelope points of a step: `(sample, edge, seconds from the edge)`.
+///
+/// The rest's points stop where their one-period average would reach the next burst's guard.
 fn envelope_points(b: Bounds, ctx: &Ctx<'_>) -> Vec<(u64, Edge, f64)> {
     let q = ctx.p() as f64 / 4.0;
     let lin = ENVELOPE_LINEAR_SECONDS * ctx.fs;
@@ -370,7 +314,7 @@ fn envelope_points(b: Bounds, ctx: &Ctx<'_>) -> Vec<(u64, Edge, f64)> {
         }
     };
     run(Edge::Start, b.s, -((lin / q).floor() as i64), b.e);
-    run(Edge::End, b.e - 1, 1, b.end);
+    run(Edge::End, b.e - 1, 1, ctx.rest_to(b));
     out
 }
 
@@ -396,6 +340,10 @@ enum Stage {
 pub(super) struct StepJob {
     b: Bounds,
     g0: f64,
+    /// Carrier amplitude under which the input is silent ([`SILENT_DB`]).
+    silent: f64,
+    /// The last silent sample the harmonic pass has seen, looking its window ahead.
+    silent_at: Option<u64>,
     lo: u64,
     hi: u64,
     a0: u64,
@@ -442,6 +390,9 @@ impl StepJob {
         Self {
             b,
             g0,
+            silent: centred_at(r, b.s + b.burst_len() / 2, ctx.mx).norm()
+                * 10f64.powf((g0 + SILENT_DB) / 20.0),
+            silent_at: None,
             lo,
             hi,
             a0,
@@ -567,7 +518,11 @@ impl StepJob {
             let (rc, yc) = (self.rb.value(r, mx), self.yb.value(y, mx));
             self.r_amp[i] = rc.norm() as f32;
             self.y_amp[i] = yc.norm() as f32;
-            self.gr[i] = (-(re_db(yc.norm(), rc.norm()) - self.g0)) as f32;
+            self.gr[i] = if yc.norm() < self.silent {
+                f32::NAN
+            } else {
+                (-(re_db(yc.norm(), rc.norm()) - self.g0)) as f32
+            };
             self.rec[i] = (yc * mx.carrier(u).conj()).re as f32;
             if i + 1 < self.n {
                 self.rb.advance(r, mx);
@@ -577,7 +532,8 @@ impl StepJob {
     }
 
     /// Pass 2: harmonics over the windows and at the envelope points, blind wherever the
-    /// 4-period window holds an edge and for 4 periods after it.
+    /// 4-period window holds an edge and for 4 periods after it; a silent stretch has two
+    /// edges of its own, half a period inside where its one-period average is silent.
     fn harmonic_pass(&mut self, ctx: &Ctx<'_>, y: Signal<'_>, u0: u64, u1: u64) {
         let p = ctx.p();
         let b = self.b;
@@ -589,10 +545,26 @@ impl StepJob {
             x: &self.rec,
             abs0: self.a0,
         };
+        let first = self.first();
         let Some((hy, hf)) = self.banks.as_mut() else {
             return;
         };
+        let (y_amp, a0, silent) = (&self.y_amp, self.a0, self.silent);
+        let ahead = 2 * p + p / 2;
+        let is_silent = |u: u64| {
+            y_amp
+                .get((u - a0) as usize)
+                .is_some_and(|&v| f64::from(v) < silent)
+        };
+        if u0 == first {
+            self.silent_at = (u0.saturating_sub(4 * p).max(a0)..u0 + ahead)
+                .rev()
+                .find(|&u| is_silent(u));
+        }
         for u in u0..u1 {
+            if is_silent(u + ahead) {
+                self.silent_at = Some(u + ahead);
+            }
             let point = self
                 .points
                 .get(self.next_point)
@@ -607,7 +579,10 @@ impl StepJob {
             }
             let y1 = f64::from(self.y_amp[(u - self.a0) as usize]).powi(2);
             let mut h_db = [f32::NAN; HARMONICS];
-            if (point.is_some() || in_window.contains(&true)) && !blind(u) && y1 > 0.0 {
+            if (point.is_some() || in_window.contains(&true))
+                && !blind(u)
+                && self.silent_at.is_none_or(|x| x + 4 * p < u)
+            {
                 let (yk, fk) = (hy.value(ctx.mx), hf.value(ctx.mx));
                 let rh = yk.map(|v| v * v / y1);
                 let rf = fk.map(|v| (v * v / y1).max(arith));
@@ -618,8 +593,10 @@ impl StepJob {
                     }
                     self.sums[w].n += 1;
                 }
+                // As a window's: harmonics that outweigh the fundamental are not its own.
+                let own = rh.iter().sum::<f64>() < 1.0;
                 for k in 0..HARMONICS {
-                    if rh[k] >= rf[k] * margin {
+                    if own && rh[k] >= rf[k] * margin {
                         h_db[k] = (10.0 * rh[k].log10()) as f32;
                     }
                 }
@@ -682,6 +659,29 @@ impl StepJob {
         }
     }
 
+    /// Gain reduction over the last period of `[from, to)` as one window, dB (the exact
+    /// one-period average); `None` where the input holds no carrier there.
+    fn end_gr(
+        &self,
+        ctx: &Ctx<'_>,
+        r: Signal<'_>,
+        y: Signal<'_>,
+        from: u64,
+        to: u64,
+    ) -> Option<f64> {
+        let (p, h, mx) = (ctx.p(), ctx.p() / 2, ctx.mx);
+        let first = (to - h).saturating_sub(CARRIER_PERIODS * p).max(from + h);
+        if !carries_carrier(y, first, to - h, mx) {
+            return None;
+        }
+        let level = |x: Signal<'_>| {
+            let z: Complex64 = (to - p..to).map(|v| mx.carrier(v) * x.get(v)).sum();
+            z.norm() * 2.0 / p as f64
+        };
+        let y = level(y);
+        (y >= self.silent).then(|| -(re_db(y, level(r)) - self.g0))
+    }
+
     /// What the passes leave, read off: each a scan of the stored gain reduction or a
     /// single period.
     fn finish(&mut self, ctx: &Ctx<'_>, r: Signal<'_>, y: Signal<'_>) -> Partial {
@@ -692,10 +692,7 @@ impl StepJob {
         let tail = b.tail();
         let (y_peak, th, thump_len) = (self.y_peak, self.th, self.thump_len);
         let thump = if ctx.carrier_hz < THUMP_MIN_CARRIER_HZ || y_peak <= 0.0 {
-            [Thump {
-                peak: Reading::CantTell,
-                rms: Reading::CantTell,
-            }; 2]
+            [NO_THUMP; 2]
         } else {
             th.map(|t| {
                 let n = thump_len as f64;
@@ -715,12 +712,13 @@ impl StepJob {
 
         let gr = &self.gr;
         let at = |u: u64| (u - self.a0) as usize;
+        let gr_end = self.end_gr(ctx, r, y, b.s, b.e);
         // Settled: the gain over the burst's last 10 %, where the centred envelope lies
-        // wholly inside the burst. A digitally silent tail has no gain to settle at.
+        // wholly inside the burst. A tail without a signal has no gain to settle at.
         let settle_from = (b.e - tail).max(b.s + p + 1);
         let settle_to = b.e.saturating_sub(h);
         let settled =
-            self.y_tail > 0.0 && settle_to > settle_from && settle_to - settle_from >= p && {
+            gr_end.is_some() && settle_to > settle_from && settle_to - settle_from >= p && {
                 let w = &gr[at(settle_from)..at(settle_to)];
                 let q = (w.len() / 4).max(1);
                 let mean =
@@ -736,20 +734,28 @@ impl StepJob {
         } else {
             GrTrace::default()
         };
-        let gr_end = window_gr(r, y, b.e - p.min(b.burst_len()), b.e, ctx.mx, self.g0);
         let te = b.e - 1;
         let r_from = te + p + 1;
-        let r_to = b.end.saturating_sub(h);
+        let r_to = ctx.rest_to(b);
         let rest = if r_to > r_from {
             &gr[at(r_from)..at(r_to)]
         } else {
             &[][..]
         };
-        let release_tau = first_at_most(rest, TAU_FALL * gr_end, r_from, te, fs);
+        let release_tau = gr_end.map_or(Time::CantTell, |g| {
+            first_at_most(rest, TAU_FALL * g, r_from, te, fs)
+        });
         let recovery_2db = last_at_least(rest, 2.0, r_from, te, fs);
         let recovery_0_5db = last_at_least(rest, 0.5, r_from, te, fs);
-        let guard = ctx.secs(DRIFT_GUARD_SECONDS).max(h);
-        let drift = -window_gr(r, y, b.end - guard - p, b.end - guard, ctx.mx, self.g0);
+        let drift = self.end_gr(ctx, r, y, b.e, ctx.rest_end(b)).map(|g| -g);
+        // Without its carrier a stretch has no harmonics either.
+        let mut harmonics = self.sums.map(|s| s.reading());
+        if gr_end.is_none() {
+            harmonics[..3].fill(NO_HARMONICS);
+        }
+        if drift.is_none() {
+            harmonics[3] = NO_HARMONICS;
+        }
 
         Partial {
             bounds: b,
@@ -763,44 +769,12 @@ impl StepJob {
             release_tau,
             recovery_2db,
             recovery_0_5db,
-            harmonics: self.sums.map(|s| s.reading()),
+            harmonics,
             thump,
             drift,
             envelope: std::mem::take(&mut self.envelope),
             #[cfg(test)]
             thump_excess: th.map(|t| [20.0 * (t[0] / t[2]).log10(), 10.0 * (t[1] / t[3]).log10()]),
-        }
-    }
-}
-
-/// First time the curve falls to `x`, from `origin`.
-fn first_at_most(gr: &[f32], x: f64, a: u64, origin: u64, fs: f64) -> Time {
-    let Some(&first) = gr.first() else {
-        return Time::CantTell;
-    };
-    if f64::from(first) <= x {
-        return Time::WithinPeriod;
-    }
-    match gr.iter().position(|&v| f64::from(v) <= x) {
-        None => Time::CantTell,
-        Some(j) => {
-            let frac = crossing(f64::from(gr[j - 1]), f64::from(gr[j]), x);
-            Time::Seconds(((a + j as u64 - 1) as f64 + frac - origin as f64) / fs)
-        }
-    }
-}
-
-/// First time after which the curve stays under `x`, from `origin`.
-fn last_at_least(gr: &[f32], x: f64, a: u64, origin: u64, fs: f64) -> Time {
-    if gr.is_empty() {
-        return Time::CantTell;
-    }
-    match gr.iter().rposition(|&v| f64::from(v) >= x) {
-        None => Time::WithinPeriod,
-        Some(j) if j + 1 >= gr.len() => Time::CantTell,
-        Some(j) => {
-            let frac = crossing(f64::from(gr[j]), f64::from(gr[j + 1]), x);
-            Time::Seconds(((a + j as u64) as f64 + frac - origin as f64) / fs)
         }
     }
 }
@@ -829,7 +803,7 @@ pub(super) fn finish_level(
             Some(b) if b.bounds.burst_len() >= q.bounds.burst_len() => Some(b),
             _ => Some(q),
         });
-    let gr_s = settled.map(|q| q.gr_end);
+    let gr_s = settled.and_then(|q| q.gr_end);
     let settled_peaks = settled.map(|q| (q.y_tail_peak, q.r_tail_peak));
     let min_thump = f64::from(THUMP_MIN_PERIODS) * period as f64 / fs;
     let thump_len = (THUMP_WINDOW_SECONDS * fs).round() as u64;
@@ -839,7 +813,11 @@ pub(super) fn finish_level(
         .into_iter()
         .map(|q| {
             let b = q.bounds;
+            // A burst that lost the signal by its end times nothing: what its envelope
+            // crossed may be the signal going.
+            let lost = q.gr_end.is_none();
             let (attack_tau, attack_2db, settle_0_5db) = match gr_s {
+                _ if lost => (Time::CantTell, Time::CantTell, Time::CantTell),
                 None => (Time::CantTell, Time::CantTell, Time::CantTell),
                 Some(_) if no_gr => (none, none, none),
                 Some(g) => (
@@ -852,22 +830,31 @@ pub(super) fn finish_level(
                     q.attack.settles(g, 0.5, b.s, fs),
                 ),
             };
-            let release_tau = if no_gr || q.gr_end < MIN_GR_DB {
-                none
-            } else {
-                q.release_tau
+            let release_tau = match q.gr_end {
+                None => Time::CantTell,
+                Some(g) if no_gr || g < MIN_GR_DB => none,
+                Some(_) => q.release_tau,
             };
             let recovery_2db = match gr_s {
+                _ if lost => Time::CantTell,
                 _ if no_gr => none,
                 Some(g) if g >= MIN_GR_2DB_DB => q.recovery_2db,
                 _ => Time::CantTell,
             };
-            let recovery_0_5db = if no_gr { none } else { q.recovery_0_5db };
-            let overshoot = settled_peaks.map(|(y_tail, r_tail)| Overshoot {
-                db: re_db(q.y_peak.0, y_tail),
-                at: q.y_peak.1,
-                reference_db: re_db(q.r_peak, r_tail),
-            });
+            let recovery_0_5db = if lost {
+                Time::CantTell
+            } else if no_gr {
+                none
+            } else {
+                q.recovery_0_5db
+            };
+            let overshoot = settled_peaks
+                .filter(|_| !lost)
+                .map(|(y_tail, r_tail)| Overshoot {
+                    db: re_db(q.y_peak.0, y_tail),
+                    at: q.y_peak.1,
+                    reference_db: re_db(q.r_peak, r_tail),
+                });
             // The floor follows a gain change only as fast as the one-period envelope: an
             // edge whose gain moves faster cannot be told from its floor. A burst shorter
             // than the thump window holds its end edge in the start edge's window too.
@@ -875,14 +862,7 @@ pub(super) fn finish_level(
             let start_ok =
                 thump_readable(attack_tau, min_thump) && (b.burst_len() >= thump_len || end_ok);
             let gate = |t: Thump, ok: bool| {
-                if ok {
-                    t
-                } else {
-                    Thump {
-                        peak: Reading::CantTell,
-                        rms: Reading::CantTell,
-                    }
-                }
+                if ok { t } else { NO_THUMP }
             };
             let row = StepRow {
                 gr_end: q.gr_end,

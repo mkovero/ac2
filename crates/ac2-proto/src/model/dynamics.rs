@@ -276,8 +276,8 @@ pub struct DynamicsOvershoot {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DynamicsRow {
-    /// Gain reduction over the burst's last period.
-    pub gr_end: Db,
+    /// Gain reduction over the burst's last period; `None`: the input held no carrier there.
+    pub gr_end: Option<Db>,
     /// The level's settled gain reduction; `None` when no burst at the level settled.
     pub gr_settled: Option<Db>,
     /// The burst's gain changed less than 0.05 dB over its last 10 %.
@@ -288,7 +288,7 @@ pub struct DynamicsRow {
     pub attack_2db: DynamicsTime,
     /// The same within 0.5 dB.
     pub settle_0_5db: DynamicsTime,
-    /// `None` when the level has no settled burst.
+    /// `None` when the level has no settled burst, or this one held no carrier at its end.
     pub overshoot: Option<DynamicsOvershoot>,
     /// Time after the burst for GR to fall to 37 % of `gr_end` (a time constant).
     pub release_tau: DynamicsTime,
@@ -302,8 +302,9 @@ pub struct DynamicsRow {
     pub thump_start: DynamicsThump,
     /// Thump after the burst's end.
     pub thump_end: DynamicsThump,
-    /// Final gain of the rest after the burst re `g₀`.
-    pub drift: Db,
+    /// Final gain of the rest after the burst re `g₀`; `None`: the input held no carrier
+    /// there.
+    pub drift: Option<Db>,
 }
 
 /// One measured input of a run.
@@ -317,9 +318,11 @@ pub struct DynamicsInput {
     /// The envelope delay at the carrier: how much later the level step's envelope rises on
     /// the input than on the reference. Not the arrival a sweep or the delay finder gives: a
     /// filter in the path delays the carrier's envelope differently from the impulse's peak.
-    pub delay: Seconds,
-    /// Baseline gain at the pilot (output re reference).
-    pub g0: Db,
+    /// `None` as `g0`.
+    pub delay: Option<Seconds>,
+    /// Baseline gain at the pilot (output re reference); `None`: the input held no carrier in
+    /// the linearity check, so no row of it has a reading and its envelopes no point.
+    pub g0: Option<Db>,
     /// One row per step.
     pub rows: Vec<DynamicsRow>,
 }
@@ -421,7 +424,7 @@ impl DynamicsData {
 pub struct DynamicsEdgeCurve {
     /// From the edge, s (negative before it).
     pub t: Vec<f32>,
-    /// Gain reduction, dB.
+    /// Gain reduction, dB; NaN where the input is silent.
     pub gr_db: Vec<f32>,
     /// `h2 … h5` re the fundamental, dB; NaN where blind or not above the floor.
     pub h_db: [Vec<f32>; 4],

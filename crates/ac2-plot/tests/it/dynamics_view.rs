@@ -36,12 +36,12 @@ fn row(level: f64, length: f64, gr_scale: f64) -> DynamicsRow {
     let mut r = ac2_proto::samples::dynamics_data().inputs[0].rows[0].clone();
     let full = (level + 26.0) * 0.75 * gr_scale;
     let reached = full * (1.0 - (-length / 0.005).exp());
-    r.gr_end = Db(reached);
+    r.gr_end = Some(Db(reached));
     r.gr_settled = Some(Db(full));
     r.attack_tau = secs(0.005);
     r.release_tau = secs(0.3 * gr_scale);
     r.recovery_0_5db = secs(0.3 * gr_scale * (reached / 0.5).ln().max(0.0));
-    r.drift = Db(-0.08 * gr_scale);
+    r.drift = Some(Db(-0.08 * gr_scale));
     r
 }
 
@@ -105,7 +105,7 @@ fn envelope(t: &DynamicsTable, step: u32, input: u16) -> DynamicsEnvelope {
         .map(|i| -0.005 + i as f32 * (burst + 0.005) / 199.0)
         .collect();
     let end: Vec<f32> = (0..200).map(|i| -0.005 + i as f32 * 1.5 / 199.0).collect();
-    let reached = r.gr_end.0 as f32;
+    let reached = r.gr_end.map_or(0.0, |g| g.0) as f32;
     DynamicsEnvelope {
         input,
         step,

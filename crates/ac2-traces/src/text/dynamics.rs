@@ -14,7 +14,8 @@
 //!
 //! Inputs and steps are 1-based. A time reads seconds, `within_period` (one carrier period or
 //! less), `cant_tell` or `no_gain_reduction`; a level reads dB, `below_floor` or `cant_tell`;
-//! an overshoot or settled gain reduction the level has none of reads `cant_tell`. Numbers
+//! an overshoot or settled gain reduction the level has none of reads `cant_tell`, a gain
+//! reduction or drift where the input held no carrier `no_signal`. Numbers
 //! are written in their shortest exact form, so the export re-imports as the trace it was.
 //!
 //! A dynamics trace has no frequency columns. Every trace sits on a grid, so it sits on the
@@ -66,8 +67,9 @@ pub fn columns() -> Columns {
 struct InputFacts {
     input: u16,
     name: String,
-    delay: Seconds,
-    g0: Db,
+    /// `null`, as `g0`, for an input that carried nothing at the pilot.
+    delay: Option<Seconds>,
+    g0: Option<Db>,
 }
 
 const WINDOWS: [&str; 4] = ["attack", "settled", "release", "rest"];
@@ -93,6 +95,11 @@ fn step_header() -> String {
 const ENVELOPE_HEADER: &str = "input,step,edge,t_s,gr_db,h2_db,h3_db,h4_db,h5_db";
 
 pub(super) const CANT_TELL: &str = "cant_tell";
+const NO_SIGNAL: &str = "no_signal";
+
+fn gain_text(g: Option<Db>) -> String {
+    g.map_or_else(|| NO_SIGNAL.into(), |g| format!("{}", g.0))
+}
 
 fn time_text(t: DynamicsTime) -> String {
     match t {
@@ -149,7 +156,7 @@ pub(super) fn write(out: &mut String, d: &DynamicsData) {
                 step.map_or(f64::NAN, |x| x.burst.0),
                 step.map_or(f64::NAN, |x| x.rest.0),
                 step.is_some_and(|x| x.recovered),
-                r.gr_end.0,
+                gain_text(r.gr_end),
                 r.gr_settled
                     .map_or_else(|| CANT_TELL.into(), |g| format!("{}", g.0)),
                 r.settled,
@@ -177,7 +184,7 @@ pub(super) fn write(out: &mut String, d: &DynamicsData) {
             for t in [r.thump_start, r.thump_end] {
                 let _ = write!(out, ",{},{}", level_text(t.peak), level_text(t.rms));
             }
-            let _ = writeln!(out, ",{}", r.drift.0);
+            let _ = writeln!(out, ",{}", gain_text(r.drift));
         }
     }
     let points: usize = d
@@ -402,6 +409,13 @@ pub(super) fn read(lines: &[(usize, &str)]) -> Result<DynamicsData, ImportError>
         let t = |i: usize| parse_time(no, cols[i], c[i]);
         let lv = |i: usize| parse_level(no, cols[i], c[i]);
         let f = |i: usize| finite(no, cols[i], c[i]);
+        let gain = |i: usize| -> Result<Option<Db>, ImportError> {
+            if c[i] == NO_SIGNAL {
+                Ok(None)
+            } else {
+                f(i).map(|v| Some(Db(v)))
+            }
+        };
         let harmonics = |base: usize| -> Result<DynamicsHarmonics, ImportError> {
             Ok(DynamicsHarmonics {
                 h: [lv(base)?, lv(base + 1)?, lv(base + 2)?, lv(base + 3)?],
@@ -418,7 +432,7 @@ pub(super) fn read(lines: &[(usize, &str)]) -> Result<DynamicsData, ImportError>
             })
         };
         let row = DynamicsRow {
-            gr_end: Db(f(6)?),
+            gr_end: gain(6)?,
             gr_settled: if c[7] == CANT_TELL {
                 None
             } else {
@@ -446,7 +460,7 @@ pub(super) fn read(lines: &[(usize, &str)]) -> Result<DynamicsData, ImportError>
                 peak: lv(40)?,
                 rms: lv(41)?,
             },
-            drift: Db(f(42)?),
+            drift: gain(42)?,
         };
         inp.rows.push(row);
     }
