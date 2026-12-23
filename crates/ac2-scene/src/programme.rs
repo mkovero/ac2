@@ -67,6 +67,11 @@ impl Ballistic {
 /// first, so a cut to the bar's width loses the reason, never the reading.
 pub const VU_FALLBACK: &str = "true peak shown · VU needs a line calibration";
 
+/// A sine's peak over its RMS level, 10·lg 2. A peak detector reads a full-scale sine as
+/// 0 dBFS, its RMS level, while a peak sound pressure level (IEC 61672-1) is of the peak
+/// pressure itself: 3 dB more, as the SPL meter's peaks read.
+const PEAK_OVER_RMS_DB: f64 = 3.010_299_956_639_812;
+
 /// How an input's levels are shown. The wire value is dBFS; `fs` is what 0 dBFS is on the
 /// scale.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,7 +81,8 @@ pub enum Scale {
     Dbu {
         fs_dbu: f32,
     },
-    /// A calibrated mic: 0 dBFS is `fs_db_spl`.
+    /// A calibrated mic: 0 dBFS is `fs_db_spl`, an RMS level; a peak reads
+    /// [`PEAK_OVER_RMS_DB`] over it.
     DbSpl {
         fs_db_spl: f32,
     },
@@ -103,7 +109,10 @@ impl Scale {
         Some(match self {
             Scale::Dbfs => format::signed(v, 1),
             Scale::Dbu { fs_dbu } => format::signed(v + f64::from(fs_dbu), 1),
-            Scale::DbSpl { fs_db_spl } => format::level(v + f64::from(fs_db_spl)),
+            // Every detector a mic offers reads peaks.
+            Scale::DbSpl { fs_db_spl } => {
+                format::level(v + f64::from(fs_db_spl) + PEAK_OVER_RMS_DB)
+            }
         })
     }
 }

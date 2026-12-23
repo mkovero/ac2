@@ -161,7 +161,7 @@ Elements: 3.1 7, 3.2 1, 3.4 6 — **14**.
 | element | quantity / unit | value from | processing | risk |
 |---|---|---|---|---|
 | big number + caption `LAF · dB SPL` | L{w}{t}, dB SPL / dBFS | `scene/spl.rs:216` `spl_readout`, `:21` `metric_name` | daemon F/S/I; display hold 0.5 s (F/I) / 1 s (S), `SplHold::update` `:55` | **R2/R3**: number is held, the bar under it is live (`bar(m.scale, live_level)`, `:259`); not marked held. **R6**: `format::level` unsigned on dBFS (`3.0`) vs Programme `+3.0 dBFS` (`scene/programme.rs:104`). |
-| stats `LAeq / LCpeak / LAFmax / LAFmin` | dB | `scene/spl.rs:241-244` | since meter start | names carry weighting/time; unit only in caption (low). |
+| stats `LAeq / LCpeak / LAFmax / LAFmin` | dB | `scene/spl.rs:241-244` | since meter start | names carry weighting/time; unit only in caption (low). `LCpeak` in dBFS is 0 at a full-scale sine's peak, as the input and Programme meters (R6 OK). |
 | state text | STALE / STOPPED / AUDIO STOPPED | `scene/spl.rs:249-255` | — | OK (R7). |
 | input meter text | RMS dBFS | `scene/meter.rs:71` `MeterReading::new`, `:99` `with_unit` | RMS bar + unnumbered peak tick | R3/R6: `−12.3 dBFS` without "RMS"; R5: `—` below floor, not `< x`. |
 | Leq tiles / columns | LAeq T, `dB SPL (A)` | `scene/leq/tiles.rs:175-188`, `scene/leq/columns.rs` | window; "so far" while filling; held highest-of-last-T | value OK; **R6**: limit/allowance `limit 99.0 dB SPL`, `stay ≤ … dB SPL` without weighting (`columns.rs:350,363`, `tiles.rs:181`). |
@@ -175,7 +175,7 @@ Elements: **8**.
 
 | element | quantity / unit | value from | processing | risk |
 |---|---|---|---|---|
-| bar number | TP / Type I / II / VU, in dBTP / dBFS / dBu / dB SPL | `scene/programme.rs:101` `number`, `:263` `unit` | VU falls back to TP with a note (`:68`) | **R1** (verified): the bar fills on a dBFS scale (`programme.rs:113` `bar_fill`) and its ticks are a fixed dBFS list (`programme/meters.rs:19, 52, 113`); a dBu or dB SPL input reads `+4.0 dBu` beside a tick `−20`. dB SPL inputs carry no weighting (`programme.rs:268`). |
+| bar number | TP / Type I / II / VU, in dBTP / dBFS / dBu / dB SPL | `scene/programme.rs:101` `number`, `:263` `unit` | VU falls back to TP with a note (`:68`) | **R1** (verified): the bar fills on a dBFS scale (`programme.rs:113` `bar_fill`) and its ticks are a fixed dBFS list (`programme/meters.rs:19, 52, 113`); a dBu or dB SPL input reads `+4.0 dBu` beside a tick `−20`. dB SPL inputs carry no weighting (`programme.rs:268`). In dB SPL a peak is of the peak pressure, 3.01 dB over the sine's RMS level, as the SPL meter's (R6 OK). |
 | `max` | daemon hold since reset | `scene/programme.rs:293` | hold | OK. |
 | flying peak marker | ballistic peak, no number | `scene/programme.rs:380` `FlyingPeak::update` | app-side hold 1 s, falls 20 dB/s | R3/R7: second, differently ruled hold, unlabelled. |
 | true peak | dBTP | `scene/programme.rs:284` | per frame | OK. |

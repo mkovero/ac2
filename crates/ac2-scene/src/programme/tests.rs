@@ -51,7 +51,14 @@ fn levels_read_on_their_scale() {
     assert_eq!(line.true_peak_text(), "−1.2 dBTP", "dBTP on every scale");
     assert_eq!(line.max_text(Ballistic::Type1), "max +13.2 dBu");
     let mic = input(Scale::DbSpl { fs_db_spl: 120.5 });
-    assert_eq!(mic.ppm_text(Ballistic::Type1), "108.2 dB SPL");
+    assert_eq!(mic.ppm_text(Ballistic::Type1), "111.2 dB SPL");
+    // A full-scale sine on a mic at 117 dB SPL full scale: its peak reads 120.0, as the SPL
+    // meter's.
+    let full = ProgrammeInput {
+        ppm: Some(0.0),
+        ..input(Scale::DbSpl { fs_db_spl: 117.0 })
+    };
+    assert_eq!(full.ppm_text(Ballistic::TruePeak), "120.0 dB SPL");
     let mut none = input(Scale::Dbfs);
     none.ppm = None;
     none.max = Some(f32::NEG_INFINITY);
@@ -74,7 +81,7 @@ fn a_true_peak_reading_is_in_dbtp() {
     let line = input(Scale::Dbu { fs_dbu: 16.3 });
     assert_eq!(line.ppm_text(Ballistic::TruePeak), "+4.0 dBu");
     let mic = input(Scale::DbSpl { fs_db_spl: 120.5 });
-    assert_eq!(mic.max_text(Ballistic::TruePeak), "max 117.4 dB SPL");
+    assert_eq!(mic.max_text(Ballistic::TruePeak), "max 120.5 dB SPL");
 }
 
 #[test]

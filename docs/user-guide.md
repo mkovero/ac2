@@ -1286,7 +1286,7 @@ pair and the correlator's window: *true peak · Main · 1 s*, *Short loudness ·
 yellow from −6, red when it clips, with a flying peak that holds 1 s and then falls 20 dB/s.
 Under each bar: the reading on the input's own scale (dBTP for true peak, dBFS for the other
 ballistics; dBu after a [line calibration](#calibrating-a-line-input); dB SPL on a calibrated
-mic), the true peak in dBTP (not repeated when the bar already reads it), the max since the
+mic, of the peak pressure as the SPL meter's peaks: a sine reads 3 dB over its RMS level), the true peak in dBTP (not repeated when the bar already reads it), the max since the
 last reset in the reading's unit, overs and CLIP. Each readout has its place under the bar —
 the numbers right-aligned, *max* and the overs on the left, *CLIP* on the right — so none
 shifts as the value changes.
@@ -1729,7 +1729,7 @@ Each is its own view of the pane (**G** steps them).
   each bin, so it does not drop at a coarser resolution or where phase turns quickly. It is drawn as trace transparency, its own curve,
   or a mask blanking the traces where γ² is below a threshold (palette *Coherence mask*:
   off, 0.3, 0.5, 0.7, 0.9; it has no key, **B** is the spectrum pane's style). The legend says
-what is cut (`γ² < 0.50 hidden`): once, or on each curve's row where they differ. The mask is
+  what is cut (`γ² < 0.50 hidden`): once, or on each curve's row where they differ. The mask is
   the measurement's, kept by the rig with it: every app showing the measurement blanks the
   same, and it comes back after a restart or with the session.
 - **Averaging** accumulates the cross- and auto-spectra; **R** resets it. To keep a result,
@@ -5014,7 +5014,8 @@ the windows.
 The current time-weighted level, as large as the pane allows. Under it: the name and unit
 (`LAF · dB SPL`, `dBFS` uncalibrated); a slim live bar (30 … 130 dB SPL or −100 … 0 dBFS);
 the meter's statistics under *meter since 4:01 · R resets* — `LAeq`, `LCpeak`, `LAFmax`,
-`LAFmin` in its weightings; the calibration. The statistics run since the meter's start or
+`LAFmin` in its weightings; the calibration. In dB SPL a peak is of the peak pressure, 3 dB
+over a sine's RMS level; in dBFS a full-scale sine's peak reads 0, as on the input meters. The statistics run since the meter's start or
 the last **R**; the Leq windows are separate and never reset by R. Full screen, the grey
 calibration line shows only with STALE or STOPPED.
 

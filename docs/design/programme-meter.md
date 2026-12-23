@@ -1298,6 +1298,8 @@ mic pair reads like any input:
 
 - **Bars**: per input on the input's own scale. That is dB SPL when its curve or
   calibration gives one, else dBFS, exactly as a lone mic's bar and Inputs row do today
+  (dB SPL adds 3.01 dB to a peak detector's dBFS: IEC 61672-1's peak level is of the peak
+  pressure, while 0 dBFS is a full-scale sine's RMS level)
   (`AppState::programme_scale` in `ac2-ui/src/state/programme.rs`). Under a peak ballistic: PPM / true peak. Under a loudness
   ballistic: true peak with `true peak shown · no loudness on a mic input` (`TRUE_PEAK_SHOWN · MIC_TEXT`,
   `sources()` already resolves a pair with a mic side to that reason). There is no LUFS

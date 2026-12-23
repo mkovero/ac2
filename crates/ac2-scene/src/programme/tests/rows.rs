@@ -151,8 +151,8 @@ fn a_mic_pair_row_follows_the_same_grammar() {
     assert_eq!(
         texts(&row_block(&[spl], Ballistic::Type1, None)),
         [
-            "  ▮   69.9 dB SPL     ",
-            "  max         74.8 dB SPL           ",
+            "  ▮   72.9 dB SPL     ",
+            "  max         77.8 dB SPL           ",
             "  true peak   −6.4 dBTP             ",
         ]
     );
@@ -363,7 +363,7 @@ fn a_remote_mic_row_reads_in_its_rigs_db_spl() {
     assert_eq!(i.scale, Scale::DbSpl { fs_db_spl: 130.0 });
     let b = row_block(&[i], Ballistic::TruePeak, None);
     assert!(
-        b.sides[0].reading.text.contains("79.4 dB SPL"),
+        b.sides[0].reading.text.contains("82.4 dB SPL"),
         "{:?}",
         texts(&b)
     );
