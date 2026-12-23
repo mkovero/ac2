@@ -326,6 +326,10 @@ is never only a colour):
   (not measured)* instead of a distance. The link offset is not in that delay: remote audio
   is placed by its capture time, so the delay is the path between the two captures, and
   `ac2 status` says so beside it (*not the link offset*).
+- **A sweep, dynamics or level-steps run** on another rig's input starts only while its
+  clocks allow it. If they stop holding before its result is stored, the result is kept and
+  the app and the CLI say so: *Run 3: the clocks with ketunkolo did not hold through it · its
+  phase and delay may be off*. The stored trace itself does not carry it.
 - **Measurement list:** the row's cue (*clocks*, *measuring clocks…*, *delay may have
   moved*, *audio had 5 gaps*, *delay drifting 0.30 ms/min*, *link offset too small*), so it shows with the pane
   closed. The top bar does not say it.

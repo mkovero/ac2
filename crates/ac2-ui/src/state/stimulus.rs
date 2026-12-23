@@ -826,6 +826,7 @@ impl AppState {
                         self.to_it()
                     )),
                 }
+                self.say_clocks_lost(&r.name, r.clocks_lost);
             }
             SweepStatus::Failed {
                 reason,
@@ -879,6 +880,16 @@ impl AppState {
             self.scroll_to_selected_row();
         }
         acted
+    }
+
+    /// A stored run whose clocks across the rigs did not hold is said to be so: its trace
+    /// looks like any other.
+    pub(super) fn say_clocks_lost(&mut self, run: &str, rig: Option<RigId>) {
+        let Some(rig) = rig else { return };
+        let name = (self.daemon()).map_or_else(String::new, |s| {
+            ac2_scene::between_rigs::name_of(&s.remote, rig)
+        });
+        self.fault(ac2_scene::cross_rig::clocks_lost_text(run, &name));
     }
 
     /// A dynamics or level-steps run stored: said as a sweep's is, with its measurement and

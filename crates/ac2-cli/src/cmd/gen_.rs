@@ -16,7 +16,7 @@ use ac2_proto::model::{
     BandLimit, BinLock, FilterOrder, GenKey, Generator, GeneratorSettings, MeasKind, Signal, State,
     StimSignal,
 };
-use ac2_proto::units::{MeasId, Rev, Samples};
+use ac2_proto::units::{MeasId, Rev, RigId, Samples};
 use ac2_proto::{Command, ReplyBody};
 use serde_json::json;
 use tokio::sync::mpsc;
@@ -223,6 +223,28 @@ pub(crate) fn input() -> Result<(Option<RawTerm>, mpsc::UnboundedReceiver<Input>
         });
         Ok((None, rx))
     }
+}
+
+/// Says that the clocks to another rig did not hold through run `run`, where the daemon
+/// marked it so: its trace looks like any other.
+pub(crate) fn say_clocks_lost(
+    out: &mut Out<'_>,
+    raw: bool,
+    run: &str,
+    rig: Option<RigId>,
+    state: Option<&ac2_proto::model::State>,
+) {
+    let Some(rig) = rig else { return };
+    let name = state.map_or_else(String::new, |s| {
+        ac2_scene::between_rigs::name_of(&s.remote, rig)
+    });
+    say(
+        out,
+        raw,
+        "clocks_lost",
+        &ac2_scene::cross_rig::clocks_lost_text(run, &name),
+        json!({ "run_name": run, "rig": name }),
+    );
 }
 
 pub(crate) fn say(

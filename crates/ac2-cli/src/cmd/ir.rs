@@ -23,7 +23,7 @@ use ac2_proto::{Command, ReplyBody};
 use ac2_scene::room::{BandSet, room_table};
 use serde_json::json;
 
-use super::gen_::{Input, say};
+use super::gen_::{Input, say, say_clocks_lost};
 use super::run_fire::Fire;
 use super::{connect, find_meas, find_trace, state};
 use crate::CliError;
@@ -456,7 +456,10 @@ async fn foreground(
                         "ANALYSING",
                         json!({ "run": id }),
                     ),
-                    SweepStatus::Done { traces } => break Ok(End::Stored(traces)),
+                    SweepStatus::Done { traces } => {
+                        say_clocks_lost(out, raw, &r.name, r.clocks_lost, view.state.as_deref());
+                        break Ok(End::Stored(traces));
+                    }
                     SweepStatus::Failed { reason, msg, traces } if !traces.is_empty() => {
                         say(
                             out,

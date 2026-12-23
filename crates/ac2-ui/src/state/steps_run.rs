@@ -440,7 +440,10 @@ impl AppState {
                 self.run_failed(r.meas, msg);
                 self.fault(format!("level-steps run failed: {msg}{}", kept(trace)));
             }
-            _ => self.say_stored(&r.name, r.meas, acted),
+            _ => {
+                self.say_stored(&r.name, r.meas, acted);
+                self.say_clocks_lost(&r.name, r.clocks_lost);
+            }
         }
     }
 }

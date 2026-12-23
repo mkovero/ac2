@@ -226,7 +226,7 @@ pub(super) fn with_remote(t: &mut T, link: RemoteLink, audio: RemoteAudio) {
                 slot: 0,
                 audio,
                 anchor: Some(Anchor::SystemTime),
-                averages: true,
+                averages: false,
                 late_frames: 0,
                 late_frames_hour: 0,
                 slips: 0,

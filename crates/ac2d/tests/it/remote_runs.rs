@@ -17,7 +17,7 @@ use ac2_proto::units::{Dbfs, Hz, LeaseToken, MeasId, RigId, Seconds};
 use ac2_zmq::{Context, KeyPair};
 
 use crate::common::*;
-use crate::remote_inputs::{Net, client, remote, rig_with_clock};
+use crate::remote_inputs::{Net, client, remote, rig_with_clock_source};
 
 const T: Duration = Duration::from_secs(30);
 const SYNCED: SystemClock = SystemClock::Synced { maxerror_us: 100 };
@@ -35,12 +35,17 @@ struct Pair {
 /// Rig A takes rig B's input 2 as remote slot 0 beside its own inputs 1 and 2, its output 1
 /// looped back into input 1.
 fn pair() -> Pair {
+    pair_on(ac2d::SystemClockSource::Stated(SYNCED))
+}
+
+/// [`pair`], rig B's system clock read from `b_system`.
+fn pair_on(b_system: ac2d::SystemClockSource) -> Pair {
     init_log();
     let dir = tempfile::tempdir().unwrap();
     let app = KeyPair::generate().unwrap();
     let a_keys = KeyPair::generate().unwrap();
-    let rig = |name, keys| {
-        rig_with_clock(
+    let rig = |name, keys, system| {
+        rig_with_clock_source(
             dir.path(),
             name,
             &app,
@@ -48,11 +53,15 @@ fn pair() -> Pair {
             None,
             Net::Any,
             realtime_rig(),
-            SYNCED,
+            system,
         )
     };
-    let b = rig("rig-b", None);
-    let a = rig("rig-a", Some(&a_keys));
+    let b = rig("rig-b", None, b_system);
+    let a = rig(
+        "rig-a",
+        Some(&a_keys),
+        ac2d::SystemClockSource::Stated(SYNCED),
+    );
     let ctx = Context::new().unwrap();
     let (mut cb, b_id) = client(&ctx, &b, &app);
     let (mut ca, a_id) = client(&ctx, &a, &app);
@@ -121,6 +130,11 @@ fn placed(p: &mut Pair) {
 }
 
 fn sweep_meas(c: &mut Client, inputs: Vec<u16>) -> MeasId {
+    sweep_meas_of(c, inputs, 1.0)
+}
+
+/// [`sweep_meas`], each sweep `seconds` long.
+fn sweep_meas_of(c: &mut Client, inputs: Vec<u16>, seconds: f64) -> MeasId {
     c.measurement(Command::MeasCreate {
         config: MeasConfig {
             scope: MeasScope::Session,
@@ -132,7 +146,7 @@ fn sweep_meas(c: &mut Client, inputs: Vec<u16>) -> MeasId {
                     crosstalk_inputs: Vec::new(),
                     outputs: vec![0],
                     levels: vec![Dbfs(-20.0)],
-                    sweep: EssSpec::with_fades(Hz(100.0), Hz(5000.0), Seconds(1.0)),
+                    sweep: EssSpec::with_fades(Hz(100.0), Hz(5000.0), Seconds(seconds)),
                     repeats: 2,
                     gate: None,
                     tail: None,
@@ -326,6 +340,59 @@ fn slow_a_sweep_fails_when_the_remote_input_loses_audio() {
             traces: Vec::new(),
         }
     );
+    p.a.shutdown();
+    p.b.shutdown();
+}
+
+/// The clocks agree when the sweep starts, and the other rig's system clock loses its
+/// reference while it plays, its audio still arriving whole: the run is stored, and marked
+/// with the rig. One whose clocks held is not.
+#[test]
+fn slow_a_sweep_whose_clocks_did_not_hold_is_marked() {
+    let clock = ac2d::SettableClock::new(SYNCED);
+    let mut p = pair_on(ac2d::SystemClockSource::Settable(clock.clone()));
+    // Longer than the other rig's reading of its clock and its report of it take.
+    let meas = sweep_meas_of(&mut p.ca, vec![1, REMOTE_BASE], 8.0);
+    let held = |p: &mut Pair| {
+        clock.set(SYNCED);
+        let t0 = Instant::now();
+        while !remote(&mut p.ca).inputs.first().is_some_and(|i| i.averages) {
+            assert!(
+                t0.elapsed() < Duration::from_secs(180),
+                "{:#?}",
+                remote(&mut p.ca)
+            );
+            std::thread::sleep(Duration::from_millis(500));
+        }
+    };
+    for loses in [false, true] {
+        // Audio held back past its slot on a loaded host fails a run as lost, which says
+        // nothing of the clocks: played again.
+        let mut tries = 0;
+        let run = loop {
+            held(&mut p);
+            let token = p.ca.acquire();
+            let run = sweep_run(&mut p.ca, token, meas).unwrap();
+            assert_eq!(run.clocks_lost, None);
+            if loses {
+                clock.set(SystemClock::Unsynced {
+                    maxerror_us: 16_000_000,
+                });
+            }
+            let run = until_ended(
+                &mut p.ca,
+                token,
+                || {},
+                |s| s.sweep.clone().filter(|r| !r.active()),
+            );
+            tries += 1;
+            if matches!(run.status, SweepStatus::Done { .. }) || tries == 5 {
+                break run;
+            }
+        };
+        assert!(matches!(run.status, SweepStatus::Done { .. }), "{run:?}");
+        assert_eq!(run.clocks_lost, loses.then_some(p.b_id));
+    }
     p.a.shutdown();
     p.b.shutdown();
 }

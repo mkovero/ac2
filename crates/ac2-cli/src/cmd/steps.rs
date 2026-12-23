@@ -12,7 +12,7 @@ use ac2_proto::units::{LevelStepsId, TraceId};
 use ac2_proto::{Command, ReplyBody};
 use serde_json::json;
 
-use super::gen_::{Input, say};
+use super::gen_::{Input, say, say_clocks_lost};
 use super::run_fire::Fire;
 use super::{connect, find_meas, state};
 use crate::CliError;
@@ -198,7 +198,10 @@ async fn foreground(
                             json!({ "run": r.id, "step": step, "steps": steps }),
                         );
                     }
-                    LevelStepsStatus::Done { trace } => break Ok(Some((trace, false))),
+                    LevelStepsStatus::Done { trace } => {
+                        say_clocks_lost(out, raw, &r.name, r.clocks_lost, view.state.as_deref());
+                        break Ok(Some((trace, false)));
+                    }
                     LevelStepsStatus::Failed { reason, msg, trace } => {
                         say(
                             out,

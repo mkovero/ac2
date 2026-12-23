@@ -16,7 +16,7 @@ use ac2_scene::dynamics::{CANT_TELL, NO_SIGNAL, length_text, time_text};
 use ac2_scene::format::{fixed, signed};
 use serde_json::json;
 
-use super::gen_::{Input, say};
+use super::gen_::{Input, say, say_clocks_lost};
 use super::run_fire::Fire;
 use super::{connect, find_meas, find_trace, state};
 use crate::CliError;
@@ -234,7 +234,10 @@ async fn foreground(
                             json!({ "run": r.id, "step": step, "steps": steps, "phase": phase }),
                         );
                     }
-                    DynamicsStatus::Done { trace } => break Ok(Some(trace)),
+                    DynamicsStatus::Done { trace } => {
+                        say_clocks_lost(out, raw, &r.name, r.clocks_lost, view.state.as_deref());
+                        break Ok(Some(trace));
+                    }
                     DynamicsStatus::Failed { reason, msg } => {
                         say(
                             out,

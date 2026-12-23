@@ -91,6 +91,12 @@ pub fn relock_text(x: &CrossRigTransfer, find: &str) -> Option<String> {
     Some(format!("{passage} · {delay}"))
 }
 
+/// What a finished run says when the clocks to `rig` did not hold through it: *Run 3: the
+/// clocks with ketunkolo did not hold through it · its phase and delay may be off*.
+pub fn clocks_lost_text(run: &str, rig: &str) -> String {
+    format!("{run}: the clocks with {rig} did not hold through it · its phase and delay may be off")
+}
+
 /// The drift cue: *delay drifting 0.30 ms/min*.
 fn drift_text(x: &CrossRigTransfer) -> Option<String> {
     x.delay_drift.map(|d| {

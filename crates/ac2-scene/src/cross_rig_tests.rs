@@ -358,6 +358,15 @@ fn the_delay_says_its_basis() {
     );
 }
 
+/// The run's line names the run and the rig.
+#[test]
+fn a_run_says_its_clocks_did_not_hold() {
+    assert_eq!(
+        clocks_lost_text("Run 3", "ketunkolo"),
+        "Run 3: the clocks with ketunkolo did not hold through it · its phase and delay may be off"
+    );
+}
+
 fn input(slot: u16, audio: RemoteAudio) -> (RemoteInput, ac2_proto::model::RemoteInputStatus) {
     (
         RemoteInput {

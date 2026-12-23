@@ -520,6 +520,63 @@ impl Control {
         }
     }
 
+    /// Marks each run under way whose remote audio no longer averages: it was let start on
+    /// clocks that held ([`Self::clock_placed`]), and what it records after they stopped is
+    /// placed by nothing. Kept through the analysis, whose evidence windows reach back over
+    /// the audio just recorded.
+    pub(super) fn runs_sync(&mut self, inputs: &[RemoteInputStatus]) {
+        let lost = |active: bool, was: Option<RigId>, played: Vec<u16>| {
+            if !active || was.is_some() {
+                return None;
+            }
+            let open = &self.stream.as_ref()?.open.config.remote_inputs;
+            played.into_iter().find_map(|ch| {
+                let slot = remote_slot(ch)?;
+                let r = open.iter().find(|r| r.slot == slot)?;
+                let averages = inputs.iter().any(|i| i.slot == slot && i.averages);
+                (!averages).then_some(r.rig)
+            })
+        };
+        let sweep = self.sweep.as_ref().and_then(|a| {
+            let r = &a.run;
+            let played = [
+                &[r.reference_input][..],
+                &r.measurement_inputs,
+                &r.crosstalk_inputs,
+            ];
+            lost(r.active(), r.clocks_lost, played.concat())
+        });
+        let dynamics = self.dynamics.as_ref().and_then(|a| {
+            let r = &a.run;
+            lost(r.active(), r.clocks_lost, r.measurement_inputs.clone())
+        });
+        let steps = self.level_steps.as_ref().and_then(|a| {
+            let r = &a.run;
+            lost(r.active(), r.clocks_lost, r.measurement_inputs.clone())
+        });
+        let said = |run: &str, rig: RigId| {
+            tracing::warn!("{run}: the clocks between this rig and {rig} did not hold through it");
+        };
+        if let (Some(rig), Some(a)) = (sweep, &mut self.sweep) {
+            a.run.clocks_lost = Some(rig);
+            let run = a.run.clone();
+            said(&run.name, rig);
+            self.commit(Change::Sweep(run));
+        }
+        if let (Some(rig), Some(a)) = (dynamics, &mut self.dynamics) {
+            a.run.clocks_lost = Some(rig);
+            let run = a.run.clone();
+            said(&run.name, rig);
+            self.commit(Change::Dynamics(run));
+        }
+        if let (Some(rig), Some(a)) = (steps, &mut self.level_steps) {
+            a.run.clocks_lost = Some(rig);
+            let run = a.run.clone();
+            said(&run.name, rig);
+            self.commit(Change::LevelSteps(run));
+        }
+    }
+
     /// The remote inputs among `inputs`, each with its name, once every one is placed on this
     /// rig's clock as a transfer across the rigs needs it to run ([`runs`]): a run sets the
     /// remote audio against this rig's reference sample by sample, so audio placed on

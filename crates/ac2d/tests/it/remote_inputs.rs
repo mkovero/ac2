@@ -92,6 +92,22 @@ pub(super) fn rig_with_clock(
     backend: ac2_audio::FakeBackend,
     system: SystemClock,
 ) -> Handle {
+    let system = SystemClockSource::Stated(system);
+    rig_with_clock_source(dir, name, app, keys, mdns, net, backend, system)
+}
+
+/// [`rig_with_clock`], its system clock read from `system`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn rig_with_clock_source(
+    dir: &std::path::Path,
+    name: &str,
+    app: &KeyPair,
+    keys: Option<&KeyPair>,
+    mdns: Option<ac2_discovery::Options>,
+    net: Net,
+    backend: ac2_audio::FakeBackend,
+    system: SystemClockSource,
+) -> Handle {
     let d = dir.join(name);
     std::fs::create_dir_all(&d).unwrap();
     let mut authorized = AuthorizedKeys::new();
@@ -133,7 +149,7 @@ pub(super) fn rig_with_clock(
         Net::Off => cfg.network = ac2d::NetworkChoice::Off,
     }
     cfg.name = name.into();
-    cfg.system_clock = SystemClockSource::Stated(system);
+    cfg.system_clock = system;
     cfg.mdns = mdns.map(|options| ac2d::Mdns { options });
     cfg.recording_dir = Some(d.join("recordings"));
     Daemon::start(cfg).unwrap()

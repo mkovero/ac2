@@ -854,6 +854,7 @@ impl Control {
             })
             .collect();
         let link_offset = joined.map(|j| j.link_offset);
+        self.runs_sync(&inputs);
         self.cross_sync(&inputs, link_offset);
         let transfers = self.cross_entries();
         let standing = self.standing_entries(network);

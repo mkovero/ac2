@@ -287,6 +287,7 @@ impl AppState {
                 }
                 self.release_after_sweep(r.meas, out);
                 self.say_stored(&r.name, r.meas, pane.is_some());
+                self.say_clocks_lost(&r.name, r.clocks_lost);
             }
             DynamicsStatus::Failed { reason, msg } => {
                 self.rig.dynamics_run.run = None;
