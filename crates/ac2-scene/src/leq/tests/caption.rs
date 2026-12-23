@@ -158,7 +158,7 @@ fn caption_run_fits_every_width() {
 #[test]
 fn run_wordings() {
     let c = cfg();
-    let r = run_text(&run(), &c, |_| UTC_PLUS_2);
+    let r = run_text(&run(), &c, Weighting::A, |_| UTC_PLUS_2);
     assert_eq!(r.clock, "2:14:05");
     assert_eq!(r.since, "19:02");
     assert_eq!(r.gaps.as_deref(), Some("12 s"));
@@ -177,7 +177,7 @@ fn run_wordings() {
     whole.gaps = Seconds(0.4);
     let mut cc = c.clone();
     cc.windows[1].weighting = Weighting::C;
-    let r = run_text(&whole, &cc, |_| UTC_PLUS_2);
+    let r = run_text(&whole, &cc, Weighting::A, |_| UTC_PLUS_2);
     assert_eq!(
         r.variants(),
         [
@@ -188,29 +188,37 @@ fn run_wordings() {
             "2:14:05",
         ]
     );
-    // Unweighted windows, or none: LZeq alone, for no LAeq was asked for.
+    // Unweighted windows: LZeq alone, whatever the meter's own level. Without windows the
+    // total is in the meter's weighting.
     let mut zz = c.clone();
     zz.windows
         .iter_mut()
         .for_each(|w| w.weighting = Weighting::Z);
     let mut none = c.clone();
     none.windows.clear();
-    for c in [&zz, &none] {
-        let r = run_text(&whole, c, |_| UTC_PLUS_2);
+    for (c, meter, total) in [
+        (&zz, Weighting::A, "LZeq total 112.0"),
+        (&none, Weighting::A, "LAeq total 97.8"),
+        (&none, Weighting::C, "LCeq total 110.2"),
+        (&none, Weighting::Z, "LZeq total 112.0"),
+    ] {
+        let r = run_text(&whole, c, meter, |_| UTC_PLUS_2);
         assert_eq!(r.totals.len(), 1);
-        assert_eq!(r.totals[0].0, "LZeq");
-        assert!(r.variants()[0].contains("LZeq total"), "{:?}", r.variants());
+        assert!(r.variants()[0].ends_with(total), "{:?}", r.variants());
     }
     // Started yesterday (local): the date is named. Under an hour: still h:mm:ss.
     let mut early = run();
     early.started_at = WallNs((START_S - 20 * 3600) * 1_000_000_000);
-    let r = run_text(&early, &c, |_| UTC_PLUS_2);
+    let r = run_text(&early, &c, Weighting::A, |_| UTC_PLUS_2);
     assert_eq!(r.since, "2 Oct 23:02");
     let mut short = run();
     short.until = WallNs((START_S + 75) * 1_000_000_000);
-    assert_eq!(run_text(&short, &c, |_| UTC_PLUS_2).clock, "0:01:15");
+    assert_eq!(
+        run_text(&short, &c, Weighting::A, |_| UTC_PLUS_2).clock,
+        "0:01:15"
+    );
     // The offset in force at each instant: a start before a DST change.
-    let r = run_text(&run(), &c, |t| {
+    let r = run_text(&run(), &c, Weighting::A, |t| {
         if t.0 < (START_S + 60) * 1_000_000_000 {
             3600
         } else {
@@ -223,7 +231,7 @@ fn run_wordings() {
     full.trimmed = true;
     full.until = WallNs((START_S + 48 * 3600 + 30) * 1_000_000_000);
     full.gaps = Seconds(30.0);
-    let r = run_text(&full, &c, |_| UTC_PLUS_2);
+    let r = run_text(&full, &c, Weighting::A, |_| UTC_PLUS_2);
     let v = r.variants();
     assert_eq!(
         v[0],
@@ -233,13 +241,17 @@ fn run_wordings() {
     // Nothing measured: no value.
     let mut empty = run();
     empty.laeq = f64::NAN;
-    assert!(run_text(&empty, &c, |_| 0).line().contains("LAeq total —"));
+    assert!(
+        run_text(&empty, &c, Weighting::A, |_| 0)
+            .line()
+            .contains("LAeq total —")
+    );
 }
 
 #[test]
 fn new_log_confirmation_names_what_ends() {
     let c = cfg();
-    let r = run_text(&run(), &c, |_| UTC_PLUS_2);
+    let r = run_text(&run(), &c, Weighting::A, |_| UTC_PLUS_2);
     let k = new_log_confirm("FOH SPL", &c, Some(&r), "Shift+R");
     assert_eq!(
         k.hint,

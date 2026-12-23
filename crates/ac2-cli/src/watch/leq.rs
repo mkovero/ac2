@@ -108,7 +108,7 @@ pub async fn leq(
             let run = f
                 .meta
                 .run
-                .map(|r| (r, ac2_scene::leq::run_text(&r, &config.leq, output::local_offset_s)));
+                .map(|r| (r, ac2_scene::leq::run_text(&r, &config.leq, config.weighting, output::local_offset_s)));
             if let Some((_, rt)) = &run {
                 lines.push(rt.line());
             }

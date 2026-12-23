@@ -122,7 +122,7 @@ fn view<'a>(
         stale: None,
         scale: f.meta.scale,
         layout: l,
-        run: f.meta.run.map(|r| run_text(&r, c, |_| 7200)),
+        run: f.meta.run.map(|r| run_text(&r, c, Weighting::A, |_| 7200)),
         stage: false,
         chrome: crate::view::PlotChrome::Full,
         strip: Default::default(),

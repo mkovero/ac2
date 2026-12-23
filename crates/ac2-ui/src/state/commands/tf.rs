@@ -289,9 +289,11 @@ impl AppState {
                         return;
                     };
                     let zone = self.local_zone;
-                    let run = self
-                        .leq_run(m.id)
-                        .map(|r| ac2_scene::leq::run_text(&r, &config.leq, |t| zone.offset_s(t)));
+                    let run = self.leq_run(m.id).map(|r| {
+                        ac2_scene::leq::run_text(&r, &config.leq, config.weighting, |t| {
+                            zone.offset_s(t)
+                        })
+                    });
                     let key = self.new_log_key();
                     self.overlay = Overlay::NewLog(Box::new(NewLogPrompt {
                         meas: m.id,

@@ -42,8 +42,13 @@ fn local_s(t: WallNs, offset_s: i32) -> i64 {
 /// The run of an SPL meter's log in words. `offset_s` gives the local UTC offset (s) in
 /// force at a wall time: the start is shown in local time, and its date when that is not
 /// the newest second's local day. Totals follow the windows' weightings, which are what
-/// the operator set; a meter without windows has set none and reads LZeq.
-pub fn run_text(run: &LeqRun, cfg: &LeqConfig, offset_s: impl Fn(WallNs) -> i32) -> LeqRunText {
+/// the operator set; without windows, that of the meter itself, `meter`.
+pub fn run_text(
+    run: &LeqRun,
+    cfg: &LeqConfig,
+    meter: Weighting,
+    offset_s: impl Fn(WallNs) -> i32,
+) -> LeqRunText {
     let span = run.until.0.saturating_sub(run.started_at.0) as f64 / 1e9;
     let s = span.floor() as u64;
     let clock_text = format!("{}:{:02}:{:02}", s / 3600, (s % 3600) / 60, s % 60);
@@ -59,7 +64,7 @@ pub fn run_text(run: &LeqRun, cfg: &LeqConfig, offset_s: impl Fn(WallNs) -> i32)
         format!("{d} {} {hm}", MONTHS[(m - 1) as usize])
     };
     let used = |w: Weighting| match cfg.windows.as_slice() {
-        [] => w == Weighting::Z,
+        [] => w == meter,
         ws => ws.iter().any(|x| x.weighting == w),
     };
     let totals = [

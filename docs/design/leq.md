@@ -99,7 +99,7 @@ clock and the total then cover the 48 h kept, and the caption says "last 48 h".
 
 The caption: `running 2:14:05 since 19:02 · LAeq total 97.8 · offline 12 s` — the clock always
 in hours (it is never a time of day), the start in local time (with the date when not the
-newest second's day), the total in each weighting a window uses (LZeq with no window), gaps
+newest second's day), the total in each weighting a window uses (with no window, the meter's own), gaps
 only when ≥ 1 s. It is large, to read from a distance in the stage view, and shortens
 step by step in narrower panes down to the clock alone (tested 320–1920 px, no overlap).
 

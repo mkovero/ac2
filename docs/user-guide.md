@@ -5161,7 +5161,7 @@ the time before.
 With the history strip on, the caption above the windows says
 **`running 2:14:05 since 19:02 · LAeq total 97.8 · offline 12 s`**: time since the log's
 first second (kept across app and daemon restarts), its local start time, the energy average
-over everything measured in each weighting a window uses (LZeq with no window), and time not measured.
+over everything measured in each weighting a window uses (with no window, the meter's own), and time not measured.
 Narrow panes shorten it (`2:14:05 · LAeq total 97.8`); after 48 hours it says "last 48 h".
 Without the history strip it is not shown; `ac2 spl leq watch` always prints it.
 

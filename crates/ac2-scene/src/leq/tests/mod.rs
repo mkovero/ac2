@@ -55,7 +55,9 @@ fn run() -> LeqRun {
 }
 
 fn run_of(c: &LeqConfig, f: &LeqFrame) -> Option<LeqRunText> {
-    f.meta.run.map(|r| run_text(&r, c, |_| UTC_PLUS_2))
+    f.meta
+        .run
+        .map(|r| run_text(&r, c, Weighting::A, |_| UTC_PLUS_2))
 }
 
 fn frame(scale: LevelScale) -> LeqFrame {

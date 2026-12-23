@@ -266,10 +266,9 @@ fn leq_view<'a>(
         },
         scale: f.meta.scale,
         layout: st.pane_modes(pane).leq,
-        run: f
-            .meta
-            .run
-            .map(|r| ac2_scene::leq::run_text(&r, cfg, |t| st.local_zone.offset_s(t))),
+        run: f.meta.run.map(|r| {
+            ac2_scene::leq::run_text(&r, cfg, config.weighting, |t| st.local_zone.offset_s(t))
+        }),
         stage: st.stage_view(),
         chrome: st.pane_modes(pane).chrome,
         strip: st.strip_view(pane, m.id, live_key(keymap)),
