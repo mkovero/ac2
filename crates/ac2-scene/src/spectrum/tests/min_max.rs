@@ -51,7 +51,18 @@ fn the_band_follows_the_style_and_the_offset() {
         band.color,
         Color::WHITE.with_alpha(Theme::dark().fill_alpha)
     );
-    assert_eq!(format!("{:?}", s.legend), format!("{:?}", plain.legend));
+    // The row names the band drawn in the curve's colour, and a held line beside it.
+    assert_eq!(plain.legend[0].text, "RTA · offset +3.0 dB");
+    assert_eq!(s.legend[0].text, "RTA · offset +3.0 dB · min/max");
+    let held = SpectrumTrace {
+        peak: Some(&level),
+        ..t.clone()
+    };
+    let h = spectrum_scene(&[held], &Status::default(), &view, &Theme::dark(), SIZE);
+    assert_eq!(
+        h.legend[0].text,
+        "RTA · offset +3.0 dB · peak hold · min/max"
+    );
 
     t.style = SpectrumStyle::Line;
     t.quantity = Quantity::Band;

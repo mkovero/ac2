@@ -276,6 +276,25 @@ fn legend_entry(
 /// A curve's legend tag while another curve of its pane is smoothed and it is not.
 pub const UNSMOOTHED: &str = "unsmoothed";
 
+/// What a coherence mask at `below` leaves out of a curve: `γ² < 0.50 hidden`.
+fn mask_text(below: f32) -> String {
+    format!(
+        "γ² < {} hidden",
+        format::coherence_readout(f64::from(below))
+    )
+}
+
+/// The one mask on every curve that has a coherence to mask by; `None` without a mask, or
+/// where the curves' masks differ and each row says its own.
+fn common_mask(traces: &[TfTrace<'_>]) -> Option<f32> {
+    let mut masks = traces
+        .iter()
+        .filter(|t| t.coherence.is_some())
+        .map(|t| t.blank_below);
+    let first = masks.next()?;
+    masks.all(|m| m == first).then_some(first)?
+}
+
 /// What the transfer pane's title says about smoothing of the trace its keys act on:
 /// `smoothing 1/6 oct`, `smoothing off`.
 pub fn smoothing_caption(s: Option<ac2_proto::model::Smoothing>) -> String {
@@ -710,6 +729,7 @@ pub fn transfer_scene(
         marks.extend(bins::blend_marks(traces, s, bins::marked(traces, &shown)));
     }
     let forced = bins::forced(traces, view.tf.phase);
+    let mask = common_mask(traces);
     // Curves of one pane at different smoothings read differently at a narrow peak: each
     // says its own then, the unsmoothed ones too. An EQ set's filter curve is computed,
     // not measured, and takes no smoothing.
@@ -739,7 +759,16 @@ pub fn transfer_scene(
             {
                 e.tags.push(crate::range_band::legend_text(r.spread));
             }
+            // Bins kept on the grid for a hold or a band name it already.
+            let extents = crate::trace::extent_tags(t.hold_db.is_some(), src.min_max.is_some())
+                .filter(|x| !tags.iter().any(|tag| tag.contains(x)))
+                .map(str::to_owned)
+                .collect::<Vec<_>>();
             e.tags.extend(tags);
+            e.tags.extend(extents);
+            if mask.is_none() && src.coherence.is_some() {
+                e.tags.extend(src.blank_below.map(mask_text));
+            }
             for tag in &e.tags[said..] {
                 e.text = format!("{} · {tag}", e.text);
             }
@@ -801,7 +830,7 @@ pub fn transfer_scene(
             .map_or(top.y, |o: &CoherenceOverlay| o.band.bottom());
         let area_top = block + 16.0;
         let area = Rect::new(top.x, area_top, top.w, (top.bottom() - area_top).max(1.0));
-        let notes: Vec<String> = delay.iter().cloned().collect();
+        let notes: Vec<String> = delay.iter().cloned().chain(mask.map(mask_text)).collect();
         let styles: Vec<RowStyle> = legend
             .iter()
             .zip(&shown)

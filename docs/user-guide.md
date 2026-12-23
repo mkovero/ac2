@@ -1728,7 +1728,8 @@ Each is its own view of the pane (**G** steps them).
   computed per FFT bin and averaged over each column, weighted by the reference's power in
   each bin, so it does not drop at a coarser resolution or where phase turns quickly. It is drawn as trace transparency, its own curve,
   or a mask blanking the traces where γ² is below a threshold (palette *Coherence mask*:
-  off, 0.3, 0.5, 0.7, 0.9; it has no key, **B** is the spectrum pane's style). The mask is
+  off, 0.3, 0.5, 0.7, 0.9; it has no key, **B** is the spectrum pane's style). The legend says
+what is cut (`γ² < 0.50 hidden`): once, or on each curve's row where they differ. The mask is
   the measurement's, kept by the rig with it: every app showing the measurement blanks the
   same, and it comes back after a restart or with the session.
 - **Averaging** accumulates the cross- and auto-spectra; **R** resets it. To keep a result,
@@ -2250,7 +2251,8 @@ over any number of curves. It is at most 70 % of the pane tall and 60 % wide (lo
 below`), so every curve stays reachable by name. **Click** a row to select its curve (then
 **A** hides it; a hidden curve leaves the legend, bring it back from the list). Palette:
 *Legend top-left* / *top-right* / *bottom-left* / *bottom-right* (back to that corner at its
-text size), *Show/hide legend*. Whether it is hidden is the pane's (a transfer stack's top
+text size), *Show/hide legend*. A curve drawn with its held maximum or its min/max band (**P**) says
+`peak hold` or `min/max` on its row. Whether it is hidden is the pane's (a transfer stack's top
 pane speaks for its column), as where it sits is, below.
 
 #### Peaks on a transfer function
@@ -2375,9 +2377,9 @@ unit.
 #### The spectrum legend
 
 It names every curve the pane draws (live spectra and RTAs, then shown captures) with its
-colour and tags (`stopped`, `STALE 3.2 s`, `offset +3.0 dB`) on the same plate as the
-transfer legend, under the unit at the plot's top left: drag it, size its text, double-click
-it back ([Moving the plates and their text size](#moving-the-plates-and-their-text-size)); rows
+colour and tags (`stopped`, `STALE 3.2 s`, `offset +3.0 dB`, `peak hold`,
+`min/max`) on the same plate as the transfer legend, under the unit at the plot's top left:
+drag it, size its text, double-click it back ([Moving the plates and their text size](#moving-the-plates-and-their-text-size)); rows
 that do not fit scroll with the wheel over it, a line saying how many are out of view. Both
 spectrographs carry the same plate. A click (or tap) on a row selects that curve, so its keys
 act on it (**A** hides it). Where RTAs of different frequency weightings are shown together,

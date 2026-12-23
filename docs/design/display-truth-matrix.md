@@ -22,7 +22,7 @@ precision, R6 same quantity reads the same everywhere, R7 state visible.
 | cursor readout | level + quantity note (`−20.4 dBFS (tone…)`) | `scene/spectrum/draw.rs:262-276` `column_at` → `t.value(j)` → `level_noted` | one column, the one whose band holds the frequency; no interpolation; reads `value`, not the glide's `drawn_value` | **R2**: the line is per-pixel max with straight segments between column centres, so between centres the cursor reads ~0.6 dB off the line; during a glide it reads the target, not what is drawn. **R5**: no floor, prints any digits. |
 | cursor mark / Δ | level, Hz | `scene/spectrum/mark.rs:27-35` `point` | as the cursor | as the cursor |
 | tracked peaks (P) rows + boxes | level, Hz | `scene/spectrum/peaks.rs:231-244`; freq `interpolated_freq` `:317`; rows `draw.rs:488` | freq from a parabolic vertex, level from the column (no vertex level) | **R2** small: box at fitted x above the drawn segment; level carries scallop loss vs plate. R5: no floor. |
-| peak hold / min-max | level as drawn | `scene/spectrum.rs:315` `peak_value`; `scene/min_max.rs:40,170` | kept from the smoothed live levels; hold decays in the UI | R3/R7: whether "held"/"smoothed" is named — *unverified*. |
+| peak hold / min-max | level as drawn | `scene/spectrum.rs:315` `peak_value`; `scene/min_max.rs:40,170` | kept from the smoothed live levels; hold decays in the UI | OK: the curve's legend row says `peak hold` / `min/max`; "smoothed" is the curve's own. |
 | legend rows | name, `offset +3.0 dB`, STALE, cmp | `scene/spectrum/legend.rs:73-99` `legend_entry` | **no smoothing, averaging or weighting tag**; live caption omits smoothing on purpose (`spectrum.rs:263`) | **R3**: only the axis text says smoothed; with mixed curves nothing says which one is. |
 | compared / stored curves | own quantity | `ac2-traces/src/smooth.rs:49,136` | stored traces smoothed by the edit's fraction | as the curve (R4). |
 
@@ -80,9 +80,9 @@ Elements: 1.1 10, 1.3 4, 1.4 4, 1.5 4 — **22**.
 |---|---|---|---|---|
 | magnitude curve | dB re reference | `scene/tf.rs:596` `transfer_scene`, `scene/tf/line.rs` `trace_line`; stored `ac2-traces/src/columns.rs` `display_columns` | daemon smoothing `ac2d/src/jobs/tf_smooth.rs` (power average of \|H\|²); offset added; kept on grid `scene/tf/bins.rs` `kept_on_grid` | smoothing named in legend (`tf.rs:255`) and caption (`tf.rs:278`); not on cursor or extremes (R3). Averaging never named in legend or tree (R3). |
 | phase curve | °, unwrapped °, group delay ms | `scene/tf.rs:597-602`; span `scene/trace/display.rs` `group_delay_span` | smoothed only in MagPhase mode; wrap gap > 180° | OK. |
-| coherence | γ² | `scene/tf.rs:603, 672` | never smoothed (`ac2-core/src/smoothing.rs:37`) | R3 minor: unsmoothed beside a smoothed magnitude, not said. |
-| hold line | dB | `scene/tf.rs:655`, `scene/trace/display.rs:340` | from `t.hold` + offset | **R2**: cursor has no hold row; whether hold is of smoothed data — *unverified*. |
-| min/max band | dB | `scene/tf.rs:621` | grid columns | cursor does not read it (R2 minor). |
+| coherence | γ² | `scene/tf.rs:603, 672` | never smoothed (`ac2-core/src/smoothing.rs:37`) | R3 minor: unsmoothed beside a smoothed magnitude, not said. A mask is: the legend reads `γ² < 0.50 hidden`. |
+| hold line | dB | `scene/tf.rs:655`, `scene/trace/display.rs:340` | from `t.hold` + offset | named on the legend row (`peak hold`). **R2**: cursor has no hold row; whether hold is of smoothed data — *unverified*. |
+| min/max band | dB | `scene/tf.rs:621` | grid columns | named on the legend row (`min/max`); cursor does not read it (R2 minor). |
 | cursor plate | dB, °, ms, γ² | `scene/readout.rs:118` `cursor_readout` (`:144` reads `drawn`) | nearest column of the drawn arrays | agrees at columns; between log columns the straight segment can differ by ≤ one column step (R2, size *unverified*). No smoothing/stale/hold tag on the row (R3/R7). |
 | extremes marks + list | Hz, dB | `scene/tf/extremes.rs:62` `extremes` (`own_estimates(&d.magnitude_db)`), `rows` | the drawn (smoothed, offset) magnitude | agree with the curve (R2 OK); list does not say smoothed (R3). |
 | comb line | Δf, ms, m | `scene/tf/extremes.rs` `find`, `scene/readout.rs` `comb_text` | from dips of the smoothed curve | smoothing can merge/shift dips (R3, *unverified*). |
@@ -286,7 +286,6 @@ Dynamics 4, Walk 5, Math 6, Shared plates/formatters 7, Tree rows 4 — **97**.
 
 ### Not verified
 
-- Peak hold / min-max on spectrum: whether "held"/"smoothed" is named.
 - Multi-res vs fixed spectrum engines' smoothing kernels agree.
 - RTA band-edge split size; TF/Leq cursor-vs-line gap in pixels.
 - TF hold of smoothed or raw data; sweep order/THD legend naming smoothing; `smooth_sweep`

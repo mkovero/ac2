@@ -65,11 +65,16 @@ fn the_band_is_the_magnitudes_alone() {
     );
     let colour = with.traces[0].color;
     assert_eq!(band.color, colour.with_alpha(Theme::dark().fill_alpha));
-    // No plate gains or loses a row.
-    assert_eq!(with.legend.len(), plain.legend.len());
+    // No plate gains or loses a row; the curve's row names its band.
     assert_eq!(
         with.legend.iter().map(|l| &l.text).collect::<Vec<_>>(),
-        plain.legend.iter().map(|l| &l.text).collect::<Vec<_>>()
+        plain
+            .legend
+            .iter()
+            .map(|l| format!("{} · min/max", l.text))
+            .collect::<Vec<_>>()
+            .iter()
+            .collect::<Vec<_>>()
     );
     assert_eq!(
         format!("{:?}", with.cursor.as_ref().map(|r| &r.rows)),

@@ -118,7 +118,7 @@ fn offset_traces_move_and_say_so() {
     };
     let s = spectrum_scene(&[a, b], &Status::default(), &view, &Theme::dark(), SIZE);
     let texts: Vec<&str> = s.legend.iter().map(|e| e.text.as_str()).collect();
-    assert_eq!(texts, ["RTA", "Main L S1 · offset +3.0 dB"]);
+    assert_eq!(texts, ["RTA", "Main L S1 · offset +3.0 dB · peak hold"]);
     let ym = s.y_axis.mapping;
     let lines = &s.scene.layers[1].polylines;
     let y_of = |l: &Polyline| l.points.iter().find(|p| p[1].is_finite()).map(|p| p[1]);
@@ -146,7 +146,7 @@ fn offset_traces_move_and_say_so() {
             .layers
             .iter()
             .flat_map(|l| &l.labels)
-            .any(|l| l.text == "Main L S1 · offset +3.0 dB")
+            .any(|l| l.text == "Main L S1 · offset +3.0 dB · peak hold")
     );
 }
 

@@ -176,6 +176,35 @@ fn blanked_columns_hold_no_dip_and_off_tracks_nothing() {
         "{:?}",
         e.min
     );
+    // The plot says what is left out, once; a second curve with another mask has each say
+    // its own, and a curve without a coherence is never cut.
+    let notes = |traces: &[TfTrace<'_>]| {
+        let s = transfer_scene(traces, &cache, &Status::default(), &v, &Theme::dark(), SIZE);
+        let tags: Vec<Vec<String>> = s.legend.iter().map(|e| e.tags.clone()).collect();
+        (s.legend_box.expect("legend").notes, tags)
+    };
+    let masked = |below: Option<f32>, m: u32| TfTrace {
+        blank_below: below,
+        ..trace(&c, TraceKey::Live(MeasId(m)), 0.0)
+    };
+    let hidden = "γ² < 0.50 hidden".to_owned();
+    let says = |tags: &[String]| tags.iter().any(|t| t.contains("hidden"));
+    let (n, tags) = notes(&[masked(Some(0.5), 1), masked(Some(0.5), 2)]);
+    assert!(n.contains(&hidden), "{n:?}");
+    assert!(!tags.iter().any(|t| says(t)), "{tags:?}");
+    let (n, tags) = notes(&[masked(Some(0.5), 1), masked(None, 2)]);
+    assert!(!n.contains(&hidden), "{n:?}");
+    assert!(tags[0].contains(&hidden) && !says(&tags[1]), "{tags:?}");
+    let bare = TfTrace {
+        coherence: None,
+        ..masked(Some(0.5), 2)
+    };
+    let (n, tags) = notes(&[masked(Some(0.5), 1), bare]);
+    assert!(
+        n.contains(&hidden) && !tags.iter().any(|t| says(t)),
+        "{n:?}"
+    );
+    assert!(!notes(&[masked(None, 1)]).0.contains(&hidden));
     // A measurement whose mode does not track: nothing marked, nothing listed.
     let t = trace(&c, TraceKey::Live(MeasId(1)), 0.0);
     let s = transfer_scene(&[t], &cache, &Status::default(), &v, &Theme::dark(), SIZE);

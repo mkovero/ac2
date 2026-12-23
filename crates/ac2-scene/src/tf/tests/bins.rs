@@ -610,7 +610,17 @@ fn what_the_cursor_says_in_each_case() {
         hold: Some(&hold),
         ..fx.trace()
     };
-    assert_eq!(said(held, &zoom, 1900.0), grid);
+    assert_eq!(said(held.clone(), &zoom, 1900.0), grid);
+    // Where the bins name the hold it is said once; a curve without bins names it itself.
+    let holds = |t: TfTrace<'_>| {
+        let s = scene(&[t], &zoom, size(1900.0));
+        let tags = s.legend[0].tags.clone();
+        let n = tags.iter().filter(|t| t.contains("peak hold")).count();
+        (n, tags.iter().any(|t| t == "peak hold"))
+    };
+    assert_eq!(holds(held.clone()), (1, false));
+    let grid_only = TfTrace { bins: None, ..held };
+    assert_eq!(holds(grid_only), (1, true));
     let tracking = TfTrace {
         tracks: true,
         ..fx.trace()

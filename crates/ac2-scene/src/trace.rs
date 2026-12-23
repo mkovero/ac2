@@ -183,6 +183,18 @@ pub fn shown_magnitude(mag_db: &[f32], coherence: &[f32], blank_below: Option<f3
 /// The legend tag of a compared curve, and the measurement tree's mark of a compared row.
 pub const COMPARED: &str = "cmp";
 
+/// The legend tag of a curve drawn with the line of its highest levels.
+pub const PEAK_HOLD: &str = "peak hold";
+
+/// The legend tag of a curve drawn with the band between its lowest and highest levels.
+pub const MIN_MAX: &str = "min/max";
+
+/// The legend tags of the line and the band drawn in a curve's own colour beside it.
+pub(crate) fn extent_tags(hold: bool, min_max: bool) -> impl Iterator<Item = &'static str> {
+    let hold = hold.then_some(PEAK_HOLD);
+    hold.into_iter().chain(min_max.then_some(MIN_MAX))
+}
+
 impl<'a> TfTrace<'a> {
     /// A live trace from a TF frame of measurement `frame.meas`.
     pub fn live(

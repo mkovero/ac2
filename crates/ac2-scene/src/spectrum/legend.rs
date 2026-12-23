@@ -174,6 +174,18 @@ fn weighting_tags(traces: &[SpectrumTrace<'_>], entries: &mut [LegendEntry]) {
     }
 }
 
+/// A second line or a band in a curve's colour is named on its row, or it reads as another
+/// curve.
+fn extent_tags(traces: &[SpectrumTrace<'_>], entries: &mut [LegendEntry]) {
+    for (t, e) in traces.iter().zip(entries) {
+        for tag in crate::trace::extent_tags(t.peak.is_some(), t.min_max.is_some()) {
+            e.text.push_str(" · ");
+            e.text.push_str(tag);
+            e.tags.push(tag.to_owned());
+        }
+    }
+}
+
 /// The legend plate of `traces` ([`crate::legend::legend_plate`]) in `area`, clipped to
 /// `clip`: the spectrum's, and the spectrographs' over the one curve they draw, so a row
 /// reads and is moved the same in every view, the transfer view's too. With it, one entry
@@ -190,6 +202,7 @@ pub(crate) fn legend_of(
     difference_tags(traces, &mut entries);
     smoothing_tags(traces, &mut entries);
     weighting_tags(traces, &mut entries);
+    extent_tags(traces, &mut entries);
     legend_with(layer, traces, entries, view, area, clip, theme)
 }
 
