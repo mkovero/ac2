@@ -531,7 +531,7 @@ fn spl() -> Spl {
                 weighting: Weighting::Z,
                 time_weighting: TimeWeighting::Fast,
                 peak_weighting: PeakWeighting::Z,
-                leq: LeqConfig::default_windows(),
+                leq: LeqConfig::default_windows(Weighting::A),
                 position: None,
             },
             config_rev: Rev(1),

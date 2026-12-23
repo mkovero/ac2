@@ -19,7 +19,7 @@ pub(super) const BLOCK: u32 = 480;
 fn spl(log: &leq_log::SharedLog) -> Spl {
     spl_with(
         log,
-        LeqConfig::default_windows(),
+        LeqConfig::default_windows(Weighting::A),
         Arc::new(AtomicU64::new(0)),
     )
 }

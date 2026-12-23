@@ -14,7 +14,7 @@ pub fn spl_config() -> SplConfig {
         peak_weighting: PeakWeighting::C,
         leq: LeqConfig {
             windows: vec![
-                LeqWindow::minutes(1),
+                LeqWindow::minutes(1, Weighting::A),
                 LeqWindow {
                     cue: None,
                     duration: Seconds(1800.0),
@@ -187,10 +187,10 @@ pub(super) fn spl_history() -> SplHistory {
     SplHistory {
         meas: MeasId(4),
         windows: vec![
-            LeqWindow::minutes(1),
+            LeqWindow::minutes(1, Weighting::A),
             LeqWindow {
                 limit: Some(DbSpl(99.0)),
-                ..LeqWindow::minutes(30)
+                ..LeqWindow::minutes(30, Weighting::A)
             },
         ],
         scale: LevelScale::DbSpl,

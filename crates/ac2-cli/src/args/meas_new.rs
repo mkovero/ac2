@@ -223,7 +223,7 @@ pub struct NewSpl {
     /// Input. Another rig's input in the stream: `RIG:N`, e.g. `ketunkolo:2`.
     #[arg(long)]
     pub input: Option<InputChannel>,
-    /// Frequency weighting (default a).
+    /// Frequency weighting (default z), of the level and its Leq windows.
     #[arg(long, value_enum)]
     pub weight: Option<WeightArg>,
     /// Time weighting.

@@ -333,7 +333,7 @@ fn leq_history_survives_a_resync() {
     t.conn(leq_data(3, 102, 99.0, judged));
     t.conn(mirror(with_spl()));
     t.conn(leq_data(4, 103, 99.2, judged));
-    let cfg = LeqConfig::default_windows();
+    let cfg = LeqConfig::default_windows(ac2_proto::model::Weighting::A);
     let h = &t.st.rig.leq.history[&MeasId(4)].1;
     let p = h.points(&cfg.windows[0]).expect("series");
     assert!(p.len() >= 3, "kept through the resync: {} points", p.len());
@@ -368,7 +368,7 @@ fn leq_history_follows_a_restarted_daemon() {
     t.conn(mirror_of(with_spl(), 2, Some("c1")));
     t.conn(of_incarnation(leq_data(1, 200, 99.0, judged), 2));
     t.conn(of_incarnation(leq_data(2, 201, 99.2, judged), 2));
-    let cfg = LeqConfig::default_windows();
+    let cfg = LeqConfig::default_windows(ac2_proto::model::Weighting::A);
     let h = &t.st.rig.leq.history[&MeasId(4)].1;
     let p = h.points(&cfg.windows[0]).expect("series");
     assert_eq!(p.back().map(|p| p.t), Some(201.0), "{p:?}");
@@ -414,7 +414,7 @@ fn leq_history_and_alarm_toasts() {
     t.conn(leq_data(1, 100, 98.0, judged));
     t.conn(leq_data(1, 100, 98.0, judged));
     t.conn(leq_data(2, 101, 99.5, judged.with(LeqFlags::OVER)));
-    let cfg = LeqConfig::default_windows();
+    let cfg = LeqConfig::default_windows(ac2_proto::model::Weighting::A);
     let h = &t.st.rig.leq.history[&MeasId(4)].1;
     let p = h.points(&cfg.windows[0]).expect("series");
     assert_eq!(p.len(), 2);
@@ -487,7 +487,7 @@ pub(super) fn backfill_asked(r: &[Request]) -> Option<(MeasId, u64)> {
 /// The history the daemon rebuilt for meter 4's default windows: `seconds` seconds at
 /// 80 dB SPL ending at wall second `end_s`.
 pub(super) fn rebuilt(seconds: u64, end_s: u64) -> SplHistory {
-    let windows = LeqConfig::default_windows().windows;
+    let windows = LeqConfig::default_windows(ac2_proto::model::Weighting::A).windows;
     let n = windows.len();
     SplHistory {
         meas: MeasId(4),
@@ -517,7 +517,7 @@ fn a_restarted_app_rebuilds_the_history_from_the_log() {
     let r = t.conn(mirror(with_spl()));
     let (meas, ask) = backfill_asked(&r).expect("asked for the history");
     assert_eq!(meas, MeasId(4));
-    let cfg = LeqConfig::default_windows();
+    let cfg = LeqConfig::default_windows(ac2_proto::model::Weighting::A);
     // The same state again: nothing more to ask.
     assert_eq!(backfill_asked(&t.conn(mirror(with_spl()))), None);
     let b = rebuilt(600, 1000);
@@ -596,7 +596,7 @@ fn a_new_log_or_new_windows_rebuild_the_history() {
     assert!(backfill_asked(&r).is_some());
     let h = &t.st.rig.leq.history[&MeasId(4)].1;
     let p = h
-        .points(&LeqConfig::default_windows().windows[0])
+        .points(&LeqConfig::default_windows(ac2_proto::model::Weighting::A).windows[0])
         .expect("series");
     assert_eq!(p.len(), 1, "only the new log's second: {p:?}");
     // The windows changed (a preset): rebuilt for the new ones.
@@ -716,7 +716,10 @@ fn spl_keys_cycle_the_weightings() {
     for key in ["Shift+F", "Shift+F", "Shift+F", "Z", "Z", "Z"] {
         let (cfg, what) = spl_update(&t.key_acked(key)).expect(key);
         assert_eq!(cfg.input, 1);
-        assert_eq!(cfg.leq, LeqConfig::default_windows());
+        assert_eq!(
+            cfg.leq,
+            LeqConfig::default_windows(ac2_proto::model::Weighting::A)
+        );
         seen.push(what);
         // The daemon applies it.
         state.measurements[2].config.kind = MeasKind::Spl { config: cfg };

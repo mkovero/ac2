@@ -417,9 +417,8 @@ impl Form {
             FormKind::Spl => vec![
                 input_field,
                 name("SPL"),
-                // An SPL meter reads A-weighted Fast by default: the level hearing limits and
-                // venue rules are written in.
-                Field::choice(FieldId::Weighting, "Weighting", &WEIGHTINGS.map(|w| w.0), 1),
+                // Unweighted until the operator picks a weighting.
+                Field::choice(FieldId::Weighting, "Weighting", &WEIGHTINGS.map(|w| w.0), 0),
                 Field::choice(
                     FieldId::TimeWeighting,
                     "Time weighting",

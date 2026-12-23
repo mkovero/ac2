@@ -65,7 +65,7 @@ fn every_preset_replaces_the_windows_with_its_own() {
         assert!(lengths.is_sorted(), "{p:?}: shortest first");
         let cfg = LeqConfig {
             windows: w,
-            ..LeqConfig::default_windows()
+            ..LeqConfig::default_windows(Weighting::A)
         };
         cfg.check().expect("valid");
     }
@@ -97,13 +97,13 @@ fn presets_together_are_the_union_with_the_lower_limit() {
 fn windows_sort_shortest_first() {
     let with = |weighting, w: LeqWindow| LeqWindow { weighting, ..w };
     let mut w = vec![
-        with(Weighting::Z, LeqWindow::minutes(15)),
-        LeqWindow::minutes(60),
-        with(Weighting::C, LeqWindow::minutes(15)),
-        LeqWindow::minutes(15),
+        with(Weighting::Z, LeqWindow::minutes(15, Weighting::A)),
+        LeqWindow::minutes(60, Weighting::A),
+        with(Weighting::C, LeqWindow::minutes(15, Weighting::A)),
+        LeqWindow::minutes(15, Weighting::A),
         LeqWindow {
             duration: Seconds(10.0),
-            ..LeqWindow::minutes(1)
+            ..LeqWindow::minutes(1, Weighting::A)
         },
     ];
     LeqWindow::sort(&mut w);
@@ -142,7 +142,7 @@ fn presets_carry_their_peak_limits() {
         let cfg = LeqConfig {
             windows: LeqPreset::windows_of(&[p]),
             peaks,
-            ..LeqConfig::default_windows()
+            ..LeqConfig::default_windows(Weighting::A)
         };
         cfg.check().expect("valid");
     }

@@ -569,7 +569,7 @@ fn leq_strip_cursor_on_the_readout_plate() {
     let Some(gpu) = gpu("leq_strip_cursor_on_the_readout_plate") else {
         return;
     };
-    let cfg = LeqConfig::default_windows();
+    let cfg = LeqConfig::default_windows(ac2_proto::model::Weighting::A);
     let n = cfg.windows.len();
     let judged = LeqFlags::LIMIT.with(LeqFlags::JUDGED);
     let frame = LeqFrame {

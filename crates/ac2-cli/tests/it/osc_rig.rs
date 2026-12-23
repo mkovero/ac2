@@ -46,9 +46,9 @@ async fn rig_meter_cues_status_and_close_warning() {
             "--meas",
             "Stage",
             "--windows",
-            "1min,c:15min",
+            "a:1min,c:15min",
             "--limit",
-            "1min=99db",
+            "a:1min=99db",
         ],
     )
     .await;
@@ -61,7 +61,7 @@ async fn rig_meter_cues_status_and_close_warning() {
         &[
             "cue",
             "Stage",
-            "window:1min",
+            "window:a:1min",
             "--over",
             "/light/red i:1",
             "--ok",
@@ -93,7 +93,7 @@ async fn rig_meter_cues_status_and_close_warning() {
     let (code, e, _) = ac2(&ep, &["cue", "Stage", "window:30min", "--ok", "/x"]).await;
     assert_eq!(code, 1, "{e}");
     let msg = e["error"]["msg"].as_str().unwrap();
-    assert!(msg.contains("no LAeq 30 min window"), "{msg}");
+    assert!(msg.contains("no LZeq 30 min window"), "{msg}");
     assert!(msg.contains("LCeq 15 min"), "{msg}");
 
     // Target, monitor at start, test message.

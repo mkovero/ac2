@@ -119,7 +119,7 @@ Example: ac2 osc test /light/red i:1 0.75 s:stage";
 
 pub(super) const CUE_HELP: &str = "\
 Subjects: meter (the worst state of all its limits), window:<N> (the meter's Nth Leq window,
-from 1) or window:<window> (`window:15min`, `window:c:30s`; A unless a weighting is given),
+from 1) or window:<window> (`window:15min`, `window:a:30s`; Z unless a weighting is given),
 peak:lcpeak or peak:lafmax, band:<hz>:<window> (a band window: `band:63hz:60min`, Z unless
 a weighting is given, `band:63hz:a:15min`), predicted (the band meter's predicted LAeq).
 
@@ -351,9 +351,10 @@ impl FromStr for CueSubjectArg {
                     )));
                 };
                 let band = hz.parse::<BandNominalArg>()?.0;
-                let mut window: LeqWindowArg = w.parse()?;
-                window.weighting = Some(window.weighting.unwrap_or(ac2_proto::model::Weighting::Z));
-                Ok(Self::Band { band, window })
+                Ok(Self::Band {
+                    band,
+                    window: w.parse()?,
+                })
             }
             _ => Err(UnitError(format!("{s:?}: {expected}"))),
         }

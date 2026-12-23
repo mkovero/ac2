@@ -103,7 +103,7 @@ fn salvaged_config(name: &str, input: u16) -> MeasConfig {
                 weighting: Weighting::A,
                 time_weighting: TimeWeighting::Fast,
                 peak_weighting: PeakWeighting::C,
-                leq: LeqConfig::default_windows(),
+                leq: LeqConfig::default_windows(Weighting::A),
                 position: None,
             },
         },

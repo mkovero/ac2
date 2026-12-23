@@ -62,7 +62,7 @@ async fn slow_spl_watch_reads_its_input_on_a_fresh_meter() {
                         weighting: Weighting::Z,
                         time_weighting: TimeWeighting::Fast,
                         peak_weighting: PeakWeighting::C,
-                        leq: ac2_proto::model::LeqConfig::default_windows(),
+                        leq: ac2_proto::model::LeqConfig::default_windows(Weighting::A),
                         position: None,
                     },
                 },
@@ -193,7 +193,10 @@ async fn spl_set_changes_the_weightings_in_place() {
         (config.weighting, config.time_weighting),
         (Weighting::C, TimeWeighting::Slow)
     );
-    assert_eq!(config.leq, ac2_proto::model::LeqConfig::default_windows());
+    assert_eq!(
+        config.leq,
+        ac2_proto::model::LeqConfig::default_windows(Weighting::A)
+    );
     // One of them alone keeps the other.
     let (code, text) = run(&["--input", "2", "--time", "impulse"]).await;
     assert_eq!(code, 0, "{text}");

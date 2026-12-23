@@ -51,7 +51,7 @@ fn run_seconds(s: &AppState) -> Option<u64> {
 
 /// The run clock and a new log from an empty daemon, using the app: a stream and an SPL
 /// meter from the app; the Leq view's caption counts the meter's log (`running 0:00:05
-/// since … · LAeq total …`); the palette's new log asks first, naming the run that ends; N
+/// since … · LZeq total …`); the palette's new log asks first, naming the run that ends; N
 /// keeps it, Enter starts a new log, and the clock starts again from zero.
 #[test]
 fn slow_run_clock_and_a_new_log_from_the_app() -> R {
@@ -94,7 +94,7 @@ fn slow_run_clock_and_a_new_log_from_the_app() -> R {
     })?;
     let caption = run_caption(&d.st).ok_or("caption")?;
     assert!(caption.contains(" since "), "{caption}");
-    assert!(caption.contains("LAeq total "), "{caption}");
+    assert!(caption.contains("LZeq total "), "{caption}");
     // History off: the run goes with it; on again, it is back.
     d.send(Msg::Command(CommandId::SplLeqHistory));
     assert_eq!(run_caption(&d.st), None);

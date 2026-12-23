@@ -47,7 +47,10 @@ fn opens_on_the_meter_windows() {
     );
     assert_eq!(d.horizon_s(), 60);
     assert_eq!(d.preset_text(), "none (keep these windows)");
-    assert_eq!(d.leq_config().expect("valid"), LeqConfig::default_windows());
+    assert_eq!(
+        d.leq_config().expect("valid"),
+        LeqConfig::default_windows(Weighting::A)
+    );
     let mut tf = meter();
     tf.config.kind = MeasKind::Transfer {
         config: ac2_proto::model::TransferConfig::with_inputs(0, 1),

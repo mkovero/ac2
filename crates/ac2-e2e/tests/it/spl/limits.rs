@@ -82,7 +82,7 @@ fn slow_leq_limits_go_over_and_recover_from_the_app() -> R {
             .iter()
             .map(|r| r.cell(ac2_ui::leq_dialog::Col::Length))
             .collect();
-        assert_eq!(names[..2], ["LAeq 5 s", "LAeq 10 s"], "{names:?}");
+        assert_eq!(names[..2], ["LZeq 5 s", "LZeq 10 s"], "{names:?}");
     }
     d.key("Enter");
     assert_eq!(d.st.overlay, Overlay::None);
@@ -136,11 +136,11 @@ fn slow_leq_limits_go_over_and_recover_from_the_app() -> R {
     let c = columns(&d.st);
     assert_eq!(
         (c[0].0.as_str(), c[1].0.as_str()),
-        // One weighting: the caption says LAeq once, the columns only their lengths.
+        // One weighting: the caption says LZeq once, the columns only their lengths.
         ("5 s", "10 s")
     );
     let t = tiles(&d.st);
-    assert_eq!(t[0].name, "LAeq 5 s");
+    assert_eq!(t[0].name, "LZeq 5 s");
     assert_eq!(t[0].state_text.as_deref(), Some("OVER"));
     assert_eq!(t[0].limit.as_deref(), Some("limit 85.0 dB SPL"));
     assert_eq!(t[0].unit, "dB SPL");
@@ -362,7 +362,7 @@ fn leq_columns(s: &AppState) -> Option<ac2_scene::leq::LeqColumns> {
 }
 
 /// Filling windows judged on their budgets, from an empty daemon, using the app: an SPL
-/// meter from the palette, calibrated; its default windows (1, 5, 10, 30, 60 min) limited to
+/// meter from the palette, A chosen, calibrated; its windows (1, 5, 10, 30, 60 min) limited to
 /// 80 dB in the Leq dialog; the palette's new log, confirmed: every window fills from nothing.
 /// Pink noise at −20 dBFS (about 91 dB SPL (A), 12 times the limit's power) puts every window's
 /// Leq so far over 80 at once: all amber, "ON COURSE". The 1 min window has spent its budget
@@ -385,6 +385,20 @@ fn slow_filling_windows_go_red_only_when_their_budget_is_spent() -> R {
         "the SPL dialog",
         |s| matches!(&s.overlay, Overlay::Form(f) if f.kind == FormKind::Spl),
     )?;
+    // A-weighted, its windows with it: pink noise's infrasound would swing an unweighted
+    // level by several dB over seconds, and with it the time each budget lasts.
+    let on_weighting = |s: &AppState| {
+        matches!(&s.overlay, Overlay::Form(f)
+            if f.fields[f.focus].id == ac2_ui::forms::FieldId::Weighting)
+    };
+    for _ in 0..12 {
+        if on_weighting(&d.st) {
+            break;
+        }
+        d.key("Tab");
+    }
+    assert!(on_weighting(&d.st), "the weighting field");
+    d.key("ArrowRight");
     d.key("Enter");
     d.until("the SPL meter running", |s| {
         s.measurements()
@@ -426,6 +440,7 @@ fn slow_filling_windows_go_red_only_when_their_budget_is_spent() -> R {
         let limits: Vec<Option<f64>> = tiles(s).iter().map(|t| t.limit_db).collect();
         limits == [Some(80.0); 5]
     })?;
+    assert_eq!(tiles(&d.st)[0].name, "LAeq 1 min");
 
     // A new log: the calibrator's seconds go, every window fills from nothing.
     d.send(Msg::Command(CommandId::SplNewLog));

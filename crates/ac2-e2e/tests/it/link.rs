@@ -455,7 +455,7 @@ fn the_leq_log_exports_as_csv_in_a_new_folder() -> R {
                             weighting: Weighting::A,
                             time_weighting: TimeWeighting::Fast,
                             peak_weighting: PeakWeighting::C,
-                            leq: LeqConfig::default_windows(),
+                            leq: LeqConfig::default_windows(ac2_proto::model::Weighting::A),
                             position: None,
                         },
                     },

@@ -45,7 +45,7 @@ fn span_asked(r: &[Request]) -> Option<(f64, f64, u32, u64)> {
 
 /// A history reply of `n` points `step` s apart ending at `end` s.
 fn span_reply(end: u64, step: u32, n: u64) -> SplHistory {
-    let windows = LeqConfig::default_windows().windows;
+    let windows = LeqConfig::default_windows(ac2_proto::model::Weighting::A).windows;
     let w = windows.len();
     SplHistory {
         meas: MeasId(4),
@@ -73,7 +73,7 @@ fn span_reply(end: u64, step: u32, n: u64) -> SplHistory {
 #[test]
 fn keys_walk_the_strip_and_fetch_what_is_not_held() {
     let (mut t, pane) = browsing();
-    let cfg = LeqConfig::default_windows();
+    let cfg = LeqConfig::default_windows(ac2_proto::model::Weighting::A);
     let live = ac2_scene::leq::history_span(&cfg);
     // Zoomed out about the middle, the right edge stays at the newest second.
     let r = t.key("O");

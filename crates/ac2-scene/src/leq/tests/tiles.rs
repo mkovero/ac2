@@ -160,7 +160,7 @@ fn scene_lays_tiles_out_and_colours_them() {
         "stay ≤ 100.0 dB SPL",
         "so far · 12:30 / 30:00",
         "now",
-        "2:14:05 since 19:02 · total 97.8 · offline 12 s",
+        "2:14:05 since 19:02 · LAeq total 97.8 · offline 12 s",
     ] {
         assert!(all.contains(&want), "{want} in {all:?}");
     }

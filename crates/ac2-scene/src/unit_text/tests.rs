@@ -224,7 +224,7 @@ fn channel_lists() {
 fn leq_windows_and_limits() {
     use ac2_proto::model::Weighting;
     let w: LeqWindowArg = ok("30min");
-    assert_eq!((w.weighting(), w.seconds), (Weighting::A, 1800));
+    assert_eq!((w.weighting(), w.seconds), (Weighting::Z, 1800));
     let w: LeqWindowArg = ok("C:10s");
     assert_eq!((w.weighting, w.seconds), (Some(Weighting::C), 10));
     assert_eq!(ok::<LeqWindowArg>("1h").seconds, 3600);

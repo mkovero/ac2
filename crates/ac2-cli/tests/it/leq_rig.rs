@@ -36,7 +36,7 @@ async fn slow_leq_set_watch_and_export() {
     let c = client(&ep, "leq-rig-test").await;
 
     // No meter yet: the commands say how to make one.
-    let (code, text) = run(&ep, &["spl", "leq", "set", "--limit", "5s=90db"]).await;
+    let (code, text) = run(&ep, &["spl", "leq", "set", "--limit", "a:5s=90db"]).await;
     assert_eq!(code, 1, "{text}");
     assert!(text.contains("no SPL meter"), "{text}");
 
@@ -108,11 +108,11 @@ async fn slow_leq_set_watch_and_export() {
             "--input",
             "2",
             "--windows",
-            "5s,10s",
+            "a:5s,a:10s",
             "--limit",
-            "5s=90db",
+            "a:5s=90db",
             "--limit",
-            "10s=96db",
+            "a:10s=96db",
             "--horizon",
             "2s",
         ],
@@ -126,7 +126,7 @@ async fn slow_leq_set_watch_and_export() {
     assert_eq!(leq["windows"][0]["limit"], 90.0);
     assert_eq!(leq["windows"][1]["limit"], 96.0);
     // A limit on a window the meter does not have is refused before anything is sent.
-    let (code, text) = run(&ep, &["spl", "leq", "set", "--limit", "30min=99db"]).await;
+    let (code, text) = run(&ep, &["spl", "leq", "set", "--limit", "a:30min=99db"]).await;
     assert_eq!(code, 1);
     assert!(text.contains("no LAeq 30 min window"), "{text}");
 

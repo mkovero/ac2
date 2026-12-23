@@ -7,8 +7,8 @@ export".
 
 ## What the operator gets
 
-Each SPL meter carries a list of rolling windows — by default LAeq over 1, 5, 10, 30 and
-60 min, no limits. A window may have a limit (dB SPL) and a warn margin (default 3 dB).
+Each SPL meter carries a list of rolling windows — by default over 1, 5, 10, 30 and
+60 min in the meter's frequency weighting (Z unless one was chosen), no limits. A window may have a limit (dB SPL) and a warn margin (default 3 dB).
 The meter may also have a limit on its highest LCpeak and on its highest LAFmax (*Peak
 limits*), and a measuring-position correction added to everything it reports
 (*Measuring-position correction*).
@@ -99,7 +99,7 @@ clock and the total then cover the 48 h kept, and the caption says "last 48 h".
 
 The caption: `running 2:14:05 since 19:02 · LAeq total 97.8 · offline 12 s` — the clock always
 in hours (it is never a time of day), the start in local time (with the date when not the
-newest second's day), LAeq always and LCeq / LZeq when a window uses that weighting, gaps
+newest second's day), the total in each weighting a window uses (LZeq with no window), gaps
 only when ≥ 1 s. It is large, to read from a distance in the stage view, and shortens
 step by step in narrower panes down to the clock alone (tested 320–1920 px, no overlap).
 
@@ -329,7 +329,7 @@ what the FOH mic measures beside the corrected one. App: the Leq windows dialog 
   toasts.
 - CLI: `ac2 spl leq watch` (block digits on a terminal, `--json` a line a second, with the
   run, the peaks and the correction), `ac2 spl leq set` (`--windows`, `--preset`, `--limit
-  30min=99db`, `--peak-limit lcpeak=135db`, `--warn`, `--horizon`, `--position 3db`,
+  a:30min=99db`, `--peak-limit lcpeak=135db`, `--warn`, `--horizon`, `--position 3db`,
   `--position-peak 1db`), `ac2 spl leq export` (the CSV; `--previous` the ended log), `ac2
   spl leq new` (`--yes`, `--export FILE`).
 

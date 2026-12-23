@@ -146,10 +146,10 @@ fn measurement_defaults_match_the_cli() {
                 cue: None,
                 bands: None,
                 input: 1,
-                weighting: Weighting::A,
+                weighting: Weighting::Z,
                 time_weighting: TimeWeighting::Fast,
                 peak_weighting: PeakWeighting::C,
-                leq: ac2_proto::model::LeqConfig::default_windows(),
+                leq: ac2_proto::model::LeqConfig::default_windows(Weighting::Z),
                 position: None,
             }
         }
@@ -420,9 +420,10 @@ fn measurement_choices() {
     assert!(f.meas_config(Some(&o)).is_err());
 
     let mut f = Form::measurement(FormKind::Spl, Some(&o), &[], &names(&o), &[]);
-    // A by default; → steps on to C.
+    // Unweighted by default; → steps on to A, then C.
     f.focus = at(&f, FieldId::Weighting);
-    f.cycle(1);
+    assert_eq!(f.fields[f.focus].display(), "Z (flat)");
+    f.cycle(2);
     f.focus = at(&f, FieldId::TimeWeighting);
     // ← at the first choice stays there; → steps on and stops at the last.
     f.cycle(-1);

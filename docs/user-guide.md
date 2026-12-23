@@ -4957,8 +4957,9 @@ the input reads dBFS again.
 The **SPL meter** shows the sound level in the SPL pane or the terminal: time weighting
 **Fast**, **Slow** or **Impulse** (IEC 61672-1: F and S exponential averages of the squared
 signal with 125 ms and 1 s; I, from IEC 60651, 35 ms with peaks falling at 1.5 s), frequency
-weighting **A**, **C** or **Z**, with Leq, LCpeak, Lmax and Lmin. A new meter reads
-**A-weighted, Fast** (`LAF`) unless chosen otherwise.
+weighting **A**, **C** or **Z**, with Leq, LCpeak, Lmax and Lmin. A new meter is
+**unweighted (Z), Fast** (`LZF`), its Leq windows too, until you choose a weighting; the one
+chosen when it is made is the windows' as well. Every level names its weighting.
 
 #### Three views, G steps them
 
@@ -5052,7 +5053,7 @@ that is not up waits for that rig and does not hold the local inputs back.
 From the terminal:
 
 ```
-ac2 meas new spl --input 1 --name Stage
+ac2 meas new spl --input 1 --name Stage --weight a
 ac2 meas scope Stage rig          # the rig's from now on (`session` makes it the session's again)
 ac2 rig monitor-at-start on       # a restarted daemon reopens the device for it
 ac2 rig resume-stream-at-start on # or: it reopens the whole stream open at the stop
@@ -5063,8 +5064,8 @@ ac2: warning: rig SPL meter(s) Stage (1) stop metering until a stream opens agai
 
 ### Leq windows and limits
 
-Every SPL meter also keeps **rolling Leq windows** (by default LAeq over 1, 5, 10, 30 and
-60 min) and a **per-second log** (LAeq, LCeq, LZeq of every second, the last 48 hours). Both
+Every SPL meter also keeps **rolling Leq windows** (by default over 1, 5, 10, 30 and
+60 min, in the weighting the meter was made with: LZeq unless one was chosen) and a **per-second log** (LAeq, LCeq, LZeq of every second, the last 48 hours). Both
 run whether or not anyone watches, and carry on across stop/start, window changes, stream
 reopen and daemon restart (the log is in the autosave and sessions). How it is computed:
 [leq.md](design/leq.md).
@@ -5160,8 +5161,8 @@ the time before.
 With the history strip on, the caption above the windows says
 **`running 2:14:05 since 19:02 · LAeq total 97.8 · offline 12 s`**: time since the log's
 first second (kept across app and daemon restarts), its local start time, the energy average
-over everything measured (LCeq and LZeq too when a window uses them), and time not measured.
-Narrow panes shorten it (`2:14:05 · total 97.8`); after 48 hours it says "last 48 h".
+over everything measured in each weighting a window uses (LZeq with no window), and time not measured.
+Narrow panes shorten it (`2:14:05 · LAeq total 97.8`); after 48 hours it says "last 48 h".
 Without the history strip it is not shown; `ac2 spl leq watch` always prints it.
 
 #### A new log
@@ -5241,7 +5242,7 @@ Each command takes `--meas` or `--input` when there is more than one meter.
 | Command | Does |
 |---|---|
 | `ac2 spl leq watch` | big numbers; `--json` for one line per second |
-| `ac2 spl leq set --preset france --windows 1min --limit 1min=102db` | the preset's windows plus an LAeq 1 min of your own. Several `--preset` give the windows of all, a shared window at the lower limit; without `--preset`, `--windows 1min,5min,c:30s` sets the windows. Also `--warn 3db`, `--horizon 1min`, `--peak-limit lcpeak=135db`, `--position 4db [--position-peak 2db]`. |
+| `ac2 spl leq set --preset france --windows a:1min --limit a:1min=102db` | the preset's windows plus an LAeq 1 min of your own. Several `--preset` give the windows of all, a shared window at the lower limit; without `--preset`, `--windows a:1min,5min,c:30s` sets the windows; one typed without a weighting is Z. Also `--warn 3db`, `--horizon 1min`, `--peak-limit lcpeak=135db`, `--position 4db [--position-peak 2db]`. |
 | `ac2 spl leq export -o show.csv` | the per-second log as CSV, for the record |
 | `ac2 spl leq export --previous -o soundcheck.csv` | the ended log (until the next new log or daemon restart) |
 | `ac2 spl leq new --yes --export soundcheck.csv` | a new log, the ended one written first; without `--yes` it only says what would end |
@@ -5523,20 +5524,20 @@ From the terminal (`ac2 cue --help` has the whole syntax):
 ```
 ac2 osc target 192.168.1.50:9000          # `off`: send nothing
 ac2 osc test /light/red i:1               # one message now, to check the receiver
-ac2 cue Stage window:15min --near "/light/amber i:1" --over "/light/red i:1" \
+ac2 cue Stage window:a:15min --near "/light/amber i:1" --over "/light/red i:1" \
     --ok "/light/off" --fault "/light/blink i:1" --append-level
 ac2 cue Stage meter --over "/stage/display s:OVER"
 ac2 cue Stage peak:lcpeak --over "/light/strobe 1"
 ac2 cue Stage band:63hz:60min --near "/light/amber 2"
-ac2 cue Stage window:15min                # show the cue
-ac2 cue Stage window:15min --near off     # no message in that state
+ac2 cue Stage window:a:15min                # show the cue
+ac2 cue Stage window:a:15min --near off     # no message in that state
 ac2 cue Stage meter --clear               # remove the cue
 ac2 rig status
 ```
 
 The subject is `meter`, `window:<N>` (the Nth Leq window) or `window:<window>`
-(`window:15min`, `window:c:30s`), `peak:lcpeak` or `peak:lafmax`, `band:<hz>:<window>` (Z
-unless a weighting is given: `band:63hz:a:15min`) or `predicted`. A message is the address
+(`window:a:15min`, `window:c:30s`, Z unless a weighting is given), `peak:lcpeak` or `peak:lafmax`, `band:<hz>:<window>` (the
+same: `band:63hz:a:15min`) or `predicted`. A message is the address
 and its arguments in one quoted argument: `i:1` an integer, `f:0.5` a float, `s:text` a
 string; a bare number is an integer without a decimal point and a float with one, any other
 bare word a string. States not given keep their message. Another client editing the meter at
@@ -5596,7 +5597,7 @@ ac2 artnet target 192.168.1.41:6454 17    # another node, port given
 ac2 artnet fade 1.5                       # cue changes fade over 1.5 s; 0: they jump
 ac2 artnet test 12=255 13=40              # light these channels for 5 s to find a fixture
 ac2 cue Stage meter --over-dmx "12=255 13=0" --ok-dmx "12=0 13=255" --fault-dmx "14=255!"
-ac2 cue Stage window:15min --near-dmx "12=80"
+ac2 cue Stage window:a:15min --near-dmx "12=80"
 ac2 cue Stage meter --fault-dmx off       # no levels in that state
 ac2 rig status                            # targets, fade, frames sent, the channels above 0
 ```

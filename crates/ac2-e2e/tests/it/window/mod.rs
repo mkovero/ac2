@@ -182,7 +182,7 @@ fn measurements() -> [MeasConfig; 4] {
                     weighting: Weighting::A,
                     time_weighting: TimeWeighting::Fast,
                     peak_weighting: PeakWeighting::C,
-                    leq: LeqConfig::default_windows(),
+                    leq: LeqConfig::default_windows(Weighting::A),
                     position: None,
                 },
             },

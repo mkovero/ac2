@@ -21,10 +21,9 @@ pub struct LeqRunText {
     /// Local time of the log's start: `19:02`, with the date when it is not the newest
     /// second's day (`2 Oct 19:02`).
     pub since: String,
-    /// The totals shown: `("LAeq", "97.8")`, then C and Z when a window uses them.
+    /// The totals shown, each named: `("LAeq", "97.8")` of every weighting the meter's
+    /// windows use, A, C, Z.
     pub totals: Vec<(String, String)>,
-    /// Every window is A-weighted, so a bare "total" can only mean LAeq.
-    pub plain_total: bool,
     /// Time not measured, when there was any: `0:12`.
     pub gaps: Option<String>,
     /// The log is at its retention: the clock and the total cover the last 48 h kept.
@@ -42,8 +41,8 @@ fn local_s(t: WallNs, offset_s: i32) -> i64 {
 
 /// The run of an SPL meter's log in words. `offset_s` gives the local UTC offset (s) in
 /// force at a wall time: the start is shown in local time, and its date when that is not
-/// the newest second's local day. Totals follow the windows' weightings: LAeq always,
-/// LCeq and LZeq when a window uses them.
+/// the newest second's local day. Totals follow the windows' weightings, which are what
+/// the operator set; a meter without windows has set none and reads LZeq.
 pub fn run_text(run: &LeqRun, cfg: &LeqConfig, offset_s: impl Fn(WallNs) -> i32) -> LeqRunText {
     let span = run.until.0.saturating_sub(run.started_at.0) as f64 / 1e9;
     let s = span.floor() as u64;
@@ -59,19 +58,24 @@ pub fn run_text(run: &LeqRun, cfg: &LeqConfig, offset_s: impl Fn(WallNs) -> i32)
         let (_, m, d) = ac2_proto::spl_log::civil_from_days(sd);
         format!("{d} {} {hm}", MONTHS[(m - 1) as usize])
     };
-    let used = |w: Weighting| cfg.windows.iter().any(|x| x.weighting == w);
-    let mut totals = vec![("LAeq".to_owned(), format::level(run.laeq))];
-    for (w, v) in [(Weighting::C, run.lceq), (Weighting::Z, run.lzeq)] {
-        if used(w) {
-            totals.push((format!("L{}eq", w.letter()), format::level(v)));
-        }
-    }
+    let used = |w: Weighting| match cfg.windows.as_slice() {
+        [] => w == Weighting::Z,
+        ws => ws.iter().any(|x| x.weighting == w),
+    };
+    let totals = [
+        (Weighting::A, run.laeq),
+        (Weighting::C, run.lceq),
+        (Weighting::Z, run.lzeq),
+    ]
+    .into_iter()
+    .filter(|(w, _)| used(*w))
+    .map(|(w, v)| (format!("L{}eq", w.letter()), format::level(v)))
+    .collect();
     let gaps = run.gaps.0.max(0.0);
     LeqRunText {
         clock: clock_text,
         since,
         totals,
-        plain_total: !used(Weighting::C) && !used(Weighting::Z),
         gaps: (gaps >= 1.0).then(|| length(gaps.round())),
         trimmed: run.trimmed,
     }
@@ -93,14 +97,6 @@ impl LeqRunText {
             .first()
             .map(|(n, v)| format!("{n} total {v}"))
             .unwrap_or_default()
-    }
-
-    /// The first total, short: `total 97.8` when only LAeq can be meant.
-    fn short_total(&self) -> String {
-        match self.totals.first() {
-            Some((_, v)) if self.plain_total => format!("total {v}"),
-            _ => self.first_total(),
-        }
     }
 
     fn with_gaps(&self, s: String) -> String {
@@ -134,10 +130,10 @@ impl LeqRunText {
                     self.clock.clone()
                 },
                 self.since,
-                self.short_total()
+                self.first_total()
             )),
-            self.with_gaps(format!("{lead} · {}", self.short_total())),
-            format!("{lead} · {}", self.short_total()),
+            self.with_gaps(format!("{lead} · {}", self.first_total())),
+            format!("{lead} · {}", self.first_total()),
             lead,
         ];
         v.dedup();

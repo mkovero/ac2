@@ -83,7 +83,7 @@ pub(super) fn columns(s: &AppState) -> Vec<(String, Color, Color)> {
 }
 
 /// The SPL meter's weightings from the keys, from an empty daemon: an SPL meter from the
-/// palette, F (Fast → Slow) and Z (A → C) in its pane; the meter reads `LCS` on the next
+/// palette, F (Fast → Slow) and Z (Z → A → C) in its pane; the meter reads `LCS` on the next
 /// frames, and its number takes a new reading no more often than once a second (Slow's
 /// display period), however often frames arrive.
 #[test]
@@ -143,7 +143,11 @@ fn spl_weightings_from_the_keys_and_a_readable_number() -> R {
         "the view stays"
     );
     let (id, cfg) = config(&d.st).ok_or("meter")?;
-    assert_eq!(cfg.leq, ac2_proto::model::LeqConfig::default_windows());
+    assert_eq!(
+        cfg.leq,
+        ac2_proto::model::LeqConfig::default_windows(ac2_proto::model::Weighting::Z),
+        "unweighted, as the meter was made"
+    );
     let size = ac2_scene::primitives::Viewport::new(1280.0, 720.0);
     let now = || ac2_ui::scenes::Now {
         instant: Instant::now(),
@@ -260,7 +264,7 @@ fn spl_pane_shows_meter_and_leq_from_an_empty_daemon() -> R {
             let t = scene_texts(&x.leq.scene);
             x.meter.form == MeterForm::Block
                 && x.leq.columns.as_ref().is_some_and(|k| k.columns.len() == 5)
-                && t.iter().filter(|l| l.starts_with("LAF · ")).count() == 1
+                && t.iter().filter(|l| l.starts_with("LZF · ")).count() == 1
                 // The caption names the meter once; on the stage, without the history,
                 // there is no caption.
                 && t.iter().filter(|l| l.starts_with("SPL 1 · ")).count()

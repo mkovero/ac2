@@ -105,7 +105,7 @@ async fn watch_cmd(cli: &Cli, w: &LeqWatch, out: &mut Out<'_>) -> Result<(), Cli
                         scope: ac2_proto::model::MeasScope::Session,
                         name: format!("SPL in {input}"),
                         kind: MeasKind::Spl {
-                            config: SplConfig::on_input(ch, Weighting::A, TimeWeighting::Fast),
+                            config: SplConfig::on_input(ch, Weighting::Z, TimeWeighting::Fast),
                         },
                         stimulus: None,
                     },
@@ -238,7 +238,8 @@ pub(crate) fn apply(cur: &LeqConfig, s: &LeqSet) -> Result<LeqConfig, CliError> 
                 warn_margin: Db(0.0),
             });
             return Err(CliError::Usage(format!(
-                "the meter has no {name} window; add it with --windows"
+                "the meter has no {name} window; name another weighting (a:30min) or add it with \
+                 --windows"
             )));
         };
         w.limit = l.limit;
@@ -603,26 +604,29 @@ mod tests {
 
     #[test]
     fn set_windows_and_limits() {
-        let cur = LeqConfig::default_windows();
-        let s = set_args(&["--limit", "1min=102db", "--warn", "2db"]);
+        let cur = LeqConfig::default_windows(Weighting::A);
+        let s = set_args(&["--limit", "a:1min=102db", "--warn", "2db"]);
         let c = apply(&cur, &s).expect("valid");
         assert_eq!(c.windows.len(), 5);
         assert_eq!(c.windows[0].limit.map(|l| l.0), Some(102.0));
         assert!(c.windows.iter().all(|w| w.warn_margin == Db(2.0)));
         // New windows; ones kept keep their limits.
-        let s = set_args(&["--windows", "5s,c:10s,1min", "--horizon", "2s"]);
+        let s = set_args(&["--windows", "5s,c:10s,a:1min", "--horizon", "2s"]);
         let d = apply(&c, &s).expect("valid");
-        assert_eq!(names(&d), ["LAeq 5 s", "LCeq 10 s", "LAeq 1 min ≤ 102"]);
+        assert_eq!(names(&d), ["LZeq 5 s", "LCeq 10 s", "LAeq 1 min ≤ 102"]);
         assert_eq!(d.horizon, Seconds(2.0));
+        // A window typed without a weighting is unweighted, so it is not the meter's LAeq.
+        let s = set_args(&["--limit", "1min=100db"]);
+        assert!(matches!(apply(&cur, &s), Err(CliError::Usage(m)) if m.contains("no LZeq 1 min")));
         // A limit on a window the meter does not have.
-        let s = set_args(&["--limit", "15min=100db"]);
+        let s = set_args(&["--limit", "a:15min=100db"]);
         assert!(matches!(apply(&cur, &s), Err(CliError::Usage(m)) if m.contains("no LAeq 15 min")));
     }
 
     /// A preset replaces the windows with exactly its own; the meter's limits on others go.
     #[test]
     fn a_preset_replaces_the_windows() {
-        let mut cur = LeqConfig::default_windows();
+        let mut cur = LeqConfig::default_windows(Weighting::A);
         cur.windows[0].limit = Some(ac2_proto::units::DbSpl(110.0));
         let c = apply(&cur, &set_args(&["--preset", "din15905"])).expect("valid");
         assert_eq!(names(&c), ["LAeq 30 min ≤ 99"]);
@@ -637,12 +641,19 @@ mod tests {
         let c = apply(&cur, &set_args(&["--preset", "flanders-100"])).expect("valid");
         assert_eq!(names(&c), ["LAeq 15 min", "LAeq 60 min ≤ 100"]);
         // Then a limit and the warn margin on its windows.
-        let s = set_args(&["--preset", "who", "--limit", "15min=98db", "--warn", "2db"]);
+        let s = set_args(&[
+            "--preset",
+            "who",
+            "--limit",
+            "a:15min=98db",
+            "--warn",
+            "2db",
+        ]);
         let c = apply(&cur, &s).expect("valid");
         assert_eq!(names(&c), ["LAeq 15 min ≤ 98"]);
         assert_eq!(c.windows[0].warn_margin, Db(2.0));
         // A window the preset lacks: refused, named.
-        let s = set_args(&["--preset", "who", "--limit", "60min=none"]);
+        let s = set_args(&["--preset", "who", "--limit", "a:60min=none"]);
         assert!(matches!(apply(&cur, &s), Err(CliError::Usage(m)) if m.contains("no LAeq 60 min")));
     }
 
@@ -650,7 +661,7 @@ mod tests {
     /// adds windows to them, without limits, shortest first.
     #[test]
     fn presets_together_and_extra_windows() {
-        let cur = LeqConfig::default_windows();
+        let cur = LeqConfig::default_windows(Weighting::A);
         let s = set_args(&[
             "--preset", "france", "--preset", "who", "--preset", "swiss96",
         ]);
@@ -659,7 +670,12 @@ mod tests {
             names(&c),
             ["LAeq 15 min ≤ 100", "LCeq 15 min ≤ 118", "LAeq 60 min ≤ 96"]
         );
-        let s = set_args(&["--preset", "din15905", "--windows", "60min,1min,30min"]);
+        let s = set_args(&[
+            "--preset",
+            "din15905",
+            "--windows",
+            "a:60min,a:1min,a:30min",
+        ]);
         let c = apply(&cur, &s).expect("valid");
         assert_eq!(names(&c), ["LAeq 1 min", "LAeq 30 min ≤ 99", "LAeq 60 min"]);
     }
@@ -668,7 +684,7 @@ mod tests {
     /// `--position` and `--position-peak` the correction.
     #[test]
     fn peak_limits_and_the_position() {
-        let cur = LeqConfig::default_windows();
+        let cur = LeqConfig::default_windows(Weighting::A);
         let s = set_args(&[
             "--peak-limit",
             "lcpeak=135db",

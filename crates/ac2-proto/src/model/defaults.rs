@@ -171,7 +171,9 @@ impl RtaConfig {
 }
 
 impl SplConfig {
-    /// `input` with the given weightings, a C-weighted peak and the default Leq windows.
+    /// `input` with the given weightings, a C-weighted peak and the default Leq windows in the
+    /// same frequency weighting: a level nobody asked to weight is not weighted, and one
+    /// asked for is what the whole meter reads.
     pub fn on_input(input: u16, weighting: Weighting, time_weighting: TimeWeighting) -> Self {
         Self {
             cue: None,
@@ -179,7 +181,7 @@ impl SplConfig {
             weighting,
             time_weighting,
             peak_weighting: PeakWeighting::C,
-            leq: LeqConfig::default_windows(),
+            leq: LeqConfig::default_windows(weighting),
             position: None,
             bands: None,
         }
@@ -207,12 +209,12 @@ impl LeqWindow {
     /// Default warn margin, dB.
     pub const DEFAULT_WARN_MARGIN_DB: f64 = 3.0;
 
-    /// A-weighted, `minutes` long, no limit.
-    pub fn minutes(minutes: u32) -> Self {
+    /// `minutes` long, `weighting`, no limit.
+    pub fn minutes(minutes: u32, weighting: Weighting) -> Self {
         Self {
             cue: None,
             duration: Seconds(f64::from(minutes) * 60.0),
-            weighting: Weighting::A,
+            weighting,
             limit: None,
             warn_margin: Db(Self::DEFAULT_WARN_MARGIN_DB),
         }
@@ -258,10 +260,12 @@ impl LeqConfig {
     /// Longest headroom horizon, s.
     pub const MAX_HORIZON_S: f64 = 3600.0;
 
-    /// LAeq over 1, 5, 10, 30 and 60 min, no limits, a one-minute horizon.
-    pub fn default_windows() -> Self {
+    /// The Leq in `weighting` over 1, 5, 10, 30 and 60 min, no limits, a one-minute horizon.
+    pub fn default_windows(weighting: Weighting) -> Self {
         Self {
-            windows: [1, 5, 10, 30, 60].map(LeqWindow::minutes).to_vec(),
+            windows: [1, 5, 10, 30, 60]
+                .map(|m| LeqWindow::minutes(m, weighting))
+                .to_vec(),
             horizon: Seconds(Self::DEFAULT_HORIZON_S),
             peaks: PeakLimits::default(),
         }
@@ -411,9 +415,8 @@ impl LeqPreset {
     pub fn windows(self) -> Vec<LeqWindow> {
         use Weighting::{A, C};
         let w = |minutes: u32, weighting: Weighting, limit: Option<f64>| LeqWindow {
-            weighting,
             limit: limit.map(DbSpl),
-            ..LeqWindow::minutes(minutes)
+            ..LeqWindow::minutes(minutes, weighting)
         };
         match self {
             LeqPreset::Din15905 => vec![w(30, A, Some(99.0))],

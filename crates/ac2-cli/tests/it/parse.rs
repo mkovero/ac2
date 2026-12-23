@@ -781,11 +781,15 @@ fn osc_and_rig_grammar() {
         cue(&["cue", "1", "predicted"]).subject,
         CueSubjectArg::Predicted
     );
+    let CueSubjectArg::Window(w) = cue(&["cue", "1", "window:15min"]).subject else {
+        panic!("window");
+    };
+    assert_eq!(w.weighting(), Weighting::Z, "Z unless given");
     let CueSubjectArg::Band { band, window } = cue(&["cue", "1", "band:63hz:60min"]).subject else {
         panic!("band");
     };
     assert_eq!(BAND_NOMINAL_HZ_63, ac2_proto::model::BAND_NOMINAL_HZ[band]);
-    assert_eq!(window.weighting, Some(Weighting::Z), "Z unless given");
+    assert_eq!(window.weighting(), Weighting::Z, "Z unless given");
     assert_eq!(window.seconds, 3600);
     let CueSubjectArg::Band { window, .. } = cue(&["cue", "1", "band:63hz:a:15min"]).subject else {
         panic!("band");

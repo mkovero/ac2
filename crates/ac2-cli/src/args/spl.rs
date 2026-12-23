@@ -328,8 +328,8 @@ pub enum PresetArg {
 pub struct LeqSet {
     #[command(flatten)]
     pub meter: MeterRef,
-    /// The windows, replacing the meter's: `1min,5min,10min,30min,60min` (A-weighted;
-    /// `c:30s` for C). Windows kept keep their limits. With `--preset`: windows added to
+    /// The windows, replacing the meter's: `1min,5min,10min,30min,60min`
+    /// (unweighted, Z; `a:30min` for A, `c:30s` for C). Windows kept keep their limits. With `--preset`: windows added to
     /// the preset's, without limits.
     #[arg(long, value_delimiter = ',', value_name = "WINDOWS")]
     pub windows: Option<Vec<LeqWindowArg>>,
@@ -338,7 +338,7 @@ pub struct LeqSet {
     /// lower limit. Informational, not legal advice.
     #[arg(long, value_enum)]
     pub preset: Vec<PresetArg>,
-    /// A window's limit: `30min=99db`, `30min=none` removes it; repeatable.
+    /// A window's limit: `a:30min=99db`, `a:30min=none` removes it; repeatable.
     #[arg(long = "limit", value_name = "WINDOW=LIMIT")]
     pub limits: Vec<LeqLimitArg>,
     /// Warn margin of every window: near when this close below the limit, e.g. `3db`.
@@ -403,7 +403,7 @@ pub struct SplWatch {
     #[arg(long, required_unless_present = "meas")]
     pub input: Option<InputChannel>,
     /// Frequency weighting.
-    #[arg(long, value_enum, default_value = "a")]
+    #[arg(long, value_enum, default_value = "z")]
     pub weight: WeightArg,
     /// Time weighting.
     #[arg(long, value_enum, default_value = "fast")]

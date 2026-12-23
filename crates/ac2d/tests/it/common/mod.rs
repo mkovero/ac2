@@ -329,7 +329,7 @@ pub fn spl(name: &str, input: u16) -> MeasConfig {
                 weighting: ac2_proto::model::Weighting::Z,
                 time_weighting: ac2_proto::model::TimeWeighting::Fast,
                 peak_weighting: ac2_proto::model::PeakWeighting::Z,
-                leq: ac2_proto::model::LeqConfig::default_windows(),
+                leq: ac2_proto::model::LeqConfig::default_windows(ac2_proto::model::Weighting::A),
                 position: None,
             },
         },

@@ -166,13 +166,13 @@ fn run_wordings() {
         r.variants(),
         [
             "running 2:14:05 since 19:02 · LAeq total 97.8 · offline 12 s",
-            "2:14:05 since 19:02 · total 97.8 · offline 12 s",
-            "2:14:05 · total 97.8 · offline 12 s",
-            "2:14:05 · total 97.8",
+            "2:14:05 since 19:02 · LAeq total 97.8 · offline 12 s",
+            "2:14:05 · LAeq total 97.8 · offline 12 s",
+            "2:14:05 · LAeq total 97.8",
             "2:14:05",
         ]
     );
-    // No gaps: none named. A C-weighted window adds LCeq and names LAeq in the short form.
+    // No gaps: none named. A C-weighted window adds LCeq.
     let mut whole = run();
     whole.gaps = Seconds(0.4);
     let mut cc = c.clone();
@@ -188,6 +188,19 @@ fn run_wordings() {
             "2:14:05",
         ]
     );
+    // Unweighted windows, or none: LZeq alone, for no LAeq was asked for.
+    let mut zz = c.clone();
+    zz.windows
+        .iter_mut()
+        .for_each(|w| w.weighting = Weighting::Z);
+    let mut none = c.clone();
+    none.windows.clear();
+    for c in [&zz, &none] {
+        let r = run_text(&whole, c, |_| UTC_PLUS_2);
+        assert_eq!(r.totals.len(), 1);
+        assert_eq!(r.totals[0].0, "LZeq");
+        assert!(r.variants()[0].contains("LZeq total"), "{:?}", r.variants());
+    }
     // Started yesterday (local): the date is named. Under an hour: still h:mm:ss.
     let mut early = run();
     early.started_at = WallNs((START_S - 20 * 3600) * 1_000_000_000);

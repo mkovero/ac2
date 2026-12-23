@@ -292,7 +292,7 @@ pub fn meas_config(n: &MeasNewCmd, st: Option<&State>) -> Result<MeasConfig, Cli
         MeasNewCmd::Spl(n) => {
             let config = SplConfig::on_input(
                 need(&n.input, "spl", "input")?,
-                weighting(n.weight.unwrap_or(WeightArg::A)),
+                weighting(n.weight.unwrap_or(WeightArg::Z)),
                 time_weighting(n.time),
             );
             (MeasKind::Spl { config }, None, Some(&n.live))

@@ -201,7 +201,7 @@ fn next_log_is_empty_and_numbered_on() {
 
 #[test]
 fn states_keep_unchanged_windows() {
-    let mut a = LeqConfig::default_windows();
+    let mut a = LeqConfig::default_windows(ac2_proto::model::Weighting::A);
     let t = WallNs(5);
     let old: Vec<LeqWindowState> = a
         .windows
