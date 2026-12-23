@@ -6,13 +6,15 @@
 use crate::common;
 use crate::rig_meas::{rig_meter, start};
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use ac2_audio::{FakeBackend, FakeDriver};
 use ac2_proto::Command;
 use ac2_proto::frame::{FrameData, LeqFlags, LeqFrame, SplFrame};
 use ac2_proto::model::*;
+use ac2_proto::spl_log::{LogRead, SplLogInfo, export_csv, import_csv};
 use ac2_proto::units::{Db, DbSpl, Dbfs, Hz, MeasId, Seconds, WallNs};
 use ac2d::Handle;
 use common::*;
@@ -99,10 +101,17 @@ struct Up {
 
 impl Up {
     fn new(name: &str, dir: &Path) -> Self {
+        Self::with(name, dir, Some(limited(1)))
+    }
+
+    /// `meter` runs unless the daemon came up with one.
+    fn with(name: &str, dir: &Path, meter: Option<MeasConfig>) -> Self {
         let (h, b) = start(name, dir);
         let (mut c, sub) = connect(&h, &[b"d/1/"]);
-        if c.state().measurements.is_empty() {
-            c.ok(Command::MeasCreate { config: limited(1) });
+        if c.state().measurements.is_empty()
+            && let Some(config) = meter
+        {
+            c.ok(Command::MeasCreate { config });
             c.ok(Command::MeasStart { meas: M });
         }
         c.ok(Command::StreamOpen {
@@ -347,4 +356,165 @@ fn kept_logs(dir: &Path) -> usize {
             .filter(|e| e.file_name().to_string_lossy().contains(".csv.ended-"))
             .count()
     })
+}
+
+/// The SPL logs set aside as ended in `folder`, once there are `n`, the oldest first.
+fn ended(folder: &Path, n: usize) -> Vec<LogRead<SplLogRow>> {
+    let deadline = Instant::now() + T;
+    loop {
+        let mut got: Vec<_> = std::fs::read_dir(folder)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                name.contains(".csv.ended-") && !name.contains(".bands.")
+            })
+            .map(|e| import_csv(&std::fs::read(e.path()).unwrap()).unwrap())
+            .collect();
+        if got.len() >= n {
+            assert_eq!(got.len(), n);
+            got.sort_by_key(|l| l.info.started);
+            return got;
+        }
+        assert!(Instant::now() < deadline, "{} of {n} ended logs", got.len());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// The rows of `p` at the resolution of a log's file.
+fn as_filed(p: SplLogPage) -> Vec<SplLogRow> {
+    let info = SplLogInfo {
+        meas: M,
+        name: "Stage".into(),
+        input: 1,
+        mic: None,
+        zone: "UTC".into(),
+        started: p.started_at,
+    };
+    import_csv(export_csv(&info, &p.rows).as_bytes())
+        .unwrap()
+        .rows
+}
+
+fn session_meter() -> MeasConfig {
+    MeasConfig {
+        scope: MeasScope::Session,
+        ..limited(1)
+    }
+}
+
+/// A show saved at one sensitivity and opened on a machine with another: its log is not
+/// carried on, and is on disk whole although it never had a file there. The session file is
+/// as it was until the user saves.
+#[test]
+fn a_loaded_show_of_another_calibration_keeps_its_log_on_disk() {
+    let a = tempfile::tempdir().unwrap();
+    store(a.path(), &[cal(1, "M30", 120.0)], &[mic_on(1, "M30")]);
+    let show = SessionRef::Name {
+        name: "show".into(),
+    };
+    let mut up = Up::with("cal-show-a", a.path(), Some(session_meter()));
+    up.meter_to(12);
+    up.c.ok(Command::FileSave {
+        session: show.clone(),
+        overwrite: false,
+    });
+    up.stop();
+    let saved = files_under(&a.path().join("sessions"));
+    let rows = saved
+        .iter()
+        .find(|(p, _)| p.extension().is_some_and(|e| e == "csv"))
+        .map(|(_, b)| import_csv(b).unwrap())
+        .unwrap();
+    assert_eq!(rows.info.mic.as_deref(), Some("M30"));
+    let rows = rows.rows;
+    assert!(rows.len() >= 12);
+
+    let b = tempfile::tempdir().unwrap();
+    store(b.path(), &[cal(1, "ECM", 110.0)], &[mic_on(1, "ECM")]);
+    for (p, bytes) in &saved {
+        let to = b.path().join("sessions").join(p);
+        std::fs::create_dir_all(to.parent().unwrap()).unwrap();
+        std::fs::write(to, bytes).unwrap();
+    }
+    let mut up = Up::with("cal-show-b", b.path(), None);
+    up.c.ok(Command::FileLoad {
+        session: show,
+        discard: true,
+    });
+    let got = ended(&b.path().join("autosave.unnamed-files"), 1);
+    assert_eq!(got[0].rows, rows);
+    assert_eq!(got[0].info.mic.as_deref(), Some("M30"));
+    assert_eq!(as_filed(up.log(SplLogWhich::Previous)), rows);
+    assert_eq!(files_under(&b.path().join("sessions")), saved);
+    up.stop();
+}
+
+/// Another mic named on the input, then calibrated: two logs end, the first no longer the
+/// previous one. Each is on disk with every row, its own mic in the header.
+#[test]
+fn two_calibration_steps_in_a_row_keep_both_logs_on_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    store(
+        dir,
+        &[cal(1, "M30", 120.0), cal(1, "ECM", 110.0)],
+        &[mic_on(1, "M30")],
+    );
+    let mut up = Up::with("cal-two", dir, Some(session_meter()));
+    up.meter_to(15);
+    up.set_mic(mic_on(1, "New"));
+    let first = as_filed(up.log(SplLogWhich::Previous));
+    up.meter_to(2);
+    up.set_mic(mic_on(1, "ECM"));
+    let second = as_filed(up.log(SplLogWhich::Previous));
+    let got = ended(&dir.join("autosave.unnamed-files"), 2);
+    assert!(first.len() >= 15 && second.len() >= 2);
+    assert_eq!(got[0].rows, first);
+    assert_eq!(got[1].rows, second);
+    let mics: Vec<_> = got.iter().map(|l| l.info.mic.as_deref()).collect();
+    assert_eq!(mics, [Some("M30"), Some("New")]);
+    up.stop();
+}
+
+/// A log the user ends is on disk whole at once, as is one whose meter is deleted.
+#[test]
+fn a_log_the_user_ends_is_on_disk_whole() {
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    store(dir, &[cal(1, "M30", 120.0)], &[mic_on(1, "M30")]);
+    let mut up = Up::new("cal-asked", dir);
+    up.meter_to(5);
+    up.c.ok(Command::SplLogNew { meas: M });
+    let asked = as_filed(up.log(SplLogWhich::Previous));
+    assert!(asked.len() >= 5);
+    let folder = dir.join("rig-logs.unnamed-files");
+    assert_eq!(ended(&folder, 1)[0].rows, asked);
+    up.meter_to(3);
+    let rows = as_filed(up.current());
+    up.c.ok(Command::MeasDelete {
+        meas: M,
+        traces: OwnedTraces::Delete,
+    });
+    let got = ended(&folder, 2);
+    assert_eq!(got[1].rows[..rows.len()], rows[..]);
+    up.stop();
+}
+
+/// Every file under `dir`, by its path there.
+fn files_under(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut out = BTreeMap::new();
+    let mut todo = vec![dir.to_owned()];
+    while let Some(d) = todo.pop() {
+        for e in std::fs::read_dir(d).unwrap().flatten() {
+            if e.path().is_dir() {
+                todo.push(e.path());
+            } else {
+                let rel = e.path().strip_prefix(dir).unwrap().to_owned();
+                out.insert(rel, std::fs::read(e.path()).unwrap());
+            }
+        }
+    }
+    out
 }

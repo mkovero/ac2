@@ -787,8 +787,8 @@ fn a_band_file_starts_anew_with_its_spl_file() {
     );
 }
 
-/// `spl.log_new` swaps the log inside the shared handle: the next append closes the
-/// ended log's file and starts one for the new log; a log past its retention by
+/// `spl.log_new` swaps the log inside the shared handle and hands the ended one over: its
+/// file is set aside and one started for the new log; a log past its retention by
 /// [`spl_files::COMPACT_SLACK`] rows is rewritten with the retained rows only.
 #[test]
 fn a_new_log_gets_a_new_file_and_long_logs_are_compacted() {
@@ -800,11 +800,8 @@ fn a_new_log_gets_a_new_file_and_long_logs_are_compacted() {
     let mut files = SplFiles::new(dir.clone(), Instant::now());
     files.apply(vec![spec(&log, None)]);
     let first = files.path_of(MeasId(1)).expect("file");
-    {
-        let mut l = leq_log::lock(&log);
-        let next = l.next();
-        *l = next;
-    }
+    let next = leq_log::lock(&log).next();
+    log_tests::end(&mut files, &log, next);
     push(&log, 20, 5);
     files.append_all();
     let second = files.path_of(MeasId(1)).expect("file");

@@ -192,6 +192,11 @@ impl RigLogs {
         }
     }
 
+    /// A rig meter's log ended ([`Job::Ended`]).
+    pub(crate) fn log_ended(&self, log: LogSpec, next: Option<LogSpec>) {
+        self.writer.log_ended(log, next);
+    }
+
     /// Shutdown: the queued writes and the logs' last rows reach the disk.
     pub(crate) fn finish(&mut self) {
         self.writer.finish();

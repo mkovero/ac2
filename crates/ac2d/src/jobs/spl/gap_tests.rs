@@ -109,16 +109,21 @@ fn missing_remote_samples_are_lost_time_not_silence() {
 /// one starts the interval over, and no second at it goes into the old log.
 #[test]
 fn an_unheard_rig_pauses_the_log_and_the_same_calibration_carries_on() {
-    use crate::leq_log::{Basis, LogInput};
+    use crate::leq_log::{Basis, LogHead, LogInput};
     let at = |sens: f64| InputCal {
         sensitivity: Some(sens),
         ..InputCal::none()
     };
     let log: leq_log::SharedLog = Arc::new(Mutex::new(LeqLog::default()));
-    leq_log::lock(&log).set_basis(Basis {
+    let basis = Basis {
         input: LogInput::Remote(ac2_proto::units::RigId(7), 0),
         sensitivity: Some(120.0),
-    });
+    };
+    let head = LogHead {
+        input: 0,
+        mic: None,
+    };
+    leq_log::lock(&log).set_basis(basis, head);
     let mut s = spl(&log);
     s.set_cal(InputCal::unknown());
     let mut n = 0;

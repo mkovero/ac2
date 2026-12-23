@@ -320,8 +320,8 @@ fn an_ended_log_is_set_aside_never_swept() {
     );
 
     // `spl.log_new`: the same meter, another log.
-    *crate::leq_log::lock(&log) = LeqLog::from_rows(vec![row(0)], Vec::new());
-    files.append_all();
+    let next = LeqLog::from_rows(vec![row(0)], Vec::new());
+    end(&mut files, &log, next);
     let second = files.path_of(MeasId(1)).expect("a new file");
     assert_ne!(second, first);
     // Each write rotates the manifests; two of them would sweep a file left in place.
@@ -368,6 +368,73 @@ fn an_ended_log_is_set_aside_never_swept() {
         "its mark went with it: {got:?}"
     );
     assert!(!second.exists());
+}
+
+/// The handle's log ends, `next` in its place, as the control thread hands it over.
+pub(super) fn end(files: &mut SplFiles, log: &SharedLog, next: LeqLog) {
+    let old = std::mem::replace(&mut *crate::leq_log::lock(log), next);
+    let old: SharedLog = Arc::new(Mutex::new(old));
+    files.ended(spec(&old, None), Some(spec(log, None)));
+}
+
+/// Logs that end while the disk refuses them stay until it takes them: each whole, the band
+/// file under its log's stem, none over another, and the failure is shown until then.
+#[test]
+fn ended_logs_wait_for_a_disk_that_refuses_them() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let dir = root.path().join("autosave");
+    fs::create_dir_all(&dir).expect("dir");
+    let blocker = dir.join(session::SPL_DIR);
+    fs::write(&blocker, b"").expect("in the way");
+    let (tx, rx) = mpsc::channel();
+    let mut files = SplFiles::new(dir.clone(), Instant::now()).reporting(Some(tx));
+    let log: SharedLog = Arc::new(Mutex::new(LeqLog::default()));
+    for n in [5, 7] {
+        let rows = (0..n).map(row).collect();
+        let bands = (0..n).map(band_row).collect();
+        *crate::leq_log::lock(&log) = LeqLog::from_rows(rows, bands);
+        end(&mut files, &log, LeqLog::default());
+    }
+    // The meter goes: what it logged is still not on disk.
+    files.apply(Vec::new());
+    assert!(files.due().is_some(), "tried again");
+    let said = |rx: &mpsc::Receiver<ControlMsg>| -> Vec<bool> {
+        rx.try_iter()
+            .map(|m| match m {
+                ControlMsg::LogWrite { failure, .. } => failure.is_some(),
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    };
+    assert_eq!(said(&rx), [true]);
+
+    fs::remove_file(&blocker).expect("unblock");
+    files.append_all();
+    assert_eq!(said(&rx).last(), Some(&false));
+    assert_eq!(files.due(), None, "nothing left");
+    let mut got: Vec<(String, usize)> = fs::read_dir(unnamed_dir(&dir))
+        .expect("set aside")
+        .flatten()
+        .map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            let bytes = fs::read(e.path()).expect("read");
+            let rows = if name.contains(".bands.csv.ended-") {
+                ac2_traces::band_log::import_csv(&bytes)
+                    .expect("bands")
+                    .rows
+                    .len()
+            } else {
+                spl_log::import_csv(&bytes).expect("spl").rows.len()
+            };
+            let stem = name.split('.').next().expect("stem").to_owned();
+            (stem, rows)
+        })
+        .collect();
+    got.sort();
+    let counts: Vec<usize> = got.iter().map(|g| g.1).collect();
+    assert_eq!(counts, [5, 5, 7, 7], "{got:?}");
+    assert_eq!(got[0].0, got[1].0);
+    assert_eq!(got[2].0, got[3].0);
 }
 
 /// At a start, what no meter carries on is set aside; a backup set aside earlier stays

@@ -16,6 +16,11 @@
 //! written when the meter's job asks for one (a run's start, the next reservation) and
 //! exact when the file is closed: the job wakes the thread through the log's waker.
 //!
+//! A log that ends (`spl.log_new`, another calibration or input, its meter gone, a session
+//! loaded over it) is handed to the thread ([`SplFiles::ended`]): its last rows are appended,
+//! or its file written if it never had one, and the file is set aside. One that cannot be
+//! written stays in memory and is tried again with the next append.
+//!
 //! A file is written whole only when it starts (a new meter, a loaded session, a new log),
 //! after a failed append, and when it has grown [`COMPACT_SLACK`] rows past the retention
 //! (once a day of logging), each time renamed into place complete.
@@ -94,6 +99,19 @@ pub(crate) struct LogSpec {
     pub(crate) resume: Option<Resume>,
     /// Where its band log's file stands, when restored with one.
     pub(crate) resume_bands: Option<Resume>,
+}
+
+impl LogSpec {
+    /// A log no file on disk is carried on for.
+    pub(crate) fn new(info: SplLogInfo, log: SharedLog) -> Self {
+        Self {
+            meas: info.meas,
+            log,
+            info,
+            resume: None,
+            resume_bands: None,
+        }
+    }
 }
 
 /// The band file beside A/C/Z file `spl` (`<stem>.bands.csv`).
@@ -204,10 +222,38 @@ struct LogFile {
     mark: Option<LogMark>,
 }
 
+impl LogFile {
+    /// Log `s` before any file of it.
+    fn new(kind: Kind, s: &LogSpec) -> Self {
+        Self {
+            kind,
+            log: s.log.clone(),
+            id: leq_log::lock(&s.log).id(),
+            info: s.info.clone(),
+            rel: None,
+            file: None,
+            written: 0,
+            rows_in_file: 0,
+            unsynced: false,
+            mark: None,
+        }
+    }
+}
+
+/// A log that ended, until its files are whole on disk and set aside.
+struct Ending {
+    /// What is left of it: its A/C/Z file, then its band file.
+    files: Vec<LogFile>,
+    /// Its A/C/Z file's name, whose stem the band file takes.
+    spl: Option<String>,
+}
+
 /// The write thread's SPL log files.
 pub(crate) struct SplFiles {
     dir: PathBuf,
     files: BTreeMap<(MeasId, Kind), LogFile>,
+    /// Ended logs that could not be written yet.
+    ending: Vec<Ending>,
     next_flush: Instant,
     next_sync: Instant,
     /// Bytes written so far (whole files and appends).
@@ -226,6 +272,7 @@ impl SplFiles {
         Self {
             dir,
             files: BTreeMap::new(),
+            ending: Vec::new(),
             next_flush: now + FLUSH_EVERY,
             next_sync: now + SYNC_EVERY,
             bytes: 0,
@@ -249,7 +296,8 @@ impl SplFiles {
 
     /// When the next append or sync is due; `None` without logs.
     pub(crate) fn due(&self) -> Option<Instant> {
-        (!self.files.is_empty()).then(|| self.next_flush.min(self.next_sync))
+        (!self.files.is_empty() || !self.ending.is_empty())
+            .then(|| self.next_flush.min(self.next_sync))
     }
 
     /// Appends and syncs what is due at `now`.
@@ -280,54 +328,149 @@ impl SplFiles {
             self.forget(k);
         }
         for s in specs {
-            let id = leq_log::lock(&s.log).id();
-            // The band file takes the SPL file's stem (a reader without the manifest pairs
-            // them by name): beside an SPL file started anew it starts anew too.
-            let mut spl_new = false;
-            for (kind, resume) in [
-                (Kind::Spl, s.resume.clone()),
-                (Kind::Bands, s.resume_bands.clone()),
-            ] {
-                let key = (s.meas, kind);
-                if let Some(f) = self.files.get_mut(&key)
-                    && Arc::ptr_eq(&f.log, &s.log)
-                    && f.id == id
-                {
-                    f.info = s.info.clone();
+            self.keep(s);
+        }
+    }
+
+    /// Log `s` ended and is no one's to append to any more: puts it on disk whole and sets
+    /// it aside. `next` is the log its meter goes on with, which gets its own file at once.
+    pub(crate) fn ended(&mut self, s: LogSpec, next: Option<LogSpec>) {
+        let id = leq_log::lock(&s.log).id();
+        let mut files = Vec::new();
+        for kind in [Kind::Spl, Kind::Bands] {
+            let key = (s.meas, kind);
+            files.push(match self.files.remove(&key) {
+                // The file's handle may hold the next log by now.
+                Some(f) if f.id == id => LogFile {
+                    log: s.log.clone(),
+                    info: s.info.clone(),
+                    ..f
+                },
+                other => {
+                    if let Some(f) = other {
+                        self.files.insert(key, f);
+                    }
+                    LogFile::new(kind, &s)
+                }
+            });
+        }
+        self.ending.push(Ending { files, spl: None });
+        self.finish_ended();
+        match next {
+            Some(n) => self.keep(n),
+            None => {
+                self.forget((s.meas, Kind::Spl));
+                self.forget((s.meas, Kind::Bands));
+            }
+        }
+    }
+
+    /// Writes what is missing of the ended logs and sets aside those whole on disk.
+    fn finish_ended(&mut self) {
+        for mut e in std::mem::take(&mut self.ending) {
+            let mut left = Vec::new();
+            for mut f in std::mem::take(&mut e.files) {
+                // The band file is named after the A/C/Z file: it waits for that one.
+                if !left.is_empty() {
+                    left.push(f);
                     continue;
                 }
-                let given = resume.as_ref().map(|r| r.file.clone());
-                let resume = resume.filter(|_| !spl_new);
-                if let Some(old) = self.files.remove(&key) {
-                    self.end(old);
+                let whole = self.complete(&mut f, e.spl.as_deref());
+                if f.kind == Kind::Spl {
+                    e.spl.clone_from(&f.rel);
                 }
-                let mut f = LogFile {
-                    kind,
-                    log: s.log.clone(),
-                    id,
-                    info: s.info.clone(),
-                    rel: None,
-                    file: None,
-                    written: 0,
-                    rows_in_file: 0,
-                    unsynced: false,
-                    mark: None,
-                };
-                if kind == Kind::Spl
-                    && let Some(w) = &self.waker
-                {
-                    leq_log::lock(&s.log).attach(w.clone());
+                if whole {
+                    self.end(f);
+                } else {
+                    left.push(f);
                 }
-                let resumed = resume.is_some_and(|r| self.resume(&mut f, r));
-                if !resumed {
-                    if let Some(file) = given {
-                        self.set_aside_unresumed(kind, file);
-                    }
-                    spl_new = kind == Kind::Spl;
-                    self.start(s.meas, &mut f);
-                }
-                self.files.insert(key, f);
             }
+            if !left.is_empty() {
+                e.files = left;
+                self.ending.push(e);
+            }
+        }
+    }
+
+    /// Brings the file of ended log `f` up to its last row and syncs it, starting one if it
+    /// has none. Returns whether all of it is on disk.
+    fn complete(&mut self, f: &mut LogFile, spl: Option<&str>) -> bool {
+        let meas = f.info.meas;
+        if f.rel.is_some() {
+            self.append(meas, f);
+        } else if f.kind.total(&leq_log::lock(&f.log)) == 0 {
+            return true;
+        } else {
+            let rel = match (f.kind, spl) {
+                (Kind::Bands, Some(spl)) => bands_of(spl),
+                (Kind::Bands, None) => bands_of(&self.new_name(meas)),
+                (Kind::Spl, _) => self.new_name(meas),
+            };
+            self.rewrite(f, rel);
+        }
+        let Some(file) = &f.file else {
+            return false;
+        };
+        if f.unsynced
+            && let Err(e) = file.sync_all()
+        {
+            // What reached the disk is not known: written whole at the next try.
+            f.file = None;
+            let path = f
+                .rel
+                .as_ref()
+                .map_or_else(PathBuf::new, |r| self.dir.join(r));
+            self.failed(f, &path, &e);
+            return false;
+        }
+        f.unsynced = false;
+        true
+    }
+
+    /// Whether an ended log of `key` still waits to be written.
+    fn is_ending(&self, (meas, kind): (MeasId, Kind)) -> bool {
+        let mut files = self.ending.iter().flat_map(|e| &e.files);
+        files.any(|f| f.info.meas == meas && f.kind == kind)
+    }
+
+    /// Keeps log `s` on disk: carried on in the file it has, else in a new one.
+    fn keep(&mut self, s: LogSpec) {
+        let id = leq_log::lock(&s.log).id();
+        // The band file takes the SPL file's stem (a reader without the manifest pairs
+        // them by name): beside an SPL file started anew it starts anew too.
+        let mut spl_new = false;
+        for (kind, resume) in [
+            (Kind::Spl, s.resume.clone()),
+            (Kind::Bands, s.resume_bands.clone()),
+        ] {
+            let key = (s.meas, kind);
+            if let Some(f) = self.files.get_mut(&key)
+                && Arc::ptr_eq(&f.log, &s.log)
+                && f.id == id
+            {
+                f.info = s.info.clone();
+                continue;
+            }
+            let given = resume.as_ref().map(|r| r.file.clone());
+            let resume = resume.filter(|_| !spl_new);
+            if let Some(old) = self.files.remove(&key) {
+                self.end(old);
+            }
+            let mut f = LogFile::new(kind, &s);
+            if kind == Kind::Spl
+                && let Some(w) = &self.waker
+            {
+                leq_log::lock(&s.log).attach(w.clone());
+            }
+            let resumed = resume.is_some_and(|r| self.resume(&mut f, r));
+            if !resumed {
+                if let Some(file) = given {
+                    self.set_aside_unresumed(kind, file);
+                }
+                spl_new = kind == Kind::Spl;
+                self.start(s.meas, &mut f);
+            }
+            self.files.insert(key, f);
         }
     }
 
@@ -350,7 +493,7 @@ impl SplFiles {
         std::iter::once(file).chain(mark).collect()
     }
 
-    /// A log that ended while the daemon runs (its meter gone, replaced, or `spl.log_new`):
+    /// A log that ended while the daemon runs:
     /// its file, closed as it stands, and its mark are set aside, as no manifest names them
     /// from now on and a write's sweep would delete them. The daemon never deletes a log.
     fn set_aside_ended(&self, kind: Kind, file: String) {
@@ -500,7 +643,7 @@ impl SplFiles {
 
     fn succeeded(&mut self, f: &LogFile) {
         let key = (f.info.meas, f.kind);
-        if self.failing.remove(&key).is_some() {
+        if !self.is_ending(key) && self.failing.remove(&key).is_some() {
             tracing::info!(
                 "autosave: the {} log of measurement {} is written again",
                 f.kind.name(),
@@ -535,9 +678,9 @@ impl SplFiles {
         );
     }
 
-    /// A log that is gone is no longer failing.
+    /// A log that is gone is no longer failing, unless it still waits to be written.
     fn forget(&mut self, key: (MeasId, Kind)) {
-        if self.failing.remove(&key).is_some() {
+        if !self.is_ending(key) && self.failing.remove(&key).is_some() {
             self.send(key, None);
         }
     }
@@ -554,6 +697,7 @@ impl SplFiles {
 
     /// Appends every log's new rows.
     pub(crate) fn append_all(&mut self) {
+        self.finish_ended();
         let keys: Vec<(MeasId, Kind)> = self.files.keys().copied().collect();
         for k in keys {
             if let Some(mut f) = self.files.remove(&k) {
@@ -574,20 +718,8 @@ impl SplFiles {
             (l.id(), f.kind.total(&l), lines)
         };
         if id != f.id {
-            // `spl.log_new` replaced the log: the ended one's file is closed as it stands
-            // (only the current log is restored) and set aside with its mark; the new log
-            // gets its own file, and its mark comes when its job starts a run on it.
-            if let Some(file) = f.file.take()
-                && f.unsynced
-            {
-                let _ = file.sync_all();
-            }
-            f.unsynced = false;
-            f.mark = None;
-            if let Some(rel) = f.rel.take() {
-                self.set_aside_ended(f.kind, rel);
-            }
-            self.start(meas, f);
+            // The log ended and another is in the handle: the ended one, with the rows this
+            // file lacks, is on its way to [`Self::ended`], which starts the new one's file.
             return;
         }
         let Some(file) = f.file.as_mut() else {
@@ -678,9 +810,11 @@ impl SplFiles {
             let Some(mut f) = self.files.remove(&k) else {
                 continue;
             };
-            // A mark asked for a new log (`spl.log_new`) belongs beside its new file.
+            // A mark asked for a new log belongs beside its new file ([`Self::ended`], which
+            // wakes this thread for it).
             if leq_log::lock(&f.log).id() != f.id {
-                self.append(k.0, &mut f);
+                self.files.insert(k, f);
+                continue;
             }
             let want = leq_log::lock(&f.log).take_want();
             if let Some(m) = want {
@@ -719,6 +853,7 @@ impl SplFiles {
 
     /// Shutdown: every log's rows appended and synced.
     pub(crate) fn close_all(&mut self) {
+        self.finish_ended();
         let files = std::mem::take(&mut self.files);
         for (_, f) in files {
             self.close(f);

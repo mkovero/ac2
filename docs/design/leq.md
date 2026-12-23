@@ -127,9 +127,12 @@ neither. So the daemon starts a new log the same way, and the meter's interval, 
 input's calibration in force changes (a first one, a recalibration with another
 sensitivity, another mic named on it, a deleted one) or the meter is moved to another input.
 A meter stopped at that time gets it when it starts. The same calibration again, a restart,
-a loaded session or a reconnect carries the log on; sensitivities within 0.0001 dB, the
+a loaded session of that calibration or a reconnect carries the log on; sensitivities within 0.0001 dB, the
 resolution of a log's file, are the same. While a remote input's rig is not heard its
 calibration is not known: no row is logged then, and the log goes on when the rig is back.
+A log that ends, for whatever reason, is handed to the autosave's (or the rig logs') write
+thread, which completes its file, or writes one if it never had any, and sets it aside; until
+the disk takes it, it stays in memory and is tried again with the next append.
 The app asks first (the palette's "New SPL log…"; no key starts one), naming the run that
 ends and what starts over; the CLI wants `--yes`.
 

@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
     BAND_COUNT, BandLevelSource, BandTransferSet, HistorySpan, LeqAlarm, LeqAlarmKind, LeqConfig,
-    LeqJudgement, MeasKind, Measurement, PeakQuantity, SplHistory, SplLog, SplLogWhich,
+    LeqJudgement, MeasKind, MeasScope, Measurement, PeakQuantity, SplHistory, SplLog, SplLogWhich,
 };
 use ac2_proto::spl_log::SplLogInfo;
 use ac2_proto::units::{MeasId, Rev, WallNs};
@@ -19,7 +19,7 @@ use super::Control;
 use crate::autosave::{LogSpec, Resume};
 use crate::jobs::spl::LeqSetup;
 use crate::leq_history;
-use crate::leq_log::{self, Basis, LeqLog, LogInput};
+use crate::leq_log::{self, Basis, LeqLog, LogHead, LogInput, NewLog, SharedLog};
 use crate::route::Peer;
 use crate::util::{internal, invalid, missing, wall_ns};
 
@@ -104,7 +104,13 @@ impl Control {
 
     /// Forgets a measurement's logs and its entity.
     pub(super) fn drop_spl_log(&mut self, id: MeasId) {
-        let had = self.logs.live.remove(&id).is_some();
+        let had = match self.logs.live.remove(&id) {
+            Some(log) => {
+                self.hand_over(id, log, None);
+                true
+            }
+            None => false,
+        };
         self.logs.ended.remove(&id);
         if self.spl_log_entity(id).is_some() {
             self.commit(Change::SplLog(Patch::Deleted(id)));
@@ -119,7 +125,7 @@ impl Control {
         let log = match self.logs.live.get(&id) {
             Some(l) => l.clone(),
             None => {
-                let l: crate::leq_log::SharedLog = Arc::new(Mutex::new(LeqLog::default()));
+                let l: SharedLog = Arc::new(Mutex::new(LeqLog::default()));
                 self.logs.live.insert(id, l.clone());
                 self.autosave_changed();
                 l
@@ -242,17 +248,15 @@ impl Control {
                 Some(l) => leq_log::lock(l).page(meas, from, max),
                 None => LeqLog::default().page(meas, from, max),
             },
-            SplLogWhich::Previous => self
-                .logs
-                .ended
-                .get(&meas)
-                .ok_or_else(|| {
+            SplLogWhich::Previous => {
+                let l = self.logs.ended.get(&meas).ok_or_else(|| {
                     missing(format!(
                         "SPL meter {meas} has no previous log: none was ended since the \
                          daemon started"
                     ))
-                })?
-                .page(meas, from, max),
+                })?;
+                leq_log::lock(l).page(meas, from, max)
+            }
         };
         Ok(ReplyBody::SplLogPage(page))
     }
@@ -356,35 +360,39 @@ impl Control {
         let Some(basis) = self.log_basis(config.input) else {
             return;
         };
-        if self
+        let why = self
             .logs
             .live
             .get(&m.id)
-            .is_some_and(|l| !leq_log::lock(l).takes(&basis))
-        {
-            self.end_log(m);
+            .and_then(|l| leq_log::lock(l).refuses(&basis));
+        if let Some(why) = why {
+            self.end_log(m, why);
         }
+        let head = LogHead {
+            input: config.input,
+            mic: self.input_mic(config.input),
+        };
         if let Some(l) = self.logs.live.get(&m.id) {
-            leq_log::lock(l).set_basis(basis);
+            leq_log::lock(l).set_basis(basis, head);
         }
     }
 
     /// Starts SPL meter `m` a new log, unless its log is still empty.
-    pub(super) fn end_log(&mut self, m: &Measurement) {
+    pub(super) fn end_log(&mut self, m: &Measurement, why: NewLog) {
         if self
             .logs
             .live
             .get(&m.id)
             .is_some_and(|l| !leq_log::lock(l).is_blank())
         {
-            self.new_log(m);
+            self.new_log(m, why);
         }
     }
 
     /// `spl.log_new`.
     pub(super) fn spl_log_new(&mut self, meas: MeasId) -> Result<ReplyBody, ProtoError> {
         let m = self.spl_meter(meas)?.clone();
-        self.new_log(&m);
+        self.new_log(&m, NewLog::Asked);
         Ok(ReplyBody::Ack {
             rev: self.store.rev(),
         })
@@ -393,7 +401,7 @@ impl Control {
     /// The current log becomes the previous one and an empty log starts; the entity's
     /// windows go back to their initial states and the alarms are cleared. A running job
     /// sees the new log at its next second and starts its windows over.
-    fn new_log(&mut self, m: &Measurement) {
+    fn new_log(&mut self, m: &Measurement, why: NewLog) {
         let meas = m.id;
         let MeasKind::Spl { config } = &m.config.kind else {
             return;
@@ -407,18 +415,24 @@ impl Control {
         let ended = {
             let mut l = leq_log::lock(&log);
             let next = l.next();
-            std::mem::replace(&mut *l, next)
+            let mut ended = std::mem::replace(&mut *l, next);
+            // Its rows waiting for their run's anchor are its last.
+            ended.detach();
+            ended
         };
         if let Some(run) = ended.run() {
             tracing::info!(
-                "SPL meter {meas} ({}): new log; the one ended ran {:.0} s from {} ({} rows)",
+                "SPL meter {meas} ({}): new log ({why}); the one ended ran {:.0} s from {} ({} rows)",
                 m.config.name,
                 (run.until.0.saturating_sub(run.started_at.0)) as f64 / 1e9,
                 ac2_proto::spl_log::utc_iso(run.started_at.0),
                 ended.total()
             );
         }
-        self.logs.ended.insert(meas, ended);
+        let ended = Arc::new(Mutex::new(ended));
+        self.logs.ended.insert(meas, ended.clone());
+        let next = self.log_info(m, &log).map(|info| LogSpec::new(info, log));
+        self.hand_over(meas, ended, next);
         let calibrated = self.input_calibrated(config.input);
         let now = WallNs(wall_ns());
         let windows = leq_log::window_states(&config.leq, None, &[], calibrated, now);
@@ -433,9 +447,39 @@ impl Control {
         self.autosave_changed();
     }
 
+    /// Gives the log `ended` of meter `id` to the thread that keeps its files, which puts it
+    /// on disk whole and sets it aside, whether or not it had a file; `next` is the log the
+    /// meter goes on with. Called while the store still holds the meter as it logged.
+    fn hand_over(&mut self, id: MeasId, ended: SharedLog, next: Option<LogSpec>) {
+        leq_log::lock(&ended).detach();
+        let st = self.store.state();
+        let Some(mut info) = st
+            .measurements
+            .iter()
+            .find(|m| m.id == id)
+            .and_then(|m| self.log_info(m, &ended))
+        else {
+            return;
+        };
+        // The mic named now may be the one that ended it.
+        if let Some(h) = leq_log::lock(&ended).head() {
+            info.input = h.input;
+            info.mic.clone_from(&h.mic);
+        }
+        let ended = LogSpec::new(info, ended);
+        match self.meas_scope(id) {
+            MeasScope::Session => {
+                if let Some(a) = &self.autosave {
+                    a.log_ended(ended, next);
+                }
+            }
+            MeasScope::Rig => self.rig_log_ended(ended, next),
+        }
+    }
+
     /// Which log each SPL meter has, for the autosave's change check: a log's growth is
     /// not a change (the autosave appends it), another log is.
-    pub(super) fn spl_log_ids(&self, scope: ac2_proto::model::MeasScope) -> Vec<(MeasId, u64)> {
+    pub(super) fn spl_log_ids(&self, scope: MeasScope) -> Vec<(MeasId, u64)> {
         let mut v: Vec<(MeasId, u64)> = self
             .logs
             .live
@@ -457,11 +501,31 @@ impl Control {
         }
     }
 
+    /// The mic named on `input`.
+    fn input_mic(&self, input: u16) -> Option<String> {
+        let inputs = &self.store.state().inputs;
+        let i = inputs.iter().find(|i| i.channel == input)?;
+        i.kind.mic().map(str::to_owned)
+    }
+
+    /// What the header of `log`'s file names, `m` being its SPL meter.
+    fn log_info(&self, m: &Measurement, log: &SharedLog) -> Option<SplLogInfo> {
+        let MeasKind::Spl { config } = &m.config.kind else {
+            return None;
+        };
+        let started = leq_log::lock(log).started();
+        Some(SplLogInfo {
+            meas: m.id,
+            name: m.config.name.clone(),
+            input: config.input,
+            mic: self.input_mic(config.input),
+            zone: self.log_zone(&self.store.state().rig.zone, started),
+            started,
+        })
+    }
+
     /// Each SPL meter's log with what its file header names, by measurement.
-    fn spl_log_infos(
-        &self,
-        scope: ac2_proto::model::MeasScope,
-    ) -> Vec<(SplLogInfo, &crate::leq_log::SharedLog)> {
+    fn spl_log_infos(&self, scope: MeasScope) -> Vec<(SplLogInfo, &SharedLog)> {
         let st = self.store.state();
         let mut out: Vec<_> = self
             .logs
@@ -469,24 +533,8 @@ impl Control {
             .iter()
             .filter(|(id, _)| self.meas_scope(**id) == scope)
             .filter_map(|(id, log)| {
-                let (name, config) = self.spl_config(*id)?;
-                let mic = st
-                    .inputs
-                    .iter()
-                    .find(|i| i.channel == config.input)
-                    .and_then(|i| i.kind.mic().map(str::to_owned));
-                let started = leq_log::lock(log).started();
-                Some((
-                    SplLogInfo {
-                        meas: *id,
-                        name,
-                        input: config.input,
-                        mic,
-                        zone: self.log_zone(&st.rig.zone, started),
-                        started,
-                    },
-                    log,
-                ))
+                let m = st.measurements.iter().find(|m| m.id == *id)?;
+                Some((self.log_info(m, log)?, log))
             })
             .collect();
         out.sort_by_key(|(i, _)| i.meas);
@@ -494,7 +542,7 @@ impl Control {
     }
 
     /// Every SPL meter's log as a session saves it.
-    pub(super) fn saved_spl_logs(&self, scope: ac2_proto::model::MeasScope) -> Vec<SavedSplLog> {
+    pub(super) fn saved_spl_logs(&self, scope: MeasScope) -> Vec<SavedSplLog> {
         self.spl_log_infos(scope)
             .into_iter()
             .map(|(info, log)| {
@@ -511,11 +559,7 @@ impl Control {
 
     /// Every SPL meter's log for the autosave to keep on disk; `resume` says where the
     /// files of restored logs stand.
-    pub(super) fn spl_log_specs(
-        &self,
-        scope: ac2_proto::model::MeasScope,
-        resume: &[SplLogOnDisk],
-    ) -> Vec<LogSpec> {
+    pub(super) fn spl_log_specs(&self, scope: MeasScope, resume: &[SplLogOnDisk]) -> Vec<LogSpec> {
         self.spl_log_infos(scope)
             .into_iter()
             .map(|(info, log)| {

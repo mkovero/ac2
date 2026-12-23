@@ -172,7 +172,6 @@ pub(crate) fn read_log(
     let log = SavedSplLog {
         info: SplLogInfo {
             meas: l.meas,
-            mic: None,
             ..read.info
         },
         rows: read.rows,

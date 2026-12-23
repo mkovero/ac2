@@ -40,7 +40,7 @@ use ac2_proto::{Command, ErrorCode, ErrorDetail, ProtoError, ReplyBody, Warning}
 use ac2_traces::session::{SavedMeasurement, SavedSplLog, Session as SessionData, SplLogOnDisk};
 
 use super::{Control, recovery};
-use crate::autosave::RigLogs;
+use crate::autosave::{LogSpec, RigLogs};
 use crate::rig::{RigMeter, RigSettings};
 use crate::route::Peer;
 use crate::util::{invalid, perr_detail, wall_ns};
@@ -630,6 +630,13 @@ impl Control {
         let specs = self.spl_log_specs(MeasScope::Rig, &[]);
         if let Some(l) = self.rig.meas.logs.as_mut() {
             l.changed(fp, specs);
+        }
+    }
+
+    /// A rig meter's log ended: its write thread puts it on disk whole and sets it aside.
+    pub(super) fn rig_log_ended(&self, log: LogSpec, next: Option<LogSpec>) {
+        if let Some(l) = &self.rig.meas.logs {
+            l.log_ended(log, next);
         }
     }
 

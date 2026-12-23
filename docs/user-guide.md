@@ -5207,9 +5207,12 @@ nothing there. The ended log can be exported
 A new log also starts by itself, with the meter's Leq and Lmax, when the meter's input gets
 another calibration (a first one, a recalibration that gives another sensitivity, another mic
 named on it) or the meter is moved to another input: a level over two sensitivities is right
-for neither. Calibrate before the show. The ended log's file is kept
-(`autosave.unnamed-files/`, `rig-logs.unnamed-files/`). A restart, a loaded session or the
-same calibration again carries the log on.
+for neither. Calibrate before the show. Every ended log is kept whole as a file
+(`autosave.unnamed-files/`, `rig-logs.unnamed-files/`). A restart or the same calibration
+again carries the log on. So does opening a session, if its log was measured with the
+calibration the input has now; with another, its log ends when the meter starts and is kept
+in that folder. The session file still holds it until you save over it: the save then has the
+new log only.
 
 #### Setting windows and limits (Shift+L)
 

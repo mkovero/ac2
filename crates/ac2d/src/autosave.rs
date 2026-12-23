@@ -187,7 +187,8 @@ pub(crate) enum Aside {
     /// No meter carries it on: left by a run whose manifest never named it, named only by a
     /// manifest that could not be read, refused, or a log that could not be appended to.
     Unnamed,
-    /// Its log ended while the daemon ran (`spl.log_new`, its meter gone or replaced).
+    /// Its log ended while the daemon ran (`spl.log_new`, another calibration or input, its
+    /// meter gone or replaced).
     Ended,
 }
 
@@ -673,6 +674,12 @@ pub(crate) fn keep_set_aside(dir: &Path, aside: &SessionData) -> Option<PathBuf>
 enum Job {
     /// Keep these SPL logs on disk (a restore's, with where their files stand).
     Logs(Vec<LogSpec>),
+    /// `log` ended: on disk whole and set aside, before any later job. `next` is the log its
+    /// meter goes on with.
+    Ended {
+        log: Box<LogSpec>,
+        next: Option<Box<LogSpec>>,
+    },
     /// The manifest on disk holds what was restored: kept from now on, so a log file that
     /// appears before the next write is named.
     Keep,
@@ -746,6 +753,7 @@ impl Writer {
                     };
                     match job {
                         Ok(Job::Logs(logs)) => files.apply(logs),
+                        Ok(Job::Ended { log, next }) => files.ended(*log, next.map(|n| *n)),
                         Ok(Job::Keep) => match session::read_manifest_with(
                             &dir,
                             MANIFEST,
@@ -809,6 +817,11 @@ impl Writer {
 
     fn send(&self, job: Job) -> bool {
         self.tx.as_ref().is_some_and(|t| t.send(job).is_ok())
+    }
+
+    fn log_ended(&self, log: LogSpec, next: Option<LogSpec>) {
+        let (log, next) = (Box::new(log), next.map(Box::new));
+        self.send(Job::Ended { log, next });
     }
 
     /// Finishes the queued writes, appends and syncs the SPL logs, and ends the thread.
@@ -926,6 +939,11 @@ impl Autosaver {
     /// whether it was queued (`false`: the thread is gone).
     pub(crate) fn run(&self, work: Box<dyn FnOnce() + Send>) -> bool {
         self.writer.send(Job::Run(work))
+    }
+
+    /// An SPL log ended ([`Job::Ended`]).
+    pub(crate) fn log_ended(&self, log: LogSpec, next: Option<LogSpec>) {
+        self.writer.log_ended(log, next);
     }
 
     /// Whether anything is unwritten or being written.

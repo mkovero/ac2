@@ -455,8 +455,8 @@ struct RigState {
 struct SplLogs {
     /// The log each SPL measurement is writing now, shared with its job.
     live: HashMap<MeasId, crate::leq_log::SharedLog>,
-    /// The log `spl.log_new` ended last, per SPL meter.
-    ended: HashMap<MeasId, crate::leq_log::LeqLog>,
+    /// The log that ended last, per SPL meter; on disk like every ended one.
+    ended: HashMap<MeasId, crate::leq_log::SharedLog>,
 }
 
 impl Control {

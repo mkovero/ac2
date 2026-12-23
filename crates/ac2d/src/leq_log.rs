@@ -18,7 +18,7 @@ use ac2_proto::model::{
     LeqConfig, LeqJudgement, LeqPeakState, LeqWindow, LeqWindowState, PeakLimit, PeakQuantity,
     PeakStates, SplLogPage, SplLogRow,
 };
-use ac2_proto::units::{Db, MeasId, RigId, WallNs};
+use ac2_proto::units::{MeasId, RigId, WallNs};
 use ac2_traces::band_log::BandLogRow;
 
 pub(crate) mod runs;
@@ -46,6 +46,34 @@ pub(crate) struct Basis {
     pub(crate) input: LogInput,
     /// dB SPL of 0 dBFS; `None` uncalibrated.
     pub(crate) sensitivity: Option<f64>,
+}
+
+/// What the header of a log's file names of the input its rows were measured on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LogHead {
+    pub(crate) input: u16,
+    pub(crate) mic: Option<String>,
+}
+
+/// Why a meter's log ended and the next one started.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NewLog {
+    /// `spl.log_new`.
+    Asked,
+    FirstCalibration,
+    CalibrationChanged,
+    OtherInput,
+}
+
+impl std::fmt::Display for NewLog {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Asked => "asked for",
+            Self::FirstCalibration => "first calibration",
+            Self::CalibrationChanged => "calibration changed",
+            Self::OtherInput => "other input",
+        })
+    }
 }
 
 /// Sensitivities closer than this are the same one, dB: a log's file holds four decimals.
@@ -90,6 +118,8 @@ pub(crate) struct LeqLog {
     /// What the rows are measured on; `None` until a job of this process logs into it (a
     /// log read back names its rows' sensitivity, not their device).
     basis: Option<Basis>,
+    /// The input and mic of the rows; `None` until a job logs into it or it is read back.
+    head: Option<LogHead>,
 }
 
 /// The log as a whole: from its oldest kept second to its newest.
@@ -148,6 +178,7 @@ impl Default for LeqLog {
             band_total: 0,
             runs: runs::Runs::default(),
             basis: None,
+            head: None,
         }
     }
 }
@@ -158,13 +189,23 @@ impl LeqLog {
         self.id
     }
 
-    /// Whether rows measured on `b` belong in this log.
-    pub(crate) fn takes(&self, b: &Basis) -> bool {
-        let same = |s: Option<Db>| same_sensitivity(s.map(|s| s.0), b.sensitivity);
-        self.basis.as_ref().is_none_or(|own| {
-            own.input == b.input && same_sensitivity(own.sensitivity, b.sensitivity)
-        }) && self.rows.iter().all(|r| same(r.sensitivity))
-            && self.runs.held().iter().all(|r| same(r.sensitivity))
+    /// Why rows measured on `b` do not belong in this log; `None` when they do.
+    pub(crate) fn refuses(&self, b: &Basis) -> Option<NewLog> {
+        if self.basis.as_ref().is_some_and(|own| own.input != b.input) {
+            return Some(NewLog::OtherInput);
+        }
+        let had = || {
+            let rows = self.rows.iter().chain(self.runs.held());
+            rows.map(|r| r.sensitivity.map(|s| s.0))
+                .chain(self.basis.as_ref().map(|own| own.sensitivity))
+        };
+        if had().all(|s| same_sensitivity(s, b.sensitivity)) {
+            None
+        } else if had().all(|s| s.is_none()) {
+            Some(NewLog::FirstCalibration)
+        } else {
+            Some(NewLog::CalibrationChanged)
+        }
     }
 
     /// Whether a second at `sensitivity` belongs in this log: after a recalibration the
@@ -176,8 +217,14 @@ impl LeqLog {
     }
 
     /// Names what the rows from now on are measured on.
-    pub(crate) fn set_basis(&mut self, b: Basis) {
+    pub(crate) fn set_basis(&mut self, b: Basis, head: LogHead) {
         self.basis = Some(b);
+        self.head = Some(head);
+    }
+
+    /// The input and mic its rows were measured on, where known.
+    pub(crate) fn head(&self) -> Option<&LogHead> {
+        self.head.as_ref()
     }
 
     /// No row was logged.
@@ -198,6 +245,10 @@ impl LeqLog {
     pub(crate) fn restored(l: ac2_traces::session::SavedSplLog) -> Self {
         let mut log = Self {
             started: l.info.started,
+            head: Some(LogHead {
+                input: l.info.input,
+                mic: l.info.mic,
+            }),
             ..Self::default()
         };
         for r in l.rows {
