@@ -511,7 +511,8 @@ pub struct StepRow {
     pub harmonics: [WindowHarmonics; 4],
     /// Per [`Edge`]: start, end.
     pub thump: [Thump; 2],
-    /// Final gain of the rest after the burst re `g₀`, dB.
+    /// Gain of the rest after the burst re `g₀`, dB, over one period shortly before the next
+    /// burst: negative where the processor passes less than it did.
     pub drift: f64,
 }
 

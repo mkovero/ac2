@@ -8,6 +8,9 @@ use super::analyse::{NO_REFERENCE_SECONDS, THUMP_MIN_PERIODS};
 use super::*;
 use crate::generator::{BandLimit, Generator, GeneratorConfig, Signal};
 
+mod paths;
+use paths::Converter;
+
 // ---------------------------------------------------------------------------------------
 // The synthetic processor
 
@@ -34,6 +37,11 @@ struct Limiter {
     fast: f64,
     slow_gr: f64,
     line: VecDeque<f32>,
+    /// Gain the processor loses for good at its first gain reduction, dB (a drift of its
+    /// rest gain), and what of it is in force.
+    fade: (f64, f64),
+    /// The converters behind it.
+    out: Option<Converter>,
 }
 
 fn coef(tau: f64, fs: f64) -> f64 {
@@ -58,7 +66,19 @@ impl Limiter {
             fast: 0.0,
             slow_gr: 0.0,
             line: VecDeque::new(),
+            fade: (0.0, 0.0),
+            out: None,
         }
+    }
+
+    fn fading(mut self, db: f64) -> Self {
+        self.fade.0 = db;
+        self
+    }
+
+    fn through(mut self, c: Converter) -> Self {
+        self.out = Some(c);
+        self
     }
 
     fn slow(mut self, prog: &Programme, attack: f64, release: f64) -> Self {
@@ -112,10 +132,14 @@ impl Limiter {
                     self.slow_gr += (target - self.slow_gr) * k;
                     gr = gr.max(self.slow_gr);
                 }
-                let g = f64::from(v) * 10f64.powf(-gr / 20.0);
+                if gr > 1.0 {
+                    self.fade.1 = self.fade.0;
+                }
+                let g = f64::from(v) * 10f64.powf(-(gr + self.fade.1) / 20.0);
                 let y = g + self.square * g * g + self.cv * gr;
                 self.line.push_back(y as f32);
-                self.line.pop_front().unwrap_or(0.0)
+                let y = self.line.pop_front().unwrap_or(0.0);
+                self.out.as_mut().map_or(y, |c| c.next(y))
             })
             .collect()
     }
@@ -161,61 +185,6 @@ struct Run {
     thump_excess: Vec<Vec<[[f64; 2]; 2]>>,
 }
 
-/// A modelled analogue loop for the reference: an AC-coupling first-order high-pass, a
-/// converter's pure delay and a second-order Butterworth low-pass (bilinear transforms).
-#[derive(Debug, Clone)]
-struct RefPath {
-    hp: (f64, f64, f64),
-    hp_state: (f64, f64),
-    line: VecDeque<f64>,
-    lp: [f64; 5],
-    lp_state: [f64; 4],
-}
-
-impl RefPath {
-    fn new(fs: f64, high_pass_hz: f64, delay: usize, low_pass_hz: f64) -> Self {
-        let k = (std::f64::consts::PI * high_pass_hz / fs).tan();
-        let hp = (1.0 / (1.0 + k), -1.0 / (1.0 + k), (1.0 - k) / (1.0 + k));
-        let w = (std::f64::consts::PI * low_pass_hz / fs).tan();
-        let q = std::f64::consts::FRAC_1_SQRT_2;
-        let n = 1.0 / (1.0 + w / q + w * w);
-        let b0 = w * w * n;
-        let lp = [
-            b0,
-            2.0 * b0,
-            b0,
-            2.0 * (w * w - 1.0) * n,
-            (1.0 - w / q + w * w) * n,
-        ];
-        Self {
-            hp,
-            hp_state: (0.0, 0.0),
-            line: std::iter::repeat_n(0.0, delay).collect(),
-            lp,
-            lp_state: [0.0; 4],
-        }
-    }
-
-    fn process(&mut self, x: &[f32]) -> Vec<f32> {
-        x.iter()
-            .map(|&v| {
-                let v = f64::from(v);
-                let (b0, b1, a1) = self.hp;
-                let (x1, y1) = self.hp_state;
-                let h = b0 * v + b1 * x1 + a1 * y1;
-                self.hp_state = (v, h);
-                self.line.push_back(h);
-                let d = self.line.pop_front().unwrap_or(0.0);
-                let [b0, b1, b2, a1, a2] = self.lp;
-                let [x1, x2, y1, y2] = self.lp_state;
-                let y = b0 * d + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
-                self.lp_state = [d, x1, y, y1];
-                y as f32
-            })
-            .collect()
-    }
-}
-
 /// Plays `played` through the processors in a closed loop (the analysis's releases end the
 /// rests), analysing as `analysed`, after `lead` samples of silence (the loop's latency).
 fn run_with(
@@ -228,6 +197,9 @@ fn run_with(
     run_path(played, analysed, procs, block, lead, None)
 }
 
+/// What a block of the reference passes before the analyzer reads it.
+type Path<'a> = &'a mut dyn FnMut(&[f32]) -> Vec<f32>;
+
 /// [`run_with`], the reference taken through `path` (the processors see the programme).
 fn run_path(
     played: &Programme,
@@ -235,7 +207,7 @@ fn run_path(
     procs: &mut [Limiter],
     block: usize,
     lead: usize,
-    mut path: Option<&mut RefPath>,
+    mut path: Option<Path>,
 ) -> Run {
     let release = Release::new();
     let mut generator = match Generator::new(&GeneratorConfig {
@@ -274,7 +246,7 @@ fn run_path(
         let outs: Vec<Vec<f32>> = procs.iter_mut().map(|p| p.process(&buf)).collect();
         let views: Vec<&[f32]> = outs.iter().map(Vec::as_slice).collect();
         let reference = match path.as_deref_mut() {
-            Some(p) => p.process(&buf),
+            Some(p) => p(&buf),
             None => buf.clone(),
         };
         run.reference.extend_from_slice(&reference);
@@ -911,53 +883,6 @@ fn step_analysis_is_spread_over_the_following_blocks() {
         Err(e) => panic!("analysis failed: {e}"),
     };
     assert_eq!(r.steps.len(), 4);
-}
-
-/// A zero-onset 100 Hz programme read through a modelled analogue reference loop at 96 kHz
-/// (5 Hz AC-coupling high-pass, 5 samples of converter delay, 40 kHz low-pass) finds every
-/// edge on the programme, as do 1 kHz and 8 kHz; a burst one period longer than the
-/// programme's is still refused.
-#[test]
-fn edges_through_an_ac_coupled_reference_loop() {
-    let fs = 96_000.0;
-    let field = |carrier: f64, onset, durations: &[f64]| {
-        let mut cfg = config(carrier, onset, &[-11.0, -8.0, -4.0, -1.0], durations, 2.0);
-        cfg.pilot_dbfs = -39.0;
-        programme(&cfg, fs)
-    };
-    let path = || RefPath::new(fs, 5.0, 5, 40_000.0);
-    for (carrier, onset) in [
-        (100.0, Onset::Zero),
-        (100.0, Onset::Peak),
-        (1000.0, Onset::Zero),
-        (1000.0, Onset::Peak),
-        (8000.0, Onset::Zero),
-        (8000.0, Onset::Peak),
-    ] {
-        let prog = field(carrier, onset, &[0.03, 0.3]);
-        let lim = Limiter::new(&prog, THRESHOLD, 0.010, 0.040).delay(3);
-        let run = run_path(&prog, &prog, &mut [lim], 256, 777, Some(&mut path()));
-        assert!(
-            run.result.is_ok(),
-            "{carrier} Hz {onset:?}: {:?}",
-            run.result
-        );
-    }
-    // One period longer than the programme says, and one period shorter.
-    for (played, analysed, want) in [
-        (0.04, 0.03, "step 1's burst did not end after 3 periods"),
-        (0.03, 0.04, "step 1's end is -960"),
-    ] {
-        let played = field(100.0, Onset::Zero, &[played, 0.3]);
-        let analysed = field(100.0, Onset::Zero, &[analysed, 0.3]);
-        let lim = Limiter::new(&played, THRESHOLD, 0.010, 0.040).delay(3);
-        let run = run_path(&played, &analysed, &mut [lim], 256, 777, Some(&mut path()));
-        assert!(
-            matches!(&run.result, Err(DynamicsError::Mismatch(m)) if m.contains(want)),
-            "{want}: {:?}",
-            run.result
-        );
-    }
 }
 
 /// An input that goes digitally silent inside a burst (a mute): every reading stays a

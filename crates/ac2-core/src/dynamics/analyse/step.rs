@@ -33,6 +33,12 @@ pub fn max_envelope_points(fs: f64, period: u32, burst: f64, rest: f64) -> usize
     (3.0 * linear + log(burst) + log(rest)) as usize
 }
 
+/// The drift is read this long before the next burst, s (half a period where that is longer).
+/// Converters ring ahead of a step, for tens of samples whatever the carrier, and an input
+/// lies up to half a sample off the reference: a period that ends at the burst's first sample
+/// holds some of a burst tens of dB louder than the pilot, unequally in the two.
+const DRIFT_GUARD_SECONDS: f64 = 0.010;
+
 /// The harmonic window at the start of a burst, s.
 pub const ATTACK_WINDOW_SECONDS: f64 = 0.050;
 
@@ -742,7 +748,8 @@ impl StepJob {
         let release_tau = first_at_most(rest, TAU_FALL * gr_end, r_from, te, fs);
         let recovery_2db = last_at_least(rest, 2.0, r_from, te, fs);
         let recovery_0_5db = last_at_least(rest, 0.5, r_from, te, fs);
-        let drift = -window_gr(r, y, b.end - p, b.end, ctx.mx, self.g0);
+        let guard = ctx.secs(DRIFT_GUARD_SECONDS).max(h);
+        let drift = -window_gr(r, y, b.end - guard - p, b.end - guard, ctx.mx, self.g0);
 
         Partial {
             bounds: b,
