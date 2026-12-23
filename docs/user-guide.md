@@ -2386,7 +2386,8 @@ act on it (**A** hides it). Where RTAs of different frequency weightings are sho
 each RTA's row names its own (`A-weighted`, `Z (unweighted)`); otherwise the caption does.
 A stored RTA keeps the weighting it was captured with, and its row in the measurement list
 says it (`RTA capture · A-weighted`); one captured before ac2 kept it reads `weighting not
-recorded`. The palette's *Legend top-left* … *Show/hide legend* work here
+recorded`. A stored curve whose dB SPL came from another mic's calibration says so in the
+caption (`calibrated with another mic (MM1)`). The palette's *Legend top-left* … *Show/hide legend* work here
 as on a transfer pane; whether the legend is shown is each pane's.
 
 #### How a live spectrum is drawn
@@ -4005,7 +4006,7 @@ afterwards. A **sweep** gets its input's curve this way automatically when store
 Like smoothing it is a display setting:
 
 - the stored curve stays as measured; the correction (0 dB at the calibrator frequency, else
-  1 kHz) is applied to the magnitude when shown — never to phase or IR — and `ac2 trace
+  1 kHz) is applied to the magnitude when shown, before any smoothing, as live — never to phase or IR — and `ac2 trace
   show` reads `mic MM1 34804 (curve 90° applied after capture, 0 dB at 1000 Hz, file …)`;
 - the curve's points are kept with the trace, so later changes to the mic library do not
   change it;

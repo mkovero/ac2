@@ -2,7 +2,7 @@
 //! the labels of a band fraction, weighting and window.
 
 use ac2_proto::GridDef;
-use ac2_proto::model::{TraceKind, TraceMeta};
+use ac2_proto::model::{CalState, TraceKind, TraceMeta};
 
 use super::*;
 
@@ -309,8 +309,15 @@ pub fn rta_weighting(w: Option<Weighting>) -> &'static str {
 
 /// The caption of a stored spectrum or RTA: `stored`, an RTA's bands and weighting as its
 /// live curve names them (`stored · 1/3 oct · A-weighted`), then the mic curve's note.
+/// Levels scaled by a calibration made with another mic than the one measured with name
+/// that mic first: they are off by the two mics' difference.
 pub fn stored_caption(t: &TraceMeta, grid: &GridDef) -> String {
     let mut parts = vec!["stored".to_owned()];
+    if let (CalState::Calibrated { key, .. }, Some(mic)) = (&t.cal, &t.mic)
+        && key.mic != mic.name
+    {
+        parts.push(format!("calibrated with another mic ({})", key.mic));
+    }
     if let TraceKind::Rta { weighting, .. } = t.kind {
         if let GridDef::IecBands { fraction, .. } = grid {
             parts.push(fraction_label(*fraction));

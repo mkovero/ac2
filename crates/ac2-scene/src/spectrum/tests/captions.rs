@@ -643,3 +643,41 @@ fn rtas_of_different_weightings_are_named_on_their_rows() {
     assert_eq!(tags([a, a]), [[""; 0], [""; 0]]);
     assert_eq!(tags([None, None]), [[""; 0], [""; 0]]);
 }
+
+/// Levels scaled by a calibration made with another mic than the one measured with say so.
+#[test]
+fn a_stored_curve_names_the_other_mic_it_was_calibrated_with() {
+    use ac2_proto::model::{CalKey, CalState, MicState};
+    let mut t = crate::meas_list::tests::tree::trace(
+        1,
+        "Seat 1",
+        ac2_proto::model::TraceOwner::Imported,
+        ac2_proto::model::TraceSource::Captured {
+            meas: ac2_proto::units::MeasId(1),
+            meas_name: "Main".into(),
+            epoch: ac2_proto::units::StreamEpoch(1),
+            at_sample: ac2_proto::units::SampleIndex(0),
+        },
+    );
+    let grid = third_octaves();
+    let mic = |name: &str| {
+        Some(MicState {
+            name: name.into(),
+            curve: None,
+        })
+    };
+    t.mic = mic("MM1");
+    assert!(!stored_caption(&t, &grid).contains("another mic"));
+    t.cal = CalState::Calibrated {
+        key: CalKey {
+            device: ac2_proto::model::DeviceId("fake".into()),
+            channel: 1,
+            mic: "MM1".into(),
+        },
+        sensitivity: ac2_proto::units::Db(120.0),
+        calibrated_at: WallNs(1),
+    };
+    assert!(!stored_caption(&t, &grid).contains("another mic"));
+    t.mic = mic("M30");
+    assert!(stored_caption(&t, &grid).starts_with("stored · calibrated with another mic (MM1)"));
+}

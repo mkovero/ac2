@@ -2,7 +2,7 @@ use super::*;
 use ac2_proto::model::*;
 use ac2_proto::units::*;
 
-mod tree;
+pub(crate) mod tree;
 pub(crate) use tree::{captured, rig, rows, run, sweep_config, trace, with_kind};
 
 pub(crate) fn tf(id: u32, name: &str) -> Measurement {
