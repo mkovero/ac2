@@ -77,7 +77,7 @@ fn math(name: &str, domain: MathDomain, expr: MathExpr) -> MeasConfig {
     }
 }
 
-fn average(name: &str, members: &[u32]) -> MeasConfig {
+pub(crate) fn average(name: &str, members: &[u32]) -> MeasConfig {
     MeasConfig {
         scope: ac2_proto::model::MeasScope::Session,
         name: name.into(),
@@ -100,7 +100,7 @@ fn grid_freq(i: usize) -> f64 {
     1000.0 * 2f64.powf((i as f64 - 336.0) / 48.0)
 }
 
-fn tf(f: &Frame) -> &TfFrame {
+pub(crate) fn tf(f: &Frame) -> &TfFrame {
     match &f.data {
         FrameData::Tf(t) => t,
         _ => unreachable!(),
@@ -108,7 +108,7 @@ fn tf(f: &Frame) -> &TfFrame {
 }
 
 /// Plays pink noise for `seconds`, keeping the lease.
-fn play(d: &mut FakeDriver, c: &mut Client, tok: LeaseToken, seconds: f64) {
+pub(crate) fn play(d: &mut FakeDriver, c: &mut Client, tok: LeaseToken, seconds: f64) {
     let mut left = seconds;
     while left > 0.0 {
         let s = left.min(0.5);
@@ -123,7 +123,7 @@ fn play(d: &mut FakeDriver, c: &mut Client, tok: LeaseToken, seconds: f64) {
 /// one at a time would pass another's by. The DSP jobs may still be working through the
 /// audio when the driver stops (a busy machine runs them slower than real time), hence the
 /// long wait.
-fn newest<const N: usize>(sub: &Sub, d: &FakeDriver, metas: [u32; N]) -> [Frame; N] {
+pub(crate) fn newest<const N: usize>(sub: &Sub, d: &FakeDriver, metas: [u32; N]) -> [Frame; N] {
     let end = end_sample(d);
     let mut got: [Option<Frame>; N] = std::array::from_fn(|_| None);
     let deadline = Instant::now() + T;
@@ -160,17 +160,17 @@ fn band(t: &TfFrame) -> Vec<usize> {
         .collect()
 }
 
-struct Rig {
-    h: ac2d::Handle,
-    c: Client,
-    sub: Sub,
-    d: FakeDriver,
-    tok: LeaseToken,
+pub(crate) struct Rig {
+    pub(crate) h: ac2d::Handle,
+    pub(crate) c: Client,
+    pub(crate) sub: Sub,
+    pub(crate) d: FakeDriver,
+    pub(crate) tok: LeaseToken,
 }
 
 /// Three seats (transfer measurements 1–3 on inputs 1–3, each aligned to its arrival) and
 /// pink noise playing; `prefixes` subscribed.
-fn rig(name: &str, prefixes: &[&[u8]]) -> Rig {
+pub(crate) fn rig(name: &str, prefixes: &[&[u8]]) -> Rig {
     init_log();
     let backend = rig3();
     let mut cfg = config(backend.clone(), inproc(name));

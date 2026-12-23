@@ -52,12 +52,34 @@ fn capture_average_math_export_import() {
         }))
         .rev
         .0;
-    settle(&mut r.d, c, &r.sub, r.tok, rev);
+    // The new delay restarted the averages: captured while they fill, a curve says so.
+    let mut filled = 0.0;
+    while filled == 0.0 {
+        let f = crate::transfer::run_tf(&mut r.d, &r.sub, 0.1, rev);
+        filled = crate::transfer::tf(&f).meta.filled;
+    }
+    assert!(filled < 1.0, "{filled}");
+    let early = c.trace(Command::TraceCapture {
+        meas: MeasId(1),
+        name: "early".into(),
+        slot: Some(2),
+    });
+    assert!(early.captured_unsettled);
+    c.ok(Command::TraceDelete { trace: early.id });
+    for _ in 0..20 {
+        let f = settle(&mut r.d, c, &r.sub, r.tok, rev);
+        filled = crate::transfer::tf(&f).meta.filled;
+        if filled >= 1.0 {
+            break;
+        }
+    }
+    assert!(filled >= 1.0, "{filled}");
     let aligned = c.trace(Command::TraceCapture {
         meas: MeasId(1),
         name: "aligned".into(),
         slot: Some(2),
     });
+    assert!(!aligned.captured_unsettled);
     assert!((aligned.delay.0 - delay).abs() < 1e-12);
 
     // Complex average referred to the aligned trace's delay: both describe the same

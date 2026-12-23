@@ -185,7 +185,7 @@ math trace's frame carries the least `filled` of its included live operands (1 f
 fault banner. The walk pane shows *settling · 60 %* until then, and *arrival: pick one* when the
 finder holds two near-equal arrivals (`awaiting_pick`, decision 1c), which waits for the operator's
 pick. Capture is allowed earlier (the operator decides); the trace then records
-`captured_unsettled`.
+`captured_unsettled`, as any transfer capture does.
 
 **The settling bar** (operator 2026-10-29). `filled` counts blocks, so a percentage jumps in the
 stages' coarse steps and flickers. The pane shows the word (*settling*, *ready*) and a short bar

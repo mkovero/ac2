@@ -66,9 +66,17 @@ async fn trace_commands_json() -> R {
         "{hi}"
     );
     assert!(full.is_boolean(), "{full}");
+    // The trace itself says whether its average was still filling.
+    let unsettled = o["captured_unsettled"].as_bool().ok_or("unsettled")?;
+    assert!(!(full == true && unsettled), "full, yet unsettled");
+    assert!(
+        unsettled || hi.as_f64().is_none_or(|h| h >= 1.0),
+        "{hi}, yet settled"
+    );
     // Where and when it was captured are the daemon's: checked for their kind, then
     // compared with the rest.
     let actual = a.clone();
+    a["captured_unsettled"] = false.into();
     for path in ["/grid_id", "/created_at", "/source/at_sample"] {
         let v = a.pointer_mut(path).ok_or(path)?;
         // 64-bit ids and times are decimal strings in JSON; sample indices are numbers.

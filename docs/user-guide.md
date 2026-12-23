@@ -3779,6 +3779,8 @@ unsmoothed.
   calibration, mic and EQ marks of the stop. With nothing measured since then the toast
   says `slot 1: nothing captured · TF 1: no result to capture (it has not measured with
   its current settings)`.
+- A transfer curve captured before its averages were full, just after a new delay say, is
+  marked *unsettled* in the tree.
 - The tree lists every trace under its owner: name, kind (*capture*, *sweep run*,
   *imported*, *average*, *A ÷ B*, *target* …), slot, *hidden*, colour dot. Within a
   measurement slotted traces come first by slot, then the rest oldest first. A click selects

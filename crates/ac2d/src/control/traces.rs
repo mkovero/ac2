@@ -456,7 +456,8 @@ impl Control {
                 Some(a) => a.eq_in.clone(),
                 None => self.eq_in_live(meas),
             },
-            captured_unsettled: position.is_some() && !ready,
+            // Only a transfer result says how full its averages are.
+            captured_unsettled: kind == TraceKind::Transfer && !ready,
             position,
             superseded: false,
         };
@@ -571,7 +572,7 @@ impl Control {
                 None => self.eq_in_math(config),
             },
             position: None,
-            captured_unsettled: false,
+            captured_unsettled: matches!(&frame.data, FrameData::Tf(f) if f.meta.filled < 1.0),
             superseded: false,
         };
         tracing::info!("trace {id} captured from math trace {}", m.id);

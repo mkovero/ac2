@@ -59,6 +59,7 @@ mod load_remote;
 mod loudness;
 mod loudness_bars;
 mod math_bins;
+mod math_capture;
 mod math_traces;
 mod meas_display;
 mod meas_stimulus;
