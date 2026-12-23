@@ -67,7 +67,19 @@ async fn harmonics_reads_the_generators_sine() {
     let fundamental = h["reading"]["fundamental"].as_f64().unwrap();
     assert!((fundamental - LEVEL).abs() < 0.5, "{j}");
     assert_eq!(h["thd_n"]["type"], "read", "{j}");
-    assert!(j["thd_n_percent"].as_f64().unwrap() >= 0.0, "{j}");
+    // A digital loopback leaves the samples' rounding alone: a bound, with no percentage.
+    assert!(j["thd_percent"].is_null(), "{j}");
+    assert!(j["thd_n_percent"].is_null(), "{j}");
+    let rows: Vec<&str> = j["text"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|t| t.as_str())
+        .collect();
+    for name in ["THD  ", "THD+N  "] {
+        let row = rows.iter().find(|r| r.starts_with(name)).unwrap();
+        assert!(row.contains("< \u{2212}144.4 dB"), "{j}");
+    }
     assert!(j["text"][0].as_str().unwrap().starts_with("sine 1"), "{j}");
 
     // A wait too short for any frame is an error naming `--wait`, not a silent exit 0.

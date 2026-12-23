@@ -79,7 +79,7 @@ fn sine_dbfs(ms: f64) -> f64 {
 
 /// A figure as a row stores it: under what a sample resolves it is a bound, as a sweep's is
 /// ([`DistortionCurve::SAMPLE_LIMIT_DB`]).
-fn step_level(f: Figure) -> StepLevel {
+pub(crate) fn step_level(f: Figure) -> StepLevel {
     let limit = DistortionCurve::SAMPLE_LIMIT_DB;
     match f {
         Figure::Ratio(r) if db(r) >= limit => StepLevel::Db { value: Db(db(r)) },

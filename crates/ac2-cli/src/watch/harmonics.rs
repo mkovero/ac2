@@ -7,7 +7,7 @@ use std::sync::{Mutex, PoisonError};
 use super::*;
 use ac2_proto::frame::{HarmonicReading, NoTone, SpecHarmonics, ThdnReading, ThdnUnreadable};
 use ac2_proto::grid::GridId;
-use ac2_proto::model::{LevelScale, Measurement, State};
+use ac2_proto::model::{DistortionCurve, LevelScale, Measurement, State};
 use ac2_scene::distortion::percent;
 use ac2_scene::spectrum::harmonics::{NO_SINE_TEXT, fit_note, no_tone_text, plate_rows};
 
@@ -79,8 +79,10 @@ pub(crate) fn json_of(
         _ => None,
     };
     let thd_n = match h.thd_n {
-        ThdnReading::Read { ratio, .. } => Some(percent(ratio.0)),
-        ThdnReading::Unreadable { .. } => None,
+        ThdnReading::Read { ratio, .. } if ratio.0 >= DistortionCurve::SAMPLE_LIMIT_DB => {
+            Some(percent(ratio.0))
+        }
+        _ => None,
     };
     json!({
         "scale": scale,
@@ -314,6 +316,20 @@ mod tests {
             "{j}"
         );
         assert_eq!(j["text"].as_array().unwrap().len(), 7, "{j}");
+        // Under what a sample resolves there is no percentage, as the row has none.
+        let mut h = read();
+        if let ThdnReading::Read { ratio, .. } = &mut h.thd_n {
+            *ratio = Db(-150.0);
+        }
+        let j = json_of(Some(&h), None, LevelScale::DbSpl, 24_000.0, false);
+        assert!(j["thd_n_percent"].is_null(), "{j}");
+        assert!(
+            j["text"][5]
+                .as_str()
+                .unwrap()
+                .contains("< \u{2212}144.4 dB"),
+            "{j}"
+        );
     }
 
     #[test]

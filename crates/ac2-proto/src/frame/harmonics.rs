@@ -72,12 +72,13 @@ pub enum HarmonicReading {
         /// 10th), in the band or not.
         harmonics: Vec<HarmonicLevel>,
         /// Total harmonic distortion in `band`: the power of the resolved harmonics there
-        /// re the fundamental. `None` when none is resolved; then only `thd_bound` says
-        /// anything.
+        /// re the fundamental. `None` when it is not told from the noise: all the harmonics
+        /// there together less than 6 dB above their floors, or under what a sample
+        /// resolves. Then only `thd_bound` says anything.
         thd: Option<Db>,
         /// Upper limit of the distortion in `band`: every harmonic listed there, each at
-        /// the larger of its level and its floor, re the fundamental; not below
-        /// [`HARMONIC_DB_MIN`]. `None` when no harmonic lies in the band.
+        /// the larger of its level and its floor, re the fundamental; without `thd`, not
+        /// below what a sample resolves (−144.4 dB). `None` when no harmonic lies in the band.
         thd_bound: Option<Db>,
     },
     /// The averaged spectrum still holds frames from before the sine last changed.

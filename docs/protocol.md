@@ -2839,10 +2839,11 @@ A mic curve is applied per bin before reading, as the frame's `level` has it.
 - `read` {`fundamental`: f64, the sine's level in the frame's `scale` (dBFS or dB SPL), what
   the spectrum shows for a tone at `f0` in tone-level mode; `harmonics`: [`HarmonicLevel`],
   orders 2, 3, … up to 10 or the last whose lobe lies below fs/2, in `band` or not; `thd`:
-  Db \| nil, the power of the resolved harmonics in `band` re the fundamental, nil when none
-  is resolved; `thd_bound`: Db \| nil, an upper limit of the distortion in `band`: every
-  harmonic listed there at the larger of its level and its floor, nil when none lies in
-  `band`}. `HarmonicLevel` {`order`: u8, `level`: Db re the fundamental (dBc), `floor`: Db
+  Db \| nil, the power of the resolved harmonics in `band` re the fundamental, nil unless
+  all the harmonics there together stand 6 dB above their floors and `thd` is at least
+  −144.4 dB, what a 24-bit sample resolves (the rule of level steps); `thd_bound`: Db \| nil,
+  an upper limit of the distortion in `band`: every harmonic listed there at the larger of
+  its level and its floor, without `thd` at least −144.4 dB, nil when none lies in `band`}. `HarmonicLevel` {`order`: u8, `level`: Db re the fundamental (dBc), `floor`: Db
   re the fundamental, what the harmonic's lobe would hold from the noise or the
   fundamental's skirt around it, `resolved`: bool, `level` stands 6 dB above `floor`}. A
   harmonic that is not resolved has `level` = `floor`: it is below that, by how much is not

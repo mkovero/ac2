@@ -11,6 +11,7 @@ use ac2_proto::frame::{
     HarmonicLevel, HarmonicReading, HarmonicUnreadable, NoTone, NoiseReading, SpecHarmonics,
     SpecNoise, ThdnReading, ThdnUnreadable, Unsteady,
 };
+use ac2_proto::model::DistortionCurve;
 
 /// THD+N reads as *mostly beside the sine* when more than this share of the residual lies
 /// within ±4 bins of it: wander or modulation of the sine itself, which the figure counts
@@ -111,10 +112,11 @@ pub fn unreadable_text(r: HarmonicUnreadable) -> &'static str {
 }
 
 /// A ratio re the fundamental as a reading: a level, or a limit when `limit` or below
-/// what can be measured at all ([`format::MEASURED_DB_MIN`]).
+/// what a sample resolves ([`DistortionCurve::SAMPLE_LIMIT_DB`]), as in a sweep and in level
+/// steps.
 fn ratio(db: f64, limit: bool) -> Reading {
-    if limit || db < format::MEASURED_DB_MIN {
-        Reading::BelowFloor(db.max(format::MEASURED_DB_MIN))
+    if limit || db < DistortionCurve::SAMPLE_LIMIT_DB {
+        Reading::BelowFloor(db.max(DistortionCurve::SAMPLE_LIMIT_DB))
     } else {
         Reading::Level(db)
     }

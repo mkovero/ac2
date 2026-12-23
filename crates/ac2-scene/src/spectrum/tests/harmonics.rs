@@ -389,7 +389,7 @@ fn every_order_keeps_its_row_resolved_or_not() {
 }
 
 /// A ratio at the wire's lowest value is a power of exactly zero, not a reading: every
-/// such row is a limit at the lowest ratio the plate writes.
+/// such row is a limit at what a sample resolves, as a sweep's and level steps' are.
 #[test]
 fn digital_silence_reads_as_a_limit_never_as_minus_400() {
     let h = SpecHarmonics {
@@ -406,14 +406,13 @@ fn digital_silence_reads_as_a_limit_never_as_minus_400() {
         louder: Vec::new(),
         thd_n: thdn(HARMONIC_DB_MIN, 1000.0, 0.0),
     };
-    assert_eq!(format::MEASURED_DB_MIN, -200.0);
     assert_eq!(
         text(&h, LevelScale::Dbfs),
         "sine 1000 Hz · on bin\n\
          H1  −6.0 dBFS\n\
-         H2  < −200.0 dB\n\
-         THD  < −200.0 dB  (20 Hz–20 kHz)\n\
-         THD+N  < −200.0 dB  (20 Hz–20 kHz)"
+         H2  < −144.4 dB\n\
+         THD  < −144.4 dB  (20 Hz–20 kHz)\n\
+         THD+N  < −144.4 dB  (20 Hz–20 kHz)"
     );
 }
 

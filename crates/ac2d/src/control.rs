@@ -66,7 +66,7 @@ mod generator;
 mod ids;
 mod kept;
 mod leq;
-mod level_steps;
+pub(crate) mod level_steps;
 mod levels;
 mod load_check;
 mod load_inputs;

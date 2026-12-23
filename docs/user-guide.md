@@ -2486,8 +2486,10 @@ THD+N  −88.0 dB · 0.00398 %  (20 Hz–20 kHz)
   Every harmonic keeps its own row, read or not, so the plate keeps its size and each
   value its place while harmonics come and go at the floor.
 - **THD** — the power of the harmonics that were read in the band, re the fundamental,
-  in dB and percent. With none read it is a limit, `THD  < −112.3 dB  (20 Hz–20 kHz)`:
-  every harmonic in the band at its floor; with no harmonic in the band at all it says so
+  in dB and percent. It is a figure where all the harmonics in the band together stand 6 dB
+  above their floors, as in level steps; otherwise a limit, `THD  < −112.3 dB  (20 Hz–20
+  kHz)`, even when one harmonic alone shows: every harmonic at its level or its floor,
+  whichever is higher. No row reads under −144.4 dB, what a 24-bit sample resolves. With no harmonic in the band at all it says so
   (`THD  — · no harmonic in band`). Harmonics above the band keep their rows but count in
   neither figure.
 - **THD+N** — everything in the band but the sine and DC, re the sine. It is not read

@@ -107,13 +107,20 @@ pub(crate) fn spec_harmonics(
     sensitivity_db: f64,
 ) -> ac2_proto::frame::SpecHarmonics {
     use ac2_proto::frame::{HarmonicLevel, HarmonicReading, SpecHarmonics};
+    // One rule for a figure or a bound with level steps, so that a sine reads the same in both.
+    let thd = super::control::level_steps::step_level(core::level_steps::thd(&reading));
     let reading = match reading {
         None => HarmonicReading::Settling,
         Some(Ok(h)) => HarmonicReading::Read {
             fundamental: core::spectrum::power_dbfs(h.fundamental) + sensitivity_db,
-            // A resolved harmonic in the band adds a power above zero.
-            thd: (h.thd > 0.0).then(|| harmonic_ratio_db(h.thd)),
-            thd_bound: h.thd_bound.map(harmonic_ratio_db),
+            thd: match thd {
+                pm::StepLevel::Db { value } => Some(value),
+                _ => None,
+            },
+            thd_bound: match thd {
+                pm::StepLevel::BelowFloor { bound } => Some(bound),
+                _ => h.thd_bound.map(harmonic_ratio_db),
+            },
             harmonics: h
                 .harmonics
                 .iter()
@@ -649,5 +656,71 @@ pub(crate) fn mic_range(c: &core::mic_curve::Correction) -> pm::FreqRange {
     pm::FreqRange {
         lo_hz: ac2_proto::units::Hz(c.curve().f_lo()),
         hi_hz: ac2_proto::units::Hz(c.curve().f_hi()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ac2_core::harmonics::{Harmonic, Harmonics};
+    use ac2_proto::frame::HarmonicReading;
+    use ac2_proto::model::StepLevel;
+
+    /// H2 at `h2` over a floor of -90 dB in each of the nine orders, in powers re the sine.
+    fn over_floor(h2_db: f64) -> Harmonics {
+        let floor = 1e-9;
+        let h2 = 10f64.powf(h2_db / 10.0);
+        Harmonics {
+            f0: 1000.0,
+            on_bin: true,
+            fundamental: 1.0,
+            harmonics: (2..=10)
+                .map(|order| Harmonic {
+                    order,
+                    power: if order == 2 { h2 } else { floor },
+                    floor,
+                    resolved: order == 2,
+                })
+                .collect(),
+            thd: h2,
+            thd_bound: Some(h2 + 8.0 * floor),
+            thd_clear: h2 + 8.0 * floor > 9.0 * floor * 4.0,
+        }
+    }
+
+    /// The same sine reads the same THD in a spectrum as in level steps: a bound while one
+    /// harmonic barely clears its floor, a figure once all of them together do, and never
+    /// under what a sample resolves.
+    #[test]
+    fn a_spectrums_thd_is_a_figure_where_level_steps_is() {
+        let mut digital = over_floor(-60.0);
+        (digital.thd, digital.thd_bound) = (1e-15, Some(2e-15));
+        for (h, figure) in [
+            (over_floor(-83.0), false),
+            (over_floor(-60.0), true),
+            (digital, false),
+        ] {
+            let reading = Some(Ok(h));
+            let step =
+                crate::control::level_steps::step_level(ac2_core::level_steps::thd(&reading));
+            let s = spec_harmonics(
+                1000.0,
+                true,
+                (20.0, 20_000.0),
+                reading,
+                Err(ac2_core::thdn::ThdnUnreadable::Settling),
+                0.0,
+            );
+            let HarmonicReading::Read { thd, thd_bound, .. } = s.reading else {
+                panic!("{:?}", s.reading)
+            };
+            match step {
+                StepLevel::Db { value } => assert_eq!((thd, figure), (Some(value), true)),
+                StepLevel::BelowFloor { bound } => {
+                    assert_eq!((thd, thd_bound, figure), (None, Some(bound), false));
+                }
+                StepLevel::CantTell => panic!("read"),
+            }
+        }
     }
 }

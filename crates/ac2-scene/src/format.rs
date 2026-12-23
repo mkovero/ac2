@@ -214,7 +214,7 @@ pub fn ohms(z: f64) -> String {
 }
 
 /// The lowest level a measurement gives, dB re full scale for a level, re its reference for
-/// a ratio (a transfer function's magnitude, a harmonic re its fundamental). A sample path
+/// a ratio (a transfer function's magnitude). A sample path
 /// of 24-bit mantissas rounds near −144 dB re full scale and the longest FFT spreads that
 /// over some 50 dB more of bins, so nothing measured lies below about −200 dB: a value under
 /// it only says the arithmetic found nothing, and reads as below this limit.
