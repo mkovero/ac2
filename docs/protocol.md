@@ -2315,8 +2315,9 @@ what plays.
   or crosstalk — reached full scale)); `room` (`RoomAcoustics | nil`, below; nil only for a
   sweep imported from an export written without it); `unresolved` (`SweepUnresolved | nil`,
   §3.2 *Resolution*; nil only for a sweep imported from an export written without it). A distortion point is valid when
-  `level_db ≥ floor_db + floor_margin`; otherwise it reads "<"
-  `floor_db + floor_margin`.
+  `level_db ≥ max(floor_db + floor_margin, −144.4 dB)`; otherwise it reads "<" that bound.
+  −144.4 dB is what a 24-bit sample resolves: the limit of a path without a finite floor (a
+  digital loopback's `floor_db` is −∞ or rounding residue).
 - `RoomAcoustics` (ISO 3382-1 room parameters of the full-rate impulse response, design
   `docs/design/room-metrics.md`): `broadband` (`RoomBand` of the IR as captured), `octave`
   ([`RoomBand`], 63 Hz…8 kHz) and `third` ([`RoomBand`], 50 Hz…10 kHz), each only bands
