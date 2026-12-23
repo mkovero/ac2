@@ -442,8 +442,8 @@ regressed over at least the judged span (`drift_min_span_s`) without a warning.
 the sine on one side of the bin, further than 3σ plus an estimate of the residual tones'
 pull plus 10⁻¹¹ relative, 8 fits in a row (`fit_off_bin`: another clock or an acoustic
 path whose length changes, which the fit cannot tell apart; kept until the sine it reads
-fires anew); such a spectrum does not set the bin. `cant_tell`: no loopback drift yet
-(`no_loopback`) or not over the judged span (`drift_span_short`); the bin is still taken.
+fires anew); such a spectrum does not set the bin. `cant_tell`: no loopback
+(`no_loopback`), or its drift not measured yet or not over the judged span (`drift_span_short`); the bin is still taken.
 `played` and `bin_lock` move the generator `rev`.
 
 Rules (Q6): each generator command does one thing and none can do another's: `gen.arm`
@@ -1745,7 +1745,7 @@ daemon restarts it cannot, so the operator keeps such routes in a patchbay. `str
 `stream.replay`. Input and output may be two devices of one backend; an output device
 without outputs (or an `output_device: default` the host has none for) is `not_found`
 when `output_channels > 0`. Two devices open with `clock: unknown`: they may drift, which
-the loopback monitor measures while noise or programme plays (`timing.drift`, §4.1).
+the loopback monitor measures while ac2 plays noise or programme (`timing.drift`, §4.1).
 
 While a stream is open the daemon meters every captured input on `stream/levels` (§5.1)
 whether or not a measurement runs: per-interval sample peak, 300 ms integrated RMS and clip

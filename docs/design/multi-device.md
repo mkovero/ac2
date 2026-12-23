@@ -145,11 +145,13 @@ sweep) gives `Outcome::Swept`: no offset, no jump, no point on the line, no coun
 The state is `Sweeping`, never the lock from before, so the internal reference is not offered.
 The epoch's line stays; the first lock after the sweep is judged against its prediction like any
 re-lock across a gap, so a jump under the sweep is reported then, and a loopback that died is
-Lost once noise or programme plays. A step smaller than three times the prediction's σ (about
-9 samples after 60 s at 48 kHz, from `slope_sigma_ppm`) stays unseen, as across any gap. A sweep
-is the only generator signal whose spectrum moves: tones and a dynamics programme's carrier
-keep their frequency, noise fills its band. A sweep from elsewhere is unknown to ac2 and still
-rests on the lobe. Two devices that only ever play sweeps never get a drift judged.
+Lost once ac2 plays noise or programme. A step smaller than three times the prediction's σ
+(about 9 samples after 60 s at 48 kHz, from `slope_sigma_ppm`) is not reported as a jump, as
+across any gap; one of 2–3 samples under a sweep of 12–20 s can tilt the line and warn of a
+drift near 2 ppm until some 10 s of noise have replaced it. A sweep is the only generator
+signal whose spectrum moves: tones and a dynamics programme's carrier keep their frequency,
+noise fills its band. A sweep from elsewhere is unknown to ac2 and still rests on the lobe. Two
+devices that only ever play sweeps never get a drift judged.
 
 - **Acquisition** chains windows that lie on one line: the second window may differ from
   the first by up to `1 sample + max_drift·Δx` (bound 500 ppm), every later one must lie
@@ -211,7 +213,7 @@ open question (§9).
   --json` carries the whole `timing` status; `ac2 timing` keeps its drift line.
 - The session dialog notes, for an open session whose output plays on another device than
   its input (`ClockRelation::Unknown`): the two devices may run on different clocks, which
-  the loopback monitor checks while noise or programme plays.
+  the loopback monitor checks while ac2 plays noise or programme.
 - **Refused**: the internal reference (generator standing in for the loopback reference)
   whenever drift is detected. Nothing else is refused: transfer
   functions, sweeps, RTA and SPL on a measured reference are unaffected (§3).

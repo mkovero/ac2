@@ -328,7 +328,7 @@ Per running spectrum, the daemon classifies its input (`BinLock` per spectrum):
 |---|---|
 | `Applies` | a local input, and `Drift` without `warning` over a span ≥ the tracker's judging span (`TrackerConfig::drift_min_span_s`), or `ClockRelation::SingleCallback` with no `Drift` warning |
 | `DoesNotApply { why }` | `Drift.warning` (`OtherClock`); a remote input (`RemoteInput`: N3, TRACKED/LOCKED included, whose rates agree only within the servo's bound); or the fit contradicts it (`FitOffBin`: 8 consecutive fits on the same side of the bin centre the sine was put on, each further from it than 3σ_f plus an estimate of the residual tones' pull plus the fit's arithmetic allowance, 10⁻¹¹ relative: another clock or a moving acoustic path) |
-| `CantTell { why }` | a local input with `ClockRelation::Unknown` and no `Drift` (`NoLoopback`), or a `Drift` without warning whose span is still under the judging span (`DriftSpanShort`) |
+| `CantTell { why }` | a local input with `ClockRelation::Unknown` and no loopback (`NoLoopback`), or a loopback whose `Drift` is not measured yet, or has no warning and a span still under the judging span (`DriftSpanShort`) |
 
 `SingleCallback` is a claim, not proof (a zita-a2j bridge puts inputs of another crystal in
 one callback), so an `Applies` is downgraded to `DoesNotApply { FitOffBin }` once the fit

@@ -73,6 +73,9 @@ Locked ── off the drift line (> ½ sample or 3σ) in windows spanning ≥ W 
 ```
 
 - **NoStimulus:** shows the last locked offset with its age (decision 3a). No claims.
+- **Sweeping:** this rig's own sweep reaches into the window (from any state): no offset, no jump, no
+  count towards Lost; the first lock after it is judged against the epoch's line
+  (`multi-device.md` §5).
 - **Acquiring:** a new epoch has started; three non-overlapping windows must agree within
   ±1 sample.
 - **Locked:** internal reference is allowed; the state is in every keepalive (`KaMeta.timing`).

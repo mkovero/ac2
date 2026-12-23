@@ -215,11 +215,11 @@ impl StreamDialog {
     /// A note when input and output of the chosen device are not known to share a clock:
     /// the open stream plays on another device than it captures from, or the device's
     /// directions are separate endpoints. Measurements on the loopback reference are
-    /// unaffected; the drift is measured once noise or programme plays
+    /// unaffected; the drift is measured once ac2 plays noise or programme
     /// (`docs/design/multi-device.md`).
     pub fn clock_note(&self) -> Option<String> {
         const CHECKED: &str =
-            "the loopback monitor measures their drift while noise or programme plays";
+            "the loopback monitor measures their drift while ac2 plays noise or programme";
         if self.is_open_device() {
             let o = self.open.as_ref()?;
             return (o.input_device != o.output_device || o.clock == ClockRelation::Unknown).then(

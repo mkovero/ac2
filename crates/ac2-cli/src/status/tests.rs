@@ -568,7 +568,7 @@ fn without_a_loopback_the_clock_line_says_nothing_of_drift() {
     };
     assert_eq!(
         line(&st).as_deref(),
-        Some("  clock   one clock · drift not measured yet (needs noise or programme)")
+        Some("  clock   one clock · drift not measured yet (needs ac2's noise or programme)")
     );
     st.stream.open.as_mut().expect("a stream").config.loopback = None;
     assert_eq!(line(&st).as_deref(), Some("  clock   one clock"));

@@ -354,7 +354,7 @@ fn clock_row(i: &Input<'_>, o: &ac2_proto::model::OpenStream) -> Row {
         None => match ac2_scene::loopback::returns_nothing(t, o.config.loopback) {
             Some(text) => (Some(text), true),
             None => (
-                Some("drift not measured yet (needs noise or programme)".into()),
+                Some("drift not measured yet (needs ac2's noise or programme)".into()),
                 false,
             ),
         },

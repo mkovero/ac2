@@ -2,12 +2,12 @@
 //! input every hop, publishes `timing` frames and reports state changes (lock, jump, loss,
 //! drift warning) to control, which commits them as `timing` events.
 //!
-//! Most of the time the generator is off. A window without stimulus is judged from its
-//! newest W history samples alone, which is all the presence check looks at, so the full
-//! reference slice (window plus search range, up to a second further back) is read only
-//! while there is something to correlate. A window a sweep of this rig reaches into is not
-//! correlated: the generator history marks the sweep's samples. Between hops the job has nothing to do with the
-//! audio, so it sleeps through hand-offs until its next window is complete.
+//! Most of the time the generator is off. A window without stimulus is judged from its newest W
+//! history samples alone, which is all the presence check looks at, so the full reference
+//! slice (window plus search range, up to a second further back) is read only while there is
+//! something to correlate. A window a sweep of this rig reaches into is not correlated: the
+//! generator history marks the sweep's samples. Between hops the job has nothing to do with
+//! the audio, so it sleeps through hand-offs until its next window is complete.
 
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
