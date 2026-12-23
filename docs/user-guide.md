@@ -2489,7 +2489,8 @@ THD+N  −88.0 dB · 0.00398 %  (20 Hz–20 kHz)
   in dB and percent. It is a figure where all the harmonics in the band together stand 6 dB
   above their floors, as in level steps; otherwise a limit, `THD  < −112.3 dB  (20 Hz–20
   kHz)`, even when one harmonic alone shows: every harmonic at its level or its floor,
-  whichever is higher. No row reads under −144.4 dB, what a 24-bit sample resolves. With no harmonic in the band at all it says so
+  whichever is higher. No row reads under −144.4 dB, what a 24-bit sample resolves. With no
+  harmonic in the band at all it says so
   (`THD  — · no harmonic in band`). Harmonics above the band keep their rows but count in
   neither figure.
 - **THD+N** — everything in the band but the sine and DC, re the sine. It is not read
@@ -2538,7 +2539,8 @@ a rectangular window needs the sine on a bin`, `… the sine is too low for this
 `… the sine is above this spectrum's range`, `… no sine on this input`) and every other row
 keeps its place in grey without a value (`H2  —`, `THD  —`): a sine read in one moment and
 not in the next does not fold the plate away. A ratio never reads below
-−200 dB: a digital loopback of exact silence around the sine shows `< −200.0 dB`.
+−144.4 dB, what a 24-bit sample resolves: a digital loopback of exact silence around the sine
+shows `< −144.4 dB`.
 
 **On bin or between bins.** A sine on a bin centre fits a whole number of periods in the
 FFT: the window leaks nothing of it and the reading is exact with any window.

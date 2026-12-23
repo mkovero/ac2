@@ -147,8 +147,8 @@ Elements: 2.1 10, 2.2 5, 2.3 4 — **19**.
 
 | element | quantity / unit | value from | processing | risk |
 |---|---|---|---|---|
-| table THD | dB / % | `scene/distortion/level_steps.rs:43` `figure`; `ac2-core/src/level_steps.rs:196-202` `thd` | `Ratio` whenever any harmonic resolved (`h.thd > 0`); sum of resolved orders only (`ac2-core/src/harmonics.rs:309-351`) | **R5/R6**: one barely resolved H2 makes THD a plain number and drops the unresolved orders; the sweep tests the summed THD of every order per column (`analyse.rs:705-713`). Same 6 dB margin, different quantity. |
-| table THD+N | dB / % | `ac2-core/src/level_steps.rs:205-209` `thd_n` | **no floor test**: any ratio > 0 is a number | **R5**. |
+| table THD | dB / % | `scene/distortion/level_steps.rs:43` `figure`; `ac2-core/src/level_steps.rs:196-202` `thd` | sum of all orders in band, each at its level or its floor | **Fixed** (row 16): a figure only where the summed harmonics stand 6 dB over their summed floors, else a bound; the spectrum's plate has the same rule. |
+| table THD+N | dB / % | `ac2-core/src/level_steps.rs:205-209` `thd_n` | a bound only under −144.4 dB | **Fixed** (row 16): the noise is in it, so it has no floor test; under −144.4 dB it reads as a bound. |
 | below-floor cell | `< −92.0 dB`, its bound | `scene/distortion/level_steps.rs:49` `reading_of` | `ac2-core/src/harmonics.rs` `thd_bound`: Σ max(power, floor) | OK: table, cursor and the sweep spell it alike. The sweep's bound is floor + 6 dB, this one the sum. |
 | cursor rows | dB / % | `level_steps.rs:331` `cursor_rows`, `:53` `reading_of` | — | as table. |
 | plotted points | dB / % | `level_steps.rs:360` `figure_y` | a bound drawn hollow | OK. |
