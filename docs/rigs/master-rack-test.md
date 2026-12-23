@@ -144,6 +144,25 @@ EQ off, balance off, pan a bit right, limiter pot as the owner left it; fader an
 - Crosstalk is dB re the played channel's own output, as measured; the pan raises L→R and lowers R→L.
 - The limiter's threshold is above 0 dBFS in at this pot setting; where, this test cannot say.
 
+### Do the levels wander? 2026-12-23, 3 h of pink noise
+
+Same settings as above. Pink noise on out 5 and 6, 23:26–02:25 UTC, level in band 20 Hz – 20 kHz re the digital
+output, 22 s averages; DAC OUT L was also patched to pupu in 3, past the rack.
+
+| | mean, dB | all readings, dB | 5-minute means, dB |
+|---|---|---|---|
+| L | −21.78 | −21.96 … −21.61 | −21.81 … −21.75 |
+| R | −18.32 | −18.51 … −18.14 | −18.34 … −18.31 |
+| DAC, no rack | +1.28 | +1.19 … +1.38 | +1.27 … +1.29 |
+| L minus R | −3.46 | −3.55 … −3.36 | −3.47 … −3.44 |
+
+- No wander. The spread of single readings is the noise and the reading, not the rack.
+- No limiting: −40, −30, −24, −18, −16 and −13 dBFS in random order gave the same gain within 0.04 dB, and so did
+  L alone and R alone at −30 and −13. −12.55 dBFS is the highest pink noise ac2 plays without clipping.
+- **If nothing arrives at all**, look at `ac2 levels` twice: inputs 1–8 that read exactly the same both times mean
+  JACK on ketunkolo is stuck (seen after an xrun, 2026-12-22 21:35 local). `systemctl --user restart jackd`, then
+  open the audio again.
+
 ### Against earlier runs
 
 1 kHz level steps, CLI values. 12-14 had the EQ on. The 12-22 00:50 run had the EQ off and the new threshold pot,
