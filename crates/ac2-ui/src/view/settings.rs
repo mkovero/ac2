@@ -221,7 +221,7 @@ fn page(
         });
     if opens {
         let mut m = None;
-        super::stream::open_row(ui, &s.stream, s.new_session, ch, &mut m);
+        super::stream::open_row(app, ui, &s.stream, s.new_session, ch, &mut m);
         if let Some(m) = m {
             *msg = Some(Msg::Stream(m));
         }

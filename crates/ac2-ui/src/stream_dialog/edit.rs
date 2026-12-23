@@ -131,6 +131,7 @@ impl StreamDialog {
     /// R: the row becomes the one reference (again: no reference). The loopback carries
     /// the stimulus back, not a mic: a mic row made the reference becomes a line input.
     fn set_reference(&mut self, i: usize) {
+        self.kept_loopback = None;
         if self.inputs.get(i).is_some_and(|r| r.reference) {
             self.inputs[i].reference = false;
             return;

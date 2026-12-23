@@ -208,7 +208,7 @@ pub(super) fn channels_section(
     remote(ui, msg);
     super::settings::section(ui, "Outputs", "stimulus: this app", ch);
     output_grid(ui, d, focus, ch, msg);
-    if let Some(t) = d.sources_note() {
+    if let Some(t) = d.stimulus_only_note() {
         ui.label(RichText::new(t).small().color(ch.dim));
     }
     super::settings::section(ui, "Reference (loopback)", "", ch);
@@ -227,8 +227,10 @@ pub(super) fn channels_section(
     notices(ui, d, ch);
 }
 
-/// The page's last row: what Enter does here, set apart from the settings above it.
+/// The page's last row: what Enter does here, set apart from the settings above it, with
+/// the outputs it makes sources or ends as such: always in view, as the button is.
 pub(super) fn open_row(
+    app: &App,
     ui: &mut egui::Ui,
     d: &StreamDialog,
     new_session: bool,
@@ -257,6 +259,10 @@ pub(super) fn open_row(
                 .small()
                 .color(ch.dim),
         );
+        if let Some(t) = d.sources_note(&app.state.measurements()) {
+            let t = RichText::new(format!("· {t}")).small().color(ch.text);
+            ui.add(egui::Label::new(t).truncate());
+        }
     });
 }
 

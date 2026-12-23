@@ -5,8 +5,8 @@
 use std::net::SocketAddr;
 
 use ac2_proto::model::{
-    CueState, DeviceSelector, MeasScope, Measurement, OpenStream, OscArg, OscMessage, OscPath,
-    RecordingRef, ResumeProgress, Rig, StreamConfig,
+    CueState, DeviceSelector, MeasScope, Measurement, OUT_BASE, OpenStream, OscArg, OscMessage,
+    OscPath, RecordingRef, ResumeProgress, Rig, StreamConfig,
 };
 use ac2_proto::units::MeasId;
 use ac2_proto::{SourceNotCaptured, Warning};
@@ -298,12 +298,13 @@ pub fn stream_devices(c: &StreamConfig) -> String {
     s
 }
 
-/// A stream in a few words: `hw:UMC1820 · 3 in · 2 out · loopback`.
+/// A stream in a few words: `hw:UMC1820 · 3 in · 2 out · loopback`. The inputs are the
+/// device's: its outputs read as sources are among the outputs already.
 pub fn stream_short(c: &StreamConfig) -> String {
     let mut s = format!(
         "{} · {} in · {} out",
         stream_devices(c),
-        c.input_channels.len(),
+        c.input_channels.iter().filter(|&&c| c < OUT_BASE).count(),
         c.output_channels
     );
     if c.loopback.is_some() {
@@ -694,6 +695,9 @@ mod tests {
             ..stream()
         };
         assert_eq!(stream_short(&same), "hw:UMC1820 · 3 in · 2 out · loopback");
+        let mut sources = same.clone();
+        (sources.input_channels).extend([OUT_BASE, OUT_BASE + 1, ac2_proto::model::REMOTE_BASE]);
+        assert_eq!(stream_short(&sources), stream_short(&same));
 
         // This run's attempts.
         rig.resume_stream = Some(same.clone());

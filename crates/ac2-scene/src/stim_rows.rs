@@ -140,11 +140,23 @@ pub fn outputs_rig_own(names: &str, meas: &str) -> String {
     format!("the rig's own stimulus plays on {names} (this app); {meas} keeps its stored outputs")
 }
 
+/// Outputs named in a list before the rest are counted, and the most their readers' names
+/// take: the line stands beside the Enter button, on one line.
+const SOURCES_NAMED: usize = 4;
+const READERS_CHARS: usize = 40;
+
 /// What reopening the audio I/O (Enter) changes of the outputs read as sources, zero-based:
-/// `starts` become sources, `ends` stop being one. `only_stimulus`: stimulus outputs of a
-/// device that cannot give its outputs as sources. `None` when there is nothing to say.
-pub fn sources_note(starts: &[u16], ends: &[u16], only_stimulus: &[u16]) -> Option<String> {
-    let outs = |c: &[u16]| crate::rig::stimulus_outputs(c, &[]);
+/// `starts` become sources, `ends` stop being one, read now by the measurements `readers`.
+/// `None` when nothing changes.
+pub fn sources_note(starts: &[u16], ends: &[u16], readers: &[&str]) -> Option<String> {
+    let outs = |c: &[u16]| {
+        // One left over is named: counting it is no shorter.
+        if c.len() <= SOURCES_NAMED + 1 {
+            return crate::rig::stimulus_outputs(c, &[]);
+        }
+        let named = crate::rig::stimulus_outputs(&c[..SOURCES_NAMED], &[]);
+        format!("{named} and {} more", c.len() - SOURCES_NAMED)
+    };
     let one =
         |c: &[u16], one: &'static str, more: &'static str| if c.len() == 1 { one } else { more };
     let mut changes = Vec::new();
@@ -154,19 +166,29 @@ pub fn sources_note(starts: &[u16], ends: &[u16], only_stimulus: &[u16]) -> Opti
     }
     if !ends.is_empty() {
         let verb = one(ends, "stops being a source", "stop being sources");
-        changes.push(format!("{} {verb}", outs(ends)));
+        let short: Vec<String> = readers
+            .iter()
+            .map(|r| crate::stim_bar::elide(r, crate::stim_bar::SOURCE_CHARS))
+            .collect();
+        let short: Vec<&str> = short.iter().map(String::as_str).collect();
+        let read = crate::stim_bar::names_within(&short, READERS_CHARS)
+            .filter(|_| !readers.is_empty())
+            .map(|names| {
+                let reads = if readers.len() == 1 { "reads" } else { "read" };
+                format!(" ({names} {reads} {})", one(ends, "it", "them"))
+            })
+            .unwrap_or_default();
+        changes.push(format!("{} {verb}{read}", outs(ends)));
     }
-    let mut said = Vec::new();
-    if !only_stimulus.is_empty() {
-        said.push(format!(
-            "{} stimulus only, not a source: inputs and outputs run on separate callbacks",
-            outs(only_stimulus)
-        ));
-    }
-    if !changes.is_empty() {
-        said.push(format!("on Enter: {}", changes.join(", ")));
-    }
-    (!said.is_empty()).then(|| said.join(" · "))
+    (!changes.is_empty()).then(|| format!("on Enter: {}", changes.join(", ")))
+}
+
+/// Stimulus outputs (zero-based) of a device that cannot give its outputs as sources.
+pub fn stimulus_only(outputs: &[u16]) -> String {
+    format!(
+        "{} stimulus only, not a source: inputs and outputs run on separate callbacks",
+        crate::rig::stimulus_outputs(outputs, &[])
+    )
 }
 
 /// The daemon disarmed this app's stimulus by itself: the max level brought below the
@@ -268,11 +290,34 @@ mod tests {
             Some("on Enter: out 1, 2, 6 become sources, out 3 stops being a source")
         );
         assert_eq!(
-            sources_note(&[], &[2], &[0, 1]).as_deref(),
+            stimulus_only(&[0, 1]),
+            "out 1, 2 stimulus only, not a source: inputs and outputs run on separate callbacks"
+        );
+    }
+
+    #[test]
+    fn an_ending_source_names_its_readers_and_long_lists_are_counted() {
+        let ends = |ends: &[u16], readers: &[&str]| sources_note(&[], ends, readers);
+        assert_eq!(
+            ends(&[0], &["TF 1"]).as_deref(),
+            Some("on Enter: out 1 stops being a source (TF 1 reads it)")
+        );
+        assert_eq!(
+            ends(&[0, 1], &["TF 1", "Room"]).as_deref(),
+            Some("on Enter: out 1, 2 stop being sources (TF 1, Room read them)")
+        );
+        let long = "Main hang left, balcony front row";
+        assert_eq!(
+            ends(&[0], &[long, long, "TF 1"]).as_deref(),
             Some(
-                "out 1, 2 stimulus only, not a source: inputs and outputs run on separate \
-                 callbacks · on Enter: out 3 stops being a source"
+                "on Enter: out 1 stops being a source (Main hang left, balcony… and 2 more \
+                 read it)"
             )
+        );
+        let all: Vec<u16> = (0..8).collect();
+        assert_eq!(
+            sources_note(&all, &[], &[]).as_deref(),
+            Some("on Enter: out 1, 2, 3, 4 and 4 more become sources")
         );
     }
 

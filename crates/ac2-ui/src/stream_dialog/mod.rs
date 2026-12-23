@@ -32,8 +32,8 @@ use ac2_proto::cal::MAX_MIC_NAME;
 use ac2_proto::model::{
     Availability, BackendInfo, BackendKind, ClockRelation, CurveChoice, DeviceId, DeviceInfo,
     DeviceSelector, InputKind, InputSetup, InputSetups, LoopbackDetection, LoopbackRoute,
-    MAX_OUTPUT_LABEL, Mic, OpenStream, OutputSetup, Pair, PairSide, PreviewInput, RemoteInput,
-    StreamConfig,
+    MAX_OUTPUT_LABEL, Measurement, Mic, OpenStream, OutputSetup, Pair, PairSide, PreviewInput,
+    RemoteInput, StreamConfig,
 };
 use ac2_proto::units::Dbfs;
 use ac2_scene::format;
@@ -285,6 +285,9 @@ pub struct StreamDialog {
     pub detect: Option<DetectPanel>,
     /// Why the meters of a device cannot be shown.
     pub preview_error: Option<String>,
+    /// The open stream's loopback on its own output device, until the operator changes the
+    /// reference: a cable stays where it is when the stimulus moves to another output.
+    kept_loopback: Option<LoopbackRoute>,
     /// The stream open when the dialog opened.
     open: Option<OpenStream>,
     /// The daemon's input setup (kinds, mic names, curves) when the dialog opened.
@@ -370,6 +373,7 @@ impl StreamDialog {
             notice: None,
             detect: None,
             preview_error: None,
+            kept_loopback: None,
             open: open.cloned(),
             setup: setup.inputs.clone(),
             setup_pairs: setup.pairs.clone(),

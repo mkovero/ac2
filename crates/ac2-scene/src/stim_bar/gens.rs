@@ -104,15 +104,17 @@ pub fn more_chip(chips: &[GenChip]) -> Option<MoreChip> {
     Some(MoreChip {
         text: format!("+{}", chips.len()),
         tone: gen_tone(true, chips.iter().any(|c| c.tone == Tone::Fault)).unwrap_or(Tone::Warn),
-        tip: names_within(&names, MORE_TIP_CHARS),
+        tip: names_within(&names, MORE_TIP_CHARS)
+            .unwrap_or_else(|| format!("{} generators", names.len())),
     })
 }
 
-/// `Pink PA, Room RTA`, or within `max` characters `Pink PA and 4 more`.
-fn names_within(names: &[&str], max: usize) -> String {
+/// `Pink PA, Room RTA`, or within `max` characters `Pink PA and 4 more`; `None` when not
+/// even that fits.
+pub(crate) fn names_within(names: &[&str], max: usize) -> Option<String> {
     let all = names.join(", ");
     if all.chars().count() <= max {
-        return all;
+        return Some(all);
     }
     for shown in (1..names.len()).rev() {
         let t = format!(
@@ -121,8 +123,8 @@ fn names_within(names: &[&str], max: usize) -> String {
             names.len() - shown
         );
         if t.chars().count() <= max {
-            return t;
+            return Some(t);
         }
     }
-    format!("{} generators", names.len())
+    None
 }

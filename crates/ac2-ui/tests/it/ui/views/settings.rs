@@ -73,6 +73,57 @@ fn audio_io_stimulus_signal_rows() {
     snapshot(&mut h, "settings_stimulus_signal");
 }
 
+/// What Enter makes of the outputs as sources stands beside the Enter button, in the window
+/// with eight outputs, where the outputs' own rows end below the fold.
+#[test]
+fn audio_io_sources_note_stands_beside_enter() {
+    use ac2_ui::conn::ConnEvent;
+    use ac2_ui::state::{Msg, StreamMsg};
+    use ac2_ui::stream_dialog::{RoleKey, Row};
+    if !have_gpu("audio_io_sources_note_stands_beside_enter") {
+        return;
+    }
+    let _rig = Rig::start();
+    let mut h = harness(options());
+    step_until(&mut h, "live frames", live);
+    h.state_mut()
+        .dispatch(Msg::Command(ac2_ui::keys::CommandId::AddRemoteInput));
+    h.key_press(Key::Escape);
+    let mut list = crate::recorded::backends();
+    if let Some(o) = &mut list[0].devices[0].output {
+        o.max_channels = 8;
+        o.channel_names = None;
+    }
+    let rig = h.state().state.rig.id;
+    h.state_mut()
+        .dispatch(Msg::Conn(rig, Box::new(ConnEvent::Devices(Ok(list)))));
+    step_until(&mut h, "eight outputs", |a| {
+        a.state
+            .overlay
+            .settings()
+            .is_some_and(|s| s.stream.outputs.len() == 8)
+    });
+    for o in 1..8 {
+        h.state_mut().dispatch(Msg::Stream(StreamMsg::Role(
+            Row::Output(o),
+            RoleKey::Stimulus,
+        )));
+    }
+    h.state_mut().state.toasts.list.clear();
+    settle(&mut h, 3);
+    let note = h.get_by_label_contains("on Enter: out ").rect();
+    let esc = h.get_by_label_contains("Esc closes without opening").rect();
+    assert!(
+        (note.center().y - esc.center().y).abs() < 2.0,
+        "{note:?} {esc:?}"
+    );
+    assert!(
+        note.left() > esc.right() && note.right() < SIZE.x,
+        "{note:?}"
+    );
+    assert!(note.bottom() < SIZE.y, "{note:?}");
+}
+
 /// Where the Audio I/O page draws the rows every device has: the device rows, the rate, the
 /// buffer and the row that adds another rig's input stay on their line whatever device is
 /// chosen and whatever there is to say of it, and the list that row opens pushes neither

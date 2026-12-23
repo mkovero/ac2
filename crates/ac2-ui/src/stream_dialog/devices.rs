@@ -340,6 +340,9 @@ impl StreamDialog {
             })
             .collect();
         self.load_sources();
+        self.kept_loopback = (self.open.as_ref())
+            .filter(|_| self.is_open_output())
+            .and_then(|o| o.config.loopback);
     }
 
     /// The output count the kept sources need: one past the highest.
@@ -401,26 +404,41 @@ impl StreamDialog {
             .collect()
     }
 
-    /// Which outputs Enter makes sources of the open stream and which stop being one, or
-    /// that the stimulus outputs cannot be sources on this device.
-    pub fn sources_note(&self) -> Option<String> {
+    /// Which outputs Enter makes sources of the open stream and which stop being one, with
+    /// the running ones of `meas` that read those.
+    pub fn sources_note(&self, meas: &[&Measurement]) -> Option<String> {
+        self.open.as_ref()?;
         self.output_info()?;
         let (now, then) = (self.open_sources(), self.sources());
         let less = |a: &[u16], b: &[u16]| -> Vec<u16> {
             a.iter().copied().filter(|c| !b.contains(c)).collect()
         };
-        let starts = if self.open.is_some() {
-            less(&then, &now)
-        } else {
-            Vec::new()
-        };
-        let only_stimulus: Vec<u16> = self
+        let ends = less(&now, &then);
+        let readers: Vec<&str> = meas
+            .iter()
+            .filter(|m| {
+                m.running
+                    && ac2_scene::remote_inputs::meas_channels(&m.config.kind)
+                        .into_iter()
+                        .filter_map(ac2_proto::model::output_source)
+                        .any(|n| ends.contains(&n))
+            })
+            .map(|m| m.config.name.as_str())
+            .collect();
+        ac2_scene::stim_rows::sources_note(&less(&then, &now), &ends, &readers)
+    }
+
+    /// That the stimulus outputs cannot be sources on this device, when they cannot.
+    pub fn stimulus_only_note(&self) -> Option<String> {
+        self.output_info()?;
+        let marked: Vec<u16> = self
             .outputs
             .iter()
-            .filter(|o| o.stimulus && !self.gives_sources())
+            .filter(|o| o.stimulus)
             .map(|o| o.channel)
             .collect();
-        ac2_scene::stim_rows::sources_note(&starts, &less(&now, &then), &only_stimulus)
+        (!marked.is_empty() && !self.gives_sources())
+            .then(|| ac2_scene::stim_rows::stimulus_only(&marked))
     }
 
     /// The *stimulus* chip of output `channel`'s row, as its hover says it.

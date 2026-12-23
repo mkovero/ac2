@@ -104,11 +104,7 @@ impl StreamDialog {
             .map_err(|e| format!("Pair: {e} (pair on either row unpairs it)."))?;
         let rate = parse_rate(&self.rate).map_err(|e| format!("Sample rate: {e}."))?;
         let buffer = parse_buffer(&self.buffer).map_err(|e| format!("Buffer: {e}."))?;
-        let loopback = reference.and_then(|input| {
-            stimulus
-                .first()
-                .map(|&output| LoopbackRoute { output, input })
-        });
+        let loopback = self.loopback_route();
         let out_dev = self.output_info().unwrap_or(dev);
         if self.out_count > 0 && out_dev.output.is_none() {
             return Err(format!(

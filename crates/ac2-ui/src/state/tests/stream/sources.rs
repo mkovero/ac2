@@ -47,7 +47,7 @@ fn a_stimulus_output_is_opened_as_a_source_the_loopbacks_too() {
     open_dialog(&mut t, backends(true));
     let d = dialog(&t);
     assert!(d.outputs[0].stimulus && !d.outputs[1].stimulus);
-    assert_eq!(d.sources_note(), None, "no audio open: nothing changes");
+    assert_eq!(d.sources_note(&[]), None, "no audio open: nothing changes");
     s_on(&mut t, 1);
     let r = t.key("Enter");
     let (c, _) = opened(&r).expect("stream.open");
@@ -66,7 +66,7 @@ fn a_mark_on_open_audio_is_a_source_from_the_next_enter() {
     let d = dialog(&t);
     assert!(d.outputs[1].stimulus);
     assert_eq!(
-        d.sources_note().as_deref(),
+        d.sources_note(&[]).as_deref(),
         Some("on Enter: out 2 becomes a source")
     );
     assert_eq!(sources_on_enter(&mut t), [1]);
@@ -78,14 +78,14 @@ fn a_source_ends_with_its_mark_also_after_the_page_was_closed() {
     let mut t = page_over(s, backends(true));
     s_on(&mut t, 0);
     s_on(&mut t, 1);
-    assert_eq!(dialog(&t).sources_note(), None);
+    assert_eq!(dialog(&t).sources_note(&[]), None);
     s_on(&mut t, 1);
     let ends = Some("on Enter: out 2 stops being a source");
-    assert_eq!(dialog(&t).sources_note().as_deref(), ends);
+    assert_eq!(dialog(&t).sources_note(&[]).as_deref(), ends);
     t.key("Escape");
     t.type_key("Shift+O", "O");
     t.conn(ConnEvent::Devices(Ok(backends(true))));
-    assert_eq!(dialog(&t).sources_note().as_deref(), ends);
+    assert_eq!(dialog(&t).sources_note(&[]).as_deref(), ends);
     assert_eq!(sources_on_enter(&mut t), [0]);
 }
 
@@ -98,12 +98,12 @@ fn a_source_no_mark_opened_is_kept_until_its_output_leaves() {
     s_on(&mut t, 1);
     s_on(&mut t, 1);
     assert_eq!(dialog(&t).sources(), [1]);
-    assert_eq!(dialog(&t).sources_note(), None);
+    assert_eq!(dialog(&t).sources_note(&[]), None);
     // Space on the row takes the output, and so its source, out of the stream.
     t.type_key("Space", " ");
     assert_eq!(dialog(&t).out_count, 1);
     assert_eq!(
-        dialog(&t).sources_note().as_deref(),
+        dialog(&t).sources_note(&[]).as_deref(),
         Some("on Enter: out 2 stops being a source")
     );
     assert_eq!(sources_on_enter(&mut t), [] as [u16; 0]);
@@ -118,7 +118,7 @@ fn separate_callbacks_leave_a_stimulus_output_no_source() {
     let d = dialog(&t);
     assert!(d.outputs[0].stimulus);
     assert_eq!(
-        d.sources_note().as_deref(),
+        d.stimulus_only_note().as_deref(),
         Some("out 1 stimulus only, not a source: inputs and outputs run on separate callbacks")
     );
     assert!(!d.stimulus_tip(0).contains("out 1"));
@@ -126,6 +126,98 @@ fn separate_callbacks_leave_a_stimulus_output_no_source() {
     let (c, _) = opened(&r).expect("stream.open");
     assert_eq!(c.stimulus_outputs, [0]);
     assert!(c.input_channels.iter().all(|c| *c < OUT_BASE), "{c:?}");
+}
+
+/// The page over a stream whose loopback runs out 1 to in 1, S since moved to out 2 alone.
+fn stimulus_moved_off_the_loopback() -> T {
+    let mut s = stream_with(&[0], &[0]);
+    let open = s.stream.open.as_mut().expect("stream");
+    open.config.loopback = Some(LoopbackRoute {
+        output: 0,
+        input: 0,
+    });
+    let mut t = page_over(s, backends(true));
+    s_on(&mut t, 0);
+    s_on(&mut t, 1);
+    t.key("Escape");
+    t.type_key("Shift+O", "O");
+    t.conn(ConnEvent::Devices(Ok(backends(true))));
+    let marks: Vec<bool> = dialog(&t).outputs.iter().map(|o| o.stimulus).collect();
+    assert_eq!(
+        marks,
+        [false, true],
+        "the marks are where the stimulus plays"
+    );
+    t
+}
+
+fn loopback_on_enter(t: &mut T) -> Option<(u16, u16)> {
+    let r = t.key("Enter");
+    let (c, _) = opened(&r).expect("stream.open");
+    c.loopback.map(|l| (l.output, l.input))
+}
+
+/// The cable has not moved with the stimulus.
+#[test]
+fn the_loopback_keeps_its_output_when_the_stimulus_moves() {
+    let mut t = stimulus_moved_off_the_loopback();
+    let said = dialog(&t).reference_text();
+    assert!(said.contains("(output 1) plays"), "{said}");
+    assert!(!said.contains("Applies when"), "{said}");
+    assert_eq!(loopback_on_enter(&mut t), Some((0, 0)));
+}
+
+#[test]
+fn r_off_and_on_pairs_the_loopback_with_the_stimulus_output() {
+    let mut t = stimulus_moved_off_the_loopback();
+    focus(&mut t, Row::Input(0));
+    t.type_key("R", "r");
+    t.type_key("R", "r");
+    let said = dialog(&t).reference_text();
+    assert!(said.contains("(output 2) plays"), "{said}");
+    assert_eq!(loopback_on_enter(&mut t), Some((1, 0)));
+}
+
+#[test]
+fn a_detected_loopback_comes_from_the_output_that_played_the_burst() {
+    let mut t = stimulus_moved_off_the_loopback();
+    t.type_key("D", "d");
+    t.text("-30");
+    t.key("Enter");
+    let mut det = crate::state::tests::recorded::detection();
+    let d = dialog(&t);
+    det.input_device = d.device_info().expect("device").id.clone();
+    det.output_device = det.input_device.clone();
+    det.output = 1;
+    assert_eq!(det.loopback, Some(0));
+    t.conn(ConnEvent::LoopbackDetected(Ok(det)));
+    assert_eq!(loopback_on_enter(&mut t), Some((1, 0)));
+}
+
+/// A running measurement on a source Enter ends is named, one stopped or on another
+/// channel is not.
+#[test]
+fn an_ending_source_names_who_reads_it() {
+    let reads = |id, name, input| {
+        let mut m = meas(id, name, transfer());
+        if let MeasKind::Transfer { config } = &mut m.config.kind {
+            config.reference_input = input;
+        }
+        m
+    };
+    let mut s = stream_with(&[0], &[0]);
+    let mut stopped = reads(6, "TF 2", OUT_BASE);
+    stopped.running = false;
+    s.measurements = vec![reads(5, "TF 1", OUT_BASE), stopped, reads(7, "TF 3", 0)];
+    let mut t = page_over(s, backends(true));
+    // Another app opened it: here out 1 has no S, and with one it stays.
+    s_on(&mut t, 0);
+    assert_eq!(dialog(&t).sources_note(&t.st.measurements()), None);
+    s_on(&mut t, 0);
+    assert_eq!(
+        dialog(&t).sources_note(&t.st.measurements()).as_deref(),
+        Some("on Enter: out 1 stops being a source (TF 1 reads it)")
+    );
 }
 
 #[test]

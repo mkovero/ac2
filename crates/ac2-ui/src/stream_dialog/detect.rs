@@ -14,6 +14,23 @@ impl StreamDialog {
             .min()
     }
 
+    /// The loopback Enter opens: the reference input, on the output its cable is known to
+    /// come from (the open stream's or a detection's) while that output stays in the stream,
+    /// else on the lowest stimulus output.
+    pub(super) fn loopback_route(&self) -> Option<LoopbackRoute> {
+        let input = self
+            .inputs
+            .iter()
+            .find(|r| r.reference && r.in_stream)?
+            .channel;
+        let first = self.stimulus_output()?;
+        let output = self
+            .kept_loopback
+            .filter(|l| l.input == input && l.output < self.out_count)
+            .map_or(first, |l| l.output);
+        Some(LoopbackRoute { output, input })
+    }
+
     /// D: opens the confirmation (the burst plays only after the level is typed and Enter).
     /// The level field starts with the stimulus level the operator typed, if any; there is
     /// no default level.
@@ -134,6 +151,7 @@ impl StreamDialog {
                 let same = device.as_ref() == Some(&det.input_device)
                     && output_device.as_ref() == Some(&det.output_device);
                 let found = det.loopback.filter(|_| same);
+                let output = d.output;
                 d.phase = DetectPhase::Done(Box::new(det.clone()));
                 if let Some(input) = found
                     && let Some(i) = self.inputs.iter().position(|r| r.channel == input)
@@ -149,6 +167,7 @@ impl StreamDialog {
                         row.kind = InputKind::Line;
                     }
                     self.focus = Row::Input(i);
+                    self.kept_loopback = Some(LoopbackRoute { output, input });
                 }
             }
         }
@@ -204,17 +223,12 @@ impl StreamDialog {
     /// returns on, and whether that is the open stream's already.
     pub fn reference_text(&self) -> String {
         let input = self.inputs.iter().find(|r| r.reference);
-        let output = self
-            .stimulus_output()
-            .and_then(|o| self.outputs.iter().find(|r| r.channel == o));
+        let route = self.loopback_route();
+        let output = route.and_then(|l| self.outputs.iter().find(|r| r.channel == l.output));
         match (input, output) {
             (Some(i), Some(o)) => {
                 let now = self.is_open_output()
-                    && self.open.as_ref().and_then(|s| s.config.loopback)
-                        == Some(LoopbackRoute {
-                            output: o.channel,
-                            input: i.channel,
-                        });
+                    && self.open.as_ref().and_then(|s| s.config.loopback) == route;
                 format!(
                     "{} (input {}) is the reference: it records what {} (output {}) plays.{}",
                     i.label(),
