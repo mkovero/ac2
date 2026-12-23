@@ -140,7 +140,7 @@ fn line(app: &App, ctx: &egui::Context, ch: &Chrome, d: &crate::line_dialog::Lin
                         ui.label(RichText::new("Input level now").color(ch.text));
                         ui.horizontal(|ui| super::stream::meter(ui, &meter, ch));
                         ui.label(
-                            RichText::new("dBFS · steady, not clipping")
+                            RichText::new("dBFS · must be steady, not clipping")
                                 .small()
                                 .color(ch.dim),
                         );
@@ -238,7 +238,7 @@ fn acoustic(app: &App, ctx: &egui::Context, ch: &Chrome, d: &AcousticDialog) {
                         row(ui, None, "Input level now");
                         ui.horizontal(|ui| super::stream::meter(ui, &meter, ch));
                         ui.label(
-                            RichText::new("dBFS · steady, not clipping")
+                            RichText::new("dBFS · must be steady, not clipping")
                                 .small()
                                 .color(ch.dim),
                         );
@@ -356,7 +356,7 @@ fn electrical(app: &App, ctx: &egui::Context, ch: &Chrome, d: &ElectricalDialog)
                         row(ui, None, "Input level now");
                         ui.horizontal(|ui| super::stream::meter(ui, &meter, ch));
                         ui.label(
-                            RichText::new("dBFS · steady, not clipping")
+                            RichText::new("dBFS · must be steady, not clipping")
                                 .small()
                                 .color(ch.dim),
                         );
