@@ -45,7 +45,7 @@ struct Shown {
     order: u32,
     /// The frame does not say its column measured higher.
     named: bool,
-    /// The level read for it.
+    /// The level read for it; NaN where the sine is said not to be read.
     read: f64,
     /// Its column's unsmoothed level, found here from the bins and columns themselves.
     measured: f64,
@@ -141,13 +141,13 @@ fn frames(
         let capture = s.capture_levels();
         let kept = captured_tones(&s.meta(0, Some(h.clone()), None), cfg, &capture_grid);
         for l in tones::tone_lines(Some(&h), SpecLevel::Tone) {
-            let (Some(read), Some(&(c, measured))) = (l.db, before.get(l.order as usize - 1))
-            else {
+            let Some(&(c, measured)) = before.get(l.order as usize - 1) else {
                 continue;
             };
+            let read = l.db.unwrap_or(f64::NAN);
             let shown = Shown {
                 order: l.order,
-                named: l.louder.is_none(),
+                named: l.db.is_some() && l.louder.is_none(),
                 read,
                 measured,
                 drawn: f64::from(levels[c]),
@@ -156,9 +156,16 @@ fn frames(
             assert!(shown.drawn >= measured - 1.0 - 1e-4, "{at}");
             let want = if shown.named { read } else { measured };
             assert!((shown.drawn - want).abs() < 1e-4, "{at}");
+            // Nor is a tone named that reads more than its column and the bin nearest it hold.
+            let finest = s.engine.finest();
+            let own = (l.hz * finest.config().n as f64 / finest.config().fs).round() as usize;
+            let own = finest.average().expect("read").folded()[own] * finest.tone_power_factor();
+            let held = measured.max(10.0 * own.log10());
+            let most = held + conv::window(cfg.window).max_scalloping_loss_db() + 1.0;
+            assert!(!shown.named || read <= most + 1e-6, "{at}: at most {most}");
             // A capture keeps every bin: the tone is drawn in the one nearest it.
             if let Some(t) = kept.iter().find(|t| u32::from(t.order) == l.order) {
-                assert_eq!(t.louder.is_none(), shown.named, "{at}");
+                assert_eq!(t.level.is_some() && t.louder.is_none(), shown.named, "{at}");
                 let own = match capture_grid {
                     GridDef::Linear { fs, n } => (l.hz * f64::from(n) / fs.0).round() as usize,
                     _ => c,
@@ -392,7 +399,7 @@ fn a_louder_tone_shows_from_its_first_frame() {
             println!("{window:?}, {what}: {above} frames above, highest {highest:.2}");
             assert!(above > 0 && highest > -21.5, "{window:?}, {what}");
             for s in shown {
-                assert_eq!(s.named, s.measured <= s.read + 1.0, "{window:?}: {s:?}");
+                assert!(!s.named || s.measured <= s.read + 1.0, "{window:?}: {s:?}");
             }
         }
     }

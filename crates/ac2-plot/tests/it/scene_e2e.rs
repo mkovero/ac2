@@ -410,6 +410,7 @@ fn spectrum_harmonics_plate() {
         level: Db(level),
         floor: Db(if resolved { -62.0 } else { level }),
         resolved,
+        other_tone: false,
     };
     let mut harmonics = vec![order(2, -30.0, true), order(3, -38.0, true)];
     harmonics.extend((4..=10).map(|k| order(k, -58.0 - f64::from(k), false)));

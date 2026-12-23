@@ -28,7 +28,8 @@ pub struct SpecHarmonics {
     /// DC: it is then smoothed with the floor.
     pub lobe_kept: bool,
     /// The tones drawn at no level of theirs on a tone-level frame: the tone's display column
-    /// measured more than 1 dB above it, and shows what was measured. Empty on a density.
+    /// measured more than 1 dB above it, or it was not read because another tone stands there,
+    /// and the column shows what was measured. Empty on a density.
     pub louder: Vec<LouderBin>,
 }
 
@@ -74,7 +75,8 @@ pub enum HarmonicReading {
         /// Total harmonic distortion in `band`: the power of the resolved harmonics there
         /// re the fundamental. `None` when it is not told from the noise: all the harmonics
         /// there together less than 6 dB above their floors, or under what a sample
-        /// resolves. Then only `thd_bound` says anything.
+        /// resolves. Then only `thd_bound` says anything. Neither is given where a harmonic with
+        /// `other_tone` would move the figure by more than 0.1 dB.
         thd: Option<Db>,
         /// Upper limit of the distortion in `band`: every harmonic listed there, each at
         /// the larger of its level and its floor, re the fundamental; without `thd`, not
@@ -102,8 +104,14 @@ pub enum HarmonicUnreadable {
     TooLow,
     /// The sine's own lobe reaches fs/2.
     OutOfBand,
-    /// The sine's lobe holds no power (digital silence): nothing to refer harmonics to.
+    /// No sine stands out of the noise at its frequency (its lobe holds less than 6 dB more
+    /// than the noise around it would put there), or there is digital silence: nothing to refer
+    /// harmonics to.
     NoFundamental,
+    /// The sine's lobe is not one tone's at its frequency: another tone stands in or beside
+    /// it, or the sine itself moves or is off its frequency. What it holds is no level of the
+    /// sine.
+    OtherTone,
 }
 
 /// One harmonic of the sine, re the fundamental; neither ratio is below
@@ -119,8 +127,11 @@ pub struct HarmonicLevel {
     /// What its lobe would hold with no harmonic there (the noise or the fundamental's
     /// skirt around it), re the fundamental.
     pub floor: Db,
-    /// `level` stands at least 6 dB above `floor`.
+    /// `level` stands at least 6 dB above `floor`, and is the harmonic's own.
     pub resolved: bool,
+    /// The lobe is not one tone's at the harmonic's frequency: another tone stands in or beside
+    /// it. `level` is all it holds and no level of the harmonic, which is not `resolved`.
+    pub other_tone: bool,
 }
 
 /// THD+N by sine fit, or why there is none.
@@ -171,6 +182,9 @@ pub enum ThdnUnreadable {
     TooFewCycles,
     /// The sine lies outside the band, or too near fs/2 to fit.
     OutOfBand,
+    /// A sine was fitted, but another tone in or beside its lobe or a harmonic's makes up
+    /// enough of the residual to move the figure by more than 0.1 dB.
+    OtherTone,
 }
 
 /// How a fitted sine moved between fits.

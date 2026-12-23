@@ -129,6 +129,7 @@ pub(crate) fn spec_harmonics(
                     level: harmonic_ratio_db(x.power / h.fundamental),
                     floor: harmonic_ratio_db(x.floor / h.fundamental),
                     resolved: x.resolved,
+                    other_tone: false,
                 })
                 .collect(),
         },

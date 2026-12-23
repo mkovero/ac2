@@ -71,6 +71,9 @@ fn absent(name: &str, order: Option<u8>) -> HarmonicRow {
     }
 }
 
+/// Why a figure is withheld that another tone may be part of.
+const OTHER_TONE_TEXT: &str = "another tone at a harmonic, or drift";
+
 /// The highest harmonic a spectrum's reading lists.
 const MAX_ORDER: u8 = 10;
 
@@ -108,6 +111,7 @@ pub fn unreadable_text(r: HarmonicUnreadable) -> &'static str {
         HarmonicUnreadable::TooLow => "not read: the sine is too low for this FFT length",
         HarmonicUnreadable::OutOfBand => "not read: the sine is above this spectrum's range",
         HarmonicUnreadable::NoFundamental => "not read: no sine on this input",
+        HarmonicUnreadable::OtherTone => "not read: another tone here, or the sine drifts",
     }
 }
 
@@ -155,9 +159,15 @@ fn fitted(hz: f64) -> String {
     format!("{} Hz", format::fixed(hz, 2))
 }
 
-/// The THD row of a reading, in `band`.
-fn thd_row(thd: Option<f64>, bound: Option<f64>, band: &str) -> HarmonicRow {
+/// The THD row of a reading, in `band`; `other_tone`: another tone stands beside a harmonic,
+/// and a figure missing for it is not one no harmonic goes into.
+fn thd_row(thd: Option<f64>, bound: Option<f64>, band: &str, other_tone: bool) -> HarmonicRow {
     match (thd, bound) {
+        (None, None) if other_tone => HarmonicRow {
+            text: format!("THD  {} · {OTHER_TONE_TEXT}", format::NO_VALUE),
+            order: None,
+            absent: true,
+        },
         (Some(thd), _) => row(format!("THD  {}  ({band})", ratio_both(thd))),
         (None, Some(bound)) => row(format!("THD  {}  ({band})", ratio_text(bound, true))),
         (None, None) => HarmonicRow {
@@ -200,6 +210,10 @@ pub fn thdn_row(h: &SpecHarmonics, band: &str) -> HarmonicRow {
             ThdnUnreadable::NoSine => {
                 format!("no {} sine on this input", format::freq_exact(h.f0.0))
             }
+            ThdnUnreadable::OtherTone if matches!(h.reading, HarmonicReading::Read { .. }) => {
+                OTHER_TONE_TEXT.to_owned()
+            }
+            ThdnUnreadable::OtherTone => "another tone here, or drift".to_owned(),
             ThdnUnreadable::TooFewCycles => "fundamental too low for this FFT length".to_owned(),
             // Within the band it is the guard against the sine's own image beyond fs/2.
             ThdnUnreadable::OutOfBand if h.f0.0 >= h.band.lo_hz.0 && h.f0.0 <= h.band.hi_hz.0 => {
@@ -329,6 +343,12 @@ pub fn rows(h: &SpecHarmonics, scale: LevelScale, top_hz: f64) -> Vec<HarmonicRo
             // harmonic that dips under its floor and comes back must not move the rows the
             // eye is on. An unresolved one is below its own floor.
             for k in harmonics {
+                if k.other_tone {
+                    let mut r = absent(&order_name(k.order), Some(k.order));
+                    r.text.push_str(" · another tone here, or drift");
+                    out.push(r);
+                    continue;
+                }
                 let text = if k.resolved {
                     ratio_text(k.level.0, false)
                 } else {
@@ -340,7 +360,11 @@ pub fn rows(h: &SpecHarmonics, scale: LevelScale, top_hz: f64) -> Vec<HarmonicRo
                     absent: false,
                 });
             }
-            out.push(thd_row(thd.map(|t| t.0), thd_bound.map(|b| b.0), &band));
+            let other_tone = harmonics
+                .iter()
+                .any(|k| k.other_tone && h.f0.0 * f64::from(k.order) <= h.band.hi_hz.0);
+            let (thd, bound) = (thd.map(|t| t.0), thd_bound.map(|b| b.0));
+            out.push(thd_row(thd, bound, &band, other_tone));
             out
         }
     };

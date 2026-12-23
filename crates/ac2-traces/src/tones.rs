@@ -50,8 +50,9 @@ pub(crate) fn smooth_floor(
 }
 
 /// Each read tone at its level, in the column whose band holds its frequency. One whose live
-/// display column measured higher is drawn at no level of its own: its column and the one
-/// that stood higher are shown as measured (`raw`, the stored columns), unsmoothed.
+/// display column measured higher, or that could not be read for another tone there, is drawn
+/// at no level of its own: its column and the one that stood higher are shown as measured
+/// (`raw`, the stored columns), unsmoothed.
 pub(crate) fn draw(grid: &GridDef, mag_db: &mut [f32], raw: &[f32], tones: &[CapturedTone]) {
     if tones.is_empty() {
         return;
@@ -62,10 +63,10 @@ pub(crate) fn draw(grid: &GridDef, mag_db: &mut [f32], raw: &[f32], tones: &[Cap
         edges.get(i).is_some_and(|e| e.0 <= f).then_some(i)
     };
     for t in tones {
-        let Some(level) = t.level else { continue };
         let own = column(t.freq.0);
         match t.louder {
             None => {
+                let Some(level) = t.level else { continue };
                 if let Some(v) = own.and_then(|i| mag_db.get_mut(i)) {
                     *v = level as f32;
                 }
@@ -144,14 +145,21 @@ mod tests {
             }),
             ..tone
         };
-        let mut m = vec![-90.0; c.mag_db.len()];
-        draw(&grid, &mut m, &c.mag_db, &[hidden]);
-        for (i, v) in m.iter().enumerate() {
-            let want = match i {
-                41 | 45 => c.mag_db[i],
-                _ => -90.0,
-            };
-            assert_eq!(*v, want, "bin {i}");
+        // And so where another tone kept it from being read.
+        let other = CapturedTone {
+            level: None,
+            ..hidden
+        };
+        for t in [hidden, other] {
+            let mut m = vec![-90.0; c.mag_db.len()];
+            draw(&grid, &mut m, &c.mag_db, &[t]);
+            for (i, v) in m.iter().enumerate() {
+                let want = match i {
+                    41 | 45 => c.mag_db[i],
+                    _ => -90.0,
+                };
+                assert_eq!(*v, want, "bin {i}");
+            }
         }
     }
 }

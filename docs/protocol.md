@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 148`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 150`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -2831,7 +2831,8 @@ the lower of 20 kHz and fs/2), `reading`: `HarmonicReading`, `thd_n`: `ThdnReadi
 `lobe_kept`: bool (a main lobe of the sine or of a resolved harmonic is kept out of the
 frame's smoothing; not for a sine so low for its FFT that its lobe would reach below DC,
 which is smoothed with the floor), `louder`: [`LouderBin` {`order`: u8, `at`: `FreqRange`}]
-(on a tone-level frame, the tones whose display column measured more than 1 dB above them,
+(on a tone-level frame, the tones whose display column measured more than 1 dB above them
+or that are not read because another tone stands there,
 `at` its highest bin, or the column of a `multi` spectrum: that column carries its measured,
 unsmoothed level, not the tone's; in a `multi` spectrum the higher of the blended column and
 the highest bin of its longest window there)}. The two readings stand on their own: either can be unreadable while the other reads.
@@ -2852,11 +2853,14 @@ A mic curve is applied per bin before reading, as the frame's `level` has it.
   all the harmonics there together stand 6 dB above their floors and `thd` is at least
   −144.4 dB, what a 24-bit sample resolves (the rule of level steps); `thd_bound`: Db \| nil,
   an upper limit of the distortion in `band`: every harmonic listed there at the larger of
-  its level and its floor, without `thd` at least −144.4 dB, nil when none lies in `band`}. `HarmonicLevel` {`order`: u8, `level`: Db re the fundamental (dBc), `floor`: Db
+  its level and its floor, without `thd` at least −144.4 dB, nil when none lies in `band`;
+  both nil where an `other_tone` harmonic would move the figure by more than 0.1 dB}. `HarmonicLevel` {`order`: u8, `level`: Db re the fundamental (dBc), `floor`: Db
   re the fundamental, what the harmonic's lobe would hold from the noise or the
-  fundamental's skirt around it, `resolved`: bool, `level` stands 6 dB above `floor`}. A
-  harmonic that is not resolved has `level` = `floor`: it is below that, by how much is not
-  known. No ratio is NaN or infinite: a power of exactly zero is sent as −400 dB.
+  fundamental's skirt around it, `resolved`: bool, `level` stands 6 dB above `floor` and is the
+  harmonic's own; `other_tone`: bool, another tone stands in or beside the harmonic's lobe}. A
+  harmonic that is not resolved is no more than the larger of `level` and `floor`, by how much
+  less is not known; one with `other_tone` has no level at all, `level` being all its lobe
+  holds. No ratio is NaN or infinite: a power of exactly zero is sent as −400 dB.
 - `settling` {}: the averaged spectrum still holds frames from before the sine last
   changed (since then fewer than N + L samples plus the average's turnover have arrived: L
   the stated round-trip latency, 0.25 s when the backend states none; the turnover is a
@@ -2864,7 +2868,19 @@ A mic curve is applied per bin before reading, as the frame's `level` has it.
 - `unreadable` {`reason`: `rectangular_off_bin` (a rectangular window reads a sine only on
   a bin) \| `too_low` (the lobes of DC, the sine and its harmonics leave no bins between
   them at this FFT length) \| `out_of_band` (the sine's lobe reaches fs/2) \|
-  `no_fundamental` (the lobe holds no power: digital silence)}.
+  `no_fundamental` (the lobe holds less than 6 dB more than the noise around it would put
+  there, or digital silence) \| `other_tone` (the lobe is not one tone's at `f0`: another tone
+  stands in or beside it, or the sine moves or is off its frequency)}.
+
+A lone tone puts the window's own shape into its lobe, so every bin there names the same
+level. A lobe whose sum stands more than 0.4 dB above the level its lowest bin allows (the
+noise around it allowed for), or that misses more than 1 dB of the tone where the fit finds it,
+is not read. A sine or a harmonic whose sum stands more than the window's scalloping loss and
+1 dB above its display column (or the bin nearest it) is not read either: the sine reads
+`other_tone`, the harmonic is not `resolved`. Each of these stands for at least two FFT lengths
+after its last evidence, and once it has lasted 1.25 FFT lengths for four, and at least
+4 s; the sine reads `settling` before that. Two tones less than about a bin apart, or within
+300 ppm, are not told apart; nor is another tone on a rectangular window's bin.
 
 THD+N is read by fitting the sine (frequency, its rate of change, amplitude, phase, DC) to
 the input's own samples, one N-sample block every fourth hop, wherever the sine lies
@@ -2884,7 +2900,9 @@ with the same time constant), is THD+N. `ThdnReading` is tagged by `type`:
   `off_nominal` {`f_fit`: Hz} (steady, but more than 300 ppm from `f0`, beyond two
   crystals' tolerance) \| `settling` {} (fewer than N + L samples since the sine last
   changed, or no two fits compared yet) \| `no_sine` {} (no sine within 300 ppm or 2 bins
-  of `f0` stands 40 dB over the spectrum's median, or it would not fit) \| `too_few_cycles`
+  of `f0` stands 40 dB over the spectrum's median, or it would not fit, or the
+  harmonics read `no_fundamental`) \| `other_tone` {} (another tone in or beside the sine's lobe,
+  or at a harmonic and moving the figure by more than 0.1 dB) \| `too_few_cycles`
   {} (under 8 cycles of `f0` in N samples) \| `out_of_band` {} (`f0` outside `band`, or
   within 2 bins of fs/2)}.
 
@@ -3042,9 +3060,9 @@ polarity, delay_nudge, slot, smoothing, owner}, `kind`, `source` {captured | imp
 math | eq | average | generated | sweep | dynamics}, `grid_id`, `delay`, `depth`, `lf_window`, `spectrum` (`SpectrumCapture` | nil: a captured spectrum's `window`,
 `averaging`, `fft` (`SpecResolution`) `noise` (`SpecNoise` | nil, its band levels at capture) and
 `tones` ([`CapturedTone`: `order` (1: the fundamental), `freq`, `level` (in the trace's
-scale; nil on a density or before the sine was read), `lobe` (`FreqRange`: the columns whose
+scale; nil on a density, before the sine was read and where another tone stands), `lobe` (`FreqRange`: the columns whose
 centre lies in it are the tone's main lobe), `louder` (`FreqRange` | nil: the column that
-stood more than 1 dB above the tone in its live display column; `trace.get` carries it and
+stood more than 1 dB above the tone in its live display column, or held another tone; `trace.get` carries it and
 the tone's own as measured, and its `level` in none)]: the generator's sine and its resolved harmonics
 as read at capture, empty without one; `trace.get`'s columns keep each lobe out of the
 trace's smoothing and carry each `level` in the column holding its `freq`, as the live frame

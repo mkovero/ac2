@@ -74,6 +74,8 @@ fn feed(s: &mut Spectrum, f: f64, from: u64, seconds: f64) -> u64 {
             .collect();
         s.push(&Block::new(start, BLOCK, 1, BlockFlags::NONE, 1, data));
     }
+    // As every frame does before it reads the sine.
+    s.fill_power();
     from + blocks * u64::from(BLOCK)
 }
 

@@ -1,7 +1,7 @@
 {
  "topic": "d/5/spec",
  "header": {
-  "v": 148,
+  "v": 150,
   "kind": "spec",
   "seq": 1234,
   "audio_sample": 172800000,
@@ -98,13 +98,15 @@
         "order": 2,
         "level": -80.25,
         "floor": -112.0,
-        "resolved": true
+        "resolved": true,
+        "other_tone": false
        },
        {
         "order": 3,
         "level": -110.5,
         "floor": -110.5,
-        "resolved": false
+        "resolved": false,
+        "other_tone": true
        }
       ],
       "thd": -80.25,

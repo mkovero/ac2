@@ -24,15 +24,18 @@ use ac2_core::harmonics::harmonic_lobe;
 use ac2_core::multires::MultiResLadder;
 use ac2_core::window::Window;
 use ac2_proto::GridDef;
-use ac2_proto::frame::{HarmonicReading, LouderBin, SpecBand, SpecHarmonics, SpecMeta};
+use ac2_proto::frame::{
+    HarmonicReading, HarmonicUnreadable, LouderBin, SpecBand, SpecHarmonics, SpecMeta,
+};
 use ac2_proto::model::{CapturedTone, FreqRange, SpecLevel, SpectrumConfig};
 use ac2_proto::units::Hz;
 
-use super::{Engine, Fixed, Multi, Spectrum};
+use super::{Engine, Fixed, Multi, Sine, Spectrum};
 use crate::conv;
 
-/// How far a column's measured level may stand above the tone's reading drawn in it, dB.
-const MARGIN_DB: f64 = 1.0;
+/// How far a column's measured level may stand above the tone's reading drawn in it, dB, and
+/// the reading above what a tone between two bins would leave in the column.
+pub(super) const MARGIN_DB: f64 = 1.0;
 
 /// A tone of the sine on the live curve.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -41,7 +44,7 @@ pub(super) struct ToneLine {
     pub order: u32,
     pub hz: f64,
     /// The level the reading gives it in the frame's scale; `None` on a density axis (a
-    /// tone has no density) or before the sine is read.
+    /// tone has no density), before the sine is read and where another tone shares its lobe.
     pub db: Option<f64>,
     /// What was measured above it in its column, which then shows that and not `db`.
     pub louder: Option<FreqRange>,
@@ -49,7 +52,8 @@ pub(super) struct ToneLine {
 
 /// The tones of `h` that are kept out of the smoothing: the fundamental whenever the sine
 /// fires at the spectrum (its lobe is a tone whether read yet or not), and each harmonic
-/// the reading resolved. An unresolved harmonic is under the floor around it and is floor.
+/// the reading resolved or found another tone at. An unresolved harmonic is under the floor
+/// around it and is floor.
 pub(super) fn tone_lines(h: Option<&SpecHarmonics>, level: SpecLevel) -> Vec<ToneLine> {
     let Some(h) = h else {
         return Vec::new();
@@ -71,18 +75,27 @@ pub(super) fn tone_lines(h: Option<&SpecHarmonics>, level: SpecLevel) -> Vec<Ton
             db: tone_axis.then_some(*fundamental),
             louder: louder(1),
         })
-        .chain(harmonics.iter().filter(|k| k.resolved).map(|k| ToneLine {
-            order: u32::from(k.order),
-            hz: f0 * f64::from(k.order),
-            db: tone_axis.then_some(fundamental + k.level.0),
-            louder: louder(u32::from(k.order)),
-        }))
+        .chain(
+            harmonics
+                .iter()
+                .filter(|k| k.resolved || k.other_tone)
+                .map(|k| ToneLine {
+                    order: u32::from(k.order),
+                    hz: f0 * f64::from(k.order),
+                    db: (tone_axis && k.resolved).then_some(fundamental + k.level.0),
+                    louder: louder(u32::from(k.order)),
+                }),
+        )
         .collect(),
+        // No sine stands out of the noise there: its lobe is floor.
+        HarmonicReading::Unreadable {
+            reason: HarmonicUnreadable::NoFundamental,
+        } => Vec::new(),
         HarmonicReading::Settling | HarmonicReading::Unreadable { .. } => vec![ToneLine {
             order: 1,
             hz: f0,
             db: None,
-            louder: None,
+            louder: louder(1),
         }],
     }
 }
@@ -201,7 +214,8 @@ pub(super) fn log_column(grid: &LogGrid, hz: f64) -> Option<usize> {
 }
 
 /// Each read tone of `lines` drawn at its level in the column `column` gives it, or, where
-/// that column measured higher, the column at its unsmoothed level in `raw`.
+/// that column measured higher or the tone cannot be read, the column at its unsmoothed level
+/// in `raw`.
 pub(super) fn draw_lines(
     levels: &mut [f32],
     raw: &[f32],
@@ -209,37 +223,51 @@ pub(super) fn draw_lines(
     column: impl Fn(f64) -> Option<usize>,
 ) {
     for l in lines {
-        if let (Some(db), Some(c)) = (l.db, column(l.hz))
-            && let (Some(v), Some(raw)) = (levels.get_mut(c), raw.get(c))
-        {
-            *v = match l.louder {
-                Some(_) => *raw,
-                None => db as f32,
-            };
+        let Some(c) = column(l.hz) else { continue };
+        let drawn = match (l.louder, l.db) {
+            (Some(_), _) => raw.get(c).copied(),
+            (None, db) => db.map(|db| db as f32),
+        };
+        if let (Some(v), Some(drawn)) = (levels.get_mut(c), drawn) {
+            *v = drawn;
         }
     }
 }
 
 impl Spectrum {
-    /// The tones `h` reads whose display column measured more than [`MARGIN_DB`] above them;
-    /// none on a density axis. Such a column of a multi-resolution spectrum is raised in its
-    /// `power` to what was measured ([`measured_column`]).
+    /// The tones `h` reads whose display column measured more than [`MARGIN_DB`] above them,
+    /// and those not read for what else stands there; none on a density axis. Such a column of a
+    /// multi-resolution spectrum is raised in its `power` to what was measured
+    /// ([`measured_column`]).
     pub(super) fn louder(&mut self, h: &SpecHarmonics) -> Vec<LouderBin> {
         let (fs, n) = (self.fs(), self.engine.finest().config().n);
         let mut louder = Vec::new();
+        let settling = self.sine.as_ref().is_none_or(Sine::harmonics_settling);
+        if self.cfg.level != SpecLevel::Tone || settling {
+            return louder;
+        }
+        let now = self.sine.as_ref().map_or(0, Sine::since);
         for l in tone_lines(Some(h), self.cfg.level) {
-            let Some(db) = l.db else { continue };
-            let limit = 10f64.powf((db + MARGIN_DB) / 10.0);
+            // `p` is what was measured in the column: held, so that a column at the margin
+            // does not lose and find its tone's name from frame to frame.
+            let mut above = |p: f64| {
+                // Not read: something else stands there, and is shown as measured.
+                let Some(db) = l.db else { return true };
+                let over = 10.0 * p.log10() - db;
+                self.sine.as_mut().map_or(over > MARGIN_DB, |s| {
+                    s.doubts.louder(now, l.order, over, MARGIN_DB)
+                })
+            };
             let at = match &mut self.engine {
                 Engine::Fixed(e) => measured_bin(e, l.hz, fs / n as f64)
-                    .filter(|(_, p)| *p > limit)
+                    .filter(|(_, p)| above(*p))
                     .map(|(k, _)| {
                         let edge = |b: f64| b * fs / n as f64;
                         (edge(k as f64 - 0.5), edge(k as f64 + 0.5))
                     }),
                 Engine::Multi(e) => {
                     measured_column(e, l.hz)
-                        .filter(|(_, p)| *p > limit)
+                        .filter(|(_, p)| above(*p))
                         .map(|(c, p)| {
                             e.power[c] = p;
                             e.grid.edges(c)
@@ -256,6 +284,31 @@ impl Spectrum {
         }
         louder
     }
+}
+
+/// How far the reading `read_db` of the tone at `hz` stands above what its display column and
+/// the bin nearest it measured, past the most `window` can lose between two bins, dB: a lone
+/// tone's never does but for the noise. 0 where neither has a level.
+pub(super) fn missing_db(engine: &Engine, window: Window, hz: f64, read_db: f64) -> f64 {
+    let measured = match engine {
+        Engine::Fixed(e) => {
+            let c = e.analyzer.config();
+            measured_bin(e, hz, c.fs / c.n as f64).map(|(_, p)| p)
+        }
+        // A column narrower than a bin may hold no bin's centre, or its neighbour's.
+        Engine::Multi(e) => measured_column(e, hz).map(|(_, p)| {
+            let longest = e.analyzer.longest();
+            let own = (hz * longest.config().n as f64 / longest.config().fs).round() as usize;
+            let power = longest.average().and_then(|s| s.folded().get(own).copied());
+            let gain = e.analyzer.longest_gain().nth(own);
+            power
+                .zip(gain)
+                .map_or(p, |(f, g)| p.max(f * g * longest.tone_power_factor()))
+        }),
+    };
+    measured.map_or(0.0, |p| {
+        read_db - 10.0 * p.log10() - window.max_scalloping_loss_db()
+    })
 }
 
 /// The highest bin, with its power, in the display column of the tone at `hz`. The bin nearest

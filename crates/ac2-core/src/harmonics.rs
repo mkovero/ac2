@@ -40,6 +40,9 @@ use crate::window::Window;
 use std::fmt;
 use std::ops::RangeInclusive;
 
+mod alone;
+pub use alone::{Alone, SineAt, judge_alone};
+
 #[cfg(test)]
 mod tests;
 
@@ -255,17 +258,28 @@ impl<'a> Reader<'a> {
     /// line in log power over the short span of a lobe, so the level under the lobe is the
     /// geometric mean of the two sides; for a flat noise floor that is the same number.
     fn floor(&self, lobe: &Lobe, below: usize, above: usize, scratch: &mut Vec<f64>) -> f64 {
-        let reach = FLOOR_LOBES * 2 * self.half;
-        let (lo, hi) = (*lobe.bins.start(), *lobe.bins.end());
-        let left = self.median((below + 1).max(lo.saturating_sub(reach))..=lo - 1, scratch);
-        let right = self.median(hi + 1..=(above.saturating_sub(1)).min(hi + reach), scratch);
-        let level = match (left, right) {
+        let level = match self.beside(lobe, below, above, scratch) {
             (Some(l), Some(r)) => (l * r).sqrt(),
             (Some(v), None) | (None, Some(v)) => v,
             (None, None) => 0.0,
         };
-        let count = (hi - lo + 1) as f64;
+        let count = lobe.bins.clone().count() as f64;
         level * count * self.scale / lobe.captured
+    }
+
+    /// The median folded power per bin below and above `lobe`, as [`Self::floor`] asks for it.
+    fn beside(
+        &self,
+        lobe: &Lobe,
+        below: usize,
+        above: usize,
+        scratch: &mut Vec<f64>,
+    ) -> (Option<f64>, Option<f64>) {
+        let reach = FLOOR_LOBES * 2 * self.half;
+        let (lo, hi) = (*lobe.bins.start(), *lobe.bins.end());
+        let left = self.median((below + 1).max(lo.saturating_sub(reach))..=lo - 1, scratch);
+        let right = self.median(hi + 1..=(above.saturating_sub(1)).min(hi + reach), scratch);
+        (left, right)
     }
 }
 

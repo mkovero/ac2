@@ -14,7 +14,7 @@ import zlib
 
 import msgpack
 
-PROTO_VERSION = 148
+PROTO_VERSION = 150
 MAX_HEADER_BYTES = 8192
 MAX_N = 1 << 16
 MAX_ARRAYS = 20
@@ -270,7 +270,8 @@ _MATH = ("opt", [("operands", ("list", [("operand", _OPERAND), ("status", _OPERA
 _POSITION = [("level", None), ("peak", None)]
 _HARMONIC_READING = ("tagged", {
     "read": [("fundamental", None),
-             ("harmonics", ("list", [("order", None), ("level", None), ("floor", None), ("resolved", None)])),
+             ("harmonics", ("list", [("order", None), ("level", None), ("floor", None), ("resolved", None),
+                                     ("other_tone", None)])),
              ("thd", None), ("thd_bound", None)],
     "settling": [],
     "unreadable": [("reason", None)],
@@ -282,6 +283,7 @@ _THDN_READING = ("tagged", {
         "not_steady": [("f_fit", None), ("why", None)],
         "off_nominal": [("f_fit", None)],
         "settling": [], "no_sine": [], "too_few_cycles": [], "out_of_band": [],
+        "other_tone": [],
     }))],
 })
 _PEAK = [("level", None), ("judgement", None)]

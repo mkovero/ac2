@@ -622,6 +622,7 @@ fn harmonic_readings_roundtrip_by_name() {
         (HarmonicUnreadable::TooLow, "too_low"),
         (HarmonicUnreadable::OutOfBand, "out_of_band"),
         (HarmonicUnreadable::NoFundamental, "no_fundamental"),
+        (HarmonicUnreadable::OtherTone, "other_tone"),
     ] {
         let r = HarmonicReading::Unreadable { reason };
         let b = rmp_serde::to_vec_named(&r).expect("encode");
@@ -668,6 +669,7 @@ fn harmonic_readings_roundtrip_by_name() {
                 level: Db(-131.0),
                 floor: Db(-131.0),
                 resolved: false,
+                other_tone: false,
             }],
             thd: None,
             thd_bound: None,
@@ -701,6 +703,7 @@ fn harmonic_readings_roundtrip_by_name() {
         (ThdnUnreadable::NoSine, "no_sine"),
         (ThdnUnreadable::TooFewCycles, "too_few_cycles"),
         (ThdnUnreadable::OutOfBand, "out_of_band"),
+        (ThdnUnreadable::OtherTone, "other_tone"),
         (
             ThdnUnreadable::OffNominal { f_fit: Hz(1000.4) },
             "off_nominal",

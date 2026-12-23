@@ -2409,7 +2409,8 @@ the cursor and the peak list read one level at the tone, smoothed or not. A capt
 the frequencies and levels read, so its curve is drawn the same way, at any smoothing it is
 given later; its exported columns are the bins as measured. The generator's level is never drawn more than 1 dB under what was measured: where
 the column of the generator's sine or of a harmonic measures higher than that above the
-plate's level (another, louder tone shares it, or the generator's level has just changed), the
+plate's level (another, louder tone shares it, or the generator's level has just changed), or another
+tone there keeps it from being read, the
 curve, the cursor and the peak list read the measured level, unsmoothed, without the
 generator's name, and the harmonic has no **H** mark there. A trace captured before ac2 kept
 them (session format 60 and older) shows its tone smoothed with the floor, and says so.
@@ -2502,6 +2503,10 @@ THD+N  −88.0 dB · 0.00398 %  (20 Hz–20 kHz)
   the floor, so it is below its floor and by how much cannot be known. It has no mark.
   Every harmonic keeps its own row, read or not, so the plate keeps its size and each
   value its place while harmonics come and go at the floor.
+- **`H2  — · another tone here, or drift`** — the harmonic's place holds a tone that is not
+  the harmonic, or one that moves: what stands there is no level of the harmonic, so none is
+  given. **THD** and **THD+N** then read `— · another tone at a harmonic, or drift`, unless it is
+  too weak to move them by 0.1 dB.
 - **THD** — the power of the harmonics that were read in the band, re the fundamental,
   in dB and percent. It is a figure where all the harmonics in the band together stand 6 dB
   above their floors, as in level steps; otherwise a limit, `THD  < −112.3 dB  (20 Hz–20
@@ -2553,9 +2558,15 @@ and in steady state the two figures agree within their spread, not to the digit.
 
 When the spectrum cannot read the sine, the first line says why (`sine 1000 Hz · not read:
 a rectangular window needs the sine on a bin`, `… the sine is too low for this FFT length`,
-`… the sine is above this spectrum's range`, `… no sine on this input`) and every other row
+`… the sine is above this spectrum's range`, `… no sine on this input`, `… another tone here, or
+the sine drifts`) and every other row
 keeps its place in grey without a value (`H2  —`, `THD  —`): a sine read in one moment and
-not in the next does not fold the plate away. A ratio never reads below
+not in the next does not fold the plate away. *No sine on this input* stands while the sine is
+less than 6 dB above the noise at its frequency. *Another tone here* stands while something
+else beside the sine puts its level off: hum, another generator, a tone from the room. After a
+change of level the first line may read `settling` for a few FFT lengths. A tone closer to the
+sine than about one bin of the FFT cannot be told from it (0.7 Hz at 65 536 points and 48 kHz):
+choose a longer FFT to part them. A ratio never reads below
 −144.4 dB, what a 24-bit sample resolves: a digital loopback of exact silence around the sine
 shows `< −144.4 dB`.
 

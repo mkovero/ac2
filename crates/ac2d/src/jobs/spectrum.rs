@@ -17,14 +17,12 @@
 //! and where the columns are finer than the band behind them resolves.
 
 use ac2_core::grid::LogGrid;
-use ac2_core::harmonics::{harmonic_lobe, is_on_bin, read_harmonics};
 use ac2_core::multires::{MultiResAnalyzer, MultiResConfig, MultiResLadder};
 use ac2_core::noise;
 use ac2_core::smoothing::{LinearSmoother, Smoother, SmoothingMode, TfColumns};
 use ac2_core::spectrum::{
     Averaging, PowerSpectrum, SpectrumAnalyzer, SpectrumConfig, column_max, column_mean,
 };
-use ac2_core::thdn::band;
 use ac2_proto::frame::{
     FrameData, NOISE_DB_MIN, NoTone, NoiseReading, ProtectionFlags, SpecBand, SpecBands, SpecFrame,
     SpecHarmonics, SpecMeta, SpecNoise,
@@ -482,68 +480,6 @@ impl Spectrum {
         }
     }
 
-    /// The generator's sine: its harmonics read from the averaged spectrum of
-    /// [`Engine::finest`], its THD+N from the fitter. `None` without a sine, and before
-    /// that FFT's first spectrum.
-    ///
-    /// Read before the display's smoothing and level scaling. The mic curve is applied
-    /// per bin first, as the frame applies it, so the fundamental reads what the frame
-    /// shows for it, each harmonic carries the curve's difference between k·f0 and f0,
-    /// and the distortion figures agree with the harmonics they sum.
-    fn harmonics(&mut self) -> Option<Box<SpecHarmonics>> {
-        let sine = self.sine.as_ref()?;
-        let f0 = sine.tone.hz;
-        let window = conv::window(self.cfg.window);
-        let curve = self.cal.correction.is_some();
-        let spectrum = self.engine.finest().average()?;
-        let on_bin = is_on_bin(f0, spectrum.fs(), spectrum.n());
-        let thd_n = sine.thd_n();
-        let band = band(spectrum.fs());
-        let reading = if sine.harmonics_settling() {
-            None
-        } else if curve {
-            fill_corrected(
-                &self.engine,
-                &self.cfg,
-                &self.cal,
-                &spectrum,
-                &mut self.corrected,
-            );
-            Some(read_harmonics(
-                &spectrum.with_folded(&self.corrected),
-                window,
-                f0,
-                HARMONIC_MAX_ORDER,
-            ))
-        } else {
-            Some(read_harmonics(&spectrum, window, f0, HARMONIC_MAX_ORDER))
-        };
-        let mut h = conv::spec_harmonics(
-            f0,
-            on_bin,
-            band,
-            reading,
-            thd_n,
-            self.cal.sensitivity.unwrap_or(0.0),
-        );
-        h.lobe_kept = self.lobe_kept(&h);
-        h.louder = self.louder(&h);
-        Some(Box::new(h))
-    }
-
-    /// Whether a tone `h` reads has bins (columns, multi-resolution) of its own to keep out
-    /// of the smoothing, as [`Self::live_levels`] and [`captured_tones`] do.
-    fn lobe_kept(&self, h: &SpecHarmonics) -> bool {
-        let window = conv::window(self.cfg.window);
-        let (fs, n) = (self.fs(), self.engine.finest().config().n);
-        tones::tone_lines(Some(h), self.cfg.level)
-            .iter()
-            .any(|l| match &self.engine {
-                Engine::Fixed(_) => harmonic_lobe(h.f0.0, l.order, fs, n, window).is_some(),
-                Engine::Multi(_) => true,
-            })
-    }
-
     /// The spectrum's level over the audio band; `None` while the generator fires a sine at it (the harmonics are read instead).
     ///
     /// Read from the averaged power of [`Engine::finest`] (the multi-resolution columns
@@ -970,6 +906,8 @@ impl Analysis for Spectrum {
     }
 }
 
+#[path = "spectrum_alone.rs"]
+mod alone;
 #[path = "spectrum_sine.rs"]
 mod sine;
 #[path = "spectrum_tones.rs"]
@@ -977,6 +915,9 @@ mod tones;
 use sine::Sine;
 pub(crate) use tones::captured_tones;
 
+#[cfg(test)]
+#[path = "spectrum_alone_tests.rs"]
+mod alone_tests;
 #[cfg(test)]
 #[path = "spectrum_louder_tests.rs"]
 mod louder_tests;

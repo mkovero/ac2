@@ -5,6 +5,7 @@
 use ac2_core::spectrum::{Averaging, SpectrumAnalyzer};
 use ac2_core::thdn::{Thdn, ThdnAnalyzer, ThdnConfig, ThdnUnreadable};
 
+use super::alone::Doubts;
 use crate::calstore::InputCal;
 use crate::jobs::SineTone;
 
@@ -42,6 +43,8 @@ pub(super) struct Sine {
     /// Consecutive fits off the frequency played, all on the side `above` says.
     off_run: u32,
     above: bool,
+    /// What the reading leaves out as not the sine's.
+    pub(super) doubts: Doubts,
 }
 
 impl Sine {
@@ -82,6 +85,7 @@ impl Sine {
             judged: 0,
             off_run: 0,
             above: false,
+            doubts: Doubts::new(c.n, c.fs),
         };
         sine.set_cal(cal);
         Some(sine)
@@ -98,6 +102,7 @@ impl Sine {
     /// The input stopped being continuous: no fit may straddle the break.
     pub(super) fn restart_input(&mut self) {
         self.thdn.restart_input();
+        self.doubts.clear();
     }
 
     /// Each analysed frame's input, for the fitter.
@@ -107,6 +112,11 @@ impl Sine {
 
     pub(super) fn pushed(&mut self, samples: usize) {
         self.since = self.since.saturating_add(samples as u64);
+    }
+
+    /// Samples pushed since the sine last changed.
+    pub(super) fn since(&self) -> u64 {
+        self.since
     }
 
     /// The averaged spectrum still holds frames from before the sine changed.

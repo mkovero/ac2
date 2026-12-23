@@ -30,6 +30,7 @@ fn harmonic(order: u8, level: f64, floor: f64, resolved: bool) -> HarmonicLevel 
         level: Db(level),
         floor: Db(floor),
         resolved,
+        other_tone: false,
     }
 }
 
@@ -416,6 +417,52 @@ fn digital_silence_reads_as_a_limit_never_as_minus_400() {
     );
 }
 
+/// Another tone at the second harmonic: that row, THD and THD+N say so without a figure and
+/// keep their places, and the harmonic is not marked. One beyond the band leaves THD its text.
+#[test]
+fn another_tone_at_a_harmonic_leaves_its_row_and_the_sums_without_a_figure() {
+    let mut h = on_bin();
+    let marks = |h: &SpecHarmonics| {
+        scene_of(Some(h), &view(PlotChrome::Full)).harmonics[0]
+            .marks
+            .len()
+    };
+    let (before, marked) = (text(&h, LevelScale::Dbfs), marks(&h));
+    let HarmonicReading::Read {
+        harmonics,
+        thd,
+        thd_bound,
+        ..
+    } = &mut h.reading
+    else {
+        unreachable!("read");
+    };
+    harmonics[0] = HarmonicLevel {
+        other_tone: true,
+        ..harmonic(2, -6.1, -120.0, false)
+    };
+    (*thd, *thd_bound) = (None, None);
+    h.thd_n = ThdnReading::Unreadable {
+        reason: ThdnUnreadable::OtherTone,
+    };
+    let after = text(&h, LevelScale::Dbfs);
+    assert_eq!(after.lines().count(), before.lines().count());
+    assert!(!after.contains("6.1"), "{after}");
+    let l: Vec<&str> = after.lines().collect();
+    assert_eq!(l[2], "H2  — · another tone here, or drift");
+    let sums = "— · another tone at a harmonic, or drift";
+    assert_eq!(
+        l[l.len() - 2..],
+        [format!("THD  {sums}"), format!("THD+N  {sums}")]
+    );
+    assert_eq!(marks(&h), marked - 1);
+
+    let mut sine = unreadable(HarmonicUnreadable::OtherTone);
+    sine.thd_n = h.thd_n;
+    let t = text(&sine, LevelScale::Dbfs);
+    assert!(t.ends_with("THD+N  — · another tone here, or drift"), "{t}");
+}
+
 /// A sine that is not read keeps every row a reading of it has, each without a value and
 /// marked absent (drawn dim): the plate is the same height read or not.
 #[test]
@@ -439,6 +486,10 @@ fn an_unreadable_sine_says_why_and_keeps_its_rows() {
         (
             HarmonicUnreadable::NoFundamental,
             "not read: no sine on this input",
+        ),
+        (
+            HarmonicUnreadable::OtherTone,
+            "not read: another tone here, or the sine drifts",
         ),
     ] {
         assert_eq!(why(reason), format!("sine 1000 Hz · {text}\n{empty}"));

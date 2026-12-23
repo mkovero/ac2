@@ -42,13 +42,15 @@ struct Case {
 
 // The louder tone is near the lower edge of its display column (1279.0–1288.3 Hz).
 
-/// 2.7 bins (of 65 536 at 48 kHz) above the louder tone, whose lobe overlaps the sine's.
+/// 2.7 bins (of 65 536 at 48 kHz) above the louder tone, whose lobe overlaps the sine's: the
+/// plate says so and gives no level.
 const BESIDE: Case = Case {
     hz: 1282.0,
     level: -42.0,
     order: 1,
 };
-/// 6.8 bins above it: the lobes are apart, so the plate reads the sine right.
+/// 6.8 bins above it: the lobes are apart, so the plate reads the sine right (in a
+/// multi-resolution spectrum they are not).
 const APART: Case = Case {
     hz: 1285.0,
     level: -42.0,
@@ -145,13 +147,17 @@ fn a_louder_tone_is_shown(
     let what = format!("{case:?}, {resolution:?}, {smoothing:?}");
     let own_hz = case.hz * f64::from(case.order);
     d.st.view.cursor_hz = Some(own_hz);
-    d.until("the sine read on the plate", |s| {
+    // The longest FFT of a multi-resolution spectrum is half as long: 5 Hz is 3.4 of its bins.
+    let beside = case.hz == BESIDE.hz || (case.hz == APART.hz && resolution != FIXED);
+    d.until("what the plate says of the sine", |s| {
         let sc = scene(s, p, 1600.0);
-        let h1 = sc
-            .harmonic_list
-            .as_deref()
-            .and_then(|l| number_after(l, "H1"));
-        h1.is_some() && sc.peaks.first().is_some_and(|p| !p.rows.is_empty())
+        let plate = sc.harmonic_list.as_deref().unwrap_or_default();
+        let said = if beside {
+            plate.contains("not read: another tone here")
+        } else {
+            number_after(plate, "H1").is_some()
+        };
+        said && sc.peaks.first().is_some_and(|p| !p.rows.is_empty())
     })?;
     std::thread::sleep(std::time::Duration::from_millis(400));
     d.pump();
@@ -166,11 +172,19 @@ fn a_louder_tone_is_shown(
         assert!(is_loud(v), "{what}, {width}: the cursor reads {v}");
         let sc = scene(&d.st, p, width);
         let plate = sc.harmonic_list.clone().unwrap_or_default();
-        let marks = &sc.harmonics.first().ok_or("no harmonics")?.marks;
+        let marks = sc.harmonics.first().map_or(&[][..], |h| &h.marks);
         assert!(
             marks.iter().all(|m| m.order != case.order),
             "{what}, {width}: {marks:?}"
         );
+        if case.order == 2 {
+            let row = plate.lines().find(|l| l.starts_with("H2  "));
+            let row = row.ok_or("no H2")?;
+            assert!(row.contains("another tone here"), "{what}: {plate}");
+        }
+        if beside {
+            assert_eq!(number_after(&plate, "H1"), None, "{what}: {plate}");
+        }
         // The louder tone leads the list, at its own frequency as far as a column says.
         let first = &sc.peaks[0].rows[0];
         assert!(is_loud(first.level), "{what}, {width}: {}", first.text);
