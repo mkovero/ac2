@@ -317,7 +317,7 @@ pub fn electrical_safety(c: ElectricalConnection) -> &'static str {
 }
 
 /// The sensitivity field of an input setup row: `verified · 94.0 dB SPL at 1.00 kHz ·
-/// 3 h ago`, `from ECM on in 2 · 94.0 dB SPL at 1.00 kHz · 3 h ago`, `uncalibrated`;
+/// 3 h ago`, `uncalibrated`;
 /// electrical: `verified · electrical (in-line, data sheet 15.0 mV/Pa) ±1 dB · 3 h ago`.
 pub fn sensitivity_state(s: &Sensitivity<'_>, client_now: WallNs, offset: ClockOffset) -> String {
     let tail = |e: &CalEntry| {
@@ -330,12 +330,6 @@ pub fn sensitivity_state(s: &Sensitivity<'_>, client_now: WallNs, offset: ClockO
     match s {
         Sensitivity::Uncalibrated => "uncalibrated".into(),
         Sensitivity::Verified(e) => format!("verified · {}", tail(e)),
-        Sensitivity::OtherMicOrInput(e) => format!(
-            "from {} on in {} · {}",
-            e.key.mic,
-            u32::from(e.key.channel) + 1,
-            tail(e)
-        ),
         Sensitivity::Line(e) => line_state(
             ac2_proto::cal::dbu_fs(e.line.v_fs.0),
             e.line.calibrated_at,
@@ -375,9 +369,6 @@ pub fn readout_state(
         (CalStatus::Verified { .. }, Some(e)) => {
             sensitivity_state(&Sensitivity::Verified(e), client_now, offset)
         }
-        (CalStatus::OtherMicOrInput { .. }, Some(e)) => {
-            sensitivity_state(&Sensitivity::OtherMicOrInput(e), client_now, offset)
-        }
         (s, _) => crate::spl::cal_text(s, false, client_now, offset),
     }
 }
@@ -400,17 +391,13 @@ pub fn readout_short(
         (CalStatus::Verified { .. }, Some(e)) => {
             sensitivity_short(&Sensitivity::Verified(e), client_now, offset)
         }
-        (CalStatus::OtherMicOrInput { .. }, Some(e)) => {
-            sensitivity_short(&Sensitivity::OtherMicOrInput(e), client_now, offset)
-        }
         (s, _) => crate::spl::cal_text(s, false, client_now, offset),
     }
 }
 
 /// [`sensitivity_state`] in short, for a column beside the input's mic and curve
 /// (`ac2 status`): `94.0 dB SPL at 1.00 kHz · 3 h ago`, `electrical ±1 dB · 3 h ago`,
-/// `from ECM on in 2 · 3 h ago`, `uncalibrated`. A verified calibration goes without the
-/// word: only one from another mic or input needs saying.
+/// `uncalibrated`. A verified calibration goes without the word.
 pub fn sensitivity_short(s: &Sensitivity<'_>, client_now: WallNs, offset: ClockOffset) -> String {
     let age = |at: WallNs| format::ago(time::age_s(at, client_now, offset));
     let how = |e: &CalEntry| match &e.spl.method {
@@ -420,12 +407,6 @@ pub fn sensitivity_short(s: &Sensitivity<'_>, client_now: WallNs, offset: ClockO
     match s {
         Sensitivity::Uncalibrated => "uncalibrated".into(),
         Sensitivity::Verified(e) => format!("{} · {}", how(e), age(e.spl.calibrated_at)),
-        Sensitivity::OtherMicOrInput(e) => format!(
-            "from {} on in {} · {}",
-            e.key.mic,
-            u32::from(e.key.channel) + 1,
-            age(e.spl.calibrated_at)
-        ),
         Sensitivity::Line(e) => line_state(
             ac2_proto::cal::dbu_fs(e.line.v_fs.0),
             e.line.calibrated_at,
@@ -452,26 +433,14 @@ pub fn line_scale(dbu_fs: Dbu) -> String {
 }
 
 /// A readout's calibration (decisions 7a/7b) with the calibration's age `age_s`: `cal 94 dB
-/// · 3 h ago`, `electrical cal (in-line, data sheet 15.0 mV/Pa) ±1 dB · 3 h ago`; a
-/// mismatch says so instead of an age (the age would be another mic's): `cal from other mic
-/// / input`, `electrical cal from other mic / input ±1 dB`; `None` uncalibrated.
+/// · 3 h ago`, `electrical cal (in-line, data sheet 15.0 mV/Pa) ±1 dB · 3 h ago`; `None`
+/// uncalibrated.
 pub fn status_text(cal: CalStatus, age_s: f64) -> Option<String> {
     match cal {
         CalStatus::Uncalibrated => None,
         CalStatus::Verified { basis: b, .. } => {
             Some(format!("{} · {}", basis(&b), format::ago(age_s)))
         }
-        CalStatus::OtherMicOrInput {
-            basis: CalBasis::Acoustic { .. },
-            ..
-        } => Some("cal from other mic / input".into()),
-        CalStatus::OtherMicOrInput {
-            basis: CalBasis::Electrical { uncertainty: u, .. },
-            ..
-        } => Some(format!(
-            "electrical cal from other mic / input {}",
-            uncertainty(u)
-        )),
         CalStatus::Line { dbu_fs, .. } => {
             Some(format!("{} · {}", line_scale(dbu_fs), format::ago(age_s)))
         }
@@ -604,20 +573,12 @@ mod tests {
             "verified · 94.0 dB SPL at 1.00 kHz · 3 h ago"
         );
         assert_eq!(
-            sensitivity_state(&Sensitivity::OtherMicOrInput(&e), now, off),
-            "from ECM on in 2 · 94.0 dB SPL at 1.00 kHz · 3 h ago"
-        );
-        assert_eq!(
             sensitivity_state(&Sensitivity::Uncalibrated, now, off),
             "uncalibrated"
         );
         assert_eq!(
             sensitivity_short(&Sensitivity::Verified(&e), now, off),
             "94.0 dB SPL at 1.00 kHz · 3 h ago"
-        );
-        assert_eq!(
-            sensitivity_short(&Sensitivity::OtherMicOrInput(&e), now, off),
-            "from ECM on in 2 · 3 h ago"
         );
         assert_eq!(
             sensitivity_short(&Sensitivity::Uncalibrated, now, off),
@@ -639,7 +600,6 @@ mod tests {
         for x in [
             Sensitivity::Uncalibrated,
             Sensitivity::Verified(&e),
-            Sensitivity::OtherMicOrInput(&e),
             Sensitivity::Line(&line),
         ] {
             assert_eq!(
@@ -715,10 +675,6 @@ mod tests {
         assert_eq!(
             status_text(status, 7200.0).as_deref(),
             Some("electrical cal (in-line, data sheet 15.0 mV/Pa) ±1 dB · 2 h ago")
-        );
-        assert_eq!(
-            status_text(Sensitivity::OtherMicOrInput(&e).status(), 7200.0).as_deref(),
-            Some("electrical cal from other mic / input ±1 dB")
         );
         assert!(electrical_notes(&e).is_empty());
         // A line input's readout: dBu once calibrated, with the full-scale point and the age.

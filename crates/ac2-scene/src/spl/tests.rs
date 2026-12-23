@@ -137,16 +137,6 @@ fn calibration_state() {
         cal_text(verified, true, now, off),
         "cal 94 dB · 3 h ago · mic curve"
     );
-    let other = CalStatus::OtherMicOrInput {
-        calibrated_at: WallNs(99 * H),
-        basis: ac2_proto::model::CalBasis::Acoustic {
-            calibrator_level: ac2_proto::units::DbSpl(94.0),
-        },
-    };
-    assert_eq!(
-        cal_text(other, false, now, off),
-        "cal from other mic / input"
-    );
     assert_eq!(
         cal_text(CalStatus::Uncalibrated, false, now, off),
         "uncalibrated"
@@ -406,7 +396,7 @@ fn footer_rows_wrap_at_the_parts() {
     assert!(footer_rows("", 200.0, 10.0, 3).is_empty());
     // Two rows at most: the rest is cut.
     let rows = footer_rows(
-        &format!("{cal} · cal from other mic / input"),
+        &format!("{cal} · a third part of the caption"),
         160.0,
         10.0,
         2,

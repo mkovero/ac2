@@ -263,9 +263,8 @@ impl Control {
     }
 
     /// Calibration and mic of `input` at capture (`docs/design/q7-calibration.md` §3): the
-    /// input setup's mic name with the curve applied to it, and the sensitivity calibration
-    /// the matching rules pick. A calibration of another mic or input keeps its own key, so
-    /// the trace shows that it was not this mic's.
+    /// input setup's mic name with the curve applied to it, and this mic's sensitivity
+    /// calibration on this input.
     pub(super) fn cal_and_mic(&self, input: u16) -> (CalState, Option<MicState>) {
         let Some(rt) = self.stream.as_ref() else {
             return (CalState::Uncalibrated, None);

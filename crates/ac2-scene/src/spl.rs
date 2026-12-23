@@ -156,7 +156,7 @@ pub struct SplReadout {
     /// `meter since 4:01 · R resets`: the statistics' interval, stated once over them (the
     /// meter's own, not the Leq windows').
     pub since: String,
-    /// `cal 3 h ago`, `cal from other mic / input`, `uncalibrated`; `· mic curve` when the
+    /// `cal 3 h ago`, `uncalibrated`; `· mic curve` when the
     /// curve is applied.
     pub cal: String,
     /// `STALE 3.2 s` when the frame is stale.
@@ -168,8 +168,7 @@ pub struct SplReadout {
 /// Calibration text of a readout (decisions 7a/7b, `docs/design/q7-calibration.md` §3):
 /// what the calibration rests on and its age when it belongs to this device + input + mic
 /// (`cal 94 dB · 3 h ago`, `electrical cal (in-line, data sheet 15.0 mV/Pa) ±1 dB · 3 h
-/// ago`), a mismatch warning when it belongs to another mic or input, `uncalibrated`
-/// otherwise; `· mic curve` when the
+/// ago`), `uncalibrated` otherwise; `· mic curve` when the
 /// mic's correction curve is applied. The age is on the daemon clock (`offset`).
 pub fn cal_text(
     cal: CalStatus,
@@ -179,9 +178,7 @@ pub fn cal_text(
 ) -> String {
     let base = match cal {
         CalStatus::Uncalibrated => None,
-        CalStatus::Verified { calibrated_at, .. }
-        | CalStatus::OtherMicOrInput { calibrated_at, .. }
-        | CalStatus::Line { calibrated_at, .. } => {
+        CalStatus::Verified { calibrated_at, .. } | CalStatus::Line { calibrated_at, .. } => {
             crate::cal::status_text(cal, time::age_s(calibrated_at, client_now, offset))
         }
     }

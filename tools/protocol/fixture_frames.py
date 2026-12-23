@@ -411,7 +411,7 @@ def frames():
                 "lpeak": 112.7,
                 "duration": 60.0,
                 "cal": {
-                    "type": "other_mic_or_input",
+                    "type": "verified",
                     "calibrated_at": CAL_AT,
                     "basis": {"type": "acoustic", "calibrator_level": 114.0},
                 },

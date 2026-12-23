@@ -1,5 +1,5 @@
 //! Calibration end to end on the fake rig (`docs/design/q7-calibration.md`): cal.spl against
-//! a generated "calibrator" tone, the input setup's mic name deciding verified vs other mic,
+//! a generated "calibrator" tone, the input setup's mic name deciding calibrated or not,
 //! a mic-curve import correcting SPL, spectrum, RTA and TF magnitude (and nothing at the
 //! calibrator frequency), switching it off, two curves of one mic (0° / 90°) switched on an
 //! input, persistence across a restart, and an unreadable store that is refused and never

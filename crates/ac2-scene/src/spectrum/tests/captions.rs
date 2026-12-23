@@ -63,20 +63,6 @@ fn calibration_captions() {
         ),
         " · cal 94 dB · just now"
     );
-    // The mismatch says so instead of an age: the age would be another mic's.
-    assert_eq!(
-        cal_caption(
-            CalStatus::OtherMicOrInput {
-                calibrated_at: at,
-                basis: ac2_proto::model::CalBasis::Acoustic {
-                    calibrator_level: ac2_proto::units::DbSpl(94.0)
-                }
-            },
-            Some("mic curve: MM1 0°"),
-            now
-        ),
-        " · cal from other mic / input · mic curve: MM1 0°"
-    );
 }
 
 #[test]

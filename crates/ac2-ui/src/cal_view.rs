@@ -703,7 +703,9 @@ fn remote_line(
     LineText {
         title,
         detail: words::cal_page_kind(rig.as_deref(), role, curve.as_deref(), heard),
-        extra: if heard {
+        // Which calibration holds depends on the open device: without one none is in use, and
+        // "uncalibrated" would deny one that is stored.
+        extra: if heard && s.stream.open.is_some() {
             ac2_scene::cal::readout_state(i.status, i.calibration, now, offset)
         } else {
             ac2_scene::format::NO_VALUE.to_owned()

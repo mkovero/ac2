@@ -4757,7 +4757,7 @@ again**. SPL is computed from the raw input level with it.
 The app's acoustic dialog shows the input's level live and takes the mic name (prefilled),
 the calibrator's level (←/→ 94 / 114 dB) and tone (1 kHz / 250 Hz). Enter reads and stores;
 while the level is settling it says so and Enter tries again. A calibration made with
-another mic or input is used but shown as such. An acoustic calibration replaces an
+another mic or on another input is not used. An acoustic calibration replaces an
 electrical one, never the other way round unless you say so.
 
 #### Mic curves
@@ -4840,9 +4840,15 @@ spectrum / RTA captions, the Calibrations view, `ac2 cal list`, `ac2 status`):
 | `electrical cal (in-line, data sheet 15.0 mV/Pa) ±1 dB · 2 h ago` | electrical, a voltmeter across the connected, powered mic's pins 2–3; `data sheet` when the sensitivity came from the mic's curve file, nothing when it was typed (the full record in the Calibrations view and `ac2 cal list` says `typed`); ±1 dB the stated uncertainty |
 | `electrical cal (injected, 10.0 mV/Pa) ±0.5 dB` | electrical, a generator in place of the mic, phantom off |
 | `electrical cal (in-line, data sheet 15.0 mV/Pa, loaded 330 Ω → 2.0 kΩ −1.3 dB) ±1 dB` | electrical with the loading counted: the mic's 330 Ω output impedance into the preamp's 2 kΩ input takes 1.3 dB off its open-circuit sensitivity ([Loading](#loading-the-preamps-input-impedance)); the full record (`ac2 cal list`) says `… · loaded 330 Ω → 2.0 kΩ −1.3 dB · ±1 dB` |
-| `cal from other mic / input`, `from M30 on in 2 · …` | made with another mic or on another input: used, but may not hold here |
-| `uncalibrated` (values in dBFS) | no calibration for this device, input and mic |
+| `uncalibrated` (values in dBFS) | no calibration of this mic on this input of this device |
 | `· mic curve` after any of these | a mic curve is in the readout too (its label is in the caption) |
+
+A calibration holds for one mic on one input. One made with another mic on this input, or
+with this mic on another input or device, is not used, since the preamp gain or the mic
+differs: the input reads dBFS and its dB SPL limits are not judged. When a reading is in
+dBFS though the mic was calibrated, look at the Calibrations view: it lists each stored
+calibration with its device, input and mic, and each input with the mic named on it. Name
+the right mic on the input, or calibrate this mic there (**C**).
 
 Leq limits are judged only on a calibrated input, whichever method.
 

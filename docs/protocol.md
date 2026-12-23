@@ -1957,7 +1957,7 @@ display edits and are never applied to the stored data.
   `epoch`, `at_sample`}, `edit.owner` the measurement, `delay` (the delay the DSP used),
   `depth` (transfer),
   `cal` (spectrum / RTA: the calibration the measurement used, picked by the calibration
-  matching rules below — its `key` names another mic or input when it was not this mic's;
+  matching rules below;
   transfer functions are ratios and always `uncalibrated`), `mic` (the input setup's mic
   name and the mic curve applied to the captured columns as its full `MicCurveRef` — label,
   file, content hash —, nil without a mic name; a sweep
@@ -2724,13 +2724,12 @@ Each input chooses which of its mic's curves applies (`InputSetup.curve`).
   {type: cal_store, path, reason}`.
 
 Which calibration a measurement uses (shown as `CalStatus` in `spl`, `rta` and `spec`
-frames): the entry of device + input + the input's mic → `verified`; else the newest one
-on the same device + input (another mic, or no mic name set), else the newest one for the
-same mic elsewhere → `other_mic_or_input`; else `uncalibrated` (dBFS). A `line` input
+frames): the entry of device + input + the input's mic → `verified`; else `uncalibrated`
+(dBFS). A calibration of another mic on the input, or of the same mic on another input or
+device, is not used: the reading stays dBFS and dB SPL limits are not judged. A `line` input
 uses its line calibration on the same device + input → `line` {`calibrated_at`, `dbu_fs`:
 Dbu}, else `uncalibrated`; a `digital` input is always `uncalibrated`. `CalStatus` is
-tagged by `type`: `uncalibrated` | `verified` {`calibrated_at`, `basis`} |
-`other_mic_or_input` {`calibrated_at`, `basis`} | `line` {`calibrated_at`, `dbu_fs`}; the
+tagged by `type`: `uncalibrated` | `verified` {`calibrated_at`, `basis`} | `line` {`calibrated_at`, `dbu_fs`}; the
 age is `capture_wall_ns − calibrated_at`. `basis: CalBasis` (tagged by `type`) says what the calibration rests on:
 `acoustic` {`calibrator_level`} | `electrical` {`connection`, `mic_sensitivity`,
 `data_sheet`: bool, `loading`: MicLoading | nil, `uncertainty`}. The mic curve is the input's chosen curve of its mic —
@@ -3567,8 +3566,8 @@ descriptors, the per-kind metadata of §5.4 and the types they hold) is likewise
 its fields in the order listed; an enum with data is an array of its `type` name followed by
 its fields (`["verified", calibrated_at, ["acoustic", calibrator_level]]`); the `meta` key
 stays a one-entry map `{kind: [...]}`; enums without data stay strings. Nested orders:
-`Smoothing` [fraction, mode]; `CalStatus` `uncalibrated` \| `verified` /
-`other_mic_or_input` [calibrated_at, basis] \| `line` [calibrated_at, dbu_fs]; `InputKind`
+`Smoothing` [fraction, mode]; `CalStatus` `uncalibrated` \| `verified`
+[calibrated_at, basis] \| `line` [calibrated_at, dbu_fs]; `InputKind`
 `mic` [mic, curve] \| `line` \| `digital`; `CalBasis` `acoustic` [calibrator_level] \|
 `electrical` [connection, mic_sensitivity, data_sheet, loading, uncertainty] (`loading` nil
 or [mic_impedance, input_impedance]); `LeqRun` [started_at,

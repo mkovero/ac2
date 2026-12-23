@@ -260,9 +260,6 @@ pub enum Sensitivity<'a> {
     Uncalibrated,
     /// The calibration of this device + input + mic.
     Verified(&'a CalEntry),
-    /// A calibration of another mic on this input, or of this mic on another input or
-    /// device: applied, and said so.
-    OtherMicOrInput(&'a CalEntry),
     /// A line input with a line calibration: dBu of 0 dBFS, no capsule, no dB SPL.
     Line(&'a LineCalEntry),
 }
@@ -272,7 +269,7 @@ impl<'a> Sensitivity<'a> {
     pub fn entry(&self) -> Option<&'a CalEntry> {
         match self {
             Self::Uncalibrated | Self::Line(_) => None,
-            Self::Verified(e) | Self::OtherMicOrInput(e) => Some(e),
+            Self::Verified(e) => Some(e),
         }
     }
 
@@ -281,10 +278,6 @@ impl<'a> Sensitivity<'a> {
         match self {
             Self::Uncalibrated => CalStatus::Uncalibrated,
             Self::Verified(e) => CalStatus::Verified {
-                calibrated_at: e.spl.calibrated_at,
-                basis: e.spl.method.basis(),
-            },
-            Self::OtherMicOrInput(e) => CalStatus::OtherMicOrInput {
                 calibrated_at: e.spl.calibrated_at,
                 basis: e.spl.method.basis(),
             },
@@ -460,14 +453,13 @@ mod tests {
             input_use(&cals, &[], &[], &inputs, dev, ch).sensitivity
         };
         assert!(matches!(s(0, Some(&d)), Sensitivity::Verified(e) if e.key.channel == 0));
-        // Another mic on this input wins over this mic on another input.
-        assert!(matches!(s(1, Some(&d)), Sensitivity::OtherMicOrInput(e) if e.key.mic == "ECM"));
-        assert!(
-            matches!(s(2, Some(&d)), Sensitivity::OtherMicOrInput(e) if e.key.device.0 == "hw:B")
-        );
+        // Another mic's calibration on this input, or this mic's on another device or input,
+        // is not this mic's here.
+        assert_eq!(s(1, Some(&d)), Sensitivity::Uncalibrated);
+        assert_eq!(s(2, Some(&d)), Sensitivity::Uncalibrated);
         assert_eq!(s(3, Some(&d)), Sensitivity::Uncalibrated);
-        // Without a stream only the mic matches.
-        assert!(matches!(s(0, None), Sensitivity::OtherMicOrInput(_)));
+        // Without a stream there is no device to match.
+        assert_eq!(s(0, None), Sensitivity::Uncalibrated);
     }
 
     #[test]
@@ -735,13 +727,13 @@ mod tests {
         // Digital: never calibrated, whatever is stored.
         let u = input_use(&cals, &line, &[], &inputs, Some(&dev), 2);
         assert_eq!(u.sensitivity, Sensitivity::Uncalibrated);
-        // Undeclared: a mic, the sensitivity calibration on (device, input) applies.
+        // Undeclared: a mic without a name, so no calibration is known to be its own.
         let u = input_use(&cals, &line, &[], &[], Some(&dev), 1);
-        assert_eq!(u.sensitivity, Sensitivity::OtherMicOrInput(&cals[0]));
+        assert_eq!(u.sensitivity, Sensitivity::Uncalibrated);
     }
 
     /// What each kind of input reads in: a line calibration's dBu of full scale, a mic's
-    /// dB SPL of full scale whether its own calibration or another's, else dBFS.
+    /// dB SPL of full scale on its own calibration, else dBFS.
     #[test]
     fn an_inputs_meter_face_follows_its_calibration() {
         let dev = DeviceId("d".into());
@@ -775,7 +767,7 @@ mod tests {
         };
         for (ch, want, what) in [
             (0, Some(spl), "verified mic"),
-            (1, Some(spl), "another mic's calibration"),
+            (1, Some(MeterFace::Dbfs), "another mic's calibration"),
             (2, None, "line"),
             (3, Some(MeterFace::Dbfs), "digital"),
             (4, Some(MeterFace::Dbfs), "uncalibrated line"),

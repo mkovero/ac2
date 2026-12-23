@@ -1,8 +1,7 @@
 # Q7 — Calibration store, mic curves and SPL correction
 
 Status: implemented, including §9–§12; verified on the pupu rig (`docs/rigs/pupu.md`). Answers Q7 in `open-questions.md` within decisions 7a/7b
-(calibration tied to device + input channel + mic name; mismatch → "cal from other mic /
-input", otherwise cal age; no gain/phantom fields, no prompts), 7c (mic curve: TF /
+(calibration tied to device + input channel + mic name; mismatch → not used, dBFS; no gain/phantom fields, no prompts), 7c (mic curve: TF /
 spectrum / RTA subtract the file's dB from the displayed magnitude; SPL applies it as a
 filter before weighting; phase never touched; the active curve chosen per input, §10), K8 (a mic name per input
 in the session's input setup) and PLAN.md §3.6, §5.3, §5.7.
@@ -76,17 +75,12 @@ The mirrored state holds `calibrations` (keyed by `CalKey`, events `calibration`
 For a job on input `c` of the open session's capture device `D`, with the input setup's
 mic `m` (possibly unset):
 
-**Sensitivity** — the first match wins:
+**Sensitivity** — entry `(D, c, m)` → **verified**; otherwise **uncalibrated** (dBFS).
 
-1. entry `(D, c, m)` → **verified**;
-2. otherwise the newest entry on `(D, c)` (another mic, or no mic name set) → **other mic /
-   input**;
-3. otherwise the newest entry for mic `m` on another device or channel → **other mic /
-   input**;
-4. otherwise **uncalibrated** (dBFS).
-
-A mismatched calibration is still applied — the readouts stay in dB SPL — and every
-readout that depends on it says so. ac2 does not prompt (7b).
+A calibration made with another mic on this input, or with this mic on another input or
+device, is not used: its preamp gain or its capsule is not the one in use, and the error
+can be tens of dB. The input reads dBFS everywhere and dB SPL limits are not judged until
+this mic is calibrated on this input. ac2 does not prompt (7b).
 
 **Mic curve** — the input's chosen curve of mic `m`, and only that one: none without a mic
 name, none when the choice is `off` or `not_chosen`, none when the chosen label is not
@@ -106,12 +100,12 @@ nothing double-counts (§5.7).
 
 | readout | cal state | curve flag |
 |---|---|---|
-| SPL meter (`spl` frame) | `cal: uncalibrated \| verified{calibrated_at} \| other_mic_or_input{calibrated_at}` | `mic_curve` |
+| SPL meter (`spl` frame) | `cal: uncalibrated \| verified{calibrated_at}` | `mic_curve` |
 | RTA (`rta`), spectrum (`spec`) | same `cal` (they are in dB SPL when calibrated); the caption shows it too | `mic_curve` |
 | TF (`tf`) | — (a ratio; sensitivity cancels) | `mic_curve` (measurement input only) |
 
 The age is `capture_wall_ns − calibrated_at`, both on the daemon clock, so no client clock
-offset enters it. Wording (`ac2-scene`): `cal 94 dB · 3 h ago` (electrical, §11: `electrical cal (in-line, data sheet 15.0 mV/Pa) ±1 dB · 3 h ago`), `cal from other mic / input`,
+offset enters it. Wording (`ac2-scene`): `cal 94 dB · 3 h ago` (electrical, §11: `electrical cal (in-line, data sheet 15.0 mV/Pa) ±1 dB · 3 h ago`),
 `uncalibrated`; the frame's `mic_curve` flag with the input's setup gives the curve note
 (§10): `mic curve: MM1 34804 90°`, or why none applied. Spectrum and RTA captions append the
 same (`1/3 oct · A-weighted · cal 94 dB · 3 h ago · mic curve: MM1 34804 90°`), saying nothing about
@@ -248,7 +242,7 @@ it by. The peak readout therefore never carries the curve; this is stated in the
 - refgen `calibration_mic_curve`: analog mic model points, exact cₙ at test frequencies,
   log-f band averages for 1/3-octave bands.
 - Daemon: store round trip, atomic write leaves no temp files, a damaged file set aside
-  and its previous copy read, matching rules (verified / other mic / other input / uncalibrated),
+  and its previous copy read, matching rules (verified / uncalibrated),
   frames carry the state, TF/RTA/spectrum corrected and flagged.
 - `cal.delete`: daemon (persisted across a restart, refused on an unreadable store,
   `not_found`), client fake, CLI `cal rm`, UI palette prompt.
@@ -442,7 +436,7 @@ reads as none, which is what its sensitivity counts — adding the field kept th
 loading and the uncertainty, so every readout words it from the frame: `electrical cal
 (in-line, data sheet 15.0 mV/Pa) ±1 dB · 2 h ago`, with a loading `electrical cal (in-line,
 data sheet 15.0 mV/Pa, loaded 330 Ω → 2.0 kΩ −1.3 dB) ±1 dB · 2 h ago` (an acoustic one: `cal
-94 dB · 2 h ago`; a mismatch: `electrical cal from other mic / input ±1 dB`). The input setup
+94 dB · 2 h ago`). The input setup
 rows and `ac2 cal list` give the full record (`electrical, in-line · 15.03 mV at 1.00 kHz read
 −40.0 dBFS · 0 dBFS = 1.500 V · 15.0 mV/Pa from the data sheet (0°, 449350_34804_0Grad.txt) ·
 loaded 330 Ω → 2.0 kΩ −1.3 dB · ±1 dB`; the loading only when stated). It is a calibration for every purpose: values in dB SPL,

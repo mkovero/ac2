@@ -28,6 +28,7 @@ pub(crate) fn start(name: &str, dir: &Path) -> (Handle, ac2_audio::FakeBackend) 
     cfg.rig_settings = Some(dir.join("rig.json"));
     cfg.rig_id = ac2d::config::RigIdSource::File(dir.join("rig-id"));
     cfg.rig_logs = Some(dir.join("rig-logs"));
+    cfg.cal_store = Some(dir.join("calibrations.json"));
     cfg.autosave = Some(AutosaveConfig {
         dir: dir.join("autosave"),
         restore: true,

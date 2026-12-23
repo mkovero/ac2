@@ -294,7 +294,7 @@ async fn slow_calibration_mic_curve_and_matching_end_to_end() {
         Some("M30")
     );
 
-    // Another mic on the input: the calibration still applies but is flagged; no curve
+    // Another mic on the input: M30's calibration is not the ECM's, so dBFS; no curve
     // (M30's curve belongs to M30, and none is stored for the ECM). Choosing M30's label for
     // the ECM is refused.
     let e = c
@@ -321,19 +321,16 @@ async fn slow_calibration_mic_curve_and_matching_end_to_end() {
         ac2_proto::cal::state_input_use(&st, 1).curve,
         ac2_proto::cal::CurveUse::NoneStored { mic: "ECM" }
     ));
-    let m = spl_until(&c, "other mic", |m| {
-        matches!(m.cal, CalStatus::OtherMicOrInput { .. })
-    })
-    .await;
+    let m = spl_until(&c, "other mic", |m| m.cal == CalStatus::Uncalibrated).await;
     assert!(!m.mic_curve);
-    assert_eq!(m.scale, LevelScale::DbSpl);
-    // Captured now: the ECM without a curve, calibrated with M30's entry (its key says so).
+    assert_eq!(m.scale, LevelScale::Dbfs);
+    // Captured now: the ECM without a curve, uncalibrated.
     let t = capture(&c, 4, "rta-ecm").await;
     assert_eq!(
         t.mic.as_ref().map(|m| (m.name.as_str(), m.curve.is_none())),
         Some(("ECM", true))
     );
-    assert!(matches!(&t.cal, CalState::Calibrated { key: k, .. } if *k == key));
+    assert_eq!(t.cal, CalState::Uncalibrated);
 
     lease.end().await.unwrap();
     drop(c);

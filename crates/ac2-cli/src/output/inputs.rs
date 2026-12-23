@@ -79,12 +79,17 @@ pub(crate) fn pair_kind(s: &State, p: &Pair) -> String {
 /// `dBFS` until its line calibration gives dBu (a console feed metered in dBFS is complete as
 /// it is, so it is not called uncalibrated); digital `dBFS`; nothing before another rig is
 /// heard. `short`: the status list's short words.
-fn reference(i: &StreamInput<'_>, now: WallNs, short: bool) -> String {
+fn reference(s: &State, ch: u16, now: WallNs, short: bool) -> String {
+    let i = stream_input(s, ch);
     if !i.heard() {
         return format::NO_VALUE.to_owned();
     }
     let offset = ClockOffset(0);
-    let state = if short {
+    // Which calibration holds depends on the open device: without one none is in use, and
+    // "uncalibrated" would deny one that is stored.
+    let state = if s.stream.open.is_none() {
+        format::NO_VALUE.to_owned()
+    } else if short {
         ac2_scene::cal::readout_short(i.status, i.calibration, now, offset)
     } else {
         ac2_scene::cal::readout_state(i.status, i.calibration, now, offset)
@@ -108,12 +113,12 @@ fn reference(i: &StreamInput<'_>, now: WallNs, short: bool) -> String {
 
 /// [`reference`] in full.
 fn reference_text(s: &State, ch: u16, now: WallNs) -> String {
-    reference(&stream_input(s, ch), now, false)
+    reference(s, ch, now, false)
 }
 
 /// [`reference`] in short, for the status list.
 pub(crate) fn reference_short(s: &State, ch: u16, now: WallNs) -> String {
-    reference(&stream_input(s, ch), now, true)
+    reference(s, ch, now, true)
 }
 
 /// The sensitivity calibration in full, for `status -v`: whose it is and how it was taken,

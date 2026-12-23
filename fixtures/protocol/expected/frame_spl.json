@@ -27,7 +27,7 @@
     "lpeak": 112.7,
     "duration": 60.0,
     "cal": {
-     "type": "other_mic_or_input",
+     "type": "verified",
      "calibrated_at": 1789000000000000000,
      "basis": {
       "type": "acoustic",

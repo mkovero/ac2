@@ -38,7 +38,7 @@ fn spl_cal(
                 o.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
             }),
     );
-    // The daemon decided which calibration applies (verified / other mic or input) and
+    // The daemon decided which calibration applies (this mic on this input, or none) and
     // whether the mic curve ran; the readout names the input's mic next to it, and which
     // curve (or why none).
     let cal = cal_text(cal, false, now.wall, offset);

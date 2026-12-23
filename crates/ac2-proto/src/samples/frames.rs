@@ -432,7 +432,7 @@ pub fn frames() -> Vec<Frame> {
                     leq: 92.0,
                     lpeak: 112.7,
                     duration: Seconds(60.0),
-                    cal: CalStatus::OtherMicOrInput {
+                    cal: CalStatus::Verified {
                         calibrated_at: WallNs(1_789_000_000_000_000_000),
                         basis: CalBasis::Acoustic {
                             calibrator_level: DbSpl(114.0),

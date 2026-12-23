@@ -448,18 +448,11 @@ pub enum CalRef {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum CalStatus {
-    /// No sensitivity calibration applies: dBFS.
+    /// No calibration of this device + input + mic: dBFS. One made with another mic or on
+    /// another input is not used: the gain or the mic it holds for is not the one in use.
     Uncalibrated,
     /// The calibration of this device + input + mic.
     Verified {
-        /// When it was taken.
-        calibrated_at: WallNs,
-        /// What it rests on.
-        basis: CalBasis,
-    },
-    /// A calibration of another mic on this input, or of this mic on another input or
-    /// device, is applied.
-    OtherMicOrInput {
         /// When it was taken.
         calibrated_at: WallNs,
         /// What it rests on.

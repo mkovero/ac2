@@ -114,17 +114,13 @@ pub(crate) fn rest_note(q: Quantity) -> String {
     }
 }
 
-/// Caption suffix for a calibrated trace (decisions 7a/7b): the calibration's age when it
-/// belongs to this device + input + mic, the mismatch warning when it belongs to another mic
-/// or input, and the mic-curve note ([`crate::cal::curve_note`]: which curve was
+/// Caption suffix for a calibrated trace (decisions 7a/7b): the calibration's age and the mic-curve note ([`crate::cal::curve_note`]: which curve was
 /// subtracted, or why none was). Uncalibrated says nothing: the axis unit is dBFS. The age
 /// is `captured − calibrated_at`, both on the daemon clock
 /// (`docs/design/q7-calibration.md` §3), so no client clock offset enters it.
 pub fn cal_caption(cal: CalStatus, curve: Option<&str>, captured: WallNs) -> String {
     let mut s = String::new();
-    if let CalStatus::Verified { calibrated_at, .. }
-    | CalStatus::OtherMicOrInput { calibrated_at, .. } = cal
-    {
+    if let CalStatus::Verified { calibrated_at, .. } = cal {
         let age = captured.0.saturating_sub(calibrated_at.0) as f64 / 1e9;
         if let Some(t) = crate::cal::status_text(cal, age) {
             s.push_str(" · ");

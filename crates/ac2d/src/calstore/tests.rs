@@ -140,29 +140,18 @@ fn sensitivity_matching_rules() {
         }
     );
     assert_eq!(x.sensitivity, Some(120.0));
-    // Another mic on this input: the newest calibration of this input, flagged.
-    let x = r(vec![setup(2, Some("Other"), CurveChoice::Off)], 2);
-    assert_eq!(
-        x.status,
-        CalStatus::OtherMicOrInput {
-            calibrated_at: WallNs(20),
-            basis: ACOUSTIC,
-        }
-    );
-    assert_eq!(x.sensitivity, Some(110.0));
-    // No mic name set: same, flagged (never verified without a name).
-    let x = r(vec![], 2);
-    assert!(matches!(x.status, CalStatus::OtherMicOrInput { .. }));
-    // The mic moved to another input / device: its calibration, flagged.
-    let x = r(vec![setup(7, Some("UMIK"), CurveChoice::Off)], 7);
-    assert_eq!(
-        x.status,
-        CalStatus::OtherMicOrInput {
-            calibrated_at: WallNs(5),
-            basis: ACOUSTIC,
-        }
-    );
-    assert_eq!(x.sensitivity, Some(100.0));
+    // Another mic on this input, no mic name set, the mic moved to another input or device:
+    // none of these calibrations is this mic's here, so none gives a level.
+    for (rows, ch) in [
+        (vec![setup(2, Some("Other"), CurveChoice::Off)], 2),
+        (vec![], 2),
+        (vec![setup(7, Some("UMIK"), CurveChoice::Off)], 7),
+    ] {
+        let x = r(rows, ch);
+        assert_eq!(x.status, CalStatus::Uncalibrated);
+        assert_eq!(x.sensitivity, None);
+        assert!(x.spl_entry.is_none());
+    }
     // Nothing applies.
     let x = r(vec![setup(7, Some("New"), CurveChoice::Off)], 7);
     assert_eq!(x.status, CalStatus::Uncalibrated);
@@ -214,7 +203,7 @@ fn only_the_chosen_curve_applies() {
     }
     // The curve follows the mic to an uncalibrated input: normalised at 1 kHz.
     let x = r(setup(5, Some("MM1"), label("90°")));
-    assert_eq!(x.correction.expect("curve").f_norm(), 250.0);
+    assert_eq!(x.correction.expect("curve").f_norm(), DEFAULT_F_NORM);
     c.calibrations.clear();
     let mut store2 = CalStore::memory();
     let mut curves = HashMap::new();

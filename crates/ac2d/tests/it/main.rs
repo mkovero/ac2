@@ -8,6 +8,7 @@ mod band_leq;
 mod big_state;
 mod bin_lock;
 mod bin_streams;
+mod cal_logs;
 mod calibration;
 mod ceiling;
 mod ceiling_bound;

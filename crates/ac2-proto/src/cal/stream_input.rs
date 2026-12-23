@@ -109,11 +109,9 @@ fn face_of(status: CalStatus, calibration: Option<&CalEntry>) -> MeterFace {
     match status {
         CalStatus::Uncalibrated => MeterFace::Dbfs,
         CalStatus::Line { dbu_fs, .. } => MeterFace::Dbu { full_scale: dbu_fs },
-        CalStatus::Verified { .. } | CalStatus::OtherMicOrInput { .. } => {
-            calibration.map_or(MeterFace::Dbfs, |e| MeterFace::DbSpl {
-                full_scale: DbSpl(e.spl.sensitivity.0),
-            })
-        }
+        CalStatus::Verified { .. } => calibration.map_or(MeterFace::Dbfs, |e| MeterFace::DbSpl {
+            full_scale: DbSpl(e.spl.sensitivity.0),
+        }),
     }
 }
 

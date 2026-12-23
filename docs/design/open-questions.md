@@ -34,7 +34,7 @@ reasoning and the tests that prove it.
 | 4b | Narrowband spectrum = tone level; RTA = band power; unit printed on axis. |
 | 4c | Flat-top window available as an option in spectrum view, not default. |
 | 6a | Dead-man heartbeat 0.5 s, timeout 1.5 s (configurable); daemon fades stimulus out on timeout. |
-| 7a/7b | Calibration tied to device + input channel + mic name. Mismatch → "cal from other mic / input"; otherwise shows cal age. No gain/phantom fields, no prompts. Recalibrating after gain changes is the operator's job. |
+| 7a/7b | Calibration tied to device + input channel + mic name. Mismatch → not used, the input reads dBFS (owner, 2026-12-22); otherwise shows cal age. No gain/phantom fields, no prompts. Recalibrating after gain changes is the operator's job. |
 | 7c | Mic curve: TF / spectrum / RTA subtract file dB from displayed magnitude; SPL applies it as a filter before weighting; phase never touched; on/off per input (refined in [q7-calibration.md](q7-calibration.md) §10: a mic has several curves and each input chooses one, or none). |
 | 8b | Overlay reference = selected trace's measured delay (pick key to change); others drawn relative to it; per-trace nudge on top. |
 | M1 | MTW averaging: equal statistical confidence across stages is the default; a "fast LF" option caps the deepest stage's settling at ~1 s and shows its higher coherence floor. |

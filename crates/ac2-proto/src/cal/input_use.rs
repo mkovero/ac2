@@ -96,12 +96,12 @@ pub(super) fn undeclared_kind(channel: u16) -> &'static InputKind {
     }
 }
 
-/// What input `channel` of capture device `device` uses (`None`: no open stream, so only
-/// calibrations of the input's mic on any device can match).
+/// What input `channel` of capture device `device` uses (`None`: no open stream, so no
+/// calibration can match).
 ///
-/// A mic's sensitivity, first match wins: the entry (device, input, mic) → verified; the
-/// newest on (device, input) → other mic / input; the newest for the mic anywhere → other
-/// mic / input; else uncalibrated. Curve: the input's chosen curve of its mic, only that
+/// A mic's sensitivity: the entry (device, input, mic), else uncalibrated. A sensitivity
+/// holds for one mic behind one preamp gain: another mic's on this input, or this mic's on
+/// another input, can be off by tens of dB, so neither gives a level. Curve: the input's chosen curve of its mic, only that
 /// one. A line input: its line calibration on (device, input), else uncalibrated (dBFS). A
 /// digital input is never calibrated.
 pub fn input_use<'a>(
@@ -140,21 +140,14 @@ pub fn input_use<'a>(
             };
         }
     };
-    let here =
-        |e: &&CalEntry| device.is_some_and(|d| e.key.device == *d) && e.key.channel == channel;
-    let newest =
-        |it: &mut dyn Iterator<Item = &'a CalEntry>| it.max_by_key(|e| e.spl.calibrated_at);
-    let sensitivity = if let Some(e) =
-        mic_name.and_then(|m| calibrations.iter().find(|e| here(e) && e.key.mic == m))
-    {
-        Sensitivity::Verified(e)
-    } else if let Some(e) = newest(&mut calibrations.iter().filter(here)).or_else(|| {
-        mic_name.and_then(|m| newest(&mut calibrations.iter().filter(|e| e.key.mic == m)))
-    }) {
-        Sensitivity::OtherMicOrInput(e)
-    } else {
-        Sensitivity::Uncalibrated
-    };
+    let sensitivity = device
+        .zip(mic_name)
+        .and_then(|(d, m)| {
+            calibrations
+                .iter()
+                .find(|e| e.key.device == *d && e.key.channel == channel && e.key.mic == m)
+        })
+        .map_or(Sensitivity::Uncalibrated, Sensitivity::Verified);
     let curve = match (mic_name, choice) {
         (None, _) | (_, None) => CurveUse::NoMic,
         (Some(m), Some(choice)) => {
@@ -187,7 +180,7 @@ impl InputUse<'_> {
             Sensitivity::Line(e) => MeterFace::Dbu {
                 full_scale: dbu_fs(e.line.v_fs.0),
             },
-            Sensitivity::Verified(e) | Sensitivity::OtherMicOrInput(e) => MeterFace::DbSpl {
+            Sensitivity::Verified(e) => MeterFace::DbSpl {
                 full_scale: crate::units::DbSpl(e.spl.sensitivity.0),
             },
             Sensitivity::Uncalibrated => MeterFace::Dbfs,
