@@ -282,7 +282,8 @@ pub struct SplMeta {
     pub lmin: f64,
     /// Leq over interval.
     pub leq: f64,
-    /// Peak over interval.
+    /// Peak over interval: with dB SPL the peak pressure's level, with dBFS 0 at a full-scale
+    /// sine's peak.
     pub lpeak: f64,
     /// Interval length.
     pub duration: Seconds,
@@ -375,8 +376,8 @@ pub struct BandWindowState {
 #[serde(deny_unknown_fields)]
 pub struct LeqPeak {
     /// The highest LCpeak (LAFmax) of any second within the newest
-    /// [`LeqPeak::HOLD_S`] seconds, in the frame's `scale`; NaN before anything was
-    /// measured.
+    /// [`LeqPeak::HOLD_S`] seconds, in the frame's `scale` (LCpeak with dBFS: 0 at a
+    /// full-scale sine's peak); NaN before anything was measured.
     pub level: f64,
     /// Its judgement (`not_calibrated` with dBFS).
     pub judgement: LeqJudgement,

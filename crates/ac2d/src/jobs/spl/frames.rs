@@ -10,6 +10,11 @@ use ac2_proto::units::Seconds;
 use super::{Spl, q_index};
 use crate::leq_log;
 
+/// A sine's peak over its RMS level, 10·lg 2. The meter's peaks are of the waveform itself,
+/// against 0 dBFS as an RMS level: right for a peak sound pressure level, while a dBFS peak
+/// is read against a full-scale sine's, 0 dBFS, as every other dBFS peak meter does.
+const PEAK_OVER_RMS_DB: f64 = 3.010_299_956_639_812;
+
 impl Spl {
     pub(super) fn spl_frame(&self) -> SplFrame {
         let mut l = self.meter.levels();
@@ -20,7 +25,10 @@ impl Spl {
                 l.lpeak += self.peak_offset().unwrap_or(offset_db) - offset_db;
                 LevelScale::DbSpl
             }
-            None => LevelScale::Dbfs,
+            None => {
+                l.lpeak -= PEAK_OVER_RMS_DB;
+                LevelScale::Dbfs
+            }
         };
         SplFrame {
             meas: self.meas,
@@ -47,8 +55,12 @@ impl Spl {
         let o = offset.unwrap_or(0.0);
         let held = self.leq.peaks.max_dbfs();
         let peak = |q: PeakQuantity| {
+            let uncalibrated = match q {
+                PeakQuantity::LcPeak => -PEAK_OVER_RMS_DB,
+                PeakQuantity::LafMax => 0.0,
+            };
             self.leq.cfg.peaks.get(q).map(|_| LeqPeak {
-                level: held[q_index(q)] + self.offset_of(q).unwrap_or(0.0),
+                level: held[q_index(q)] + self.offset_of(q).unwrap_or(uncalibrated),
                 judgement: self.leq.peak_judgements[q_index(q)],
             })
         };

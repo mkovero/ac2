@@ -68,6 +68,8 @@ async fn slow_weightings_change_in_place_and_keep_the_log() {
         after.meta
     );
     assert!((after.meta.leq + 26.08).abs() < 0.2, "{:?}", after.meta);
+    // A sine's peak in dBFS reads its level, as on every dBFS peak meter.
+    assert!((after.meta.lpeak + 26.02).abs() < 0.2, "{:?}", after.meta);
     // The windows keep filling from where they were, the log goes on, the entity is as it was.
     let f = leq_until(&c, "the 30 s window filling on", |f| {
         f.elapsed[1] >= leq_before.elapsed[1] + 2.0
@@ -135,10 +137,13 @@ async fn slow_peak_limits_and_the_position_correction() {
     c.subscribe(Subscription::Meas(M)).unwrap();
     let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
     set_level(&lease, -20.0).await;
-    leq_until(&c, "the tone at the input", |f| {
+    let f = leq_until(&c, "the tone at the input", |f| {
         (f.leq[0] + 26.02).abs() < 0.2
     })
     .await;
+    let (lc, laf) = (f.meta.lcpeak.unwrap(), f.meta.lafmax.unwrap());
+    assert!((lc.level + 26.02).abs() < 0.2, "{lc:?}");
+    assert!((laf.level + 26.02).abs() < 0.2, "{laf:?}");
     calibrate(&c).await;
 
     let f = leq_until(&c, "peaks judged near", |f| {

@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 146`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 147`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -1399,7 +1399,9 @@ blocks of A-, C- and Z-weighted energy on a grid of whole seconds from its first
 lost samples (a capture discontinuity) move the grid on without energy or measured time.
 Each second is a log row, `SplLogRow` = {`second`: u64, `run`: u32, `start`: WallNs,
 `clock`: `LogClock`, `gap`: `LogGap` \| nil, `measured`: Seconds (< 1 next to a gap), `laeq`, `lceq`, `lzeq`: Dbfs over the measured time, `lcpeak`, `lafmax`: Dbfs, the
-second's highest C-weighted peak and A-weighted Fast level (both kept through a `meas.reset`),
+second's highest C-weighted peak (3.01 for a full-scale sine: over 0 dBFS as an RMS level, so
+that adding `sensitivity` gives the peak SPL) and A-weighted Fast level (both kept through a
+`meas.reset`),
 `sensitivity`: Db \| nil (dB SPL of 0 dBFS in force), `position`:
 `PositionCorrection` \| nil (the correction in force while calibrated; never included in the
 row's levels, which are what was measured)}.
@@ -1486,8 +1488,8 @@ seconds (`LeqPeak::HOLD_S`), with the position correction's `peak` (`level`) and
 sensitivity added: over when its rounded value is above the limit, near within
 `warn_margin` below it or at it, else ok; the hold is its dwell (one second over keeps it
 over for 10 s). The `leq` frame's `lcpeak` and `lafmax` (`LeqPeak` \| nil: nil without that
-limit) carry {`level`: f64, that held value in the frame's `scale` (NaN before anything was
-measured), `judgement`: `LeqJudgement`}.
+limit) carry {`level`: f64, that held value in the frame's `scale` (an `lcpeak` in dBFS reads
+as `spl`'s `lpeak`, §5; NaN before anything was measured), `judgement`: `LeqJudgement`}.
 
 `spl.history_get` returns `SplHistory` {`meas`, `windows`: [`LeqWindow`] (the meter's, in
 configuration order), `scale`: `LevelScale`, `step_s`: u32, `first_second`, `last_second`:
@@ -3697,7 +3699,9 @@ as each field states it; nil when no pass had one). `Busiest`: `owner` (`LoadOwn
 `cal` is a `CalStatus` (§3.2, calibration); `mic_curve` says the mic curve was applied:
 subtracted from `mag` (tf, measurement input only; phase untouched) or `level` (spec per
 bin, rta per band as a log-frequency power average), or, for `spl`, run as a minimum-phase
-filter before frequency weighting — never on `lpeak`, which stays uncorrected.
+filter before frequency weighting — never on `lpeak`, which stays uncorrected. In dB SPL
+`lpeak` is the level of the peak pressure (IEC 61672-1), 3.01 dB over a sine's RMS level; in
+dBFS it is 0 at a full-scale sine's peak, as every dBFS peak of `levels`.
 
 `MathState`: `operands` [{`operand`: `Operand`, `status`: `OperandStatus`}], one per operand
 of the expression in its order, `quantity` (`operands`: the values are the operands' own
@@ -4184,7 +4188,8 @@ second's start and the same in Unix ns (as read: an annotation), what it rests o
 `board_clock` (`agrees`, `none`; never `agrees` beside `counted back` or `not stated`, a row
 that says so is damaged), `gap` (`known` or `unknown` on a run's
 first row, empty on the others), the measured time, `dB SPL` or `dBFS`, the five levels in
-that unit as measured (4 decimals; `-inf` for digital silence), the sensitivity (empty
+that unit as measured (4 decimals; `-inf` for digital silence; a full-scale sine's
+`lcpeak_1s` is 3.0103 in a `dBFS` row), the sensitivity (empty
 uncalibrated) and the measuring-position correction in force, energy and peak (empty without
 one): a corrected level is the row's level plus the correction, which the row records but
 never applies. Rows are in key order (`second` rising; `run` rising, changing only on a row

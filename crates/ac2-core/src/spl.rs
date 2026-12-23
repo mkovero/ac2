@@ -312,7 +312,8 @@ pub struct Levels {
     pub lmin: f64,
     /// Equivalent continuous level over the interval.
     pub leq: f64,
-    /// Peak level (C or Z, uncorrected path) over the interval.
+    /// Peak level (C or Z, uncorrected path) over the interval: of the waveform itself, so
+    /// a full-scale sine's is 3.01 dB over its 0 dBFS level.
     pub lpeak: f64,
     /// Interval length in seconds.
     pub duration_s: f64,
