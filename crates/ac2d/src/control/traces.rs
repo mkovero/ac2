@@ -456,8 +456,12 @@ impl Control {
                 Some(a) => a.eq_in.clone(),
                 None => self.eq_in_live(meas),
             },
-            // Only a transfer result says how full its averages are.
-            captured_unsettled: kind == TraceKind::Transfer && !ready,
+            // Only a transfer result says how full its averages are. A full average stays one
+            // when a fault or a silence then holds it; a walk's point must be ready as well.
+            captured_unsettled: match &frame.data {
+                FrameData::Tf(f) => f.meta.filled < 1.0 || (position.is_some() && !ready),
+                _ => false,
+            },
             position,
             superseded: false,
         };

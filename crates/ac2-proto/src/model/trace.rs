@@ -509,9 +509,9 @@ pub struct TraceMeta {
     pub eq_in: Vec<super::EqSnapshot>,
     /// Where it was captured, for a walk's capture.
     pub position: Option<super::TracePosition>,
-    /// A transfer curve captured before its measurement was ready (averages not full, the
-    /// delay moved since they restarted, an arrival to pick, or a fault): its row says so. A
-    /// walk's still counts in the walk's average.
+    /// A transfer curve captured before its averages were full, or a walk's before its
+    /// measurement was ready (the delay moved since they restarted, an arrival to pick, or a
+    /// fault, too): its row says so. A walk's still counts in the walk's average.
     pub captured_unsettled: bool,
     /// A redone or skipped walk point's capture: kept and listed, out of the walk's average.
     pub superseded: bool,

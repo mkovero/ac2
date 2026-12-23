@@ -1917,7 +1917,7 @@ display edits and are never applied to the stored data.
   mic library (`MicCurveId` {`mic`, `label`}) on a stored trace, or removes the applied one
   (`curve: nil`; `not_found` when there is none). It is recorded as `TraceMeta.mic_curve` (`TraceMicCurve`: `mic`, `curve:
   MicCurveRef`, `f_norm: Hz`) and is a display edit: `trace.get` subtracts the curve,
-  normalised to 0 dB at `f_norm`, from the magnitude after the smoothing — per column on
+  normalised to 0 dB at `f_norm`, from the magnitude before the smoothing — per column on
   log and linear grids, as the band power average on IEC bands, phase and coherence never —
   and corrects a sweep's distortion (order n at f by c(f) − c(n·f), floors alike, THD
   re-summed from the corrected orders; the impulse response untouched). `f_norm` is the
@@ -3049,8 +3049,8 @@ trace's smoothing and carry each `level` in the column holding its `freq`, as th
 does)), `cal`, `mic`, `mic_curve`, `created_at`,
 `eq_in` ([`EqSnapshot`]: the EQ sets marked in the console when captured), `position`
 (`TracePosition` | nil: a walk's capture names its point `label`, `at: [x, y, z]`, `plan`
-and `walk`), `captured_unsettled` (a transfer curve captured before its averages were full, or before
-its measurement was ready as `walk.capture` says),
+and `walk`), `captured_unsettled` (a transfer curve captured before its averages were full, or a
+walk's before its measurement was ready as `walk.capture` says),
 `superseded` (a redone or skipped point's capture: kept, out of the walk's average);
 `kind` one of
 `transfer`, `target`, `spectrum`, `rta`, `sweep`, `dynamics`, `level_steps`), `generator` (`rev` (its own revision, above), `leases` ([`LeaseInfo`], the lease held, above; `local`: the holder is a client of the local pair, which has

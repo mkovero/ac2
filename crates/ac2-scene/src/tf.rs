@@ -764,11 +764,12 @@ pub fn transfer_scene(
                 .filter(|x| !tags.iter().any(|tag| tag.contains(x)))
                 .map(str::to_owned)
                 .collect::<Vec<_>>();
-            e.tags.extend(tags);
-            e.tags.extend(extents);
+            // First of these: the row's end is what a small pane cuts.
             if mask.is_none() && src.coherence.is_some() {
                 e.tags.extend(src.blank_below.map(mask_text));
             }
+            e.tags.extend(tags);
+            e.tags.extend(extents);
             for tag in &e.tags[said..] {
                 e.text = format!("{} · {tag}", e.text);
             }
