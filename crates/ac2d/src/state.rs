@@ -10,8 +10,8 @@ use std::time::Instant;
 
 use ac2_proto::event::{Change, Event, Patch, StateSnapshot};
 use ac2_proto::model::{
-    Autosave, AutosaveState, Clocks, Generator, Rig, State, Stream, TimingState, TimingStatus,
-    WorkingSession,
+    Autosave, AutosaveState, Clocks, Generator, MaxLevelBy, Rig, State, Stream, TimingState,
+    TimingStatus, WorkingSession,
 };
 use ac2_proto::units::{DaemonIncarnation, Dbfs, Rev, StreamEpoch};
 
@@ -31,7 +31,7 @@ pub(crate) struct Store {
 
 impl Store {
     /// Fresh state of a new incarnation: no stream, disarmed generator with no owner.
-    pub(crate) fn new(ceiling: Dbfs, ceiling_bound: Dbfs, limits: ReplayLimits) -> Self {
+    pub(crate) fn new(max_level: Dbfs, by: Option<MaxLevelBy>, limits: ReplayLimits) -> Self {
         Self {
             state: State {
                 stream: Stream {
@@ -43,7 +43,7 @@ impl Store {
                 delays: Vec::new(),
                 delay_findings: Vec::new(),
                 traces: Vec::new(),
-                generator: crate::control::fresh_generator(ceiling, ceiling_bound),
+                generator: crate::control::fresh_generator(max_level, by),
                 calibrations: Vec::new(),
                 line_calibrations: Vec::new(),
                 mics: Vec::new(),
@@ -242,7 +242,7 @@ impl Store {
 }
 
 /// Stamps a generator commit at `rev`: its `rev` moves only when what it plays or may play
-/// (leases, generators, a detection, the bin lock) changes, so an audit, a ceiling or the
+/// (leases, generators, a detection, the bin lock) changes, so an audit, a max level or the
 /// limited count alone leaves it. Stamped here so no command path can set it.
 fn stamp_generator(stored: &Generator, g: &mut Generator, rev: Rev) {
     let same = stored.leases == g.leases
@@ -325,7 +325,7 @@ mod tests {
     fn store(events: usize) -> Store {
         Store::new(
             Dbfs(-10.0),
-            Dbfs(-10.0),
+            None,
             ReplayLimits {
                 events,
                 age: Duration::from_secs(60),

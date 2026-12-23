@@ -142,7 +142,7 @@ async fn meas_new_then_run_prints_the_table() -> R {
         move || drive(&b, &stop)
     });
     let listen = ac2d::Listen::apart();
-    let mut config = ac2d::DaemonConfig::new(Arc::new(backend), listen, -10.0);
+    let mut config = ac2d::DaemonConfig::new(Arc::new(backend), listen);
     // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
     config.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
         maxerror_us: 1000,

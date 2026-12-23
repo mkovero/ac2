@@ -63,10 +63,10 @@ fn plan(st: &State, c: &DynamicsConfig, replay: Option<Vec<f64>>) -> Result<Plan
     )
     .map_err(|e| CliError::Usage(e.to_string()))?;
     let top = p.highest_dbfs();
-    let ceiling = st.generator.ceiling;
+    let ceiling = st.generator.max_level;
     if top > ceiling.0 {
         return Err(CliError::Refused(format!(
-            "level {} is above the daemon's ceiling {}",
+            "level {} is above the max level {}",
             ac2_scene::format::dbfs(top),
             ac2_scene::format::dbfs(ceiling.0)
         )));
@@ -598,7 +598,7 @@ mod tests {
             move || drive(&b, &stop)
         });
         let listen = ac2d::Listen::apart();
-        let mut config = ac2d::DaemonConfig::new(Arc::new(backend), listen, -10.0);
+        let mut config = ac2d::DaemonConfig::new(Arc::new(backend), listen);
         // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
         config.system_clock =
             ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {

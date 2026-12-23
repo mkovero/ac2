@@ -391,6 +391,26 @@ fn a_networked_daemon_locks_and_names_its_local_endpoints() {
     assert_eq!(local.wait(T).code(), Some(i32::from(exit::ANOTHER_RUNNING)));
 }
 
+/// The max level is the one stored in the rig settings: a start that still states one on the
+/// command line (an old service file) is refused by name, before any audio or store is
+/// opened.
+#[test]
+fn a_start_with_the_old_max_level_flag_is_refused() {
+    for flag in [&["--max-level", "-3"][..], &["--max-level=-3"]] {
+        let home = Home::new();
+        let mut p = home.ac2d_with_stores();
+        p.args(home.pair("pair")).args(flag).stderr(Stdio::piped());
+        let out = p.output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        let err = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            err.contains("unexpected argument '--max-level'"),
+            "names the flag: {err}"
+        );
+        assert!(!home.runtime().join("ac2d.pid").exists());
+    }
+}
+
 /// `--print-endpoints` reports the pair the daemon bound, where a client reaches it.
 #[test]
 fn print_endpoints_reports_the_bound_endpoints() {

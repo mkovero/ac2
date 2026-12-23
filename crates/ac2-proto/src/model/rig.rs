@@ -108,7 +108,7 @@ pub struct DamagedFile {
     /// What was wrong with it (for [`SetAsideCause::Damaged`]), and what the daemon did
     /// instead.
     pub reason: String,
-    /// Rig settings from which no max level was read (by any cause): the system max level
+    /// Rig settings from which no max level was read (by any cause): the max level
     /// this start began at. A fact of the start, not the level now: the operator may have
     /// set another since. `None` for every other file, and when a level was read.
     pub start_max_level: Option<Dbfs>,

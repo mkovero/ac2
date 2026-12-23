@@ -1,7 +1,7 @@
 //! The rig settings file (`rig.json`) across builds: a file of the current format version
 //! loads whole; one of the previous version is upgraded, its original kept; one of any
 //! other version is set aside and nothing read from it; a meters
-//! section that cannot be read costs the meters only, never the ceiling, the outputs, the
+//! section that cannot be read costs the meters only, never the max level, the outputs, the
 //! monitor at start or the Art-Net cues; and what a daemon writes, the next one reads
 //! unchanged.
 #![allow(clippy::unwrap_used)]
@@ -94,7 +94,8 @@ fn file_with_meters(s: &Seeded, meters: Value) -> Value {
     json!({
         "format": "ac2-rig-settings",
         "version": VERSION,
-        "ceiling_dbfs": -30.0,
+        "max_level_dbfs": -30.0,
+        "max_level_by": "CLI on pupu",
         "outputs": [{ "channel": 0, "label": "Main L" }, { "channel": 3, "label": "Sub" }],
         "meters": meters,
         "monitor_at_start": true,
@@ -136,9 +137,24 @@ fn rig_json(dir: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(dir.join("rig.json")).unwrap()).unwrap()
 }
 
-/// Everything but the meters is as seeded.
+/// Everything but the meters is as seeded, set by the person the file names.
 fn assert_rig_kept(st: &State, s: &Seeded) {
-    assert_eq!(st.generator.ceiling, Dbfs(-30.0));
+    assert_eq!(st.generator.max_level, Dbfs(-30.0));
+    let by = st.generator.max_level_by.as_ref().map(|b| b.name.as_str());
+    assert_eq!(by, Some("CLI on pupu"));
+    assert_sections_kept(st, s);
+}
+
+/// As [`assert_rig_kept`] after an upgrade: the max level −50 dBFS, set by nobody, since
+/// the old file does not say what the host allowed.
+fn assert_rig_upgraded(st: &State, s: &Seeded) {
+    assert_eq!(st.generator.max_level, Dbfs(-50.0));
+    assert_eq!(st.generator.max_level_by, None);
+    assert_sections_kept(st, s);
+}
+
+/// The labels, the monitor at start and the Art-Net cue as seeded.
+fn assert_sections_kept(st: &State, s: &Seeded) {
     let labels: Vec<_> = st
         .outputs
         .iter()
@@ -199,19 +215,19 @@ fn a_current_file_loads_whole_and_round_trips() {
     assert_eq!(std::fs::read(dir.path().join("rig.json")).unwrap(), written);
 }
 
-/// The seeded settings in the previous version's shape: its paired rig states no shared
-/// clock either way.
+/// The seeded settings in the previous version's shape: the max level under its old name.
 fn previous_file(s: &Seeded) -> Value {
     let mut file = file_with_meters(s, json!([meter_json(s)]));
     file["version"] = json!(VERSION - 1);
-    for p in file["peers"].as_array_mut().unwrap() {
-        p.as_object_mut().unwrap().remove("shared_clock");
-    }
+    let f = file.as_object_mut().unwrap();
+    let level = f.remove("max_level_dbfs").unwrap();
+    f.remove("max_level_by").unwrap();
+    f.insert("ceiling_dbfs".into(), level);
     file
 }
 
 /// A file of the previous format version is upgraded at start: everything in it in
-/// force, the max level the same, the meter metering and shown, the resume off, the
+/// force, the max level −50 dBFS, the meter metering and shown, the resume off, the
 /// original kept beside it as `rig.json.v<previous>`; nothing reported damaged, and the next start changes nothing.
 #[test]
 fn the_previous_version_is_upgraded_and_the_original_kept() {
@@ -229,10 +245,9 @@ fn the_previous_version_is_upgraded_and_the_original_kept() {
         "{:?}",
         st.rig.damaged_files
     );
-    assert_rig_kept(&st, &s);
+    assert_rig_upgraded(&st, &s);
     assert_eq!(st.remote.peers[0].rig, RigId(PEER_RIG.parse().unwrap()));
     assert_eq!(st.remote.peers[0].name, "rig-b");
-    assert!(!st.remote.peers[0].shared_clock);
     let m = st.measurements.iter().find(|m| m.id == MeasId(1)).unwrap();
     assert_eq!(m.config, s.meter, "limits and cue intact");
     assert!(m.visible);
@@ -242,14 +257,17 @@ fn the_previous_version_is_upgraded_and_the_original_kept() {
     h.shutdown();
     assert_eq!(std::fs::read(&kept).unwrap(), bytes);
     let rj = rig_json(dir.path());
-    assert_eq!(rj, file_with_meters(&s, json!([meter_json(&s)])));
+    let mut want = file_with_meters(&s, json!([meter_json(&s)]));
+    want["max_level_dbfs"] = json!(-50.0);
+    want["max_level_by"] = Value::Null;
+    assert_eq!(rj, want);
     let written = std::fs::read(dir.path().join("rig.json")).unwrap();
 
     let h = start("rig-file-upgrade-again", dir.path());
     let (mut c, _sub) = connect(&h, &[]);
     let again = c.state();
     assert!(again.rig.damaged_files.is_empty());
-    assert_rig_kept(&again, &s);
+    assert_rig_upgraded(&again, &s);
     assert!(again.measurements.iter().any(|m| m.id == MeasId(1)));
     drop(c);
     h.shutdown();
@@ -289,7 +307,7 @@ fn a_bad_meter_in_the_previous_version_costs_only_itself() {
     let st = c.state();
     let d = damage(&st);
     assert!(d.reason.contains("meters: meter 2"), "{}", d.reason);
-    assert_rig_kept(&st, &s);
+    assert_rig_upgraded(&st, &s);
     assert_eq!(st.remote.peers[0].rig, RigId(PEER_RIG.parse().unwrap()));
     let ids: Vec<_> = st.measurements.iter().map(|m| m.id).collect();
     assert_eq!(ids, [MeasId(1)]);
@@ -300,31 +318,24 @@ fn a_bad_meter_in_the_previous_version_costs_only_itself() {
     assert_eq!(rig_json(dir.path())["version"], VERSION);
 }
 
-/// An upgraded level above the `--max-level` bound starts at the bound, as a current
-/// file's does.
+/// A lower level than the quiet start is a person's choice: the upgrade keeps it.
 #[test]
-fn an_upgraded_level_stays_under_the_bound() {
+fn an_upgraded_level_below_the_quiet_start_is_kept() {
     let dir = tempfile::tempdir().unwrap();
-    let s = seeded();
-    let bytes = serde_json::to_vec_pretty(&previous_file(&s)).unwrap();
-    std::fs::write(dir.path().join("rig.json"), &bytes).unwrap();
-    init_log();
-    let mut cfg = config(manual_rig(), inproc(&unique("rig-file-upgrade-bound")));
-    cfg.rig_settings = Some(dir.path().join("rig.json"));
-    cfg.rig_logs = Some(dir.path().join("rig-logs"));
-    cfg.max_level_dbfs = -40.0;
-    let h = Daemon::start(cfg).unwrap();
+    let mut file = previous_file(&seeded());
+    file["ceiling_dbfs"] = json!(-60.0);
+    std::fs::write(dir.path().join("rig.json"), file.to_string()).unwrap();
+    let h = start("rig-file-upgrade-low", dir.path());
     let (mut c, _sub) = connect(&h, &[]);
-    let st = c.state();
-    assert_eq!(st.generator.ceiling, Dbfs(-40.0));
-    assert!(st.measurements.iter().any(|m| m.id == MeasId(1)));
+    assert_eq!(c.state().generator.max_level, Dbfs(-60.0));
     drop(c);
     h.shutdown();
+    assert_eq!(rig_json(dir.path())["max_level_dbfs"], json!(-60.0));
 }
 
 /// A file of an older version (as every build before the previous one wrote) or a newer one
 /// is set aside under its version and nothing is read from it: the rig starts as with no
-/// file, the ceiling at the `--max-level` bound, never at a level read from a shape this
+/// file, never at a level read from a shape this
 /// build does not know.
 #[test]
 fn another_version_is_set_aside_and_nothing_read() {
@@ -342,7 +353,7 @@ fn another_version_is_set_aside_and_nothing_read() {
         let h = start(&format!("rig-file-v{v}"), dir.path());
         let (mut c, _sub) = connect(&h, &[]);
         let st = c.state();
-        assert_ne!(st.generator.ceiling, Dbfs(-30.0), "version {v}");
+        assert_ne!(st.generator.max_level, Dbfs(-30.0), "version {v}");
         assert!(st.outputs.iter().all(|o| o.label.is_none()), "version {v}");
         assert!(st.measurements.is_empty(), "version {v}");
         assert!(!st.rig.monitor_at_start, "version {v}");
@@ -361,7 +372,11 @@ fn another_version_is_set_aside_and_nothing_read() {
             }
         );
         assert_eq!(d.set_aside_as, Some(kept.display().to_string()));
-        assert_eq!(d.start_max_level, Some(st.generator.ceiling), "version {v}");
+        assert_eq!(
+            d.start_max_level,
+            Some(st.generator.max_level),
+            "version {v}"
+        );
         assert!(
             d.reason
                 .starts_with("no max level read: this start began at "),
@@ -390,7 +405,7 @@ fn damage(st: &State) -> &DamagedFile {
 }
 
 #[test]
-fn unreadable_meters_keep_the_ceiling_monitor_and_artnet() {
+fn unreadable_meters_keep_the_max_level_monitor_and_artnet() {
     let s = seeded();
     let meter = meter_json(&s);
 
@@ -409,7 +424,7 @@ fn unreadable_meters_keep_the_ceiling_monitor_and_artnet() {
     assert_eq!(std::fs::read(aside).unwrap(), bytes);
     // Written again with what was read, every section there.
     assert_eq!(rig_json(dir.path())["meters"], json!([]));
-    assert_eq!(rig_json(dir.path())["ceiling_dbfs"], json!(-30.0));
+    assert_eq!(rig_json(dir.path())["max_level_dbfs"], json!(-30.0));
     drop(c);
     h.shutdown();
 

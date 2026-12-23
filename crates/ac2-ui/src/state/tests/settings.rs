@@ -4,7 +4,7 @@
 
 use super::*;
 use crate::settings::{ConnLine, DisplayRow, Page};
-use ac2_proto::GenCeilingArgs;
+use ac2_proto::GenMaxLevelArgs;
 use ac2_proto::samples::OneGen;
 use ac2_scene::primitives::Colormap;
 
@@ -16,25 +16,21 @@ fn page(t: &T) -> Page {
     settings(t).page
 }
 
-fn ceiling_call(r: &[Request]) -> Option<(f64, bool)> {
+/// The max level sent, and the level sent again to confirm a raise.
+fn max_call(r: &[Request]) -> Option<(f64, Option<f64>)> {
     r.iter().find_map(|r| match r {
-        Request::Call {
-            cmd:
-                Command::GenCeiling(GenCeilingArgs {
-                    ceiling,
-                    confirm_raise,
-                }),
+        Request::MaxLevel {
+            args: GenMaxLevelArgs { max_level, confirm },
             ..
-        } => Some((ceiling.0, *confirm_raise)),
+        } => Some((max_level.0, confirm.map(|c| c.0))),
         _ => None,
     })
 }
 
-/// The daemon state with the generator's ceiling and bound.
-fn with_ceiling(ceiling: f64, bound: f64, armed: bool) -> State {
+/// The daemon state with the generator's max level.
+fn with_max(max: f64, armed: bool) -> State {
     let mut s = daemon_state();
-    s.generator.ceiling = Dbfs(ceiling);
-    s.generator.ceiling_bound = Dbfs(bound);
+    s.generator.max_level = Dbfs(max);
     s.generator.set_armed(armed);
     s
 }
@@ -188,80 +184,6 @@ fn the_view_owns_the_keys_and_shift_esc_still_stops() {
         t.st.overlay.settings().is_some(),
         "the stop leaves the view open"
     );
-}
-
-#[test]
-fn lowering_the_max_level_goes_out_at_once_a_raise_needs_the_word() {
-    let mut t = T::new();
-    t.conn(mirror(with_ceiling(-30.0, -10.0, false)));
-    t.st.apply(Msg::Command(CommandId::InputSetup), &t.keys);
-    // The max level row is below the channels: ↑ from the first channel wraps to it.
-    t.st.apply(Msg::Settings(SettingsMsg::Ceiling), &t.keys);
-    assert!(settings(&t).on_ceiling);
-    // Typed text goes to the row, R / M / S do not act.
-    t.type_key("Minus", "-");
-    t.text("40");
-    let r = t.key("Enter");
-    assert_eq!(ceiling_call(&r), Some((-40.0, false)));
-    // Above the bound: refused here with where the bound comes from.
-    t.text("-6");
-    assert_eq!(ceiling_call(&t.key("Enter")), None);
-    assert!(
-        settings(&t)
-            .ceiling
-            .error
-            .as_deref()
-            .is_some_and(|e| e.contains("--max-level"))
-    );
-    // A refused value stays for correcting; Backspace takes it back.
-    assert_eq!(settings(&t).ceiling.text, "-6");
-    t.st.apply(Msg::Backspace, &t.keys);
-    t.st.apply(Msg::Backspace, &t.keys);
-    // A raise: the confirmation first; Esc keeps the level and the view.
-    t.text("-20");
-    assert_eq!(ceiling_call(&t.key("Enter")), None);
-    assert!(settings(&t).ceiling.confirm.is_some());
-    t.key("Escape");
-    assert!(
-        t.st.overlay.settings().is_some(),
-        "Esc closed the confirmation only"
-    );
-    assert!(settings(&t).ceiling.confirm.is_none());
-    t.text("-20");
-    t.key("Enter");
-    t.text("raise");
-    let r = t.key("Enter");
-    assert_eq!(ceiling_call(&r), Some((-20.0, true)));
-    // Never while anything is armed.
-    t.conn(mirror(with_ceiling(-30.0, -10.0, true)));
-    t.text("-20");
-    assert_eq!(ceiling_call(&t.key("Enter")), None);
-    assert_eq!(
-        settings(&t).ceiling.error.as_deref(),
-        Some(ac2_scene::rig::RAISE_WHILE_LIVE)
-    );
-    // Lowering is never refused for that.
-    for _ in 0..3 {
-        t.st.apply(Msg::Backspace, &t.keys);
-    }
-    t.text("-35");
-    assert_eq!(ceiling_call(&t.key("Enter")), Some((-35.0, false)));
-}
-
-/// A rig with no level stored starts at −50 dBFS: from there to the bound is one typed
-/// value and the typed word on the Settings row, sent live (no restart).
-#[test]
-fn a_quiet_start_is_raised_to_the_bound_from_the_row() {
-    let mut t = T::new();
-    t.conn(mirror(with_ceiling(-50.0, -10.0, false)));
-    t.st.apply(Msg::Command(CommandId::InputSetup), &t.keys);
-    t.st.apply(Msg::Settings(SettingsMsg::Ceiling), &t.keys);
-    t.type_key("Minus", "-");
-    t.text("10");
-    assert_eq!(ceiling_call(&t.key("Enter")), None);
-    assert!(settings(&t).ceiling.confirm.is_some());
-    t.text("raise");
-    assert_eq!(ceiling_call(&t.key("Enter")), Some((-10.0, true)));
 }
 
 #[test]
@@ -751,7 +673,7 @@ fn the_audio_and_channels_are_one_page() {
 fn up_down_walk_device_channels_then_the_max_level() {
     use crate::stream_dialog::Row;
     let mut t = T::new();
-    t.conn(mirror(with_ceiling(-30.0, -10.0, false)));
+    t.conn(mirror(with_max(-30.0, false)));
     t.type_key("Shift+O", "O");
     t.conn(ConnEvent::Devices(Ok(backends(true))));
     let rows = settings(&t).stream.rows();
@@ -773,15 +695,15 @@ fn up_down_walk_device_channels_then_the_max_level() {
     assert_eq!(rows, want);
     // Shift+O lands on the input device.
     assert_eq!(settings(&t).stream.focus, Row::Device);
-    assert!(!settings(&t).on_ceiling);
+    assert!(!settings(&t).on_max);
     use ac2_scene::stimulus::SignalRow;
     // The one row focused: the max level's, a stimulus signal row, else a stream row.
     let at = |t: &T| {
         let s = settings(t);
         (
-            s.on_ceiling,
+            s.on_max,
             s.signal.focus,
-            (!s.on_ceiling && s.signal.at().is_none()).then_some(s.stream.focus),
+            (!s.on_max && s.signal.at().is_none()).then_some(s.stream.focus),
         )
     };
     t.key("ArrowUp");
@@ -812,19 +734,11 @@ fn up_down_walk_device_channels_then_the_max_level() {
     assert_eq!(app(&t), Some(StimRow::Level), "then the stimulus level");
     t.key("ArrowDown");
     assert_eq!(at(&t), (true, None, None), "then the max level row");
-    assert!(!settings(&t).on_bound);
     assert_eq!(app(&t), None);
-    t.key("ArrowDown");
-    assert!(at(&t).0 && settings(&t).on_bound, "then the bound row");
     t.key("ArrowDown");
     assert_eq!(at(&t), (false, None, Some(Row::Backend)), "wraps");
     t.key("ArrowUp");
-    assert!(
-        at(&t).0 && settings(&t).on_bound,
-        "↑ from the backend: the bound row"
-    );
-    t.key("ArrowUp");
-    assert!(at(&t).0 && !settings(&t).on_bound, "then the max level row");
+    assert!(at(&t).0, "↑ from the backend: the max level row");
     t.key("ArrowUp");
     assert_eq!(app(&t), Some(StimRow::Level));
     t.key("ArrowUp");
@@ -909,4 +823,4 @@ fn shift_tab_steps_back_on_the_settings_pages() {
     assert_eq!(settings(&t).connection.focused(), first, "Connection");
 }
 
-mod bound;
+mod max_level;

@@ -5,7 +5,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
-use ac2_proto::GenCeilingArgs;
+use ac2_proto::GenMaxLevelArgs;
 
 use ac2_proto::Command;
 use ac2_proto::model::{Availability, BackendKind};
@@ -18,7 +18,7 @@ use common::*;
 fn jack_lists_port_names_or_says_why_not() {
     init_log();
     let backends = ac2d::backends(BackendChoice::Jack).expect("backends");
-    let mut cfg = DaemonConfig::new(backends[0].clone(), inproc("jack"), -10.0);
+    let mut cfg = DaemonConfig::new(backends[0].clone(), inproc("jack"));
     cfg.session_dir = Some(crate::common::test_sessions());
     cfg.backends = backends;
     let h = Daemon::start(cfg).expect("daemon");
@@ -138,7 +138,7 @@ fn stimulus_outputs_connect_at_open_only() {
     }
     init_log();
     let backends = ac2d::backends(BackendChoice::Jack).expect("backends");
-    let mut cfg = DaemonConfig::new(backends[0].clone(), inproc("jack-out"), -10.0);
+    let mut cfg = DaemonConfig::new(backends[0].clone(), inproc("jack-out"));
     cfg.session_dir = Some(crate::common::test_sessions());
     cfg.backends = backends;
     let h = Daemon::start(cfg).expect("daemon");
@@ -186,9 +186,9 @@ fn stimulus_outputs_connect_at_open_only() {
     );
     // A JACK rig with no level stored starts quiet (−50 dBFS); the dummy server's playback
     // leads nowhere, so the test raises it to the bound as an operator would.
-    c.ok(Command::GenCeiling(GenCeilingArgs {
-        ceiling: Dbfs(-10.0),
-        confirm_raise: true,
+    c.ok(Command::GenMaxLevel(GenMaxLevelArgs {
+        max_level: Dbfs(-10.0),
+        confirm: Some(Dbfs(-10.0)),
     }));
     let l = c.lease(Command::GenAcquire {
         instance: ac2_proto::units::ClientInstance(1),
@@ -249,7 +249,7 @@ fn spare_input_sources_survive_a_reopen() {
     }
     init_log();
     let backends = ac2d::backends(BackendChoice::Jack).expect("backends");
-    let mut cfg = DaemonConfig::new(backends[0].clone(), inproc("jack-spare"), -10.0);
+    let mut cfg = DaemonConfig::new(backends[0].clone(), inproc("jack-spare"));
     cfg.session_dir = Some(crate::common::test_sessions());
     cfg.backends = backends;
     let h = Daemon::start(cfg).expect("daemon");

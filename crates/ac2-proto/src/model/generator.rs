@@ -127,10 +127,10 @@ pub enum GenAction {
     Release,
     /// Lease expired.
     Expiry,
-    /// The system maximum level (`ceiling`) was lowered.
-    CeilingLowered,
-    /// The system maximum level (`ceiling`) was raised (an explicit confirmation).
-    CeilingRaised,
+    /// The max level was lowered.
+    MaxLevelLowered,
+    /// The max level was raised (typed twice).
+    MaxLevelRaised,
     /// A loopback detection (`stream.detect_loopback`) is playing its burst: `detecting`
     /// for the burst's length.
     LoopbackBurst,
@@ -171,20 +171,17 @@ pub struct Generator {
     /// Samples the output path limited or found not finite on the open stream: non-zero
     /// means a level reached the output above what admission let through.
     pub limited: u64,
-    /// System maximum level, dBFS RMS: every emission above it is refused, and the output
-    /// path limits samples to the matching peak. Any client may lower it; raising it needs
-    /// an explicit confirmation and nothing armed or playing (`gen.ceiling`). Kept by the
-    /// daemon across restarts when its outputs reach hardware.
-    pub ceiling: Dbfs,
-    /// Set while `ceiling` is in force for this run only: a lowering the rig settings file
+    /// The max level, dBFS RMS: every emission above it is refused, and the output path
+    /// limits samples to the matching peak. The one limit: up to 0 dBFS, set by
+    /// `gen.max_level` only. Any controlling client may lower it; a raise is typed twice and
+    /// needs nothing armed or playing. Kept by the daemon across restarts when its outputs
+    /// reach hardware.
+    pub max_level: Dbfs,
+    /// Set while `max_level` is in force for this run only: a lowering the rig settings file
     /// could not keep (a lower level is always taken). Cleared once the file holds it.
-    pub ceiling_not_stored: Option<CeilingNotStored>,
-    /// The hard upper bound of `ceiling`: `ceiling` never exceeds it. The daemon starts with
-    /// `ceiling_bound_at_start`; `gen.ceiling_bound` changes it until the daemon restarts.
-    pub ceiling_bound: Dbfs,
-    /// The bound the daemon started with (`ac2d --max-level`); differs from `ceiling_bound`
-    /// once `gen.ceiling_bound` changed that.
-    pub ceiling_bound_at_start: Dbfs,
+    pub max_level_not_stored: Option<MaxLevelNotStored>,
+    /// Who set `max_level` last. `None`: nobody did, it is the level the rig started with.
+    pub max_level_by: Option<MaxLevelBy>,
     /// Last audited action.
     pub last_action: Option<GenAudit>,
     /// Whether the bin lock applies to each running spectrum the firing sine is locked to
@@ -291,10 +288,22 @@ pub enum LockUnknown {
     DriftSpanShort,
 }
 
+/// Who set the max level last, by a name a person knows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MaxLevelBy {
+    /// A network client's name in the daemon's authorized list, or the program and its host
+    /// (`CLI on <host>`, `app on <host>`). Kept with the level across restarts.
+    pub name: String,
+    /// The client that set it, for a client to tell its own change by; never shown. `None`
+    /// for a change made before the daemon started: client ids do not outlive a connection.
+    pub client: Option<ClientId>,
+}
+
 /// Why the max level in force is not in the rig settings file, and what a restart takes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct CeilingNotStored {
+pub struct MaxLevelNotStored {
     /// Why the file does not hold it.
     pub reason: String,
     /// The level the file holds, as read whole or last written: what a restart takes.

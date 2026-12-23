@@ -35,7 +35,7 @@ pub fn rig_on(
     backend: Arc<dyn Backend>,
     cfg: impl FnOnce(&mut DaemonConfig),
 ) -> (Handle, Endpoints) {
-    let mut config = DaemonConfig::new(backend, local(), -10.0);
+    let mut config = DaemonConfig::new(backend, local());
     // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
     config.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
         maxerror_us: 1000,

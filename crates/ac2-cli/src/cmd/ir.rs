@@ -212,13 +212,13 @@ pub(crate) async fn sweep_meas_for(
     .await
 }
 
-/// Checks before the lease is taken: every level against the daemon's ceiling, an open
+/// Checks before the lease is taken: every level against the max level, an open
 /// stream.
 fn check_runnable(st: &State, config: &SweepConfig) -> Result<(), CliError> {
-    let ceiling = st.generator.ceiling;
+    let ceiling = st.generator.max_level;
     if let Some(l) = config.levels.iter().find(|l| l.0 > ceiling.0) {
         return Err(CliError::Refused(format!(
-            "level {} is above the daemon's ceiling {}",
+            "level {} is above the max level {}",
             ac2_scene::format::dbfs(l.0),
             ac2_scene::format::dbfs(ceiling.0)
         )));

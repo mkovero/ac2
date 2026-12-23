@@ -1,5 +1,5 @@
 //! This app's stimulus rows of Settings › Audio I/O, after the signal rows and directly
-//! above the system max level: whether transfers stop with the stimulus, and the level.
+//! above the max level: whether transfers stop with the stimulus, and the level.
 
 use ac2_scene::stim_rows::{self as text, StimRow};
 use eframe::egui::{self, RichText};

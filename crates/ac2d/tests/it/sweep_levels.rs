@@ -97,7 +97,7 @@ fn a_list_with_a_level_above_the_maximum_plays_none_of_it() {
     let meas = create(&mut c, "too loud", levels(&[-40.0, -5.0, -30.0]));
     let e = c.call(arm_meas_cmd(token, meas)).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused);
-    assert!(e.msg.contains("maximum"), "{}", e.msg);
+    assert!(e.msg.contains("max level"), "{}", e.msg);
     let st = c.state();
     assert!(!st.generator.armed() && !st.generator.firing() && st.sweep.is_none());
     // Seventeen levels are no list.

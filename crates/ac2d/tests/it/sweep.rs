@@ -177,7 +177,7 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Invalid, "{}", e.msg);
 
-    // Refused before it is armed, above the ceiling.
+    // Refused before it is armed, above the max level.
     let capture = |c: &mut Client, meas: MeasId| {
         c.call(Command::SweepRun(ac2_proto::SweepRunArgs {
             lease_token: token,
@@ -188,10 +188,10 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
     let e = capture(&mut c, meas).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
     assert!(e.msg.contains("arm"), "{}", e.msg);
-    // Above the ceiling its generator is not even armed.
+    // Above the max level its generator is not even armed.
     let e = c.call(arm_meas_cmd(token, loud)).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused);
-    assert!(e.msg.contains("maximum"), "{}", e.msg);
+    assert!(e.msg.contains("max level"), "{}", e.msg);
     arm(&mut c, token, meas);
 
     let run0 = capture(&mut c, meas).unwrap().sweep();

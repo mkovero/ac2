@@ -17,22 +17,19 @@
 //! lines and texts come from the mirrored state on every call, and the reducer turns the
 //! actions into requests.
 
-use ac2_proto::model::{Generator, Recordings, ServerInfo};
-use ac2_proto::units::Dbfs;
-use ac2_scene::rig::{RAISE_WHILE_LIVE, RAISE_WORD};
+use ac2_proto::model::{Recordings, ServerInfo};
 
 use crate::cal_view::CalView;
 use crate::leq_dialog::LeqDialog;
 use crate::stream_dialog::StreamDialog;
 
-mod bound;
 mod connection;
 mod display;
+mod max_level;
 mod network;
 mod pairing;
 mod rig;
 mod signal;
-pub use bound::{BoundConfirm, BoundEdit};
 pub use connection::{
     ClientKey, ConnAction, ConnEdit, ConnLine, ConnectionPage, RefusedId, SERVER_INFO_EVERY_S,
     app_lines, conn_line_text, conn_lines, daemon_line, start_local_text, stop_on_quit_text,
@@ -45,6 +42,7 @@ pub use display::{
     spec_ease_text, spectrum_view_name, spike_count_text, step_ember_decay, step_ember_glow,
     step_hold, step_theme, sweep_view_name, theme_name, warning_toasts_text,
 };
+pub use max_level::{MaxLevelEdit, RaiseConfirm};
 pub use network::{IfacePick, NetPicks, Switch, read_only_row, switch};
 pub use pairing::{PairOffer, PairedRow, Pairing};
 pub use rig::{RigPage, RigRow, levels_set};
@@ -63,7 +61,7 @@ pub const NEW_SESSION_AUDIO: &str = "New session — Audio I/O";
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
     /// The audio device (backend, input and output device, rate, buffer), then the
-    /// channels (inputs, outputs, stimulus outputs, the reference), then the system max level.
+    /// channels (inputs, outputs, stimulus outputs, the reference), then the max level.
     AudioIo,
     /// Mics, curves, sensitivity calibrations.
     Calibration,
@@ -131,8 +129,8 @@ impl Page {
                      a source too · D detects the loopback · P opens the driver's settings (ASIO panel, Audio \
                      MIDI Setup) · Delete on a remote input removes it (twice) · on the \
                      stimulus signal: ←→ change, type the sine's frequency, Enter · on Stop \
-                     transfers with the stimulus: ←→ · on the stimulus level, the max level \
-                     and its bound: type dBFS, Enter · Enter opens the stream (on Add an input from \
+                     transfers with the stimulus: ←→ · on the stimulus level and the max \
+                     level: type dBFS, Enter (a raised max level twice) · Enter opens the stream (on Add an input from \
                      another rig…: picks one) · Esc closes"
                 );
             }
@@ -175,108 +173,6 @@ impl Page {
     pub fn step(self, d: i32) -> Page {
         let n = Page::ALL.len() as i32;
         Page::ALL[(self.index() as i32 + d).rem_euclid(n) as usize]
-    }
-}
-
-/// A raise of the system max level waiting for its typed confirmation.
-#[derive(Clone, Debug, PartialEq)]
-pub struct RaiseConfirm {
-    pub from: Dbfs,
-    pub to: Dbfs,
-    /// What the operator typed so far ([`RAISE_WORD`] confirms).
-    pub typed: String,
-}
-
-/// The system max level row of the Audio I/O page.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct CeilingEdit {
-    /// The level being typed; empty shows the level in force.
-    pub text: String,
-    pub confirm: Option<RaiseConfirm>,
-    pub error: Option<String>,
-}
-
-impl CeilingEdit {
-    /// Enter on the row: the change to send (the level, and whether it is a confirmed
-    /// raise), or nothing yet (a raise asks for its confirmation first; a refusal says why).
-    /// `live`: a stimulus is armed or playing, which no raise may happen under.
-    pub fn enter(&mut self, g: Option<&Generator>, live: bool) -> Option<(Dbfs, bool)> {
-        self.error = None;
-        let Some(g) = g else {
-            self.error = Some("not connected to a daemon".into());
-            return None;
-        };
-        if let Some(c) = &self.confirm {
-            if !c.typed.trim().eq_ignore_ascii_case(RAISE_WORD) {
-                self.error = Some(format!(
-                    "type {RAISE_WORD} to confirm, or Esc to keep {}",
-                    ac2_scene::format::dbfs(c.from.0)
-                ));
-                return None;
-            }
-            if live {
-                self.error = Some(RAISE_WHILE_LIVE.into());
-                return None;
-            }
-            let to = c.to;
-            self.confirm = None;
-            self.text.clear();
-            return Some((to, true));
-        }
-        let text = self.text.trim();
-        if text.is_empty() {
-            self.error = Some("type the new max level in dBFS (e.g. -40), then Enter".into());
-            return None;
-        }
-        let v =
-            match ac2_scene::unit_text::in_field::<ac2_scene::unit_text::LevelDbfs>(text, "dbfs") {
-                Ok(v) => v.0.0,
-                Err(e) => {
-                    self.error = Some(e.0);
-                    return None;
-                }
-            };
-        if v > g.ceiling_bound.0 {
-            self.error = Some(format!(
-                "above this rig's bound {} (ac2d --max-level; the bound row below raises it \
-                 until the daemon restarts)",
-                ac2_scene::format::dbfs(g.ceiling_bound.0)
-            ));
-            return None;
-        }
-        if v > g.ceiling.0 {
-            if live {
-                self.error = Some(RAISE_WHILE_LIVE.into());
-                return None;
-            }
-            self.confirm = Some(RaiseConfirm {
-                from: g.ceiling,
-                to: Dbfs(v),
-                typed: String::new(),
-            });
-            return None;
-        }
-        self.text.clear();
-        Some((Dbfs(v), false))
-    }
-
-    pub fn type_text(&mut self, s: &str) {
-        self.error = None;
-        match &mut self.confirm {
-            Some(c) => c.typed.push_str(s),
-            None => self.text.push_str(s),
-        }
-    }
-
-    pub fn backspace(&mut self) {
-        match &mut self.confirm {
-            Some(c) => {
-                c.typed.pop();
-            }
-            None => {
-                self.text.pop();
-            }
-        }
     }
 }
 
@@ -357,13 +253,9 @@ pub struct Settings {
     pub page: Page,
     /// The Audio I/O page's device and channel rows.
     pub stream: StreamDialog,
-    /// The max level section is focused on the Audio I/O page (below the channels): its
-    /// level row, or with [`Self::on_bound`] its bound row.
-    pub on_ceiling: bool,
-    /// Of the focused max level section, the bound row (the section's last).
-    pub on_bound: bool,
-    pub ceiling: CeilingEdit,
-    pub bound: BoundEdit,
+    /// The max level row is focused on the Audio I/O page (below the channels).
+    pub on_max: bool,
+    pub max_level: MaxLevelEdit,
     /// The stimulus signal rows on the Audio I/O page (between the channels and the max
     /// level), and which of them is focused.
     pub signal: SignalRows,
@@ -397,10 +289,8 @@ impl Settings {
         let mut s = Self {
             page,
             stream,
-            on_ceiling: false,
-            on_bound: false,
-            ceiling: CeilingEdit::default(),
-            bound: BoundEdit::default(),
+            on_max: false,
+            max_level: MaxLevelEdit::default(),
             signal: SignalRows::default(),
             remote: Default::default(),
             cal,
@@ -454,38 +344,17 @@ impl Settings {
         self.stream.focus_row(row);
     }
 
-    /// The focus leaves the max level section: neither row's confirmation stays open.
+    /// The focus leaves the max level row: its confirmation does not stay open.
     pub fn leave_max(&mut self) {
-        self.on_ceiling = false;
-        self.on_bound = false;
-        self.ceiling = CeilingEdit::default();
-        self.bound = BoundEdit::default();
+        self.on_max = false;
+        self.max_level = MaxLevelEdit::default();
     }
 
     /// The max level row takes the focus.
-    pub fn focus_ceiling(&mut self) {
-        self.focus_max(false);
-    }
-
-    /// The bound row takes the focus.
-    pub fn focus_bound(&mut self) {
-        self.focus_max(true);
-    }
-
-    /// The max level row or (`bound`) the bound row takes the focus; the other row's
-    /// confirmation, if it asked for one, is dropped.
-    fn focus_max(&mut self, bound: bool) {
+    pub fn focus_max(&mut self) {
         self.stream.finish_edit();
         self.signal.leave();
-        if self.on_ceiling && self.on_bound != bound {
-            if bound {
-                self.ceiling = CeilingEdit::default();
-            } else {
-                self.bound = BoundEdit::default();
-            }
-        }
-        self.on_ceiling = true;
-        self.on_bound = bound;
+        self.on_max = true;
     }
 
     /// Shows `page`.
@@ -506,7 +375,7 @@ impl Settings {
     /// Whether a typed edit or text row owns the keys that otherwise act on the page.
     pub fn typing(&self) -> bool {
         match self.page {
-            Page::AudioIo if self.on_ceiling => true,
+            Page::AudioIo if self.on_max => true,
             Page::AudioIo if self.signal.at().is_some() => self.signal.typed(),
             Page::AudioIo => self.stream.text_focus(),
             Page::Calibration => self.cal.typing(),
@@ -522,11 +391,7 @@ impl Settings {
     pub fn inner_open(&self) -> bool {
         match self.page {
             Page::Calibration => self.cal.electrical.is_some() || self.cal.acoustic.is_some(),
-            Page::AudioIo => {
-                self.ceiling.confirm.is_some()
-                    || self.bound.confirm.is_some()
-                    || self.remote.pick.is_some()
-            }
+            Page::AudioIo => self.max_level.confirm.is_some() || self.remote.pick.is_some(),
             Page::Leq => self.leq.as_ref().is_some_and(|d| d.transfer.is_some()),
             Page::Connection => self.connection.pairing.offers.is_some(),
             _ => false,
@@ -541,12 +406,8 @@ impl Settings {
                 self.remote.pick = None;
                 true
             }
-            Page::AudioIo if self.ceiling.confirm.is_some() => {
-                self.ceiling = CeilingEdit::default();
-                true
-            }
-            Page::AudioIo if self.bound.confirm.is_some() => {
-                self.bound = BoundEdit::default();
+            Page::AudioIo if self.max_level.confirm.is_some() => {
+                self.max_level = MaxLevelEdit::default();
                 true
             }
             Page::Leq => self
@@ -559,30 +420,14 @@ impl Settings {
     }
 
     /// ↑/↓ on the Audio I/O page: the device rows, the channel rows, the stimulus rows
-    /// then the max level row and the bound row, wrapping; `bound`: the bound row is shown.
-    pub fn io_move(&mut self, d: i32, bound: bool) {
+    /// then the max level row, wrapping.
+    pub fn io_move(&mut self, d: i32) {
         let rows = self.stream.rows();
         let stim = StimFocus::rows();
-        let last = |s: &mut Self| match bound {
-            true => s.focus_bound(),
-            false => s.focus_ceiling(),
-        };
-        if self.on_ceiling && self.on_bound != (d > 0) && (bound || self.on_bound) {
-            // Between the max level row and the bound row below it.
-            self.ceiling.confirm = None;
-            self.ceiling.error = None;
-            self.bound.confirm = None;
-            self.bound.error = None;
-            self.on_bound = d > 0;
-            return;
-        }
-        if self.on_ceiling {
-            self.on_ceiling = false;
-            self.on_bound = false;
-            self.ceiling.confirm = None;
-            self.ceiling.error = None;
-            self.bound.confirm = None;
-            self.bound.error = None;
+        if self.on_max {
+            self.on_max = false;
+            self.max_level.confirm = None;
+            self.max_level.error = None;
             match (d > 0, rows.first()) {
                 (true, Some(first)) => self.stream.focus = *first,
                 (true, None) => self.signal.set(stim[0]),
@@ -595,10 +440,10 @@ impl Settings {
             self.signal.leave();
             match usize::try_from(i).ok().and_then(|i| stim.get(i)) {
                 Some(r) => self.signal.set(*r),
-                None if d > 0 => self.focus_ceiling(),
+                None if d > 0 => self.focus_max(),
                 None => match rows.last() {
                     Some(r) => self.stream.focus = *r,
-                    None => last(self),
+                    None => self.focus_max(),
                 },
             }
             return;
@@ -614,7 +459,7 @@ impl Settings {
             if d > 0 {
                 self.signal.set(stim[0]);
             } else {
-                last(self);
+                self.focus_max();
             }
         } else {
             self.stream.detect_cancel();

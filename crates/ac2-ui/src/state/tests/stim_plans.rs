@@ -237,7 +237,7 @@ fn a_max_raised_again_gives_the_sweep_its_level_back() {
     let mut t = T::new();
     super::sweep::sweep_armed(&mut t);
     lowered_while_arming(&mut t);
-    t.remirror(|s| s.generator.ceiling = Dbfs(0.0));
+    t.remirror(|s| s.generator.max_level = Dbfs(0.0));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
     let r = t.key("Enter");
     assert!(
@@ -253,8 +253,8 @@ fn a_level_the_max_lowered_is_remembered() {
     let mut t = T::new();
     t.pink_at(-20.0);
     t.st.remember_stimulus();
-    t.remirror(|s| s.generator.ceiling = Dbfs(-30.0));
-    t.remirror(|s| s.generator.ceiling = Dbfs(0.0));
+    t.remirror(|s| s.generator.max_level = Dbfs(-30.0));
+    t.remirror(|s| s.generator.max_level = Dbfs(0.0));
     t.st.rig.stimulus.remembered_for = None;
     t.remirror(|_| {});
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
@@ -545,7 +545,7 @@ fn a_refused_change_takes_back_what_the_daemon_plays() {
 fn lowered_while_arming(t: &mut T) {
     t.st.rig.stimulus.phase = StimPhase::Arming;
     t.st.rig.stimulus.arms_due = 1;
-    t.remirror(|s| s.generator.ceiling = Dbfs(-60.0));
+    t.remirror(|s| s.generator.max_level = Dbfs(-60.0));
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
 }
 
@@ -584,7 +584,7 @@ fn the_daemon_disarming_for_a_lowered_max_makes_the_app_idle() {
         }
         generator(&mut t, "c1", firing, ours);
         t.remirror(|s| {
-            s.generator.ceiling = Dbfs(-60.0);
+            s.generator.max_level = Dbfs(-60.0);
             s.generator.set_armed(false);
             s.generator.set_firing(false);
         });
@@ -614,7 +614,7 @@ fn the_daemon_disarming_ends_a_sweep_set_up() {
     super::sweep::sweep_armed(&mut t);
     super::stim_live::mirror_shown(&mut t, false);
     t.remirror(|s| {
-        s.generator.ceiling = Dbfs(-60.0);
+        s.generator.max_level = Dbfs(-60.0);
         s.generator.set_armed(false);
     });
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);

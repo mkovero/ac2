@@ -89,8 +89,7 @@ pub fn sim_daemon_with(
     let sessions = tempfile::tempdir()?;
     let listen = local_pair(sessions.path());
     let audio = ac2d::backends(ac2d::BackendChoice::Fake)?;
-    // The same global maximum as a stand-alone `ac2d` without `--max-level`.
-    let mut config = ac2d::DaemonConfig::new(std::sync::Arc::clone(&audio[0]), listen, -10.0);
+    let mut config = ac2d::DaemonConfig::new(std::sync::Arc::clone(&audio[0]), listen);
     // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
     config.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
         maxerror_us: 1000,

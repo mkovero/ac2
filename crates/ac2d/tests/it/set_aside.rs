@@ -11,7 +11,7 @@
 use crate::common;
 use crate::rig_file::VERSION as RIG_VERSION;
 use crate::rig_meas::{log_total, rig_meter};
-use ac2_proto::GenCeilingArgs;
+use ac2_proto::GenMaxLevelArgs;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -691,14 +691,11 @@ fn dbfs(l: Dbfs) -> String {
 /// What the rig settings' loss takes with it, as the entry ends.
 pub(crate) const LOST: &str = "the rig meters, output labels,";
 
-pub(crate) fn ceiling(
-    c: &mut Client,
-    dbfs: f64,
-    confirm_raise: bool,
-) -> Result<Generator, ErrorCode> {
-    c.call(Command::GenCeiling(GenCeilingArgs {
-        ceiling: Dbfs(dbfs),
-        confirm_raise,
+/// Sets the max level, typed twice.
+pub(crate) fn max_level(c: &mut Client, dbfs: f64) -> Result<Generator, ErrorCode> {
+    c.call(Command::GenMaxLevel(GenMaxLevelArgs {
+        max_level: Dbfs(dbfs),
+        confirm: Some(Dbfs(dbfs)),
     }))
     .map(|r| r.generator())
     .map_err(|e| e.code)
@@ -715,11 +712,11 @@ fn rig_settings_of_another_version_say_the_max_level_the_start_began_at() {
 
     let (h, backend) = start("set-aside-rig-json", dir, true);
     let (mut c, _sub) = connect(&h, &[]);
-    assert_eq!(c.state().generator.ceiling, Dbfs(-50.0));
-    assert_eq!(ceiling(&mut c, -40.0, true).unwrap().ceiling, Dbfs(-40.0));
+    assert_eq!(c.state().generator.max_level, Dbfs(-50.0));
+    assert_eq!(max_level(&mut c, -40.0).unwrap().max_level, Dbfs(-40.0));
     drop(c);
     let st = meters(h, &backend);
-    assert_eq!(st.generator.ceiling, Dbfs(-40.0));
+    assert_eq!(st.generator.max_level, Dbfs(-40.0));
     let d = entry(&st, StateFile::RigSettings, found, RIG_VERSION);
     let kept = dir.join(format!("rig.json.v{found}"));
     assert_eq!(d.path, shown(&file));
@@ -743,7 +740,7 @@ fn rig_settings_of_another_version_on_a_simulated_rig_say_its_level() {
     let (_, _, found) = old_rig_json(dir);
     let (h, backend) = start("set-aside-rig-json-sim", dir, false);
     let st = meters(h, &backend);
-    let began = st.generator.ceiling;
+    let began = st.generator.max_level;
     let d = entry(&st, StateFile::RigSettings, found, RIG_VERSION);
     assert_eq!(d.start_max_level, Some(began));
     assert!(

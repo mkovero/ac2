@@ -6,7 +6,7 @@ use ac2_proto::{
     SimRunArgs, WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkRedoArgs, WalkSkipArgs,
     WalkSwapArgs,
 };
-use ac2_proto::{GenCeilingArgs, GenCeilingBoundArgs, GenSettingsArgs};
+use ac2_proto::{GenMaxLevelArgs, GenSettingsArgs};
 
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
@@ -36,6 +36,7 @@ impl Control {
         match cmd {
             Command::Hello { client: software } => {
                 tracing::info!("hello from {} ({software})", client.0);
+                self.programs.hello(client, &software);
                 Ok(ReplyBody::Welcome(Welcome {
                     server: format!(
                         "ac2d {} (build {})",
@@ -103,14 +104,9 @@ impl Control {
                 self.end_lease(lease, super::gen_lease::LeaseEnd::Released);
                 Ok(ReplyBody::Generator(self.store.state().generator.clone()))
             }
-            Command::GenCeiling(GenCeilingArgs {
-                ceiling,
-                confirm_raise,
-            }) => self.gen_ceiling(peer, ceiling, confirm_raise),
-            Command::GenCeilingBound(GenCeilingBoundArgs {
-                ceiling_bound,
-                confirm,
-            }) => self.gen_ceiling_bound(peer, ceiling_bound, confirm),
+            Command::GenMaxLevel(GenMaxLevelArgs { max_level, confirm }) => {
+                self.gen_max_level(peer, max_level, confirm)
+            }
             Command::StreamOutputs { outputs } => self.stream_outputs(outputs),
             Command::ServerInfo => Ok(ReplyBody::Server(self.server_info(peer))),
             Command::ServerNetwork {

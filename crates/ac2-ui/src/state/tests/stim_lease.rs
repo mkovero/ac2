@@ -21,7 +21,7 @@ fn a_disarm_after_an_arm_mirrored_before_its_answer_is_followed() {
     t.remirror(|s| {
         s.generator.set_armed(false);
         s.generator.set_owner(None);
-        s.generator.ceiling = Dbfs(-40.0);
+        s.generator.max_level = Dbfs(-40.0);
     });
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     assert_eq!(

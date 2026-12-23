@@ -905,7 +905,7 @@ impl AppState {
 
     /// Generator ceiling from the daemon.
     pub fn ceiling(&self) -> Option<Dbfs> {
-        self.daemon().map(|s| s.generator.ceiling)
+        self.daemon().map(|s| s.generator.max_level)
     }
 
     /// Something may be emitting or armed: ours in flight, or the mirrored generator.

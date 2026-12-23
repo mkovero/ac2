@@ -24,7 +24,7 @@ pub struct SweepConfig {
     pub outputs: Vec<u16>,
     /// RMS levels of the sweep's constant-envelope part, typed by the operator (there is no
     /// default level), 1 … [`SweepConfig::MAX_LEVELS`]: a run plays each in this order and
-    /// makes a trace per level; every one is checked against the global maximum at every run.
+    /// makes a trace per level; every one is checked against the max level at every run.
     pub levels: Vec<Dbfs>,
     /// The sweep.
     pub sweep: EssSpec,

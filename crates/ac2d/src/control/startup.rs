@@ -1,12 +1,12 @@
 //! The control thread as it starts: the calibration, rig and autosave stores opened, the
-//! system max level settled from the saved ceiling and its bound, and the state store seeded
+//! max level settled from the saved one, and the state store seeded
 //! from what was saved.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
-use ac2_proto::model::{Autosave, AutosaveState};
+use ac2_proto::model::{Autosave, AutosaveState, MaxLevelBy};
 use ac2_proto::units::Dbfs;
 
 use super::{
@@ -63,38 +63,29 @@ impl Control {
             .unwrap_or_default();
         damaged.extend(plan_damage);
         let reach = crate::rig::OutputsReach::of(s.backends.iter().map(|b| b.kind()));
-        rig.for_outputs(reach, saved.ceiling_dbfs);
-        let ceiling = crate::rig::start_ceiling(saved.ceiling_dbfs, s.ceiling_bound, reach);
-        let (ceiling, m) = match crate::stimulus::peak_limit(ceiling) {
-            Ok(m) => (ceiling, m),
-            // A stored level the file check let through but no limit can be made of (minus
-            // infinity): the start falls back as with none stored, never to the bound where
-            // loudspeakers may listen. That level is finite and at most the bound, whose
-            // limit `Daemon::start` made, so its own limit is made too; were it not, the
-            // level still refuses every request above it under the bound's sample peak.
+        rig.for_outputs(reach, &saved);
+        let start = crate::rig::start_level(saved.max_level_dbfs, reach);
+        let (start, peak) = match crate::stimulus::peak_limit(start) {
+            Ok(m) => (start, m),
+            // A stored level the file check let through but no limit can be made of: as with
+            // none stored where loudspeakers may listen, whose limit `Daemon::start` made.
             Err(e) => {
-                tracing::error!(
-                    "system max level {ceiling} dBFS: {e}; starting as with none stored"
-                );
-                let quiet = crate::rig::unstored_ceiling(s.ceiling_bound, reach);
-                (
-                    quiet,
-                    crate::stimulus::peak_limit(quiet).unwrap_or(s.bound_level),
-                )
+                tracing::error!("max level {start} dBFS: {e}; starting quiet");
+                (crate::rig::UNSTORED_START_DBFS, s.peak_limit)
             }
         };
-        s.ceiling_dbfs = ceiling;
-        s.max_level = m;
+        s.max_level_dbfs = start;
+        s.peak_limit = peak;
         if let Some(d) = rig_damage.as_mut()
-            && saved.ceiling_dbfs.is_none()
+            && saved.max_level_dbfs.is_none()
         {
             // The one setting whose loss changes what the rig may play. Said as a fact of
             // the start, which stays true when the operator sets another level later.
-            d.start_max_level = Some(ceiling);
+            d.start_max_level = Some(start);
             if matches!(d.cause, crate::damage::Cause::OtherVersion { .. }) {
                 let began = format!(
                     "no max level read: this start began at {} dBFS",
-                    format!("{ceiling:.1}").replace('-', "\u{2212}")
+                    format!("{start:.1}").replace('-', "\u{2212}")
                 );
                 let lost = crate::rig::LOST_WITH_IT;
                 d.reason = if d.set_aside_as.is_some() {
@@ -114,27 +105,27 @@ impl Control {
             }
         }
         damaged.extend(rig_damage);
-        if saved.ceiling_dbfs.is_none() && reach == crate::rig::OutputsReach::Loudspeakers {
+        if saved.max_level_dbfs.is_none() && reach == crate::rig::OutputsReach::Loudspeakers {
             tracing::info!(
                 target: crate::AUDIT_TARGET,
-                "system max level {:.1} dBFS: none stored, so the start is quiet (bound {:.1} \
-                 dBFS, --max-level); raise it with gen.ceiling",
-                s.ceiling_dbfs,
-                s.ceiling_bound
+                "max level {start:.1} dBFS: none stored, so the start is quiet; raise it with \
+                 gen.max_level"
             );
-        } else if s.ceiling_dbfs < s.ceiling_bound {
-            tracing::info!(
-                target: crate::AUDIT_TARGET,
-                "system max level {:.1} dBFS (bound {:.1} dBFS, --max-level)",
-                s.ceiling_dbfs,
-                s.ceiling_bound
-            );
+        } else {
+            tracing::info!(target: crate::AUDIT_TARGET, "max level {start:.1} dBFS");
         }
+        // Who set the level: with it only, and as a name, since no client outlives the
+        // daemon.
+        let by = saved
+            .max_level_by
+            .clone()
+            .filter(|_| saved.max_level_dbfs == Some(start))
+            .map(|name| MaxLevelBy { name, client: None });
         // Every part of the rig settings is in the state before anything commits: a write of
         // the file is made from the state, so a part held back until later would be written
         // as empty by any write in between (a start's own restore writes one).
         let clocks = clocks::ClockWatch::new(&s);
-        let store = Store::new(Dbfs(s.ceiling_dbfs), Dbfs(s.ceiling_bound), s.replay)
+        let store = Store::new(Dbfs(s.max_level_dbfs), by.clone(), s.replay)
             .with_clocks(clocks.at_start())
             .with_outputs(saved.outputs.clone())
             .with_rig(ac2_proto::model::Rig {
@@ -161,7 +152,7 @@ impl Control {
             .with_server(s.server.network.summary());
         let dedup = Dedup::new(s.dedup);
         let rigm = rig_meas::RigMeas::new(&saved, s.rig_logs.as_deref());
-        let stored_ceiling = saved.ceiling_dbfs;
+        let stored_level = saved.max_level_dbfs;
         let mut c = Self {
             store,
             cal,
@@ -178,7 +169,8 @@ impl Control {
             pending: Pending::default(),
             reply_warnings: Vec::new(),
             ids: ids::Ids::new(rigm.next_id()),
-            generator: super::gen_model::Gen::new(Dbfs(s.ceiling_dbfs), Dbfs(s.ceiling_bound)),
+            generator: super::gen_model::Gen::new(Dbfs(s.max_level_dbfs), by),
+            programs: super::max_level::Programs::default(),
             out: Output {
                 slots: gen_slots::SlotTable::new(),
                 tones: HashMap::new(),
@@ -232,25 +224,21 @@ impl Control {
             levels: Default::default(),
             s,
         };
-        c.store_start_ceiling(stored_ceiling);
+        c.store_start_level(stored_level);
         c
     }
 
-    /// Stores the level the daemon starts with when the file holds another (none, or one
-    /// above a lowered bound). The level that protects the speakers then only ever rises by
-    /// a typed, confirmed `gen.ceiling`: a later start with a higher `--max-level` reads
-    /// this level back instead of starting as with none stored, and lowering then raising
-    /// the bound does not bring an older, higher level back.
-    fn store_start_ceiling(&mut self, stored: Option<f64>) {
-        let now = self.s.ceiling_dbfs;
+    /// Stores the level the daemon starts with when the file does not hold it. The level
+    /// that protects the speakers then only ever rises by a `gen.max_level` typed twice.
+    fn store_start_level(&mut self, stored: Option<f64>) {
+        let now = self.s.max_level_dbfs;
         // A file read whole that holds the level in force needs nothing. Anything else
         // (no file, one set aside or recovered from its previous copy) is written now: after
         // the start the file holds the rest of the settings whole, and, where the outputs
-        // may reach loudspeakers, the level in force, so a later start with a higher bound
-        // cannot find it missing. Where they reach nothing the write keeps the level as read
+        // may reach loudspeakers, the level in force. Where they reach nothing the write keeps the level as read
         // (`RigStore::persist`): the settings a recovery brought back are still written,
         // never a level set where nothing listens.
-        if self.rig.settings.stored_ceiling() == Some(now) {
+        if self.rig.settings.stored_level() == Some(now) {
             return;
         }
         if self.rig.settings.check().is_err() {
@@ -258,24 +246,15 @@ impl Control {
             // damaged file that could not be kept): never written, and said so at open.
             return;
         }
-        let s = crate::rig::RigSettings {
-            ceiling_dbfs: Some(now),
-            ..self.rig_settings_now()
-        };
+        let s = self.rig_settings_now();
         match self.persist_rig(&s) {
             Ok(()) => {}
             Err(e) => {
                 let then = match stored {
-                    Some(s) if s > now => format!(
-                        "the rig settings file still holds {s:.1} dBFS, which a later start \
-                         with a higher --max-level takes"
-                    ),
-                    _ => "a later start finds no level and starts as with none stored".into(),
+                    Some(s) => format!("the rig settings file may still hold {s:.1} dBFS"),
+                    None => "a later start finds no level and starts as with none stored".into(),
                 };
-                tracing::error!(
-                    "system max level {now:.1} dBFS not stored ({}): {then}",
-                    e.msg
-                );
+                tracing::error!("max level {now:.1} dBFS not stored ({}): {then}", e.msg);
             }
         }
     }

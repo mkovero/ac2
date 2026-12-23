@@ -76,10 +76,10 @@ async fn steps_run(cli: &Cli, a: &StepsRunArgs, out: &mut Out<'_>) -> Result<(),
             "no audio I/O open; open it with `ac2 stream open`".into(),
         ));
     }
-    let ceiling = st.generator.ceiling.0;
+    let ceiling = st.generator.max_level.0;
     if let Some(l) = config.levels.iter().find(|l| l.0 > ceiling) {
         return Err(CliError::Refused(format!(
-            "level {} is above the daemon's ceiling {}",
+            "level {} is above the max level {}",
             ac2_scene::format::dbfs(l.0),
             ac2_scene::format::dbfs(ceiling)
         )));

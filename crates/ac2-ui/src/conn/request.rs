@@ -21,7 +21,7 @@ pub(crate) fn request_name(r: &Request) -> String {
     match r {
         Request::Call { cmd, what } => super::words::refused_what(cmd, what.clone()),
         Request::Act { failed, .. } => failed.clone(),
-        Request::CeilingBound(_) => ac2_scene::rig::BOUND_NOT_CHANGED.into(),
+        Request::MaxLevel { .. } => ac2_scene::rig::MAX_LEVEL_NOT_CHANGED.into(),
         Request::StimArm { .. } => "arm".into(),
         Request::StimSettings(_) => "stimulus".into(),
         Request::StimFire(_) => "fire".into(),
@@ -252,33 +252,32 @@ pub(super) fn handle(
                 }
             });
         }
-        Request::CeilingBound(args) => {
+        Request::MaxLevel { args, level_key } => {
             let (c, o) = (client.clone(), out.clone());
             tokio::spawn(async move {
-                use super::bound::BoundOutcome;
+                use super::max_level::{Outcome, reply};
                 let outcome = async {
                     let before = match c.snapshot().await {
-                        Ok(s) => s.state,
-                        Err(e) => return BoundOutcome::NotSent(e),
+                        Ok(s) => Box::new(s.state.generator),
+                        Err(e) => return Outcome::NotSent(e),
                     };
-                    let now = match c.call_warned(Command::GenCeilingBound(args)).await {
+                    let now = match c.call_warned(Command::GenMaxLevel(args)).await {
                         Ok((r, warnings)) => {
                             send_warnings(&o, warnings);
-                            expect_body!("gen.ceiling_bound", r, ReplyBody::Generator(g) => g)
+                            expect_body!("gen.max_level", r, ReplyBody::Generator(g) => g)
                         }
                         Err(e) => Err(e),
                     };
                     match now {
-                        Ok(now) => BoundOutcome::Done {
+                        Ok(now) => Outcome::Done {
+                            before,
                             now: Box::new(now),
-                            after: c.snapshot().await.map(|s| Box::new(s.state.stream)),
-                            before: Box::new(before),
                         },
-                        Err(e) => BoundOutcome::Sent(e),
+                        Err(e) => Outcome::Sent(e),
                     }
                 }
                 .await;
-                o.send(super::bound::bound_reply(outcome));
+                o.send(reply(outcome, &level_key));
             });
         }
         Request::ServerCall { cmd, what, .. } => {

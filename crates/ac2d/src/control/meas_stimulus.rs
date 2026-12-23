@@ -83,10 +83,10 @@ impl Control {
             return Ok(());
         };
         let level = s.signal.level().0;
-        if level > self.s.ceiling_dbfs {
+        if level > self.s.max_level_dbfs {
             return Err(refused(format!(
                 "the stimulus level {level:.1} dBFS is above the max level {:.1} dBFS",
-                self.s.ceiling_dbfs
+                self.s.max_level_dbfs
             )));
         }
         let Some(rt) = &self.stream else {

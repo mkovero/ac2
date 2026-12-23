@@ -15,7 +15,7 @@
 //!    stimulus does not cure; together with a quiet measurement input the likely cause is
 //!    too little signal over the noise floor. The step aims the measurement input
 //!    [`HYSTERESIS_DB`] past the low-level threshold (so the advice clears once followed),
-//!    rounded up to whole dB, and is capped so the stimulus never goes above the system max
+//!    rounded up to whole dB, and is capped so the stimulus never goes above the max
 //!    level in force; the text says so when the max level is the limit, and names the
 //!    input gain as what is left. Never the gain of a measurement input with an SPL
 //!    calibration applied: the calibration holds for the gain it was made at, so a gain
@@ -134,7 +134,7 @@ pub fn on_text(on: bool) -> &'static str {
     }
 }
 
-/// This rig's stimulus while its generator plays: its level and the system max level in
+/// This rig's stimulus while its generator plays: its level and the max level in
 /// force, both dBFS RMS.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stimulus {

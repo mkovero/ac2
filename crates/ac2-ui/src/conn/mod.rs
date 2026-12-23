@@ -31,9 +31,9 @@ use ac2_proto::units::{ClientId, MeasId, Rev, RigId, Seconds, TraceId};
 use ac2_proto::{Command, ErrorDetail, GridDef, GridId, ReplyBody, Subscription};
 use tokio::sync::mpsc;
 
-mod bound;
 mod event;
 mod fetch;
+mod max_level;
 mod meas_edit;
 mod missed;
 mod pacing;
@@ -117,9 +117,12 @@ pub enum Request {
         quiet: bool,
         failed: String,
     },
-    /// `gen.ceiling_bound`, answered with a [`ConnEvent::Reply`] saying what the change did
-    /// (a stimulus stopped, how audio I/O reopened) as `ac2 gen bound` does, or a refusal.
-    CeilingBound(ac2_proto::GenCeilingBoundArgs),
+    /// A change of the max level; its toast says what became of it ([`max_level`]).
+    MaxLevel {
+        args: ac2_proto::GenMaxLevelArgs,
+        /// The key that sets the stimulus level, as the toast after a raise names it.
+        level_key: String,
+    },
     /// Acquire the lease if none is held and arm: measurement `meas`'s generator (its
     /// stored stimulus, or a sweep's or dynamics run's), or with none, `settings` ad hoc.
     /// `store`: the stimulus stored with the measurement first (`meas.update`), for one

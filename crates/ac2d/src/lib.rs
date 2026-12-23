@@ -120,7 +120,7 @@ use outbox::Outbox;
 pub use control::{FreeSpace, TransferLimits};
 pub use dmx::DmxPorts;
 
-/// The tracing target of the audit trail: who raised the ceiling, authorized, demoted or
+/// The tracing target of the audit trail: who changed the max level, authorized, demoted or
 /// revoked a client, made sound or stopped it. `ac2d` writes its events to a file of their
 /// own (`ac2_paths::log::AuditLog`).
 pub const AUDIT_TARGET: &str = "ac2d::audit";
@@ -447,13 +447,6 @@ impl Daemon {
         if config.backends.is_empty() {
             return Err(StartError::NoBackend);
         }
-        let bound_level = stimulus::peak_limit(config.max_level_dbfs)
-            .map_err(|e| StartError::Level(e.to_string()))?;
-        if config.max_level_dbfs > 0.0 {
-            return Err(StartError::Level(
-                "the global maximum must be at or below 0 dBFS".into(),
-            ));
-        }
         let (session_dir, own_sessions) = match &config.session_dir {
             Some(d) => (d.clone(), None),
             None => {
@@ -544,15 +537,16 @@ impl Daemon {
             fps,
         )
         .map_err(StartError::Io)?;
+        // Until the stored level is read (`Control::new`), and whenever none can be used.
+        let quiet = stimulus::peak_limit(rig::UNSTORED_START_DBFS)
+            .map_err(|e| StartError::Level(e.to_string()))?;
         let control = Control::new(Setup {
             backends: config.backends.clone(),
             incarnation,
             rig_id,
             name: config.name.clone(),
-            ceiling_dbfs: config.max_level_dbfs,
-            max_level: bound_level,
-            ceiling_bound: config.max_level_dbfs,
-            bound_level,
+            max_level_dbfs: rig::UNSTORED_START_DBFS,
+            peak_limit: quiet,
             rig_settings: config.rig_settings.clone(),
             rig_logs: config.rig_logs.clone(),
             server,
@@ -628,7 +622,7 @@ mod tests {
         let listen = Listen::Inproc {
             name: format!("{name}-{}", std::process::id()),
         };
-        let mut config = DaemonConfig::new(Arc::new(fake_rig().unwrap()), listen, -10.0);
+        let mut config = DaemonConfig::new(Arc::new(fake_rig().unwrap()), listen);
         // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
         config.system_clock =
             SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced { maxerror_us: 1000 });

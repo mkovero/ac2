@@ -129,7 +129,7 @@ async fn slow_ir_capture_on_the_simulated_rig() -> R {
     use ac2d::{BackendChoice, DaemonConfig, Listen};
     let backend = ac2d::backend(BackendChoice::Fake)?;
     let listen = Listen::apart();
-    let mut config = DaemonConfig::new(backend, listen, -10.0);
+    let mut config = DaemonConfig::new(backend, listen);
     // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
     config.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
         maxerror_us: 1000,

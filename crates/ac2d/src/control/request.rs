@@ -207,6 +207,7 @@ impl Control {
                                 id: req.id,
                             },
                             cut,
+                            level,
                             sounding: false,
                         });
                         return;

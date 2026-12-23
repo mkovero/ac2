@@ -50,9 +50,9 @@ pub fn warnings() -> Vec<Warning> {
         Warning::ResumeNotStored {
             error: "No space left on device (os error 28)".into(),
         },
-        Warning::CeilingNotStored {
-            ceiling: Dbfs(-30.0),
-            not_stored: CeilingNotStored {
+        Warning::MaxLevelNotStored {
+            max_level: Dbfs(-30.0),
+            not_stored: MaxLevelNotStored {
                 reason: "Read-only file system (os error 30)".into(),
                 restart_takes: Some(Dbfs(-20.0)),
             },

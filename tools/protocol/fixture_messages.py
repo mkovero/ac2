@@ -825,7 +825,7 @@ def requests():
             "stream.replay",
             {"recording": {"type": "name", "name": "soundcheck"}, "pace": "fast"},
         ),
-        req(57, "gen.ceiling", {"ceiling": -40.0, "confirm_raise": True}),
+        req(57, "gen.max_level", {"max_level": -40.0, "confirm": -40.0}),
         req(
             58,
             "stream.outputs",
@@ -1030,8 +1030,7 @@ def requests():
         req(120, "meas.visible", {"meas": 4, "visible": False}),
         req(121, "rig.resume_stream_at_start", {"base": 38, "on": True}),
         req(122, "rig.shared_clock", {"rig_id": 0x6B657475, "shared": True}),
-        req(123, "gen.ceiling_bound", {"ceiling_bound": -6.0, "confirm": -6.0}),
-        req(124, "level_steps.run", {"lease_token": TOKEN, "meas": 13, "name": "Run 1"}),
+        req(123, "level_steps.run", {"lease_token": TOKEN, "meas": 13, "name": "Run 1"}),
     ]
 
 

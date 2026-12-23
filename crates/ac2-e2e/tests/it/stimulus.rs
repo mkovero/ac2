@@ -60,7 +60,7 @@ fn audio_stopped_comes_and_goes_by_itself() -> R {
     let rig = ac2d::fake_rig()?;
     let dir = tempfile::tempdir()?;
     let listen = ac2_e2e::local_pair(dir.path());
-    let mut cfg = ac2d::DaemonConfig::new(Arc::new(rig.clone()), listen, -10.0);
+    let mut cfg = ac2d::DaemonConfig::new(Arc::new(rig.clone()), listen);
     // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
     cfg.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
         maxerror_us: 1000,
@@ -308,8 +308,8 @@ fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
 
 /// Settings from an empty daemon: Audio I/O on the input device, ↓ to the channels: output 1 named for
 /// the rig, output 2 ticked as the only stimulus output, Enter opens; the stimulus plays on
-/// output 2 alone. The system max level lowered below the playing stimulus stops it; a raise
-/// is refused while armed and needs the typed word; a second client sees the new level.
+/// output 2 alone. The max level lowered below the playing stimulus stops it; a raise
+/// is refused while armed and is typed twice; a second client sees the new level.
 #[test]
 fn settings_name_an_output_route_the_stimulus_and_set_the_max_level() -> R {
     use ac2_ui::settings::Page;
@@ -363,16 +363,11 @@ fn settings_name_an_output_route_the_stimulus_and_set_the_max_level() -> R {
             .map(|g| g.outputs.clone());
     assert_eq!(outputs, Some(vec![1]), "plays on output 2 alone");
 
-    // The max level row: ↑ from the first row (the backend) wraps to the bound row under
-    // it, then reaches it. −30 is below the playing −20: stopped.
+    // The max level row: ↑ from the first row (the backend) wraps to it. −30 is below the playing −20: stopped.
     d.key("Ctrl+P");
     assert_eq!(d.st.overlay.settings().map(|x| x.page), Some(Page::AudioIo));
     for _ in 0..9 {
-        if d.st
-            .overlay
-            .settings()
-            .is_some_and(|x| x.on_ceiling && !x.on_bound)
-        {
+        if d.st.overlay.settings().is_some_and(|x| x.on_max) {
             break;
         }
         d.key("ArrowUp");
@@ -381,17 +376,17 @@ fn settings_name_an_output_route_the_stimulus_and_set_the_max_level() -> R {
     d.key("Enter");
     d.until("lowered and stopped", |s| {
         s.daemon().is_some_and(|x| {
-            x.generator.ceiling.0 == -30.0 && !x.generator.firing() && !x.generator.armed()
+            x.generator.max_level.0 == -30.0 && !x.generator.firing() && !x.generator.armed()
         })
     })?;
     other.until("the other client sees it", |s| {
-        s.daemon().is_some_and(|x| x.generator.ceiling.0 == -30.0)
+        s.daemon().is_some_and(|x| x.generator.max_level.0 == -30.0)
     })?;
     // Esc closes Settings; the next Esc gives the lease back, as after any remote stop.
     d.key("Escape");
     d.stop()?;
 
-    // Armed at −40: a raise is refused here; stopped, it needs "raise".
+    // Armed at −40: a raise is refused here; stopped, it asks for the level again.
     d.send(Msg::Command(CommandId::StimulusLevel));
     if let Overlay::Prompt(p) = &mut d.st.overlay {
         p.text.clear();
@@ -400,13 +395,13 @@ fn settings_name_an_output_route_the_stimulus_and_set_the_max_level() -> R {
     d.key("Enter");
     d.arm()?;
     d.key("Ctrl+P");
-    d.send(Msg::Settings(ac2_ui::state::SettingsMsg::Ceiling));
+    d.send(Msg::Settings(ac2_ui::state::SettingsMsg::MaxLevel));
     d.send(Msg::Text("-20".into()));
     d.key("Enter");
     assert_eq!(
         d.st.overlay
             .settings()
-            .and_then(|x| x.ceiling.error.clone())
+            .and_then(|x| x.max_level.error.clone())
             .as_deref(),
         Some(ac2_scene::rig::RAISE_WHILE_LIVE)
     );
@@ -418,61 +413,20 @@ fn settings_name_an_output_route_the_stimulus_and_set_the_max_level() -> R {
     assert!(
         d.st.overlay
             .settings()
-            .is_some_and(|x| x.ceiling.confirm.is_some()),
+            .is_some_and(|x| x.max_level.confirm.is_some()),
         "the raise asks first"
     );
-    d.send(Msg::Text("raise".into()));
+    d.send(Msg::Text("-20".into()));
     d.key("Enter");
     d.until("raised", |s| {
-        s.daemon().is_some_and(|x| x.generator.ceiling.0 == -20.0)
+        s.daemon().is_some_and(|x| x.generator.max_level.0 == -20.0)
     })?;
     other.until("the other client sees the raise", |s| {
         s.daemon().is_some_and(|x| {
-            x.generator.ceiling.0 == -20.0
+            x.generator.max_level.0 == -20.0
                 && x.generator.last_action.as_ref().map(|a| a.action)
-                    == Some(ac2_proto::model::GenAction::CeilingRaised)
+                    == Some(ac2_proto::model::GenAction::MaxLevelRaised)
         })
-    })?;
-    Ok(())
-}
-
-/// Settings › Audio I/O's bound row against the daemon: a raise typed twice while the
-/// stimulus plays is refused and reads as a refusal; stopped, the same raise applies and
-/// says audio I/O reopened.
-#[test]
-fn the_bound_row_raises_the_bound_and_shows_a_refusal() -> R {
-    use ac2_ui::state::SettingsMsg;
-    let (_daemon, mut d) = super::harness::measuring()?;
-    let from = d.st.daemon().map(|x| x.generator.ceiling_bound.0);
-    let to = from.ok_or("no daemon state")? + 3.0;
-    assert!(to <= 0.0, "room to raise from {from:?}");
-    let raise = |d: &mut Driver| {
-        d.key("Ctrl+P");
-        d.send(Msg::Settings(SettingsMsg::Bound));
-        for _ in 0..2 {
-            d.send(Msg::Text(format!("{to}")));
-            d.key("Enter");
-        }
-    };
-    let said = |s: &AppState, f: &dyn Fn(&str) -> bool| s.toasts.list.iter().any(|t| f(&t.text));
-    d.fire()?;
-    raise(&mut d);
-    d.until("the refusal", |s| {
-        said(s, &|t| {
-            t.starts_with("bound not changed: ") && t.contains("stop the stimulus first")
-        })
-    })?;
-    assert_eq!(d.st.daemon().map(|x| x.generator.ceiling_bound.0), from);
-    d.key("Escape");
-    d.stop()?;
-    raise(&mut d);
-    d.until("raised, audio I/O reopened", |s| {
-        s.daemon()
-            .is_some_and(|x| x.generator.ceiling_bound.0 == to)
-            && said(s, &|t| {
-                t.starts_with("rig's bound raised to")
-                    && t.contains("audio I/O reopened with the new bound")
-            })
     })?;
     Ok(())
 }

@@ -110,7 +110,7 @@ pub enum GeneratorError {
         /// Highest level this signal can be emitted at without clipping, dBFS RMS.
         max_dbfs: f64,
     },
-    /// The requested level is above the configured global maximum.
+    /// The requested level is above the max level it was built under.
     AboveCeiling {
         /// Requested level, dBFS RMS.
         requested_dbfs: f64,
@@ -153,7 +153,7 @@ impl std::fmt::Display for GeneratorError {
                 ceiling_dbfs,
             } => write!(
                 f,
-                "{requested_dbfs:.2} dBFS is above the global maximum {ceiling_dbfs:.2} dBFS"
+                "{requested_dbfs:.2} dBFS is above the max level {ceiling_dbfs:.2} dBFS"
             ),
             Self::NonFiniteLevel => write!(f, "level is not finite"),
             Self::InvalidSampleRate => write!(f, "sample rate out of range"),

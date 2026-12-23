@@ -16,7 +16,7 @@ fn config() -> LevelStepsConfig {
         measurement_inputs: vec![1],
         outputs: vec![0],
         frequencies: vec![Hz(1000.0)],
-        // Below the test daemon's ceiling (−10 dBFS).
+        // Below the test daemon's max level (−10 dBFS).
         levels: vec![Dbfs(-40.0), Dbfs(-20.0), Dbfs(-12.0)],
         dwell: Seconds(2.0),
     }

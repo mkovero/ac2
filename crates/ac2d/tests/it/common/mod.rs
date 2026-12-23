@@ -101,7 +101,7 @@ pub fn test_sessions() -> std::path::PathBuf {
 }
 
 pub fn config(backend: FakeBackend, listen: Listen) -> DaemonConfig {
-    let mut cfg = DaemonConfig::new(Arc::new(backend), listen, -10.0);
+    let mut cfg = DaemonConfig::new(Arc::new(backend), listen);
     // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
     cfg.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
         maxerror_us: 1000,
@@ -162,7 +162,7 @@ impl ac2_audio::Backend for AsJack {
 /// [`config`] on `backend` presented as JACK ([`AsJack`]): a rig whose outputs may reach
 /// loudspeakers.
 pub fn hardware_config(backend: FakeBackend, listen: Listen) -> DaemonConfig {
-    let mut cfg = DaemonConfig::new(Arc::new(AsJack(backend)), listen, -10.0);
+    let mut cfg = DaemonConfig::new(Arc::new(AsJack(backend)), listen);
     cfg.session_dir = Some(test_sessions());
     cfg
 }

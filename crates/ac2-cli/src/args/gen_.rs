@@ -70,26 +70,15 @@ pub enum GenCmd {
     },
     /// Every armed or firing generator: whose, what it plays, level, outputs, state.
     List,
-    /// Show the system max level, or set it (any client). Lowering applies at once: a
-    /// stimulus armed or playing above it is stopped. Raising needs `--yes` and nothing
-    /// armed or playing; it never goes above the daemon's `--max-level` bound.
-    Ceiling {
-        /// New system max level, e.g. `-40dbfs`; without it the level in force is shown.
+    /// Show the max level and who set it, or set it (any client): the one limit every sound
+    /// the daemon makes stays under, kept across restarts. Lowering applies at once: a
+    /// stimulus armed or playing above it is stopped. Raising takes the level twice, the
+    /// second time as `--confirm`, and nothing armed or playing; at most 0 dBFS.
+    MaxLevel {
+        /// New max level, e.g. `-40dbfs`; without it the level in force is shown.
         #[arg(allow_hyphen_values = true, value_name = "DBFS")]
         level: Option<LevelDbfs>,
-        /// Confirms a raise.
-        #[arg(long)]
-        yes: bool,
-    },
-    /// Show the bound of the system max level, or set it until the daemon restarts (any
-    /// client); a restart returns to `--max-level`. The new bound is typed twice, the second
-    /// time as `--confirm`. Raising it leaves the max level where it is (raise that with
-    /// `gen ceiling`); lowering it below the max level lowers that too.
-    Bound {
-        /// New bound, e.g. `-10dbfs`, at most 0 dBFS; without it the bound is shown.
-        #[arg(allow_hyphen_values = true, value_name = "DBFS", requires = "confirm")]
-        level: Option<LevelDbfs>,
-        /// The new bound again.
+        /// The new level again: a raise needs it.
         #[arg(
             long,
             allow_hyphen_values = true,

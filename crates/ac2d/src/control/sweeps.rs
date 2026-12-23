@@ -68,17 +68,17 @@ impl Control {
             .levels
             .iter()
             .enumerate()
-            .find(|(_, l)| l.0 > self.s.ceiling_dbfs)
+            .find(|(_, l)| l.0 > self.s.max_level_dbfs)
         {
             return Err(refused(format!(
-                "{}{:.1} dBFS is above the global maximum {:.1} dBFS",
+                "{}{:.1} dBFS is above the max level {:.1} dBFS",
                 if req.levels.len() > 1 {
                     format!("level {}: ", i + 1)
                 } else {
                     String::new()
                 },
                 l.0,
-                self.s.ceiling_dbfs
+                self.s.max_level_dbfs
             )));
         }
         let top = req.top_level().0;
@@ -178,13 +178,13 @@ impl Control {
                     seed: 0,
                     band: CoreBandLimit::NONE,
                     level_dbfs,
-                    ceiling_dbfs: self.s.ceiling_dbfs,
+                    ceiling_dbfs: self.s.max_level_dbfs,
                 })
             })
             .collect::<Result<Vec<_>, _>>()
             .map_err(gen_err)?;
         let crest = sweeps.first().map_or(1.0, CoreGenerator::crest_factor);
-        if !self.s.max_level.admits_peak(dbfs_to_rms(top) * crest) {
+        if !self.s.peak_limit.admits_peak(dbfs_to_rms(top) * crest) {
             return Err(refused("the sweep's peak would exceed the output limit"));
         }
         let levels = u8::try_from(req.levels.len()).map_err(|_| invalid("too many levels"))?;

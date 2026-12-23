@@ -3,7 +3,7 @@
 //! capture; the walk's room parameters are the positions' means.
 //!
 //! The run is an ordinary `sweep.run`: it plays under the stimulus lease, armed, at the
-//! measurement's level, refused above the global maximum, as every sweep does. What the walk
+//! measurement's level, refused above the max level, as every sweep does. What the walk
 //! adds is planned when the run starts (which inputs it records, where each stands, what its
 //! trace is named) and taken up when the run is done. A run that is refused, fails or is
 //! aborted leaves the points pending; the walk never moves while its sweep runs.

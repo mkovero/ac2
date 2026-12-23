@@ -1,14 +1,14 @@
-//! `gen <signal>` (foreground, holds the lease), `gen ceiling` (the system max level);
+//! `gen <signal>` (foreground, holds the lease), `gen max-level`;
 //! a measurement's generator by name (`gen arm | fire | run | stop | list`) in [`meas`].
 //!
-//! Safety: the level is a required typed dBFS value, checked against the daemon's ceiling
+//! Safety: the level is a required typed dBFS value, checked against the max level
 //! before the lease is even acquired. The command acquires and *arms* (arming does not
 //! emit); only Enter fires. Esc, q, Ctrl-C, end of input, losing the lease or any error
 //! stops output and releases the lease; if the process dies instead, the daemon's 1.5 s
 //! lease expiry fades the output out. `--for` and `--until-stopped` replace only the keys
 //! (fire at once, stop on time or on a signal), every other check stays.
 
-use ac2_proto::{GenCeilingArgs, GenCeilingBoundArgs};
+use ac2_proto::GenMaxLevelArgs;
 use std::io::IsTerminal;
 
 use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
@@ -43,8 +43,7 @@ pub(crate) use meas::{Held, fire_meas, owner_name, stim_text};
 pub fn settings(cmd: &GenCmd) -> Result<Option<GeneratorSettings>, CliError> {
     let (signal, opts): (Signal, &GenOpts) = match cmd {
         GenCmd::Stop { .. }
-        | GenCmd::Ceiling { .. }
-        | GenCmd::Bound { .. }
+        | GenCmd::MaxLevel { .. }
         | GenCmd::Arm { .. }
         | GenCmd::Fire { .. }
         | GenCmd::Run { .. }
@@ -268,131 +267,59 @@ pub(crate) fn say(
     }
 }
 
-/// `gen ceiling [LEVEL] [--yes]`.
-async fn ceiling(
-    cli: &Cli,
-    level: Option<LevelDbfs>,
-    yes: bool,
-    out: &mut Out<'_>,
-) -> Result<(), CliError> {
-    let c = connect(cli, false).await?;
-    let g = c.snapshot().await?.state.generator;
-    let Some(LevelDbfs(to)) = level else {
-        return show_ceiling(&g, out);
-    };
-    if to.0 > g.ceiling.0 && !yes {
-        return Err(CliError::Refused(format!(
-            "raising the system max level from {} to {} needs --yes",
-            ac2_scene::format::dbfs(g.ceiling.0),
-            ac2_scene::format::dbfs(to.0)
-        )));
-    }
-    let (r, warnings) = c
-        .call_warned(Command::GenCeiling(GenCeilingArgs {
-            ceiling: to,
-            confirm_raise: yes,
-        }))
-        .await?;
-    super::osc::note_warnings(&c, &warnings, out).await;
-    let now = expect_body!("gen.ceiling", r, ReplyBody::Generator(g) => g)?;
-    out.emit(
-        &json!({
-            "ceiling": now.ceiling.0,
-            "bound": now.ceiling_bound.0,
-            "previous": g.ceiling.0,
-            "stopped": g.armed_or_firing() && !now.armed_or_firing(),
-        }),
-        || {
-            let mut s = rig::ceiling_changed(g.ceiling, now.ceiling);
-            if g.armed_or_firing() && !now.armed_or_firing() {
-                s.push_str("; the stimulus above it was stopped");
-            }
-            s
-        },
-    )?;
-    Ok(())
-}
-
-/// The system max level in force with its bound (`gen ceiling`, `gen bound`).
-fn show_ceiling(g: &Generator, out: &mut Out<'_>) -> Result<(), CliError> {
-    let change = rig::ceiling_change(g);
-    out.emit(
-        &json!({
-            "ceiling": g.ceiling.0,
-            "bound": g.ceiling_bound.0,
-            "bound_at_start": g.ceiling_bound_at_start.0,
-            "changed": change,
-        }),
-        || {
-            let mut s = format!("system max level {}", rig::ceiling_line(g));
-            if let Some(ch) = &change {
-                s.push_str(&format!(" ({ch})"));
-            }
-            s
-        },
-    )?;
-    Ok(())
-}
-
-/// `gen bound [LEVEL --confirm LEVEL]`.
-async fn bound(
+/// `gen max-level [LEVEL] [--confirm LEVEL]`.
+async fn max_level(
     cli: &Cli,
     level: Option<LevelDbfs>,
     confirm: Option<LevelDbfs>,
     out: &mut Out<'_>,
 ) -> Result<(), CliError> {
     let c = connect(cli, false).await?;
-    let before = c.snapshot().await?.state;
-    let g = before.generator.clone();
-    let (Some(LevelDbfs(to)), Some(LevelDbfs(confirm))) = (level, confirm) else {
-        return show_ceiling(&g, out);
+    let g = c.snapshot().await?.state.generator;
+    let Some(LevelDbfs(to)) = level else {
+        out.emit(&max_level_json(&g), || {
+            format!("max level {}", rig::max_level_line(&g))
+        })?;
+        return Ok(());
     };
+    if to.0 > g.max_level.0 && confirm.is_none() {
+        return Err(CliError::Refused(format!(
+            "raising the max level from {} to {} needs the level again: --confirm {}",
+            ac2_scene::format::dbfs(g.max_level.0),
+            ac2_scene::format::dbfs(to.0),
+            to.0
+        )));
+    }
     let (r, warnings) = c
-        .call_warned(Command::GenCeilingBound(GenCeilingBoundArgs {
-            ceiling_bound: to,
-            confirm,
+        .call_warned(Command::GenMaxLevel(GenMaxLevelArgs {
+            max_level: to,
+            confirm: confirm.map(|l| l.0),
         }))
         .await?;
     super::osc::note_warnings(&c, &warnings, out).await;
-    let now = expect_body!("gen.ceiling_bound", r, ReplyBody::Generator(g) => g)?;
-    let after = super::state(&c).await?.stream;
-    let done = rig::bound_after(&before, &now, &after);
-    let stopped = done.stopped;
-    // The app shows the stream's state itself; here the command that shows it is named.
-    let reopen = done.reopen.map(|l| match after.stopped {
-        Some(_) => format!("{l} (ac2 stream status)"),
-        None => l,
-    });
-    out.emit(
-        &json!({
-            "ceiling": now.ceiling.0,
-            "bound": now.ceiling_bound.0,
-            "bound_at_start": now.ceiling_bound_at_start.0,
-            "previous_bound": g.ceiling_bound.0,
-            "stopped": stopped,
-        }),
-        || {
-            let mut s = format!("system max level {}", rig::ceiling_line(&now));
-            if stopped {
-                s.push_str("; ");
-                s.push_str(rig::BOUND_STOPPED);
-            }
-            if let Some(l) = &reopen {
-                s.push('\n');
-                s.push_str(l);
-            }
-            s
-        },
-    )?;
+    let now = expect_body!("gen.max_level", r, ReplyBody::Generator(g) => g)?;
+    let stopped = rig::max_level_stopped(&g, &now);
+    let mut v = max_level_json(&now);
+    v["previous"] = json!(g.max_level.0);
+    v["stopped"] = json!(stopped);
+    out.emit(&v, || {
+        rig::max_level_changed(g.max_level, now.max_level, stopped)
+    })?;
     Ok(())
 }
 
+/// The max level in force and who set it.
+fn max_level_json(g: &Generator) -> serde_json::Value {
+    json!({
+        "max_level": g.max_level.0,
+        "set_by": g.max_level_by.as_ref().map(|b| &b.name),
+        "not_stored": g.max_level_not_stored.as_ref().map(|n| &n.reason),
+    })
+}
+
 pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<(), CliError> {
-    if let GenCmd::Ceiling { level, yes } = cmd {
-        return ceiling(cli, *level, *yes, out).await;
-    }
-    if let GenCmd::Bound { level, confirm } = cmd {
-        return bound(cli, *level, *confirm, out).await;
+    if let GenCmd::MaxLevel { level, confirm } = cmd {
+        return max_level(cli, *level, *confirm, out).await;
     }
     if let Some(r) = meas::run(cli, cmd, out).await {
         return r;
@@ -414,12 +341,12 @@ pub(crate) async fn run(cli: &Cli, cmd: &GenCmd, out: &mut Out<'_>) -> Result<()
     // state, so it mirrors, keyed or not.
     let c = connect(cli, true).await?;
     let st = c.snapshot().await?.state;
-    let ceiling = st.generator.ceiling;
-    if settings.level.0 > ceiling.0 {
+    let max = st.generator.max_level;
+    if settings.level.0 > max.0 {
         return Err(CliError::Refused(format!(
-            "level {} is above the daemon's ceiling {}",
+            "level {} is above the max level {}",
             ac2_scene::format::dbfs(settings.level.0),
-            ac2_scene::format::dbfs(ceiling.0)
+            ac2_scene::format::dbfs(max.0)
         )));
     }
     if st.stream.open.is_none() {

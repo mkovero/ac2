@@ -812,8 +812,8 @@ fn a_rig_meter_without_a_log_this_run_is_trouble() {
 #[test]
 fn a_level_not_stored_is_trouble() {
     let mut st = lone(vec![0]);
-    st.generator.ceiling = ac2_proto::units::Dbfs(-30.0);
-    st.generator.ceiling_not_stored = Some(ac2_proto::model::CeilingNotStored {
+    st.generator.max_level = ac2_proto::units::Dbfs(-30.0);
+    st.generator.max_level_not_stored = Some(ac2_proto::model::MaxLevelNotStored {
         reason: "x".into(),
         restart_takes: None,
     });

@@ -42,6 +42,9 @@ pub struct MaxLevel {
 }
 
 impl MaxLevel {
+    /// Full scale: the most a limit can be.
+    pub const FULL_SCALE: Self = Self { db: 0.0 };
+
     /// Limit at `db` dB sample peak re full scale; must be finite and ≤ 0.
     pub fn from_peak_db(db: f64) -> Result<Self, LevelError> {
         checked_db(db).map(|db| Self { db })

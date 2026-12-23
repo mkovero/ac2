@@ -115,7 +115,7 @@ pub(super) fn focus(t: &mut T, row: Row) {
         t.key("Ctrl+PageDown");
     }
     for _ in 0..64 {
-        if dialog(t).focus == row && t.st.overlay.settings().is_some_and(|s| !s.on_ceiling) {
+        if dialog(t).focus == row && t.st.overlay.settings().is_some_and(|s| !s.on_max) {
             return;
         }
         t.key("Down");

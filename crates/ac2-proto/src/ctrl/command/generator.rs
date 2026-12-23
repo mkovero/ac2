@@ -34,30 +34,18 @@ pub struct GenSettingsArgs {
     pub spec: StimSpec,
 }
 
-/// Arguments of `gen.ceiling`: set the system maximum level (`generator.ceiling`). Any client
-/// may lower it: a stimulus armed or playing above the new maximum is stopped and disarmed.
-/// Raising it needs `confirm_raise`, refused while anything is armed or playing; never above
-/// `generator.ceiling_bound`. Audited; kept across restarts when outputs reach hardware.
+/// Arguments of `gen.max_level`: set the max level (`generator.max_level`), the one limit
+/// every emission plays under. Lowering it needs no `confirm`, applies at once for every
+/// client and stops whatever is armed or plays above it. Raising it takes the level twice,
+/// so a slip of one argument cannot move it: `refused` unless `confirm` equals `max_level`,
+/// and while any client's generator is armed or playing, or a run or a loopback detection
+/// is active. `invalid` when not finite or above 0 dBFS. Audited, with who changed it
+/// (`generator.max_level_by`); kept across restarts when outputs reach hardware.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct GenCeilingArgs {
-    /// New maximum, dBFS RMS.
-    pub ceiling: Dbfs,
-    /// The operator confirmed a raise (ignored for a lowering).
-    pub confirm_raise: bool,
-}
-
-/// Arguments of `gen.ceiling_bound`: set the hard upper bound of the system maximum level
-/// (`generator.ceiling_bound`) for this run of the daemon; a restart returns to `ac2d
-/// --max-level` (`generator.ceiling_bound_at_start`). The value is given twice, so a slip of
-/// one argument cannot move the bound: `refused` unless `confirm` equals `ceiling_bound`;
-/// `invalid` when not finite or above 0 dBFS. Raising it leaves `generator.ceiling` where it
-/// is; lowering it below `generator.ceiling` lowers that as `gen.ceiling` does. Audited.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct GenCeilingBoundArgs {
-    /// New bound, dBFS RMS.
-    pub ceiling_bound: Dbfs,
-    /// The same value again.
-    pub confirm: Dbfs,
+pub struct GenMaxLevelArgs {
+    /// New max level, dBFS RMS.
+    pub max_level: Dbfs,
+    /// The same level again, for a raise; not read for a lowering.
+    pub confirm: Option<Dbfs>,
 }

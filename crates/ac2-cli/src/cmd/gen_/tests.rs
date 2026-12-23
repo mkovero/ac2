@@ -61,7 +61,7 @@ pub(crate) async fn daemon() -> R<(ac2d::Handle, Client)> {
 pub(crate) async fn daemon_on(inputs: Vec<u16>) -> R<(ac2d::Handle, Client)> {
     let listen = ac2d::Listen::apart();
     let backend = Arc::new(ac2d::fake_rig()?);
-    let mut config = ac2d::DaemonConfig::new(backend, listen, -10.0);
+    let mut config = ac2d::DaemonConfig::new(backend, listen);
     // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
     config.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
         maxerror_us: 1000,

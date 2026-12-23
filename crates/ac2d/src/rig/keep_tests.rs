@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 fn settings(level: f64) -> RigSettings {
     RigSettings {
-        ceiling_dbfs: Some(level),
+        max_level_dbfs: Some(level),
         outputs: vec![OutputSetup {
             channel: 0,
             label: Some("Main L".into()),
@@ -78,6 +78,23 @@ fn opens_and_replaces(dir: &Path, damaged: &[u8], want: &RigSettings) {
     assert_eq!(names(dir), before);
 }
 
+/// The level in a previous copy was in force once, and a person may have lowered it since:
+/// it comes back held to the quiet start, set by nobody.
+#[test]
+fn a_previous_copy_never_starts_above_the_quiet_start() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("rig.json"), TORN).unwrap();
+    let mut loud = settings(-20.0);
+    loud.max_level_by = Some("CLI on pupu".into());
+    std::fs::write(
+        dir.path().join("rig.json.prev"),
+        file::write(&loud).unwrap(),
+    )
+    .unwrap();
+    let (_, s) = RigStore::open(&dir.path().join("rig.json"));
+    assert_eq!(s, settings(-50.0));
+}
+
 /// A torn file is kept as damaged and replaced by its previous copy, never moved away
 /// first: a cut at any point leaves either the torn file (read the same way again) or
 /// the replacement, and every start comes up at the copy's level.
@@ -109,7 +126,7 @@ fn a_file_with_a_lost_section_is_replaced_in_place() {
     .unwrap();
     // The level its own; the outputs from the previous copy.
     let want = RigSettings {
-        ceiling_dbfs: Some(-30.0),
+        max_level_dbfs: Some(-30.0),
         ..settings(-60.0)
     };
     opens_and_replaces(dir.path(), &damaged, &want);
@@ -176,7 +193,7 @@ fn a_file_with_a_lost_section_whose_replacement_fails_stays() {
     let mut held = settings(-30.0);
     held.outputs[0].label = Some("Sub".into());
     let want = RigSettings {
-        ceiling_dbfs: Some(-30.0),
+        max_level_dbfs: Some(-30.0),
         ..settings(-60.0)
     };
     a_failed_replacement_leaves_the_damaged_file(&lost_outputs(&held), &settings(-60.0), &want);
@@ -320,7 +337,7 @@ fn a_previous_copy_never_gives_the_stream_to_resume() {
     let (mut store, s) = RigStore::open(&p);
     assert!(store.take_damage().is_some());
     assert!(!s.resume_at_start && s.resume_stream.is_none(), "{s:?}");
-    assert_eq!(s.ceiling_dbfs, Some(-30.0));
+    assert_eq!(s.max_level_dbfs, Some(-50.0), "the copy's, held quiet");
 
     // The setting's own section lost: off, though the copy has it on.
     let dir = tempfile::tempdir().unwrap();

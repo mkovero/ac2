@@ -205,11 +205,10 @@ fn check_remote(cfg: &StreamConfig) -> Result<(), ProtoError> {
 /// The output path's sample-peak limits a stream opens with.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Limits {
-    /// The stream's own limit, from the hard bound in force when it opens: never loosened
-    /// while it runs (a raised bound reopens the stream), so a raised system max level never
-    /// needs a reopen.
+    /// The stream's own limit, fixed while it runs: full scale, the most a max level can be,
+    /// so a raise never needs a reopen that would interrupt the meters.
     pub(crate) open: MaxLevel,
-    /// The limit of the system max level in force, set on the generator before the stream
+    /// The limit of the max level in force, set on the generator before the stream
     /// starts; it follows every later change of the level at once.
     pub(crate) now: MaxLevel,
 }

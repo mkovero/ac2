@@ -270,9 +270,9 @@ pub fn commands() -> Vec<Command> {
             },
             pace: ReplayPace::Fast,
         },
-        Command::GenCeiling(GenCeilingArgs {
-            ceiling: Dbfs(-40.0),
-            confirm_raise: true,
+        Command::GenMaxLevel(GenMaxLevelArgs {
+            max_level: Dbfs(-40.0),
+            confirm: Some(Dbfs(-40.0)),
         }),
         Command::StreamOutputs {
             outputs: vec![
@@ -565,10 +565,6 @@ pub fn commands() -> Vec<Command> {
             rig_id: crate::units::RigId(0x6b65_7475),
             shared: true,
         },
-        Command::GenCeilingBound(crate::GenCeilingBoundArgs {
-            ceiling_bound: Dbfs(-6.0),
-            confirm: Dbfs(-6.0),
-        }),
         Command::LevelStepsRun(crate::LevelStepsRunArgs {
             lease_token: token(),
             meas: MeasId(13),

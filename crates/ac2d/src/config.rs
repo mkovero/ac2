@@ -34,14 +34,10 @@ pub struct DaemonConfig {
     pub interfaces: crate::network::Interfaces,
     /// Retry delays of a network that is not listening.
     pub net_retry: crate::network::Backoff,
-    /// The hard upper bound of the system max level, dBFS RMS (0 dBFS = RMS of a full-scale
-    /// sine). The level clients set at run time (`gen.ceiling`, kept in `rig_settings`)
-    /// never exceeds it; requests above the level in force are refused, and the output path
-    /// enforces the matching sample peak.
-    pub max_level_dbfs: f64,
-    /// Rig settings file (system max level, output labels); `None` keeps them in memory
-    /// only, and the system max level starts as with no level stored: quiet when an output
-    /// reaches hardware, else at `max_level_dbfs`.
+    /// Rig settings file (max level, output labels); `None` keeps them in memory only, and
+    /// the max level starts as with none stored: −50 dBFS when an output reaches hardware,
+    /// −10 dBFS when none does. Nothing here states a level: it is set by `gen.max_level`
+    /// alone.
     pub rig_settings: Option<PathBuf>,
     /// Where the rig's SPL meters keep their logs (in the session directory format, apart
     /// from the autosave so that no load, new session or set-aside autosave ends them);
@@ -345,7 +341,6 @@ impl fmt::Debug for DaemonConfig {
             .field("network", &self.network)
             .field("keys", &self.keys)
             .field("net_retry", &self.net_retry)
-            .field("max_level_dbfs", &self.max_level_dbfs)
             .field("rig_settings", &self.rig_settings)
             .field("rig_logs", &self.rig_logs)
             .field("lease_expiry", &self.lease_expiry)
@@ -376,9 +371,9 @@ impl DaemonConfig {
     pub const PUBLISH_FPS: u32 = 60;
 
     /// Default limits (Q2/Q5/Q6) for `backend` (the only one offered) listening on
-    /// `listen`, with a global maximum of `max_level_dbfs`; an [`RigIdSource::Ephemeral`]
+    /// `listen`; an [`RigIdSource::Ephemeral`]
     /// id, which a daemon that keeps state sets to its file.
-    pub fn new(backend: Arc<dyn Backend>, listen: Listen, max_level_dbfs: f64) -> Self {
+    pub fn new(backend: Arc<dyn Backend>, listen: Listen) -> Self {
         Self {
             backends: vec![backend],
             listen,
@@ -386,7 +381,6 @@ impl DaemonConfig {
             keys: None,
             interfaces: crate::network::Interfaces::host(),
             net_retry: crate::network::Backoff::default(),
-            max_level_dbfs,
             rig_settings: None,
             rig_logs: None,
             lease_expiry: Duration::from_millis(1500),

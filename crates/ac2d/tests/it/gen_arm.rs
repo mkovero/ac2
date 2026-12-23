@@ -2,6 +2,7 @@
 //! measurement's stimulus edited while its generator plays, against the real daemon.
 #![allow(clippy::unwrap_used)]
 
+use super::max_level::max_level_cmd;
 use crate::common;
 use crate::stimulus::{Meter, pink};
 
@@ -434,10 +435,10 @@ fn a_stored_trim_plays_and_a_bad_one_is_refused() {
 fn a_run_at_the_maximum_arms_with_its_peak_at_the_limit() {
     init_log();
     let backend = manual_rig();
-    let mut cfg = steady_config(backend.clone(), inproc("arm-run-peak"));
-    cfg.max_level_dbfs = 0.0;
+    let cfg = steady_config(backend.clone(), inproc("arm-run-peak"));
     let h = Daemon::start(cfg).unwrap();
     let (mut c, _sub) = connect(&h, &[b"evt"]);
+    c.ok(max_level_cmd(0.0));
     c.ok(Command::StreamOpen {
         config: stream(true),
     });

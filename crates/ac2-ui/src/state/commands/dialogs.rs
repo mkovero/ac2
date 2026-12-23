@@ -484,7 +484,7 @@ impl AppState {
         let d = &mut s.stream;
         match m {
             StreamMsg::Focus(r) => {
-                s.on_ceiling = false;
+                s.on_max = false;
                 d.detect_cancel();
                 d.focus_row(r);
             }
@@ -494,12 +494,12 @@ impl AppState {
                 d.cycle(step, self.prefs.of_rig(self.rig.id));
             }
             StreamMsg::Toggle(r) => {
-                s.on_ceiling = false;
+                s.on_max = false;
                 d.focus_row(r);
                 d.toggle();
             }
             StreamMsg::Role(r, k) => {
-                s.on_ceiling = false;
+                s.on_max = false;
                 d.focus_row(r);
                 d.assign(k);
                 if k == crate::stream_dialog::RoleKey::Stimulus {
@@ -507,7 +507,7 @@ impl AppState {
                 }
             }
             StreamMsg::EditMic(r) => {
-                s.on_ceiling = false;
+                s.on_max = false;
                 d.focus_row(r);
                 if matches!(r, Row::Output(_)) {
                     d.start_label_edit();
@@ -714,7 +714,7 @@ impl AppState {
 /// How a measurement louder than the max level says so: its name, its top, the max, the fix.
 type AboveMax = fn(&str, f64, Dbfs, ac2_scene::stim_rows::BurstFix) -> String;
 
-/// A dynamics or level-steps measurement louder than the daemon's ceiling is made all the
+/// A dynamics or level-steps measurement louder than the max level is made all the
 /// same, kept for the run the ceiling is raised for; this says so when it is made, as its
 /// run would refuse it.
 fn above_ceiling(config: &ac2_proto::model::MeasConfig, ceiling: Option<Dbfs>) -> Option<String> {

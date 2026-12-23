@@ -20,7 +20,7 @@
 //! capture-only open stands in at once, or at the give-up, and keeps trying without end as
 //! it does with the resume off: it has no outputs. The generator is disarmed as at every
 //! start (a session never
-//! holds it armed), and the system max level is the one the start computed before anything
+//! holds it armed), and the max level is the one the start computed before anything
 //! opened.
 
 use std::time::{Duration, Instant};
@@ -214,17 +214,18 @@ impl Control {
     pub(super) fn rig_written(&mut self, s: &RigSettings) {
         self.note_written(s);
         self.publish_resume();
-        self.heal_ceiling_if_stored();
+        self.heal_level_if_stored();
     }
 
     /// A level in force for this run only is kept once the file holds it; while the file
     /// holds another level, a restart would take that one, so the marker stays.
-    fn heal_ceiling_if_stored(&mut self) {
+    fn heal_level_if_stored(&mut self) {
         let g = &self.generator;
-        if g.ceiling_not_stored.is_some() && self.rig.settings.stored_ceiling() == Some(g.ceiling.0)
+        if g.max_level_not_stored.is_some()
+            && self.rig.settings.stored_level() == Some(g.max_level.0)
         {
             let mut g = g.clone();
-            g.ceiling_not_stored = None;
+            g.max_level_not_stored = None;
             self.commit_gen(g);
         }
     }
@@ -585,7 +586,7 @@ impl Control {
     pub(super) fn resume_tick(&mut self, now: Instant) {
         if std::mem::take(&mut self.rig.resume.publish_due) {
             self.publish_resume();
-            self.heal_ceiling_if_stored();
+            self.heal_level_if_stored();
         }
         if self.rig.resume.write_at.is_some_and(|at| now >= at) {
             let k = self.rig.resume.wanted.clone();

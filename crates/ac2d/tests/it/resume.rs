@@ -11,7 +11,7 @@
 
 use crate::common;
 use crate::rig_meas::{copy_dir, log_total, rig_json, rig_meter};
-use ac2_proto::GenCeilingArgs;
+use ac2_proto::GenMaxLevelArgs;
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -218,9 +218,9 @@ fn a_stream_open_at_the_stop_is_reopened_whole_and_silent() {
         config: spl("Stage", 1),
     });
     c.ok(Command::MeasStart { meas: MeasId(1) });
-    c.ok(Command::GenCeiling(GenCeilingArgs {
-        ceiling: Dbfs(-55.0),
-        confirm_raise: false,
+    c.ok(Command::GenMaxLevel(GenMaxLevelArgs {
+        max_level: Dbfs(-55.0),
+        confirm: None,
     }));
     c.ok(Command::StreamOpen { config: full() });
     let stored = open_now(&mut c);
@@ -248,7 +248,7 @@ fn a_stream_open_at_the_stop_is_reopened_whole_and_silent() {
         "{:?}",
         st.generator
     );
-    assert_eq!(st.generator.ceiling, Dbfs(-55.0), "the max level as set");
+    assert_eq!(st.generator.max_level, Dbfs(-55.0), "the max level as set");
     assert!(st.rig.resume_stream_at_start);
     assert_eq!(st.rig.resume_stream, Some(stored));
     assert_eq!(st.rig.resume_progress, ResumeProgress::Idle);

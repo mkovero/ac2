@@ -62,10 +62,10 @@ pub fn events() -> Vec<Event> {
                 leases: Vec::new(),
                 generators: Vec::new(),
                 limited: 0,
-                ceiling: Dbfs(-40.0),
+                max_level: Dbfs(-40.0),
                 bin_lock: Vec::new(),
                 last_action: Some(GenAudit {
-                    action: GenAction::CeilingRaised,
+                    action: GenAction::MaxLevelRaised,
                     client: Some(ClientId("laptop".into())),
                     r#gen: None,
                     at: WallNs(1_790_000_000_000_000_000),
@@ -265,8 +265,8 @@ pub fn events() -> Vec<Event> {
         ev(
             114,
             Change::Generator(Generator {
-                ceiling: Dbfs(-30.0),
-                ceiling_not_stored: Some(CeilingNotStored {
+                max_level: Dbfs(-30.0),
+                max_level_not_stored: Some(MaxLevelNotStored {
                     reason: "the rig settings cannot be stored: read-only".into(),
                     restart_takes: None,
                 }),

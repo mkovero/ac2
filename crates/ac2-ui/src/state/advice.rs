@@ -1,7 +1,7 @@
 //! Feeds each running transfer measurement's headroom advice ([`ac2_scene::advice`]) from
 //! what already arrives: the stream's input meters (reference peak, measurement RMS), the
 //! transfer frame (coherence, protection flags) and the mirrored generator (level and the
-//! system max level). Reads only; no level is ever changed from here.
+//! max level). Reads only; no level is ever changed from here.
 
 use super::*;
 
@@ -42,7 +42,7 @@ impl RigState {
             let firing = g.generators.iter().find(|s| s.firing)?;
             super::gen_mirror::Mirrored::of(firing, self.daemon()).map(|m| Stimulus {
                 level_dbfs: m.level.0,
-                max_level_dbfs: g.ceiling.0,
+                max_level_dbfs: g.max_level.0,
             })
         });
         let mut readings: Vec<(MeasId, Reading)> = Vec::new();

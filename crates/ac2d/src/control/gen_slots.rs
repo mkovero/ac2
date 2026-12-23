@@ -457,7 +457,7 @@ impl Control {
             seed: random_u64(),
             band: conv::band_limit(st.band),
             level_dbfs: st.level.0,
-            ceiling_dbfs: self.s.ceiling_dbfs,
+            ceiling_dbfs: self.s.max_level_dbfs,
         })
         .map_err(gen_err)?;
         self.admits_peak(st, g.crest_factor())?;
@@ -468,7 +468,7 @@ impl Control {
     fn admits_peak(&self, st: &GeneratorSettings, crest: f64) -> Result<(), ProtoError> {
         if self
             .s
-            .max_level
+            .peak_limit
             .admits_peak(dbfs_to_rms(st.level.0) * crest)
         {
             Ok(())
@@ -558,7 +558,7 @@ impl Control {
                 let crest = g.crest_factor();
                 let lc = g.level_control();
                 let tone = g.tone_control();
-                let level = controlled_level(&g, st.level.0, self.s.ceiling_dbfs);
+                let level = controlled_level(&g, st.level.0, self.s.max_level_dbfs);
                 // A fresh generation: the slot plays it only once this fire is taken, and
                 // the old source fades out first.
                 let generation = rt

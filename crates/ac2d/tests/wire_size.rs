@@ -228,7 +228,7 @@ fn run(meas: &[MeasConfig], seconds: f64) -> Sizes {
 
 fn run_with(setup: &Setup<'_>, seconds: f64) -> (Sizes, Option<Starved>) {
     init_log();
-    let mut config = DaemonConfig::new(Arc::new(noisy_rig()), local_ipc(), -10.0);
+    let mut config = DaemonConfig::new(Arc::new(noisy_rig()), local_ipc());
     // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
     config.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
         maxerror_us: 1000,

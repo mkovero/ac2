@@ -6,8 +6,8 @@ use std::time::Instant;
 
 use ac2_audio::Slot;
 use ac2_proto::model::{
-    CeilingNotStored, Detached, GenAudit, GenKey, GenKind, GenState, Generator, GeneratorSettings,
-    LeaseInfo, Played, Route, Signal, SpectrumBinLock, StimSpec,
+    Detached, GenAudit, GenKey, GenKind, GenState, Generator, GeneratorSettings, LeaseInfo,
+    MaxLevelBy, MaxLevelNotStored, Played, Route, Signal, SpectrumBinLock, StimSpec,
 };
 use ac2_proto::units::{ClientInstance, Dbfs, Hz, LeaseToken, Rev, WallNs};
 
@@ -140,26 +140,24 @@ pub(crate) struct Gen {
     pub(crate) detecting: bool,
     /// Samples the open stream's output path limited.
     pub(crate) limited: u64,
-    pub(crate) ceiling: Dbfs,
-    pub(crate) ceiling_not_stored: Option<CeilingNotStored>,
-    pub(crate) ceiling_bound: Dbfs,
-    pub(crate) ceiling_bound_at_start: Dbfs,
+    pub(crate) max_level: Dbfs,
+    pub(crate) max_level_not_stored: Option<MaxLevelNotStored>,
+    pub(crate) max_level_by: Option<MaxLevelBy>,
     pub(crate) last_action: Option<GenAudit>,
 }
 
 impl Gen {
-    /// Nothing armed, no lease, at `ceiling`.
-    pub(crate) fn new(ceiling: Dbfs, ceiling_bound: Dbfs) -> Self {
+    /// Nothing armed, no lease, at `max_level` as `max_level_by` set it.
+    pub(crate) fn new(max_level: Dbfs, max_level_by: Option<MaxLevelBy>) -> Self {
         Self {
             leases: Vec::new(),
             voices: Vec::new(),
             bin_lock: Vec::new(),
             detecting: false,
             limited: 0,
-            ceiling,
-            ceiling_not_stored: None,
-            ceiling_bound,
-            ceiling_bound_at_start: ceiling_bound,
+            max_level,
+            max_level_not_stored: None,
+            max_level_by,
             last_action: None,
         }
     }
@@ -237,10 +235,9 @@ impl Gen {
             generators,
             detecting: self.detecting,
             limited: self.limited,
-            ceiling: self.ceiling,
-            ceiling_not_stored: self.ceiling_not_stored.clone(),
-            ceiling_bound: self.ceiling_bound,
-            ceiling_bound_at_start: self.ceiling_bound_at_start,
+            max_level: self.max_level,
+            max_level_not_stored: self.max_level_not_stored.clone(),
+            max_level_by: self.max_level_by.clone(),
             last_action: self.last_action.clone(),
             bin_lock: self.bin_lock.clone(),
         }

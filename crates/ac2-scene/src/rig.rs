@@ -1,52 +1,49 @@
-//! Texts of the rig's settings, shared by the app's Settings view and the CLI: the system
-//! max level and who changed it, output names, and how the daemon serves clients (its mode,
+//! Texts of the rig's settings, shared by the app's Settings view and the CLI: the max
+//! level and who set it, output names, and how the daemon serves clients (its mode,
 //! the authorized client keys and the keys it refused).
 
 use ac2_proto::model::{
-    AuthorizedClient, CeilingNotStored, ClientRole, GenAction, Generator, LocalServer, NetReason,
-    NetReasonKind, OutputSetup, Recovery, RefusedKey, ServerInfo, State, Stream,
+    AuthorizedClient, ClientRole, Generator, LocalServer, MaxLevelNotStored, NetReason,
+    NetReasonKind, OutputSetup, RefusedKey, ServerInfo,
 };
-use ac2_proto::units::{Dbfs, WallNs};
+use ac2_proto::units::{ClientId, Dbfs, WallNs};
 
 use crate::format;
 use crate::time::{ClockOffset, age_s};
 
-/// The word the operator types to confirm a raise of the system max level: a whole word,
-/// so neither a stray key nor a repeated Enter can raise it.
-pub const RAISE_WORD: &str = "raise";
+/// Where the max level is raised, for a reader outside the app's own row.
+pub const RAISE_WHERE: &str = "ac2 gen max-level <dBFS> --confirm <dBFS>, or Settings › Audio I/O";
 
-/// Where the system max level is raised, for a reader outside the app's own row.
-pub const RAISE_WHERE: &str = "ac2 gen ceiling <dBFS> --yes, or Settings › Audio I/O";
+/// The max level and who set it, for the CLI: `−20.0 dBFS · set by CLI on pupu`, or on a rig
+/// nobody has set up, `−50.0 dBFS · as the rig started, set by nobody · raise: ac2 gen
+/// max-level <dBFS> --confirm <dBFS>, or Settings › Audio I/O`: the start is quiet, and the
+/// operator must find the way up. A level the rig settings could not keep reads `−30.0 dBFS
+/// · for this run only: not stored · …`.
+pub fn max_level_line(g: &Generator) -> String {
+    let s = format!("{} · {}", level_in_force(g), max_level_by(g, None));
+    match g.max_level_by {
+        Some(_) => s,
+        None => format!("{s} · raise: {RAISE_WHERE}"),
+    }
+}
 
-/// The system max level with its bound, for the CLI: at the bound, `−10.0 dBFS · the rig's
-/// bound (ac2d --max-level)`; below it, the bound and where to raise it, since a rig with
-/// no level stored starts well below its bound and the operator must find the way up:
-/// `−50.0 dBFS · below the rig's bound −10.0 dBFS (ac2d --max-level) · raise: ac2 gen
-/// ceiling <dBFS> --yes, or Settings › Audio I/O`. Whether a level below the bound was set
-/// by an operator or is the quiet start is not in the state, so the line does not say.
-/// A level in force that the rig settings could not keep reads `−30.0 dBFS · for this run
-/// only: not stored · …`. A bound changed since the daemon started (`gen.ceiling_bound`)
-/// says so in place of `ac2d --max-level`, which it no longer is: `−10.0 dBFS · the rig's
-/// bound, changed from −20.0 dBFS until ac2d restarts`.
-pub fn ceiling_line(g: &Generator) -> String {
-    let changed = (g.ceiling_bound != g.ceiling_bound_at_start).then(|| {
-        format!(
-            "changed from {} until ac2d restarts",
-            format::dbfs(g.ceiling_bound_at_start.0)
-        )
-    });
-    if g.ceiling.0 >= g.ceiling_bound.0 {
-        match changed {
-            Some(c) => format!("{} · the rig's bound, {c}", level_in_force(g)),
-            None => format!("{} · the rig's bound (ac2d --max-level)", level_in_force(g)),
-        }
-    } else {
-        format!(
-            "{} · below the rig's bound {} ({}) · raise: {RAISE_WHERE}",
-            level_in_force(g),
-            format::dbfs(g.ceiling_bound.0),
-            changed.as_deref().unwrap_or("ac2d --max-level")
-        )
+/// The same for the app's Settings › Audio I/O row, which is where the level is typed:
+/// `−20.0 dBFS · set by this app · type a level to change it`. `me`: this app's own client
+/// id, which its own change is told by.
+pub fn max_level_row(g: &Generator, me: Option<&ClientId>) -> String {
+    format!(
+        "{} · {} · type a level to change it",
+        level_in_force(g),
+        max_level_by(g, me)
+    )
+}
+
+/// Who set the max level last: `set by this app`, `set by CLI on pupu`.
+fn max_level_by(g: &Generator, me: Option<&ClientId>) -> String {
+    match &g.max_level_by {
+        None => "as the rig started, set by nobody".to_owned(),
+        Some(by) if me.is_some() && by.client.as_ref() == me => "set by this app".to_owned(),
+        Some(by) => format!("set by {}", by.name),
     }
 }
 
@@ -55,227 +52,91 @@ pub const NOT_STORED: &str = "for this run only: not stored";
 
 /// `−30.0 dBFS · for this run only: not stored` while the level in force is not in the rig
 /// settings (`ac2 status`); `None` while it is.
-pub fn ceiling_unstored(g: &Generator) -> Option<String> {
-    g.ceiling_not_stored.as_ref()?;
+pub fn max_level_unstored(g: &Generator) -> Option<String> {
+    g.max_level_not_stored.as_ref()?;
     Some(level_in_force(g))
 }
 
 /// The level in force, marked [`NOT_STORED`] while the rig settings do not hold it.
 fn level_in_force(g: &Generator) -> String {
-    match g.ceiling_not_stored {
-        Some(_) => format!("{} · {NOT_STORED}", format::dbfs(g.ceiling.0)),
-        None => format::dbfs(g.ceiling.0),
+    match g.max_level_not_stored {
+        Some(_) => format!("{} · {NOT_STORED}", format::dbfs(g.max_level.0)),
+        None => format::dbfs(g.max_level.0),
     }
 }
 
-/// A lowering the rig settings could not keep, for `ac2 gen ceiling` and the app's toast:
+/// A lowering the rig settings could not keep, for `ac2 gen max-level` and the app's toast:
 /// `max level −30.0 dBFS for this run only: could not be stored (<why>); a restart takes
 /// −20.0 dBFS`, or `…; a restart takes the level the next start reads` when the daemon read
 /// no level from the file.
-pub fn ceiling_not_stored_text(ceiling: Dbfs, n: &CeilingNotStored) -> String {
+pub fn max_level_not_stored_text(max_level: Dbfs, n: &MaxLevelNotStored) -> String {
     let restart = n.restart_takes.map_or_else(
         || "the level the next start reads".to_owned(),
         |l| format::dbfs(l.0),
     );
     format!(
         "max level {} for this run only: could not be stored ({}); a restart takes {restart}",
-        format::dbfs(ceiling.0),
+        format::dbfs(max_level.0),
         n.reason
     )
 }
 
-/// The same for the app's Settings › Audio I/O row, which is where the level is raised: at
-/// the bound as [`ceiling_line`]; below it, `−50.0 dBFS · below the rig's bound −10.0 dBFS ·
-/// type a level to raise`.
-pub fn ceiling_row(g: &Generator) -> String {
-    if g.ceiling.0 >= g.ceiling_bound.0 {
-        ceiling_line(g)
-    } else {
-        format!(
-            "{} · below the rig's bound {} · type a level to raise",
-            level_in_force(g),
-            format::dbfs(g.ceiling_bound.0)
-        )
-    }
-}
-
-/// Who changed the system max level last, if that is the generator's latest action:
-/// `lowered by laptop`, `raised by foh`.
-pub fn ceiling_change(g: &Generator) -> Option<String> {
-    let a = g.last_action.as_ref()?;
-    let verb = match a.action {
-        GenAction::CeilingLowered => "lowered",
-        GenAction::CeilingRaised => "raised",
-        _ => return None,
-    };
-    Some(match &a.client {
-        Some(c) => format!("{verb} by {}", c.0),
-        None => verb.to_owned(),
-    })
-}
-
-/// What a change did, for a toast or the CLI: `system max level lowered to −40.0 dBFS`.
-pub fn ceiling_changed(from: Dbfs, to: Dbfs) -> String {
-    if to.0 > from.0 {
-        format!("system max level raised to {}", format::dbfs(to.0))
+/// What a change did, for a toast or the CLI: `max level lowered to −40.0 dBFS`, with what
+/// it `stopped`: `…; the stimulus above it was stopped`.
+pub fn max_level_changed(from: Dbfs, to: Dbfs, stopped: bool) -> String {
+    let to_text = format::dbfs(to.0);
+    let mut s = if to.0 > from.0 {
+        format!("max level raised to {to_text}")
     } else if to.0 < from.0 {
-        format!("system max level lowered to {}", format::dbfs(to.0))
+        format!("max level lowered to {to_text}")
     } else {
-        format!("system max level stays {}", format::dbfs(to.0))
+        format!("max level stays {to_text}")
+    };
+    if stopped {
+        s.push_str("; the stimulus above it was stopped");
     }
+    s
 }
 
-/// The confirmation a raise asks for.
+/// Whether the change from `before` to `now` stopped a generator: one armed or firing
+/// before a lowering is gone after it.
+pub fn max_level_stopped(before: &Generator, now: &Generator) -> bool {
+    now.max_level.0 < before.max_level.0
+        && before
+            .generators
+            .iter()
+            .any(|g| (g.armed || g.firing) && now.gen_of(g.key).is_none())
+}
+
+/// What a refused change reads as, before the daemon's words.
+pub const MAX_LEVEL_NOT_CHANGED: &str = "max level not changed";
+
+/// What a change reads as when it was sent and no answer came: the daemon may or may not
+/// have applied it, so the text claims neither.
+pub const MAX_LEVEL_NOT_CONFIRMED: &str = "max level change not confirmed";
+
+/// The link's error after a sent change, with where to read the level in force.
+pub fn max_level_not_confirmed(error: &str) -> String {
+    format!("{error} — check the max level in Settings › Audio I/O or with ac2 gen max-level")
+}
+
+/// The confirmation a raise asks for: the level again, as the daemon takes it twice.
 pub fn raise_prompt(from: Dbfs, to: Dbfs) -> String {
     format!(
-        "Raise the system max level from {} to {}? Every client can then play louder. Type \
-         {RAISE_WORD} and press Enter.",
+        "Raise the max level from {} to {}? Every client can then play louder. Type the new \
+         level again and press Enter.",
         format::dbfs(from.0),
         format::dbfs(to.0)
     )
 }
 
 /// Why a raise cannot happen now.
-pub const RAISE_WHILE_LIVE: &str = "stop the stimulus first: the system max level is never raised while anything is armed or playing";
+pub const RAISE_WHILE_LIVE: &str =
+    "stop the stimulus first: the max level is never raised while anything is armed or playing";
 
-/// What lowering does to a stimulus above the new maximum.
+/// What lowering does to a stimulus above the new max level.
 pub const LOWER_STOPS: &str =
-    "lowering applies at once: a stimulus armed or playing above the new maximum is stopped";
-
-/// The rig's bound row of the app's Settings › Audio I/O page: `bound −10.0 dBFS (ac2d
-/// --max-level) · type a level to raise or lower it until ac2d restarts`, or once changed,
-/// `bound −6.0 dBFS, changed from −10.0 dBFS until ac2d restarts · type a level to raise or
-/// lower it`.
-pub fn bound_row(g: &Generator) -> String {
-    let now = format::dbfs(g.ceiling_bound.0);
-    if g.ceiling_bound == g.ceiling_bound_at_start {
-        format!(
-            "bound {now} (ac2d --max-level) · type a level to raise or lower it until ac2d \
-             restarts"
-        )
-    } else {
-        format!(
-            "bound {now}, changed from {} until ac2d restarts · type a level to raise or lower \
-             it",
-            format::dbfs(g.ceiling_bound_at_start.0)
-        )
-    }
-}
-
-/// Whether raising the bound reopens `stream`: a live stream's output limit is fixed when
-/// it opens, so only a reopen takes a raised bound; a replay plays no output.
-pub fn bound_reopens(stream: &Stream) -> bool {
-    stream.open.as_ref().is_some_and(|o| o.replay.is_none())
-}
-
-/// The confirmation a change of the rig's bound asks for: the new level, and what follows
-/// from it. A raise reopens an open live stream ([`bound_reopens`]); a lowering below the
-/// max level lowers that with it.
-pub fn bound_prompt(g: &Generator, stream: &Stream, to: Dbfs) -> String {
-    let (from, new) = (format::dbfs(g.ceiling_bound.0), format::dbfs(to.0));
-    let stays = format!(
-        "The system max level stays {} (raise it on the row above).",
-        format::dbfs(g.ceiling.0)
-    );
-    let then = if to.0 > g.ceiling_bound.0 && bound_reopens(stream) {
-        format!("Audio I/O reopens: every average restarts. {stays}")
-    } else if to.0 > g.ceiling_bound.0 {
-        stays
-    } else if to.0 < g.ceiling.0 {
-        format!(
-            "The system max level is lowered to {new} with it, at once: a stimulus armed or \
-             playing above it is stopped."
-        )
-    } else {
-        format!("The system max level stays {}.", format::dbfs(g.ceiling.0))
-    };
-    let verb = if to.0 > g.ceiling_bound.0 {
-        "Raise"
-    } else {
-        "Lower"
-    };
-    format!(
-        "{verb} the rig's bound from {from} to {new} until ac2d restarts? {then} Type the new \
-         bound again and press Enter."
-    )
-}
-
-/// What a refused change of the rig's bound reads as, before the daemon's words.
-pub const BOUND_NOT_CHANGED: &str = "bound not changed";
-
-/// What a change of the rig's bound did besides moving it: whether a stimulus above the new
-/// maximum was stopped, and how a reopen of audio I/O went (`None`: none was made). Read
-/// from the state before the change (`before`), the generator the daemon answered (`now`)
-/// and the stream after it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct BoundAfter {
-    pub stopped: bool,
-    pub reopen: Option<String>,
-}
-
-/// What a stopped stimulus reads as after a lowering of the bound.
-pub const BOUND_STOPPED: &str = "the stimulus above it was stopped";
-
-/// What a change of the rig's bound reads as when it was sent and no answer came: the
-/// daemon may or may not have applied it, so the text claims neither.
-pub const BOUND_NOT_CONFIRMED: &str = "bound change not confirmed";
-
-/// The link's error after a sent bound change, with where to read the bound in force.
-pub fn bound_not_confirmed(error: &str) -> String {
-    format!("{error} — check the bound in Settings › Audio I/O or with ac2 gen ceiling")
-}
-
-/// The stream after a done bound change, when the state after it could not be read.
-pub fn bound_stream_unknown(error: &str) -> String {
-    format!("audio I/O state unknown: {error}")
-}
-
-pub fn bound_after(before: &State, now: &Generator, after: &Stream) -> BoundAfter {
-    let stopped = before.generator.armed_or_firing() && !now.armed_or_firing();
-    // A raise reopens an open stream: its epoch moved, or its audio stopped on the way.
-    let reopen = if after.epoch == before.stream.epoch {
-        None
-    } else if let Some(st) = &after.stopped {
-        Some(match &st.recovery {
-            Recovery::Waiting { error, .. } => {
-                format!("audio I/O did not reopen: {error}; ac2d keeps trying")
-            }
-            Recovery::Opening { .. } => "audio I/O did not reopen yet; ac2d keeps trying".into(),
-        })
-    } else {
-        Some(format!(
-            "audio I/O reopened with the new bound (epoch {}): every average restarts",
-            after.epoch
-        ))
-    };
-    BoundAfter { stopped, reopen }
-}
-
-/// What a change of the rig's bound did, for the app's toast: `rig's bound raised to −6.0
-/// dBFS until ac2d restarts; audio I/O reopened with the new bound (epoch 3): every average
-/// restarts`, as `ac2 gen bound` says it.
-pub fn bound_changed(from: Dbfs, to: Dbfs, after: &BoundAfter) -> String {
-    let verb = if to.0 > from.0 {
-        "raised to"
-    } else if to.0 < from.0 {
-        "lowered to"
-    } else {
-        "stays"
-    };
-    let mut s = format!(
-        "rig's bound {verb} {} until ac2d restarts",
-        format::dbfs(to.0)
-    );
-    if after.stopped {
-        s.push_str("; ");
-        s.push_str(BOUND_STOPPED);
-    }
-    if let Some(r) = &after.reopen {
-        s.push_str("; ");
-        s.push_str(r);
-    }
-    s
-}
+    "lowering applies at once: a stimulus armed or playing above the new max level is stopped";
 
 /// An output as the Settings view and the stimulus name it: the rig's label, else the
 /// device's channel name, else `Output N`.
@@ -438,243 +299,127 @@ pub fn refused_row(r: &RefusedKey, now: WallNs, offset: ClockOffset) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ac2_proto::model::GenAudit;
-    use ac2_proto::units::ClientId;
+    use ac2_proto::model::MaxLevelBy;
+    use ac2_proto::samples::OneGen;
 
-    fn generator(ceiling: f64, bound: f64, action: Option<GenAction>) -> Generator {
-        Generator {
-            bin_lock: Vec::new(),
-            rev: ac2_proto::units::Rev(0),
-            leases: Vec::new(),
-            generators: Vec::new(),
-            detecting: false,
-            limited: 0,
-            ceiling: Dbfs(ceiling),
-            ceiling_not_stored: None,
-            ceiling_bound: Dbfs(bound),
-            ceiling_bound_at_start: Dbfs(bound),
-            last_action: action.map(|action| GenAudit {
-                action,
-                client: Some(ClientId("laptop".into())),
-                r#gen: None,
-                at: WallNs(0),
-            }),
-        }
-    }
-
-    #[test]
-    fn the_bound_row_says_until_when_once() {
-        let mut g = generator(-10.0, -10.0, None);
-        assert_eq!(
-            bound_row(&g),
-            "bound \u{2212}10.0 dBFS (ac2d --max-level) · type a level to raise or lower it \
-             until ac2d restarts"
-        );
-        g.ceiling_bound_at_start = Dbfs(-20.0);
-        assert_eq!(
-            bound_row(&g),
-            "bound \u{2212}10.0 dBFS, changed from \u{2212}20.0 dBFS until ac2d restarts · \
-             type a level to raise or lower it"
-        );
-    }
-
-    /// A raise says audio I/O reopens only when a live stream is open to reopen.
-    #[test]
-    fn a_raise_promises_a_reopen_only_of_a_live_stream() {
-        let g = generator(-10.0, -10.0, None);
-        let closed = Stream {
-            epoch: ac2_proto::units::StreamEpoch(0),
-            open: None,
-            stopped: None,
-        };
-        let p = bound_prompt(&g, &closed, Dbfs(-6.0));
-        assert!(!p.contains("reopens"), "{p}");
-        assert!(p.contains("stays \u{2212}10.0 dBFS"), "{p}");
-    }
-
-    /// The four outcomes of a bound change read as `ac2 gen bound` says them.
-    #[test]
-    fn a_bound_change_says_what_it_did() {
-        use ac2_proto::model::{AudioStopped, StopCause};
-        use ac2_proto::samples::OneGen;
-        use ac2_proto::units::StreamEpoch;
-        let mut before = ac2_proto::samples::state();
-        before.generator.generators.clear();
-        let (from, to) = (Dbfs(-20.0), Dbfs(-6.0));
-        let now = before.generator.clone();
-        let epoch = before.stream.epoch.0;
-
-        // No stream open: the epoch stays, nothing reopens.
-        let mut closed = before.clone();
-        closed.stream = Stream {
-            epoch: before.stream.epoch,
-            open: None,
-            stopped: None,
-        };
-        let done = bound_after(&closed, &now, &closed.stream);
-        assert_eq!(
-            done,
-            BoundAfter {
-                stopped: false,
-                reopen: None
-            }
-        );
-        assert_eq!(
-            bound_changed(from, to, &done),
-            "rig's bound raised to \u{2212}6.0 dBFS until ac2d restarts"
-        );
-
-        // Reopened: a new epoch with audio running.
-        let mut after = before.stream.clone();
-        after.epoch = StreamEpoch(epoch + 1);
-        after.stopped = None;
-        let done = bound_after(&before, &now, &after);
-        assert_eq!(
-            bound_changed(from, to, &done),
-            format!(
-                "rig's bound raised to \u{2212}6.0 dBFS until ac2d restarts; audio I/O reopened \
-                 with the new bound (epoch {}): every average restarts",
-                epoch + 1
-            )
-        );
-
-        // Did not reopen: a new epoch whose audio stopped, the backend's words kept.
-        after.stopped = Some(AudioStopped {
-            since: WallNs(0),
-            cause: StopCause::DeviceChanged,
-            recovery: Recovery::Waiting {
-                attempt: 1,
-                error: "device busy".into(),
-                next_at: WallNs(0),
-            },
+    fn generator(max_level: f64, by: Option<&str>) -> Generator {
+        let mut g = ac2_proto::samples::state().generator;
+        g.generators.clear();
+        g.max_level = Dbfs(max_level);
+        g.max_level_not_stored = None;
+        g.max_level_by = by.map(|name| MaxLevelBy {
+            name: name.into(),
+            client: Some(ClientId("local/00ff".into())),
         });
-        assert_eq!(
-            bound_changed(from, to, &bound_after(&before, &now, &after)),
-            "rig's bound raised to \u{2212}6.0 dBFS until ac2d restarts; audio I/O did not \
-             reopen: device busy; ac2d keeps trying"
-        );
-        after.stopped.as_mut().expect("stopped").recovery = Recovery::Opening {
-            attempt: 2,
-            started: WallNs(0),
-        };
-        assert!(
-            bound_changed(from, to, &bound_after(&before, &now, &after))
-                .ends_with("; audio I/O did not reopen yet; ac2d keeps trying")
-        );
-
-        // A lowering below a playing stimulus stops it; the stream stays as it was.
-        let mut playing = before.clone();
-        playing.generator.set_firing(true);
-        let done = bound_after(&playing, &now, &playing.stream);
-        assert_eq!(
-            bound_changed(to, from, &done),
-            "rig's bound lowered to \u{2212}20.0 dBFS until ac2d restarts; the stimulus above \
-             it was stopped"
-        );
+        g
     }
 
+    /// The level is said with who set it by a name, never by a client id.
     #[test]
-    fn a_changed_bound_says_until_when() {
-        let mut g = generator(-10.0, -10.0, None);
-        g.ceiling_bound_at_start = Dbfs(-20.0);
+    fn the_level_says_who_set_it() {
+        let g = generator(-20.0, Some("CLI on pupu"));
+        assert_eq!(max_level_line(&g), "−20.0 dBFS · set by CLI on pupu");
+        let me = ClientId("local/00ff".into());
+        let other = ClientId("local/00fe".into());
         assert_eq!(
-            ceiling_line(&g),
-            "\u{2212}10.0 dBFS · the rig's bound, changed from \u{2212}20.0 dBFS until ac2d \
-             restarts"
+            max_level_row(&g, Some(&me)),
+            "−20.0 dBFS · set by this app · type a level to change it"
         );
-        g.ceiling = Dbfs(-30.0);
-        assert_eq!(
-            ceiling_line(&g),
-            "\u{2212}30.0 dBFS · below the rig's bound \u{2212}10.0 dBFS (changed from \
-             \u{2212}20.0 dBFS until ac2d restarts) · raise: ac2 gen ceiling <dBFS> --yes, or \
-             Settings › Audio I/O"
-        );
-    }
-
-    #[test]
-    fn ceiling_texts() {
-        assert_eq!(
-            ceiling_line(&generator(-50.0, -10.0, None)),
-            "\u{2212}50.0 dBFS · below the rig's bound \u{2212}10.0 dBFS (ac2d --max-level) · \
-             raise: ac2 gen ceiling <dBFS> --yes, or Settings › Audio I/O"
-        );
-        let row = ceiling_row(&generator(-50.0, -10.0, None));
+        for not_me in [None, Some(&other)] {
+            assert_eq!(
+                max_level_row(&g, not_me),
+                "−20.0 dBFS · set by CLI on pupu · type a level to change it"
+            );
+        }
+        // Read back after a restart: the client is gone, and no client passes for it.
+        let mut kept = g.clone();
+        kept.max_level_by.as_mut().expect("by").client = None;
+        assert!(max_level_row(&kept, None).contains("set by CLI on pupu"));
+        // The focused row with what is typed stays within a Settings page on a 1280 px
+        // screen (body about 1000 px, 8.4 px per monospace character): no sideways scroll.
+        let row = max_level_row(&generator(-50.0, None), None);
         assert_eq!(
             row,
-            "\u{2212}50.0 dBFS · below the rig's bound \u{2212}10.0 dBFS · type a level to raise"
+            "−50.0 dBFS · as the rig started, set by nobody · type a level to change it"
         );
-        // With the focused row's `   new level: −10.0▏ dBFS` after it, the row stays within
-        // a Settings page on a 1280 px screen (body about 1000 px, 8.4 px per monospace
-        // character): no sideways scroll.
-        assert!(row.chars().count() + "   new level: -10.0▏ dBFS".len() <= 100);
+        assert!(row.chars().count() + "   new level: -10.0▏ dBFS".chars().count() <= 118);
         assert_eq!(
-            ceiling_row(&generator(-10.0, -10.0, None)),
-            ceiling_line(&generator(-10.0, -10.0, None))
+            max_level_line(&generator(-50.0, None)),
+            "−50.0 dBFS · as the rig started, set by nobody · raise: ac2 gen max-level <dBFS> \
+             --confirm <dBFS>, or Settings › Audio I/O"
         );
+    }
+
+    #[test]
+    fn a_change_says_what_it_did() {
+        let (low, high) = (Dbfs(-50.0), Dbfs(-40.0));
         assert_eq!(
-            ceiling_line(&generator(-10.0, -10.0, None)),
-            "\u{2212}10.0 dBFS · the rig's bound (ac2d --max-level)"
-        );
-        assert_eq!(
-            ceiling_change(&generator(-40.0, -10.0, Some(GenAction::CeilingLowered))),
-            Some("lowered by laptop".into())
-        );
-        assert_eq!(
-            ceiling_change(&generator(-40.0, -10.0, Some(GenAction::CeilingRaised))),
-            Some("raised by laptop".into())
+            max_level_changed(low, high, false),
+            "max level raised to −40.0 dBFS"
         );
         assert_eq!(
-            ceiling_change(&generator(-40.0, -10.0, Some(GenAction::Fire))),
-            None
+            max_level_changed(high, low, true),
+            "max level lowered to −50.0 dBFS; the stimulus above it was stopped"
         );
         assert_eq!(
-            ceiling_changed(Dbfs(-50.0), Dbfs(-40.0)),
-            "system max level raised to \u{2212}40.0 dBFS"
+            max_level_changed(low, low, false),
+            "max level stays −50.0 dBFS"
         );
         assert_eq!(
-            ceiling_changed(Dbfs(-40.0), Dbfs(-50.0)),
-            "system max level lowered to \u{2212}50.0 dBFS"
+            raise_prompt(low, high),
+            "Raise the max level from −50.0 dBFS to −40.0 dBFS? Every client can then play \
+             louder. Type the new level again and press Enter."
         );
-        assert!(raise_prompt(Dbfs(-50.0), Dbfs(-40.0)).starts_with(
-            "Raise the system max level from \u{2212}50.0 dBFS to \u{2212}40.0 dBFS?"
-        ));
-        assert!(raise_prompt(Dbfs(-50.0), Dbfs(-40.0)).contains("Type raise and press Enter"));
+    }
+
+    /// Only a lowering stops a generator, and only one that is gone was stopped.
+    #[test]
+    fn a_stop_is_claimed_only_of_what_the_lowering_ended() {
+        let idle = generator(-50.0, None);
+        let mut playing = ac2_proto::samples::state().generator;
+        playing.set_firing(true);
+        playing.max_level = Dbfs(-20.0);
+        assert!(max_level_stopped(&playing, &idle));
+        let mut on = playing.clone();
+        on.max_level = Dbfs(-30.0);
+        assert!(!max_level_stopped(&playing, &on), "it plays on");
+        let mut raised = idle.clone();
+        raised.max_level = Dbfs(-10.0);
+        assert!(!max_level_stopped(&playing, &raised));
     }
 
     /// A lowering the rig settings could not keep: marked on the row and in `ac2 status`,
     /// and the reply says what a restart takes only as the file was read.
     #[test]
     fn a_level_for_this_run_only() {
-        let mut g = generator(-30.0, -10.0, None);
-        assert_eq!(ceiling_unstored(&g), None);
-        g.ceiling_not_stored = Some(CeilingNotStored {
+        let mut g = generator(-30.0, Some("foh"));
+        assert_eq!(max_level_unstored(&g), None);
+        let mut n = MaxLevelNotStored {
             reason: "Read-only file system (os error 30)".into(),
             restart_takes: Some(Dbfs(-20.0)),
-        });
+        };
+        g.max_level_not_stored = Some(n.clone());
         assert_eq!(
-            ceiling_unstored(&g).as_deref(),
+            max_level_unstored(&g).as_deref(),
             Some("−30.0 dBFS · for this run only: not stored")
         );
         assert_eq!(
-            ceiling_row(&g),
-            "−30.0 dBFS · for this run only: not stored · below the rig's bound −10.0 dBFS · \
-             type a level to raise"
+            max_level_row(&g, None),
+            "−30.0 dBFS · for this run only: not stored · set by foh · type a level to change it"
         );
-        assert!(ceiling_line(&g).starts_with("−30.0 dBFS · for this run only: not stored · "));
-        let n = g.ceiling_not_stored.clone().expect("not stored");
         assert_eq!(
-            ceiling_not_stored_text(Dbfs(-30.0), &n),
+            max_level_line(&g),
+            "−30.0 dBFS · for this run only: not stored · set by foh"
+        );
+        assert_eq!(
+            max_level_not_stored_text(Dbfs(-30.0), &n),
             "max level −30.0 dBFS for this run only: could not be stored (Read-only file \
              system (os error 30)); a restart takes −20.0 dBFS"
         );
-        let unknown = CeilingNotStored {
-            reason: "the rig settings cannot be stored: x".into(),
-            restart_takes: None,
-        };
-        assert_eq!(
-            ceiling_not_stored_text(Dbfs(-30.0), &unknown),
-            "max level −30.0 dBFS for this run only: could not be stored (the rig settings \
-             cannot be stored: x); a restart takes the level the next start reads"
+        n.restart_takes = None;
+        assert!(
+            max_level_not_stored_text(Dbfs(-30.0), &n)
+                .ends_with("a restart takes the level the next start reads")
         );
     }
 

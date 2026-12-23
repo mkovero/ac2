@@ -2,7 +2,7 @@
 //! the same or another device it came back on.
 //!
 //! Audio safety: the burst is built in full before the stream opens — a band-limited pink
-//! noise of [`BURST_S`] at the operator's typed level, refused above the global ceiling,
+//! noise of [`BURST_S`] at the operator's typed level, refused above the max level,
 //! faded in and out by the generator's 20 ms ramp — and played by a source that can only
 //! emit those samples once and then zeros. The stream's output path enforces the global
 //! peak limit and fades every change of audibility. The burst is routed to the one output

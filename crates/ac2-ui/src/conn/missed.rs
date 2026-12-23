@@ -82,7 +82,7 @@ impl Said {
             Request::ServerCall { what, .. }
             | Request::OpenStream { what, .. }
             | Request::RemoteStream { what, .. } => words::not_confirmed(what),
-            Request::CeilingBound(_) => ac2_scene::rig::BOUND_NOT_CONFIRMED.into(),
+            Request::MaxLevel { .. } => ac2_scene::rig::MAX_LEVEL_NOT_CONFIRMED.into(),
             // Named, with nothing said of whether it was done.
             _ => not_done.clone(),
         };
@@ -209,12 +209,15 @@ mod tests {
                 "not confirmed: a added to the audio I/O",
             ),
             (
-                Request::CeilingBound(ac2_proto::GenCeilingBoundArgs {
-                    ceiling_bound: ac2_proto::units::Dbfs(-6.0),
-                    confirm: ac2_proto::units::Dbfs(-6.0),
-                }),
-                ac2_scene::rig::BOUND_NOT_CHANGED,
-                ac2_scene::rig::BOUND_NOT_CONFIRMED,
+                Request::MaxLevel {
+                    args: ac2_proto::GenMaxLevelArgs {
+                        max_level: ac2_proto::units::Dbfs(-6.0),
+                        confirm: Some(ac2_proto::units::Dbfs(-6.0)),
+                    },
+                    level_key: "L".into(),
+                },
+                ac2_scene::rig::MAX_LEVEL_NOT_CHANGED,
+                ac2_scene::rig::MAX_LEVEL_NOT_CONFIRMED,
             ),
         ] {
             let said = Said::of(&r);

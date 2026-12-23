@@ -236,7 +236,7 @@ fn validate_level_steps(c: &ac2_proto::model::LevelStepsConfig) -> Result<(), Pr
 }
 
 /// Checks of a dynamics measurement's settings that need no stream (the carrier's period
-/// and the ceiling are checked at every run, at the stream's rate).
+/// and the max level are checked at every run, at the stream's rate).
 fn validate_dynamics(c: &DynamicsConfig) -> Result<(), ProtoError> {
     let inv = |m: String| Err(invalid(m));
     c.check_inputs().map_err(invalid)?;
@@ -304,7 +304,7 @@ fn validate_dynamics(c: &DynamicsConfig) -> Result<(), ProtoError> {
 }
 
 /// Checks of a sweep measurement's settings that need no stream (the stream's inputs,
-/// outputs and rate, and the ceiling, are checked at every run).
+/// outputs and rate, and the max level, are checked at every run).
 fn validate_sweep(c: &SweepConfig) -> Result<(), ProtoError> {
     let inv = |m: String| Err(invalid(m));
     if let Err(e) = c.check_inputs() {

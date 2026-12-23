@@ -71,7 +71,7 @@ fn open_rows(t: &mut T) {
     let s = t.st.overlay.settings().expect("Settings open");
     assert_eq!(s.page, Page::AudioIo);
     assert_eq!(s.signal.focus, Some(SignalRow::Signal));
-    assert!(!s.on_ceiling);
+    assert!(!s.on_max);
 }
 
 fn rows(t: &T) -> &crate::settings::SignalRows {

@@ -10,13 +10,15 @@ use ac2_core::generator::Signal as CoreSignal;
 use std::time::{Duration, Instant};
 
 use ac2_proto::model::{
-    ArmWhat, Detach, GenAction, GenKey, MeasConfig, MeasKind, Route, StimSpec, output_source_name,
+    ArmWhat, Detach, GenAction, GenKey, GeneratorSettings, MeasConfig, MeasKind, Route, StimSpec,
+    output_source_name,
 };
 use ac2_proto::units::{Dbfs, Hz, LeaseToken, MeasId, Rev, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
 
 use super::Control;
 use super::gen_model::{DetachedVoice, Plays, Voice};
+use super::gen_slots::Ready;
 use super::gen_wait::Armed;
 use super::generator::{at_played, not_armed};
 use crate::route::Peer;
@@ -150,17 +152,17 @@ impl Control {
         if !run.level.0.is_finite() {
             return Err(invalid("the run's level must be finite"));
         }
-        if run.level.0 > self.s.ceiling_dbfs {
+        if run.level.0 > self.s.max_level_dbfs {
             return Err(refused(format!(
-                "{:.1} dBFS is above the global maximum {:.1} dBFS",
-                run.level.0, self.s.ceiling_dbfs
+                "{:.1} dBFS is above the max level {:.1} dBFS",
+                run.level.0, self.s.max_level_dbfs
             )));
         }
         // A sweep and a programme's bursts are sines: a run's peak is its level's RMS
         // times √2, as when it fires.
         if !self
             .s
-            .max_level
+            .peak_limit
             .admits_peak(ac2_core::generator::dbfs_to_rms(run.level.0) * std::f64::consts::SQRT_2)
         {
             return Err(refused("the run's peak would exceed the output limit"));
@@ -447,12 +449,7 @@ impl Control {
         let ready = if v.firing {
             let played = self.played_at_fire(key, &settings);
             let signal = at_played(signal, played);
-            Some(if moves {
-                self.check_replaceable(v.slot)?;
-                self.ready_source(&settings, signal)?
-            } else {
-                self.ready_sound(v.slot, &settings, signal)?
-            })
+            Some(self.ready_edit(v.slot, moves, &settings, signal)?)
         } else {
             // Armed silent, it is admitted as at its arm.
             self.build_source(&settings, signal)?;
@@ -496,6 +493,28 @@ impl Control {
         self.audit(&mut g, GenAction::Set, client, Some(key));
         self.commit_gen(g);
         Ok(())
+    }
+
+    /// What a firing generator's edit to `st` plays on `slot`, every refusal checked: a new
+    /// source where it `moves` to other outputs or its signal changes, else the playing one
+    /// at a new level. A new source waits for the callback behind the ones before it, so
+    /// one it has no room for is refused here, while what plays still plays.
+    fn ready_edit(
+        &self,
+        slot: Slot,
+        moves: bool,
+        st: &GeneratorSettings,
+        signal: CoreSignal,
+    ) -> Result<Ready, ProtoError> {
+        let ready = if moves {
+            self.ready_source(st, signal)?
+        } else {
+            self.ready_sound(slot, st, signal)?
+        };
+        if matches!(ready, Ready::Source(..)) {
+            self.check_replaceable(slot)?;
+        }
+        Ok(ready)
     }
 
     /// A change that failed after its routes moved: the routes it found put back, and the
@@ -546,9 +565,13 @@ impl Control {
                 } else {
                     let signal = self.check_spec(spec)?;
                     self.check_claims(&spec.routes, Some(v.slot))?;
-                    self.build_source(&spec.settings(), signal)?;
-                    if v.firing && !same_routes(&old.routes, &spec.routes) {
-                        self.check_replaceable(v.slot)?;
+                    let settings = spec.settings();
+                    if v.firing {
+                        let moves = !same_routes(&old.routes, &spec.routes);
+                        let played = self.played_at_fire(v.key, &settings);
+                        self.ready_edit(v.slot, moves, &settings, at_played(signal, played))?;
+                    } else {
+                        self.build_source(&settings, signal)?;
                     }
                     GenFollow::Live(spec.clone())
                 }

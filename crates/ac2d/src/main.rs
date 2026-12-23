@@ -111,13 +111,7 @@ struct Args {
     /// saved addresses only and one that moves reads unreachable until paired again.
     #[arg(long)]
     no_mdns: bool,
-    /// Hard upper bound of the system max level, dBFS RMS: `-10` or `-10dbfs`; clients lower
-    /// the level in force at run time (and raise it up to this bound after a confirmation),
-    /// kept in the rig settings.
-    #[arg(long, value_name = "DBFS", default_value = "-10", allow_hyphen_values = true,
-          value_parser = max_level)]
-    max_level: f64,
-    /// Rig settings: system max level, output labels, rig SPL meters, monitor at start
+    /// Rig settings: max level, output labels, rig SPL meters, monitor at start
     /// (default rig.json in the ac2 config directory); an unreadable file is never
     /// overwritten.
     #[arg(long, value_name = "PATH")]
@@ -191,12 +185,6 @@ fn fake_ppm(v: &str) -> Result<f64, String> {
         Ok(p) if p.is_finite() && p.abs() <= 1000.0 => Ok(p),
         _ => Err(format!("not a clock offset within ±1000 ppm: {v}")),
     }
-}
-
-/// `-50` or `-50dbfs`.
-fn max_level(v: &str) -> Result<f64, String> {
-    let n = v.strip_suffix("dbfs").unwrap_or(v);
-    n.parse().map_err(|_| format!("not a number of dBFS: {n}"))
 }
 
 fn main() -> ExitCode {
@@ -356,7 +344,7 @@ fn config(
     listen: Listen,
     network: NetworkChoice,
 ) -> DaemonConfig {
-    let mut config = DaemonConfig::new(Arc::clone(&backends[0]), listen, args.max_level);
+    let mut config = DaemonConfig::new(Arc::clone(&backends[0]), listen);
     config.backends = backends;
     if let Some(name) = &args.name {
         config.name.clone_from(name);

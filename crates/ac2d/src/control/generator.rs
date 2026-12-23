@@ -335,10 +335,10 @@ impl Control {
         if !st.level.0.is_finite() {
             return Err(invalid("level must be finite"));
         }
-        if st.level.0 > self.s.ceiling_dbfs {
+        if st.level.0 > self.s.max_level_dbfs {
             return Err(refused(format!(
-                "{:.1} dBFS is above the global maximum {:.1} dBFS",
-                st.level.0, self.s.ceiling_dbfs
+                "{:.1} dBFS is above the max level {:.1} dBFS",
+                st.level.0, self.s.max_level_dbfs
             )));
         }
         let opened = self.stream.as_ref().map(|rt| rt.output_channels);

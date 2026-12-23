@@ -11,7 +11,7 @@ use crate::gen_voices::{
 
 use ac2_proto::model::{Detach, GenAction, GenKey, GenState, GenWhich, Generator};
 use ac2_proto::units::{Dbfs, MeasId};
-use ac2_proto::{Command, ErrorCode, GenCeilingArgs, ProtoError, ReplyBody};
+use ac2_proto::{Command, ErrorCode, GenMaxLevelArgs, ProtoError, ReplyBody};
 use common::*;
 use std::time::{Duration, Instant};
 
@@ -171,9 +171,9 @@ fn a_detached_generator_keeps_its_outputs_and_obeys_the_max_level() {
     near(r0, -26.0);
     assert!(gen_of(&mut r.b, meas).unwrap().detached.is_some());
     // The maximum lowered below its level stops it.
-    r.b.ok(Command::GenCeiling(GenCeilingArgs {
-        ceiling: Dbfs(-30.0),
-        confirm_raise: false,
+    r.b.ok(Command::GenMaxLevel(GenMaxLevelArgs {
+        max_level: Dbfs(-30.0),
+        confirm: None,
     }));
     assert_eq!(state_of(&mut r.b, key), None);
     silent(&mut r);

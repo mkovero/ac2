@@ -8,7 +8,7 @@ use crate::common;
 use crate::rig_file::VERSION as RIG_VERSION;
 use crate::rig_meas::rig_meter;
 use crate::set_aside::{
-    LOST, RIG_METER, ceiling, curve, entry, meters, meters_for, meters_then, old_rig_json,
+    LOST, RIG_METER, curve, entry, max_level, meters, meters_for, meters_then, old_rig_json,
     set_version, shown, start_with,
 };
 use ac2_traces::rig_logs;
@@ -73,8 +73,8 @@ fn rig_settings_of_another_version_that_cannot_be_set_aside() {
         cfg.rig_settings = Some(file.clone());
     });
     let (mut c, _sub) = connect(&h, &[]);
-    assert_eq!(ceiling(&mut c, -40.0, true), Err(ErrorCode::Refused));
-    assert_eq!(ceiling(&mut c, -60.0, false).unwrap().ceiling, Dbfs(-60.0));
+    assert_eq!(max_level(&mut c, -40.0), Err(ErrorCode::Refused));
+    assert_eq!(max_level(&mut c, -60.0).unwrap().max_level, Dbfs(-60.0));
     drop(c);
     let st = meters(h, &backend);
     let d = entry(&st, StateFile::RigSettings, found, RIG_VERSION);

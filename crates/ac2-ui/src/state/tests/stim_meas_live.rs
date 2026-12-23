@@ -72,7 +72,7 @@ fn a_max_lowered_under_a_measurements_live_level_lowers_nothing_stored() {
     for firing in [false, true] {
         let mut t = live_from(pink(-30.0, &[0]), firing);
         let r = t.remirror(|s| {
-            s.generator.ceiling = Dbfs(-40.0);
+            s.generator.max_level = Dbfs(-40.0);
             s.generator.set_armed(false);
             s.generator.set_firing(false);
         });

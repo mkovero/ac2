@@ -12,7 +12,7 @@ use ac2_proto::model::{
     GenAction, GenKey, GenWhich, Generator, GeneratorSettings, MeasConfig, StimSpec,
 };
 use ac2_proto::units::{Dbfs, LeaseToken, MeasId, Rev};
-use ac2_proto::{Command, ErrorCode, ErrorDetail, GenCeilingArgs, ProtoError, ReplyBody};
+use ac2_proto::{Command, ErrorCode, ErrorDetail, GenMaxLevelArgs, ProtoError, ReplyBody};
 use ac2d::{Daemon, Handle};
 use common::*;
 use std::time::{Duration, Instant};
@@ -402,9 +402,9 @@ fn a_lowered_maximum_stops_only_the_generators_above_it() {
     let lb = acquire(&mut r.b);
     arm_fire(&mut r.a, la, noise(-20.0, 0));
     arm_fire(&mut r.b, lb, noise(-30.0, 1));
-    r.a.ok(Command::GenCeiling(GenCeilingArgs {
-        ceiling: Dbfs(-25.0),
-        confirm_raise: false,
+    r.a.ok(Command::GenMaxLevel(GenMaxLevelArgs {
+        max_level: Dbfs(-25.0),
+        confirm: None,
     }));
     assert_eq!(state_of(&mut r.a, adhoc(la)), None);
     assert_eq!(state_of(&mut r.a, adhoc(lb)), Some((true, true)));
@@ -414,9 +414,9 @@ fn a_lowered_maximum_stops_only_the_generators_above_it() {
     near(r2, -30.0);
     // A raise is refused while anything is armed or firing.
     let e =
-        r.a.call(Command::GenCeiling(GenCeilingArgs {
-            ceiling: Dbfs(-15.0),
-            confirm_raise: true,
+        r.a.call(Command::GenMaxLevel(GenMaxLevelArgs {
+            max_level: Dbfs(-15.0),
+            confirm: Some(Dbfs(-15.0)),
         }))
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{e:?}");

@@ -50,8 +50,8 @@ pub(crate) fn ended_in(g: &Generator, own: GenKey, fired: Rev) -> Option<Result<
     }
     Some(match g.last_action.as_ref().map(|a| a.action) {
         Some(GenAction::Stop) => Ok(Ended::GenStop),
-        Some(GenAction::CeilingLowered) => Err(CliError::Refused(
-            "stopped: the system max level was lowered below its level".into(),
+        Some(GenAction::MaxLevelLowered) => Err(CliError::Refused(
+            "stopped: the max level was lowered below its level".into(),
         )),
         _ => Err(CliError::Refused(
             "stopped: the generator no longer fires".into(),

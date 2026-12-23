@@ -631,7 +631,7 @@ impl Form {
     }
 
     /// The sweep measurement the dialog makes (or its new settings), checked against the
-    /// stream and the daemon's ceiling.
+    /// stream and the max level.
     pub fn sweep_meas(
         &self,
         open: Option<&OpenStream>,

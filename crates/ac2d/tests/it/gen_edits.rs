@@ -334,6 +334,43 @@ fn an_edit_the_output_path_has_no_room_for_leaves_the_last_one_playing() {
     }
 }
 
+/// Two edits of the outputs, then one of the frequency alone, within one fade: the last
+/// needs a new source as much as they do, and there is no room for it, so it is refused
+/// before anything changes and the second still plays. Taken, it would be dropped unheard
+/// after an `Ok`, and the generator would end silent.
+#[test]
+fn a_frequency_edit_with_no_room_is_refused_and_silences_nothing() {
+    for by in BOTH {
+        let mut r = start(&format!("edits-full-freq-{by:?}"));
+        record(&mut r.c, "e");
+        let p = fired(&mut r, by, sine(1000.0, -50.0, &[(1, 0.0)]));
+        run(&mut r.d, 0.2);
+        p.edit(&mut r.c, sine(1000.0, -40.0, &[(2, 0.0)])).unwrap();
+        p.edit(&mut r.c, sine(1000.0, -30.0, &[(0, 0.0)])).unwrap();
+        let before = r.c.state();
+        let e = p
+            .edit(&mut r.c, sine(2000.0, -30.0, &[(0, 0.0)]))
+            .unwrap_err();
+        assert!(e.msg.contains("still taking"), "{e:?}");
+        let after = r.c.state();
+        assert_eq!(after.generator.generators, before.generator.generators);
+        assert_eq!(after.measurements, before.measurements);
+        run(&mut r.d, 0.3);
+        assert!(firing(&mut r, p));
+        let again = end_sample(&r.d);
+        // Room again: the same edit is taken.
+        p.edit(&mut r.c, sine(2000.0, -30.0, &[(0, 0.0)])).unwrap();
+        run(&mut r.d, 0.3);
+        assert!(firing(&mut r, p));
+        r.c.ok(Command::RecStop);
+        let ([out0, _, _], first) = recorded(r.rec.path(), "e");
+        let again = at_capture(again, first);
+        assert!((peak(&out0[again - 2400..again]) - amp(-30.0)).abs() < 0.001);
+        assert!((peak(&out0[out0.len() - 4800..]) - amp(-30.0)).abs() < 0.001);
+        shutdown_driving(r.h, Some(r.d));
+    }
+}
+
 /// The new sound's start lost after the old one was stopped: silence on every output, and
 /// the state says it no longer fires.
 #[test]

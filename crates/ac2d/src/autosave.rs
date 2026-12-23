@@ -1,5 +1,5 @@
 //! Autosave of the measurements and traces, in the session file format
-//! (`ac2_traces::session`), so that a daemon restart (a new `--max-level`, a crash, a reboot)
+//! (`ac2_traces::session`), so that a daemon restart (an update, a crash, a reboot)
 //! does not lose them.
 //!
 //! ```text

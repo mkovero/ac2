@@ -27,8 +27,7 @@ impl Command {
             Self::GenRefresh { .. } => "gen.refresh",
             Self::GenRelease { .. } => "gen.release",
             Self::GenStop { .. } => "gen.stop",
-            Self::GenCeiling { .. } => "gen.ceiling",
-            Self::GenCeilingBound { .. } => "gen.ceiling_bound",
+            Self::GenMaxLevel { .. } => "gen.max_level",
             Self::OscTarget { .. } => "osc.target",
             Self::OscTest { .. } => "osc.test",
             Self::ArtnetTarget { .. } => "artnet.target",
@@ -178,8 +177,7 @@ impl Command {
             | Self::GenRefresh { .. }
             | Self::GenRelease { .. }
             | Self::GenStop { .. }
-            | Self::GenCeiling { .. }
-            | Self::GenCeilingBound { .. }
+            | Self::GenMaxLevel { .. }
             | Self::OscTarget { .. }
             | Self::OscTest { .. }
             | Self::ArtnetTarget { .. }

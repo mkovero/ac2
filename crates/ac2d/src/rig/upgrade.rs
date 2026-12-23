@@ -3,14 +3,14 @@
 //! The previous version ([`PREVIOUS`]) differs from the current one by a small, known step;
 //! a daemon that met it with nothing but "another version" would start with no max level,
 //! no meters and no cues, and a standalone meter with no meter at all. So the step is
-//! applied to the old file's JSON ([`v20_to_21`]) and the result goes through the same
+//! applied to the old file's JSON ([`v21_to_22`]) and the result goes through the same
 //! section reader as a current file ([`file::read`]): each section typed and checked on its
 //! own, and damage in it costs exactly what it costs in a current file. Only one version
 //! back is read; older ones are set aside whole.
 //!
-//! The max level is held to what the old file says, read on its own ([`level`]): a step
-//! that would change it is refused, and a refused file carries at most that level (or the
-//! quiet start, if lower) into the start, never more.
+//! The max level is held to what the old file says, read on its own ([`level`]), or to the
+//! quiet start if that is lower ([`held_quiet`]): a step that would leave another is refused,
+//! and a refused file carries at most that into the start, never more.
 //!
 //! On disk the old file is never moved away: its original is copied beside it
 //! ([`keep_original`]) and only then is the file replaced, atomically, by what is in force.
@@ -29,24 +29,34 @@ use super::keep::keep_original;
 use super::{LOST_WITH_IT, ReadOnly, RigSettings, RigStore, UNSTORED_START_DBFS};
 
 /// The one older format version this build reads.
-pub(super) const PREVIOUS: u32 = 20;
+pub(super) const PREVIOUS: u32 = 21;
 
 // A bump of the format must decide here what it reads from the version it replaces: a new
 // step, or none (and this one deleted).
 const _: () = assert!(VERSION == PREVIOUS + 1);
 
-/// 20 → 21: each paired rig gains `shared_clock`, not stated: a version 20 daemon measured
-/// every pair's clocks, and the first start of this one must as well, until the operator
-/// states otherwise. A peer entry that is not an object is left as it is, for the section
-/// reader to report as it does in a current file; every other section is left as it is.
-fn v20_to_21(doc: &mut Map<String, Value>) {
+/// 21 → 22: `ceiling_dbfs` becomes `max_level_dbfs`, held to the quiet start
+/// ([`held_quiet`]), set by nobody. A version 21 daemon played no louder than the lower of
+/// this level and a bound its command line stated, which the file does not hold: what the
+/// host allowed cannot be read here, so only a person raises the level again. A value that
+/// is no level is left as it is, for the section reader to report as it does in a current
+/// file; every other section is left as it is.
+fn v21_to_22(doc: &mut Map<String, Value>) {
     doc.insert("version".into(), Value::from(VERSION));
-    let Some(Value::Array(peers)) = doc.get_mut("peers") else {
-        return;
-    };
-    for p in peers.iter_mut().filter_map(Value::as_object_mut) {
-        p.insert("shared_clock".into(), Value::Bool(false));
+    if let Some(old) = doc.remove("ceiling_dbfs") {
+        let level = match serde_json::from_value::<Option<f64>>(old.clone()) {
+            Ok(l) if file::check_level(&l).is_ok() => Value::from(held_quiet(l)),
+            _ => old,
+        };
+        doc.insert("max_level_dbfs".into(), level);
+        doc.insert("max_level_by".into(), Value::Null);
     }
+}
+
+/// `level`, never above the quiet start: a level that was not read from a current file is
+/// what an older build or an earlier moment allowed, not what the operator set for this one.
+pub(super) fn held_quiet(level: Option<f64>) -> Option<f64> {
+    level.map(|l| l.min(UNSTORED_START_DBFS))
 }
 
 /// A file of the previous version, upgraded and read as a current one.
@@ -72,10 +82,11 @@ pub(super) type Upgrader = fn(u32, &[u8]) -> Option<Result<Upgraded, Refused>>;
 /// `text`, a rig settings file of format `version`, upgraded and read. `None`: this build
 /// does not read that version.
 pub(super) fn upgrade(version: u32, text: &[u8]) -> Option<Result<Upgraded, Refused>> {
-    (version == PREVIOUS).then(|| upgrade_with(text, v20_to_21))
+    (version == PREVIOUS).then(|| upgrade_with(text, v21_to_22))
 }
 
-/// Every max level a file holds, read apart from everything else. A level written twice
+/// Every max level a file holds, under the name any version gave it, read apart from
+/// everything else. A level written twice
 /// is kept as its lowest value: a duplicate key is read by the section reader as its last
 /// value, which may be the higher one.
 #[derive(Debug, Default)]
@@ -99,7 +110,7 @@ impl<'de> Deserialize<'de> for Levels {
             fn visit_map<A: MapAccess<'de>>(self, mut m: A) -> Result<Levels, A::Error> {
                 let mut l = Levels::default();
                 while let Some(k) = m.next_key::<String>()? {
-                    if k != "ceiling_dbfs" {
+                    if k != "ceiling_dbfs" && k != "max_level_dbfs" {
                         m.next_value::<IgnoredAny>()?;
                         continue;
                     }
@@ -129,6 +140,15 @@ fn level(text: &[u8]) -> (Option<Option<f64>>, usize) {
     }
 }
 
+/// The most a start may take from `text`, a file of a version this build does not read: the
+/// lowest level it holds, only where that is below the quiet start.
+pub(super) fn lower_than_quiet(text: &[u8]) -> Option<f64> {
+    serde_json::from_slice::<Levels>(text)
+        .ok()?
+        .lowest
+        .filter(|l| l.is_finite() && *l < UNSTORED_START_DBFS)
+}
+
 fn upgrade_with(
     text: &[u8],
     step: impl FnOnce(&mut Map<String, Value>),
@@ -136,12 +156,10 @@ fn upgrade_with(
     let (before, times) = level(text);
     let refuse = |reason: String| Refused {
         reason,
-        carry: before.flatten().map(|l| l.min(UNSTORED_START_DBFS)),
+        carry: held_quiet(before.flatten()),
     };
     if times > 1 {
-        return Err(refuse(format!(
-            "the system max level is written {times} times"
-        )));
+        return Err(refuse(format!("the max level is written {times} times")));
     }
     let mut doc: Map<String, Value> =
         serde_json::from_slice(text).map_err(|e| refuse(e.to_string()))?;
@@ -151,20 +169,22 @@ fn upgrade_with(
         Read::File { sections, lost } => (*sections, lost),
         Read::OtherVersion(v) => return Err(refuse(format!("the upgrade wrote version {v}"))),
     };
-    // The level that reads after the step must be the old file's, to the bit. A ceiling
-    // section that does not read is damage, handled as in a current file (taken from the
+    // The level that reads after the step must be the old file's, held quiet, to the bit. A
+    // max level section that does not read is damage, handled as in a current file (taken from the
     // previous copy, else none: the quiet start), but only where the old file's own level
     // is damaged too: a good level the step lost is the step's fault.
-    let same = match sections.ceiling_dbfs {
-        Some(after) => before.is_some_and(|b| b.map(f64::to_bits) == after.map(f64::to_bits)),
-        None => before.is_none_or(|b| file::check_ceiling(&b).is_err()),
+    let same = match sections.max_level_dbfs {
+        Some(after) => {
+            before.is_some_and(|b| held_quiet(b).map(f64::to_bits) == after.map(f64::to_bits))
+        }
+        None => before.is_none_or(|b| file::check_level(&b).is_err()),
     };
     if !same {
         return Err(refuse(format!(
-            "the upgrade would change the system max level ({} → {})",
+            "the upgrade would leave another max level ({} → {})",
             before.map_or_else(|| "unreadable".into(), show),
             sections
-                .ceiling_dbfs
+                .max_level_dbfs
                 .map_or_else(|| "unreadable".into(), show)
         )));
     }
@@ -178,11 +198,7 @@ fn show(l: Option<f64>) -> String {
 /// How a level in force is said in the journal.
 fn in_force(level: Option<f64>) -> String {
     level.map_or_else(
-        || {
-            "as with none stored (quiet: −50 dBFS, or the --max-level bound if lower; the \
-             bound on a simulated rig)"
-                .into()
-        },
+        || "as with none stored (−50 dBFS; −10 dBFS on a simulated rig)".into(),
         |l| format!("{l} dBFS"),
     )
 }
@@ -212,12 +228,12 @@ impl RigStore {
             }
             Err(r) => {
                 let s = RigSettings {
-                    ceiling_dbfs: r.carry,
+                    max_level_dbfs: r.carry,
                     ..RigSettings::default()
                 };
                 let why = format!(
                     "format version {from} could not be upgraded ({}); nothing read but the \
-                     system max level, in force: {}; {LOST_WITH_IT}",
+                     max level, in force: {}; {LOST_WITH_IT}",
                     r.reason,
                     in_force(r.carry)
                 );
@@ -228,10 +244,10 @@ impl RigStore {
             Ok(kept) => kept,
             Err(e) => {
                 let mut why = format!(
-                    "format version {from}, read and in force (system max level {}), but \
+                    "format version {from}, read and in force (max level {}), but \
                      not stored: the original cannot be kept beside it ({e}; a copy may be \
                      left there); the file is left as it is",
-                    in_force(s.ceiling_dbfs)
+                    in_force(s.max_level_dbfs)
                 );
                 if let Some(r) = reason {
                     why += &format!("; {r}");
@@ -280,9 +296,9 @@ impl RigStore {
                 path,
                 Some(kept.clone()),
                 format!(
-                    "format version {from}, upgraded and in force (system max level {}), but \
+                    "format version {from}, upgraded and in force (max level {}), but \
                      the file {}",
-                    in_force(s.ceiling_dbfs),
+                    in_force(s.max_level_dbfs),
                     may_not(e)
                 ),
             ),
@@ -297,10 +313,10 @@ impl RigStore {
                 kept.display()
             ),
             Err(e) => tracing::error!(
-                "rig settings {} read from format version {from} and in force (system max \
+                "rig settings {} read from format version {from} and in force (max \
                  level {}), but the file {}; the original is kept as {}",
                 path.display(),
-                in_force(s.ceiling_dbfs),
+                in_force(s.max_level_dbfs),
                 may_not(&e),
                 kept.display()
             ),

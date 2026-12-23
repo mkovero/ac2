@@ -44,7 +44,7 @@ fn noisy_rig() -> FakeBackend {
 
 fn start(name: &str) -> (Handle, Client) {
     init_log();
-    let mut config = DaemonConfig::new(Arc::new(noisy_rig()), inproc(name), -10.0);
+    let mut config = DaemonConfig::new(Arc::new(noisy_rig()), inproc(name));
     // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
     config.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
         maxerror_us: 1000,

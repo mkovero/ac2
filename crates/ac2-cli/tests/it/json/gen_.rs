@@ -1,4 +1,4 @@
-//! The generator: refusals and the output ceiling.
+//! The generator: refusals and the max level.
 
 use serde_json::json;
 
@@ -7,7 +7,7 @@ use super::{R, ac2, fake, ok_json};
 #[tokio::test(flavor = "multi_thread")]
 async fn gen_refusals_never_touch_the_lease() -> R {
     let f = fake()?;
-    // The daemon's ceiling is −10 dBFS.
+    // The simulated rig's max level is −10 dBFS.
     let r = ac2(
         &f,
         &["gen", "pink", "--out", "1", "--level", "-3dbfs", "--json"],
@@ -42,123 +42,55 @@ async fn gen_refusals_never_touch_the_lease() -> R {
     Ok(())
 }
 
+/// `gen max-level`: shown with who set it, lowered at once, raised only with the same level
+/// again, never above full scale.
 #[tokio::test(flavor = "multi_thread")]
-async fn gen_ceiling_shows_lowers_and_raises_only_with_yes() -> R {
+async fn gen_max_level_shows_lowers_and_raises_only_typed_twice() -> R {
     let f = fake()?;
-    // The daemon's ceiling and bound are −10 dBFS.
-    let v = ok_json(&f, &["gen", "ceiling", "--json"]).await?;
+    // The simulated rig starts at −10 dBFS.
+    let v = ok_json(&f, &["gen", "max-level", "--json"]).await?;
+    assert_eq!(v["max_level"].as_f64(), Some(-10.0));
+    assert_eq!(v["set_by"], json!(null), "nobody set it");
+    let v = ok_json(&f, &["gen", "max-level", "-40dbfs", "--json"]).await?;
     assert_eq!(
-        (v["ceiling"].as_f64(), v["bound"].as_f64()),
-        (Some(-10.0), Some(-10.0))
-    );
-    let v = ok_json(&f, &["gen", "ceiling", "-40dbfs", "--json"]).await?;
-    assert_eq!(
-        (v["ceiling"].as_f64(), v["previous"].as_f64()),
+        (v["max_level"].as_f64(), v["previous"].as_f64()),
         (Some(-40.0), Some(-10.0))
     );
-    let r = ac2(&f, &["gen", "ceiling", "-30dbfs"]).await?;
-    assert_eq!(
-        r.code, 4,
-        "a raise without --yes is refused before anything is sent"
-    );
-    let v = ok_json(&f, &["gen", "ceiling", "--json"]).await?;
-    assert_eq!(v["ceiling"].as_f64(), Some(-40.0), "nothing was sent");
-    let v = ok_json(&f, &["gen", "ceiling", "-30dbfs", "--yes", "--json"]).await?;
-    assert_eq!(v["ceiling"].as_f64(), Some(-30.0));
-    // Above the bound: the daemon refuses it whatever the confirmation.
-    let r = ac2(&f, &["gen", "ceiling", "-3dbfs", "--yes", "--json"]).await?;
-    assert_ne!(r.code, 0);
-    let r = ac2(&f, &["gen", "ceiling"]).await?;
-    assert_eq!(r.code, 0);
+    let r = ac2(&f, &["gen", "max-level", "-30dbfs"]).await?;
+    assert_eq!(r.code, 4, "a raise typed once is refused");
     assert!(
-        r.stdout.contains(
-            "system max level \u{2212}30.0 dBFS · below the rig's bound \u{2212}10.0 dBFS"
-        ) && r.stdout.contains("(raised by "),
-        "{}",
-        r.stdout
-    );
-    Ok(())
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn gen_bound_needs_the_value_twice_and_says_until_when() -> R {
-    let f = fake()?;
-    // The daemon's ceiling and bound are −10 dBFS.
-    let r = ac2(&f, &["gen", "bound"]).await?;
-    assert_eq!(r.code, 0);
-    assert!(
-        r.stdout
-            .contains("system max level \u{2212}10.0 dBFS · the rig's bound (ac2d --max-level)"),
-        "{}",
-        r.stdout
-    );
-    let r = ac2(&f, &["gen", "bound", "-3dbfs"]).await;
-    assert!(
-        !matches!(r, Ok(ref o) if o.code == 0),
-        "no confirmation: a usage error"
-    );
-    let r = ac2(&f, &["gen", "bound", "-3dbfs", "--confirm", "-30dbfs"]).await?;
-    assert_ne!(r.code, 0, "the two values differ: refused");
-    let v = ok_json(&f, &["gen", "bound", "--json"]).await?;
-    assert_eq!(v["bound"].as_f64(), Some(-10.0), "nothing changed");
-    let v = ok_json(
-        &f,
-        &["gen", "bound", "-3dbfs", "--confirm", "-3dbfs", "--json"],
-    )
-    .await?;
-    assert_eq!(
-        (
-            v["ceiling"].as_f64(),
-            v["bound"].as_f64(),
-            v["bound_at_start"].as_f64(),
-            v["previous_bound"].as_f64()
+        r.stderr.contains(
+            "raising the max level from \u{2212}40.0 dBFS to \u{2212}30.0 dBFS needs the level \
+             again: --confirm -30"
         ),
-        (Some(-10.0), Some(-3.0), Some(-10.0), Some(-10.0))
+        "{}",
+        r.stderr
     );
-    let reopen = "audio I/O reopened with the new bound (epoch ";
-    assert!(!format!("{v}").contains(reopen), "not in JSON");
-    let r = ac2(&f, &["gen", "bound", "-2dbfs", "--confirm", "-2dbfs"]).await?;
-    assert_eq!(r.code, 0);
+    let r = ac2(&f, &["gen", "max-level", "-30dbfs", "--confirm", "-3dbfs"]).await?;
+    assert_ne!(r.code, 0, "the two levels differ: refused");
     assert!(
-        !r.stdout.contains(reopen),
-        "no stream to reopen: {}",
+        ac2(&f, &["gen", "max-level", "3dbfs", "--confirm", "3dbfs"])
+            .await
+            .is_err(),
+        "above full scale is no level"
+    );
+    let v = ok_json(&f, &["gen", "max-level", "--json"]).await?;
+    assert_eq!(v["max_level"].as_f64(), Some(-40.0), "nothing changed");
+    let r = ac2(&f, &["gen", "max-level", "-30dbfs", "--confirm", "-30dbfs"]).await?;
+    assert_eq!(r.code, 0, "{}", r.stderr);
+    assert!(
+        r.stdout.contains("max level raised to \u{2212}30.0 dBFS"),
+        "{}",
         r.stdout
     );
-    let open = ok_json(
-        &f,
-        &["stream", "open", "--backend", "fake", "--in", "1", "--json"],
-    )
-    .await?;
-    let r = ac2(&f, &["gen", "bound", "-1dbfs", "--confirm", "-1dbfs"]).await?;
-    assert_eq!(r.code, 0);
-    assert!(r.stdout.contains(reopen), "a raise says so: {}", r.stdout);
-    let now = ok_json(&f, &["stream", "status", "--json"]).await?;
-    assert_eq!(
-        now["epoch"].as_u64(),
-        open["epoch"].as_u64().map(|e| e + 1),
-        "reopened once: {now}"
-    );
-    let r = ac2(&f, &["gen", "bound", "-3dbfs", "--confirm", "-3dbfs"]).await?;
+    let r = ac2(&f, &["gen", "max-level"]).await?;
     assert_eq!(r.code, 0);
     assert!(
-        !r.stdout.contains(reopen),
-        "a lowering does not: {}",
+        r.stdout
+            .contains("max level \u{2212}30.0 dBFS · set by CLI on "),
+        "{}",
         r.stdout
     );
-    ok_json(&f, &["gen", "ceiling", "-3dbfs", "--yes", "--json"]).await?;
-    for cmd in [["gen", "bound"], ["gen", "ceiling"]] {
-        let r = ac2(&f, &cmd).await?;
-        assert_eq!(r.code, 0);
-        assert!(!r.stdout.contains(reopen), "{}", r.stdout);
-        assert!(
-            r.stdout.contains(
-                "system max level \u{2212}3.0 dBFS · the rig's bound, changed from \
-                 \u{2212}10.0 dBFS until ac2d restarts"
-            ),
-            "{}",
-            r.stdout
-        );
-    }
     Ok(())
 }
 

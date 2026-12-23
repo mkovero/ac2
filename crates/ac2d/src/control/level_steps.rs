@@ -149,15 +149,15 @@ impl Control {
         // Every level is admitted before anything plays: a run refused at its tenth step
         // would leave nine steps of a list the operator did not ask for.
         for l in &req.levels {
-            if l.0 > self.s.ceiling_dbfs {
+            if l.0 > self.s.max_level_dbfs {
                 return Err(refused(format!(
-                    "level {:.1} dBFS is above the global maximum {:.1} dBFS",
-                    l.0, self.s.ceiling_dbfs
+                    "level {:.1} dBFS is above the max level {:.1} dBFS",
+                    l.0, self.s.max_level_dbfs
                 )));
             }
             if !self
                 .s
-                .max_level
+                .peak_limit
                 .admits_peak(dbfs_to_rms(l.0) * std::f64::consts::SQRT_2)
             {
                 return Err(refused(format!(
@@ -343,11 +343,11 @@ impl Control {
             seed: 0,
             band: CoreBandLimit::NONE,
             level_dbfs: step.level.0,
-            ceiling_dbfs: self.s.ceiling_dbfs,
+            ceiling_dbfs: self.s.max_level_dbfs,
         })
         .map_err(gen_err)?;
         let level =
-            crate::stimulus::controlled_level(&generator, step.level.0, self.s.ceiling_dbfs);
+            crate::stimulus::controlled_level(&generator, step.level.0, self.s.max_level_dbfs);
         self.play_run(key, lease, outputs, Box::new(CoreSource(generator)), level)?;
         Ok(())
     }

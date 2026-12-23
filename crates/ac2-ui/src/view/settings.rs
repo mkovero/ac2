@@ -248,7 +248,7 @@ pub(super) fn section(ui: &mut egui::Ui, title: &str, whose: &str, ch: &Chrome) 
 fn io_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &mut Option<Msg>) {
     let mut m = None;
     // One focus marker on the page: the max level row's, or a stream row's.
-    let focus = (!s.on_ceiling && s.signal.at().is_none()).then_some(s.stream.focus);
+    let focus = (!s.on_max && s.signal.at().is_none()).then_some(s.stream.focus);
     section(ui, "Device", "", ch);
     let add = |ui: &mut egui::Ui, m: &mut Option<crate::state::StreamMsg>| {
         super::remote::add_row(ui, s, focus, ch, m);
@@ -262,49 +262,57 @@ fn io_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &mut Op
         *msg = Some(Msg::Stream(m));
     }
     signal_section(app, ui, s, ch, msg);
-    section(ui, "System max level", crate::settings::THE_RIG, ch);
-    let g = app.state.daemon().map(|d| d.generator.clone());
-    let focused = s.on_ceiling && !s.on_bound;
+    max_level_section(app, ui, s, ch, msg);
+}
+
+/// The max level: the page's last section, its one row, and the confirmation a raise asks
+/// for.
+fn max_level_section(
+    app: &App,
+    ui: &mut egui::Ui,
+    s: &Settings,
+    ch: &Chrome,
+    msg: &mut Option<Msg>,
+) {
+    use ac2_scene::rig as text;
+    section(ui, "Max level", crate::settings::THE_RIG, ch);
+    let g = app.state.daemon().map(|d| &d.generator);
+    let me = app.state.my_client_id();
+    let edit = &s.max_level;
     ui.horizontal(|ui| {
-        let marker = if focused { "▸" } else { " " };
+        let marker = if s.on_max { "▸" } else { " " };
         ui.label(RichText::new(marker).color(ch.focus).monospace());
-        let now = g
-            .as_ref()
-            .map_or_else(|| "not connected".to_owned(), ac2_scene::rig::ceiling_row);
-        let shown = if focused && s.ceiling.confirm.is_none() {
-            if s.ceiling.text.is_empty() {
+        let now = g.map_or_else(
+            || "not connected".to_owned(),
+            |g| text::max_level_row(g, me),
+        );
+        let shown = if s.on_max && edit.confirm.is_none() {
+            if edit.text.is_empty() {
                 format!("{now}   new level: ▏")
             } else {
-                format!("{now}   new level: {}▏ dBFS", s.ceiling.text)
+                format!("{now}   new level: {}▏ dBFS", edit.text)
             }
         } else {
             now
         };
         let t = RichText::new(shown)
             .monospace()
-            .color(if focused { ch.focus } else { ch.text });
-        if ui.add(egui::Button::selectable(focused, t)).clicked() {
-            *msg = Some(Msg::Settings(SettingsMsg::Ceiling));
+            .color(if s.on_max { ch.focus } else { ch.text });
+        if ui.add(egui::Button::selectable(s.on_max, t)).clicked() {
+            *msg = Some(Msg::Settings(SettingsMsg::MaxLevel));
         }
     });
-    if let Some(change) = g.as_ref().and_then(ac2_scene::rig::ceiling_change) {
-        ui.label(RichText::new(change).small().color(ch.dim));
-    }
-    ui.label(
-        RichText::new(ac2_scene::rig::LOWER_STOPS)
-            .small()
-            .color(ch.dim),
-    );
-    if let Some(c) = &s.ceiling.confirm {
+    ui.label(RichText::new(text::LOWER_STOPS).small().color(ch.dim));
+    if let Some(c) = &edit.confirm {
         egui::Frame::new()
             .stroke(egui::Stroke::new(1.0, ch.armed))
             .corner_radius(4.0)
             .inner_margin(egui::Margin::same(8))
             .show(ui, |ui| {
-                ui.label(RichText::new(ac2_scene::rig::raise_prompt(c.from, c.to)).color(ch.armed));
+                ui.label(RichText::new(text::raise_prompt(c.from, c.to)).color(ch.armed));
                 ui.horizontal(|ui| {
                     ui.label(
-                        RichText::new(format!("{}▏", c.typed))
+                        RichText::new(format!("{}▏ dBFS", c.typed))
                             .monospace()
                             .size(15.0)
                             .color(ch.text),
@@ -314,7 +322,7 @@ fn io_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &mut Op
                         .on_hover_text(super::keys_cue(&[egui::Key::Enter]))
                         .clicked()
                     {
-                        *msg = Some(Msg::Settings(SettingsMsg::CeilingApply));
+                        *msg = Some(Msg::Settings(SettingsMsg::MaxLevelApply));
                     }
                 });
                 ui.label(
@@ -324,84 +332,12 @@ fn io_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &mut Op
                 );
             });
     }
-    if let Some(e) = &s.ceiling.error {
+    if let Some(e) = &edit.error {
         ui.label(RichText::new(e).color(ch.fault));
     }
-    if let (Some(g), Some(d)) = (&g, app.state.daemon()) {
-        bound_row(ui, s, g, &d.stream, ch, msg);
-    }
-    // The max level is the page's last section: focused, it and its prompt stay in view.
-    if s.on_ceiling {
+    // Focused, the row and its prompt stay in view.
+    if s.on_max {
         ui.scroll_to_cursor(Some(egui::Align::BOTTOM));
-    }
-}
-
-/// The rig's bound row under the max level, with the confirmation a change asks for.
-fn bound_row(
-    ui: &mut egui::Ui,
-    s: &Settings,
-    g: &ac2_proto::model::Generator,
-    stream: &ac2_proto::model::Stream,
-    ch: &Chrome,
-    msg: &mut Option<Msg>,
-) {
-    let focused = s.on_ceiling && s.on_bound;
-    ui.horizontal(|ui| {
-        let marker = if focused { "▸" } else { " " };
-        ui.label(RichText::new(marker).color(ch.focus).monospace());
-        let now = ac2_scene::rig::bound_row(g);
-        let shown = if focused && s.bound.confirm.is_none() {
-            if s.bound.text.is_empty() {
-                format!("{now}   new bound: ▏")
-            } else {
-                format!("{now}   new bound: {}▏ dBFS", s.bound.text)
-            }
-        } else {
-            now
-        };
-        let t = RichText::new(shown)
-            .monospace()
-            .color(if focused { ch.focus } else { ch.text });
-        if ui.add(egui::Button::selectable(focused, t)).clicked() {
-            *msg = Some(Msg::Settings(SettingsMsg::Bound));
-        }
-    });
-    if let Some(c) = &s.bound.confirm {
-        egui::Frame::new()
-            .stroke(egui::Stroke::new(1.0, ch.armed))
-            .corner_radius(4.0)
-            .inner_margin(egui::Margin::same(8))
-            .show(ui, |ui| {
-                ui.label(
-                    RichText::new(ac2_scene::rig::bound_prompt(g, stream, c.to)).color(ch.armed),
-                );
-                ui.horizontal(|ui| {
-                    ui.label(
-                        RichText::new(format!("{}▏ dBFS", c.typed))
-                            .monospace()
-                            .size(15.0)
-                            .color(ch.text),
-                    );
-                    if ui
-                        .button("Apply")
-                        .on_hover_text(super::keys_cue(&[egui::Key::Enter]))
-                        .clicked()
-                    {
-                        *msg = Some(Msg::Settings(SettingsMsg::BoundApply));
-                    }
-                });
-                ui.label(
-                    RichText::new(format!(
-                        "Esc keeps the bound {}",
-                        ac2_scene::format::dbfs(g.ceiling_bound.0)
-                    ))
-                    .small()
-                    .color(ch.dim),
-                );
-            });
-    }
-    if let Some(e) = &s.bound.error {
-        ui.label(RichText::new(e).color(ch.fault));
     }
 }
 

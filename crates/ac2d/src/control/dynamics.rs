@@ -122,10 +122,10 @@ impl Control {
         // Checked when it plays, against the maximum in force now, as a sweep's level is: a
         // measurement louder than the maximum is kept between the runs the maximum is raised for.
         let top = programme.highest_dbfs();
-        if top > self.s.ceiling_dbfs {
+        if top > self.s.max_level_dbfs {
             return Err(refused(format!(
-                "{top:.1} dBFS is above the global maximum {:.1} dBFS",
-                self.s.ceiling_dbfs
+                "{top:.1} dBFS is above the max level {:.1} dBFS",
+                self.s.max_level_dbfs
             )));
         }
         // A remote measured input is read from the joined feed, whose columns start with
@@ -159,12 +159,12 @@ impl Control {
             seed: 0,
             band: CoreBandLimit::NONE,
             level_dbfs: top,
-            ceiling_dbfs: self.s.ceiling_dbfs,
+            ceiling_dbfs: self.s.max_level_dbfs,
         })
         .map_err(gen_err)?;
         if !self
             .s
-            .max_level
+            .peak_limit
             .admits_peak(dbfs_to_rms(top) * generator.crest_factor())
         {
             return Err(refused(

@@ -28,7 +28,7 @@ pub use wav::{WavError, WavInfo, WavReader, WavWriter};
 /// `format` of every sidecar.
 pub const FORMAT: &str = "ac2-raw-capture";
 /// The one sidecar version this build reads and writes.
-pub const VERSION: u32 = 12;
+pub const VERSION: u32 = 13;
 /// Sidecar file name suffix.
 pub const SIDECAR_SUFFIX: &str = ".ac2rec.json";
 /// Audio file name suffix.
@@ -704,10 +704,9 @@ pub fn import_wav(src: &Path, dir: &Path, name: &str, now_ns: u64) -> Result<Sid
                 generators: Vec::new(),
                 detecting: false,
                 limited: 0,
-                ceiling: ac2_proto::units::Dbfs(0.0),
-                ceiling_not_stored: None,
-                ceiling_bound: ac2_proto::units::Dbfs(0.0),
-                ceiling_bound_at_start: ac2_proto::units::Dbfs(0.0),
+                max_level: ac2_proto::units::Dbfs(0.0),
+                max_level_not_stored: None,
+                max_level_by: None,
                 last_action: None,
                 bin_lock: Vec::new(),
             },

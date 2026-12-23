@@ -19,7 +19,7 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::{Dbfs, Hz, LeaseToken, MeasId, Rev, Seconds};
 use ac2_proto::{
-    Command, DataMessage, ErrorCode, ErrorDetail, GenCeilingArgs, ProtoError, ReplyBody,
+    Command, DataMessage, ErrorCode, ErrorDetail, GenMaxLevelArgs, ProtoError, ReplyBody,
 };
 use ac2d::{Daemon, Handle};
 use common::*;
@@ -723,25 +723,25 @@ fn a_finished_run_is_disarmed_and_its_outputs_free() {
 }
 
 #[test]
-fn a_lowered_ceiling_aborts_only_the_run_above_it() {
-    let mut r = start("runs-ceiling");
+fn a_lowered_max_level_aborts_only_the_run_above_it() {
+    let mut r = start("runs-max-level");
     let la = acquire(&mut r.a);
     let lb = acquire(&mut r.b);
     let a = pink_on_2(&mut r.a, la, -30.0);
     let b = sweep_meas(&mut r.b, sweep_config(-24.0, vec![0, 1]));
     r.b.arm_meas(lb.token, b);
     let started = sweep_run(&mut r.b, lb, b).unwrap();
-    let ceiling = |c: &mut Client, dbfs: f64| {
-        c.ok(Command::GenCeiling(GenCeilingArgs {
-            ceiling: Dbfs(dbfs),
-            confirm_raise: false,
+    let max_level = |c: &mut Client, dbfs: f64| {
+        c.ok(Command::GenMaxLevel(GenMaxLevelArgs {
+            max_level: Dbfs(dbfs),
+            confirm: None,
         }));
     };
     // Above both: nothing stops.
-    ceiling(&mut r.a, -22.0);
+    max_level(&mut r.a, -22.0);
     assert!(state_of(&mut r.a, key(b)).unwrap().firing);
     // Below the run, above A: the run alone ends.
-    ceiling(&mut r.a, -26.0);
+    max_level(&mut r.a, -26.0);
     let (end, _) = r.until_ended();
     let Run::Sweep(end) = end else {
         panic!("not the sweep")

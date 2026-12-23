@@ -527,7 +527,7 @@ pub(crate) fn warning_text(w: &Warning, st: Option<&State>) -> String {
             names(meas)
         ),
         Warning::ResumeNotStored { .. }
-        | Warning::CeilingNotStored { .. }
+        | Warning::MaxLevelNotStored { .. }
         | Warning::RecordingEnded { .. }
         | Warning::LineLevelUnusual { .. }
         | Warning::ArtnetNotConforming { .. }

@@ -126,7 +126,7 @@ pub fn rig_id() -> PathBuf {
     config_dir().join("rig-id")
 }
 
-/// The daemon's rig settings (system max level, output labels): `<config>/rig.json`.
+/// The daemon's rig settings (max level, output labels): `<config>/rig.json`.
 pub fn rig_settings() -> PathBuf {
     config_dir().join("rig.json")
 }

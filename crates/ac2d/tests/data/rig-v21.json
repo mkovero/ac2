@@ -845,11 +845,12 @@
       "ctrl": "tcp://192.168.1.21:47820",
       "key": "rq:rM>}U?@Lns47E1%kR.o@n%FcmmsL/@{H8]yf7",
       "name": "rig-b",
-      "rig": "18446744073709551557"
+      "rig": "18446744073709551557",
+      "shared_clock": false
     }
   ],
   "resume_at_start": false,
   "resume_stream": null,
   "sacn_target": null,
-  "version": 20
+  "version": 21
 }

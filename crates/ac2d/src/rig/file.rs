@@ -2,7 +2,7 @@
 //!
 //! Each top-level key is a section read on its own: one that cannot be read (a type this
 //! build changed, a value a person edited wrong) costs that section only, never the
-//! ceiling, the outputs, the monitor, the stream to resume or the cues beside it. The rig
+//! max level, the outputs, the monitor, the stream to resume or the cues beside it. The rig
 //! meters are read one by one, and within a meter its display choices (colour, layout,
 //! shown or hidden) on their own: a meter that has lost its colour still watches its limit.
 //!
@@ -26,7 +26,7 @@ use serde_json::{Map, Value};
 use super::{RigMeter, RigSettings};
 
 pub(super) const FORMAT: &str = "ac2-rig-settings";
-pub(crate) const VERSION: u32 = 21;
+pub(crate) const VERSION: u32 = 22;
 
 /// The file as written: every section always present (`null` for none), so that a key
 /// missing on read is damage, not a default.
@@ -34,7 +34,8 @@ pub(crate) const VERSION: u32 = 21;
 struct Out<'a> {
     format: &'static str,
     version: u32,
-    ceiling_dbfs: Option<f64>,
+    max_level_dbfs: Option<f64>,
+    max_level_by: Option<&'a str>,
     outputs: &'a [OutputSetup],
     meters: &'a [RigMeter],
     monitor_at_start: bool,
@@ -54,7 +55,8 @@ pub(super) fn write(s: &RigSettings) -> serde_json::Result<Vec<u8>> {
     serde_json::to_vec_pretty(&Out {
         format: FORMAT,
         version: VERSION,
-        ceiling_dbfs: s.ceiling_dbfs,
+        max_level_dbfs: s.max_level_dbfs,
+        max_level_by: s.max_level_by.as_deref(),
         outputs: &s.outputs,
         meters: &s.meters,
         monitor_at_start: s.monitor_at_start,
@@ -73,7 +75,8 @@ pub(super) fn write(s: &RigSettings) -> serde_json::Result<Vec<u8>> {
 /// The sections of a file; `None`: that section was not read.
 #[derive(Debug, Default)]
 pub(super) struct Sections {
-    pub(super) ceiling_dbfs: Option<Option<f64>>,
+    pub(super) max_level_dbfs: Option<Option<f64>>,
+    pub(super) max_level_by: Option<Option<String>>,
     pub(super) outputs: Option<Vec<OutputSetup>>,
     pub(super) meters: Option<Vec<RigMeter>>,
     pub(super) monitor_at_start: Option<bool>,
@@ -92,7 +95,8 @@ impl Sections {
     /// Each section not read taken from `other`.
     pub(super) fn or(self, other: Self) -> Self {
         Self {
-            ceiling_dbfs: self.ceiling_dbfs.or(other.ceiling_dbfs),
+            max_level_dbfs: self.max_level_dbfs.or(other.max_level_dbfs),
+            max_level_by: self.max_level_by.or(other.max_level_by),
             outputs: self.outputs.or(other.outputs),
             meters: self.meters.or(other.meters),
             monitor_at_start: self.monitor_at_start.or(other.monitor_at_start),
@@ -111,7 +115,8 @@ impl Sections {
     /// The names of the sections not read.
     pub(super) fn unread(&self) -> Vec<&'static str> {
         [
-            ("ceiling_dbfs", self.ceiling_dbfs.is_none()),
+            ("max_level_dbfs", self.max_level_dbfs.is_none()),
+            ("max_level_by", self.max_level_by.is_none()),
             ("outputs", self.outputs.is_none()),
             ("meters", self.meters.is_none()),
             ("monitor_at_start", self.monitor_at_start.is_none()),
@@ -131,12 +136,12 @@ impl Sections {
     }
 
     /// The settings: each section not read as if it had never been set. An unread
-    /// `ceiling_dbfs` is `None`, which starts the generator quiet
-    /// ([`super::start_ceiling`]): the same as a missing or damaged file, and never above
-    /// what the operator allowed at start.
+    /// `max_level_dbfs` is `None`, which starts the generator quiet
+    /// ([`super::start_level`]): the same as a missing or damaged file.
     pub(super) fn settings(self) -> RigSettings {
         RigSettings {
-            ceiling_dbfs: self.ceiling_dbfs.flatten(),
+            max_level_dbfs: self.max_level_dbfs.flatten(),
+            max_level_by: self.max_level_by.flatten(),
             outputs: self.outputs.unwrap_or_default(),
             meters: self.meters.unwrap_or_default(),
             monitor_at_start: self.monitor_at_start.unwrap_or_default(),
@@ -189,7 +194,8 @@ pub(super) fn read(text: &[u8]) -> Result<Read, String> {
         lost: Vec::new(),
     };
     let sections = Sections {
-        ceiling_dbfs: r.section("ceiling_dbfs", check_ceiling),
+        max_level_dbfs: r.section("max_level_dbfs", check_level),
+        max_level_by: r.section("max_level_by", check_by),
         outputs: r.section("outputs", |o: &Vec<OutputSetup>| check_outputs(o)),
         meters: r.meters(),
         monitor_at_start: r.section("monitor_at_start", |_| Ok(())),
@@ -337,10 +343,20 @@ fn check_stream(s: &Option<StreamConfig>) -> Result<(), String> {
         .map_or(Ok(()), |c| crate::stream::validate(c).map_err(|e| e.msg))
 }
 
-pub(super) fn check_ceiling(c: &Option<f64>) -> Result<(), String> {
+pub(super) fn check_level(c: &Option<f64>) -> Result<(), String> {
     match c {
         Some(c) if !(c.is_finite() && *c <= 0.0) => {
             Err(format!("{c} is not a level at or below 0 dBFS"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// A name as the daemon writes it: one short line.
+fn check_by(by: &Option<String>) -> Result<(), String> {
+    match by {
+        Some(n) if n.is_empty() || n.chars().count() > 256 || n.chars().any(char::is_control) => {
+            Err("not a name".into())
         }
         _ => Ok(()),
     }

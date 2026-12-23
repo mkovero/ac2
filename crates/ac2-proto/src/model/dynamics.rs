@@ -36,7 +36,7 @@ pub struct DynamicsConfig {
     /// Rest level, below the processor's threshold; typed by the operator (no default).
     pub pilot: Dbfs,
     /// Burst levels in play order, each above the pilot; typed by the operator (no
-    /// default). The highest is the generator's level, checked against the global maximum
+    /// default). The highest is the generator's level, checked against the max level
     /// at every run.
     pub bursts: Vec<Dbfs>,
     /// Burst durations in play order (inner loop: every duration at one level, then the

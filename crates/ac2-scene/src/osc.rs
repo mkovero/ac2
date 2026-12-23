@@ -505,7 +505,7 @@ pub fn reply_warning(w: &Warning, names: &[String]) -> String {
             names.join(", ")
         ),
         Warning::ResumeNotStored { .. }
-        | Warning::CeilingNotStored { .. }
+        | Warning::MaxLevelNotStored { .. }
         | Warning::RecordingEnded { .. }
         | Warning::LineLevelUnusual { .. }
         | Warning::ArtnetNotConforming { .. }
@@ -522,10 +522,12 @@ pub fn reply_warning(w: &Warning, names: &[String]) -> String {
 pub fn plain_warning(w: &Warning) -> Option<String> {
     match w {
         Warning::RigMonitorBlind { .. } | Warning::RigMonitorMoved { .. } => None,
-        Warning::CeilingNotStored {
-            ceiling,
+        Warning::MaxLevelNotStored {
+            max_level,
             not_stored,
-        } => Some(crate::rig::ceiling_not_stored_text(*ceiling, not_stored)),
+        } => Some(crate::rig::max_level_not_stored_text(
+            *max_level, not_stored,
+        )),
         Warning::ResumeNotStored { error } => Some(format!(
             "done, but not stored for resume stream at start ({error}): a restart opens what \
              the rig settings file still holds; the daemon keeps trying to write it"
@@ -576,7 +578,7 @@ pub fn warning_meas(w: &Warning) -> &[MeasId] {
     match w {
         Warning::RigMonitorBlind { meas } | Warning::RigMonitorMoved { meas } => meas,
         Warning::ResumeNotStored { .. }
-        | Warning::CeilingNotStored { .. }
+        | Warning::MaxLevelNotStored { .. }
         | Warning::RecordingEnded { .. }
         | Warning::LineLevelUnusual { .. }
         | Warning::ArtnetNotConforming { .. }

@@ -1,5 +1,5 @@
 {
-  "proto_version": 149,
+  "proto_version": 151,
   "value": {
     "autosave": {
       "log_failures": [],
@@ -27,15 +27,14 @@
     "dynamics": null,
     "generator": {
       "bin_lock": [],
-      "ceiling": -10.0,
-      "ceiling_bound": -10.0,
-      "ceiling_bound_at_start": -10.0,
-      "ceiling_not_stored": null,
       "detecting": false,
       "generators": [],
       "last_action": null,
       "leases": [],
       "limited": 0,
+      "max_level": -10.0,
+      "max_level_by": null,
+      "max_level_not_stored": null,
       "rev": 0
     },
     "inputs": [],

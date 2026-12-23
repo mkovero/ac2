@@ -166,7 +166,8 @@ impl Control {
     /// the one in force, so whichever setting is saved, the file holds it.
     pub(super) fn rig_settings_now(&self) -> RigSettings {
         RigSettings {
-            ceiling_dbfs: Some(self.s.ceiling_dbfs),
+            max_level_dbfs: Some(self.s.max_level_dbfs),
+            max_level_by: self.generator.max_level_by.as_ref().map(|b| b.name.clone()),
             outputs: self.store.state().outputs.clone(),
             meters: self.rig.meas.saved.clone(),
             monitor_at_start: self.store.state().rig.monitor_at_start,
@@ -243,8 +244,7 @@ impl Control {
             | Command::GenRefresh { .. }
             | Command::GenRelease { .. }
             | Command::GenStop { .. }
-            | Command::GenCeiling(..)
-            | Command::GenCeilingBound(..)
+            | Command::GenMaxLevel(..)
             | Command::OscTarget { .. }
             | Command::OscTest { .. }
             | Command::ArtnetTarget { .. }

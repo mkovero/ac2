@@ -270,7 +270,7 @@ fn a_lowered_max_clamps_a_run_borrowing_a_measurements_stimulus() {
     // armed yet.
     t.st.rig.stimulus.phase = StimPhase::Arming;
     t.st.rig.stimulus.arms_due = 1;
-    t.remirror(|s| s.generator.ceiling = Dbfs(-60.0));
+    t.remirror(|s| s.generator.max_level = Dbfs(-60.0));
     stim(&mut t, StimEvent::Armed(armed_reply()));
     let s = &t.st.rig.stimulus;
     assert_eq!(s.level, Dbfs(-60.0));

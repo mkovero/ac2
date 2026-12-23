@@ -504,7 +504,7 @@ impl Run {
             let m = s.measurements.iter_mut().find(|m| m.id == MeasId(id));
             m.expect("listed").config.stimulus = Some(super::stim_meas::pink(db, &[out]));
         }
-        s.generator.ceiling = Dbfs(-6.0);
+        s.generator.max_level = Dbfs(-6.0);
         s.traces = vec![
             sweep_meta(20),
             super::dynamics::run_meta(21, 1),

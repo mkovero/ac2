@@ -104,17 +104,9 @@ impl Control {
 
     /// Starts jobs and re-derives sample-rate dependent state for a freshly opened stream.
     pub(super) fn after_open(&mut self) {
-        // A stream opened on another thread (recovery) may predate a change of the system
-        // max level. The handle refuses any source or level above the ceiling's RMS.
-        if let Some(rt) = &mut self.stream {
-            rt.gen_handle.set_max_level(self.s.max_level);
-            if let Err(e) = rt
-                .gen_handle
-                .set_ceiling_rms(ac2_core::generator::dbfs_to_rms(self.s.ceiling_dbfs))
-            {
-                tracing::error!("generator ceiling not set: {e}");
-            }
-        }
+        // A stream opened on another thread (recovery) may predate a change of the
+        // max level.
+        self.limit_stream();
         self.remote_attach();
         self.place_remembered_inputs();
         let Some(fs) = self.stream.as_ref().map(|r| f64::from(r.sample_rate)) else {
@@ -428,7 +420,7 @@ impl Control {
         let what = (key.backend, key.device.clone());
         let (inputs, pairs) = (key.inputs.clone(), key.pairs.clone());
         let (max_level, env, levels) = (
-            self.s.max_level,
+            self.s.peak_limit,
             self.env_at(self.epoch()),
             Arc::clone(&self.levels),
         );
@@ -504,10 +496,10 @@ impl Control {
         if !level.0.is_finite() {
             return Err(invalid("level must be finite"));
         }
-        if level.0 > self.s.ceiling_dbfs {
+        if level.0 > self.s.max_level_dbfs {
             return Err(refused(format!(
-                "{:.1} dBFS is above the global maximum {:.1} dBFS",
-                level.0, self.s.ceiling_dbfs
+                "{:.1} dBFS is above the max level {:.1} dBFS",
+                level.0, self.s.max_level_dbfs
             )));
         }
         if self.generator.any_armed() {
@@ -534,8 +526,8 @@ impl Control {
             output_device,
             output,
             level_dbfs: level.0,
-            ceiling_dbfs: self.s.ceiling_dbfs,
-            max_level: self.s.max_level,
+            ceiling_dbfs: self.s.max_level_dbfs,
+            max_level: self.s.peak_limit,
             sounding: {
                 let to = self.s.to_self.clone();
                 Box::new(move |sounding| {

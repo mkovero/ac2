@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
-use ac2_proto::GenCeilingArgs;
+use ac2_proto::GenMaxLevelArgs;
 
 use std::time::{Duration, Instant};
 
@@ -80,9 +80,9 @@ fn a_level_step_after_a_daemon_side_disarm_is_refused_and_stays_silent() {
     let g = c.arm_fire(tok, sine(-20.0));
     assert!(g.armed() && g.firing());
 
-    let g = c.generator(Command::GenCeiling(GenCeilingArgs {
-        ceiling: Dbfs(-30.0),
-        confirm_raise: false,
+    let g = c.generator(Command::GenMaxLevel(GenMaxLevelArgs {
+        max_level: Dbfs(-30.0),
+        confirm: None,
     }));
     assert!(!g.armed() && !g.firing(), "{g:?}");
     let e = c.set(tok, sine(-35.0)).unwrap_err();
@@ -198,9 +198,9 @@ fn generator_rev_moves_with_every_change_and_names_the_lease() {
     // A disarm by the daemon itself moves it too.
     let g = c.arm_fire(l.lease_token, sine(-20.0));
     rev = raised(&mut c, &g, rev);
-    let g = c.generator(Command::GenCeiling(GenCeilingArgs {
-        ceiling: Dbfs(-30.0),
-        confirm_raise: false,
+    let g = c.generator(Command::GenMaxLevel(GenMaxLevelArgs {
+        max_level: Dbfs(-30.0),
+        confirm: None,
     }));
     assert!(!g.armed() && !g.firing());
     raised(&mut c, &g, rev);

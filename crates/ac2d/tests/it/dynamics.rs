@@ -6,7 +6,7 @@
 #![allow(clippy::unwrap_used)]
 
 use crate::common;
-use ac2_proto::GenCeilingArgs;
+use ac2_proto::GenMaxLevelArgs;
 
 use std::time::{Duration, Instant};
 
@@ -466,7 +466,7 @@ fn slow_a_measured_input_without_the_programme_ends_the_run_not_measured() {
     assert!(!st.generator.firing());
 }
 
-/// A programme louder than the global maximum is made, changed and kept like any other; it is
+/// A programme louder than the max level is made, changed and kept like any other; it is
 /// refused when it would play, against the maximum in force at that moment.
 #[test]
 fn a_programme_above_the_global_maximum_is_kept_and_refused_when_run() {
@@ -510,9 +510,9 @@ fn a_programme_above_the_global_maximum_is_kept_and_refused_when_run() {
     c.ok(Command::GenStop {
         which: ac2_proto::model::GenWhich::All,
     });
-    c.ok(Command::GenCeiling(GenCeilingArgs {
-        ceiling: Dbfs(-30.0),
-        confirm_raise: false,
+    c.ok(Command::GenMaxLevel(GenMaxLevelArgs {
+        max_level: Dbfs(-30.0),
+        confirm: None,
     }));
     let e = c.call(arm_meas_cmd(token, quiet)).unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);

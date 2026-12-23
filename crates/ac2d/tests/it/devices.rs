@@ -83,7 +83,7 @@ fn named_rig(drive: FakeDrive, noise: f32) -> FakeBackend {
 
 fn start(backend: Arc<dyn Backend>) -> ac2d::Handle {
     init_log();
-    let mut cfg = DaemonConfig::new(backend, inproc("devices"), -10.0);
+    let mut cfg = DaemonConfig::new(backend, inproc("devices"));
     cfg.session_dir = Some(crate::common::test_sessions());
     Daemon::start(cfg).unwrap()
 }
@@ -572,7 +572,7 @@ fn slow_preview_follows_the_device_through_every_round() {
     let fake: Arc<dyn Backend> = Arc::new(named_rig(FakeDrive::Thread(Pace::Realtime), 1e-3));
     let jack: Arc<dyn Backend> =
         Arc::new(AsJack(named_rig(FakeDrive::Thread(Pace::Realtime), 1e-3)));
-    let mut cfg = DaemonConfig::new(Arc::clone(&fake), inproc("cycle"), -10.0);
+    let mut cfg = DaemonConfig::new(Arc::clone(&fake), inproc("cycle"));
     cfg.session_dir = Some(crate::common::test_sessions());
     cfg.backends = vec![fake, jack];
     let h = Daemon::start(cfg).unwrap();

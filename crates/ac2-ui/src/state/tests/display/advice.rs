@@ -1,6 +1,6 @@
 //! Reducer tests of the transfer pane's headroom advice: fed from the stream's input
 //! meters, the transfer frame's coherence and the mirrored generator, shown as the pane's
-//! last banner, capped by the system max level, never changing a level, and switched off
+//! last banner, capped by the max level, never changing a level, and switched off
 //! from the Display page.
 
 use super::*;
@@ -110,7 +110,7 @@ fn low_coherence_on_a_quiet_input_advises_raising_capped_by_the_max_level() {
     t.remirror(|s| {
         s.generator.set_firing(true);
         s.generator.set_armed(true);
-        s.generator.ceiling = Dbfs(-50.0);
+        s.generator.max_level = Dbfs(-50.0);
         s.generator
             .set_settings(Some(ac2_proto::model::GeneratorSettings {
                 signal: ac2_proto::model::Signal::Pink,

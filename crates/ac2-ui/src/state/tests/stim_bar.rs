@@ -337,7 +337,7 @@ fn a_lowered_max_brings_the_level_down_in_any_phase() {
     t.pink_at(-20.0);
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
-    t.remirror(|s| s.generator.ceiling = Dbfs(-30.0));
+    t.remirror(|s| s.generator.max_level = Dbfs(-30.0));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
 }
 
@@ -362,7 +362,7 @@ fn a_rig_with_nothing_remembered_starts_from_the_defaults() {
 #[test]
 fn a_max_below_the_floor_holds_the_level_there() {
     let mut t = T::new();
-    t.remirror(|s| s.generator.ceiling = Dbfs(-100.0));
+    t.remirror(|s| s.generator.max_level = Dbfs(-100.0));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-100.0));
     bar(&mut t, BarMsg::Level(1));
     bar(&mut t, BarMsg::Level(-1));

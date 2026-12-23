@@ -41,7 +41,7 @@ pub(crate) fn rig(
 ) -> R<ac2d::Handle> {
     let d = dir.join(name);
     let listen = ac2_e2e::local_pair(&d);
-    let mut cfg = ac2d::DaemonConfig::new(std::sync::Arc::clone(&device), listen, -10.0);
+    let mut cfg = ac2d::DaemonConfig::new(std::sync::Arc::clone(&device), listen);
     // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
     cfg.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
         maxerror_us: 1000,

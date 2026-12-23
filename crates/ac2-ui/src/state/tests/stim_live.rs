@@ -196,7 +196,7 @@ fn a_late_reply_after_the_daemon_disarmed_starts_nothing() {
     let mut t = live_pink(-20.0, true);
     assert_eq!(levels(&bar(&mut t, BarMsg::Level(1))), [-19.0]);
     t.remirror(|s| {
-        s.generator.ceiling = Dbfs(-60.0);
+        s.generator.max_level = Dbfs(-60.0);
         s.generator.set_armed(false);
         s.generator.set_firing(false);
     });

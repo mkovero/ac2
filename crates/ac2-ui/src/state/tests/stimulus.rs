@@ -140,8 +140,7 @@ fn space_during_a_stop_arms_nothing() {
 fn level_never_exceeds_the_ceiling() {
     let mut t = T::new();
     t.adhoc();
-    // The recorded daemon's ceiling: the −10 dBFS global maximum of `ac2d` without
-    // `--max-level`.
+    // The recorded daemon's max level: the −10 dBFS a simulated rig starts at.
     assert_eq!(t.st.ceiling(), Some(Dbfs(-10.0)));
     t.key("L");
     t.text("-3");

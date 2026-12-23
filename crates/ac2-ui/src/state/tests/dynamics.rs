@@ -19,7 +19,7 @@ fn config() -> DynamicsConfig {
         reference_input: 0,
         measurement_inputs: vec![1],
         outputs: vec![0],
-        // Below the test daemon's ceiling (−10 dBFS).
+        // Below the test daemon's max level (−10 dBFS).
         bursts: vec![Dbfs(-20.0), Dbfs(-14.0)],
         ..config
     }
@@ -141,7 +141,7 @@ fn the_chooser_opens_the_dynamics_form_and_it_creates_without_playing() {
         f.error
     );
     f.set_text(crate::forms::FieldId::Pilot, "-33");
-    // Above the daemon's ceiling (−10 dBFS): made all the same, with a note; its run refuses.
+    // Above the max level (−10 dBFS): made all the same, with a note; its run refuses.
     f.set_text(crate::forms::FieldId::Bursts, "-20, -8");
     f.set_text(crate::forms::FieldId::Durations, "10ms, 1s");
     let r = t.key("Enter");

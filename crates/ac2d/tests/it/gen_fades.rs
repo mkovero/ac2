@@ -21,6 +21,7 @@ use ac2_proto::{Command, ErrorCode, ErrorDetail, ProtoError, Reply, ReplyBody, R
 use ac2_traces::raw::{self, WavReader};
 use ac2d::{Daemon, Handle};
 
+use super::max_level::max_level_cmd;
 use crate::common::*;
 
 /// Input of each output's loop: output 0 → input 0 (the loopback), 1 → 2, 2 → 3.
@@ -508,6 +509,22 @@ fn a_waiting_arm_is_refused_while_a_detection_runs() {
     });
     let cut = reply_driving(&r.c, &mut r.d, detect);
     assert!(cut.result.is_err(), "the detection was cut");
+    shutdown_driving(r.h, Some(r.d));
+}
+
+/// An arm waiting for a fade may sound once it is taken: no raise of the max level until it
+/// is settled, and a lowering below its level meanwhile refuses it.
+#[test]
+fn a_waiting_arm_holds_a_raise_and_is_refused_by_a_lowering() {
+    let (mut r, _, armed, _) = a_waiting_arm("fades-max-level");
+    let mut y = Client::connect(r.h.context(), r.h.ctrl_endpoint());
+    let e = y.call(max_level_cmd(-3.0)).unwrap_err();
+    assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
+    y.ok(max_level_cmd(-40.0));
+    let e = reply_driving(&r.c, &mut r.d, armed).result.unwrap_err();
+    assert_eq!(e.code, ErrorCode::Refused);
+    assert!(e.msg.contains("max level"), "{e:?}");
+    assert!(y.state().generator.generators.is_empty());
     shutdown_driving(r.h, Some(r.d));
 }
 

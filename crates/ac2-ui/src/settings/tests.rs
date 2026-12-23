@@ -1,13 +1,17 @@
 //! Tests of the Settings view.
 
 use super::*;
+use ac2_proto::GenMaxLevelArgs;
+use ac2_proto::model::Generator;
 use ac2_proto::model::{ClientRole, GenAudit};
+use ac2_proto::units::Dbfs;
+use ac2_scene::rig::RAISE_WHILE_LIVE;
 use ac2_scene::theme::ThemeName;
 use ac2_scene::view::{
     CoherencePlacement, DistortionUnit, LeqLayout, LeqStyle, SpectrumMode, SweepMode,
 };
 
-fn generator(ceiling: f64, bound: f64) -> Generator {
+fn generator(max_level: f64) -> Generator {
     Generator {
         bin_lock: Vec::new(),
         rev: ac2_proto::units::Rev(0),
@@ -15,10 +19,9 @@ fn generator(ceiling: f64, bound: f64) -> Generator {
         generators: Vec::new(),
         detecting: false,
         limited: 0,
-        ceiling: Dbfs(ceiling),
-        ceiling_not_stored: None,
-        ceiling_bound: Dbfs(bound),
-        ceiling_bound_at_start: Dbfs(bound),
+        max_level: Dbfs(max_level),
+        max_level_not_stored: None,
+        max_level_by: None,
         last_action: None::<GenAudit>,
     }
 }
@@ -39,38 +42,60 @@ fn pages_step_and_wrap() {
 }
 
 #[test]
-fn lowering_goes_out_at_once_a_raise_asks_for_the_word() {
-    let g = generator(-40.0, -10.0);
-    let mut e = CeilingEdit {
-        text: "-50".into(),
-        ..CeilingEdit::default()
+fn lowering_goes_out_at_once_a_raise_is_typed_twice() {
+    let args = |to, confirm: Option<f64>| {
+        Some(GenMaxLevelArgs {
+            max_level: Dbfs(to),
+            confirm: confirm.map(Dbfs),
+        })
     };
-    assert_eq!(e.enter(Some(&g), true), Some((Dbfs(-50.0), false)));
+    let g = generator(-40.0);
+    let mut e = MaxLevelEdit {
+        text: "-50".into(),
+        ..MaxLevelEdit::default()
+    };
+    assert_eq!(e.enter(Some(&g), true), args(-50.0, None));
     assert!(e.text.is_empty());
 
-    // Above the bound: refused here, saying where the bound comes from.
-    e.type_text("-6");
+    // Above full scale there is nothing.
+    e.type_text("0.1");
     assert_eq!(e.enter(Some(&g), false), None);
-    assert!(
-        e.error
-            .as_deref()
-            .expect("set")
-            .contains("ac2d --max-level")
+    assert_eq!(
+        e.error.as_deref(),
+        Some("\"0.1\": level must be within -150…0")
     );
 
-    // A raise: refused while live, else a confirmation that needs the word.
+    // A raise: refused while live, else asked for again; another level is not it.
     e.text = "-20 dBFS".into();
     assert_eq!(e.enter(Some(&g), true), None);
     assert_eq!(e.error.as_deref(), Some(RAISE_WHILE_LIVE));
     assert_eq!(e.enter(Some(&g), false), None);
     let c = e.confirm.clone().expect("set");
     assert_eq!((c.from, c.to), (Dbfs(-40.0), Dbfs(-20.0)));
-    e.type_text("yes");
+    assert_eq!(
+        e.enter(Some(&g), false),
+        None,
+        "an empty Enter confirms nothing"
+    );
+    assert!(
+        e.error
+            .as_deref()
+            .expect("set")
+            .starts_with("type the new level again")
+    );
+    e.type_text("-2");
     assert_eq!(e.enter(Some(&g), false), None);
-    assert!(e.error.as_deref().expect("set").starts_with("type raise"));
-    e.confirm.as_mut().expect("set").typed.clear();
-    e.type_text("Raise");
-    assert_eq!(e.enter(Some(&g), false), Some((Dbfs(-20.0), true)));
+    assert!(
+        e.error
+            .as_deref()
+            .expect("set")
+            .starts_with("−2.0 dBFS is not −20.0 dBFS")
+    );
+    e.type_text("0");
+    // Something started playing meanwhile: still refused.
+    assert_eq!(e.enter(Some(&g), true), None);
+    assert_eq!(e.error.as_deref(), Some(RAISE_WHILE_LIVE));
+    assert_eq!(e.enter(Some(&g), false), args(-20.0, Some(-20.0)));
     assert!(e.confirm.is_none());
 
     e.type_text("loud");
@@ -80,6 +105,27 @@ fn lowering_goes_out_at_once_a_raise_asks_for_the_word() {
             .as_deref()
             .expect("set")
             .contains("expected a number followed by a unit")
+    );
+}
+
+/// The level sent is the one shown, to 0.1 dB, for a lowering and a raise alike.
+#[test]
+fn a_level_finer_than_shown_is_sent_as_shown() {
+    let g = generator(-40.0);
+    let mut e = MaxLevelEdit {
+        text: "-50.04".into(),
+        ..MaxLevelEdit::default()
+    };
+    let sent = e.enter(Some(&g), false).expect("sent");
+    assert_eq!(sent.max_level, Dbfs(-50.0));
+    e.type_text("-6.04");
+    assert_eq!(e.enter(Some(&g), false), None);
+    assert_eq!(e.confirm.as_ref().map(|c| c.to), Some(Dbfs(-6.0)));
+    e.type_text("-6.04");
+    let sent = e.enter(Some(&g), false).expect("sent");
+    assert_eq!(
+        (sent.max_level, sent.confirm),
+        (Dbfs(-6.0), Some(Dbfs(-6.0)))
     );
 }
 

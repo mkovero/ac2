@@ -71,6 +71,7 @@ mod levels;
 mod load_check;
 mod load_inputs;
 mod maths;
+mod max_level;
 mod meas_jobs;
 mod meas_stimulus;
 mod msg;
@@ -124,15 +125,11 @@ pub(crate) struct Setup {
     /// This daemon's identity (`DaemonConfig::rig_id`) and name, told every client at hello.
     pub(crate) rig_id: ac2_proto::units::RigId,
     pub(crate) name: String,
-    /// The system max level in force, dBFS RMS, and its sample-peak limit: given as the
-    /// bound; [`Control::new`] sets the level the rig starts with (stored, or as with none
-    /// stored: quiet where loudspeakers may listen).
-    pub(crate) ceiling_dbfs: f64,
-    pub(crate) max_level: MaxLevel,
-    /// The hard upper bound of the system max level (`--max-level`) and its peak limit,
-    /// which every stream opens with.
-    pub(crate) ceiling_bound: f64,
-    pub(crate) bound_level: MaxLevel,
+    /// The max level in force, dBFS RMS, and its sample-peak limit: [`Control::new`] sets
+    /// the level the rig starts with (stored, or as with none stored: quiet where
+    /// loudspeakers may listen).
+    pub(crate) max_level_dbfs: f64,
+    pub(crate) peak_limit: MaxLevel,
     /// Rig settings file; `None`: in memory only.
     pub(crate) rig_settings: Option<std::path::PathBuf>,
     /// Where the rig's SPL meters keep their logs (`DaemonConfig::rig_logs`).
@@ -183,8 +180,8 @@ impl Setup {
     /// The output path's limits a stream opens with now.
     pub(crate) fn limits(&self) -> Limits {
         Limits {
-            open: self.bound_level,
-            now: self.max_level,
+            open: MaxLevel::FULL_SCALE,
+            now: self.peak_limit,
         }
     }
 }
@@ -201,6 +198,8 @@ struct PendingDetect {
     token: u64,
     reply: PendingReply,
     cut: crate::detect::Cut,
+    /// The burst's level: a max level lowered below it cuts it.
+    level: ac2_proto::units::Dbfs,
     /// The generator shows the burst as `detecting`.
     sounding: bool,
 }
@@ -275,12 +274,12 @@ enum DelaySource {
     Tracking,
 }
 
-/// The generator entity of a fresh daemon: disarmed, no lease, at `ceiling`.
+/// The generator entity of a fresh daemon: disarmed, no lease, at `max_level` as `by` set it.
 pub(crate) fn fresh_generator(
-    ceiling: ac2_proto::units::Dbfs,
-    ceiling_bound: ac2_proto::units::Dbfs,
+    max_level: ac2_proto::units::Dbfs,
+    by: Option<ac2_proto::model::MaxLevelBy>,
 ) -> ac2_proto::model::Generator {
-    gen_model::Gen::new(ceiling, ceiling_bound).wire(Rev(0))
+    gen_model::Gen::new(max_level, by).wire(Rev(0))
 }
 
 /// What the current generator source was built from: a change rebuilds it, a level change
@@ -369,6 +368,8 @@ pub(crate) struct Control {
     out: Output,
     /// The generator; the state's entity is made from it ([`gen_model::Gen::wire`]).
     generator: gen_model::Gen,
+    /// What each local connection is, for the name of who changed the max level.
+    programs: max_level::Programs,
     grids: HashMap<GridId, GridDef>,
     seqs: Arc<Seqs>,
     ka: Keepalive,

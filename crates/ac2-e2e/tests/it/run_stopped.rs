@@ -50,19 +50,19 @@ fn each_stop(d: &mut Driver, cli: &Cli) -> R {
 
     d.key("Space");
     played(d)?;
-    let ceiling = |dbfs| {
-        Command::GenCeiling(ac2_proto::GenCeilingArgs {
-            ceiling: Dbfs(dbfs),
-            confirm_raise: true,
+    let max_level = |dbfs| {
+        Command::GenMaxLevel(ac2_proto::GenMaxLevelArgs {
+            max_level: Dbfs(dbfs),
+            confirm: Some(Dbfs(dbfs)),
         })
     };
-    let was = d.st.daemon().ok_or("a daemon")?.generator.ceiling;
-    cli.call(ceiling(-60.0))?;
+    let was = d.st.daemon().ok_or("a daemon")?.generator.max_level;
+    cli.call(max_level(-60.0))?;
     over(d)?;
     d.until("the lowered level, in the heading", |s| {
-        heading(s).contains("run stopped: the system max level was lowered")
+        heading(s).contains("run stopped: the max level was lowered")
     })?;
-    cli.call(ceiling(was.0))?;
+    cli.call(max_level(was.0))?;
     Ok(())
 }
 

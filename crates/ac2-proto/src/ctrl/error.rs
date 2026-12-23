@@ -19,7 +19,7 @@ pub enum ErrorCode {
     Conflict,
     /// Command needs the stimulus lease.
     LeaseRequired,
-    /// Refused for safety (level ceiling, firing without arming, …).
+    /// Refused for safety (max level, firing without arming, …).
     Refused,
     /// `state.since` gap expired; take a snapshot.
     ResyncRequired,

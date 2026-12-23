@@ -103,7 +103,7 @@ fn every_refused_run_says_why_on_its_pane_until_the_next() {
 fn a_run_above_the_max_says_so_on_its_pane() {
     for call in KINDS {
         let (mut t, p, _) = shown(call);
-        t.remirror(|s| s.generator.ceiling = Dbfs(-60.0));
+        t.remirror(|s| s.generator.max_level = Dbfs(-60.0));
         let r = t.key("Space");
         assert!(r.is_empty(), "{call:?}: {r:?}");
         let h = heading(&t, p);
@@ -321,7 +321,7 @@ fn a_run_stopped_by_others_says_why_on_its_pane() {
     for call in KINDS {
         for why in [
             BY_STOP,
-            "the system max level was lowered below the run's level",
+            "the max level was lowered below the run's level",
             "a session was loaded",
             "the daemon is shutting down",
             "the stimulus did not start",
@@ -380,7 +380,7 @@ fn a_stop_of_this_app_that_came_second_hides_no_other_reason() {
         // Its own reason, though the daemon took this app's stop too.
         let (mut t, p, id) = playing(call);
         t.key("Escape");
-        let why = "the system max level was lowered below the run's level";
+        let why = "the max level was lowered below the run's level";
         ends(&mut t, call, id, why);
         t.conn(stop_taken(audit("c1", None)));
         says_stopped(&t, p, call, why);
@@ -486,7 +486,7 @@ fn a_change_of_its_settings_ends_what_was_said() {
         t.remirror(|s| {
             of(s, OTHER, other_outputs);
             of(s, id, |m| m.config.name = "Rack L".into());
-            s.generator.ceiling = Dbfs(-3.0);
+            s.generator.max_level = Dbfs(-3.0);
         });
         assert!(heading(&t, p).ends_with(SAYS), "{call:?}");
         t.remirror(|s| of(s, id, other_outputs));

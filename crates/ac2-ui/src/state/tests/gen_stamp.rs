@@ -34,10 +34,9 @@ pub(super) fn gen_reply(settings: Option<GeneratorSettings>, firing: bool) -> Bo
         generators: Vec::new(),
         detecting: false,
         limited: 0,
-        ceiling: Dbfs(0.0),
-        ceiling_not_stored: None,
-        ceiling_bound: Dbfs(0.0),
-        ceiling_bound_at_start: Dbfs(0.0),
+        max_level: Dbfs(0.0),
+        max_level_not_stored: None,
+        max_level_by: None,
         last_action: None,
     };
     g.set_owner(Some(ClientId("c1".into())));

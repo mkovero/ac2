@@ -7,7 +7,7 @@ use ac2_proto::units::Dbfs;
 use crate::format;
 
 /// A row of this app's stimulus settings, after the signal rows and directly above the
-/// system max level, so the level and its maximum are set in one place.
+/// max level, so the level and its maximum are set in one place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StimRow {
     /// Whether this app's stimulus stop stops the transfers measuring against it: ←/→.
@@ -218,10 +218,10 @@ pub fn stopped_with(transfers: &[String]) -> String {
     }
 }
 
-/// The toast after the system max level was changed from Settings: a raise adds how the
-/// new room is used, `system max level raised to −20.0 dBFS · L sets the stimulus level`.
-pub fn max_changed(from: Dbfs, to: Dbfs, level_key: &str) -> String {
-    let said = crate::rig::ceiling_changed(from, to);
+/// The toast after the max level was changed from Settings: a raise adds how the new room is
+/// used, `max level raised to −20.0 dBFS · L sets the stimulus level`.
+pub fn max_changed(from: Dbfs, to: Dbfs, stopped: bool, level_key: &str) -> String {
+    let said = crate::rig::max_level_changed(from, to, stopped);
     if to.0 > from.0 {
         format!("{said} · {level_key} sets the stimulus level")
     } else {
@@ -324,12 +324,12 @@ mod tests {
     #[test]
     fn a_raise_says_how_to_use_it() {
         assert_eq!(
-            max_changed(Dbfs(-60.0), Dbfs(-40.0), "L"),
-            "system max level raised to −40.0 dBFS · L sets the stimulus level"
+            max_changed(Dbfs(-60.0), Dbfs(-40.0), false, "L"),
+            "max level raised to −40.0 dBFS · L sets the stimulus level"
         );
         assert_eq!(
-            max_changed(Dbfs(-40.0), Dbfs(-60.0), "L"),
-            "system max level lowered to −60.0 dBFS"
+            max_changed(Dbfs(-40.0), Dbfs(-60.0), false, "L"),
+            "max level lowered to −60.0 dBFS"
         );
     }
 }

@@ -37,7 +37,7 @@ async fn unauthorized_client_hears_its_fingerprint() {
     let dir = tempfile::tempdir().unwrap();
     let listen = Listen::apart();
     let backend = ac2d::backend(BackendChoice::Fake).unwrap();
-    let mut cfg = DaemonConfig::new(backend, listen, -10.0);
+    let mut cfg = DaemonConfig::new(backend, listen);
     // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
     cfg.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
         maxerror_us: 1000,

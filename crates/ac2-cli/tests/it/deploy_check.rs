@@ -144,6 +144,29 @@ impl Dirs {
     }
 }
 
+/// An `ac2` whose `state dump` passes through the Python lines `edit` of the document `d`.
+fn doctored(dirs: &Dirs, edit: &str) -> PathBuf {
+    let path = dirs.tmp.path().join("ac2-doctored");
+    std::fs::write(
+        &path,
+        format!(
+            "#!/bin/sh\n\
+             if [ \"$2\" = state ]; then\n\
+             \"$REAL_AC2\" \"$@\" | python3 -c 'import json, sys\n\
+             d = json.load(sys.stdin)\n\
+             {edit}\
+             json.dump(d, sys.stdout)'\n\
+             else exec \"$REAL_AC2\" \"$@\"; fi\n"
+        ),
+    )
+    .unwrap();
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    path
+}
+
 async fn ok(ep: &Endpoints, args: &[&str]) {
     let r = common::ac2(ep, true, args).await;
     assert_eq!(r.code, 0, "{args:?}: {} {}", r.stdout, r.stderr);
@@ -254,9 +277,9 @@ async fn unchanged_is_clean_and_each_change_is_named() {
     );
 
     // Each change below stays, so every compare from here names it again with the next.
-    ok(&ep, &["gen", "ceiling", "-30.25dbfs"]).await;
+    ok(&ep, &["gen", "max-level", "-30.25dbfs"]).await;
     let (code, text) = dirs.run(&ep, "compare", &[]);
-    assert_names(code, &text, "max level in force, -10.0 dBFS → -30.25 dBFS");
+    assert_names(code, &text, "max level, -10.0 dBFS → -30.25 dBFS");
 
     ok(
         &ep,
@@ -598,7 +621,7 @@ async fn an_unreachable_daemon_is_not_checked_and_fails() {
 
     // No daemon answers: a short reply deadline keeps the test short.
     let (code, text) = dirs.run(&ep, "compare", &["--timeout", "200ms"]);
-    assert_not_checked(code, &text, "max level in force: after:");
+    assert_not_checked(code, &text, "max level: after:");
     assert!(!text.contains("ok: max level"), "{text}");
     // The on-disk items need no daemon; the logs do, to know which meters run.
     assert!(text.contains("ok: rig.json format"), "{text}");
@@ -626,30 +649,18 @@ async fn a_field_missing_from_the_state_is_not_checked() {
     let (code, text) = dirs.run(&ep, "capture", &[]);
     assert_eq!(code, 0, "{text}");
 
-    let doctored = dirs.tmp.path().join("ac2-doctored");
-    std::fs::write(
-        &doctored,
-        "#!/bin/sh\n\
-         if [ \"$2\" = state ]; then\n\
-         \"$REAL_AC2\" \"$@\" | python3 -c 'import json, sys\n\
-         d = json.load(sys.stdin)\n\
-         del d[\"state\"][\"generator\"][\"ceiling\"]\n\
+    let doctored = doctored(
+        &dirs,
+        "del d[\"state\"][\"generator\"][\"max_level\"]\n\
          del d[\"state\"][\"autosave\"][\"rig_logs_held\"]\n\
          d[\"state\"][\"autosave\"][\"state\"] = {\"type\": \"failed\", \"reason\": \"disk full\"}\n\
-         d[\"state\"][\"rig\"][\"monitor_at_start\"] = None\n\
-         json.dump(d, sys.stdout)'\n\
-         else exec \"$REAL_AC2\" \"$@\"; fi\n",
-    )
-    .unwrap();
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&doctored, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+         d[\"state\"][\"rig\"][\"monitor_at_start\"] = None\n",
+    );
     let (code, text) = dirs.run_with(&doctored, &ep, "compare", &["--no-files"]);
     assert_not_checked(
         code,
         &text,
-        "max level in force: after: `state dump`: no `generator.ceiling`",
+        "max level: after: `state dump`: no `generator.max_level`",
     );
     assert_not_checked(
         code,
@@ -663,7 +674,7 @@ async fn a_field_missing_from_the_state_is_not_checked() {
     );
     // The state still read: a failing autosave is named all the same.
     assert_names(code, &text, " → failed (disk full)");
-    assert!(text.contains("ok: max level bound"), "{text}");
+    assert!(text.contains("ok: rig meters"), "{text}");
     h.shutdown();
 }
 
@@ -709,10 +720,10 @@ async fn unusable_arguments_and_captures_exit_2() {
     h.shutdown();
 }
 
-/// Another rig answering, or a daemon started with another bound: named, unless the bound
-/// is stated as expected.
+/// Another rig answering, or another max level: named, unless the level is stated as
+/// expected; a level in force that is not stored is never taken for the one expected.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn another_rig_or_bound_is_named() {
+async fn another_rig_or_max_level_is_named() {
     if !have_python() {
         return;
     }
@@ -722,19 +733,42 @@ async fn another_rig_or_bound_is_named() {
     assert_eq!(code, 0, "{text}");
     h.shutdown();
 
-    let (h, ep) = dirs.daemon_with(|cfg| {
-        cfg.rig_id = RigIdSource::Ephemeral;
-        cfg.max_level_dbfs = -20.0;
-    });
+    let (h, ep) = dirs.daemon_with(|cfg| cfg.rig_id = RigIdSource::Ephemeral);
+    ok(&ep, &["gen", "max-level", "-20dbfs"]).await;
     let (code, text) = dirs.run(&ep, "compare", &[]);
     assert_names(code, &text, "rig id, ");
-    assert_names(code, &text, "max level bound, -10.0 dBFS → -20.0 dBFS");
-    let (code, text) = dirs.run(&ep, "compare", &["--expect-bound", "-20"]);
+    assert_names(code, &text, "max level, -10.0 dBFS → -20.0 dBFS");
+    let (code, text) = dirs.run(&ep, "compare", &["--expect-max-level", "-20"]);
     assert!(
-        text.contains("ok: max level bound -20.0 dBFS (expected; was -10.0 dBFS)"),
+        text.contains("ok: max level -20.0 dBFS (expected; was -10.0 dBFS)"),
         "{text}"
     );
     assert_names(code, &text, "rig id, ");
+    h.shutdown();
+}
+
+/// A level in force for this run only (the rig settings could not keep it) is not the one
+/// the next start reads: never taken as expected.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_max_level_not_stored_is_not_checked_as_the_one_expected() {
+    if !have_python() {
+        return;
+    }
+    let dirs = Dirs::new();
+    let (h, ep) = dirs.daemon();
+    let (code, text) = dirs.run(&ep, "capture", &[]);
+    assert_eq!(code, 0, "{text}");
+    let unstored = doctored(
+        &dirs,
+        "d[\"state\"][\"generator\"][\"max_level_not_stored\"] = \
+         {\"reason\": \"disk full\", \"restart_takes\": -50.0}\n",
+    );
+    let (code, text) = dirs.run_with(&unstored, &ep, "compare", &["--expect-max-level", "-10"]);
+    assert_not_checked(
+        code,
+        &text,
+        "max level: after: `state dump`: -10.0 dBFS is in force but not stored (disk full)",
+    );
     h.shutdown();
 }
 

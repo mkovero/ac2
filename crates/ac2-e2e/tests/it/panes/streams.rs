@@ -354,7 +354,7 @@ fn record_and_replay_from_the_app() -> R {
     let dir = tempfile::tempdir()?;
     let listen = ac2d::Listen::apart();
     let audio = ac2d::backend(ac2d::BackendChoice::Fake)?;
-    let mut config = ac2d::DaemonConfig::new(audio, listen, -10.0);
+    let mut config = ac2d::DaemonConfig::new(audio, listen);
     // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
     config.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
         maxerror_us: 1000,

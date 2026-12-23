@@ -682,10 +682,12 @@ pub(super) fn generator() -> Generator {
         ],
         detecting: false,
         limited: 3,
-        ceiling: Dbfs(-6.0),
-        ceiling_not_stored: None,
-        ceiling_bound: Dbfs(-3.0),
-        ceiling_bound_at_start: Dbfs(-6.0),
+        max_level: Dbfs(-6.0),
+        max_level_not_stored: None,
+        max_level_by: Some(MaxLevelBy {
+            name: "app on mixpc".into(),
+            client: Some(ClientId("alice".into())),
+        }),
         last_action: Some(GenAudit {
             action: GenAction::Fire,
             client: Some(ClientId("alice".into())),
