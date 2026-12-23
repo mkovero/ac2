@@ -4385,8 +4385,11 @@ ac2 trace export "Run 1" --csv amp.csv
   −28.1 dB at every level (within 0.1 dB)`, else `gain −28.1 … −31.4 dB`; no verdict), then a
   row per step: `dBFS` (played), `out dBFS` (the input's fundamental), `gain`, `THD`, `THD+N`,
   with a `freq` column first when several frequencies were played, and `CLIPPED` after a row
-  where a sample reached full scale. `--wide` adds the reference's level. A figure
-  whose harmonics are lost in the noise reads its upper limit (`< −92.0 dB`), one the analysis cannot read `can't tell`. With `--json` the stored
+  where a sample reached full scale. `--wide` adds the reference's level. THD is a
+  figure where all its harmonics together stand 6 dB above their noise, as a sweep's is;
+  otherwise it reads its upper limit (`< −92.0 dB`), even when one harmonic alone shows.
+  THD+N has the noise in it and reads a figure down to what a sample resolves
+  (`< −144.4 dB`). One the analysis cannot read says `can't tell`. With `--json` the stored
   event carries the whole table.
 - Another rig's input (`pupu in 5`) is read on that rig's clock, so the sine is not held on
   a bin of its analysis; the table says so on its head line.

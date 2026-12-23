@@ -134,6 +134,37 @@ fn over_a_noise_floor_thd_n_follows_the_level_and_thd_is_a_bound() {
     }
 }
 
+/// White noise and an H2 that stands some 8 dB above its own floor, alone of nine orders: the
+/// sum of all of them is not 6 dB above the sum of their floors, so it is no THD but a bound,
+/// as a sweep's THD at such a point is. With the H2 20 dB higher the sum is a level.
+#[test]
+fn one_barely_resolved_harmonic_makes_no_thd_figure() {
+    let sigma = 1e-4;
+    let a = amp(-20.0);
+    let with_h2 = |peak: f64| step(a, |v| v + 2.0 * peak / (a * a) * v * v, sigma).1;
+    let m = with_h2(7.8e-6);
+    let h = m.harmonics.clone().expect("averaged").expect("read");
+    let resolved: Vec<u32> = h
+        .harmonics
+        .iter()
+        .filter(|h| h.resolved)
+        .map(|h| h.order)
+        .collect();
+    assert_eq!(resolved, [2], "the case under test");
+    let Figure::AtMost(bound) = thd(&m.harmonics) else {
+        panic!("{:?}", thd(&m.harmonics));
+    };
+    let power: f64 = h.harmonics.iter().map(|h| h.power).sum::<f64>() / h.fundamental;
+    assert!(bound >= power, "{} < {}", db(bound), db(power));
+
+    let clear = with_h2(7.8e-5);
+    let Figure::Ratio(got) = thd(&clear.harmonics) else {
+        panic!("{:?}", thd(&clear.harmonics));
+    };
+    let want = 20.0 * (7.8e-5 / a).log10();
+    assert!((db(got) - want).abs() < 0.5, "{} vs {want}", db(got));
+}
+
 #[test]
 fn a_hard_clipper_reaches_full_scale_from_its_level_up() {
     let clip = |v: f64| v.clamp(-0.5, 0.5);

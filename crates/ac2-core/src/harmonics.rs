@@ -122,6 +122,10 @@ pub struct Harmonics {
     /// Σ max(power, floor) over the harmonics read in the band / fundamental: the
     /// distortion there is not above this. `None` when no harmonic lies in the band.
     pub thd_bound: Option<f64>,
+    /// Σ powers of every harmonic in the band stands [`RESOLVED_MARGIN_DB`] above Σ their
+    /// floors: `thd` is a level, by the rule a sweep's THD is. One harmonic just over its own
+    /// floor among several under theirs is not enough: what the others hold is unknown.
+    pub thd_clear: bool,
 }
 
 /// The frequency of the bin centre nearest `f`: k·fs/n with 1 ≤ k < n/2, so that DC and
@@ -336,6 +340,7 @@ pub fn read_harmonics(
     let mut scratch = Vec::new();
     let band = crate::thdn::band_bins(reader.fs, reader.n);
     let (mut thd, mut thd_bound) = (0.0, None::<f64>);
+    let (mut in_band, mut in_band_floor) = (0.0, 0.0);
     let mut below = first.clone();
     let mut here = lobe_of(2);
     for order in 2..=max_order {
@@ -367,6 +372,8 @@ pub fn read_harmonics(
                 thd += part;
             }
             *thd_bound.get_or_insert(0.0) += part.max(floor * share);
+            in_band += part;
+            in_band_floor += floor * share;
         }
         harmonics.push(Harmonic {
             order,
@@ -385,5 +392,6 @@ pub fn read_harmonics(
         harmonics,
         thd: thd / fundamental,
         thd_bound: thd_bound.map(|b| b / fundamental),
+        thd_clear: thd > 0.0 && in_band > in_band_floor * margin,
     })
 }

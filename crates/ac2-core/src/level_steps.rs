@@ -185,26 +185,28 @@ impl StepReader {
 pub enum Figure {
     /// Read.
     Ratio(f64),
-    /// No harmonic stood above its floor: at most this ratio.
+    /// Not told from the noise: at most this ratio.
     AtMost(f64),
     /// Not readable.
     CantTell,
 }
 
-/// THD as the harmonics plate reads it: the resolved harmonics' sum, else the bound their
-/// floors set.
+/// THD: the resolved harmonics' sum where all of them together stand above their floors as a
+/// sweep's THD must ([`Harmonics::thd_clear`]), else the bound their levels and floors set.
 pub fn thd(h: &Option<Result<Harmonics, Unreadable>>) -> Figure {
     match h {
-        Some(Ok(h)) if h.thd > 0.0 => Figure::Ratio(h.thd),
+        Some(Ok(h)) if h.thd_clear => Figure::Ratio(h.thd),
         Some(Ok(h)) => h.thd_bound.map_or(Figure::CantTell, Figure::AtMost),
         _ => Figure::CantTell,
     }
 }
 
-/// THD+N by sine fit.
+/// THD+N by sine fit. The input's noise is part of the figure, so no noise floor hides it;
+/// what a sample resolves is the caller's limit, as for every figure.
 pub fn thd_n(t: &Result<Thdn, ThdnUnreadable>) -> Figure {
     match t {
         Ok(t) if t.ratio > 0.0 => Figure::Ratio(t.ratio),
+        Ok(t) if t.ratio == 0.0 => Figure::AtMost(0.0),
         _ => Figure::CantTell,
     }
 }

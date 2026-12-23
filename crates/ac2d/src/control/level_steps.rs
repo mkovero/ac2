@@ -20,8 +20,9 @@ use ac2_core::level_steps::{self as core, ChannelReading, Figure};
 use ac2_core::thdn::ThdnUnreadable;
 use ac2_proto::frame::HARMONIC_DB_MIN;
 use ac2_proto::model::{
-    FreqRange, GenKey, LevelStep, LevelStepRow, LevelStepsData, LevelStepsFailure, LevelStepsInfo,
-    LevelStepsInput, LevelStepsRun, LevelStepsStatus, StepLevel, SweepFailure, TraceOwner,
+    DistortionCurve, FreqRange, GenKey, LevelStep, LevelStepRow, LevelStepsData, LevelStepsFailure,
+    LevelStepsInfo, LevelStepsInput, LevelStepsRun, LevelStepsStatus, StepLevel, SweepFailure,
+    TraceOwner,
 };
 use ac2_proto::units::{Db, Dbfs, Hz, LevelStepsId, MeasId, TraceId};
 use ac2_scene::distortion::level_steps::{self as steps_scene, sine_read};
@@ -76,10 +77,15 @@ fn sine_dbfs(ms: f64) -> f64 {
     db(2.0 * ms)
 }
 
+/// A figure as a row stores it: under what a sample resolves it is a bound, as a sweep's is
+/// ([`DistortionCurve::SAMPLE_LIMIT_DB`]).
 fn step_level(f: Figure) -> StepLevel {
+    let limit = DistortionCurve::SAMPLE_LIMIT_DB;
     match f {
-        Figure::Ratio(r) => StepLevel::Db { value: Db(db(r)) },
-        Figure::AtMost(r) => StepLevel::BelowFloor { bound: Db(db(r)) },
+        Figure::Ratio(r) if db(r) >= limit => StepLevel::Db { value: Db(db(r)) },
+        Figure::Ratio(r) | Figure::AtMost(r) => StepLevel::BelowFloor {
+            bound: Db(db(r).max(limit)),
+        },
         Figure::CantTell => StepLevel::CantTell,
     }
 }
@@ -656,5 +662,34 @@ impl Control {
             None,
         );
         tid
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A digital loopback: what is left beside the sine is the rounding of its samples,
+    /// which reads as a sweep's distortion there does, as the limit of a sample.
+    #[test]
+    fn a_digital_loopbacks_figures_read_under_what_a_sample_resolves() {
+        let (fs, dwell) = (48_000.0, 1.0);
+        let n = core::fft_len(dwell, fs);
+        let f0 = core::play_freq(1000.0, fs, n);
+        let len = (dwell * fs) as usize;
+        let w = std::f64::consts::TAU * f0 / fs;
+        let x: Vec<f32> = (0..len)
+            .map(|i| (0.5 * (w * i as f64).sin()) as f32)
+            .collect();
+        let mut r = core::StepReader::new(fs, n, len, f0, 10, 1);
+        for b in x.chunks(1000) {
+            r.push(b, &[b]);
+        }
+        let (_, inputs) = r.read();
+        let row = row(-6.0, &inputs[0]);
+        let limit = StepLevel::BelowFloor {
+            bound: Db(DistortionCurve::SAMPLE_LIMIT_DB),
+        };
+        assert_eq!((row.thd, row.thd_n), (limit, limit), "{:?}", inputs[0]);
     }
 }
