@@ -260,7 +260,7 @@ and state gaps.
 | # | risk | rule | where |
 |---|---|---|---|
 | 1 | Smoothed spectrum draws a tone ~15 dB under its level while H1 mark and plate read the true −20.4 dBFS; marks float off the curve | R4, R2 | `ac2d/src/jobs/spectrum.rs:669-678`; `scene/spectrum/harmonics.rs:470-478`; stored `ac2-traces/src/smooth.rs:49` |
-| 2 | Dynamics `drift` −0.8…−2.6 dB vs −0.15 dB in the recording; also drives false baseline `Moved` | R2 | `ac2-core/src/dynamics/analyse/step.rs:735` (no p/2 guard at `b.end`); `scene/dynamics.rs:626-648` |
+| 2 | Dynamics `drift` −0.8…−2.6 dB vs −0.15 dB in the recording; also drives false baseline `Moved` — **fixed**: read over the last carrier period that ends 10 ms before the next burst | R2 | `ac2-core/src/dynamics/analyse/step.rs:735` (no p/2 guard at `b.end`); `scene/dynamics.rs:626-648` |
 | 3 | Spectrum math "level difference" drawn and read as `dBFS (tone)` | R1, R6 | `ac2d/src/jobs/math/combine.rs:575-584` |
 | 4 | Programme bar and ticks on a dBFS scale beside a dBu / dB SPL number | R1, R2 | `scene/programme/meters.rs:19,113`; `scene/programme.rs:101,113,263` |
 | 5 | Unsmoothed spectrum: curve, H1 mark and peak rows on the raw bin (≤1.4 dB scallop) vs plate's between-bins estimate | R2 | `ac2d/src/jobs/spectrum.rs:678`; `scene/spectrum/harmonics.rs:523`; `scene/spectrum/peaks.rs:243` |
@@ -273,11 +273,11 @@ and state gaps.
 | 12 | Align readout is a γ²-weighted RMS/mean, not said | R3 | `scene/align.rs:131`; `ac2-core/src/align.rs:39,51` |
 | 13 | Export: A-weighted noise labelled `dBFS`, no floor | R3, R5, R6 | `ac2-traces/src/text/export.rs:209` |
 | 14 | Leq limit/allowance text without weighting next to `dB SPL (A)` values | R6 | `scene/leq/columns.rs:350,363`; `scene/leq/tiles.rs:181` |
-| 15 | Sweep summary / cursor reference rows `−179.8 dB 0.000000 %`: −∞ floor passes the floor test | R5 | `ac2-proto/src/model/sweep.rs:340`; `scene/distortion/reading.rs:47-54,81`; `ac2-cli/src/cmd/ir/summary.rs:138-147` |
-| 16 | Level-steps THD a plain number once any order resolves (unresolved dropped); THD+N no floor test | R5, R6 | `ac2-core/src/level_steps.rs:196-209`; `scene/distortion/level_steps.rs:43` |
+| 15 | Sweep summary / cursor reference rows `−179.8 dB 0.000000 %`: −∞ floor passes the floor test — **fixed**: a level is a figure only above −144.4 dB, what a 24-bit sample resolves | R5 | `ac2-proto/src/model/sweep.rs:340`; `scene/distortion/reading.rs:47-54,81`; `ac2-cli/src/cmd/ir/summary.rs:138-147` |
+| 16 | Level-steps THD a plain number once any order resolves (unresolved dropped); THD+N no floor test — **fixed**: THD and THD+N need 6 dB over their summed floors, else read as a bound | R5, R6 | `ac2-core/src/level_steps.rs:196-209`; `scene/distortion/level_steps.rs:43` |
 | 17 | No floor path in shared formatters: spectrum cursor/peaks, TF cursor, IR cursor print any digits | R5 | `scene/format.rs:217,434` |
 | 18 | Band Leq summary `day ≤ {} dB` unrounded | R5 | `scene/band_leq/summary.rs:40,43` |
-| 19 | Four floor spellings, three floor rules; five smoothing spellings; dB sign conventions differ (SPL unsigned vs Programme signed; GR vs drift sign; CLI ASCII) | R6 | §9; `scene/dynamics/plots.rs:286-298`; `ac2-cli/src/cmd/dynamics.rs:384` |
+| 19 | Four floor spellings, three floor rules; five smoothing spellings; dB sign conventions differ (SPL unsigned vs Programme signed; GR vs drift sign; CLI ASCII) — **fixed for dynamics**: one text for pane and CLI, `gain drift` says which way it counts; the rest stands | R6 | §9; `scene/dynamics/plots.rs:286-298`; `ac2-cli/src/cmd/dynamics.rs:384` |
 | 20 | Tree row reads `running` for stale / audio-stopped / refused; math row hides left-out operands | R7 | `scene/meas_list.rs:58,109,~640` |
 | 21 | Flying peak (app hold 1 s, 20 dB/s) unlabelled beside `max`; goniometer auto-gain unstated | R3, R7 | `scene/programme.rs:380`; `scene/gonio.rs:108` |
 
@@ -291,6 +291,5 @@ Dynamics 4, Walk 5, Math 6, Shared plates/formatters 7, Tree rows 4 — **97**.
 - RTA band-edge split size; TF/Leq cursor-vs-line gap in pixels.
 - TF hold of smoothed or raw data; sweep order/THD legend naming smoothing; `smooth_sweep`
   with a −∞ floor; sweep IR views reusing `ir.rs`.
-- Drift's pre-duck mechanism (located, not proved; last-step check above).
 - Whether spectrum math operands arrive smoothed; `target_curve*`, `eq*`, `stitch.rs`.
 - Room sim marks; toast-only refusals and `not_measured.rs` vs R7; UI-side tree-row state.
