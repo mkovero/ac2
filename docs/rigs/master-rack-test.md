@@ -23,7 +23,7 @@ repeating the same test the same way.
 |---|---|
 | Alt+S, Enter: *New session*. Save the old one if asked. | `ac2 session save-as "old name"` if `ac2 session status` says unsaved, then `ac2 session new` |
 | Audio I/O page: in 1–8; out 5 and 6 as `stimulus` **and** `source`; `pupu in 5` and `in 6` from *Add an input from another rig*; spare inputs 0. Enter. | `ac2 stream open --backend jack --in 1-8 --outputs 6 --stimulus 5,6 --out-source 5,6 --remote-in pupu:5 --remote-in pupu:6` |
-| Shift+O, bottom of the page. **bound**: click, `0` Enter, `0` Enter. **max level**: click, `0` Enter, `raise` Enter. Esc. | `ac2 gen bound 0dbfs --confirm 0dbfs`, then `ac2 gen ceiling 0dbfs --yes` |
+| Shift+O, bottom of the page. **Max level**: click, `0` Enter, `0` Enter. Esc. | `ac2 gen max-level 0dbfs --confirm 0dbfs` |
 | Name it when saving (step 8). | `ac2 session save-as "rack DATE EQ off pan right"` |
 
 **Good:** the bar says `max 0.0 dBFS`; both pupu inputs are streaming.
@@ -96,9 +96,9 @@ buffer less, cause not known yet). L against R is not affected: both move togeth
 
 | App | CLI |
 |---|---|
-| Shift+Esc. Shift+O, bottom, **bound**: click, `-10` Enter, `-10` Enter. | `ac2 gen stop`, `ac2 gen bound -10dbfs --confirm -10dbfs` |
+| Shift+Esc. Shift+O, bottom, **Max level**: click, `-10` Enter. | `ac2 gen stop`, `ac2 gen max-level -10dbfs` |
 
-**Good:** `max −10.0 dBFS`; the max level follows by itself. Restarting ac2d does the same. The rest makes no sound.
+**Good:** `max −10.0 dBFS`. Restarting ac2d does **not** put it back: 0 dBFS stays until it is lowered here. The rest makes no sound.
 
 ## 7. Compare
 

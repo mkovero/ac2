@@ -402,7 +402,7 @@ until it answers or is closed. Names come from the rig and are display only
 
 - A session is one daemon's. Remote inputs make it reach across; it never lives in two.
 - Settings (how the operator reads) are the app's; rig settings (rig monitor, OSC targets,
-  system max level, programme-meter ballistic) are each rig's, edited on its tab.
+  max level, programme-meter ballistic) are each rig's, edited on its tab.
 - Undo is the app's history of pane edits (`state/undo.rs`) and stays one history across
   every rig's panes; what a daemon does is not undone, as today.
 - Cross-rig math traces are offered like any other math: both operands are traces or live

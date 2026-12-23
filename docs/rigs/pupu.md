@@ -72,22 +72,18 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    shutdown flushes the autosave and SPL logs), then `cp -f bin.new/* bin/` on both (`cp`, not a
    directory swap, keeps `ac2-jack-dut` in pupu's `bin/` for `tools/crosscheck`).
 4. Start the daemon on pupu: `systemctl --user start ac2d` (flags in
-   `~/.config/systemd/user/ac2d.service`: `--listen tcp://0.0.0.0 --name pupu --max-level -20`).
+   `~/.config/systemd/user/ac2d.service`: `--listen tcp://0.0.0.0 --name pupu`; a `--max-level` left there stops the start with
+   "unexpected argument": take it out).
    Check `journalctl --user -u ac2d -n 30`: "autosave restored … no audio I/O opened" is
    normal.
-   `--max-level -20` is the **bound** the daemon starts with (`ac2 gen bound <DBFS> --confirm
-   <DBFS>` changes it until the next restart, never on disk; agents do not raise it): the system max level in force can be lowered (or
-   raised again up to −20) from any client — Settings › Audio I/O, or
-   `bin/ac2 --remote 192.168.9.27 gen ceiling -60dbfs` — and is kept in
-   `~/.config/ac2/rig.json`, so a restart comes up at min(kept, bound). A restart with a
-   higher `--max-level` does not raise a level that was lowered; raise it explicitly
-   (`gen ceiling -50dbfs --yes`). The daemon log's `ac2d::audit` lines say who changed it.
-   Since 2026-11-25 the bound is −20 dBFS while the system max level stays −50 dBFS (kept in
-   `rig.json`) until raised in Settings › Audio I/O. Every start stores the level in force in
-   `rig.json`, so raising the bound never raises the level by itself. A start that reads no
-   level (no `rig.json`, one set aside as damaged with no readable previous copy, or one
-   holding no level) comes up at −50 dBFS, under the bound, and stores that: raise it in
-   Settings › Audio I/O or with `gen ceiling -20dbfs --yes`.
+   The **max level** is the rig's one level limit, kept in `~/.config/ac2/rig.json` with who
+   set it: pupu runs at −20 dBFS, ketunkolo at −10. Any client lowers it — Settings › Audio I/O, or
+   `bin/ac2 --remote 192.168.9.27 gen max-level -60dbfs` — and a raise takes the level twice
+   (`gen max-level -20dbfs --confirm -20dbfs`) with nothing armed or playing; agents do not raise
+   it above those. A restart starts at the stored level. The daemon log's `ac2d::audit` lines
+   say who changed it. A start that reads no level (no `rig.json`, one set aside as damaged, or one
+   holding no level), and one on a level from the previous copy or from the format version before,
+   comes up at −50 dBFS (or lower, where that level was) and stores that: raise it by hand.
 5. Reopen audio. With resume stream at start on (`bin/ac2 --remote 192.168.9.27 rig
    resume-stream-at-start on`, kept in `rig.json`; `ac2 status` AUDIO *at start* says what a
    restart reopens) the daemon reopens the stream that was open at the stop by itself, outputs
@@ -103,8 +99,8 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    Compare on pupu (after the salvage below when the session format changed):
    `cd ~/ac2-test && bin/deploy-check.sh compare deploy-before.json --ac2 bin/ac2`. One line per
    check; exit 0 only when all are `ok`. It covers PROTO and the format versions on disk
-   (`rig.json`, `calibrations.json`, autosave `session.json`, rig logs `logs.json`), the max level in force
-   and its bound, each input's kind, mic and active curve and the calibrations, the rig meters
+   (`rig.json`, `calibrations.json`, autosave `session.json`, rig logs `logs.json`), the stored max
+   level, each input's kind, mic and active curve and the calibrations, the rig meters
    (ids, names, limits), monitor at start, resume stream at start (and the stream it
    reopens), network, the stream, measurement and trace counts and
    which run, each rig meter's log and band log (same file, same header, more rows, a new run
@@ -117,7 +113,8 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    A rig meter's run reaches the disk a moment after the stream opens: a `DIFF` on its run
    that says "rerun the compare in a few seconds" goes away on a rerun once the stream is open. A change the deploy makes on purpose is stated, not
    ignored: `--expect-proto N`, `--expect-session-format N`, `--expect-rig-format N`,
-   `--expect-cal-format N`, `--expect-rig-logs-format N`, `--expect-bound DBFS` (a new `--max-level`), `--allow-new
+   `--expect-cal-format N`, `--expect-rig-logs-format N`, `--expect-max-level DBFS` (the
+   stored max level after the start; one in force but not stored is `NOT CHECKED`), `--allow-new
    'rig.json.v17*'` for a set-aside the deploy is known to make. An `--expect-*-format N` also
    takes the daemon's report of that file set aside as another format version, this build
    reading N (`ok: … (expected by --expect-rig-format N)`), but only when the file was moved:
@@ -128,7 +125,7 @@ binaries in `~/ac2-test/bin`, the previous set in `~/ac2-test/bin.prev`. Wrap ev
    carry no cause: pass `--skip damaged-files` to both the capture and the compare of that
    deploy only, and read `ac2 status` after it instead. Every `DIFF` and `NOT CHECKED`
    line goes in the deploy log with what was done about it; a `DIFF` on the max level is the
-   case below (raise it back with `gen ceiling <dBFS> --yes`), one on a rig meter's log run
+   case below (raise it back with `gen max-level <dBFS> --confirm <dBFS>`), one on a rig meter's log run
    means the stream was not reopened before the compare. From another host only the daemon's
    view can be compared (`--remote 192.168.9.27 --no-files`).
 6. App on ketunkolo:
@@ -205,17 +202,19 @@ from the same file; anything else (a measurement made again by hand under the sa
 made beside it, and its traces are counted on the summary's "also" line. Then compare (step 5) with `--expect-session-format <new>
 --allow-new 'autosave.v*'`: measurements and traces are compared by name, so the salvaged ones
 match what was captured.
-The rig settings (`~/.config/ac2/rig.json`: system max level, output labels, rig meters,
+The rig settings (`~/.config/ac2/rig.json`: max level, output labels, rig meters,
 cue targets, paired rigs) and the calibration store (`~/.config/ac2/calibrations.json`)
-survive unless their own format changes. A `rig.json` one format version back (17 for an 18
+survive unless their own format changes. A `rig.json` one format version back (21 for a 22
 daemon) is upgraded by the daemon at start and read as a current file: the original is kept
 as `rig.json.v<N>` (`-<unix time>` appended when that name is taken; a copy with the same
 bytes already there is reused), the journal says so in one INFO line (`rig settings …
-upgraded from format version 16 to 17; the original is kept as …`), and everything in it is
-in force, the max level unchanged; `convert.py --rig` is not needed for it. Damage in it
+upgraded from format version 21 to 22; the original is kept as …`), and everything in it is
+in force, the max level at −50 dBFS or lower as below; `convert.py --rig` is not needed for it. Damage in it
 costs what it costs in a current file (the item, reported as a damaged file). The file is
-never moved away: a cut or failed write leaves the 16 file, read again at the next start. An
-upgrade that would change the max level is refused and reported as a damaged file: the
+never moved away: a cut or failed write leaves the old file, read again at the next start. The upgrade 21 → 22
+holds the max level to −50 dBFS at most (a lower one is kept), set by nobody, as the file of
+before does not hold what the host's `--max-level` allowed. An
+upgrade that would leave another max level is refused and reported as a damaged file: the
 original is kept as above and `rig.json` holds only the max level, no higher than the file
 held (or −50 dBFS if lower); set the rest again from the kept copy. A refused file whose
 level cannot be read (missing, or written twice with one value not a level) holds no level:
@@ -238,9 +237,19 @@ that change exists (PROTO 106: *Deploying PROTO 106* below), stop the daemon, co
 its own name and start again; without one, set the max level, labels, meters and cues again
 from the old file and redo the electrical calibration with the operator.
 A deploy that set `rig.json` aside (a format change without conversion, a damaged file) starts
-the max level at −50 dBFS: the compare names it (`DIFF: max level in force, <before> → -50.0
+the max level at −50 dBFS: the compare names it (`DIFF: max level, <before> → -50.0
 dBFS`) with the set-aside file; raise it back to the level before with
-`ac2 gen ceiling <dBFS> --yes`.
+`ac2 gen max-level <dBFS> --confirm <dBFS>`.
+
+**The deploy that brings the one max level (PROTO 151, `rig.json` 22), one time.** Take
+`--max-level …` out of each host's start command (`~/.config/systemd/user/ac2d.service`, then
+`systemctl --user daemon-reload`) before the new ac2d starts: with it the daemon exits at once,
+naming the option, and plays nothing. Capture with the deploy check script of the build that
+runs, compare with the new one. Both hosts come up at −50 dBFS: with nothing playing, `ac2 gen
+max-level -20dbfs --confirm -20dbfs` on pupu, `-10dbfs --confirm -10dbfs` on ketunkolo, then
+compare with `--expect-max-level -20` (`-10`), `--expect-proto 151`, `--expect-rig-format 22` and
+`--allow-new 'rig.json.v21*'`. A Pi's `AC2D_ARGS` (`/etc/ac2pi/ac2d.conf`) needs the same check; it stays at −50 dBFS unless it is to play.
+
 When an enum in the app's `ui.toml` loses a value, the app drops the whole section holding it
 (no compatibility shims): edit the value on ketunkolo and the Pi with the app stopped.
 
@@ -280,7 +289,7 @@ raw captures recorded under 105 are not replayed (keep the WAV).
    `AC2_RUNTIME_DIR`: every daemon takes the user manager's `XDG_RUNTIME_DIR`
    (`/run/user/<uid>`), and a CLI on the same host finds it only with the same value (hence
    the `XDG_RUNTIME_DIR=` in every `sudo -u ac2` command on the meters).
-5. Note pupu's max level line (`ac2 --remote 192.168.9.27 gen ceiling` with no level, or
+5. Note pupu's max level line (`ac2 --remote 192.168.9.27 gen max-level` with no level, or
    Settings › Audio I/O in the app: −20.0, the rig's bound −20.0): it must read the same after.
 
 **pupu (rig daemon with network clients)**

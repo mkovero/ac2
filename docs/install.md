@@ -227,9 +227,9 @@ ac2-ui                                            # or start ac2 from the menu
 ```
 
 The app's dialogs use the same defaults as these commands. A new rig starts with its
-system max level at −50 dBFS, so nothing plays loud before you say so: raise it first, in
-Settings › Audio I/O (type `-30`, **Enter**, type `raise`, **Enter**) or with
-`ac2 gen ceiling -30dbfs --yes`. Then in the app (or with
+max level at −50 dBFS, so nothing plays loud before you say so: raise it first, in
+Settings › Audio I/O (type `-30`, **Enter**, type `-30` again, **Enter**) or with
+`ac2 gen max-level -30dbfs --confirm -30dbfs`. Then in the app (or with
 `ac2 gen pink --out 1 --level -30dbfs`, which runs in the foreground: **Enter** fires,
 **Esc** stops):
 
@@ -252,11 +252,11 @@ No hardware at hand? Use the built-in simulated rig (output 1 → input 1 loopba
 loopback 1 → 1) and the transfer measurement "demo" (reference 1, measurement 2) is running,
 so steps 1–4 above work at once. From a terminal (the simulated daemon uses a max level a
 real rig stored on this machine, so after the section above it may start at −50 dBFS; the
-raise lifts it to the default bound, −10 dBFS):
+raise lifts it to −10 dBFS, where a simulated rig with none stored starts):
 
 ```sh
 ac2d --backend fake &
-ac2 gen ceiling -10dbfs --yes      # not stored on a simulated rig
+ac2 gen max-level -10dbfs --confirm -10dbfs      # not stored on a simulated rig
 ac2 stream open --backend fake --in 1-2
 ac2 meas new tf --ref 1 --meas 2 --name demo && ac2 meas start demo
 ac2-ui

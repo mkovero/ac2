@@ -64,18 +64,9 @@ Where it stands, 2026-12-22 ~04:00 UTC:
   shared-clock control and an audit of settings with no visible control, repros of the
   Levels field focus and the CLOCK DRIFT banner on a pair stated to share a clock); dynamics /
   level steps / sweep floor family (`F2`: drift's missing guard at the next burst, a −∞ floor
-  passing the floor test, one floor rule and spelling); then **one max level** (below).
+  passing the floor test, one floor rule and spelling).
   Each batch is done only after a non-emitting UX test on the ketunkolo app shows the seen
   situation gone (owner, 12-22); anything emitting needs the owner's permission.
-- **One max level (owner decided 12-22):** "I don't understand two different limits" and
-  "normal user does not necessarily know anything about daemon, or its flags, so the max limit
-  should be the one that is set from settings audio io page." Since item 21 any paired client
-  could raise the bound, so it protected nothing the max level did not. Plan: remove the
-  bound and `ac2d --max-level`; one stored max level per rig set on Settings › Audio I/O (new
-  rig −50 dBFS, raise typed twice and refused while anything plays, lower applies at once),
-  one CLI command `ac2 gen max-level`, who changed it named in words a person knows. Wire and
-  rig.json change; ~5–6 h builder. Replaces batch 4's bound row; hosts set once after deploy
-  (pupu −20, ketunkolo −10).
 - **Challenges:** fixes earlier closed against a narrower restatement of what the owner saw
   (freeze item 32 moved marks only), so briefs now quote the owner and acceptance is the same
   situation reproduced. Several owner findings were lost between batches (the audit above);

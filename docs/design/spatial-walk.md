@@ -341,7 +341,7 @@ What it can claim, and what it refuses:
   as light; a 3D view where walls are lit by the energy they reflect at a chosen band; an
   animation of the wavefront and its reflections over time; and **auralization**, the simulated
   IR convolved with programme to hear a change (curtains on the back wall). Auralization emits
-  sound only on the operator's explicit request at a typed level, under the global maximum and
+  sound only on the operator's explicit request at a typed level, under the max level and
   with a fade-out, never from tests. Where sound is not light: every ray carries an arrival time,
   energy is per octave band, and below the Schroeder frequency sound bends around objects instead
   of casting shadows, so the GPU view has the same validity limit as the plots.
@@ -453,7 +453,7 @@ after the last pick; the CLI takes `--mic 1,3` / `--meas 1,3`.
   and its inputs (`meas.update` refused).
 - **A capture is a run.** `walk.capture` refuses a sweep walk; its capture is an ordinary
   `sweep.run` of its measurement, under the stimulus lease, armed, at the measurement's level
-  and the global maximum, faded on stop: the walk adds no play path. When a sweep walk's mics
+  and the max level, faded on stop: the walk adds no play path. When a sweep walk's mics
   stand at a step, the run records only the standing mics' inputs, names each trace
   `<point> · <mic>` and gives it its `TracePosition`. When the run is `Done` the standing
   points are captured by its traces in input order and the walk goes to the next step with a

@@ -128,7 +128,7 @@ gen.fire     { lease_token, gen: GenKey }
 gen.settings { lease_token, gen: Rev, spec }  // an ad-hoc generator
 gen.stop     { which: All | Gens(Vec<GenKey>) }
 meas.update  { … }                            // a measurement's stimulus, unchanged command
-gen.acquire / gen.refresh / gen.release / gen.ceiling
+gen.acquire / gen.refresh / gen.release / gen.max_level
 sweep.run / dynamics.run                      // fire of an armed run generator
 ```
 
@@ -209,23 +209,23 @@ the end of the detecting client's lease still cut the burst, as today (`control/
 
 ## Maximum level
 
-The system maximum (`generator.ceiling`, dBFS RMS, never above `ac2d --max-level`) keeps its
+The max level (`generator.max_level`, dBFS RMS) keeps its
 meaning: **no output carries more than it**, checked per generator since an output has one.
 
-**Admission** (daemon: arm, edit, every fire (one compare), ceiling change, a deferred arm when
-taken): level ≤ the ceiling and level × the source's crest ≤ full scale, admitted by the output
-limit (`max_level.admits_peak`, as today); trims only lower, so the level bounds every route (the
-same rule as the handle guard and `validate_level` in `ac2-core`). A lowered ceiling first sets the
+**Admission** (daemon: arm, edit, every fire (one compare), max level change, a deferred arm when
+taken): level ≤ the max level and level × the source's crest ≤ full scale, admitted by the output
+limit (`peak_limit.admits_peak`, as today); trims only lower, so the level bounds every route (the
+same rule as the handle guard and `validate_level` in `ac2-core`). A lowered max level first sets the
 handle's RMS ceiling, then stops the firing generators above it and disarms the armed ones above it,
 so nothing above it can fire or ramp in between; the others play on. The callback clamp sits at the
-peak limit, 6 × the ceiling RMS (`peak_limit_db`), so it does not bound the RMS: admission and the
+peak limit, 6 × the max level's RMS (`peak_limit_db`), so it does not bound the RMS: admission and the
 handle guard enforce the max.
 
 **One level path, guarded in the handle.** Levels live in each source's `LevelControl` atomics in
 `ac2-core`, which `ac2-audio` does not depend on. So `ac2-audio` defines a level trait (`LevelSink {
 fn set_rms(&self, rms: f64) }`) registered with each source together with its crest; the ac2d
 wrapper implements it over `LevelControl`. The handle holds an **RMS ceiling** of its own
-(`set_ceiling_rms`), set in `after_open` (`control/stream_ctl.rs`) and on every ceiling change;
+(`set_ceiling_rms`), set in `after_open` (`control/stream_ctl.rs`) and on every max level change;
 `set_max_level` stays the peak limit. `handle.set_level(slot, rms)` checks RMS and peak and only
 then calls the sink; `set_source` carries the source's declared RMS and crest and is checked on
 them; `set_routes` refuses an output another slot owns. `LevelControl`'s build-time ceiling goes

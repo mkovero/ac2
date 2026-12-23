@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 149`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 151`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -139,9 +139,9 @@ Warning { type: "<name>", … }
   index is common to both: the measurement reads nothing there) and `resume_not_stored` {error:
   str} (`stream.open`, `stream.close`, `stream.replay`, `rig.resume_stream_at_start` or a
   `file.load` took effect, but the rig settings file does not hold the stream to resume in
-  force: on every such reply while `rig.resume_not_stored` is set), and `ceiling_not_stored`
-  {ceiling: Dbfs, not_stored: `CeilingNotStored`} (`gen.ceiling` lowered the max level but
-  the rig settings file could not keep it: in force for this run only; §System max level).
+  force: on every such reply while `rig.resume_not_stored` is set), and `max_level_not_stored`
+  {max_level: Dbfs, not_stored: `MaxLevelNotStored`} (`gen.max_level` lowered the max level but
+  the rig settings file could not keep it: in force for this run only; §Max level).
   A client
   shows them to the operator; they change nothing in `result`.
 
@@ -213,8 +213,7 @@ from the store.
 | `gen.refresh` | `lease_token` | `lease` | L |
 | `gen.release` | `lease_token` | `generator` | L |
 | `gen.stop` | `which: GenWhich` | `generator` | universal |
-| `gen.ceiling` | `ceiling: Dbfs`, `confirm_raise: bool` | `generator` | any client |
-| `gen.ceiling_bound` | `ceiling_bound: Dbfs`, `confirm: Dbfs` | `generator` | any client |
+| `gen.max_level` | `max_level: Dbfs`, `confirm: Dbfs \| nil` | `generator` | any client but a viewer |
 | `osc.target` | `base: Rev` (`rig.rev`), `addr: "ip:port" \| nil` | `ack` (`rig` event) | |
 | `osc.test` | `msg: OscMessage` | `ack` (`rig` event: the sent count) | |
 | `rig.monitor_at_start` | `base: Rev` (`rig.rev`), `on: bool` | `ack` (`rig` event) | |
@@ -487,7 +486,7 @@ leaves it playing. It plays until `gen.stop` (of it, or of everything), or, with
 the daemon stops it itself `ms` after the fire, as `gen.stop` would (a `stop` event with no
 client); its `GenState.detached` says so, with `until` the daemon's wall-clock time of that
 stop (nil: only a stop ends it). Everything else holds as for any firing generator: the
-maximum level and the output limit, owned outputs, a lowered ceiling stopping it, a stream
+maximum level and the output limit, owned outputs, a lowered max level stopping it, a stream
 closing, reopening or lost, a session load. Its slot is still gated: the daemon's control
 loop moves its deadline on while it runs, so a stuck daemon fades it out on the audio path
 (back to armed, as an expiry). A fire without `detach`, of it or after a re-arm, puts it
@@ -511,53 +510,42 @@ leases unchanged): no stimulus survives the old stream. A
 `stream.preview` for another device while one is still opening is `refused`; the same one
 asked again is answered with it.
 
-**System max level (`gen.ceiling`).** `generator.ceiling` (dBFS RMS) is the system
-maximum: `gen.arm`, `gen.fire`, `gen.settings`, `sweep.run`, `dynamics.run` and `stream.detect_loopback` above it are
-`refused`, and the output path limits every sample to 6 × the ceiling's RMS in amplitude
+**Max level (`gen.max_level`).** `generator.max_level` (dBFS RMS) is the one limit of
+everything the daemon plays: `gen.arm`, `gen.fire`, `gen.settings`, a stimulus edit of a playing
+measurement, `sweep.run`, `dynamics.run`, `level_steps.run` and `stream.detect_loopback` above it are
+`refused`, and the output path limits every sample to 6 × the max level's RMS in amplitude
 (+15.6 dB of crest; at most full scale) on the running stream at once; generators already
-refuse a level whose own crest would pass it. `generator.ceiling_bound` is the hard upper bound:
-the daemon starts with `ac2d --max-level` (`generator.ceiling_bound_at_start`);
-`gen.ceiling` above it, above 0 dBFS or not finite is `invalid`. Any client may change it
-(no lease):
+refuse a level whose own crest would pass it. Above 0 dBFS (full scale) or not finite is
+`invalid`. Any client but a viewer may change it (no lease):
 
-- **Lowering** applies at once. Each generator armed or playing at a level above the new
-  maximum, and a sweep or dynamics run with any level above it, is stopped and disarmed
+- **Lowering** (`confirm` nil, or anything) applies at once. Each generator armed or playing
+  at a level above the new maximum, a sweep or dynamics run with any level above it, and a
+  loopback detection's burst above it, is stopped and disarmed
   (faded out, 20 ms): stopping is unambiguous where a quietly lowered level would leave the owner's level and the
   measurement's level disagreeing. One at or below the new maximum carries on untouched.
-- **Raising** needs `confirm_raise: true` (`refused` without), and is `refused` while the
-  any generator is armed or firing, a sweep runs or a loopback detection plays.
-- Each change is a `generator` event whose `last_action` is `ceiling_lowered` or
-  `ceiling_raised` naming the client, and a line in the daemon's audit log. The daemon keeps
-  the value in its rig settings file (atomic write) and starts with it; a value above a
-  later, lower `--max-level` comes up at that bound. With no value read (no file, one set
-  aside, or the field absent) the daemon starts at −50 dBFS, or at the bound when that is
-  lower, and stores that. A daemon offering only the fake or replay backend (whose outputs
-  reach no loudspeaker) starts at the bound and never stores a max level: its rig settings
+- **Raising** carries the level twice: `refused` unless `confirm` equals `max_level`. It is
+  `refused` while any client's generator is armed or firing, an arm waits for an output's
+  fade, an output still fades, a sweep, dynamics or level-steps run goes on or a loopback
+  detection plays. It takes force on the open stream, which is not reopened.
+- `generator.max_level_by` is who set it last, nil on a rig nobody has set up. `name` is a
+  name a person knows: a network client's as the authorized-clients list has it; a local one
+  by its program and host (`CLI on pupu`, `app on pupu`). `client` is its `ClientId`, by which
+  an app knows its own change; nil once the daemon has restarted.
+- Each change is a `generator` event whose `last_action` is `max_level_lowered` or
+  `max_level_raised` naming the client, and a line in the daemon's audit log. The daemon keeps
+  the value and the name in its rig settings file (atomic write) and starts with them. With no
+  value read (no file, one set aside, or the field absent or no level) the daemon starts at
+  −50 dBFS and stores that; a level taken from the previous copy of a damaged file, or from a
+  file of the format version before, is held to −50 dBFS at most (a lower one is kept), set by
+  nobody. A daemon offering only the fake or replay backend (whose outputs
+  reach no loudspeaker) starts at −10 dBFS with none stored and never stores a max level: its rig settings
   file keeps the level it held, so a real daemon on the same file later still starts quiet
-  (or at what a real rig stored); a level stored by a real rig is read back, under the bound. A change that cannot be written is `internal` and leaves the
+  (or at what a real rig stored); a level stored by a real rig is read back. A change that cannot be written is `internal` and leaves the
   maximum as it was, except a lowering: it takes force for this run only, the reply carries
-  the `ceiling_not_stored` warning and `generator.ceiling_not_stored` says so
+  the `max_level_not_stored` warning and `generator.max_level_not_stored` says so
   (`reason`; `restart_takes`, the level the file holds as read whole or last written, or
   nil when the daemon read none there) until a write of the rig settings holds the level in
   force.
-
-**Bound of the system max level (`gen.ceiling_bound`).** Sets `generator.ceiling_bound` for
-this run of the daemon only: it is never written anywhere, and a restart returns to `ac2d
---max-level` (`generator.ceiling_bound_at_start`, which differs from `ceiling_bound` while a
-change is in force). Any client may change it (no lease). The value is given twice:
-`refused` unless `confirm` equals `ceiling_bound`; `invalid` when not finite or above
-0 dBFS (full scale is the one upper stop). A raise leaves `generator.ceiling` where it is
-(raise it with `gen.ceiling` afterwards); a lowering below `generator.ceiling` first lowers
-that as `gen.ceiling` does (stops what plays above it, a `ceiling_lowered` event, kept in the
-rig settings), then the bound. Each change is a `generator` event and a line in the daemon's
-audit log naming the client, the old and the new bound. Every stream opened afterwards
-opens with the new bound's output limit. An open stream's limit is never loosened while it
-runs, so a raise with a live stream open reopens it at once, after the new bound is in force,
-as a device change does (a new `stream.epoch`, every average restarts); the raise is
-`refused` while any generator is armed or firing, a sweep runs, a loopback detection plays or
-an output still fades. A reopen that fails leaves the new bound in force and the stream open
-with its audio stopped (`stream.stopped`), reopened as any stopped stream is. A lowering, or a
-raise with no stream or a replay open, reopens nothing.
 
 **Output labels (`stream.outputs`).** `OutputSetup` = {`channel`: u16 (zero-based), `label`: string |
 nil}. Labels name the rig's outputs (`Main L`, `Sub`) for every client; they are kept with
@@ -613,7 +601,7 @@ without it (`rig_settings` and `calibrations`: the store read-only for the run, 
 raise refused; `autosave`: not autosaved for the run, `autosave.state` `off_this_run`;
 `rig_logs`: the rig meters meter without a log on disk).
 A `plan` is never moved. `start_max_level`: on `rig_settings` from which no max level was
-read (either cause), the system max level this start began at, a fact of the start that a
+read (either cause), the max level this start began at, a fact of the start that a
 later change leaves true; nil otherwise. A `rig_settings` file of the version before
 `reads` is upgraded in place and not listed, unless the upgrade fails: then it is listed as
 `damaged`.
@@ -803,7 +791,7 @@ that cannot be written resumes nothing (a close it took could not be kept): the 
 start stands in where it applies, and `resume_progress` is `not_resumed` with the reason.
 Otherwise it opens exactly that stream after restoring
 the autosave and before any client, with the generator disarmed (a session never holds it
-armed) and the system max level computed as at every start; the restored measurements start
+armed) and the max level computed as at every start; the restored measurements start
 on it. A remote input whose rig is not up does not hold the open back: it waits for its rig as
 at a client's `stream.open`. A stream that does not open as stored (a device gone or with
 fewer channels, a default that resolves to another device now, a backend error) opens
@@ -1334,7 +1322,7 @@ functions and narrowband spectra; RTA bands already are fractional-octave.
   empty or repeated, repeats outside
   1…8, no level or more than 16, a non-finite or positive level, a gate ≤ 0, a tail above 20 s, sweep parameters the
   generator refuses at the stream's rate (checked again at every run, as are the
-  stream's inputs and outputs and the ceiling).
+  stream's inputs and outputs and the max level).
 
 - **Dynamics measurement** (`dynamics`, `DynamicsConfig`: `reference_input`,
   `measurement_inputs` ([u16], 1…8, each a part of the same trace; none twice, none the
@@ -1345,8 +1333,8 @@ functions and narrowband spectra; RTA bands already are fractional-octave.
   Seconds` (2…30 s; front ends send 30 s)). Settings only, as a sweep measurement: no stream,
   `meas.start` / `meas.stop` / `meas.reset` of it are `invalid`; `dynamics.run` plays it and
   each run is one stored `dynamics` trace it owns. `invalid` at create / update: settings
-  outside those bounds. A burst above the ceiling is accepted at create / update (and in a
-  loaded session), as a sweep's level is: `dynamics.run` refuses it against the ceiling in
+  outside those bounds. A burst above the max level is accepted at create / update (and in a
+  loaded session), as a sweep's level is: `dynamics.run` refuses it against the max level in
   force when it plays.
 
 - **Level-steps measurement** (`level_steps`, `LevelStepsConfig`: `reference_input`,
@@ -1355,8 +1343,8 @@ functions and narrowband spectra; RTA bands already are fractional-octave.
   finite, played in this order at each frequency), `dwell: Seconds` (0.5…30 s; front ends
   send 2 s)). Settings only, as a sweep measurement: `level_steps.run` plays it and each run
   is one stored `level_steps` trace it owns. `invalid` at create / update: settings outside
-  those bounds. A level above the ceiling is accepted at create / update and refused by
-  `gen.arm` and `level_steps.run` against the ceiling in force.
+  those bounds. A level above the max level is accepted at create / update and refused by
+  `gen.arm` and `level_steps.run` against the max level in force.
 
 #### Ownership (`TraceOwner`) and `meas.delete`
 
@@ -1788,11 +1776,11 @@ stream (`unsupported` / `not_found` with the host's reason).
 
 **Loopback detection.** `stream.detect_loopback` needs the stimulus lease (`lease_required`
 otherwise) and an explicit `level` (required: there is no default level); a level
-above the global ceiling, or a request while the stimulus is armed or firing, is `refused`.
+above the max level, or a request while the stimulus is armed or firing, is `refused`.
 It is allowed with a stream open. The daemon closes the preview, opens `input_device` with every input and `output_device`
 with `output + 1` outputs (the same id for one device),
 plays a 0.5 s pink-noise burst band-limited to 100 Hz – 10 kHz at `level` (RMS) on `output`
-only — faded in and out (20 ms), under the global ceiling and the output path's peak limit —
+only — faded in and out (20 ms), under the max level and the output path's peak limit —
 then closes the stream. Each input's capture is cross-correlated with the burst as emitted
 (over delays 0 … 0.5 s). Reply `LoopbackDetection`: `backend`, `input_device`, `output_device`, `output`, `level`,
 `ranked: [LoopbackCandidate]` (every input, best first: by normalised correlation, the
@@ -2111,7 +2099,7 @@ one `<name>.json` per plan in its data directory (`plans/`: the plan's fields be
   walk refuses `walk.capture` (`refused`): its capture is a run of its sweep measurement.
 - **Sweep walk capture.** A `sweep.run` of a sweep walk's measurement while its mics stand
   at a step records only the standing mics' inputs (its `measurement_inputs`), plays under
-  the lease and the ceiling as every run, names each trace `<label> · <mic>` (the input's
+  the lease and the max level as every run, names each trace `<label> · <mic>` (the input's
   mic, else its name as a run names it) with `position` set, and once `done` captures each
   standing point by its trace and goes to the next step with a pending point. A run that is
   refused, fails or is aborted leaves the points pending. While the walk's run plays or is
@@ -2246,7 +2234,7 @@ start); otherwise the onset fade is derived. `name` nil names the trace `Run <nu
 run plays the measurement as it is when it starts: an edit while its generator is armed is
 what plays.
 
-- Refused (`refused`) when any of its levels is above the ceiling (nothing plays; the
+- Refused (`refused`) when any of its levels is above the max level (nothing plays; the
   message names the level), or while the measurement's generator is not armed
   (`not_armed`: arm it with `gen.arm{what: meas}` first, as any generator is armed before it
   plays), while a loopback detection plays or another sweep or dynamics run is under way
@@ -2357,10 +2345,10 @@ A rest ends at the first onset point after the analysis has seen the processor r
 (gain within 0.05 dB of its baseline, at least 2 s), or at `rest_max`, which the source counts
 itself; with `rests_from` (a dynamics trace) the rests are those of that trace, replayed, so
 an A/B pair plays an identical programme. The generator's level is the highest burst level
-(crest factor √2), checked against the ceiling at every run. `name` nil names the trace
+(crest factor √2), checked against the max level at every run. `name` nil names the trace
 `Run <number>`.
 
-- Refused (`refused`) above the ceiling, while the measurement's generator is not armed
+- Refused (`refused`) above the max level, while the measurement's generator is not armed
   (`not_armed`), while a loopback detection plays or another sweep or dynamics run is under
   way (one run at a time), or without an open stream; `reference_not_played` and
   `output_owned` as for a sweep. `invalid`: not a dynamics measurement, inputs not captured,
@@ -2414,7 +2402,7 @@ an A/B pair plays an identical programme. The generator's level is the highest b
 
 `level_steps.run {lease_token, meas, name}` plays the level-steps measurement `meas`: a sine
 at each frequency (outer) stepped through each level (inner, in the order listed), each step
-read for `dwell`. Every level is checked against the ceiling and the output limit (a sine's
+read for `dwell`. Every level is checked against the max level and the output limit (a sine's
 peak, level + 3 dB re its RMS) before anything plays: a list with one refused level is
 refused whole. The analysis is an `fft`-point Hann FFT, the largest power of two in
 4096…65536 that fits four times in the dwell; each frequency is played on the nearest bin of
@@ -2428,7 +2416,7 @@ the trace `Run <number>`.
 
 - Refused (`refused`) as a dynamics run is (one run at a time, `not_armed`, a loopback
   detection, no open stream, `reference_not_played`, `output_owned`), and a level above the
-  ceiling or the output limit. `invalid`: not a level-steps measurement, inputs not captured,
+  max level or the output limit. `invalid`: not a level-steps measurement, inputs not captured,
   outputs not in the stream, a frequency at or above 0.45 × the stream's rate.
 - While it plays its generator is `firing`, `run` at the highest level (the measurement's
   first frequency as `carrier`). A stop of its generator (or of all), the end of the lease
@@ -2961,7 +2949,7 @@ other kinds).
 ### 3.4 Errors
 
 `code` is one of `invalid`, `not_found`, `conflict`, `lease_required`,
-`refused` (safety: level ceiling, firing unarmed, …), `resync_required`, `unsupported`,
+`refused` (safety: the max level, firing unarmed, …), `resync_required`, `unsupported`,
 `internal`, `version_mismatch`, `too_large` (the request, or the reply it would have,
 exceeds the 4 MiB ctrl message limit, §3.1).
 
@@ -3064,12 +3052,12 @@ no name of its own: show it as an app on this rig),
 detection's burst plays), `limited` (samples the open stream's output path has limited
 since it opened: a level path gone wrong, counted at the keepalive pace), `bin_lock` (a
 firing sine's, §3.2 `GeneratorSettings`),
-`ceiling`, `ceiling_not_stored` (`CeilingNotStored` \| nil:
-{`reason`: str, `restart_takes`: Dbfs \| nil}; set while `ceiling` is in force for this run
-only), `ceiling_bound`, `ceiling_bound_at_start` (the bound the daemon started with, `ac2d
---max-level`), `last_action` {`action`: acquire
-\| arm \| fire \| set \| stop \| release \| expiry \| ceiling_lowered \|
-ceiling_raised \| loopback_burst, `client`, `gen`: GenKey \| nil (the generator acted on;
+`max_level`, `max_level_not_stored` (`MaxLevelNotStored` \| nil:
+{`reason`: str, `restart_takes`: Dbfs \| nil}; set while `max_level` is in force for this run
+only), `max_level_by` ({`name`: str, `client`: `ClientId` \| nil} \| nil, §Max level),
+`last_action` {`action`: acquire
+\| arm \| fire \| set \| stop \| release \| expiry \| max_level_lowered \|
+max_level_raised \| loopback_burst, `client`, `gen`: GenKey \| nil (the generator acted on;
 nil for a lease, the max level or a detection), `at`}), `calibrations` (`CalEntry`:
 `key` {device, channel, mic}, `spl`: SplCal), `line_calibrations` ([LineCalEntry]), `mics`
 (`Mic`: `name`, `curves` [MicCurveRef]), `inputs` ([InputSetup], sorted by channel), `pairs`
@@ -3964,7 +3952,7 @@ What a daemon reads of each artefact; any other version is refused:
 |---|---|
 | trace CSV (§7.1) | `v1` … `v7` |
 | session directory (§7.2) | manifest version 50 only |
-| raw capture sidecar (§7.5) | version 9 only; the protocol types it holds must still decode |
+| raw capture sidecar (§7.5) | version 13 only; the protocol types it holds must still decode |
 | SPL log (§7.4) | `v3` only |
 | band log (§7.4) | `v2` only |
 | log high-water mark (§7.4) | version 1 only; any other is a missing mark |
@@ -4274,7 +4262,7 @@ in the recording directory:
   `WAVE`, a 28-byte `JUNK` chunk, `fmt ` of 40 bytes, `fact`, `data`). Past 4 GiB the file
   becomes RF64 (EBU Tech 3306): `RIFF` → `RF64`, `JUNK` → `ds64` with the 64-bit sizes, the
   32-bit sizes 0xFFFFFFFF; the audio never moves.
-- `<name>.ac2rec.json`: the sidecar, JSON, `format: "ac2-raw-capture"`, `version: 9`
+- `<name>.ac2rec.json`: the sidecar, JSON, `format: "ac2-raw-capture"`, `version: 13`
   (another version is refused by name: not listed, not replayed, its files left as they are), `software` {`ac2`, `build`, `protocol`}, `audio`
   {`file`, `sample_rate_hz`, `channels`: [{`input` (stream channel), `remote` (`RemoteInput`
   \| nil: whose input a remote channel was), `name`, `mic`, `roles`: [{type: loopback

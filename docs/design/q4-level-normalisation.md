@@ -62,7 +62,7 @@ the axis tooltip was decided but not built.)
 - Noise is scaled to the requested RMS over its whole period (periodic) or over a long-term
   estimate (free-running). If the requested RMS plus the crest factor would clip, the daemon
   refuses and reports the maximum achievable RMS. It never clips silently.
-- The system max level (`gen.ceiling`, capped by daemon config `max_level_dbfs`) is checked
+- The max level (`gen.max_level`) is checked
   against the requested RMS.
 
 ## Tests

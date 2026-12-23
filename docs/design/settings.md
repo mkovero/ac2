@@ -1,7 +1,7 @@
-# Settings view, system max level at run time, output names
+# Settings view, max level at run time, output names
 
 Status: implemented (`ac2-ui` `settings.rs`, `ac2d` `rig.rs`). Answers the operator's
-questions: how to choose the stimulus outputs, how to set the system max level from the UI,
+questions: how to choose the stimulus outputs, how to set the max level from the UI,
 and where to find settings without hunting through the palette.
 
 ## 1. One full-window view
@@ -11,7 +11,7 @@ dialog, palette prompts, `ui.toml` and daemon flags):
 
 | Page | Holds | Whose |
 |---|---|---|
-| Audio I/O | backend, device, rate, buffer; input rows (in session, R reference / M mic, mic name, curve, meter), output rows by name (the rig's label, else the device's channel name) with **S** ticks for the stimulus, the reference pair, loopback detection, the **system max level** | the rig (stimulus ticks: this app) |
+| Audio I/O | backend, device, rate, buffer; input rows (in session, R reference / M mic, mic name, curve, meter), output rows by name (the rig's label, else the device's channel name) with **S** ticks for the stimulus, the reference pair, loopback detection, the **max level** | the rig (stimulus ticks: this app) |
 | Calibration | the former calibrations view: inputs, mic library, sensitivities, the acoustic / electrical dialogs | the rig |
 | SPL / Leq | the former Leq dialog, for the SPL pane's meter | the rig |
 | Recording | the record toggle's limit; the daemon's recording folder | this app / the rig |
@@ -49,7 +49,7 @@ the session with what it says. A mouse click on a row shows its page.
 The rig's outputs get operator labels (`Main L`, `Sub`): `state.outputs`, `session.outputs`
 upserting `{channel, label}` (`nil` clears). They belong to the rig, not to a session — a
 loaded session must not rename the wiring — so the daemon keeps them in its **rig settings
-file** with the system max level (§3). Keyed by channel number like the input setup's mic
+file** with the max level (§3). Keyed by channel number like the input setup's mic
 names (one rig, one interface; a different device shows the same labels on the same
 numbers). N on an output row names it; Enter sends it to the daemon for every client; the
 top bar names the stimulus outputs by label (`→ Main L, out 3`).
@@ -63,40 +63,46 @@ The **default reference** is the reference pair the session opens with: the R in
 first ticked output (`Reference (loopback): input 1 · Loop ← output 1 · Main L`), shown under
 the channels, with *applies when the session opens (Enter)* until it is the open session's.
 
-## 3. System max level at run time
+## 3. Max level
 
-- `generator.ceiling` is the level in force, `generator.ceiling_bound` the `--max-level`
-  flag: a **hard upper bound** no client can exceed (default −10 dBFS RMS). `gen.ceiling {ceiling, confirm_raise}`, any client, no lease (lowering is a
-  safety action like stop; raising is guarded below).
+- **One limit** (owner 2026-12-22: *"the max limit should be the one that is set from settings
+  audio io page"*). `generator.max_level` is the level in force, at most 0 dBFS;
+  `gen.max_level {max_level, confirm}`, any client but a viewer, no lease (lowering is a
+  safety action like stop; raising is guarded below). No start option states one: two limits
+  confused the owner, and any paired client could raise the second.
 - **Lowering applies at once.** The output path's peak limit follows on the running stream
-  (`GeneratorHandle::set_max_level`, an atomic the callback reads per block; the stream opens
-  with the bound's limit, so a later raise needs no reopen). A stimulus armed or playing
-  above the new maximum, and a sweep running above it, is **stopped and disarmed** (20 ms
+  (`GeneratorHandle::set_max_level`, an atomic the callback reads per block). The stream opens at
+  full scale's limit and is given the level in force before it starts, so a raise needs no
+  reopen. A stimulus armed or playing
+  above the new maximum, a sweep running above it, and a loopback detection's burst above it,
+  is **stopped and disarmed** (20 ms
   fade, audited as a stop by the client that lowered it). Stopping, not turning down: a
   quietly lowered level would leave the owner's typed level, the top bar and the measurement
   disagreeing with what plays, and a sweep's analysis assumes the level it was armed with; a
   stop is unambiguous and the owner re-arms at a level within the maximum. A stimulus at or
   below the new maximum carries on untouched.
-- **Raising** needs `confirm_raise` (the app asks the operator to type `raise`; the CLI
-  `--yes`), is refused while anything is armed or playing (or a sweep or loopback detection
-  runs), never exceeds the bound, and is logged at warn level in the daemon's audit log with
-  the client's name (`ac2d::audit`: *system max level raised from −50.0 to −40.0 dBFS by
-  laptop*). The event's `last_action` is `ceiling_raised` / `ceiling_lowered` with the
-  client.
+- **Raising** carries the level twice (the app has it typed again; the CLI's `--confirm`), is
+  refused while anything may sound (any client's generator armed or playing, an output fading,
+  an arm waiting for one, a run, a loopback detection), and is logged at warn level in the
+  daemon's audit log. The event's `last_action` is `max_level_raised` / `max_level_lowered`.
+- **Who changed it** is stored with it as a name a person knows (`max_level_by`): a network
+  client's from the authorized-clients list, a local one's by program and host.
 - **Persisted** by the daemon in `rig.json` (config directory, `ac2_paths`; `ac2d --settings` names
   another file), atomic write, before the change applies (a level that would come back
-  different after a restart is worse than a refused change). At start the level in force is
-  min(kept, bound): a later, lower `--max-level` wins. The file is read section by section:
-  a ceiling that cannot be read is taken from the previous copy (`rig.json.prev`) where it
-  reads there, else the daemon starts at the bound, as with no file. A file that cannot be
+  different after a restart is worse than a refused change). The file is read section by section:
+  a level that cannot be read is taken from the previous copy (`rig.json.prev`) where it
+  reads there, held to −50 dBFS at most, else the daemon starts at −50 dBFS, as with no file. A file that cannot be
   moved out of the way is never written (the daemon refuses changes with the reason); one
+  of the version before is upgraded, its level held to −50 dBFS at most (what the host allowed
+  then was the lower of it and a start option the file does not hold); one
   of any other format version, older or newer, is set aside as `rig.json.v<N>` (renamed,
-  never deleted) and nothing is read from it: the daemon starts as with no file.
-- Every emitting path keeps enforcing it: `gen.arm`, `gen.fire`, `gen.settings`, `sweep.run`, `session.detect_loopback`
+  never deleted) and nothing is read from it but a level below −50 dBFS.
+- Every emitting path keeps enforcing it: `gen.arm`, `gen.fire`, `gen.settings`, stimulus edits,
+  `sweep.run`, `dynamics.run`, `level_steps.run`, `stream.detect_loopback`
   refuse levels above it; the peak limit of the running stream and of the detection burst's
   stream follow it.
-- CLI: `ac2 gen ceiling` shows it (with the bound and who changed it last),
-  `ac2 gen ceiling -40dbfs` lowers, `--yes` confirms a raise.
+- CLI: `ac2 gen max-level` shows it with who set it, `ac2 gen max-level -40dbfs` lowers,
+  `--confirm` with the same level raises.
 
 ## 4. Server features on the Connection page
 
@@ -120,7 +126,7 @@ another daemon, or pair with a rig…* opens the connect dialog over the view.
 
 ## 5. What is not in the session file
 
-Neither the output labels nor the system max level are session content: both are the rig's, kept by the daemon across sessions and restarts.
+Neither the output labels nor the max level are session content: both are the rig's, kept by the daemon across sessions and restarts.
 
 ## 6. Open
 

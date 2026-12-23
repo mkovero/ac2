@@ -73,7 +73,7 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
    output is opened.
 
 6. Listen, with control in the app (2026-12-20). A generator on an output is run only by the
-   daemon the output is local to; its level bound and fade-out apply whoever asks, and no
+   daemon the output is local to; its max level and fade-out apply whoever asks, and no
    daemon commands another daemon's generator. The app running a measurement controls the
    output through that daemon, as it already holds several rigs. A continuous measurement
    (transfer, spectrum, meter, recording) on any rig may take another rig's output as its

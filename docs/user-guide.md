@@ -542,7 +542,7 @@ once).
 
 | Page | What | Opened also by |
 |---|---|---|
-| Audio I/O | backend, input and output device, rate, buffer; inputs and outputs by name, roles, mics, the stimulus outputs, the reference; the **stimulus signal** (pink, periodic pink, white noise or a sine; with a sine its frequency and its bin lock); this app's **Stop transfers with the stimulus** (on/off) and **Stimulus level** of the rig shown (typed, Enter); the **system max level**; Enter opens the audio I/O | **Shift+O** (on the input device), palette *Input setup…* (on the first input) |
+| Audio I/O | backend, input and output device, rate, buffer; inputs and outputs by name, roles, mics, the stimulus outputs, the reference; the **stimulus signal** (pink, periodic pink, white noise or a sine; with a sine its frequency and its bin lock); this app's **Stop transfers with the stimulus** (on/off) and **Stimulus level** of the rig shown (typed, Enter); the **max level**; Enter opens the audio I/O | **Shift+O** (on the input device), palette *Input setup…* (on the first input) |
 | Calibration | mics, curves, sensitivity calibrations ([below](#the-calibrations-view)) | palette *Calibrations…* |
 | SPL / Leq | the SPL meter's Leq windows, limits and band meter ([below](#leq-windows-and-limits)) | **Shift+L** |
 | Recording | how long the record toggle records (this app); where the daemon records (the rig) | |
@@ -550,40 +550,27 @@ once).
 | Connection | the daemon, whether the app starts and stops this computer's `ac2d`, this client's id and key, reconnect, another daemon; the daemon's mode, mDNS name, authorized clients (each an *operator*, a *viewer* or a *rig*; **←/→** twice changes an app's role) and refused keys; *Paired rigs* and *Pair with rig…* (**Enter**), unpairing (**Delete** twice), a stated shared clock (a row under each rig) | |
 | Rig monitor | where the rig's OSC cues and DMX universe (Art-Net, sACN) go, whether it meters at start (the rig); how its programme meters read: *Programme meters read*, *Loudness target* (−23 LUFS by default, −36 … −5 in 1 LU steps; past either end the row says the range), *Correlation window*, *An over is above*, *Correlation gate* — **←/→** steps a value and sends each step ([Programme pane](#programme-pane)) | |
 
-#### System max level
+#### Max level
 
-The generator never plays above the rig's maximum (dBFS RMS). The last row of the Audio
-I/O page shows it with its bound and who changed it last: at the bound,
-`−10.0 dBFS · the rig's bound (ac2d --max-level)`; below it,
-`−50.0 dBFS · below the rig's bound −10.0 dBFS · type a level to raise` (`ac2 gen ceiling`
-prints the same with where to raise it). A rig with no level stored (a new rig, or one whose
-settings file was lost) starts quiet, at −50 dBFS (or its bound, if that is lower): raise it
-here to what the system takes. The simulated rig starts at its bound instead, as it drives
-no loudspeakers, and never stores its level (a real rig on the same settings still starts
-quiet). Type a level and **Enter**:
+The rig has one limit: the generator never plays above its **max level** (dBFS RMS), whoever
+starts it. The last row of the Audio I/O page shows it with who set it last: `−20.0 dBFS · set
+by this app · type a level to change it`, or `… set by CLI on pupu …`, `… set by laptop …` (a
+paired app, by its name in the authorized-clients list). A new rig, or one whose
+settings file was lost, starts quiet and says so: `−50.0 dBFS · as the rig started, set by
+nobody · type a level to change it`; raise it here to what the system takes. The simulated rig
+starts at −10 dBFS instead, as it drives no loudspeakers, and never stores its level (a real
+rig on the same settings still starts quiet). Type a level (taken to the 0.1 dB shown) and
+**Enter**:
 
 - a **lower** level applies at once for every client; a stimulus armed or playing above it
-  is stopped;
-- a **higher** level asks you to type **raise** first, is refused while anything is armed or
-  playing, and never passes the daemon's bound (`ac2d --max-level`, default −10 dBFS); the
-  toast says how to use it: `system max level raised to −30.0 dBFS · L sets the stimulus
-  level`.
+  is stopped (`max level lowered to −40.0 dBFS; the stimulus above it was stopped`);
+- a **higher** level, up to 0 dBFS, is typed twice: the row asks for it again, and **Enter**
+  sends it (**Esc** keeps the level in force). It is refused while anything is armed or
+  playing on any client. The toast says how to use it: `max level raised to −30.0 dBFS ·
+  L sets the stimulus level`.
 
-The row under it is the rig's **bound**: `bound −10.0 dBFS (ac2d --max-level) · type a level
-to raise or lower it until ac2d restarts` (once changed, `bound −6.0 dBFS, changed from −10.0
-dBFS until ac2d restarts · type a level to raise or lower it`). Type a level (taken to the
-0.1 dB shown; the bound in force says `already −10.0 dBFS`) and **Enter**: a confirmation
-states the new bound and what follows — a **raise** reopens an open live stream, so every
-average restarts, and leaves the max level where it is (raise that on the row above); a
-**lowering** below the max level lowers that with it at once, stopping a stimulus armed or
-playing above it. Type the level again and **Enter** to apply (**Esc** keeps the bound). The
-toast says what happened, as `ac2 gen bound` does: `rig's bound raised to −6.0 dBFS until
-ac2d restarts; audio I/O reopened with the new bound (epoch 3): every average restarts` (or
-that audio I/O did not reopen and ac2d keeps trying), or after a lowering `…; the stimulus
-above it was stopped`. The daemon refuses a raise while a stimulus is armed or playing, or a
-second level that differs: `bound not changed: refused: stop the stimulus first: raising the
-bound reopens audio I/O`. A restart of ac2d returns to `--max-level`. CLI: `ac2 gen bound
-<dBFS> --confirm <dBFS>`.
+`max level not changed: …` is a change the rig refused, with why; `max level change not
+confirmed: …` one whose answer was lost: read the row for the level in force.
 
 Right above it, the **Stimulus level** row (this app's, for the rig shown) shows the level
 set or `not set`; type a level and **Enter**, with the same checks as **L** (whose prompt
@@ -591,36 +578,26 @@ names the max: `Stimulus level (dBFS, max −40.0)`). Above that, **Stop transfe
 stimulus** (**←/→**, on by default) is the rule of [Stopping the stimulus stops its
 transfers](#stopping-the-stimulus-stops-its-transfers).
 
-The daemon keeps the level in its rig settings file across restarts: a restart with a
-higher `--max-level` keeps the stored level (only a typed raise goes above it), and a restart
-with a lower bound caps the level there and stores the capped level (the simulated rig
-stores no level), so raising the bound again later does not bring the older, higher level
-back. A start that reads no stored level
-starts at −50 dBFS, or at the bound when that is lower (the simulated rig: at the bound):
-the first start, a settings file of another format version (set aside), and a damaged file
-with no readable previous copy. A damaged file whose previous copy reads
-takes that copy's level, never above the bound; the previous copy never holds a level higher
-than the one in force (a lowered level is written to both), so a torn file never brings a
-higher level back. Either way the start writes the file again with the level in force (an unreadable file that cannot be moved aside is never written:
+The daemon keeps the level, and who set it, in its rig settings file across restarts: only a
+typed raise goes above it. A start that reads no stored level starts at −50 dBFS: the first
+start, a settings file of another format version (set aside), and a damaged file
+with no readable previous copy. A damaged file whose previous copy reads takes that copy's
+level, but never above −50 dBFS: the damaged file may have held a lowering. The first start
+after an update from an ac2 with a separate bound does the same: the rig starts at −50 dBFS,
+or at its own level when that is lower, until someone raises it. Either way the start writes the file again with the level in force (an unreadable file that cannot be moved aside is never written:
 the daemon says so at start). With such a file the level stays at the quiet start: a raise
 must be stored first, so it is refused with `rig settings … are unreadable …; they are never
 overwritten — fix or move the file away and restart ac2d`; do that, and raise it again.
 A lowering the file cannot keep still takes force, for this run only: the toast and `ac2 gen
-ceiling` say `max level −30.0 dBFS for this run only: could not be stored (<why>); a restart
+max-level` say `max level −30.0 dBFS for this run only: could not be stored (<why>); a restart
 takes −20.0 dBFS` (or `… the level the next start reads` when no level was read from the
 file), and the max-level row and `ac2 status` (under AUDIO) read `−30.0 dBFS · for this run
 only: not stored` until a write of the rig settings holds it.
-CLI: `ac2 gen ceiling`,
-`ac2 gen ceiling -40dbfs`, `ac2 gen ceiling -30dbfs --yes`.
 
-The bound itself changes until the daemon restarts with `ac2 gen bound <DBFS> --confirm
-<DBFS>` (the value twice). An open stream limits its output to the bound it opened with, so
-a raise reopens the audio I/O by itself, and says so: `audio I/O reopened with the new bound
-(epoch 15): every average restarts`. A raise is refused while a stimulus is armed or playing
-(`stop the stimulus first: raising the bound reopens audio I/O`); a lowering applies in place
-and reopens nothing. Should the reopen fail, the new bound stays and the reply says `audio
-I/O did not reopen: <why>`; the stream then waits with its audio stopped and is reopened as
-after any device change.
+CLI: `ac2 gen max-level` shows it, `ac2 gen max-level -40dbfs` lowers it,
+`ac2 gen max-level -30dbfs --confirm -30dbfs` raises it. `ac2d` has no option for it: a start
+command that still carries `--max-level` ends with `unexpected argument '--max-level'`; take
+the option out.
 
 #### Connection
 
@@ -1484,8 +1461,7 @@ accident:
   that armed it; a **fired** generator plays only while the client that fired it is alive
   (a refreshed lease): if that client disappears the daemon fades it back to armed within
   1.5 s. The one exception is a generator fired detached (`ac2 gen fire M --detach`);
-- the rig's [system max level](#system-max-level) caps it, never above `ac2d --max-level`
-  (default −10 dBFS RMS);
+- the rig's [max level](#max-level) caps it;
 - closing a rig or quitting the app stops and releases what each rig holds, all at once;
   loading a session or restarting the daemon comes up disarmed.
 
@@ -1509,7 +1485,7 @@ armed it.
   remembers the rig's own per rig; a measurement's are never written there, and after a
   stimulus armed from a measurement stops, the rig's own are what they were before.
 - A stored stimulus is never changed for you: a level above the
-  [system max level](#system-max-level), or a sine or band past half the stream's rate, makes
+  [max level](#max-level), or a sine or band past half the stream's rate, makes
   Space refuse it with a warning, and you change it in the bar.
 - **Armed or playing**, the bar still follows focus: each measurement has its own
   generator, and several play at once on outputs of their own. A change in the bar is
@@ -3011,7 +2987,7 @@ stimulus level. It is advice only: nothing in ac2 changes a level by itself.
   The step aims the measurement input 3 dB past that threshold. Low coherence with a
   healthy input level is more likely reflections or noise in the room, which more
   stimulus does not cure, so then nothing is said.
-- While this rig's generator plays, the step never goes past the **system max level**:
+- While this rig's generator plays, the step never goes past the **max level**:
   **RAISE STIMULUS · +4 dB to max level** (then raise the measurement input's gain), or
   **STIMULUS AT MAX LEVEL · −50.0 dBFS** (raise the measurement input's gain) when there
   is no room left.
@@ -3310,7 +3286,7 @@ dimmed in the list, an unsettled one says so.
 A **sweep walk** records with one sweep measurement whose measurement inputs are the mics:
 one play at a step records every mic standing there. **Capture** arms the walk's sweep (as
 **Space** does on a sweep pane) and **Capture** again plays it (as **Enter**), at the measurement's
-level under the stimulus lease and the global maximum; **Esc** stops it. The step line reads
+level under the stimulus lease and the max level; **Esc** stops it. The step line reads
 the run instead of a readiness (*sweep plays at P1, P2*, *sweep playing · 1 of 2*,
 *analysing the sweep*); when the run is done each standing point is captured by its mic's
 trace and the walk goes on. A run that fails or is stopped leaves the points pending (*sweep
@@ -4331,7 +4307,7 @@ ac2 trace export "Run 1" --csv vca.csv
   `--durations` entry is refused, naming the shortest at that carrier, at `meas new` and
   again at every run (the carrier snaps to the stream's rate). Without `--durations`, the
   defaults are those of 1, 3, 10, 30, 100, 300 ms, 1, 3, 10 s at least 3 periods long.
-- A burst louder than the max level (`ac2 gen ceiling`) is kept in the measurement, as a
+- A burst louder than the max level (`ac2 gen max-level`) is kept in the measurement, as a
   sweep's level is; the run refuses it until the max level is raised.
 - The run arms at the highest burst level and shows the longest it can take (every rest at
   `--rest-max`); **Enter** plays, **Esc**/**q**/**Ctrl-C** stops and discards it. The daemon
@@ -4437,7 +4413,7 @@ ac2 trace show "Run 1"            # the run's table as the pane's table reads it
 ac2 trace export "Run 1" --csv amp.csv
 ```
 
-- Every level is checked against the max level (`ac2 gen ceiling`) and the output limit
+- Every level is checked against the max level (`ac2 gen max-level`) and the output limit
   before anything plays: one level above refuses the whole list. A list above the max level
   is kept in the measurement; the run refuses it until the max level is raised.
 - The levels play in the order given at each frequency in turn. A level change is the
@@ -4650,7 +4626,7 @@ it, and goes on metering; `rig.json` and `calibrations.json` are copied to that 
 instead and replaced by what was read, so the file is never missing. A `rig.json` or `calibrations.json` of another format version
 (an older or newer build's) is set aside as `<name>.v<N>` (never deleted) and nothing is
 read from it: the daemon starts as with no file. In `rig.json` a part that cannot be read (one rig meter, the
-outputs, the system max level…) costs only that part: the rest is read, and the copy set
+outputs, the max level…) costs only that part: the rest is read, and the copy set
 aside keeps what was lost. An SPL log cut mid-row keeps every whole row and carries on
 after it (nothing is reported). An SPL or band log written by a build with another log
 version is not damage and is never converted: it is moved whole to
@@ -6292,7 +6268,7 @@ documents each command.
 | `ac2 math new / set` | math traces: `"A / B"`, `--op div\|mul\|add\|sub --a A --b B`, `--op avg --of A,B,C` |
 | `ac2 gen arm / fire / run / stop / list M` | a measurement's generator by name ([Generators by measurement from the command line](#generators-by-measurement-from-the-command-line)): `arm` returns with it armed; `fire` holds the foreground (keys, or `--for` / `--until-stopped`), a killed `ac2` lets the daemon fade it back to armed; `fire --detach` returns at once and the generator plays with no client until `gen stop M` or the `--for` time; `stop` with no names stops everything; `list` (`--json`) shows each generator |
 | `ac2 gen pink / white / periodic-pink / sine`, `ac2 gen stop` | the generator in the foreground (Enter fires, Esc stops); `--for 10s` fires at once and stops after that long, `--until-stopped` fires at once and holds until Ctrl-C, SIGTERM, `ac2 gen stop` or a lost lease — for scripts: neither reads keys (end of input does not stop it), exit 0 on time up, a signal or `gen stop`; `stop` from any client; the quit stops its own generator only; `sine` is played on the nearest FFT bin of the running spectra (the bin lock) and the firing line says at what frequency and whether on a bin (`1000.49 Hz · on bin`, `1000 Hz · no spectrum running, played as typed`); `--as-typed` plays the frequency typed |
-| `ac2 gen ceiling [LEVEL] [--yes]` | the system max level: shown with its bound and who changed it; a lower level applies at once, a higher one needs `--yes` and nothing armed |
+| `ac2 gen max-level [LEVEL] [--confirm LEVEL]` | the max level: shown with who set it last; a lower level applies at once, a higher one needs the level again as `--confirm` and nothing armed or playing on any client |
 | `ac2 meas harmonics <meas> [--wait TIME] [--watch [--for TIME]]` | a running spectrum's reading of the generator's sine, the rows of the app's harmonics plate ([Harmonics of a sine](#harmonics-of-a-sine)): the fundamental, each harmonic re it, THD and THD+N in their band, and the fit. The next settled reading within `--wait` (default 10 s; still settling then is an error: a long average needs a longer wait), or with `--watch` each new frame (`--for` quits after that long); without a reading it says why and exits 0. `--json`: the frame's reading as sent (Hz, dB re the fundamental, the fundamental in the spectrum's unit), THD and THD+N also in percent, and the rows as text |
 | `ac2 meas noise <meas> [--wait TIME] [--watch [--for TIME]]` | a running spectrum's level over the audio band, the row of the app's plate while no sine is read ([Level over the band](#level-over-the-band)), under a head naming the spectrum, its input, averaging and window. The next reading once the average has filled within `--wait` (default 10 s; still settling then is an error: a long average needs a longer wait), or with `--watch` each new frame (`--for` quits after that long); while the generator fires a sine it says so and exits 0. `--json`: `band` (`lo_hz`, `hi_hz`), `level` in the spectrum's `scale` (null while settling), and the row as `text` |
 | `ac2 delay find / insert / set / nudge / track` | the delay finder and delay of a transfer measurement |

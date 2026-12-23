@@ -28,7 +28,7 @@ Two rigs, paired once from the app: **pupu** (96 kHz) and **ketunkolo**.
 
 1. The generator dialog (on pupu's screen) lists outputs by rig. The operator picks
    *ketunkolo · out 1 · PA L*. The dialog names ketunkolo in its title, shows **ketunkolo's**
-   system max level and bound, and arms and starts **ketunkolo's own generator** out of
+   max level, and arms and starts **ketunkolo's own generator** out of
    ketunkolo's own output. No generator audio crosses the network, in either direction.
 2. The transfer function on pupu takes *ketunkolo · loopback* as reference (a remote input)
    and pupu's mic as measurement. Its stimulus line: *stimulus: ketunkolo · pink −24.0 dBFS*.
@@ -57,7 +57,7 @@ pub enum InputRef { Local(u16), Remote { rig: RigId, channel: u16 } }
   `u16` per rig (§3).
 - **Written form:** a local input is its bare channel number, as today; a remote one is
   `{rig, channel}`. One encoding, and a rig meter naming a local input keeps its bytes, so
-  `rig.json` keeps version 11 and with it the kept system max level, peers and meters. Its
+  `rig.json` keeps version 11 and with it the kept max level, peers and meters. Its
   **`monitor_session` section does not survive**, see §6.
 - **The raw sidecar stays at version 3**: a bump would only hide every local-only
   recording. A recording is a closed thing with its own column numbers. A column whose
@@ -229,9 +229,9 @@ in its meta; of the order of 100 kbit/s for eight inputs (off the layout; 1a mea
 ### 4.1 What the code has today
 
 - **A lease** (`gen.acquire` / `set` / `refresh` / `release`; `gen.stop` needs none): not
-  refreshed for 1.5 s it expires with a fade, a disarm and an audit line. **Two limits:**
-  the bound fixed at start (`ac2d --max-level`) and the system max level kept in
-  `rig.json` (`gen.ceiling`); a raise needs `confirm_raise` and nothing armed or playing.
+  refreshed for 1.5 s it expires with a fade, a disarm and an audit line. **One limit:**
+  the max level kept in `rig.json` (`gen.max_level`); a raise needs the level twice and
+  nothing armed or playing.
 - **Nothing is called consent in the code.** What the operator calls consent is the lease,
   arming before firing, and the typed confirmation of a raise. This design adds no fourth.
 - **An admitted rig drives nothing** (`control/request.rs`); **the app holds one client
@@ -251,8 +251,8 @@ rule out; it needs a switch, a relay wire, chained leases and an audit on pupu's
 the hand that starts it. (b) stays possible later behind a default-off switch.
 
 - **The paired rig's limits always win**: its own daemon enforces them. The dialog shows
-  the chosen rig's line (*ketunkolo: −40.0 dBFS · bound −10.0 dBFS (ac2d --max-level)*),
-  edits it with that rig's `gen.ceiling`, and starts from **that rig's own generator
+  the chosen rig's line (*ketunkolo: −40.0 dBFS · set by CLI on ketunkolo*),
+  edits it with that rig's `gen.max_level`, and starts from **that rig's own generator
   state**: a level is never carried from one rig to another.
 - **Moving the dialog's output to another rig while one is armed or playing is refused**
   (*stop ketunkolo's stimulus first*): two machines never change hands in one keystroke.
@@ -465,7 +465,7 @@ aside. (2) Deploy; expect the one damage notice; audio stays closed and the rig 
 read nothing until (3) the session is opened once (`ac2 session open …` as noted), which
 records the config. (4) Restart the daemon with no client and read the audit line
 *monitor at start: audio opened capture-only on <device>*; the info line *no session
-recorded yet* means step 3 did not take. The system max level is not touched.
+recorded yet* means step 3 did not take. The max level is not touched.
 
 ## 7. UI
 

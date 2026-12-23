@@ -137,7 +137,7 @@ pub enum Ballistic {
 ```
 
 The ballistic is a **rig setting** (`levels.set { ballistic, correlator, over_threshold }`,
-in the daemon's rig settings beside the system max level), not an app preference: the
+in the daemon's rig settings beside the max level), not an app preference: the
 daemon computes the quantity, so the daemon owns the choice, and two apps on one rig — or a
 Pi kiosk and a laptop — read the same bar. Another rig may choose otherwise. The daemon
 runs **every** ballistic all the time and reports the chosen one, so a change reads a
@@ -1640,7 +1640,7 @@ had no plate*. A pair's Meters view keeps the correlation chip under its bars.
 
 ## 7. Where the settings live
 
-- **Rig settings** (daemon, `levels.set`, beside the system max level; `ac2 levels`):
+- **Rig settings** (daemon, `levels.set`, beside the max level; `ac2 levels`):
   ballistic, correlator window (s), over threshold (dBTP), correlation gate (dBFS), and
   from stage 4 the loudness target (LUFS, §6.2: it colours the loudness bars). The
   daemon computes these quantities, so it owns their parameters and every client reads

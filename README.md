@@ -159,7 +159,7 @@ own directories:
 
 | what | Linux | macOS | Windows |
 |---|---|---|---|
-| config: calibration store (`calibrations.json`: sensitivity calibrations, the mic library, each input's mic and active curve), rig settings (`rig.json`: system max level, output labels, rig SPL meters), the daemon's identity (`rig-id`, which apps key a rig by), UI preferences (`ui.toml`), key bindings (`keys.toml`), network keys (`server.key`, `authorized_clients`, `keys/`) | `~/.config/ac2` | `~/Library/Application Support/ac2` | `%APPDATA%\ac2\config` |
+| config: calibration store (`calibrations.json`: sensitivity calibrations, the mic library, each input's mic and active curve), rig settings (`rig.json`: max level, output labels, rig SPL meters), the daemon's identity (`rig-id`, which apps key a rig by), UI preferences (`ui.toml`), key bindings (`keys.toml`), network keys (`server.key`, `authorized_clients`, `keys/`) | `~/.config/ac2` | `~/Library/Application Support/ac2` | `%APPDATA%\ac2\config` |
 | data: saved sessions (`sessions/<name>/`), the daemon's autosave (`autosave/`, the previous manifest in `autosave/session.prev.json`), raw recordings (`recordings/`), the plan library (`plans/<name>.json`, room plans), the rig SPL meters' logs (`rig-logs/`, apart from the autosave so that loading a session never ends them) | `~/.local/share/ac2` | `~/Library/Application Support/ac2` | `%APPDATA%\ac2\data` |
 | logs: one file per program (`ac2d.log`, `ac2-ui.log`) | `~/.local/state/ac2` | `~/Library/Logs/ac2` | `%LOCALAPPDATA%\ac2\logs` |
 

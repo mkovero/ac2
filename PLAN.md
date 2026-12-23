@@ -341,9 +341,9 @@ generator ◄── atomics / lock-free param swap ◄── control (owner leas
 
 ### 5.4 Generator
 - Pink (free-running, filtered), white, periodic pink, sine, ESS. Seeded RNG.
-  Band-limit filters. Level always typed by the operator (dBFS RMS); the system max level
-  is enforced in the daemon and its output path: any client lowers it at once, a raise is
-  confirmed and never passes the `--max-level` bound (`docs/design/settings.md`).
+  Band-limit filters. Level always typed by the operator (dBFS RMS); the max level
+  is enforced in the daemon and its output path: any client lowers it at once, a raise carries
+  the level twice (`docs/design/settings.md`).
 - Periodic pink: period P defined at full rate, a power of two, with
   P ≥ largest stage's full-rate window span **and** P > W + T, where W is the full width
   of the delay search interval (2 s for ±1 s) and T the significant response-tail

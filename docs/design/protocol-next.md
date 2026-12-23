@@ -1056,7 +1056,7 @@ in one converter run) in *Deploying PROTO 107*.
    with the log: the newest row whose gap is `unknown`. A restart that knows its own gap
    (same boot, trusted clocks) never makes a level from before an earlier unknown gap recent.
 5. **The loopback burst** is cut by whatever stops the stimulus (`gen.stop`, a lease
-   released, expired or taken over, the global maximum lowered, a session loaded), and a
+   released, expired or taken over, the max level lowered, a session loaded), and a
    burst whose requester no longer holds the lease never shows as firing.
 6. **A session half replaced by `file.import`** (a stop between parking the old one and
    renaming the new one in) is put back at the next start when its name is still free,

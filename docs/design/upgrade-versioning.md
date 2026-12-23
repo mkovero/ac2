@@ -387,7 +387,8 @@ never moved away: its original is copied to `rig.json.v16` and only then is `rig
 replaced atomically, so a cut or failed write leaves the 16 file to be read again. The level
 read on its own from the old file must equal the level that results; otherwise the upgrade
 is refused, reported as a damaged file, and `rig.json` replaced by a file holding only that
-level or the quiet start, whichever is lower. A version 16 previous copy (`rig.json.prev`) is
+level or the quiet start, whichever is lower. The step 21 → 22 holds the level itself to the
+quiet start: the file does not hold what the host's start option allowed. A version 16 previous copy (`rig.json.prev`) is
 read the same way when the file is torn or loses a section, a refused one giving only its
 carried level; no original is kept for it. An original that cannot be copied leaves the file
 as it is and the store read-only, the upgrade in force but not stored, so every settings
