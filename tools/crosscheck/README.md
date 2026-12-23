@@ -25,8 +25,8 @@ tests/           pytest: dsp, safety policy, JACK dummy server, fixtures smoke t
 The **rig** (pupu) runs `run` and `preflight`. It needs only numpy and JACK-Client:
 `~/ac2-test/venv-meas/bin/python` has both. scipy and matplotlib are not needed there.
 
-- jackd at 96 kHz with the FF400. ac2d runs as the systemd user unit `ac2d.service` with
-  `--max-level -50`, and its stream is open or can be opened.
+- jackd at 96 kHz with the FF400. ac2d runs as the systemd user unit `ac2d.service` at a
+  max level of −50 dBFS or lower (`ac2 gen max-level -50dbfs`), and its stream is open or can be opened.
 - REW 5.40 on Xvfb with its API on `localhost:4735` (`docs/rigs/pupu.md`). The REW stages
   import recordings, so no Pro licence is needed. Without REW they are skipped.
 - PipeWire with the `pw_rew` tunnel, for the ambient stage only. If PipeWire is not running,
@@ -111,24 +111,25 @@ reach of Ctrl-C.
 - **The speaker stays at or below −50 dBFS** whatever the config or the electrical flags say
   (`levels.SPEAKER_HARD_MAX_DBFS`). Only the operator, present at the rig, may lift it with
   `--allow-speaker-level`, and never above −30 dBFS (`levels.SPEAKER_APPROVED_MAX_DBFS`,
-  about 83 dB SPL at the mic for a 1 kHz sine). That flag raises ac2d's bound through the
-  same drop-in for the speaker stage only and removes it before the next stage:
+  about 83 dB SPL at the mic for a 1 kHz sine). That flag raises ac2d's max level for
+  the speaker stage only and lowers it back before the next stage:
   `./rig-run.sh --stages genelec --emit-speaker=-30dbfs --allow-speaker-level=-30dbfs`.
   REW's stimulus file is scaled to the stage's level like every other signal. The Xone
   stages refuse out 1 (`forbidden_outputs`).
 - **Above the rig's −50 needs `--allow-electrical-level`**, capped by the config
   (`electrical_max_dbfs`, −10 on pupu) and at −6 in code (`levels.ELECTRICAL_HARD_MAX_DBFS`).
-  That flag installs a runtime systemd drop-in, restarts ac2d with `--max-level <level>` and
-  reopens the stream. This happens only **after** the speaker stage.
-  In a `finally` (also on Ctrl-C, SIGTERM or SIGHUP) the drop-in is removed, ac2d restarts,
-  and `gen ceiling` must read a bound of −50 again. If it does not, the run says so loudly
-  and exits 3. A drop-in left over from a crash is removed before anything else runs.
-- **Before the speaker stage**, the suite checks that ac2d's bound and ceiling read −50.
+  That flag raises ac2d's max level (`gen max-level`). This happens only **after** the
+  speaker stage. In a `finally` (also on Ctrl-C, SIGTERM or SIGHUP) it is lowered back to
+  the level the run found, and `gen max-level` must read that or less. If it does not, the
+  run says so loudly and exits 3. ac2d keeps its max level across restarts, so a run killed
+  outright (SIGKILL, power) leaves it raised: lower it by hand; the next run refuses to
+  start above the rig's −50.
+- **Before the speaker stage**, the suite checks that ac2d's max level reads −50 or less.
 - **Signals the suite plays itself** (sines, REW's stimulus) are checked against the
   permitted peak before JACK starts. They are faded in and out (raised cosine) and clipped to
   that peak in the callback. Ctrl-C fades the outputs out over the fade time before the
   client stops.
-- **ac2's own stimuli** (`sweep run`, `gen pink`) go through ac2d's ceiling. The suite stops
+- **ac2's own stimuli** (`sweep run`, `gen pink`) stay under ac2d's max level. The suite stops
   them with `q` and then `gen stop`, and ac2d fades them out. On the speaker path:
   - ac2's sweep must start at or above `speaker_min_emit_hz` (5 Hz), as ac2 reports it after
     `meas new sweep`. The suite asks for 20 Hz.
@@ -258,9 +259,9 @@ then SIGTERM, then kill), keeping its `xruns <n>` line.
   `-p 4096 -w 42667` then, which matched 2048 within the matrix's run-to-run scatter; under
   load ≈ 20 on 12 cores 4096 xruns too, and `-p 8192 -w 85333`, `ci-host.sh`'s default,
   compared clean against the 2048 baselines)
-  and an ac2d of its own (`--max-level -10 --no-autosave`, its own `XDG_RUNTIME_DIR`/`XDG_CONFIG_HOME`/`XDG_DATA_HOME`/`XDG_STATE_HOME`),
-  `ac2` on PATH, `AC2_JACK_DUT` set, its max level raised to the bound
-  (`ac2 gen ceiling -10dbfs --yes`: a JACK rig with no level stored starts at −50 dBFS), then
+  and an ac2d of its own (`--no-autosave`, its own `XDG_RUNTIME_DIR`/`XDG_CONFIG_HOME`/`XDG_DATA_HOME`/`XDG_STATE_HOME`),
+  `ac2` on PATH, `AC2_JACK_DUT` set, its max level raised
+  (`ac2 gen max-level -10dbfs --confirm -10dbfs`: a JACK rig with no level stored starts at −50 dBFS), then
   `python -m crosscheck run --rig rigs/host.toml --stages dut --emit=-10dbfs --skip rew,ac2_tf --yes`
   and again at `-30dbfs`; `analyse` each, `baseline` writes `baselines/host/dut-<level>dbfs.json`.
   `./ci-host.sh <bin dir> <out dir> [--cases loud-hp] [--levels -10]` sets all of that up and
@@ -499,8 +500,8 @@ that are). The ac2 build hash is provenance: a baseline from an older build comp
 other. A case whose take hit an xrun on the runner is measured again (at most 3 times): that
 is the runner's timing, not ac2's math. The reports are uploaded when it fails.
 
-**Safety:** only `jackd -d dummy`, whose playback ports lead nowhere, with ac2d bounded at
-`--max-level -10` (its max level raised to that bound by `ci-host.sh`); emission goes through `run --emit` and the level policy as on a rig.
+**Safety:** only `jackd -d dummy`, whose playback ports lead nowhere, with ac2d's max
+level at −10 dBFS (raised by `ci-host.sh`); emission goes through `run --emit` and the level policy as on a rig.
 
 **Not in CI:**
 - the rig stages (ambient, genelec, xone: real hardware, an operator for the speaker path);

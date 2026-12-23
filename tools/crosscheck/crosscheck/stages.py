@@ -162,19 +162,18 @@ def cal_mapping(ex: dict, cal_file: str | None, soundcard_cal: str | None = None
     ] + sc
 
 
-# ---------------------------------------------------------------- daemon bound
+# ---------------------------------------------------------------- daemon max level
 
 
-def ceiling(ctx: Ctx) -> dict:
-    return ctx.ac2.ceiling() or {}
+def max_level(ctx: Ctx) -> float:
+    """ac2d's max level in force, dBFS; an answer without one is an error, never a guess."""
+    return float((ctx.ac2.max_level() or {})["max_level"])
 
 
-def verify_bound(ctx: Ctx, want: float) -> dict:
-    c = ceiling(ctx)
-    if abs(float(c.get("bound", 1e9)) - want) > 1e-6:
-        raise RuntimeError(f"ac2d's bound reads {c.get('bound')} dBFS, expected {want:g}")
-    if float(c.get("ceiling", 1e9)) > want + 1e-6:
-        raise RuntimeError(f"ac2d's ceiling reads {c.get('ceiling')} dBFS, above {want:g}")
+def verify_max_level(ctx: Ctx, most: float) -> float:
+    c = max_level(ctx)
+    if c > most + 1e-6:
+        raise RuntimeError(f"ac2d's max level reads {c:g} dBFS, above {most:g}")
     return c
 
 
@@ -207,52 +206,35 @@ def ensure_stream(ctx: Ctx, deadline: float = 30.0):
     return st
 
 
-def _systemctl(*a):
-    subprocess.run(["systemctl", "--user", *a], check=True, timeout=90)
-
-
-def dropin_path(rig: dict) -> Path:
-    return Path(rig["ac2"]["dropin"].format(uid=os.getuid()))
-
-
-def install_dropin(ctx: Ctx, level: float):
-    """Restarts ac2d with --max-level `level` through a runtime drop-in (gone at reboot)."""
-    p = dropin_path(ctx.rig)
-    have = ctx.manifest.get("dropin") or {}
-    if p.exists() and have.get("installed") == str(p) and have.get("level") == level and "removed" not in have:
-        # an earlier electrical path installed it: no second restart (which reopens the stream)
-        if abs(float(ceiling(ctx).get("bound", 0)) - level) <= 1e-6:
-            return
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text("[Service]\nExecStart=\nExecStart=" + ctx.rig["ac2"]["exec_start"].format(level=f"{level:g}") + "\n")
-    _systemctl("daemon-reload")
-    _systemctl("restart", ctx.rig["ac2"]["systemd_unit"])
-    ensure_stream(ctx)
-    c = ceiling(ctx)
-    if abs(float(c.get("bound", 0)) - level) > 1e-6:
-        raise RuntimeError(f"after the drop-in ac2d's bound reads {c.get('bound')}, not {level:g}")
-    if float(c.get("ceiling", -999)) < level - 1e-6:
-        ctx.ac2.run("gen", "ceiling", f"{level:g}dbfs", "--yes")
-    ctx.manifest["dropin"] = {"installed": str(p), "level": level, "ceiling": ceiling(ctx)}
+def raise_max_level(ctx: Ctx, level: float):
+    """ac2d's max level up to `level`, which the operator typed as an --allow-… flag of this
+    run; the level found is kept first, so `restore_max_level` has it whatever fails next."""
+    c = max_level(ctx)
+    if c >= level - 1e-6:
+        return
+    ctx.manifest.setdefault("max_level", {"before": c})
+    ctx.save()
+    ctx.ac2.run("gen", "stop", json_out=False, check=False)  # a raise needs every generator silent
+    ctx.ac2.run("gen", "max-level", f"{level:g}dbfs", "--confirm", f"{level:g}dbfs")
+    c = max_level(ctx)
+    if abs(c - level) > 1e-6:
+        raise RuntimeError(f"after the raise ac2d's max level reads {c:g} dBFS, not {level:g}")
+    ctx.manifest["max_level"]["raised_to"] = level
     ctx.save()
 
 
-def remove_dropin(ctx: Ctx) -> dict:
-    """Back to the unit's own ExecStart (the rig bound), and prove it from `gen ceiling`."""
-    p = dropin_path(ctx.rig)
-    existed = p.exists()
-    if existed:
-        p.unlink()
-        _systemctl("daemon-reload")
-        _systemctl("restart", ctx.rig["ac2"]["systemd_unit"])
-    ensure_stream(ctx)
-    c = verify_bound(ctx, float(ctx.rig["rig"]["system_max_dbfs"]))
-    r = {"removed": existed, "ceiling_after": c}
-    rec = ctx.manifest.setdefault("dropin", {})
-    # the run's final check after a stage already removed it must not erase that record
-    rec.update(r if existed or not rec.get("removed") else {"ceiling_after": c})
-    ctx.save()
-    return {"removed": bool(rec.get("removed")), "ceiling_after": c}
+def restore_max_level(ctx: Ctx) -> float:
+    """Down to the level the run found where the run raised it (never up: a level lowered by
+    someone meanwhile stays), proved from `gen max-level`."""
+    rec = ctx.manifest.get("max_level")
+    most = rec["before"] if rec else float(ctx.rig["rig"]["system_max_dbfs"])
+    if rec and max_level(ctx) > most + 1e-6:
+        ctx.ac2.run("gen", "max-level", f"{most:g}dbfs")
+    after = verify_max_level(ctx, most)
+    if rec:
+        rec["after"] = after
+        ctx.save()
+    return after
 
 
 # ---------------------------------------------------------------- steady sines

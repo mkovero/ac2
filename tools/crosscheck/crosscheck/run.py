@@ -1,6 +1,6 @@
 """Preflight and the run: ambient (silent) → speaker path at −50 dBFS → electrical path →
-digital DUT path, the electrical drop-in last and always removed (with `gen ceiling` read
-back) in a finally."""
+digital DUT path; a max level raised for a stage always goes back (read back from `gen
+max-level`) in a finally."""
 from __future__ import annotations
 
 import fcntl
@@ -73,15 +73,13 @@ def preflight(rig: dict, ac2: Ac2, rew: Rew | None, want: set[str], strict: bool
     rep["ac2_build"] = st.get("build_id")
     if not (st.get("stream") or {}).get("open"):
         rep["warn"].append("ac2: no stream open (the run opens one with [ac2].stream_open)")
-    ceil = ac2.ceiling() or {}
-    rep["ac2_ceiling"] = ceil
-    bound = float(rig["rig"]["system_max_dbfs"])
-    drop = stages.dropin_path(rig)
-    if drop.exists():
-        rep["warn"].append(f"a crosscheck drop-in is left over ({drop}): the run removes it first")
-    elif abs(float(ceil.get("bound", 1e9)) - bound) > 1e-6:
-        raise RuntimeError(f"ac2d's bound is {ceil.get('bound')} dBFS, the rig's is {bound:g}: not running as configured")
-    rep["ok"].append(f"ac2 {st.get('build_id')}, bound {ceil.get('bound')} dBFS, ceiling {ceil.get('ceiling')}")
+    rep["ac2_max_level"] = ac2.max_level() or {}
+    level = float(rep["ac2_max_level"]["max_level"])
+    most = float(rig["rig"]["system_max_dbfs"])
+    if level > most + 1e-6:
+        raise RuntimeError(f"ac2d's max level is {level:g} dBFS, the rig's runs start at {most:g} or lower (a run "
+                           f"killed outright leaves it raised): `ac2 gen max-level {most:g}dbfs` first")
+    rep["ok"].append(f"ac2 {st.get('build_id')}, max level {level:g} dBFS")
     if want & {"ambient", "genelec"}:
         cal = stages.cal_excerpt(rig)
         rep["cal"] = {k: v for k, v in cal.items() if k != "curve_points"}
@@ -196,8 +194,6 @@ def main(a) -> int:
     cal_file = None
     rc = 0
     try:
-        if stages.dropin_path(rig).exists():
-            stages.remove_dropin(ctx)
         stages.ensure_stream(ctx)
         if rew is not None:
             snap = rew.snapshot()
@@ -241,16 +237,15 @@ def main(a) -> int:
                                   f"(≈{spl:.0f} dB SPL at the mic for a 1 kHz sine). Operator present, hearing "
                                   f"protected, nothing loose near the driver?")
                     if base.needs_raised_daemon_for_speaker():
-                        # ac2d's bound only as far as this stage's level, and back before the next stage
-                        stages.install_dropin(ctx, base.emit_speaker_dbfs)
+                        # ac2d's max level only as far as this stage's level, and back before the next stage
+                        stages.raise_max_level(ctx, base.emit_speaker_dbfs)
                     else:
-                        stages.remove_dropin(ctx)
-                        stages.verify_bound(ctx, levels.SPEAKER_HARD_MAX_DBFS)
+                        stages.verify_max_level(ctx, levels.SPEAKER_HARD_MAX_DBFS)
                 elif base.needs_raised_daemon():
-                    stages.install_dropin(ctx, base.allow_electrical_dbfs)
+                    stages.raise_max_level(ctx, base.allow_electrical_dbfs)
                 rc = run_path(ctx, s, cal_file) or rc
                 if pc["kind"] == "speaker" and base.needs_raised_daemon_for_speaker():
-                    stages.remove_dropin(ctx)
+                    stages.restore_max_level(ctx)
                 ctx.stage(s, "done")
             except PolicyError as e:
                 ctx.stage(s, "refused", str(e))
@@ -269,12 +264,11 @@ def main(a) -> int:
         except Exception:
             pass
         try:
-            r = stages.remove_dropin(ctx)
-            print(f"ac2d bound {r['ceiling_after'].get('bound')} dBFS, ceiling {r['ceiling_after'].get('ceiling')} "
-                  f"(drop-in {'removed' if r['removed'] else 'never installed'})", flush=True)
+            r = stages.restore_max_level(ctx)
+            print(f"ac2d max level {r:g} dBFS", flush=True)
         except Exception as e:
-            print(f"!!! could not verify ac2d's bound after the run: {e}. Check `ac2 gen ceiling` NOW "
-                  f"and remove {stages.dropin_path(rig)} by hand.", flush=True)
+            print(f"!!! could not verify ac2d's max level after the run: {e}. Check `ac2 gen max-level` NOW "
+                  f"and lower it by hand.", flush=True)
             rc = rc or 3
         if rew is not None and snap is not None:
             errs = rew.restore(snap)

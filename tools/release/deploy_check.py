@@ -37,7 +37,7 @@ order at a deploy:
   4. deploy-check.sh compare before.json   (exit 0: nothing changed)
 
 Expected changes are stated, never guessed: --expect-proto, --expect-session-format,
---expect-rig-format, --expect-cal-format, --expect-rig-logs-format, --expect-bound, and
+--expect-rig-format, --expect-cal-format, --expect-rig-logs-format, --expect-max-level, and
 --allow-new for a set-aside file the deploy is known to make (e.g. --allow-new
 'rig.json.v17*'). An --expect-*-format N
 also takes the daemon's report of that file set aside as another format version, this build
@@ -56,8 +56,7 @@ arguments or capture file."""
 
 DISK_CHECKS = ["session-format", "rig-format", "cal-format", "rig-logs-format", "rig-logs", "set-asides"]
 STATE_CHECKS = {
-    "max-level": "max level in force",
-    "bound": "max level bound",
+    "max-level": "max level",
     "calibrations": "calibrations",
     "rig-meters": "rig meters",
     "monitor-at-start": "monitor at start",
@@ -322,9 +321,18 @@ def read_stream(st):
     }
 
 
+def read_max_level(st):
+    """The max level in force, which is the stored one unless the daemon says otherwise: a
+    level the next start would not read back is not compared."""
+    level = need(st, "generator.max_level", NUM)
+    held = need(st, "generator.max_level_not_stored", DICT, nullable=True)
+    if held is not None:
+        raise Shape(f"{dbfs(level)} is in force but not stored ({short(held.get('reason'))})")
+    return level
+
+
 STATE_READERS = {
-    "max-level": lambda st: need(st, "generator.ceiling", NUM),
-    "bound": lambda st: need(st, "generator.ceiling_bound", NUM),
+    "max-level": read_max_level,
     "calibrations": read_calibrations,
     "rig-meters": read_rig_meters,
     "monitor-at-start": lambda st: need(st, "rig.monitor_at_start", BOOL),
@@ -645,11 +653,7 @@ def compare_daemon(r, args, b, a):
 
 
 def cmp_max_level(r, args, sb, sa):
-    check_equal(r, "max level in force", sb["max-level"], sa["max-level"], dbfs)
-
-
-def cmp_bound(r, args, sb, sa):
-    check_expected(r, "max level bound", sb["bound"], sa["bound"], args.expect_bound, dbfs)
+    check_expected(r, "max level", sb["max-level"], sa["max-level"], args.expect_max_level, dbfs)
 
 
 def cmp_calibrations(r, args, sb, sa):
@@ -860,7 +864,6 @@ def cmp_autosave(r, args, sb, sa):
 
 COMPARERS = {
     "max-level": cmp_max_level,
-    "bound": cmp_bound,
     "calibrations": cmp_calibrations,
     "rig-meters": cmp_rig_meters,
     "monitor-at-start": cmp_monitor,
@@ -1117,7 +1120,7 @@ def parser():
     p.add_argument("--expect-rig-format", type=int, metavar="N", help="compare: rig.json format after the start is N")
     p.add_argument("--expect-cal-format", type=int, metavar="N", help="compare: calibrations.json format after the start is N")
     p.add_argument("--expect-rig-logs-format", type=int, metavar="N", help="compare: rig-logs/logs.json format after the start is N")
-    p.add_argument("--expect-bound", type=float, metavar="DBFS", help="compare: the max level bound after the start (ac2d --max-level)")
+    p.add_argument("--expect-max-level", type=float, metavar="DBFS", help="compare: the stored max level after the start")
     p.add_argument("--allow-new", action="append", default=[], metavar="GLOB",
                    help="compare: a new set-aside file matching GLOB (path in the config or data dir, or its name) is expected")
     p.add_argument("--skip", action="append", default=[], metavar="CHECK", choices=CHECKS,
@@ -1139,7 +1142,7 @@ def run(argv):
     args.globals += checked_globals(extra)
     if args.action == "capture":
         compare_only = [args.expect_proto, args.expect_session_format, args.expect_rig_format,
-                        args.expect_cal_format, args.expect_rig_logs_format, args.expect_bound]
+                        args.expect_cal_format, args.expect_rig_logs_format, args.expect_max_level]
         if any(v is not None for v in compare_only) or args.allow_new:
             raise Unusable("--expect-* and --allow-new belong to compare")
         if os.path.exists(args.file) and not args.force:

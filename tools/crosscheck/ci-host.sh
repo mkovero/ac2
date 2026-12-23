@@ -67,7 +67,7 @@ for _ in $(seq 100); do
 done
 jack_up || { cat "$out/jackd.log" >&2; echo "jackd did not start" >&2; exit 2; }
 
-ac2d --max-level -10 --no-autosave >"$out/ac2d.log" 2>&1 &
+ac2d --no-autosave >"$out/ac2d.log" 2>&1 &
 pids+=($!)
 for _ in $(seq 100); do
   [ -S "$AC2_RUNTIME_DIR/ctrl.sock" ] && break
@@ -75,9 +75,9 @@ for _ in $(seq 100); do
 done
 [ -S "$AC2_RUNTIME_DIR/ctrl.sock" ] || { cat "$out/ac2d.log" >&2; echo "ac2d did not start" >&2; exit 2; }
 # A JACK rig with no level stored starts quiet (-50 dBFS); the dummy server's playback ports
-# lead nowhere, so the max level is raised to the bound the cases play at.
-ac2 gen ceiling -10dbfs --yes >"$out/ceiling.log" 2>&1 \
-  || { cat "$out/ceiling.log" "$out/ac2d.log" >&2; echo "raising the max level to -10 dBFS failed" >&2; exit 2; }
+# lead nowhere, so the max level is raised to what the cases play at.
+ac2 gen max-level -10dbfs --confirm -10dbfs >"$out/max-level.log" 2>&1 \
+  || { cat "$out/max-level.log" "$out/ac2d.log" >&2; echo "raising the max level to -10 dBFS failed" >&2; exit 2; }
 
 cd "$here"
 rc=0

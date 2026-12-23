@@ -11,7 +11,7 @@
 # --config-dir DIR, --data-dir DIR, --no-files (another host: daemon-visible checks only),
 # --expect-proto N, --expect-session-format N, --expect-rig-format N, --expect-cal-format N,
 # --expect-rig-logs-format N,
-# --expect-bound DBFS, --allow-new GLOB, --skip CHECK. After `--` only ac2's global options
+# --expect-max-level DBFS, --allow-new GLOB, --skip CHECK. After `--` only ac2's global options
 # (--remote, --key-dir, --timeout, --ctrl-endpoint, --data-endpoint).
 #
 # Read-only towards the daemon: `ac2 --json status` and `ac2 --json state dump` only. Logs

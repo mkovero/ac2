@@ -78,7 +78,7 @@ class Policy:
 
     outputs: dict[int, Output]
     forbidden: frozenset[int]  # never, whatever the flags (for the Xone stages: out 1)
-    system_max_dbfs: float  # ac2d's --max-level bound on this rig
+    system_max_dbfs: float  # ac2d's max level on this rig when a run starts, at most
     electrical_max_dbfs: float  # the most an electrical drop-in may allow (config)
     speaker_max_dbfs: float  # config; clamped to SPEAKER_HARD_MAX_DBFS
     emit_dbfs: float | None  # --emit

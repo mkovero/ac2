@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from crosscheck import jackio, levels
+from crosscheck import jackio, levels, stages
 from crosscheck.levels import PolicyError
 from crosscheck.run import build_policy, path_policy
 
@@ -51,7 +51,7 @@ def test_unknown_output_refused():
         pol(emit="-50dbfs").check([4, 2], -60, speaker_stage=False)
 
 
-def test_electrical_above_rig_bound_needs_allowance():
+def test_electrical_above_the_rigs_max_level_needs_allowance():
     with pytest.raises(PolicyError, match="allow-electrical-level"):
         pol(emit="-30dbfs").check([5, 2], -30, speaker_stage=False)
     assert pol(emit="-30dbfs", allow="-30dbfs").check([5, 2], -30, speaker_stage=False) == -30
@@ -136,3 +136,53 @@ def test_electrical_hard_backstop_whatever_the_config():
         loose.check([5, 2], -3, speaker_stage=False)
     ok = replace(pol(emit="-10dbfs", allow="-10dbfs"), electrical_max_dbfs=-10.0)
     assert ok.check([5, 2], -10, speaker_stage=False) == -10
+
+
+class FakeAc2:
+    """`ac2 gen max-level` as ac2d answers it: up only with the level again."""
+
+    def __init__(self, level):
+        self.level = level
+
+    def max_level(self):
+        return {"max_level": self.level}
+
+    def run(self, *a, **_):
+        if a[:2] != ("gen", "max-level"):
+            return None
+        new = levels.parse_dbfs(a[2])
+        if new > self.level and a[3:] != ("--confirm", a[2]):
+            raise RuntimeError("a raise needs the level again")
+        self.level = new
+        return self.max_level()
+
+
+class FakeCtx:
+    def __init__(self, level):
+        self.ac2, self.rig, self.manifest = FakeAc2(level), RIG, {}
+
+    def save(self):
+        pass
+
+
+def test_a_raised_max_level_goes_back_to_what_the_run_found():
+    ctx = FakeCtx(-55.0)
+    stages.raise_max_level(ctx, -30.0)
+    assert ctx.ac2.level == -30.0
+    stages.raise_max_level(ctx, -20.0)  # a second raise keeps the level first found
+    assert stages.restore_max_level(ctx) == -55.0 == ctx.ac2.level
+    assert stages.restore_max_level(ctx) == -55.0
+
+
+def test_restoring_never_raises():
+    ctx = FakeCtx(-50.0)
+    stages.raise_max_level(ctx, -30.0)
+    ctx.ac2.level = -70.0  # lowered by someone meanwhile
+    assert stages.restore_max_level(ctx) == -70.0
+
+
+def test_a_level_above_the_rigs_is_not_taken_as_verified():
+    with pytest.raises(RuntimeError, match="above -50"):
+        stages.restore_max_level(FakeCtx(-20.0))
+    with pytest.raises(RuntimeError, match="above -50"):
+        stages.verify_max_level(FakeCtx(-20.0), levels.SPEAKER_HARD_MAX_DBFS)

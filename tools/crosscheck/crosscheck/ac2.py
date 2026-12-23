@@ -71,8 +71,8 @@ class Ac2:
     def status(self):
         return self.run("status")
 
-    def ceiling(self) -> dict:
-        return self.run("gen", "ceiling")
+    def max_level(self) -> dict:
+        return self.run("gen", "max-level")
 
     def cal_list(self):
         return self.run("cal", "list")
