@@ -922,7 +922,7 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   when that device has outputs (one device, one clock), else the system's default output —
   a USB mic has no outputs. With two devices the clocks may differ, and Settings says so: the loopback
   reference keeps the transfer function right, and the loopback monitor measures their
-  drift while noise or programme plays (a slow sweep crosses too narrow a band to time it). The choice is remembered with the input device's roles.
+  drift while a stimulus plays. The choice is remembered with the input device's roles.
 - **Channels**: one row per input and output, named by the backend where it can (JACK port
   names, the channel names a Core Audio or ASIO device gives; without them *Input 3*); inputs have a **live meter** (RMS bar, peak
   tick, *CLIP* held 1 s). The meters run before the stream opens (the daemon opens the

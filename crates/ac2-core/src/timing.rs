@@ -159,21 +159,6 @@ impl TimingConfig {
             slope_sigma_ppm: 1.0,
         }
     }
-
-    /// [`Self::max_lobe_s`] in lags.
-    fn max_lobe(&self) -> f64 {
-        self.max_lobe_s * self.sample_rate
-    }
-
-    /// Largest error the stimulus itself may put on a window's offset, samples. The shortest
-    /// lock spans one window W, so errors of `±b` at its two ends tilt the line by `2b/W`;
-    /// carried across a gap, that slope is held against three times `slope_sigma_ppm`.
-    /// Below `b = 1.5·slope_sigma·W` (0.05 sample at 48 kHz) it cannot read as a jump there.
-    /// Nor as drift: over the shortest judged span S the same errors tilt a regression by at
-    /// most `3b/S`, 0.3 ppm for 10 s against a threshold of 2.
-    fn max_bias(&self) -> f64 {
-        1.5 * self.slope_sigma_ppm * 1e-6 * self.window as f64
-    }
 }
 
 /// Why a window could not be processed (a caller bug, not a measurement outcome).
@@ -208,8 +193,7 @@ pub struct Peak {
     pub fraction: f64,
     /// Peak over RMS of all other lags (excluding the main lobe), dB.
     pub psr_db: f64,
-    /// Width of the main lobe, lags: from the first to the last lag at or above half the
-    /// peak, no further than [`TimingConfig::max_lobe_s`] on each side of it.
+    /// Width of the main lobe where it stays at or above half the peak, lags.
     pub lobe: usize,
 }
 
@@ -220,8 +204,7 @@ pub enum NoEstimate {
     LowLoopbackLevel,
     /// Correlation peak not clear enough.
     LowConfidence,
-    /// The stimulus cannot be timed to a sample: too narrow a band in this window
-    /// ([`TimingConfig::max_lobe_s`]), or its own spectral edges pull the peak off the lag.
+    /// Peak clear but its lobe too wide to time to a sample ([`TimingConfig::max_lobe_s`]).
     Narrowband,
 }
 
@@ -264,106 +247,6 @@ impl std::fmt::Debug for Plan {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Plan").field("n", &self.n).finish()
     }
-}
-
-impl Plan {
-    /// GCC-PHAT peak of `capture`, tapered, against the reference whose spectrum is in `sb`.
-    /// `None` if either is silent.
-    fn peak(
-        &mut self,
-        capture: &[f32],
-        taper: &[f64],
-        range: LagRange,
-        reach: usize,
-    ) -> Option<Peak> {
-        let (n, span) = (self.n, range.span());
-        self.a.fill(0.0);
-        for ((d, &s), w) in self.a.iter_mut().zip(capture).zip(taper) {
-            *d = f64::from(s) * w;
-        }
-        // Sizes match the plan, so the transforms cannot fail.
-        let _ = self
-            .fwd
-            .process_with_scratch(&mut self.a, &mut self.sa, &mut self.scratch);
-        // r[k] = Σ c[i]·ref[i + k]  ↔  conj(C)·REF; PHAT keeps only the phase.
-        let mut mean_mag = 0.0;
-        for (x, y) in self.sa.iter_mut().zip(&self.sb) {
-            *x = x.conj() * y;
-            mean_mag += x.norm();
-        }
-        mean_mag /= self.sa.len() as f64;
-        if mean_mag <= 0.0 || !mean_mag.is_finite() {
-            return None;
-        }
-        // A small floor keeps empty bins (band-limited stimulus) from being amplified.
-        let floor = 1e-6 * mean_mag;
-        for x in self.sa.iter_mut() {
-            *x /= x.norm() + floor;
-        }
-        let last = self.sa.len() - 1;
-        self.sa[0] = Complex::new(0.0, 0.0);
-        self.sa[last] = Complex::new(0.0, 0.0);
-        let _ = self
-            .inv
-            .process_with_scratch(&mut self.sa, &mut self.a, &mut self.scratch);
-        let r = &self.a;
-
-        let mut k_best = 0;
-        let mut best = f64::MIN;
-        for (k, v) in r.iter().enumerate().take(span + 1) {
-            if v.abs() > best {
-                best = v.abs();
-                k_best = k;
-            }
-        }
-        let mut side_e = 0.0;
-        let mut side_n = 0usize;
-        for (k, v) in r.iter().enumerate() {
-            let dist = k.abs_diff(k_best).min(n - k.abs_diff(k_best));
-            if dist > MAIN_LOBE {
-                side_e += v * v;
-                side_n += 1;
-            }
-        }
-        let side_rms = (side_e / side_n.max(1) as f64).sqrt();
-        // Searched from the outermost lags in, not from the peak out: a band well above DC (a
-        // sweep's top octave) correlates to a carrier under an envelope as wide as the band is
-        // narrow. The carrier's first zero is no edge of that lobe, and with any noise the
-        // highest of its near-equal crests may be a cycle or more off the true lag.
-        let half = 0.5 * best;
-        let far = |lag: &dyn Fn(usize) -> usize| {
-            (1..=reach)
-                .rev()
-                .find(|&d| r[lag(d) % n].abs() >= half)
-                .unwrap_or(0)
-        };
-        let lobe = far(&|d| k_best + n - d) + 1 + far(&|d| k_best + d);
-        let psr_db = 20.0 * (best / side_rms).log10();
-        let delta = if k_best > 0 && k_best < span {
-            let (ym, y0, yp) = (r[k_best - 1].abs(), best, r[k_best + 1].abs());
-            let den = ym - 2.0 * y0 + yp;
-            if den < 0.0 {
-                (0.5 * (ym - yp) / den).clamp(-0.5, 0.5)
-            } else {
-                0.0
-            }
-        } else {
-            0.0
-        };
-        // Lag k corresponds to offset range.max − k.
-        Some(Peak {
-            offset: range.max - k_best as i64,
-            fraction: -delta,
-            psr_db,
-            lobe,
-        })
-    }
-}
-
-/// The smallest plan that holds a window and `span` lags without wrapping.
-fn plan_for(plans: &mut [Plan], window: usize, span: usize) -> Option<&mut Plan> {
-    let need = (window + span + 1).next_power_of_two();
-    plans.iter_mut().find(|p| p.n >= need)
 }
 
 /// GCC-PHAT estimator with all FFT plans and buffers allocated up front.
@@ -448,7 +331,6 @@ impl GccPhat {
     /// Returns `None` if either input is silent.
     pub fn correlate(
         &mut self,
-        cfg: &TimingConfig,
         capture: &[f32],
         reference: &[f32],
         range: LagRange,
@@ -463,56 +345,91 @@ impl GccPhat {
         if reference.len() != range.reference_len(self.window) {
             return Err(TimingError::ReferenceLength);
         }
-        let Some(p) = plan_for(&mut self.plans, self.window, span) else {
+        let need = (self.window + span + 1).next_power_of_two();
+        let Some(p) = self.plans.iter_mut().find(|p| p.n >= need) else {
             return Err(TimingError::RangeTooWide);
         };
+        let n = p.n;
+        p.a.fill(0.0);
         p.b.fill(0.0);
+        for ((d, &s), w) in p.a.iter_mut().zip(capture).zip(&self.taper) {
+            *d = f64::from(s) * w;
+        }
         for (d, &s) in p.b.iter_mut().zip(reference) {
             *d = f64::from(s);
         }
         // Sizes match the plan, so the transforms cannot fail.
         let _ = p
             .fwd
+            .process_with_scratch(&mut p.a, &mut p.sa, &mut p.scratch);
+        let _ = p
+            .fwd
             .process_with_scratch(&mut p.b, &mut p.sb, &mut p.scratch);
-        Ok(p.peak(capture, &self.taper, range, cfg.max_lobe().ceil() as usize))
-    }
+        // r[k] = Σ c[i]·ref[i + k]  ↔  conj(C)·REF; PHAT keeps only the phase.
+        let mut mean_mag = 0.0;
+        for (x, y) in p.sa.iter_mut().zip(&p.sb) {
+            *x = x.conj() * y;
+            mean_mag += x.norm();
+        }
+        mean_mag /= p.sa.len() as f64;
+        if mean_mag <= 0.0 || !mean_mag.is_finite() {
+            return Ok(None);
+        }
+        // A small floor keeps empty bins (band-limited stimulus) from being amplified.
+        let floor = 1e-6 * mean_mag;
+        for x in p.sa.iter_mut() {
+            *x /= x.norm() + floor;
+        }
+        let last = p.sa.len() - 1;
+        p.sa[0] = Complex::new(0.0, 0.0);
+        p.sa[last] = Complex::new(0.0, 0.0);
+        let _ = p
+            .inv
+            .process_with_scratch(&mut p.sa, &mut p.a, &mut p.scratch);
+        let r = &p.a;
 
-    /// Whether the stimulus can time this window: a copy of the reference itself, exactly
-    /// `lag` samples late and otherwise perfect, must read as `lag`.
-    ///
-    /// PHAT gives every bin unit weight. A sweep fills only the band it crosses within the
-    /// window; every other bin holds the leakage of the two slices' ends, whose phase is set by
-    /// where the slices are cut and not by the loopback. In a clean loopback nothing buries it:
-    /// it adds up to a narrow, clear peak off the true lag (whole samples while the band is
-    /// narrow, down to tenths at the sweep's end) or on an end of the searched range, so
-    /// neither the lobe nor the peak-to-sidelobe ratio shows it. All of that is computed from
-    /// the reference alone, so the reference shows it: whatever its own copy misses `lag` by
-    /// is the stimulus' doing. A broadband stimulus fills every bin and its copy reads exact.
-    ///
-    /// `lag` is the offset found, moved towards the middle of the range by the widest lobe
-    /// allowed: a peak drawn to an end of the range stays there and so misses, where a copy
-    /// placed on that end would agree with it.
-    ///
-    /// Leaves the reference spectrum of the last [`Self::correlate`] in place, which must have
-    /// been given the same `reference` and `range`.
-    fn stimulus_times(
-        &mut self,
-        cfg: &TimingConfig,
-        found: i64,
-        reference: &[f32],
-        range: LagRange,
-    ) -> bool {
-        let clear = cfg.max_lobe().ceil() as i64;
-        let middle = range.min + (range.max - range.min) / 2;
-        let lag = found + (middle - found).clamp(-clear, clear);
-        let from = (range.max - lag) as usize;
-        let copy = &reference[from..from + self.window];
-        plan_for(&mut self.plans, self.window, range.span())
-            .and_then(|p| p.peak(copy, &self.taper, range, cfg.max_lobe().ceil() as usize))
-            .is_some_and(|own| {
-                let miss = (own.offset - lag) as f64 + own.fraction;
-                miss.abs() <= cfg.max_bias() && own.lobe as f64 <= cfg.max_lobe()
-            })
+        let mut k_best = 0;
+        let mut best = f64::MIN;
+        for (k, v) in r.iter().enumerate().take(span + 1) {
+            if v.abs() > best {
+                best = v.abs();
+                k_best = k;
+            }
+        }
+        let mut side_e = 0.0;
+        let mut side_n = 0usize;
+        for (k, v) in r.iter().enumerate() {
+            let dist = k.abs_diff(k_best).min(n - k.abs_diff(k_best));
+            if dist > MAIN_LOBE {
+                side_e += v * v;
+                side_n += 1;
+            }
+        }
+        let side_rms = (side_e / side_n.max(1) as f64).sqrt();
+        let half = 0.5 * best;
+        let below = |k: usize| r[k % n].abs() < half;
+        let lo = (1..n / 2).find(|&d| below(k_best + n - d)).unwrap_or(n / 2);
+        let hi = (1..n / 2).find(|&d| below(k_best + d)).unwrap_or(n / 2);
+        let lobe = lo + hi - 1;
+        let psr_db = 20.0 * (best / side_rms).log10();
+        let delta = if k_best > 0 && k_best < span {
+            let (ym, y0, yp) = (r[k_best - 1].abs(), best, r[k_best + 1].abs());
+            let den = ym - 2.0 * y0 + yp;
+            if den < 0.0 {
+                (0.5 * (ym - yp) / den).clamp(-0.5, 0.5)
+            } else {
+                0.0
+            }
+        } else {
+            0.0
+        };
+        // Lag k corresponds to offset range.max − k.
+        Ok(Some(Peak {
+            offset: range.max - k_best as i64,
+            fraction: -delta,
+            psr_db,
+            lobe,
+        }))
     }
 
     /// Correlates one window and applies the floors in `cfg`.
@@ -541,18 +458,14 @@ impl GccPhat {
         let outcome = if loopback_dbfs < cfg.loopback_floor_dbfs {
             Outcome::NoEstimate(NoEstimate::LowLoopbackLevel)
         } else {
-            match self.correlate(cfg, capture, reference, range)? {
-                // Judged before the peak's clarity: what the stimulus cannot time says nothing
-                // about the loopback, whether its peak is clear or not.
-                Some(p) if !self.stimulus_times(cfg, p.offset, reference, range) => {
+            match self.correlate(capture, reference, range)? {
+                // A wide lobe is the stimulus' own (a missing or unrelated loopback whitens to
+                // a narrow one), so it is judged before the peak's clarity.
+                Some(p) if p.lobe as f64 > cfg.max_lobe_s * cfg.sample_rate => {
                     Outcome::NoEstimate(NoEstimate::Narrowband)
                 }
-                // Half of an unclear peak is within the noise, so its lobe has no width.
                 Some(p) if p.psr_db < cfg.psr_floor_db => {
                     Outcome::NoEstimate(NoEstimate::LowConfidence)
-                }
-                Some(p) if p.lobe as f64 > cfg.max_lobe() => {
-                    Outcome::NoEstimate(NoEstimate::Narrowband)
                 }
                 Some(p) => Outcome::Offset(p),
                 None => Outcome::NoEstimate(NoEstimate::LowConfidence),
