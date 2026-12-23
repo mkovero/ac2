@@ -648,3 +648,29 @@ fn a_deeper_reach_during_one_stop_refreezes_the_cutoff() {
         Some(40.0)
     );
 }
+
+/// Under a stated clock nothing is measured that a restart of the source would stop: its
+/// audio placed anew stops the transfer function by itself, and the relock asks for the
+/// delay again. The first placing, and one seen while stopped, ask nothing.
+#[test]
+fn stated_audio_placed_anew_asks_for_the_delay() {
+    let stated = PeerRelation::SharedClock;
+    let now = Instant::now();
+    let mut tf = CrossTf::new(RigId(2), RemoteSide::Measurement, 0);
+    let run = gate_of(&stated, &ON_SYSTEM_TIME);
+    assert!(!tf.placed_anew(Some(1), &stated), "not running yet");
+    tf.judge(run, DelayMode::Fixed, now);
+    assert!(!tf.placed_anew(Some(1), &stated));
+    assert!(!tf.placed_anew(None, &stated), "no audio placed");
+    assert!(!tf.placed_anew(Some(2), &PeerRelation::Tracked));
+    assert!(tf.placed_anew(Some(3), &stated));
+    let stop = ClockGate::Stop {
+        why: StopWhy::Placing,
+        window_s: 0.0,
+    };
+    assert_eq!(tf.judge(stop, DelayMode::Fixed, now), Some(stop));
+    assert_eq!(tf.judge(run, DelayMode::Fixed, now), Some(run));
+    let relock = tf.entry(MeasId(3), now).relock.expect("a relock");
+    assert_eq!(relock.from, StopWhy::Placing);
+    assert_eq!(relock.outcome, RelockOutcome::FindAgain);
+}

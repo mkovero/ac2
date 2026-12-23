@@ -338,6 +338,7 @@ fn an_input_on_arrival_re_anchors_on_system_time_once_it_can() {
             reason: ArrivalReason::SystemClock
         })
     );
+    assert_eq!(inputs[0].placed, 1);
     r.link
         .try_send(LinkFrame::Source(source(0)))
         .expect("queued");
@@ -349,6 +350,8 @@ fn an_input_on_arrival_re_anchors_on_system_time_once_it_can() {
     r.push(t0 + Duration::from_secs(5));
     let (inputs, _) = r.last_report().expect("reported");
     assert_eq!(inputs[0].anchor, Some(Anchor::SystemTime));
+    // Moved by an amount no slip states: a delay found on arrival held the transit.
+    assert_eq!((inputs[0].placed, inputs[0].slips), (2, 0));
 }
 
 #[test]
@@ -400,6 +403,7 @@ fn audio_far_ahead_of_the_present_slips_by_a_known_count() {
     r.push(t0 + Duration::from_secs(3));
     let (inputs, _) = r.last_report().expect("reported");
     assert_eq!(inputs[0].slips, 1);
+    assert_eq!(inputs[0].placed, 1, "a slip states its move");
     assert_eq!(inputs[0].last_slip, Some(by));
 }
 

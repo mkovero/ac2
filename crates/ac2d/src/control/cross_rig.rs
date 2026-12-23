@@ -38,6 +38,9 @@ pub(super) struct CrossTf {
     state: CrossTfState,
     /// How its remote input is placed, or was last.
     anchor: Option<Anchor>,
+    /// The placing ([`InputReport::placed`](crate::remote::InputReport::placed)) its gate was
+    /// last judged on.
+    placed: Option<u32>,
     /// It averaged since its job started: a later return to agreement is a relock.
     ran: bool,
     /// Since when and first why it is stopped, after it ran.
@@ -216,6 +219,7 @@ impl CrossTf {
                 held: false,
             },
             anchor: None,
+            placed: None,
             ran: false,
             stopped: None,
             relock: None,
@@ -268,6 +272,18 @@ impl CrossTf {
             }
         }
         Some(gate)
+    }
+
+    /// Its input's audio was placed for the `placed`th time under relation `rel`: whether it
+    /// must stop and start over for it. Of measured clocks a placing starts the measuring
+    /// again, which stops it; of a stated pair nothing else does, while the audio may lie
+    /// elsewhere than where its delay was found.
+    pub(super) fn placed_anew(&mut self, placed: Option<u32>, rel: &PeerRelation) -> bool {
+        let Some(n) = placed else { return false };
+        let before = self.placed.replace(n);
+        *rel == PeerRelation::SharedClock
+            && self.state == CrossTfState::Running
+            && before.is_some_and(|b| b != n)
     }
 
     /// What its job reported; `fs` the stream rate.
@@ -477,6 +493,21 @@ impl Control {
             };
             x.anchor = anchor.or(x.anchor);
             let d = delays.get(id).copied().unwrap_or(DelayMode::Fixed);
+            let placed = self
+                .remote
+                .joined
+                .as_ref()
+                .filter(|j| Some(j.epoch) == epoch)
+                .and_then(|j| j.inputs.iter().find(|i| i.slot == x.slot))
+                .filter(|i| i.anchor.is_some())
+                .map(|i| i.placed);
+            if x.placed_anew(placed, &rel) {
+                let stop = ClockGate::Stop {
+                    why: StopWhy::Placing,
+                    window_s: lag_s,
+                };
+                sends.extend(x.judge(stop, d, now).map(|g| (*id, g)));
+            }
             if let Some(g) = x.judge(gate_of(&rel, &basis), d, now) {
                 sends.push((*id, g));
             }

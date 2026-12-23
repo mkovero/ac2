@@ -193,6 +193,16 @@ fn a_relock_says_how_long_and_where_the_delay_went() {
     );
     assert_eq!(faint_phase(&x), Some("delay may have moved: find it again"));
     assert_eq!(list_cue(&x).as_deref(), Some("delay may have moved"));
+    // A stated pair's audio placed anew: the move is said, no clock was in doubt.
+    x.relock = Some(Relock {
+        after: Seconds(0.0),
+        from: StopWhy::Placing,
+        outcome: RelockOutcome::FindAgain,
+    });
+    assert_eq!(
+        relock_text(&x, "X").as_deref(),
+        Some("remote audio placed anew · delay may have moved: X")
+    );
 
     // Ambiguous: the operator's pick, the phase faint until answered.
     x.relock = Some(Relock {

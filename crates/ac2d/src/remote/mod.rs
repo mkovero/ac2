@@ -194,6 +194,10 @@ pub(crate) struct InputReport {
     pub(crate) slot: u16,
     pub(crate) audio: RemoteAudio,
     pub(crate) anchor: Option<Anchor>,
+    /// Times the input was placed with nothing to say how it lies against its audio before:
+    /// a first anchor, or one after its source started over. A re-anchor that knows its move
+    /// is a slip instead.
+    pub(crate) placed: u32,
     pub(crate) late_frames: u64,
     pub(crate) late_frames_hour: u32,
     pub(crate) slips: u32,

@@ -164,6 +164,8 @@ struct InputState {
     /// Its k before its rig's inputs re-anchored on their own: the next anchor's move from
     /// it is a slip of the input, its remote index counting on.
     reanchored_from: Option<i64>,
+    /// As [`InputReport::placed`].
+    placed: u32,
     /// When a frame flagged GAP came while the servo placed the input. A source whose index
     /// counts on over a loss of unknown size (a device restarting its IO: Core Audio's sample
     /// time going back or valid again elsewhere, an ASIO driver's position restarting) sends
@@ -300,6 +302,7 @@ impl Joiner {
                 counted_from: 0,
                 handing: false,
                 reanchored_from: None,
+                placed: 0,
                 gap_at: None,
             })
             .collect();
@@ -650,6 +653,8 @@ impl Joiner {
                 }
                 if let Some(was) = i.reanchored_from.take() {
                     slip_counted(i, k - was, true);
+                } else {
+                    i.placed += 1;
                 }
                 i.k = Some(k);
                 i.anchor = Some(anchor);
@@ -878,6 +883,7 @@ impl Joiner {
                     slot: i.slot,
                     audio: i.audio,
                     anchor: i.anchor,
+                    placed: i.placed,
                     late_frames: i.late,
                     late_frames_hour: i.late_at.iter().map(|(_, n)| *n).sum(),
                     slips: i.slips,

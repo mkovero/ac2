@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use ac2_proto::Command;
 use ac2_proto::model::{
     CantTellReason, CrossRigTransfer, CrossTfState, MeasConfig, MeasKind, PeerRelation,
-    REMOTE_BASE, RemoteInput, RemoteLink, RemoteRig, RigPeer, StopWhy, StreamConfig, SystemClock,
-    TransferConfig,
+    REMOTE_BASE, RelockOutcome, RemoteInput, RemoteLink, RemoteRig, RigPeer, StopWhy, StreamConfig,
+    SystemClock, TransferConfig,
 };
 use ac2_proto::units::RigId;
 use ac2_zmq::{Context, KeyPair};
@@ -26,6 +26,7 @@ struct Pair {
     a: ac2d::Handle,
     b: ac2d::Handle,
     ca: Client,
+    cb: Client,
     b_id: RigId,
     /// When A took B's input.
     a0: Instant,
@@ -94,6 +95,7 @@ fn pair(b_system: SystemClock) -> Pair {
         a,
         b,
         ca,
+        cb,
         b_id,
         a0: Instant::now(),
     }
@@ -286,4 +288,30 @@ fn slow_a_vanished_rig_is_not_said_to_agree_or_average() {
         )
     });
     p.a.shutdown();
+}
+
+/// The source of a stated pair opens its stream again, so its audio is placed anew: the
+/// transfer function runs on and says its delay may have moved.
+#[test]
+fn slow_a_stated_pairs_restarted_source_asks_for_the_delay() {
+    let mut p = pair(SYNCED);
+    state(&mut p, true);
+    let m = start_across(&mut p);
+    runs(&mut p.ca, m);
+    let x = across_when(&mut p.ca, m, "running", |_| true);
+    assert_eq!(x.relock, None, "nothing moved yet");
+    p.cb.ok(Command::StreamClose);
+    p.cb.ok(Command::StreamOpen {
+        config: stream(false),
+    });
+    let x = across_when(&mut p.ca, m, "the delay asked for", |x| {
+        x.state == CrossTfState::Running && x.relock.is_some()
+    });
+    assert_eq!(
+        x.relock.map(|r| r.outcome),
+        Some(RelockOutcome::FindAgain),
+        "{x:#?}"
+    );
+    p.a.shutdown();
+    p.b.shutdown();
 }

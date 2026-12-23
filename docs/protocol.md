@@ -3191,7 +3191,7 @@ clock servo moves the map but no audio and is not counted), `last_slip` (samples
 `rig` (the remote rig), `side` {reference | measurement} (which channel is remote),
 `state` {running | stopped{why: measuring | not_locked | cant_tell | placing, held}} (it
 averages while its input's `averages` holds; `placing`: a stated shared clock, the input being
-placed; `held`: the result from before the failed window stands, else nothing is shown),
+placed, or placed anew under a running transfer, which starts over with a `relock` from it; `held`: the result from before the failed window stands, else nothing is shown),
 `anchor` (as `inputs`': how its remote input is placed, or was last; on arrival its delay holds
 the network's transit too),
 `relock` (`Relock` \| nil {`after` (s stopped), `from` (why), `outcome` {tracking |

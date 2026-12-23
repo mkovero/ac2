@@ -52,9 +52,9 @@ const MAX_PEERS: usize = 16;
 const MAX_ADVERTS: usize = 64;
 
 /// The joined feed's last report.
-struct Joined {
-    epoch: StreamEpoch,
-    inputs: Vec<InputReport>,
+pub(super) struct Joined {
+    pub(super) epoch: StreamEpoch,
+    pub(super) inputs: Vec<InputReport>,
     rigs: Vec<RigReport>,
     link_offset: Seconds,
 }
@@ -65,7 +65,7 @@ pub(super) struct RemoteCtl {
     /// Each link's last report: state, bytes per second, window.
     pub(super) link_state: BTreeMap<RigId, (RemoteLink, f64, u32)>,
     pub(super) sources: BTreeMap<RigId, Box<SourceState>>,
-    joined: Option<Joined>,
+    pub(super) joined: Option<Joined>,
     pub(super) watches: BTreeMap<RigId, PeerClockWatch>,
     /// The running transfer functions between this rig and one remote rig.
     pub(super) cross: BTreeMap<ac2_proto::units::MeasId, super::cross_rig::CrossTf>,

@@ -223,7 +223,9 @@ peer-shared-clock ketunkolo on` (`off` takes it back), or *shares a clock with
 this rig: yes* under it in Settings › Connection › *Paired rigs*. The pair then reads *shared clock
 (stated)*: its timing is no longer measured, nothing waits on or stops for it, and its
 inputs are placed by sample count. Only another sample rate, no audio, or a source that
-stamps no capture times still show. It is your word, kept with the pairing; if the clock is
+stamps no capture times still show. When its audio is placed anew (its stream was opened
+again), the delay may lie elsewhere: *remote audio placed anew · delay may have moved*, with
+tracking on the finder finds it by itself. It is your word, kept with the pairing; if the clock is
 not in fact shared, the measurement drifts and nothing warns you.
 
 A transfer function with one channel on another rig (a remote reference or a remote
