@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 
 use ac2_proto::Command;
 use ac2_proto::model::{
-    CantTellReason, CrossTfState, MeasConfig, MeasKind, PeerRelation, REMOTE_BASE, RemoteInput,
-    RemoteRig, RigPeer, StreamConfig, SystemClock, TransferConfig,
+    CantTellReason, CrossRigTransfer, CrossTfState, MeasConfig, MeasKind, PeerRelation,
+    REMOTE_BASE, RemoteInput, RemoteLink, RemoteRig, RigPeer, StopWhy, StreamConfig, SystemClock,
+    TransferConfig,
 };
 use ac2_proto::units::RigId;
 use ac2_zmq::{Context, KeyPair};
@@ -223,4 +224,66 @@ fn a_stated_shared_clock_outweighs_an_unsynced_system_clock() {
     until(&mut p.ca, "unsynced again", unsynced_reason);
     p.a.shutdown();
     p.b.shutdown();
+}
+
+/// The transfer function across the rigs once `want` holds of it.
+fn across_when(
+    c: &mut Client,
+    meas: ac2_proto::units::MeasId,
+    what: &str,
+    want: impl Fn(&CrossRigTransfer) -> bool,
+) -> CrossRigTransfer {
+    let t0 = Instant::now();
+    loop {
+        let x = remote(c).transfers.into_iter().find(|x| x.meas == meas);
+        if let Some(x) = x.clone().filter(|x| want(x)) {
+            return x;
+        }
+        assert!(t0.elapsed() < T, "{what}: {x:#?}");
+        std::thread::sleep(Duration::from_millis(200));
+    }
+}
+
+fn start_across(p: &mut Pair) -> ac2_proto::units::MeasId {
+    let m = p.ca.measurement(Command::MeasCreate {
+        config: MeasConfig {
+            kind: MeasKind::Transfer {
+                config: TransferConfig::with_inputs(0, REMOTE_BASE),
+            },
+            ..transfer("across")
+        },
+    });
+    p.ca.ok(Command::MeasStart { meas: m.id });
+    m.id
+}
+
+/// The other rig vanishes: once the link is given up, nothing it said before stands. The
+/// relation cannot be told for want of a link, even stated, no input averages and the
+/// transfer function stops.
+#[test]
+fn slow_a_vanished_rig_is_not_said_to_agree_or_average() {
+    let mut p = pair(SYNCED);
+    state(&mut p, true);
+    let m = start_across(&mut p);
+    runs(&mut p.ca, m);
+    assert!(remote(&mut p.ca).inputs[0].averages);
+    p.b.shutdown();
+    let r = until(&mut p.ca, "the link given up", |r| r.link != RemoteLink::Up);
+    assert_eq!(
+        r.clock.relation,
+        PeerRelation::CantTell {
+            reason: CantTellReason::LinkDown
+        }
+    );
+    assert!(!remote(&mut p.ca).inputs[0].averages);
+    across_when(&mut p.ca, m, "stopped", |x| {
+        matches!(
+            x.state,
+            CrossTfState::Stopped {
+                why: StopWhy::CantTell,
+                ..
+            }
+        )
+    });
+    p.a.shutdown();
 }

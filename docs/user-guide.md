@@ -229,7 +229,8 @@ not in fact shared, the measurement drifts and nothing warns you.
 A transfer function with one channel on another rig (a remote reference or a remote
 measurement) averages only while the two rigs' clocks *agree* (or share a clock as stated). While they are measured it
 waits (*Measuring clocks…: averaging waits*); when they are *not locked* or the daemon
-*can't tell*, averaging stops and the result from before the failure stands, magnitude as
+*can't tell* (also when the link to the other rig goes down: nothing it said before counts),
+averaging stops and the result from before the failure stands, magnitude as
 it was, phase faint under *clocks not locked* / *clocks: can't tell* (nothing is shown if
 no result was kept from before it), with why and what to do: *TF 3 stopped: clocks +5.6
 ppm apart · lock both to one reference* (the two rigs' interfaces run on different clocks;

@@ -10,10 +10,10 @@ use std::time::Instant;
 use ac2_core::mic_curve::MicCurve;
 use ac2_proto::event::Change;
 use ac2_proto::model::{
-    Anchor, BackendKind, CalStatus, InputKind, MeasKind, NotLockedReason, PeerClock, PeerRelation,
-    RemoteAudio, RemoteInput, RemoteInputStatus, RemoteLink, RemoteRig, RemoteState, RigPeer,
-    SourceCurve, SourceInput, SourceState, SourceStream, StreamConfig, StreamIncarnation,
-    TimeCorrection, input_words, remote_slot,
+    Anchor, BackendKind, CalStatus, CantTellReason, InputKind, MeasKind, NotLockedReason,
+    PeerClock, PeerRelation, RemoteAudio, RemoteInput, RemoteInputStatus, RemoteLink, RemoteRig,
+    RemoteState, RigPeer, SourceCurve, SourceInput, SourceState, SourceStream, StreamConfig,
+    StreamIncarnation, TimeCorrection, input_words, remote_slot,
 };
 use ac2_proto::units::{RigId, Seconds, StreamEpoch, WallNs};
 use ac2_proto::{ProtoError, ReplyBody};
@@ -732,6 +732,7 @@ impl Control {
                     0,
                 )),
             };
+            let up = link == RemoteLink::Up;
             let src = self.remote.sources.get(&r.rig);
             let report = joined.and_then(|j| j.rigs.iter().find(|x| x.rig == r.rig));
             let mut evidence = Evidence {
@@ -746,11 +747,11 @@ impl Control {
                         .is_some_and(|rt| capture_stamps(rt.open.backend)),
                 long: report.and_then(|x| x.long),
                 short: report.and_then(|x| x.short),
-
                 // The joined feed's windows keep the rule unwidened: the tracked relation's
                 // spread widens its servo's re-acquire bounds, not this judge's.
                 feed: Feed::Joined,
-                streaming_for: report.and_then(|x| x.streaming_for),
+                // With no link the windows and the other rig's clocks are from before it went.
+                streaming_for: report.filter(|_| up).and_then(|x| x.streaming_for),
                 disagree: report.and_then(|x| match x.disagree {
                     Some(crate::remote::Disagree::By(by)) => Some(by),
                     Some(crate::remote::Disagree::AgreeAgain) | None => None,
@@ -758,7 +759,11 @@ impl Control {
                 agree_again: report
                     .is_some_and(|x| x.disagree == Some(crate::remote::Disagree::AgreeAgain)),
                 late: None,
-                absent: ac2_proto::model::CantTellReason::NoAudio,
+                absent: if up {
+                    CantTellReason::NoAudio
+                } else {
+                    CantTellReason::LinkDown
+                },
                 stated: paired.is_some_and(|p| p.shared_clock),
                 other_rate: None,
                 track: None,
