@@ -471,6 +471,11 @@ impl Control {
             MeasScope::Session => {
                 if let Some(a) = &self.autosave {
                     a.log_ended(ended, next);
+                } else {
+                    tracing::warn!(
+                        "autosave is off: the ended SPL log is in memory only, as the \
+                         previous log; export it to keep it"
+                    );
                 }
             }
             MeasScope::Rig => self.rig_log_ended(ended, next),
