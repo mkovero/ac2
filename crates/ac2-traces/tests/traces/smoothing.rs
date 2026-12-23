@@ -154,9 +154,7 @@ fn assert_sweeps_equal(a: &SweepData, b: &SweepData) {
 
 /// A sweep baked with its mic curve (as an average or A−B does) holds the corrected,
 /// unsmoothed sweep and keeps its smoothing, as the columns' bake does: displayed, it is
-/// smoothed once, after the correction. The unbaked trace is smoothed before its correction,
-/// so the two displays are equal with smoothing off (or a mic curve flat across the
-/// smoothing window), and otherwise differ where the curve changes inside the window.
+/// smoothed once, after the correction, and so is the trace not baked: the two read alike.
 #[test]
 fn a_baked_sweep_is_corrected_then_smoothed_on_display() {
     let mut t = super::mic_curve::with_curve(super::sweep::sweep_trace(1));
@@ -176,4 +174,79 @@ fn a_baked_sweep_is_corrected_then_smoothed_on_display() {
     let mut want = corrected;
     ac2_traces::smooth::smooth_sweep(&t.grid, &mut want, sixth());
     assert_sweeps_equal(&baked.display_sweep().unwrap(), &want);
+    assert_sweeps_equal(&t.display_sweep().unwrap(), &want);
+}
+
+/// A mic curve applied after capture, under smoothing, reads as the live curve does: the
+/// corrected magnitude smoothed. The other order would leave the curve's corner sharp and
+/// weigh the average by what the mic made of it.
+#[test]
+fn a_mic_curve_is_taken_off_before_the_smoothing_as_live() {
+    let mut t = super::mic_curve::with_curve(delayed(4, 2, 0.0125, 0.0125, 0.95));
+    // 12 dB in a sixth of an octave.
+    let k = ac2_traces::mic::correction(&[[1000.0, 0.0], [1122.0, 12.0]], 1000.0).unwrap();
+    t.mic_curve = Some(k.clone());
+    t.meta.edit.smoothing = Some(sixth());
+    let mut corrected = t.columns.clone();
+    ac2_traces::mic::correct(&t.grid, &mut corrected.mag_db, &k);
+    let want = ac2_traces::smooth::smooth(&t.grid, &corrected, sixth());
+    let shown = t.display_columns();
+    assert_eq!(shown, want);
+    // At the corner the average holds columns the curve took up to 6 dB off.
+    let i = col(&t.grid, 1000.0);
+    assert!(shown.mag_db[i] < -0.5, "{}", shown.mag_db[i]);
+}
+
+/// A spectrum on 10 Hz bins at −100 dBFS holding a 10 kHz tone read at −20 dBFS.
+fn tone_spectrum() -> StoredTrace {
+    let mut t = level_trace(
+        3,
+        TraceKind::Spectrum {
+            scale: LevelScale::Dbfs,
+            level: SpecLevel::Tone,
+        },
+        GridDef::Linear {
+            fs: Hz(48_000.0),
+            n: 4800,
+        },
+    );
+    t.columns.mag_db.fill(-100.0);
+    t.columns.mag_db[1000] = -21.4;
+    t.meta.spectrum = Some(Box::new(SpectrumCapture {
+        window: Window::Hann,
+        averaging: SpecAveraging::Off,
+        fft: SpecResolution::Fixed { fft_len: 4800 },
+        noise: None,
+        tones: vec![ac2_proto::model::CapturedTone {
+            order: 1,
+            freq: Hz(10_000.0),
+            level: Some(-20.0),
+            lobe: FreqRange {
+                lo_hz: Hz(9_975.0),
+                hi_hz: Hz(10_025.0),
+            },
+            louder: None,
+        }],
+    }));
+    t
+}
+
+/// A captured spectrum's tone reads its own level less the curve at its frequency, smoothed
+/// or not.
+#[test]
+fn a_captured_tone_reads_its_level_less_the_mic_curve() {
+    let mut t = super::mic_curve::with_curve(tone_spectrum());
+    for smoothing in [None, Some(sixth())] {
+        t.meta.edit.smoothing = smoothing;
+        let shown = t.display_columns();
+        let i = shown
+            .mag_db
+            .iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .unwrap()
+            .0;
+        assert!((t.grid.centres()[i] - 10_000.0).abs() < 1.0);
+        assert!((shown.mag_db[i] + 23.0).abs() < 1e-4, "{}", shown.mag_db[i]);
+    }
 }

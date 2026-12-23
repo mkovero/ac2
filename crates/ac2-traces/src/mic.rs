@@ -174,9 +174,7 @@ pub(crate) fn resum_thd(s: &mut SweepData) {
 /// with it: what averages and A−B combine, so a derived trace holds corrected columns and
 /// says so in its `mic`. The columns and the sweep are corrected and stay unsmoothed; the
 /// trace's smoothing stays set and is applied when it is displayed, once, after the
-/// correction. The unbaked trace displays smoothed then corrected
-/// ([`StoredTrace::display_columns`]), so the two displays are equal with smoothing off or a
-/// curve flat across the smoothing window, and differ a little where it changes inside it.
+/// correction, as on the unbaked trace ([`StoredTrace::display_columns`]).
 pub fn bake(t: &StoredTrace) -> StoredTrace {
     let (Some(k), Some(mc)) = (&t.mic_curve, &t.meta.mic_curve) else {
         return t.clone();

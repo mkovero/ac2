@@ -57,39 +57,47 @@ pub struct StoredTrace {
 }
 
 impl StoredTrace {
-    /// The columns as displayed: the stored ones with the trace's display smoothing, then
-    /// its mic curve (the order the live transfer job applies them in). The tones a
-    /// spectrum was captured with stay out of the smoothing and read their own level, as on
-    /// the live curve.
+    /// The columns as displayed: the stored ones with the trace's mic curve, then its
+    /// display smoothing, as the live jobs do: a steep curve averaged over the smoothing's
+    /// width is not its value at the column. The tones a spectrum was captured with stay
+    /// out of the smoothing and read their own level, as on the live curve.
     pub fn display_columns(&self) -> Columns {
-        let tones = self.meta.spectrum.as_ref().map_or(&[][..], |s| &s.tones);
+        let mut tones = self
+            .meta
+            .spectrum
+            .as_ref()
+            .map_or_else(Vec::new, |s| s.tones.clone());
+        let mut measured = self.columns.clone();
+        if let Some(k) = &self.mic_curve {
+            crate::mic::correct(&self.grid, &mut measured.mag_db, k);
+            for t in &mut tones {
+                t.level = t.level.map(|l| l - k.db(t.freq.0));
+            }
+        }
         let mut c = match self.meta.edit.smoothing {
             Some(s) if crate::smooth::smoothable(self.meta.kind) => {
-                crate::tones::smooth_floor(&self.grid, &self.columns, s, tones)
+                crate::tones::smooth_floor(&self.grid, &measured, s, &tones)
             }
-            _ => self.columns.clone(),
+            _ => measured.clone(),
         };
-        crate::tones::draw(&self.grid, &mut c.mag_db, &self.columns.mag_db, tones);
-        if let Some(k) = &self.mic_curve {
-            crate::mic::correct(&self.grid, &mut c.mag_db, k);
-        }
+        crate::tones::draw(&self.grid, &mut c.mag_db, &measured.mag_db, &tones);
         c
     }
 
-    /// The sweep data as displayed: its distortion smoothed as the response is, then
-    /// corrected by the mic curve, when one is applied (the order of [`Self::display_columns`]).
+    /// The sweep data as displayed: its distortion corrected by the mic curve, when one is
+    /// applied, then smoothed as the response is (the order of [`Self::display_columns`]).
     pub fn display_sweep(&self) -> Option<SweepData> {
         let mut s = self.sweep.clone()?;
+        if let Some(k) = &self.mic_curve {
+            s = crate::mic::correct_sweep(&self.grid, &s, k);
+        }
         if let Some(sm) = self.meta.edit.smoothing {
             crate::smooth::smooth_sweep(&self.grid, &mut s, sm);
         }
-        Some(match &self.mic_curve {
-            Some(k) => crate::mic::correct_sweep(&self.grid, &s, k),
-            None => s,
-        })
+        Some(s)
     }
 
-    /// The `trace.get` reply: display columns and sweep (smoothing and mic curve applied).
+    /// The `trace.get` reply: display columns and sweep (mic curve and smoothing applied).
     pub fn data(&self) -> TraceData {
         let c = self.display_columns();
         TraceData {

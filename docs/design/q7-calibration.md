@@ -259,8 +259,8 @@ off) can be corrected afterwards: `trace.mic_curve {trace, curve: {mic, label}}`
 UI palette **Mic curve on the selected trace…**, typed as `MM1 34804 90°`).
 
 **Choice: a display edit, like smoothing.** The stored columns stay as measured; the
-correction is applied when the trace is served (`trace.get`), after the display smoothing —
-the order the live transfer job applies them in. Reasons: the raw stays recoverable (`none`
+correction is applied when the trace is served (`trace.get`), before the display smoothing —
+the order the live jobs apply them in. Reasons: the raw stays recoverable (`none`
 removes the curve exactly, with no rounding left behind), exports state what was done
 without changing the numbers (`# mic: … (curve: …, applied after capture as a display edit,
 not in the columns; 0 dB at … Hz; file …, hash …)` plus a machine-readable `# mic_curve:`

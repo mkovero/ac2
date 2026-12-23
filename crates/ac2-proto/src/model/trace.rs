@@ -424,7 +424,7 @@ pub struct MicState {
 
 /// A mic curve applied to a stored trace after capture (`trace.mic_curve`): a display
 /// edit. The stored columns stay as measured; the daemon subtracts the curve, normalised to
-/// 0 dB at `f_norm`, when it serves the trace's data (after the display smoothing), and
+/// 0 dB at `f_norm`, when it serves the trace's data (before the display smoothing), and
 /// keeps the curve's points with the trace, so it survives a later change to the
 /// calibration store.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -734,8 +734,8 @@ pub struct SalvageRefusal {
     pub reason: String,
 }
 
-/// Stored trace data (reply to `trace.get`): the stored columns with the trace's display
-/// smoothing (`meta.edit.smoothing`) and then its mic curve (`meta.mic_curve`) applied; the
+/// Stored trace data (reply to `trace.get`): the stored columns with the trace's mic curve
+/// (`meta.mic_curve`) and then its display smoothing (`meta.edit.smoothing`) applied; the
 /// curve also corrects a sweep's distortion levels and floors (each order re the
 /// fundamental at its own frequency). Column order = grid order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
