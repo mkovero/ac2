@@ -13,6 +13,9 @@ use super::{
 pub enum TimingState {
     /// No generator output; [`TimingTracker::last_lock`] still reports the last lock.
     NoStimulus,
+    /// This rig plays a sweep: nothing is measured until it has passed.
+    /// [`TimingTracker::last_lock`] and the drift are from before it.
+    Sweeping,
     /// New epoch or stimulus restart; collecting agreeing windows.
     Acquiring,
     /// Offset validated.
@@ -297,11 +300,22 @@ impl TimingTracker {
                 }
                 self.reset_search();
             }
+            // The line stays: the lock after the sweep is judged against it, so a jump under
+            // the sweep is still found.
+            Outcome::Swept => {
+                self.state = TimingState::Sweeping;
+                self.misses = 0;
+                self.reset_search();
+            }
             // The stimulus cannot be timed to a sample, which says nothing about the loopback:
-            // the state and the search stay as they are.
-            Outcome::NoEstimate(NoEstimate::Narrowband) => {}
+            // the state and the search stay as they are, but for a sweep that has passed.
+            Outcome::NoEstimate(NoEstimate::Narrowband) => {
+                if self.state == TimingState::Sweeping {
+                    self.state = TimingState::Acquiring;
+                }
+            }
             Outcome::NoEstimate(_) => {
-                if self.state == TimingState::NoStimulus {
+                if matches!(self.state, TimingState::NoStimulus | TimingState::Sweeping) {
                     self.state = TimingState::Acquiring;
                 }
                 self.misses += 1;
@@ -316,7 +330,7 @@ impl TimingTracker {
                 }
             }
             Outcome::Offset(p) => {
-                if self.state == TimingState::NoStimulus {
+                if matches!(self.state, TimingState::NoStimulus | TimingState::Sweeping) {
                     self.state = TimingState::Acquiring;
                 }
                 self.misses = 0;
@@ -544,6 +558,20 @@ impl LoopbackTiming {
         let m = self
             .estimator
             .measure(&self.cfg, capture_start, capture, reference, range)?;
+        Ok((m, self.tracker.observe(&m)))
+    }
+
+    /// Feeds the tracker a window that a sweep of this rig reaches into
+    /// ([`Outcome::Swept`]).
+    pub fn process_swept(
+        &mut self,
+        capture_start: u64,
+        capture: &[f32],
+        newest: &[f32],
+    ) -> Result<(WindowMeasurement, TimingEvents), TimingError> {
+        let m = self
+            .estimator
+            .measure_swept(capture_start, capture, newest)?;
         Ok((m, self.tracker.observe(&m)))
     }
 

@@ -16,6 +16,10 @@ impl SignalSource for CoreSource {
     fn fill(&mut self, out: &mut [f32]) {
         self.0.fill(out);
     }
+
+    fn sweeps(&self) -> bool {
+        self.0.sweeps()
+    }
 }
 
 /// A generator's level control as the handle sets it, once the handle admitted the level.
@@ -106,6 +110,10 @@ impl SignalSource for SweepTrain {
                 self.pos = 0;
             }
         }
+    }
+
+    fn sweeps(&self) -> bool {
+        self.sweeps.iter().any(Generator::sweeps)
     }
 }
 

@@ -216,6 +216,10 @@ fn non_finite_source_output_becomes_zero_and_is_counted() {
         fn fill(&mut self, out: &mut [f32]) {
             out.fill(f32::NAN);
         }
+
+        fn sweeps(&self) -> bool {
+            false
+        }
     }
     let (mut handle, port) = slot0(&[0]);
     let g = handle

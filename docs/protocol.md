@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 144`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 145`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -1745,7 +1745,7 @@ daemon restarts it cannot, so the operator keeps such routes in a patchbay. `str
 `stream.replay`. Input and output may be two devices of one backend; an output device
 without outputs (or an `output_device: default` the host has none for) is `not_found`
 when `output_channels > 0`. Two devices open with `clock: unknown`: they may drift, which
-the loopback monitor measures while a stimulus plays (`timing.drift`, §4.1).
+the loopback monitor measures while noise or programme plays (`timing.drift`, §4.1).
 
 While a stream is open the daemon meters every captured input on `stream/levels` (§5.1)
 whether or not a measurement runs: per-interval sample peak, 300 ms integrated RMS and clip
@@ -3574,7 +3574,7 @@ stays a one-entry map `{kind: [...]}`; enums without data stay strings. Nested o
 or [mic_impedance, input_impedance]); `LeqRun` [started_at,
 until, measured, gaps, trimmed, laeq, lceq, lzeq]; `LeqPeak` [level, judgement];
 `PositionCorrection` [level, peak]; `TimingStatus` [epoch, state, last_lock,
-drift, internal_reference]; `TimingState` `no_stimulus` \| `acquiring` \| `locked`
+drift, internal_reference]; `TimingState` `no_stimulus` \| `sweeping` (this rig plays a sweep: nothing is measured, `last_lock` and `drift` are from before it) \| `acquiring` \| `locked`
 [offset] \| `jumped` [from, to] \| `lost`; `LastLock` [epoch, offset, at_sample, at];
 `Drift` [ppm, span, warning, at]. `tools/protocol/ac2proto.py` (`HEADER`, `META`) is the same
 layout as code.

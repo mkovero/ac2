@@ -39,6 +39,10 @@ impl SignalSource for Sine {
             }
         }
     }
+
+    fn sweeps(&self) -> bool {
+        false
+    }
 }
 
 /// Seeded Gaussian white noise at a given RMS. Mainly for tests and checks: broadband, so
@@ -64,5 +68,9 @@ impl SignalSource for WhiteNoise {
         for v in out {
             *v = (self.rms * self.rng.gaussian()) as f32;
         }
+    }
+
+    fn sweeps(&self) -> bool {
+        false
     }
 }

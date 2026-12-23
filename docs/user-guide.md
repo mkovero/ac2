@@ -922,7 +922,7 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   when that device has outputs (one device, one clock), else the system's default output —
   a USB mic has no outputs. With two devices the clocks may differ, and Settings says so: the loopback
   reference keeps the transfer function right, and the loopback monitor measures their
-  drift while a stimulus plays. The choice is remembered with the input device's roles.
+  drift while noise or programme plays. The choice is remembered with the input device's roles.
 - **Channels**: one row per input and output, named by the backend where it can (JACK port
   names, the channel names a Core Audio or ASIO device gives; without them *Input 3*); inputs have a **live meter** (RMS bar, peak
   tick, *CLIP* held 1 s). The meters run before the stream opens (the daemon opens the
@@ -1418,6 +1418,12 @@ picked; a measurement that exists keeps its own.
 With a loopback that also returns the generator's own output (the **R** and **S** roles,
 `stream open --loopback-out 1 --loopback-in 1` from the CLI), the daemon continuously
 checks output → input timing and warns about dropped or repeated output samples.
+It does so on noise and programme. A sweep fills too little of the band at a time to time the
+loopback, so while ac2 plays one on that output nothing is measured: `ac2 timing` reads
+*not measured while a sweep plays*, the offset and the drift from before it named as such, and
+the clock line of `ac2 status` says the same. The first noise or programme after the sweep is
+compared with the offset from before, so a jump or a lost loopback under the sweep is told then.
+A rig that has only played sweeps has no timing or drift figure.
 
 Any signal works, not only ac2's generator: programme material fed to the reference input
 measures the same way (coherence then shows which frequencies the music covered).
@@ -2953,7 +2959,8 @@ measurement's smoothing); averages and math traces combine unsmoothed curves.
 Banners say what is wrong rather than show a misleading curve: **NO REFERENCE**, **NO
 SIGNAL**, **CHECK ROUTING**, **CLIP**, **STALE** (with the age: `STALE · 3.2 s`), **NO DELAY
 ESTIMATE**, **CLOCK DRIFT** (in ppm: the output against the loopback input; not on a pane
-that measures only inputs of a rig stated to share the clock), **OUTPUT TIMING JUMP**, **AUDIO STOPPED** (with the
+that measures only inputs of a rig stated to share the clock; while a sweep plays its detail
+says *measured before the sweep*), **OUTPUT TIMING JUMP**, **AUDIO STOPPED** (with the
 reason), **DAEMON NOT RESPONDING**, and for math traces **AVERAGE · 3 OF 4 POSITIONS** / **NO AVERAGE** / **NO RESULT**.
 
 #### Headroom advice

@@ -11,7 +11,8 @@ use ac2_proto::Welcome;
 use ac2_proto::frame::DaemonHealth;
 use ac2_proto::model::{
     AutosaveState, ClockRelation, ClockTrust, CrossTfState, PeerClock, PeerRelation, RemoteInput,
-    RemoteLink, RemoteState, State, StopWhy, Stream, TrackingMode, output_source, remote_slot,
+    RemoteLink, RemoteState, State, StopWhy, Stream, TimingState, TrackingMode, output_source,
+    remote_slot,
 };
 use ac2_proto::units::WallNs;
 use ac2_scene::across;
@@ -346,18 +347,21 @@ fn clock_row(i: &Input<'_>, o: &ac2_proto::model::OpenStream) -> Row {
         ),
     };
     // Only a loopback measures the drift: without one there is nothing to say of it.
+    let sweeping = o.config.loopback.is_some() && t.state == TimingState::Sweeping;
     let (drift, warn) = match &t.drift {
+        None if sweeping => (None, false),
         None if o.config.loopback.is_none() => (None, false),
         None => match ac2_scene::loopback::returns_nothing(t, o.config.loopback) {
             Some(text) => (Some(text), true),
             None => (
-                Some("drift not measured yet (needs a stimulus)".into()),
+                Some("drift not measured yet (needs noise or programme)".into()),
                 false,
             ),
         },
         Some(d) => (
             Some(format!(
-                "drift {} ppm over {}{}",
+                "drift {}{} ppm over {}{}",
+                if sweeping { "before the sweep " } else { "" },
                 format::signed(d.ppm, 1),
                 format::duration(d.span.0),
                 if d.warning {
@@ -369,10 +373,13 @@ fn clock_row(i: &Input<'_>, o: &ac2_proto::model::OpenStream) -> Row {
             d.warning,
         ),
     };
-    let text = match drift {
-        Some(d) => format!("{relation} · {d}"),
-        None => relation.to_owned(),
-    };
+    let mut text = relation.to_owned();
+    if sweeping {
+        text.push_str(&format!(" · timing {}", ac2_scene::loopback::SWEEPING));
+    }
+    if let Some(d) = drift {
+        text.push_str(&format!(" · {d}"));
+    }
     let mut row = Row::new(["clock", &text]).trouble(warn);
     if i.verbose {
         row = row.more(Line::plain(long));

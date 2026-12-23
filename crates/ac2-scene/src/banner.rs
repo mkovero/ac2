@@ -301,11 +301,17 @@ pub fn banners(s: &Status) -> Vec<Banner> {
         ));
     }
     if let Some(ppm) = s.clock_drift_ppm {
+        // Nothing measures the clocks under a sweep.
+        let before = if s.timing == Some(TimingState::Sweeping) {
+            "measured before the sweep: "
+        } else {
+            ""
+        };
         out.push(banner(
             BannerKind::ClockDrift,
             format!("CLOCK DRIFT · {}", drift_ppm(ppm)),
             Some(format!(
-                "output and input clocks differ ({} per 10 s); loopback TF unaffected",
+                "{before}output and input clocks differ ({} per 10 s); loopback TF unaffected",
                 format::ms(ppm.abs() * 1e-6 * 10.0, 2)
             )),
         ));

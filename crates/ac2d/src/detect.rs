@@ -108,6 +108,10 @@ impl SignalSource for Burst {
             self.pos = (self.pos + 1).min(self.samples.len());
         }
     }
+
+    fn sweeps(&self) -> bool {
+        false
+    }
 }
 
 /// The burst at `level_dbfs` for `fs`: [`BURST_S`] of band-limited pink noise with the

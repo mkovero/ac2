@@ -50,7 +50,9 @@ async fn slow_status_shows_the_clock_domain_and_the_drift() {
     .unwrap();
     let before = status(&ep).await;
     assert!(
-        before.contains("\n  clock   one clock · drift not measured yet (needs a stimulus)\n"),
+        before.contains(
+            "\n  clock   one clock · drift not measured yet (needs noise or programme)\n"
+        ),
         "{before}"
     );
     // The plain status says this rig's clock in one line on the clock row's continuation:

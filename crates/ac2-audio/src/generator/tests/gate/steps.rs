@@ -19,6 +19,10 @@ impl SignalSource for Constant {
     fn fill(&mut self, out: &mut [f32]) {
         out.fill(self.0);
     }
+
+    fn sweeps(&self) -> bool {
+        false
+    }
 }
 
 fn queue(h: &mut GeneratorHandle, value: f32) -> Generation {

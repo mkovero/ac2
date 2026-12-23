@@ -5,7 +5,8 @@
 //! Most of the time the generator is off. A window without stimulus is judged from its
 //! newest W history samples alone, which is all the presence check looks at, so the full
 //! reference slice (window plus search range, up to a second further back) is read only
-//! while there is something to correlate. Between hops the job has nothing to do with the
+//! while there is something to correlate. A window a sweep of this rig reaches into is not
+//! correlated: the generator history marks the sweep's samples. Between hops the job has nothing to do with the
 //! audio, so it sleeps through hand-offs until its next window is complete.
 
 use std::sync::mpsc::Sender;
@@ -119,6 +120,18 @@ impl Timing {
         self.history.read(first, &mut self.reference[skip..])
     }
 
+    /// Whether a sweep this rig plays reaches into the capture window at `start` over any
+    /// delay the monitor searches. The whole search range, not the delay locked to: the delay
+    /// may have changed under the sweep, and the sweep's end then arrives elsewhere.
+    fn any_swept(&self, start: u64) -> Result<bool, HistoryError> {
+        let range = self.mon.config().acquisition;
+        let first = range.reference_start(start);
+        let end = first + range.reference_len(self.window) as i64;
+        let first = first.max(0);
+        self.history
+            .any_swept(first as u64, usize::try_from(end - first).unwrap_or(0))
+    }
+
     fn run_windows(&mut self) {
         while let Some(start) = self.next_start {
             let need_end = start + self.window as u64;
@@ -141,10 +154,21 @@ impl Timing {
             let quiet = self
                 .mon
                 .process_if_no_stimulus(start, capture, &self.reference);
-            let result = match quiet {
-                Ok(Some(r)) => Ok(r),
-                Err(e) => Err(e),
-                Ok(None) => {
+            let swept = match quiet {
+                Ok(None) => self.any_swept(start),
+                _ => Ok(false),
+            };
+            let result = match (quiet, swept) {
+                (Ok(Some(r)), _) => Ok(r),
+                (Err(e), _) => Err(e),
+                (_, Err(HistoryError::NotYetWritten { .. })) => break,
+                (_, Err(e @ HistoryError::Overwritten { .. })) => {
+                    tracing::debug!("timing window skipped: {e}");
+                    self.advance(start);
+                    continue;
+                }
+                (Ok(None), Ok(true)) => self.mon.process_swept(start, capture, &self.reference),
+                (Ok(None), Ok(false)) => {
                     self.full_reads += 1;
                     let ref_len = range.reference_len(self.window);
                     match self.read_history(range.reference_start(start), ref_len) {
@@ -380,3 +404,7 @@ impl Analysis for Timing {
 #[cfg(test)]
 #[path = "timing_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "timing_sweep_tests.rs"]
+mod sweep_tests;

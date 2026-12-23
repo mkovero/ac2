@@ -340,3 +340,25 @@ fn a_line_names_an_output_source_by_its_name_alone() {
     assert_eq!(input_label(&names, REMOTE_BASE), "ketunkolo out 2");
     assert_eq!(input_label(&names, REMOTE_BASE + 1), "in ketunkolo in 1");
 }
+
+/// Under a sweep nothing reads as measured now: the state says so, the offset and the drift
+/// are named as from before, and no reference is offered.
+#[test]
+fn timing_under_a_sweep_names_what_is_from_before() {
+    let mut t = ac2_proto::samples::state().timing;
+    t.state = TimingState::Sweeping;
+    t.internal_reference = false;
+    assert_eq!(
+        timing(&t, Some(48_000)),
+        "timing   not measured while a sweep plays\n\
+         offset   312 samples (6.50 ms), from before the sweep\n\
+         drift    +0.40 ppm over 30.0 s, from before the sweep\n\
+         reference none while a sweep plays"
+    );
+    t.last_lock = None;
+    t.drift = None;
+    assert_eq!(
+        timing(&t, None),
+        "timing   not measured while a sweep plays\nreference none while a sweep plays"
+    );
+}

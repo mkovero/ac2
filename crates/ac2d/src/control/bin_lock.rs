@@ -12,8 +12,8 @@ use std::collections::HashSet;
 
 use ac2_core::timing::TimingConfig;
 use ac2_proto::model::{
-    BinLock, ClockRelation, GenKey, GeneratorSettings, LockOff, LockUnknown, MeasKind, Played,
-    Signal, SpectrumBinLock, State, StimSignal, nearest_bin, output_source, remote_slot,
+    BinLock, ClockRelation, GenKey, GeneratorSettings, LockOff, LockUnknown, MeasKind, OpenStream,
+    Played, Signal, SpectrumBinLock, State, StimSignal, nearest_bin, output_source, remote_slot,
 };
 use ac2_proto::units::{Hz, MeasId};
 
@@ -59,7 +59,7 @@ pub(super) fn resolve(
         {
             continue;
         }
-        let lock = classify(state, open.clock, config.input, judged_after, || {
+        let lock = classify(state, open, config.input, judged_after, || {
             lock_off.contains(&(m.id, key))
         });
         if !matches!(lock, BinLock::DoesNotApply { .. }) {
@@ -85,7 +85,7 @@ pub(super) fn resolve(
 /// rest cannot be told.
 fn classify(
     state: &State,
-    clock: ClockRelation,
+    open: &OpenStream,
     input: u16,
     judged_after: f64,
     fit_off_bin: impl Fn() -> bool,
@@ -106,12 +106,16 @@ fn classify(
     if drift.is_some_and(|d| d.warning) {
         return off(LockOff::OtherClock);
     }
-    if clock == ClockRelation::SingleCallback {
+    if open.clock == ClockRelation::SingleCallback {
         return BinLock::Applies;
     }
     match drift {
         Some(d) if d.span.0 >= judged_after => BinLock::Applies,
         Some(_) => BinLock::CantTell {
+            why: LockUnknown::DriftSpanShort,
+        },
+        // Nothing that times the loopback has played yet: sweeps do not.
+        None if open.config.loopback.is_some() => BinLock::CantTell {
             why: LockUnknown::DriftSpanShort,
         },
         None => BinLock::CantTell {

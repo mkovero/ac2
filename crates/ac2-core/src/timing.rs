@@ -213,6 +213,12 @@ pub enum NoEstimate {
 pub enum Outcome {
     /// Generator history below the stimulus floor.
     NoStimulus,
+    /// A sweep this rig plays reaches into the window, which is not measured. A sweep fills
+    /// only the band it crosses within a window; PHAT gives every other bin the same weight,
+    /// and over a clean loopback those hold the coherent leakage of the window's ends, which
+    /// pulls a clear, narrow peak off the true lag by whole samples. Nothing in the peak
+    /// shows it.
+    Swept,
     /// Stimulus present but no trustworthy offset.
     NoEstimate(NoEstimate),
     /// A confident offset.
@@ -476,6 +482,28 @@ impl GccPhat {
             outcome,
             loopback_dbfs,
             stimulus_dbfs,
+        })
+    }
+
+    /// The measurement of a window a sweep of this rig reaches into: levels, no offset.
+    /// `newest` as for [`Self::measure_no_stimulus`].
+    pub fn measure_swept(
+        &self,
+        capture_start: u64,
+        capture: &[f32],
+        newest: &[f32],
+    ) -> Result<WindowMeasurement, TimingError> {
+        if capture.len() != self.window {
+            return Err(TimingError::CaptureLength);
+        }
+        if newest.len() != self.window {
+            return Err(TimingError::ReferenceLength);
+        }
+        Ok(WindowMeasurement {
+            capture_start,
+            outcome: Outcome::Swept,
+            loopback_dbfs: level_dbfs(capture),
+            stimulus_dbfs: level_dbfs(newest),
         })
     }
 

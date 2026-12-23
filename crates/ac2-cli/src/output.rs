@@ -788,14 +788,20 @@ pub fn cal_status(cal: CalStatus, mic_curve: bool, now: WallNs, offset: i64) -> 
     ac2_scene::spl::cal_text(cal, mic_curve, now, ac2_scene::time::ClockOffset(offset))
 }
 
-/// Timing state, in words.
-pub fn timing_state(s: &TimingState, rate: Option<u32>) -> String {
-    let samples = |n: i64| match rate {
+/// `1024 samples (21.33 ms)`.
+fn offset_text(n: i64, rate: Option<u32>) -> String {
+    match rate {
         Some(r) if r > 0 => format!("{n} samples ({})", ms(n as f64 / f64::from(r))),
         _ => format!("{n} samples"),
-    };
+    }
+}
+
+/// Timing state, in words.
+pub fn timing_state(s: &TimingState, rate: Option<u32>) -> String {
+    let samples = |n| offset_text(n, rate);
     match s {
         TimingState::NoStimulus => "no stimulus".to_owned(),
+        TimingState::Sweeping => ac2_scene::loopback::SWEEPING.to_owned(),
         TimingState::Acquiring => "acquiring".to_owned(),
         TimingState::Locked { offset } => format!("locked, offset {}", samples(offset.0)),
         TimingState::Jumped { from, to } => {
@@ -807,12 +813,22 @@ pub fn timing_state(s: &TimingState, rate: Option<u32>) -> String {
 
 /// Timing status, as lines.
 pub fn timing(t: &TimingStatus, rate: Option<u32>) -> String {
+    let sweeping = t.state == TimingState::Sweeping;
     let mut s = format!("timing   {}", timing_state(&t.state, rate));
+    if let Some(l) = t.last_lock.filter(|_| sweeping) {
+        let offset = offset_text(l.offset.0, rate);
+        s.push_str(&format!("\noffset   {offset}, from before the sweep"));
+    }
     if let Some(d) = &t.drift {
         s.push_str(&format!(
-            "\ndrift    {} ppm over {}{}",
+            "\ndrift    {} ppm over {}{}{}",
             format::signed(d.ppm, 2),
             format::duration(d.span.0),
+            if sweeping {
+                ", from before the sweep"
+            } else {
+                ""
+            },
             if d.warning { "  WARNING" } else { "" }
         ));
     }
@@ -820,6 +836,8 @@ pub fn timing(t: &TimingStatus, rate: Option<u32>) -> String {
         "\nreference {}",
         if t.internal_reference {
             "internal loopback"
+        } else if sweeping {
+            "none while a sweep plays"
         } else {
             "none"
         }

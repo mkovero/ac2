@@ -133,6 +133,24 @@ threshold read as a false OUTPUT TIMING JUMP on every sweep and a tilted line (a
 lobe. A narrowband window says nothing about the loopback, so it neither counts towards
 Lost nor changes the state.
 
+**Sweeps this rig plays are not timed.** The lobe does not catch every biased window. Over a
+clean loopback (a digital delay on one clock) the leakage outside the sweep's band is coherent
+and nothing buries it: it adds up to a narrow, clear peak off the true lag, and slow sweeps read
+false jumps and a false drift. Correlating the reference with its own delayed copy does not
+tell such windows either: the bias depends on where the delay falls between samples. So the
+estimator is not asked. The output path marks a sweep's samples in the generator history
+(`SignalSource::sweeps`, `HistoryReader::any_swept`), and a window that any of them can reach at
+any delay of the search range (0 to 1 s, not the locked delay: it may have changed under the
+sweep) gives `Outcome::Swept`: no offset, no jump, no point on the line, no count towards Lost.
+The state is `Sweeping`, never the lock from before, so the internal reference is not offered.
+The epoch's line stays; the first lock after the sweep is judged against its prediction like any
+re-lock across a gap, so a jump under the sweep is reported then, and a loopback that died is
+Lost once noise or programme plays. A step smaller than three times the prediction's σ (about
+9 samples after 60 s at 48 kHz, from `slope_sigma_ppm`) stays unseen, as across any gap. A sweep
+is the only generator signal whose spectrum moves: tones and a dynamics programme's carrier
+keep their frequency, noise fills its band. A sweep from elsewhere is unknown to ac2 and still
+rests on the lobe. Two devices that only ever play sweeps never get a drift judged.
+
 - **Acquisition** chains windows that lie on one line: the second window may differ from
   the first by up to `1 sample + max_drift·Δx` (bound 500 ppm), every later one must lie
   within 1 sample of the line through the candidate's first and newest windows. On lock,
@@ -193,7 +211,7 @@ open question (§9).
   --json` carries the whole `timing` status; `ac2 timing` keeps its drift line.
 - The session dialog notes, for an open session whose output plays on another device than
   its input (`ClockRelation::Unknown`): the two devices may run on different clocks, which
-  the loopback monitor checks while a stimulus plays.
+  the loopback monitor checks while noise or programme plays.
 - **Refused**: the internal reference (generator standing in for the loopback reference)
   whenever drift is detected. Nothing else is refused: transfer
   functions, sweeps, RTA and SPL on a measured reference are unaffected (§3).
@@ -215,6 +233,9 @@ open question (§9).
 | | 50 ppm with a −17 jump | one jump, slope 50 ± 1 ppm, one warning |
 | | 80 ppm, 20 s stimulus gap | re-lock without a jump, warning kept |
 | | 1000 ppm | Lost, never a stale Locked |
+| `ac2d::jobs::timing` (real output path, computed loopback) | sweeps 5–60 s, gaps 0.5–7 s, delay 1024 and 1024.25, 48/96 kHz | `Sweeping`, no offset, jump, drift or loss |
+| | loopback dead, or a jump, under a sweep | Lost, or one jump, in the noise after it |
+| | 20 ppm in noise around a sweep | no jump, drift judged |
 | `ac2d/tests/it/drift.rs` (empty daemon, fake DAC clock) | 0 ppm | drift shown, no warning |
 | | 50 ppm | warning, 50 ± 0.5 ppm published and committed; reopened session forgets it |
 | | 17 output frames dropped | OUTPUT TIMING JUMP 2000 → 1983, no drift warning |

@@ -16,6 +16,9 @@ use crate::units::{MeasId, SampleIndex, Samples, Seconds, WallNs};
 pub enum TimingState {
     /// No generator output.
     NoStimulus,
+    /// This rig plays a sweep, which cannot time the loopback: nothing is measured until it
+    /// has passed. `last_lock` and `drift` are from before it.
+    Sweeping,
     /// Collecting agreeing windows.
     Acquiring,
     /// Offset validated.

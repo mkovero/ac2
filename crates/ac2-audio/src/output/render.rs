@@ -577,9 +577,14 @@ impl OutputRenderer {
             }
             if let Some(h) = self.history.as_mut() {
                 let buf = &mut self.history_scratch[..n];
+                let mut swept = false;
                 match self.feed.get(self.history_channel) {
                     Some(&o) if o != NO_OWNER => {
                         let t = self.trim[self.history_channel];
+                        swept = self.slots[usize::from(o)]
+                            .source
+                            .as_ref()
+                            .is_some_and(|s| s.sweeps());
                         for (d, &s) in buf.iter_mut().zip(&self.slots[usize::from(o)].scratch[..n])
                         {
                             *d = s * t;
@@ -587,7 +592,7 @@ impl OutputRenderer {
                     }
                     _ => buf.fill(0.0),
                 }
-                h.write(stamp.start_sample + done as u64, buf);
+                h.write(stamp.start_sample + done as u64, buf, swept);
             }
             for f in 0..n {
                 for c in 0..channels {

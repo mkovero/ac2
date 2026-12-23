@@ -14,7 +14,7 @@ import zlib
 
 import msgpack
 
-PROTO_VERSION = 144
+PROTO_VERSION = 145
 MAX_HEADER_BYTES = 8192
 MAX_N = 1 << 16
 MAX_ARRAYS = 20
@@ -225,6 +225,7 @@ _CAL = ("tagged", {
 })
 _TIMING_STATE = ("tagged", {
     "no_stimulus": [],
+    "sweeping": [],
     "acquiring": [],
     "locked": [("offset", None)],
     "jumped": [("from", None), ("to", None)],

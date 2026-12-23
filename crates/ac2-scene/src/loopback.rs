@@ -4,6 +4,9 @@
 
 use ac2_proto::model::{LoopbackRoute, TimingState, TimingStatus};
 
+/// The monitor's state while a sweep of this rig plays.
+pub const SWEEPING: &str = "not measured while a sweep plays";
+
 /// The `clock` line's drift text when the loopback has returned nothing since the stream
 /// opened; `None` otherwise. The tracker is Lost only while a stimulus plays, and a new
 /// stream starts without a lock, so Lost with no lock means nothing has ever come back.

@@ -377,6 +377,7 @@ pub(crate) fn timing_state(s: core::timing::TimingState) -> pm::TimingState {
     use core::timing::TimingState as T;
     match s {
         T::NoStimulus => pm::TimingState::NoStimulus,
+        T::Sweeping => pm::TimingState::Sweeping,
         T::Acquiring => pm::TimingState::Acquiring,
         T::Locked { offset } => pm::TimingState::Locked {
             offset: Samples(offset),

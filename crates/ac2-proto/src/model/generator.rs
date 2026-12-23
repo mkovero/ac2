@@ -286,7 +286,8 @@ pub enum LockOff {
 pub enum LockUnknown {
     /// Output and input are not in one callback and no loopback measures their drift.
     NoLoopback,
-    /// The drift is measured, but over a span still too short to judge.
+    /// A loopback is there, but the drift is not measured yet or over a span still too short to
+    /// judge.
     DriftSpanShort,
 }
 

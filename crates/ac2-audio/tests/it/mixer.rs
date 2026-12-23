@@ -155,6 +155,10 @@ fn a_not_finite_slot_is_zeroed_alone() {
         fn fill(&mut self, out: &mut [f32]) {
             out.fill(f32::NAN);
         }
+
+        fn sweeps(&self) -> bool {
+            false
+        }
     }
     let (mut s, mut d, mut g) = mixer_rig();
     play(

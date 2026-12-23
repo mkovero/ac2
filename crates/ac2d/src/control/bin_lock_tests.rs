@@ -76,7 +76,12 @@ fn each_state_of_the_evidence_classifies_as_the_design_says() {
             drift(2.0, false),
             cant(LockUnknown::DriftSpanShort),
         ),
-        (ClockRelation::Unknown, None, cant(LockUnknown::NoLoopback)),
+        // The sample's stream has a loopback; only sweeps, or nothing, have played on it.
+        (
+            ClockRelation::Unknown,
+            None,
+            cant(LockUnknown::DriftSpanShort),
+        ),
         (
             ClockRelation::SingleCallback,
             drift(30.0, true),
@@ -92,6 +97,9 @@ fn each_state_of_the_evidence_classifies_as_the_design_says() {
         let (_, got) = locks(&state(clock, d, one()), &[]);
         assert_eq!(got, [want], "{clock:?} {d:?}");
     }
+    let mut bare = state(ClockRelation::Unknown, None, one());
+    bare.stream.open.as_mut().expect("open").config.loopback = None;
+    assert_eq!(locks(&bare, &[]).1, [cant(LockUnknown::NoLoopback)]);
     let remote = state(
         ClockRelation::SingleCallback,
         None,

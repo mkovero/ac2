@@ -407,6 +407,10 @@ impl SignalSource for Stimulus {
     fn fill(&mut self, out: &mut [f32]) {
         self.0.fill(out);
     }
+
+    fn sweeps(&self) -> bool {
+        self.0.sweeps()
+    }
 }
 
 fn level_error(e: GeneratorError) -> SetupError {

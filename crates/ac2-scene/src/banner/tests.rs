@@ -77,6 +77,18 @@ fn clock_drift_alone_names_the_value_and_what_it_spares() {
         b[0].detail.as_deref(),
         Some("output and input clocks differ (0.03 ms per 10 s); loopback TF unaffected")
     );
+    let b = banners(&Status {
+        clock_drift_ppm: Some(3.24),
+        timing: Some(TimingState::Sweeping),
+        ..Status::default()
+    });
+    assert_eq!(
+        b[0].detail.as_deref(),
+        Some(
+            "measured before the sweep: output and input clocks differ (0.03 ms per 10 s); \
+             loopback TF unaffected"
+        )
+    );
     assert_eq!(drift_ppm(150.4), "150 ppm");
     assert_eq!(drift_ppm(-9.94), "9.9 ppm");
 }

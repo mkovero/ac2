@@ -560,7 +560,8 @@ fn stream_dialog_notes_separate_clocks() {
         dialog(&t).clock_note().as_deref(),
         Some(
             "Output plays on speakers, another device than the input: the two may run on \
-             different clocks; the loopback monitor measures their drift while a stimulus plays."
+             different clocks; the loopback monitor measures their drift while noise or \
+             programme plays."
         )
     );
 }

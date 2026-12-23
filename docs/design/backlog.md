@@ -149,7 +149,7 @@ Items found by measuring the master rack across two rigs; the fixes landed in ba
 - **Trace capture's "no longer renewed" rule** does not look at a math trace's stale operand,
   and with programme as the reference a pause longer than the averaging span refuses the
   capture.
-- **An uncabled loopback between generator runs** reads "needs a stimulus" in `status`, not
+- **An uncabled loopback between generator runs** reads "needs noise or programme" in `status`, not
   "returns nothing"; the app shows neither.
 - **JACK ports are taken by position among all physical ports**: a second client with
   physical ports would shift "output k". Not live on the rigs (only `system` has them).

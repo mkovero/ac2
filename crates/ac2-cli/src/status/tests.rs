@@ -568,10 +568,36 @@ fn without_a_loopback_the_clock_line_says_nothing_of_drift() {
     };
     assert_eq!(
         line(&st).as_deref(),
-        Some("  clock   one clock · drift not measured yet (needs a stimulus)")
+        Some("  clock   one clock · drift not measured yet (needs noise or programme)")
     );
     st.stream.open.as_mut().expect("a stream").config.loopback = None;
     assert_eq!(line(&st).as_deref(), Some("  clock   one clock"));
+}
+
+/// Under a sweep the clock line says nothing is measured, and a drift from before it says so.
+#[test]
+fn under_a_sweep_the_clock_line_says_timing_is_not_measured() {
+    let mut st = lone(vec![0, 1]);
+    st.timing.state = TimingState::Sweeping;
+    let line = |st: &State| {
+        let t = page("lone", st, false);
+        let mut lines = t.lines().skip_while(|l| !l.contains(" clock  "));
+        (
+            lines.next().map(str::to_owned),
+            lines.next().map(|l| l.trim().to_owned()),
+        )
+    };
+    let not_measured = "  clock   one clock · timing not measured while a sweep plays";
+    let (first, second) = line(&st);
+    assert_eq!(first.as_deref(), Some(not_measured));
+    assert_eq!(
+        second.as_deref(),
+        Some("drift before the sweep +1.3 ppm over 2.0 s")
+    );
+    st.timing.drift = None;
+    let (first, second) = line(&st);
+    assert_eq!(first.as_deref(), Some(not_measured));
+    assert!(!second.expect("a line").contains("drift"));
 }
 
 #[test]

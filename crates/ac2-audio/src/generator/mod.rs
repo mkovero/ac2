@@ -58,6 +58,12 @@ pub trait SignalSource: Send {
     /// Runs on the audio callback: it must not allocate, lock, block or make syscalls, and
     /// its cost must be bounded by `out.len()`.
     fn fill(&mut self, out: &mut [f32]);
+
+    /// Whether this is a swept signal. A sweep fills only the band it crosses within a
+    /// correlation window, so its output cannot time the loopback; the generator history marks
+    /// its samples ([`HistoryReader::any_swept`](crate::HistoryReader::any_swept)). Read on the
+    /// audio callback, under the same rules as `fill`.
+    fn sweeps(&self) -> bool;
 }
 
 /// One generator of the mixer. A generator has as many slots as its stream has output

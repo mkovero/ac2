@@ -863,6 +863,12 @@ impl Generator {
         ramp_done || self.is_finished()
     }
 
+    /// Whether this plays a sweep: the only signal whose spectrum moves. Noise fills its band
+    /// all the time; a tone and a dynamics programme's carrier keep their frequency.
+    pub fn sweeps(&self) -> bool {
+        matches!(self.source, Source::Ess { .. })
+    }
+
     /// True once a one-shot sweep or a dynamics programme has played to its end.
     pub fn is_finished(&self) -> bool {
         match &self.source {
