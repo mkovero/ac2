@@ -54,8 +54,22 @@ impl Control {
         calstore::resolve(self.store.state(), &self.cal, &rt.open.input_device, input)
     }
 
-    /// Hands every running job its input's current calibration and mic curve.
-    pub(super) fn refresh_cal(&self) {
+    /// Hands every running job its input's current calibration and mic curve. The log of
+    /// an SPL meter whose input has another sensitivity ends first; its job starts its
+    /// interval, windows and states over when it takes the calibration.
+    pub(super) fn refresh_cal(&mut self) {
+        let meters: Vec<Measurement> = self
+            .store
+            .state()
+            .measurements
+            .iter()
+            .filter(|m| matches!(m.config.kind, MeasKind::Spl { .. }))
+            .filter(|m| self.jobs.contains_key(&m.id))
+            .cloned()
+            .collect();
+        for m in meters {
+            self.settle_log(&m);
+        }
         let Some(rt) = self.stream.as_ref() else {
             return;
         };
@@ -83,6 +97,13 @@ impl Control {
 
     /// Starts the job of `m` on the open stream; returns its grid when it has one.
     pub(super) fn start_job(&mut self, m: &Measurement) -> Result<Option<GridDef>, ProtoError> {
+        if self.stream.is_some()
+            && let MeasKind::Spl { config } = &m.config.kind
+        {
+            // Checked at meas.create too; the input may have been redeclared since.
+            self.mic_input(config.input, "an SPL meter")?;
+            self.settle_log(m);
+        }
         self.kept.forget(m.id);
         if self.stream.is_none() || !m.config.kind.is_job() {
             return Ok(None);
@@ -172,8 +193,6 @@ impl Control {
                 (Box::new(a), Some(g))
             }
             MeasKind::Spl { config } => {
-                // Checked at meas.create too; the input may have been redeclared since.
-                self.mic_input(config.input, "an SPL meter")?;
                 let (input, cal) = (idx(config.input)?, self.input_cal(rt, config.input));
                 let config = config.clone();
                 let leq = leq

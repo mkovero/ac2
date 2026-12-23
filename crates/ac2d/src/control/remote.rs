@@ -881,7 +881,7 @@ impl Control {
     /// The calibration and curve a job on remote channel `ch` applies: its own rig's.
     pub(super) fn remote_input_cal(&self, ch: u16) -> InputCal {
         let Some(r) = self.remote_input(ch) else {
-            return InputCal::none();
+            return InputCal::unknown();
         };
         let Some(i) = self
             .remote
@@ -890,7 +890,7 @@ impl Control {
             .and_then(|s| s.stream.as_ref())
             .and_then(|s| s.inputs.iter().find(|i| i.channel == r.channel))
         else {
-            return InputCal::none();
+            return InputCal::unknown();
         };
         let correction = i.curve.as_ref().and_then(|c| {
             let points: Vec<(f64, f64)> = c
@@ -910,6 +910,7 @@ impl Control {
             correction,
             spl_entry: i.calibration.clone(),
             curve: i.curve.as_ref().map(|c| c.reference.clone()),
+            known: true,
         }
     }
 

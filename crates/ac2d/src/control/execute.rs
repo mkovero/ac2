@@ -683,7 +683,14 @@ impl Control {
         // A running job starts over with the new configuration: a stopped one's kept
         // result no longer describes it.
         self.drop_kept(meas);
+        // The log is of the old input: the new one gets its own.
+        let other_input = matches!((&m.config.kind, &config.kind),
+            (MeasKind::Spl { config: a }, MeasKind::Spl { config: b }) if a.input != b.input);
         m.config = config;
+        if other_input {
+            self.stop_job(meas);
+            self.end_log(&m);
+        }
         m.grid_id = grid.map(|g| self.register_grid(g));
         // The log and the entity follow the new configuration before the job
         // starts, so a restarted meter reports against its new windows. A kind

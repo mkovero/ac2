@@ -1448,6 +1448,11 @@ or a daemon restart; session files and the autosave carry only the current log),
 client exports it after the reset without losing the seconds in between. `invalid` for a
 measurement that is not an SPL meter.
 
+Every row of a log is of one input at one `sensitivity`. The daemon starts a new log the
+same way, and the meter's interval, when another sensitivity (or none, or a first one) comes
+in force on the meter's input or the meter is moved to another input; a stopped meter's, when
+it starts.
+
 A window of N seconds covers the newest N seconds of time, measured or not; its Leq is over
 the measured time in it (never extrapolated; `elapsed` < N while it fills after the log's
 first second, `measured` < `elapsed` flags it incomplete). Windows rebuild from the log by

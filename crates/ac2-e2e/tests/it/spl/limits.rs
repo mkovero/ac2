@@ -99,10 +99,13 @@ fn slow_leq_limits_go_over_and_recover_from_the_app() -> R {
     let column_is = |s: &AppState, i: usize, f: &dyn Fn(Color, Color) -> bool| {
         columns(s).get(i).is_some_and(|c| f(c.1, c.2))
     };
-    // The windows are rebuilt from the meter's log, which may still hold the calibrator's
-    // 94 dB seconds (they go over and come back on their own). Then quiet, judged.
+    // The log starts at the calibration, so its first seconds may be the calibrator's 94 dB.
+    // Fired on top of them, the 10 s window would go over early and come back as they leave
+    // it, which can be before the 5 s one does: both are full and quiet first.
     let quiet = |t: &ac2_scene::leq::LeqTile| {
-        t.state == TileState::Ok && t.value.parse::<f64>().is_ok_and(|v| v < 80.0)
+        t.state == TileState::Ok
+            && t.filling.is_none()
+            && t.value.parse::<f64>().is_ok_and(|v| v < 80.0)
     };
     d.until("both windows quiet and judged", |s| {
         let t = tiles(s);

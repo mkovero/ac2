@@ -61,6 +61,8 @@ pub(crate) struct Spl {
     idx: usize,
     meter: SplMeter,
     cal: InputCal,
+    /// The input's sensitivity as last known (inner `None` uncalibrated).
+    in_force: Option<Option<f64>>,
     config_rev: Rev,
     applied_at: Option<u64>,
     levels: LevelsMeter,
@@ -203,6 +205,24 @@ impl LeqWindows {
         (self.next_wall as f64 + ds).max(0.0) as u64
     }
 
+    /// Empties the windows and puts their states and the peak limits' back to their first:
+    /// what they held is of another log or another sensitivity.
+    fn start_over(&mut self, calibrated: bool) {
+        self.ring.clear();
+        self.judgements = self
+            .cfg
+            .windows
+            .iter()
+            .map(|w| leq_log::initial_judgement(w, calibrated))
+            .collect();
+        self.latches = vec![Latch::default(); self.judgements.len()];
+        self.on_course = vec![false; self.judgements.len()];
+        self.peaks.clear();
+        self.peak_judgements =
+            PeakQuantity::ALL.map(|q| leq_log::initial_peak_judgement(&self.cfg, q, calibrated));
+        self.fresh = true;
+    }
+
     fn set_config(&mut self, cfg: LeqConfig) {
         let old_cfg = std::mem::replace(&mut self.cfg, cfg);
         let old = std::mem::take(&mut self.judgements);
@@ -282,6 +302,7 @@ impl Spl {
             fs,
             idx,
             meter,
+            in_force: cal.known.then_some(cal.sensitivity),
             cal,
             config_rev,
             applied_at: None,
@@ -300,6 +321,21 @@ impl Spl {
         if !same_curve(self.cal.correction.as_ref(), cal.correction.as_ref()) {
             let taps = cal.correction.as_ref().map(|c| c.design_fir(self.fs));
             self.meter.set_correction(taps.as_deref());
+        }
+        // An interval or window over two sensitivities is a level of neither. While a
+        // remote input's rig is not heard the last one stands.
+        if cal.known {
+            if self
+                .in_force
+                .is_some_and(|old| !leq_log::same_sensitivity(old, cal.sensitivity))
+            {
+                self.meter.reset_interval();
+                self.leq.start_over(cal.sensitivity.is_some());
+                if let Some(bm) = &mut self.band {
+                    bm.start_over();
+                }
+            }
+            self.in_force = Some(cal.sensitivity);
         }
         self.cal = cal;
     }
@@ -445,7 +481,10 @@ impl Spl {
                 .runs
                 .as_mut()
                 .map(|r| r.second(&mut log, start, wall));
-            let row = (s.measured > 0.0).then(|| SplLogRow {
+            // Rows are logged with their input's sensitivity: while it is not known the
+            // second is a gap.
+            let logged = self.cal.known && log.is_at(self.cal.sensitivity);
+            let row = (s.measured > 0.0 && logged).then(|| SplLogRow {
                 second: placed.map_or(0, |p| p.second),
                 run: placed.map_or(0, |p| p.run),
                 start: WallNs(wall),
@@ -474,20 +513,7 @@ impl Spl {
                 // `spl.log_new` started a new log: the windows and their states start over
                 // with it (the control thread reset the entity to the same states).
                 self.leq.epoch = epoch;
-                self.leq.ring.clear();
-                let calibrated = self.cal.sensitivity.is_some();
-                self.leq.judgements = self
-                    .leq
-                    .cfg
-                    .windows
-                    .iter()
-                    .map(|w| leq_log::initial_judgement(w, calibrated))
-                    .collect();
-                self.leq.latches = vec![Latch::default(); self.leq.judgements.len()];
-                self.leq.on_course = vec![false; self.leq.judgements.len()];
-                self.leq.peaks.clear();
-                self.leq.peak_judgements = PeakQuantity::ALL
-                    .map(|q| leq_log::initial_peak_judgement(&self.leq.cfg, q, calibrated));
+                self.leq.start_over(self.cal.sensitivity.is_some());
             }
             self.leq.ring.push(*s);
             self.leq.peaks.push(s);
@@ -524,6 +550,7 @@ impl Spl {
             let stamp = bands::Stamp {
                 second: self.leq.now_index(start),
                 run: self.leq.runs.as_ref().map_or(0, runs::RunIndex::run),
+                logged: self.cal.known,
             };
             changed |= bm.second(
                 s,

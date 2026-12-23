@@ -226,6 +226,11 @@ impl Runs {
         }
     }
 
+    /// The rows waiting for their run's anchor.
+    pub(super) fn held(&self) -> &[SplLogRow] {
+        &self.held
+    }
+
     /// For a log read back with `mark` beside it and `last` its newest row: where the first
     /// run of this process starts from.
     fn restore(

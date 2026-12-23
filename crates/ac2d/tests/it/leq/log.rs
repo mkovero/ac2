@@ -2,7 +2,7 @@
 
 use super::*;
 
-async fn previous_page(c: &Client) -> Result<SplLogPage, ClientError> {
+pub(super) async fn previous_page(c: &Client) -> Result<SplLogPage, ClientError> {
     let p = c
         .call(Command::SplLogGet {
             meas: M,

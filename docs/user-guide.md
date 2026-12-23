@@ -5196,6 +5196,13 @@ starts it, **N** or **Esc** keeps the current log. With a key given to it in `ke
 nothing there. The ended log can be exported
 (`ac2 spl leq export --previous`) until the next new log or daemon restart.
 
+A new log also starts by itself, with the meter's Leq and Lmax, when the meter's input gets
+another calibration (a first one, a recalibration that gives another sensitivity, another mic
+named on it) or the meter is moved to another input: a level over two sensitivities is right
+for neither. Calibrate before the show. The ended log's file is kept
+(`autosave.unnamed-files/`, `rig-logs.unnamed-files/`). A restart, a loaded session or the
+same calibration again carries the log on.
+
 #### Setting windows and limits (Shift+L)
 
 **Shift+L** (palette *Leq settings…*) opens Settings › SPL / Leq: window lengths

@@ -91,6 +91,9 @@ pub(crate) struct InputCal {
     pub(crate) spl_entry: Option<CalEntry>,
     /// The applied mic curve.
     pub(crate) curve: Option<MicCurveRef>,
+    /// The input's calibration, or that it has none, is known: another rig's is not until
+    /// that rig says what is on the input.
+    pub(crate) known: bool,
 }
 
 impl InputCal {
@@ -101,6 +104,15 @@ impl InputCal {
             correction: None,
             spl_entry: None,
             curve: None,
+            known: true,
+        }
+    }
+
+    /// A remote input's whose rig is not heard.
+    pub(crate) fn unknown() -> Self {
+        Self {
+            known: false,
+            ..Self::none()
         }
     }
 }
@@ -614,6 +626,7 @@ pub(crate) fn resolve(st: &State, store: &CalStore, device: &DeviceId, channel: 
         correction: applied.as_ref().map(|(_, p)| Arc::new(p.normalised(f))),
         spl_entry: spl.cloned(),
         curve: applied.map(|(r, _)| r),
+        known: true,
     }
 }
 

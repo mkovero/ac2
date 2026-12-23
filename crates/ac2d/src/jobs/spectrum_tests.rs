@@ -32,6 +32,7 @@ fn cal() -> InputCal {
         correction: Some(Arc::new(curve.normalised(1000.0))),
         spl_entry: None,
         curve: None,
+        known: true,
     }
 }
 

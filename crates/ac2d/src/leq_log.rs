@@ -13,11 +13,12 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ac2_core::band_leq::{BandSecond, Period, Placed};
 use ac2_core::leq::{LogTotal, PEAK_HOLD_S, RecentPeaks, RollingLeq, Second};
 use ac2_proto::model::BandPeriod;
+use ac2_proto::model::DeviceId;
 use ac2_proto::model::{
     LeqConfig, LeqJudgement, LeqPeakState, LeqWindow, LeqWindowState, PeakLimit, PeakQuantity,
     PeakStates, SplLogPage, SplLogRow,
 };
-use ac2_proto::units::{MeasId, WallNs};
+use ac2_proto::units::{Db, MeasId, RigId, WallNs};
 use ac2_traces::band_log::BandLogRow;
 
 pub(crate) mod runs;
@@ -28,6 +29,35 @@ const NS: u64 = 1_000_000_000;
 /// was added long ago leaves rounding behind, and an exact sum once an hour of trimming
 /// bounds it.
 const EXACT_EVERY: u32 = 3600;
+
+/// The physical input a log's rows were measured on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum LogInput {
+    /// This rig's: the capture device and its channel.
+    Own(DeviceId, u16),
+    /// Another rig's channel.
+    Remote(RigId, u16),
+}
+
+/// What every row of a log has in common. A sum over rows of two sensitivities or two
+/// inputs is a level of neither.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Basis {
+    pub(crate) input: LogInput,
+    /// dB SPL of 0 dBFS; `None` uncalibrated.
+    pub(crate) sensitivity: Option<f64>,
+}
+
+/// Sensitivities closer than this are the same one, dB: a log's file holds four decimals.
+const SAME_SENSITIVITY_DB: f64 = 1e-4;
+
+pub(crate) fn same_sensitivity(a: Option<f64>, b: Option<f64>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => (a - b).abs() <= SAME_SENSITIVITY_DB,
+        _ => false,
+    }
+}
 
 /// One meter's log: the newest [`SplLogPage::RETAINED_ROWS`] rows and how many were logged,
 /// with the whole log's total kept as rows come and go. Rows are keyed by their second
@@ -57,6 +87,9 @@ pub(crate) struct LeqLog {
     band_total: u64,
     /// Runs, indices and the high-water mark.
     runs: runs::Runs,
+    /// What the rows are measured on; `None` until a job of this process logs into it (a
+    /// log read back names its rows' sensitivity, not their device).
+    basis: Option<Basis>,
 }
 
 /// The log as a whole: from its oldest kept second to its newest.
@@ -114,6 +147,7 @@ impl Default for LeqLog {
             bands: VecDeque::new(),
             band_total: 0,
             runs: runs::Runs::default(),
+            basis: None,
         }
     }
 }
@@ -122,6 +156,33 @@ impl LeqLog {
     /// Which log this is, unique in the process.
     pub(crate) fn id(&self) -> u64 {
         self.id
+    }
+
+    /// Whether rows measured on `b` belong in this log.
+    pub(crate) fn takes(&self, b: &Basis) -> bool {
+        let same = |s: Option<Db>| same_sensitivity(s.map(|s| s.0), b.sensitivity);
+        self.basis.as_ref().is_none_or(|own| {
+            own.input == b.input && same_sensitivity(own.sensitivity, b.sensitivity)
+        }) && self.rows.iter().all(|r| same(r.sensitivity))
+            && self.runs.held().iter().all(|r| same(r.sensitivity))
+    }
+
+    /// Whether a second at `sensitivity` belongs in this log: after a recalibration the
+    /// meter's job may finish one more at the old sensitivity.
+    pub(crate) fn is_at(&self, sensitivity: Option<f64>) -> bool {
+        self.basis
+            .as_ref()
+            .is_none_or(|b| same_sensitivity(b.sensitivity, sensitivity))
+    }
+
+    /// Names what the rows from now on are measured on.
+    pub(crate) fn set_basis(&mut self, b: Basis) {
+        self.basis = Some(b);
+    }
+
+    /// No row was logged.
+    pub(crate) fn is_blank(&self) -> bool {
+        self.total == 0 && self.runs.held().is_empty()
     }
 
     /// When the log started (its identity to clients).
@@ -224,6 +285,7 @@ impl LeqLog {
         Self {
             epoch: self.epoch + 1,
             runs: self.runs.fresh(),
+            basis: self.basis.clone(),
             ..Self::default()
         }
     }

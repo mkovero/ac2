@@ -111,6 +111,8 @@ pub(super) struct BandMeter {
 pub(super) struct Stamp {
     pub(super) second: u64,
     pub(super) run: u32,
+    /// Whether the second is logged (the input's calibration is known).
+    pub(super) logged: bool,
 }
 
 fn judgement_of(v: Option<Judgement>) -> LeqJudgement {
@@ -296,6 +298,23 @@ impl BandMeter {
         self.fresh = true;
     }
 
+    /// Empties the windows and forgets their states: what they held is of another log or
+    /// another sensitivity.
+    pub(super) fn start_over(&mut self) {
+        self.cant_tell = None;
+        for w in &mut self.wins {
+            w.windows.clear();
+            w.latch = Latch::default();
+            w.judgement = LeqJudgement::NoLimit;
+        }
+        if let Some(p) = &mut self.predicted {
+            p.clear();
+            p.latch = Latch::default();
+            p.judgement = LeqJudgement::NoLimit;
+        }
+        self.fresh = true;
+    }
+
     /// One completed second from wall `start` to `end` (ns): logged (when anything was
     /// measured), pushed into the windows with the correction in force, judged. Alarms
     /// raised go to `alarms`. Whether a judgement changed.
@@ -323,7 +342,11 @@ impl BandMeter {
             let mut log = leq_log::lock(log);
             // A second of the log before `spl.log_new` is not logged into the new one: the
             // meter's job starts the new log's run at its next second.
-            if s.measured > 0.0 && log.epoch() == self.epoch {
+            if s.measured > 0.0
+                && stamp.logged
+                && log.epoch() == self.epoch
+                && log.is_at(sensitivity)
+            {
                 let mut levels = [0f32; BANDS];
                 for (i, l) in levels.iter_mut().enumerate() {
                     *l = s.level_dbfs(i) as f32;
@@ -347,17 +370,7 @@ impl BandMeter {
         if epoch != self.epoch {
             // `spl.log_new`: the windows start over with the new log.
             self.epoch = epoch;
-            self.cant_tell = None;
-            for w in &mut self.wins {
-                w.windows.clear();
-                w.latch = Latch::default();
-                w.judgement = LeqJudgement::NoLimit;
-            }
-            if let Some(p) = &mut self.predicted {
-                p.clear();
-                p.latch = Latch::default();
-                p.judgement = LeqJudgement::NoLimit;
-            }
+            self.start_over();
         }
         let c = s.corrected(correction);
         for w in &mut self.wins {

@@ -19,7 +19,7 @@ use super::Control;
 use crate::autosave::{LogSpec, Resume};
 use crate::jobs::spl::LeqSetup;
 use crate::leq_history;
-use crate::leq_log::{self, LeqLog};
+use crate::leq_log::{self, Basis, LeqLog, LogInput};
 use crate::route::Peer;
 use crate::util::{internal, invalid, missing, wall_ns};
 
@@ -327,13 +327,76 @@ impl Control {
         Ok(ReplyBody::SplHistory(Box::new(h)))
     }
 
-    /// `spl.log_new`: the current log becomes the previous one and an empty log starts;
-    /// the entity's windows go back to their initial states and the alarms are cleared. A
-    /// running job sees the new log at its next second and starts its windows over.
+    /// What rows a meter on `input` of the open stream logs now are measured on; `None`
+    /// without a stream or while a remote input's rig is not heard.
+    fn log_basis(&self, input: u16) -> Option<Basis> {
+        let rt = self.stream.as_ref()?;
+        let cal = self.input_cal(rt, input);
+        if !cal.known {
+            return None;
+        }
+        let input = if ac2_proto::model::remote_slot(input).is_some() {
+            let r = self.remote_input(input)?;
+            LogInput::Remote(r.rig, r.channel)
+        } else {
+            LogInput::Own(rt.open.input_device.clone(), input)
+        };
+        Some(Basis {
+            input,
+            sensitivity: cal.sensitivity,
+        })
+    }
+
+    /// Before SPL meter `m` logs on its input as it is calibrated now: when its rows are of
+    /// another sensitivity or input, ends the log.
+    pub(super) fn settle_log(&mut self, m: &Measurement) {
+        let MeasKind::Spl { config } = &m.config.kind else {
+            return;
+        };
+        let Some(basis) = self.log_basis(config.input) else {
+            return;
+        };
+        if self
+            .logs
+            .live
+            .get(&m.id)
+            .is_some_and(|l| !leq_log::lock(l).takes(&basis))
+        {
+            self.end_log(m);
+        }
+        if let Some(l) = self.logs.live.get(&m.id) {
+            leq_log::lock(l).set_basis(basis);
+        }
+    }
+
+    /// Starts SPL meter `m` a new log, unless its log is still empty.
+    pub(super) fn end_log(&mut self, m: &Measurement) {
+        if self
+            .logs
+            .live
+            .get(&m.id)
+            .is_some_and(|l| !leq_log::lock(l).is_blank())
+        {
+            self.new_log(m);
+        }
+    }
+
+    /// `spl.log_new`.
     pub(super) fn spl_log_new(&mut self, meas: MeasId) -> Result<ReplyBody, ProtoError> {
         let m = self.spl_meter(meas)?.clone();
+        self.new_log(&m);
+        Ok(ReplyBody::Ack {
+            rev: self.store.rev(),
+        })
+    }
+
+    /// The current log becomes the previous one and an empty log starts; the entity's
+    /// windows go back to their initial states and the alarms are cleared. A running job
+    /// sees the new log at its next second and starts its windows over.
+    fn new_log(&mut self, m: &Measurement) {
+        let meas = m.id;
         let MeasKind::Spl { config } = &m.config.kind else {
-            return Err(internal("SPL meter without its config"));
+            return;
         };
         let log = self
             .logs
@@ -368,9 +431,6 @@ impl Control {
             alarms: Vec::new(),
         });
         self.autosave_changed();
-        Ok(ReplyBody::Ack {
-            rev: self.store.rev(),
-        })
     }
 
     /// Which log each SPL meter has, for the autosave's change check: a log's growth is

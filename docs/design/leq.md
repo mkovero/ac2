@@ -91,7 +91,8 @@ Exact, as the windows: the sums are compensated (`ac2_core::leq::LogTotal`), kep
 come and go and recomputed from the rows once an hour of trimming, so subtracting the rows
 the retention drops leaves no residue (tests: brute force over logs with pauses, lost and
 partial seconds, and over a trimmed 48 h log). The total is in the frame's unit with the
-sensitivity in force, as the windows are; gaps (the meter stopped, the daemon down, lost
+sensitivity in force, as the windows are (one log is of one sensitivity: another starts a
+new log, below); gaps (the meter stopped, the daemon down, lost
 samples) are never silence. Because `started_at` comes from the log, the clock carries on
 across app restarts, meter restarts and daemon restarts (the log is in the autosave); the
 time the daemon was down counts as gap. A log at its 48 h retention is **trimmed**: the
@@ -121,6 +122,14 @@ the minimal honest form: `ac2 spl leq new --yes --export FILE` writes the ended 
 the reset, whole, with no second lost between an export and the reset; `ac2 spl leq export
 --previous` gets it later. The meter's job sees the new log at its next second (each log has
 an epoch) and starts its windows over; judgement reports from before the reset are dropped.
+A log's rows are all of one input at one sensitivity, since a sum over two is a level of
+neither. So the daemon starts a new log the same way, and the meter's interval, when the
+input's calibration in force changes (a first one, a recalibration with another
+sensitivity, another mic named on it, a deleted one) or the meter is moved to another input.
+A meter stopped at that time gets it when it starts. The same calibration again, a restart,
+a loaded session or a reconnect carries the log on; sensitivities within 0.0001 dB, the
+resolution of a log's file, are the same. While a remote input's rig is not heard its
+calibration is not known: no row is logged then, and the log goes on when the rig is back.
 The app asks first (the palette's "New SPL log…"; no key starts one), naming the run that
 ends and what starts over; the CLI wants `--yes`.
 

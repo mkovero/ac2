@@ -36,7 +36,7 @@ fn log_rows() -> (Vec<SplLogRow>, Vec<ac2_traces::band_log::BandLogRow>) {
             lzeq: Dbfs(-20.25),
             lcpeak: Dbfs(-3.0),
             lafmax: Dbfs(-19.0),
-            sensitivity: Some(Db(120.0)),
+            sensitivity: None,
             position: None,
         })
         .collect();
@@ -54,7 +54,7 @@ fn log_rows() -> (Vec<SplLogRow>, Vec<ac2_traces::band_log::BandLogRow>) {
             levels: [-40.0; BAND_COUNT],
             correction: Db(0.0),
             period: (clock != LogClock::NOT_CORRECTED).then_some(BandPeriod::Day),
-            sensitivity: Some(Db(120.0)),
+            sensitivity: None,
         })
         .collect();
     (spl, bands)

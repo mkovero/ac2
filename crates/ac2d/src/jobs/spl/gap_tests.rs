@@ -103,3 +103,47 @@ fn missing_remote_samples_are_lost_time_not_silence() {
         assert!((r.lzeq.0 + 20.0).abs() < 0.2, "{r:?}");
     }
 }
+
+/// While a remote input's rig is not heard its calibration is not known: nothing is logged,
+/// and the interval and the log carry on when it is heard again with the same one. Another
+/// one starts the interval over, and no second at it goes into the old log.
+#[test]
+fn an_unheard_rig_pauses_the_log_and_the_same_calibration_carries_on() {
+    use crate::leq_log::{Basis, LogInput};
+    let at = |sens: f64| InputCal {
+        sensitivity: Some(sens),
+        ..InputCal::none()
+    };
+    let log: leq_log::SharedLog = Arc::new(Mutex::new(LeqLog::default()));
+    leq_log::lock(&log).set_basis(Basis {
+        input: LogInput::Remote(ac2_proto::units::RigId(7), 0),
+        sensitivity: Some(120.0),
+    });
+    let mut s = spl(&log);
+    s.set_cal(InputCal::unknown());
+    let mut n = 0;
+    let mut push = |s: &mut Spl, seconds: u32| {
+        for _ in 0..seconds * FS / BLOCK {
+            let start = u64::from(n * BLOCK);
+            let mut b = block(start, 0.1, false);
+            b.wall_ns = 1_000_000_000 + start * 1_000_000_000 / u64::from(FS);
+            s.push(&b);
+            n += 1;
+        }
+        leq_log::lock(&log).rows().len()
+    };
+    let known = push(&mut s, 2);
+    assert_eq!(known, 0);
+    s.set_cal(at(120.0));
+    assert_eq!(push(&mut s, 3), 3);
+    s.set_cal(InputCal::unknown());
+    assert_eq!(push(&mut s, 2), 3);
+    s.set_cal(at(120.0));
+    assert_eq!(push(&mut s, 2), 5);
+    let whole = s.spl_frame().meta.duration.0;
+    assert!(whole > 6.0, "{whole}");
+    s.set_cal(at(110.0));
+    assert_eq!(push(&mut s, 2), 5);
+    let since = s.spl_frame().meta.duration.0;
+    assert!(since < 2.5, "{since}");
+}

@@ -124,22 +124,17 @@ async fn slow_windows_go_over_and_recover_and_survive() {
         f.allowed
     );
 
-    // The per-second log: rows at −26 dBFS before the calibration, 94 and 74 dB SPL after.
+    // The per-second log: rows at −26 dBFS before the calibration in the log it ended, 94
+    // and 74 dB SPL after in this one.
     let p = page(&c, 0).await;
     assert_eq!(p.from, 0);
     assert_eq!(p.total as usize, p.rows.len());
     assert!(p.rows.iter().all(|r| r.measured == Seconds(1.0)));
-    assert!(
-        p.rows
-            .iter()
-            .any(|r| r.sensitivity.is_none() && (r.laeq.0 + 26.02).abs() < 0.1)
-    );
+    let before = super::log::previous_page(&c).await.unwrap();
+    assert!(before.rows.iter().all(|r| r.sensitivity.is_none()));
+    assert!(before.rows.iter().any(|r| (r.laeq.0 + 26.02).abs() < 0.1));
     let spl = |r: &ac2_proto::model::SplLogRow| r.laeq.0 + r.sensitivity.map_or(0.0, |s| s.0);
-    assert!(
-        p.rows
-            .iter()
-            .any(|r| r.sensitivity.is_some() && (spl(r) - 94.0).abs() < 0.2)
-    );
+    assert!(p.rows.iter().any(|r| (spl(r) - 94.0).abs() < 0.2));
     assert!((spl(p.rows.last().unwrap()) - 74.0).abs() < 0.2);
     assert!(p.rows.windows(2).all(|w| w[1].start.0 > w[0].start.0));
     let later = page(&c, p.total - 2).await;
