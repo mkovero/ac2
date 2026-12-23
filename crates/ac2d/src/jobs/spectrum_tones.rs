@@ -123,9 +123,17 @@ pub(super) fn keep_off_lobes(
     }
 }
 
-/// `keep` (one per column of `grid`) true except on the columns within a main lobe of
-/// `lines`: half a lobe either side of the tone at the bin spacing of the coarsest band
-/// behind its column.
+/// The centres of the log columns, `ppo` to the octave, that a lobe reaching `half` Hz either
+/// side of `hz` lies in: a column takes what lies between its edges, so one whose centre is
+/// clear of the lobe holds a part of the tone where its edge is not.
+fn lobe_centres(hz: f64, half: f64, ppo: u32) -> (f64, f64) {
+    let edge = (0.5 / f64::from(ppo)).exp2();
+    ((hz - half) / edge, (hz + half) * edge)
+}
+
+/// `keep` (one per column of `grid`) true except on the columns a main lobe of `lines` lies
+/// in: half a lobe either side of the tone at the bin spacing of the coarsest band behind its
+/// column.
 pub(super) fn keep_off_lobe_columns(
     keep: &mut Vec<bool>,
     grid: &LogGrid,
@@ -137,8 +145,9 @@ pub(super) fn keep_off_lobe_columns(
     keep.resize(grid.len(), true);
     for l in lines {
         let half = window.lobe_half_width() as f64 * ladder.cell_hz(l.hz);
+        let (lo, hi) = lobe_centres(l.hz, half, grid.ppo);
         for (i, k) in keep.iter_mut().enumerate() {
-            if (grid.frequency(i) - l.hz).abs() < half {
+            if (lo..hi).contains(&grid.frequency(i)) {
                 *k = false;
             }
         }
@@ -168,9 +177,9 @@ pub(crate) fn captured_tones(
                         (*lobe.end() as f64 + 0.5) * df,
                     )
                 }
-                (_, Some(b)) => {
+                (GridDef::Log { ppo, .. }, Some(b)) => {
                     let half = window.lobe_half_width() as f64 * cell_hz(&b.bands, l.hz)?;
-                    (l.hz - half, l.hz + half)
+                    lobe_centres(l.hz, half, *ppo)
                 }
                 _ => return None,
             };

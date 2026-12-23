@@ -4,7 +4,9 @@
 use ac2_audio::BlockFlags;
 use ac2_core::harmonics::{Harmonics, read_harmonics};
 use ac2_proto::frame::{HarmonicReading, HarmonicUnreadable, ThdnReading, ThdnUnreadable};
-use ac2_proto::model::{SpecAveraging, SpecLevel, SpecResolution, Window};
+use ac2_proto::model::{
+    Resolution, SmoothingFraction, SpecAveraging, SpecLevel, SpecResolution, Window,
+};
 use ac2_proto::units::{MeasId, Rev};
 
 use super::*;
@@ -521,6 +523,66 @@ fn another_clocks_sine_is_read() {
                     s.starts_with("read, others at [], thd true"),
                     "{of:?} {ppm} ppm: {s}"
                 );
+            }
+        }
+    }
+}
+
+/// Where a tone stands in its log column says nothing of the curve beside it: its lobe is out
+/// of the smoothing in every column it reaches into, and those clear of it keep their floor,
+/// live and captured, but for the window's own side lobes.
+#[test]
+fn a_smoothed_multi_resolution_floor_holds_nothing_of_the_tone() {
+    for (window, most) in [
+        (Window::Hann, -55.0),
+        (Window::BlackmanHarris4, -90.0),
+        (Window::FlatTop, -90.0),
+    ] {
+        for grid in [Resolution::Twelfth, Resolution::FortyEighth] {
+            for near in [1000.0, 8000.0, 13_500.0] {
+                for step in [0.0, 1.0, 3.0, 5.0, 8.0] {
+                    let hz = near * 2f64.powf(step / 480.0);
+                    let cfg = WireConfig {
+                        input: 0,
+                        resolution: SpecResolution::Multi { grid },
+                        window,
+                        averaging: SpecAveraging::Off,
+                        smoothing: Some(SmoothingFraction::Sixth),
+                        level: SpecLevel::Tone,
+                        display: Default::default(),
+                    };
+                    let cal = InputCal::none();
+                    let mut s = Spectrum::new(MeasId(1), cfg.clone(), 48_000, 256, 0, cal, Rev(1))
+                        .expect("spectrum");
+                    s.set_tone(ToneFeed::Sine(SineTone { hz, latency: 0 }));
+                    let mut g = noise(5);
+                    for start in (0..72_000).step_by(256) {
+                        let data = (start..start + 256)
+                            .map(|n| sine(hz, -20.0, n as f64 / 48_000.0) + amp(-80.0) * g())
+                            .map(|v| v as f32)
+                            .collect();
+                        s.push(&Block::new(start, 256, 1, BlockFlags::NONE, 1, data));
+                    }
+                    assert!(s.fill_power());
+                    let h = s.harmonics().expect("a sine");
+                    let live = s.live_levels(Some(&h));
+                    let meta = s.meta(0, Some(h), None);
+                    let kept = captured_tones(&meta, &cfg, &capture_grid(&cfg, 48_000));
+                    let Engine::Multi(e) = &s.engine else {
+                        unreachable!("multi-resolution");
+                    };
+                    let half = conv::window(window).lobe_half_width() as f64;
+                    let half = half * e.analyzer.ladder().cell_hz(hz);
+                    for (i, level) in live.iter().enumerate() {
+                        let (lo, hi) = e.grid.edges(i);
+                        let at = format!("{window:?} {grid:?} {hz:.1} Hz, column {i}: {level}");
+                        let inside = lo < hz + half && hi > hz - half;
+                        assert!(inside || f64::from(*level) < most, "{at}");
+                        let lobe = kept[0].lobe;
+                        let f = e.grid.frequency(i);
+                        assert_eq!(inside, lobe.lo_hz.0 < f && f < lobe.hi_hz.0, "{at}");
+                    }
+                }
             }
         }
     }
