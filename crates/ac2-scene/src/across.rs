@@ -19,8 +19,8 @@ use ac2_proto::model::{
 use ac2_proto::units::{RigId, WallNs};
 
 use crate::between_rigs::{
-    SHARED_CLOCK, cant_tell_why, link_text, other_rate, phase_words, relation_short, relation_text,
-    servo_doing, servo_line, servo_stamps_line, tracked_words, who,
+    SHARED_CLOCK, cant_tell_why, link_text, only_audio, other_rate, phase_words, relation_short,
+    relation_text, servo_doing, servo_line, servo_stamps_line, tracked_words, who,
 };
 use crate::format;
 use crate::standing::{FROM_LEVELS, count, link_short, marks, rule, state_words};
@@ -266,6 +266,7 @@ pub fn rig_details(
         }
         let mut link = format!("link {}", link_text(x));
         if let RemoteLink::Unreachable { since } = x.link
+            && !only_audio(x)
             && let Some(t) = at(since)
         {
             link.push_str(&format!(" since {t}"));

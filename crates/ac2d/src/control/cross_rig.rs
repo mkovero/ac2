@@ -11,7 +11,8 @@ use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
     Anchor, CantTellReason, Clocks, CrossRigTransfer, CrossTfState, DelayOutcome, DelaySlip,
     GapsSeen, MeasKind, Measurement, NotLockedReason, PeerRelation, Relock, RelockOutcome,
-    RemoteInput, RemoteInputStatus, RemoteSide, SampleClock, StopWhy, SweepStatus, remote_slot,
+    RemoteInput, RemoteInputStatus, RemoteSide, SampleClock, StopWhy, SweepRun, SweepStatus,
+    remote_slot,
 };
 use ac2_proto::units::{MeasId, RigId, Seconds, StreamEpoch, WallNs};
 
@@ -83,15 +84,62 @@ pub(super) fn runs(rel: &PeerRelation, anchor: Option<Anchor>) -> bool {
     }
 }
 
+/// A run as its remote inputs' clocks bear on it.
+struct UnderWay {
+    active: bool,
+    /// Recorded whole: only its analysis runs.
+    recorded: bool,
+    /// The rig its clocks were lost to already.
+    was: Option<RigId>,
+    /// The inputs it takes.
+    played: Vec<u16>,
+}
+
+impl UnderWay {
+    fn sweep(r: &SweepRun) -> Self {
+        Self {
+            active: r.active(),
+            recorded: r.status == SweepStatus::Analysing,
+            was: r.clocks_lost,
+            played: [
+                &[r.reference_input][..],
+                &r.measurement_inputs,
+                &r.crosstalk_inputs,
+            ]
+            .concat(),
+        }
+    }
+
+    /// The rig whose clocks fail it now: of its inputs among the stream's remote ones
+    /// (`open`), the first that does not average (`inputs`), `rel` the relation to its rig.
+    fn lost(
+        self,
+        open: &[RemoteInput],
+        inputs: &[RemoteInputStatus],
+        rel: &dyn Fn(RigId) -> Option<PeerRelation>,
+    ) -> Option<RigId> {
+        if !self.active || self.was.is_some() {
+            return None;
+        }
+        self.played.into_iter().find_map(|ch| {
+            let slot = remote_slot(ch)?;
+            let r = open.iter().find(|r| r.slot == slot)?;
+            let averages = inputs.iter().any(|i| i.slot == slot && i.averages);
+            (!averages && (!self.recorded || rel(r.rig).is_some_and(|x| tells_of_recorded(&x))))
+                .then_some(r.rig)
+        })
+    }
+}
+
 /// Whether `rel`, which runs nothing, says so of audio recorded whole before it was judged.
-/// No link and no audio are of what comes now, and measuring is the state of audio placed
-/// anew: a recording it had reached would have failed on the break.
+/// No link, no audio and another nominal rate are of what comes now, and measuring is the
+/// state of audio placed anew: a recording it had reached would have failed on the break.
 fn tells_of_recorded(rel: &PeerRelation) -> bool {
     match rel {
         PeerRelation::CantTell { reason } => {
             !matches!(reason, CantTellReason::NoAudio | CantTellReason::LinkDown)
         }
-        PeerRelation::NotLocked { .. } => true,
+        PeerRelation::NotLocked { reason } => !matches!(reason, NotLockedReason::OtherRate { .. }),
         // The others run placed audio: not running, theirs is being placed anew.
         PeerRelation::Measuring
         | PeerRelation::SharedClock
@@ -543,47 +591,29 @@ impl Control {
     /// the audio just recorded; audio that goes missing then is no longer the run's
     /// ([`tells_of_recorded`]).
     pub(super) fn runs_sync(&mut self, inputs: &[RemoteInputStatus]) {
-        let lost = |active: bool, recorded: bool, was: Option<RigId>, played: Vec<u16>| {
-            if !active || was.is_some() {
-                return None;
-            }
+        let lost = |u: UnderWay| {
             let open = &self.stream.as_ref()?.open.config.remote_inputs;
-            played.into_iter().find_map(|ch| {
-                let slot = remote_slot(ch)?;
-                let r = open.iter().find(|r| r.slot == slot)?;
-                let averages = inputs.iter().any(|i| i.slot == slot && i.averages);
-                let rel = self.remote.watches.get(&r.rig).map(|w| w.clock.relation);
-                (!averages && (!recorded || rel.is_some_and(|rel| tells_of_recorded(&rel))))
-                    .then_some(r.rig)
-            })
+            let rel = |rig| self.remote.watches.get(&rig).map(|w| w.clock.relation);
+            u.lost(open, inputs, &rel)
         };
-        let sweep = self.sweep.as_ref().and_then(|a| {
-            let r = &a.run;
-            let played = [
-                &[r.reference_input][..],
-                &r.measurement_inputs,
-                &r.crosstalk_inputs,
-            ];
-            let recorded = r.status == SweepStatus::Analysing;
-            lost(r.active(), recorded, r.clocks_lost, played.concat())
-        });
+        let sweep = (self.sweep.as_ref()).and_then(|a| lost(UnderWay::sweep(&a.run)));
         let dynamics = self.dynamics.as_ref().and_then(|a| {
             let r = &a.run;
-            lost(
-                r.active(),
-                false,
-                r.clocks_lost,
-                r.measurement_inputs.clone(),
-            )
+            lost(UnderWay {
+                active: r.active(),
+                recorded: false,
+                was: r.clocks_lost,
+                played: r.measurement_inputs.clone(),
+            })
         });
         let steps = self.level_steps.as_ref().and_then(|a| {
             let r = &a.run;
-            lost(
-                r.active(),
-                false,
-                r.clocks_lost,
-                r.measurement_inputs.clone(),
-            )
+            lost(UnderWay {
+                active: r.active(),
+                recorded: false,
+                was: r.clocks_lost,
+                played: r.measurement_inputs.clone(),
+            })
         });
         let said = |run: &str, rig: RigId| {
             tracing::warn!("{run}: the clocks between this rig and {rig} did not hold through it");

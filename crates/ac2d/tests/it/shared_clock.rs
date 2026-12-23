@@ -415,6 +415,43 @@ fn slow_a_quiet_control_connection_stops_no_averaging() {
     p.b.shutdown();
 }
 
+/// A pair nobody states a shared clock of, its control connection quiet while its audio
+/// arrives: what the other rig last said of its clock counts for a minute, then nothing is
+/// told of the pair until it answers again.
+#[test]
+fn slow_an_unstated_pairs_quiet_rig_is_not_trusted_for_long() {
+    let relay = Relay::default();
+    let mut p = pair_via(SYNCED, realtime_rig(), |ctrl| relay.to(ctrl));
+    let unheard = |r: &RemoteRig| {
+        r.clock.relation
+            == PeerRelation::CantTell {
+                reason: CantTellReason::LinkDown,
+            }
+    };
+    until(&mut p.ca, "audio", |r| {
+        r.bytes_per_s > 0.0 && matches!(r.clock.relation, PeerRelation::Measuring)
+    });
+    relay.quiet.store(true, Relaxed);
+    let t0 = Instant::now();
+    loop {
+        let r = remote(&mut p.ca).rigs.remove(0);
+        assert!(r.bytes_per_s > 0.0, "its audio stopped: {r:#?}");
+        if unheard(&r) {
+            break;
+        }
+        assert!(t0.elapsed() < Duration::from_secs(75), "{r:#?}");
+        std::thread::sleep(Duration::from_millis(500));
+    }
+    assert!(t0.elapsed() > Duration::from_secs(50), "{:?}", t0.elapsed());
+    relay.drops.fetch_add(1, Relaxed);
+    relay.quiet.store(false, Relaxed);
+    until(&mut p.ca, "heard again", |r| {
+        r.link == RemoteLink::Up && !unheard(r)
+    });
+    p.a.shutdown();
+    p.b.shutdown();
+}
+
 /// The source of a stated pair opens its stream again, so its audio is placed anew: the
 /// transfer function runs on and says its delay may have moved.
 #[test]

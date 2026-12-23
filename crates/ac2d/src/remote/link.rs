@@ -139,6 +139,16 @@ pub(crate) fn spawn(
     })
 }
 
+/// The audio's rate, bytes per second, from the `bytes` of the last `elapsed`; 0 where the
+/// rig is said gone or is another one: what came earlier in that time is no sign of audio
+/// still coming.
+fn audio_rate(link: &RemoteLink, bytes: u64, elapsed: Duration) -> f64 {
+    match link {
+        RemoteLink::NetworkOff | RemoteLink::OtherRig { .. } => 0.0,
+        _ => bytes as f64 / elapsed.as_secs_f64().max(1e-3),
+    }
+}
+
 fn report(
     to: &Sender<ControlMsg>,
     peer: &RigPeer,
@@ -288,7 +298,10 @@ impl Health {
             self.ctrl_hs.event(e)
         } else {
             let done = self.data_hs.event(e);
-            self.data_vouched = self.data_hs.up && self.takes_data();
+            // An answer over a ctrl connection that is gone says nothing of who a new data
+            // connection leads to: both may have ended, and another rig be there now.
+            self.data_vouched =
+                self.data_hs.up && (self.data_vouched || self.welcomed && self.ctrl_hs.up);
             done
         }
     }
@@ -518,13 +531,7 @@ impl<'p> Link<'p> {
             if now >= self.next_report {
                 let elapsed = now.saturating_duration_since(self.next_report - REPORT_EVERY);
                 let link = self.h.status(now);
-                // Said gone, or another rig: what came earlier in the second is no sign of
-                // audio still coming.
-                let bytes = match link {
-                    RemoteLink::NetworkOff | RemoteLink::OtherRig { .. } => 0,
-                    _ => self.bytes,
-                };
-                let rate = bytes as f64 / elapsed.as_secs_f64().max(1e-3);
+                let rate = audio_rate(&link, self.bytes, elapsed);
                 self.bytes = 0;
                 self.next_report = now + REPORT_EVERY;
                 if self.last.as_ref() != Some(&link) {

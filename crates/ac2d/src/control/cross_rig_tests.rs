@@ -683,6 +683,12 @@ fn only_the_clocks_mark_a_recording_that_is_complete() {
     for rel in [
         cant(CantTellReason::NoAudio),
         cant(CantTellReason::LinkDown),
+        PeerRelation::NotLocked {
+            reason: NotLockedReason::OtherRate {
+                theirs_hz: 96_000,
+                ours_hz: 48_000,
+            },
+        },
         PeerRelation::Measuring,
         PeerRelation::SharedClock,
     ] {
@@ -699,4 +705,36 @@ fn only_the_clocks_mark_a_recording_that_is_complete() {
     ] {
         assert!(tells_of_recorded(&rel), "{rel:?}");
     }
+}
+
+/// A sweep loses its clocks to a link that goes down while it plays, not once it is recorded
+/// and only analysed; clocks found apart fail it either way.
+#[test]
+fn a_sweep_being_analysed_outlives_its_link() {
+    let open = [RemoteInput {
+        slot: 0,
+        rig: RigId(2),
+        rig_name: "far".into(),
+        channel: 1,
+    }];
+    let run = |status| SweepRun {
+        status,
+        measurement_inputs: vec![open[0].stream_channel()],
+        clocks_lost: None,
+        ..ac2_proto::samples::state().sweep.expect("a sample sweep")
+    };
+    let playing = || {
+        run(SweepStatus::Playing {
+            level: 1,
+            repeat: 1,
+        })
+    };
+    let lost = |run: &SweepRun, reason| {
+        UnderWay::sweep(run).lost(&open, &[], &|_| Some(PeerRelation::CantTell { reason }))
+    };
+    let down = CantTellReason::LinkDown;
+    let apart = CantTellReason::ClocksDisagree { by: Seconds(0.4) };
+    assert_eq!(lost(&playing(), down), Some(RigId(2)));
+    assert_eq!(lost(&run(SweepStatus::Analysing), down), None);
+    assert_eq!(lost(&run(SweepStatus::Analysing), apart), Some(RigId(2)));
 }

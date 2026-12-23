@@ -5,7 +5,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use ac2_proto::event::Change;
 use ac2_proto::model::{
@@ -45,6 +45,10 @@ use super::Control;
 const LINK_QUEUE: usize = 1024;
 /// The most rigs paired with one rig.
 const MAX_PEERS: usize = 16;
+/// How long an unstated pair's other rig is taken at its last word on its clocks while its
+/// audio arrives without replies: over a connection starting over, but not so long that a
+/// system clock no longer corrected goes on counting.
+const CLOCKS_KEPT: Duration = Duration::from_secs(60);
 /// The most rigs' adverts kept.
 const MAX_ADVERTS: usize = 64;
 
@@ -70,6 +74,8 @@ pub(super) struct RemoteCtl {
     /// Each link's last report: state, bytes per second, window.
     pub(super) link_state: BTreeMap<RigId, (RemoteLink, f64, u32)>,
     pub(super) sources: BTreeMap<RigId, Box<SourceState>>,
+    /// When each of `sources` came, since `started`.
+    sources_at: BTreeMap<RigId, Duration>,
     pub(super) joined: Option<Joined>,
     pub(super) watches: BTreeMap<RigId, PeerClockWatch>,
     /// The running transfer functions between this rig and one remote rig.
@@ -114,6 +120,46 @@ impl RemoteCtl {
         self.unvouched_frozen.clear();
     }
 
+    /// Ends the links to rigs not in `peers` or paired otherwise there, and drops what is
+    /// kept of rigs no longer paired.
+    fn keep(&mut self, peers: &[RigPeer]) {
+        let paired = |rig: &RigId| peers.iter().any(|p| p.rig == *rig);
+        self.links
+            .retain(|rig, l| peers.iter().any(|p| p.rig == *rig && same_link(p, &l.peer)));
+        // What an ended link said last (its state, its audio's rate) says nothing of the next.
+        self.link_state
+            .retain(|rig, _| self.links.contains_key(rig));
+        self.sources.retain(|rig, _| paired(rig));
+        self.sources_at.retain(|rig, _| paired(rig));
+        self.standing.retain(|rig, _| paired(rig));
+        self.followed.retain(|rig, _| paired(rig));
+        self.fed.retain(|rig| self.links.contains_key(rig));
+    }
+
+    /// Whether what `rig` last said of its clocks still counts at `now`: a pair `stated` to
+    /// share one clock rests on none of it, so there it does as long as it is kept.
+    fn clocks_count(&self, rig: RigId, stated: bool, now: Duration) -> bool {
+        self.sources_at
+            .get(&rig)
+            .is_some_and(|at| stated || now.saturating_sub(*at) <= CLOCKS_KEPT)
+    }
+
+    /// The address to pair `p` at instead, by its last advert: none while its link is up or
+    /// its audio arrives, since the address it arrives from is the rig's and starting the
+    /// link over would cut it.
+    fn moved(&mut self, p: &RigPeer, wall: WallNs) -> Option<String> {
+        let advert = self.adverts.get(&p.key)?;
+        let state = self.link_state.get(&p.rig);
+        if state.is_some_and(|(link, rate, _)| audio_up(link, *rate)) {
+            return None;
+        }
+        let link = state.map(|s| &s.0);
+        self.followed
+            .entry(p.rig)
+            .or_default()
+            .follow(p, advert, link, wall)
+    }
+
     /// The clock servo of remote `rig` in the joined feed of stream `epoch`.
     pub(super) fn servo_of(&self, rig: RigId, epoch: Option<StreamEpoch>) -> Option<&ServoReport> {
         let j = self.joined.as_ref().filter(|j| Some(j.epoch) == epoch)?;
@@ -130,6 +176,7 @@ impl RemoteCtl {
             links: BTreeMap::new(),
             link_state: BTreeMap::new(),
             sources: BTreeMap::new(),
+            sources_at: BTreeMap::new(),
             joined: None,
             watches: BTreeMap::new(),
             cross: BTreeMap::new(),
@@ -260,25 +307,7 @@ impl Control {
         // Links authenticate with the server key whether or not this rig listens itself.
         let keys = self.s.server.network.keys.clone();
         self.s.server.network.sync_browse(!peers.is_empty());
-        self.remote
-            .links
-            .retain(|rig, l| peers.iter().any(|p| p.rig == *rig && same_link(p, &l.peer)));
-        // What an ended link said last (its state, its audio's rate) says nothing of the next.
-        self.remote
-            .link_state
-            .retain(|rig, _| self.remote.links.contains_key(rig));
-        self.remote
-            .sources
-            .retain(|rig, _| peers.iter().any(|p| p.rig == *rig));
-        self.remote
-            .standing
-            .retain(|rig, _| peers.iter().any(|p| p.rig == *rig));
-        self.remote
-            .followed
-            .retain(|rig, _| peers.iter().any(|p| p.rig == *rig));
-        self.remote
-            .fed
-            .retain(|rig| self.remote.links.contains_key(rig));
+        self.remote.keep(peers);
         let Some(keys) = keys else {
             return;
         };
@@ -601,30 +630,15 @@ impl Control {
         }
     }
 
-    /// Pairs `rig` at the address its last advert names, when its link is not up and the
-    /// advert carries its pinned key but not a working address it is paired at (saved, its
-    /// link started over).
+    /// Pairs `rig` at the address its last advert names (saved, its link started over), when
+    /// its link is not up, none of its audio arrives, and the advert carries its pinned key
+    /// but not a working address it is paired at.
     fn follow_peer(&mut self, rig: RigId) {
         let mut peers = self.store.state().remote.peers.clone();
         let Some(p) = peers.iter_mut().find(|p| p.rig == rig) else {
             return;
         };
-        let Some(advert) = self.remote.adverts.get(&p.key) else {
-            return;
-        };
-        let state = self.remote.link_state.get(&rig);
-        // An address its audio arrives from is the rig's: starting the link over would cut it.
-        if state.is_some_and(|(link, rate, _)| audio_up(link, *rate)) {
-            return;
-        }
-        let link = state.map(|s| &s.0);
-        let Some(ctrl) =
-            self.remote
-                .followed
-                .entry(rig)
-                .or_default()
-                .follow(p, advert, link, WallNs(wall_ns()))
-        else {
+        let Some(ctrl) = self.remote.moved(p, WallNs(wall_ns())) else {
             return;
         };
         tracing::info!(
@@ -670,6 +684,8 @@ impl Control {
                     .map(|s| s.stream.as_ref().map(|s| &s.inputs))
                     != Some(state.stream.as_ref().map(|s| &s.inputs));
                 self.remote.sources.insert(rig, state);
+                let at = self.remote.started.elapsed();
+                self.remote.sources_at.insert(rig, at);
                 if inputs_changed {
                     // Jobs on its inputs apply its calibration and curve as it does.
                     self.refresh_cal();
@@ -745,10 +761,14 @@ impl Control {
             };
             let up = audio_up(&link, bytes_per_s);
             let src = self.remote.sources.get(&r.rig);
+            let stated = paired.is_some_and(|p| p.shared_clock);
+            let theirs = src
+                .filter(|_| self.remote.clocks_count(r.rig, stated, now))
+                .map(|s| &s.clocks);
             let report = joined.and_then(|j| j.rigs.iter().find(|x| x.rig == r.rig));
             let mut evidence = Evidence {
                 ours: (self.s.rig_id, &ours),
-                theirs: (r.rig, src.map(|s| &s.clocks)),
+                theirs: (r.rig, theirs),
                 capture_stamps: src
                     .and_then(|s| s.stream.as_ref())
                     .is_some_and(|s| s.capture_stamps)
@@ -761,7 +781,7 @@ impl Control {
                 // The joined feed's windows keep the rule unwidened: the tracked relation's
                 // spread widens its servo's re-acquire bounds, not this judge's.
                 feed: Feed::Joined,
-                // With no audio over the link the windows and the other rig's clocks are from before it went.
+                // With no audio arriving these are from before it went.
                 streaming_for: report.filter(|_| up).and_then(|x| x.streaming_for),
                 disagree: report.and_then(|x| match x.disagree {
                     Some(crate::remote::Disagree::By(by)) => Some(by),
@@ -770,12 +790,13 @@ impl Control {
                 agree_again: report
                     .is_some_and(|x| x.disagree == Some(crate::remote::Disagree::AgreeAgain)),
                 late: None,
-                absent: if up {
+                // Its audio may arrive while the rig itself is not heard from.
+                absent: if up && theirs.is_some() == src.is_some() {
                     CantTellReason::NoAudio
                 } else {
                     CantTellReason::LinkDown
                 },
-                stated: paired.is_some_and(|p| p.shared_clock),
+                stated,
                 other_rate: None,
                 track: None,
                 sent: false,

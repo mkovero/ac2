@@ -246,6 +246,19 @@ fn the_live_rig_reads_at_a_glance() {
             "from the rigs' level frames",
         ]
     );
+    // Its replies missing, its audio still arriving: not since when it is gone.
+    let link = |r: &RemoteState| {
+        rig_details(r, PI, &i, &|_| Some("17:08".into()), Some(NOW))
+            .into_iter()
+            .find(|l| l.starts_with("link "))
+            .expect("a link line")
+    };
+    let mut r = r;
+    let pi = r.rigs.iter().position(|x| x.rig == PI).expect("pi");
+    r.rigs[pi].link = RemoteLink::Unreachable { since: WallNs(1) };
+    assert_eq!(link(&r), "link no replies, audio arrives · window 256 KiB");
+    r.rigs[pi].bytes_per_s = 0.0;
+    assert_eq!(link(&r), "link unreachable since 17:08 · window 256 KiB");
 }
 
 /// A stated shared clock is said by the row above the line: the line answers only whether

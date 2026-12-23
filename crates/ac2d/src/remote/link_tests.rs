@@ -7,7 +7,7 @@ use ac2_proto::model::RemoteLink;
 use ac2_proto::units::RigId;
 use ac2_zmq::MonitorEvent;
 
-use super::{Health, KEY_FAILURES, SILENT_AFTER};
+use super::{Health, KEY_FAILURES, SILENT_AFTER, audio_rate};
 
 const PAIRED: RigId = RigId(7);
 
@@ -36,6 +36,39 @@ fn a_ctrl_connection_starting_over_keeps_the_audio() {
     let mut h = up(Instant::now());
     h.told_network_off();
     assert!(!h.takes_data(), "its network is off");
+}
+
+/// A data connection that starts over while the ctrl connection is down is nobody's until
+/// `hello` is answered again: the last answer came over a connection that is gone.
+#[test]
+fn a_new_data_connection_needs_a_ctrl_connection_to_vouch_for_it() {
+    let mut h = up(Instant::now());
+    dropped(&mut h);
+    h.event(false, MonitorEvent::Connected);
+    h.event(false, MonitorEvent::HandshakeSucceeded);
+    // The ctrl connection is back, and asks who answers.
+    h.event(true, MonitorEvent::Connected);
+    h.event(true, MonitorEvent::HandshakeSucceeded);
+    h.welcomed = false;
+    assert!(!h.takes_data());
+    assert!(h.welcome(PAIRED, PAIRED));
+    assert!(h.takes_data());
+}
+
+/// Audio of the second in which the rig said it goes, or another answered, is no audio
+/// still arriving: a rate would keep the pair's clocks counted.
+#[test]
+fn a_rig_said_gone_has_no_audio_rate() {
+    let rate = |link| audio_rate(&link, 96_000, Duration::from_millis(500));
+    assert_eq!(rate(RemoteLink::NetworkOff), 0.0);
+    assert_eq!(rate(RemoteLink::OtherRig { found: RigId(9) }), 0.0);
+    assert_eq!(rate(RemoteLink::Up), 192_000.0);
+    assert_eq!(
+        rate(RemoteLink::Unreachable {
+            since: ac2_proto::units::WallNs(1)
+        }),
+        192_000.0
+    );
 }
 
 /// A link up and answering at `t0`.

@@ -362,10 +362,20 @@ pub fn servo_stamps_line(other: &str, c: &PeerClock) -> Option<String> {
     Some(format!("clock servo: {}", parts.join(" · ")))
 }
 
-/// The link to a remote rig in words: *up, 3.1 Mbit/s*, *unreachable*, *ketunkolo has not
-/// admitted this rig*, …
+/// Whether rig `r`'s audio arrives though its replies do not: the audio has a connection of
+/// its own.
+pub(crate) fn only_audio(r: &RemoteRig) -> bool {
+    matches!(
+        r.link,
+        RemoteLink::Unreachable { .. } | RemoteLink::Connecting
+    ) && r.bytes_per_s > 0.0
+}
+
+/// The link to a remote rig in words: *up, 3.1 Mbit/s*, *unreachable*, *no replies, audio
+/// arrives*, *ketunkolo has not admitted this rig*, …
 pub fn link_text(r: &RemoteRig) -> String {
     match &r.link {
+        _ if only_audio(r) => "no replies, audio arrives".into(),
         RemoteLink::Up => format!("up, {}", bit_rate(r.bytes_per_s)),
         link => link_down_text(&r.name, link).unwrap_or_default(),
     }
@@ -482,8 +492,8 @@ impl InputTone {
     }
 }
 
-/// Remote input `i`'s state: its rig's link first (no audio comes over a link that is not
-/// up, unless it is seen to: a control connection gone quiet leaves the audio's own), then its audio, and while it streams how it is placed and its late frames and slips.
+/// Remote input `i`'s state: its rig's link first (unless its audio arrives all the same),
+/// then its audio, and while it streams how it is placed and its late frames and slips.
 /// `at` gives a wall time as the reader's clock (`None`: the words go without it).
 pub fn input_state(
     r: &RemoteState,
@@ -496,10 +506,8 @@ pub fn input_state(
         tone: InputTone::Fault,
     };
     let remote = r.rigs.iter().find(|x| x.rig == i.rig);
-    let link = remote.map(|x| &x.link);
-    let arrives = remote.is_some_and(|x| x.bytes_per_s > 0.0);
+    let link = remote.filter(|x| !only_audio(x)).map(|x| &x.link);
     match link {
-        Some(RemoteLink::Unreachable { .. } | RemoteLink::Connecting) if arrives => {}
         Some(RemoteLink::NotPaired) => {
             return problem(format!(
                 "not paired with {rig}: add the input again from the app"

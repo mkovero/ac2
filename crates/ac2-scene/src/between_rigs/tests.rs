@@ -170,7 +170,9 @@ fn an_input_whose_rig_is_down_says_so_with_since_when() {
         "streaming, by capture time · 0 late in the last hour · 0 slips"
     );
     assert_eq!(s.tone, InputTone::Plain);
+    assert_eq!(link_text(&r.rigs[0]), "no replies, audio arrives");
     r.rigs[0].bytes_per_s = 0.0;
+    assert_eq!(link_text(&r.rigs[0]), "unreachable");
     let s = input_state(&r, &i[0], &at);
     assert_eq!(s.text, "no audio from ketunkolo (unreachable since t7)");
     assert_eq!(s.tone, InputTone::Fault);

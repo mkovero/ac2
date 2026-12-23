@@ -157,7 +157,8 @@ top bar says). Two rigs at different rates read so on their two headings; a remo
 needs both at one rate, and the heading's tooltip says *cm4 runs 48 kHz, this rig 96 kHz*.
 After the rate and tag a paired rig's second line says what else the rig shown reports of
 the pairing, in the words of [the Connection page](#paired-rigs): *paired · streaming*, *connecting*,
-*unreachable*, *cm4 has not admitted this rig*, a clock warning in capitals; plain
+*unreachable*, *no replies, audio arrives* (its `ac2d` does not answer but its audio still
+comes), *cm4 has not admitted this rig*, a clock warning in capitals; plain
 *paired* (nothing taken from it right now) is not repeated there, a rig listed is paired.
 The tooltip says *Paired rig* (or what is wanting, *Paired rig: unreachable*) and the clock
 tag's evidence; a click on the heading folds or unfolds the rig's rows. A paired rig this
@@ -233,7 +234,8 @@ A transfer function with one channel on another rig (a remote reference or a rem
 measurement) averages only while the two rigs' clocks *agree* (or share a clock as stated). While they are measured it
 waits (*Measuring clocks…: averaging waits*); when they are *not locked* or the daemon
 *can't tell* (also when no audio comes over a link that is down: nothing it said before counts; a control
-connection gone quiet stops nothing while the audio arrives),
+connection gone quiet stops nothing while the audio arrives, for a minute, or as long as it
+lasts where a shared clock is stated),
 averaging stops and the result from before the failure stands, magnitude as
 it was, phase faint under *clocks not locked* / *clocks: can't tell* (nothing is shown if
 no result was kept from before it), with why and what to do: *TF 3 stopped: clocks +5.6

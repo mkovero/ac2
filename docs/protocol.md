@@ -3152,7 +3152,7 @@ rounded up to a tenth)} |
 system_clock_not_stated{rig} | not_against_system_clock{rig} | no_capture_stamps |
 clocks_disagree{by} | clocks_agree_again (the system clocks agree again, the inputs still
 placed on arrival from when they did not, until they re-anchor) | no_audio | no_marks |
-no_stream{rig} | link_down | marks_late{by} | not_steady{low, high, line} | marks_keep_breaking | not_acquired{rig} (a tracked rig's
+no_stream{rig} | link_down (no audio arrives either, or it does but the rig has said nothing of its clocks for a minute) | marks_late{by} | not_steady{low, high, line} | marks_keep_breaking | not_acquired{rig} (a tracked rig's
 clock servo has not placed its samples for a minute) | stamps_stopped{rig} (whose capture
 stamps stopped over a minute ago) | stamps_stepped{rig} (the tracked rig's stamps jumped
 against the servo's line and stayed off, the cause not told: a system clock stepped on either
