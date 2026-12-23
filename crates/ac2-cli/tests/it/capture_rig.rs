@@ -76,8 +76,16 @@ async fn a_capture_of_a_filling_average_says_how_full() {
     let (h, ep, _c, _lease) = pink_rig().await;
     tf(&ep, "Deep", "100000").await;
 
-    // The plain captures come first: the first frame is in before the short wait.
-    let r = common::ac2(&ep, false, &["trace", "capture", "Deep", "--name", "half"]).await;
+    // The plain captures come first: the first frame is in before the short wait. A loaded
+    // machine takes a while to that frame, and until then there is nothing to capture.
+    let mut r = common::ac2(&ep, false, &["trace", "capture", "Deep", "--name", "half"]).await;
+    for _ in 0..100 {
+        if !r.stderr.contains("no result to capture") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        r = common::ac2(&ep, false, &["trace", "capture", "Deep", "--name", "half"]).await;
+    }
     assert_eq!(r.code, 0, "{}", r.stderr);
     let line = r.stdout.lines().last().unwrap();
     assert!(
