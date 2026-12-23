@@ -1,12 +1,15 @@
 """Every refusal of the emission policy, without a sound card."""
+import sys
 import tomllib
+from argparse import Namespace
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from crosscheck import jackio, levels, stages
+from crosscheck import jackio, levels, run, stages
 from crosscheck.levels import PolicyError
 from crosscheck.ac2 import Ac2, Ac2Error
 from crosscheck.run import ORDER, build_policy, check_stored_level, level_accepted, level_needed, path_policy
@@ -231,3 +234,51 @@ def test_no_call_of_the_suite_can_raise_the_max_level():
     for send in (lambda *a: ac2.run(*a), lambda *a: ac2.foreground([*a], None, 1.0, Path("/dev/null"))):
         with pytest.raises(Ac2Error, match="never raises"):
             send("gen", "max-level", "-30dbfs", "--confirm", "-30dbfs")
+        with pytest.raises(Ac2Error, match="never raises"):
+            send("gen", "max-level", "-30dbfs", "--confirm=-30dbfs")
+
+
+def whole_run(monkeypatch, tmp_path, stored, stage_list, **flags):
+    """`run.main` with JACK, REW and the players replaced: the exit code or refusal, and ac2d's
+    max level at the moment each path would play."""
+    ports = [SimpleNamespace(name=v["port"]) for k in ("outputs", "inputs") for v in RIG[k].values()]
+    client = SimpleNamespace(samplerate=RIG["rig"]["sample_rate"], get_ports=lambda: ports, close=lambda: None)
+    monkeypatch.setitem(sys.modules, "jack", SimpleNamespace(Client=lambda *_, **__: client))
+    ac2 = FakeAc2(stored)
+    ac2.status = lambda: {"build_id": "test", "stream": {"open": {}}, "inputs": []}
+    ac2.max_level = lambda: {"max_level": ac2.level}
+    ac2.cal_list = lambda: []
+    monkeypatch.setattr(run, "Ac2", lambda *_, **__: ac2)
+
+    def no_rew():
+        raise run.RewError("not running")
+
+    monkeypatch.setattr(run, "Rew", lambda *_: SimpleNamespace(version=no_rew))
+    cal = {"input": 3, "mic": "M", "sensitivity_db": 120.0, "curve_label": "none"}
+    monkeypatch.setattr(stages, "cal_excerpt", lambda _: dict(cal))
+    monkeypatch.setattr(stages, "cal_mapping", lambda *_: {})
+    monkeypatch.setattr(stages, "ensure_stream", lambda *_: None)
+    monkeypatch.setattr(run.signal, "signal", lambda *_: None)
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    played = []
+    monkeypatch.setattr(run, "run_path", lambda _, s, __: played.append((s, ac2.level)) or 0)
+    a = Namespace(cmd="run", rig=Path(run.__file__).parent.parent / "rigs" / "pupu.toml", out=tmp_path / "out",
+                  stages=stage_list, skip="", yes=True, emit=flags.get("emit"), emit_speaker=flags.get("speaker"),
+                  allow_electrical_level=flags.get("allow"), allow_speaker_level=flags.get("allow_speaker"))
+    try:
+        return run.main(a), played, ac2.level
+    except PolicyError as e:
+        return str(e), played, ac2.level
+
+
+def test_a_whole_run_lowers_before_the_speaker_plays(monkeypatch, tmp_path):
+    rc, played, after = whole_run(monkeypatch, tmp_path, -10.0, "xone,genelec", emit="-10dbfs", allow="-10dbfs",
+                                  speaker="-50dbfs")
+    assert (rc, played, after) == (0, [("xone", -10.0), ("genelec", -50.0)], -50.0)
+
+
+def test_a_whole_run_refuses_a_wrong_stored_level_before_anything_plays(monkeypatch, tmp_path):
+    why, played, after = whole_run(monkeypatch, tmp_path, -50.0, "xone", emit="-10dbfs", allow="-10dbfs")
+    assert "never raises" in why and (played, after) == ([], -50.0)
+    why, played, after = whole_run(monkeypatch, tmp_path, -20.0, "genelec", speaker="-50dbfs")
+    assert "Lower it first" in why and (played, after) == ([], -20.0)

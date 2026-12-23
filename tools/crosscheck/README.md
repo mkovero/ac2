@@ -71,7 +71,8 @@ Use it for judging: at −50 the electrical comparisons below 1 kHz are noise-li
 delay and harmonics INCONCLUSIVE or failing on scatter), and no ear is on these paths. The
 operator first raises ac2d's max level to −10 on the rig, with nothing armed or playing
 (`~/ac2-test/bin/ac2 --remote localhost gen max-level -10dbfs --confirm -10dbfs`); without it
-the run is refused before anything plays. The run leaves the level at −50:
+the run is refused before anything plays. The run leaves the level at −50; pupu's standing level
+is −20, not the −10 of the run:
 
 ```
 ./rig-run.sh --emit=-10dbfs --allow-electrical-level=-10dbfs --emit-speaker=-50dbfs

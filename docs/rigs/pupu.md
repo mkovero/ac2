@@ -245,12 +245,16 @@ dBFS`) with the set-aside file; the operator raises it back to the level before 
 **The deploy that brings the one max level (PROTO 151, `rig.json` 22), one time.**
 
 1. First, before any new binary starts anywhere: look for `--max-level` in every host's start
-   command and take it out. With it the new daemon exits at once, naming the option, and
-   plays nothing.
-   - pupu and ketunkolo: `grep -r max-level ~/.config/systemd/user/ac2d.service*` (the unit and
-     its drop-ins), then `systemctl --user daemon-reload`.
+   command, and note where it is. With it the new daemon exits at once, naming the option, and
+   plays nothing. Do not take it out yet: an old daemon that restarts without it runs at its
+   default bound of −10 dBFS, above pupu's −20.
+   - pupu: `grep -r max-level ~/.config/systemd/user/ac2d.service*` (the unit and its drop-ins).
+   - ketunkolo has no unit: `tr '\0' ' ' < /proc/$(pgrep -x ac2d)/cmdline`, and the command
+     that starts it.
    - The CM4 and the Pi 4: `AC2D_ARGS` in `/etc/ac2pi/ac2d.conf`.
-2. Capture with the deploy check script of the build that runs, swap and start as above.
+2. Capture with the deploy check script of the build that runs. Then per host: stop the old
+   daemon, take the option out (pupu: `systemctl --user daemon-reload`; the CM4: between
+   `ac2pi-rw` and `ac2pi-ro`), swap the binaries and start as above.
    Every host comes up at −50 dBFS, or at its own level where that was lower.
 3. **Only with the operator's explicit yes to this step**, and with nothing armed or playing,
    the levels are set once: `ac2 gen max-level -20dbfs --confirm -20dbfs` on pupu, and
