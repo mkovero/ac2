@@ -117,3 +117,24 @@ fn the_hold_keeps_no_not_locked_over_a_statement() {
     w.update(&ev(&a, &b, Some(5.0), 63), t(63), WallNs(3));
     assert!(matches!(w.clock.relation, PeerRelation::NotLocked { .. }));
 }
+
+/// A stated pair's measured difference is told, not judged: a false statement shows by it,
+/// and through a system clock that runs free nothing is measured.
+#[test]
+fn a_stated_pairs_difference_is_told() {
+    let (a, b) = (clocks(SYNCED, Some(0.0)), clocks(SYNCED, Some(0.0)));
+    let t = Duration::from_secs;
+    let mut w = PeerClockWatch::default();
+    let mut e = ev(&a, &b, Some(5.57), 61);
+    e.stated = true;
+    w.update(&e, t(61), WallNs(1));
+    assert_eq!(w.clock.relation, PeerRelation::SharedClock);
+    assert_eq!(w.clock.ppm, Some(5.57));
+    assert!(w.clock.span.is_some());
+    let free = clocks(SystemClock::Unsynced { maxerror_us: 100 }, Some(0.0));
+    let mut e = ev(&a, &free, Some(5.57), 62);
+    e.stated = true;
+    w.update(&e, t(62), WallNs(2));
+    assert_eq!(w.clock.relation, PeerRelation::SharedClock);
+    assert_eq!((w.clock.ppm, w.clock.span), (None, None));
+}

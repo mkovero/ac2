@@ -344,7 +344,7 @@ pub fn shared_clock_row(shared: bool) -> String {
 /// The hover of [`shared_clock_row`]: what the choice does.
 pub fn shared_clock_tip(shared: bool) -> &'static str {
     if shared {
-        "Stated by the operator: its timing is not measured"
+        "Stated by the operator: whatever its timing measures stops nothing"
     } else {
         "Its timing is measured; yes only where both rigs run on one word clock"
     }
@@ -457,7 +457,7 @@ pub fn not_revoked(admitter: &str, rig: &str) -> String {
 pub fn shared_clock_toast(peer: &str, shared: bool) -> String {
     if shared {
         format!(
-            "{peer}: {} — its timing is not measured",
+            "{peer}: {} — its timing stops nothing",
             crate::between_rigs::SHARED_CLOCK
         )
     } else {
@@ -865,7 +865,7 @@ mod tests {
         assert!(tip("ketunkolo", &gives, false).ends_with("\nDelete twice unpairs"));
         assert_eq!(
             shared_clock_toast("ketunkolo", true),
-            "ketunkolo: shared clock (stated) — its timing is not measured"
+            "ketunkolo: shared clock (stated) — its timing stops nothing"
         );
         assert_eq!(
             shared_clock_toast("ketunkolo", false),

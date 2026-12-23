@@ -438,7 +438,13 @@ impl PeerClockWatch {
     /// operator sees.
     pub(crate) fn publish(&mut self, e: &Evidence<'_>, wall: WallNs) -> bool {
         let relation = tracked_relation(self.held, e.sent, e.track, e.theirs.0);
-        let (ppm, span) = match e.long.or(e.short) {
+        // The operator's statement needs no corrected system clocks, the figure does: it is
+        // read through both, and one that runs free puts its own rate there.
+        let counts = !e.stated
+            || [(e.ours.0, Some(e.ours.1)), e.theirs]
+                .iter()
+                .all(|(rig, c)| c.is_some_and(|c| system_reason(*rig, c).is_none()));
+        let (ppm, span) = match e.long.or(e.short).filter(|_| counts) {
             Some((p, s)) => (Some(p), Some(Seconds(s))),
             None => (None, None),
         };

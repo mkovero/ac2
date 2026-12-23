@@ -920,7 +920,10 @@ any timing rule: no system-clock, own-line, cross-rate, disagreement or lateness
 applies, no hold keeps *not locked* over it, no `Track` is sent and no servo engages, and the
 gate runs however the inputs were placed, by capture time or on arrival, by count from
 there: one clock keeps the samples' spacing, and a placement on arrival is off by a constant
-only. Facts that are no measurement still show: another nominal rate, nothing to join.
+only. Facts that are no measurement still show: another nominal rate, nothing to join, no link. The rate
+the windows read stays in the published clock (withheld while either system clock is not corrected)
+and is said once, as a plain line in the rig's details: a false statement shows by it, and it
+gates nothing.
 
 ## 5. Audio trim (stage 2)
 

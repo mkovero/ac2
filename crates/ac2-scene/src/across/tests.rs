@@ -266,6 +266,31 @@ fn a_stated_shared_clock_is_not_said_again_on_the_line() {
     }
 }
 
+/// The details of a stated pair say what its clocks measure in one plain line, a false
+/// statement's difference too; the line and its verdict stay the statement's.
+#[test]
+fn a_stated_pairs_details_say_the_measured_difference() {
+    let (mut r, i) = live();
+    r.standing.clear();
+    let c = &mut r.rigs[0].clock;
+    c.relation = PeerRelation::SharedClock;
+    c.tracking = None;
+    (c.ppm, c.span) = (Some(5.57), Some(Seconds(60.0)));
+    let first = |r: &RemoteState| rig_details(r, PI, &i, &|_| None, Some(NOW))[0].clone();
+    assert_eq!(
+        first(&r),
+        "one word clock as the operator states it; measured: it runs +5.57 ppm against this \
+         rig over 60 s"
+    );
+    let line = rig_line(&r, PI, &i, Some(NOW)).expect("held");
+    assert_eq!(line, "measure across: yes");
+    r.rigs[0].clock.ppm = None;
+    assert_eq!(
+        first(&r),
+        "one word clock as the operator states it; nothing measured yet"
+    );
+}
+
 /// The details hold each fact once, and none the rig's line already says.
 #[test]
 fn the_details_say_each_fact_once() {

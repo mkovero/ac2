@@ -125,7 +125,7 @@ pub(crate) async fn peer_shared_clock(
     out.emit(&json!({ "rig": name, "shared_clock": shared }), || {
         if shared {
             format!(
-                "{name}: {} — its timing is not measured",
+                "{name}: {} — its timing stops nothing",
                 ac2_scene::between_rigs::SHARED_CLOCK
             )
         } else {

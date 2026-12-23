@@ -348,8 +348,12 @@ fn evidence(r: &RemoteState, c: &PeerClock) -> Option<String> {
             Some("both system clocks synced; a lock is not proven below 2 ppm".into())
         }
         (PeerRelation::NotLocked { reason }, ..) => not_locked_figure(r, "it", reason),
+        (PeerRelation::SharedClock, Some(p), Some(span)) => Some(format!(
+            "one word clock as the operator states it; measured: {}",
+            crate::standing::figure_text("it", "this rig", p, span.0)
+        )),
         (PeerRelation::SharedClock, ..) => {
-            Some("one word clock as the operator states it; nothing measured".into())
+            Some("one word clock as the operator states it; nothing measured yet".into())
         }
         _ => None,
     }

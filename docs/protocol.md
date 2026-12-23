@@ -3139,7 +3139,7 @@ network_off (it sent the `network_off` notice, §5.8, and is not heard since: re
 anything answers there again, a welcome or a failed handshake, or it is followed to another
 address; a plain loss reads unreachable) | unreachable{since} | not_admitted |
 key_changed | other_rig{found}}, `clock`: `PeerClock`
-{`relation` {measuring | agree | shared_clock (stated by the operator, not measured: the
+{`relation` {measuring | agree | shared_clock (stated by the operator, not judged; `ppm` and `span` still say what is measured: the
 entry's `shared_clock`; only another nominal rate, nothing to join or no link still read
 otherwise; a transfer function across the rigs averages whichever way its inputs are
 anchored) | not_locked{reason: cross_rate{ppm, over} |

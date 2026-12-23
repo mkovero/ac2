@@ -221,12 +221,13 @@ kind, mic and calibration are set on its own rig, and changing them here is refu
 (one word clock feeds both), say so on the rig that takes the inputs: `ac2 auth
 peer-shared-clock ketunkolo on` (`off` takes it back), or *shares a clock with
 this rig: yes* under it in Settings › Connection › *Paired rigs*. The pair then reads *shared clock
-(stated)*: its timing is no longer measured, nothing waits on or stops for it, and its
-inputs are placed by sample count. Only another sample rate, no audio, or a source that
-stamps no capture times still show. When its audio is placed anew (its stream was opened
+(stated)*: nothing waits on its timing or stops for it, and its
+inputs are placed by sample count. Only another sample rate, no audio or no link still show. When its audio is placed anew (its stream was opened
 again), the delay may lie elsewhere: *remote audio placed anew · delay may have moved*, with
 tracking on the finder finds it by itself. It is your word, kept with the pairing; if the clock is
-not in fact shared, the measurement drifts and nothing warns you.
+not in fact shared, the measurement drifts and nothing warns you: the rig's details on that page say the
+difference the daemon measures (*measured: it runs +5.57 ppm against this rig over 60 s*), once it
+has 40 s of timing and both system clocks are corrected.
 
 A transfer function with one channel on another rig (a remote reference or a remote
 measurement) averages only while the two rigs' clocks *agree* (or share a clock as stated). While they are measured it
@@ -899,7 +900,7 @@ the same name cannot both be paired with one rig: unpair the one there first. Wi
 - *shares a clock with this rig: yes* or *no*, under each rig this rig lists (**←/→** or
   **Enter** changes it), is the operator's statement that the two rigs run on one word clock,
   as `ac2 auth peer-shared-clock` makes it: sent to the rig shown only, the toast says
-  *pupu: shared clock (stated) — its timing is not measured* (or *pupu: clock measured
+  *pupu: shared clock (stated) — its timing stops nothing* (or *pupu: clock measured
   again*).
 
 Under that a line says how the two rigs' clocks stand, unless they are stated to share one,

@@ -30,7 +30,7 @@ const BLOCKS_S: f64 = FS as f64 / BLOCK as f64;
 const LEAD: Duration = Duration::from_secs(70);
 
 /// A real-time fake rig `ppm` fast, both inputs the shared signal of true time.
-fn device(ppm: f64, faults: Vec<FakeFault>) -> ac2_audio::FakeBackend {
+pub(crate) fn device(ppm: f64, faults: Vec<FakeFault>) -> ac2_audio::FakeBackend {
     ac2_audio::FakeBackend::new(FakeConfig {
         drive: FakeDrive::Thread(Pace::Realtime),
         input_content: InputContent::TrueTimeNoise { delay_ns: 0 },

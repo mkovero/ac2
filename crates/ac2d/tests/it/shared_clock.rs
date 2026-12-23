@@ -34,6 +34,11 @@ struct Pair {
 
 /// Rig A takes rig B's input 1 as remote slot 0, B's system clock stated as `b_system`.
 fn pair(b_system: SystemClock) -> Pair {
+    pair_on(b_system, realtime_rig())
+}
+
+/// [`pair`], B's interface `b_device`.
+fn pair_on(b_system: SystemClock, b_device: ac2_audio::FakeBackend) -> Pair {
     init_log();
     let dir = tempfile::tempdir().unwrap();
     let app = KeyPair::generate().unwrap();
@@ -45,7 +50,7 @@ fn pair(b_system: SystemClock) -> Pair {
         None,
         None,
         Net::Any,
-        realtime_rig(),
+        b_device,
         b_system,
     );
     let a = rig_with_clock(
@@ -312,6 +317,33 @@ fn slow_a_stated_pairs_restarted_source_asks_for_the_delay() {
         Some(RelockOutcome::FindAgain),
         "{x:#?}"
     );
+    p.a.shutdown();
+    p.b.shutdown();
+}
+
+/// A false statement: B's interface runs 5.57 ppm fast. The statement stands and nothing is
+/// stopped or tracked for it, and the difference is there to be read.
+#[test]
+fn slow_a_false_statement_stands_with_the_measured_difference() {
+    let mut p = pair_on(SYNCED, crate::tracked::device(5.57, Vec::new()));
+    state(&mut p, true);
+    let m = start_across(&mut p);
+    runs(&mut p.ca, m);
+    let t0 = Instant::now();
+    let c = loop {
+        let st = remote(&mut p.ca);
+        let c = st.rigs[0].clock.clone();
+        assert_eq!(c.relation, PeerRelation::SharedClock);
+        assert_eq!(c.tracking, None);
+        assert_eq!(st.transfers[0].state, CrossTfState::Running);
+        // The minute's window: the first figures rest on less.
+        if c.span.is_some_and(|s| s.0 >= 59.0) {
+            break c;
+        }
+        assert!(t0.elapsed() < Duration::from_secs(120), "{c:#?}");
+        std::thread::sleep(Duration::from_millis(500));
+    };
+    assert!((c.ppm.unwrap() - 5.57).abs() < 1.5, "{c:#?}");
     p.a.shutdown();
     p.b.shutdown();
 }
