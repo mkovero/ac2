@@ -10,6 +10,8 @@ use crate::primitives::Viewport;
 use crate::theme::Theme;
 use crate::view::ViewState;
 
+mod verdict;
+
 const LEVELS: [f64; 3] = [-20.0, -14.0, -8.0];
 const LENGTHS: [f64; 2] = [0.01, 1.0];
 
@@ -78,10 +80,18 @@ fn curve<'a>(t: &'a DynamicsTable, trace: u32, input: u16, name: &str) -> DynCur
 }
 
 fn scene(curves: &[DynCurve<'_>], modes: DynamicsModes) -> DynamicsScene {
+    scene_at(curves, modes, None)
+}
+
+fn scene_at(
+    curves: &[DynCurve<'_>],
+    modes: DynamicsModes,
+    pointer: Option<[f32; 2]>,
+) -> DynamicsScene {
     let frame = DynamicsFrame {
         curves,
         modes,
-        pointer: None,
+        pointer,
         missing: "drag a dynamics run here",
     };
     dynamics_scene(
@@ -201,7 +211,7 @@ fn words_never_enter_a_difference_and_tolerances_shade() {
     assert_eq!(diff_text(Diff::Num(0.3, Unit::Db, false)), "+0.30 dB");
 
     let r = ac2_proto::samples::dynamics_data().inputs[0].rows[0].clone();
-    let text = |m| value_text(value(&r, Baseline::Steady, m), m);
+    let text = |m| value_text(value(&r, m), m);
     assert_eq!(text(DynamicsMetric::GrEnd), "7.5 dB");
     assert_eq!(text(DynamicsMetric::AttackTau), "1.80 ms");
     assert_eq!(text(DynamicsMetric::Attack2Db), "≤ 1 period");
@@ -535,6 +545,46 @@ fn envelopes_share_one_scale_and_thd_has_gaps_where_blind() {
     assert!(thd.caption.starts_with("THD envelopes"));
 }
 
+/// The cursor says what the Table says of a silent input, in either envelope: its points are
+/// gaps, or the level of the hum a mute left.
+#[test]
+fn a_silent_inputs_cursor_reads_no_signal() {
+    let t = table(|k, s| silent(row(k, s)));
+    let mut gone = envelope(3, f32::NAN);
+    gone.start.h_db[0].fill(f32::NAN);
+    let none = DynamicsEnvelope {
+        start: DynamicsEdgeCurve::default(),
+        end: DynamicsEdgeCurve::default(),
+        ..envelope(3, 0.0)
+    };
+    for e in [gone, none, envelope(3, 95.0)] {
+        for thd in [false, true] {
+            let mut a = curve(&t, 1, 1, "VCA L");
+            a.envelope = Some(&e);
+            let modes = DynamicsModes {
+                view: DynamicsView::Envelopes,
+                thd,
+                ..DynamicsModes::default()
+            };
+            let plots = scene(std::slice::from_ref(&a), modes).plots;
+            for r in plots {
+                let s = scene_at(
+                    std::slice::from_ref(&a),
+                    modes,
+                    Some([r.x + r.w / 2.0, r.y + 40.0]),
+                );
+                let last = s.readout.last().cloned();
+                assert_eq!(
+                    last.as_deref(),
+                    Some("VCA L  no signal"),
+                    "{thd} {:?}",
+                    s.readout
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn release_draws_bounds_hollow_and_every_level_on_a_ramp() {
     let t = table(|k, s| {
@@ -761,28 +811,6 @@ pub(crate) fn naked_case(stage: bool, view: Option<DynamicsView>) -> crate::prim
     s.scene
 }
 
-/// One input's rows of a run of [`LEVELS`] × [`LENGTHS`]: GR at the levels `gr` reads, else none.
-fn verdict_of(gr: impl Fn(f64) -> Option<DynamicsRow>) -> String {
-    let t = table(|_, s| {
-        gr(s.level.0).unwrap_or_else(|| {
-            let mut r = row(0, s);
-            r.gr_end = Some(Db(0.0));
-            r.gr_settled = Some(Db(0.0));
-            r.attack_tau = DynamicsTime::NoGainReduction;
-            r
-        })
-    });
-    verdict(&t.inputs[0].rows, &t.info.steps)
-}
-
-fn with_gr(level: f64, settled: Option<f64>) -> DynamicsRow {
-    let mut r = row(0, &ac2_proto::samples::dynamics_data().info.steps[0]);
-    r.attack_tau = secs(0.002);
-    r.gr_end = Some(Db(level + 20.0));
-    r.gr_settled = settled.map(Db);
-    r
-}
-
 /// A silent input's row, as the daemon sends it.
 fn silent(mut r: DynamicsRow) -> DynamicsRow {
     (r.gr_end, r.gr_settled, r.drift) = (None, None, None);
@@ -790,158 +818,4 @@ fn silent(mut r: DynamicsRow) -> DynamicsRow {
     r.release_tau = DynamicsTime::CantTell;
     r.recovery_0_5db = DynamicsTime::CantTell;
     r
-}
-
-#[test]
-fn an_input_without_signal_has_no_gain_reduction_and_no_drift() {
-    let r = silent(row(0, &ac2_proto::samples::dynamics_data().info.steps[0]));
-    for m in [DynamicsMetric::GrEnd, DynamicsMetric::Drift] {
-        assert_eq!(value_text(value(&r, Baseline::CantTell, m), m), "no signal");
-    }
-    // Every step, or the loudest level's only.
-    assert_eq!(
-        verdict_of(|l| Some(silent(with_gr(l, None)))),
-        "no signal at any level"
-    );
-    let v = verdict_of(|l| {
-        Some(match l {
-            -8.0 => silent(with_gr(l, None)),
-            _ => with_gr(l, Some(l + 21.0)),
-        })
-    });
-    assert_eq!(
-        v,
-        "gain reduction from \u{2212}20.0 dBFS up: 7.0 dB at \u{2212}14.0 dBFS (settled); \
-         no signal at \u{2212}8.0 dBFS"
-    );
-}
-
-/// Where nothing says whether the baseline held, no drift number stands beside it.
-#[test]
-fn a_baseline_that_cannot_tell_shows_no_drift() {
-    let r = row(0, &ac2_proto::samples::dynamics_data().info.steps[0]);
-    let text = |b| value_text(value(&r, b, DynamicsMetric::Drift), DynamicsMetric::Drift);
-    assert_eq!(text(Baseline::CantTell), "can't tell");
-    assert_eq!(text(Baseline::Steady), "0.00 dB");
-    assert_eq!(text(Baseline::NotRecovered), "0.00 dB");
-}
-
-/// A linear path whose decay outlasts its rests: the burst never builds up, which reads as
-/// gain reduction, and the rest ends above the baseline. A gain that has yet to come back
-/// from a reduction ends below it, and a gate still open claims no reduction.
-#[test]
-fn verdict_cannot_tell_a_long_decay_from_gain_reduction() {
-    let drifting = |d: f64| {
-        verdict_of(|l| {
-            let mut r = with_gr(l, Some(l + 21.0));
-            r.drift = Some(Db(d));
-            Some(r)
-        })
-    };
-    assert_eq!(
-        drifting(24.3),
-        "can't tell: the gain is up to 24.3 dB above its baseline after a burst"
-    );
-    for held in [0.5, -6.0] {
-        assert!(drifting(held).starts_with("gain reduction"), "{held}");
-    }
-    let gate = table(|k, s| {
-        let mut r = row(k, s);
-        r.gr_end = Some(Db(-20.0));
-        r.attack_tau = DynamicsTime::NoGainReduction;
-        r.drift = Some(Db(20.0));
-        r
-    });
-    assert_eq!(
-        verdict(&gate.inputs[0].rows, &gate.info.steps),
-        "no gain reduction at any level"
-    );
-}
-
-/// The same path with rests long enough for its decay: no burst settles and the output is above
-/// its baseline from the first period after each. A slow attack whose release is timed, and a
-/// limiter within a period, keep their verdict.
-#[test]
-fn verdict_needs_a_time_to_claim_gain_reduction() {
-    let of = |attack, release| {
-        verdict_of(|l| {
-            let mut r = with_gr(l, None);
-            (r.attack_tau, r.attack_2db, r.settle_0_5db) = (attack, attack, attack);
-            (r.release_tau, r.recovery_2db, r.recovery_0_5db) = (release, release, release);
-            Some(r)
-        })
-    };
-    let (ct, within) = (DynamicsTime::CantTell, DynamicsTime::WithinPeriod);
-    assert_eq!(
-        of(ct, within),
-        "can't tell at \u{2212}20.0, \u{2212}14.0, \u{2212}8.0 dBFS"
-    );
-    for (attack, release) in [(ct, secs(0.1)), (within, within)] {
-        let v = of(attack, release);
-        assert!(v.starts_with("gain reduction from"), "{v}");
-    }
-}
-
-#[test]
-fn verdict_says_no_gain_reduction_at_any_level() {
-    assert_eq!(verdict_of(|_| None), "no gain reduction at any level");
-}
-
-#[test]
-fn verdict_names_the_lowest_level_with_gain_reduction_and_the_largest_settled() {
-    let v = verdict_of(|l| (l > -20.0).then(|| with_gr(l, Some(l + 21.0))));
-    assert_eq!(
-        v,
-        "gain reduction from \u{2212}14.0 dBFS up: 13.0 dB at \u{2212}8.0 dBFS (settled)"
-    );
-}
-
-#[test]
-fn verdict_lists_levels_that_are_not_a_top_range() {
-    let v = verdict_of(|l| (l != -14.0).then(|| with_gr(l, Some(l + 21.0))));
-    assert_eq!(
-        v,
-        "gain reduction at \u{2212}20.0, \u{2212}8.0 dBFS: 13.0 dB at \u{2212}8.0 dBFS (settled)"
-    );
-}
-
-#[test]
-fn verdict_falls_back_to_burst_end_when_nothing_settled() {
-    let v = verdict_of(|l| (l == -8.0).then(|| with_gr(l, None)));
-    assert_eq!(
-        v,
-        "gain reduction from \u{2212}8.0 dBFS up: 12.0 dB at \u{2212}8.0 dBFS (at burst end)"
-    );
-}
-
-#[test]
-fn verdict_names_a_level_it_cannot_tell_apart() {
-    let blind = |l: f64| {
-        let mut r = with_gr(l, Some(5.0));
-        r.attack_tau = DynamicsTime::CantTell;
-        r.attack_2db = DynamicsTime::CantTell;
-        r.settle_0_5db = DynamicsTime::CantTell;
-        r.release_tau = DynamicsTime::CantTell;
-        r.recovery_2db = DynamicsTime::CantTell;
-        r.recovery_0_5db = DynamicsTime::CantTell;
-        r
-    };
-    let v = verdict_of(|l| {
-        if l == -8.0 {
-            Some(blind(l))
-        } else if l == -14.0 {
-            Some(with_gr(l, Some(3.0)))
-        } else {
-            None
-        }
-    });
-    assert_eq!(
-        v,
-        "gain reduction from \u{2212}14.0 dBFS up: 3.0 dB at \u{2212}14.0 dBFS (settled); \
-         can't tell at \u{2212}8.0 dBFS"
-    );
-    assert_eq!(
-        verdict_of(|l| (l == -8.0).then(|| blind(l))),
-        "no gain reduction at \u{2212}20.0, \u{2212}14.0 dBFS; can't tell at \u{2212}8.0 dBFS"
-    );
 }

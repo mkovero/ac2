@@ -5,8 +5,8 @@
 use num_complex::Complex64;
 
 use super::dsp::{
-    Boxcar, HARMONICS, HannBank, Mixers, Signal, butterworth_lowpass_8, carries_carrier, cascade,
-    centred_at,
+    Boxcar, CARRIER_PERIODS, HARMONICS, HannBank, Mixers, Signal, butterworth_lowpass_8,
+    carries_carrier, cascade, centred_at,
 };
 use super::times::{GrTrace, first_at_most, last_at_least};
 use crate::dynamics::{
@@ -63,12 +63,6 @@ pub const ARITHMETIC_FLOOR_DB: f64 = -120.0;
 /// dB, is silent: what is left there is the rounding of f32 audio (as a harmonic this far
 /// under its fundamental is), and a ratio of it is no gain.
 const SILENT_DB: f64 = ARITHMETIC_FLOOR_DB;
-
-/// A burst's end and a rest's end are readings of the carrier only where the input holds it
-/// steadily over this many periods up to there. An analogue mute leaves noise, which has a
-/// level but no gain. Over 28 periods noise passes for a carrier, one time in a thousand,
-/// with a mean turn of length √(ln 1000 / 28) = ½: halfway between noise's 0 and a carrier's 1.
-const CARRIER_PERIODS: u64 = 28;
 
 /// Thump is read over this long after each edge, s.
 pub const THUMP_WINDOW_SECONDS: f64 = 0.200;
@@ -671,7 +665,7 @@ impl StepJob {
     ) -> Option<f64> {
         let (p, h, mx) = (ctx.p(), ctx.p() / 2, ctx.mx);
         let first = (to - h).saturating_sub(CARRIER_PERIODS * p).max(from + h);
-        if !carries_carrier(y, first, to - h, mx) {
+        if !carries_carrier(y, first, to - h, ctx.fs, mx) {
             return None;
         }
         let level = |x: Signal<'_>| {

@@ -22,7 +22,7 @@ impl Analyser {
             let y = self.store.input(i, 0);
             // An input that does not hold the carrier has no gain to compare: it reads "no
             // signal", and the others are measured.
-            if !carries_carrier(y, grid.e6 + sec(0.5), grid.e6 + sec(1.5), &self.mx) {
+            if !carries_carrier(y, grid.e6 + sec(0.5), grid.e6 + sec(1.5), fs, &self.mx) {
                 continue;
             }
             let level = |from: u64, to: u64| {

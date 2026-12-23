@@ -321,7 +321,7 @@ impl<'a> Judged<'a> {
 
     /// Metric `m` at step `k`; `None` past its steps.
     fn value(&self, k: usize, m: DynamicsMetric) -> Option<Value> {
-        Some(value(self.curve.rows().get(k)?, *self.base.get(k)?, m))
+        Some(value(self.curve.rows().get(k)?, m))
     }
 
     fn flagged(&self, k: usize) -> bool {

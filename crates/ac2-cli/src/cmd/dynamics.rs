@@ -12,7 +12,7 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::{DynamicsId, TraceId};
 use ac2_proto::{Command, ReplyBody};
-use ac2_scene::dynamics::{Baseline, CANT_TELL, NO_SIGNAL, length_text, time_text};
+use ac2_scene::dynamics::{CANT_TELL, NO_SIGNAL, length_text, time_text};
 use ac2_scene::format::{fixed, signed};
 use serde_json::json;
 
@@ -369,8 +369,8 @@ pub(crate) const STEP_COLUMNS: [&str; 18] = [
 ];
 
 /// One metric's cell, as the pane's Table prints it.
-fn cell(r: &DynamicsRow, base: Baseline, m: DynamicsMetric) -> String {
-    ac2_scene::dynamics::value_text(ac2_scene::dynamics::value(r, base, m), m)
+fn cell(r: &DynamicsRow, m: DynamicsMetric) -> String {
+    ac2_scene::dynamics::value_text(ac2_scene::dynamics::value(r, m), m)
 }
 
 /// Which columns of [`STEP_COLUMNS`] the step table prints.
@@ -423,10 +423,9 @@ pub(crate) fn step_table(
                 .rows
                 .iter()
                 .zip(&i.steps)
-                .zip(ac2_scene::dynamics::baselines(i, &input.rows))
                 .enumerate()
-                .map(|(k, ((r, s), base))| {
-                    let cell = |m| cell(r, base, m);
+                .map(|(k, (r, s))| {
+                    let cell = |m| cell(r, m);
                     let all = [
                         names.name(input.input),
                         format!("{}", k + 1),
@@ -839,7 +838,7 @@ mod tests {
             M::ThumpEnd,
             M::Drift,
         ] {
-            let cell = value_text(value(&r, Baseline::CantTell, m), m);
+            let cell = value_text(value(&r, m), m);
             assert!(text.contains(&cell), "{m:?} {cell} in\n{text}");
         }
         assert!(text.contains(metric_heading(M::Drift)), "{text}");

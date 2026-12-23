@@ -4319,13 +4319,16 @@ ac2 trace export "Run 1" --csv vca.csv
   step. The verdict reads `no gain reduction at any level`, or `gain reduction from −5.0 dBFS
   up: 6.3 dB at 0.0 dBFS (settled)` (the levels listed when they are not the top ones; the
   largest at the burst's end when no burst settled), and names the levels it `can't tell`: no
-  burst there settled and no release could be timed. It reads `can't tell: the gain is up to 24.3 dB
-  above its baseline after a burst` where a rest ended 1 dB or more above the pilot's gain: a
+  burst there settled, no release could be timed and the gain was not still 1 dB or more down
+  at the end of the rest (a slow processor on its way back). It reads `can't tell: the gain is up to 24.3 dB
+  above its baseline after a burst` where the rests after a level's bursts end (their median) 1 dB or more above the pilot's gain: a
   room or a filter that still rings with the burst builds up as slowly, and that looks like
   gain reduction. Measure the processor without that path.
 - A muted or dead input reads `no signal` for `GR end` and `gain drift`, and `can't tell` for
   the times that need them. An input silent from the start reads `no signal at the pilot`; the
-  other inputs of the run are kept.
+  other inputs of the run are kept. Mains hum or noise left by a mute is no signal. With a
+  carrier within about 2 % of a hum frequency (50, 60, 100, 120, 150 Hz …) hum cannot be told from the
+  carrier, and a muted input reads numbers: choose another carrier.
 - By default a row has the nine columns that fit a terminal: `dBFS` (burst level), `burst`,
   `rest` (as played; `*` reached `--rest-max` without recovering), `GR end` and `GR set`
   (gain reduction at the burst's end and the level's settled value), `attack τ`, `release τ`,
@@ -4334,8 +4337,9 @@ ac2 trace export "Run 1" --csv vca.csv
   `≤ 1 period`, `can't tell` or `no GR` where there is nothing to time; a level not
   6 dB above its floor reads `< floor+6 dB`, as in the pane. `GR` counts gain taken away
   (`7.5 dB` is a gain of −7.5 dB); `gain drift` is the gain at the end of the step's rest
-  against the pilot's at the start, so `−0.15 dB` there is a path that has become quieter; it
-  reads `can't tell` where no time says how fast the processor recovers. With `--json` the stored event carries the whole table and each
+  against the pilot's at the start, so `−0.15 dB` there is a path that has become quieter. It
+  reads wherever it was measured; where no time says how fast the processor recovers, the app's
+  readout says `baseline can't tell` beside it. With `--json` the stored event carries the whole table and each
   input's `verdict`.
 - The envelope delay at the carrier is not the arrival a sweep or the delay finder gives: a
   filter in the path delays 1 kHz's envelope differently from the impulse's peak.

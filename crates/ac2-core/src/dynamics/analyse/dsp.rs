@@ -274,6 +274,23 @@ pub(super) fn rise_centroid(x: Signal<'_>, at: u64, p: u64, mx: &Mixers) -> f64 
 /// probability of the delay finder's detection floor (`delay::Tuning::p_fa`).
 const CARRIER_FALSE_ALARM: f64 = 1e-3;
 
+/// A burst's end and a rest's end are readings of the carrier only where the input holds it
+/// steadily over this many periods up to there. An analogue mute leaves noise, which has a
+/// level but no gain. Over 28 periods noise passes for a carrier, one time in a thousand,
+/// with a mean turn of length √(ln 1000 / 28) = ½: halfway between noise's 0 and a carrier's 1.
+pub(super) const CARRIER_PERIODS: u64 = 28;
+
+/// One cycle of 50 Hz mains, s: over it the hum's phasors cancel, whatever its harmonics.
+const HUM_SECONDS: f64 = 0.020;
+
+/// The least periods hum is told from the carrier over: it cancels between them where the
+/// carrier is itself as slow as the hum.
+const HUM_PERIODS: u64 = 4;
+
+/// The least |Σz| / Σ|z| of a carrier's phasors `z`, which all point one way: over 1.2 hum
+/// cycles (60 Hz in [`HUM_SECONDS`]) hum leaves at most 0.23.
+const HELD: f64 = 0.5;
+
 /// Whether `x` holds the carrier steadily over `[from, to)`: its one-period phasors, a
 /// period apart, turn by the same angle from each to the next. A carried sine does so at
 /// any level, delay or gain reduction, so the mean of the unit turns has a length near 1.
@@ -281,7 +298,31 @@ const CARRIER_FALSE_ALARM: f64 = 1e-3;
 /// P(R > r) ≈ e^{−N·r²}, so a length above √(ln(1/p)/N) is noise with probability p. With
 /// too few periods to tell (that bound at 1 or more) the carrier counts as held: absence is
 /// claimed only on evidence. A silent input carries nothing.
-pub(super) fn carries_carrier(x: Signal<'_>, from: u64, to: u64, mx: &Mixers) -> bool {
+///
+/// Mains hum turns steadily too: a period of a faster carrier sees a stretch of its slope,
+/// whose phasor keeps its angle until the slope reverses. So the phasors must also point one
+/// way ([`HELD`]) at the stretch's end, over [`CARRIER_PERIODS`] and over a hum cycle: the
+/// shorter span sees a hum that a mute left late in the longer one, where the louder carrier
+/// before it would outweigh it. A stretch shorter than a span is read on past `to`: the
+/// carrier plays on there at another level, in the same phase. Hum within about 2 % of the
+/// carrier's frequency (0.6 of a turn over 28 periods) is a carrier to this test.
+pub(super) fn carries_carrier(x: Signal<'_>, from: u64, to: u64, fs: f64, mx: &Mixers) -> bool {
+    let p = mx.period() as u64;
+    let hum = ((HUM_SECONDS * fs).round() as u64).max(HUM_PERIODS * p);
+    let points_one_way = |span: u64| {
+        let lo = to.saturating_sub(span).max(from);
+        if lo + span + p / 2 > x.abs0 + x.x.len() as u64 {
+            // Not enough audio to tell.
+            return true;
+        }
+        let (mut sum, mut total) = (Complex64::new(0.0, 0.0), 0.0);
+        for u in (lo..lo + span).step_by(mx.period()) {
+            let z = centred_at(x, u, mx);
+            sum += z;
+            total += z.norm();
+        }
+        sum.norm() > HELD * total
+    };
     let z: Vec<Complex64> = (from..to)
         .step_by(mx.period())
         .map(|u| centred_at(x, u, mx))
@@ -301,7 +342,9 @@ pub(super) fn carries_carrier(x: Signal<'_>, from: u64, to: u64, mx: &Mixers) ->
         return z.len() < 2;
     }
     let bound = ((1.0 / CARRIER_FALSE_ALARM).ln() / n as f64).sqrt();
-    bound >= 1.0 || sum.norm() / n as f64 > bound
+    (bound >= 1.0 || sum.norm() / n as f64 > bound)
+        && points_one_way(CARRIER_PERIODS * p)
+        && points_one_way(hum)
 }
 
 #[cfg(test)]
@@ -374,14 +417,17 @@ mod tests {
         for seed in 1..20 {
             let x = noise(n, 0.01, seed);
             let s = Signal { x: &x, abs0: 0 };
-            assert!(!carries_carrier(s, 100, n as u64 - 100, &mx), "seed {seed}");
+            assert!(
+                !carries_carrier(s, 100, n as u64 - 100, 48_000.0, &mx),
+                "seed {seed}"
+            );
         }
         let silent = vec![0.0f32; n];
         let s = Signal {
             x: &silent,
             abs0: 0,
         };
-        assert!(!carries_carrier(s, 100, n as u64 - 100, &mx));
+        assert!(!carries_carrier(s, 100, n as u64 - 100, 48_000.0, &mx));
         // A tone 10 dB under the noise's RMS still turns steadily from period to period.
         let mut x = noise(n, 0.01, 7);
         let rms = 0.01 / 3f64.sqrt();
@@ -392,11 +438,110 @@ mod tests {
             *a += b;
         }
         let s = Signal { x: &x, abs0: 0 };
-        assert!(carries_carrier(s, 100, n as u64 - 100, &mx));
+        assert!(carries_carrier(s, 100, n as u64 - 100, 48_000.0, &mx));
         // Too few periods to tell: not claimed absent.
         let x = noise(4 * p, 0.01, 3);
         let s = Signal { x: &x, abs0: 0 };
-        assert!(carries_carrier(s, 30, 3 * p as u64, &mx));
+        assert!(carries_carrier(s, 30, 3 * p as u64, 48_000.0, &mx));
+    }
+
+    /// Mains hum of amplitude 1 at `f` Hz with `third` of its third and `second` of its second
+    /// harmonic.
+    fn hum(n: usize, fs: f64, f: f64, (second, third): (f64, f64), phase: f64) -> Vec<f64> {
+        (0..n)
+            .map(|v| {
+                let a = TAU * f * v as f64 / fs + phase;
+                a.sin() + second * (2.0 * a + 1.0).sin() + third * (3.0 * a + 0.5).sin()
+            })
+            .collect()
+    }
+
+    /// Hum and noise carry no carrier, over a rest's end, a burst's, or a burst shorter than a
+    /// hum cycle, wherever its slope reverses; also where they began 25 ms before the end,
+    /// after a burst 40 dB louder. A carrier does, however its gain moves, a little off its
+    /// frequency, with a hum of twice its level under it.
+    #[test]
+    fn hum_carries_no_carrier_and_a_moving_one_does() {
+        // 40 Hz, 100 Hz, 1 kHz, 4 kHz; 9.6 kHz.
+        for (p, fs) in [
+            (1200usize, 48_000.0),
+            (480, 48_000.0),
+            (48, 48_000.0),
+            (12, 48_000.0),
+            (20, 192_000.0),
+        ] {
+            let mx = Mixers::new(p);
+            let n = 48_000 + 4 * p;
+            let to = 40_000u64;
+            let burst = (0.005 * fs) as u64;
+            let near = n as u64 - 30 * p as u64 - 100;
+            for f in [50.0, 60.0] {
+                for harmonics in [(0.0, 0.0), (0.3, 0.0), (0.0, 0.5), (0.5, 1.0)] {
+                    // The second harmonic of 50 Hz is the 100 Hz carrier.
+                    if p == 480 && f == 50.0 && harmonics.0 > 0.0 {
+                        continue;
+                    }
+                    for k in 0..24 {
+                        let phase = TAU * f64::from(k) / 24.0;
+                        let h = hum(n, fs, f, harmonics, phase);
+                        let dirt = noise(n, 1e-3, k as u64 + 1);
+                        let mut x: Vec<f32> = h
+                            .iter()
+                            .zip(&dirt)
+                            .map(|(a, b)| 1e-3 * *a as f32 + 0.01 * b)
+                            .collect();
+                        let what = format!("{p} {f} {harmonics:?} {k}");
+                        for (from, to) in [(10_000, to), (to - 28 * p as u64, to)] {
+                            let s = Signal { x: &x, abs0: 0 };
+                            assert!(!carries_carrier(s, from, to, fs, &mx), "{what} {from}");
+                        }
+                        let start = near.min(to);
+                        let s = Signal { x: &x, abs0: 0 };
+                        if p <= 48 {
+                            assert!(!carries_carrier(s, start, start + burst, fs, &mx), "{what}");
+                        }
+                        let at = to as usize - (0.025 * fs) as usize;
+                        for (v, a) in x[..at].iter_mut().zip(tone(p, at, 1, 0.1, 0.3)) {
+                            *v += a;
+                        }
+                        let s = Signal { x: &x, abs0: 0 };
+                        if p <= 48 {
+                            assert!(!carries_carrier(s, 10_000, to, fs, &mx), "{what} late");
+                        }
+                    }
+                }
+            }
+            for level in [0.5, 1e-4] {
+                for ppm in [0.0, 100.0, -100.0] {
+                    for (tau, what) in [(1e9, "steady"), (0.001, "1 ms"), (0.02, "20 ms")] {
+                        for edge in [to - 100, to - 1000, 20_000] {
+                            for k in 0..8 {
+                                let h = hum(n, fs, 50.0, (0.0, 0.0), f64::from(k));
+                                let x: Vec<f32> = (0..n)
+                                    .map(|v| {
+                                        let t = (v as f64 - edge as f64) / fs;
+                                        // 40 dB of gain reduction taking hold from `edge` on.
+                                        let gr = 40.0 * (1.0 - (-t.max(0.0) / tau).exp());
+                                        let a = TAU * v as f64 / p as f64 * (1.0 + ppm * 1e-6);
+                                        (level * 10f64.powf(-gr / 20.0) * a.sin()) as f32
+                                            + if tau > 1.0 && p <= 48 {
+                                                (2.0 * level * h[v]) as f32
+                                            } else {
+                                                0.0
+                                            }
+                                    })
+                                    .collect();
+                                let s = Signal { x: &x, abs0: 0 };
+                                assert!(
+                                    carries_carrier(s, 10_000, to, fs, &mx),
+                                    "{p} {level} {ppm} {what} {edge} {k}"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     #[test]

@@ -161,11 +161,17 @@ the generator.
 - **Recovered.** As in *Adaptive rest*; the drift of each rest's final gain from `g₀` is stored
   per step, since VCA temperature drift over a long run is itself worth seeing.
 - **Silence.** Where a measured input holds no carrier there is no gain to read: `gr_end` and
-  `drift` are "no signal", and what is timed or judged from them "can't tell". Two tests. An
+  `drift` are "no signal", and what is timed or judged from them "can't tell". Three tests. An
   output 120 dB under what the burst gives at the baseline gain is f32 rounding, not signal. And
   the carrier must hold its phase from one period to the next over the last 28 periods: the
   mean of n random phase turns exceeds √(ln 1000 / n) once in 1000, which is ½ at 28. Harmonics
-  as large as the carrier are noise in a window that has none: "can't tell". An input without
+  as large as the carrier are noise in a window that has none: "can't tell". Mains hum turns steadily too, since a period of a faster
+  carrier sees only a stretch of its slope, until the slope reverses: so the one-period phasors
+  `z` must also point one way, `|Σz| / Σ|z| > ½`, over the last 28 periods and over the last
+  20 ms (one 50 Hz cycle; at least 4 periods), read on into the rest after a shorter burst. Hum
+  leaves at most 0.23 there, at 60 Hz. Hum within about 2 % of the carrier's own frequency cannot
+  be told from it: a carrier at 50, 60, 100, 120 or 150 Hz reads a muted input's hum as signal. The
+  rest watch waits for no input without a carrier in its last second. An input without
   carrier in the linearity check is left out; the run fails only when all are.
 
 ### What a step reports
@@ -310,17 +316,18 @@ to zero): `release_tau` alone reads the fast stage of a two-stage release (100 m
 5 s tail would give r ≈ 0.005 dB against a real residual of about 0.25 dB), and a step's baseline **moved** when
 `|drift| > 2r + 0.1 dB` (bench: 0.41 dB at τ = 3.1 s; the card's ch 1 was at −0.85 dB). A step
 that hit `rest_max` reads "not recovered" instead; where neither term of `τ_tail` is a
-number the check reads "can't tell", and so does the drift's cell. A moved step and the step after it carry a hatched corner in Steps and
+number the check reads "can't tell"; the drift itself was measured and is shown, as in the CSV and `--json`. A moved step and the step after it carry a hatched corner in Steps and
 Table, "baseline moved −0.85 dB" in the readout (a measured number, no cause), and Envelopes
 draws the following step's curve dashed. The drift metric in Steps shows the whole picture,
 including a slow thermal ramp, which crosses the threshold only once it is as large as a moved
 baseline. No wire change: `drift` and `release_tau` are in the step table.
 
 A verdict of gain reduction also needs its baseline from below: a processor recovers towards
-`g₀` from a lower gain. A rest that ends 1 dB or more above `g₀` (the least gain reduction a
-verdict claims) is a path that may still ring with the burst, whose slow build-up reads as gain
+`g₀` from a lower gain. A level whose rests end (their median, so one noisy reading voids nothing) 1 dB or
+more above `g₀` (the least gain reduction a verdict claims) is a path that may still ring with the burst, whose slow build-up reads as gain
 reduction; the verdict is then "can't tell" with that number. A
-level where no burst settled and no release took longer than a period is "can't tell" too: with
+level where no burst settled and no release took longer than a period is "can't tell" too, unless its rest ends 1 dB or more
+below `g₀` (a slow processor on its way back): with
 rests long enough such a path ends them at its baseline, but is above it from the first period
 after a burst.
 

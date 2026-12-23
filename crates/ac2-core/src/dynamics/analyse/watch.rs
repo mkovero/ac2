@@ -2,7 +2,7 @@
 //! from `rest_min` on whether the medians of its last two 1 s windows agree, which is when the
 //! processor has stopped releasing and the next step may play.
 
-use super::dsp::{centred_at, median};
+use super::dsp::{carries_carrier, centred_at, median};
 use super::*;
 
 impl Analyser {
@@ -93,11 +93,16 @@ impl Analyser {
     }
 
     /// The medians of the last two windows agree on every input that has a signal: one that
-    /// carries nothing, or has fallen digitally silent (−∞ dB in both windows), recovers from
-    /// nothing and must not hold the others' rests to their longest.
+    /// carries nothing, or has fallen silent on the way (−∞ dB in both windows, or an analogue
+    /// mute's noise, whose medians never agree), recovers from nothing and must not hold the
+    /// others' rests to their longest.
     pub(super) fn flat(&self, w: &Watch) -> bool {
         let n =
             ((FLAT_WINDOW_SECONDS * self.fs / self.watch_step() as f64).round() as usize).max(1);
+        // The last reading, and the last window before it.
+        let to = w.next - self.watch_step();
+        let from = to.saturating_sub((FLAT_WINDOW_SECONDS * self.fs).round() as u64);
+        let shift = |i: usize| self.cal.as_ref().map_or(0, |c| c.shift[i]);
         let measured = |i: usize| self.cal.as_ref().is_some_and(|c| c.g0[i].is_some());
         w.g.iter().enumerate().all(|(i, g)| {
             if !measured(i) {
@@ -109,7 +114,9 @@ impl Analyser {
             let mut a = g[g.len() - 2 * n..g.len() - n].to_vec();
             let mut b = g[g.len() - n..].to_vec();
             let (a, b) = (median(&mut a), median(&mut b));
-            a == b || (a - b).abs() < FLAT_DB
+            a == b
+                || (a - b).abs() < FLAT_DB
+                || !carries_carrier(self.store.input(i, shift(i)), from, to, self.fs, &self.mx)
         })
     }
 }

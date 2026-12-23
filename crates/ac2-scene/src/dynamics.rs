@@ -500,9 +500,8 @@ fn level(l: DynamicsLevel) -> Value {
     }
 }
 
-/// Metric `m` of `row`, whose baseline is `base` ([`baselines`]): where nothing says whether
-/// the baseline held, neither does the drift.
-pub fn value(row: &DynamicsRow, base: Baseline, m: DynamicsMetric) -> Value {
+/// Metric `m` of `row`.
+pub fn value(row: &DynamicsRow, m: DynamicsMetric) -> Value {
     match m {
         DynamicsMetric::GrEnd => row
             .gr_end
@@ -521,11 +520,9 @@ pub fn value(row: &DynamicsRow, base: Baseline, m: DynamicsMetric) -> Value {
         DynamicsMetric::ThdRelease => level(row.harmonics.release.thd),
         DynamicsMetric::ThumpStart => level(row.thump_start.peak),
         DynamicsMetric::ThumpEnd => level(row.thump_end.peak),
-        DynamicsMetric::Drift => match row.drift {
-            None => Value::Word(NO_SIGNAL),
-            Some(_) if base == Baseline::CantTell => Value::Word(CANT_TELL),
-            Some(d) => Value::Num(d.0, Unit::Db),
-        },
+        DynamicsMetric::Drift => row
+            .drift
+            .map_or(Value::Word(NO_SIGNAL), |d| Value::Num(d.0, Unit::Db)),
     }
 }
 
@@ -725,7 +722,8 @@ pub const RINGING_DB: f64 = 1.0;
 /// Whether nothing in the step times a gain reduction: its attack never settled, and after the
 /// burst no gain was seen to come back. An output that only builds up more slowly than the
 /// burst lasts reads so too: at the burst's end it is short of its level, and from the first
-/// period after it above it.
+/// period after it above it. A gain still [`RINGING_DB`] or more below its baseline at the rest's
+/// end is a slow processor's on its way back, which no such output leaves.
 fn untimed(r: &DynamicsRow) -> bool {
     use DynamicsTime::{CantTell, NoGainReduction, WithinPeriod};
     [r.attack_tau, r.attack_2db, r.settle_0_5db]
@@ -734,6 +732,14 @@ fn untimed(r: &DynamicsRow) -> bool {
         && [r.release_tau, r.recovery_2db, r.recovery_0_5db]
             .iter()
             .all(|t| matches!(t, CantTell | WithinPeriod | NoGainReduction))
+        && r.drift.is_none_or(|d| d.0 > -RINGING_DB)
+}
+
+/// The median; the mean of the middle two of an even count.
+fn median(mut v: Vec<f64>) -> Option<f64> {
+    v.sort_by(f64::total_cmp);
+    let n = v.len();
+    (n > 0).then(|| f64::midpoint(v[(n - 1) / 2], v[n / 2]))
 }
 
 /// One input's verdict, from its rows alone (`rows[k]` is step `k` of `steps`): whether the
@@ -741,7 +747,8 @@ fn untimed(r: &DynamicsRow) -> bool {
 /// counts as reducing gain when any of its steps has an attack; levels where nothing is timed
 /// ([`untimed`]) are "can't tell", named apart and draw no verdict, as are levels without a signal. A path
 /// that may still ring at a rest's end ([`RINGING_DB`]) can't tell gain reduction at any level:
-/// how a path rings does not depend on the level.
+/// how a path rings does not depend on the level. That is read from each level's median drift:
+/// a path rings after every burst, where noise lifts one reading.
 pub fn verdict(rows: &[DynamicsRow], steps: &[ac2_proto::model::DynamicsStep]) -> String {
     let mut levels: Vec<f64> = steps.iter().map(|s| s.level.0).collect();
     levels.sort_by(f64::total_cmp);
@@ -778,10 +785,9 @@ pub fn verdict(rows: &[DynamicsRow], steps: &[ac2_proto::model::DynamicsStep]) -
             at(*l).any(|r| r.gr_end.is_some() && r.attack_tau != DynamicsTime::NoGainReduction)
         })
         .collect();
-    let above = rows
+    let above = levels
         .iter()
-        .filter_map(|r| r.drift)
-        .map(|d| d.0)
+        .filter_map(|l| median(at(*l).filter_map(|r| r.drift).map(|d| d.0).collect()))
         .fold(0.0, f64::max);
     if !gr.is_empty() && above >= RINGING_DB {
         return format!(
@@ -849,8 +855,7 @@ pub fn step_table(
     let blocks = d
         .inputs
         .iter()
-        .map(|input| (input, baselines(i, &input.rows)))
-        .map(|(input, base)| StepsBlock {
+        .map(|input| StepsBlock {
             title: name(input.input),
             note: Some(verdict(&input.rows, &i.steps)),
             rows: i
@@ -863,9 +868,9 @@ pub fn step_table(
                         burst: s.burst,
                     })];
                     cells.extend(DynamicsMetric::ALL.iter().map(|m| {
-                        input.rows.get(k).zip(base.get(k)).map_or_else(
+                        input.rows.get(k).map_or_else(
                             || NO_SUCH_STEP.to_owned(),
-                            |(r, b)| value_text(value(r, *b, *m), *m),
+                            |r| value_text(value(r, *m), *m),
                         )
                     }));
                     StepsRow { cells, tail: None }

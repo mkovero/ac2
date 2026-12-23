@@ -290,15 +290,19 @@ pub(super) fn envelopes(
             ),
             theme.text,
         ));
-        for (cv, _, e) in &shown {
+        for (cv, s, e) in &shown {
             let edge = if start { &e.start } else { &e.end };
-            let v = nearest(&edge.t, t).map_or(f32::NAN, |i| y_of(edge, i, thd));
-            let text = if v.is_finite() {
-                format!("{} dB", fixed(f64::from(v), 1))
-            } else if thd {
-                BELOW_FLOOR.to_string()
-            } else {
-                NO_SIGNAL.to_string()
+            // No gain at the point, or a step without a carrier at either end (its envelope is
+            // the level of hum or noise): as the Table's GR end and drift.
+            let silent = cv
+                .rows()
+                .get(*s)
+                .is_some_and(|r| r.gr_end.is_none() && r.drift.is_none());
+            let at = nearest(&edge.t, t).filter(|&i| !silent && edge.gr_db[i].is_finite());
+            let text = match at.map(|i| y_of(edge, i, thd)) {
+                None => NO_SIGNAL.to_string(),
+                Some(v) if v.is_finite() => format!("{} dB", fixed(f64::from(v), 1)),
+                Some(_) => BELOW_FLOOR.to_string(),
             };
             lines.push((format!("{}  {text}", cv.name), cv.color));
         }

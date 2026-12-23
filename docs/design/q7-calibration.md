@@ -146,7 +146,7 @@ negative.
 outside the file's range (also at 0 Hz). `cₙ(f) = c(f) − c(f_norm)`. Displayed value =
 value − cₙ(f):
 
-- **TF**: per log-grid column, after smoothing; magnitude only, phase and coherence
+- **TF**: per log-grid column, before the smoothing; magnitude only, phase and coherence
   untouched; only for the measurement input (the reference is an electrical loopback).
 - **Spectrum**: per bin centre `k·fs/N`.
 - **RTA**: per band, the power average over the ideal band edges in log-frequency,

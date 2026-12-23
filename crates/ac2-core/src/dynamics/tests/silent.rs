@@ -178,3 +178,101 @@ fn the_recovery_ends_before_the_next_burst() {
         }
     }
 }
+
+/// Mains hum at `f` Hz with its third harmonic, `peak` high, over noise 20 dB under it, from
+/// sample `from` of `y` on.
+fn hummed(y: &[f32], from: usize, f: f64, peak: f64) -> Vec<f32> {
+    let mut z = muted(y, (1e9, 0.0), (0.1 * peak) as f32);
+    z[..from].copy_from_slice(&y[..from]);
+    for (v, x) in z.iter_mut().enumerate().skip(from) {
+        let a = std::f64::consts::TAU * f * v as f64 / FS;
+        *x += (peak * (0.8 * (a + 0.7).sin() + 0.2 * (3.0 * a).sin())) as f32;
+    }
+    z
+}
+
+/// A mute that leaves mains hum leaves no signal: from the middle of a burst on, no number is
+/// read from the hum, in a burst longer than a hum cycle or shorter.
+#[test]
+fn hum_after_a_mute_reads_no_signal() {
+    for hz in [40.0, 1000.0, 4000.0] {
+        let lengths: &[f64] = if hz < 100.0 {
+            &[0.3, 0.5]
+        } else {
+            &[0.3, 0.005]
+        };
+        let mut cfg = config(hz, Onset::Zero, &[-14.0, BURST], lengths, 4.0);
+        cfg.replay_rests_s = Some(vec![2.0; 4]);
+        let prog = programme(&cfg, FS);
+        let first = run(&prog, &mut [limiter(&prog)], 256);
+        // The first burst, about 0.1 s in: the rests and bursts after it are known.
+        let after: f64 = 4.0 * 2.0 + 2.0 * (lengths[0] + lengths[1]) - 0.1;
+        let from = first.outputs[0].len() - (after * FS) as usize;
+        for f in [50.0, 60.0] {
+            for db in [-60.0, -80.0] {
+                let what = format!("{hz} Hz, {f} Hz hum at {db}");
+                let y = hummed(&first.outputs[0], from, f, 10f64.powf(db / 20.0));
+                let res = analysed(&prog, &first.reference, &[&y]);
+                for row in &res.inputs[0].rows {
+                    assert_eq!((row.gr_end, row.drift), (None, None), "{what}: {row:?}");
+                    assert_eq!(row.release_tau, Time::CantTell, "{what}: {row:?}");
+                    assert_eq!(row.attack_tau, Time::CantTell, "{what}: {row:?}");
+                    assert_no_harmonics(row, &what);
+                }
+            }
+        }
+    }
+}
+
+/// An input with nothing but hum fails no run: it reads "no signal at the pilot", the other
+/// input as it does alone.
+#[test]
+fn a_hum_only_input_keeps_the_others() {
+    let prog = prog();
+    let first = run(&prog, &mut [limiter(&prog)], 256);
+    let y = &first.outputs[0];
+    for f in [50.0, 60.0] {
+        for db in [-40.0, -60.0, -80.0] {
+            let hum = hummed(y, 0, f, 10f64.powf(db / 20.0));
+            let res = analysed(&prog, &first.reference, &[&hum, y]);
+            assert_eq!(res.inputs[0].g0_db, None, "{f} Hz at {db}");
+            assert_eq!(res.inputs[1].rows, result(&first).inputs[0].rows);
+        }
+    }
+}
+
+/// An input muted to noise or hum on the way does not hold the others' rests, and one that
+/// recovers slowly does, with a mic's noise on it.
+#[test]
+fn a_rest_waits_for_a_slow_input_and_not_for_a_muted_one() {
+    let prog = programme(
+        &config(1000.0, Onset::Zero, &[BURST], &[0.02, 0.3], 8.0),
+        FS,
+    );
+    let first = run(&prog, &mut [limiter(&prog)], 256);
+    let alone = result(&first);
+    let y = &first.outputs[0];
+    // From inside the last burst on.
+    let from = y.len() - (2.2 * FS) as usize;
+    let noise = muted(y, (2.2, 0.0), 3e-5);
+    for gone in [noise, hummed(y, from, 50.0, 1e-3)] {
+        let res = analysed(&prog, &first.reference, &[&gone, y]);
+        assert_eq!(res.steps, alone.steps);
+        assert_eq!(res.inputs[1].rows, alone.inputs[0].rows);
+    }
+    let slow = Limiter::new(&prog, THRESHOLD, 0.010, 1.0);
+    let both = run(&prog, &mut [slow, limiter(&prog)], 256);
+    // 12 dB decaying at 1 s: the medians of two seconds agree within 0.05 dB after
+    // ln(12 · (e − 1) / 0.05) + 0.5 = 6.5 s or so.
+    let rest = result(&both).steps[1].rest_samples as f64 / FS;
+    assert!(rest > 5.5, "ended after {rest} s");
+    let dirt = muted(&both.outputs[0], (1e9, 0.0), 1e-4);
+    let dirty: Vec<f32> = both.outputs[0]
+        .iter()
+        .zip(&dirt)
+        .map(|(a, b)| a + b)
+        .collect();
+    let res = analysed(&prog, &both.reference, &[&dirty, &both.outputs[1]]);
+    let rest = res.steps[1].rest_samples as f64 / FS;
+    assert!(rest > 5.5, "with noise ended after {rest} s");
+}
