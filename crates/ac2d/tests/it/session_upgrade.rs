@@ -597,6 +597,17 @@ fn every_version_from_the_floor_has_a_step_and_a_fixture_that_restores() {
                 .collect();
             assert_eq!(crosstalk, [Vec::<u16>::new()]);
         }
+        if v == 61 {
+            // Its RTA, captured A-weighted, was kept without the weighting: not known.
+            let kinds: Vec<_> = st.traces.iter().map(|t| t.kind).collect();
+            assert_eq!(
+                kinds,
+                [ac2_proto::model::TraceKind::Rta {
+                    scale: ac2_proto::model::LevelScale::Dbfs,
+                    weighting: None,
+                }]
+            );
+        }
     }
 }
 

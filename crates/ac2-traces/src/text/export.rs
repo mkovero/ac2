@@ -12,7 +12,7 @@ use ac2_proto::model::{
 
 use crate::columns::StoredTrace;
 
-use super::ac2::kind_line;
+use super::ac2::{kind_line, weighting_text};
 use super::{AC2_CSV_MAGIC, CrosstalkHeader, IR_HEADER, IrHeader, TransferIrHeader};
 
 fn smoothing_text(s: Option<ac2_proto::model::Smoothing>) -> String {
@@ -232,6 +232,9 @@ pub fn export_csv(t: &StoredTrace) -> String {
     };
     line("name", m.edit.name.clone());
     line("kind", kind_line(m.kind, m.level_difference()));
+    if let TraceKind::Rta { weighting, .. } = m.kind {
+        line("weighting", weighting_text(weighting).into());
+    }
     line("source", source_text(&m.source));
     line(
         "time_base",

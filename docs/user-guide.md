@@ -2380,7 +2380,11 @@ transfer legend, under the unit at the plot's top left: drag it, size its text, 
 it back ([Moving the plates and their text size](#moving-the-plates-and-their-text-size)); rows
 that do not fit scroll with the wheel over it, a line saying how many are out of view. Both
 spectrographs carry the same plate. A click (or tap) on a row selects that curve, so its keys
-act on it (**A** hides it). The palette's *Legend top-left* … *Show/hide legend* work here
+act on it (**A** hides it). Where RTAs of different frequency weightings are shown together,
+each RTA's row names its own (`A-weighted`, `Z (unweighted)`); otherwise the caption does.
+A stored RTA keeps the weighting it was captured with, and its row in the measurement list
+says it (`RTA capture · A-weighted`); one captured before ac2 kept it reads `weighting not
+recorded`. The palette's *Legend top-left* … *Show/hide legend* work here
 as on a transfer pane; whether the legend is shown is each pane's.
 
 #### How a live spectrum is drawn
@@ -3148,7 +3152,9 @@ dB, never dBFS. **A × B** with B a stored transfer function (an imported IR, a
 capture) is A heard **through** B: each column gains B's magnitude (an RTA band the power
 mean of B over the band); **A ÷ B** takes it back out. A spectrum combines with a spectrum
 of the same FFT length, an RTA with one of the same bands; the daemon says why it refuses
-anything else.
+anything else. RTAs also combine only in one frequency weighting, which the result's caption
+names: with two, or with one whose weighting was not recorded and one whose was, there is no
+result and the banner says so.
 
 **What a speaker does to a measurement:** import its impulse response
 ([Impulse responses as WAV files](#impulse-responses-as-wav-files)), then **Shift+M**: A the
@@ -3934,7 +3940,8 @@ export of the command line it replaces a file that exists only with `--force`. T
 offset, polarity, nudge, smoothing and an after-capture mic curve are listed in the header
 but not applied, so an export re-imports exactly. `ac2 trace import out.csv` restores its
 name, kind and **delay** (`# delay_ms:`); a captured level difference (**A − B** of two
-spectra) says so in its `# kind:` line and reads in dB again, never in dBFS; other display settings start fresh. A **sweep**
+spectra) says so in its `# kind:` line and reads in dB again, never in dBFS; an RTA's
+`# weighting:` line says the weighting in its bands (`A`, `C`, `Z` or `not recorded`); other display settings start fresh. A **sweep**
 export also holds the analysis facts and its impulse response and imports as a sweep again.
 A transfer or sweep export with an impulse response holds two tables of different column
 counts: the frequency rows, then a line beginning `# impulse response:`, then the header

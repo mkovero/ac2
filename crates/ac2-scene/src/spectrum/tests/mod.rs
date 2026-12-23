@@ -34,6 +34,7 @@ fn rta_trace<'a>(
     scale: LevelScale,
 ) -> SpectrumTrace<'a> {
     SpectrumTrace {
+        weighting: None,
         key: TraceKey::Live(MeasId(1)),
         name: "RTA".into(),
         color: Color::WHITE,

@@ -51,7 +51,7 @@ pub fn spectrum_scale(st: &AppState, pane: PaneId) -> LevelScale {
             continue;
         }
         match t.meta.kind {
-            TraceKind::Spectrum { scale, .. } | TraceKind::Rta { scale } => scales.push(scale),
+            TraceKind::Spectrum { scale, .. } | TraceKind::Rta { scale, .. } => scales.push(scale),
             _ => {}
         }
     }
@@ -352,6 +352,14 @@ pub(crate) fn with_spectrum<R>(
         // A math trace's caption is its expression and what it means.
         if let Some(m) = math_status(st, c.meas, &c.tf.frame.data) {
             t.caption = m.tag();
+            // Operands of one weighting only: the result is in it too.
+            if let FrameData::Rta(f) = &c.tf.frame.data {
+                let w = ac2_scene::spectrum::rta_weighting(f.meta.weighting);
+                t.weighting = m.has_value().then_some(w);
+                if m.has_value() {
+                    t.caption.push_str(&format!(" · {w}"));
+                }
+            }
         }
         if t.quantity.is_narrow() {
             t.bin_hz = c.cols.bin_hz;
@@ -367,6 +375,7 @@ pub(crate) fn with_spectrum<R>(
         data: &'a ac2_proto::model::TraceData,
         scale: LevelScale,
         quantity: Quantity,
+        grid: &'a ac2_proto::GridDef,
         cols: Arc<GridColumns>,
     }
     let stored: Vec<Stored<'_>> = st
@@ -384,7 +393,7 @@ pub(crate) fn with_spectrum<R>(
                     scale,
                     Quantity::Difference(t.meta.edit.smoothing.map(|s| s.fraction)),
                 ),
-                TraceKind::Rta { scale } if difference => (scale, Quantity::BandDifference),
+                TraceKind::Rta { scale, .. } if difference => (scale, Quantity::BandDifference),
                 TraceKind::Spectrum { scale, level } => (
                     scale,
                     // Served smoothed at its setting (`ac2_traces::smooth`).
@@ -394,13 +403,14 @@ pub(crate) fn with_spectrum<R>(
                         !captured_tones(&t.meta).is_empty(),
                     ),
                 ),
-                TraceKind::Rta { scale } => (scale, Quantity::Band),
+                TraceKind::Rta { scale, .. } => (scale, Quantity::Band),
                 _ => return None,
             };
             Some(Stored {
                 data: t.as_ref(),
                 scale,
                 quantity: q,
+                grid: g,
                 cols: columns(g),
             })
         })
@@ -409,6 +419,7 @@ pub(crate) fn with_spectrum<R>(
         data,
         scale,
         quantity,
+        grid,
         cols,
     } in &stored
     {
@@ -432,12 +443,12 @@ pub(crate) fn with_spectrum<R>(
                 Quantity::Band | Quantity::BandDifference => None,
                 _ => cols.bin_hz,
             },
-            caption: match ac2_scene::trace::curve_note(
-                data.meta.mic.as_ref(),
-                data.meta.mic_curve.as_deref(),
-            ) {
-                Some(n) => format!("stored · {n}"),
-                None => "stored".into(),
+            caption: ac2_scene::spectrum::stored_caption(&data.meta, grid),
+            weighting: match data.meta.kind {
+                TraceKind::Rta { weighting, .. } => {
+                    Some(ac2_scene::spectrum::rta_weighting(weighting))
+                }
+                _ => None,
             },
             freshness: None,
             offset_db: data.meta.edit.offset.0,

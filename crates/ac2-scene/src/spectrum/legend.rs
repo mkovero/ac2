@@ -154,6 +154,26 @@ fn difference_tags(traces: &[SpectrumTrace<'_>], entries: &mut [LegendEntry]) {
     }
 }
 
+/// The caption names the first curve's weighting only, so where an RTA of another is shown
+/// beside it every RTA's row names its own: at 100 Hz an A-weighted band reads 19 dB under
+/// the same band unweighted.
+fn weighting_tags(traces: &[SpectrumTrace<'_>], entries: &mut [LegendEntry]) {
+    let captioned = traces.first().and_then(|t| t.weighting);
+    if traces
+        .iter()
+        .all(|t| t.weighting.is_none() || t.weighting == captioned)
+    {
+        return;
+    }
+    for (t, e) in traces.iter().zip(entries) {
+        if let Some(w) = t.weighting {
+            e.text.push_str(" · ");
+            e.text.push_str(w);
+            e.tags.push(w.to_owned());
+        }
+    }
+}
+
 /// The legend plate of `traces` ([`crate::legend::legend_plate`]) in `area`, clipped to
 /// `clip`: the spectrum's, and the spectrographs' over the one curve they draw, so a row
 /// reads and is moved the same in every view, the transfer view's too. With it, one entry
@@ -169,6 +189,7 @@ pub(crate) fn legend_of(
     let mut entries: Vec<LegendEntry> = traces.iter().map(legend_entry).collect();
     difference_tags(traces, &mut entries);
     smoothing_tags(traces, &mut entries);
+    weighting_tags(traces, &mut entries);
     legend_with(layer, traces, entries, view, area, clip, theme)
 }
 

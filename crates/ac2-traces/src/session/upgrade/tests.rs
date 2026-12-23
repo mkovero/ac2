@@ -501,3 +501,20 @@ fn the_level_differences_of_format_60_are_named() {
         .collect();
     assert_eq!(named, [true, false, false, true, false, true]);
 }
+
+/// Format 61's stored RTAs kept no weighting: each reads as one whose weighting was not
+/// recorded, and nothing else of the manifest moves.
+#[test]
+fn the_weighting_of_an_rta_of_format_61_is_not_recorded() {
+    let mut old = manifest(61);
+    old["traces"] = serde_json::json!([
+        { "meta": { "id": 1, "kind": { "type": "rta", "scale": "dbfs" } } },
+        { "meta": { "id": 2, "kind": { "type": "transfer" } } },
+    ]);
+    let mut new = STEPS.upgrade_value(61, old.clone()).unwrap();
+    assert_eq!(new["version"], Value::from(VERSION));
+    let kind = new["traces"][0]["meta"]["kind"].as_object_mut().unwrap();
+    assert_eq!(kind.remove("weighting"), Some(Value::Null));
+    new["version"] = Value::from(61);
+    assert_eq!(new, old);
+}

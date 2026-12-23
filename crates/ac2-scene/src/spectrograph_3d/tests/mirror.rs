@@ -14,6 +14,7 @@ const LOWER: TraceKey = TraceKey::Live(MeasId(2));
 
 fn trace(key: TraceKey, name: &str, compared: bool) -> SpectrumTrace<'static> {
     SpectrumTrace {
+        weighting: None,
         key,
         name: name.into(),
         color: Color::WHITE,

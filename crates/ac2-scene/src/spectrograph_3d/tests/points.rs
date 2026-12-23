@@ -31,6 +31,7 @@ pub(super) fn flat_room() -> (SpectrographHistory, Skyline) {
 /// track.
 fn trace(peaks: Option<&[Peak]>) -> SpectrumTrace<'_> {
     SpectrumTrace {
+        weighting: None,
         key: KEY,
         name: "Main L".into(),
         color: Color::WHITE,

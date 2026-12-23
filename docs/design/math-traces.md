@@ -120,7 +120,7 @@ of different ages). An operand is left out of that frame, and the frame says so 
 | `stopped` | a live operand not running |
 | `settling` | running without a usable result: no valid column yet, nothing formed, another epoch, or no answer within 250 ms |
 | `refused` {protection} | its own frame raises a fault banner: `CLIP`, `NO_REFERENCE`, `CHECK_ROUTING`, `NO_SIGNAL` |
-| `mismatch` | it does not combine with the others: another level scale, grid, or (sum, difference, phase average) time base |
+| `mismatch` | it does not combine with the others: another level scale, RTA weighting, grid, or (sum, difference, phase average) time base |
 
 Without the operands the expression needs — both of a binary operator, two of an average —
 every column is NaN with `FEW_OPERANDS`: one position is not an average, half a ratio no

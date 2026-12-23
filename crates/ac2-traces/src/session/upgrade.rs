@@ -164,6 +164,10 @@ pub static STEPS: Steps = Steps::new(
             from: 60,
             apply: captured_tones_of_60,
         },
+        Step {
+            from: 61,
+            apply: rta_weighting_of_61,
+        },
     ],
 );
 
@@ -561,6 +565,29 @@ fn captured_tones_of_60(m: &mut Map<String, Value>) -> Result<(), String> {
             .or_insert(Value::Bool(difference));
         if *v == Value::Bool(true) {
             differences.extend(id);
+        }
+    }
+    Ok(())
+}
+
+/// 61 → 62: a stored RTA keeps the weighting its bands were measured with. Format 61 kept
+/// none, and the measurement it was captured from may have been set to another since, so it
+/// is not known.
+fn rta_weighting_of_61(m: &mut Map<String, Value>) -> Result<(), String> {
+    let Some(ts) = m.get_mut("traces") else {
+        return Ok(());
+    };
+    let Value::Array(ts) = ts else {
+        return Err("traces is not a list".into());
+    };
+    for (i, t) in ts.iter_mut().enumerate() {
+        let Some(Value::Object(meta)) = t.get_mut("meta") else {
+            return Err(format!("trace {} has no metadata", i + 1));
+        };
+        if let Some(Value::Object(kind)) = meta.get_mut("kind")
+            && kind.get("type").and_then(Value::as_str) == Some("rta")
+        {
+            kind.entry("weighting").or_insert(Value::Null);
         }
     }
     Ok(())

@@ -6,7 +6,7 @@ use super::{
     AverageMethod, CalKey, DelayReference, DepthPolicy, DynamicsData, EssSpec, LevelScale,
     LevelStepsData, LfHarmonics, LfWindow, MathExpr, MathOp, MicCurveRef, Operand, PhaseBasis,
     Resolution, Smoothing, SpecAveraging, SpecLevel, SpecResolution, SweepData, SweepInputKind,
-    TraceIr, TraceOwner, Unresolved, Window,
+    TraceIr, TraceOwner, Unresolved, Weighting, Window,
 };
 use crate::frame::SpecNoise;
 use crate::grid::GridId;
@@ -153,6 +153,10 @@ pub enum TraceKind {
     Rta {
         /// Level unit.
         scale: LevelScale,
+        /// The frequency weighting in the bands: bands of different weightings are different
+        /// quantities, never combined. `None` where it was not recorded (a trace of a
+        /// session or file older than the field).
+        weighting: Option<Weighting>,
     },
     /// Sweep measurement: the fundamental's magnitude dB and phase (drawn like a transfer
     /// function), harmonic distortion per order and the impulse response

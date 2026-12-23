@@ -47,6 +47,18 @@ fn source_text(s: &TraceSource) -> String {
     }
 }
 
+/// What a trace holds; an RTA with the weighting in its bands: `RTA, A-weighted`.
+fn kind_text(k: TraceKind) -> String {
+    match k {
+        TraceKind::Rta { weighting, .. } => format!(
+            "{}, {}",
+            k.label(),
+            ac2_scene::spectrum::rta_weighting(weighting)
+        ),
+        _ => k.label().to_owned(),
+    }
+}
+
 /// Traces table.
 pub fn traces(t_: &[TraceMeta]) -> String {
     let mut t = table(&[
@@ -66,7 +78,7 @@ pub fn traces(t_: &[TraceMeta]) -> String {
             owner_text(tr.edit.owner),
             tr.edit.slot.map(|s| s.to_string()).unwrap_or_default(),
             tr.edit.name.clone(),
-            tr.kind.label().to_owned(),
+            kind_text(tr.kind),
             source_text(&tr.source),
             format::delay(tr.delay.0),
             time_base(&tr.source).to_owned(),
@@ -178,7 +190,7 @@ pub fn trace_meta(t: &TraceMeta) -> String {
             .slot
             .map_or_else(String::new, |s| format!(" (slot {s})")),
         owner_text(t.edit.owner),
-        t.kind.label(),
+        kind_text(t.kind),
         source_text(&t.source),
         time_base(&t.source),
         format::delay(t.delay.0),

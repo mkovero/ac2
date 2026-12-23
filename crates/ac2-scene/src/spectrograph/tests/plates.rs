@@ -12,6 +12,7 @@ fn the_legend_plate_and_tracked_peaks() {
     f.push(&mut h, T0, -40.0);
     let key = crate::trace::TraceKey::Live(ac2_proto::units::MeasId(1));
     let trace = |key, name: &str| SpectrumTrace {
+        weighting: None,
         key,
         name: name.into(),
         color: crate::primitives::Color::WHITE,
@@ -177,6 +178,7 @@ fn the_spectrograph_has_the_harmonics_plate() {
         level: -40.0,
     }];
     let traces = [SpectrumTrace {
+        weighting: None,
         key,
         name: "Main".into(),
         color: crate::primitives::Color::WHITE,
@@ -267,6 +269,7 @@ fn the_peak_list_shows_with_no_peaks() {
     f.push(&mut h, T0, -40.0);
     let key = crate::trace::TraceKey::Live(ac2_proto::units::MeasId(1));
     let traces = [SpectrumTrace {
+        weighting: None,
         key,
         name: "Main".into(),
         color: crate::primitives::Color::WHITE,
@@ -336,6 +339,7 @@ pub(crate) fn naked_case(stage: bool) -> crate::primitives::Scene {
         level: -40.0,
     }];
     let trace = SpectrumTrace {
+        weighting: None,
         key,
         name: "Main".into(),
         color: crate::primitives::Color::WHITE,

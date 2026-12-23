@@ -79,7 +79,7 @@ fn live_traces_carry_the_calibration_in_their_caption() {
         meas: MeasId(1),
         meta: RtaMeta {
             fraction: BandFraction::Third,
-            weighting: Weighting::A,
+            weighting: Some(Weighting::A),
             scale: LevelScale::DbSpl,
             cal,
             mic_curve: true,
@@ -291,6 +291,7 @@ fn tone_unit_names_the_bin_and_fits_narrow_panes() {
     let cols = crate::grid::columns(&g);
     let level = vec![-60.0f32; cols.freqs.len()];
     let mut t = SpectrumTrace {
+        weighting: None,
         key: TraceKey::Stored(ac2_proto::units::TraceId(1)),
         name: "Main L".into(),
         color: Color::WHITE,
@@ -420,6 +421,7 @@ fn density_unit_is_per_hertz_on_any_resolution() {
     let (la, lb) = (vec![-90.0f32; a.freqs.len()], vec![-90.0f32; b.freqs.len()]);
     fn trace<'a>(c: &'a crate::grid::GridColumns, l: &'a [f32], id: u32) -> SpectrumTrace<'a> {
         SpectrumTrace {
+            weighting: None,
             key: TraceKey::Stored(ac2_proto::units::TraceId(id)),
             name: format!("S{id}"),
             color: Color::WHITE,
@@ -529,6 +531,7 @@ fn a_long_calibration_caption_leaves_the_unit_room() {
     let rig = "Hann window · electrical cal 1 kHz (data sheet 15.0 mV/Pa) ±1 dB · 2 d ago \
                · mic curve: MM1 34804 90°";
     let t = SpectrumTrace {
+        weighting: None,
         key: TraceKey::Stored(ac2_proto::units::TraceId(1)),
         name: "Mic".into(),
         color: Color::WHITE,
@@ -608,4 +611,35 @@ fn a_long_calibration_caption_leaves_the_unit_room() {
             "",
         ]
     );
+}
+
+/// The caption is the first curve's: an RTA of another weighting shown beside it has every
+/// RTA's row name its own, an unrecorded one's too; curves of one weighting say it once.
+#[test]
+fn rtas_of_different_weightings_are_named_on_their_rows() {
+    let g = third_octaves();
+    let (f, e) = (g.centres(), g.edges());
+    let level: Vec<f32> = vec![-40.0; f.len()];
+    let tags = |weightings: [Option<Weighting>; 2]| -> Vec<Vec<String>> {
+        let traces = weightings.map(|w| SpectrumTrace {
+            weighting: Some(rta_weighting(w)),
+            ..rta_trace(&f, &e, &level, LevelScale::Dbfs)
+        });
+        spectrum_scene(
+            &traces,
+            &Status::default(),
+            &ViewState::default(),
+            &Theme::dark(),
+            SIZE,
+        )
+        .legend
+        .into_iter()
+        .map(|l| l.tags)
+        .collect()
+    };
+    let (z, a) = (Some(Weighting::Z), Some(Weighting::A));
+    assert_eq!(tags([z, a]), [["Z (unweighted)"], ["A-weighted"]]);
+    assert_eq!(tags([z, None])[1], ["weighting not recorded"]);
+    assert_eq!(tags([a, a]), [[""; 0], [""; 0]]);
+    assert_eq!(tags([None, None]), [[""; 0], [""; 0]]);
 }

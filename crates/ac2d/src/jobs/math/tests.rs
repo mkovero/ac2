@@ -87,6 +87,7 @@ fn flat(meas: u32, db: f32) -> Answer {
 fn stored(db: f32, delay: f64, time_base: Option<StreamEpoch>) -> Answer {
     let n = grid().centres().len();
     Answer::Stored(Arc::new(Held {
+        weighting: None,
         columns: Columns {
             mag_db: vec![db; n],
             phase_deg: Some(vec![0.0; n]),

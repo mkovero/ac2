@@ -288,7 +288,7 @@ pub fn frames() -> Vec<Frame> {
                 meas: MeasId(3),
                 meta: RtaMeta {
                     fraction: BandFraction::Third,
-                    weighting: Weighting::Z,
+                    weighting: Some(Weighting::Z),
                     scale: LevelScale::DbSpl,
                     cal: CalStatus::Verified {
                         calibrated_at: WallNs(1_789_000_000_000_000_000),

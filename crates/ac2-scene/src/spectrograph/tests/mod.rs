@@ -504,6 +504,7 @@ fn the_spectrograph_alone_takes_the_pane() {
     let level = vec![-40.0f32; freqs.len()];
     let rig = "1/3 oct · Z · electrical cal 1 kHz (data sheet 15.0 mV/Pa) ±1 dB · 2 d ago";
     let trace = SpectrumTrace {
+        weighting: None,
         key: crate::trace::TraceKey::Stored(ac2_proto::units::TraceId(1)),
         name: "Main".into(),
         color: crate::primitives::Color::WHITE,
@@ -654,6 +655,7 @@ fn multires_stitches_cross_the_history() {
     let edges = vec![(0.0, 0.0); freqs.len()];
     let level = vec![-40.0f32; freqs.len()];
     let trace = SpectrumTrace {
+        weighting: None,
         key: crate::trace::TraceKey::Live(ac2_proto::units::MeasId(1)),
         name: "Main".into(),
         color: crate::primitives::Color::WHITE,

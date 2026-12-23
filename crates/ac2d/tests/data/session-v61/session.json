@@ -1,0 +1,140 @@
+{
+  "format": "ac2-session",
+  "version": 61,
+  "saved_at": "1798005444059934658",
+  "measurements": [
+    {
+      "id": 1,
+      "config": {
+        "name": "PA",
+        "kind": {
+          "type": "rta",
+          "config": {
+            "input": 1,
+            "fraction": "third",
+            "f_lo": 20.0,
+            "f_hi": 20000.0,
+            "weighting": "a",
+            "averaging": {
+              "type": "off"
+            },
+            "display": {
+              "style": "bars",
+              "peak": "off",
+              "spectrograph_span_s": 30,
+              "spectrograph_colours": "viridis"
+            }
+          }
+        },
+        "scope": "session",
+        "stimulus": null
+      },
+      "running": false,
+      "delay": null,
+      "colour": null,
+      "layout": null,
+      "offset": 0.0,
+      "polarity": "normal",
+      "coherence_mask": null,
+      "phase_reference": null,
+      "visible": true,
+      "eq": [],
+      "next_run": 1
+    }
+  ],
+  "spl_logs": [],
+  "traces": [
+    {
+      "meta": {
+        "id": 1,
+        "edit": {
+          "name": "A-weighted",
+          "colour": {
+            "r": 230,
+            "g": 159,
+            "b": 0
+          },
+          "visible": true,
+          "locked": false,
+          "order": 1,
+          "offset": 0.0,
+          "polarity": "normal",
+          "delay_nudge": 0.0,
+          "slot": null,
+          "smoothing": null,
+          "owner": {
+            "type": "meas",
+            "meas": 1
+          }
+        },
+        "kind": {
+          "type": "rta",
+          "scale": "dbfs"
+        },
+        "source": {
+          "type": "captured",
+          "meas": 1,
+          "meas_name": "PA",
+          "epoch": 1,
+          "at_sample": 144127
+        },
+        "grid_id": "8215587577226101700",
+        "delay": 0.0,
+        "depth": null,
+        "lf_window": null,
+        "spectrum": null,
+        "cal": {
+          "type": "uncalibrated"
+        },
+        "mic": null,
+        "mic_curve": null,
+        "created_at": "1798005444057466848",
+        "eq_in": [],
+        "position": null,
+        "captured_unsettled": false,
+        "superseded": false
+      },
+      "grid": {
+        "type": "iec_bands",
+        "fraction": "third",
+        "centres": [
+          25.118864315095813,
+          31.6227766016838,
+          39.81071705534973,
+          50.118723362727245,
+          63.09573444801933,
+          79.43282347242817,
+          100.0,
+          125.89254117941672,
+          158.48931924611136,
+          199.526231496888,
+          251.188643150958,
+          316.22776601683796,
+          398.1071705534973,
+          501.18723362727235,
+          630.9573444801932,
+          794.3282347242815,
+          1000.0,
+          1258.9254117941673,
+          1584.8931924611134,
+          1995.2623149688795,
+          2511.88643150958,
+          3162.277660168379,
+          3981.0717055349724,
+          5011.872336272723,
+          6309.573444801931,
+          7943.282347242814,
+          10000.0,
+          12589.25411794167,
+          15848.931924611134,
+          19952.623149688785
+        ]
+      },
+      "file": "traces/1-7e3e37c7032fd837.csv",
+      "mic_curve_points": null
+    }
+  ],
+  "walks": [],
+  "plans": [],
+  "remote_inputs": []
+}

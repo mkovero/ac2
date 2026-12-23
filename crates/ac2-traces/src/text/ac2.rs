@@ -4,7 +4,7 @@ use ac2_proto::GridDef;
 use ac2_proto::ImportProblem;
 use ac2_proto::model::{
     CrosstalkCurve, DistortionCurve, HarmonicCurve, ImportFormat, ImportNote, RoomAcoustics,
-    SweepData, SweepInfo, SweepUnresolved, TraceIr, TraceKind, TransferIr,
+    SweepData, SweepInfo, SweepUnresolved, TraceIr, TraceKind, TransferIr, Weighting,
 };
 use ac2_proto::units::Seconds;
 
@@ -29,9 +29,11 @@ pub(super) fn kind_from_header(v: &str) -> Option<TraceKind> {
         "spectrum dB SPL/Hz" => spectrum(LevelScale::DbSpl, SpecLevel::Density),
         "rta dBFS" => TraceKind::Rta {
             scale: LevelScale::Dbfs,
+            weighting: None,
         },
         "rta dB SPL" => TraceKind::Rta {
             scale: LevelScale::DbSpl,
+            weighting: None,
         },
         "sweep" => TraceKind::Sweep,
         "dynamics" => TraceKind::Dynamics,
@@ -61,6 +63,28 @@ pub(super) fn kind_line(k: TraceKind, difference: bool) -> String {
         Some((domain, unit)) if difference => format!("{domain}{DIFFERENCE}{unit})"),
         _ => h.to_owned(),
     }
+}
+
+/// The `weighting` line of an RTA: a file without the line, as they were written before it,
+/// reads as one whose weighting was not recorded.
+pub(super) fn weighting_text(w: Option<Weighting>) -> &'static str {
+    match w {
+        Some(Weighting::A) => "A",
+        Some(Weighting::C) => "C",
+        Some(Weighting::Z) => "Z",
+        None => "not recorded",
+    }
+}
+
+fn weighting_from_line(v: &str) -> Option<Option<Weighting>> {
+    [
+        Some(Weighting::A),
+        Some(Weighting::C),
+        Some(Weighting::Z),
+        None,
+    ]
+    .into_iter()
+    .find(|w| weighting_text(*w) == v.trim())
 }
 
 /// What a `kind` line names, and whether its levels are a level difference.
@@ -172,9 +196,11 @@ pub(super) fn kind_header(k: TraceKind) -> &'static str {
         },
         TraceKind::Rta {
             scale: LevelScale::Dbfs,
+            ..
         } => "rta dBFS",
         TraceKind::Rta {
             scale: LevelScale::DbSpl,
+            ..
         } => "rta dB SPL",
         TraceKind::Sweep => "sweep",
         TraceKind::Dynamics => "dynamics",
@@ -219,6 +245,7 @@ fn import_current(lines: &[(usize, &str)], origin: Origin) -> Result<Imported, I
     let mut grid = None;
     let mut kind = TraceKind::Transfer;
     let mut level_difference = false;
+    let mut weighting = None;
     let mut delay = None;
     let mut info: Option<SweepInfo> = None;
     let mut room: Option<RoomAcoustics> = None;
@@ -245,6 +272,14 @@ fn import_current(lines: &[(usize, &str)], origin: Origin) -> Result<Imported, I
             } else if let Some(v) = m.strip_prefix("kind: ") {
                 (kind, level_difference) = kind_from_line(v).ok_or_else(|| {
                     fail(Some(no), ImportProblem::BadHeader, format!("kind {v:?}"))
+                })?;
+            } else if let Some(v) = m.strip_prefix("weighting: ") {
+                weighting = weighting_from_line(v).ok_or_else(|| {
+                    fail(
+                        Some(no),
+                        ImportProblem::BadHeader,
+                        format!("weighting {v:?}"),
+                    )
                 })?;
             } else if let Some(v) = m.strip_prefix("delay_ms: ") {
                 let ms = number(v)
@@ -484,6 +519,9 @@ fn import_current(lines: &[(usize, &str)], origin: Origin) -> Result<Imported, I
     };
     if kind == TraceKind::Sweep && sweep.is_none() {
         kind = TraceKind::Transfer;
+    }
+    if let TraceKind::Rta { weighting: w, .. } = &mut kind {
+        *w = weighting;
     }
     Ok(Imported {
         name,

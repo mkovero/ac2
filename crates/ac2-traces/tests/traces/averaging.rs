@@ -217,6 +217,7 @@ fn spectrum_and_rta_averages_across_grids_are_refused() {
     let cases = [
         (
             TraceKind::Rta {
+                weighting: None,
                 scale: LevelScale::Dbfs,
             },
             third_octaves(-17, 13),
@@ -224,6 +225,7 @@ fn spectrum_and_rta_averages_across_grids_are_refused() {
         ),
         (
             TraceKind::Rta {
+                weighting: None,
                 scale: LevelScale::Dbfs,
             },
             third_octaves(-17, 13),

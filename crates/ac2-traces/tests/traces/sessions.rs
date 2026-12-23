@@ -370,7 +370,10 @@ fn a_replaced_manifest_that_does_not_read_sweeps_nothing() {
 #[test]
 fn traces_without_a_magnitude_round_trip() {
     let scale = ac2_proto::model::LevelScale::Dbfs;
-    let rta = TraceKind::Rta { scale };
+    let rta = TraceKind::Rta {
+        scale,
+        weighting: Some(ac2_proto::model::Weighting::A),
+    };
     let spectrum = TraceKind::Spectrum {
         scale,
         level: ac2_proto::model::SpecLevel::Tone,

@@ -41,8 +41,8 @@ pub(crate) use legend::{SpectrumLegend, legend_entry, legend_of, legend_with};
 pub use mark::jump;
 pub use units::{
     BinWidth, cal_caption, density_unit_help, fraction_label, level_noted, level_text, level_unit,
-    level_unit_forms, narrow_unit_help, quantity_note, tone_unit_help, value_unit, weighting_label,
-    window_label,
+    level_unit_forms, narrow_unit_help, quantity_note, rta_weighting, stored_caption,
+    tone_unit_help, value_unit, weighting_label, window_label,
 };
 pub(crate) use units::{offset_level_text, rest_note, short_note};
 
@@ -214,6 +214,10 @@ pub struct SpectrumTrace<'a> {
     pub bin_hz: Option<f64>,
     /// `1/3 oct · A-weighted`, `Hann window`.
     pub caption: String,
+    /// The weighting in an RTA's bands ([`rta_weighting`]), which the legend names where
+    /// curves of different weightings are shown; `None` for a narrowband spectrum, and for a
+    /// math trace without a result.
+    pub weighting: Option<&'static str>,
     pub freshness: Option<Freshness>,
     /// Display offset, dB, added to the level and the peak hold: traces spread apart to
     /// compare their shapes. The legend and the cursor name every offset trace, so a
@@ -320,9 +324,10 @@ impl<'a> SpectrumTrace<'a> {
             caption: format!(
                 "{} · {}{}",
                 fraction_label(frame.meta.fraction),
-                weighting_label(frame.meta.weighting),
+                rta_weighting(frame.meta.weighting),
                 cal_caption(frame.meta.cal, curve, captured),
             ),
+            weighting: Some(rta_weighting(frame.meta.weighting)),
             freshness: Some(freshness),
             offset_db: 0.0,
             selected: false,
@@ -378,6 +383,7 @@ impl<'a> SpectrumTrace<'a> {
                 )),
                 cal_caption(frame.meta.cal, curve, captured),
             ),
+            weighting: None,
             freshness: Some(freshness),
             offset_db: 0.0,
             selected: false,

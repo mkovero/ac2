@@ -278,6 +278,7 @@ mod tests {
         // Column count other than the grid's bins: passed through.
         assert_eq!(smooth(&g, &c, sixth()), c);
         assert!(!smoothable(TraceKind::Rta {
+            weighting: None,
             scale: ac2_proto::model::LevelScale::Dbfs
         }));
         assert!(smoothable(TraceKind::Spectrum {

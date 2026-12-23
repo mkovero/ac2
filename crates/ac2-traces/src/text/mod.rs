@@ -439,7 +439,10 @@ mod tests {
         use super::ac2::{kind_from_line, kind_line};
         for scale in [LevelScale::Dbfs, LevelScale::DbSpl] {
             for k in [
-                TraceKind::Rta { scale },
+                TraceKind::Rta {
+                    scale,
+                    weighting: None,
+                },
                 TraceKind::Spectrum {
                     scale,
                     level: SpecLevel::Tone,
@@ -459,7 +462,8 @@ mod tests {
         assert_eq!(
             kind_line(
                 TraceKind::Rta {
-                    scale: LevelScale::Dbfs
+                    scale: LevelScale::Dbfs,
+                    weighting: None,
                 },
                 true
             ),

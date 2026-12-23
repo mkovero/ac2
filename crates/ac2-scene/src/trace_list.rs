@@ -168,15 +168,18 @@ pub fn trace_rows(items: &[TraceItem<'_>], selected: Option<TraceId>) -> Vec<Tra
                 .chain(t.captured_unsettled.then(|| "unsettled".to_owned()))
                 .chain(t.superseded.then(|| "superseded".to_owned()))
                 .collect();
-            // An unmarked spectrum reads tone level (as on a measurement's row).
-            let level = matches!(
-                t.kind,
+            // What the levels are: an unmarked spectrum reads tone level (as on a
+            // measurement's row); RTA bands always name their weighting.
+            let level = match t.kind {
                 TraceKind::Spectrum {
                     level: SpecLevel::Density,
                     ..
+                } => Some(format::spec_level(SpecLevel::Density).to_owned()),
+                TraceKind::Rta { weighting, .. } => {
+                    Some(crate::spectrum::rta_weighting(weighting).to_owned())
                 }
-            )
-            .then(|| format::spec_level(SpecLevel::Density).to_owned());
+                _ => None,
+            };
             // Dropped from the end first: what the eye and the colour already say last.
             let parts = |extra: bool| -> String {
                 let mut v = vec![kind.to_owned()];
@@ -342,6 +345,35 @@ mod tests {
         assert_eq!(crate::math::live_operand_label("Main L"), "Main L (live)");
     }
 
+    /// Every stored RTA's row says the weighting in its bands, or that it is not known.
+    #[test]
+    fn an_rtas_row_names_its_weighting() {
+        let row = |weighting| {
+            let scale = LevelScale::Dbfs;
+            let t = meta(
+                1,
+                "PA",
+                None,
+                TraceKind::Rta { scale, weighting },
+                captured(),
+            );
+            let item = TraceItem {
+                meta: &t,
+                has_data: true,
+                color: Color::WHITE,
+                eq: None,
+            };
+            trace_rows(&[item], None)[0].describe.clone()
+        };
+        let a = row(Some(ac2_proto::model::Weighting::A));
+        assert!(a.starts_with("RTA capture · A-weighted"), "{a}");
+        let none = row(None);
+        assert!(
+            none.starts_with("RTA capture · weighting not recorded"),
+            "{none}"
+        );
+    }
+
     fn swept() -> TraceSource {
         TraceSource::Sweep {
             meas: MeasId(3),
@@ -402,6 +434,7 @@ mod tests {
             (
                 TraceKind::Rta {
                     scale: LevelScale::Dbfs,
+                    weighting: None,
                 },
                 captured(),
                 "RTA capture",

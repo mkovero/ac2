@@ -461,6 +461,7 @@ impl Control {
                     time_base: None,
                     scale: None,
                     level: None,
+                    weighting: None,
                     level_difference: false,
                     mic_curve: false,
                 })));
@@ -473,10 +474,10 @@ impl Control {
                     t.meta.edit.name
                 )));
             }
-            let (scale, level) = match t.meta.kind {
-                TraceKind::Spectrum { scale, level } => (Some(scale), Some(level)),
-                TraceKind::Rta { scale } => (Some(scale), None),
-                _ => (None, None),
+            let (scale, level, weighting) = match t.meta.kind {
+                TraceKind::Spectrum { scale, level } => (Some(scale), Some(level), None),
+                TraceKind::Rta { scale, weighting } => (Some(scale), None, weighting),
+                _ => (None, None, None),
             };
             let mic_curve = t.meta.mic_curve.is_some()
                 || t.meta.mic.as_ref().is_some_and(|m| m.curve.is_some());
@@ -486,6 +487,7 @@ impl Control {
                 time_base: t.meta.source.shared_epoch(),
                 scale,
                 level,
+                weighting,
                 level_difference: t.meta.level_difference(),
                 mic_curve,
             })));

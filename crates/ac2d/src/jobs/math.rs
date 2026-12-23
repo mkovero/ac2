@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use ac2_core::spectrum::{column_max, column_mean};
 use ac2_proto::frame::{BinsFrame, FrameData, ProtectionFlags};
 use ac2_proto::grid::{GridDef, GridId};
-use ac2_proto::model::{LevelScale, MathConfig, Operand, SpecLevel};
+use ac2_proto::model::{LevelScale, MathConfig, Operand, SpecLevel, Weighting};
 use ac2_proto::topic::Topic;
 use ac2_proto::units::{MeasId, Rev, StreamEpoch};
 use ac2_traces::columns::Columns;
@@ -55,6 +55,8 @@ pub(crate) struct Held {
     pub(crate) scale: Option<LevelScale>,
     /// Tone level or density (spectrum).
     pub(crate) level: Option<SpecLevel>,
+    /// Frequency weighting (RTA), where it was recorded.
+    pub(crate) weighting: Option<Weighting>,
     /// Its levels are one level less another, dB.
     pub(crate) level_difference: bool,
     /// A mic curve is in its columns.

@@ -45,6 +45,7 @@ fn smoothing_is_applied_when_served_and_never_stored() {
     let mut l = level_trace(
         3,
         TraceKind::Rta {
+            weighting: None,
             scale: LevelScale::Dbfs,
         },
         third_octaves(-10, 10),

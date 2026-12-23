@@ -485,6 +485,7 @@ impl Control {
             time_base: None,
             scale: None,
             level: None,
+            weighting: None,
             level_difference: false,
             mic_curve: false,
         })

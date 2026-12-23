@@ -1,6 +1,9 @@
 //! Units and captions: what a level value reads in, the axis unit for a bin width, and
 //! the labels of a band fraction, weighting and window.
 
+use ac2_proto::GridDef;
+use ac2_proto::model::{TraceKind, TraceMeta};
+
 use super::*;
 
 /// The unit a value of `q` in `scale` reads in: `dBFS`, `dB SPL`, `dBFS/Hz`, `dB SPL/Hz`;
@@ -296,6 +299,29 @@ pub fn weighting_label(w: Weighting) -> &'static str {
         Weighting::C => "C-weighted",
         Weighting::Z => "Z (unweighted)",
     }
+}
+
+/// The weighting of an RTA's bands ([`weighting_label`]); `weighting not recorded` for
+/// stored bands older than its keeping.
+pub fn rta_weighting(w: Option<Weighting>) -> &'static str {
+    w.map_or("weighting not recorded", weighting_label)
+}
+
+/// The caption of a stored spectrum or RTA: `stored`, an RTA's bands and weighting as its
+/// live curve names them (`stored · 1/3 oct · A-weighted`), then the mic curve's note.
+pub fn stored_caption(t: &TraceMeta, grid: &GridDef) -> String {
+    let mut parts = vec!["stored".to_owned()];
+    if let TraceKind::Rta { weighting, .. } = t.kind {
+        if let GridDef::IecBands { fraction, .. } = grid {
+            parts.push(fraction_label(*fraction));
+        }
+        parts.push(rta_weighting(weighting).to_owned());
+    }
+    parts.extend(crate::trace::curve_note(
+        t.mic.as_ref(),
+        t.mic_curve.as_deref(),
+    ));
+    parts.join(" · ")
 }
 
 pub fn window_label(w: Window) -> &'static str {

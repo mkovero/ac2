@@ -80,6 +80,7 @@ struct Value {
     validity: Option<Vec<ValidityMask>>,
     scale: Option<LevelScale>,
     level: Option<SpecLevel>,
+    weighting: Option<Weighting>,
     /// A stored level difference; a live operand never is one (math takes no live math).
     level_difference: bool,
     mic_curve: bool,
@@ -167,6 +168,7 @@ fn value(a: &Answer, f: Option<&Frame>, epoch: StreamEpoch) -> Option<Value> {
             validity: None,
             scale: h.scale,
             level: h.level,
+            weighting: h.weighting,
             level_difference: h.level_difference,
             mic_curve: h.mic_curve,
             mic_range: None,
@@ -220,6 +222,10 @@ fn value(a: &Answer, f: Option<&Frame>, epoch: StreamEpoch) -> Option<Value> {
         validity,
         scale,
         level,
+        weighting: match &f.data {
+            FrameData::Rta(r) => r.meta.weighting,
+            _ => None,
+        },
         level_difference: false,
         mic_curve,
         mic_range,
@@ -317,12 +323,14 @@ pub(crate) fn combine(
         let status = match frame.map(|f| value(a, f, epoch)) {
             Ok(Some(v)) => {
                 // Levels combine only in one scale, spectra only in one level (a tone level
-                // and a density are different quantities); phase-combining transfer math
-                // only in one time base (the first included operand's).
+                // and a density are different quantities), RTA bands only in one weighting
+                // (one not recorded is not known to be the other's); phase-combining
+                // transfer math only in one time base (the first included operand's).
                 let first = included.first().map(|(_, f)| f);
                 let is_filter = filter && k == 1;
                 let mismatch = first.is_some_and(|f| {
-                    ((f.scale != v.scale || f.level != v.level) && !is_filter)
+                    ((f.scale != v.scale || f.level != v.level || f.weighting != v.weighting)
+                        && !is_filter)
                         || (shared_needed && f.time_base != v.time_base)
                 }) || (shared_needed && v.time_base.is_none());
                 if mismatch {
@@ -603,15 +611,13 @@ pub(crate) fn combine(
             })
         }
         MathDomain::Rta => {
-            let (fraction, weighting, cal) = match first_frame {
-                Some(FrameData::Rta(r)) => (r.meta.fraction, r.meta.weighting, r.meta.cal),
+            let (fraction, cal) = match first_frame {
+                Some(FrameData::Rta(r)) => (r.meta.fraction, r.meta.cal),
                 _ => (
                     match grid {
                         GridDef::IecBands { fraction, .. } => *fraction,
                         _ => BandFraction::Third,
                     },
-                    // A stored RTA trace keeps no weighting; its bands are as measured.
-                    Weighting::Z,
                     CalStatus::Uncalibrated,
                 ),
             };
@@ -620,7 +626,7 @@ pub(crate) fn combine(
                 meta: RtaMeta {
                     mic_range: None,
                     fraction,
-                    weighting,
+                    weighting: included.first().and_then(|(_, v)| v.weighting),
                     scale: level_scale(&included),
                     cal,
                     mic_curve,

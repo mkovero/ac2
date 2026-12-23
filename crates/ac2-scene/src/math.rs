@@ -107,7 +107,7 @@ pub fn left_out_reason(s: OperandStatus) -> Option<String> {
         OperandStatus::Stopped => Some("stopped".into()),
         OperandStatus::Settling => Some("settling".into()),
         OperandStatus::Mismatch => {
-            Some("does not combine (another level scale, grid or time base)".into())
+            Some("does not combine (another level scale, weighting, grid or time base)".into())
         }
         OperandStatus::Refused { protection } => {
             let words: Vec<&str> = [
@@ -506,7 +506,7 @@ mod tests {
         assert_eq!(text, "NO RESULT · 1 OF 2 OPERANDS");
         assert_eq!(
             detail,
-            "Sum: left out S2: does not combine (another level scale, grid or time base)"
+            "Sum: left out S2: does not combine (another level scale, weighting, grid or time base)"
         );
         let spec = MathConfig::of(
             ac2_proto::model::TraceOwner::Imported,

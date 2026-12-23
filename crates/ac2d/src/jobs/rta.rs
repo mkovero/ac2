@@ -175,7 +175,7 @@ impl Rta {
             meas: self.meas,
             meta: RtaMeta {
                 fraction: self.cfg.fraction,
-                weighting: self.cfg.weighting,
+                weighting: Some(self.cfg.weighting),
                 scale: if self.cal.sensitivity.is_some() {
                     LevelScale::DbSpl
                 } else {

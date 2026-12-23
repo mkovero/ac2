@@ -179,8 +179,9 @@ pub struct IrMeta {
 pub struct RtaMeta {
     /// Band fraction.
     pub fraction: BandFraction,
-    /// Frequency weighting.
-    pub weighting: Weighting,
+    /// Frequency weighting. `None` only for a math trace: of stored bands whose weighting was
+    /// not recorded, or of nothing.
+    pub weighting: Option<Weighting>,
     /// Unit of `level` (band power).
     pub scale: LevelScale,
     /// Calibration applied (`uncalibrated` with dBFS).

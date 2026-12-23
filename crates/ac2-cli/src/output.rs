@@ -9,7 +9,7 @@ use ac2_proto::model::{
     Autosave, AutosaveState, Availability, BackendInfo, CalEntry, CalState, CalStatus,
     DelayReference, DepthPolicy, LfWindow, MeasKind, Measurement, Mic, PeakMode, Polarity,
     RecordingEnd, RecordingFile, RecordingRun, SessionFile, SmoothingFraction, SmoothingMode,
-    Stream, TimingState, TimingStatus, TraceData, TraceMeta, TraceSource,
+    Stream, TimingState, TimingStatus, TraceData, TraceKind, TraceMeta, TraceSource,
 };
 use ac2_proto::units::{MeasId, WallNs};
 use ac2_scene::format;
