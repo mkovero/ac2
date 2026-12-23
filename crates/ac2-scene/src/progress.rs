@@ -149,6 +149,7 @@ mod tests {
             resolution: ac2_proto::model::Resolution::FortyEighth,
             status,
             started_at: WallNs(0),
+            clocks_lost: None,
         }
     }
 

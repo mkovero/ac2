@@ -1219,6 +1219,7 @@ def events():
                 "resolution": "forty_eighth",
                 "status": {"type": "done", "traces": [9, 10]},
                 "started_at": 1790000000000000000,
+                "clocks_lost": KETUNKOLO_INPUT["rig"],
             },
         },
         {

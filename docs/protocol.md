@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 148`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 149`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -2287,7 +2287,9 @@ what plays.
 - Progress and outcome are the `sweep` entity (§4.1), `SweepRun`: `id`, `meas`, `owner`,
   `name`,
   `reference_input`, `measurement_inputs`, `crosstalk_inputs`, `outputs`, `levels`, `sweep`, `sweep_duration`
-  (actual, of each emitted sweep), `post_roll`, `repeats`, `gate`, `lf_harmonics`, `resolution`, `started_at`, `status` (`SweepStatus`, tagged by
+  (actual, of each emitted sweep), `post_roll`, `repeats`, `gate`, `lf_harmonics`, `resolution`, `started_at`,
+  `clocks_lost` (rig \| nil: a remote rig one of its inputs is on whose clocks stopped allowing
+  the run after it started; its phase and delay may be off), `status` (`SweepStatus`, tagged by
   `type`): `playing` {`level`, `repeat`, both 1-based} → `analysing` → `done` {`traces`: one per
   level and measurement input, level by level in `levels` order, within a level in
   `measurement_inputs` order} or `failed`
@@ -2377,7 +2379,7 @@ an A/B pair plays an identical programme. The generator's level is the highest b
   `owner`, `name`, `reference_input`, `measurement_inputs`, `outputs`, `carrier` (played),
   `onset`, `pilot`, `bursts`, `durations` (played: whole periods), `rest_max` (played),
   `rests_from`, `longest` (the longest the run can take: every rest at its longest or
-  replayed length), `started_at`, `status` (`DynamicsStatus`, tagged by `type`): `playing`
+  replayed length), `started_at`, `clocks_lost` (as `SweepRun`'s), `status` (`DynamicsStatus`, tagged by `type`): `playing`
   {`step` (1-based; 0 before the first burst), `steps`, `phase` (`DynamicsPhase`: `waiting`
   \| `check` \| `burst` \| `rest`)} → `done` {`trace`} or `failed` {`reason`, `msg`}.
   `DynamicsFailure`: `stopped`, `lease_expired`, `stream_closed`, `dropout`, `no_reference`
@@ -2432,7 +2434,7 @@ the trace `Run <number>`.
   that ran it and a closed stream end it with the ordinary fade-out.
 - Progress and outcome are the `level_steps` entity (§4.1), `LevelStepsRun`: `id`, `meas`,
   `owner`, `name`, `reference_input`, `measurement_inputs`, `outputs`, `played` ([Hz]),
-  `levels`, `dwell`, `started_at`, `status` (`LevelStepsStatus`, tagged by `type`):
+  `levels`, `dwell`, `started_at`, `clocks_lost` (as `SweepRun`'s), `status` (`LevelStepsStatus`, tagged by `type`):
   `playing` {`step` (0-based, the step playing), `steps`} → `done` {`trace`} or `failed`
   {`reason`, `msg`, `trace` (the steps finished before it ended, stored as an incomplete
   trace; nil when none was)}. `LevelStepsFailure`: `stopped`, `lease_expired`,
@@ -3178,15 +3180,20 @@ stream's remote inputs are on),
 `inputs` ([`RemoteInputStatus` {`slot`, `audio` {waiting | on_this_rig | no_stream |
 not_captured | replaying | rate_mismatch{theirs_hz, ours_hz} | starting | streaming}, `anchor`
 (nil | system_time | arrival{reason: system_clock | no_capture_stamps | no_stamp_map |
-clocks_disagree{by}}: how remote samples are placed against this rig's), `late_frames`,
+clocks_disagree{by}}: how remote samples are placed against this rig's), `averages` (a
+transfer function between this rig and the input averages now: `agree` on an input placed by
+system time, `shared_clock` on one placed either way, `tracked`), `late_frames`,
 `late_frames_hour`, `slips` (audio lost or doubled by a move of the map; the hand-over to the
 clock servo moves the map but no audio and is not counted), `last_slip` (samples, signed),
 `arrival_margin` (s),
 `setup`, `cal_status`, `calibration`, `curve` (the source rig's, as it states them)}]),
 `link_offset` (s \| nil, the offset in use; it grows within the stream when remote frames come late), `transfers` ([`CrossRigTransfer` {`meas`,
 `rig` (the remote rig), `side` {reference | measurement} (which channel is remote),
-`state` {running | stopped{why: measuring | not_locked | cant_tell, held}} (only `agree`
-averages; `held`: the result from before the failed window stands, else nothing is shown),
+`state` {running | stopped{why: measuring | not_locked | cant_tell | placing, held}} (it
+averages while its input's `averages` holds; `placing`: a stated shared clock, the input being
+placed; `held`: the result from before the failed window stands, else nothing is shown),
+`anchor` (as `inputs`': how its remote input is placed, or was last; on arrival its delay holds
+the network's transit too),
 `relock` (`Relock` \| nil {`after` (s stopped), `from` (why), `outcome` {tracking |
 tracked{delay, was} | ambiguous | find_again}}; said a minute once settled; `ambiguous`
 and `find_again` stay until a pick, a typed delay or a find), `slip` (`DelaySlip` \| nil

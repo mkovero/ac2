@@ -36,6 +36,8 @@ pub(super) struct CrossTf {
     /// The gate last sent to its job.
     sent: Option<ClockGate>,
     state: CrossTfState,
+    /// How its remote input is placed, or was last.
+    anchor: Option<Anchor>,
     /// It averaged since its job started: a later return to agreement is a relock.
     ran: bool,
     /// Since when and first why it is stopped, after it ran.
@@ -92,10 +94,11 @@ pub(super) fn gate_of(rel: &PeerRelation, basis: &GateBasis) -> ClockGate {
         // time as soon as it can, and the relation measures again from there. Tracked: the
         // input resampled onto this rig's clock from capture stamps on system time.
         _ if runs(rel, basis.anchor) => ClockGate::Run,
-        PeerRelation::Agree
-        | PeerRelation::SharedClock
-        | PeerRelation::Measuring
-        | PeerRelation::Tracked => stop(StopWhy::Measuring, 0.0),
+        PeerRelation::Agree | PeerRelation::Measuring | PeerRelation::Tracked => {
+            stop(StopWhy::Measuring, 0.0)
+        }
+        // Stated, no clock is measured: only the placing is awaited.
+        PeerRelation::SharedClock => stop(StopWhy::Placing, 0.0),
         PeerRelation::NotLocked { reason } => stop(
             StopWhy::NotLocked,
             match reason {
@@ -212,6 +215,7 @@ impl CrossTf {
                 why: StopWhy::Measuring,
                 held: false,
             },
+            anchor: None,
             ran: false,
             stopped: None,
             relock: None,
@@ -361,6 +365,7 @@ impl CrossTf {
             rig: self.rig,
             side: self.side,
             state: self.state,
+            anchor: self.anchor,
             relock: self.relock,
             slip: self.slip.map(|(s, _)| s),
             gaps: self.gaps,
@@ -470,6 +475,7 @@ impl Control {
                 lag_s,
                 unvouched_s,
             };
+            x.anchor = anchor.or(x.anchor);
             let d = delays.get(id).copied().unwrap_or(DelayMode::Fixed);
             if let Some(g) = x.judge(gate_of(&rel, &basis), d, now) {
                 sends.push((*id, g));

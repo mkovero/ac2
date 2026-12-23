@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::input_words;
-use crate::units::{ClientId, Db, Dbfs, DynamicsId, Hz, MeasId, Seconds, TraceId, WallNs};
+use crate::units::{ClientId, Db, Dbfs, DynamicsId, Hz, MeasId, RigId, Seconds, TraceId, WallNs};
 
 /// Where in the carrier's cycle a level change lands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
@@ -183,6 +183,10 @@ pub struct DynamicsRun {
     pub longest: Seconds,
     /// Status.
     pub status: DynamicsStatus,
+    /// A remote rig one of its inputs is on whose clocks did not hold through the run: they
+    /// stopped allowing it after it started, so its phase and delay may be off. `None`: they
+    /// held as far as they were measured, or every input is this rig's.
+    pub clocks_lost: Option<RigId>,
     /// When it started.
     pub started_at: WallNs,
 }

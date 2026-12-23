@@ -397,6 +397,7 @@ fn hidden_curves_read_hidden_and_a_sweep_says_it_plays() {
             repeat: 1,
         },
         started_at: WallNs(0),
+        clocks_lost: None,
     };
     let t = tree_rows(&TreeInput {
         meas: items,

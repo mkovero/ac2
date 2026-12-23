@@ -24,6 +24,7 @@ fn state(relation: PeerRelation, audio: RemoteAudio) -> (RemoteState, Vec<Remote
             slot: 0,
             audio,
             anchor: Some(Anchor::SystemTime),
+            averages: true,
             late_frames: 0,
             late_frames_hour: 0,
             slips: 0,
@@ -81,16 +82,23 @@ fn a_stated_shared_clock_reads_stated_everywhere() {
         crate::cross_rig::clock_words(&r, &r.rigs[0]),
         ("shared clock (stated)".to_owned(), false)
     );
-    assert!(crate::cross_rig::runs(
-        &PeerRelation::SharedClock,
-        Some(Anchor::SystemTime)
-    ));
-    assert!(!crate::cross_rig::runs(
-        &PeerRelation::SharedClock,
-        Some(Anchor::Arrival {
-            reason: ac2_proto::model::ArrivalReason::SystemClock
+    // Placed on arrival for want of a corrected system time, the daemon averages it: the
+    // answer is the daemon's, not one the scene works out again.
+    r.inputs[0].anchor = Some(Anchor::Arrival {
+        reason: ac2_proto::model::ArrivalReason::SystemClock,
+    });
+    assert_eq!(
+        crate::across::measure_across(&r, RigId(2), &i),
+        Some(crate::across::Across::Yes)
+    );
+    r.inputs[0].averages = false;
+    r.inputs[0].anchor = None;
+    assert_eq!(
+        crate::across::measure_across(&r, RigId(2), &i),
+        Some(crate::across::Across::Wait {
+            why: "its inputs not yet placed".into()
         })
-    ));
+    );
     assert_eq!(
         crate::across::clocks_words(&r, RigId(2), None).as_deref(),
         Some("shared clock (stated)")

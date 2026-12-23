@@ -67,6 +67,7 @@ pub(super) fn dynamics_run() -> DynamicsRun {
         longest: Seconds(124.1),
         status: DynamicsStatus::Done { trace: TraceId(15) },
         started_at: WallNs(1_790_000_000_000_000_000),
+        clocks_lost: None,
     }
 }
 

@@ -4,8 +4,8 @@
 //!
 //! The answer is about the two rigs, not about any one measurement: whether a transfer
 //! function with one channel on this rig and the other on that rig would average now. It
-//! is *yes* exactly when the daemon's gate ([`cross_rig::runs`]) lets one average on at
-//! least one input the stream takes from the rig. A measurement taking both its channels
+//! is *yes* exactly when the daemon says one averages on at least one input the stream takes
+//! from the rig (`RemoteInputStatus::averages`). A measurement taking both its channels
 //! from the same remote rig is not across the two, and neither is anything a measurement
 //! says of itself (stopped, late audio): those are its pane's banner to say. Every other
 //! answer is one of three: *wait* while the daemon gets there on its own, *no* while
@@ -22,7 +22,6 @@ use crate::between_rigs::{
     SHARED_CLOCK, cant_tell_why, link_text, other_rate, phase_words, relation_short, relation_text,
     servo_doing, servo_line, servo_stamps_line, tracked_words, who,
 };
-use crate::cross_rig;
 use crate::format;
 use crate::standing::{FROM_LEVELS, count, link_short, marks, rule, state_words};
 
@@ -54,8 +53,15 @@ pub fn measure_across(r: &RemoteState, rig: RigId, inputs: &[RemoteInput]) -> Op
     })
 }
 
-/// Where each input taken from rig `x` is placed.
-fn anchors(r: &RemoteState, x: &RemoteRig, inputs: &[RemoteInput]) -> Vec<Option<Anchor>> {
+/// What an input waits for before its first frame is placed against this rig's.
+const NOT_PLACED: &str = "its inputs not yet placed";
+
+/// Where each input taken from rig `x` is placed, and whether it averages.
+fn placements(
+    r: &RemoteState,
+    x: &RemoteRig,
+    inputs: &[RemoteInput],
+) -> Vec<(Option<Anchor>, bool)> {
     inputs
         .iter()
         .filter(|i| i.rig == x.rig)
@@ -63,29 +69,26 @@ fn anchors(r: &RemoteState, x: &RemoteRig, inputs: &[RemoteInput]) -> Vec<Option
             r.inputs
                 .iter()
                 .find(|s| s.slot == i.slot)
-                .and_then(|s| s.anchor)
+                .map_or((None, false), |s| (s.anchor, s.averages))
         })
         .collect()
 }
 
 fn by_audio(r: &RemoteState, x: &RemoteRig, inputs: &[RemoteInput]) -> Across {
     let c = &x.clock;
-    let anchors = anchors(r, x, inputs);
-    if anchors.iter().any(|a| cross_rig::runs(&c.relation, *a)) {
+    let placed = placements(r, x, inputs);
+    if placed.iter().any(|(_, averages)| *averages) {
         return Across::Yes;
     }
     match &c.relation {
-        _ if anchors.is_empty() => Across::No {
+        _ if placed.is_empty() => Across::No {
             why: NO_AUDIO.into(),
         },
-        // The gate above passes a tracked rig with any input, and one with none answered
-        // already: this arm only completes the match.
-        PeerRelation::Tracked => Across::Yes,
-        // Agreement, measured or stated, averages only inputs placed by capture time: the
-        // answer is the most hopeful of what keeps each of them on arrival.
-        PeerRelation::Agree | PeerRelation::SharedClock => anchors
+        // Agreement averages only inputs placed by capture time: the answer is the most
+        // hopeful of what keeps each of them on arrival.
+        PeerRelation::Agree => placed
             .iter()
-            .map(|a| on_arrival(*a))
+            .map(|(a, _)| on_arrival(*a))
             .min_by_key(|a| match a {
                 Across::Wait { .. } => 0,
                 _ => 1,
@@ -93,6 +96,10 @@ fn by_audio(r: &RemoteState, x: &RemoteRig, inputs: &[RemoteInput]) -> Across {
             .unwrap_or(Across::No {
                 why: NO_AUDIO.into(),
             }),
+        // One stated clock averages on any placement, a followed one on its stamps.
+        PeerRelation::SharedClock | PeerRelation::Tracked => Across::Wait {
+            why: NOT_PLACED.into(),
+        },
         PeerRelation::Measuring => Across::Wait {
             why: measuring_why(&x.name, c),
         },
@@ -121,8 +128,7 @@ fn on_arrival(a: Option<Anchor>) -> Across {
     let wait = |why: &str| Across::Wait { why: why.into() };
     let no = |why: &str| Across::No { why: why.into() };
     match a {
-        None => wait("its inputs not yet placed"),
-        Some(Anchor::SystemTime) => Across::Yes,
+        None | Some(Anchor::SystemTime) => wait(NOT_PLACED),
         Some(Anchor::Arrival { reason }) => match reason {
             ArrivalReason::NoCaptureStamps => no("its audio carries no capture times"),
             ArrivalReason::SystemClock => no("a system time not corrected"),

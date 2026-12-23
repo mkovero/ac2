@@ -17,22 +17,6 @@ pub fn entry(r: &RemoteState, meas: ac2_proto::units::MeasId) -> Option<&CrossRi
     r.transfers.iter().find(|x| x.meas == meas)
 }
 
-/// Whether a cross-rig transfer function on an input placed by `anchor` averages under
-/// `rel`: the daemon's own gate, read back so a line never answers otherwise. Agreement
-/// holds only for audio placed by capture time (placed on arrival, the delay carries the
-/// network's transit and the link offset, which no relation between the clocks covers);
-/// a tracked input is resampled from capture stamps, so it always averages. A stated shared
-/// clock is placed as agreement is.
-pub fn runs(rel: &PeerRelation, anchor: Option<ac2_proto::model::Anchor>) -> bool {
-    match rel {
-        PeerRelation::Agree | PeerRelation::SharedClock => {
-            anchor == Some(ac2_proto::model::Anchor::SystemTime)
-        }
-        PeerRelation::Tracked => true,
-        _ => false,
-    }
-}
-
 /// The pane title: *TF 3 · meas from ketunkolo*, *TF 3 · ref from ketunkolo*.
 pub fn pane_title(label: &str, x: &CrossRigTransfer, r: &RemoteState) -> String {
     let side = match x.side {
@@ -54,6 +38,10 @@ pub fn stop_verdict(x: &CrossRigTransfer) -> Option<&'static str> {
             (StopWhy::Measuring, true) => "Measuring clocks…: averaging waits · result from before",
             (StopWhy::NotLocked, _) => "Clocks not locked: averaging stopped",
             (StopWhy::CantTell, _) => "Clocks: can't tell: averaging stopped",
+            (StopWhy::Placing, false) => "Placing the remote audio…: averaging waits",
+            (StopWhy::Placing, true) => {
+                "Placing the remote audio…: averaging waits · result from before"
+            }
         }),
     }
 }
@@ -67,6 +55,7 @@ pub fn faint_phase(x: &CrossRigTransfer) -> Option<&'static str> {
             StopWhy::NotLocked => "clocks not locked",
             StopWhy::CantTell => "clocks: can't tell",
             StopWhy::Measuring => "measuring clocks: result from before",
+            StopWhy::Placing => "placing the remote audio: result from before",
         });
     }
     match x.relock.map(|r| r.outcome) {
@@ -86,6 +75,8 @@ pub fn relock_text(x: &CrossRigTransfer, find: &str) -> Option<String> {
         StopWhy::NotLocked => format!("clocks not locked for {span}"),
         StopWhy::CantTell => format!("clocks: can't tell for {span}"),
         StopWhy::Measuring => format!("clocks measured again for {span}"),
+        // The move, not the wait for it, is what the delay answers for.
+        StopWhy::Placing => "remote audio placed anew".to_owned(),
     };
     let delay = match r.outcome {
         RelockOutcome::Tracking => "tracking the delay again…".to_owned(),
@@ -203,7 +194,7 @@ pub fn banner(label: &str, x: &CrossRigTransfer, r: &RemoteState, ours: &str) ->
         return None;
     };
     match (why, rig.clock.relation) {
-        (StopWhy::Measuring, _) => None,
+        (StopWhy::Measuring | StopWhy::Placing, _) => None,
         (StopWhy::NotLocked, PeerRelation::NotLocked { reason }) => Some(match reason {
             NotLockedReason::CrossRate { ppm, .. } => format!(
                 "{label} stopped: clocks {} ppm apart · lock both to one reference",
@@ -250,6 +241,10 @@ pub fn list_cue(x: &CrossRigTransfer) -> Option<String> {
             why: StopWhy::Measuring,
             ..
         } => return Some("measuring clocks…".into()),
+        CrossTfState::Stopped {
+            why: StopWhy::Placing,
+            ..
+        } => return Some("placing its audio…".into()),
         CrossTfState::Running => {}
     }
     if matches!(
@@ -393,10 +388,10 @@ pub fn pane_banners(
             StopWhy::Measuring => Some(format!("under a minute of audio from {rig} yet")),
             _ => banner(label, x, r, ours),
         };
-        // What stands on the plot: a held result's phase is drawn faint. A measuring verdict
+        // What stands on the plot: a held result's phase is drawn faint. A verdict that waits
         // already names a held result.
         let kept = match (why, held) {
-            (StopWhy::Measuring, true) => None,
+            (StopWhy::Measuring | StopWhy::Placing, true) => None,
             (_, true) => Some("result from before, phase faint"),
             (_, false) => Some("no result from before"),
         };
@@ -407,7 +402,7 @@ pub fn pane_banners(
         out.push(PaneBanner {
             text: v.to_owned(),
             detail,
-            warn: why != StopWhy::Measuring,
+            warn: !matches!(why, StopWhy::Measuring | StopWhy::Placing),
         });
     }
     if let Some(t) = relock_text(x, find) {

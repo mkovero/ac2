@@ -495,6 +495,7 @@ mod tests {
                     slot: 0,
                     audio,
                     anchor: None,
+                    averages: false,
                     late_frames: 0,
                     late_frames_hour: 0,
                     slips: 0,

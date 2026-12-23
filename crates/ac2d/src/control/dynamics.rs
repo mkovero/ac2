@@ -274,6 +274,7 @@ impl Control {
                 phase: DynamicsPhase::Waiting,
             },
             started_at: WallNs(wall_ns()),
+            clocks_lost: None,
         };
         tracing::info!(
             target: crate::AUDIT_TARGET,

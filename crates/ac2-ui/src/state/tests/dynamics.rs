@@ -80,6 +80,7 @@ pub(super) fn run(status: DynamicsStatus) -> DynamicsRun {
         longest: Seconds(130.0),
         status,
         started_at: WallNs(0),
+        clocks_lost: None,
     }
 }
 

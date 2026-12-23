@@ -829,10 +829,13 @@ impl Control {
                 } else {
                     rep.map_or(RemoteAudio::Waiting, |x| x.audio)
                 };
+                let anchor = rep.and_then(|x| x.anchor);
+                let rel = self.remote.watches.get(&r.rig).map(|w| w.clock.relation);
                 RemoteInputStatus {
                     slot: r.slot,
                     audio,
-                    anchor: rep.and_then(|x| x.anchor),
+                    anchor,
+                    averages: rel.is_some_and(|rel| super::cross_rig::runs(&rel, anchor)),
                     late_frames: rep.map_or(0, |x| x.late_frames),
                     late_frames_hour: rep.map_or(0, |x| x.late_frames_hour),
                     slips: rep.map_or(0, |x| x.slips),

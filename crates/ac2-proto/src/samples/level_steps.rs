@@ -59,6 +59,7 @@ pub(super) fn level_steps_run() -> LevelStepsRun {
         dwell: Seconds(2.0),
         status: LevelStepsStatus::Done { trace: TraceId(16) },
         started_at: WallNs(1_790_000_000_000_000_000),
+        clocks_lost: None,
     }
 }
 

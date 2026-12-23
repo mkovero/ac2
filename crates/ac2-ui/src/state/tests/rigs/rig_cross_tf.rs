@@ -37,6 +37,7 @@ fn cross_tf(t: &mut T, relation: PeerRelation, state: CrossTfState) {
             rig: PUPU,
             side: RemoteSide::Measurement,
             state,
+            anchor: Some(ac2_proto::model::Anchor::SystemTime),
             relock: None,
             slip: None,
             gaps: None,

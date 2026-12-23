@@ -93,6 +93,7 @@ fn input_status(slot: u16, audio: RemoteAudio, anchor: Option<Anchor>) -> Remote
         slot,
         audio,
         anchor,
+        averages: anchor == Some(Anchor::SystemTime),
         late_frames: 0,
         late_frames_hour: 0,
         slips: 0,
@@ -570,6 +571,7 @@ fn cross_rig_transfers() -> Vec<CrossRigTransfer> {
             rig: ketunkolo(),
             side,
             state,
+            anchor: Some(Anchor::SystemTime),
             relock,
             slip,
             gaps: late.then_some(GapsSeen {
@@ -647,5 +649,22 @@ fn cross_rig_transfers() -> Vec<CrossRigTransfer> {
             None,
             false,
         ),
+        CrossRigTransfer {
+            anchor: Some(Anchor::Arrival {
+                reason: ArrivalReason::SystemClock,
+            }),
+            ..t(
+                8,
+                RemoteSide::Measurement,
+                CrossTfState::Stopped {
+                    why: StopWhy::Placing,
+                    held: true,
+                },
+                Some(relock(StopWhy::Placing, RelockOutcome::FindAgain)),
+                None,
+                None,
+                false,
+            )
+        },
     ]
 }

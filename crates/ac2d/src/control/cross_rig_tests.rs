@@ -446,6 +446,19 @@ fn agreement_on_audio_placed_on_arrival_waits() {
         ..ON_SYSTEM_TIME
     };
     assert_eq!(gate_of(&PeerRelation::Agree, &unplaced), measuring);
+    // A stated pair averages on arrival too, and before its audio is placed nothing about
+    // its clocks is being measured.
+    assert_eq!(
+        gate_of(&PeerRelation::SharedClock, &arrival),
+        ClockGate::Run
+    );
+    assert_eq!(
+        gate_of(&PeerRelation::SharedClock, &unplaced),
+        ClockGate::Stop {
+            why: StopWhy::Placing,
+            window_s: 0.0,
+        }
+    );
     assert_eq!(
         gate_of(&PeerRelation::Agree, &ON_SYSTEM_TIME),
         ClockGate::Run

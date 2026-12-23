@@ -272,6 +272,7 @@ impl Control {
             dwell: req.dwell,
             status: LevelStepsStatus::Playing { step: 0, steps },
             started_at: WallNs(wall_ns()),
+            clocks_lost: None,
         };
         tracing::info!(
             target: crate::AUDIT_TARGET,

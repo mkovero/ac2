@@ -125,6 +125,7 @@ fn live() -> (RemoteState, Vec<RemoteInput>) {
             slot: 0,
             audio: RemoteAudio::Streaming,
             anchor: Some(Anchor::SystemTime),
+            averages: true,
             late_frames: 2,
             late_frames_hour: 2,
             slips: 0,
@@ -291,6 +292,7 @@ fn the_audio_relation_answers() {
     let mut with = |rel: PeerRelation, mode: Option<TrackingMode>| {
         r.rigs[0].clock.relation = rel;
         r.rigs[0].clock.tracking = mode.and_then(tracking);
+        r.inputs[0].averages = matches!(rel, PeerRelation::Agree | PeerRelation::Tracked);
         across(&r, &i, PI)
     };
     assert_eq!(with(PeerRelation::Agree, None), Across::Yes);
@@ -384,6 +386,7 @@ fn the_audio_relation_answers() {
     // capture time by itself once a map is fitted or the clocks have agreed for its wait;
     // no capture times, or a system time not corrected, it never gets past by itself.
     r.rigs[0].clock.relation = PeerRelation::Agree;
+    r.inputs[0].averages = false;
     let arrival = |reason| Some(Anchor::Arrival { reason });
     for (anchor, want) in [
         (None, wait("its inputs not yet placed")),
@@ -497,13 +500,14 @@ fn a_levels_only_rig_says_its_verdict_and_no() {
     assert_eq!(measure_across(&r, RigId(9), &i), None);
 }
 
-/// *Yes* exactly where the daemon's gate lets a transfer function average on at least one
-/// of the rig's inputs, for every relation and every placing of two inputs; a measurement's
-/// own state (stopped, its audio late) never changes the rig's answer.
+/// *Yes* exactly where the daemon says a transfer function averages on at least one of the
+/// rig's inputs, whatever the relation and the placing of two inputs; a measurement's own
+/// state (stopped, its audio late) never changes the rig's answer.
 #[test]
 fn yes_exactly_where_the_gate_runs_on_one_input() {
     let relations = [
         PeerRelation::Agree,
+        PeerRelation::SharedClock,
         PeerRelation::Tracked,
         PeerRelation::Measuring,
         not_locked(5.6, 40.0),
@@ -562,13 +566,14 @@ fn yes_exactly_where_the_gate_runs_on_one_input() {
     let (mut yes, mut not) = (0, 0);
     for rel in relations {
         for a in anchors {
-            for b in anchors {
+            for (b, runs) in anchors.into_iter().flat_map(|b| [(b, false), (b, true)]) {
                 let mut r = base.clone();
                 r.rigs[0].clock.relation = rel;
                 r.inputs[0].anchor = a;
                 r.inputs[1].anchor = b;
+                r.inputs[0].averages = false;
+                r.inputs[1].averages = runs;
                 let bare = across(&r, &i, PI);
-                let runs = crate::cross_rig::runs(&rel, a) || crate::cross_rig::runs(&rel, b);
                 assert_eq!(bare == Across::Yes, runs, "{rel:?} placed {a:?}, {b:?}");
                 if runs {
                     yes += 1
@@ -582,6 +587,7 @@ fn yes_exactly_where_the_gate_runs_on_one_input() {
                             rig: PI,
                             side: RemoteSide::Measurement,
                             state,
+                            anchor: Some(ac2_proto::model::Anchor::SystemTime),
                             relock: None,
                             slip: None,
                             gaps: None,

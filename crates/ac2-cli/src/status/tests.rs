@@ -262,6 +262,7 @@ fn pupu() -> State {
     }
     input.audio = RemoteAudio::Streaming;
     input.anchor = Some(Anchor::SystemTime);
+    input.averages = false;
     input.late_frames_hour = 1;
     input.slips = 0;
     let meas = st.measurements[0].id;
@@ -294,6 +295,7 @@ fn pupu() -> State {
                 why: StopWhy::NotLocked,
                 held: true,
             },
+            anchor: Some(ac2_proto::model::Anchor::SystemTime),
             relock: None,
             slip: None,
             gaps: None,
@@ -926,6 +928,7 @@ fn pupu_tracked() -> State {
         })
         .expect("a tracked rig");
     st.remote.rigs[0].clock = tracked.clock;
+    st.remote.inputs[0].averages = true;
     st.remote.transfers[0].state = CrossTfState::Running;
     st
 }

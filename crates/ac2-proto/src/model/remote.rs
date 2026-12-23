@@ -412,6 +412,9 @@ pub struct RemoteInputStatus {
     pub audio: RemoteAudio,
     /// How its samples are placed against this rig's; `None` before the first frame.
     pub anchor: Option<Anchor>,
+    /// A transfer function between this rig and this input averages now: the clocks between
+    /// the rigs and how the input is placed allow it.
+    pub averages: bool,
     /// Frames that arrived after their samples were needed, since the stream started.
     pub late_frames: u64,
     /// Of those, the ones in the last hour.
@@ -774,6 +777,9 @@ pub struct CrossRigTransfer {
     pub side: RemoteSide,
     /// Averaging, or why not.
     pub state: CrossTfState,
+    /// How its remote input is placed, or was last: on arrival its delay holds the network's
+    /// transit too. `None` before the first frame.
+    pub anchor: Option<Anchor>,
     /// What the delay did after the last stop; kept a minute once settled, and until the
     /// operator answers while it waits for them.
     pub relock: Option<Relock>,
@@ -825,6 +831,9 @@ pub enum StopWhy {
     NotLocked,
     /// The evidence cannot say whether they are.
     CantTell,
+    /// The operator states one shared clock, so nothing is measured: the remote input is
+    /// being placed against this rig's.
+    Placing,
 }
 
 /// The averages restarted after a stop; what became of the delay.

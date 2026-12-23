@@ -71,6 +71,7 @@ pub(super) fn run(status: LevelStepsStatus) -> LevelStepsRun {
         dwell: Seconds(2.0),
         status,
         started_at: WallNs(0),
+        clocks_lost: None,
     }
 }
 

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::{EssSpec, Resolution, Unresolved, input_words};
-use crate::units::{ClientId, Db, Dbfs, Hz, MeasId, Seconds, SweepId, TraceId, WallNs};
+use crate::units::{ClientId, Db, Dbfs, Hz, MeasId, RigId, Seconds, SweepId, TraceId, WallNs};
 
 /// A sweep measurement's settings: what each `sweep.run` of it plays and records.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -297,6 +297,10 @@ pub struct SweepRun {
     pub resolution: Resolution,
     /// Status.
     pub status: SweepStatus,
+    /// A remote rig one of its inputs is on whose clocks did not hold through the run: they
+    /// stopped allowing it after it started, so its phase and delay may be off. `None`: they
+    /// held as far as they were measured, or every input is this rig's.
+    pub clocks_lost: Option<RigId>,
     /// When it started.
     pub started_at: WallNs,
 }

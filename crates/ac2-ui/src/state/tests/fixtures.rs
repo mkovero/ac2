@@ -151,6 +151,7 @@ pub(super) fn sweep_run(status: SweepStatus) -> SweepRun {
         resolution: ac2_proto::model::Resolution::FortyEighth,
         status,
         started_at: WallNs(0),
+        clocks_lost: None,
     }
 }
 
