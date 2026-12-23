@@ -3,6 +3,7 @@
 
 use super::sweep::{sweep_armed, sweep_state};
 use super::*;
+use crate::conn::GenRef;
 
 /// A level's trace of run 1 at `dbfs`.
 fn level_meta(id: u32, dbfs: f64) -> TraceMeta {
@@ -70,7 +71,10 @@ fn a_run_stopped_after_one_level_of_two_says_it_is_incomplete() {
     run.levels = vec![Dbfs(-50.0), Dbfs(-40.0)];
     s.sweep = Some(run);
     let r = t.conn(mirror(s));
-    assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
+    assert!(
+        matches!(r.as_slice(), [Request::StimStopGen(g)] if *g == GenRef::meas(MeasId(5))),
+        "{r:?}"
+    );
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert!(
         t.last_toast()

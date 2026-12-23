@@ -1,6 +1,7 @@
 //! Reducer tests of sweeps: the dialog, the sweep panes and Space on each view.
 
 use super::*;
+use crate::conn::GenRef;
 use ac2_proto::samples::OneGen;
 
 /// The daemon's state with the sweep measurement, the lease this client's.
@@ -202,7 +203,10 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
         traces: vec![TraceId(7)],
     }));
     let r = t.conn(mirror(s));
-    assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
+    assert!(
+        matches!(r.as_slice(), [Request::StimStopGen(g)] if *g == GenRef::meas(MeasId(5))),
+        "{r:?}"
+    );
     assert!(t.shown(PaneKind::Distortion));
     assert_eq!(t.focus_kind(), PaneKind::Distortion);
     assert!(t.st.rig.sweep.plan.is_none());
@@ -519,7 +523,10 @@ fn a_failed_sweep_says_why_and_disarms() {
         traces: Vec::new(),
     }));
     let r = t.conn(mirror(s));
-    assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
+    assert!(
+        matches!(r.as_slice(), [Request::StimStopGen(g)] if *g == GenRef::meas(MeasId(5))),
+        "{r:?}"
+    );
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert!(
         t.last_toast().contains("carries no sweep"),
@@ -728,7 +735,10 @@ fn space_on_the_sweep_view_re_sweeps_with_the_same_parameters() {
         traces: vec![TraceId(8)],
     }));
     let r = t.conn(mirror(s));
-    assert!(matches!(r.as_slice(), [Request::StimStop]), "{r:?}");
+    assert!(
+        matches!(r.as_slice(), [Request::StimStopGen(g)] if *g == GenRef::meas(MeasId(5))),
+        "{r:?}"
+    );
     assert_eq!(t.st.rig.selected_trace, Some(TraceId(8)));
     // Space while that stop is on its way does nothing; once it has landed, it re-sweeps.
     assert!(t.key("Space").is_empty());

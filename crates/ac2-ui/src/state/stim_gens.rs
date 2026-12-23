@@ -160,6 +160,7 @@ impl AppState {
         s.stop_rev = None;
         s.stop_transfers = false;
         s.stop_announced = false;
+        self.rig.sweep.releasing = false;
         book.shown = to;
         let kept = book.parked.remove(&to);
         let mirrored = mirrored_phase(self.gen_state(to));
@@ -516,6 +517,11 @@ impl AppState {
         } else {
             GenRef::Key(key)
         };
+        self.stop_aside(r, out);
+    }
+
+    /// Generator `r`, not the one the bar shows, alone stops.
+    pub(super) fn stop_aside(&mut self, r: GenRef, out: &mut Vec<Request>) {
         if let Some(k) = self.rig.due.gens.parked.get_mut(&r) {
             k.phase = StimPhase::Stopping;
             k.arms_due = 0;

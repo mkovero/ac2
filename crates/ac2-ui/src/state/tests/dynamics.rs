@@ -441,7 +441,11 @@ fn a_failed_run_raises_a_banner_with_the_daemons_reason() {
         "{}",
         heading(&t)
     );
-    // The question of the rests, then the arm.
+    // The stop of the run's generator lands; the question of the rests, then the arm.
+    t.conn(ConnEvent::StimFor {
+        r#gen: crate::conn::GenRef::meas(MEAS),
+        ev: StimEvent::Stopped(None),
+    });
     t.key("Space");
     t.key("Enter");
     assert!(!heading(&t).contains("run failed"), "{}", heading(&t));

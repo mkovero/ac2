@@ -6,13 +6,14 @@
 use super::harness::{Cli, Driver, NAME, R};
 use ac2_e2e::{Setup, SimDaemon, sim_daemon_with};
 use ac2_proto::model::{
-    GenKey, GeneratorSettings, MeasConfig, MeasKind, MeasScope, Signal, StimSpec, TransferConfig,
+    GenKey, GenKind, GenWhich, GeneratorSettings, MeasConfig, MeasKind, MeasScope, Signal,
+    StimSpec, TransferConfig,
 };
 use ac2_proto::topic::{Stream, Topic};
 use ac2_proto::units::{Dbfs, Hz, MeasId};
 use ac2_proto::{Command, FrameData};
 use ac2_scene::top_bar::Tone;
-use ac2_ui::state::{AppState, BarMsg, Msg, PaneKind};
+use ac2_ui::state::{AppState, BarMsg, Msg, Overlay, PaneKind, StimPhase};
 use std::sync::Arc;
 
 /// Frames from an output to its loop's input.
@@ -43,7 +44,14 @@ fn device() -> R<Arc<dyn ac2_audio::Backend>> {
 /// loopback; `meas` created and started, each a transfer `(name, reference, measurement,
 /// stimulus)`; the app connected and holding them.
 fn rig(meas: &[(&str, u16, u16, Option<StimSpec>)]) -> R<(SimDaemon, Driver)> {
-    let dev = device()?;
+    rig_on(device()?, meas)
+}
+
+/// [`rig`] on device `dev`.
+fn rig_on(
+    dev: Arc<dyn ac2_audio::Backend>,
+    meas: &[(&str, u16, u16, Option<StimSpec>)],
+) -> R<(SimDaemon, Driver)> {
     let daemon = sim_daemon_with(Setup::Empty, |c| c.backends = vec![Arc::clone(&dev)])?;
     let cli = Cli::connect(daemon.endpoints())?;
     let mut stream = ac2_ui::sim::demo_stream();
@@ -217,5 +225,138 @@ fn the_limiter_bench() -> R {
         s.daemon().is_some_and(|x| !x.generator.armed_or_firing())
             && silent(rms(s, 0))
             && silent(rms(s, 3))
+    })
+}
+
+/// Out 1 loops to in 1 and in 2 (what a run plays on and reads), out 2 to in 3, out 3 to
+/// in 4.
+fn run_device() -> R<Arc<dyn ac2_audio::Backend>> {
+    use ac2_audio::fake::{FakeConfig, FakeDrive, FakePath, Pace};
+    let b = ac2_audio::FakeBackend::new(FakeConfig {
+        drive: FakeDrive::Thread(Pace::Realtime),
+        inputs: 4,
+        outputs: 3,
+        paths: vec![
+            FakePath::loopback(0, 0, LOOP),
+            FakePath::acoustic(0, 1, LOOP + 240, vec![0.5], 1e-5),
+            FakePath::loopback(1, 2, LOOP),
+            FakePath::loopback(2, 3, LOOP),
+        ],
+        ..FakeConfig::default()
+    })?;
+    Ok(Arc::new(b))
+}
+
+/// The run set up by `create` played to its end, then again and stopped by another client:
+/// each time its generator ends, and this app's other generator and another client's play
+/// on throughout.
+fn a_run_ends_alone(create: fn(&mut Driver) -> R) -> R {
+    let (daemon, mut d) = rig_on(
+        run_device()?,
+        &[
+            ("Own noise", 0, 2, Some(spec(Signal::Pink, -30.0, &[1]))),
+            ("Their noise", 0, 3, Some(spec(Signal::Pink, -30.0, &[2]))),
+            ("Run loop", 0, 1, Some(spec(sine(), -20.0, &[0]))),
+        ],
+    )?;
+    let own = id(&d.st, "Own noise")?;
+    let theirs = id(&d.st, "Their noise")?;
+    let cli = Cli::connect(daemon.endpoints())?;
+    let lease = cli.armed_meas_lease(theirs)?;
+    cli.block_on(lease.fire_gen(GenKey::Meas { meas: theirs }))?;
+    play(&mut d, own)?;
+    // A new run plays where the selected measurement does.
+    let run_loop = id(&d.st, "Run loop")?;
+    d.send(Msg::SelectMeas(run_loop));
+    create(&mut d)?;
+    for stopped in [false, true] {
+        d.until("armed", |s| s.rig.stimulus.phase == StimPhase::Armed)?;
+        d.key("Enter");
+        d.until("the run under way", |s| {
+            followed(s)
+                && s.rig.stimulus.phase == StimPhase::Firing
+                && s.daemon().is_some_and(|x| {
+                    let mut gens = x.generator.generators.iter();
+                    gens.any(|g| g.firing && matches!(g.kind, GenKind::Run { .. }))
+                })
+        })?;
+        let run = d.st.daemon().and_then(|x| {
+            let mut gens = x.generator.generators.iter();
+            gens.find_map(|g| match (g.key, &g.kind) {
+                (GenKey::Meas { meas }, GenKind::Run { .. }) => Some(meas),
+                _ => None,
+            })
+        });
+        let run = run.ok_or("the run's generator")?;
+        if stopped {
+            cli.call(Command::GenStop {
+                which: GenWhich::Gens {
+                    gens: vec![GenKey::Meas { meas: run }],
+                },
+            })?;
+        }
+        d.until("the run over, its stop answered", |s| {
+            !followed(s) && s.rig.stimulus.phase == StimPhase::Idle && voice(s, run).is_none()
+        })?;
+        // The daemon as it is after that stop, not as last mirrored.
+        let ac2_proto::ReplyBody::Generator(g) = cli.call(Command::GenStop {
+            which: GenWhich::Gens { gens: Vec::new() },
+        })?
+        else {
+            return Err("no generator".into());
+        };
+        let firing = |meas| g.gen_of(GenKey::Meas { meas }).is_some_and(|x| x.firing);
+        assert!(g.gen_of(GenKey::Meas { meas: run }).is_none(), "{g:?}");
+        assert!(firing(own) && firing(theirs), "stopped {stopped}: {g:?}");
+        if !stopped {
+            // Ended by the daemon itself: the app's stop only makes sure.
+            let last = g.last_action.as_ref().ok_or("a last action")?;
+            assert_eq!(
+                (&last.client, last.r#gen),
+                (&None, Some(GenKey::Meas { meas: run }))
+            );
+            d.key("Space");
+            // A dynamics run asks whose rests to play: its own.
+            if matches!(d.st.overlay, Overlay::Choose(_)) {
+                d.key("Enter");
+            }
+        }
+    }
+    d.until("both still heard", |s| {
+        near(rms(s, 2), -30.0) && near(rms(s, 3), -30.0)
+    })?;
+    // Esc is still everything's stop.
+    d.key("Escape");
+    d.until("every generator silent", |s| {
+        s.daemon().is_some_and(|x| !x.generator.armed_or_firing())
+    })
+}
+
+/// This app follows a run.
+fn followed(s: &AppState) -> bool {
+    let r = &s.rig;
+    r.sweep.run.is_some() || r.dynamics_run.run.is_some() || r.steps_run.run.is_some()
+}
+
+#[test]
+fn a_sweeps_end_leaves_the_other_generators_playing() -> R {
+    a_run_ends_alone(super::harness::arm_a_dialog_sweep)
+}
+
+#[test]
+fn a_dynamics_runs_end_leaves_the_other_generators_playing() -> R {
+    a_run_ends_alone(|d| {
+        super::dynamics::create(d)?;
+        d.key("Space");
+        Ok(())
+    })
+}
+
+#[test]
+fn a_level_steps_runs_end_leaves_the_other_generators_playing() -> R {
+    a_run_ends_alone(|d| {
+        super::level_steps::create(d)?;
+        d.key("Space");
+        Ok(())
     })
 }

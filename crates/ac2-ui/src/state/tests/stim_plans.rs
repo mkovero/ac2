@@ -1,7 +1,9 @@
 //! Reducer tests of a run set up on the stimulus (a sweep or a dynamics run): what it locks,
 //! what the generator gets back, and that no set-up outlives the arm it was made for.
 
+use super::stim_gens::stops;
 use super::*;
+use crate::conn::GenRef;
 use ac2_proto::samples::OneGen;
 use ac2_scene::stim_bar::{BarField, Locked};
 
@@ -434,7 +436,7 @@ fn a_sweep_measurement_changed_after_space_disarms() {
             }
         }
         let r = t.conn(mirror(s));
-        assert!(r.iter().any(|x| matches!(x, Request::StimStop)), "{r:?}");
+        assert_eq!(stops(&r), [GenRef::meas(MeasId(5))], "{r:?}");
         assert_eq!(
             t.last_toast(),
             ac2_scene::stim_rows::plan_changed("Sweep 1")
@@ -466,7 +468,7 @@ fn a_dynamics_measurement_changed_after_space_disarms() {
         }
     }
     let r = t.conn(mirror(s));
-    assert!(r.iter().any(|x| matches!(x, Request::StimStop)), "{r:?}");
+    assert_eq!(stops(&r), [GenRef::meas(MeasId(12))], "{r:?}");
     assert_eq!(t.last_toast(), ac2_scene::stim_rows::plan_changed(&name));
     assert!(t.st.rig.dynamics_run.plan.is_none());
 }

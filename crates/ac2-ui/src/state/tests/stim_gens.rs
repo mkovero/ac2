@@ -27,7 +27,7 @@ pub(super) fn gens(t: &mut T, gens: Vec<GenState>) -> Vec<Request> {
     t.remirror(|s| s.generator.generators = gens)
 }
 
-fn stops(r: &[Request]) -> Vec<GenRef> {
+pub(super) fn stops(r: &[Request]) -> Vec<GenRef> {
     r.iter()
         .filter_map(|x| match x {
             Request::StimStopGen(g) => Some(*g),
@@ -268,4 +268,70 @@ fn a_level_step_while_playing_is_stored_with_the_measurement() {
             "kept {kept:?}: {r:?}"
         );
     }
+}
+
+/// Sweep 1 (measurement 5) under way with nothing set up any more, as after a link found
+/// again: the bar shows Main L, whose generator plays, as Sub's does.
+fn run_beside_playing() -> T {
+    let mut t = T::new();
+    super::sweep::sweep_once(&mut t);
+    stim(&mut t, StimEvent::Stopped(None));
+    t.go(PaneKind::Transfer);
+    t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
+    gens(
+        &mut t,
+        vec![
+            meas_gen(1, -30.0, &[0], true),
+            meas_gen(2, -40.0, &[1], true),
+        ],
+    );
+    assert_eq!(t.st.bar_gen(), GenRef::meas(MeasId(1)));
+    t.st.rig.sweep.run = Some(SweepId(9));
+    t
+}
+
+/// The daemon's word that run 9 failed.
+fn run_fails(t: &mut T) -> Vec<Request> {
+    t.remirror(|s| {
+        let r = s.sweep.as_mut().expect("the last run");
+        r.id = SweepId(9);
+        r.status = ac2_proto::model::SweepStatus::Failed {
+            reason: ac2_proto::model::SweepFailure::NoReference,
+            msg: "no sweep".into(),
+            traces: Vec::new(),
+        };
+    })
+}
+
+/// A run's end stops the run's own generator while the bar shows another, which plays on.
+#[test]
+fn a_runs_end_stops_its_own_generator_behind_the_bar() {
+    let mut t = run_beside_playing();
+    let r = run_fails(&mut t);
+    assert_eq!(stops(&r), [GenRef::meas(MeasId(5))], "{r:?}");
+    assert!(!r.iter().any(|x| matches!(x, Request::StimStop)), "{r:?}");
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
+    t.conn(ConnEvent::StimFor {
+        r#gen: GenRef::meas(MeasId(5)),
+        ev: StimEvent::Stopped(None),
+    });
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
+    // Space still stops the shown one, and says so.
+    assert_eq!(stops(&t.key("Space")), [GenRef::meas(MeasId(1))]);
+}
+
+/// Armed again behind the bar before the run's end was seen: that arm stays.
+#[test]
+fn a_runs_end_leaves_its_generator_armed_again_behind_the_bar() {
+    let mut t = run_beside_playing();
+    t.st.rig.due.gens.parked.insert(
+        GenRef::meas(MeasId(5)),
+        crate::state::stim_gens::KeyDue {
+            phase: StimPhase::Arming,
+            arms_due: 1,
+            rev: None,
+        },
+    );
+    let r = run_fails(&mut t);
+    assert!(stops(&r).is_empty(), "{r:?}");
 }

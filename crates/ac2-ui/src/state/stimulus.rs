@@ -1,6 +1,7 @@
 //! The stimulus: level, generator and sweep arm / fire / stop, and the sweep traces it leaves.
 
 use super::*;
+use crate::conn::GenRef;
 use ac2_proto::model::SweepConfig;
 
 impl AppState {
@@ -685,7 +686,7 @@ impl AppState {
             return;
         };
         self.end_any_plan();
-        self.stop_stimulus_here(out);
+        self.stop_shown(out);
         self.warn(ac2_scene::stim_rows::plan_changed(&name));
     }
 
@@ -754,7 +755,7 @@ impl AppState {
 
     /// Acts on the run this client started as the mirror reports it: stored → the pane
     /// shows it; failed → says why. The daemon disarms once the sweep has played, so the
-    /// stimulus is off from then on; when the run ends the lease is given back and sweep
+    /// stimulus is off from then on; when the run ends its generator is stopped and sweep
     /// mode ends — the next sweep is armed from the dialog again.
     pub(super) fn follow_sweep(&mut self, out: &mut Vec<Request>) {
         let Some(id) = self.rig.sweep.run else {
@@ -787,7 +788,7 @@ impl AppState {
                 // beside it, and the run's other levels are drawn under it.
                 let inputs = r.measurement_inputs.len().max(1);
                 let Some(&trace) = traces.get(traces.len().saturating_sub(inputs)) else {
-                    self.release_after_sweep(out);
+                    self.release_after_sweep(r.meas, out);
                     return;
                 };
                 // The new result is selected under its measurement: listed highlighted,
@@ -796,7 +797,7 @@ impl AppState {
                 self.rig.sweep.shown = Some(trace);
                 self.rig.sweep.fit = Some(trace);
                 self.fit_new_sweep();
-                self.release_after_sweep(out);
+                self.release_after_sweep(r.meas, out);
                 let of = self
                     .meas(r.meas)
                     .map_or_else(String::new, |m| format!(" of {}", m.config.name));
@@ -832,7 +833,7 @@ impl AppState {
                 traces,
             } if !traces.is_empty() => {
                 self.rig.sweep.run = None;
-                self.release_after_sweep(out);
+                self.release_after_sweep(r.meas, out);
                 let of = self
                     .meas(r.meas)
                     .map_or_else(String::new, |m| format!(" of {}", m.config.name));
@@ -853,7 +854,7 @@ impl AppState {
             }
             SweepStatus::Failed { reason, msg, .. } => {
                 self.rig.sweep.run = None;
-                self.release_after_sweep(out);
+                self.release_after_sweep(r.meas, out);
                 if reason == ac2_proto::model::SweepFailure::Stopped {
                     self.toast(ac2_scene::stim_bar::run_stopped("sweep", &msg));
                     self.run_stopped(r.meas, own_stops::RunId::Sweep(id), &msg);
@@ -896,23 +897,33 @@ impl AppState {
         self.toast(format!("{stored}: {next}"));
     }
 
-    /// A finished run ends sweep mode and gives the lease back, unless the operator has
-    /// armed again meanwhile. Only a lease this client holds: a stop without one is the
-    /// universal stop and would silence whoever took the stimulus over.
-    pub(super) fn release_after_sweep(&mut self, out: &mut Vec<Request>) {
-        if self.rig.stimulus.phase != StimPhase::Idle {
+    /// The run of `meas` is over: sweep mode ends and the run's own generator stops, unless
+    /// the operator has armed again meanwhile; every other generator plays on. Only under a
+    /// lease this client holds: without one, whoever took the generator over keeps it.
+    pub(super) fn release_after_sweep(&mut self, meas: MeasId, out: &mut Vec<Request>) {
+        let run = GenRef::meas(meas);
+        let shown = self.rig.due.gens.shown == run;
+        if self.rig.stimulus.phase == StimPhase::Idle {
+            self.end_sweep_mode();
+        } else if shown {
             return;
         }
-        self.end_sweep_mode();
+        let parked = self.rig.due.gens.parked.get(&run);
+        let busy = parked.is_some_and(|k| k.arms_due > 0 || k.phase == StimPhase::Stopping);
         let mine = self
             .daemon()
             .is_some_and(|s| gen_mirror::own_lease(&s.generator, self.my_client_id()).is_some());
-        if mine {
+        if busy || !mine {
+            return;
+        }
+        if shown {
             self.rig.stimulus.phase = StimPhase::Stopping;
             self.rig.stimulus.stop_transfers = false;
             self.rig.sweep.releasing = true;
             self.rig.stimulus.arms_due = 0;
-            self.send_stop(None, out);
+            self.send_stop(Some(run), out);
+        } else {
+            self.stop_aside(run, out);
         }
     }
 

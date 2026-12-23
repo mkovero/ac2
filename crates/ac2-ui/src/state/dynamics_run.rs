@@ -285,12 +285,12 @@ impl AppState {
                 if let Some(p) = pane {
                     self.layout.set_focus(p);
                 }
-                self.release_after_sweep(out);
+                self.release_after_sweep(r.meas, out);
                 self.say_stored(&r.name, r.meas, pane.is_some());
             }
             DynamicsStatus::Failed { reason, msg } => {
                 self.rig.dynamics_run.run = None;
-                self.release_after_sweep(out);
+                self.release_after_sweep(r.meas, out);
                 if reason == DynamicsFailure::Stopped {
                     self.toast(ac2_scene::stim_bar::run_stopped("dynamics run", &msg));
                     self.run_stopped(r.meas, own_stops::RunId::Dynamics(id), &msg);

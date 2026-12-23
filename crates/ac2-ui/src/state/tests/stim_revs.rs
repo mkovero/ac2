@@ -2,8 +2,10 @@
 //! a reply and the mirror ordered by revision whatever order they arrive in, a refusal
 //! that says the lease is no longer armed, and a run refused for a changed measurement.
 
+use super::stim_gens::stops;
 use super::stim_live::{at, bar, daemon_holds, level_text, levels, live_pink, stim};
 use super::*;
+use crate::conn::GenRef;
 use ac2_proto::samples::OneGen;
 
 fn starts(r: &[Request]) -> bool {
@@ -117,7 +119,7 @@ fn a_sweep_run_refused_for_a_changed_measurement_disarms() {
         &mut t,
         refused_as(StimCall::SweepRun, StimRefusal::MeasChanged),
     );
-    assert!(r.iter().any(|x| matches!(x, Request::StimStop)), "{r:?}");
+    assert_eq!(stops(&r), [GenRef::meas(MeasId(5))], "{r:?}");
     assert_eq!(
         t.last_toast(),
         ac2_scene::stim_rows::plan_changed("Sweep 1")

@@ -419,7 +419,7 @@ impl AppState {
             LevelStepsStatus::Failed { trace, .. } => *trace,
         };
         self.rig.steps_run.run = None;
-        self.release_after_sweep(out);
+        self.release_after_sweep(r.meas, out);
         let acted = stored.is_some_and(|trace| self.result_stored(r.meas, trace));
         let kept = |t: &Option<TraceId>| {
             t.map_or_else(String::new, |_| {

@@ -254,7 +254,7 @@ impl AppState {
                     .unwrap_or_default();
                 self.rig.stimulus.phase = StimPhase::Armed;
                 self.end_any_plan();
-                self.stop_stimulus_here(out);
+                self.stop_shown(out);
                 self.warn(ac2_scene::stim_rows::plan_changed(&name));
             }
             // Nothing armed: a run set up for that arm is no longer what Space or Enter

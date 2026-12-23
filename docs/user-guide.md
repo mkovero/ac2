@@ -1593,7 +1593,7 @@ A generator another client armed is shown like any other: Space disarms or stops
 Enter fires it (the app takes a lease of its own first if it holds none). **Esc** stops
 every generator of the rig shown, **Shift+Esc** every generator of every rig held; the
 badge's stop, Space and Enter stop only the one shown. A run starts beside the generators
-playing; a second Space or Enter never discards a run that plays.
+playing and its end stops only its own; a second Space or Enter never discards a run that plays.
 
 A typed field takes the keys until **Enter** applies it or **Esc** leaves it unchanged:
 there Space is a character, Enter never fires and Esc stops nothing. A value the generator
@@ -4092,7 +4092,7 @@ its label, else *out 6*.
 3. **Enter** plays it; **Esc** stops and discards it (of a run of several levels, the
    finished levels are kept). A run refused, failed or stopped by
    anything but this app says why in the pane's title until the next arm or run, any client's, or until its settings change.
-4. After the run the stimulus is off and the lease given back; **Space**, **Enter** run it
+4. After the run its generator is off, any other plays on; **Space**, **Enter** run it
    again.
 
 Runs are stored **under the measurement** as *Run 1*, *Run 2* … (F2 renames). A run of
