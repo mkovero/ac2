@@ -32,7 +32,7 @@
             "mic": "MM1 34804"
           },
           "spl": {
-            "calibrated_at": "now-6789169",
+            "calibrated_at": "now-6857298",
             "freq": 1000.0,
             "measured": -25.95,
             "method": {
@@ -53,11 +53,7 @@
         "rtc": {
           "type": "not_read"
         },
-        "stamp_map": {
-          "epoch_stamp_ns": 4864000000,
-          "ppm": 0.007253353029312848,
-          "system_ns": 1798013873589988096
-        },
+        "stamp_map": null,
         "stamp_watch": {
           "break_bound": 0.0012,
           "last_move": null,
@@ -109,7 +105,7 @@
         "generators": [],
         "last_action": {
           "action": "release",
-          "at": "now-5114906",
+          "at": "now-5428647",
           "client": "local-006b8b4567",
           "gen": null
         },
@@ -353,7 +349,7 @@
               "f_hi": 19980.0,
               "f_lo": 50.0,
               "file_name": "449350_34804_0Grad.txt",
-              "imported_at": "now-5575762942",
+              "imported_at": "now-5569094434",
               "label": "0°",
               "points": 100,
               "stated_sensitivity": 15.0
@@ -363,7 +359,7 @@
               "f_hi": 19980.0,
               "f_lo": 50.0,
               "file_name": "449350_34804_90Grad.txt",
-              "imported_at": "now-5574575937",
+              "imported_at": "now-5567487076",
               "label": "90°",
               "points": 100,
               "stated_sensitivity": 15.0
@@ -443,11 +439,11 @@
           "peaks": {
             "lafmax": {
               "judgement": "no_limit",
-              "since": "now-6597930"
+              "since": "now-6637715"
             },
             "lcpeak": {
               "judgement": "no_limit",
-              "since": "now-6597930"
+              "since": "now-6637715"
             }
           },
           "started_at": null,
@@ -455,31 +451,31 @@
             {
               "duration": 60.0,
               "judgement": "no_limit",
-              "since": "now-6597930",
+              "since": "now-6637715",
               "weighting": "a"
             },
             {
               "duration": 300.0,
               "judgement": "no_limit",
-              "since": "now-6597930",
+              "since": "now-6637715",
               "weighting": "a"
             },
             {
               "duration": 600.0,
               "judgement": "no_limit",
-              "since": "now-6597930",
+              "since": "now-6637715",
               "weighting": "a"
             },
             {
               "duration": 1800.0,
               "judgement": "no_limit",
-              "since": "now-6597930",
+              "since": "now-6637715",
               "weighting": "a"
             },
             {
               "duration": 3600.0,
               "judgement": "no_limit",
-              "since": "now-6597930",
+              "since": "now-6637715",
               "weighting": "a"
             }
           ]
@@ -521,7 +517,7 @@
           "driver_change": null,
           "driver_reset": null,
           "input_device": "fake",
-          "opened_at": "now-5635098711",
+          "opened_at": "now-5624083649",
           "output_device": "fake",
           "replay": null,
           "sample_rate_hz": 48000,
@@ -550,7 +546,7 @@
           "type": "name"
         },
         "recover": null,
-        "saved_at": "now-4923485"
+        "saved_at": "now-5209114"
       }
     },
     "traces": []

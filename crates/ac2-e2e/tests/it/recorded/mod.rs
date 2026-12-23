@@ -44,7 +44,9 @@ fn doc<T: Serialize>(value: &T) -> R<Value> {
 /// - a local client's tag, the routing id libzmq gave its connection, which starts from the
 ///   C library's random generator and so differs by platform;
 /// - the Art-Net target's port: a socket the scene holds stands in for the node, on a port
-///   the system picks, written as Art-Net's own.
+///   the system picks, written as Art-Net's own;
+/// - the capture clock's fit to the system clock, there once a stream has run for some
+///   seconds, so only in a scene that takes that long.
 fn pin_host(mut v: Value) -> Value {
     fn walk(v: &mut Value) {
         match v {
@@ -70,6 +72,9 @@ fn pin_host(mut v: Value) -> Value {
     }
     if let Some(e) = v.pointer_mut("/clocks/trust") {
         *e = Value::String("synced".to_owned());
+    }
+    if let Some(e) = v.pointer_mut("/clocks/stamp_map") {
+        *e = Value::Null;
     }
     if let Some(e) = v.pointer_mut("/rig/artnet_target/addr") {
         *e = Value::String("127.0.0.1:6454".to_owned());
@@ -158,6 +163,10 @@ fn differs(a: &Value, b: &Value, at: &str) -> Option<String> {
             }
             x.iter().find_map(|(k, va)| {
                 let path = format!("{at}/{k}");
+                // Counts the clock fits too, and how many a scene sees depends on its pace.
+                if path == "/value/state/rev" {
+                    return None;
+                }
                 let Some(vb) = y.get(k) else {
                     return Some(format!("{path}: missing"));
                 };
