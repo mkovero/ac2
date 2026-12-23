@@ -4321,7 +4321,7 @@ ac2 trace export "Run 1" --csv vca.csv
   largest at the burst's end when no burst settled), and names the levels it `can't tell`: no
   burst there settled, no release could be timed and the gain was not still 1 dB or more down
   at the end of the rest (a slow processor on its way back). It reads `can't tell: the gain is up to 24.3 dB
-  above its baseline after a burst` where the rests after a level's bursts end (their median) 1 dB or more above the pilot's gain: a
+  above its baseline after a burst` where the rests after the longer half of a level's bursts end (their median) 1 dB or more above the pilot's gain: a
   room or a filter that still rings with the burst builds up as slowly, and that looks like
   gain reduction. Measure the processor without that path.
 - A muted or dead input reads `no signal` for `GR end` and `gain drift`, and `can't tell` for

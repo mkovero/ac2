@@ -742,13 +742,21 @@ fn median(mut v: Vec<f64>) -> Option<f64> {
     (n > 0).then(|| f64::midpoint(v[(n - 1) / 2], v[n / 2]))
 }
 
+/// The median drift after the longer half of one level's bursts, from (burst length, drift). A
+/// path rings the more the longer it was driven, so the short bursts would hide it; the median,
+/// since noise lifts single readings.
+fn long_burst_drift(mut v: Vec<(f64, f64)>) -> Option<f64> {
+    v.sort_by(|a, b| a.0.total_cmp(&b.0));
+    median(v[v.len() / 2..].iter().map(|x| x.1).collect())
+}
+
 /// One input's verdict, from its rows alone (`rows[k]` is step `k` of `steps`): whether the
 /// device reduced gain, from which level, and the largest gain reduction it reached. A level
 /// counts as reducing gain when any of its steps has an attack; levels where nothing is timed
 /// ([`untimed`]) are "can't tell", named apart and draw no verdict, as are levels without a signal. A path
 /// that may still ring at a rest's end ([`RINGING_DB`]) can't tell gain reduction at any level:
-/// how a path rings does not depend on the level. That is read from each level's median drift:
-/// a path rings after every burst, where noise lifts one reading.
+/// how a path rings does not depend on the level. That is read from each level's longer bursts
+/// ([`long_burst_drift`]).
 pub fn verdict(rows: &[DynamicsRow], steps: &[ac2_proto::model::DynamicsStep]) -> String {
     let mut levels: Vec<f64> = steps.iter().map(|s| s.level.0).collect();
     levels.sort_by(f64::total_cmp);
@@ -787,7 +795,14 @@ pub fn verdict(rows: &[DynamicsRow], steps: &[ac2_proto::model::DynamicsStep]) -
         .collect();
     let above = levels
         .iter()
-        .filter_map(|l| median(at(*l).filter_map(|r| r.drift).map(|d| d.0).collect()))
+        .filter_map(|l| {
+            let of_level = rows.iter().zip(steps).filter(|(_, s)| s.level.0 == *l);
+            long_burst_drift(
+                of_level
+                    .filter_map(|(r, s)| Some((s.burst.0, r.drift?.0)))
+                    .collect(),
+            )
+        })
         .fold(0.0, f64::max);
     if !gr.is_empty() && above >= RINGING_DB {
         return format!(

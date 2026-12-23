@@ -95,6 +95,42 @@ fn verdict_cannot_tell_a_long_decay_from_gain_reduction() {
     noisy.inputs[0].rows[0].drift = Some(Db(1.14));
     let v = verdict(&noisy.inputs[0].rows, &noisy.info.steps);
     assert!(v.starts_with("gain reduction"), "{v}");
+    // A decay of 0.4 s after bursts of 3 ms to 1 s, whatever order they were played in: the
+    // short bursts hardly drive it, and their readings do not hide it.
+    let ringing = [
+        (0.003, 0.08),
+        (0.01, 0.19),
+        (0.03, 0.48),
+        (0.1, 1.33),
+        (0.3, 2.86),
+        (1.0, 4.47),
+    ];
+    let of = |played: &[(f64, f64)]| {
+        let step = &ac2_proto::samples::dynamics_data().info.steps[0];
+        let (rows, steps): (Vec<_>, Vec<_>) = played
+            .iter()
+            .map(|&(burst, drift)| {
+                let mut r = with_gr(step.level.0, Some(3.2));
+                r.drift = Some(Db(drift));
+                let mut s = *step;
+                s.burst = ac2_proto::units::Seconds(burst);
+                (r, s)
+            })
+            .unzip();
+        verdict(&rows, &steps)
+    };
+    let mut reversed = ringing;
+    reversed.reverse();
+    for played in [ringing, reversed] {
+        assert_eq!(
+            of(&played),
+            "can't tell: the gain is up to 2.9 dB above its baseline after a burst"
+        );
+    }
+    // Noise on the longest burst's reading alone voids nothing.
+    let mut quiet = ringing.map(|(burst, _)| (burst, 0.02));
+    quiet[5].1 = 1.14;
+    assert!(of(&quiet).starts_with("gain reduction"));
     let gate = table(|k, s| {
         let mut r = row(k, s);
         r.gr_end = Some(Db(-20.0));

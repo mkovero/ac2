@@ -323,8 +323,8 @@ including a slow thermal ramp, which crosses the threshold only once it is as la
 baseline. No wire change: `drift` and `release_tau` are in the step table.
 
 A verdict of gain reduction also needs its baseline from below: a processor recovers towards
-`g₀` from a lower gain. A level whose rests end (their median, so one noisy reading voids nothing) 1 dB or
-more above `g₀` (the least gain reduction a verdict claims) is a path that may still ring with the burst, whose slow build-up reads as gain
+`g₀` from a lower gain. A level whose rests end (the median after the longer half of its bursts: a
+path rings the more the longer it was driven, and one noisy reading voids nothing) 1 dB or more above `g₀` (the least gain reduction a verdict claims) is a path that may still ring with the burst, whose slow build-up reads as gain
 reduction; the verdict is then "can't tell" with that number. A
 level where no burst settled and no release took longer than a period is "can't tell" too, unless its rest ends 1 dB or more
 below `g₀` (a slow processor on its way back): with
