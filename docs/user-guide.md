@@ -4297,9 +4297,11 @@ ac2 trace export "Run 1" --csv vca.csv
   `rest` (as played; `*` reached `--rest-max` without recovering), `GR end` and `GR set`
   (gain reduction at the burst's end and the level's settled value), `attack τ`, `release τ`,
   `recov 0.5`, `THD set`. `--wide` prints every column: `step`, those, `attack 2dB`,
-  `settle 0.5`, `overshoot`, `recov 2dB`, `THD atk`, `thump end`, `drift`. A time reads
-  `≤1 period`, `can't tell` or `no GR` where there is nothing to time; a level not
-  6 dB above its floor reads `< floor+6 dB`. With `--json` the stored event carries the whole table and each
+  `settle 0.5`, `overshoot`, `recov 2dB`, `THD atk`, `thump end`, `gain drift`. A time reads
+  `≤ 1 period`, `can't tell` or `no GR` where there is nothing to time; a level not
+  6 dB above its floor reads `< floor+6 dB`, as in the pane. `GR` counts gain taken away
+  (`7.5 dB` is a gain of −7.5 dB); `gain drift` is the gain at the end of the step's rest
+  against the pilot's at the start, so `−0.15 dB` there is a path that has become quieter. With `--json` the stored event carries the whole table and each
   input's `verdict`.
 - The envelope delay at the carrier is not the arrival a sweep or the delay finder gives: a
   filter in the path delays 1 kHz's envelope differently from the impulse's peak.

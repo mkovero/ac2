@@ -90,7 +90,7 @@ buffer less, cause not known yet). L against R is not affected: both move togeth
 | Space, Enter. 25 s; longer when it limits. G steps through the views. | `ac2 dynamics run "Dyn L" --now --name "Dyn L 1"` |
 
 **Good:** the same answer as step 3: `no gain reduction at any level`, or `gain reduction from … dBFS up`.
-**Do not trust it** when *drift* is several dB, or the times read `can't tell`.
+**Do not trust it** when *gain drift* is several dB, or the times read `can't tell`.
 
 ## Now put the level back, also when you stop early
 

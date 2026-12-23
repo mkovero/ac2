@@ -176,7 +176,7 @@ Per step and measured input, `t = 0` at the burst's first sample, `t_e` at its l
 | `recovery_2db`, `recovery_0_5db` | time after `t_e` until GR stays under 2 dB / 0.5 dB |
 | `h2`…`h5`, THD | per window: attack (first 50 ms of the burst), settled (last 10 %), release (first 1 s after `t_e`), rest (last second) |
 | `thump_peak`, `thump_rms` | in the 200 ms after each edge: the output low-passed at 200 Hz (8th-order Butterworth), dB re burst peak; carrier ≥ 950 Hz only, otherwise "can't tell". Floor: what an ideal gain change alone would put through the same filter, `r(t − δ)·|Y_1|/|R_1|` low-passed the same way (an enveloped sine has low-frequency content of its own: a 1 kHz zero-onset step reads −24 dB re burst peak through the filter with no thump at all); "< floor+6 dB" where not 6 dB above it. The one-period gain envelope cannot follow a gain change shorter than about a period, so the floor under-reads there (an ideal limiter with a 1 ms attack on a 1 kHz carrier reads 9 dB over it): thump at a burst's start is printed only where `attack_tau` is at least 4 carrier periods, and at its end only where `release_tau` is (an ideal limiter at 3 periods, peak onset, reads 3.6 dB over the floor; at 4 periods 2.8 dB), otherwise "can't tell" |
-| `drift` | final gain of the following rest re `g₀` |
+| `drift` (shown as *gain drift*: a gain, where GR is a reduction) | final gain of the following rest re `g₀` |
 | flags | not settled, not recovered |
 
 Times are named as what they are: a 63 % / 37 % time is a time constant (`τ`); a 2 dB time is
@@ -267,10 +267,9 @@ controls), and in full in the readout.
 
 - **Steps** (default). The level × length grid. `K` / `Shift+K` cycle the metric (`Shift+M` is Global new math): GR end,
   attack τ, attack 2 dB, settle 0.5 dB, overshoot, release τ, recovery 2 dB, recovery 0.5 dB,
-  THD attack / settled / release, thump start / end, drift. A cell shows A's value, or A − B
+  THD attack / settled / release, thump start / end, gain drift. A cell shows A's value, or A − B
   when B is set; the readout plate gives A, B and A − B for every column of the picked step
-  (the scene also takes a hovered step; the app passes the picked one). Non-numbers print as words ("≤ 1 period", "can't tell", "< floor+6 dB", "no gain
-  reduction") and never enter a difference ("can't compare"). A − B beyond the metric's
+  (the scene also takes a hovered step; the app passes the picked one). Non-numbers print as words ("≤ 1 period", "can't tell", "< floor+6 dB", "no GR") and never enter a difference ("can't compare"). A − B beyond the metric's
   tolerance gets the gentle hint (faint shade, dashed edge). Starting tolerances: 0.3 dB for
   GR end, overshoot and drift; for times the larger of 25 % and one carrier period; 3 dB for THD and
   thump, and only where both values are numbers above their floors. A step baseline-flagged in

@@ -206,10 +206,17 @@ fn words_never_enter_a_difference_and_tolerances_shade() {
     assert_eq!(text(DynamicsMetric::AttackTau), "1.80 ms");
     assert_eq!(text(DynamicsMetric::Attack2Db), "≤ 1 period");
     assert_eq!(text(DynamicsMetric::Settle05Db), "can't tell");
-    assert_eq!(text(DynamicsMetric::Recovery2Db), "no gain reduction");
-    assert_eq!(text(DynamicsMetric::ThdSettled), "< floor+6 dB");
+    assert_eq!(text(DynamicsMetric::Recovery2Db), "no GR");
+    assert_eq!(
+        text(DynamicsMetric::ThdSettled),
+        crate::distortion::below_floor(6.0),
+        "as the sweep names it"
+    );
     assert_eq!(text(DynamicsMetric::ReleaseTau), "2.75 s");
     assert_eq!(text(DynamicsMetric::Drift), "−0.06 dB");
+    // Gain reduction counts gain taken away, the drift gain itself: the name says which.
+    assert_eq!(metric_name(DynamicsMetric::Drift), "gain drift");
+    assert_eq!(metric_heading(DynamicsMetric::Drift), "gain drift");
 }
 
 #[test]
@@ -228,7 +235,7 @@ fn a_baseline_moves_beyond_twice_the_tails_residual() {
     let b = baselines(&t.info, &t.inputs[0].rows);
     assert_eq!(b[2], Baseline::Steady);
     assert_eq!(b[3], Baseline::Moved(-0.14));
-    assert_eq!(baseline_text(b[3]), "baseline moved −0.14 dB");
+    assert_eq!(baseline_text(b[3]), "baseline gain moved −0.14 dB");
     assert_eq!(flagged(&b), vec![false, false, false, true, true, false]);
 
     // The release τ alone reads the fast stage: a 5 s tail is in the recovery.
@@ -294,7 +301,7 @@ fn steps_show_a_minus_b_and_flagged_steps_cant_compare() {
     assert_eq!(s.readout[2], "B VCA R · Run 1");
     assert_eq!(s.readout.len(), 3 + 14 + 2);
     assert_eq!(s.readout[3], "GR end  12.0 dB · 12.0 dB · Δ can't compare");
-    assert_eq!(s.readout[17], "A baseline moved −0.85 dB");
+    assert_eq!(s.readout[17], "A baseline gain moved −0.85 dB");
 }
 
 /// The pick's readout is on the cursor values' plate at the top right, as on every pane;
@@ -599,7 +606,7 @@ fn release_says_no_gain_reduction_of_a_step_that_had_none() {
     assert_eq!(
         scene(&curves, modes).readout[1..],
         [
-            "VCA L · Run 1  τ no gain reduction · recovery no gain reduction",
+            "VCA L · Run 1  τ no GR · recovery no GR",
             "VCA L · Run 2  τ no such step · recovery no such step"
         ]
     );

@@ -196,7 +196,10 @@ pub const CANT_TELL: &str = "can't tell";
 pub const WITHIN_PERIOD: &str = "≤ 1 period";
 /// A level is read only 6 dB above its floor: under that it may lie on either side of it.
 pub const BELOW_FLOOR: &str = "< floor+6 dB";
-pub const NO_GR: &str = "no gain reduction";
+/// A time of a level that reduced no gain: short enough for a table cell under `GR end`.
+pub const NO_GR: &str = "no GR";
+/// The same in the verdict's sentence.
+const NO_GAIN_REDUCTION: &str = "no gain reduction";
 pub const NOT_RECOVERED: &str = "not recovered";
 
 /// A run's progress for the pane's title: `step 3 of 24 · burst`; the linearity check
@@ -420,7 +423,8 @@ fn time_parts(s: f64) -> (String, &'static str) {
     }
 }
 
-/// The metric's name in the readout and caption.
+/// The metric's name in the readout and caption. `GR` counts gain taken away, so 0.15 dB of
+/// it is a gain of −0.15 dB; the drift is that gain itself and its name says so.
 pub fn metric_name(m: DynamicsMetric) -> &'static str {
     match m {
         DynamicsMetric::GrEnd => "GR end",
@@ -436,7 +440,7 @@ pub fn metric_name(m: DynamicsMetric) -> &'static str {
         DynamicsMetric::ThdRelease => "THD release",
         DynamicsMetric::ThumpStart => "thump start",
         DynamicsMetric::ThumpEnd => "thump end",
-        DynamicsMetric::Drift => "drift",
+        DynamicsMetric::Drift => "gain drift",
     }
 }
 
@@ -456,7 +460,7 @@ pub fn metric_heading(m: DynamicsMetric) -> &'static str {
         DynamicsMetric::ThdRelease => "THD rel",
         DynamicsMetric::ThumpStart => "thump st",
         DynamicsMetric::ThumpEnd => "thump end",
-        DynamicsMetric::Drift => "drift",
+        DynamicsMetric::Drift => "gain drift",
     }
 }
 
@@ -673,7 +677,7 @@ pub fn flagged(b: &[Baseline]) -> Vec<bool> {
 pub fn baseline_text(b: Baseline) -> String {
     match b {
         Baseline::Steady => "baseline held".to_string(),
-        Baseline::Moved(d) => format!("baseline moved {} dB", signed(d, 2)),
+        Baseline::Moved(d) => format!("baseline gain moved {} dB", signed(d, 2)),
         Baseline::NotRecovered => NOT_RECOVERED.to_string(),
         Baseline::CantTell => format!("baseline {CANT_TELL}"),
     }
@@ -741,9 +745,9 @@ pub fn verdict(rows: &[DynamicsRow], steps: &[ac2_proto::model::DynamicsStep]) -
         .collect();
     let head = if gr.is_empty() {
         match (told.is_empty(), cant_tell.is_empty()) {
-            (_, true) => format!("{NO_GR} at any level"),
+            (_, true) => format!("{NO_GAIN_REDUCTION} at any level"),
             (true, false) => String::new(),
-            (false, false) => format!("{NO_GR} at {}", levels_text(&told)),
+            (false, false) => format!("{NO_GAIN_REDUCTION} at {}", levels_text(&told)),
         }
     } else {
         let largest = |f: fn(&DynamicsRow) -> Option<f64>| {

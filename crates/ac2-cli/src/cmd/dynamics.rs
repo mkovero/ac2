@@ -5,12 +5,15 @@ use std::fmt::Write as _;
 
 use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
 use ac2_core::dynamics::{Onset, Programme, ProgrammeConfig};
+use ac2_proto::model::layout::DynamicsMetric;
 use ac2_proto::model::{
-    DynamicsConfig, DynamicsLevel, DynamicsOnset, DynamicsPhase, DynamicsStatus, DynamicsTable,
-    DynamicsTime, MeasKind, Measurement, State,
+    DynamicsConfig, DynamicsOnset, DynamicsPhase, DynamicsRow, DynamicsStatus, DynamicsTable,
+    MeasKind, Measurement, State,
 };
 use ac2_proto::units::{DynamicsId, TraceId};
 use ac2_proto::{Command, ReplyBody};
+use ac2_scene::dynamics::{CANT_TELL, length_text, time_text};
+use ac2_scene::format::{fixed, signed};
 use serde_json::json;
 
 use super::gen_::{Input, say};
@@ -362,32 +365,12 @@ pub(crate) const STEP_COLUMNS: [&str; 18] = [
     "THD atk",
     "THD set",
     "thump end",
-    "drift",
+    "gain drift",
 ];
 
-fn time(t: DynamicsTime) -> String {
-    match t {
-        DynamicsTime::Seconds { value } => duration(value.0),
-        DynamicsTime::WithinPeriod => "≤1 period".into(),
-        DynamicsTime::CantTell => "can't tell".into(),
-        DynamicsTime::NoGainReduction => "no GR".into(),
-    }
-}
-
-fn duration(s: f64) -> String {
-    if s.abs() < 1.0 {
-        format!("{:.2} ms", s * 1000.0)
-    } else {
-        format!("{s:.2} s")
-    }
-}
-
-fn level(l: DynamicsLevel) -> String {
-    match l {
-        DynamicsLevel::Db { value } => format!("{:.1} dB", value.0),
-        DynamicsLevel::BelowFloor => ac2_scene::dynamics::BELOW_FLOOR.into(),
-        DynamicsLevel::CantTell => "can't tell".into(),
-    }
+/// One metric's cell, as the pane's Table prints it.
+fn cell(r: &DynamicsRow, m: DynamicsMetric) -> String {
+    ac2_scene::dynamics::value_text(ac2_scene::dynamics::value(r, m), m)
 }
 
 /// Which columns of [`STEP_COLUMNS`] the step table prints.
@@ -445,26 +428,26 @@ pub(crate) fn step_table(
                     let all = [
                         names.name(input.input),
                         format!("{}", k + 1),
-                        format!("{:.1}", s.level.0),
-                        duration(s.burst.0),
+                        fixed(s.level.0, 1),
+                        length_text(s.burst.0),
                         format!("{:.1} s{}", s.rest.0, if s.recovered { "" } else { "*" }),
-                        format!("{:.1} dB", r.gr_end.0),
+                        cell(r, DynamicsMetric::GrEnd),
                         r.gr_settled
-                            .map_or_else(|| "can't tell".into(), |g| format!("{:.1} dB", g.0)),
-                        time(r.attack_tau),
-                        time(r.attack_2db),
-                        time(r.settle_0_5db),
+                            .map_or_else(|| CANT_TELL.into(), |g| format!("{} dB", fixed(g.0, 1))),
+                        cell(r, DynamicsMetric::AttackTau),
+                        cell(r, DynamicsMetric::Attack2Db),
+                        cell(r, DynamicsMetric::Settle05Db),
                         r.overshoot.map_or_else(
-                            || "can't tell".into(),
-                            |o| format!("{:.1} dB @ {}", o.level.0, duration(o.at.0)),
+                            || CANT_TELL.into(),
+                            |o| format!("{} dB @ {}", fixed(o.level.0, 1), time_text(o.at.0)),
                         ),
-                        time(r.release_tau),
-                        time(r.recovery_2db),
-                        time(r.recovery_0_5db),
-                        level(r.harmonics.attack.thd),
-                        level(r.harmonics.settled.thd),
-                        level(r.thump_end.peak),
-                        format!("{:+.2} dB", r.drift.0),
+                        cell(r, DynamicsMetric::ReleaseTau),
+                        cell(r, DynamicsMetric::Recovery2Db),
+                        cell(r, DynamicsMetric::Recovery05Db),
+                        cell(r, DynamicsMetric::ThdAttack),
+                        cell(r, DynamicsMetric::ThdSettled),
+                        cell(r, DynamicsMetric::ThumpEnd),
+                        cell(r, DynamicsMetric::Drift),
                     ];
                     shown.iter().map(|c| all[*c].clone()).collect()
                 })
@@ -505,14 +488,14 @@ pub(crate) fn step_table(
         let name = names.name(input.input);
         let _ = writeln!(
             s,
-            "{}{name} · envelope delay at the carrier {} · gain at pilot {:+.2} dB",
+            "{}{name} · envelope delay at the carrier {} · gain at pilot {} dB",
             if ac2_proto::model::remote_slot(input.input).is_some() {
                 ""
             } else {
                 "in "
             },
             ac2_scene::format::delay(input.delay.0),
-            input.g0.0
+            signed(input.g0.0, 2)
         );
         let _ = writeln!(
             s,
@@ -545,7 +528,7 @@ mod tests {
     use ac2_audio::fake::{FakeDrive, FakePath};
     use ac2_audio::{FakeBackend, FakeConfig};
     use ac2_client::{ClientConfig, Endpoints};
-    use ac2_proto::model::{DeviceSelector, MeasConfig, StreamConfig};
+    use ac2_proto::model::{DeviceSelector, DynamicsLevel, DynamicsTime, MeasConfig, StreamConfig};
     use clap::Parser;
 
     use super::*;
@@ -755,7 +738,7 @@ mod tests {
         );
         let rows: Vec<&str> = text
             .lines()
-            .filter(|l| l.trim_start().starts_with("-20.0  "))
+            .filter(|l| l.trim_start().starts_with("−20.0  "))
             .collect();
         assert_eq!(rows.len(), 2, "{text}");
         assert!(rows.iter().all(|r| r.contains("no GR")), "{text}");
@@ -818,6 +801,48 @@ mod tests {
         );
     }
 
+    /// Every value reads as the pane's Table reads it: the same words, the same minus. A
+    /// reduction and a gain drift have opposite signs, so the column says which it is.
+    #[test]
+    fn the_table_reads_as_the_panes_does() {
+        use ac2_proto::model::layout::DynamicsMetric as M;
+        use ac2_scene::dynamics::{metric_heading, value, value_text};
+        let d = ac2_proto::samples::dynamics_data();
+        let mut t = DynamicsTable {
+            info: d.info,
+            inputs: d.inputs,
+        };
+        t.inputs[0].g0 = ac2_proto::units::Db(-0.25);
+        let r = &mut t.inputs[0].rows[0];
+        r.gr_end = ac2_proto::units::Db(-0.04);
+        r.gr_settled = Some(ac2_proto::units::Db(-1.5));
+        r.attack_tau = DynamicsTime::WithinPeriod;
+        r.release_tau = DynamicsTime::NoGainReduction;
+        r.drift = ac2_proto::units::Db(-0.15);
+        let r = r.clone();
+        let names = ac2_scene::remote_inputs::StreamInputNames::new(&[], None);
+        let text = step_table(TraceId(3), &t, &names, Columns::Wide);
+        for m in [
+            M::GrEnd,
+            M::AttackTau,
+            M::ReleaseTau,
+            M::ThdAttack,
+            M::ThdSettled,
+            M::ThumpEnd,
+            M::Drift,
+        ] {
+            let cell = value_text(value(&r, m), m);
+            assert!(text.contains(&cell), "{m:?} {cell} in\n{text}");
+        }
+        assert!(text.contains(metric_heading(M::Drift)), "{text}");
+        assert!(text.contains("−1.5 dB"), "{text}");
+        assert!(text.contains("gain at pilot −0.25 dB"), "{text}");
+        let hyphen = text
+            .lines()
+            .find(|l| l.contains(" -") || l.starts_with('-'));
+        assert_eq!(hyphen, None, "a minus is a minus");
+    }
+
     /// A run of two inputs, the second another rig's, every step `r`.
     fn two_inputs(r: &ac2_proto::model::DynamicsRow, steps: usize) -> DynamicsTable {
         let d = ac2_proto::samples::dynamics_data();
@@ -872,7 +897,7 @@ mod tests {
         let names = ac2_scene::remote_inputs::StreamInputNames::new(&remote, None);
         let text = step_table(TraceId(12_345), &t, &names, Columns::Narrow);
         assert!(text.contains("ketunkolo in 32"), "{text}");
-        assert!(text.contains("10.00 s"), "{text}");
+        assert!(text.contains("10 s"), "{text}");
         let widest = text.lines().map(|l| l.chars().count()).max().unwrap_or(0);
         assert!(widest <= 100, "{widest} columns:\n{text}");
     }
