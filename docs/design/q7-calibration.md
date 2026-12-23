@@ -44,9 +44,11 @@ them, and recalibrating after a gain change is the operator's job.
   it on the input in the same step means the readout is *verified* immediately rather than
   flagging the calibration that was just taken. Refused without an open session, without
   signal (below −80 dBFS), with a non-finite / non-positive level or frequency, and while the
-  level is not steady: a companion τ = 0.2 s mean square must agree with the 1 s one within
-  0.05 dB, which bounds the reading's settling error to 0.05 dB (about 5 s after the
-  calibrator goes on; the operator is told to retry).
+  level is not steady: a companion τ = 0.2 s mean square must have agreed with the 1 s one
+  within 0.05 dB through the last second of audio, without a gap, which bounds the
+  reading's settling error to 0.05 dB (about 5.5 s after the calibrator goes on; the
+  operator is told to retry). Agreement at one instant is not enough: after a thump and a
+  pause the two cross while both are still far below the tone.
 - `cal.curve_import {mic, label?, file_name, content, input?}` parses the file (§4) and
   stores it as `mic`'s curve `label` (default from the file, §10; a curve of that label is
   replaced). With `input`, the input's mic name becomes `mic` as `cal.spl` does, and the

@@ -23,6 +23,7 @@ use ac2_proto::{Command, ErrorCode, ErrorDetail, ReplyBody, Stream, Subscription
 use ac2d::{Daemon, Handle};
 use common::*;
 
+mod after_a_thump;
 mod curves;
 mod electrical;
 mod end_to_end;

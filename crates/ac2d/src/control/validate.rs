@@ -37,9 +37,6 @@ pub(super) fn check_delay(what: &str, delay: Seconds) -> Result<(), ProtoError> 
 pub(super) fn delay_samples(seconds: f64, fs: f64) -> f64 {
     (seconds * fs * 1e6).round() / 1e6
 }
-/// Largest difference between the fast and slow input mean squares a calibration accepts,
-/// dB.
-pub(super) const MAX_CAL_UNSETTLED_DB: f64 = 0.05;
 
 /// Refuses a `delay.find` the finder could not run as asked: band edges or observation out
 /// of range for `fs`. Sub-band observations are the operator's 2 / 4 / 8 s choice (D2).

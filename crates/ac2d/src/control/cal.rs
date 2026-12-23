@@ -18,10 +18,9 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::{Blob, Db, DbSpl, Dbfs, Hz, MvPerPa, Rev, Volts, WallNs};
 
-use super::{
-    Change, Control, MAX_CAL_UNSETTLED_DB, Patch, ProtoError, ReplyBody, block_index, upsert_inputs,
-};
+use super::{Change, Control, Patch, ProtoError, ReplyBody, block_index, upsert_inputs};
 use crate::calstore::{self, Contents, Curves};
+use crate::fanout::CAL_FLOOR_DBFS;
 use crate::util::{internal, invalid, missing, refused, wall_ns};
 
 /// Refuses stream channel `ch` when it is an output opened as a source: the samples written
@@ -236,9 +235,9 @@ impl Control {
             .ok_or_else(|| invalid(format!("input {n} is not captured")))?;
         // Broadband and uncorrected: the mic curve is 0 dB at the calibration frequency,
         // so the corrected paths read the tone the same (Q7 §3).
-        let (ms, fast) = rt.fanout.meters.mean_square(idx).unwrap_or((0.0, 0.0));
+        let ms = rt.fanout.meters.mean_square(idx).unwrap_or(0.0);
         let measured = ac2_core::spectrum::rms_dbfs(ms.sqrt());
-        if !(measured.is_finite() && measured > -80.0) {
+        if !(measured.is_finite() && measured > CAL_FLOOR_DBFS) {
             return Err(refused(format!(
                 "no {tone} signal on input {n} ({measured:.1} dBFS)"
             )));
@@ -252,13 +251,11 @@ impl Control {
                  the level or the gain and retry"
             )));
         }
-        // The 1 s mean square is within 0.05 dB of a steady level once the 0.2 s one agrees
-        // with it that closely (about 5 s after the tone went on).
-        let unsettled = 10.0 * (fast / ms).log10();
-        if unsettled.is_nan() || unsettled.abs() > MAX_CAL_UNSETTLED_DB {
+        // About 5.5 s after a tone went on in silence.
+        if !rt.fanout.meters.settled(idx, f64::from(rt.sample_rate)) {
             return Err(refused(format!(
-                "the {tone} level on input {n} is not steady yet ({unsettled:+.2} dB \
-                 over the last second); keep it on and retry in a few seconds"
+                "the {tone} level on input {n} is not steady yet; keep it on and retry in \
+                 a few seconds"
             )));
         }
         Ok((device, measured))

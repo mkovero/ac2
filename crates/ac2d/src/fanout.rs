@@ -141,16 +141,18 @@ pub(crate) type Batch = Arc<Vec<Block>>;
 
 /// Per-input running mean square, f64 bits; read by `cal.spl` and `cal.spl_electrical`.
 /// Two time constants: the 1 s one is the reading, the 0.2 s one tells whether the level
-/// has been steady long enough for the slow one to have settled. Beside them, where the
-/// input last reached full scale: a clipped tone reads low, so a calibration taken from it
-/// would be wrong by an unknown amount.
+/// has been steady long enough for the slow one to have settled ([`Self::settled`]). Beside
+/// them, where the input last reached full scale: a clipped tone reads low, so a
+/// calibration taken from it would be wrong by an unknown amount.
 #[derive(Debug)]
 pub(crate) struct InputMeters {
     ms: Box<[AtomicU64]>,
-    fast: Box<[AtomicU64]>,
     /// One past the last sample of the newest block that reached [`CLIP_FULL_SCALE`]; 0 =
     /// never.
     clip_end: Box<[AtomicU64]>,
+    /// Samples up to the newest block's end over which the two mean squares have
+    /// agreed without a break.
+    agreed: Box<[AtomicU64]>,
 }
 
 /// Sample magnitude counted as clipping: within 0.01 dB of full scale.
@@ -160,12 +162,22 @@ pub(crate) const CLIP_FULL_SCALE: f32 = 0.9989;
 const METER_SLOW_S: f64 = 1.0;
 const METER_FAST_S: f64 = 0.2;
 
+/// Largest difference between the two mean squares of [`InputMeters`] that counts as
+/// agreement, dB.
+const METER_AGREE_DB: f64 = 0.05;
+
+/// How long they must have agreed for a settled reading, s of audio.
+const METER_SETTLED_S: f64 = 1.0;
+
+/// An input reading no more than this carries no signal to calibrate on, dBFS.
+pub(crate) const CAL_FLOOR_DBFS: f64 = -80.0;
+
 impl InputMeters {
     fn new(channels: usize) -> Self {
         Self {
             ms: (0..channels).map(|_| AtomicU64::new(0)).collect(),
-            fast: (0..channels).map(|_| AtomicU64::new(0)).collect(),
             clip_end: (0..channels).map(|_| AtomicU64::new(0)).collect(),
+            agreed: (0..channels).map(|_| AtomicU64::new(0)).collect(),
         }
     }
 
@@ -176,10 +188,23 @@ impl InputMeters {
         (v > 0).then_some(v)
     }
 
-    /// Mean square of block channel `ch` (τ = 1 s) and its fast companion (τ = 0.2 s).
-    pub(crate) fn mean_square(&self, ch: usize) -> Option<(f64, f64)> {
-        let load = |a: &AtomicU64| f64::from_bits(a.load(Ordering::Acquire));
-        Some((load(self.ms.get(ch)?), load(self.fast.get(ch)?)))
+    /// Mean square of block channel `ch` (τ = 1 s).
+    pub(crate) fn mean_square(&self, ch: usize) -> Option<f64> {
+        Some(f64::from_bits(self.ms.get(ch)?.load(Ordering::Acquire)))
+    }
+
+    /// Whether the τ = 1 s mean square of block channel `ch` has settled on a steady level:
+    /// the fast one has agreed with it through the last second of audio. Agreement at one
+    /// instant is not enough: when a tone follows a louder and then a quieter sound, the
+    /// rising fast mean crosses the slow one while both are still far below the tone.
+    ///
+    /// With `R` = fast − slow, a constant input `x` gives x − slow = 1.25·R + 0.25·R′, so
+    /// |R| ≤ ε through a second bounds the mean of x − slow over it by 1.75·ε, and its value
+    /// at the end, decaying with τ = 1 s, by 1.02·ε: 0.05 dB.
+    pub(crate) fn settled(&self, ch: usize, rate: f64) -> bool {
+        self.agreed
+            .get(ch)
+            .is_some_and(|a| a.load(Ordering::Acquire) as f64 >= METER_SETTLED_S * rate)
     }
 }
 

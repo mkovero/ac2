@@ -110,8 +110,8 @@ pub(crate) use remote::check_peers;
 pub use transfer::{FreeSpace, TransferLimits};
 pub(crate) use validate::validate_meas;
 use validate::{
-    MAX_CAL_UNSETTLED_DB, MAX_DELAY_S, check_delay, check_find, delay_samples, gen_err,
-    lease_required, not_found, static_grid, upsert_inputs,
+    MAX_DELAY_S, check_delay, check_find, delay_samples, gen_err, lease_required, not_found,
+    static_grid, upsert_inputs,
 };
 pub(crate) use walk_sweep::walk_room;
 
