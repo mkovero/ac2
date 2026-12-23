@@ -5242,7 +5242,7 @@ Each command takes `--meas` or `--input` when there is more than one meter.
 | Command | Does |
 |---|---|
 | `ac2 spl leq watch` | big numbers; `--json` for one line per second |
-| `ac2 spl leq set --preset france --windows a:1min --limit a:1min=102db` | the preset's windows plus an LAeq 1 min of your own. Several `--preset` give the windows of all, a shared window at the lower limit; without `--preset`, `--windows a:1min,5min,c:30s` sets the windows; one typed without a weighting is Z. Also `--warn 3db`, `--horizon 1min`, `--peak-limit lcpeak=135db`, `--position 4db [--position-peak 2db]`. |
+| `ac2 spl leq set --preset france --windows a:1min --limit a:1min=102db` | the preset's windows plus an LAeq 1 min of your own. Several `--preset` give the windows of all, a shared window at the lower limit; without `--preset`, `--windows a:1min,5min,c:30s` sets the windows; one typed without a weighting, there or in `--limit 30min=99db`, takes the meter's. A limit whose window goes is named. Also `--warn 3db`, `--horizon 1min`, `--peak-limit lcpeak=135db`, `--position 4db [--position-peak 2db]`. |
 | `ac2 spl leq export -o show.csv` | the per-second log as CSV, for the record |
 | `ac2 spl leq export --previous -o soundcheck.csv` | the ended log (until the next new log or daemon restart) |
 | `ac2 spl leq new --yes --export soundcheck.csv` | a new log, the ended one written first; without `--yes` it only says what would end |

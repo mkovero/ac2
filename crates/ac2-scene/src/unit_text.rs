@@ -589,7 +589,7 @@ pub fn channels_text(ch: &[u16]) -> String {
 }
 
 /// A Leq window: an optional weighting and a length in whole seconds, 1 s … 24 h: `30min`,
-/// `1h`, `10s`, `c:30s` (unweighted, Z, unless a weighting is given).
+/// `1h`, `10s`, `c:30s`. Without a weighting it is its meter's.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LeqWindowArg {
     /// `a:`, `c:` or `z:`; `None`: not typed.
@@ -599,7 +599,8 @@ pub struct LeqWindowArg {
 }
 
 impl LeqWindowArg {
-    /// The weighting meant: a level nobody asked to weight is Z.
+    /// The weighting meant where no meter is known to take it from: a level nobody asked to
+    /// weight is Z.
     pub fn weighting(&self) -> ac2_proto::model::Weighting {
         self.weighting.unwrap_or(ac2_proto::model::Weighting::Z)
     }

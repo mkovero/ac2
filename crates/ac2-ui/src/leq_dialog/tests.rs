@@ -58,6 +58,21 @@ fn opens_on_the_meter_windows() {
     assert!(LeqDialog::new(&tf, true, false).is_none());
 }
 
+/// A window added where none is left has the meter's weighting: A stays A, and a meter
+/// nobody weighted gets Z.
+#[test]
+fn a_first_window_takes_the_meters_weighting() {
+    for w in [Weighting::A, Weighting::Z] {
+        let mut m = meter();
+        let mut config = SplConfig::on_input(1, w, TimeWeighting::Fast);
+        config.leq.windows.clear();
+        m.config.kind = MeasKind::Spl { config };
+        let mut d = LeqDialog::new(&m, true, false).expect("spl");
+        d.add_window();
+        assert_eq!(d.rows[0].weighting, w);
+    }
+}
+
 /// Keys only: a preset, a typed limit, a new window, a removal.
 #[test]
 fn keyboard_flow() {

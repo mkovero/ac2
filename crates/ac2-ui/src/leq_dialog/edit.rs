@@ -181,7 +181,7 @@ impl LeqDialog {
         let after = after.min(self.rows.len().saturating_sub(1));
         let from = self.rows.get(after).cloned().unwrap_or(Row {
             seconds: 60,
-            weighting: Weighting::Z,
+            weighting: self.base.weighting,
             limit: String::new(),
             margin: "3".into(),
             cue: CueEdit::default(),

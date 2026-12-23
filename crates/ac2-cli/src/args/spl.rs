@@ -329,8 +329,8 @@ pub struct LeqSet {
     #[command(flatten)]
     pub meter: MeterRef,
     /// The windows, replacing the meter's: `1min,5min,10min,30min,60min`
-    /// (unweighted, Z; `a:30min` for A, `c:30s` for C). Windows kept keep their limits. With `--preset`: windows added to
-    /// the preset's, without limits.
+    /// (in the meter's weighting; `a:30min` for A, `c:30s` for C, `z:30min` for Z). Windows
+    /// kept keep their limits. With `--preset`: windows added to the preset's, without limits.
     #[arg(long, value_delimiter = ',', value_name = "WINDOWS")]
     pub windows: Option<Vec<LeqWindowArg>>,
     /// Replace the windows with exactly a preset's, with its limits (the meter's other
@@ -338,7 +338,8 @@ pub struct LeqSet {
     /// lower limit. Informational, not legal advice.
     #[arg(long, value_enum)]
     pub preset: Vec<PresetArg>,
-    /// A window's limit: `a:30min=99db`, `a:30min=none` removes it; repeatable.
+    /// A window's limit: `30min=99db` (in the meter's weighting), `a:30min=99db`;
+    /// `30min=none` removes it; repeatable.
     #[arg(long = "limit", value_name = "WINDOW=LIMIT")]
     pub limits: Vec<LeqLimitArg>,
     /// Warn margin of every window: near when this close below the limit, e.g. `3db`.

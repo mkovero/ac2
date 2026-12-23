@@ -201,6 +201,24 @@ async fn spl_set_changes_the_weightings_in_place() {
     let (code, text) = run(&["--input", "2", "--time", "impulse"]).await;
     assert_eq!(code, 0, "{text}");
     assert_eq!(text.trim(), "FOH SPL: LCI");
+    // The meter is C-weighted now, so a window typed without a weighting is LCeq; the limit
+    // that goes with its LAeq window is named on stderr, with `--json` too.
+    for json in [false, true] {
+        for args in [["--windows", "a:30min"], ["--limit", "a:30min=99db"]] {
+            let r = ac2(&ep, json, &[&["spl", "leq", "set"], &args[..]].concat()).await;
+            assert_eq!((r.code, r.stderr.as_str()), (0, ""), "{}", r.stdout);
+        }
+        let r = ac2(&ep, json, &["spl", "leq", "set", "--windows", "30min"]).await;
+        assert_eq!(r.code, 0, "{}", r.stderr);
+        assert!(
+            r.stderr
+                .contains("limit gone with its window: LAeq 30 min ≤ 99.0 dB"),
+            "{}",
+            r.stderr
+        );
+        assert_eq!(r.stderr.lines().count(), 1, "{}", r.stderr);
+        assert_eq!(r.stdout.contains("LCeq 30 min"), !json, "{}", r.stdout);
+    }
     // Nothing to set is a usage error.
     assert!(ac2_cli::Cli::try_parse_from(["ac2", "spl", "set"]).is_err());
     drop(c);
