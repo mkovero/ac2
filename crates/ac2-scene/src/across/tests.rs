@@ -178,8 +178,8 @@ fn each_answer_reads_as_one_line() {
         "measure across: no · not followed"
     );
     assert_eq!(
-        across_text(&cant("no link to ac2pi")),
-        "measure across: can't tell · no link to ac2pi"
+        across_text(&cant("no replies from ac2pi")),
+        "measure across: can't tell · no replies from ac2pi"
     );
 }
 
@@ -407,7 +407,7 @@ fn the_audio_relation_answers() {
             },
             "its system time unsynchronised",
         ),
-        (CantTellReason::LinkDown, "no link to ac2pi"),
+        (CantTellReason::LinkDown, "no replies from ac2pi"),
         (
             CantTellReason::StampsStepped { rig: PI },
             "its capture stamps jumped; set aside",

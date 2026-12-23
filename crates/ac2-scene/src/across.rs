@@ -153,7 +153,7 @@ fn measuring_why(name: &str, c: &PeerClock) -> String {
 
 /// The answer in words, after the rig's name and its clocks: *measure across: yes*,
 /// *measure across: wait · its clock being measured*, *measure across: no · not
-/// followed*, *measure across: can't tell · no link to it*.
+/// followed*, *measure across: can't tell · no replies from it*.
 pub fn across_text(a: &Across) -> String {
     match a {
         Across::Yes => "measure across: yes".into(),

@@ -283,9 +283,9 @@ pub fn no_stream(who: &str) -> String {
     format!("{who} has no audio stream")
 }
 
-/// *no link to ketunkolo*.
+/// *no replies from ketunkolo*: true with the whole link down and with its audio still arriving.
 pub fn link_down(other: &str) -> String {
-    format!("no link to {other}")
+    format!("no replies from {other}")
 }
 
 /// Marks of rig `other` later than the link offset allows by `by` s; the network or its

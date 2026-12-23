@@ -317,7 +317,7 @@ fn levels_that_cannot_tell_say_why() {
     );
     assert_eq!(
         why(CantTellReason::LinkDown),
-        format!("can't tell: no link to ketunkolo · {LEVELS}")
+        format!("can't tell: no replies from ketunkolo · {LEVELS}")
     );
 }
 

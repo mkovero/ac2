@@ -301,7 +301,7 @@ is never only a colour):
   many minutes have been beyond 2 ppm with the two ways the count ends (a verdict at ten,
   agreement after two minutes running below 1.8 ppm) and how long the marks have come, or why it
   can't tell (*no timing in ketunkolo's levels*, *figure not steady*, *ketunkolo's
-  clock wanders*, *ketunkolo's timing keeps breaking off*, *no link to ketunkolo*). A tooltip resting on the levels ends
+  clock wanders*, *ketunkolo's timing keeps breaking off*, *no replies from ketunkolo*). A tooltip resting on the levels ends
   *from the rigs' level frames*: no audio is streamed for that verdict. Where a remote input from the rig is in use, its stream's verdict is
   the tag, as it is what a cross-rig measurement rests on; if the levels would tag the rig
   otherwise, the tooltip adds their line. A paired rig this app does not read takes its
@@ -379,7 +379,7 @@ rig runs now:
 | *measure across: yes* | a transfer function across the two rigs averages now on at least one input taken from the rig: the rig is *TRACKED* (*TRACKED +7.5 ppm, its clock followed*; a servo not simply tracking is said beside, *TRACKED +7.5 ppm, its clock followed · no capture stamps for 12 s*), or its clocks agree and an input is placed by capture time. It is about the two rigs: a measurement taking both channels from the same remote rig is not across them, and says its own state on its pane |
 | *measure across: wait · …* | the daemon gets there by itself, and what it waits for: *its clock being measured*, what the clock servo does (*clock servo: acquiring its clock*, *clock servo: not tracked yet*, *clock servo: stamps set aside*, …), clocks that agree with inputs still placed on arrival (*no clock map yet*, *the system clocks agree again: inputs wait to re-anchor*) |
 | *measure across: no · …* | not while this holds: *not followed* (the clocks not locked), *it runs 48 kHz, this rig 96 kHz*, *no audio from it*, clocks that agree with inputs placed on arrival for good (*its audio carries no capture times*, *a system time not corrected*) |
-| *measure across: can't tell · …* | the daemon cannot tell the clocks, and what it lacks: *no link to ketunkolo*, *its capture stamps jumped; set aside*, … |
+| *measure across: can't tell · …* | the daemon cannot tell the clocks, and what it lacks: *no replies from ketunkolo*, *its capture stamps jumped; set aside*, … |
 
 The answer is about the rig, not about one measurement: a measurement stopped, or with its
 audio late, says so on its own pane. A rig the session takes no audio from is never
@@ -443,7 +443,7 @@ ppm)*. A figure that keeps going beyond 2 ppm and back, three times in half an h
 *figure not steady* in place of *clocks agree* until half an hour passes without. Gaps in
 the timing that keep any minute from closing for five minutes read *ketunkolo's timing
 keeps breaking off*. Other reasons:
-*no timing in ketunkolo's levels*, *ketunkolo has no audio stream*, *no link to
+*no timing in ketunkolo's levels*, *ketunkolo has no audio stream*, *no replies from
 ketunkolo*, *ketunkolo's levels arrive 250 ms late* (the network, or its system clock behind).
 
 ### Log files

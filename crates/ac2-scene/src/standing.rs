@@ -494,7 +494,7 @@ mod tests {
                 },
                 None
             )),
-            "CLOCKS: CAN'T TELL (no link to ketunkolo)"
+            "CLOCKS: CAN'T TELL (no replies from ketunkolo)"
         );
     }
     fn widened() -> CrossRule {
