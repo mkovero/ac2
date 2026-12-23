@@ -54,14 +54,15 @@ block is rendered, and is lock-free (`ac2-audio` `history.rs`).
   Tapered, such windows are "no measurement" (Lost while a slow sweep is low) instead.
 - A window whose main lobe (at half the peak) is wider than `max_lobe_s` gives no offset:
   where a narrowband stimulus's whitened band ends, edge leakage pulls the peak off the true
-  lag by a fraction of the lobe width.
+  lag by a fraction of the lobe width. Nor does one whose stimulus misreads a copy of itself at a
+  known lag (`multi-device.md` §5).
 - Sub-sample peak by parabolic interpolation on the correlation magnitude, reported with
   the integer offset. Integer stability is the criterion; the fraction is diagnostics.
 - **Acquisition** searches the whole configured range (`TimingConfig::acquisition`, default
   0–1 s of output→input latency). **Tracking** searches ±64 samples (`track_radius`) around the locked offset, which is cheaper and immune to other far-off peaks.
 - Confidence: peak-to-sidelobe ratio and stimulus level in the loopback. Below either floor
   the window is "no measurement", never a value.
-- Cost: one 2^16 real FFT pair per 0.25 s, negligible next to MTW jobs.
+- Cost: two 2^16 real FFT pairs per 0.25 s, negligible next to MTW jobs.
 
 ## States
 

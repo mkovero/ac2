@@ -186,5 +186,6 @@ fn step_offset(d0: f64, delta: f64, at: u64) -> OffsetFn {
 mod drift;
 mod jumps;
 mod lock;
+mod one_clock_sweeps;
 mod stimulus;
 mod sweeps;

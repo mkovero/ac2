@@ -122,15 +122,32 @@ ratio) plus integer steps (dropped or repeated frames). The tracker keeps that m
 
 Offsets are fractional (integer peak plus the parabolic fraction), and each window's
 offset belongs to its centre. A window gives an offset only if its correlation's main lobe
-(width at half the peak, about the inverse of the stimulus bandwidth) is at most
+(first to last lag at half the peak, about the inverse of the stimulus bandwidth) is at most
 `max_lobe_s` = 0.2 ms. PHAT whitens every bin, and where a narrowband window's band ends the
 leakage of the window's edges pulls the peak off the true lag by a fraction of the lobe.
 On pupu (96 kHz loopback) a sweep's low-frequency start biased the offset by −74 samples at
 a 549-lag lobe, −1 at 20–42, none at 14 or less; tens of samples against a ½-sample jump
 threshold read as a false OUTPUT TIMING JUMP on every sweep and a tilted line (a false
 −3.6 ppm CLOCK DRIFT). Such a window is
-`Narrowband`. The lobe is judged before the PSR, since a missing loopback whitens to a narrow
-lobe. A narrowband window says nothing about the loopback, so it neither counts towards
+`Narrowband`. The lobe is taken out to the last lag at half the peak, not to the first zero: a
+sweep's top octave correlates to a carrier under an envelope, and in noise its highest crest
+may be a cycle off.
+
+The lobe alone does not catch every such window. Over a clean (digital) loopback nothing buries
+the leakage outside a sweep's band: it is coherent too, sharpens the peak and still pulls it by
+tenths of a sample to tens, or puts it on an end of the search range. So each window's stimulus is
+checked against itself: a copy of the reference slice, delayed by a known lag, goes through the
+same correlation. The window gives an offset only if that copy reads its lag within
+`1.5·slope_sigma·W` (0.05 sample at 48 kHz, 0.1 at 96) with a lobe inside `max_lobe_s`;
+otherwise it is `Narrowband`. Two such errors at the ends of the shortest lock (W) tilt the line by
+at most the 3σ slope uncertainty it is held against across a gap. The copy of a broadband stimulus
+reads exact, so noise and programme lose no window. This is judged before the PSR, since it is a
+property of the stimulus alone. The cost is one more FFT pair per window.
+
+In practice a 20 Hz – 20 kHz sweep of 5 s is timed in its last windows, one of 20 s or more
+hardly or not at all: the monitor keeps its last state meanwhile. Clocks that differ are then
+judged on other stimuli, and with sweeps alone the drift may stay unjudged. A narrowband window
+says nothing about the loopback, so it neither counts towards
 Lost nor changes the state.
 
 - **Acquisition** chains windows that lie on one line: the second window may differ from
