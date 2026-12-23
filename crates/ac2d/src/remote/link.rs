@@ -226,6 +226,9 @@ struct Health {
     heard: Instant,
     began: Instant,
     unreachable_since: Option<WallNs>,
+    /// The data connection up now carried the paired rig's frames: it answered as that rig
+    /// while this connection was up.
+    data_vouched: bool,
     /// The other rig said it turned its network off and has not been heard since: cleared
     /// by any welcome and by a handshake that fails (something else answers there), and the
     /// link to an address it moved to is a new link.
@@ -242,14 +245,23 @@ impl Health {
             heard: now,
             began: now,
             unreachable_since: None,
+            data_vouched: false,
             network_off: false,
         }
+    }
+
+    /// Whether the frames of the data connection are the paired rig's. A ctrl connection
+    /// starting over asks who answers again; the data connection that never broke still
+    /// leads to the rig it led to, so its audio does not wait for the answer.
+    fn takes_data(&self) -> bool {
+        self.welcomed || self.data_vouched
     }
 
     /// The `network_off` notice: its connections are about to end.
     fn told_network_off(&mut self) {
         self.network_off = true;
         self.welcomed = false;
+        self.data_vouched = false;
     }
 
     /// A `hello` answered as `found`; whether that is the rig paired, `paired`.
@@ -257,6 +269,7 @@ impl Health {
         self.network_off = false;
         let ok = found == paired;
         self.welcomed = ok;
+        self.data_vouched = ok && self.data_hs.up;
         self.other_rig = (!ok).then_some(found);
         ok
     }
@@ -274,7 +287,9 @@ impl Health {
         if ctrl {
             self.ctrl_hs.event(e)
         } else {
-            self.data_hs.event(e)
+            let done = self.data_hs.event(e);
+            self.data_vouched = self.data_hs.up && self.takes_data();
+            done
         }
     }
 
@@ -502,10 +517,16 @@ impl<'p> Link<'p> {
             }
             if now >= self.next_report {
                 let elapsed = now.saturating_duration_since(self.next_report - REPORT_EVERY);
-                let rate = self.bytes as f64 / elapsed.as_secs_f64().max(1e-3);
+                let link = self.h.status(now);
+                // Said gone, or another rig: what came earlier in the second is no sign of
+                // audio still coming.
+                let bytes = match link {
+                    RemoteLink::NetworkOff | RemoteLink::OtherRig { .. } => 0,
+                    _ => self.bytes,
+                };
+                let rate = bytes as f64 / elapsed.as_secs_f64().max(1e-3);
                 self.bytes = 0;
                 self.next_report = now + REPORT_EVERY;
-                let link = self.h.status(now);
                 if self.last.as_ref() != Some(&link) {
                     tracing::info!("link to {}: {link:?}", self.peer.name);
                     self.last = Some(link.clone());
@@ -618,13 +639,13 @@ impl<'p> Link<'p> {
             let len: usize = f.iter().map(Vec::len).sum();
             self.owed.0 += frame_charge(len);
             let levels = topic == self.levels_topic.as_slice();
+            // Audio of a rig that is not the one paired never reaches a stream.
+            if !self.h.takes_data() {
+                continue;
+            }
             // The rate said beside the link is its audio: levels flow on every link.
             if !levels {
                 self.bytes += len as u64;
-            }
-            // Audio of a rig that is not the one paired never reaches a stream.
-            if !self.h.welcomed {
-                continue;
             }
             let parts: Vec<&[u8]> = f.iter().map(Vec::as_slice).collect();
             if levels {

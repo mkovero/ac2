@@ -353,7 +353,8 @@ fn evidence(r: &RemoteState, c: &PeerClock) -> Option<String> {
             crate::standing::figure_text("it", "this rig", p, span.0)
         )),
         (PeerRelation::SharedClock, ..) => {
-            Some("one word clock as the operator states it; nothing measured yet".into())
+            // No figure comes while a system clock is not corrected: no "yet".
+            Some("one word clock as the operator states it; nothing measured".into())
         }
         _ => None,
     }

@@ -852,6 +852,7 @@ impl AppState {
                     self.run_failed(r.meas, &msg);
                     self.fault(text);
                 }
+                self.say_clocks_lost(&r.name, r.clocks_lost);
             }
             SweepStatus::Failed { reason, msg, .. } => {
                 self.rig.sweep.run = None;

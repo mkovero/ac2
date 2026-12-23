@@ -232,7 +232,8 @@ has 40 s of timing and both system clocks are corrected.
 A transfer function with one channel on another rig (a remote reference or a remote
 measurement) averages only while the two rigs' clocks *agree* (or share a clock as stated). While they are measured it
 waits (*Measuring clocks…: averaging waits*); when they are *not locked* or the daemon
-*can't tell* (also when the link to the other rig goes down: nothing it said before counts),
+*can't tell* (also when no audio comes over a link that is down: nothing it said before counts; a control
+connection gone quiet stops nothing while the audio arrives),
 averaging stops and the result from before the failure stands, magnitude as
 it was, phase faint under *clocks not locked* / *clocks: can't tell* (nothing is shown if
 no result was kept from before it), with why and what to do: *TF 3 stopped: clocks +5.6
@@ -324,13 +325,14 @@ is never only a colour):
   relock, slip, gaps, drift and *link offset too small* lines show there as well. The legend's
   delay and the IR's time zero say *includes the clock offset between pupu and ketunkolo
   (not measured)* instead of a distance. Remote audio placed on arrival (a pair stated to
-  share one clock, without corrected system clocks) says *includes the network transit from
-  ketunkolo (not measured)*: its delay is as long as the network took. The link offset is in
+  share one clock, without corrected system clocks) says *off by the network transit from
+  ketunkolo (not measured)*: its delay is longer by the time the network took where the
+  measurement is remote, shorter by it where the reference is. The link offset is in
   neither, since this rig's own audio is held back as long, and `ac2 status` says so beside
   it (*not the link offset*).
 - **A sweep, dynamics or level-steps run** on another rig's input starts only while its
-  clocks allow it. If they stop holding before its result is stored, the result is kept and
-  the app and the CLI say so: *Run 3: the clocks with ketunkolo did not hold through it · its
+  clocks allow it. If they stop holding before its result is stored, the result is kept (of a run
+  that ended early, what it finished) and the app and the CLI say so: *Run 3: the clocks with ketunkolo did not hold through it · its
   phase and delay may be off*. The stored trace itself does not carry it.
 - **Measurement list:** the row's cue (*clocks*, *measuring clocks…*, *delay may have
   moved*, *audio had 5 gaps*, *delay drifting 0.30 ms/min*, *link offset too small*), so it shows with the pane

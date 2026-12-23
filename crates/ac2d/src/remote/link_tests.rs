@@ -11,6 +11,33 @@ use super::{Health, KEY_FAILURES, SILENT_AFTER};
 
 const PAIRED: RigId = RigId(7);
 
+/// The ctrl connection starting over leaves the data connection's audio the paired rig's
+/// until `hello` is answered; a data connection that started over too waits for the answer,
+/// and another rig's answer ends it.
+#[test]
+fn a_ctrl_connection_starting_over_keeps_the_audio() {
+    let again = |h: &mut Health, ctrl| {
+        h.event(ctrl, MonitorEvent::Disconnected);
+        h.event(ctrl, MonitorEvent::Connected);
+        h.event(ctrl, MonitorEvent::HandshakeSucceeded);
+    };
+    let mut h = up(Instant::now());
+    again(&mut h, true);
+    h.welcomed = false;
+    assert!(h.takes_data(), "the data connection never broke");
+    again(&mut h, false);
+    assert!(!h.takes_data(), "a new one, and nobody has answered yet");
+    assert!(h.welcome(PAIRED, PAIRED));
+    h.welcomed = false;
+    assert!(h.takes_data(), "answered while it was up");
+    assert!(!h.welcome(RigId(9), PAIRED));
+    assert!(!h.takes_data(), "another rig");
+
+    let mut h = up(Instant::now());
+    h.told_network_off();
+    assert!(!h.takes_data(), "its network is off");
+}
+
 /// A link up and answering at `t0`.
 fn up(t0: Instant) -> Health {
     let mut h = Health::new(t0);

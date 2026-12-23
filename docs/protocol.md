@@ -2289,7 +2289,8 @@ what plays.
   `reference_input`, `measurement_inputs`, `crosstalk_inputs`, `outputs`, `levels`, `sweep`, `sweep_duration`
   (actual, of each emitted sweep), `post_roll`, `repeats`, `gate`, `lf_harmonics`, `resolution`, `started_at`,
   `clocks_lost` (rig \| nil: a remote rig one of its inputs is on whose clocks stopped allowing
-  the run after it started; its phase and delay may be off), `status` (`SweepStatus`, tagged by
+  the run after it started; its audio or link missing only after the recording is complete
+  does not count; its phase and delay may be off), `status` (`SweepStatus`, tagged by
   `type`): `playing` {`level`, `repeat`, both 1-based} → `analysing` → `done` {`traces`: one per
   level and measurement input, level by level in `levels` order, within a level in
   `measurement_inputs` order} or `failed`
@@ -3140,8 +3141,8 @@ anything answers there again, a welcome or a failed handshake, or it is followed
 address; a plain loss reads unreachable) | unreachable{since} | not_admitted |
 key_changed | other_rig{found}}, `clock`: `PeerClock`
 {`relation` {measuring | agree | shared_clock (stated by the operator, not judged; `ppm` and `span` still say what is measured: the
-entry's `shared_clock`; only another nominal rate, nothing to join or no link still read
-otherwise; a transfer function across the rigs averages whichever way its inputs are
+entry's `shared_clock`; only another nominal rate, nothing to join or no link (none up and
+no audio arriving: `bytes_per_s` 0) still read otherwise; a transfer function across the rigs averages whichever way its inputs are
 anchored) | not_locked{reason: cross_rate{ppm, over} |
 own_clock{rig, ppm} | other_rate{theirs_hz, ours_hz}} | tracked (this rig resamples the rig's
 stream onto its own sample clock, steered by both rigs' capture stamps) |
@@ -3192,8 +3193,8 @@ clock servo moves the map but no audio and is not counted), `last_slip` (samples
 `state` {running | stopped{why: measuring | not_locked | cant_tell | placing, held}} (it
 averages while its input's `averages` holds; `placing`: a stated shared clock, the input being
 placed, or placed anew under a running transfer, which starts over with a `relock` from it; `held`: the result from before the failed window stands, else nothing is shown),
-`anchor` (as `inputs`': how its remote input is placed, or was last; on arrival its delay holds
-the network's transit too),
+`anchor` (as `inputs`': how its remote input is placed, or was last; on arrival its delay is
+off by the network's transit: longer with the measurement remote, shorter with the reference),
 `relock` (`Relock` \| nil {`after` (s stopped), `from` (why), `outcome` {tracking |
 tracked{delay, was} | ambiguous | find_again}}; said a minute once settled; `ambiguous`
 and `find_again` stay until a pick, a typed delay or a find), `slip` (`DelaySlip` \| nil

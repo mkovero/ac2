@@ -16,7 +16,7 @@
 use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
 use ac2_proto::model::{
     EssSpec, LfHarmonics, MeasConfig, MeasKind, Measurement, Resolution, State, SweepConfig,
-    SweepStatus, TraceData,
+    SweepRun, SweepStatus, TraceData,
 };
 use ac2_proto::units::{Dbfs, Hz, Seconds, SweepId, TraceId};
 use ac2_proto::{Command, ReplyBody};
@@ -460,18 +460,9 @@ async fn foreground(
                         say_clocks_lost(out, raw, &r.name, r.clocks_lost, view.state.as_deref());
                         break Ok(End::Stored(traces));
                     }
-                    SweepStatus::Failed { reason, msg, traces } if !traces.is_empty() => {
-                        say(
-                            out,
-                            raw,
-                            "failed",
-                            &format!(
-                                "INCOMPLETE: {msg} · {} trace(s) of the levels before kept",
-                                traces.len()
-                            ),
-                            json!({ "run": id, "reason": reason, "msg": msg, "traces": traces }),
-                        );
-                        break Ok(End::Incomplete(traces, msg));
+                    SweepStatus::Failed { ref msg, ref traces, .. } if !traces.is_empty() => {
+                        say_incomplete(out, raw, &r, view.state.as_deref());
+                        break Ok(End::Incomplete(traces.clone(), msg.clone()));
                     }
                     SweepStatus::Failed { reason, msg, .. } => {
                         say(
@@ -516,6 +507,30 @@ async fn foreground(
         Some(msg) => Err(CliError::Refused(format!("sweep incomplete: {msg}"))),
         None => Ok(()),
     }
+}
+
+/// Says that run `r` failed with the traces of its finished levels kept, and whether the
+/// clocks to another rig held through them.
+fn say_incomplete(out: &mut Out<'_>, raw: bool, r: &SweepRun, state: Option<&State>) {
+    let SweepStatus::Failed {
+        reason,
+        msg,
+        traces,
+    } = &r.status
+    else {
+        return;
+    };
+    say(
+        out,
+        raw,
+        "failed",
+        &format!(
+            "INCOMPLETE: {msg} · {} trace(s) of the levels before kept",
+            traces.len()
+        ),
+        json!({ "run": r.id, "reason": reason, "msg": msg, "traces": traces }),
+    );
+    say_clocks_lost(out, raw, &r.name, r.clocks_lost, state);
 }
 
 /// Stops a playing run of `levels` levels (the daemon discards the level playing and keeps

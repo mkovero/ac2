@@ -6,7 +6,8 @@ use std::fmt::Write as _;
 
 use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
 use ac2_proto::model::{
-    LevelStepsConfig, LevelStepsData, LevelStepsFailure, LevelStepsStatus, MeasKind, Measurement,
+    LevelStepsConfig, LevelStepsData, LevelStepsFailure, LevelStepsRun, LevelStepsStatus, MeasKind,
+    Measurement,
 };
 use ac2_proto::units::{LevelStepsId, TraceId};
 use ac2_proto::{Command, ReplyBody};
@@ -24,6 +25,29 @@ use crate::watch::{Key, quit_signal};
 pub(crate) async fn run(cli: &Cli, cmd: &StepsCmd, out: &mut Out<'_>) -> Result<(), CliError> {
     match cmd {
         StepsCmd::Run(a) => steps_run(cli, a, out).await,
+    }
+}
+
+/// Says that run `r` ended early and why, and of the finished steps it kept whether the
+/// clocks to another rig held through them.
+fn say_ended(
+    out: &mut Out<'_>,
+    raw: bool,
+    r: &LevelStepsRun,
+    state: Option<&ac2_proto::model::State>,
+) {
+    let LevelStepsStatus::Failed { reason, msg, trace } = &r.status else {
+        return;
+    };
+    say(
+        out,
+        raw,
+        "failed",
+        &format!("ENDED: {msg}"),
+        json!({ "run": r.id, "reason": reason, "msg": msg, "trace": trace }),
+    );
+    if trace.is_some() {
+        say_clocks_lost(out, raw, &r.name, r.clocks_lost, state);
     }
 }
 
@@ -202,14 +226,8 @@ async fn foreground(
                         say_clocks_lost(out, raw, &r.name, r.clocks_lost, view.state.as_deref());
                         break Ok(Some((trace, false)));
                     }
-                    LevelStepsStatus::Failed { reason, msg, trace } => {
-                        say(
-                            out,
-                            raw,
-                            "failed",
-                            &format!("ENDED: {msg}"),
-                            json!({ "run": r.id, "reason": reason, "msg": msg, "trace": trace }),
-                        );
+                    LevelStepsStatus::Failed { reason, ref msg, trace } => {
+                        say_ended(out, raw, &r, view.state.as_deref());
                         match trace {
                             Some(t) => break Ok(Some((t, true))),
                             None if reason == LevelStepsFailure::NoStimulus => {

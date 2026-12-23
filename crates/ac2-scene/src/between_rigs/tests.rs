@@ -163,6 +163,14 @@ fn an_input_whose_rig_is_down_says_so_with_since_when() {
     let at = |t: WallNs| Some(format!("t{}", t.0));
     let (mut r, i) = state(PeerRelation::Measuring, RemoteAudio::Streaming);
     r.rigs[0].link = RemoteLink::Unreachable { since: WallNs(7) };
+    // Its replies missing but its audio arriving, the input is streaming, no fault.
+    let s = input_state(&r, &i[0], &at);
+    assert_eq!(
+        s.text,
+        "streaming, by capture time · 0 late in the last hour · 0 slips"
+    );
+    assert_eq!(s.tone, InputTone::Plain);
+    r.rigs[0].bytes_per_s = 0.0;
     let s = input_state(&r, &i[0], &at);
     assert_eq!(s.text, "no audio from ketunkolo (unreachable since t7)");
     assert_eq!(s.tone, InputTone::Fault);

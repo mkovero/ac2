@@ -674,3 +674,29 @@ fn stated_audio_placed_anew_asks_for_the_delay() {
     assert_eq!(relock.from, StopWhy::Placing);
     assert_eq!(relock.outcome, RelockOutcome::FindAgain);
 }
+
+/// A run analysing audio recorded whole is marked by what its evidence says of that audio,
+/// not by the link or the audio going away after it, nor by audio placed anew since.
+#[test]
+fn only_the_clocks_mark_a_recording_that_is_complete() {
+    let cant = |reason| PeerRelation::CantTell { reason };
+    for rel in [
+        cant(CantTellReason::NoAudio),
+        cant(CantTellReason::LinkDown),
+        PeerRelation::Measuring,
+        PeerRelation::SharedClock,
+    ] {
+        assert!(!tells_of_recorded(&rel), "{rel:?}");
+    }
+    for rel in [
+        cant(CantTellReason::ClocksDisagree { by: Seconds(0.4) }),
+        PeerRelation::NotLocked {
+            reason: NotLockedReason::CrossRate {
+                ppm: 5.0,
+                over: Seconds(60.0),
+            },
+        },
+    ] {
+        assert!(tells_of_recorded(&rel), "{rel:?}");
+    }
+}

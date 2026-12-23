@@ -279,7 +279,8 @@ pub fn list_cue(x: &CrossRigTransfer) -> Option<String> {
 ///
 /// Placed by system time, samples captured at the same system time are paired: the offset
 /// between the two system clocks is in it, the network is not. Placed on arrival, a block
-/// is paired with what this rig captured when it came in: the network's transit is in it,
+/// is paired with what this rig captured when it came in: the network's transit is in it
+/// (added where the measurement is remote, taken off where the reference is),
 /// and no clock offset, since the remote rig's clock was not read. The link offset is in
 /// neither: this rig's own audio is held back as long.
 #[derive(Clone, Debug, PartialEq)]
@@ -303,14 +304,15 @@ impl DelayBetween {
     }
 
     /// The delay with its basis: *12.38 ms · includes the clock offset between pupu and
-    /// ketunkolo (not measured)*, placed on arrival *12.38 ms · includes the network transit
-    /// from ketunkolo (not measured)*.
+    /// ketunkolo (not measured)*, placed on arrival *12.38 ms · off by the network transit
+    /// from ketunkolo (not measured)*: longer by it with the measurement remote, shorter with
+    /// the reference.
     pub fn basis(&self, delay_s: f64) -> String {
         let delay = format::delay(delay_s);
         let Self { ours, theirs, .. } = self;
         match self.anchor {
             Some(Anchor::Arrival { .. }) => {
-                format!("{delay} · includes the network transit from {theirs} (not measured)")
+                format!("{delay} · off by the network transit from {theirs} (not measured)")
             }
             Some(Anchor::SystemTime) | None => {
                 format!(
@@ -329,11 +331,11 @@ impl DelayBetween {
     /// incl. the rigs' clock offset (not measured), not the link offset*.
     pub fn basis_short(&self, delay_s: f64) -> String {
         let holds = match self.anchor {
-            Some(Anchor::Arrival { .. }) => "the network transit",
-            Some(Anchor::SystemTime) | None => "the rigs' clock offset",
+            Some(Anchor::Arrival { .. }) => "off by the network transit",
+            Some(Anchor::SystemTime) | None => "incl. the rigs' clock offset",
         };
         format!(
-            "{} · incl. {holds} (not measured){}",
+            "{} · {holds} (not measured){}",
             format::delay(delay_s),
             self.not_the_link()
         )

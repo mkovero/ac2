@@ -287,7 +287,7 @@ fn a_stated_pairs_details_say_the_measured_difference() {
     r.rigs[0].clock.ppm = None;
     assert_eq!(
         first(&r),
-        "one word clock as the operator states it; nothing measured yet"
+        "one word clock as the operator states it; nothing measured"
     );
 }
 

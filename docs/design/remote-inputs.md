@@ -449,8 +449,9 @@ words; a problem is never only a colour.
   stopped, the held curve's phase faint under *Clocks not locked: averaging stopped*, a verdict
   that stays with T (plot chrome hidden); after a relock, §3.4's line for a minute.
 - **The delay readout** says its basis in one clause: *12.38 ms · includes the clock offset
-  between pupu and ketunkolo (not measured)*, or, placed on arrival, *· includes the network
-  transit from ketunkolo (not measured)*. The link offset is in neither: this rig's own audio
+  between pupu and ketunkolo (not measured)*, or, placed on arrival, *· off by the network
+  transit from ketunkolo (not measured)* (added with the measurement remote, taken off with
+  the reference remote). The link offset is in neither: this rig's own audio
   is held back as long.
 - **Connection page, *Between rigs*.** One block per remote rig: relation and why (*clocks
   agree: 0.0 ppm over the last minute, both system clocks synced; a lock is not proven below

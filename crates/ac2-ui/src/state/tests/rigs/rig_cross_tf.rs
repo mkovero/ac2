@@ -493,23 +493,44 @@ fn a_stated_shared_clock_keeps_clock_drift_off_the_panes_across_it() {
 }
 
 /// A sweep, a dynamics run and a level-steps run whose clocks to pupu did not hold each say
-/// so once stored; one whose clocks held only says it is stored.
+/// so once stored, a failed one of the traces it kept; one whose clocks held only says it is
+/// stored.
 #[test]
 fn a_stored_run_whose_clocks_did_not_hold_says_so() {
-    use ac2_proto::model::{DynamicsStatus, LevelStepsStatus, SweepStatus};
+    use ac2_proto::model::{
+        DynamicsStatus, LevelStepsFailure, LevelStepsStatus, SweepFailure, SweepStatus,
+    };
     for lost in [None, Some(PUPU)] {
-        for kind in ["sweep", "dynamics", "steps"] {
+        for kind in ["sweep", "dynamics", "steps", "sweep cut", "steps cut"] {
             let mut t = T::new();
             with_remote(&mut t, RemoteLink::Up, RemoteAudio::Streaming);
             // The run this app started, followed to its end.
-            t.st.rig.sweep.run = (kind == "sweep").then_some(ac2_proto::units::SweepId(4));
+            t.st.rig.sweep.run = kind
+                .starts_with("sweep")
+                .then_some(ac2_proto::units::SweepId(4));
             t.st.rig.dynamics_run.run =
                 (kind == "dynamics").then_some(ac2_proto::units::DynamicsId(3));
-            let mut steps = level_steps::run(LevelStepsStatus::Done { trace: TraceId(7) });
-            t.st.rig.steps_run.run = (kind == "steps").then_some(steps.id);
+            let cut = kind.ends_with("cut");
+            let mut steps = level_steps::run(if cut {
+                LevelStepsStatus::Failed {
+                    reason: LevelStepsFailure::Stopped,
+                    msg: "stopped".into(),
+                    trace: Some(TraceId(7)),
+                }
+            } else {
+                LevelStepsStatus::Done { trace: TraceId(7) }
+            });
+            t.st.rig.steps_run.run = kind.starts_with("steps").then_some(steps.id);
             t.remirror(|s| {
-                let mut sweep = sweep_run(SweepStatus::Done {
-                    traces: vec![TraceId(7)],
+                let traces = vec![TraceId(7)];
+                let mut sweep = sweep_run(if cut {
+                    SweepStatus::Failed {
+                        reason: SweepFailure::Dropout,
+                        msg: "audio was lost".into(),
+                        traces,
+                    }
+                } else {
+                    SweepStatus::Done { traces }
                 });
                 sweep.clocks_lost = lost;
                 s.sweep = Some(sweep);

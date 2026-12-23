@@ -801,7 +801,7 @@ fn time_zero_across_rigs_says_its_basis() {
         origin(ac2_proto::model::Anchor::Arrival {
             reason: ac2_proto::model::ArrivalReason::SystemClock,
         }),
-        "t = 0 at inserted delay 12.34 ms · includes the network transit from ketunkolo (not \
+        "t = 0 at inserted delay 12.34 ms · off by the network transit from ketunkolo (not \
          measured)"
     );
 }

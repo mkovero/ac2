@@ -923,7 +923,7 @@ pub enum Command {
         rig_id: RigId,
     },
     /// State whether a paired rig's interface runs on this rig's sample clock (one word
-    /// clock): stated, the pair's timing is neither measured nor gated, and its inputs are
+    /// clock): stated, the pair's timing is neither judged nor gated, and its inputs are
     /// placed by sample count. A rig not paired is `not_found`.
     #[serde(rename = "rig.shared_clock")]
     RigSharedClock {

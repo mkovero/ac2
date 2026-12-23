@@ -83,7 +83,7 @@ pub struct RigPeer {
     /// Its server key as the app pinned it (Z85, 40 characters); never replaced silently.
     pub key: String,
     /// The operator states that its interface runs on this rig's sample clock (one word
-    /// clock): the pair's timing is then neither measured nor gated
+    /// clock): the pair's timing is then measured, but neither judged nor gated
     /// ([`PeerRelation::SharedClock`]).
     pub shared_clock: bool,
 }
@@ -624,10 +624,10 @@ pub enum PeerRelation {
         reason: CantTellReason,
     },
     /// The operator states that both interfaces run on one sample clock
-    /// ([`RigPeer::shared_clock`]): stated, not measured. Nothing about the pair's timing is
-    /// judged, tracked or gated; the remote rig's inputs are placed by sample count. Only
-    /// what is a fact rather than a measurement still shows: another nominal rate, or
-    /// nothing to join.
+    /// ([`RigPeer::shared_clock`]): stated, not judged. What the pair's timing measures is
+    /// still told ([`PeerClock::ppm`]), but nothing of it is judged, tracked or gated; the
+    /// remote rig's inputs are placed by sample count. Only what is a fact rather than a
+    /// measurement still shows: another nominal rate, or nothing to join.
     SharedClock,
 }
 
@@ -831,7 +831,7 @@ pub enum StopWhy {
     NotLocked,
     /// The evidence cannot say whether they are.
     CantTell,
-    /// The operator states one shared clock, so nothing is measured: the remote input is
+    /// The operator states one shared clock, so nothing is judged: the remote input is
     /// being placed against this rig's.
     Placing,
 }

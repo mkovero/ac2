@@ -282,3 +282,29 @@ fn an_input_with_no_fundamental_reads_no_value() {
         "{t}"
     );
 }
+
+/// A run that ended early says of what it kept that the clocks did not hold through it;
+/// one whose clocks held says only that it ended.
+#[test]
+fn a_run_cut_short_says_its_clocks_did_not_hold() {
+    let state = ac2_proto::samples::state();
+    let rig = state.remote.rigs[0].rig;
+    for lost in [None, Some(rig)] {
+        let mut r = state.level_steps.clone().expect("a run");
+        r.status = LevelStepsStatus::Failed {
+            reason: LevelStepsFailure::Stopped,
+            msg: "stopped".into(),
+            trace: Some(TraceId(16)),
+        };
+        r.clocks_lost = lost;
+        let mut b = Vec::new();
+        say_ended(&mut Out::new(false, &mut b), false, &r, Some(&state));
+        let said = String::from_utf8(b).expect("utf-8");
+        assert!(said.starts_with("ENDED: stopped"), "{said}");
+        assert_eq!(
+            said.contains("did not hold through it"),
+            lost.is_some(),
+            "{said}"
+        );
+    }
+}

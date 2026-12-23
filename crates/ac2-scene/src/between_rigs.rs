@@ -483,7 +483,7 @@ impl InputTone {
 }
 
 /// Remote input `i`'s state: its rig's link first (no audio comes over a link that is not
-/// up), then its audio, and while it streams how it is placed and its late frames and slips.
+/// up, unless it is seen to: a control connection gone quiet leaves the audio's own), then its audio, and while it streams how it is placed and its late frames and slips.
 /// `at` gives a wall time as the reader's clock (`None`: the words go without it).
 pub fn input_state(
     r: &RemoteState,
@@ -495,8 +495,11 @@ pub fn input_state(
         text,
         tone: InputTone::Fault,
     };
-    let link = r.rigs.iter().find(|x| x.rig == i.rig).map(|x| &x.link);
+    let remote = r.rigs.iter().find(|x| x.rig == i.rig);
+    let link = remote.map(|x| &x.link);
+    let arrives = remote.is_some_and(|x| x.bytes_per_s > 0.0);
     match link {
+        Some(RemoteLink::Unreachable { .. } | RemoteLink::Connecting) if arrives => {}
         Some(RemoteLink::NotPaired) => {
             return problem(format!(
                 "not paired with {rig}: add the input again from the app"

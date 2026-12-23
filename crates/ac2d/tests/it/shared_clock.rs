@@ -4,6 +4,10 @@
 //! minute of measuring, and taken back the relation is measured again.
 #![allow(clippy::unwrap_used)]
 
+use std::io::{ErrorKind, Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 
 use ac2_proto::Command;
@@ -39,6 +43,15 @@ fn pair(b_system: SystemClock) -> Pair {
 
 /// [`pair`], B's interface `b_device`.
 fn pair_on(b_system: SystemClock, b_device: ac2_audio::FakeBackend) -> Pair {
+    pair_via(b_system, b_device, str::to_owned)
+}
+
+/// [`pair_on`], A reaching B's ctrl endpoint at what `route` makes of it.
+fn pair_via(
+    b_system: SystemClock,
+    b_device: ac2_audio::FakeBackend,
+    route: impl FnOnce(&str) -> String,
+) -> Pair {
     init_log();
     let dir = tempfile::tempdir().unwrap();
     let app = KeyPair::generate().unwrap();
@@ -78,7 +91,7 @@ fn pair_on(b_system: SystemClock, b_device: ac2_audio::FakeBackend) -> Pair {
         peer: RigPeer {
             rig: b_id,
             name: "rig-b".into(),
-            ctrl: net_endpoints(&b).0.as_str().to_owned(),
+            ctrl: route(&net_endpoints(&b).0),
             key: b.server_public_key().unwrap().to_z85(),
             shared_clock: false,
         },
@@ -293,6 +306,113 @@ fn slow_a_vanished_rig_is_not_said_to_agree_or_average() {
         )
     });
     p.a.shutdown();
+}
+
+/// A relay in front of a rig's ctrl and data ports whose ctrl side can be told to pass
+/// nothing on, its connections left open, or to drop them.
+#[derive(Clone, Default)]
+struct Relay {
+    quiet: Arc<AtomicBool>,
+    drops: Arc<AtomicU32>,
+}
+
+impl Relay {
+    /// Relays to the rig at `ctrl`; the ctrl endpoint to reach it by.
+    fn to(&self, ctrl: &str) -> String {
+        let port: u16 = ctrl.rsplit(':').next().unwrap().parse().unwrap();
+        // The data port is the one after the ctrl port.
+        let (c, d) = (0..100)
+            .find_map(|_| {
+                let c = TcpListener::bind("127.0.0.1:0").unwrap();
+                let next = c.local_addr().unwrap().port().checked_add(1)?;
+                Some((c, TcpListener::bind(("127.0.0.1", next)).ok()?))
+            })
+            .unwrap();
+        let at = c.local_addr().unwrap().port();
+        self.clone().listen(c, port, true);
+        self.clone().listen(d, port + 1, false);
+        format!("tcp://127.0.0.1:{at}")
+    }
+
+    fn listen(self, l: TcpListener, port: u16, ctrl: bool) {
+        std::thread::spawn(move || {
+            for near in l.incoming().map_while(Result::ok) {
+                let Ok(far) = TcpStream::connect(("127.0.0.1", port)) else {
+                    continue;
+                };
+                let (n, f) = (near.try_clone().unwrap(), far.try_clone().unwrap());
+                let (a, b) = (self.clone(), self.clone());
+                std::thread::spawn(move || a.pass(near, far, ctrl));
+                std::thread::spawn(move || b.pass(f, n, ctrl));
+            }
+        });
+    }
+
+    fn pass(&self, mut from: TcpStream, mut to: TcpStream, ctrl: bool) {
+        let born = self.drops.load(Relaxed);
+        from.set_read_timeout(Some(Duration::from_millis(20)))
+            .unwrap();
+        let mut buf = vec![0; 65536];
+        loop {
+            if ctrl && self.drops.load(Relaxed) != born {
+                break;
+            }
+            if ctrl && self.quiet.load(Relaxed) {
+                std::thread::sleep(Duration::from_millis(20));
+                continue;
+            }
+            match from.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) if to.write_all(&buf[..n]).is_ok() => {}
+                Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+                _ => break,
+            }
+        }
+        let _ = from.shutdown(Shutdown::Both);
+        let _ = to.shutdown(Shutdown::Both);
+    }
+}
+
+/// A stated pair whose control connection goes quiet past the time the link is given up, then
+/// starts over: the audio has a connection of its own and arrives whole, so the transfer
+/// function averages on and asks for no delay.
+#[test]
+fn slow_a_quiet_control_connection_stops_no_averaging() {
+    let relay = Relay::default();
+    let mut p = pair_via(SYNCED, realtime_rig(), |ctrl| relay.to(ctrl));
+    state(&mut p, true);
+    let m = start_across(&mut p);
+    runs(&mut p.ca, m);
+    let averages_on = |c: &mut Client, during: &str| {
+        let r = remote(c);
+        let x = r.transfers.iter().find(|x| x.meas == m).unwrap();
+        assert_eq!(x.state, CrossTfState::Running, "{during}: {r:#?}");
+        assert_eq!(x.relock, None, "{during}");
+        assert_eq!(r.rigs[0].clock.relation, PeerRelation::SharedClock);
+        assert!(r.inputs[0].averages, "{during}");
+        r.rigs[0].link.clone()
+    };
+    relay.quiet.store(true, Relaxed);
+    let t0 = Instant::now();
+    let mut down = None;
+    // Well past the link given up.
+    while down.is_none_or(|t: Instant| t.elapsed() < Duration::from_secs(3)) {
+        if averages_on(&mut p.ca, "quiet") != RemoteLink::Up {
+            down.get_or_insert_with(Instant::now);
+        }
+        assert!(t0.elapsed() < T, "the link was never given up");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    // The held connection dropped, a new one answers.
+    relay.drops.fetch_add(1, Relaxed);
+    relay.quiet.store(false, Relaxed);
+    let t0 = Instant::now();
+    while averages_on(&mut p.ca, "starting over") != RemoteLink::Up {
+        assert!(t0.elapsed() < T, "the link never came back");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    p.a.shutdown();
+    p.b.shutdown();
 }
 
 /// The source of a stated pair opens its stream again, so its audio is placed anew: the

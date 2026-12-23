@@ -485,7 +485,7 @@ fn a_cross_rig_delay_placed_on_arrival_names_the_network() {
         .flat_map(|l| l.labels.iter().map(|l| l.text.as_str()))
         .collect();
     assert!(
-        (texts.iter()).any(|t| t.starts_with("ref m1 12.38 ms · includes the network transit")),
+        (texts.iter()).any(|t| t.starts_with("ref m1 12.38 ms · off by the network transit")),
         "{texts:?}"
     );
 }

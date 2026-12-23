@@ -211,6 +211,12 @@ pub(super) fn with_remote(t: &mut T, link: RemoteLink, audio: RemoteAudio) {
             rigs: vec![RemoteRig {
                 rig: PUPU,
                 name: "pupu".into(),
+                // No audio comes over a link that is down.
+                bytes_per_s: if link == RemoteLink::Up {
+                    390_000.0
+                } else {
+                    0.0
+                },
                 link,
                 clock: PeerClock {
                     relation: PeerRelation::Measuring,
@@ -219,7 +225,6 @@ pub(super) fn with_remote(t: &mut T, link: RemoteLink, audio: RemoteAudio) {
                     last_change: None,
                     tracking: None,
                 },
-                bytes_per_s: 390_000.0,
                 window: 262_144,
             }],
             inputs: vec![RemoteInputStatus {

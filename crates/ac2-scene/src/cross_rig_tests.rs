@@ -369,11 +369,11 @@ fn the_delay_says_its_basis() {
     );
     assert_eq!(
         on_arrival.basis(0.01238),
-        "12.38 ms · includes the network transit from ketunkolo (not measured)"
+        "12.38 ms · off by the network transit from ketunkolo (not measured)"
     );
     assert_eq!(
         on_arrival.basis_long(0.01238),
-        "12.38 ms · includes the network transit from ketunkolo (not measured), not the link \
+        "12.38 ms · off by the network transit from ketunkolo (not measured), not the link \
          offset"
     );
     assert_eq!(
@@ -382,7 +382,7 @@ fn the_delay_says_its_basis() {
     );
     assert_eq!(
         on_arrival.basis_short(-0.145_062),
-        "−145.062 ms · incl. the network transit (not measured), not the link offset"
+        "−145.062 ms · off by the network transit (not measured), not the link offset"
     );
     assert_eq!(
         at(None).basis_short(-0.145_062),

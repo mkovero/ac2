@@ -7,20 +7,18 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use ac2_core::mic_curve::MicCurve;
 use ac2_proto::event::Change;
 use ac2_proto::model::{
-    Anchor, BackendKind, CalStatus, CantTellReason, InputKind, MeasKind, NotLockedReason,
-    PeerClock, PeerRelation, RemoteAudio, RemoteInput, RemoteInputStatus, RemoteLink, RemoteRig,
-    RemoteState, RigPeer, SourceCurve, SourceInput, SourceState, SourceStream, StreamConfig,
-    StreamIncarnation, TimeCorrection, input_words, remote_slot,
+    Anchor, BackendKind, CalStatus, CantTellReason, MeasKind, NotLockedReason, PeerClock,
+    PeerRelation, RemoteAudio, RemoteInput, RemoteInputStatus, RemoteLink, RemoteRig, RemoteState,
+    RigPeer, SourceCurve, SourceInput, SourceState, SourceStream, StreamConfig, StreamIncarnation,
+    TimeCorrection,
 };
 use ac2_proto::units::{RigId, Seconds, StreamEpoch, WallNs};
 use ac2_proto::{ProtoError, ReplyBody};
 use ac2_scene::remote_inputs::source_row;
 use ac2_zmq::PublicKey;
 
-use crate::calstore::{self, InputCal};
 use crate::outbox::Outbox;
 use crate::remote::follow::Followed;
 use crate::remote::join::{JoinInput, JoinSetup, Joiner};
@@ -33,7 +31,6 @@ use crate::remote::tap::SourceTap;
 use crate::remote::track::ServoReport;
 use crate::remote::{InputReport, RemoteMsg, RemoteRun, RigReport};
 use crate::rig::RigSettings;
-use crate::stream::Runtime;
 use crate::util::{invalid, missing, refused, wall_ns};
 
 /// Audio queued for other rigs while the I/O thread does not take it, s: well past the
@@ -57,6 +54,14 @@ pub(super) struct Joined {
     pub(super) inputs: Vec<InputReport>,
     rigs: Vec<RigReport>,
     link_offset: Seconds,
+}
+
+/// Whether a rig's audio comes over its link: up, or its audio arriving (`bytes_per_s`, over
+/// the last second) though its replies do not. A control connection gone quiet or starting
+/// over says nothing of the audio, which has a connection of its own; a rig that vanished
+/// sends none.
+fn audio_up(link: &RemoteLink, bytes_per_s: f64) -> bool {
+    *link == RemoteLink::Up || bytes_per_s > 0.0
 }
 
 /// What the control thread keeps for remote inputs.
@@ -258,9 +263,10 @@ impl Control {
         self.remote
             .links
             .retain(|rig, l| peers.iter().any(|p| p.rig == *rig && same_link(p, &l.peer)));
+        // What an ended link said last (its state, its audio's rate) says nothing of the next.
         self.remote
             .link_state
-            .retain(|rig, _| peers.iter().any(|p| p.rig == *rig));
+            .retain(|rig, _| self.remote.links.contains_key(rig));
         self.remote
             .sources
             .retain(|rig, _| peers.iter().any(|p| p.rig == *rig));
@@ -606,7 +612,12 @@ impl Control {
         let Some(advert) = self.remote.adverts.get(&p.key) else {
             return;
         };
-        let link = self.remote.link_state.get(&rig).map(|s| &s.0);
+        let state = self.remote.link_state.get(&rig);
+        // An address its audio arrives from is the rig's: starting the link over would cut it.
+        if state.is_some_and(|(link, rate, _)| audio_up(link, *rate)) {
+            return;
+        }
+        let link = state.map(|s| &s.0);
         let Some(ctrl) =
             self.remote
                 .followed
@@ -732,7 +743,7 @@ impl Control {
                     0,
                 )),
             };
-            let up = link == RemoteLink::Up;
+            let up = audio_up(&link, bytes_per_s);
             let src = self.remote.sources.get(&r.rig);
             let report = joined.and_then(|j| j.rigs.iter().find(|x| x.rig == r.rig));
             let mut evidence = Evidence {
@@ -750,7 +761,7 @@ impl Control {
                 // The joined feed's windows keep the rule unwidened: the tracked relation's
                 // spread widens its servo's re-acquire bounds, not this judge's.
                 feed: Feed::Joined,
-                // With no link the windows and the other rig's clocks are from before it went.
+                // With no audio over the link the windows and the other rig's clocks are from before it went.
                 streaming_for: report.filter(|_| up).and_then(|x| x.streaming_for),
                 disagree: report.and_then(|x| match x.disagree {
                     Some(crate::remote::Disagree::By(by)) => Some(by),
@@ -873,122 +884,6 @@ impl Control {
         if next != self.store.state().remote {
             self.commit(Change::Remote(next));
         }
-    }
-
-    /// The remote input of stream channel `ch`, if it is one.
-    pub(super) fn remote_input(&self, ch: u16) -> Option<&RemoteInput> {
-        let slot = remote_slot(ch)?;
-        self.stream
-            .as_ref()?
-            .open
-            .config
-            .remote_inputs
-            .iter()
-            .find(|r| r.slot == slot)
-    }
-
-    /// The calibration and curve a job on remote channel `ch` applies: its own rig's.
-    pub(super) fn remote_input_cal(&self, ch: u16) -> InputCal {
-        let Some(r) = self.remote_input(ch) else {
-            return InputCal::unknown();
-        };
-        let Some(i) = self
-            .remote
-            .sources
-            .get(&r.rig)
-            .and_then(|s| s.stream.as_ref())
-            .and_then(|s| s.inputs.iter().find(|i| i.channel == r.channel))
-        else {
-            return InputCal::unknown();
-        };
-        let correction = i.curve.as_ref().and_then(|c| {
-            let points: Vec<(f64, f64)> = c
-                .freq
-                .iter()
-                .copied()
-                .zip(c.gain_db.iter().copied())
-                .collect();
-            let curve = MicCurve::from_points(&points).ok()?;
-            Some(Arc::new(
-                curve.normalised(calstore::f_norm(i.calibration.as_ref())),
-            ))
-        });
-        InputCal {
-            status: i.cal_status,
-            sensitivity: i.calibration.as_ref().map(|e| e.spl.sensitivity.0),
-            correction,
-            spl_entry: i.calibration.clone(),
-            curve: i.curve.as_ref().map(|c| c.reference.clone()),
-            known: true,
-        }
-    }
-
-    /// What is on remote channel `ch`, as its rig declares it.
-    pub(super) fn remote_input_kind(&self, ch: u16) -> Option<InputKind> {
-        let r = self.remote_input(ch)?;
-        let setup = self
-            .remote
-            .sources
-            .get(&r.rig)?
-            .stream
-            .as_ref()?
-            .inputs
-            .iter()
-            .find(|i| i.channel == r.channel)?
-            .setup
-            .as_ref()?;
-        Some(setup.kind.clone())
-    }
-
-    /// Refuses a change on remote channel `ch` that belongs to its own rig.
-    pub(super) fn not_remote(&self, ch: u16) -> Result<(), ProtoError> {
-        if remote_slot(ch).is_none() {
-            return Ok(());
-        }
-        let name = self
-            .remote_input(ch)
-            .map_or_else(|| "its rig".to_owned(), |r| r.rig_name.clone());
-        Err(refused(format!("set on {name}")))
-    }
-
-    /// The block map a job on `inputs` reads: this rig's own, or the joined feed's when any
-    /// of them is remote. `Err` for a transfer function on two different remote rigs: its
-    /// clocks would have to agree with each other through this rig's, not measured yet.
-    pub(super) fn job_map(
-        &self,
-        rt: &Runtime,
-        inputs: &[u16],
-        transfer: bool,
-    ) -> Result<Option<Vec<u16>>, ProtoError> {
-        let mut remote: Vec<&RemoteInput> = Vec::new();
-        for &c in inputs {
-            if remote_slot(c).is_some() {
-                remote.push(
-                    self.remote_input(c).ok_or_else(|| {
-                        invalid(format!("{} is not in the stream", input_words(c)))
-                    })?,
-                );
-            }
-        }
-        if remote.is_empty() {
-            return Ok(None);
-        }
-        if transfer
-            && remote
-                .iter()
-                .map(|r| r.rig)
-                .collect::<BTreeSet<RigId>>()
-                .len()
-                > 1
-        {
-            return Err(refused("both inputs remote on different rigs: not yet"));
-        }
-        Ok(Some(
-            rt.remote
-                .as_ref()
-                .map(|r| r.joined_map.clone())
-                .unwrap_or_default(),
-        ))
     }
 }
 

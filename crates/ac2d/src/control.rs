@@ -81,6 +81,7 @@ mod recording;
 mod recovery;
 mod redact;
 mod remote;
+mod remote_jobs;
 mod request;
 mod resume;
 pub(crate) mod rig;

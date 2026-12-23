@@ -113,7 +113,7 @@ pub enum AuthCmd {
         name: String,
     },
     /// State that a paired rig's interface runs on this rig's sample clock (one word
-    /// clock), or no longer: stated, the pair's timing is neither measured nor gated, and its
+    /// clock), or no longer: stated, the pair's timing is neither judged nor gated, and its
     /// inputs are placed by sample count.
     PeerSharedClock {
         /// Its name.

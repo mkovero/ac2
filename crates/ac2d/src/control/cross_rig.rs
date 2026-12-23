@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use ac2_proto::ProtoError;
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
-    Anchor, Clocks, CrossRigTransfer, CrossTfState, DelayOutcome, DelaySlip, GapsSeen, MeasKind,
-    Measurement, NotLockedReason, PeerRelation, Relock, RelockOutcome, RemoteInput,
-    RemoteInputStatus, RemoteSide, SampleClock, StopWhy, remote_slot,
+    Anchor, CantTellReason, Clocks, CrossRigTransfer, CrossTfState, DelayOutcome, DelaySlip,
+    GapsSeen, MeasKind, Measurement, NotLockedReason, PeerRelation, Relock, RelockOutcome,
+    RemoteInput, RemoteInputStatus, RemoteSide, SampleClock, StopWhy, SweepStatus, remote_slot,
 };
 use ac2_proto::units::{MeasId, RigId, Seconds, StreamEpoch, WallNs};
 
@@ -83,6 +83,23 @@ pub(super) fn runs(rel: &PeerRelation, anchor: Option<Anchor>) -> bool {
     }
 }
 
+/// Whether `rel`, which runs nothing, says so of audio recorded whole before it was judged.
+/// No link and no audio are of what comes now, and measuring is the state of audio placed
+/// anew: a recording it had reached would have failed on the break.
+fn tells_of_recorded(rel: &PeerRelation) -> bool {
+    match rel {
+        PeerRelation::CantTell { reason } => {
+            !matches!(reason, CantTellReason::NoAudio | CantTellReason::LinkDown)
+        }
+        PeerRelation::NotLocked { .. } => true,
+        // The others run placed audio: not running, theirs is being placed anew.
+        PeerRelation::Measuring
+        | PeerRelation::SharedClock
+        | PeerRelation::Agree
+        | PeerRelation::Tracked => false,
+    }
+}
+
 /// The gate a relation sets: only agreement on audio placed by capture time averages. The
 /// window reaches from the job's newest audio back to the start of the evidence that
 /// failed, so the job holds the result from before it.
@@ -101,7 +118,7 @@ pub(super) fn gate_of(rel: &PeerRelation, basis: &GateBasis) -> ClockGate {
         PeerRelation::Agree | PeerRelation::Measuring | PeerRelation::Tracked => {
             stop(StopWhy::Measuring, 0.0)
         }
-        // Stated, no clock is measured: only the placing is awaited.
+        // Stated, no clock is judged: only the placing is awaited.
         PeerRelation::SharedClock => stop(StopWhy::Placing, 0.0),
         PeerRelation::NotLocked { reason } => stop(
             StopWhy::NotLocked,
@@ -460,7 +477,7 @@ impl Control {
                 .get(&x.rig)
                 .map(|w| w.clock.relation)
                 .unwrap_or(PeerRelation::CantTell {
-                    reason: ac2_proto::model::CantTellReason::NoAudio,
+                    reason: CantTellReason::NoAudio,
                 });
             let own_line_s = match rel {
                 PeerRelation::NotLocked {
@@ -523,9 +540,10 @@ impl Control {
     /// Marks each run under way whose remote audio no longer averages: it was let start on
     /// clocks that held ([`Self::clock_placed`]), and what it records after they stopped is
     /// placed by nothing. Kept through the analysis, whose evidence windows reach back over
-    /// the audio just recorded.
+    /// the audio just recorded; audio that goes missing then is no longer the run's
+    /// ([`tells_of_recorded`]).
     pub(super) fn runs_sync(&mut self, inputs: &[RemoteInputStatus]) {
-        let lost = |active: bool, was: Option<RigId>, played: Vec<u16>| {
+        let lost = |active: bool, recorded: bool, was: Option<RigId>, played: Vec<u16>| {
             if !active || was.is_some() {
                 return None;
             }
@@ -534,7 +552,9 @@ impl Control {
                 let slot = remote_slot(ch)?;
                 let r = open.iter().find(|r| r.slot == slot)?;
                 let averages = inputs.iter().any(|i| i.slot == slot && i.averages);
-                (!averages).then_some(r.rig)
+                let rel = self.remote.watches.get(&r.rig).map(|w| w.clock.relation);
+                (!averages && (!recorded || rel.is_some_and(|rel| tells_of_recorded(&rel))))
+                    .then_some(r.rig)
             })
         };
         let sweep = self.sweep.as_ref().and_then(|a| {
@@ -544,15 +564,26 @@ impl Control {
                 &r.measurement_inputs,
                 &r.crosstalk_inputs,
             ];
-            lost(r.active(), r.clocks_lost, played.concat())
+            let recorded = r.status == SweepStatus::Analysing;
+            lost(r.active(), recorded, r.clocks_lost, played.concat())
         });
         let dynamics = self.dynamics.as_ref().and_then(|a| {
             let r = &a.run;
-            lost(r.active(), r.clocks_lost, r.measurement_inputs.clone())
+            lost(
+                r.active(),
+                false,
+                r.clocks_lost,
+                r.measurement_inputs.clone(),
+            )
         });
         let steps = self.level_steps.as_ref().and_then(|a| {
             let r = &a.run;
-            lost(r.active(), r.clocks_lost, r.measurement_inputs.clone())
+            lost(
+                r.active(),
+                false,
+                r.clocks_lost,
+                r.measurement_inputs.clone(),
+            )
         });
         let said = |run: &str, rig: RigId| {
             tracing::warn!("{run}: the clocks between this rig and {rig} did not hold through it");

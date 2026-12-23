@@ -52,7 +52,12 @@ fn rig_on(
     dev: Arc<dyn ac2_audio::Backend>,
     meas: &[(&str, u16, u16, Option<StimSpec>)],
 ) -> R<(SimDaemon, Driver)> {
-    let daemon = sim_daemon_with(Setup::Empty, |c| c.backends = vec![Arc::clone(&dev)])?;
+    let daemon = sim_daemon_with(Setup::Empty, |c| {
+        c.backends = vec![Arc::clone(&dev)];
+        // A loaded host can hold the app back past the default lease, which would end what
+        // the test plays.
+        c.lease_expiry = std::time::Duration::from_secs(60);
+    })?;
     let cli = Cli::connect(daemon.endpoints())?;
     let mut stream = ac2_ui::sim::demo_stream();
     stream.input_channels = vec![0, 1, 2, 3];
@@ -117,7 +122,11 @@ fn play(d: &mut Driver, meas: MeasId) -> R {
         s.pane_meas(pane).is_some_and(|m| m.id == meas)
     })?;
     d.key("Space");
-    d.until("armed", |s| voice(s, meas) == Some(false))?;
+    // Enter fires only once the app itself has its arm's reply, which can come after the
+    // daemon's state shows it armed.
+    d.until("armed", |s| {
+        voice(s, meas) == Some(false) && s.rig.stimulus.phase == StimPhase::Armed
+    })?;
     d.key("Enter");
     d.until("playing", |s| voice(s, meas) == Some(true))
 }
