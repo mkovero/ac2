@@ -3708,7 +3708,7 @@ as aligned by its own delay, no shared time base; `no_phase`). `OperandStatus` (
 without a usable result: no valid column yet, or no answer in time), `refused`
 {`protection`: the operand's fault flags among `CLIP`, `NO_REFERENCE`, `CHECK_ROUTING`,
 `NO_SIGNAL`}, `mismatch` (does not combine with the others: another level
-scale, RTA weighting (one not recorded is another), spectrum level (`tone` / `density`), grid
+scale, RTA weighting (one not recorded differs from any recorded, and combines with another not recorded), spectrum level (`tone` / `density`), grid
 or time base). A math trace's own `protection` is always 0: its operands' faults are in their
 statuses. `align` (`AlignState` \| nil, an `align` expression's): `outcome` (tagged by
 `type`) `fit` {`fit`: `AlignFit`} or `no_fit` {`why`: `AlignNoFit`, tagged by `type`:

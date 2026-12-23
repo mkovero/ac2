@@ -61,7 +61,7 @@ impl fmt::Display for OpError {
             Self::Duplicate(t) => write!(f, "trace {t} is listed twice"),
             Self::MixedKinds => write!(
                 f,
-                "these traces cannot be combined (transfer and target combine with each other; spectra and RTA only with their own kind and scale, a spectrum only with one of the same level: tone or density, an RTA only with one of the same recorded weighting)"
+                "these traces cannot be combined (transfer and target combine with each other; spectra and RTA only with their own kind and scale, a spectrum only with one of the same level: tone or density, an RTA only with one of the same weighting; two whose weighting was not recorded count as the same)"
             ),
             Self::KindNotSupported(k) => write!(f, "not supported for {} traces", k.label()),
             Self::GridMismatch => write!(
