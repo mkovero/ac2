@@ -387,8 +387,7 @@ What it says:
   on these two logs, stamps alone: pupu (locked, so its phase error is all stamp wander)
   15.9 µs sd / 60 µs peak-to-peak, rate 0.031 ppm sd, the step changing at most 0.08 ppm in
   a second; the CM4 against a smooth fit of its stamps 7.9 µs sd / 40 µs peak-to-peak, rate
-  0.021 ppm sd. 2 µs or less of either is faster than three minutes. The audio from a running
-  transfer function carries the short term (`remote-inputs.md` §3.5).
+  0.021 ppm sd. 2 µs or less of either is faster than three minutes.
 
 ## 8. Operator decisions
 

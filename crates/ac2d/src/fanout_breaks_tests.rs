@@ -245,13 +245,13 @@ fn the_hourly_words_name_spread_bound_and_what_cannot_be_told() {
     let mut own = OwnStamps::new(96_000.0, 64);
     assert_eq!(
         own.hour_text(),
-        "; capture stamps against the frame count: breaks are not told on this stream (no \
+        "capture stamps against the frame count: breaks are not told on this stream (no \
          capture stamps)"
     );
     own.stamped_hour = true;
     assert_eq!(
         own.hour_text(),
-        "; capture stamps against the frame count: spread not yet measured, taken as ±150 µs, \
+        "capture stamps against the frame count: spread not yet measured, taken as ±150 µs, \
          breaks told beyond ±1200 µs from 10 s into the stream and after each break the backend \
          flags, 0 break(s) this hour, so a \
          single lost period (0.67 ms) is below what this stream can tell"
@@ -259,8 +259,6 @@ fn the_hourly_words_name_spread_bound_and_what_cannot_be_told() {
     let mut own = OwnStamps::new(48_000.0, 256);
     own.stamped_hour = true;
     assert!(!own.hour_text().contains("lost period"));
-    let mut b = Breaks::new(48_000.0, 256, false);
-    assert_eq!(b.hour_text(), "", "a replay is not watched");
 }
 
 /// A backend's break (an xrun with frames lost) after which the stamp filter settles again,

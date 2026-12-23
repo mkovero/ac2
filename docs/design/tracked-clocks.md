@@ -1,7 +1,8 @@
 # Tracked clocks: a transfer function with a rig whose interface runs free
 
-Status: **stage 1 built**: tracking on the capture stamps (*TRACKED*). **Not built:** stage 2,
-the audio trim and the state LOCKED (§5, §6, and wherever the text below names them). Extends
+Status: **built**: tracking on the capture stamps (*TRACKED*). Sections 4.6, 5 and 6 are gone
+(a time base diagnostic; a trim of the servo on audio, dropped by the operator 2026-12-22); the
+other numbers stay, since other notes name them. Extends
 `remote-inputs.md` (§3.5 there is the background and the measurements; this note puts the
 resampler on the taking rig instead of the source).
 
@@ -19,10 +20,7 @@ LOCKED +7.3 ppm*, and nothing the operator can do on site changes that. With thi
    *TRACKED +7.3 ppm* and the transfer function averages. pupu resamples the mic's stream onto
    its own sample clock, steered by the capture stamps both rigs already send; the CM4 is
    unchanged.
-3. Stage 2, not built: while the transfer function runs with signal, its measured delay trims the resampler; once
-   the audio has matched the clock model for half a minute, its pane reads *LOCKED +7.3 ppm*.
-   With the noise off it stays LOCKED for about two minutes, then reads TRACKED again.
-4. A pair whose clocks agree (both interfaces on the Orion) reads *clocks agree* as today and
+3. A pair whose clocks agree (both interfaces on the Orion) reads *clocks agree* as today and
    its samples stay bit-exact: tracking starts only where the stamps say the clocks differ.
 
 The delay still includes the unmeasured offset between the rigs (`remote-inputs.md` §4); the
@@ -34,8 +32,7 @@ quantifies.
 Rig A takes rig B's input. A resamples B's stream in its joiner (`ac2d::remote::join`, on the
 fan-out thread), not B at its source (operator, 2026-11-25). Everything the servo needs is on
 A already: B's capture stamps in every frame header (`AudioHeader.capture_ns`), A's own stamps
-and stamp line on the fan-out thread, and the transfer function whose delay trims the servo
-(§5). So trim needs no channel back to B, and B serves every taker the same raw stream. A pair
+and stamp line on the fan-out thread. So B serves every taker the same raw stream. A pair
 whose clocks agree pays the link offset's extra 0.5 ms (§3.3) and nothing else. The servo
 re-times B onto **A's sample clock**, whichever of the two runs free; spectrum, RTA and SPL on
 B's input are unaffected at a few ppm.
@@ -106,8 +103,8 @@ A uses the new field for the anchor, the rate windows and the servo. About 27 by
 ### 3.1 Structure and ownership
 
 The **control thread** decides when tracking *starts* (§4.1) and what relation is *shown*
-(§4.3); the **joiner** owns the servo, stamps, engagement, re-acquire, resamplers, trim and
-feeder. They talk through one new fan-out message and the existing report:
+(§4.3); the **joiner** owns the servo, stamps, engagement, re-acquire and resamplers.
+They talk through one new fan-out message and the existing report:
 
 - `FanoutMsg::Track { rig: RigId, stream: u32 }`: start tracking that rig's stream. The
   fan-out thread calls `Joiner::track`; a `stream` other than the rig's current one is stale,
@@ -336,7 +333,7 @@ session (`Joiner::source`). `remote-inputs.md` §4's defaults are updated with i
 
 ## 4. The relation: start, engage, re-acquire
 
-`PeerRelation` gains **`Tracked`** (stage 1) and **`Locked`** (stage 2), both units (§8).
+`PeerRelation` gains **`Tracked`**, a unit (§8).
 
 ### 4.1 Start and engage
 
@@ -456,8 +453,7 @@ B fast.
   against the line from before them (the size and sign), the hold's end those set aside
   against the coasting line, second by second (how long until back inside the gate).
 - A step smaller than the bounds is not caught: it reaches the phase as the filter follows it
-  (under TRACKED the delay track and its drift cue show it, `remote-inputs.md` §3.2; under
-  LOCKED the audio follows it within seconds).
+  (the delay track and its drift cue show it, `remote-inputs.md` §3.2).
 - A pair that read Agree and goes Not locked needs nothing else: no servo ran, so tracking
   starts fresh on the relation's Not locked.
 
@@ -488,7 +484,7 @@ may still engage):
 | engaged, `Mode::Saturated` | **Can't tell** `ServoSaturated { rig }`: the servo's rate sits at its limit, so its placement follows no clock | stops |
 | engaged, blocks not placed by the servo for > 10 s (`ServoReport.unplaced_s`) | **Can't tell** `NotPlaced { rig }` | stops |
 | engaged, the latest block not placed by the servo (≤ 10 s) | **Measuring**: not Tracked over counted columns but through the phase reset's own grace (above); a single block the servo read past a late frame reads so for that block (§3.2) | waits |
-| engaged | **Tracked** (stage 2: **Locked** by §6) | runs |
+| engaged | **Tracked** | runs |
 
 - *Measuring* before engagement is `PeerRelation::Measuring` on the wire: one message, not
   *CLOCKS NOT LOCKED* then TRACKED. A servo still acquiring past 60 s shows the held relation;
@@ -512,7 +508,7 @@ may still engage):
 ### 4.4 The gate
 
 `control/cross_rig.rs::gate_of` runs a cross-rig transfer function on **Agree** (with
-`Anchor::SystemTime`, as today), **Tracked** and **Locked**. `GateBasis` gains
+`Anchor::SystemTime`, as today) and **Tracked**. `GateBasis` gains
 **`unvouched_s: Option<f64>`**, `Some` for an engaged rig; every stop of an engaged rig reaches
 back by it plus the lag (`GATE_LAG_S` + link offset), in place of the reason's own span. The
 joiner keeps `vouched`, an A sample index: each stamp fed while the servo is acquired advances
@@ -680,36 +676,7 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   map's episodes (*stamp clock map: a pair read … moved the map …*, its end and a line a
   minute while it lasts) when a pair moves its map past the same ±14 µs, so A's journal
   shows A's side by time.
-- **This rig's block stamps around a step** (`stamp_trace.rs`, journal only). The fan-out
-  keeps every block's capture stamp, callback wake time and index for the last 40 s
-  (storage taken at the stream's open: 32 bytes a block, 240 kB at 48 kHz / 256). When any
-  tracked rig trips, the journal gets, beside the step's line, this rig's stamps against
-  their own line (fitted by least squares over the same seconds before the run the split
-  fits on), in 100 ms rows from 3 s before the first second whose stamp counted towards the
-  step to 3 s after, 1 s rows for the rest of 10 s either side, and 10 s into the hold the
-  seconds the first could not yet see. Each row gives the capture stamp's min / mean / max and the wake's
-  least-late value and mean, the wake less its constant offset over the fitted seconds,
-  with any xrun, signed as the split signs this rig's part (+ = early: a split of "our
-  capture stamps −69 µs" reads as stamp rows about −69). A continuity break in the seconds
-  before the run can move the stamps against the sample count, so the line is fitted only
-  after the last one there, the header saying so, or not at all with under 4 s left. Each
-  line is its own journal event, prefixed `<rig>: step at <s> s:` so one search gives the
-  block; a second rig's trip gives the first's later block early, cut short. A step of this
-  rig's own stamps trips every rig tracked on them over the same seconds: the first gets the
-  trace, each other one line naming it. The fan-out writes a block's ~90 lines at once: the
-  capture queue ahead of it holds 2 s of audio, and the lines are about 15 kB, well inside a
-  pipe's buffer even if the journal stalls. The block
-  index a row is placed by only grows within a stream (a counter going back continues from
-  the next index, flagged), and the ring is the fan-out run's, new with each stream open.
-  Reading the trace: the capture stamp is the audio server's filtered
-  cycle time, the wake an unfiltered read of the same clock, and a wake is only ever late.
-  The stamp displaced while the wake's least-late value stays on the line: the server's own
-  smoothing holds the offset, and the cycle never moved. Both displaced alike: the cycle's
-  timing against the sample count moved. Only this rig's stamps are traced; a trip whose
-  main part was a remote rig's own stamps is traced on that rig only if it trips there too.
-  A backend without a callback time on its capture stamps' clock, or a replay, has no trace,
-  and a trip says so.
-  Reading it: a change of a JACK port's latency under a running client is not signalled to
+- A change of a JACK port's latency under a running client is not signalled to
   ac2, and the capture stamps keep the latency read when the stream opened. Such a change
   shows as one trip whose *our capture stamps* part (*their capture stamps* when it happened
   on the other rig) carries a constant new offset that stays through the hold: that says
@@ -835,82 +802,6 @@ nor such a ramp; its gate (4 sd of the innovation, about 40 µs) is the detector
   at all. When it is seen, no stamps are fed while it lasts and the phase re-acquires on its
   return (§3.2); when it is not, the gate above is the detector.
 
-### 4.6 This rig's own time base, measured
-
-Each daemon measures its own time base directly, on the fan-out thread, never in the audio
-callback: D, the kernel's steered clock less its free-running one (`time_base`). D changes
-only when the system time is steered, so a move of the time base is a move of D off its own
-line, read with no audio in it. **Nothing here changes what any relation does**: D is
-measured and printed, so that real moves on the rigs show whether it accounts for what the
-stamps do before anything acts on it.
-
-- **An open stream.** All of it belongs to the open stream: no stream, no reads and no
-  row. A reopened stream starts the detector, L(D) and the hour anew, and its first hourly
-  row says so: `the first row since the stream opened, N s ago`. A replay's stamps are its
-  sample index, so a replay is not measured.
-- **Reads.** D ten times a second (three reads of the clocks' shared page); the detector,
-  the stamp clock and the stamp map's pairs once a second. A read whose two free-running
-  reads lie farther apart than the bracket allows (a slow read, a preemption) is refused,
-  never used, and counted in the hourly row. The detector judges each once-a-second sample
-  against the line of the 16 s before it and opens a disturbance beyond max(4 × scatter,
-  10 µs). Its size is read over the settle window after the onset only: later, the line
-  before the onset is far behind and runs off by its own rate error. A disturbance that
-  outlasts the settle window is told `still unsettled after N s` once a settle window; then
-  the line is refitted over the last minute of good samples, whatever moved in it, and
-  what follows is read against that line. Without the refit a lasting change of rate past
-  a ppm or so would keep it open for good: the few samples after each move are held at the
-  old line's rate and leave it within those few seconds. `within` in that word is the last
-  minute's largest distance from its own line, read before the refit.
-- **Which clock the stamps run with** is read beside both clocks: the steered one, the
-  free-running one, or not measured with the reason. A class is told and used only once it
-  has held for 60 s, the stamp map's window, and a change is logged once.
-- **L(D).** D's long line, least squares over the last ten minutes of once-a-second reads,
-  fitted only once those reads span the ten minutes (a few refused at the old end allowed).
-  Were stamps ever fed with D less L(D) taken out, the stamps would hold the free-running
-  clock's time over seconds and glide onto the system time's over that long: ten minutes
-  is both how fast a lasting move of the system time would be taken over and that glide's
-  duration.
-- **The step trace.** Each row of this rig's block stamps around a tracked rig's step gives
-  `stamp`, `wake`, `D` (against the detector's line as the trace's first block read it:
-  the line before the onset while a disturbance is open, else the newest 16 s line) and
-  `stamp less D`: each stamp less D as read at its capture time, D read linearly between
-  its ten-a-second reads, both against their own lines over the step's fitted seconds.
-  The later block reads against the same lines, all three, and starts a second before the
-  first block ended: D is handed to the trace once a second, so the first block's newest
-  second may lack `stamp less D`. Where D was read near under 75 % of the fitted blocks
-  (the stream's first seconds, refused reads, no stamp clock) there is no `stamp less D`
-  column and the header says so. L(D) plays no part: any line taken out of the stamps is
-  taken up by their own. The time base moving +x shows as stamp rows of about −x (the rows
-  count + = early). The header says which clock the stamps run with and what `stamp less
-  D` then shows: on the steered clock, flat through a ramp of stamp and D means the move
-  is the time base's and removing D removes it, the ramp still in it means the stamps
-  moved on their own; on the free-running clock the stamps do not move with the time base,
-  so `stamp less D` shows D's move, same sign as the D column (the time base +x: `D` +x,
-  `stamp less D` +x, the stamp rows 0), and proves nothing about the stamps; not measured,
-  it cannot say which.
-- **The hourly row.** `time base, last hour:` gives D's rate and scatter, the worst miss of
-  the 16 s line against the next sample, the spread of the one-minute rates, the refused
-  reads, the moves, which clock the block stamps run with and their drift against each.
-  Then two figures of the block stamps' one-second means:
-  - against the 16 s line before each second, median |miss| × 1.48, as they came and less
-    D, both detrended over the fitted seconds (L(D) does not enter here either). Where the
-    second is much the smaller, the stamps' scatter is the time base's.
-  - against one-minute lines, as a relation's 60 s stamp map line sees them: each minute's
-    line through the means as they came and through the means less (D − L(D)), L(D) as it
-    stood when the minute began and held through it; each minute's robust sd and largest
-    residual, the hour's median sd and worst residual, and the robust spread of the
-    minutes' rates, with how many minutes each rests on. A line fitted to the means takes
-    up the held L(D) exactly, so the residuals are those of the means less D; L(D) shows in
-    the rates, the means' less D plus L(D)'s rate then: their spread is what feeding the
-    stamps with D − L(D) would leave the stamp map. The less-D figure begins once L(D) is
-    fitted, ten minutes into the stream. A second no later on the stamp clock than the one
-    before (the same second again after a stall) is not counted.
-- **With stamps on the free-running clock**, a move of the time base reaches a relation
-  through the stamp map rather than the stamps: a remote capture's system time is placed
-  on this rig's stamp clock through the line of (stamp clock, system time) pairs over 60 s
-  anchored at the newest (§4.5), so the move enters as that line's ramp and stays at its
-  full size once the window has rolled past it.
-
 ### 4.7 A shared clock stated by the operator
 
 Two interfaces on one word clock have no rate between them; what the stamps and system
@@ -926,157 +817,23 @@ the windows read stays in the published clock (withheld while either system cloc
 and is said once, as a plain line in the rig's details: a false statement shows by it, and it
 gates nothing.
 
-## 5. Audio trim (stage 2)
-
-### 5.1 What the job exports
-
-The servo needs, per observation, the **absolute** delay between its output and the stream,
-an uncertainty, its media time and a restart flag (`Servo::observe_audio`). The job's `Finder`
-runs the `DelayStream` once per window — 0.25 s in the full band (`track_band`), 0.5 s in Mid,
-4 s in Sub — and hands each `FinderResult` to `Tracker::observe`. The tracker is a quantizer
-(it holds within 0.1 sample, `FINE_AGREEMENT_SAMPLES`, and reports only at the band's edges),
-so the observation is the per-window `Arrival.delay_frac` (the lobe fit against a 1/16-sample
-pulse model); its `Arrival.uncertainty` is a heuristic, not a 1-σ (0.35 × pulse width × noise
-ratio, floored at 0.1 sample).
-
-**One observation a second.** The servo was validated fed one observation a second, and a
-path's jitter is not independent between windows inside one second (draughts and temperature
-move a path over a second and more): fed four a second, the filter would count one path error
-four times. So the job forms **one observation per second** of A's samples from the accepted
-windows whose centres fall in it: `delay` their mean `delay_frac`; `sigma` max(sd / √n,
-0.1 sample / √n) for n ≥ 2, the window's own `Arrival.uncertainty` for n = 1, until the rig
-log below calibrates it; `at` the mean of their centres. In Sub (4 s windows) that is one
-observation per 4 s.
-
-```rust
-pub(crate) struct TrimObs {
-    pub(crate) rig: RigId,
-    pub(crate) meas: MeasId,
-    pub(crate) epoch: SessionEpoch,
-    /// The observation's time, A's sample index.
-    pub(crate) at_sample: u64,
-    /// Positive: the remote (resampled) stream lags, seconds.
-    pub(crate) delay_s: f64,
-    pub(crate) sigma_s: f64,
-    /// The finder's history restarted (`Finder::restart`: a stream break) since the
-    /// last observation; the joiner also sets it on a feeder switch.
-    pub(crate) restart: bool,
-}
-```
-
-Channel: a `std::sync::mpsc::sync_channel(16)` (design value) made by `Joiner::new`; the
-joiner keeps the receiver, the session keeps the sender on the control thread and clones it
-into jobs. Jobs `try_send` (a full queue drops the observation; a job never blocks). The joiner
-drains it with the link frames and calls `observe_audio` (media time formed as in §2).
-
-**Sign.** The finder's convention is positive = measurement late (`meas[i] ≈ (h ∗
-ref)[i − D]`); `observe_audio` wants positive = the servo's output lags. With the remote input
-as the measurement (`RemoteSide::Measurement` from `cross_side`), `delay_s = +D / fs`; as the
-reference, `delay_s = −D / fs`. The job is told the side with its sender
-(`JobCmd::Trim(Some(TrimFeed { side, tx }))`, sent by the control thread when the rig engages;
-`JobCmd::Trim(None)` when its stream ends).
-
-**When a window counts** (design values, set from the rig log): the outcome is `Accepted` and
-its first arrival is the one the tracker follows; the window lies wholly after the last
-averages restart and after the gate last opened; and the excitation is broad,
-`Confidence.excited_fraction` ≥ 0.8 and `pulse_width` ≤ 1.5 × `nominal_width` (a dispersive
-path's first arrival is timed differently under narrowband programme; pink noise passes, much
-music will not, which costs only LOCKED during it). A job with a trim sender runs its
-`DelayStream` with tracking off too (`Finder::push` otherwise returns early); its tracker then
-never moves the delay.
-
-**Is the per-window delay good enough?** Unmeasured. Stage 2 starts with (1) a rig log of
-per-window `delay_frac` and `uncertainty` on a locked pair (pupu loopback against ketunkolo's
-mic, pink noise, an hour) against the 5 µs path jitter the servo assumes, and (2) the servo
-simulation re-run with observations so formed, which sets §6's bound. If (1) shows well above
-5 µs, the finer estimator is new math in `ac2-core::delay`: the change of the cross-spectrum's
-phase per bin since the bias was anchored, fitted as a delay, weighted by γ² / (1 − γ²).
-
-### 5.2 Who feeds
-
-The servo has one audio bias per rig (`b`); two transfer functions on one remote rig measure
-two paths, and interleaving them would trip the innovation gate at every switch. So **one
-feeder per remote rig**, chosen by the joiner: it keeps the current feeder until that one has
-sent nothing for 10 s (design value), then takes the lowest `MeasId` that sent within 10 s; the
-others' observations are dropped, and the new feeder's first is marked `restart`. A transfer
-function with both channels on that rig gets no sender (its delay says nothing of the clocks).
-
-### 5.3 Who owns what
-
-The servo absorbs the clock, B against A; the transfer function's tracker follows the delay on
-the servo's output, the path (its slow part in `b`) plus the servo's residual. They do not
-fight: the servo sees the finder's absolute per-window results, never the MTW's delay.
-`JobCmd::SetDelay` only moves the finder's held delay (`Finder::set_held`), so an operator's
-set delay changes nothing it sees; only a stream break restarts the finder (`TrimObs.restart`).
-The delay drift cue (`remote-inputs.md` §3.2) keeps its words, *path or clocks*.
-
-## 6. LOCKED, defined (stage 2)
-
-**What LOCKED claims**: *audio and stamps are consistent*. The delay measured on the signal of
-a running transfer function has matched the clock model within 10 µs rms over at least 30
-observations since the model last anchored on it, none refused. It does not claim the path is
-still (motion slower than the bias walk is absorbed into `b`, the delay where it belongs), nor
-anything of the interfaces' clock sources. The operator (2026-11-25): once the audio is trimmed
-on signal, "locked" is a fair observation. `Status::audio_sd_s` is not that evidence (it reads
-about 2 µs whatever the path does), so stage 2 adds to `ac2-resampler`:
-
-- **`Status::audio_used: u32`**: observations taken in `observe_audio`'s `Used` branch since
-  the bias was last set;
-- **`Status::audio_scatter_s: Option<f64>`**: the rms of their innovations, a plain sum of
-  squares and count fed in the `Used` branch and cleared at every `BiasReset` (`reset`,
-  `reset_phase`, a `restart`, a refusal). Not a ring, not exponential: it moves slowly once it
-  has 30 behind it.
-
-**One rule** (control thread): **Locked** ⇔ the row would read Tracked, `audio_used` ≥ 30,
-`audio_scatter_s` ≤ 10 µs and `audio_sd_s` ≤ 10 µs (design values; 36° at 10 kHz). Its
-negation is the leave rule; there is no second bound.
-
-- **Against the gate.** The innovation's predicted sd is about 5.5 µs at the 5 µs path
-  jitter, so the 5 sd `audio_gate` lies near 27 µs: a path well above 10 µs is refused now and
-  then, each refusal resets the bias and `audio_used`, and LOCKED waits for 30 more.
-- **Near the bound the word alternates** (one rule, no hysteresis): at 8–10 µs true scatter a
-  refusal every few minutes (≈ 140 s at 10 µs), each a half-minute of TRACKED; at count 30 the
-  estimate has about 1.3 µs sd. A leave bound would not stop the refusals; so none.
-- **Silence.** The scatter freezes and `audio_sd_s` grows from about 2 µs by the rate's
-  uncertainty (3.3–5 µs over 110 s) and `b`'s walk (8.7 µs over 110 s), passing 10 µs after
-  about **1 min 50 s** (stage 2's simulation states it): a pause between songs keeps LOCKED.
-  `audio_hold_s` plays no part (`ServoConfig` is fixed at `Servo::new`).
-- **Sub** (one observation per 4 s): two minutes of signal; its coarser timing may keep it
-  TRACKED.
-
-**Which panes.** LOCKED is shown for the rig and on the feeding transfer function's pane only.
-Another transfer function on the same rig reads TRACKED: its path is not the one trimmed, and
-§9's leak can put up to 58 µs of the feeder's path into its clock.
-
-**Path jitter.** `path_jitter_s` is 5 µs (indoor, up to 20 m); outdoors 25–50 µs (servo docs).
-Fixed indoors in this stage (decision 2: no setting); outdoors the refusals keep TRACKED. Open
-(§12).
-
 ## 7. What is shown
 
 Words in `ac2-scene` first, asserted as scene text; short per decision 3, figures only on the
 Connection page and in `ac2 status`.
 
-- **The rig's heading**: *TRACKED +7.3 ppm*, *LOCKED +7.3 ppm*, through the rig's clock tag
+- **The rig's heading**: *TRACKED +7.3 ppm*, through the rig's clock tag
   (`clock_domain.rs::tag_of`, below) beside the pairing; neither a warning. The ppm is the
   servo's rate, one decimal.
-- **Pane status line** (`caption`): *TRACKED +7.3 ppm · cm4*, *LOCKED +7.3 ppm · cm4* (the
-  feeder only, §6), in place of *clocks agree · cm4*.
+- **Pane status line** (`caption`): *TRACKED +7.3 ppm · cm4*, in place of *clocks agree · cm4*.
 - **Connection › Between rigs** (`between_rigs.rs::relation_with_evidence`):
   *TRACKED +7.3 ppm: cm4 resampled onto pupu's clock from capture stamps; phase over minutes
   about 30 µs rms (108° at 10 kHz)* /
-  *LOCKED +7.3 ppm: trimmed on the signal of TF 3, within 6 µs rms of the clock model; phase
-  over minutes from capture stamps* /
   *TRACKED +7.3 ppm: no capture stamps for 12 s, holding the rate* (coasting) /
   *measuring clocks… (the clock servo acquiring cm4's clock)* (acquiring or deciding); and on
   the rig's block *0 re-acquired*. The cross-rig rate windows' line stays below it.
-- **Clock domains** (`clock_domain.rs`): a tracked rig is its own domain; `pair` maps both
-  relations to a new `Differ::Tracked { ppm }` (*resampled onto pupu's clock, +7.3 ppm*).
-  **The word LOCKED** (operator, 2026-11-26): *audio trimmed on signal*, everywhere; `tag_of`
-  reads `TRACKED` and `LOCKED`, the same words on every surface; remote-auto §10 q1's
-  reservation (no drift ≥ 30 min; no tag ever read it) is dropped, in `clock_domain.rs`'s
-  module doc and there. `add_beside` already adds a differing standing line (*FREE*) to the
-  tip and keeps the stream's tag: no new rule.
+- **Clock domains** (`clock_domain.rs`): a tracked rig is its own domain; `pair` maps the
+  relation to a new `Differ::Tracked { ppm }` (*resampled onto pupu's clock, +7.3 ppm*).
 - **`ac2 status`**: *between rigs cm4 · TRACKED +7.3 ppm* and the Connection page's line
   indented under it.
 - **Can't tell**: *cm4's capture stamps stopped* / *pupu's capture stamps stopped*
@@ -1095,7 +852,7 @@ not locked: averaging stopped*, and the slip cues; all stay for pairs that are n
 `ac2-scene/src/between_rigs.rs::relation_text`; `ac2-scene/src/cross_rig.rs::clock_words`.
 Wildcard matches that need a deliberate look: `between_rigs.rs::relation_with_evidence`,
 `cross_rig.rs`'s stop words (`(StopWhy::…, _)`), `remote/standing_verdict.rs` `Raw::of` and
-`quantise` (the standing feed never produces either), `remote/peer_clock.rs::update`. Samples:
+`quantise` (the standing feed never produces it), `remote/peer_clock.rs::update`. Samples:
 `ac2-proto/src/samples/remote.rs` gains a tracked rig.
 
 ## 8. Wire, files, versions
@@ -1130,16 +887,11 @@ pub enum TrackingMode {
 }
 ```
 
-  (`PeerClock.ppm` keeps the windows' figure, hence `rate_ppm`.) The `PeerRelation` doc line
-  *Never locked* (`ac2-proto/src/model/remote.rs`) is rewritten to say what LOCKED claims.
-- **Stage 2, the next free `PROTO_VERSION` again:** `PeerRelation::Locked`; `Tracking` gains
-  `trim: Option<Trim>` (`None`: no feeder), `Trim { by: MeasId, scatter: Seconds, used: u32,
-  refused: u64 }`, same derives.
+  (`PeerClock.ppm` keeps the windows' figure, hence `rate_ppm`.)
 - With each: `docs/protocol.md`, `fixtures/protocol` and `WIRE_LOCK`, the Python
   cross-language fixtures (`tools/protocol`), and the ac2-remote viewer's pin. `TrackReport`,
-  `FanoutMsg::Track`, `TrimObs` and `JobCmd::Trim` are in-process only.
-- **`ac2-resampler`**: `Status::rate_sd_ppm` (stage 1); `audio_used`, `audio_scatter_s`
-  (stage 2).
+  `FanoutMsg::Track` are in-process only.
+- **`ac2-resampler`**: `Status::rate_sd_ppm`.
 - **Session format, rig file: unchanged.** Nothing is set.
 - **Recordings** of a remote input are of the joined feed. The raw sidecar (`ac2-traces::raw`,
   `VERSION` 5) carries `remote_timing: Vec<RemoteTiming>` beside `remote_slips`, truncated
@@ -1179,18 +931,12 @@ pub enum RemotePlacement {
 - **The constant offset** between the rigs (path, interface latencies): unmeasured,
   as today; the delay readout keeps saying it includes it (operator: no calibration step).
 - **Phase above a few kHz over minutes on stamps alone** (§4.4): an estimated 20–25 µs sd.
-  LOCKED improves the short term only; the long term is still the stamps'.
-- **Path changes faster than the crossover.** The servo cannot tell a path change from clock:
-  of a 160 µs change (1 °C over 30 m), 58 µs goes into the clock estimate over a minute, 31 µs
-  over twenty (servo tests). The feeder still measures the whole change; anything *else* timed
-  against that stream is misled by up to that share, hence §6's TRACKED on other panes.
 - **Rate steps smaller than the relation's bounds** under TRACKED, and **a second step within
   40 s of a re-acquire** (60 s for 2–3 ppm), when the servo may have acquired on a PLL still
   settling (§4.2).
 - **Mixed sample rates.** The resampler covers ±0.1 %; another nominal rate stays refused.
-- **A transfer function across two different remote rigs** stays refused: no trim could be
-  attributed, and its phase would carry both rigs' wander. A later stage.
-- **Outdoors**, the indoor path jitter (§6).
+- **A transfer function across two different remote rigs** stays refused: its phase
+  would carry both rigs' wander. A later stage.
 - **A step of system time under the servo's gate** (tens of µs) is followed as phase, up to
   4/3 of it (§4.5); one beyond it costs a minute of Can't tell `StampsStepped` (the inputs
   counted) and a full re-acquire (23 s Measuring), as does a rate step fast enough to trip
@@ -1240,11 +986,11 @@ pub enum RemotePlacement {
     (`min_excited_fraction`), and cheap where a multitone would not hold real time at
     `ac2-audio`'s dev opt-level. `ac2d/tests/it/true_time_finder.rs` runs it through
     `DelayStream`: every window `Accepted`, `excited_fraction` ≥ 0.999, the delay within 0.001
-    sample, which stage 2's tests need too. A +7 ppm device drifts against a 0 ppm one
+    sample. A +7 ppm device drifts against a 0 ppm one
     analytically (measured 8.004–8.006 samples over 24 s for 8.005);
   - `FakeFault::NoCaptureStamps { at_block, blocks }` and `FakeFault::ClockStep { at_block,
     ppb: i64 }` (integer: `FakeFault` derives `Eq`); `at_block` is the first frame of that
-    callback, frames an `Xrun` lost counted. Stamp wander waits for stage 2.
+    callback, frames an `Xrun` lost counted.
 - **Daemon, two in-process daemons on fake devices** (`ac2d/tests/it/tracked.rs`, all
   `slow_`). Rates sit well clear of every bound (the fakes' stamps are exact):
   - +7 ppm free-running source, its session running 70 s before A takes the input (own line
@@ -1346,25 +1092,16 @@ pub enum RemotePlacement {
   frozen (one `JobCmd::Clocks` per stop); `track_sent` cleared with the joiner.
 - Not built in stage 1: a 20-minute daemon run (the rig hour checks it, §10 rig acceptance),
   the +1500 ppm and cross-rate-only cases at daemon level (the fake's stamps follow its own
-  rate, so its own line cannot be set apart from the cross rate), and stage 2's tests:
-  pink-noise transfer function → LOCKED after 30 observations; generator off → Tracked after
-  about 1 min 50 s; white path jitter of 30 µs → refusals, stays TRACKED; **correlated** path
-  jitter (Gauss–Markov, 20 µs sd, τ 5 s) → stays TRACKED, its `audio_scatter` reading it; a
-  step in the path delay → a bias reset, no phase step, LOCKED again after 30 s; two transfer
-  functions on one rig: one feeder, the other's pane TRACKED, the feed kept while the feeder
-  has signal and moving with `restart` 10 s after it stops; a remote *reference*: LOCKED
-  reached (the sign).
+  rate, so its own line cannot be set apart from the cross rate).
 - **Recorder:** a recording started after TRACKED opens with a `Tracked` entry.
-- **`ac2-resampler`**: `rate_sd_ppm` (stage 1); `audio_scatter_s` reads injected path jitter,
-  not the model's figure; it and `audio_used` clear on every bias reset (stage 2).
-- **Scene:** every string of §7; the clock-domain tags `TRACKED` and `LOCKED`; the slip
+- **`ac2-resampler`**: `rate_sd_ppm`.
+- **Scene:** every string of §7; the clock-domain tag `TRACKED`; the slip
   and *CLOCKS NOT LOCKED* strings absent for a tracked pair.
 - **Rig acceptance (operator present; it emits):** pupu's loopback against the CM4's USB mic,
-  pink noise: TRACKED within 30 s; LOCKED within a minute of noise; delay steady and **0
+  pink noise: TRACKED within 30 s; delay steady and **0
   re-acquired** over an hour (not met on first hardware, 2026-11-30: 2 in the hour, §4.2);
   the phase compared at 1 and 10 kHz minute to minute (the 20–25 µs estimate checked);
-  acquisition time and stamp scatter at §2's configuration; noise off,
-  Tracked after about two minutes. Before stage 2: §5.1's per-window delay log.
+  acquisition time and stamp scatter at §2's configuration.
 
 ## 11. Stages
 
@@ -1376,33 +1113,26 @@ Each lands green on its own.
   re-acquire, `vouched`, `RateWindow::first`; `tracked_relation`, `Tracked`, `StampsStopped`,
   `NotAcquired`; `GateBasis.unvouched_s`;
   the link default; the sidecar's `remote_timing`; scene words, clock domains and `ac2
-  status`. Testable alone: everything but LOCKED. Delivers the operator's case at stamps-only
+  status`. Delivers the operator's case at stamps-only
   phase quality.
-- **2 — audio trim and LOCKED.** Starts with the rig log and the simulation (§5.1); then
-  `audio_used` and `audio_scatter_s` in `ac2-resampler`, the per-second observations, `TrimObs`,
-  the feeder, LOCKED and its words. Needs stage 1's tracked path.
-- **3 — the app.** The heading, the caption and the Connection page's lines placed; snapshot
+- **2 — the app.** The heading, the caption and the Connection page's lines placed; snapshot
   for the final look.
 - **Later:** a stated absolute offset between rigs (timing study B2/B3); a transfer function
-  across two remote rigs (§9); outdoor path jitter (§12).
+  across two remote rigs (§9).
 
 ## 12. Open questions
 
 1. **Fade the phase under TRACKED?** Above about 1.1–1.4 kHz the estimated wander exceeds 10°
    over minutes. *Recommendation:* no; a faint phase reads as *held result* (decision 8b).
-2. **LOCKED's bound**, 10 µs rms, re-checked against the rig log. *Recommendation:* one bound;
-   a gusty or narrowband case reads TRACKED.
-3. **Outdoor path jitter.** *Recommendation:* indoor value now; later estimated from the audio
-   innovations (the figure LOCKED reads), so no setting is ever needed.
-4. **Stored traces under TRACKED** carry phase good to about 30 µs rms against a later live
+2. **Stored traces under TRACKED** carry phase good to about 30 µs rms against a later live
    one. *Recommendation:* not in these stages; later record the relation with the trace.
-5. **A rate step that read Measuring with no re-acquire counted.** Answered: one block the
+3. **A rate step that read Measuring with no re-acquire counted.** Answered: one block the
    servo read past what had arrived while the ring held it (§3.2, *a pull past what arrived*):
    B's frame edge within the kernel's lookahead past A's block end, open about 11 % of the
    time at 7 ppm in stretches of some 80 s, and the next frame more than about 5 ms later than
    steady. That block comes from the ring within half a sample of its true time and reads
    Measuring (`unplaced_s` ≤ 10 s, §4.3); the servo takes the next. Its frame counts late.
-6. **Capture stamps from a line over the source's own sample index** instead of the per-block
+4. **Capture stamps from a line over the source's own sample index** instead of the per-block
    cycle time: a fit of system time against the sample index removes the wake jitter and the
    load-dependent lateness of the cycle time from the stamps, if §4.2's hypothesis holds. It
    changes what capture time means on the wire, the noise model of §2 and the protocol
@@ -1415,13 +1145,7 @@ Operator, 2026-11-25:
 - **Automatic**: tracking only when the stamp relation reads Not locked by rate with both
   system clocks synced and capture stamps present (system-time anchor); an agreeing pair stays
   bit-exact; once engaged, engaged until the stream restarts or re-anchors.
-- **Short words**: *TRACKED* and *LOCKED* with the ppm; figures on the Connection page and in
+- **Short words**: *TRACKED* with the ppm; figures on the Connection page and in
   `ac2 status` only.
 - **No calibration step**: the constant offset stays unmeasured.
-- **Audio trim is in the workflow**: the normal measurement's signal trims; nothing extra is
-  played.
 - **Can't tell stays refused**: no servo without synced clocks and capture stamps.
-
-Operator, 2026-11-26:
-- **LOCKED means audio trimmed on signal**, everywhere (§6, §7); `remote-auto.md` §10 q1's
-  reservation of LOCKED for no drift ≥ 30 min is dropped.

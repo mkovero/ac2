@@ -39,9 +39,7 @@ use crate::remote::join::Joiner;
 use crate::remote::peer_levels::RemoteRows;
 use crate::remote::standing::{LocalClock, LocalMark};
 use crate::remote::tap::SourceTap;
-use crate::stamp_trace::StampTrace;
 use crate::stream_meters::{Part, StreamMeters, Workers};
-use crate::time_base::TimeBase;
 use crate::util::wall_ns;
 
 /// Sum of squares and peak magnitude of one channel of one block.
@@ -312,8 +310,6 @@ pub(crate) enum FanoutMsg {
     },
     /// A meter worker's readings of a frame.
     MeterPart(Part),
-    /// The system clock's status, as the control thread read it.
-    SystemClock(ac2_proto::model::SystemClock),
     Stop,
 }
 
@@ -473,11 +469,6 @@ impl Fanout {
         self.send(FanoutMsg::Track { rig, stream });
     }
 
-    /// The system clock's status, for the time base's hourly row.
-    pub(crate) fn system_clock(&self, c: ac2_proto::model::SystemClock) {
-        self.send(FanoutMsg::SystemClock(c));
-    }
-
     pub(crate) fn detach(&self, id: u64) {
         self.send(FanoutMsg::Detach(id));
     }
@@ -596,9 +587,7 @@ fn run(
         .block_period
         .map_or(0, |p| (p.as_secs_f64() * cfg.rate).round() as u32);
     let slack = (cfg.handoff.as_secs_f64() * cfg.rate) as u64 + u64::from(period_frames);
-    let has_clock = stream.stamp_clock().is_some();
     let mut breaks = Breaks::new(cfg.rate, period_frames, cfg.lossless.is_none());
-    let mut trace = StampTrace::new(cfg.rate, period_frames, has_clock, cfg.lossless.is_some());
     let mut pool = Pool::default();
     let queue_limit = (JOB_QUEUE_S * cfg.rate) as u64;
     // Meter frames are due every other hand-off; a frame may go half a hand-off ahead of
@@ -617,11 +606,6 @@ fn run(
         .lossless
         .is_none()
         .then(|| (CaptureClock::new(cfg.rate, stream.stamp_clock()), 0u64));
-    // The time base, read beside the stamp map's pairs; a replay has no host timing to read.
-    let mut time_base = cfg
-        .lossless
-        .is_none()
-        .then(|| TimeBase::new(stream.stamp_clock()));
     let _end_on_exit = cfg.load.passes.ends_on_exit();
     loop {
         // Control messages wake the thread at once; otherwise it sleeps until the next
@@ -649,11 +633,6 @@ fn run(
                     joined_jobs.remove(&id);
                 }
                 FanoutMsg::Then(f) => f(),
-                FanoutMsg::SystemClock(c) => {
-                    if let Some(tb) = &mut time_base {
-                        tb.system_clock(c);
-                    }
-                }
                 FanoutMsg::Levels {
                     env,
                     input_map,
@@ -734,7 +713,6 @@ fn run(
             if block.capture_stamp {
                 stamped = Some((block.start_sample, block.host_ns));
             }
-            trace.block(&block);
             if let Some((w, _)) = &mut clock {
                 w.block(
                     block.start_sample,
@@ -748,15 +726,7 @@ fn run(
         if let Some((w, _)) = &mut clock {
             w.pair();
         }
-        if let Some(tb) = &mut time_base
-            && tb.tick(|| breaks.hour_text())
-            && let Some(m) = trace.time_base(|d| tb.trace(d))
-        {
-            tb.stamp_miss(m);
-        }
-        if !time_base.as_ref().is_some_and(TimeBase::rows_hourly) {
-            breaks.hour_alone(now);
-        }
+        breaks.hourly(now);
         // This wake took the block a spectrum frame waited for.
         let mut took_frame = false;
         if let (Some(h), Some(b)) = (&mut hop, batch.last()) {
@@ -850,7 +820,6 @@ fn run(
                 j.own_pairs(w.pair_tally());
             }
             let joined = j.push(blocks, line, now);
-            j.take_trips(|t| trace.trip(t));
             let n: u64 = joined.iter().map(|b| u64::from(b.frames)).sum();
             if !joined.is_empty() {
                 deliver(

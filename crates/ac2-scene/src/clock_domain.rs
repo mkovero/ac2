@@ -19,10 +19,6 @@
 //! A rig another rig's daemon resamples onto its own clock (`docs/design/tracked-clocks.md`)
 //! is its own domain, tagged `TRACKED` with the servo's rate: its clock still differs, and a
 //! transfer function across the two runs only because the samples are re-timed.
-//!
-//! `LOCKED` means a tracked rig whose audio trims the servo on the measurement's signal
-//! (`docs/design/tracked-clocks.md` §6, stage 2): its clock still differs and is corrected,
-//! the placement checked against the audio itself. No tag reads it before stage 2.
 
 use ac2_proto::model::{
     CantTellReason, ClockBasis, Clocks, NotLockedReason, PeerClock, PeerRelation, RemoteRig,

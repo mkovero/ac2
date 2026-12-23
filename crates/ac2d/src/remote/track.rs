@@ -15,8 +15,6 @@ use ac2_proto::units::RigId;
 use ac2_resampler::servo::{MediaTime, Mode, NotReady, Servo, ServoConfig, Status};
 use ac2_resampler::{Pos, Step};
 
-use crate::stamp_trace::TripNote;
-
 #[path = "track_journal.rs"]
 mod journal;
 use journal::{HoldTally, StepStamps};
@@ -37,7 +35,7 @@ mod moves;
 #[cfg(test)]
 pub(crate) use moves::Mover;
 use moves::{MOVE_BREAK_S, StampMoves};
-pub(crate) use parts::{FrameParts, Split, TREND, TREND_MIN};
+pub(crate) use parts::{FrameParts, Split};
 #[cfg(test)]
 pub(crate) use parts::{HoldMeans, MapsOut};
 
@@ -337,8 +335,9 @@ pub(crate) struct RigTrack {
     watch: StepWatch,
     /// How far the relation's own stamps reach: the step rule's bound.
     spread: RelationSpread,
-    /// The last step, for the fan-out's trace of this rig's block stamps.
-    trip: Option<TripNote>,
+    /// Where the last step was counted from, until [`Self::take_step`].
+    #[cfg(test)]
+    step_from: Option<u64>,
     /// Stamps are set aside until this rig's index: a step of system time is still in a
     /// stamp line.
     step_hold: Option<u64>,
@@ -412,7 +411,8 @@ impl RigTrack {
             fast_run: 0,
             watch: StepWatch::default(),
             spread: RelationSpread::new(),
-            trip: None,
+            #[cfg(test)]
+            step_from: None,
             step_hold: None,
             stepped: false,
             moves: StampMoves::default(),
@@ -437,9 +437,10 @@ impl RigTrack {
         }
     }
 
-    /// The last step not yet taken by the fan-out.
-    pub(crate) fn take_trip(&mut self) -> Option<TripNote> {
-        self.trip.take()
+    /// The step since the last call: this rig's index at its oldest counted stamp.
+    #[cfg(test)]
+    pub(crate) fn take_step(&mut self) -> Option<u64> {
+        self.step_from.take()
     }
 
     pub(crate) fn started(&self) -> bool {
@@ -719,17 +720,10 @@ impl RigTrack {
                 return;
             }
             let split = self.parts.split(&found.stamps);
-            let before = self.parts.before_run() as u64 * u64::from(self.rate);
-            let (who, fit_end) = (self.who.clone(), index.saturating_sub(before));
-            // The first second whose stamp counted towards the step, from its start.
-            let rate = u64::from(self.rate);
-            let first = found.counted_from / rate * rate;
-            let fit_end = fit_end.min(first);
-            self.trip = Some(TripNote {
-                who,
-                first,
-                fit_end,
-            });
+            #[cfg(test)]
+            {
+                self.step_from = Some(found.counted_from);
+            }
             self.step(latest, found.stamps, split, found.outliers_from);
             return;
         }

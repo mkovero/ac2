@@ -78,14 +78,12 @@ mod route;
 mod rtc;
 mod runtime_dir;
 mod sim;
-mod stamp_trace;
 mod state;
 mod stimulus;
 mod stream;
 mod stream_meters;
 mod sweep;
 mod sysclock;
-mod time_base;
 mod util;
 
 use std::fmt;

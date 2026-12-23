@@ -307,18 +307,14 @@ A ketunkolo-style flaky link (−228 ppm for 11 min) is just Not locked.
 **Built** as `tracked-clocks.md` states it: the taking rig resamples a free-running rig's audio
 (a USB measurement mic: +7 ppm, drifting 0.25 ppm/h) onto its own sample clock, in its joined
 feed, steered by the capture stamps alone (*TRACKED*). A rig whose clocks agree stays
-bit-exact. **Not built:** the audio trim below and the state LOCKED that goes with it.
+bit-exact.
 
-**Two kinds of evidence** can steer that resampler (`timing-study.md` §7b, 2026-11-25):
-- *Stamps* (device sample index, capture time) hold the long term but wander: 15.5 µs sd /
-  94 µs p-p on a host with hardware PTP, 27.8 µs sd / 242 µs p-p on one with software PTP;
-  the rate read from them moves 0.22–0.47 ppm sd per 60 s, 0.04–0.14 ppm per 300 s.
-- *Audio*: while a transfer function runs against a stream on the reference clock with good
-  coherence, the delay tracker measures the delay to well under 1 µs within seconds. Only its
-  changes carry clock information: it includes the path, which drifts by itself (0.16 ms per
-  °C over 30 m).
+**The evidence** (`timing-study.md` §7b, 2026-11-25): stamps (device sample index, capture
+time) hold the long term but wander: 15.5 µs sd / 94 µs p-p on a host with hardware PTP,
+27.8 µs sd / 242 µs p-p on one with software PTP; the rate read from them moves 0.22–0.47 ppm
+sd per 60 s, 0.04–0.14 ppm per 300 s.
 
-**Stamps alone** remove the stamp wander faster than about three minutes and pass most of
+**The servo** removes the stamp wander faster than about three minutes and passes most of
 the slower wander through as phase: nothing in the stamps tells slow wander from the device's
 own phase. Measured on the rigs' hour-long stamp logs: on the locked host with software PTP
 (all of its wander is error) the phase errs by 15.9 µs sd, 60 µs peak-to-peak, and the rate
@@ -329,14 +325,6 @@ at each host's wander: 6.5–13.0 µs sd (peak-to-peak up to 52 µs) at 15.5 µs
 by about 0.3–0.6° at 100 Hz, 3–6° at 1 kHz and 28–57° at 10 kHz (8–16 µs), and the UI says
 so. A stamp beyond 4 sd of its prediction counts as one at 4 sd, so a single wild stamp moves
 little; a genuine step in the stamps is followed to 63 % in about three minutes.
-
-**Audio trim** (not built; simulated only) would be automatic while a transfer function runs:
-no operator step. The servo combines both, stamps for the long term and the delay for the short term, crossing over at a
-few minutes: the phase faster than three minutes then holds within 0.9–2.0 µs sd (simulated,
-both wanders, a path jittering 5 µs per observation). A path change faster than that partly
-reads as clock (a 160 µs change over 20 minutes puts 31 µs into the phase, over one minute
-58 µs); a jump (re-anchored tracker, moved mic) does not move the phase at all, and repeated
-jumps show as refused audio rather than as contributing.
 
 The constant offset between rigs (path delay and interface latencies) stays unmeasured: the
 delay readout keeps saying it includes it, and measuring it is a later stage.
@@ -527,7 +515,7 @@ No new keys: everything is reached through existing pages, the chip and the pale
   it with why.
 - **3c — the app:** §5's words placed (pane title and status lines, faint phase, banner,
   list cue, Connection page's link offset control); rig acceptance run.
-- **Later:** the audio trim of a tracked rig (§3.5), a stated absolute offset (B2/B3).
+- **Later:** a stated absolute offset (B2/B3).
 
 ## 9. Decisions
 

@@ -9,8 +9,8 @@
 //! exactly (2⁻⁵² near 1), [`Step::from_deviation`] resolves 2⁻⁶⁴.
 //!
 //! One thread, not the audio callback, pushes input and pulls output; see [`Resampler`].
-//! For a device whose crystal runs free, [`servo`] computes those positions from capture
-//! stamps and, while a transfer function runs, the delay it measures.
+//! For a device whose crystal runs free, [`servo`] computes those positions from its
+//! capture stamps.
 //!
 //! ```
 //! use std::sync::Arc;

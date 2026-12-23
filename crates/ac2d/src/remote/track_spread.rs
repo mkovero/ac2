@@ -369,9 +369,6 @@ mod tests {
             rate_sd_ppm: Some(0.01),
             phase_sd_s: Some(1e-6),
             stamp_scatter_s: Some(10e-6),
-            audio_sd_s: None,
-            audio: false,
-            audio_refused: 0,
             since_stamp_s: Some(0.0),
         }
     }

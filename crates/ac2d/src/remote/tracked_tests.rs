@@ -12,9 +12,6 @@ fn status(mode: Mode, rate_ppm: Option<f64>, sd: f64) -> Status {
         rate_sd_ppm: rate_ppm.map(|_| sd),
         phase_sd_s: Some(14e-6),
         stamp_scatter_s: Some(29e-6),
-        audio_sd_s: None,
-        audio: false,
-        audio_refused: 0,
         since_stamp_s: Some(0.5),
     }
 }

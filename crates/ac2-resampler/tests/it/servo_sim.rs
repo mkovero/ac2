@@ -1,8 +1,7 @@
 //! A deterministic rig for the clock servo: a drifting device crystal, stamps with white
-//! noise and Gauss–Markov wander, and a delay tracker that measures the servo's own output
-//! against the truth plus a path delay.
+//! noise and Gauss–Markov wander, and the truth the servo's own output is held against.
 
-use ac2_resampler::servo::{AudioUse, MediaTime, Servo, ServoConfig, StampUse, Status};
+use ac2_resampler::servo::{MediaTime, Servo, ServoConfig, StampUse, Status};
 use ac2_resampler::{Pos, Step};
 
 pub const FS: u32 = 96_000;
@@ -61,19 +60,11 @@ pub struct Sim {
     pub stamp_spike: Option<(f64, f64)>,
     /// The device's first sample index: above 2³² so no 32-bit shortcut survives.
     pub start_input: u64,
-    /// The delay tracker's own sd, passed to the servo as `sigma_s`.
-    pub audio_sigma_s: f64,
-    /// The path's own white jitter per observation, seconds (not passed to the servo).
-    pub path_jitter_s: f64,
-    /// Path delay at time t (s), seconds; `None` while no audio is measured.
-    pub path: Box<dyn Fn(f64) -> Option<f64>>,
     /// At these times the input has a gap of `.1` seconds and the device renumbers its
     /// samples; the caller calls `reset_phase`.
     pub gaps: Vec<(f64, f64)>,
     /// From `.0` seconds on, every stamp reads `.1` seconds late.
     pub stamp_step: Option<(f64, f64)>,
-    /// The first audio observation at or after this time is flagged as a restart.
-    pub restart_at: Option<f64>,
     /// From `.0` seconds on, the device runs `.1` ppm faster.
     pub rate_step: Option<(f64, f64)>,
     pub cfg: ServoConfig,
@@ -95,12 +86,8 @@ impl Sim {
             stamp_tail: None,
             stamp_spike: None,
             start_input: (1 << 33) + 12_345,
-            audio_sigma_s: 0.3e-6,
-            path_jitter_s: 0.0,
-            path: Box::new(|_| None),
             gaps: Vec::new(),
             stamp_step: None,
-            restart_at: None,
             rate_step: None,
             cfg: ServoConfig::default(),
         }
@@ -117,7 +104,6 @@ pub struct Rec {
     pub step: Option<Step>,
     pub true_ppm: f64,
     pub status: Status,
-    pub audio: Option<AudioUse>,
     pub stamp: Option<StampUse>,
 }
 
@@ -176,13 +162,11 @@ pub fn run(sim: &Sim, servo: &mut Servo) -> (Run, Truth) {
     let mut offset = 0u64;
     let mut gaps = sim.gaps.iter().copied().peekable();
     let mut gap_until = f64::NEG_INFINITY;
-    let mut handed: Vec<Option<Pos>> = Vec::with_capacity(n);
     let mut truth = Truth {
         x: Vec::with_capacity(n),
         offset: Vec::with_capacity(n),
     };
     let mut recs = Vec::with_capacity(n);
-    let mut restart_at = sim.restart_at;
     for k in 0..n {
         let t = k as f64 * BLOCK_S;
         let stepped = sim
@@ -231,31 +215,6 @@ pub fn run(sim: &Sim, servo: &mut Servo) -> (Run, Truth) {
                     .used,
             );
         }
-        let mut audio = None;
-        if k >= 5 && k % 10 == 0 {
-            let back = k - 5;
-            let tb = back as f64 * BLOCK_S;
-            if let (Some(path), Some(Some(h))) = ((sim.path)(tb), handed.get(back))
-                && truth.offset[back] == offset
-            {
-                let xb = truth.x[back];
-                let real = DevPos {
-                    whole: xb.whole - offset,
-                    frac: xb.frac,
-                };
-                let behind = -real.to(*h);
-                let delay = path
-                    + behind / fs
-                    + sim.audio_sigma_s * rng.normal()
-                    + sim.path_jitter_s * rng.normal();
-                let at = MediaTime::from_nanos(START_NS + back as u64 * 100_000_000);
-                let restart = restart_at.is_some_and(|r| tb >= r);
-                if restart {
-                    restart_at = None;
-                }
-                audio = Some(servo.observe_audio(delay, sim.audio_sigma_s, at, restart));
-            }
-        }
         let first = START_INDEX + (k * BLOCK) as u64;
         let (err_s, step, pos) = match servo.block(first, BLOCK) {
             Ok((pos, step)) => {
@@ -267,7 +226,6 @@ pub fn run(sim: &Sim, servo: &mut Servo) -> (Run, Truth) {
             }
             Err(_) => (None, None, None),
         };
-        handed.push(pos);
         recs.push(Rec {
             t,
             err_s,
@@ -275,7 +233,6 @@ pub fn run(sim: &Sim, servo: &mut Servo) -> (Run, Truth) {
             step,
             true_ppm: rate * 1e6,
             status: servo.status(MediaTime::from_nanos(ns)),
-            audio,
             stamp: stamp_use,
         });
         x = x.add(BLOCK as f64 * (1.0 + rate));
@@ -300,25 +257,6 @@ impl Run {
             .iter()
             .filter(|r| r.t >= from)
             .filter_map(|r| r.err_s)
-            .collect()
-    }
-
-    /// Errors minus their centred moving average over `window` seconds: what the phase does
-    /// faster than that.
-    pub fn high_passed(&self, from: f64, window: f64) -> Vec<f64> {
-        let e: Vec<(f64, f64)> = self
-            .recs
-            .iter()
-            .filter(|r| r.t >= from)
-            .filter_map(|r| r.err_s.map(|e| (r.t, e)))
-            .collect();
-        let half = (window / BLOCK_S / 2.0) as usize;
-        let mut prefix = vec![0.0];
-        for &(_, v) in &e {
-            prefix.push(prefix.last().copied().unwrap_or(0.0) + v);
-        }
-        (half..e.len().saturating_sub(half))
-            .map(|i| e[i].1 - (prefix[i + half + 1] - prefix[i - half]) / (2 * half + 1) as f64)
             .collect()
     }
 

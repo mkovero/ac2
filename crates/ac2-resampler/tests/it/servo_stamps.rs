@@ -2,9 +2,7 @@
 //! restarts, its settings, and blocks that do not follow each other.
 
 use ac2_resampler::Step;
-use ac2_resampler::servo::{
-    AudioUse, BadConfig, MediaTime, Mode, NotReady, Servo, ServoConfig, StampUse,
-};
+use ac2_resampler::servo::{BadConfig, MediaTime, Mode, NotReady, Servo, ServoConfig, StampUse};
 
 use crate::servo::{go, max_diff};
 use crate::servo_sim::{FS, Rng, Sim, mean_sd};
@@ -393,7 +391,6 @@ fn nothing_is_handed_out_before_acquiring() {
     let mut s = Servo::new(ServoConfig::default(), FS).unwrap();
     assert_eq!(s.block(0, 512), Err(NotReady::Acquiring));
     let at = MediaTime::from_nanos(1_000_000_000);
-    assert_eq!(s.observe_audio(1e-3, 1e-6, at, false), AudioUse::Unplaced);
     assert_eq!(s.observe_stamp(96_000, at).used, StampUse::Started);
     assert_eq!(s.block(96_000, 512), Err(NotReady::Acquiring));
     assert_eq!(s.status(at).mode, Mode::Acquiring);
@@ -436,8 +433,7 @@ fn settings_it_cannot_run_are_refused() {
     assert_eq!(new(tight, FS), BadConfig::AcquireRateUnreachable);
 }
 
-/// Blocks that skip ahead start on the estimate, forget the earlier output (audio for it
-/// is unplaced), and the blocks after them continue exactly.
+/// Blocks that skip ahead start on the estimate, and the blocks after them continue exactly.
 #[test]
 fn non_contiguous_blocks_start_on_the_estimate() {
     let sim = Sim::stamps_only(1, 30.0);
@@ -453,16 +449,6 @@ fn non_contiguous_blocks_start_on_the_estimate() {
     let k2 = k0 + 10 * u64::from(FS);
     let (p2, step2) = s.block(k2, 512).unwrap();
     assert_eq!(Ok((p2, step2)), virgin.clone().block(k2, 512));
-    let at =
-        |k: u64| MediaTime::from_nanos((u128::from(k) * 1_000_000_000 / u128::from(FS)) as u64);
-    assert_eq!(
-        s.observe_audio(1e-3, 1e-6, at(k0 + 100), false),
-        AudioUse::Unplaced
-    );
-    assert_eq!(
-        s.observe_audio(1e-3, 1e-6, at(k2 + 100), false),
-        AudioUse::BiasReset
-    );
     let (p3, _) = s.block(k2 + 512, 512).unwrap();
     assert_eq!(Some(p3), p2.advanced(step2, 512));
 }

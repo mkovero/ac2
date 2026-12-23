@@ -43,8 +43,8 @@ const OUR_MAP: usize = 2;
 /// Seconds kept: the trend's and a step's.
 const RING: usize = TREND + STEP_OF as usize;
 /// Seconds a part's line is fitted over, and the fewest it is fitted on.
-pub(crate) const TREND: usize = 16;
-pub(crate) const TREND_MIN: usize = 4;
+const TREND: usize = 16;
+const TREND_MIN: usize = 4;
 
 /// One remote frame's clocks, as the joiner holds them when it places the frame.
 #[derive(Debug, Clone, Copy)]

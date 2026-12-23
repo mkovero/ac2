@@ -9,7 +9,7 @@
 //! raw crystal, the slewed monotonic clock, the HPET counter, the host's tick count), which
 //! no time daemon steps. Either breaks the stream's time line, so a declared move goes the
 //! way of a backend's break: the next block is flagged before anything downstream sees it,
-//! and everything that restarts on a break (the capture clock, the stamp trace, the joiner's
+//! and everything that restarts on a break (the capture clock, the joiner's
 //! phase, the gap sent to other rigs) restarts on it. A replay's stamps are its index: it is
 //! not watched.
 
@@ -408,24 +408,24 @@ impl OwnStamps {
         );
     }
 
-    /// The hourly row's words for the stream's own stamps; the hour's count starts over.
+    /// The hourly line's words for the stream's own stamps; the hour's count starts over.
     pub(crate) fn hour_text(&mut self) -> String {
         if !std::mem::take(&mut self.stamped_hour) {
             self.told_hour = 0;
-            return "; capture stamps against the frame count: breaks are not told on this stream (no capture stamps)".to_owned();
+            return "capture stamps against the frame count: breaks are not told on this stream (no capture stamps)".to_owned();
         }
         let bound = self.local.bound_s();
         let told = std::mem::take(&mut self.told_hour);
         if let Some(q) = self.quiet {
             return format!(
-                "; capture stamps against the frame count: {}; moves not flagged as breaks since sample {} (they came {TOO_OFTEN} times in {} min), {told} move(s) this hour, flagged again after an hour without one",
+                "capture stamps against the frame count: {}; moves not flagged as breaks since sample {} (they came {TOO_OFTEN} times in {} min), {told} move(s) this hour, flagged again after an hour without one",
                 self.spread_text(),
                 q.from,
                 TOO_OFTEN_S / 60
             );
         }
         let mut out = format!(
-            "; capture stamps against the frame count: {}, breaks told beyond ±{:.0} µs from {SETTLE_S} s into the stream and after each break the backend flags, {told} break(s) this hour",
+            "capture stamps against the frame count: {}, breaks told beyond ±{:.0} µs from {SETTLE_S} s into the stream and after each break the backend flags, {told} break(s) this hour",
             self.spread_text(),
             bound * 1e6,
         );
@@ -446,11 +446,11 @@ pub(crate) struct Breaks {
     gaps: Discontinuities,
     own: Option<OwnStamps>,
     count: u64,
-    /// When the stream's own words were last logged on their own.
-    alone_at: Option<Instant>,
+    /// When the stream's own words were last logged.
+    told_at: Option<Instant>,
 }
 
-/// The stream's own words are logged on their own this often where no hourly row carries them.
+/// The stream's own words are logged this often.
 const HOUR: Duration = Duration::from_secs(3600);
 
 /// A watch as it opens, before the fan-out has said anything of its stream: the state has
@@ -466,7 +466,7 @@ impl Breaks {
             gaps: Discontinuities::default(),
             own: (watched && rate > 0.0).then(|| OwnStamps::new(rate, period_frames)),
             count: 0,
-            alone_at: None,
+            told_at: None,
         }
     }
 
@@ -507,25 +507,17 @@ impl Breaks {
         self.own.as_ref().map_or(0, |o| o.flagged)
     }
 
-    /// Where the time base gives no hourly row (no free-running clock to read it on), the
-    /// stream's own words go to the log on their own, an hour after the last (or the first
-    /// call), so a stream without capture stamps still says its breaks are not told.
-    pub(crate) fn hour_alone(&mut self, now: Instant) {
-        let at = *self.alone_at.get_or_insert(now);
+    /// Logs the stream's own words an hour after the last (or the first call), so a stream
+    /// without capture stamps still says its breaks are not told; a replay has none.
+    pub(crate) fn hourly(&mut self, now: Instant) {
+        let at = *self.told_at.get_or_insert(now);
         if now.duration_since(at) < HOUR {
             return;
         }
-        self.alone_at = Some(now);
-        if let Some(t) = self.hour_text().strip_prefix("; ") {
-            tracing::info!("{t}");
+        self.told_at = Some(now);
+        if let Some(own) = &mut self.own {
+            tracing::info!("{}", own.hour_text());
         }
-    }
-
-    /// The hourly row's words for the stream's own stamps (none for a replay).
-    pub(crate) fn hour_text(&mut self) -> String {
-        self.own
-            .as_mut()
-            .map_or_else(String::new, OwnStamps::hour_text)
     }
 }
 

@@ -3,7 +3,7 @@
 //! judged them as they came. Every step it finds, the rule counting three of four beyond the
 //! gate as they came would find at the same stamp.
 
-use super::step_watch::{LINE_STAMPS, tap, three_of_four_beyond_as_came};
+use super::step_watch::{tap, three_of_four_beyond_as_came};
 use super::*;
 use crate::remote::peer_clock::{BOUND_PPM, SHORT_BOUND_PPM};
 use crate::remote::stamp_noise::StampNoise;
@@ -115,11 +115,10 @@ fn stamps_beyond_by_turns_either_side_are_no_step() {
 
 /// Minutes of a stamp beyond the gate every third second, then a step of 2.5 gates: the run
 /// the outliers keep opening is judged on a line at most [`LINE_STAMPS`] stamps old, so the
-/// step is set aside at its third stamp, the run's first stamp the step's own, and the
-/// seconds before the run its trace's line is fitted on end no further back than that line,
-/// not chained back through every outlier. (A step of 1.5 gates
-/// the servo takes as phase, with or without the outliers: only its first stamp is beyond
-/// the gate as it came, the line pulling towards it.)
+/// step is set aside at its third stamp and counted from its own first stamps, not chained
+/// back through every outlier. (A step of 1.5 gates the servo takes as phase, with or
+/// without the outliers: only its first stamp is beyond the gate as it came, the line
+/// pulling towards it.)
 #[test]
 fn a_step_after_minutes_of_outliers_trips_on_a_recent_line() {
     let mut s = Sim::engaged_and_settled();
@@ -129,24 +128,19 @@ fn a_step_after_minutes_of_outliers_trips_on_a_recent_line() {
     let from = s.latest();
     let at = s.seconds_late(&[2.5; 6]);
     assert_eq!(at, Some(4), "{:?}", s.report());
-    let trip = s.t.take_trip().expect("a trip");
     // The outlier a second or two before the step is on its side too, and counts with it
-    // when still in the window: 0 can be its second.
+    // when still in the window.
     let rate = u64::from(RATE);
+    let first = s.t.take_step().expect("a step") / rate * rate;
     assert!(
-        trip.first + 3 * rate > from && trip.first <= from + rate,
-        "{trip:?} from {from}"
-    );
-    assert!(
-        trip.first - trip.fit_end <= u64::from(LINE_STAMPS) * rate,
-        "{trip:?}: the line ends {} s before 0",
-        (trip.first - trip.fit_end) / rate
+        first + 3 * rate > from && first <= from + rate,
+        "{first} from {from}"
     );
 }
 
 /// Stamps beyond the gate every other second keep a run open until its line expires, and
 /// a step comes as it does: the step's stamps are counted from its first, already in the
-/// window when the new run opened, so the trip's second 0 is the step's first.
+/// window when the new run opened, so it is counted from the step's own first second.
 #[test]
 fn a_run_reopened_as_its_line_expires_starts_at_the_steps_first_stamp() {
     let mut s = Sim::engaged_and_settled();
@@ -161,12 +155,12 @@ fn a_run_reopened_as_its_line_expires_starts_at_the_steps_first_stamp() {
     let from = s.latest();
     let at = s.seconds_late(&[6.0; 6]);
     assert!(at.is_some(), "{:?}", s.report());
-    let trip = s.t.take_trip().expect("a trip");
     let rate = u64::from(RATE);
+    let first = s.t.take_step().expect("a step") / rate * rate;
     assert!(
-        trip.first + rate > from && trip.first <= from + rate,
-        "{trip:?} from {from}: {} s late",
-        (trip.first as f64 - from as f64) / f64::from(RATE)
+        first + rate > from && first <= from + rate,
+        "{first} from {from}: {} s late",
+        (first as f64 - from as f64) / f64::from(RATE)
     );
 }
 
@@ -334,7 +328,7 @@ impl Sim {
         let mut n = 0;
         for _ in 0..secs {
             self.run_late(1.0, late * f64::from(RATE));
-            n += u32::from(self.t.take_trip().is_some());
+            n += u32::from(self.t.take_step().is_some());
         }
         n
     }
@@ -704,7 +698,7 @@ enum Acted {
 fn jump_23_ms(s: &mut Sim, seed: u64) -> Acted {
     let reacquired = s.report().reacquired;
     if s.step_at(23e-3, 5).is_some() {
-        assert!(s.t.take_trip().is_some() && s.t.held(), "seed {seed}");
+        assert!(s.t.take_step().is_some() && s.t.held(), "seed {seed}");
         return Acted::Stepped;
     }
     let r = s.report();

@@ -18,18 +18,8 @@ pub struct ServoConfig {
     /// out (Huber): its measurement variance is inflated, not dropped, so one wild stamp
     /// moves little while a real step in the stamps is still followed over a few stamps.
     pub stamp_gate: f64,
-    /// Audio path random walk: sd after one hour, seconds.
-    pub path_walk_s_per_h: f64,
-    /// Fast path jitter: white, per audio observation, seconds. Added to each observation's
-    /// own `sigma_s` (which is the delay tracker's uncertainty only) as the air itself moves.
-    pub path_jitter_s: f64,
     /// Time constant with which handed-out positions close on the estimate, seconds.
     pub steer_s: f64,
-    /// Audio innovation beyond this many sd re-initialises the bias instead of moving the
-    /// phase.
-    pub audio_gate: f64,
-    /// Audio counts as contributing this long after its last accepted observation, seconds.
-    pub audio_hold_s: f64,
     /// The status says [`Mode::Coasting`](super::Mode::Coasting) once the newest stamp is
     /// this old, seconds.
     pub coast_after_s: f64,
@@ -49,11 +39,7 @@ impl Default for ServoConfig {
             wander_tau_s: 100.0,
             rate_walk_ppm_per_h: 0.1,
             stamp_gate: 4.0,
-            path_walk_s_per_h: 50e-6,
-            path_jitter_s: 5e-6,
             steer_s: 60.0,
-            audio_gate: 5.0,
-            audio_hold_s: 5.0,
             coast_after_s: 3.0,
             acquire_phase_s: 100e-6,
             acquire_rate_ppm: 1.0,
@@ -72,11 +58,7 @@ pub enum BadConfig {
     WanderTau,
     RateWalk,
     StampGate,
-    PathWalk,
-    PathJitter,
     Steer,
-    AudioGate,
-    AudioHold,
     CoastAfter,
     AcquirePhase,
     AcquireRate,
@@ -145,11 +127,7 @@ impl ServoConfig {
             (self.wander_tau_s, B::WanderTau),
             (self.rate_walk_ppm_per_h, B::RateWalk),
             (self.stamp_gate, B::StampGate),
-            (self.path_walk_s_per_h, B::PathWalk),
-            (self.path_jitter_s, B::PathJitter),
             (self.steer_s, B::Steer),
-            (self.audio_gate, B::AudioGate),
-            (self.audio_hold_s, B::AudioHold),
             (self.coast_after_s, B::CoastAfter),
             (self.acquire_phase_s, B::AcquirePhase),
             (self.acquire_rate_ppm, B::AcquireRate),
@@ -176,7 +154,6 @@ impl ServoConfig {
             q_rate: (self.rate_walk_ppm_per_h * 1e-6 * fs).powi(2) / 3600.0,
             wander_var: (self.wander_sd_s * fs).powi(2),
             wander_tau: self.wander_tau_s,
-            q_bias: (self.path_walk_s_per_h * fs).powi(2) / 3600.0,
         }
     }
 
@@ -187,15 +164,15 @@ impl ServoConfig {
     pub(super) fn steady_sd(&self) -> (f64, f64) {
         let model = self.model(1.0);
         let mut f = Filter {
-            x: [0.0; 4],
-            p: [[0.0; 4]; 4],
+            x: [0.0; 3],
+            p: [[0.0; 3]; 3],
         };
         f.p[THETA][THETA] = model.wander_var + 1.0;
         f.p[THETA][WANDER] = -model.wander_var;
         f.p[WANDER][THETA] = -model.wander_var;
         f.p[WANDER][WANDER] = model.wander_var;
         f.p[RATE][RATE] = 1e-4;
-        let h = [1.0, 0.0, 1.0, 0.0];
+        let h = [1.0, 0.0, 1.0];
         let r = self.stamp_white_s.powi(2);
         let mut last = f64::INFINITY;
         // The Riccati recursion converges geometrically; a few correlation times or rate

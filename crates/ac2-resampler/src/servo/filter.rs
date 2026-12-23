@@ -1,5 +1,5 @@
-//! The servo's four-state Kalman filter: phase, rate, stamp-path wander and audio bias, in
-//! device samples (rate in device samples per second of media time).
+//! The servo's three-state Kalman filter: phase, rate and stamp-path wander, in device
+//! samples (rate in device samples per second of media time).
 
 // Matrix products read as their formulas with indices; iterator chains would hide them.
 #![allow(clippy::needless_range_loop)]
@@ -10,10 +10,7 @@ pub(super) const THETA: usize = 0;
 pub(super) const RATE: usize = 1;
 /// Stamp-path wander, samples.
 pub(super) const WANDER: usize = 2;
-/// Audio bias (path delay and interface constants), samples.
-pub(super) const BIAS: usize = 3;
-
-const N: usize = 4;
+const N: usize = 3;
 
 /// Process noise, in the filter's units.
 #[derive(Clone, Copy, Debug)]
@@ -24,8 +21,6 @@ pub(super) struct Model {
     pub wander_var: f64,
     /// Correlation time of the wander, seconds.
     pub wander_tau: f64,
-    /// Spectral density of the bias's random walk, samples²/s.
-    pub q_bias: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -56,7 +51,6 @@ impl Filter {
         p[RATE][THETA] += m.q_rate * dt * dt / 2.0;
         p[RATE][RATE] += m.q_rate * dt;
         p[WANDER][WANDER] += m.wander_var * (1.0 - a * a);
-        p[BIAS][BIAS] += m.q_bias * dt;
     }
 
     /// `h·x`.
@@ -109,23 +103,6 @@ impl Filter {
         self.symmetrise();
     }
 
-    /// Sets the bias from one audio measurement `z = g·x + bias + v` (`g[BIAS] = 0`), with the
-    /// covariance that follows: the new bias errs by minus the error of `g·x` minus `v`, so it
-    /// is correlated with the states `g` reads. A later audio measurement then predicts
-    /// itself with variance `r` alone: audio tells about changes from here on, nothing about
-    /// where `θ` was.
-    pub fn reset_bias(&mut self, g: &[f64; N], z: f64, r: f64) {
-        debug_assert!(g[BIAS] == 0.0);
-        self.x[BIAS] = z - self.project(g);
-        let pg = self.p_times(g);
-        let var = self.variance(g) + r;
-        for j in 0..N {
-            self.p[BIAS][j] = -pg[j];
-            self.p[j][BIAS] = -pg[j];
-        }
-        self.p[BIAS][BIAS] = var;
-    }
-
     fn symmetrise(&mut self) {
         for i in 0..N {
             for j in i + 1..N {
@@ -145,7 +122,6 @@ mod tests {
         q_rate: 0.0,
         wander_var: 0.0,
         wander_tau: 1.0,
-        q_bias: 0.0,
     };
 
     fn diag(v: [f64; N]) -> Filter {
@@ -157,25 +133,12 @@ mod tests {
 
     #[test]
     fn two_measurements_of_a_line_give_its_slope() {
-        let mut f = diag([1e6, 1e6, 0.0, 0.0]);
-        let h = [1.0, 0.0, 0.0, 0.0];
+        let mut f = diag([1e6, 1e6, 0.0]);
+        let h = [1.0, 0.0, 0.0];
         f.update(&h, 2.0, 1e-12);
         f.predict(10.0, &STILL);
         f.update(&h, 7.0, 1e-12);
         assert!((f.x[THETA] - 7.0).abs() < 1e-6);
         assert!((f.x[RATE] - 0.5).abs() < 1e-6);
-    }
-
-    #[test]
-    fn reset_bias_leaves_only_the_measurement_noise_for_the_next_one() {
-        let mut f = diag([4.0, 1.0, 0.0, 0.0]);
-        f.p[THETA][RATE] = 0.5;
-        f.p[RATE][THETA] = 0.5;
-        let g = [1.0, -2.0, 0.0, 0.0];
-        f.reset_bias(&g, 10.0, 0.25);
-        let h = [1.0, -2.0, 0.0, 1.0];
-        let (nu, s) = f.innovation(&h, 10.0, 0.25);
-        assert!(nu.abs() < 1e-12);
-        assert!((s - 0.5).abs() < 1e-12, "{s}");
     }
 }

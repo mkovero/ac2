@@ -25,42 +25,28 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!
-//! # Two kinds of evidence
+//! # The evidence
 //!
-//! **Stamps**: pairs (device input index, capture time on the system clock). They hold the
-//! long term but err in a coloured way. Measured over an hour on the rigs, as the error of the
-//! capture time against the true line: a white part of 3–7 µs in a one-second mean; a slow
-//! wander of 15.5 µs sd / 94 µs peak-to-peak (a USB mic on a host with hardware PTP) to 27.8
-//! µs sd / 242 µs p-p (a host with software PTP whose interface is locked, so all of it is
-//! stamp-path error); the rate read from windows moves 0.22–0.47 ppm sd over 60 s and
-//! 0.04–0.14 ppm over 300 s. The wander lives at tens of seconds to minutes and averages
-//! out only slowly.
-//!
-//! **Audio**: while a transfer function runs between this (resampled) stream and one on the
-//! reference clock, its delay tracker measures the delay between them to well under 1 µs
-//! within seconds. That delay holds the path (acoustic or cable) and interface constants as
-//! well, so only its changes carry clock information, and an acoustic path drifts by itself
-//! (0.16 ms per °C over 30 m; wind). It is measured on the servo's own output, so it sees
-//! the servo's residual error plus that bias. It comes and goes with signal and coherence.
+//! Pairs (device input index, capture time on the system clock). They hold the long term but
+//! err in a coloured way. Measured over an hour on the rigs, as the error of the capture time
+//! against the true line: a white part of 3–7 µs in a one-second mean; a slow wander of
+//! 15.5 µs sd / 94 µs peak-to-peak (a USB mic on a host with hardware PTP) to 27.8 µs sd /
+//! 242 µs p-p (a host with software PTP whose interface is locked, so all of it is stamp-path
+//! error); the rate read from windows moves 0.22–0.47 ppm sd over 60 s and 0.04–0.14 ppm over
+//! 300 s. The wander lives at tens of seconds to minutes and averages out only slowly.
 //!
 //! # Model
 //!
-//! A Kalman filter in device samples, four states:
+//! A Kalman filter in device samples, three states:
 //! - `θ`, the device's phase against the nominal line (what the resampler needs);
 //! - `r`, its rate (samples per second): a random walk, the crystal's drift;
-//! - `w`, the stamp-path wander: first-order Gauss–Markov, zero mean;
-//! - `b`, the audio bias (path delay and constants): a random walk slow enough to follow
-//!   path drift on a scale of minutes.
+//! - `w`, the stamp-path wander: first-order Gauss–Markov, zero mean.
 //!
-//! A stamp measures `θ + w` plus white noise; an audio delay measures `θ − φ + b` plus its
-//! own noise and the path's fast jitter, `φ` being the position the servo handed out for
-//! that output, which it remembers. Because `w` is zero-mean and `b` moves only slowly, the
-//! stamps pin the long term and audio carries the short term: a complementary filter
-//! crossing over at a few minutes. Without audio it is a stamps-only tracker: it removes the
-//! stamp wander faster than about three minutes and passes most of the slower wander
-//! through as phase, since nothing in the stamps tells slow wander from the device's own
-//! phase. Its output follows a step in the stamps to 63 % in about three minutes (184–186 s
-//! with the defaults).
+//! A stamp measures `θ + w` plus white noise. Because `w` is zero-mean, the stamps pin the
+//! long term. The filter removes the stamp wander faster than about three minutes and passes
+//! most of the slower wander through as phase, since nothing in the stamps tells slow wander
+//! from the device's own phase. Its output follows a step in the stamps to 63 % in about
+//! three minutes (184–186 s with the defaults).
 //!
 //! The figures behind [`ServoConfig::default`]:
 //!
@@ -71,10 +57,7 @@
 //! | `wander_tau_s` | 100 s | rate sd 0.22–0.47 ppm per 60 s and 0.04–0.14 per 300 s: a Gauss–Markov wander of 20 µs and 100 s reads 0.28 and 0.09 ppm |
 //! | `rate_walk_ppm_per_h` | 0.1 ppm | the CM4's crystal drifts 0.07–0.25 ppm/h, a steady trend the filter's rate follows anyway; a faster walk lets the stamp wander through as rate (real stamps: rate sd 0.081 ppm at 0.5, 0.031 at 0.1) |
 //! | `stamp_gate` | 4 sd | a white stamp passes it once in 16 000; one 1 ms late at a stamp a second would move the phase 16 µs and the step 2.2 ppm, gated 0.14 µs and 0.013 ppm |
-//! | `path_walk_s_per_h` | 50 µs | the crossover: short-term error 0.9–2.0 µs at the hosts' wander, while a path change over 20 min stays 81 % in the bias |
-//! | `path_jitter_s` | 5 µs | an indoor path up to 20 m: air moving along it at `v` changes the travel time by `L·v/c²`, 5 µs for draughts of 3 cm/s, and a path-averaged temperature change of 0.05 °C does the same; outdoors, wind gusts of 0.1–0.2 m/s over 30 m make it 25–50 µs |
 //! | `steer_s` | 60 s | the step changes at most 0.08 ppm in a second on the real stamps of the software-PTP host (0.33 at the earlier 30 s and faster rate walk) |
-//! | `audio_gate` | 5 sd | a re-anchored tracker or a moved path jumps by far more |
 //! | `coast_after_s` | 3 s | three times the spacing of one-second stamp means, the sparsest a caller feeds; counted from the stamp's own time, and a second's mean is half a second old when fed, so two and a half seconds after the newest capture it was fed |
 //! | `acquire_*` | 100 µs, 1 ppm, 1 s | a phase and rate good enough to start; reached in 11.3 s from cold |
 //!
@@ -96,17 +79,6 @@
 //! at 10 kHz: magnitude and coherence are unaffected, phase at high frequency is not
 //! measurement grade.
 //!
-//! With audio throughout (path jitter 5 µs per observation): the phase error faster than
-//! three minutes is 0.89–1.14 µs sd at the 15.5 µs wander and 1.57–1.99 µs at 27.8, under
-//! the stated [`Status::audio_sd_s`] (2.1 µs); the long-term mean is still the stamps'.
-//!
-//! What it does not know:
-//! - the constant path delay: audio gives `θ` only up to a constant, which the stamps place;
-//! - how the path moves: slow path drift goes into `b`, faster path changes partly into
-//!   `θ`. A path change of 160 µs (1 °C over 30 m) puts at its peak 58 µs (36 %) into `θ`
-//!   when it happens over a minute, 53 µs (33 %) over five minutes and 31 µs (19 %) over
-//!   twenty; the stamps pull the phase back after that with their own time constant.
-//!
 //! # Behaviour
 //!
 //! - **Acquire**: from cold the first stamp sets the line and a wide prior on the rate (1 %),
@@ -121,12 +93,6 @@
 //! - **Stamps stop**: blocks are still handed out on the held rate, [`Status::phase_sd_s`]
 //!   grows, and after [`ServoConfig::coast_after_s`] the mode is [`Mode::Coasting`] (60 s
 //!   without stamps moved the phase 0.5–5 µs on the simulated rig, 10 µs on real stamps).
-//! - **Audio lost**: `b`'s uncertainty grows as its random walk, and [`Status::audio_sd_s`]
-//!   with it. An observation outside the innovation gate (the tracker re-anchored, the path
-//!   changed), or one flagged as a restart, sets `b` afresh from itself; the phase does not
-//!   move, and later audio tells changes from there on. Only observations that moved the
-//!   estimate make [`Status::audio`] true; gated ones are counted in
-//!   [`Status::audio_refused`].
 //! - **Gap or device restart**: [`Servo::reset_phase`] keeps the rate (the crystal did not
 //!   change), its variance grown by the rate walk over the outage, and re-acquires the phase
 //!   from a second of stamps; [`Servo::reset`] forgets everything.
@@ -266,20 +232,6 @@ pub struct Innovation {
     pub gate_s: f64,
 }
 
-/// What [`Servo::observe_audio`] did with an observation.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AudioUse {
-    /// It moved the estimate.
-    Used,
-    /// It (re)set the audio bias: the first one since a (re)start, one flagged as a restart,
-    /// or one outside the innovation gate (counted in [`Status::audio_refused`]). The phase
-    /// did not move.
-    BiasReset,
-    /// It refers to output the servo has not handed out (or handed out before a
-    /// non-contiguous block or a reset), or is not finite: ignored.
-    Unplaced,
-}
-
 /// The servo's mode, for the UI and the gate upstream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -321,14 +273,6 @@ pub struct Status {
     /// larger than [`Status::phase_sd_s`] by about the same factor. Wander slower than the
     /// tracker's few minutes is followed, and invisible to stamps alone.
     pub stamp_scatter_s: Option<f64>,
-    /// 1-sigma of the phase against the audio path (the short-term figure), now; `None`
-    /// until audio has anchored the bias since the last (re)start.
-    pub audio_sd_s: Option<f64>,
-    /// Whether audio moved the estimate within [`ServoConfig::audio_hold_s`].
-    pub audio: bool,
-    /// Audio observations the innovation gate refused since the last (re)start: rising
-    /// while [`Status::audio`] is false, audio arrives but does not fit the clock.
-    pub audio_refused: u64,
     /// Seconds since the newest stamp's media time.
     pub since_stamp_s: Option<f64>,
 }
@@ -385,9 +329,6 @@ struct Track {
     /// Seconds of input between the last two stamps taken.
     last_spacing: Option<f64>,
     acquired: bool,
-    bias_set: bool,
-    last_audio: Option<i128>,
-    audio_refused: u64,
     scatter: Scatter,
     /// While acquiring: media position of the first of the latest run of stamps beyond the
     /// gate.
@@ -410,7 +351,7 @@ pub struct Snapshot {
     kept: Option<Kept>,
 }
 
-/// Re-times a free-running device onto the media clock: from stamps and audio delays, the
+/// Re-times a free-running device onto the media clock: from its capture stamps, the
 /// device position of each media-clock output sample. See the module docs.
 #[derive(Clone, Debug)]
 pub struct Servo {
@@ -448,7 +389,7 @@ impl Servo {
             model: cfg.model(fs),
             track: None,
             kept: None,
-            handed: Handed::new(nominal_rate),
+            handed: Handed::default(),
         })
     }
 
@@ -471,7 +412,7 @@ impl Servo {
         }
     }
 
-    /// Puts back an estimate from [`Servo::snapshot`]: what the stamps and audio observed
+    /// Puts back an estimate from [`Servo::snapshot`]: what the stamps
     /// since told it is forgotten, as if they had never come. The positions handed out are
     /// kept, so the next block continues from the last one and steers back to the restored
     /// estimate as from any correction.
@@ -480,9 +421,8 @@ impl Servo {
         self.kept = s.kept;
     }
 
-    /// After a gap in the input or a device restart: the phase is gone (and so is the audio
-    /// bias, since the interface's constants may have changed), but the crystal is the same,
-    /// so the rate is kept, its variance grown by the rate walk over the time until the
+    /// After a gap in the input or a device restart: the phase is gone, but the crystal is
+    /// the same, so the rate is kept, its variance grown by the rate walk over the time until the
     /// next stamp, and the phase re-acquires from about [`ServoConfig::acquire_min_s`] of
     /// stamps. Positions handed out before refer to the old sample numbering; the next block
     /// starts afresh.
@@ -638,7 +578,7 @@ impl Servo {
                 let since = self.seconds(m - k.at).max(0.0);
                 (k.rate, k.var + self.model.q_rate * since)
             });
-        let mut p = [[0.0; 4]; 4];
+        let mut p = [[0.0; 3]; 3];
         // θ̂ = θ + wander + white, and the wander's estimate is 0: their errors are opposed.
         p[THETA][THETA] = wander + white;
         p[THETA][WANDER] = -wander;
@@ -647,7 +587,7 @@ impl Servo {
         p[RATE][RATE] = rate_var;
         self.track = Some(Track {
             f: Filter {
-                x: [theta, rate, 0.0, 0.0],
+                x: [theta, rate, 0.0],
                 p,
             },
             at: m,
@@ -657,70 +597,9 @@ impl Servo {
             last_index: input_index,
             last_spacing: None,
             acquired: false,
-            bias_set: false,
-            last_audio: None,
-            audio_refused: 0,
             scatter: Scatter::default(),
             outlier_since: None,
         });
-    }
-
-    /// One delay from the tracker that compares this servo's output with a stream on the
-    /// reference clock: `delay_s` is how much later the servo's output carries the same
-    /// content than the reference stream does (positive: the output lags), measured over
-    /// output around media time `at`. A tracker that reports the delay of the reference
-    /// against the measured channel — the re-timed stream being the reference channel of
-    /// the transfer function — reports minus this; the caller negates it.
-    ///
-    /// `sigma_s` is the tracker's own 1-sigma; the path's fast jitter
-    /// ([`ServoConfig::path_jitter_s`]) is added to it here. Only the delay's changes carry
-    /// clock information; the constant (path delay and interface latencies) is learnt as the
-    /// bias. `restart` says the tracker re-anchored or the path changed: the bias is set
-    /// afresh and the phase does not move.
-    pub fn observe_audio(
-        &mut self,
-        delay_s: f64,
-        sigma_s: f64,
-        at: MediaTime,
-        restart: bool,
-    ) -> AudioUse {
-        let m = self.media(at);
-        let Some(t) = self.track.as_mut() else {
-            return AudioUse::Unplaced;
-        };
-        let Some(handed) = self.handed.position_at(m) else {
-            return AudioUse::Unplaced;
-        };
-        if !(delay_s.is_finite() && sigma_s.is_finite() && sigma_s > 0.0) {
-            return AudioUse::Unplaced;
-        }
-        let lag = advance(t, m, self.fs, &self.model);
-        // The output at `m` was taken from device position `handed`; the device's true
-        // position there is the line plus θ. Output taken e samples behind the truth carries
-        // content e samples older: the tracker sees the path delay plus e/fs. So
-        // delay·fs + (handed − line − m) = θ + bias.
-        let z = delay_s * self.fs + fix::to_f64(handed - m - t.line);
-        let r = (sigma_s.powi(2) + self.cfg.path_jitter_s.powi(2)) * self.fs.powi(2);
-        let g = [1.0, -lag, 0.0, 0.0];
-        let h = [1.0, -lag, 0.0, 1.0];
-        let used = if restart || !t.bias_set {
-            t.f.reset_bias(&g, z, r);
-            t.bias_set = true;
-            AudioUse::BiasReset
-        } else {
-            let (nu, s) = t.f.innovation(&h, z, r);
-            if nu * nu > self.cfg.audio_gate.powi(2) * s {
-                t.f.reset_bias(&g, z, r);
-                t.audio_refused += 1;
-                AudioUse::BiasReset
-            } else {
-                t.f.update(&h, z, r);
-                t.last_audio = Some(t.last_audio.map_or(m, |a| a.max(m)));
-                AudioUse::Used
-            }
-        };
-        recentre(t);
-        used
     }
 
     /// Position and step for `len` output samples from media-clock output index `first`.
@@ -760,8 +639,7 @@ impl Servo {
             .and_then(|s| s.checked_mul(len as i128))
             .and_then(|d| pos.checked_add(d))
             .ok_or(NotReady::OutOfRange)?;
-        self.handed
-            .record(first, len, pos, next, continuing.is_none());
+        self.handed.record(first, len, next);
         self.handed.clamped = dev != wanted;
         self.handed.correction = correction.clamp(-Step::MAX_DEVIATION, Step::MAX_DEVIATION);
         Ok((Pos::from_raw(raw), step))
@@ -781,9 +659,6 @@ impl Servo {
                 rate_sd_ppm: self.kept.map(kept_sd),
                 phase_sd_s: None,
                 stamp_scatter_s: None,
-                audio_sd_s: None,
-                audio: false,
-                audio_refused: 0,
                 since_stamp_s: None,
             };
         };
@@ -801,20 +676,12 @@ impl Servo {
         } else {
             Mode::Tracking
         };
-        let audio_sd_s = t
-            .bias_set
-            .then(|| f.variance(&[1.0, 0.0, 0.0, 1.0]).sqrt() / self.fs);
         Status {
             mode,
             rate_ppm: Some(rate * 1e6),
             rate_sd_ppm: Some(f.p[RATE][RATE].sqrt() / self.fs * 1e6),
             phase_sd_s: Some(f.p[THETA][THETA].sqrt() / self.fs),
             stamp_scatter_s: t.scatter.rms(),
-            audio_sd_s,
-            audio: t
-                .last_audio
-                .is_some_and(|a| self.seconds(m - a) <= self.cfg.audio_hold_s),
-            audio_refused: t.audio_refused,
             since_stamp_s: Some(since_stamp),
         }
     }
@@ -824,7 +691,7 @@ impl Servo {
 /// innovation and the innovation's variance, and the gate.
 struct Judged {
     spacing: f64,
-    h: [f64; 4],
+    h: [f64; 3],
     z: f64,
     r: f64,
     nu: f64,
@@ -858,7 +725,7 @@ fn judge(
     let z = fix::to_f64(device - m - t.line);
     // The state is at `m` or later; θ at the stamp is θ − rate·lag. The wander is taken
     // as unchanged over the lag (seconds against its correlation time of minutes).
-    let h = [1.0, -lag, 1.0, 0.0];
+    let h = [1.0, -lag, 1.0];
     let (nu, s) = t.f.innovation(&h, z, r);
     let c = cfg.stamp_gate * s.sqrt();
     Some(Judged {

@@ -132,9 +132,6 @@ impl Control {
         if now >= self.clocks.next_system {
             self.clocks.system = self.s.system_clock.read();
             self.clocks.host.set_system(self.clocks.system);
-            if let Some(rt) = &self.stream {
-                rt.fanout.system_clock(self.clocks.system);
-            }
             self.clocks.next_system = now + SYSTEM_EVERY;
         }
         // Held against the boot clock here too, so a step shows without a running meter.
