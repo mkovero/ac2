@@ -576,7 +576,7 @@ fn with_transfer<R>(
         }
         if let Some((x, r, ours)) = st.cross_rig(l.meas.id) {
             t.faint_phase = ac2_scene::cross_rig::faint_phase(x).is_some();
-            t.delay_between = Some((ours, ac2_scene::between_rigs::name_of(r, x.rig)));
+            t.delay_between = Some(ac2_scene::cross_rig::DelayBetween::new(x, r, &ours));
         }
         // A ratio or cascade of operands without a shared time base has each operand's
         // own alignment in its phase, not a time base of this stream.

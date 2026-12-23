@@ -323,9 +323,11 @@ is never only a colour):
   phase faint*, or *· no result from before*), and the held curve's phase is faint; the
   relock, slip, gaps, drift and *link offset too small* lines show there as well. The legend's
   delay and the IR's time zero say *includes the clock offset between pupu and ketunkolo
-  (not measured)* instead of a distance. The link offset is not in that delay: remote audio
-  is placed by its capture time, so the delay is the path between the two captures, and
-  `ac2 status` says so beside it (*not the link offset*).
+  (not measured)* instead of a distance. Remote audio placed on arrival (a pair stated to
+  share one clock, without corrected system clocks) says *includes the network transit from
+  ketunkolo (not measured)*: its delay is as long as the network took. The link offset is in
+  neither, since this rig's own audio is held back as long, and `ac2 status` says so beside
+  it (*not the link offset*).
 - **A sweep, dynamics or level-steps run** on another rig's input starts only while its
   clocks allow it. If they stop holding before its result is stored, the result is kept and
   the app and the CLI say so: *Run 3: the clocks with ketunkolo did not hold through it · its

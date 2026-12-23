@@ -595,7 +595,7 @@ impl Joiner {
             };
             // On arrival only for want of a synced clock or a map: once both are there the
             // input moves to system time, or a delay measured across the rigs would include
-            // the network's transit and the link offset.
+            // the network's transit.
             if matches!(
                 i.anchor,
                 Some(Anchor::Arrival {

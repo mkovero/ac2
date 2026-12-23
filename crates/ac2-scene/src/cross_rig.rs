@@ -5,8 +5,8 @@
 //! appears its clock relation is said next to it, in words.
 
 use ac2_proto::model::{
-    CrossRigTransfer, CrossTfState, NotLockedReason, PeerRelation, RelockOutcome, RemoteRig,
-    RemoteSide, RemoteState, StopWhy,
+    Anchor, CrossRigTransfer, CrossTfState, NotLockedReason, PeerRelation, RelockOutcome,
+    RemoteRig, RemoteSide, RemoteState, StopWhy,
 };
 
 use crate::between_rigs::{cant_tell_why, name_of};
@@ -274,35 +274,77 @@ pub fn list_cue(x: &CrossRigTransfer) -> Option<String> {
     x.late.then(|| "link offset too small".into())
 }
 
-/// The delay readout of a cross-rig transfer function, with its basis: *12.38 ms ·
-/// includes the clock offset between pupu and ketunkolo (not measured)*. The network and
-/// the link offset are not in it: remote audio is placed by its capture time.
-pub fn delay_basis(delay_s: f64, ours: &str, theirs: &str) -> String {
-    format!(
-        "{} · includes the clock offset between {ours} and {theirs} (not measured)",
-        format::delay(delay_s)
-    )
+/// The two rigs a delay was found between and how the remote one's audio was placed, which
+/// decides what the delay holds besides the path between the two captures.
+///
+/// Placed by system time, samples captured at the same system time are paired: the offset
+/// between the two system clocks is in it, the network is not. Placed on arrival, a block
+/// is paired with what this rig captured when it came in: the network's transit is in it,
+/// and no clock offset, since the remote rig's clock was not read. The link offset is in
+/// neither: this rig's own audio is held back as long.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DelayBetween {
+    /// This rig's name.
+    pub ours: String,
+    /// The remote rig's.
+    pub theirs: String,
+    /// How the remote input was placed; `None` before it was.
+    pub anchor: Option<Anchor>,
 }
 
-/// What a cross-rig delay does not hold, for a page with room to say it: remote audio is
-/// placed by its capture time, so the delay is the path between the two captures and the
-/// link adds nothing to it.
-pub const NOT_THE_LINK: &str = "not the link offset";
+impl DelayBetween {
+    /// The delay of `x`, measured by the rig named `ours`.
+    pub fn new(x: &CrossRigTransfer, r: &RemoteState, ours: &str) -> Self {
+        Self {
+            ours: ours.to_owned(),
+            theirs: name_of(r, x.rig),
+            anchor: x.anchor,
+        }
+    }
 
-/// [`delay_basis`] in short, for a line that names the rigs elsewhere: *12.38 ms · incl.
-/// the rigs' clock offset (not measured), not the link offset*. `by_capture`: the remote
-/// audio is known to be placed by its capture time; a pair stated to share a clock may be
-/// placed on arrival, where the link's transit is in the delay, so nothing is said of it.
-pub fn delay_basis_short(delay_s: f64, by_capture: bool) -> String {
-    let link = if by_capture {
-        format!(", {NOT_THE_LINK}")
-    } else {
-        String::new()
-    };
-    format!(
-        "{} · incl. the rigs' clock offset (not measured){link}",
-        format::delay(delay_s)
-    )
+    /// The delay with its basis: *12.38 ms · includes the clock offset between pupu and
+    /// ketunkolo (not measured)*, placed on arrival *12.38 ms · includes the network transit
+    /// from ketunkolo (not measured)*.
+    pub fn basis(&self, delay_s: f64) -> String {
+        let delay = format::delay(delay_s);
+        let Self { ours, theirs, .. } = self;
+        match self.anchor {
+            Some(Anchor::Arrival { .. }) => {
+                format!("{delay} · includes the network transit from {theirs} (not measured)")
+            }
+            Some(Anchor::SystemTime) | None => {
+                format!(
+                    "{delay} · includes the clock offset between {ours} and {theirs} (not measured)"
+                )
+            }
+        }
+    }
+
+    /// [`Self::basis`] for a page with room to say what the delay does not hold.
+    pub fn basis_long(&self, delay_s: f64) -> String {
+        format!("{}{}", self.basis(delay_s), self.not_the_link())
+    }
+
+    /// [`Self::basis_long`] in short, for a line that names the rigs elsewhere: *12.38 ms ·
+    /// incl. the rigs' clock offset (not measured), not the link offset*.
+    pub fn basis_short(&self, delay_s: f64) -> String {
+        let holds = match self.anchor {
+            Some(Anchor::Arrival { .. }) => "the network transit",
+            Some(Anchor::SystemTime) | None => "the rigs' clock offset",
+        };
+        format!(
+            "{} · incl. {holds} (not measured){}",
+            format::delay(delay_s),
+            self.not_the_link()
+        )
+    }
+
+    fn not_the_link(&self) -> &'static str {
+        match self.anchor {
+            Some(_) => ", not the link offset",
+            None => "",
+        }
+    }
 }
 
 /// The clocks between this rig and remote rig `rig`, for that rig's heading in the

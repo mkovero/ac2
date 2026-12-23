@@ -553,16 +553,11 @@ fn measurements(i: &Input<'_>) -> Section {
             row = row.more(Line::trouble(l.clone(), trouble));
         }
         if let Some(d) = st.delays.iter().find(|d| d.meas == m.id) {
-            // A pair stated to share a clock may be placed on arrival: the link's transit is
-            // then in the delay.
-            let by_capture = !r.rigs.iter().any(|g| {
-                g.rig == x.rig && g.clock.relation == ac2_proto::model::PeerRelation::SharedClock
-            });
-            let long = ac2_scene::cross_rig::delay_basis(d.applied.0, ours, &br::name_of(r, x.rig));
-            let basis = match (i.verbose, by_capture) {
-                (true, true) => format!("{long}, {}", ac2_scene::cross_rig::NOT_THE_LINK),
-                (true, false) => long,
-                (false, _) => ac2_scene::cross_rig::delay_basis_short(d.applied.0, by_capture),
+            let between = ac2_scene::cross_rig::DelayBetween::new(x, r, ours);
+            let basis = if i.verbose {
+                between.basis_long(d.applied.0)
+            } else {
+                between.basis_short(d.applied.0)
             };
             row = row.more(Line::plain(format!("delay {basis}")));
         }

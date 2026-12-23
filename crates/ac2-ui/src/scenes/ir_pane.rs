@@ -144,12 +144,8 @@ pub fn ir(
     let between = st
         .cross_rig(m.id)
         .filter(|_| has_live)
-        .map(|(x, r, ours)| (ours, ac2_scene::between_rigs::name_of(r, x.rig)));
-    if let Some(s) = ir_overlay_scene(
-        &curves,
-        &ctx,
-        between.as_ref().map(|(a, b)| (a.as_str(), b.as_str())),
-    ) {
+        .map(|(x, r, ours)| ac2_scene::cross_rig::DelayBetween::new(x, r, &ours));
+    if let Some(s) = ir_overlay_scene(&curves, &ctx, between.as_ref()) {
         return s;
     }
     let hidden = st.meas_hidden(m);

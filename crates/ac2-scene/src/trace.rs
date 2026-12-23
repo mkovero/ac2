@@ -141,10 +141,10 @@ pub struct TfTrace<'a> {
     /// that may have moved since: its phase is drawn faint (the magnitude stands), as the
     /// pane's banner says ([`crate::cross_rig::faint_phase`]).
     pub faint_phase: bool,
-    /// A transfer function across two rigs: this rig's and the remote rig's names. Its delay
-    /// includes the offset between their clocks, which is not measured, so its readout
-    /// says that instead of a distance ([`crate::cross_rig::delay_basis`]).
-    pub delay_between: Option<(String, String)>,
+    /// A transfer function across two rigs: which, and how the remote one's audio is placed.
+    /// Its delay includes the offset between their clocks or the network's transit, neither
+    /// measured, so its readout says that instead of a distance.
+    pub delay_between: Option<crate::cross_rig::DelayBetween>,
     /// The highest magnitude each column has reached, column-aligned
     /// ([`crate::spectrum::PeakHold`] over [`shown_magnitude`]), while its measurement's
     /// peak mode holds.

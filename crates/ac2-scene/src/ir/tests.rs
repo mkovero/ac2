@@ -769,27 +769,40 @@ fn a_kept_range_that_misses_the_ir_shows_the_whole_ir() {
 /// so, and no distance.
 #[test]
 fn time_zero_across_rigs_says_its_basis() {
-    let s = ir_scene_between(
-        &frame(),
-        Color::WHITE,
-        None,
-        &IrCtx {
-            status: &Status::default(),
-            view: &view(IrMode::Linear),
-            axes: &IrAxes::default(),
-            style: Style {
-                chrome: PlotChrome::Full,
-                theme: &Theme::dark(),
+    let origin = |anchor| {
+        ir_scene_between(
+            &frame(),
+            Color::WHITE,
+            None,
+            &IrCtx {
+                status: &Status::default(),
+                view: &view(IrMode::Linear),
+                axes: &IrAxes::default(),
+                style: Style {
+                    chrome: PlotChrome::Full,
+                    theme: &Theme::dark(),
+                },
+                size: SIZE,
             },
-            size: SIZE,
-        },
-        "pupu",
-        "ketunkolo",
-    );
+            &crate::cross_rig::DelayBetween {
+                ours: "pupu".into(),
+                theirs: "ketunkolo".into(),
+                anchor: Some(anchor),
+            },
+        )
+        .origin
+    };
     assert_eq!(
-        s.origin,
+        origin(ac2_proto::model::Anchor::SystemTime),
         "t = 0 at inserted delay 12.34 ms · includes the clock offset between pupu and \
          ketunkolo (not measured)"
+    );
+    assert_eq!(
+        origin(ac2_proto::model::Anchor::Arrival {
+            reason: ac2_proto::model::ArrivalReason::SystemClock,
+        }),
+        "t = 0 at inserted delay 12.34 ms · includes the network transit from ketunkolo (not \
+         measured)"
     );
 }
 
@@ -904,7 +917,11 @@ pub(crate) fn naked_case(stage: bool, mode: Option<IrMode>) -> crate::primitives
             ),
         ],
         &ctx,
-        Some(("pupu", "ketunkolo")),
+        Some(&crate::cross_rig::DelayBetween {
+            ours: "pupu".into(),
+            theirs: "ketunkolo".into(),
+            anchor: Some(ac2_proto::model::Anchor::SystemTime),
+        }),
     )
     .expect("an IR");
     s.scene

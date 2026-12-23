@@ -427,7 +427,11 @@ fn a_held_cross_rig_curve_has_a_faint_phase_and_says_its_delay_basis() {
     let c = cols(100);
     let mut t = trace(&c, TraceKey::Live(MeasId(1)), 0.012_38);
     t.faint_phase = true;
-    t.delay_between = Some(("pupu".into(), "ketunkolo".into()));
+    t.delay_between = Some(crate::cross_rig::DelayBetween {
+        ours: "pupu".into(),
+        theirs: "ketunkolo".into(),
+        anchor: Some(ac2_proto::model::Anchor::SystemTime),
+    });
     let s = transfer_scene(
         &[t],
         &DisplayCache::default(),
@@ -453,6 +457,35 @@ fn a_held_cross_rig_curve_has_a_faint_phase_and_says_its_delay_basis() {
     assert!(
         texts.iter().any(|t| t
             .starts_with("ref m1 12.38 ms · includes the clock offset between pupu and ketunkolo")),
+        "{texts:?}"
+    );
+}
+
+/// Its remote audio placed on arrival, the delay names the network's transit in its place.
+#[test]
+fn a_cross_rig_delay_placed_on_arrival_names_the_network() {
+    let c = cols(100);
+    let mut t = trace(&c, TraceKey::Live(MeasId(1)), 0.012_38);
+    t.delay_between = Some(crate::cross_rig::DelayBetween {
+        ours: "pupu".into(),
+        theirs: "ketunkolo".into(),
+        anchor: Some(ac2_proto::model::Anchor::Arrival {
+            reason: ac2_proto::model::ArrivalReason::SystemClock,
+        }),
+    });
+    let s = transfer_scene(
+        &[t],
+        &DisplayCache::default(),
+        &Status::default(),
+        &ViewState::default(),
+        &Theme::dark(),
+        SIZE,
+    );
+    let texts: Vec<&str> = (s.scene.layers.iter())
+        .flat_map(|l| l.labels.iter().map(|l| l.text.as_str()))
+        .collect();
+    assert!(
+        (texts.iter()).any(|t| t.starts_with("ref m1 12.38 ms · includes the network transit")),
         "{texts:?}"
     );
 }

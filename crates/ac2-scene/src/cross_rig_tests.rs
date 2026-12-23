@@ -350,11 +350,43 @@ fn gaps_in_the_remote_audio_show_on_the_measurement() {
     assert_eq!(list_cue(&x).as_deref(), Some("audio had 1 gap"));
 }
 
+/// Placed by system time the delay holds the offset between the clocks; placed on arrival
+/// the network's transit, and no clock was read. The link offset is in neither.
 #[test]
 fn the_delay_says_its_basis() {
+    let at = |anchor| DelayBetween {
+        ours: "pupu".into(),
+        theirs: "ketunkolo".into(),
+        anchor,
+    };
+    let by_time = at(Some(Anchor::SystemTime));
+    let on_arrival = at(Some(Anchor::Arrival {
+        reason: ac2_proto::model::ArrivalReason::SystemClock,
+    }));
     assert_eq!(
-        delay_basis(0.01238, "pupu", "ketunkolo"),
+        by_time.basis(0.01238),
         "12.38 ms · includes the clock offset between pupu and ketunkolo (not measured)"
+    );
+    assert_eq!(
+        on_arrival.basis(0.01238),
+        "12.38 ms · includes the network transit from ketunkolo (not measured)"
+    );
+    assert_eq!(
+        on_arrival.basis_long(0.01238),
+        "12.38 ms · includes the network transit from ketunkolo (not measured), not the link \
+         offset"
+    );
+    assert_eq!(
+        by_time.basis_short(-0.145_062),
+        "−145.062 ms · incl. the rigs' clock offset (not measured), not the link offset"
+    );
+    assert_eq!(
+        on_arrival.basis_short(-0.145_062),
+        "−145.062 ms · incl. the network transit (not measured), not the link offset"
+    );
+    assert_eq!(
+        at(None).basis_short(-0.145_062),
+        "−145.062 ms · incl. the rigs' clock offset (not measured)"
     );
 }
 
@@ -597,19 +629,6 @@ fn the_link_offset_reads_a_time_or_default() {
     assert_eq!(
         link_offset_toast(Some(0.03)),
         "link offset 30 ms: the remote inputs anchor again, their averages restart"
-    );
-}
-
-#[test]
-fn the_short_delay_basis_names_no_rig() {
-    assert_eq!(
-        delay_basis_short(-0.145_062, true),
-        "−145.062 ms · incl. the rigs' clock offset (not measured), not the link offset"
-    );
-    // Placed on arrival, as a pair stated to share a clock may be: the link is in it.
-    assert_eq!(
-        delay_basis_short(-0.145_062, false),
-        "−145.062 ms · incl. the rigs' clock offset (not measured)"
     );
 }
 

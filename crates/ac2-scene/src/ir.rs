@@ -311,16 +311,14 @@ pub fn ir_scene(
     draw(frame, color, freshness, tag, ctx, None, &Extra::default())
 }
 
-/// [`ir_scene`] of a transfer function across two rigs, `ours` and `theirs` their names: its
-/// inserted delay includes the unmeasured offset between their clocks, so time zero says
-/// that instead of a distance.
+/// [`ir_scene`] of a transfer function across two rigs: its inserted delay includes what
+/// lies between them unmeasured, so time zero says that instead of a distance.
 pub fn ir_scene_between(
     frame: &IrFrame,
     color: Color,
     freshness: Option<Freshness>,
     ctx: &IrCtx,
-    ours: &str,
-    theirs: &str,
+    between: &crate::cross_rig::DelayBetween,
 ) -> IrScene {
     let tag = freshness.and_then(|f| f.tag());
     draw(
@@ -329,7 +327,7 @@ pub fn ir_scene_between(
         freshness,
         tag,
         ctx,
-        Some((ours, theirs)),
+        Some(between),
         &Extra::default(),
     )
 }
@@ -419,7 +417,7 @@ fn draw(
     freshness: Option<Freshness>,
     tag: Option<String>,
     ctx: &IrCtx,
-    between: Option<(&str, &str)>,
+    between: Option<&crate::cross_rig::DelayBetween>,
     extra: &Extra<'_>,
 ) -> IrScene {
     let &IrCtx {
@@ -462,7 +460,7 @@ fn draw(
     let origin = format!(
         "t = 0 at inserted delay {}",
         match between {
-            Some((ours, theirs)) => crate::cross_rig::delay_basis(delay, ours, theirs),
+            Some(b) => b.basis(delay),
             None => readout::delay_readout(delay, view.temperature_c),
         }
     );

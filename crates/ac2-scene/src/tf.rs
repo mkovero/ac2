@@ -802,17 +802,14 @@ pub fn transfer_scene(
             .iter()
             .find(|t| t.key == r.key)
             .map_or(String::new(), |t| t.name.clone());
-        // Across two rigs the delay includes the unmeasured clock offset between them: no
-        // distance can be read from it.
+        // Across two rigs the delay includes the unmeasured clock offset between them, or the
+        // network's transit: no distance can be read from it.
         let between = traces
             .iter()
             .find(|t| t.key == r.key)
             .and_then(|t| t.delay_between.as_ref());
         match between {
-            Some((ours, theirs)) => format!(
-                "ref {name} {}",
-                crate::cross_rig::delay_basis(r.delay.0, ours, theirs)
-            ),
+            Some(b) => format!("ref {name} {}", b.basis(r.delay.0)),
             None => format!(
                 "ref {name} {}",
                 readout::delay_readout(r.delay.0, view.temperature_c)

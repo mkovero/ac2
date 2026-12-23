@@ -363,7 +363,7 @@ offset** (Dante's receiver latency).
   An input on arrival for want of a synced clock or a stamp map moves to system time as
   soon as both are there (a re-anchor: the relation measures again from it), and a cross-rig
   transfer function averages only on an input placed by capture time, whatever the
-  relation: on arrival its delay would include the network's transit and the link offset.
+  relation: on arrival its delay would include the network's transit.
 - **Anchoring on system time.** When a stream starts (or re-anchors), A fixes `local index = remote index +
   k` from B's capture stamp of a block, put on system time through B's map, against A's own
   capture stamps on system time: k pairs samples captured at the same system time, not
@@ -453,8 +453,9 @@ words; a problem is never only a colour.
   stopped, the held curve's phase faint under *Clocks not locked: averaging stopped*, a verdict
   that stays with T (plot chrome hidden); after a relock, §3.4's line for a minute.
 - **The delay readout** says its basis in one clause: *12.38 ms · includes the clock offset
-  between pupu and ketunkolo (not measured)*. The network and the link offset are not in it
-  (§4 anchors on capture time).
+  between pupu and ketunkolo (not measured)*, or, placed on arrival, *· includes the network
+  transit from ketunkolo (not measured)*. The link offset is in neither: this rig's own audio
+  is held back as long.
 - **Connection page, *Between rigs*.** One block per remote rig: relation and why (*clocks
   agree: 0.0 ppm over the last minute, both system clocks synced; a lock is not proven below
   2 ppm, the delay track shows the rest*), the last change (*not

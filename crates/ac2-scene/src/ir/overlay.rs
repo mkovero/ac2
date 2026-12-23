@@ -73,7 +73,7 @@ impl IrCurve<'_> {
 pub fn ir_overlay_scene(
     curves: &[IrCurve<'_>],
     ctx: &IrCtx,
-    between: Option<(&str, &str)>,
+    between: Option<&crate::cross_rig::DelayBetween>,
 ) -> Option<IrScene> {
     let lead = curves
         .iter()
