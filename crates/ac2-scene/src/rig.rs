@@ -29,7 +29,7 @@ pub fn max_level_line(g: &Generator) -> String {
 
 /// The same for the app's Settings › Audio I/O row, which is where the level is typed:
 /// `−20.0 dBFS · set by this app · type a level to change it`. `me`: this app's own client
-/// id, which its own change is told by.
+/// id, which its own change is told by where that id is this app's alone.
 pub fn max_level_row(g: &Generator, me: Option<&ClientId>) -> String {
     format!(
         "{} · {} · type a level to change it",
@@ -38,11 +38,20 @@ pub fn max_level_row(g: &Generator, me: Option<&ClientId>) -> String {
     )
 }
 
-/// Who set the max level last: `set by this app`, `set by CLI on pupu`.
+/// Who set the max level last: `set by this app`, `set by CLI on pupu`, `set by laptop`. A
+/// network client's id is its name in the authorized list, which the app and the CLI of one
+/// computer share: a change under it may be either's, so it reads as that name.
 fn max_level_by(g: &Generator, me: Option<&ClientId>) -> String {
     match &g.max_level_by {
         None => "as the rig started, set by nobody".to_owned(),
-        Some(by) if me.is_some() && by.client.as_ref() == me => "set by this app".to_owned(),
+        Some(by)
+            if by
+                .client
+                .as_ref()
+                .is_some_and(|c| Some(c) == me && c.0 != by.name) =>
+        {
+            "set by this app".to_owned()
+        }
         Some(by) => format!("set by {}", by.name),
     }
 }
@@ -81,9 +90,19 @@ pub fn max_level_not_stored_text(max_level: Dbfs, n: &MaxLevelNotStored) -> Stri
     )
 }
 
+/// What a lowering of the max level stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MaxLevelStopped {
+    Nothing,
+    /// A generator armed or playing above it.
+    Stimulus,
+    /// A loopback detection's burst above it.
+    Detection,
+}
+
 /// What a change did, for a toast or the CLI: `max level lowered to −40.0 dBFS`, with what
 /// it `stopped`: `…; the stimulus above it was stopped`.
-pub fn max_level_changed(from: Dbfs, to: Dbfs, stopped: bool) -> String {
+pub fn max_level_changed(from: Dbfs, to: Dbfs, stopped: MaxLevelStopped) -> String {
     let to_text = format::dbfs(to.0);
     let mut s = if to.0 > from.0 {
         format!("max level raised to {to_text}")
@@ -92,20 +111,30 @@ pub fn max_level_changed(from: Dbfs, to: Dbfs, stopped: bool) -> String {
     } else {
         format!("max level stays {to_text}")
     };
-    if stopped {
-        s.push_str("; the stimulus above it was stopped");
-    }
+    s.push_str(match stopped {
+        MaxLevelStopped::Nothing => "",
+        MaxLevelStopped::Stimulus => "; the stimulus above it was stopped",
+        MaxLevelStopped::Detection => "; the loopback detection above it was stopped",
+    });
     s
 }
 
-/// Whether the change from `before` to `now` stopped a generator: one armed or firing
-/// before a lowering is gone after it.
-pub fn max_level_stopped(before: &Generator, now: &Generator) -> bool {
-    now.max_level.0 < before.max_level.0
-        && before
-            .generators
-            .iter()
-            .any(|g| (g.armed || g.firing) && now.gen_of(g.key).is_none())
+/// What the change from `before` to `now` stopped: a generator armed or firing before a
+/// lowering and gone after it, or a detection's burst that no longer plays.
+pub fn max_level_stopped(before: &Generator, now: &Generator) -> MaxLevelStopped {
+    if now.max_level.0 >= before.max_level.0 {
+        MaxLevelStopped::Nothing
+    } else if before
+        .generators
+        .iter()
+        .any(|g| (g.armed || g.firing) && now.gen_of(g.key).is_none())
+    {
+        MaxLevelStopped::Stimulus
+    } else if before.detecting && !now.detecting {
+        MaxLevelStopped::Detection
+    } else {
+        MaxLevelStopped::Nothing
+    }
 }
 
 /// What a refused change reads as, before the daemon's words.
@@ -331,6 +360,15 @@ mod tests {
                 "−20.0 dBFS · set by CLI on pupu · type a level to change it"
             );
         }
+        // Over the network the id is the authorized name, the same for the app and the CLI
+        // of one computer: the name says it, whoever of them asks.
+        let mut net = generator(-20.0, Some("laptop"));
+        let laptop = ClientId("laptop".into());
+        net.max_level_by.as_mut().expect("by").client = Some(laptop.clone());
+        assert_eq!(
+            max_level_row(&net, Some(&laptop)),
+            "−20.0 dBFS · set by laptop · type a level to change it"
+        );
         // Read back after a restart: the client is gone, and no client passes for it.
         let mut kept = g.clone();
         kept.max_level_by.as_mut().expect("by").client = None;
@@ -354,15 +392,19 @@ mod tests {
     fn a_change_says_what_it_did() {
         let (low, high) = (Dbfs(-50.0), Dbfs(-40.0));
         assert_eq!(
-            max_level_changed(low, high, false),
+            max_level_changed(low, high, MaxLevelStopped::Nothing),
             "max level raised to −40.0 dBFS"
         );
         assert_eq!(
-            max_level_changed(high, low, true),
+            max_level_changed(high, low, MaxLevelStopped::Stimulus),
             "max level lowered to −50.0 dBFS; the stimulus above it was stopped"
         );
         assert_eq!(
-            max_level_changed(low, low, false),
+            max_level_changed(high, low, MaxLevelStopped::Detection),
+            "max level lowered to −50.0 dBFS; the loopback detection above it was stopped"
+        );
+        assert_eq!(
+            max_level_changed(low, low, MaxLevelStopped::Nothing),
             "max level stays −50.0 dBFS"
         );
         assert_eq!(
@@ -372,20 +414,40 @@ mod tests {
         );
     }
 
-    /// Only a lowering stops a generator, and only one that is gone was stopped.
+    /// Only a lowering stops anything, and only what is gone was stopped.
     #[test]
     fn a_stop_is_claimed_only_of_what_the_lowering_ended() {
         let idle = generator(-50.0, None);
         let mut playing = ac2_proto::samples::state().generator;
         playing.set_firing(true);
         playing.max_level = Dbfs(-20.0);
-        assert!(max_level_stopped(&playing, &idle));
+        assert_eq!(
+            max_level_stopped(&playing, &idle),
+            MaxLevelStopped::Stimulus
+        );
         let mut on = playing.clone();
         on.max_level = Dbfs(-30.0);
-        assert!(!max_level_stopped(&playing, &on), "it plays on");
+        assert_eq!(
+            max_level_stopped(&playing, &on),
+            MaxLevelStopped::Nothing,
+            "it plays on"
+        );
         let mut raised = idle.clone();
         raised.max_level = Dbfs(-10.0);
-        assert!(!max_level_stopped(&playing, &raised));
+        assert_eq!(
+            max_level_stopped(&playing, &raised),
+            MaxLevelStopped::Nothing
+        );
+        let mut burst = generator(-20.0, None);
+        burst.detecting = true;
+        assert_eq!(max_level_stopped(&burst, &idle), MaxLevelStopped::Detection);
+        let mut within = burst.clone();
+        within.max_level = Dbfs(-30.0);
+        assert_eq!(
+            max_level_stopped(&burst, &within),
+            MaxLevelStopped::Nothing,
+            "the burst plays on"
+        );
     }
 
     /// A lowering the rig settings could not keep: marked on the row and in `ac2 status`,

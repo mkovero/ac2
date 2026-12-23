@@ -78,7 +78,7 @@ class Policy:
 
     outputs: dict[int, Output]
     forbidden: frozenset[int]  # never, whatever the flags (for the Xone stages: out 1)
-    system_max_dbfs: float  # ac2d's max level on this rig when a run starts, at most
+    system_max_dbfs: float  # ac2d's max level on this rig when a run without an allowance starts, at most
     electrical_max_dbfs: float  # the most an electrical drop-in may allow (config)
     speaker_max_dbfs: float  # config; clamped to SPEAKER_HARD_MAX_DBFS
     emit_dbfs: float | None  # --emit
@@ -146,9 +146,6 @@ class Policy:
             raise PolicyError("emitting stages need --emit <level>dbfs")
         return self.emit_dbfs
 
-    def needs_raised_daemon(self) -> bool:
-        return self.emit_dbfs is not None and self.emit_dbfs > self.system_max_dbfs
-
     def speaker_ceiling(self) -> float:
         """The most the speaker stage may emit: the config's ceiling clamped to -50 dBFS, or
         the operator's --allow-speaker-level, which may not exceed the -30 backstop."""
@@ -158,9 +155,6 @@ class Policy:
             raise PolicyError(f"--allow-speaker-level {self.allow_speaker_dbfs:g} is above the speaker backstop "
                               f"{SPEAKER_APPROVED_MAX_DBFS:g} dBFS")
         return self.allow_speaker_dbfs
-
-    def needs_raised_daemon_for_speaker(self) -> bool:
-        return self.emit_speaker_dbfs is not None and self.emit_speaker_dbfs > self.system_max_dbfs
 
 
 def check_stimulus_peak(peak_dbfs: float, level_dbfs: float, *, speaker_ceiling_dbfs: float | None) -> None:

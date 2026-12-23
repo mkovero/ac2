@@ -8,7 +8,8 @@ import pytest
 
 from crosscheck import jackio, levels, stages
 from crosscheck.levels import PolicyError
-from crosscheck.run import build_policy, path_policy
+from crosscheck.ac2 import Ac2, Ac2Error
+from crosscheck.run import ORDER, build_policy, check_stored_level, level_accepted, level_needed, path_policy
 
 RIG = tomllib.loads((Path(__file__).resolve().parent.parent / "rigs" / "pupu.toml").read_text())
 
@@ -101,8 +102,6 @@ def test_speaker_allowance_lifts_only_to_the_backstop():
     with pytest.raises(PolicyError, match="speaker ceiling"):
         spk("-30dbfs").check([1, 2], -30, speaker_stage=True)
     assert spk("-30dbfs", "-30dbfs").check([1, 2], -30, speaker_stage=True) == -30
-    assert spk("-30dbfs", "-30dbfs").needs_raised_daemon_for_speaker()
-    assert not spk("-50dbfs").needs_raised_daemon_for_speaker()
     with pytest.raises(PolicyError, match="speaker ceiling"):
         spk("-30dbfs", "-40dbfs").check([1, 2], -30, speaker_stage=True)
     with pytest.raises(PolicyError, match="backstop"):
@@ -113,7 +112,6 @@ def test_speaker_allowance_never_reaches_electrical_stages():
     p = path_policy(RIG, build_policy(RIG, "-50dbfs", "-30dbfs", None, allow_speaker="-30dbfs"), "xone")
     with pytest.raises(PolicyError):
         p.check([5, 2], -30, speaker_stage=False)
-    assert not p.needs_raised_daemon()
 
 
 def test_signal_above_its_ceiling_is_refused_before_jack():
@@ -138,23 +136,21 @@ def test_electrical_hard_backstop_whatever_the_config():
     assert ok.check([5, 2], -10, speaker_stage=False) == -10
 
 
-class FakeAc2:
+class FakeAc2(Ac2):
     """`ac2 gen max-level` as ac2d answers it: up only with the level again."""
 
     def __init__(self, level):
+        super().__init__(["ac2"])
         self.level = level
 
-    def max_level(self):
-        return {"max_level": self.level}
-
     def run(self, *a, **_):
-        if a[:2] != ("gen", "max-level"):
-            return None
-        new = levels.parse_dbfs(a[2])
-        if new > self.level and a[3:] != ("--confirm", a[2]):
-            raise RuntimeError("a raise needs the level again")
-        self.level = new
-        return self.max_level()
+        self.argv(*a)
+        if a[:2] == ("gen", "max-level") and len(a) > 2:
+            new = levels.parse_dbfs(a[2])
+            if new > self.level:
+                raise Ac2Error("raising the max level needs the level typed twice")
+            self.level = new
+        return {"max_level": self.level}
 
 
 class FakeCtx:
@@ -165,24 +161,73 @@ class FakeCtx:
         pass
 
 
-def test_a_raised_max_level_goes_back_to_what_the_run_found():
-    ctx = FakeCtx(-55.0)
-    stages.raise_max_level(ctx, -30.0)
-    assert ctx.ac2.level == -30.0
-    stages.raise_max_level(ctx, -20.0)  # a second raise keeps the level first found
-    assert stages.restore_max_level(ctx) == -55.0 == ctx.ac2.level
-    assert stages.restore_max_level(ctx) == -55.0
+def start(stored, want, **flags):
+    """What preflight makes of a stored max level for these stages and flags."""
+    base = build_policy(RIG, flags.get("emit"), flags.get("speaker"), flags.get("allow"),
+                        allow_speaker=flags.get("allow_speaker"))
+    check_stored_level(RIG, stored, level_accepted(base, want), level_needed(base, want))
 
 
-def test_restoring_never_raises():
-    ctx = FakeCtx(-50.0)
-    stages.raise_max_level(ctx, -30.0)
-    ctx.ac2.level = -70.0  # lowered by someone meanwhile
-    assert stages.restore_max_level(ctx) == -70.0
+def test_a_run_needing_more_than_is_stored_is_refused_with_the_operators_command():
+    cmd = "gen max-level -10dbfs --confirm -10dbfs"
+    with pytest.raises(PolicyError, match="never raises") as e:
+        start(-50.0, {"xone"}, emit="-10dbfs", allow="-10dbfs")
+    assert " ".join(RIG["ac2"]["cmd"]) + " " + cmd in str(e.value)
+    with pytest.raises(PolicyError, match="--confirm -30dbfs"):
+        start(-50.0, {"genelec"}, speaker="-30dbfs", allow_speaker="-30dbfs")
+    with pytest.raises(PolicyError, match="--confirm -50dbfs"):
+        start(-60.0, {"xone"}, emit="-50dbfs")
+    start(-60.0, {"ambient"}, emit="-50dbfs")  # nothing emits
 
 
-def test_a_level_above_the_rigs_is_not_taken_as_verified():
+def test_a_stored_level_is_accepted_up_to_the_typed_allowance():
+    start(-10.0, {"xone", "genelec"}, emit="-10dbfs", allow="-10dbfs", speaker="-50dbfs")
+    start(-20.0, {"xone"}, emit="-30dbfs", allow="-20dbfs")
+    start(-50.0, {"xone", "genelec"}, emit="-50dbfs", speaker="-50dbfs")
+    for want, flags in (({"xone"}, {"emit": "-50dbfs"}),
+                        ({"xone"}, {"emit": "-30dbfs", "allow": "-30dbfs"}),
+                        # an allowance counts only for the stages it is for
+                        ({"genelec"}, {"speaker": "-50dbfs", "allow": "-20dbfs"}),
+                        ({"xone"}, {"emit": "-50dbfs", "allow_speaker": "-20dbfs"}),
+                        ({"genelec"}, {"speaker": "-50dbfs", "allow_speaker": "-20dbfs"})):
+        with pytest.raises(PolicyError, match="Lower it first") as e:
+            start(-20.0, want, **flags)
+        assert "--confirm" not in str(e.value)
+
+
+def test_a_run_only_ever_lowers_the_max_level(capsys):
+    """The levels a run asks for, in the order it does: a kill between any two leaves the
+    level no higher than the run found it."""
+    assert ORDER[-1] == "genelec", "lowered for the speaker, nothing brings it back"
+    ctx = FakeCtx(-10.0)
+    seen = [ctx.ac2.level]
+    for most in (levels.SPEAKER_HARD_MAX_DBFS, RIG["rig"]["system_max_dbfs"]):
+        stages.lower_max_level(ctx, most)
+        seen.append(ctx.ac2.level)
+    assert seen == [-10.0, -50.0, -50.0]
+    assert "lowered to -50 dBFS" in capsys.readouterr().out
+    back = stages.how_to_restore(ctx)
+    assert "from -10 dBFS" in back and back.endswith("gen max-level -10dbfs --confirm -10dbfs")
+    assert ctx.manifest["max_level"] == {"before": -10.0, "after": -50.0}
+
+
+def test_a_level_already_low_enough_stays():
+    ctx = FakeCtx(-70.0)
+    assert stages.lower_max_level(ctx, -50.0) == -70.0 == ctx.ac2.level
+    assert stages.how_to_restore(ctx) == "" and ctx.manifest == {}
+
+
+def test_a_lowering_that_did_not_take_is_an_error():
+    ctx = FakeCtx(-20.0)
+    ctx.ac2.run = lambda *_, **__: {"max_level": -20.0}
     with pytest.raises(RuntimeError, match="above -50"):
-        stages.restore_max_level(FakeCtx(-20.0))
-    with pytest.raises(RuntimeError, match="above -50"):
-        stages.verify_max_level(FakeCtx(-20.0), levels.SPEAKER_HARD_MAX_DBFS)
+        stages.lower_max_level(ctx, levels.SPEAKER_HARD_MAX_DBFS)
+
+
+def test_no_call_of_the_suite_can_raise_the_max_level():
+    """ac2d raises only with the level again, and the suite's one way to ac2 refuses to send
+    that, whoever calls it."""
+    ac2 = Ac2(["/nonexistent/ac2"])
+    for send in (lambda *a: ac2.run(*a), lambda *a: ac2.foreground([*a], None, 1.0, Path("/dev/null"))):
+        with pytest.raises(Ac2Error, match="never raises"):
+            send("gen", "max-level", "-30dbfs", "--confirm", "-30dbfs")

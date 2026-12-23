@@ -301,7 +301,7 @@ async fn max_level(
     let stopped = rig::max_level_stopped(&g, &now);
     let mut v = max_level_json(&now);
     v["previous"] = json!(g.max_level.0);
-    v["stopped"] = json!(stopped);
+    v["stopped"] = json!(stopped != rig::MaxLevelStopped::Nothing);
     out.emit(&v, || {
         rig::max_level_changed(g.max_level, now.max_level, stopped)
     })?;

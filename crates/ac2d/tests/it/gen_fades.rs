@@ -528,6 +528,49 @@ fn a_waiting_arm_holds_a_raise_and_is_refused_by_a_lowering() {
     shutdown_driving(r.h, Some(r.d));
 }
 
+/// The fade over and the waiting arm not yet taken: the output is silent and nothing is
+/// armed, but the arm is about to be, so a raise is refused all the same. The daemon takes
+/// the arm within a few ms, so the moment is tried many times.
+#[test]
+fn a_waiting_arm_holds_a_raise_after_its_fade_too() {
+    let mut r = start("fades-max-level-silent");
+    let tok = r.c.acquire();
+    let a = with_stim(&mut r.c, "A", sine(1000.0, &[1]));
+    let b = with_stim(&mut r.c, "B", sine(250.0, &[1]));
+    let mut waited = 0;
+    for _ in 0..20 {
+        play(&mut r.c, tok, a);
+        run(&mut r.d, 0.1);
+        stop(&mut r.c, a);
+        let armed = send_cmd(&mut r.c, arm(tok, b));
+        state_before(&mut r.c, &[armed]);
+        r.d.run_blocks(FADE.div_ceil(BLOCK as u64) + 2);
+        let raise = send_cmd(&mut r.c, max_level_cmd(-3.0));
+        let mut arm_ended = false;
+        let raised = loop {
+            let x = r.c.recv(Duration::from_secs(10)).expect("a reply");
+            if x.id == raise {
+                break x.result;
+            }
+            // Refused at its bound on a slow host: then nothing waits for the raise.
+            arm_ended |= x.id == armed && x.result.is_err();
+        };
+        if arm_ended {
+            r.c.ok(max_level_cmd(-10.0));
+        } else {
+            let e = raised.expect_err("raised over a waiting arm");
+            assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
+            waited += 1;
+        }
+        r.c.ok(Command::GenStop {
+            which: GenWhich::All,
+        });
+        run(&mut r.d, 0.1);
+    }
+    assert!(waited > 0, "no arm outlasted its fade");
+    shutdown_driving(r.h, Some(r.d));
+}
+
 /// An arm that comes while a loopback detection plays cuts its burst and waits for a fade:
 /// that detection, ending meanwhile, does not refuse it; it is taken once the fade ends.
 #[test]

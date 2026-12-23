@@ -47,6 +47,9 @@ class Ac2:
                 f.write(line.rstrip("\n") + "\n")
 
     def argv(self, *args) -> list[str]:
+        if args[:2] == ("gen", "max-level") and "--confirm" in args:
+            # ac2d takes a raise only with the level again: refusing it here leaves the suite none.
+            raise Ac2Error("the suite never raises ac2d's max level: the operator does")
         return self.cmd + ["--timeout", self.timeout] + [str(a) for a in args]
 
     def run(self, *args, json_out: bool = True, deadline: float = 60.0, check: bool = True):

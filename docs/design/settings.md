@@ -86,7 +86,8 @@ the channels, with *applies when the session opens (Enter)* until it is the open
   an arm waiting for one, a run, a loopback detection), and is logged at warn level in the
   daemon's audit log. The event's `last_action` is `max_level_raised` / `max_level_lowered`.
 - **Who changed it** is stored with it as a name a person knows (`max_level_by`): a network
-  client's from the authorized-clients list, a local one's by program and host.
+  client's from the authorized-clients list, a local one's by program and host. The app says
+  *this app* only of a local id: over the network its CLI has the same one.
 - **Persisted** by the daemon in `rig.json` (config directory, `ac2_paths`; `ac2d --settings` names
   another file), atomic write, before the change applies (a level that would come back
   different after a restart is worse than a refused change). The file is read section by section:

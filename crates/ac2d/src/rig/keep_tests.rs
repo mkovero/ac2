@@ -95,6 +95,25 @@ fn a_previous_copy_never_starts_above_the_quiet_start() {
     assert_eq!(s, settings(-50.0));
 }
 
+/// A damaged file whose level is lost still names who set it: that name is not the previous
+/// copy's level's, even where the level passes for it whole.
+#[test]
+fn a_previous_copys_level_is_not_credited_to_the_damaged_files_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut held = settings(-30.0);
+    held.max_level_by = Some("CLI on pupu".into());
+    let mut v: Value = serde_json::from_slice(&file::write(&held).unwrap()).unwrap();
+    v["max_level_dbfs"] = json!("garbage");
+    let damaged = serde_json::to_vec_pretty(&v).unwrap();
+    std::fs::write(dir.path().join("rig.json"), &damaged).unwrap();
+    std::fs::write(
+        dir.path().join("rig.json.prev"),
+        file::write(&settings(-60.0)).unwrap(),
+    )
+    .unwrap();
+    opens_and_replaces(dir.path(), &damaged, &settings(-60.0));
+}
+
 /// A torn file is kept as damaged and replaced by its previous copy, never moved away
 /// first: a cut at any point leaves either the torn file (read the same way again) or
 /// the replacement, and every start comes up at the copy's level.

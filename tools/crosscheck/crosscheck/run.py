@@ -1,6 +1,6 @@
-"""Preflight and the run: ambient (silent) → speaker path at −50 dBFS → electrical path →
-digital DUT path; a max level raised for a stage always goes back (read back from `gen
-max-level`) in a finally."""
+"""Preflight and the run: ambient (silent) → electrical path → digital DUT path → speaker path
+at −50 dBFS. A run never raises ac2d's max level: it needs what is stored to be enough, and
+from there only lowers it, so a run killed at any point leaves it no higher than it found it."""
 from __future__ import annotations
 
 import fcntl
@@ -18,7 +18,9 @@ from .ac2 import Ac2
 from .levels import Output, Policy, PolicyError
 from .rew import Rew, RewError
 
-ORDER = ("ambient", "genelec", "xone", "dut")
+# The speaker last: the max level is lowered for it, and the electrical stages may need the
+# higher one, which nothing here would bring back.
+ORDER = ("ambient", "xone", "dut", "genelec")
 
 
 def build_policy(rig: dict, emit=None, emit_speaker=None, allow=None, forbidden=(), allow_speaker=None) -> Policy:
@@ -39,7 +41,38 @@ def path_policy(rig: dict, base: Policy, pname: str) -> Policy:
     return replace(base, forbidden=frozenset(int(x) for x in pc.get("forbidden_outputs", [])))
 
 
-def preflight(rig: dict, ac2: Ac2, rew: Rew | None, want: set[str], strict: bool = True) -> dict:
+def level_needed(base: Policy, want) -> float | None:
+    """The highest level the wanted stages emit at; None: they emit nothing."""
+    v = [base.emit_dbfs] if set(want) & {"xone", "dut"} else []
+    v += [base.emit_speaker_dbfs] if "genelec" in want else []
+    return max((x for x in v if x is not None), default=None)
+
+
+def level_accepted(base: Policy, want) -> float:
+    """The highest stored max level the wanted stages may start under: the rig's own, or what
+    the operator typed as an allowance for one of them, no higher than that allowance's cap."""
+    v = [base.system_max_dbfs]
+    if set(want) & {"xone", "dut"} and base.allow_electrical_dbfs is not None:
+        v.append(min(base.allow_electrical_dbfs, base.electrical_max_dbfs, levels.ELECTRICAL_HARD_MAX_DBFS))
+    if "genelec" in want and base.allow_speaker_dbfs is not None:
+        v.append(min(base.allow_speaker_dbfs, levels.SPEAKER_APPROVED_MAX_DBFS))
+    return max(v)
+
+
+def check_stored_level(rig: dict, stored: float, most: float, need: float | None) -> None:
+    """Refuses a run whose stored max level is above `most` or below `need`: either way the
+    operator sets it, never the run."""
+    if stored > most + 1e-6:
+        raise PolicyError(f"ac2d's max level is {stored:g} dBFS, this run starts at {most:g} or lower. Lower it "
+                          f"first: {stages.max_level_cmd(rig, most)}")
+    if need is not None and need > stored + 1e-6:
+        raise PolicyError(f"this run plays up to {need:g} dBFS and ac2d's max level is {stored:g}. A run never raises "
+                          f"it; the operator does, with nothing armed or playing: "
+                          f"{stages.max_level_cmd(rig, need, confirm=True)}")
+
+
+def preflight(rig: dict, ac2: Ac2, rew: Rew | None, want: set[str], base: Policy,
+              strict: bool = True) -> dict:
     """Read-only. Raises on what makes a run unsafe or pointless; returns what it found."""
     import jack
 
@@ -75,10 +108,7 @@ def preflight(rig: dict, ac2: Ac2, rew: Rew | None, want: set[str], strict: bool
         rep["warn"].append("ac2: no stream open (the run opens one with [ac2].stream_open)")
     rep["ac2_max_level"] = ac2.max_level() or {}
     level = float(rep["ac2_max_level"]["max_level"])
-    most = float(rig["rig"]["system_max_dbfs"])
-    if level > most + 1e-6:
-        raise RuntimeError(f"ac2d's max level is {level:g} dBFS, the rig's runs start at {most:g} or lower (a run "
-                           f"killed outright leaves it raised): `ac2 gen max-level {most:g}dbfs` first")
+    check_stored_level(rig, level, level_accepted(base, want), level_needed(base, want))
     rep["ok"].append(f"ac2 {st.get('build_id')}, max level {level:g} dBFS")
     if want & {"ambient", "genelec"}:
         cal = stages.cal_excerpt(rig)
@@ -143,6 +173,7 @@ def main(a) -> int:
     out.mkdir(parents=True, exist_ok=True)
     ac2 = Ac2(rig["ac2"]["cmd"], rig["ac2"].get("timeout", "5s"), log=out / "ac2.log")
     rew = Rew(rig["rew"]["api"]) if rig.get("rew") else None
+    base = build_policy(rig)
     if a.cmd == "run":
         base = build_policy(rig, a.emit, a.emit_speaker, a.allow_electrical_level,
                             allow_speaker=a.allow_speaker_level)
@@ -162,7 +193,7 @@ def main(a) -> int:
             # the dut path's channel numbers are ac2's: its stimulus also reaches those hardware outputs
             path_policy(rig, base, s).check([int(pc["out"]), int(pc["ref_out"])], base.emit_dbfs,
                                             speaker_stage=False)
-    rep = preflight(rig, ac2, rew, set(want), strict=a.cmd == "run")
+    rep = preflight(rig, ac2, rew, set(want), base, strict=a.cmd == "run")
     for x in rep["ok"]:
         print("ok   ", x)
     for x in rep["warn"]:
@@ -236,16 +267,9 @@ def main(a) -> int:
                     _confirm(ctx, f"\n*** {s}: AUDIBLE. Out {pc['out']} drives the speaker at {base.emit_speaker_dbfs:g} dBFS "
                                   f"(≈{spl:.0f} dB SPL at the mic for a 1 kHz sine). Operator present, hearing "
                                   f"protected, nothing loose near the driver?")
-                    if base.needs_raised_daemon_for_speaker():
-                        # ac2d's max level only as far as this stage's level, and back before the next stage
-                        stages.raise_max_level(ctx, base.emit_speaker_dbfs)
-                    else:
-                        stages.verify_max_level(ctx, levels.SPEAKER_HARD_MAX_DBFS)
-                elif base.needs_raised_daemon():
-                    stages.raise_max_level(ctx, base.allow_electrical_dbfs)
+                    # -50 dBFS, or the level the operator typed for the speaker above it
+                    stages.lower_max_level(ctx, max(base.emit_speaker_dbfs, levels.SPEAKER_HARD_MAX_DBFS))
                 rc = run_path(ctx, s, cal_file) or rc
-                if pc["kind"] == "speaker" and base.needs_raised_daemon_for_speaker():
-                    stages.restore_max_level(ctx)
                 ctx.stage(s, "done")
             except PolicyError as e:
                 ctx.stage(s, "refused", str(e))
@@ -264,8 +288,8 @@ def main(a) -> int:
         except Exception:
             pass
         try:
-            r = stages.restore_max_level(ctx)
-            print(f"ac2d max level {r:g} dBFS", flush=True)
+            r = stages.lower_max_level(ctx, base.system_max_dbfs)
+            print(f"ac2d max level {r:g} dBFS{stages.how_to_restore(ctx)}", flush=True)
         except Exception as e:
             print(f"!!! could not verify ac2d's max level after the run: {e}. Check `ac2 gen max-level` NOW "
                   f"and lower it by hand.", flush=True)

@@ -170,11 +170,38 @@ def max_level(ctx: Ctx) -> float:
     return float((ctx.ac2.max_level() or {})["max_level"])
 
 
-def verify_max_level(ctx: Ctx, most: float) -> float:
+def max_level_cmd(rig: dict, level: float, confirm: bool = False) -> str:
+    """The command that sets ac2d's max level, for the operator to type on the rig; a raise
+    takes the level twice."""
+    lv = f"{level:g}dbfs"
+    return " ".join([*rig["ac2"]["cmd"], "gen", "max-level", lv, *(["--confirm", lv] if confirm else [])])
+
+
+def lower_max_level(ctx: Ctx, most: float) -> float:
+    """ac2d's max level down to `most` where it is above, proved by reading it back. Without
+    the level again (`--confirm`) ac2d takes no raise, whatever changed since it was read."""
     c = max_level(ctx)
     if c > most + 1e-6:
-        raise RuntimeError(f"ac2d's max level reads {c:g} dBFS, above {most:g}")
+        ctx.manifest.setdefault("max_level", {"before": c})
+        ctx.save()
+        ctx.ac2.run("gen", "max-level", f"{most:g}dbfs")
+        c = max_level(ctx)
+        if c > most + 1e-6:
+            raise RuntimeError(f"ac2d's max level reads {c:g} dBFS, above {most:g}")
+        ctx.manifest["max_level"]["after"] = c
+        ctx.save()
+        print(f"ac2d max level lowered to {c:g} dBFS", flush=True)
     return c
+
+
+def how_to_restore(ctx: Ctx) -> str:
+    """What this run lowered the max level from, and the operator's way back; empty when it
+    lowered nothing."""
+    rec = ctx.manifest.get("max_level")
+    if not rec:
+        return ""
+    return (f": this run lowered it from {rec['before']:g} dBFS and leaves it there. To restore it: "
+            f"{max_level_cmd(ctx.rig, rec['before'], confirm=True)}")
 
 
 def _stream_fits(st: dict, stream_open: list) -> bool:
@@ -204,37 +231,6 @@ def ensure_stream(ctx: Ctx, deadline: float = 30.0):
         ctx.ac2.run(*ctx.rig["ac2"]["stream_open"], json_out=False)
         st = ctx.ac2.status() or {}
     return st
-
-
-def raise_max_level(ctx: Ctx, level: float):
-    """ac2d's max level up to `level`, which the operator typed as an --allow-… flag of this
-    run; the level found is kept first, so `restore_max_level` has it whatever fails next."""
-    c = max_level(ctx)
-    if c >= level - 1e-6:
-        return
-    ctx.manifest.setdefault("max_level", {"before": c})
-    ctx.save()
-    ctx.ac2.run("gen", "stop", json_out=False, check=False)  # a raise needs every generator silent
-    ctx.ac2.run("gen", "max-level", f"{level:g}dbfs", "--confirm", f"{level:g}dbfs")
-    c = max_level(ctx)
-    if abs(c - level) > 1e-6:
-        raise RuntimeError(f"after the raise ac2d's max level reads {c:g} dBFS, not {level:g}")
-    ctx.manifest["max_level"]["raised_to"] = level
-    ctx.save()
-
-
-def restore_max_level(ctx: Ctx) -> float:
-    """Down to the level the run found where the run raised it (never up: a level lowered by
-    someone meanwhile stays), proved from `gen max-level`."""
-    rec = ctx.manifest.get("max_level")
-    most = rec["before"] if rec else float(ctx.rig["rig"]["system_max_dbfs"])
-    if rec and max_level(ctx) > most + 1e-6:
-        ctx.ac2.run("gen", "max-level", f"{most:g}dbfs")
-    after = verify_max_level(ctx, most)
-    if rec:
-        rec["after"] = after
-        ctx.save()
-    return after
 
 
 # ---------------------------------------------------------------- steady sines

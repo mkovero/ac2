@@ -78,11 +78,12 @@ def main(argv=None) -> int:
             p.add_argument("--emit-speaker", help="level for the speaker stage, e.g. -50dbfs (above -50 only "
                                                    "with --allow-speaker-level)")
             p.add_argument("--allow-speaker-level",
-                           help="operator present: lift the speaker ceiling and ac2d's max level for the speaker "
-                                "stage only, e.g. -30dbfs (never above -30; lowered back after the stage)")
+                           help="operator present: lift the speaker ceiling for the speaker stage only, e.g. "
+                                "-30dbfs (never above -30). Needs ac2d's max level there already: a run never "
+                                "raises it")
             p.add_argument("--allow-electrical-level",
-                           help="lift ac2d's max level for the electrical stages only, e.g. -30dbfs "
-                                "(lowered back afterwards)")
+                           help="let the electrical stages play above the rig's level, e.g. -30dbfs. Needs ac2d's "
+                                "max level there already: a run never raises it, and lowers it at the end")
             p.add_argument("--stages", default="ambient,genelec,xone",
                            help="comma list from ambient,genelec,xone,dut (order is fixed; dut: the digital "
                                 "DUT, README)")

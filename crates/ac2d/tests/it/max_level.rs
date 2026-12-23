@@ -339,6 +339,39 @@ fn a_detection_holds_a_raise_and_is_cut_by_a_lowering() {
     h.shutdown();
 }
 
+/// A sweep played out is still a run until its analysis is in: no raise meanwhile, with its
+/// generator disarmed and the output long silent.
+#[test]
+fn slow_a_run_being_analysed_holds_a_raise() {
+    use crate::sweep::{arm, create, request, run_until, setup, start};
+    use ac2_proto::model::{EssSpec, SweepStatus};
+
+    let (h, _b, mut c, sub, ka, mut d, token) = setup();
+    let mut config = request(-30.0);
+    // Long enough that its analysis outlasts the fade and the commands below.
+    config.sweep = EssSpec::with_fades(Hz(20.0), Hz(20_000.0), ac2_proto::units::Seconds(20.0));
+    let meas = create(&mut c, "Rack L", config);
+    for _ in 0..5 {
+        arm(&mut c, token, meas);
+        let r = start(&mut c, token, meas);
+        run_until(&mut d, &mut c, &sub, &ka, token, |x| {
+            x.id == r.id && x.status == SweepStatus::Analysing
+        });
+        run(&mut d, 0.1);
+        let raised = raise(&mut c, -6.0);
+        let after = c.state();
+        assert!(!after.generator.armed_or_firing());
+        if after.sweep.is_some_and(|x| x.active()) {
+            assert_eq!(raised, Err(ErrorCode::Refused), "raised during the run");
+            h.shutdown();
+            return;
+        }
+        // The analysis was in before the raise came: nothing was tried.
+        lower(&mut c, -10.0).unwrap();
+    }
+    panic!("no analysis outlasted the raise");
+}
+
 /// Over the network: an operator's key changes the level and is named as the authorized
 /// list names it, a viewer is refused, and an unknown key reaches nothing.
 #[test]

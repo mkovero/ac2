@@ -92,11 +92,16 @@ pub(super) struct Sections {
 }
 
 impl Sections {
-    /// Each section not read taken from `other`.
+    /// Each section not read taken from `other`; who set the max level goes with the level,
+    /// so a level from `other` is never `self`'s name's.
     pub(super) fn or(self, other: Self) -> Self {
         Self {
+            max_level_by: if self.max_level_dbfs.is_some() {
+                self.max_level_by.or(other.max_level_by)
+            } else {
+                other.max_level_by
+            },
             max_level_dbfs: self.max_level_dbfs.or(other.max_level_dbfs),
-            max_level_by: self.max_level_by.or(other.max_level_by),
             outputs: self.outputs.or(other.outputs),
             meters: self.meters.or(other.meters),
             monitor_at_start: self.monitor_at_start.or(other.monitor_at_start),

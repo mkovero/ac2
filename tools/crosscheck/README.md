@@ -26,7 +26,8 @@ The **rig** (pupu) runs `run` and `preflight`. It needs only numpy and JACK-Clie
 `~/ac2-test/venv-meas/bin/python` has both. scipy and matplotlib are not needed there.
 
 - jackd at 96 kHz with the FF400. ac2d runs as the systemd user unit `ac2d.service` at a
-  max level of −50 dBFS or lower (`ac2 gen max-level -50dbfs`), and its stream is open or can be opened.
+  max level that the run needs and no higher (*Levels and safety*): −50 dBFS for the default
+  run (`ac2 gen max-level -50dbfs`). Its stream is open or can be opened.
 - REW 5.40 on Xvfb with its API on `localhost:4735` (`docs/rigs/pupu.md`). The REW stages
   import recordings, so no Pro licence is needed. Without REW they are skipped.
 - PipeWire with the `pw_rew` tunnel, for the ambient stage only. If PipeWire is not running,
@@ -67,7 +68,10 @@ From the dev host, in `tools/crosscheck`. The **default run** has all stages at 
 
 The **electrical −10 dBFS** run has the Xone stages at −10 and the Genelec stages still at −50.
 Use it for judging: at −50 the electrical comparisons below 1 kHz are noise-limited (group
-delay and harmonics INCONCLUSIVE or failing on scatter), and no ear is on these paths:
+delay and harmonics INCONCLUSIVE or failing on scatter), and no ear is on these paths. The
+operator first raises ac2d's max level to −10 on the rig, with nothing armed or playing
+(`~/ac2-test/bin/ac2 --remote localhost gen max-level -10dbfs --confirm -10dbfs`); without it
+the run is refused before anything plays. The run leaves the level at −50:
 
 ```
 ./rig-run.sh --emit=-10dbfs --allow-electrical-level=-10dbfs --emit-speaker=-50dbfs
@@ -111,20 +115,24 @@ reach of Ctrl-C.
 - **The speaker stays at or below −50 dBFS** whatever the config or the electrical flags say
   (`levels.SPEAKER_HARD_MAX_DBFS`). Only the operator, present at the rig, may lift it with
   `--allow-speaker-level`, and never above −30 dBFS (`levels.SPEAKER_APPROVED_MAX_DBFS`,
-  about 83 dB SPL at the mic for a 1 kHz sine). That flag raises ac2d's max level for
-  the speaker stage only and lowers it back before the next stage:
+  about 83 dB SPL at the mic for a 1 kHz sine), and only where the operator has raised
+  ac2d's max level that far:
   `./rig-run.sh --stages genelec --emit-speaker=-30dbfs --allow-speaker-level=-30dbfs`.
   REW's stimulus file is scaled to the stage's level like every other signal. The Xone
   stages refuse out 1 (`forbidden_outputs`).
 - **Above the rig's −50 needs `--allow-electrical-level`**, capped by the config
   (`electrical_max_dbfs`, −10 on pupu) and at −6 in code (`levels.ELECTRICAL_HARD_MAX_DBFS`).
-  That flag raises ac2d's max level (`gen max-level`). This happens only **after** the
-  speaker stage. In a `finally` (also on Ctrl-C, SIGTERM or SIGHUP) it is lowered back to
-  the level the run found, and `gen max-level` must read that or less. If it does not, the
-  run says so loudly and exits 3. ac2d keeps its max level across restarts, so a run killed
-  outright (SIGKILL, power) leaves it raised: lower it by hand; the next run refuses to
-  start above the rig's −50.
-- **Before the speaker stage**, the suite checks that ac2d's max level reads −50 or less.
+- **A run never raises ac2d's max level.** One that plays louder than the stored level is
+  refused before anything plays, with the `gen max-level … --confirm …` command the operator
+  types. A stored level above the rig's −50 is accepted up to the typed allowance
+  (`--allow-electrical-level`, `--allow-speaker-level`); above that the run is refused until
+  it is lowered.
+- **A run only lowers it**: before the speaker stage, which comes last, to −50 dBFS (or to the
+  `--emit-speaker` level above that), read back before anything plays; and at the end, in a
+  `finally` (also on Ctrl-C, SIGTERM or SIGHUP), to the rig's −50. It stays there: the output
+  says what it was and the command that restores it. A level that does not read back is said
+  loudly and the run exits 3. A run killed outright (SIGKILL, power) leaves the level where
+  the operator put it, or lower.
 - **Signals the suite plays itself** (sines, REW's stimulus) are checked against the
   permitted peak before JACK starts. They are faded in and out (raised cosine) and clipped to
   that peak in the callback. Ctrl-C fades the outputs out over the fade time before the
@@ -146,11 +154,11 @@ reach of Ctrl-C.
      wired for the stage and the previous wiring restored afterwards,
    - ac2's third-octave RTA,
    - a JACK recording analysed in numpy (FFT, analytic A/C weighting, the mic curve).
-2. **genelec** at `--emit-speaker`: out 1 → Genelec → mic on in 1; reference out 2 → in 2.
-3. **xone** at `--emit`: out 5 → Xone (L) → in 5; reference out 2 → in 2. With
-   `--allow-electrical-level`, the drop-in is installed just before this stage.
-4. **dut** at `--emit` (opt-in: `--stages …,dut`): the digital DUT (below). Same flags and
-   level policy as xone; the drop-in, if any, stays from the xone stage.
+2. **xone** at `--emit`: out 5 → Xone (L) → in 5; reference out 2 → in 2.
+3. **dut** at `--emit` (opt-in: `--stages …,dut`): the digital DUT (below). Same flags and
+   level policy as xone.
+4. **genelec** at `--emit-speaker`: out 1 → Genelec → mic on in 1; reference out 2 → in 2.
+   Last, as the max level is lowered for it and never raised back.
 
 Each path stage runs these sub-stages (`--skip` takes their names):
 

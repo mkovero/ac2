@@ -17,16 +17,25 @@ repeating the same test the same way.
   the row; do not count key presses, the lists differ.
 - Space arms, Enter plays. Look at the outputs and the level in the bar in between.
 
-## 0. New session, audio, level
+## First: the operator raises the max level
+
+Done by the operator, by hand, for this test only; an agent or a script does not do it. Nothing armed or playing.
+
+| App | CLI |
+|---|---|
+| Shift+O, bottom of the page. **Max level**: click, `0` Enter, `0` Enter. Esc. | `ac2 gen max-level 0dbfs --confirm 0dbfs` |
+
+**Good:** the bar says `max 0.0 dBFS`. It stays there, over a restart too, until the last step.
+
+## 0. New session, audio
 
 | App | CLI |
 |---|---|
 | Alt+S, Enter: *New session*. Save the old one if asked. | `ac2 session save-as "old name"` if `ac2 session status` says unsaved, then `ac2 session new` |
 | Audio I/O page: in 1–8; out 5 and 6 as `stimulus` **and** `source`; `pupu in 5` and `in 6` from *Add an input from another rig*; spare inputs 0. Enter. | `ac2 stream open --backend jack --in 1-8 --outputs 6 --stimulus 5,6 --out-source 5,6 --remote-in pupu:5 --remote-in pupu:6` |
-| Shift+O, bottom of the page. **Max level**: click, `0` Enter, `0` Enter. Esc. | `ac2 gen max-level 0dbfs --confirm 0dbfs` |
 | Name it when saving (step 8). | `ac2 session save-as "rack DATE EQ off pan right"` |
 
-**Good:** the bar says `max 0.0 dBFS`; both pupu inputs are streaming.
+**Good:** both pupu inputs are streaming.
 
 ## 1. Is the path right?
 
@@ -92,13 +101,7 @@ buffer less, cause not known yet). L against R is not affected: both move togeth
 **Good:** the same answer as step 3: `no gain reduction at any level`, or `gain reduction from … dBFS up`.
 **Do not trust it** when *gain drift* is several dB, or the times read `can't tell`.
 
-## Now put the level back, also when you stop early
-
-| App | CLI |
-|---|---|
-| Shift+Esc. Shift+O, bottom, **Max level**: click, `-10` Enter. | `ac2 gen stop`, `ac2 gen max-level -10dbfs` |
-
-**Good:** `max −10.0 dBFS`. Restarting ac2d does **not** put it back: 0 dBFS stays until it is lowered here. The rest makes no sound.
+The rest makes no sound: the operator can do the last step (*Last: the operator puts the max level back*) now.
 
 ## 7. Compare
 
@@ -121,6 +124,14 @@ buffer less, cause not known yet). L against R is not affected: both move togeth
 
 **Good:** the same number of measurements and curves, and the same numbers as before.
 The session holds everything; the CSV files are for other programs.
+
+## Last: the operator puts the max level back, also when you stop early
+
+| App | CLI |
+|---|---|
+| Shift+Esc. Shift+O, bottom, **Max level**: click, `-10` Enter. | `ac2 gen stop`, `ac2 gen max-level -10dbfs` |
+
+**Good:** `max −10.0 dBFS`. Restarting ac2d does **not** put it back: 0 dBFS stays until it is lowered here.
 
 ## Results, 2026-12-22
 

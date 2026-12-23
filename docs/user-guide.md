@@ -555,7 +555,8 @@ once).
 The rig has one limit: the generator never plays above its **max level** (dBFS RMS), whoever
 starts it. The last row of the Audio I/O page shows it with who set it last: `−20.0 dBFS · set
 by this app · type a level to change it`, or `… set by CLI on pupu …`, `… set by laptop …` (a
-paired app, by its name in the authorized-clients list). A new rig, or one whose
+paired computer, by its name in the authorized-clients list: its app and its CLI share the name,
+so this app's own change on a rig over the network reads that way too). A new rig, or one whose
 settings file was lost, starts quiet and says so: `−50.0 dBFS · as the rig started, set by
 nobody · type a level to change it`; raise it here to what the system takes. The simulated rig
 starts at −10 dBFS instead, as it drives no loudspeakers, and never stores its level (a real
@@ -563,7 +564,8 @@ rig on the same settings still starts quiet). Type a level (taken to the 0.1 dB 
 **Enter**:
 
 - a **lower** level applies at once for every client; a stimulus armed or playing above it
-  is stopped (`max level lowered to −40.0 dBFS; the stimulus above it was stopped`);
+  is stopped (`max level lowered to −40.0 dBFS; the stimulus above it was stopped`), and so
+  is a loopback detection's burst (`…; the loopback detection above it was stopped`);
 - a **higher** level, up to 0 dBFS, is typed twice: the row asks for it again, and **Enter**
   sends it (**Esc** keeps the level in force). It is refused while anything is armed or
   playing on any client. The toast says how to use it: `max level raised to −30.0 dBFS ·

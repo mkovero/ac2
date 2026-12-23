@@ -8,8 +8,8 @@ ssh = "mui@192.168.9.27"
 workdir = "~/crosscheck"                         # package + runs on the rig
 python = "~/ac2-test/venv-meas/bin/python"       # numpy + JACK-Client; scipy/matplotlib not needed here
 sample_rate = 96000
-system_max_dbfs = -50.0      # ac2d's max level when a run starts, at most (`ac2 gen max-level -50` first); speaker ceiling too
-electrical_max_dbfs = -10.0  # the most --allow-electrical-level may lift electrical-only outputs to
+system_max_dbfs = -50.0      # ac2d's max level when a run starts, at most, unless an --allow-… flag is typed; a run ends at or below it
+electrical_max_dbfs = -10.0  # the most --allow-electrical-level may let electrical-only outputs play at
 speaker_max_dbfs = -50.0     # clamped to -50 in code whatever is written here
 mains_hz = 50.0
 
