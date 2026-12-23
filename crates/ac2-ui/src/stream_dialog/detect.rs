@@ -24,11 +24,16 @@ impl StreamDialog {
             .find(|r| r.reference && r.in_stream)?
             .channel;
         let first = self.stimulus_output()?;
-        let output = self
-            .kept_loopback
-            .filter(|l| l.input == input && l.output < self.out_count)
-            .map_or(first, |l| l.output);
+        let output = self.kept_output(input).unwrap_or(first);
         Some(LoopbackRoute { output, input })
+    }
+
+    /// The output the loopback cable into `input` is known to come from, while it stays in
+    /// the stream.
+    fn kept_output(&self, input: u16) -> Option<u16> {
+        self.kept_loopback
+            .filter(|l| l.input == input && l.output < self.out_count)
+            .map(|l| l.output)
     }
 
     /// D: opens the confirmation (the burst plays only after the level is typed and Enter).
@@ -242,11 +247,22 @@ impl StreamDialog {
                     }
                 )
             }
-            (Some(i), None) => format!(
-                "{} (input {}) is the reference: S on the output its loopback cable comes from.",
-                i.label(),
-                i.channel + 1,
-            ),
+            // S no longer moves a loopback that is known: only R or a detection does.
+            (Some(i), None) => match self.kept_output(i.channel) {
+                Some(o) => format!(
+                    "{} (input {}) is the reference, on the loopback from output {}: S on a \
+                     stimulus output opens it. If the cable moved, R off and on, or D.",
+                    i.label(),
+                    i.channel + 1,
+                    o + 1,
+                ),
+                None => format!(
+                    "{} (input {}) is the reference: S on the output its loopback cable comes \
+                     from.",
+                    i.label(),
+                    i.channel + 1,
+                ),
+            },
             (None, _) => "No reference: spectrum, RTA and SPL need none. For transfers and \
                           sweeps, R on the input the loopback cable returns on, or D finds it."
                 .to_owned(),

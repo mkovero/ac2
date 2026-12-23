@@ -964,12 +964,11 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   below), which the Inputs list shows (`out 2 · digital`) and every measurement dialog offers
   as a reference or input; a new measurement never starts on it by itself. Marked while audio
   is open, it plays at once but becomes a source when Enter reopens the stream; one whose **S** is
-  taken away stops being a source then; until then a line beside
-  the **Enter** button says so, naming the running measurements that read one about to end
-  (`on Enter: out 1 stops being a source (TF 1 reads it)`). A source opened from the
-  CLI or added by a
-  session load on an output without **S** is kept when the app reopens the stream, as long as
-  its output stays in it. On a device whose inputs and outputs run on separate callbacks **S**
+  taken away stops being a source then; until then a line beside the **Enter** button says so,
+  naming the running measurements that read one about to end
+  (`on Enter: out 1 stops being a source (TF 1 reads it)`). A source opened from the CLI or
+  added by a session load on an output without **S** is kept when the app reopens the stream,
+  as long as its output stays in it. On a device whose inputs and outputs run on separate callbacks **S**
   is the stimulus only, and a line under the outputs says that. **Space** puts a row in or out of the
   stream.
 - **Pairs**: *pair* (or **Shift+P**) on one input picks it, *pair* on a second input makes
@@ -985,8 +984,10 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   it); the stimulus bar names the stimulus outputs by it (`Main L, Main R`).
 - **Reference (loopback)**: names the reference pair in words (`Loop return (input 1) is the
   reference: it records what Main L (output 1) plays.`), with a line on what it is for.
-  Moving **S** on open audio leaves the pair as it is: the cable has not moved. After replugging it to another stimulus output, **D** finds it, or
-  **R** off and on again pairs the input with the first stimulus output.
+  Moving **S** on open audio leaves the pair as it is: the cable has not moved. If you plug the
+  cable into another stimulus output, **D** finds it, or **R** off and on again pairs the input
+  with the first stimulus output. Closing the audio forgets the pair's output: the next opening
+  takes the first stimulus output, so check this line then.
 - **Detect loopback…** (**D**): asks for a level (no default; the level you set in the stimulus bar is
   offered), then on **Enter** plays a 0.5 s band-limited noise burst on the stimulus output —
   under the stimulus lease and the max level, faded — and marks the input it returns on as the

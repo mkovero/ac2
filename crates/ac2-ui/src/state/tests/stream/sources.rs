@@ -167,6 +167,19 @@ fn the_loopback_keeps_its_output_when_the_stimulus_moves() {
     assert_eq!(loopback_on_enter(&mut t), Some((0, 0)));
 }
 
+/// With every S off the page does not promise that S moves a loopback it keeps.
+#[test]
+fn with_no_stimulus_output_a_known_loopback_names_what_changes_it() {
+    let mut t = stimulus_moved_off_the_loopback();
+    s_on(&mut t, 1);
+    let said = dialog(&t).reference_text();
+    assert!(said.contains("the loopback from output 1"), "{said}");
+    assert!(said.contains("R off and on, or D"), "{said}");
+    assert!(!said.contains("cable comes from"), "{said}");
+    s_on(&mut t, 1);
+    assert_eq!(loopback_on_enter(&mut t), Some((0, 0)));
+}
+
 #[test]
 fn r_off_and_on_pairs_the_loopback_with_the_stimulus_output() {
     let mut t = stimulus_moved_off_the_loopback();
