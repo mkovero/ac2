@@ -190,7 +190,7 @@ Pink noise at −20 dBFS, speakers off.
 - **The VU meters do not change the balance.**
 - **+3.42 dB is the reference from now on.** Before cleaning, the pot's left end had visible faults; after it, the
   travel looked clean. Whether the occasional jump is gone needs a long run, not done yet.
-- EQ pots are not cleaned yet. Heard or seen bad by the owner: bass frequency (R), gain 4 (both, more on R), gain 3
+- EQ pots are not cleaned yet. Heard or seen bad by the owner: bass frequency (R), gain 4 (partly on R), gain 3
   at its left end.
 
 ### Against earlier runs
