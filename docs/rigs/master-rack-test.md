@@ -171,8 +171,27 @@ output, 22 s averages; DAC OUT L was also patched to pupu in 3, past the rack.
 - No limiting: −40, −30, −24, −18, −16 and −13 dBFS in random order gave the same gain within 0.04 dB, and so did
   L alone and R alone at −30 and −13. −12.55 dBFS is the highest pink noise ac2 plays without clipping.
 - **If nothing arrives at all**, look at `ac2 levels` twice: inputs 1–8 that read exactly the same both times mean
-  JACK on ketunkolo is stuck (seen after an xrun, 2026-12-22 21:35 local). `systemctl --user restart jackd`, then
-  open the audio again.
+  JACK on ketunkolo is stuck (seen three times 2026-12-22 and 23, cause open). First let `~/ac2-test/freeze-watch.py`
+  finish saving the card's state (its `freeze-watch.log` says so): a restart destroys that evidence. Then
+  `systemctl --user restart jackd`, skip the first seconds, run `python3 ~/.local/state/bbfpro-replay/rep2.py` three
+  or four times (`lag64 frac 0.0000` is good), and open the audio again.
+
+### VU meters and the pan pot, 2026-12-23
+
+Pink noise at −20 dBFS, speakers off.
+
+| | R minus L, dB |
+|---|---|
+| Before, no VU meters (3 h run above) | +3.46 |
+| VU meters on DAC OUT | +3.43 |
+| Pan switched out, as it looked (10 s) | +0.08 |
+| Pan pot cleaned, set back by eye, 70 s | **+3.42** (3.38 … 3.45) |
+
+- **The VU meters do not change the balance.**
+- **+3.42 dB is the reference from now on.** Before cleaning, the pot's left end had visible faults; after it, the
+  travel looked clean. Whether the occasional jump is gone needs a long run, not done yet.
+- EQ pots are not cleaned yet. Heard or seen bad by the owner: bass frequency (R), gain 4 (both, more on R), gain 3
+  at its left end.
 
 ### Against earlier runs
 
