@@ -192,6 +192,8 @@ Pink noise at −20 dBFS, speakers off.
   travel looked clean. Whether the occasional jump is gone needs a long run, not done yet.
 - EQ pots are not cleaned yet. Heard or seen bad by the owner: bass frequency (R), gain 4 (partly on R), gain 3
   at its left end.
+- 2026-12-24: EQ pot cleaning started, the strip's front panel is off. The pots' keyed nuts are stuck, probably in part
+  by the panel's original glue; a drop of acetone did not loosen them. No pot is reported out or cleaned yet.
 
 ### Against earlier runs
 
