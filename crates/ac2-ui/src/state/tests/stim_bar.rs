@@ -228,22 +228,6 @@ fn a_window_open_leaves_the_bar_inert() {
     assert_eq!(t.st.overlay, before);
 }
 
-/// Armed with a sweep, a level stepped or an output ticked shows in the bar at once: it is
-/// what Enter plays (and becomes the sweep measurement's).
-#[test]
-fn an_armed_sweep_shows_the_level_and_outputs_it_will_play() {
-    let mut t = T::new();
-    super::sweep::sweep_armed(&mut t);
-    assert_eq!(t.st.stim_bar().level.text, "−50.0 dBFS");
-    bar(&mut t, BarMsg::Level(1));
-    bar(&mut t, BarMsg::Output(1));
-    let b = t.st.stim_bar();
-    assert_eq!(b.level.text, "−49.0 dBFS");
-    assert_eq!(b.outputs.text, "out 1, 2");
-    assert_eq!(b.signal.text, "Sweep");
-    assert_eq!(b.source_short.as_deref(), Some("Sweep 1"));
-}
-
 /// The badge arms, disarms and stops, never fires: a double click on it arms and then
 /// disarms. Firing by mouse is the fire button, which plays what is armed.
 #[test]
@@ -414,26 +398,6 @@ fn half_the_sample_rate_bounds_the_sine_and_the_band() {
             48_000
         )
     );
-}
-
-/// With a sweep set up, the signal menu, the frequency and the band take no edit and say
-/// why; the level still does.
-#[test]
-fn a_run_set_up_locks_the_signal_in_the_bar() {
-    let mut t = T::new();
-    super::sweep::sweep_armed(&mut t);
-    bar(&mut t, BarMsg::Menu(BarMenu::Signal));
-    assert_eq!(t.st.overlay, Overlay::None);
-    assert_eq!(t.last_toast(), ac2_scene::stim_bar::Locked::Plan.text());
-    t.st.rig.stimulus.generator = SignalKind::Sine;
-    assert!(bar(&mut t, BarMsg::Wheel(BarField::Freq, 1)).is_empty());
-    assert_eq!(
-        t.st.rig.stimulus.sine.freq,
-        ac2_scene::stimulus::DEFAULT_SINE.freq
-    );
-    assert_eq!(t.last_toast(), ac2_scene::stim_bar::Locked::Plan.text());
-    t.type_key("L", "l");
-    assert!(typing(&t).is_some());
 }
 
 /// The stage view is the panes alone: the level, signal-menu and outputs-menu commands open

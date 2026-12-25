@@ -256,7 +256,6 @@ impl AppState {
             StimEvent::SweepStarted(_)
                 | StimEvent::DynamicsStarted(_)
                 | StimEvent::LevelStepsStarted(_)
-                | StimEvent::SweepStored { .. }
         );
         if run && r != self.rig.due.gens.shown {
             self.rig.due.gens.parked.remove(&r);

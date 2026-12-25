@@ -764,6 +764,7 @@ mod sweep_levels;
 mod armed_run;
 mod dynamics;
 mod level_steps;
+mod run_lock;
 mod run_refused;
 
 mod new_meas;

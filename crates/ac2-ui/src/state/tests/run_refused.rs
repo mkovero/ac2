@@ -494,42 +494,6 @@ fn a_change_of_its_settings_ends_what_was_said() {
     }
 }
 
-/// A sweep's level typed on the bar is stored with Enter and its run then refused: the
-/// mirror showing that level is this app's own change, and the refusal stays said until
-/// the next one.
-#[test]
-fn the_settings_a_refused_run_stored_itself_leave_it_said() {
-    let (mut t, p, id) = shown(StimCall::SweepRun);
-    let answer = |t: &mut T, ev| {
-        t.conn(ConnEvent::StimFor {
-            r#gen: GenRef::meas(id),
-            ev,
-        });
-    };
-    let level = |t: &mut T, to: f64| {
-        t.remirror(|s| {
-            let m = s.measurements.iter_mut().find(|m| m.id == id);
-            if let MeasKind::Sweep { config } = &mut m.expect("it").config.kind {
-                config.levels = vec![Dbfs(to)];
-            }
-        });
-    };
-    t.key("Space");
-    answer(&mut t, StimEvent::Armed(armed_reply()));
-    t.st.rig.armed_run.as_mut().expect("a run").level = Dbfs(-47.0);
-    t.key("Enter");
-    let edit_rev = t.st.meas(id).expect("it").edit_rev;
-    t.conn(ConnEvent::Stimulus(StimEvent::SweepStored {
-        meas: id,
-        edit_rev,
-    }));
-    answer(&mut t, failed(StimCall::SweepRun));
-    level(&mut t, -47.0);
-    assert!(heading(&t, p).ends_with(SAYS), "{}", heading(&t, p));
-    level(&mut t, -48.0);
-    assert!(!heading(&t, p).contains("refused"));
-}
-
 fn unanswered(call: StimCall) -> StimEvent {
     StimEvent::Failed {
         call,
@@ -606,24 +570,4 @@ fn an_unanswered_run_is_not_confirmed_until_the_daemon_reports_it() {
             t.st.toasts.list
         );
     }
-}
-
-/// The settings sent before a sweep's run without an answer: no run was sent, and the next
-/// Enter sends them again, since the daemon may not hold them.
-#[test]
-fn unanswered_sweep_settings_are_not_confirmed_and_sent_again() {
-    let mut t = stim_live::sweep_live();
-    let level = |t: &mut T| {
-        let r = t.key("Enter");
-        stim_live::sweep_update(&r)
-    };
-    stim_live::bar(&mut t, BarMsg::Level(-1));
-    assert_eq!(level(&mut t), Some(Some(Dbfs(-51.0))));
-    t.conn(ConnEvent::Stimulus(unanswered(StimCall::MeasUpdate)));
-    assert_eq!(
-        t.last_toast(),
-        "not confirmed: new settings stored, no run sent: no answer"
-    );
-    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
-    assert_eq!(level(&mut t), Some(Some(Dbfs(-51.0))));
 }

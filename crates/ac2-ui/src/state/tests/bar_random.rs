@@ -242,11 +242,12 @@ impl Sim {
         self.commit();
     }
 
-    fn update(&mut self, meas: MeasId, config: MeasConfig) -> Option<Rev> {
-        let rev = gen_rev();
-        let m = self.s.measurements.iter_mut().find(|m| m.id == meas)?;
+    fn update(&mut self, meas: MeasId, config: MeasConfig) {
+        let Some(m) = self.s.measurements.iter_mut().find(|m| m.id == meas) else {
+            return;
+        };
         m.config = config;
-        m.edit_rev = rev;
+        m.edit_rev = gen_rev();
         // The generator armed or playing follows its stored stimulus.
         let live = self.s.generator.gen_of(GenKey::Meas { meas }).cloned();
         if let (Some(old), Some(new)) = (live, self.armed(meas)) {
@@ -255,7 +256,6 @@ impl Sim {
                 ..new
             });
         }
-        Some(rev)
     }
 
     fn say(&mut self, r: GenRef, ev: StimEvent) {
@@ -350,15 +350,7 @@ impl Sim {
                 }
                 self.say(r, StimEvent::Stopped(Some(self.reply())));
             }
-            Request::Sweep { meas, update, .. } => {
-                if let Some(u) = update
-                    && let Some(edit_rev) = self.update(meas, *u)
-                {
-                    self.say(
-                        GenRef::meas(meas),
-                        StimEvent::SweepStored { meas, edit_rev },
-                    );
-                }
+            Request::Sweep { meas, .. } => {
                 let e = self.run(meas, "c1");
                 self.say(
                     GenRef::meas(meas),
@@ -605,8 +597,6 @@ impl Run {
         let shown_too = asked.is_none() || asked == bar_name(&bar);
         let named = asked.or_else(|| bar_name(&bar));
         let settled = shown_too && self.sim.linked && self.sim.due.is_empty();
-        // A sweep's level changed while armed is its measurement's only once Enter plays it.
-        let armed_sweep = self.t.st.rig.armed_sweep().is_some();
         let r = self.t.key(key);
         let acts: Vec<(GenRef, bool)> = r
             .iter()
@@ -643,7 +633,7 @@ impl Run {
             self.seen[i] += 1;
         }
         // A stop is compared with what plays before it, the others with what they make.
-        let stop = acts.first().filter(|(_, starts)| !starts && !armed_sweep);
+        let stop = acts.first().filter(|(_, starts)| !starts);
         let mut plays = stop.and_then(|(g, _)| self.sim.key(*g));
         let mut shown = plays.and_then(|k| self.sim.plays(k));
         self.sent(r);

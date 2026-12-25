@@ -70,7 +70,7 @@ impl AppState {
     /// with the measurement shown as every signal change is. The bar shows the new state,
     /// so nothing else says it.
     pub(super) fn toggle_sine_lock(&mut self, out: &mut Vec<Request>) {
-        if let Some(why) = self.signal_locked() {
+        if let Some(why) = self.bar_locked(false) {
             self.warn(why.text());
             return;
         }

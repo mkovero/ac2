@@ -19,9 +19,6 @@ fn runs(k: &MeasKind) -> bool {
 pub(super) struct RunRefused {
     text: String,
     settings: MeasKind,
-    /// The daemon holds other settings than the mirror showed then: the next ones mirrored
-    /// are those, not a change made since.
-    behind: bool,
     /// The measurement's newest run then.
     run: Option<u32>,
     /// The run a stop ended that may be this app's own: said unless it is.
@@ -36,63 +33,44 @@ impl RunRefused {
     }
 }
 
-/// The settings a sweep's Enter sent with its run, for as long as the mirror may not show
-/// them.
-#[derive(Clone, Debug)]
-pub(super) struct SentWithRun {
-    pub meas: MeasId,
-    pub settings: MeasKind,
-    /// The daemon said it took them.
-    pub stored: bool,
-}
-
 impl AppState {
     /// A run of `meas` was refused before anything played.
     pub(super) fn run_refused(&mut self, meas: MeasId, why: &str) {
         let text = ac2_scene::dynamics::refused_text(why);
-        self.keep_refused(meas, text, false);
+        self.keep_refused(meas, text);
     }
 
     /// A run of `meas` failed once it had started.
     pub(super) fn run_failed(&mut self, meas: MeasId, why: &str) {
         let text = ac2_scene::dynamics::failed_text(why);
-        self.keep_refused(meas, text, false);
+        self.keep_refused(meas, text);
     }
 
     /// `run` of `meas` was stopped, which is no failure. Said unless this app's own stop
     /// ended it.
     pub(super) fn run_stopped(&mut self, meas: MeasId, run: RunId, why: &str) {
         let maybe_own = self.maybe_own_stop(run, meas, why);
-        self.keep_refused(meas, ac2_scene::stim_bar::run_stopped("run", why), false);
+        self.keep_refused(meas, ac2_scene::stim_bar::run_stopped("run", why));
         if let Some(r) = self.rig.run_refused.get_mut(&meas) {
             r.maybe_own = maybe_own;
         }
     }
 
-    /// No answer came to a run of `meas`, or to the settings sent before it: `text`.
+    /// No answer came to a run of `meas`: `text`.
     pub(super) fn run_unconfirmed(&mut self, meas: MeasId, text: String) {
-        // The settings it sent may still come: no change made since.
-        let behind = (self.rig.run_sent.as_ref()).is_some_and(|s| {
-            s.meas == meas && self.meas(meas).is_some_and(|m| m.config.kind != s.settings)
-        });
-        self.keep_refused(meas, text, behind);
+        self.keep_refused(meas, text);
         if let Some(r) = self.rig.run_refused.get_mut(&meas) {
             r.unconfirmed = true;
         }
     }
 
-    fn keep_refused(&mut self, meas: MeasId, text: String, behind: bool) {
+    fn keep_refused(&mut self, meas: MeasId, text: String) {
         let Some(m) = self.meas(meas) else {
             return;
         };
-        let settings = m.config.kind.clone();
-        let sent = self.rig.run_sent.as_ref();
-        let behind =
-            behind || sent.is_some_and(|s| s.meas == meas && s.stored && s.settings != settings);
         let r = RunRefused {
             text,
-            settings,
-            behind,
+            settings: m.config.kind.clone(),
             run: self.newest_run(meas),
             maybe_own: None,
             unconfirmed: false,
@@ -131,13 +109,7 @@ impl AppState {
             if r.unconfirmed && self.meas_gen(*meas).1 {
                 return false;
             }
-            let same = m.config.kind == r.settings;
-            if !same && r.behind {
-                r.settings = m.config.kind.clone();
-                r.behind = false;
-                return true;
-            }
-            same
+            m.config.kind == r.settings
         });
         let answered = waiting && !unconfirmed(&kept);
         self.rig.run_refused = kept;
@@ -145,14 +117,6 @@ impl AppState {
             self.confirmed();
         }
         self.forget_past_stops();
-        // Shown now: the next change is somebody's own.
-        let shown = self.rig.run_sent.as_ref().is_some_and(|s| {
-            self.meas(s.meas)
-                .is_none_or(|m| m.config.kind == s.settings)
-        });
-        if shown {
-            self.rig.run_sent = None;
-        }
     }
 
     /// `meas` is armed or run again: what stopped its last run is past.
@@ -160,24 +124,13 @@ impl AppState {
         self.rig.run_refused.remove(&meas);
     }
 
-    /// The daemon refused `call`, which `meas`'s run needs: its arm, the run itself, or its
-    /// settings stored before it.
+    /// The daemon refused `call`, which `meas`'s run needs: its arm, or the run itself.
     pub(super) fn run_call_refused(&mut self, meas: MeasId, why: StimRefusal, msg: &str) {
-        let Some(m) = self.meas(meas).filter(|m| runs(&m.config.kind)) else {
+        if !self.meas(meas).is_some_and(|m| runs(&m.config.kind)) {
             return;
-        };
-        let mut behind = false;
-        let text = match why {
-            StimRefusal::MeasChanged => {
-                // The change this names is still to come when the mirror shows the settings
-                // the run was set up with.
-                let run = self.rig.armed_run.as_ref().filter(|r| r.meas == meas);
-                behind = run.is_none_or(|r| r.kind == m.config.kind);
-                ac2_scene::stim_rows::plan_changed(&m.config.name)
-            }
-            _ => self.stim_refusal(why, msg),
-        };
-        self.keep_refused(meas, ac2_scene::dynamics::refused_text(&text), behind);
+        }
+        let text = self.stim_refusal(why, msg);
+        self.keep_refused(meas, ac2_scene::dynamics::refused_text(&text));
     }
 
     /// What a run says in the heading of a pane showing its measurement: any client's
@@ -205,6 +158,6 @@ impl AppState {
 pub(super) fn run_call(c: StimCall) -> bool {
     matches!(
         c,
-        StimCall::SweepRun | StimCall::DynamicsRun | StimCall::LevelStepsRun | StimCall::MeasUpdate
+        StimCall::SweepRun | StimCall::DynamicsRun | StimCall::LevelStepsRun
     )
 }

@@ -1589,9 +1589,8 @@ full scale; noise has the RMS of that sine.
 What the daemon reports decides what the bar says. From Enter to the daemon's first report
 the bar says `FIRE…`; once the daemon reports the generator playing it says **▶ FIRING**,
 whether or not the answer to the Enter came. An Enter whose answer never came (a slow or
-broken link) and which no report shows done reads *not confirmed: stimulus fired: …*, *not
-confirmed: run started: …*, or, for a sweep whose changed settings are sent before its run,
-*not confirmed: new settings stored, no run sent: …*; a run's stays in the pane's title. The
+broken link) and which no report shows done reads *not confirmed: stimulus fired: …* or *not
+confirmed: run started: …*; a run's stays in the pane's title. The
 words go as soon as the daemon reports the generator playing or lists the run. A stop waits
 for no answer: it goes out at once, also right behind an Enter.
 
@@ -1617,22 +1616,21 @@ or the sweep view showing its measurement's level; each says why. A sweep of sev
 levels, or a level-steps run, shows its list of levels in the level field as its dialog
 writes it (`−30.0, −20.0, −10.0 dBFS`), read-only: its dialog edits them. A max level lowered
 while armed or playing brings the level down at once; idle, the lowered level is what the
-rig remembers. Lowered under an armed sweep's level, Enter refuses the sweep (*… is above
-the max level …*) until a level is chosen, rather than storing one nobody chose. While a sweep or dynamics run is set
-up (armed, not yet playing) its signal holds: the signal menu, the frequency, band and
-period say so; a sweep's level or outputs changed then are what it plays and become the sweep
-measurement's; a dynamics run plays its bursts at their own levels on its own outputs, so
-its level and outputs hold too. Outputs ticked in Settings meanwhile are the generator's.
+rig remembers.
+
+While a run of any kind (a sweep, dynamics or level steps) is armed or plays, nothing in the
+bar can be changed: it shows what Enter plays, and every field's hover and every key that
+would change one says *locked while a run is armed or plays: Esc stops it, then edit the
+measurement*. Outputs ticked in Settings meanwhile are the generator's.
 When the set-up ends (a stop, an arm refused, the link lost or found again, the daemon
 restarted) the generator has its own level and outputs back; a run already playing that
 the daemon still lists as this app's is followed on after the link comes back. A
 measurement edited (here or by another client) or deleted between Space and Enter disarms
 its set-up (*Sweep 1 changed: arm it again*), so Enter plays what the bar shows (an edit
 by another client landing in the instant between the last update and Enter is not caught
-yet). If the daemon refuses a sweep's changed level or outputs at Enter, nothing plays,
-the sweep stays armed and says so, and the next Enter sends them again. From Enter on a
-sweep until its run starts (or is refused) the bar is locked. While this app's stimulus is
-armed or playing, the daemon's settings are the bar's: a change is sent at once and builds
+yet).
+
+While this app's own signal is armed or playing, the daemon's settings are the bar's: a change is sent at once and builds
 on the one before (quick steps are never lost); a change refused (or one the daemon took
 behind a refused one) leaves the bar, and the next step, on what the daemon then plays, as
 soon as no other change is on its way; a change made while the fire is on its way is sent
@@ -1694,7 +1692,6 @@ Before it fires the bar shows the frequency typed and `bin lock on` or `as typed
 | transfer, spectrum / RTA (spectrograph included), IR, SPL | arms what the stimulus bar shows: its signal at its level on its outputs | plays it |
 | sweep (the **Sweep / distortion** pane focused) | arms a **run of the selected sweep measurement** with its settings (outputs, level, length, range, repeats, silence after, reference); with no sweep measurement yet, opens the dialog that makes one | plays it |
 
-A level or outputs changed while a sweep is armed become the sweep measurement's settings.
 Armed, Space disarms on every view, but for a sweep or dynamics run armed and Space pressed
 on a live view: that arms the bar's own stimulus in the run's place. The next Space arms
 what the focused view plays. The

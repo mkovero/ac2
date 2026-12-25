@@ -19,8 +19,6 @@ pub(super) enum StimOp {
     Detect(crate::stream_dialog::DetectRequest),
     Sweep {
         meas: MeasId,
-        base: Rev,
-        update: Option<Box<ac2_proto::model::MeasConfig>>,
     },
     Dynamics {
         meas: MeasId,
@@ -71,7 +69,7 @@ impl StimOp {
             Self::Arm { meas, .. } => Starts::Gen(meas.map_or(GenRef::Own, GenRef::meas)),
             Self::Settings(_) => Starts::Gen(GenRef::Own),
             Self::Fire(r#gen) => Starts::Gen(*r#gen),
-            Self::Sweep { meas, .. } | Self::Dynamics { meas, .. } | Self::LevelSteps { meas } => {
+            Self::Sweep { meas } | Self::Dynamics { meas, .. } | Self::LevelSteps { meas } => {
                 Starts::Gen(GenRef::meas(*meas))
             }
             Self::Detect(_) => Starts::Burst,
@@ -132,7 +130,7 @@ pub(super) async fn stimulus_task(
         let starts = op.starts();
         let mut ended_by = None;
         {
-            let run = perform(&client, &mut lease, op, &out);
+            let run = perform(&client, &mut lease, op);
             tokio::pin!(run);
             loop {
                 tokio::select! {
@@ -179,12 +177,7 @@ pub(super) async fn stimulus_task(
 }
 
 /// One op done, and what the app is told of it.
-async fn perform(
-    client: &Client,
-    lease: &mut Option<StimulusLease>,
-    op: StimOp,
-    out: &Out,
-) -> ConnEvent {
+async fn perform(client: &Client, lease: &mut Option<StimulusLease>, op: StimOp) -> ConnEvent {
     let (r#gen, ev) = match op {
         StimOp::Arm {
             settings,
@@ -212,12 +205,9 @@ async fn perform(
             return send_stop(client, Some(r#gen), own).answer().await;
         }
         StimOp::StopSent(stop) => return stop.answer().await,
-        StimOp::Sweep { meas, base, update } => {
+        StimOp::Sweep { meas } => {
             let l = held(client, lease).await;
-            (
-                GenRef::meas(meas),
-                sweep(client, l, meas, base, update, out).await,
-            )
+            (GenRef::meas(meas), sweep(client, l, meas).await)
         }
         StimOp::Dynamics { meas, rests_from } => {
             let ev = match held(client, lease).await {
@@ -316,43 +306,16 @@ fn answer(
     }
 }
 
-/// The sweep measurement's settings stored (when `update` has them, on the measurement's
-/// edit rev as the bar showed it), then its run under the held lease, its generator armed.
-/// A refused update sends no run: it would play what the bar no longer shows.
+/// The sweep measurement's run under the held lease, its generator armed.
 async fn sweep(
     client: &Client,
     lease: Result<&StimulusLease, ClientError>,
     meas: MeasId,
-    base: Rev,
-    update: Option<Box<ac2_proto::model::MeasConfig>>,
-    out: &Out,
 ) -> StimEvent {
     let l = match lease {
         Ok(l) => l,
         Err(e) => return unsent(StimCall::SweepRun, &e),
     };
-    match update {
-        None => {}
-        Some(config) => match client
-            .call(Command::MeasUpdate {
-                meas,
-                base,
-                config: *config,
-            })
-            .await
-            .and_then(|r| expect_body!("meas.update", r, ReplyBody::Measurement(m) => m))
-        {
-            Ok(m) => {
-                // Said before the run's answer: a refused run is sent again on this rev,
-                // which the mirror may not show yet.
-                out.send(ConnEvent::Stimulus(StimEvent::SweepStored {
-                    meas,
-                    edit_rev: m.edit_rev,
-                }));
-            }
-            Err(e) => return failed(StimCall::MeasUpdate, &e),
-        },
-    }
     match client
         .call(Command::SweepRun(ac2_proto::SweepRunArgs {
             lease_token: l.token(),

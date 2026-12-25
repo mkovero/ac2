@@ -12,7 +12,7 @@ impl AppState {
     /// plays.
     pub(super) fn signal_row(&mut self, row: SignalRow, d: i32, out: &mut Vec<Request>) {
         // The same signal as the bar's, so the same lock.
-        if let Some(why) = self.signal_locked() {
+        if let Some(why) = self.bar_locked(false) {
             self.warn(why.text());
             return;
         }

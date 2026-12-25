@@ -5,6 +5,7 @@
 use super::harness::{Cli, Driver, R, arm_a_dialog_sweep, measuring};
 use ac2_proto::Command;
 use ac2_proto::model::GenWhich;
+use ac2_proto::samples::OneGen;
 use ac2_proto::units::Dbfs;
 use ac2_ui::state::{AppState, StimPhase};
 
@@ -62,6 +63,25 @@ fn each_stop(d: &mut Driver, cli: &Cli) -> R {
     d.until("the lowered level, in the heading", |s| {
         heading(s).contains("run stopped: the max level was lowered")
     })?;
+    cli.call(max_level(was.0))?;
+    let raised = |s: &AppState| s.daemon().is_some_and(|x| x.generator.max_level == was);
+    d.until("the max raised again", raised)?;
+
+    // Armed only: the daemon disarms it, and the app says the max is why.
+    d.key("Space");
+    d.until("armed again", |s| {
+        s.rig.stimulus.phase == StimPhase::Armed && s.daemon().is_some_and(|x| x.generator.armed())
+    })?;
+    cli.call(max_level(-60.0))?;
+    d.until("disarmed", |s| {
+        s.rig.stimulus.phase == StimPhase::Idle && !s.run_planned()
+    })?;
+    let why = ac2_scene::stim_rows::disarmed_by_daemon(Some(Dbfs(-60.0)));
+    d.until("the max level named", |s| {
+        s.toasts.list.last().is_some_and(|t| t.text == why)
+    })?;
+    d.key("Enter");
+    assert!(!d.st.run_planned() && d.st.rig.stimulus.phase == StimPhase::Idle);
     cli.call(max_level(was.0))?;
     Ok(())
 }

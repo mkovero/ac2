@@ -144,7 +144,7 @@ fn a_chosen_sine_outlives_a_sweep() {
     open_rows(&mut t);
     let r = t.key("ArrowRight");
     assert!(r.is_empty(), "{r:?}");
-    assert_eq!(t.last_toast(), ac2_scene::stim_bar::Locked::Plan.text());
+    assert_eq!(t.last_toast(), ac2_scene::stim_bar::Locked::Run.text());
     assert_eq!(t.st.rig.stimulus.generator, SignalKind::Sine);
     assert!(t.st.rig.armed_sweep().is_some());
     t.key("Escape");

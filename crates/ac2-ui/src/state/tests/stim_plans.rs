@@ -44,7 +44,7 @@ fn a_dynamics_run_locks_the_level_and_outputs() {
     ] {
         let r = bar(&mut t, m);
         assert!(r.is_empty(), "{r:?}");
-        assert_eq!(t.last_toast(), Locked::Bursts.text());
+        assert_eq!(t.last_toast(), Locked::Run.text());
     }
     assert!(t.key("Shift+ArrowDown").is_empty());
     assert_eq!(t.st.rig.stimulus.level, before);
@@ -202,47 +202,6 @@ fn a_wheel_fling_raises_the_level_one_decibel() {
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-40.0));
 }
 
-/// The max lowered while the sweep's arm is on its way (the daemon then disarms nothing
-/// it has not armed yet): the level it lowered is not the sweep's, and Enter is refused with
-/// the sweep's above-max words until the operator sets one.
-#[test]
-fn a_sweep_level_the_max_lowered_is_not_stored() {
-    let mut t = T::new();
-    super::sweep::sweep_armed(&mut t);
-    lowered_while_arming(&mut t);
-    assert_eq!(t.st.rig.level_now(), Dbfs(-60.0));
-    let r = t.key("Enter");
-    assert!(
-        !r.iter().any(|x| matches!(x, Request::Sweep { .. })),
-        "{r:?}"
-    );
-    assert_eq!(
-        t.last_toast(),
-        ac2_scene::stim_rows::sweep_above_max("Sweep 1", Dbfs(-50.0), Dbfs(-60.0))
-    );
-    bar(&mut t, BarMsg::Level(-1));
-    let r = t.key("Enter");
-    assert!(
-        r.iter().any(|x| matches!(x, Request::Sweep { .. })),
-        "{r:?}"
-    );
-}
-
-/// The max raised back over the sweep's level: its own level is back and Enter plays it.
-#[test]
-fn a_max_raised_again_gives_the_sweep_its_level_back() {
-    let mut t = T::new();
-    super::sweep::sweep_armed(&mut t);
-    lowered_while_arming(&mut t);
-    t.remirror(|s| s.generator.max_level = Dbfs(0.0));
-    assert_eq!(t.st.rig.level_now(), Dbfs(-50.0));
-    let r = t.key("Enter");
-    assert!(
-        r.iter().any(|x| matches!(x, Request::Sweep { .. })),
-        "{r:?}"
-    );
-}
-
 /// A level the max brought down at idle is what the rig remembers: the max raised again
 /// does not bring back a level above what was last shown.
 #[test]
@@ -265,7 +224,7 @@ fn the_settings_rows_lock_as_the_bar_does() {
     open_signal_row(&mut t);
     let r = t.key("ArrowRight");
     assert!(r.is_empty(), "{r:?}");
-    assert_eq!(t.last_toast(), Locked::Bursts.text());
+    assert_eq!(t.last_toast(), Locked::Run.text());
     for _ in 0..3 {
         t.key("ArrowDown");
     }
@@ -274,19 +233,8 @@ fn the_settings_rows_lock_as_the_bar_does() {
     let Overlay::Settings(s) = &t.st.overlay else {
         panic!("no settings");
     };
-    assert_eq!(s.signal.error.as_deref(), Some(Locked::Bursts.text()));
+    assert_eq!(s.signal.error.as_deref(), Some(Locked::Run.text()));
     assert_eq!((t.st.rig.level_now(), t.st.rig.stimulus.generator), before);
-}
-
-/// A run's level stepped is the run's, not the generator's own level set.
-#[test]
-fn stepping_a_runs_level_sets_no_generator_level() {
-    let mut t = T::new();
-    super::sweep::sweep_armed(&mut t);
-    assert!(!t.st.rig.stimulus.level_set);
-    bar(&mut t, BarMsg::Level(-1));
-    assert_eq!(t.st.rig.level_now(), Dbfs(-51.0));
-    assert!(!t.st.rig.stimulus.level_set);
 }
 
 /// A rate that cannot carry the sine of an armed generator is said, not acted on: the sine
@@ -534,14 +482,6 @@ fn a_refused_change_takes_back_what_the_daemon_plays() {
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
 }
 
-/// The max brought to −60 dBFS while the sweep's arm is on its way, then the arm landing.
-fn lowered_while_arming(t: &mut T) {
-    t.st.rig.stimulus.phase = StimPhase::Arming;
-    t.st.rig.stimulus.arms_due = 1;
-    t.remirror(|s| s.generator.max_level = Dbfs(-60.0));
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
-}
-
 /// Pink armed at −50 dBFS by this app.
 fn pink_armed() -> T {
     let mut t = T::new();
@@ -617,41 +557,6 @@ fn the_daemon_disarming_ends_a_sweep_set_up() {
         !r.iter().any(|x| matches!(x, Request::Sweep { .. })),
         "{r:?}"
     );
-}
-
-/// A sweep's run refused after its fire sent the bar's level as the measurement's: the
-/// set-up stands for what was sent, so the daemon's measurement now matching it is no
-/// change and the sweep stays armed.
-#[test]
-fn a_refused_sweep_run_keeps_the_set_up_it_sent() {
-    let mut t = T::new();
-    super::sweep::sweep_armed(&mut t);
-    bar(&mut t, BarMsg::Level(-1));
-    let r = t.key("Enter");
-    assert!(
-        r.iter().any(|x| matches!(
-            x,
-            Request::Sweep {
-                update: Some(_),
-                ..
-            }
-        )),
-        "{r:?}"
-    );
-    t.conn(ConnEvent::Stimulus(StimEvent::Failed {
-        why: StimRefusal::Other,
-        call: StimCall::SweepRun,
-        msg: "busy".into(),
-    }));
-    let mut s = t.st.daemon().cloned().expect("a daemon state");
-    for m in &mut s.measurements {
-        if let MeasKind::Sweep { config } = &mut m.config.kind {
-            config.levels = vec![Dbfs(-51.0)];
-        }
-    }
-    t.conn(mirror(s));
-    assert!(t.st.rig.armed_sweep().is_some());
-    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
 }
 
 /// Another client's stimulus armed while this app's sweep is set up: the bar shows this
