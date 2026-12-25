@@ -38,7 +38,7 @@ pub use body::body_name;
 pub use client::{Client, ClientConfig, DEAD_AFTER, Retry, SentCall};
 pub use data::{Arrival, Latest, TopicFrame, frame_age};
 pub use endpoint::{Endpoints, RemoteAddr};
-pub use error::{ClientError, code_name};
+pub use error::{Asked, ClientError, code_name};
 pub use keys::{KeyDir, PinStatus, fingerprint};
 pub use lease::{LeaseLost, OnDrop, StimulusLease};
 pub use mirror::{MirrorView, Phase};

@@ -418,6 +418,14 @@ impl Socket {
         self.set_int(raw::ZMQ_HANDSHAKE_IVL, v)
     }
 
+    /// Queue messages only for a connection that has completed its handshake, and drop what
+    /// it had not sent when it ends. Without one, a send is [`Error::WouldBlock`]. libzmq's
+    /// default queues for a connection still to come and delivers after any outage. No
+    /// effect on `inproc`. Set before `connect`.
+    pub fn set_immediate(&self, on: bool) -> Result<()> {
+        self.set_int(raw::ZMQ_IMMEDIATE, c_int::from(on))
+    }
+
     /// Routing id this socket presents to a ROUTER peer: 1–255 bytes, not starting with 0
     /// (reserved by libzmq for generated ids).
     pub fn set_routing_id(&self, id: &[u8]) -> Result<()> {

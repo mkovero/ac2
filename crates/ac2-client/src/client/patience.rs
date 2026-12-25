@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use ac2_proto::{Reply, ReplyBody, Warning};
 use tokio::sync::{oneshot, watch};
 
-use super::{CallCore, REFUSAL_POLL, Retry};
+use super::{Call, CallCore, REFUSAL_POLL, Retry};
 use crate::error::ClientError;
 use crate::mirror::MirrorView;
 
@@ -49,18 +49,18 @@ pub(crate) struct Liveness {
 }
 
 impl CallCore {
-    /// The reply to file operation `op` (sent once already as `bytes`), awaited while the
+    /// The reply to file operation `call` (sent once already), awaited while the
     /// daemon is alive; resent each [`resend_every`] `retry.timeout`, after which `waiting`
     /// hears how long it has waited.
     pub(super) async fn finish_while_alive(
         &self,
-        op: &'static str,
-        bytes: &[u8],
+        call: Call<'_>,
         rx: &mut oneshot::Receiver<Result<Reply, ClientError>>,
         retry: Retry,
         live: &Liveness,
         waiting: &mut (dyn FnMut(Duration) + Send),
     ) -> Result<(ReplyBody, Vec<Warning>), ClientError> {
+        let Call { op, id, bytes, .. } = call;
         let start = tokio::time::Instant::now();
         let mut first = live.view.borrow().incarnation;
         let every = resend_every(retry.timeout);
@@ -94,7 +94,7 @@ impl CallCore {
                 _ => {}
             }
             if tokio::time::Instant::now() >= resend {
-                self.io.send(bytes)?;
+                self.io.send(id, bytes)?;
                 resend += every;
                 waiting(start.elapsed());
             }

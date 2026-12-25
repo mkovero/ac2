@@ -3,6 +3,29 @@
 use ac2_proto::{CtrlError, ErrorCode, ErrorDetail, ProtoError};
 use thiserror::Error;
 
+/// How far a request got that no reply came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asked {
+    /// Nowhere: no connection took it within the wait, and it is not sent any more.
+    NotSent,
+    /// On its way, or there: a read, which leaves nothing done.
+    Read,
+    /// On its way, or there: it may have been done, or still be.
+    Act,
+}
+
+impl Asked {
+    fn no_answer(self, op: &str, attempts: u32) -> String {
+        match self {
+            Self::NotSent => format!("no connection to the daemon: `{op}` was not sent"),
+            Self::Read => format!("daemon did not answer `{op}` ({attempts} attempts)"),
+            Self::Act => {
+                format!("daemon did not answer `{op}` ({attempts} attempts); it may still be done")
+            }
+        }
+    }
+}
+
 /// Everything a client call can fail with.
 #[derive(Debug, Error)]
 #[non_exhaustive]
@@ -11,12 +34,14 @@ pub enum ClientError {
     #[error("transport: {0}")]
     Zmq(#[from] ac2_zmq::Error),
     /// No reply within the deadline after every retry of the same request id.
-    #[error("daemon did not answer `{op}` ({attempts} attempts)")]
+    #[error("{}", .asked.no_answer(.op, *.attempts))]
     Timeout {
         /// Command name.
         op: &'static str,
-        /// Sends of the same request id.
+        /// Tries with the same request id.
         attempts: u32,
+        /// How far the request got.
+        asked: Asked,
     },
     /// A file operation was waited for while the daemon was alive, and it fell silent.
     #[error(

@@ -1,7 +1,7 @@
 //! A change of the max level as the app reports it: refused, unconfirmed or done, by where
 //! in the call it ended.
 
-use ac2_client::ClientError;
+use ac2_client::{Asked, ClientError};
 use ac2_proto::model::Generator;
 use ac2_scene::rig;
 
@@ -50,7 +50,16 @@ pub(super) fn reply(outcome: Outcome, level_key: &str) -> ConnEvent {
 
 /// The daemon answered with a refusal, or the command never left this client.
 fn refused_or_unsent(e: &ClientError) -> bool {
-    e.code().is_some() || matches!(e, ClientError::Closed | ClientError::Encode(_))
+    e.code().is_some()
+        || matches!(
+            e,
+            ClientError::Closed
+                | ClientError::Encode(_)
+                | ClientError::Timeout {
+                    asked: Asked::NotSent,
+                    ..
+                }
+        )
 }
 
 #[cfg(test)]
@@ -87,14 +96,15 @@ mod tests {
         let e = ClientError::Timeout {
             op: "gen.max_level",
             attempts: 3,
+            asked: Asked::Act,
         };
         let (what, r) = text(reply(Outcome::Sent(e), "L"));
         assert_eq!(what, "max level change not confirmed");
         assert_eq!(
             r,
             Err(
-                "daemon did not answer `gen.max_level` (3 attempts) — check the max level \
-                 in Settings › Audio I/O or with ac2 gen max-level"
+                "daemon did not answer `gen.max_level` (3 attempts); it may still be done — \
+                 check the max level in Settings › Audio I/O or with ac2 gen max-level"
                     .into()
             )
         );

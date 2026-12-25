@@ -193,7 +193,8 @@ async fn other_commands_keep_their_tries() {
             e,
             ClientError::Timeout {
                 op: "stream.status",
-                attempts: 3
+                attempts: 3,
+                ..
             }
         ),
         "{e}"

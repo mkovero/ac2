@@ -11,10 +11,16 @@
 //! again, and `resync_required` (its events overflowed the daemon's bound) asks the sync
 //! task for a new snapshot.
 //!
+//! A request leaves only over a live connection and only while its caller waits. The ctrl
+//! DEALER queues nothing without a connection ([`Socket::set_immediate`]); the thread holds
+//! such requests itself, sends them once a connection is there, and drops each whose caller
+//! gave up. The lock on the waiters decides between the two, so a caller told that its
+//! request was not sent never has it carried out later.
+//!
 //! The thread sleeps in `zmq_poll` without a timeout: until a socket is readable it has
 //! nothing to do, and an idle client should not wake the CPU.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -26,7 +32,7 @@ use ac2_proto::{
     CtrlError, DataMessage, DataRefusal, DataUp, Event, FlowNotice, FrameData, FrameStamp, Reply,
     Subscription, decode_data_message, decode_reply, peek_envelope,
 };
-use ac2_zmq::{Context, Monitor, MonitorEvent, PollItem, Socket, SocketType, poll};
+use ac2_zmq::{Context, Interest, Monitor, MonitorEvent, PollItem, Socket, SocketType, poll};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::data::send_up;
@@ -89,9 +95,20 @@ pub(crate) enum SyncIn {
 }
 
 pub(crate) type ReplyTx = oneshot::Sender<Result<Reply, ClientError>>;
-pub(crate) type Pending = Arc<Mutex<HashMap<u64, ReplyTx>>>;
+pub(crate) type Pending = Arc<Mutex<HashMap<u64, Waiter>>>;
 
+/// A caller waiting for the reply to its request.
+#[derive(Debug)]
+pub(crate) struct Waiter {
+    pub(crate) tx: ReplyTx,
+    /// A connection took the request: it may reach the daemon whatever happens here.
+    pub(crate) sent: bool,
+}
+
+/// `[tag, id, request]`: a request a caller waits for.
 const TAG_REQUEST: &[u8] = b"r";
+/// `[tag, request]`: a request nobody waits for; sent now or not at all.
+const TAG_NOTICE: &[u8] = b"n";
 const TAG_QUIT: &[u8] = b"q";
 
 /// Local wall clock, Unix ns.
@@ -153,6 +170,7 @@ impl Io {
             dealer_monitor,
             sync,
             pull,
+            held: VecDeque::new(),
             pending: pending.clone(),
             sync_tx,
             malformed: malformed.clone(),
@@ -196,12 +214,21 @@ impl Io {
         self.refused.load(Ordering::Acquire) != 0
     }
 
-    /// Queues an encoded request for the DEALER.
-    pub(crate) fn send(&self, bytes: &[u8]) -> Result<(), ClientError> {
+    /// Queues encoded request `id`, whose waiter is in [`Self::pending`], for the DEALER.
+    pub(crate) fn send(&self, id: u64, bytes: &[u8]) -> Result<(), ClientError> {
+        self.push(&[TAG_REQUEST, &id.to_le_bytes(), bytes])
+    }
+
+    /// Queues an encoded request nobody waits for.
+    pub(crate) fn send_nowait(&self, bytes: &[u8]) -> Result<(), ClientError> {
+        self.push(&[TAG_NOTICE, bytes])
+    }
+
+    fn push(&self, frames: &[&[u8]]) -> Result<(), ClientError> {
         let push = self.push.lock().map_err(|_| ClientError::Closed)?;
         // Never block: with the I/O thread gone the PUSH has no peer and a blocking send
         // would hang the caller (with the lock held).
-        push.try_send(&[TAG_REQUEST, bytes]).map_err(|e| match e {
+        push.try_send(frames).map_err(|e| match e {
             ac2_zmq::Error::ContextTerminated | ac2_zmq::Error::WouldBlock => ClientError::Closed,
             e => ClientError::Zmq(e),
         })
@@ -232,6 +259,8 @@ struct Worker {
     dealer_monitor: Monitor,
     sync: SyncSocket,
     pull: Socket,
+    /// Requests no connection has taken yet, in the order they were made.
+    held: VecDeque<(u64, Vec<u8>)>,
     pending: Pending,
     sync_tx: mpsc::UnboundedSender<SyncIn>,
     malformed: Arc<AtomicU64>,
@@ -275,10 +304,15 @@ impl Worker {
         self.received.fetch_add(n as u64, Ordering::Relaxed);
     }
 
-    fn run(self) {
+    fn run(mut self) {
         loop {
+            let dealer = if self.held.is_empty() {
+                Interest::Readable
+            } else {
+                Interest::Both
+            };
             let mut items = [
-                PollItem::readable(&self.dealer),
+                PollItem::new(&self.dealer, dealer),
                 PollItem::readable(&self.sync.sock),
                 PollItem::readable(&self.pull),
                 PollItem::readable(self.sync.monitor.socket()),
@@ -298,8 +332,12 @@ impl Worker {
                 items[2].is_readable(),
                 items[3].is_readable(),
             );
+            let sendable = items[0].is_writable();
             if items[4].is_readable() {
                 self.ctrl_events();
+            }
+            if sendable && self.send_held().is_err() {
+                return;
             }
             if d && self.drain_dealer().is_err() {
                 return;
@@ -356,9 +394,9 @@ impl Worker {
             }
         };
         // A reply to a retried id arrives once per send; only the first finds a waiter.
-        let tx = self.pending.lock().ok().and_then(|mut p| p.remove(&id.0));
-        if let Some(tx) = tx {
-            let _ = tx.send(result);
+        let w = self.pending.lock().ok().and_then(|mut p| p.remove(&id.0));
+        if let Some(w) = w {
+            let _ = w.tx.send(result);
         }
     }
 
@@ -425,13 +463,45 @@ impl Worker {
         Ok(())
     }
 
+    /// Sends what is held while a connection takes it, and drops what no caller waits for
+    /// any more.
+    fn send_held(&mut self) -> Result<(), ac2_zmq::Error> {
+        // Held over each send: a caller giving up finds its request sent or gone.
+        let Ok(mut pending) = self.pending.lock() else {
+            return Ok(());
+        };
+        while let Some((id, body)) = self.held.front() {
+            if let Some(w) = pending.get_mut(id) {
+                match self.dealer.try_send(&[body]) {
+                    Ok(()) => w.sent = true,
+                    Err(ac2_zmq::Error::WouldBlock) => {
+                        self.held.retain(|(id, _)| pending.contains_key(id));
+                        return Ok(());
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+            self.held.pop_front();
+        }
+        Ok(())
+    }
+
     /// Returns `Ok(false)` on quit.
-    fn drain_pull(&self) -> Result<bool, ac2_zmq::Error> {
+    fn drain_pull(&mut self) -> Result<bool, ac2_zmq::Error> {
         while let Some(m) = self.pull.try_recv()? {
             match m.frames() {
-                [tag, body] if tag.as_slice() == TAG_REQUEST => {
-                    // Non-blocking: with the daemon away the DEALER queue may be full; the
-                    // caller's deadline then resends the same id.
+                [tag, id, body] if tag.as_slice() == TAG_REQUEST => {
+                    let Ok(id) = <[u8; 8]>::try_from(id.as_slice()) else {
+                        continue;
+                    };
+                    let id = u64::from_le_bytes(id);
+                    // A retry of one still held adds nothing.
+                    if !self.held.iter().any(|(h, _)| *h == id) {
+                        self.held.push_back((id, body.clone()));
+                    }
+                    self.send_held()?;
+                }
+                [tag, body] if tag.as_slice() == TAG_NOTICE => {
                     match self.dealer.try_send(&[body]) {
                         Ok(()) | Err(ac2_zmq::Error::WouldBlock) => {}
                         Err(e) => return Err(e),

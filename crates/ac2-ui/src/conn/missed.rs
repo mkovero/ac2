@@ -1,7 +1,7 @@
 //! A request that did not come back as done, and what it is called then: refused or never
 //! sent, it was not done; sent without an answer, nobody here knows.
 
-use ac2_client::{Client, ClientError};
+use ac2_client::{Asked, Client, ClientError};
 use ac2_proto::model::TraceMeta;
 use ac2_proto::{Command, ReplyBody, Warning};
 
@@ -22,9 +22,16 @@ pub enum Miss {
 pub type CaptureResult = Result<Box<TraceMeta>, (Miss, String)>;
 
 impl Miss {
-    /// Of a request that was sent and ended in `e`.
+    /// Of a request that was given to the client and ended in `e`.
     pub(super) fn of_sent(e: &ClientError) -> Self {
-        if e.code().is_some() {
+        let unsent = matches!(
+            e,
+            ClientError::Timeout {
+                asked: Asked::NotSent,
+                ..
+            }
+        );
+        if unsent || e.code().is_some() {
             Self::NotDone
         } else {
             Self::NoAnswer
@@ -113,9 +120,20 @@ mod tests {
             detail: None,
         });
         assert_eq!(Miss::of_sent(&refused), Miss::NotDone);
+        // No connection took it, and none will.
+        let unsent = ClientError::Timeout {
+            op: "meas.start",
+            attempts: 3,
+            asked: Asked::NotSent,
+        };
+        assert_eq!(Miss::of_sent(&unsent), Miss::NotDone);
         let op = "meas.start";
         for lost in [
-            ClientError::Timeout { op, attempts: 3 },
+            ClientError::Timeout {
+                op,
+                attempts: 3,
+                asked: Asked::Act,
+            },
             ClientError::Restarted { op },
             ClientError::Silent {
                 op,

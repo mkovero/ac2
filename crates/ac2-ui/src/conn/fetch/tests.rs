@@ -421,6 +421,7 @@ fn only_a_fetch_without_an_answer_is_asked_again() {
         ClientError::Timeout {
             op: "trace.get",
             attempts: 3,
+            asked: ac2_client::Asked::Read,
         },
         ClientError::Silent {
             op: "trace.get",

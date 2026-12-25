@@ -63,6 +63,7 @@ pub(crate) const ZMQ_CURVE_SECRETKEY: c_int = 49;
 pub(crate) const ZMQ_CURVE_SERVERKEY: c_int = 50;
 pub(crate) const ZMQ_ZAP_DOMAIN: c_int = 55;
 pub(crate) const ZMQ_HANDSHAKE_IVL: c_int = 66;
+pub(crate) const ZMQ_IMMEDIATE: c_int = 39;
 pub(crate) const ZMQ_TCP_MAXRT: c_int = 80;
 
 pub(crate) const ZMQ_DONTWAIT: c_int = 1;

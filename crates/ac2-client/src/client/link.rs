@@ -9,7 +9,7 @@ use ac2_proto::DataRefusal;
 use ac2_proto::model::State;
 
 use super::Client;
-use crate::error::ClientError;
+use crate::error::{Asked, ClientError};
 
 impl Client {
     /// Resolves once no keepalive has arrived for [`ClientConfig::dead_after`] (counted from
@@ -60,6 +60,7 @@ impl Client {
                 ClientError::Timeout {
                     op: "state sync",
                     attempts: 1,
+                    asked: Asked::Read,
                 },
                 Into::into,
             )

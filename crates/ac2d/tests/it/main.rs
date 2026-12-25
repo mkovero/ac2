@@ -49,6 +49,7 @@ mod hidden_curves;
 mod holds;
 mod inputs;
 mod jack;
+mod late_commands;
 mod leq;
 mod level_differences;
 mod level_steps;

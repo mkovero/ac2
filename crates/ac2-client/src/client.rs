@@ -17,9 +17,10 @@ use tokio::task::JoinHandle;
 
 use crate::data::DataState;
 use crate::endpoint::Endpoints;
-use crate::error::ClientError;
-use crate::io::{Io, wall_ns};
+use crate::error::{Asked, ClientError};
+use crate::io::{Io, Waiter, wall_ns};
 use crate::mirror::{Mirror, MirrorView};
+pub use sent::SentCall;
 
 /// How a request is retried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -224,19 +225,20 @@ impl CallCore {
         retry: Retry,
         waiting: &mut (dyn FnMut(Duration) + Send),
     ) -> Result<(ReplyBody, Vec<Warning>), ClientError> {
-        let file_op = cmd.is_file_operation();
+        let (file_op, read) = (cmd.is_file_operation(), cmd.is_read());
         let (op, id, bytes, mut rx) = self.start(cmd)?;
         let call = Call {
             op,
             id,
             bytes: &bytes,
             file_op,
+            read,
         };
         // Removes the waiter however this future ends (reply, timeout or cancellation).
         struct Guard<'a>(&'a CallCore, u64);
         impl Drop for Guard<'_> {
             fn drop(&mut self) {
-                self.0.forget(self.1);
+                let _ = self.0.forget(self.1);
             }
         }
         let _guard = Guard(self, id);
@@ -249,12 +251,13 @@ impl CallCore {
         cmd: Command,
         retry: Retry,
     ) -> Result<SentCall, ClientError> {
-        let file_op = cmd.is_file_operation();
+        let (file_op, read) = (cmd.is_file_operation(), cmd.is_read());
         let (op, id, bytes, rx) = self.start(cmd)?;
         Ok(SentCall {
             core: self.clone(),
             op,
             file_op,
+            read,
             id,
             bytes,
             rx,
@@ -262,10 +265,10 @@ impl CallCore {
         })
     }
 
-    fn forget(&self, id: u64) {
-        if let Ok(mut p) = self.io.pending.lock() {
-            p.remove(&id);
-        }
+    /// Stops waiting for request `id`, which is not sent from here on; what was waited for,
+    /// unless its reply came first.
+    fn forget(&self, id: u64) -> Option<Waiter> {
+        self.io.pending.lock().ok()?.remove(&id)
     }
 
     /// Encodes `cmd`, registers its waiter and sends it once, before anything is awaited:
@@ -286,15 +289,15 @@ impl CallCore {
     }
 
     /// Registers the waiter of request `id` and sends it as `bytes`.
-    fn send_awaited(&self, id: u64, bytes: &[u8]) -> Result<Waiter, ClientError> {
+    fn send_awaited(&self, id: u64, bytes: &[u8]) -> Result<ReplyRx, ClientError> {
         let (tx, rx) = oneshot::channel();
         self.io
             .pending
             .lock()
             .map_err(|_| ClientError::Closed)?
-            .insert(id, tx);
-        if let Err(e) = self.io.send(bytes) {
-            self.forget(id);
+            .insert(id, Waiter { tx, sent: false });
+        if let Err(e) = self.io.send(id, bytes) {
+            let _ = self.forget(id);
             return Err(e);
         }
         Ok(rx)
@@ -306,7 +309,7 @@ impl CallCore {
     async fn finish(
         &self,
         call: Call<'_>,
-        rx: &mut Waiter,
+        rx: &mut ReplyRx,
         retry: Retry,
         waiting: &mut (dyn FnMut(Duration) + Send),
     ) -> Result<(ReplyBody, Vec<Warning>), ClientError> {
@@ -328,31 +331,53 @@ impl CallCore {
     async fn reply_to(
         &self,
         call: Call<'_>,
-        rx: &mut Waiter,
+        rx: &mut ReplyRx,
         retry: Retry,
         waiting: &mut (dyn FnMut(Duration) + Send),
     ) -> Result<(ReplyBody, Vec<Warning>), ClientError> {
         let Call {
-            op, bytes, file_op, ..
+            op,
+            id,
+            bytes,
+            file_op,
+            read,
         } = call;
         if file_op && let Some(live) = self.liveness.get() {
             return self
-                .finish_while_alive(op, bytes, rx, retry, live, waiting)
+                .finish_while_alive(call, rx, retry, live, waiting)
                 .await;
         }
         let attempts = retry.retries.saturating_add(1);
         for attempt in 0..attempts {
             if attempt > 0 {
-                self.io.send(bytes)?;
+                self.io.send(id, bytes)?;
             }
             let until = tokio::time::Instant::now() + retry.timeout;
             if let Some(r) = self.reply_by(rx, until).await {
                 return r;
             }
         }
-        Err(self
-            .refusal()
-            .unwrap_or(ClientError::Timeout { op, attempts }))
+        if let Some(e) = self.refusal() {
+            return Err(e);
+        }
+        let Some(w) = self.forget(id) else {
+            // Its reply came as the wait ended, and is on its way through the channel.
+            let until = tokio::time::Instant::now() + retry.timeout;
+            return self
+                .reply_by(rx, until)
+                .await
+                .unwrap_or(Err(ClientError::Closed));
+        };
+        let asked = match (w.sent, read) {
+            (false, _) => Asked::NotSent,
+            (true, true) => Asked::Read,
+            (true, false) => Asked::Act,
+        };
+        Err(ClientError::Timeout {
+            op,
+            attempts,
+            asked,
+        })
     }
 
     /// The reply if it comes by `until`. In slices: a refused key is known within a
@@ -388,56 +413,24 @@ impl CallCore {
     pub(crate) fn send_nowait(&self, cmd: Command) {
         let req = Request::new(self.next_id(), cmd);
         if let Ok(bytes) = encode_request(&req) {
-            let _ = self.io.send(&bytes);
+            let _ = self.io.send_nowait(&bytes);
         }
     }
 }
 
-/// A request sent: its name, its encoding (resent as it is) and whether a file worker
-/// answers it.
+/// A request made: its name, its encoding (resent as it is), whether a file worker answers
+/// it and whether it only reads.
 #[derive(Clone, Copy)]
 struct Call<'a> {
     op: &'static str,
     id: u64,
     bytes: &'a [u8],
     file_op: bool,
+    read: bool,
 }
 
-type Waiter = oneshot::Receiver<Result<Reply, ClientError>>;
-type Started = (&'static str, u64, Vec<u8>, Waiter);
-
-/// A request sent whose reply is still to come ([`Client::send_warned`]).
-#[derive(Debug)]
-pub struct SentCall {
-    core: Arc<CallCore>,
-    op: &'static str,
-    file_op: bool,
-    id: u64,
-    bytes: Vec<u8>,
-    rx: oneshot::Receiver<Result<Reply, ClientError>>,
-    retry: Retry,
-}
-
-impl SentCall {
-    /// The reply, with its warnings; resent after a timeout as [`Client::call`] does.
-    pub async fn reply(mut self) -> Result<(ReplyBody, Vec<Warning>), ClientError> {
-        let core = self.core.clone();
-        let call = Call {
-            op: self.op,
-            id: self.id,
-            bytes: &self.bytes,
-            file_op: self.file_op,
-        };
-        core.finish(call, &mut self.rx, self.retry, &mut |_| {})
-            .await
-    }
-}
-
-impl Drop for SentCall {
-    fn drop(&mut self) {
-        self.core.forget(self.id);
-    }
-}
+type ReplyRx = oneshot::Receiver<Result<Reply, ClientError>>;
+type Started = (&'static str, u64, Vec<u8>, ReplyRx);
 
 /// Unwraps one reply body variant or fails with [`ClientError::UnexpectedReply`].
 #[macro_export]
@@ -529,6 +522,9 @@ impl Client {
         // A lease release queued on shutdown still leaves.
         dealer.set_linger(Some(Duration::from_millis(500)))?;
         liveness(&dealer)?;
+        // A command given while the link is down must not act once it is back, long after its
+        // caller gave up ([`crate::io`]).
+        dealer.set_immediate(true)?;
         if let Some(c) = curve {
             dealer.set_curve_client(c)?;
         }
@@ -976,4 +972,5 @@ mod patience;
 #[allow(clippy::unwrap_used)]
 mod patience_tests;
 mod restoring;
+mod sent;
 mod sync;

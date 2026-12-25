@@ -150,7 +150,8 @@ async fn a_silent_daemon_times_out_after_every_retry() {
             e,
             ClientError::Timeout {
                 op: "stream.status",
-                attempts: 3
+                attempts: 3,
+                asked: crate::Asked::Read,
             }
         ),
         "{e}"
