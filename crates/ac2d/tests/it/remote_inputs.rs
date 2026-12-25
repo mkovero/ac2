@@ -152,6 +152,7 @@ pub(super) fn rig_with_clock_source(
     cfg.system_clock = system;
     cfg.mdns = mdns.map(|options| ac2d::Mdns { options });
     cfg.recording_dir = Some(d.join("recordings"));
+    cfg.session_dir = Some(d.join("sessions"));
     Daemon::start(cfg).unwrap()
 }
 
@@ -199,7 +200,7 @@ fn with_remote(rig: RigId, sample_rate_hz: u32) -> StreamConfig {
     }
 }
 
-fn spectrum(input: u16) -> MeasConfig {
+pub(super) fn spectrum(input: u16) -> MeasConfig {
     MeasConfig {
         scope: MeasScope::Session,
         name: "remote spectrum".into(),

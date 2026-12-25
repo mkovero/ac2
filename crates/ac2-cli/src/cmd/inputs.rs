@@ -3,7 +3,7 @@
 //! stream channel depends on the slot the stream gave it.
 
 use ac2_client::Client;
-use ac2_proto::model::{RemoteInput, State};
+use ac2_proto::model::{RemoteInput, State, rig_as_typed};
 use ac2_scene::between_rigs as br;
 use ac2_scene::remote_inputs::StreamInputNames;
 use ac2_scene::unit_text::{InputChannel, InputChannels};
@@ -49,7 +49,8 @@ pub(crate) fn remote_channel(
                             Some(n) => format!("out{}", u32::from(n) + 1),
                             None => (u32::from(x.channel) + 1).to_string(),
                         };
-                        format!("{}:{at}", br::rig_name(live, x))
+                        let rig = br::rig_name(live, x);
+                        format!("{}:{at}", rig_as_typed(&rig))
                     })
                     .collect();
                 format!("remote inputs here: {}", names.join(", "))
@@ -174,6 +175,12 @@ mod tests {
              ac2pi-0ab1c6:1, ketunkolo:11"
         );
         assert!(usage(r("pupu", 10)).contains("remote inputs here: ac2pi-0ab1c6:1"));
+        // Listed as it is typed, so a name copied from the line resolves.
+        let quoted = [input(0, 5, "out2 rack", 0)];
+        assert!(
+            usage(remote_channel(Some(&quoted), &live, "pupu", 0))
+                .ends_with("remote inputs here: \"out2 rack\":1")
+        );
         assert!(usage(remote_channel(None, &live, "ketunkolo", 10)).contains("no audio I/O"));
         assert!(
             usage(remote_channel(Some(&[]), &live, "ketunkolo", 10)).contains("no remote inputs")

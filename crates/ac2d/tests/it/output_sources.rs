@@ -580,6 +580,7 @@ fn a_load_with_the_audio_stopped_takes_its_output_source_into_the_reopen() {
         config: stream(false),
     });
     save_one(&mut c, "out2", source_tf());
+    save_one(&mut c, "out3", tf_off(2));
     save_one(&mut c, "plain", transfer("in 1 → in 2"));
     c.ok(Command::FileNew { discard: true });
 
@@ -597,9 +598,57 @@ fn a_load_with_the_audio_stopped_takes_its_output_source_into_the_reopen() {
     backend.vanish(None);
     assert_eq!(load_inputs(&mut c, "plain"), (vec![0, 1], vec![]));
     assert!(c.state().stream.stopped.is_some());
+    // What the stopped stream could not take is refused by it as by a running one.
+    assert_eq!(
+        load_inputs(&mut c, "out3"),
+        (
+            vec![0, 1],
+            vec![ac2_proto::Warning::OutputSourceNotCaptured {
+                output: 2,
+                why: ac2_proto::SourceNotCaptured::NotAnOutput
+            }]
+        )
+    );
     assert_eq!(load_inputs(&mut c, "out2"), (vec![0, 1, SOURCE], vec![]));
     backend.restore();
     assert_eq!(back(&mut c), vec![0, 1, SOURCE]);
+    h.shutdown();
+}
+
+/// A load while a reopen attempt is under way (the open blocked behind a hung host): the
+/// stream that comes back has the output source the session reads, in an epoch newer than
+/// the loaded state's, not the attempt's own from before the load.
+#[test]
+fn a_load_during_a_reopen_attempt_keeps_its_output_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let backend = cabled_rig();
+    let h = Daemon::start(daemon(
+        "out-source-opening",
+        dir.path(),
+        backend.clone(),
+        false,
+    ))
+    .unwrap();
+    let (mut c, _sub) = connect(&h, &[]);
+    c.ok(Command::StreamOpen {
+        config: stream(false),
+    });
+    save_one(&mut c, "out2", source_tf());
+    save_one(&mut c, "plain", transfer("in 1 → in 2"));
+    backend.vanish(None);
+    assert_eq!(load_inputs(&mut c, "plain"), (vec![0, 1], vec![]));
+    backend.stall(None);
+    crate::resume::until(&mut c, "an attempt under way", |st| {
+        st.stream
+            .stopped
+            .as_ref()
+            .is_some_and(|s| matches!(s.recovery, Recovery::Opening { .. }))
+    });
+    assert_eq!(load_inputs(&mut c, "out2"), (vec![0, 1, SOURCE], vec![]));
+    let loaded = c.state().stream.epoch;
+    backend.restore();
+    assert_eq!(back(&mut c), vec![0, 1, SOURCE]);
+    assert!(c.state().stream.epoch > loaded);
     h.shutdown();
 }
 

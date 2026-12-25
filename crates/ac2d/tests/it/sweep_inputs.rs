@@ -40,7 +40,7 @@ fn two_mic_rig() -> FakeBackend {
     .unwrap()
 }
 
-fn import_curve(c: &mut Client, mic: &str, input: u16, curve: &str) {
+pub(crate) fn import_curve(c: &mut Client, mic: &str, input: u16, curve: &str) {
     c.ok(Command::CalCurveImport(ac2_proto::CalCurveImportArgs {
         mic: mic.into(),
         label: None,
@@ -56,7 +56,7 @@ fn data(c: &mut Client, trace: TraceId) -> TraceData {
 
 /// The trace's frequencies and magnitude as measured (the CSV export keeps the columns as
 /// measured).
-fn csv_mag(c: &mut Client, trace: TraceId) -> (Vec<f64>, Vec<f64>) {
+pub(crate) fn csv_mag(c: &mut Client, trace: TraceId) -> (Vec<f64>, Vec<f64>) {
     let csv = c.export_text(Command::TraceExport {
         trace,
         format: ac2_proto::model::ExportFormat::Ac2Csv,
