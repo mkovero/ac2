@@ -1,5 +1,6 @@
-//! The Meters view's bars: the true-peak block and the LUFS block, each after its own scale
-//! column, with their readouts under them (docs/design/programme-meter.md §6.2, §6.3).
+//! The Meters view's bars: the peak bars and the LUFS block, each run of one scale after its
+//! own scale column ([`super::scale_cols`]), with their readouts under them
+//! (docs/design/programme-meter.md §6.2, §6.3).
 
 use crate::canvas::{Canvas, anchor, cut_to, label, text_width};
 use crate::meter::HOT_PEAK_DBFS;
@@ -10,13 +11,10 @@ use crate::theme::Theme;
 use crate::view::Style;
 
 use super::bars::{LUFS_LOW, LUFS_SPAN, on_lufs_span};
+use super::scale_cols::{ColumnScale, columns};
 use super::{
-    Ballistic, ProgrammeBar, ProgrammeInput, ProgrammePane, Scale, ScaleKind, SourceBar, bar_fill,
-    floor_text, lufs_fill, scale_w,
+    Ballistic, ProgrammeBar, ProgrammeInput, ProgrammePane, SourceBar, floor_text, lufs_fill,
 };
-
-/// Dashes of the meter scale, dBFS.
-const SCALE_DBFS: [f64; 7] = [0.0, -10.0, -20.0, -30.0, -40.0, -50.0, -60.0];
 
 /// Text rows under a bar: its reading, the true peak where the reading is not already it,
 /// the max, the flags, the note; a source bar's reading, max and floor row.
@@ -47,12 +45,10 @@ fn lufs_ticks(target: f64, bar_h: f32, small: f32) -> Vec<f64> {
         .collect()
 }
 
-/// The peak scale's ticks for a bar `bar_h` high: every 10 dB when the bar has a label row
-/// per tick, else every 30 dB, so a short pane's labels never overprint; by height only.
-fn peak_ticks(bar_h: f32, small: f32) -> impl Iterator<Item = &'static f64> {
-    let gaps = (SCALE_DBFS.len() - 1) as f32;
-    let every = if bar_h >= gaps * 1.3 * small { 1 } else { 3 };
-    SCALE_DBFS.iter().step_by(every)
+/// Whether a peak scale's labels thin to every 30 dB on a bar `bar_h` high: it has no label
+/// row per 10 dB, and a short pane's labels never overprint; by height only.
+fn coarse(bar_h: f32, small: f32) -> bool {
+    bar_h < 6.0 * 1.3 * small
 }
 
 /// Halfway from the level green to the text colour: lighter on a dark theme, darker on a
@@ -63,11 +59,10 @@ pub(crate) fn above_target(theme: &Theme) -> Color {
     Color::rgba(m(a.r, b.r), m(a.g, b.g), m(a.b, b.b), a.a)
 }
 
-/// The bars side by side, each with its label over it and its readouts under it: the
-/// true-peak block after its dBFS scale column, then the LUFS block after its LUFS column
-/// (one block, dBFS, under a peak ballistic). Under a loudness ballistic each column has
-/// its unit at its head: `dBTP` while every bar of the block reads a digital true peak
-/// (a calibrated bar's own text carries its unit), `LUFS`.
+/// The bars side by side, each with its label over it and its readouts under it: the peak
+/// bars, each run of one scale after its scale column, then the LUFS block after its LUFS
+/// column. Each column has its unit at its head, the one the numbers under its bars read:
+/// `dBTP`, `dBFS`, `dBu`, `dB SPL`, `LUFS`.
 pub(super) fn bars(c: &mut Canvas, p: &ProgrammePane, area: Rect, style: Style) {
     let theme = style.theme;
     let n = p.bars.len().max(1);
@@ -76,23 +71,13 @@ pub(super) fn bars(c: &mut Canvas, p: &ProgrammePane, area: Rect, style: Style) 
     let line = 1.3 * small;
     // The columns keep their width at every T step, their numbers gone at *traces only*,
     // so the bars never widen.
-    let peak_col = if p.has_peak_bar() || !p.has_source_bar() {
-        scale_w(ScaleKind::Dbfs, small)
-    } else {
-        0.0
-    };
-    let lufs_col = if p.has_source_bar() {
-        scale_w(ScaleKind::Lufs, small)
-    } else {
-        0.0
-    };
-    let col_w = (area.w - peak_col - lufs_col) / n as f32;
+    let columns = columns(p);
+    let col_w = (area.w - p.scale_cols_w(small)) / n as f32;
     let n_peak = p
         .bars
         .iter()
         .filter(|b| matches!(b, ProgrammeBar::Peak { .. }))
         .count();
-    let lufs_x = area.x + peak_col + n_peak as f32 * col_w;
     let rows = p
         .bars
         .iter()
@@ -106,39 +91,36 @@ pub(super) fn bars(c: &mut Canvas, p: &ProgrammePane, area: Rect, style: Style) 
     let lufs = lufs_ticks(target, bar_h, small);
     if style.chrome.labels() {
         let mut ticks: Vec<(String, f32, f32)> = Vec::new();
-        if peak_col > 0.0 {
-            let x = area.x + peak_col - 4.0;
-            ticks.extend(peak_ticks(bar_h, small).map(|&db| {
-                (
-                    crate::format::fixed(db, 0),
-                    x,
-                    y_of(bar_fill(Some(db as f32))),
-                )
-            }));
-        }
-        if lufs_col > 0.0 {
-            let x = lufs_x + lufs_col - 4.0;
-            ticks.extend(lufs.iter().map(|&v| {
-                let n = crate::format::fixed(v, 0);
-                let t = if v == target && style.chrome.grid() {
-                    format!("target {n}")
-                } else {
-                    n
-                };
-                (t, x, y_of(lufs_fill(Some(v), target)))
-            }));
-        }
-        if p.ballistic.is_loudness() {
-            let digital = p.bars.iter().all(|b| match b {
-                ProgrammeBar::Peak { input, .. } => input.scale == Scale::Dbfs,
-                ProgrammeBar::Source(_) => true,
-            });
-            if peak_col > 0.0 && digital {
-                ticks.push(("dBTP".into(), area.x + peak_col - 4.0, area.y));
-            }
-            if lufs_col > 0.0 {
-                ticks.push(("LUFS".into(), lufs_x + lufs_col - 4.0, area.y));
-            }
+        let mut x = area.x;
+        for col in &columns {
+            let w = col.width(small);
+            // The bars before it stand between the columns before it and this one.
+            let x_text = x + col.first as f32 * col_w + w - 4.0;
+            x += w;
+            let head = match col.scale {
+                ColumnScale::Peak { scale, unit } => {
+                    ticks.extend(
+                        scale
+                            .ticks(coarse(bar_h, small))
+                            .into_iter()
+                            .map(|t| (t.text, x_text, y_of(t.fill))),
+                    );
+                    unit
+                }
+                ColumnScale::Lufs => {
+                    ticks.extend(lufs.iter().map(|&v| {
+                        let n = crate::format::fixed(v, 0);
+                        let t = if v == target && style.chrome.grid() {
+                            format!("target {n}")
+                        } else {
+                            n
+                        };
+                        (t, x_text, y_of(lufs_fill(Some(v), target)))
+                    }));
+                    "LUFS"
+                }
+            };
+            ticks.push((head.into(), x_text, area.y));
         }
         for (t, x, y) in ticks {
             let v = if y == area.y {
@@ -156,11 +138,8 @@ pub(super) fn bars(c: &mut Canvas, p: &ProgrammePane, area: Rect, style: Style) 
         }
     }
     for (k, bar) in p.bars.iter().enumerate() {
-        let x0 = if k < n_peak {
-            area.x + peak_col + k as f32 * col_w
-        } else {
-            lufs_x + lufs_col + (k - n_peak) as f32 * col_w
-        };
+        let before = columns.iter().take_while(|c| c.first <= k);
+        let x0 = area.x + k as f32 * col_w + before.clone().map(|c| c.width(small)).sum::<f32>();
         let bw = (col_w * 0.45).clamp(6.0, 40.0);
         let bx = x0 + (col_w - bw) / 2.0;
         let cx = x0 + col_w / 2.0;
@@ -179,15 +158,15 @@ pub(super) fn bars(c: &mut Canvas, p: &ProgrammePane, area: Rect, style: Style) 
             Rect::new(bx, top, bw, bar_h),
             theme.plot_background,
         ));
-        let grid: Vec<f32> = match bar {
-            ProgrammeBar::Peak { .. } => SCALE_DBFS
-                .iter()
-                .map(|&db| y_of(bar_fill(Some(db as f32))))
-                .collect(),
-            ProgrammeBar::Source(_) => lufs
+        let grid: Vec<f32> = match before.last().map(|c| c.scale) {
+            Some(ColumnScale::Peak { scale, .. }) => {
+                scale.ticks(false).iter().map(|t| y_of(t.fill)).collect()
+            }
+            Some(ColumnScale::Lufs) => lufs
                 .iter()
                 .map(|&v| y_of(lufs_fill(Some(v), target)))
                 .collect(),
+            None => vec![],
         };
         if style.chrome.grid() {
             for y in grid {
@@ -586,13 +565,24 @@ fn bar_color(input: &ProgrammeInput, theme: &Theme) -> Color {
 
 #[cfg(test)]
 mod tick_tests {
-    use super::peak_ticks;
+    use super::super::Scale;
+    use super::coarse;
 
     #[test]
     fn a_short_bar_thins_its_peak_labels() {
-        let tall: Vec<f64> = peak_ticks(200.0, 10.0).copied().collect();
-        assert_eq!(tall.len(), 7);
-        let short: Vec<f64> = peak_ticks(40.0, 10.0).copied().collect();
-        assert_eq!(short, [0.0, -30.0, -60.0]);
+        let ticks = |scale: Scale, bar_h| -> Vec<String> {
+            let t = scale.ticks(coarse(bar_h, 10.0));
+            t.into_iter().map(|t| t.text).collect()
+        };
+        assert_eq!(ticks(Scale::Dbfs, 200.0).len(), 7);
+        assert_eq!(ticks(Scale::Dbfs, 40.0), ["0", "−30", "−60"]);
+        let line = Scale::Dbu { fs_dbu: 13.0 };
+        let all = ["+10", "0", "−10", "−20", "−30", "−40"];
+        assert_eq!(ticks(line, 200.0), all);
+        assert_eq!(ticks(line, 40.0), ["0", "−30"]);
+        let mic = Scale::DbSpl { fs_db_spl: 117.0 };
+        let all = ["120", "110", "100", "90", "80", "70"];
+        assert_eq!(ticks(mic, 200.0), all);
+        assert_eq!(ticks(mic, 40.0), ["120", "90"]);
     }
 }

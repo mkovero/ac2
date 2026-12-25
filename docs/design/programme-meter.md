@@ -1158,17 +1158,16 @@ source, and that side's own Inputs row and any pane naming it show the CLIP. The
 rewritten to say the plate's TP max is all the pane keeps of them. The LUFS bar's rows become reading, max, and the floor row (below). §6.2's
 pair flags row (`2 overs L · CLIP R`) is gone, since each side's own bar says it.
 
-**Under a peak ballistic nothing changes**: one bar per named input, one dBFS scale, as in
-stage 4.
+**Under a peak ballistic**: one bar per named input, as in stage 4.
 
-**Two scale columns.** Each block carries its scale column on its left. The true-peak block
-has the 60 dB span under full scale (`SCALE_DBFS` numbers, `scale_w(Dbfs)`), and the LUFS
-block has the EBU +9 span (`scale_w(Lufs)`, §6.2's labels and target tick). Each column has
-its unit at its head, in the scale's colour and at its size: `dBTP` over the true-peak
-column when every bar in the block reads dBFS-based true peak, and nothing when a
-calibrated bar is among them (dBu, dB SPL: the numbers are still the shared span's, as in
-§6.2, and each bar's own text carries its unit). The LUFS column is headed `LUFS`. Both
-heads show at *full* and *no grid* and go with the numbers at *traces only*. The columns
+**Scale columns.** Each block carries its scale column on its left. A peak bar has the
+60 dB span under its input's full scale, with ticks at round numbers in the unit its own
+number reads (dBFS, dBu, dB SPL), so the bar read against its ticks is the number. What full
+scale reads is each input's own: where neighbouring peak bars differ in unit or
+sensitivity, each run of one scale has its own column (full scales less than 0.05 dB apart
+share one: the numbers cannot tell them apart). The LUFS block has the EBU +9 span (`scale_w(Lufs)`, §6.2's labels and target tick). Each column has
+its unit at its head, in the scale's colour and at its size, under a peak ballistic too:
+`dBTP` over digital true-peak bars, `dBFS`, `dBu` or `dB SPL`, and `LUFS`. The heads show at *full* and *no grid* and go with the numbers at *traces only*. The columns
 keep their width at every step (§6.2), so only the hidden plate's room moves (below). §6.2's own four-number dBFS scale on a peak bar beside LUFS bars goes: the
 block's column replaces it. `ScaleKind` stays as each block's kind
 (`scale_w(kind, small)` is unchanged); only `ProgrammePane::scale_kind()` goes.

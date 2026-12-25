@@ -2,7 +2,7 @@
 //! full-height column per window, shortest window left, each a bar filling bottom → top
 //! with the window's Leq — like a meter that fills — the window's name at the bottom, and
 //! on top, large, what a performer acts on: the state (`OVER`) and how loud the next stretch
-//! may be (`stay ≤ 101.5 dB SPL`). The window's value is a small figure held still low on its
+//! may be (`stay ≤ 101.5 dB SPL (A)`). The window's value is a small figure held still low on its
 //! bar, inked for what is behind it: the value of each window matters less on stage than
 //! whether to back off, a figure riding the bar's top draws the eye as it moves, and the
 //! meter's number above the windows stays the one big number.
@@ -275,19 +275,32 @@ pub(super) fn fitting_shrunk(
         .filter(|(_, s)| *s >= READABLE)
 }
 
+/// The largest text size at which every column's wording at `level` fits `width`.
+fn shared_size(all: &[&[String]], level: usize, width: f32) -> f32 {
+    all.iter()
+        .filter(|c| !c.is_empty())
+        .map(|c| width / canvas::text_width(&c[level.min(c.len() - 1)], 1.0).max(1e-3))
+        .fold(f32::INFINITY, f32::min)
+}
+
+/// The instruction's wordings that name what they are in: a level to stay under without its
+/// last one, which has no weighting and is written only where no other is readable.
+pub(super) fn named<'a>(t: &LeqTile, wordings: &'a [String]) -> &'a [String] {
+    if t.allowed_db.is_some() {
+        &wordings[..wordings.len().saturating_sub(1)]
+    } else {
+        wordings
+    }
+}
+
 /// The wording level (index into each column's wordings, a column with fewer using its
-/// last) at which every column's wording fits `width` at no less than [`SHRINK`] of `size`;
+/// last) at which every column's wording fits `width` at `least` or more;
 /// else the first at which each fits at `floor` or more; else the shortest.
-fn shared_level(all: &[&Vec<String>], width: f32, size: f32, floor: f32) -> usize {
+fn shared_level(all: &[&[String]], width: f32, least: f32, floor: f32) -> usize {
     let depth = all.iter().map(|c| c.len()).max().unwrap_or(0);
-    let worst = |l: usize| {
-        all.iter()
-            .filter(|c| !c.is_empty())
-            .map(|c| width / canvas::text_width(&c[l.min(c.len() - 1)], 1.0).max(1e-3))
-            .fold(f32::INFINITY, f32::min)
-    };
+    let worst = |l: usize| shared_size(all, l, width);
     (0..depth)
-        .find(|&l| worst(l) >= size * SHRINK)
+        .find(|&l| worst(l) >= least)
         .or_else(|| (0..depth).find(|&l| worst(l) >= floor))
         .unwrap_or(depth.saturating_sub(1))
 }
@@ -297,9 +310,9 @@ fn shared_level(all: &[&Vec<String>], width: f32, size: f32, floor: f32) -> usiz
 enum Row {
     /// `OVER`, `NEAR`, `ON COURSE — over in 12 min`, `OK`: large.
     State,
-    /// What to do: `stay ≤ 101.5 dB SPL`, or how long until back under: large.
+    /// What to do: `stay ≤ 101.5 dB SPL (A)`, or how long until back under: large.
     Instruction,
-    /// `limit 99.0 dB SPL`: small and dim, the line on the bar says it too; `not calibrated`
+    /// `limit 99.0 dB SPL (A)`: small and dim, the line on the bar says it too; `not calibrated`
     /// when nothing is judged.
     Limit,
 }
@@ -323,6 +336,9 @@ impl Row {
 /// course, cooling down and not calibrated are, as no colour says them.
 pub(super) fn detail_lines(t: &LeqTile, chrome: PlotChrome) -> [Vec<String>; 3] {
     let words = chrome.limit_text();
+    // A limit is of the quantity its value is, so its weighting is the last word to go: a
+    // column too narrow for it still says it with the value's unit, which never drops.
+    let w = t.weighting;
     let state = match t.state {
         TileState::Over | TileState::Ok if !words => vec![],
         TileState::Near if !words && !t.on_course => vec![],
@@ -346,8 +362,13 @@ pub(super) fn detail_lines(t: &LeqTile, chrome: PlotChrome) -> [Vec<String>; 3] 
     let limit = match t.limit_db {
         Some(_) if !words => vec![],
         Some(l) => {
-            let l = format::level(l);
-            vec![format!("limit {l} dB SPL"), format!("limit {l}"), l]
+            let n = format::level(l);
+            vec![
+                format!("limit {}", super::tiles::limit_level(l, w)),
+                format!("limit {n} ({w})"),
+                format!("{n} ({w})"),
+                n,
+            ]
         }
         None if t.state == TileState::NotCalibrated => {
             vec!["not calibrated".to_string(), "uncal.".to_string()]
@@ -358,11 +379,12 @@ pub(super) fn detail_lines(t: &LeqTile, chrome: PlotChrome) -> [Vec<String>; 3] 
         None => vec![],
     };
     let stay = |a: f64| {
-        let a = format::level(a);
+        let n = format::level(a);
         vec![
-            format!("stay ≤ {a} dB SPL"),
-            format!("stay ≤ {a}"),
-            format!("≤ {a}"),
+            format!("stay ≤ {}", super::tiles::limit_level(a, w)),
+            format!("stay ≤ {n} ({w})"),
+            format!("≤ {n} ({w})"),
+            format!("≤ {n}"),
         ]
     };
     let instruction = if let Some(a) = t.allowed_db {
@@ -623,8 +645,15 @@ pub(super) fn draw_columns(
         let t = ((v - range.lo) / range.span()).clamp(0.0, 1.0) as f32;
         track_bottom - t * (track_bottom - track_top)
     };
+    // The value: smaller than the state and the instruction and than the window's name, and
+    // never more than a share of the track.
+    let value_size = value_fit
+        .min(large * VALUE_RATIO)
+        .min(name_size * NAME_RATIO)
+        .min((track_bottom - track_top) * 0.4 / 1.25)
+        .max(4.0);
     // One wording level per large row for every column saying the same kind of thing, so
-    // neighbours read alike (`stay ≤ 102.0` beside `stay ≤ 85.3`, not `≤ 102.0`); a
+    // neighbours read alike (`stay ≤ 102.0 (A)` beside `stay ≤ 85.3 (A)`, not `≤ 102.0 (A)`); a
     // cooling column's longer wording does not shorten the others'.
     let kind = |t: &LeqTile| (t.allowed_db.is_some(), t.recover.is_some());
     let level: Vec<[usize; 3]> = sorted
@@ -634,23 +663,32 @@ pub(super) fn draw_columns(
                 if !r.large() {
                     return 0;
                 }
-                let all: Vec<&Vec<String>> = sorted
+                let all: Vec<&[String]> = sorted
                     .iter()
                     .zip(&lines)
                     .filter(|(t, _)| r != Row::Instruction || kind(t) == kind(me))
-                    .map(|(_, l)| &l[r as usize])
+                    .map(|(t, l)| match r {
+                        Row::Instruction => named(t, &l[r as usize]),
+                        Row::State | Row::Limit => l[r as usize].as_slice(),
+                    })
                     .collect();
-                shared_level(&all, inner, large, small)
+                let stay = r == Row::Instruction && me.allowed_db.is_some();
+                // A level to stay under gives up its unit before it reads smaller than the
+                // value, which has the unit too.
+                let least = if stay {
+                    value_size.max(large * SHRINK)
+                } else {
+                    large * SHRINK
+                };
+                let level = shared_level(&all, inner, least, small);
+                if stay && shared_size(&all, level, inner) < (small * VALUE_RATIO).max(READABLE) {
+                    level + 1
+                } else {
+                    level
+                }
             })
         })
         .collect();
-    // The value: smaller than the state and the instruction and than the window's name, and
-    // never more than a share of the track.
-    let value_size = value_fit
-        .min(large * VALUE_RATIO)
-        .min(name_size * NAME_RATIO)
-        .min((track_bottom - track_top) * 0.4 / 1.25)
-        .max(4.0);
 
     // T hides the scale as on a graph: the lines with the grid, the numbers with the
     // labels; the gutter keeps its room so the columns stay where they were.

@@ -33,8 +33,12 @@ pub const FIT_SCALE_STEP: f32 = 0.05;
 /// Which numbers a scale column carries.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScaleKind {
-    /// The 60 dB span under full scale, every peak bar's.
+    /// The 60 dB span under full scale of peak bars in dBFS or dBTP.
     Dbfs,
+    /// The same span of calibrated line inputs.
+    Dbu,
+    /// The same span of calibrated mics.
+    DbSpl,
     /// The EBU +9 span around the target, a loudness bar's.
     Lufs,
 }
@@ -43,7 +47,9 @@ pub enum ScaleKind {
 /// the bars never move when the numbers go, and the target's word fits in the LUFS one.
 pub fn scale_w(kind: ScaleKind, small: f32) -> f32 {
     match kind {
-        ScaleKind::Dbfs => 3.0 * small,
+        ScaleKind::Dbfs | ScaleKind::Dbu => 3.0 * small,
+        // As wide as its unit, which heads it.
+        ScaleKind::DbSpl => text_width("dB SPL", small) + 4.0,
         ScaleKind::Lufs => text_width(LUFS_SCALE_TEMPLATE, small) + 4.0,
     }
 }

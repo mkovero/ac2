@@ -42,7 +42,7 @@ pub(super) fn tile_below(t: &LeqTile, chrome: PlotChrome) -> Vec<String> {
     below
 }
 
-/// One tile: the name and state on top; in the middle, large, what to do (`stay ≤ 101.5 dB SPL`,
+/// One tile: the name and state on top; in the middle, large, what to do (`stay ≤ 101.5 dB SPL (A)`,
 /// or how long it cools down); under it, at a fixed place low in the body and smaller than
 /// the name, the window's value — on stage the instruction is acted on, the value only
 /// explains it, and a meter's number shown above the tiles must stay the big one; below,
@@ -123,7 +123,10 @@ pub(super) fn draw_tile(
     let unit_size = value_size * unit_ratio;
     let cx = r.x + r.w / 2.0;
     let value_top = (body_bottom - value_size * 1.25).max(body_top);
-    if let Some((text, size)) = columns::fitting_shrunk(&instruction, width, instr, small) {
+    let shrunk = |w: &[String]| columns::fitting_shrunk(w, width, instr, small);
+    if let Some((text, size)) =
+        shrunk(columns::named(t, &instruction)).or_else(|| shrunk(&instruction))
+    {
         let y = body_top + ((value_top - body_top) - size * 1.25).max(0.0) / 2.0;
         push(text, [cx, y], HAlign::Center, VAlign::Top, size);
     }

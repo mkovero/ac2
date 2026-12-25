@@ -79,7 +79,7 @@ Elements: 1.1 10, 1.3 4, 1.4 4, 1.5 4 — **22**.
 | element | quantity / unit | value from | processing | risk |
 |---|---|---|---|---|
 | magnitude curve | dB re reference | `scene/tf.rs:596` `transfer_scene`, `scene/tf/line.rs` `trace_line`; stored `ac2-traces/src/columns.rs` `display_columns` | daemon smoothing `ac2d/src/jobs/tf_smooth.rs` (power average of \|H\|²); offset added; kept on grid `scene/tf/bins.rs` `kept_on_grid` | smoothing named in legend (`tf.rs:255`) and caption (`tf.rs:278`); not on cursor or extremes (R3). Averaging never named in legend or tree (R3). |
-| phase curve | °, unwrapped °, group delay ms | `scene/tf.rs:597-602`; span `scene/trace/display.rs` `group_delay_span` | smoothed only in MagPhase mode; wrap gap > 180° | OK. |
+| phase curve | °, unwrapped °, group delay ms | `scene/tf.rs:597-602`; span `scene/trace/display.rs` `group_delay_span` | smoothed only in MagPhase mode; wrap gap > 180° | OK: proved with the magnitude and coherence (below). |
 | coherence | γ² | `scene/tf.rs:603, 672` | never smoothed (`ac2-core/src/smoothing.rs:37`) | R3 minor: unsmoothed beside a smoothed magnitude, not said. A mask is: the legend reads `γ² < 0.50 hidden`. |
 | hold line | dB | `scene/tf.rs:655`, `scene/trace/display.rs:340` | from `t.hold` + offset | named on the legend row (`peak hold`). **R2**: cursor has no hold row; whether hold is of smoothed data — *unverified*. |
 | min/max band | dB | `scene/tf.rs:621` | grid columns | named on the legend row (`min/max`); cursor does not read it (R2 minor). |
@@ -90,7 +90,11 @@ Elements: 1.1 10, 1.3 4, 1.4 4, 1.5 4 — **22**.
 | mark Δ | dB, Hz, ° | `scene/readout.rs` `mark_readout` | difference | OK. |
 
 TF readouts all read the same served (smoothed) columns as the curve: no raw-vs-smoothed
-mismatch in the scene (`scene/trace.rs:3`: the scene does no DSP).
+mismatch in the scene (`scene/trace.rs:3`: the scene does no DSP). Proved on the real daemon
+by `ac2-e2e/tests/it/truth_transfer.rs`: a known comb unsmoothed and at 1/3, 1/6 and 1/24
+octave, the curve against the analytic power average, and the cursor plate (magnitude, every
+phase view, coherence in its own view and over the magnitude), the tracked peaks and dips with
+their marks, and the legend against the curve.
 
 ### 2.2 IR: linear / log / ETC (also the sweep's IR views, `scene/distortion/sweep_ir.rs`, *unverified* that it reuses all of this)
 
@@ -164,7 +168,7 @@ Elements: 3.1 7, 3.2 1, 3.4 6 — **14**.
 | stats `LAeq / LCpeak / LAFmax / LAFmin` | dB | `scene/spl.rs:241-244` | since meter start | names carry weighting/time; unit only in caption (low). `LCpeak` in dBFS is 0 at a full-scale sine's peak, as the input and Programme meters (R6 OK). |
 | state text | STALE / STOPPED / AUDIO STOPPED | `scene/spl.rs:249-255` | — | OK (R7). |
 | input meter text | RMS dBFS | `scene/meter.rs:71` `MeterReading::new`, `:99` `with_unit` | RMS bar + unnumbered peak tick | R3/R6: `−12.3 dBFS` without "RMS"; R5: `—` below floor, not `< x`. |
-| Leq tiles / columns | LAeq T, `dB SPL (A)` | `scene/leq/tiles.rs:175-188`, `scene/leq/columns.rs` | window; "so far" while filling; held highest-of-last-T | value OK; **R6**: limit/allowance `limit 99.0 dB SPL`, `stay ≤ … dB SPL` without weighting (`columns.rs:350,363`, `tiles.rs:181`). |
+| Leq tiles / columns | LAeq T, `dB SPL (A)` | `scene/leq/tiles.rs:175-188`, `scene/leq/columns.rs` | window; "so far" while filling; held highest-of-last-T | value OK; R6 OK: limit and allowance name the weighting as the value does (`limit 99.0 dB SPL (A)`, `stay ≤ 101.5 (A)`); a column too narrow for it leaves it to the value's unit. |
 | Leq history strip + cursor | Leq per window, axis `dB SPL` | `scene/leq/history.rs:457` axis, `:636` `strip_readout` | buckets > 1 s = highest; min/max per pixel (`:334`) | **R1**: A and C windows share one `dB SPL` axis (admitted `:453-456`). R2 small: cursor nearest point vs min/max line. |
 | run totals | `LAeq total 97.8` | `scene/leq/run.rs:63-101` | whole run | R6: `short_total` reads `total 97.8`. |
 | band bars | band LZeq T, caption `band Leq 1/1 oct, dB SPL` | `scene/band_leq.rs:359` `bar`, `band_leq/draw.rs:100,335`, `bar_range` `:48` | per-row own range; no broadband bar | not on the broadband axis (R1/R3 OK). **R5**: `band_leq/summary.rs:40,43` `day ≤ {} dB` from an unrounded f64. |
@@ -175,7 +179,7 @@ Elements: **8**.
 
 | element | quantity / unit | value from | processing | risk |
 |---|---|---|---|---|
-| bar number | TP / Type I / II / VU, in dBTP / dBFS / dBu / dB SPL | `scene/programme.rs:101` `number`, `:263` `unit` | VU falls back to TP with a note (`:68`) | **R1** (verified): the bar fills on a dBFS scale (`programme.rs:113` `bar_fill`) and its ticks are a fixed dBFS list (`programme/meters.rs:19, 52, 113`); a dBu or dB SPL input reads `+4.0 dBu` beside a tick `−20`. dB SPL inputs carry no weighting (`programme.rs:268`). In dB SPL a peak is of the peak pressure, 3.01 dB over the sine's RMS level, as the SPL meter's (R6 OK). |
+| bar number | TP / Type I / II / VU, in dBTP / dBFS / dBu / dB SPL | `scene/programme.rs:101` `number`, `:263` `unit` | VU falls back to TP with a note (`:68`) | R1 OK: the bar spans the 60 dB under full scale and its ticks are round figures in the number's unit (`programme/scale_cols.rs`), a column with its unit at the head before each run of bars on one scale. dB SPL inputs carry no weighting (`programme.rs:268`). In dB SPL a peak is of the peak pressure, 3.01 dB over the sine's RMS level, as the SPL meter's (R6 OK). |
 | `max` | daemon hold since reset | `scene/programme.rs:293` | hold | OK. |
 | flying peak marker | ballistic peak, no number | `scene/programme.rs:380` `FlyingPeak::update` | app-side hold 1 s, falls 20 dB/s | R3/R7: second, differently ruled hold, unlabelled. |
 | true peak | dBTP | `scene/programme.rs:284` | per frame | OK. |
@@ -267,7 +271,7 @@ and state gaps.
 | 1 | Smoothed spectrum draws a tone ~15 dB under its level while H1 mark and plate read the true −20.4 dBFS; marks float off the curve | R4, R2 | `ac2d/src/jobs/spectrum.rs:669-678`; `scene/spectrum/harmonics.rs:470-478`; stored `ac2-traces/src/smooth.rs:49` |
 | 2 | Dynamics `drift` −0.8…−2.6 dB vs −0.15 dB in the recording; also drives false baseline `Moved` — **fixed**: read over the last carrier period that ends 10 ms before the next burst | R2 | `ac2-core/src/dynamics/analyse/step.rs:735` (no p/2 guard at `b.end`); `scene/dynamics.rs:626-648` |
 | 3 | Spectrum math "level difference" drawn and read as `dBFS (tone)` | R1, R6 | `ac2d/src/jobs/math/combine.rs:575-584` |
-| 4 | Programme bar and ticks on a dBFS scale beside a dBu / dB SPL number | R1, R2 | `scene/programme/meters.rs:19,113`; `scene/programme.rs:101,113,263` |
+| 4 | Programme bar and ticks on a dBFS scale beside a dBu / dB SPL number — **fixed**: the ticks are in the number's unit, a column per scale | R1, R2 | `scene/programme/scale_cols.rs`; `scene/programme/meters.rs` |
 | 5 | Unsmoothed spectrum: curve, H1 mark and peak rows on the raw bin (≤1.4 dB scallop) vs plate's between-bins estimate | R2 | `ac2d/src/jobs/spectrum.rs:678`; `scene/spectrum/harmonics.rs:523`; `scene/spectrum/peaks.rs:243` |
 | 6 | Spectrum cursor reads one column (and the glide target) while the line is per-pixel max between centres: ~0.6 dB | R2 | `scene/spectrum/draw.rs:262-272`; `scene/spectrum.rs:301,377-402` |
 | 7 | SPL big number held 0.5–1 s, bar under it live, not marked held | R2, R3 | `scene/spl.rs:55,259` |
@@ -277,7 +281,7 @@ and state gaps.
 | 11 | Smoothing not named on the spectrum legend, dropped from narrow/mixed axes, not on TF cursor/extremes; TF averaging never named | R3 | `scene/spectrum/legend.rs:73-99`; `scene/spectrum/units.rs:113-137`; `scene/readout.rs:118` |
 | 12 | Align readout is a γ²-weighted RMS/mean, not said | R3 | `scene/align.rs:131`; `ac2-core/src/align.rs:39,51` |
 | 13 | Export: A-weighted noise labelled `dBFS`, no floor | R3, R5, R6 | `ac2-traces/src/text/export.rs:209` |
-| 14 | Leq limit/allowance text without weighting next to `dB SPL (A)` values | R6 | `scene/leq/columns.rs:350,363`; `scene/leq/tiles.rs:181` |
+| 14 | Leq limit/allowance text without weighting next to `dB SPL (A)` values — **fixed** | R6 | `scene/leq/columns.rs:350,363`; `scene/leq/tiles.rs:181` |
 | 15 | Sweep summary / cursor reference rows `−179.8 dB 0.000000 %`: −∞ floor passes the floor test — **fixed**: a level is a figure only above −144.4 dB, what a 24-bit sample resolves | R5 | `ac2-proto/src/model/sweep.rs:340`; `scene/distortion/reading.rs:47-54,81`; `ac2-cli/src/cmd/ir/summary.rs:138-147` |
 | 16 | Level-steps THD a plain number once any order resolves (unresolved dropped); THD+N no floor test — **fixed**: THD needs 6 dB over the summed floors, else it reads as a bound; THD+N has the noise in it, so no floor test: it reads as a bound only under −144.4 dB, what a 24-bit sample resolves | R5, R6 | `ac2-core/src/level_steps.rs:196-209`; `scene/distortion/level_steps.rs:43` |
 | 17 | No floor path in shared formatters: spectrum cursor/peaks, TF cursor, IR cursor print any digits | R5 | `scene/format.rs:217,434` |

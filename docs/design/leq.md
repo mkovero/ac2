@@ -189,7 +189,7 @@ and still end at the limit; `least` reaches the limit exactly when `E` reaches `
 - **Headroom while filling.** With at least the horizon left to fill, nothing leaves the
   window before it is full, so the headroom is the steady level that, held until it is
   full, spends exactly what is left of the budget: `x = (B − E) / r` (the CLI: "until full: stay ≤ 98.2
-  dB"); `x ≤ 0` means over (cannot recover; the time to recover at the limit is then at
+  dB SPL (A)"); `x ≤ 0` means over (cannot recover; the time to recover at the limit is then at
   least `r`). With less than the horizon left, the rolling headroom below applies.
 
 The user's case: 70 dB against 60 dB limits on a fresh log is ten times the limit's power,
@@ -220,8 +220,9 @@ smallest t ≥ h with `E_(N−t) ≤ P·M_(N−t)` (the part still inside the wi
 below the limit), found by one pass over the ring. The display words it **"cooling down in
 7 min 30 s"**: the time until the window is back under its limit if the level stays at the
 limit (narrow "cooling down in 7:30", "cooling 7:30", "7:30"); the headroom reads "next 1
-min: stay ≤ 101.5 dB SPL" in the CLI and just "stay ≤ 101.5 dB SPL" in the app (narrow: "stay ≤
-101.5", "≤ 101.5"), where the level to stay under is what is acted on and a second line
+min: stay ≤ 101.5 dB SPL (A)" in the CLI and just "stay ≤ 101.5 dB SPL (A)" in the app (narrow:
+"stay ≤ 101.5 (A)", "≤ 101.5 (A)"; "≤ 101.5" only in a column too narrow for the weighting,
+which the value's unit still says), where the level to stay under is what is acted on and a second line
 for what it holds for would compete with it.
 
 State changes go into the meter's `spl_log` entity: each window's state with the time it
@@ -415,9 +416,9 @@ figures does not. All decisions are `ac2_scene::leq` (headless, tested); the app
   level visibly not a whole window. On course, the state line says so with the time until
   the budget is spent ("ON COURSE — over in 12 min", then "over in 12 min", "ON COURSE" as
   the column narrows), and the headroom holds until the window is full (still worded
-  "stay ≤ 98.2 dB SPL"). Tiles show the same texts. The limit is a line across the whole column.
+  "stay ≤ 98.2 dB SPL (A)"). Tiles show the same texts. The limit is a line across the whole column.
 - **Text**: what a performer acts on is large — the state (`OVER`, `NEAR`, `OK`, "over in
-  47 s" on course) and the instruction ("stay ≤ 101.5 dB SPL", or "cooling down in 7 min 30 s"
+  47 s" on course) and the instruction ("stay ≤ 101.5 dB SPL (A)", or "cooling down in 7 min 30 s"
   when it cannot recover within the horizon) — each in the longest wording that fits every
   column saying the same kind of thing, shrinking to half size before a shorter wording is
   used, so neighbours read alike. The limit is small under them; "not calibrated" in its

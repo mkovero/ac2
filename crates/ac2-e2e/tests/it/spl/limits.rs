@@ -145,7 +145,7 @@ fn slow_leq_limits_go_over_and_recover_from_the_app() -> R {
     let t = tiles(&d.st);
     assert_eq!(t[0].name, "LZeq 5 s");
     assert_eq!(t[0].state_text.as_deref(), Some("OVER"));
-    assert_eq!(t[0].limit.as_deref(), Some("limit 85.0 dB SPL"));
+    assert_eq!(t[0].limit.as_deref(), Some("limit 85.0 dB SPL (Z)"));
     assert_eq!(t[0].unit, "dB SPL");
     d.until("the over alarms as toasts", |s| {
         new_toasts(s, "over its limit", true) == 2
