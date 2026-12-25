@@ -277,7 +277,8 @@ pub enum MeasCmd {
         /// tf, spectrum, rta, spl: the stimulus it is measured with, replaced whole.
         #[command(flatten)]
         stim: Box<super::StimArgs>,
-        /// Clear its stimulus: the app's Space then arms the rig's own settings.
+        /// Clear its stimulus: the app then shows and arms its defaults for new measurements,
+        /// and `ac2 gen arm` refuses it.
         #[arg(long, conflicts_with = "stim")]
         no_stim: bool,
     },

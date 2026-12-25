@@ -409,8 +409,8 @@ fn settings_of(t: &T) -> &crate::settings::Settings {
     t.st.overlay.settings().expect("Settings open")
 }
 
-/// The level row sets the rig shown's level as L does, and the transfer row turns the
-/// preference over.
+/// The level row sets the rig shown's default level, read as L's field reads it, and the
+/// transfer row turns the preference over.
 #[test]
 fn the_settings_rows_set_the_level_and_the_rule() {
     let mut t = T::new();
@@ -439,13 +439,13 @@ fn the_settings_rows_set_the_level_and_the_rule() {
         settings_of(&t).signal.error.as_deref(),
         Some("above the max level −10.0 dBFS")
     );
-    assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
+    assert_eq!(t.st.stimulus_default().level, Dbfs(-50.0));
     for _ in 0..2 {
         t.st.apply(Msg::Backspace, &t.keys);
     }
     t.text("-30");
     t.key("Enter");
-    assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
+    assert_eq!(t.st.stimulus_default().level, Dbfs(-30.0));
     assert_eq!(settings_of(&t).signal.text, "");
     assert_eq!(settings_of(&t).signal.error, None);
     // A click on the transfer row's ‹ turns it over too.

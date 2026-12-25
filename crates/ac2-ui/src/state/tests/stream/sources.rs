@@ -76,8 +76,6 @@ fn a_mark_on_open_audio_is_a_source_from_the_next_enter() {
 fn a_source_ends_with_its_mark_also_after_the_page_was_closed() {
     let s = stream_with(&[0, 1], &[0, 1]);
     let mut t = page_over(s, backends(true));
-    s_on(&mut t, 0);
-    s_on(&mut t, 1);
     assert_eq!(dialog(&t).sources_note(&[]), None);
     s_on(&mut t, 1);
     let ends = Some("on Enter: out 2 stops being a source");
@@ -223,8 +221,7 @@ fn an_ending_source_names_who_reads_it() {
     stopped.running = false;
     s.measurements = vec![reads(5, "TF 1", OUT_BASE), stopped, reads(7, "TF 3", 0)];
     let mut t = page_over(s, backends(true));
-    // Another app opened it: here out 1 has no S, and with one it stays.
-    s_on(&mut t, 0);
+    // Another app opened it: its stimulus outputs are the S marks here too.
     assert_eq!(dialog(&t).sources_note(&t.st.measurements()), None);
     s_on(&mut t, 0);
     assert_eq!(

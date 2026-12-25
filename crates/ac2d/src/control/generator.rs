@@ -9,7 +9,7 @@ use ac2_proto::units::{Rev, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, ProtoError, ReplyBody};
 
 use crate::conv;
-use crate::util::{check_outputs, invalid, perr_detail, refused, wall_ns};
+use crate::util::{check_outputs, invalid, perr_detail, wall_ns};
 
 use super::Control;
 use super::gen_model::Gen;
@@ -64,9 +64,7 @@ impl Control {
     pub(super) fn generator_active(&self) -> bool {
         self.generator.any_armed()
             || self.pending.detecting.is_some()
-            || self.sweep.is_some()
-            || self.dynamics.is_some()
-            || self.level_steps.is_some()
+            || self.run_under_way().is_some()
             || self.any_slot_sounding()
     }
 
@@ -335,12 +333,7 @@ impl Control {
         if !st.level.0.is_finite() {
             return Err(invalid("level must be finite"));
         }
-        if st.level.0 > self.s.max_level_dbfs {
-            return Err(refused(format!(
-                "{:.1} dBFS is above the max level {:.1} dBFS",
-                st.level.0, self.s.max_level_dbfs
-            )));
-        }
+        self.check_max_level("", st.level.0)?;
         let opened = self.stream.as_ref().map(|rt| rt.output_channels);
         check_outputs(&st.outputs, opened)?;
         let signal = conv::signal(st.signal).ok_or_else(|| invalid("invalid signal"))?;

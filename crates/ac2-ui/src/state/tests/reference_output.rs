@@ -23,8 +23,7 @@ fn rig() -> T {
         c.input_channels = vec![0, 1, OUT_BASE + 1];
         c.output_channels = 4;
     });
-    t.pink_at(-30.0);
-    t.st.rig.stimulus.outputs = vec![2, 3];
+    t.pink_on(-30.0, &[2, 3]);
     t
 }
 
@@ -108,7 +107,7 @@ fn a_run_dialogs_outputs_follow_the_reference_until_changed() {
     }
 }
 
-/// A transfer referenced to an own output is made with the rig's own signal and level on
+/// A transfer referenced to an own output is made with the default signal and level on
 /// that output; one referenced to an input with none of its own, as before.
 #[test]
 fn a_transfer_starts_on_its_reference_output() {
@@ -116,7 +115,7 @@ fn a_transfer_starts_on_its_reference_output() {
     open(&mut t, NewKind::Transfer);
     refer(&mut t, OUT_BASE + 1);
     assert_eq!(made(&mut t).stimulus, Some(pink(-30.0, &[1])));
-    assert_eq!(t.st.rig.stimulus.outputs, vec![2, 3], "the rig's own stay");
+    assert_eq!(t.st.rig.stimulus.outputs, vec![2, 3], "the defaults stay");
     open(&mut t, NewKind::Transfer);
     refer(&mut t, 0);
     assert_eq!(made(&mut t).stimulus, None);
@@ -185,7 +184,7 @@ fn bench(looped: bool) -> T {
             input: 0,
         });
     });
-    t.st.rig.stimulus.outputs = vec![0];
+    t.pink_on(-30.0, &[0]);
     t
 }
 

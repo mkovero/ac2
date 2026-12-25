@@ -17,6 +17,7 @@ use std::sync::mpsc::Sender;
 
 use ac2_proto::units::SweepId;
 
+use super::take::Take;
 use super::{Analysis, Emitter, Flush, JobCmd, StampArgs};
 use crate::control::ControlMsg;
 use crate::fanout::Block;
@@ -54,8 +55,7 @@ impl Layout {
 
 pub(crate) struct Recorder {
     id: SweepId,
-    ref_idx: usize,
-    mic_idx: Vec<usize>,
+    take: Take,
     layout: Layout,
     /// The part under way and what of the next has come in: the recording from `base` on.
     reference: Vec<f32>,
@@ -64,11 +64,6 @@ pub(crate) struct Recorder {
     base: usize,
     /// Levels whose part was handed on.
     handed: u8,
-    end: Option<u64>,
-    /// The first sample to record: 0 records from the first block on.
-    from: u64,
-    /// Measured columns carrying another rig's audio, with their names.
-    remote: Vec<(usize, String)>,
     /// Sweeps reported started, over every level.
     reported: usize,
     done: bool,
@@ -76,13 +71,7 @@ pub(crate) struct Recorder {
 }
 
 impl Recorder {
-    pub(crate) fn new(
-        id: SweepId,
-        ref_idx: usize,
-        mic_idx: Vec<usize>,
-        layout: Layout,
-        to: Sender<ControlMsg>,
-    ) -> Self {
+    pub(crate) fn new(id: SweepId, take: Take, layout: Layout, to: Sender<ControlMsg>) -> Self {
         let layout = Layout {
             period: layout.period.max(1),
             repeats: layout.repeats.max(1),
@@ -90,31 +79,23 @@ impl Recorder {
             ..layout
         };
         let cap = layout.part() + layout.period;
-        let measurements = mic_idx.iter().map(|_| Vec::with_capacity(cap)).collect();
+        let measurements = take
+            .recorded
+            .iter()
+            .map(|_| Vec::with_capacity(cap))
+            .collect();
         Self {
             id,
-            ref_idx,
-            mic_idx,
+            take,
             layout,
             reference: Vec::with_capacity(cap),
             measurements,
             base: 0,
             handed: 0,
-            end: None,
-            from: 0,
-            remote: Vec::new(),
             reported: 0,
             done: false,
             to,
         }
-    }
-
-    /// Records from sample `from` on, with `remote` (column, name) read from the joined feed:
-    /// a remote sample missing or moved within the train would deconvolve to a wrong IR.
-    pub(crate) fn joined(mut self, from: u64, remote: Vec<(usize, String)>) -> Self {
-        self.from = from;
-        self.remote = remote;
-        self
     }
 
     /// The recording ends with an error at the level under way: nothing more is handed on.
@@ -174,34 +155,26 @@ impl Analysis for Recorder {
         if self.done {
             return;
         }
-        if let Some(e) = self.end
-            && (b.start_sample != e || b.flags.breaks_continuity())
+        match self
+            .take
+            .follows(b, "during the sweep", "play the sweep again")
         {
-            self.fail(format!(
-                "{}; play the sweep again",
-                super::broken_at(b, e, "during the sweep")
-            ));
-            return;
-        }
-        self.end = Some(b.end_sample());
-        if b.end_sample() <= self.from {
-            return;
-        }
-        if let Some((_, name)) = self.remote.iter().find(|(c, _)| b.marks.breaks(*c)) {
-            let msg = format!(
-                "remote input {name}: audio was lost during the sweep; play the sweep again"
-            );
-            self.fail(msg);
-            return;
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(msg) => {
+                self.fail(msg);
+                return;
+            }
         }
         let n = usize::from(b.channels).max(1);
         let l = self.layout;
         let recorded = self.base + self.reference.len();
         let want = l.total().saturating_sub(recorded);
-        let skip = usize::try_from(self.from.saturating_sub(b.start_sample)).unwrap_or(usize::MAX);
+        let skip =
+            usize::try_from(self.take.from.saturating_sub(b.start_sample)).unwrap_or(usize::MAX);
         for frame in b.data.chunks(n).skip(skip).take(want) {
-            self.reference.push(frame[self.ref_idx]);
-            for (m, &i) in self.measurements.iter_mut().zip(&self.mic_idx) {
+            self.reference.push(frame[self.take.reference]);
+            for (m, &i) in self.measurements.iter_mut().zip(&self.take.recorded) {
                 m.push(frame[i]);
             }
         }
@@ -260,7 +233,7 @@ mod tests {
     #[test]
     fn records_every_input_reports_progress_and_stops_at_the_length() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut r = Recorder::new(SweepId(1), 1, vec![0, 2], layout(2, 1), tx);
+        let mut r = Recorder::new(SweepId(1), Take::new(1, vec![0, 2]), layout(2, 1), tx);
         let mut s = 0;
         while s < 1500 {
             r.push(&block(s, 128, BlockFlags::NONE));
@@ -296,7 +269,7 @@ mod tests {
     #[test]
     fn hands_on_each_levels_part_as_it_is_in() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut r = Recorder::new(SweepId(1), 1, vec![0], layout(2, 3), tx);
+        let mut r = Recorder::new(SweepId(1), Take::new(1, vec![0]), layout(2, 3), tx);
         let mut s = 0;
         while s < 2600 {
             r.push(&block(s, 128, BlockFlags::NONE));
@@ -335,7 +308,7 @@ mod tests {
     fn the_recording_does_not_depend_on_block_shapes() {
         let record = |sizes: &[u32]| {
             let (tx, rx) = std::sync::mpsc::channel();
-            let mut r = Recorder::new(SweepId(1), 1, vec![0, 2], layout(3, 1), tx);
+            let mut r = Recorder::new(SweepId(1), Take::new(1, vec![0, 2]), layout(3, 1), tx);
             let mut s = 37;
             for &n in sizes.iter().cycle() {
                 if s > 6000 {
@@ -363,7 +336,7 @@ mod tests {
     #[test]
     fn a_gap_ends_the_recording_as_a_dropout() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut r = Recorder::new(SweepId(1), 0, vec![1], layout(1, 1), tx);
+        let mut r = Recorder::new(SweepId(1), Take::new(0, vec![1]), layout(1, 1), tx);
         r.push(&block(0, 128, BlockFlags::NONE));
         r.push(&block(256, 128, BlockFlags::NONE));
         let failed = rx
@@ -378,7 +351,7 @@ mod tests {
     #[test]
     fn a_move_of_the_streams_stamps_ends_the_recording_and_says_so() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut r = Recorder::new(SweepId(1), 0, vec![1], layout(1, 1), tx);
+        let mut r = Recorder::new(SweepId(1), Take::new(0, vec![1]), layout(1, 1), tx);
         r.push(&block(0, 128, BlockFlags::NONE));
         let moved = BlockFlags::DISCONTINUITY | BlockFlags::STAMPS_MOVED;
         r.push(&block(128, 128, moved));
@@ -409,8 +382,12 @@ mod tests {
     #[test]
     fn a_joined_recording_starts_at_its_anchor() {
         let (tx, rx) = std::sync::mpsc::channel();
-        let mut r = Recorder::new(SweepId(1), 1, vec![0, 2], layout(2, 1), tx)
-            .joined(500, vec![(2, "rig-b In 2".into())]);
+        let take = Take {
+            remote: vec![(2, "rig-b In 2".into())],
+            from: 500,
+            ..Take::new(1, vec![0, 2])
+        };
+        let mut r = Recorder::new(SweepId(1), take, layout(2, 1), tx);
         let mut s = 37;
         while s < 1600 {
             r.push(&block(s, 128, BlockFlags::NONE));
@@ -429,8 +406,12 @@ mod tests {
     fn a_break_of_the_remote_column_ends_the_recording() {
         for slip in [false, true] {
             let (tx, rx) = std::sync::mpsc::channel();
-            let mut r = Recorder::new(SweepId(1), 0, vec![1, 2], layout(1, 1), tx)
-                .joined(256, vec![(2, "rig-b In 2".into())]);
+            let take = Take {
+                remote: vec![(2, "rig-b In 2".into())],
+                from: 256,
+                ..Take::new(0, vec![1, 2])
+            };
+            let mut r = Recorder::new(SweepId(1), take, layout(1, 1), tx);
             let mut early = block(0, 128, BlockFlags::NONE);
             early.marks.gap_span(2, 0..10);
             r.push(&early);

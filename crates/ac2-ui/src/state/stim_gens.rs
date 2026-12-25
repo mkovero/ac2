@@ -79,7 +79,7 @@ impl AppState {
                 let name = m.config.name.as_str();
                 if !m.config.kind.takes_stimulus() {
                     BarSource::Run(name)
-                } else if self.rig.stimulus.meas_owned() {
+                } else if (self.rig.stimulus.bound.as_ref()).is_some_and(|b| b.loaded.is_some()) {
                     BarSource::Meas(name)
                 } else {
                     BarSource::Unset(name)
@@ -256,7 +256,6 @@ impl AppState {
             StimEvent::SweepStarted(_)
                 | StimEvent::DynamicsStarted(_)
                 | StimEvent::LevelStepsStarted(_)
-                | StimEvent::SweepStored { .. }
         );
         if run && r != self.rig.due.gens.shown {
             self.rig.due.gens.parked.remove(&r);

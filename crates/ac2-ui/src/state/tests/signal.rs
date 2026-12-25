@@ -1,5 +1,5 @@
-//! Reducer tests of the generator's signal: set on the Settings › Audio I/O rows, a sine
-//! sent as typed with its bin lock, and the frequency the daemon plays it at shown.
+//! Reducer tests of the generator's signal: the default one set on the Settings › Audio I/O
+//! rows, a sine sent as typed with its bin lock, and the frequency the daemon plays it at shown.
 
 use super::sweep::{next_hint, sweep_once};
 use super::*;
@@ -103,17 +103,15 @@ fn a_sweep_arm_leaves_the_generators_signal() {
     assert_eq!(signals(&r), [Signal::Pink]);
 }
 
-/// A chosen sine is what Space arms on the live views before and after a sweep ran; the
-/// sweep itself plays its own signal, and a choice made while a sweep is set up waits for
-/// the next live arm.
+/// A chosen sine is what Space arms on a live view before and after a sweep is armed; the
+/// sweep itself plays its own signal.
 #[test]
 fn a_chosen_sine_outlives_a_sweep() {
     let mut t = T::new();
-    t.st.rig.stimulus.generator = SignalKind::Sine;
-    t.st.rig.stimulus.sine.on_bin = false;
     let sine = as_typed;
     sweep_once(&mut t);
-    assert_eq!(t.st.rig.stimulus.generator, SignalKind::Sine);
+    t.st.rig.stimulus.generator = SignalKind::Sine;
+    t.st.rig.stimulus.sine.on_bin = false;
     // On the sweep view the keys still name the sweep, never the sine.
     assert!(t.st.sweep_view());
     assert_eq!(
@@ -140,14 +138,6 @@ fn a_chosen_sine_outlives_a_sweep() {
         matches!(r.as_slice(), [Request::StimArm { meas: Some(_), .. }]),
         "the sweep's measurement: {r:?}"
     );
-    // The rows lock as the bar does while the sweep is set up: the armed sweep is left alone.
-    open_rows(&mut t);
-    let r = t.key("ArrowRight");
-    assert!(r.is_empty(), "{r:?}");
-    assert_eq!(t.last_toast(), ac2_scene::stim_bar::Locked::Plan.text());
-    assert_eq!(t.st.rig.stimulus.generator, SignalKind::Sine);
-    assert!(t.st.rig.armed_sweep().is_some());
-    t.key("Escape");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     assert_eq!(
         next_hint(&t).as_deref(),
@@ -165,12 +155,12 @@ fn a_chosen_sine_outlives_a_sweep() {
 }
 
 /// ←/→ on the signal row step through pink, periodic pink, white and sine, round from
-/// either end; the sine is complete at once at 1 kHz with its bin lock on, and is what the
-/// next Space arms, as typed: the daemon puts it on a bin.
+/// either end; the sine is complete at once at 1 kHz with its bin lock on, and is what Space
+/// on a measurement with no stimulus yet arms, as typed: the daemon puts it on a bin.
 #[test]
 fn the_signal_row_chooses_and_a_sine_starts_at_1_khz() {
     let mut t = T::new();
-    t.st.rig.stimulus.level = Dbfs(-20.0);
+    t.pink_at(-20.0);
     open_rows(&mut t);
     for (key, kind) in [
         ("ArrowLeft", SignalKind::Sine),
@@ -181,14 +171,13 @@ fn the_signal_row_chooses_and_a_sine_starts_at_1_khz() {
     ] {
         let r = t.key(key);
         assert!(r.is_empty(), "{key}: {r:?}");
-        assert_eq!(t.st.rig.stimulus.generator, kind, "{key}");
+        assert_eq!(t.st.stimulus_default().signal, kind, "{key}");
     }
-    assert_eq!(t.st.rig.stimulus.sine, ac2_scene::stimulus::DEFAULT_SINE);
-    assert_eq!(rows(&t).focus, Some(SignalRow::Signal));
     assert_eq!(
-        ac2_scene::stimulus::sine_freq_value(t.st.rig.stimulus.sine, t.st.sine_played()),
-        "1000 Hz"
+        t.st.stimulus_default().sine,
+        ac2_scene::stimulus::DEFAULT_SINE
     );
+    assert_eq!(rows(&t).focus, Some(SignalRow::Signal));
     t.key("Escape");
     assert_eq!(
         next_hint(&t).as_deref(),
@@ -201,19 +190,18 @@ fn the_signal_row_chooses_and_a_sine_starts_at_1_khz() {
     }
 }
 
-/// The frequency row is typed in place and applied on Enter, read and refused as the
-/// bar does, and sent at once while armed; playing, the row shows the frequency played
-/// after the one typed, and the bar's lock item turns the lock off and on in place.
+/// The frequency row is typed in place and applied on Enter, read and refused as the bar
+/// does; under a noise it is what the next sine plays. The generator armed meanwhile keeps
+/// what it was armed with, and nothing is sent.
 #[test]
-fn the_sine_rows_are_typed_toggled_and_sent_while_live() {
+fn the_sine_rows_are_typed_and_send_nothing_while_armed() {
     let mut t = T::new();
     t.adhoc();
     t.pink_at(-20.0);
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
+    let armed = t.st.rig.stimulus.clone();
     open_rows(&mut t);
-    let r = t.key("ArrowLeft");
-    assert_eq!(signals(&r), [sine(1000.0)]);
     t.key("ArrowDown");
     assert_eq!(rows(&t).focus, Some(SignalRow::Frequency));
     assert!(t.st.overlay.settings().is_some_and(Settings::typing));
@@ -233,7 +221,7 @@ fn the_sine_rows_are_typed_toggled_and_sent_while_live() {
             t.key("Backspace");
         }
         assert_eq!(rows(&t).text, "", "{text}");
-        assert_eq!(t.st.rig.stimulus.sine.freq, Hz(1000.0), "{text}");
+        assert_eq!(t.st.stimulus_default().sine.freq, Hz(1000.0), "{text}");
     }
     // Typing clears the refusal; letters are text here, not keys of the page.
     t.type_key("2", "2");
@@ -241,65 +229,25 @@ fn the_sine_rows_are_typed_toggled_and_sent_while_live() {
     t.type_key("K", "k");
     assert_eq!(rows(&t).text, "2k");
     let r = t.key("Enter");
-    let bin_2k = 341.0 * 48_000.0 / 8192.0;
-    assert_eq!(signals(&r), [sine(2000.0)]);
+    assert!(r.is_empty(), "{r:?}");
     assert_eq!(rows(&t).text, "");
-    assert_eq!(t.st.rig.stimulus.sine.freq, Hz(2000.0));
-
-    // Playing: the row reads what the daemon plays after what was typed.
-    t.key("Escape");
-    t.key("Enter");
-    t.conn(ConnEvent::Stimulus(StimEvent::Fired(taken())));
-    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Firing);
-    firing(&mut t, sine(2000.0), bin_2k, applies(&[SUB]));
-    assert_eq!(
-        ac2_scene::stimulus::sine_freq_value(t.st.rig.stimulus.sine, t.st.sine_played()),
-        "2000 Hz → 1998.05 Hz"
-    );
-    // The bar's lock item off sends the sine as typed, on again with its lock.
-    let r = t.st.apply(Msg::Bar(BarMsg::Lock), &t.keys.clone());
-    assert_eq!(signals(&r), [as_typed(2000.0)]);
-    assert!(!t.st.rig.stimulus.sine.on_bin);
-    let r = t.st.apply(Msg::Bar(BarMsg::Lock), &t.keys.clone());
-    assert_eq!(signals(&r), [sine(2000.0)]);
-    assert!(t.st.rig.stimulus.sine.on_bin);
-    assert_eq!(set_level(&r[0]), Some(-20.0));
-    open_rows(&mut t);
+    assert_eq!(t.st.stimulus_default().signal, SignalKind::Pink);
+    assert_eq!(t.st.stimulus_default().sine.freq, Hz(2000.0));
     // The mouse: ‹/› act on a choice row, a click on the frequency row focuses it.
+    let r = t.st.apply(
+        Msg::Settings(SettingsMsg::Signal(SignalRow::Signal, -1)),
+        &t.keys,
+    );
+    assert!(r.is_empty(), "{r:?}");
+    assert_eq!(rows(&t).focus, Some(SignalRow::Signal));
+    assert_eq!(t.st.stimulus_default().signal, SignalKind::Sine);
     let r = t.st.apply(
         Msg::Settings(SettingsMsg::Signal(SignalRow::Frequency, 0)),
         &t.keys,
     );
     assert!(r.is_empty(), "{r:?}");
     assert_eq!(rows(&t).focus, Some(SignalRow::Frequency));
-    let r = t.st.apply(
-        Msg::Settings(SettingsMsg::Signal(SignalRow::Signal, 1)),
-        &t.keys,
-    );
-    assert_eq!(signals(&r), [Signal::Pink]);
-    assert_eq!(rows(&t).focus, Some(SignalRow::Signal));
-}
-
-/// The frequency row is there under a noise too: what is typed there is kept for the next
-/// sine, and what plays stays the noise it was.
-#[test]
-fn a_sine_frequency_typed_under_a_noise_changes_nothing_that_plays() {
-    let mut t = T::new();
-    t.adhoc();
-    t.pink_at(-20.0);
-    t.key("Space");
-    t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
-    open_rows(&mut t);
-    t.key("ArrowDown");
-    assert_eq!(rows(&t).focus, Some(SignalRow::Frequency));
-    t.text("2k");
-    let r = t.key("Enter");
-    assert!(r.is_empty(), "{r:?}");
-    assert_eq!(t.st.rig.stimulus.generator, SignalKind::Pink);
-    assert_eq!(t.st.rig.stimulus.sine.freq, Hz(2000.0));
-    t.key("ArrowUp");
-    let r = t.key("ArrowLeft");
-    assert_eq!(signals(&r), [sine(2000.0)]);
+    assert_eq!(t.st.rig.stimulus, armed);
 }
 
 fn applies(meas: &[MeasId]) -> Vec<SpectrumBinLock> {
@@ -397,8 +345,11 @@ fn the_command_toggles_the_lock() {
 fn a_stopped_lock_reads_as_firing_when_every_spectrum_is_another_rigs() {
     use ac2_proto::model::{MeasKind, REMOTE_BASE, RemoteInput};
     let mut t = T::new();
-    t.pink_at(-20.0);
-    t.st.rig.stimulus.generator = SignalKind::Sine;
+    t.st.set_stimulus_default(crate::prefs::StimPrefs {
+        signal: SignalKind::Sine,
+        ..Default::default()
+    });
+    t.tick(0.1);
     let lock = |t: &T| t.st.stim_bar().lock.expect("a sine's lock").text;
     assert_eq!(lock(&t), "bin lock on");
     let on_remote = |s: &mut State| {

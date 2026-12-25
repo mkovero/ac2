@@ -110,17 +110,6 @@ impl AppState {
                 ));
                 self.follow_sweep(out);
             }
-            StimEvent::SweepStored { meas, edit_rev } => {
-                if let Some(s) = self.rig.run_sent.as_mut().filter(|s| s.meas == meas) {
-                    s.stored = true;
-                }
-                if let Some(run) = &mut self.rig.armed_run
-                    && run.meas == meas
-                    && run.sent.is_some()
-                {
-                    run.stored = Some(edit_rev);
-                }
-            }
             // A change answered never moves the phase: the arm, the fire and the stop do.
             StimEvent::Set(taken) => self.stim_set_answered(Ok(&taken)),
             // Only the stop this app is waiting on acts: a second stop in flight (Esc after
@@ -150,7 +139,9 @@ impl AppState {
                     .armed_run
                     .take_if(|r| pending && r.sweep().is_some())
                 {
-                    Some(run) => self.arm_sweep(run.at_stored_level(), out),
+                    // The max may have come down while it waited.
+                    Some(run) if self.refused_above_max(&run) => self.end_sweep_mode(),
+                    Some(run) => self.arm_sweep(run, out),
                     None => {
                         self.end_sweep_mode();
                         if !releasing && !announced && transfers.is_empty() {
@@ -238,22 +229,6 @@ impl AppState {
                     self.mirror_outdated();
                 }
             }
-            // The run's measurement changed since it was set up: it would play settings the
-            // bar never showed, so the set-up ends and the stimulus disarms.
-            (
-                StimCall::SweepRun
-                | StimCall::DynamicsRun
-                | StimCall::LevelStepsRun
-                | StimCall::MeasUpdate,
-                StimRefusal::MeasChanged,
-            ) if phase == StimPhase::FireRequested => {
-                let run = self.rig.armed_run.as_ref();
-                let name = run.map_or_else(String::new, |r| r.name.clone());
-                self.rig.stimulus.phase = StimPhase::Armed;
-                self.end_any_plan();
-                self.stop_shown(out);
-                self.warn(ac2_scene::stim_rows::plan_changed(&name));
-            }
             // Nothing armed: a run set up for that arm is no longer what Space or Enter
             // would play. Refused behind a stop sent after it, the stop's answer decides.
             (StimCall::Arm, _) => {
@@ -293,22 +268,6 @@ impl AppState {
                     self.send_change_made_meanwhile(out);
                 }
                 self.stim_refused(why, msg);
-            }
-            // The sweep's new settings refused: no run was sent, nothing played, and the
-            // measurement is as it was, so the next Enter sends them again.
-            (StimCall::MeasUpdate, _) => {
-                if phase == StimPhase::FireRequested {
-                    self.rig.stimulus.phase = StimPhase::Armed;
-                    self.rig.sweep.arm_after_stop = false;
-                }
-                let name = match &mut self.rig.armed_run {
-                    Some(run) => {
-                        run.sent = None;
-                        run.name.clone()
-                    }
-                    None => String::new(),
-                };
-                self.warn(ac2_scene::stim_bar::sweep_settings_refused(&name, msg));
             }
         }
     }

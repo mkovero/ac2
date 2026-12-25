@@ -175,6 +175,7 @@ pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
                     egui::Button::new(b.minus_text).min_size(egui::vec2(ROW_H, ROW_H)),
                 )
                 .on_hover_text(b.minus_tip)
+                .on_disabled_hover_text(b.minus_tip)
                 .clicked()
             {
                 acts.push(Act::Bar(BarMsg::Level(-1)));
@@ -187,6 +188,7 @@ pub(super) fn stim_bar(app: &mut App, ui: &mut egui::Ui, ch: &Chrome) {
                     egui::Button::new(b.plus_text).min_size(egui::vec2(ROW_H, ROW_H)),
                 )
                 .on_hover_text(b.plus_tip)
+                .on_disabled_hover_text(b.plus_tip)
                 .clicked()
             {
                 acts.push(Act::Bar(BarMsg::Level(1)));
@@ -363,7 +365,7 @@ fn menu_field(ui: &mut egui::Ui, ch: &Chrome, f: &Field) -> egui::Response {
             egui::Stroke::NONE,
         ));
     }
-    r.on_hover_text(&f.tip)
+    r.on_hover_text(&f.tip).on_disabled_hover_text(&f.tip)
 }
 
 /// A field typed into: its value, or what is typed so far with a caret and a refusal.

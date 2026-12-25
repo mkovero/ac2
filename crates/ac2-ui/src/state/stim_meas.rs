@@ -2,8 +2,8 @@
 //! which the daemon applies to the measurement's generator armed or playing) the stored
 //! stimulus of the measurement marked in the list (the focused pane's), whatever plays;
 //! the rig's own settings are set aside meanwhile and come back untouched. A measurement
-//! that keeps none shows and edits the rig's own settings as if none were focused: they are
-//! stored with it before its generator arms.
+//! that keeps none shows the defaults for new measurements ([`super::stim_defaults`]): its
+//! first edit, or its arm, stores them with it, and the defaults stay as they are.
 
 use ac2_proto::model::{GeneratorSettings, NoiseColour, StimSignal, StimSpec};
 
@@ -14,7 +14,7 @@ use super::*;
 pub struct StimSource {
     pub meas: MeasId,
     /// Its stimulus as this app last read or stored it; `None`: none yet, and the bar shows
-    /// the rig's own settings.
+    /// the defaults.
     pub loaded: Option<StimSpec>,
 }
 
@@ -30,6 +30,18 @@ pub struct OwnStimulus {
 }
 
 impl OwnStimulus {
+    /// `p` on `outputs`.
+    pub(super) fn of(p: crate::prefs::StimPrefs, outputs: Vec<u16>) -> Self {
+        Self {
+            level: p.level,
+            generator: p.signal,
+            sine: p.sine,
+            period: p.period,
+            band: p.band,
+            outputs,
+        }
+    }
+
     /// The level brought down to `top`: says whether it was above.
     pub(super) fn lower_to(&mut self, top: f64) -> bool {
         let above = self.level.0 > top;
@@ -132,8 +144,9 @@ impl Stimulus {
         Some(spec)
     }
 
-    /// The bar's settings are a measurement's stored stimulus, the rig's own set aside:
-    /// edits are the measurement's, and nothing lowers or refits them.
+    /// The bar's settings are a measurement's (its stored stimulus, or the defaults it starts
+    /// from), the rig's own set aside: edits are the measurement's, and nothing lowers or
+    /// refits them.
     pub(super) fn meas_owned(&self) -> bool {
         self.bound.is_some() && self.stash.is_some()
     }
@@ -186,6 +199,36 @@ impl AppState {
         self.follow_bar_meas(out);
         self.follow_shown_gen();
         self.follow_daemon(out);
+        self.arm_after_store(out);
+    }
+
+    /// `meas` keeps no stimulus at the daemon yet, and the first edit of the bar, stored
+    /// with it, is not answered.
+    pub(super) fn first_store_due(&self, meas: MeasId) -> bool {
+        !self.rig.stimulus.stores_sent.is_empty()
+            && (self.rig.mirrored_meas(meas)).is_some_and(|m| m.config.stimulus.is_none())
+    }
+
+    /// The arm that waited for the measurement's first store: sent once that is answered,
+    /// dropped when it was refused or the bar has moved on.
+    fn arm_after_store(&mut self, out: &mut Vec<Request>) {
+        let Some(meas) = self.rig.stimulus.arm_waits else {
+            return;
+        };
+        if self.first_store_due(meas) {
+            return;
+        }
+        self.rig.stimulus.arm_waits = None;
+        let s = &self.rig.stimulus;
+        let kept = (s.bound.as_ref()).is_some_and(|b| b.meas == meas && b.loaded.is_some());
+        if kept
+            && self.connected()
+            && s.phase == StimPhase::Idle
+            && self.rig.due.gens.shown == crate::conn::GenRef::meas(meas)
+            && !self.stored_misfit()
+        {
+            self.send_arm_meas(meas, None, out);
+        }
     }
 
     fn follow_bar_meas(&mut self, out: &mut Vec<Request>) {
@@ -214,6 +257,7 @@ impl AppState {
                 return;
             }
         }
+        let fresh = self.default_stimulus();
         let s = &mut self.rig.stimulus;
         match target {
             None => {
@@ -230,8 +274,11 @@ impl AppState {
                 // show under the measurement's name. Compared as the bar's fields carry it,
                 // so a stored stimulus they cannot hold as stored (a sine's band, a period
                 // no field takes) settles once loaded.
-                let shows = st.is_none()
-                    || (s.stash.is_some() && s.as_meas() == st.as_ref().map(|x| s.as_loaded(x)));
+                let shows = s.stash.is_some()
+                    && match &st {
+                        Some(x) => s.as_meas().as_ref() == Some(&s.as_loaded(x)),
+                        None => s.own_now() == fresh,
+                    };
                 if let Some(b) = &mut s.bound
                     && b.meas == meas
                     && b.loaded == st
@@ -239,18 +286,12 @@ impl AppState {
                 {
                     return;
                 }
+                if s.stash.is_none() {
+                    s.stash = Some(s.own_now());
+                }
                 match &st {
-                    Some(x) => {
-                        if s.stash.is_none() {
-                            s.stash = Some(s.own_now());
-                        }
-                        s.load(x);
-                    }
-                    None => {
-                        if let Some(o) = s.stash.take() {
-                            s.put_own(&o);
-                        }
-                    }
+                    Some(x) => s.load(x),
+                    None => s.put_own(&fresh),
                 }
                 s.bound = Some(StimSource { meas, loaded: st });
             }
@@ -316,36 +357,32 @@ impl AppState {
         true
     }
 
-    /// Space on a measurement that keeps no stimulus: the bar's settings, the rig's own, as
+    /// Space on a measurement that keeps no stimulus: the bar's settings, the defaults, as
     /// its stimulus, stored before its generator arms; from then on its own.
     pub(super) fn store_before_arm(&mut self) -> Option<Command> {
         let b = self.rig.stimulus.bound.as_ref()?;
-        if self.rig.stimulus.meas_owned() {
+        if b.loaded.is_some() {
             return None;
         }
         let meas = b.meas;
         let st = self.rig.stimulus.as_meas()?;
         let cmd = self.meas_stimulus_update(meas, st.clone())?;
-        let s = &mut self.rig.stimulus;
-        s.stash = Some(s.own_now());
-        if let Some(b) = &mut s.bound {
+        if let Some(b) = &mut self.rig.stimulus.bound {
             b.loaded = Some(st);
         }
         Some(cmd)
     }
 
     /// The stimulus a new transfer measurement starts with when its reference is an own
-    /// output: the rig's own settings, on exactly that output, so its reference records
-    /// what the bar plays. `None` for any other: only the patch knows its output.
+    /// output: the defaults, on exactly that output, so its reference records what is
+    /// played. `None` for any other: only the patch knows its output.
     pub(super) fn reference_stimulus(&self, kind: &MeasKind) -> Option<StimSpec> {
         let MeasKind::Transfer { config } = kind else {
             return None;
         };
         let n = ac2_proto::model::output_source(config.reference_input)?;
         let mut s = self.rig.stimulus.clone();
-        if let Some(o) = s.stash.take() {
-            s.put_own(&o);
-        }
+        s.put_own(&self.default_stimulus());
         // The trims are the measurement's the bar shows, not this one's.
         s.bound = None;
         s.outputs = vec![n];

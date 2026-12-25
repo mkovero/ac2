@@ -1,11 +1,9 @@
 //! Reducer tests of the stimulus reconciled by the daemon's generator revisions and leases:
-//! a reply and the mirror ordered by revision whatever order they arrive in, a refusal
-//! that says the lease is no longer armed, and a run refused for a changed measurement.
+//! a reply and the mirror ordered by revision whatever order they arrive in, and a refusal
+//! that says the lease is no longer armed.
 
-use super::stim_gens::stops;
 use super::stim_live::{at, bar, daemon_holds, level_text, levels, live_pink, stim};
 use super::*;
-use crate::conn::GenRef;
 use ac2_proto::samples::OneGen;
 
 fn starts(r: &[Request]) -> bool {
@@ -102,34 +100,6 @@ fn a_previous_leases_state_after_a_new_arm_changes_nothing() {
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
     assert_eq!(t.st.toasts.list.len(), toasts);
-}
-
-/// The sweep's run refused because its measurement changed after Space: the set-up ends,
-/// the stimulus stops, and the plan's change is said; Enter plays nothing after.
-#[test]
-fn a_sweep_run_refused_for_a_changed_measurement_disarms() {
-    let mut t = T::new();
-    super::sweep::sweep_armed(&mut t);
-    let r = t.key("Enter");
-    assert!(
-        r.iter().any(|x| matches!(x, Request::Sweep { .. })),
-        "{r:?}"
-    );
-    let r = stim(
-        &mut t,
-        refused_as(StimCall::SweepRun, StimRefusal::MeasChanged),
-    );
-    assert_eq!(stops(&r), [GenRef::meas(MeasId(5))], "{r:?}");
-    assert_eq!(
-        t.last_toast(),
-        ac2_scene::stim_rows::plan_changed("Sweep 1")
-    );
-    assert!(t.st.rig.armed_run.is_none());
-    let r = t.key("Enter");
-    assert!(
-        !r.iter().any(|x| matches!(x, Request::Sweep { .. })),
-        "{r:?}"
-    );
 }
 
 /// Enter on what the daemon last showed armed: neither that state again nor one older than

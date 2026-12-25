@@ -354,6 +354,9 @@ pub struct Stimulus {
     /// The stores of the bar's settings sent and not answered, by what each is called: the
     /// bar already shows what was stored, so a store that is done says nothing.
     pub stores_sent: Vec<String>,
+    /// Space on this measurement while its first stimulus is still on its way: its generator
+    /// arms once the daemon has it, as there is nothing to arm before.
+    pub arm_waits: Option<MeasId>,
 }
 
 impl Default for Stimulus {
@@ -383,6 +386,7 @@ impl Default for Stimulus {
             stash: None,
             write_due: false,
             stores_sent: Vec::new(),
+            arm_waits: None,
         }
     }
 }

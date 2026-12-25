@@ -36,8 +36,7 @@ pub(super) fn at(state: StimState) -> BarInputs<'static> {
         stop_key: "Shift+Esc",
         window: false,
         meas_idle: false,
-        plan: false,
-        run_levels: false,
+        run_held: false,
         levels: None,
         lock: None,
         signal_key: "0",
@@ -400,35 +399,54 @@ fn band_corners_are_typed() {
     );
 }
 
-/// With a run set up, the signal and its second field take no edit; the level does.
+/// A run of any kind armed or playing: no field changes, and each one's hover says why and
+/// what to do, whatever the run plays.
 #[test]
-fn a_run_set_up_locks_the_signal() {
-    let mut i = at(StimState::Armed);
-    i.plan = true;
-    i.plays = Plays::Generator {
-        signal: Signal::Sine {
-            freq: Hz(1000.0),
-            on_bin: false,
-        },
-        band: None,
+fn a_run_armed_or_playing_locks_every_field() {
+    let sine = Signal::Sine {
+        freq: Hz(1000.0),
+        on_bin: false,
     };
-    let b = bar(&i);
-    assert!(!b.signal.editable);
-    assert!(b.second.is_some_and(|(_, f)| !f.editable));
-    assert!(b.level.editable);
-}
-
-/// A dynamics run set up plays its bursts at their own levels on its own outputs: the level,
-/// its −/+ and the outputs lock, and their hover says why.
-#[test]
-fn a_dynamics_run_set_up_locks_the_level_and_outputs() {
-    let mut i = at(StimState::Armed);
-    i.plan = true;
-    i.run_levels = true;
-    let b = bar(&i);
-    assert!(!b.level.editable && !b.outputs.editable && !b.minus && !b.plus);
-    assert_eq!(b.level.tip, Locked::Bursts.text());
-    assert_eq!(b.outputs.tip, Locked::Bursts.text());
+    let signals = [
+        sine,
+        Signal::Pink,
+        Signal::PeriodicPink {
+            period: Samples(48_000),
+        },
+    ];
+    let lock = crate::bin_lock::LockShown {
+        state: "on bin".into(),
+        freq: "1000 Hz".into(),
+        tip: "its own".into(),
+    };
+    for (signal, levels) in signals
+        .into_iter()
+        .flat_map(|s| [(s, None), (s, Some("−50.0"))])
+    {
+        for state in [StimState::Armed, StimState::Firing] {
+            let mut i = at(state);
+            i.run_held = true;
+            i.plays = Plays::Generator { signal, band: None };
+            i.levels = levels;
+            i.lock = (signal == sine).then_some(&lock);
+            let b = bar(&i);
+            assert!(!b.minus && !b.plus);
+            assert_eq!(
+                (b.minus_tip, b.plus_tip),
+                (Locked::Run.text(), Locked::Run.text())
+            );
+            assert_eq!(b.lock.is_some(), signal == sine);
+            let second = b.second.expect("a second field").1;
+            for f in [b.signal, second, b.level, b.outputs]
+                .into_iter()
+                .chain(b.lock)
+            {
+                assert!(!f.editable, "{f:?}");
+                assert_eq!(f.tip, Locked::Run.text(), "{f:?}");
+            }
+        }
+    }
+    assert!(Locked::Run.text().chars().count() <= 80);
 }
 
 /// The sine reads the frequency played, its lock beside it, and its hover what was typed.
@@ -609,7 +627,7 @@ fn the_toasts_that_stay() {
 }
 
 /// The bar names whose settings it shows beside the badge: none for the rig's own, the
-/// measurement's name, `· rig settings` for one keeping none, `· deleted` once gone; a
+/// measurement's name, `· defaults` for one keeping none, `· deleted` once gone; a
 /// narrow bar keeps the name alone.
 #[test]
 fn the_source_names_the_measurement_whose_stimulus_shows() {
@@ -626,7 +644,7 @@ fn the_source_names_the_measurement_whose_stimulus_shows() {
         Some("TF 1")
     );
     let unset = with(BarSource::Unset("TF 1"));
-    assert_eq!(text(&unset).as_deref(), Some("TF 1 · rig settings"));
+    assert_eq!(text(&unset).as_deref(), Some("TF 1 · defaults"));
     let gone = with(BarSource::Gone("TF 1"));
     assert_eq!(text(&gone).as_deref(), Some("TF 1 · deleted"));
     let narrow = gone.narrowed(5);
@@ -680,7 +698,7 @@ fn the_source_is_elided_at_its_cell() {
     assert!(f.tip.contains(long), "{}", f.tip);
     let f = source(BarSource::Unset(long)).expect("a source");
     assert_eq!(f.text.chars().count(), SOURCE_CHARS);
-    assert!(f.text.ends_with("… · rig settings"), "{}", f.text);
+    assert!(f.text.ends_with("… · defaults"), "{}", f.text);
     let short = source(BarSource::Meas("Sub")).expect("a source");
     assert_eq!(short.text, "Sub");
     assert_eq!(elide("Sub", SOURCE_CHARS), "Sub");

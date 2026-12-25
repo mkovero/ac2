@@ -313,8 +313,8 @@ fn stimulus_outputs_are_remembered_per_device() {
     assert!(t.st.prefs.outputs.is_empty());
     t.st.prefs_dirty = false;
     // Choosing outputs (S on an output in Settings › Audio I/O, opened on the
-    // stimulus output) remembers them for the stream's output device and applies them
-    // now: the open stream (on the simulated rig the dialog lists) has them.
+    // stimulus output) remembers them for the stream's output device, and a measurement
+    // keeping no stimulus shows them now: the open stream (on the simulated rig the dialog lists) has them.
     let mut s = daemon_state();
     if let Some(o) = &mut s.stream.open {
         o.backend = BackendKind::Fake;
@@ -328,12 +328,16 @@ fn stimulus_outputs_are_remembered_per_device() {
     t.key("S");
     assert_eq!(t.st.rig.stimulus.outputs, vec![1]);
     assert!(t.st.prefs_dirty);
-    assert_eq!(t.st.prefs.outputs_for(RIG, "fake:loop"), Some(&[1u16][..]));
+    assert_eq!(
+        t.st.prefs.default_outputs_for(RIG, "fake:loop"),
+        Some(&[1u16][..])
+    );
+    assert!(t.st.prefs.outputs.is_empty(), "the generator's own stay");
     assert!(
         dialog(&t)
             .notice
             .as_deref()
-            .is_some_and(|n| n.starts_with("the stimulus plays on 2 · ")),
+            .is_some_and(|n| n.starts_with("new measurements play on 2 · ")),
         "{:?}",
         dialog(&t).notice
     );
@@ -370,12 +374,14 @@ fn outputs_never_change_under_a_held_stimulus() {
     t.pink_at(-20.0);
     t.key("Space");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
-    t.conn(mirror(with_output_device("hw:UMC1820")));
+    let mut other = with_output_device("hw:UMC1820");
+    other.measurements.clear();
+    t.conn(mirror(other.clone()));
     assert_eq!(t.st.rig.stimulus.outputs, vec![0]);
     // Once stopped, the device's remembered outputs apply.
     t.key("Esc");
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
-    t.conn(mirror(with_output_device("hw:UMC1820")));
+    t.conn(mirror(other));
     assert_eq!(t.st.rig.stimulus.outputs, vec![3]);
 }
 

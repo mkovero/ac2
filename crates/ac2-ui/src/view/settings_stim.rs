@@ -18,7 +18,8 @@ pub(super) fn stim_rows(
     msg: &mut Option<Msg>,
 ) {
     let st = &app.state;
-    let level = st.rig.level_now();
+    let level = st.stimulus_default().level;
+    let max = st.ceiling();
     for row in StimRow::ALL {
         let focused = s.signal.app == Some(row);
         ui.horizontal(|ui| {
@@ -38,9 +39,9 @@ pub(super) fn stim_rows(
                 }
                 StimRow::Level => {
                     let shown = if focused {
-                        text::level_typing(level, &s.signal.text)
+                        text::level_typing(level, max, &s.signal.text)
                     } else {
-                        text::level_value(level)
+                        text::level_value(level, max)
                     };
                     // Monospace as the page's other typed rows: the caret is its glyph.
                     let t = RichText::new(shown).monospace().color(if focused {

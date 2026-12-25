@@ -62,16 +62,16 @@ fn space_in_a_text_field_types() {
     assert!(form(&t).list.is_none());
 }
 
-/// A new sweep plays on the first of the app's stimulus outputs (the S roles of Inputs &
+/// A new sweep plays on the first of the default outputs (the S marks of Inputs &
 /// outputs) alone: a second would play the same sweep unseen.
 #[test]
 fn a_new_sweep_plays_on_the_first_stimulus_output() {
     let mut t = T::new();
-    t.st.rig.stimulus.outputs = vec![1];
+    t.pink_on(-50.0, &[1]);
     t.type_key("Shift+S", "S");
     assert_eq!(form(&t).sweep_outputs(), [1]);
     t.key("Escape");
-    t.st.rig.stimulus.outputs = vec![0, 1];
+    t.pink_on(-50.0, &[0, 1]);
     t.type_key("Shift+S", "S");
     assert_eq!(form(&t).sweep_outputs(), [0]);
 }
@@ -89,7 +89,7 @@ fn arrows_on_an_output_row_skip_outputs_not_connected_at_open() {
             o.config.loopback = None;
         }
     });
-    t.st.rig.stimulus.outputs = vec![4, 5];
+    t.pink_on(-50.0, &[4, 5]);
     t.type_key("Shift+S", "S");
     assert_eq!(form(&t).sweep_outputs(), [4]);
     let Overlay::Form(f) = &mut t.st.overlay else {
@@ -138,7 +138,7 @@ fn an_output_taken_from_another_row_is_marked_and_said() {
             o.config.loopback = None;
         }
     });
-    t.st.rig.stimulus.outputs = vec![4];
+    t.pink_on(-50.0, &[4]);
     t.type_key("Shift+S", "S");
     let at = |t: &T, id| form(t).fields.iter().position(|x| x.id == id).expect("row");
     let pick = |t: &mut T, id, c: u16| {

@@ -22,7 +22,7 @@ use super::gen_slots::Ready;
 use super::gen_wait::Armed;
 use super::generator::{at_played, not_armed};
 use crate::route::Peer;
-use crate::util::{check_outputs, internal, invalid, perr_detail, refused};
+use crate::util::{internal, invalid, perr_detail, refused};
 
 /// What a run plays, as its measurement holds it: level (a dynamics programme's loudest
 /// burst), outputs, reference input and a dynamics carrier. `None` for a live kind.
@@ -152,24 +152,15 @@ impl Control {
         if !run.level.0.is_finite() {
             return Err(invalid("the run's level must be finite"));
         }
-        if run.level.0 > self.s.max_level_dbfs {
-            return Err(refused(format!(
-                "{:.1} dBFS is above the max level {:.1} dBFS",
-                run.level.0, self.s.max_level_dbfs
-            )));
-        }
+        self.check_max_level("", run.level.0)?;
         // A sweep and a programme's bursts are sines: a run's peak is its level's RMS
         // times √2, as when it fires.
-        if !self
-            .s
-            .peak_limit
-            .admits_peak(ac2_core::generator::dbfs_to_rms(run.level.0) * std::f64::consts::SQRT_2)
-        {
-            return Err(refused("the run's peak would exceed the output limit"));
-        }
-        let opened = self.stream.as_ref().map(|rt| rt.output_channels);
-        check_outputs(&run.outputs, opened)?;
-        self.check_reference_played(&run.outputs, run.reference)
+        self.check_run_peak(
+            run.level.0,
+            std::f64::consts::SQRT_2,
+            "the run's peak would exceed the output limit",
+        )?;
+        self.check_run_outputs(&run.outputs, run.reference)
     }
 
     /// What measurement `meas`'s generator plays when armed: its run, or its stored
@@ -192,36 +183,6 @@ impl Control {
         };
         self.check_spec(st)?;
         Ok(Plays::Live(st.clone()))
-    }
-
-    /// One run at a time (owner): a sweep, dynamics or level-steps run is refused while another is
-    /// under way, naming it. Generators that play live keep playing beside a run.
-    fn check_one_run(&self) -> Result<(), ProtoError> {
-        let under_way = self
-            .sweep
-            .as_ref()
-            .filter(|s| s.run.active())
-            .map(|s| (s.run.meas, "sweep"))
-            .or_else(|| {
-                self.dynamics
-                    .as_ref()
-                    .filter(|d| d.run.active())
-                    .map(|d| (d.run.meas, "dynamics run"))
-            })
-            .or_else(|| {
-                self.level_steps
-                    .as_ref()
-                    .filter(|d| d.run.active())
-                    .map(|d| (d.run.meas, "level-steps run"))
-            });
-        match under_way {
-            Some((meas, what)) => Err(refused(format!(
-                "a run is under way, the {what} of {}: one run plays at a time; stop it \
-                 (gen.stop) or let it finish",
-                self.gen_name(GenKey::Meas { meas })
-            ))),
-            None => Ok(()),
-        }
     }
 
     /// `gen.arm`: `what` armed, silent, on outputs it claims; nothing else changes but a
@@ -627,21 +588,5 @@ impl Control {
     /// disarmed: its measurement or its stimulus is gone, so nothing is left for it to play.
     pub(super) fn stop_meas_gen(&mut self, meas: MeasId, client: Option<&Peer>) {
         self.stop_voice(GenKey::Meas { meas }, client, "its measurement changed");
-    }
-
-    /// The run of measurement `meas` may fire: its generator armed for it, not playing, and
-    /// no other run under way ([`Self::check_one_run`]). Refused with `not_armed` when not
-    /// armed, so a client arms the run first.
-    pub(super) fn check_run_armed(&self, meas: MeasId, what: &str) -> Result<(), ProtoError> {
-        let key = GenKey::Meas { meas };
-        let Some(v) = self.generator.voice(key).filter(|v| v.armed && v.is_run()) else {
-            return Err(super::generator::run_not_armed(&format!(
-                "arm the measurement first (gen.arm of it): the {what} plays its generator"
-            )));
-        };
-        if v.firing {
-            return Err(refused(format!("the {what} is playing already")));
-        }
-        self.check_one_run()
     }
 }

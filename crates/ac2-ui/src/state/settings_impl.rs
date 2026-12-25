@@ -5,7 +5,7 @@ use ac2_proto::Command;
 use ac2_proto::model::OutputSetup;
 use eframe::egui::Key;
 
-use super::{AppState, Overlay, PaneKind, StimPhase, typed_char};
+use super::{AppState, Overlay, PaneKind, typed_char};
 use crate::cal_view::CalView;
 use crate::conn::Request;
 use crate::keys::{Chord, CommandId, Keymap, Scope};
@@ -484,7 +484,7 @@ impl AppState {
                 Key::ArrowUp => s.io_move(-1),
                 Key::Tab if chord.shift => s.io_move(-1),
                 Key::ArrowDown | Key::Tab => s.io_move(1),
-                _ => self.stim_row_key(row, chord, swallow, out),
+                _ => self.stim_row_key(row, chord, swallow),
             }
             return;
         }
@@ -494,10 +494,10 @@ impl AppState {
                 Key::ArrowUp => s.io_move(-1),
                 Key::Tab if chord.shift => s.io_move(-1),
                 Key::ArrowDown | Key::Tab => s.io_move(1),
-                Key::Enter if typed => self.signal_row(row, 0, out),
+                Key::Enter if typed => self.signal_row(row, 0),
                 _ if typed => self.swallow_text = swallow,
-                Key::ArrowLeft => self.signal_row(row, -1, out),
-                Key::ArrowRight | Key::Space | Key::Enter => self.signal_row(row, 1, out),
+                Key::ArrowLeft => self.signal_row(row, -1),
+                Key::ArrowRight | Key::Space | Key::Enter => self.signal_row(row, 1),
                 _ => self.swallow_text = swallow,
             }
             return;
@@ -553,7 +553,7 @@ impl AppState {
             Key::S if plain => {
                 d.assign(RoleKey::Stimulus);
                 if matches!(d.focus, Row::Output(_)) {
-                    self.stimulus_ticks_now(out);
+                    self.stimulus_ticks_now();
                 }
             }
             Key::N | Key::F2 if plain => {
@@ -594,17 +594,12 @@ impl AppState {
         });
     }
 
-    /// S on an output: the stimulus plays on the ticked outputs from now on when the open
-    /// stream already has them (no reopen: the stream carries every stream output);
-    /// otherwise from the next stream open (Enter).
-    pub(super) fn stimulus_ticks_now(&mut self, out: &mut Vec<Request>) {
+    /// S on an output of the open audio I/O: from now on a new measurement plays on the
+    /// marked ones. Nothing that exists, is armed or plays changes; which outputs the stream
+    /// opens for the stimulus is said again at its next open (Enter).
+    pub(super) fn stimulus_ticks_now(&mut self) {
         let open_outputs = self.open_stream().map(|o| o.config.output_channels);
         let labels = self.daemon().map(|s| s.outputs.clone()).unwrap_or_default();
-        let planned = self.run_planned();
-        // The bar shows a measurement's stored stimulus: these are the rig's own.
-        let meas = (self.rig.stimulus.meas_owned())
-            .then(|| self.bar_meas().map(|m| m.config.name.clone()))
-            .flatten();
         let Overlay::Settings(s) = &mut self.overlay else {
             return;
         };
@@ -634,33 +629,12 @@ impl AppState {
                 .find(|o| o.channel == c)
                 .and_then(|o| o.device_name.clone())
         });
-        // A measurement's stored stimulus shown: these are the rig's own, for when it is
-        // shown again. A run set up plays its own outputs: these are the generator's, for
-        // after it.
-        d.notice = Some(match &meas {
-            Some(m) => ac2_scene::stim_rows::outputs_rig_own(&names, m),
-            None if planned => ac2_scene::stim_rows::outputs_after_run(&names),
-            None => ac2_scene::stim_rows::outputs_plain(&names),
-        });
+        d.notice = Some(ac2_scene::stim_rows::default_outputs(&names));
         if let Some(dev) = device {
-            let sent = matches!(
-                self.rig.stimulus.phase,
-                StimPhase::Armed | StimPhase::Firing
-            );
-            // Sent to the daemon, the outputs are kept once its state shows them taken; the
-            // rig's own set aside are sent nowhere, so kept at once.
-            if meas.is_some() || planned || !sent {
-                self.prefs
-                    .outputs
-                    .insert((self.rig.id, dev.clone()), ticked.clone());
-                self.prefs_dirty = true;
-            }
-            if meas.is_some() || self.rig.stimulus.phase == StimPhase::Idle || sent {
-                if self.set_generator_outputs(ticked) {
-                    self.resend_stimulus(out);
-                }
-                self.rig.stim_device = Some(dev);
-            }
+            self.prefs
+                .default_outputs
+                .insert((self.rig.id, dev), ticked);
+            self.prefs_dirty = true;
         }
     }
 
@@ -771,7 +745,7 @@ impl AppState {
                         return;
                     }
                 }
-                self.signal_row(row, d, out);
+                self.signal_row(row, d);
             }
             SettingsMsg::Stim(row, d) => self.stim_row_click(row, d),
             SettingsMsg::MaxLevelApply => {

@@ -503,7 +503,7 @@ impl AppState {
         let meas = w.mics.first().map(|m| m.meas);
         let armed = self.walk_sweep_armed(w);
         if armed {
-            self.fire_sweep(out);
+            self.fire_run(out);
             return;
         }
         self.space_sweep(keymap, out);

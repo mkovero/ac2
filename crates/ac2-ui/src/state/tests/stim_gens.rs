@@ -47,10 +47,7 @@ fn focus_moves_while_one_plays_and_the_bar_shows_the_other() {
     assert_eq!(t.st.bar_gen(), GenRef::meas(MeasId(2)));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
     let b = t.st.stim_bar();
-    assert_eq!(
-        b.source.map(|f| f.text).as_deref(),
-        Some("Sub · rig settings")
-    );
+    assert_eq!(b.source.map(|f| f.text).as_deref(), Some("Sub · defaults"));
     assert_eq!(b.gen_chips.len(), 1, "{:?}", b.gen_chips);
     assert_eq!(b.gen_chips[0].name, "Main L");
     // Back: the bar shows the one playing again.

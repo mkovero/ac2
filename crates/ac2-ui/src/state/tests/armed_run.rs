@@ -7,7 +7,7 @@ use super::stim_gens::stops;
 use super::*;
 use crate::conn::GenRef;
 use ac2_proto::samples::OneGen;
-use ac2_scene::stim_bar::{BarField, Locked, StimState};
+use ac2_scene::stim_bar::StimState;
 
 /// The generator's own settings, which no run's touch.
 const OWN: (Dbfs, u16) = (Dbfs(-30.0), 1);
@@ -30,8 +30,7 @@ fn failed(call: StimCall, why: StimRefusal) -> StimEvent {
 /// `call`'s measurement armed for a run by Space, its arm not answered yet.
 fn arming(call: StimCall) -> (T, MeasId) {
     let (mut t, _, id) = shown(call);
-    t.pink_at(OWN.0.0);
-    t.st.rig.stimulus.outputs = vec![OWN.1];
+    t.pink_on(OWN.0.0, &[OWN.1]);
     let r = t.key("Space");
     assert!(
         matches!(r.as_slice(), [Request::StimArm { meas: Some(m), .. }] if *m == id),
@@ -174,7 +173,7 @@ fn every_stop_of_the_operator_ends_an_armed_run() {
 #[test]
 fn everything_that_ends_an_armed_run() {
     // What happens, whether the app sends a stop for it, the phase after it.
-    let ends: [(&str, Act, bool, StimPhase); 13] = [
+    let ends: [(&str, Act, bool, StimPhase); 12] = [
         (
             "the lease lost",
             |t, id, _| {
@@ -210,15 +209,6 @@ fn everything_that_ends_an_armed_run() {
             },
             false,
             StimPhase::Idle,
-        ),
-        (
-            "the run refused as changed",
-            |t, id, call| {
-                t.key("Enter");
-                answer(t, id, failed(call, StimRefusal::MeasChanged))
-            },
-            true,
-            StimPhase::Stopping,
         ),
         (
             "its measurement changed",
@@ -368,8 +358,7 @@ fn a_run_over_ends_its_set_up() {
     for call in KINDS {
         for end in [End::Stopped, End::StreamClosed, End::LeaseExpired] {
             let (mut t, _, id) = shown(call);
-            t.pink_at(OWN.0.0);
-            t.st.rig.stimulus.outputs = vec![OWN.1];
+            t.pink_on(OWN.0.0, &[OWN.1]);
             starts(&mut t, call, id, 3);
             assert_eq!(t.st.planned_meas(), Some(id), "{call:?}");
             for key in ["Enter", "Space"] {
@@ -481,102 +470,14 @@ fn a_run_armed_in_place_of_another_is_the_one_played() {
     ended_clean(&mut t, StimCall::DynamicsRun, "in place");
 }
 
-/// Armed, a run's signal is locked, and so are the level of a dynamics run and of the lists
-/// of levels: nothing typed or stepped changes what it plays.
-#[test]
-fn an_armed_runs_settings_are_locked() {
-    for (call, level, outputs) in [
-        (StimCall::SweepRun, None, None),
-        (
-            StimCall::DynamicsRun,
-            Some(Locked::Bursts),
-            Some(Locked::Bursts),
-        ),
-        (StimCall::LevelStepsRun, Some(Locked::Levels), None),
-    ] {
-        let (mut t, id) = armed(call);
-        assert_eq!(t.st.bar_locked(false), level, "{call:?}");
-        assert_eq!(t.st.bar_locked(true), outputs, "{call:?}");
-        assert!(t.st.signal_locked().is_some(), "{call:?}");
-        let before = t.st.stim_bar().level.text;
-        for m in [
-            BarMsg::Level(-1),
-            BarMsg::Wheel(BarField::Level, -3),
-            BarMsg::Signal(SignalKind::White),
-        ] {
-            let r = t.st.apply(Msg::Bar(m), &t.keys.clone());
-            assert!(r.is_empty(), "{call:?}: {r:?}");
-        }
-        assert_eq!(
-            t.st.stim_bar().level.text == before,
-            level.is_some(),
-            "{call:?}"
-        );
-        // Asked for, it is locked whole.
-        assert_eq!(runs(&t.key("Enter")), [id]);
-        let locked = t.st.bar_locked(false);
-        let run = call == StimCall::SweepRun;
-        assert_eq!(locked, if run { Some(Locked::Run) } else { level });
-    }
-}
-
-/// A sweep's level and outputs changed while armed are stored with its measurement by the
-/// Enter that plays it, and are nobody else's.
-#[test]
-fn a_change_made_while_armed_is_stored_before_the_sweep_plays() {
-    let (mut t, id) = armed(StimCall::SweepRun);
-    t.key("L");
-    t.text("-55");
-    assert!(runs(&t.key("Enter")).is_empty(), "the field's Enter");
-    let r = t.st.apply(Msg::Bar(BarMsg::Output(1)), &t.keys.clone());
-    assert!(r.is_empty(), "{r:?}");
-    assert_eq!(t.st.stim_bar().level.text, "−55.0 dBFS");
-    let r = t.key("Enter");
-    let [
-        Request::Sweep {
-            meas,
-            update: Some(u),
-            ..
-        },
-    ] = r.as_slice()
-    else {
-        panic!("{r:?}");
-    };
-    assert_eq!(*meas, id);
-    let MeasKind::Sweep { config } = &u.kind else {
-        panic!("{u:?}");
-    };
-    assert_eq!(config.levels, [Dbfs(-55.0)]);
-    assert_eq!(config.outputs, [0, 1]);
-    // Taken by the daemon: no change of anybody's, the run stays asked for.
-    let kind = u.kind.clone();
-    let r = t.remirror(|s| {
-        let m = s.measurements.iter_mut().find(|m| m.id == id);
-        m.expect("it").config.kind = kind;
-    });
-    assert!(stops(&r).is_empty(), "{r:?}");
-    assert_eq!(t.st.rig.stimulus.phase, StimPhase::FireRequested);
-    answer(&mut t, id, failed(StimCall::SweepRun, StimRefusal::Other));
-    still_armed(&t, id, StimCall::SweepRun, "refused");
-    assert_eq!(t.st.stim_bar().level.text, "−55.0 dBFS");
-    let r = t.key("Enter");
-    assert!(
-        matches!(r.as_slice(), [Request::Sweep { update: None, .. }]),
-        "{r:?}"
-    );
-    assert!(
-        t.st.prefs
-            .stimulus
-            .get(&RIG)
-            .is_none_or(|p| p.level != Dbfs(-55.0))
-    );
-}
-
 /// A sweep asked for by a walk's capture while its generator's stop is on its way arms once
-/// the stop has landed, at its measurement's own level; a stop pressed meanwhile drops it.
+/// the stop has landed, as its measurement is stored then; a stop pressed meanwhile, a max
+/// lowered below it or its measurement deleted drops it.
 #[test]
 fn a_sweep_waiting_on_a_stop_arms_once_it_lands_or_not_at_all() {
-    for dropped in [false, true] {
+    let waits = ["as it was", "changed", "dropped", "max lowered", "deleted"];
+    for what in waits {
+        let dropped = !matches!(what, "as it was" | "changed");
         let (mut t, id) = armed(StimCall::SweepRun);
         assert_eq!(stops(&changed(&mut t, id)), [GenRef::meas(id)]);
         let mut out = Vec::new();
@@ -588,14 +489,43 @@ fn a_sweep_waiting_on_a_stop_arms_once_it_lands_or_not_at_all() {
             assert!(t.key(key).is_empty(), "waiting: {key}");
         }
         t.st.apply(Msg::Bar(BarMsg::Level(-1)), &t.keys.clone());
-        if dropped {
-            t.key("Escape");
+        let mut level = "−50.0 dBFS";
+        assert_eq!(t.st.stim_bar().level.text, level, "{what}");
+        match what {
+            "changed" => {
+                t.remirror(|s| {
+                    let m = s.measurements.iter_mut().find(|m| m.id == id);
+                    if let MeasKind::Sweep { config } = &mut m.expect("it").config.kind {
+                        config.levels = vec![Dbfs(-55.0)];
+                        config.outputs = vec![0];
+                    }
+                });
+                level = "−55.0 dBFS";
+                assert_eq!(t.st.stim_bar().level.text, level);
+            }
+            "dropped" => {
+                t.key("Escape");
+            }
+            "max lowered" => {
+                t.remirror(|s| s.generator.max_level = Dbfs(-52.0));
+            }
+            "deleted" => {
+                t.remirror(|s| s.measurements.retain(|m| m.id != id));
+            }
+            _ => {}
         }
         t.remirror(|s| s.generator.set_armed(false));
         let r = answer(&mut t, id, StimEvent::Stopped(None));
         if dropped {
-            assert!(!sounds(&r), "{r:?}");
-            ended_clean(&mut t, StimCall::SweepRun, "dropped");
+            assert!(!sounds(&r), "{what}: {r:?}");
+            if what == "max lowered" {
+                let why =
+                    ac2_scene::stim_rows::sweep_above_max("Sweep 1", Dbfs(-50.0), Dbfs(-52.0));
+                assert_eq!(t.last_toast(), why);
+                t.remirror(|s| s.generator.max_level = Dbfs(0.0));
+                t.pink_at(OWN.0.0);
+            }
+            ended_clean(&mut t, StimCall::SweepRun, what);
             continue;
         }
         assert!(
@@ -603,7 +533,7 @@ fn a_sweep_waiting_on_a_stop_arms_once_it_lands_or_not_at_all() {
             "{r:?}"
         );
         assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
-        assert_eq!(t.st.stim_bar().level.text, "−50.0 dBFS");
+        assert_eq!(t.st.stim_bar().level.text, level);
         answer(&mut t, id, StimEvent::Armed(armed_reply()));
         still_armed(&t, id, StimCall::SweepRun, "after the stop");
     }

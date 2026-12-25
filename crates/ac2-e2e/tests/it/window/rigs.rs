@@ -583,8 +583,16 @@ fn shift_esc_stops_every_rig() -> R {
     connect_kettu(&mut h, pupu_id, &kettu, Duration::from_secs(10));
     let generator = |rig: &Rig| rig.cli.state().map(|s| s.generator.clone());
     let arm = |h: &mut Harness<'_, App>, rig: &Rig| {
-        h.state_mut().state.rig.stimulus.level = Dbfs(-24.0);
-        h.state_mut().state.rig.stimulus.generator = ac2_scene::stimulus::SignalKind::Pink;
+        h.key_press(Key::L);
+        step_until(h, "the level field", |a| {
+            matches!(
+                &a.state.overlay,
+                Overlay::Bar(ac2_ui::state::BarEdit::Typing { .. })
+            )
+        });
+        h.event(egui::Event::Text("-24".into()));
+        h.key_press(Key::Enter);
+        step_until(h, "level", |a| a.state.rig.stimulus.level == Dbfs(-24.0));
         h.key_press(Key::Space);
         step_until(h, "armed", |_| generator(rig).is_some_and(|g| g.armed()));
     };

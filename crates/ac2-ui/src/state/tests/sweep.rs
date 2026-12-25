@@ -74,25 +74,11 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
     );
     // The reference field has the focus: → picks the first input.
     t.key("Right");
-    // No level, no sweep: the dialog says so and stays.
-    assert!(t.key("Enter").is_empty());
+    // The level is the default one, shown.
     let Overlay::Form(f) = &t.st.overlay else {
         panic!("dialog closed");
     };
-    assert!(
-        f.error.as_deref().is_some_and(|e| e.contains("level")),
-        "{:?}",
-        f.error
-    );
-    let at = f
-        .fields
-        .iter()
-        .position(|x| x.id == crate::forms::FieldId::Level)
-        .expect("level field");
-    for _ in 0..at {
-        t.key("Down");
-    }
-    t.text("-50");
+    assert_eq!(f.text(crate::forms::FieldId::Level), "-50.0");
     let r = t.key("Enter");
     let c = r
         .iter()
@@ -160,20 +146,12 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
     );
 
     // Enter plays it: `sweep.run` of the measurement under the held lease, its settings
-    // as stored (nothing changed while armed).
+    // as stored.
     let r = t.key("Enter");
     match r.as_slice() {
-        [
-            Request::Sweep {
-                meas,
-                label,
-                update,
-                ..
-            },
-        ] => {
+        [Request::Sweep { meas, label }] => {
             assert_eq!(*meas, MeasId(5));
             assert_eq!(label, "Sweep 1");
-            assert!(update.is_none());
         }
         other => panic!("{other:?}"),
     }
@@ -609,10 +587,10 @@ fn sweep_stored_as(t: &mut T, id: u32) -> SweepConfig {
         Some("Enter fires: sweep Sweep 1 · 3 s −50 dBFS")
     );
     let r = t.key("Enter");
-    let [Request::Sweep { meas, update, .. }] = r.as_slice() else {
+    let [Request::Sweep { meas, .. }] = r.as_slice() else {
         panic!("{r:?}");
     };
-    assert_eq!((*meas, update.is_none()), (MeasId(5), true));
+    assert_eq!(*meas, MeasId(5));
     let MeasKind::Sweep { config: request } = sweep_measurement().config.kind else {
         unreachable!()
     };
@@ -696,24 +674,10 @@ fn space_on_the_sweep_view_re_sweeps_with_the_same_parameters() {
         next_hint(&t).as_deref(),
         Some("Enter fires: sweep Sweep 1 · 3 s −50 dBFS")
     );
-    // A level changed while armed is the measurement's from now on: stored before the run.
-    t.key("Down");
     let r = t.key("Enter");
     match r.as_slice() {
-        [
-            Request::Sweep {
-                meas,
-                label,
-                update,
-                ..
-            },
-        ] => {
+        [Request::Sweep { meas, label }] => {
             assert_eq!((*meas, label.as_str()), (MeasId(5), "Sweep 1"));
-            let Some(MeasKind::Sweep { config }) = update.as_ref().map(|u| &u.kind) else {
-                panic!("{update:?}");
-            };
-            assert_eq!(config.levels, [Dbfs(-51.0)]);
-            assert_eq!(config.sweep, first.sweep, "the same sweep");
         }
         other => panic!("{other:?}"),
     }

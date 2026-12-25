@@ -4,6 +4,7 @@
 use super::stim_live::{bar, stim};
 use super::*;
 use ac2_proto::model::{NoiseColour, Route, StimSignal, StimSpec};
+use ac2_proto::samples::OneGen;
 
 pub(super) fn pink(db: f64, outputs: &[u16]) -> StimSpec {
     StimSpec {
@@ -115,20 +116,13 @@ fn a_refused_store_leaves_the_bar_on_the_measurements_value() {
     );
 }
 
-/// A measurement keeping none shows the rig's own settings: an idle edit sends no
-/// `meas.update` and is remembered as the rig's; Space stores them with the measurement
+/// A measurement keeping none shows the defaults; Space stores them with the measurement
 /// first, since the daemon arms a measurement's generator from what it keeps.
 #[test]
-fn a_measurement_keeping_none_shows_the_rigs_own_until_an_arm_stores_them() {
+fn a_measurement_keeping_none_shows_the_defaults_until_an_arm_stores_them() {
     let mut t = T::new();
     t.pink_at(-40.0);
-    assert_eq!(source(&t).as_deref(), Some("Main L · rig settings"));
-    let r = t.key("Up");
-    assert!(stored(&r).is_empty(), "{r:?}");
-    assert_eq!(
-        t.st.prefs.stimulus.get(&RIG).map(|p| p.level),
-        Some(Dbfs(-39.0))
-    );
+    assert_eq!(source(&t).as_deref(), Some("Main L · defaults"));
     let r = t.key("Space");
     let store: Vec<_> = r
         .iter()
@@ -144,7 +138,7 @@ fn a_measurement_keeping_none_shows_the_rigs_own_until_an_arm_stores_them() {
             _ => None,
         })
         .collect();
-    assert_eq!(store, [(MeasId(1), Some(pink(-39.0, &[0])))]);
+    assert_eq!(store, [(MeasId(1), Some(pink(-40.0, &[0])))]);
 }
 
 /// With no live measurement focused or selected, the bar is the rig's own and names none.
@@ -253,11 +247,10 @@ fn a_store_done_says_nothing_and_one_refused_says_why() {
     assert!(t.st.rig.stimulus.stores_sent.is_empty());
 }
 
-/// A max lowered below a sweep's level, set up from a measurement with a stimulus: the
-/// sweep's level comes down and its run is refused as clamped; the rig's own, waiting
-/// aside, comes down and is remembered so.
+/// A max lowered below a sweep armed from a measurement with a stimulus: the daemon's disarm
+/// ends the set-up, and the rig's own, waiting aside, comes down and is remembered so.
 #[test]
-fn a_lowered_max_clamps_a_run_over_a_measurements_stimulus() {
+fn a_max_lowered_under_a_run_brings_the_rigs_own_down_too() {
     let mut t = T::new();
     t.pink_at(-40.0);
     keeps(&mut t, 1, Some(pink(-30.0, &[0])));
@@ -265,29 +258,19 @@ fn a_lowered_max_clamps_a_run_over_a_measurements_stimulus() {
     super::sweep::sweep_armed(&mut t);
     assert!(t.st.rig.armed_sweep().is_some());
     assert!(!t.st.rig.stimulus.meas_owned());
-    assert_eq!(t.st.rig.level_now(), Dbfs(-50.0));
-    // Lowered while the sweep's arm is on its way: the daemon disarms nothing it has not
-    // armed yet.
-    t.st.rig.stimulus.phase = StimPhase::Arming;
-    t.st.rig.stimulus.arms_due = 1;
-    t.remirror(|s| s.generator.max_level = Dbfs(-60.0));
-    stim(&mut t, StimEvent::Armed(armed_reply()));
-    let run = t.st.rig.armed_run.as_ref().expect("a run");
-    assert_eq!(run.level, Dbfs(-60.0));
-    assert!(run.lowered);
-    assert_eq!(t.st.rig.stimulus.level, Dbfs(-60.0));
+    super::stim_live::mirror_shown(&mut t, false);
+    t.remirror(|s| {
+        s.generator.max_level = Dbfs(-60.0);
+        s.generator.set_armed(false);
+    });
+    assert!(t.st.rig.armed_run.is_none());
+    assert_eq!(
+        t.last_toast(),
+        ac2_scene::stim_rows::disarmed_by_daemon(Some(Dbfs(-60.0)))
+    );
     assert_eq!(
         t.st.prefs.stimulus.get(&RIG).map(|p| p.level),
         Some(Dbfs(-60.0))
-    );
-    let r = t.key("Enter");
-    assert!(
-        !r.iter().any(|x| matches!(x, Request::Sweep { .. })),
-        "{r:?}"
-    );
-    assert_eq!(
-        t.last_toast(),
-        ac2_scene::stim_rows::sweep_above_max("Sweep 1", Dbfs(-50.0), Dbfs(-60.0))
     );
 }
 

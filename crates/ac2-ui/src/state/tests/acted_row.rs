@@ -137,7 +137,7 @@ fn sweep_trace_on_transfer() -> T {
 fn a_sweeps_run_compared_on_a_transfer_pane_leaves_the_keys_to_the_lead() {
     let mut t = sweep_trace_on_transfer();
     assert_eq!(t.st.bar_gen(), GenRef::meas(MAIN_L));
-    assert_eq!(source(&t).as_deref(), Some("Main L · rig settings"));
+    assert_eq!(source(&t).as_deref(), Some("Main L · defaults"));
     let r = t.key("X");
     assert!(
         matches!(r.as_slice(), [Request::FindDelay { meas: MAIN_L, .. }]),
@@ -448,7 +448,7 @@ fn a_run_playing_is_named_on_the_bar() {
             t.go(PaneKind::Spectrum);
             let p = t.st.layout.focus;
             t.go(PaneKind::Transfer);
-            assert_eq!(source(&t).as_deref(), Some("Main L · rig settings"));
+            assert_eq!(source(&t).as_deref(), Some("Main L · defaults"));
             let v = t.st.layout.view_mut(p).expect("a pane");
             (v.kind, v.meas) = (kind, Some(id));
             t.st.apply(Msg::FocusPane(p), &t.keys);

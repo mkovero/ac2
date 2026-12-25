@@ -8,10 +8,6 @@ fn sine(hz: f64, on_bin: bool) -> SignalChoice {
     }
 }
 
-/// 8192 points at 48 kHz: bins 5.859375 Hz apart, the 171st nearest 1 kHz.
-const BIN_1K: f64 = 171.0 * 48_000.0 / 8192.0;
-const PLAYED: Option<Hz> = Some(Hz(BIN_1K));
-
 /// A sine reads to the hundredth of a hertz wherever the stimulus is named, as the
 /// harmonics plate prints it: one on a bin is told from the round number beside it.
 #[test]
@@ -78,12 +74,11 @@ fn the_frequency_row_reads_a_frequency() {
     assert!(typed_sine_freq("2000k", None).is_err());
 }
 
-/// The rows of the choice in Settings are the same for every signal; what the daemon plays
-/// the sine at is said of a sine only.
+/// The rows of the choice in Settings are the same for every signal.
 #[test]
 fn every_signal_has_the_same_rows() {
     let rows = |kind| -> Vec<(&'static str, String)> {
-        signal_rows(kind, DEFAULT_SINE, PLAYED)
+        signal_rows(kind, DEFAULT_SINE)
             .into_iter()
             .map(|r| (r.title, r.value))
             .collect()
@@ -91,29 +86,29 @@ fn every_signal_has_the_same_rows() {
     assert_eq!(
         rows(SignalKind::Pink),
         [
-            ("Signal", "pink noise".to_owned()),
-            ("Sine frequency", "1000 Hz".to_owned()),
+            ("Default signal", "pink noise".to_owned()),
+            ("Default sine frequency", "1000 Hz".to_owned()),
         ]
     );
     assert_eq!(
         rows(SignalKind::PeriodicPink),
         [
-            ("Signal", "periodic pink noise".to_owned()),
-            ("Sine frequency", "1000 Hz".to_owned()),
+            ("Default signal", "periodic pink noise".to_owned()),
+            ("Default sine frequency", "1000 Hz".to_owned()),
         ]
     );
     assert_eq!(
         rows(SignalKind::White),
         [
-            ("Signal", "white noise".to_owned()),
-            ("Sine frequency", "1000 Hz".to_owned()),
+            ("Default signal", "white noise".to_owned()),
+            ("Default sine frequency", "1000 Hz".to_owned()),
         ]
     );
     assert_eq!(
         rows(SignalKind::Sine),
         [
-            ("Signal", "sine".to_owned()),
-            ("Sine frequency", "1000 Hz → 1001.95 Hz".to_owned()),
+            ("Default signal", "sine".to_owned()),
+            ("Default sine frequency", "1000 Hz".to_owned()),
         ]
     );
     assert_eq!(
@@ -146,10 +141,9 @@ fn a_sine_is_asked_for_as_typed_with_its_lock() {
     assert_eq!(SignalChoice::White.signal(), Signal::White);
 }
 
-/// The settings rows: the signal by name, the frequency typed with the one played after
-/// an arrow when the bin lock moved it.
+/// The default sine, and ←/→ on the signal row.
 #[test]
-fn the_settings_rows_say_what_is_set_and_what_plays() {
+fn the_signal_row_steps_round_the_menus_order() {
     assert_eq!(
         DEFAULT_SINE,
         SineSetting {
@@ -157,17 +151,6 @@ fn the_settings_rows_say_what_is_set_and_what_plays() {
             on_bin: true
         }
     );
-    assert_eq!(
-        sine_freq_value(DEFAULT_SINE, PLAYED),
-        "1000 Hz → 1001.95 Hz"
-    );
-    assert_eq!(sine_freq_value(DEFAULT_SINE, None), "1000 Hz");
-    // Typed on a bin already: nothing to show after it.
-    let on = SineSetting {
-        freq: Hz(BIN_1K),
-        on_bin: true,
-    };
-    assert_eq!(sine_freq_value(on, PLAYED), "1001.95 Hz");
     // ←/→ on the signal row, round the menu's order.
     assert_eq!(
         SignalKind::step(SignalKind::Pink, 1),

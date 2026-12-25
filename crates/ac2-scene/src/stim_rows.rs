@@ -1,5 +1,5 @@
 //! This app's stimulus settings beside the signal rows of Settings › Audio I/O (whether
-//! transfers stop with the stimulus, the stimulus level) and the toasts those settings lead
+//! transfers stop with the stimulus, the default level) and the toasts those settings lead
 //! to.
 
 use ac2_proto::units::Dbfs;
@@ -13,7 +13,7 @@ use crate::rig::{MaxLevelStopped, max_level_changed};
 pub enum StimRow {
     /// Whether this app's stimulus stop stops the transfers measuring against it: ←/→.
     StopTransfers,
-    /// The stimulus level of the rig shown, typed.
+    /// The level a new measurement on the rig shown starts from, typed.
     Level,
 }
 
@@ -24,7 +24,7 @@ impl StimRow {
     pub fn title(self) -> &'static str {
         match self {
             StimRow::StopTransfers => "Stop transfers with the stimulus",
-            StimRow::Level => "Stimulus level",
+            StimRow::Level => "Default level",
         }
     }
 
@@ -37,8 +37,8 @@ impl StimRow {
                  another reference keeps running."
             }
             StimRow::Level => {
-                "Type a level in dBFS, at most the max level below, then Enter; L types it \
-                 in the stimulus bar from anywhere."
+                "What a new measurement starts at. Type a level in dBFS, at most the max level \
+                 below, then Enter."
             }
         }
     }
@@ -49,17 +49,22 @@ pub fn on_off(on: bool) -> &'static str {
     if on { "on" } else { "off" }
 }
 
-/// The level row's value: `−20.0 dBFS`.
-pub fn level_value(level: Dbfs) -> String {
-    format::dbfs(level.0)
+/// The level row's value: `−20.0 dBFS`, and what is used instead while the max level in
+/// force (`max`) is below it.
+pub fn level_value(level: Dbfs, max: Option<Dbfs>) -> String {
+    let set = format::dbfs(level.0);
+    match max.filter(|m| level.0 > m.0) {
+        Some(m) => format!("{set} (used at the max level {})", format::dbfs(m.0)),
+        None => set,
+    }
 }
 
 /// The level row focused: the level set, then the one being typed.
-pub fn level_typing(level: Dbfs, typed: &str) -> String {
+pub fn level_typing(level: Dbfs, max: Option<Dbfs>, typed: &str) -> String {
     if typed.is_empty() {
-        format!("{}   new level: ▏", level_value(level))
+        format!("{}   new level: ▏", level_value(level, max))
     } else {
-        format!("{}   new level: {typed}▏ dBFS", level_value(level))
+        format!("{}   new level: {typed}▏ dBFS", level_value(level, max))
     }
 }
 
@@ -122,23 +127,9 @@ pub fn plan_changed(name: &str) -> String {
     format!("{name} changed: arm it again")
 }
 
-/// Outputs ticked in Settings while the bar shows the rig's own stimulus: played from now
-/// on by this app.
-pub fn outputs_plain(names: &str) -> String {
-    format!("the stimulus plays on {names} (this app)")
-}
-
-/// Outputs ticked in Settings while a run is set up: they are the generator's, taken once
-/// the run ends.
-pub fn outputs_after_run(names: &str) -> String {
-    format!("the stimulus plays on {names} once the run set up ends (this app)")
-}
-
-/// Outputs ticked in Settings while the bar shows measurement `meas`'s stored stimulus:
-/// they belong to the device, so they are the rig's own, played once the bar shows those
-/// again; the measurement keeps its own.
-pub fn outputs_rig_own(names: &str, meas: &str) -> String {
-    format!("the rig's own stimulus plays on {names} (this app); {meas} keeps its stored outputs")
+/// Outputs marked S in Settings on the open audio I/O: a new measurement plays there.
+pub fn default_outputs(names: &str) -> String {
+    format!("new measurements play on {names}")
 }
 
 /// Outputs named in a list before the rest are counted, and the most their readers' names
@@ -238,13 +229,22 @@ mod tests {
     fn rows_read_like_their_neighbours() {
         assert_eq!(
             StimRow::ALL.map(StimRow::title),
-            ["Stop transfers with the stimulus", "Stimulus level"]
+            ["Stop transfers with the stimulus", "Default level"]
         );
         assert_eq!((on_off(true), on_off(false)), ("on", "off"));
-        assert_eq!(level_value(Dbfs(-20.0)), "−20.0 dBFS");
-        assert_eq!(level_typing(Dbfs(-50.0), ""), "−50.0 dBFS   new level: ▏");
+        let max = |m| Some(Dbfs(m));
+        assert_eq!(level_value(Dbfs(-20.0), max(-20.0)), "−20.0 dBFS");
+        assert_eq!(level_value(Dbfs(-20.0), None), "−20.0 dBFS");
         assert_eq!(
-            level_typing(Dbfs(-20.0), "-30"),
+            level_value(Dbfs(-20.0), max(-30.0)),
+            "−20.0 dBFS (used at the max level −30.0 dBFS)"
+        );
+        assert_eq!(
+            level_typing(Dbfs(-50.0), None, ""),
+            "−50.0 dBFS   new level: ▏"
+        );
+        assert_eq!(
+            level_typing(Dbfs(-20.0), None, "-30"),
             "−20.0 dBFS   new level: -30▏ dBFS"
         );
         assert!(StimRow::StopTransfers.hint().contains("stimulus loopback"));
