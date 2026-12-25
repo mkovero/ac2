@@ -5,6 +5,7 @@ mod blocks;
 mod dock;
 mod plate;
 mod rows;
+mod scales;
 
 /// A pane of peak bars, one per input, as the UI fills it with no loudness source.
 pub(super) fn pane_of(

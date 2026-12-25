@@ -1286,8 +1286,10 @@ as its meters: **G** brings the goniometer.
 
 The title starts with what the bars read, then the target under a loudness ballistic, the
 pair and the correlator's window: *true peak · Main · 1 s*, *Short loudness · target −23 LUFS
-· Main · 1 s*; the goniometer's reads *goniometer · Main · 1 s*. Under a peak ballistic each input is a bar on a dBFS scale (−60 … 0), green,
-yellow from −6, red when it clips, with a flying peak that holds 1 s and then falls 20 dB/s.
+· Main · 1 s*; the goniometer's reads *goniometer · Main · 1 s*. Under a peak ballistic
+each input is a bar over the 60 dB under its full scale, with ticks in the unit its number
+reads (inputs of different units or sensitivities each have their own scale), green, yellow
+from 6 dB under full scale, red when it clips, with a flying peak that holds 1 s and then falls 20 dB/s.
 Under each bar: the reading on the input's own scale (dBTP for true peak, dBFS for the other
 ballistics; dBu after a [line calibration](#calibrating-a-line-input); dB SPL on a calibrated
 mic, of the peak pressure as the SPL meter's peaks: a sine reads 3 dB over its RMS level), the true peak in dBTP (not repeated when the bar already reads it), the max since the

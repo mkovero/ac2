@@ -175,7 +175,7 @@ Elements: **8**.
 
 | element | quantity / unit | value from | processing | risk |
 |---|---|---|---|---|
-| bar number | TP / Type I / II / VU, in dBTP / dBFS / dBu / dB SPL | `scene/programme.rs:101` `number`, `:263` `unit` | VU falls back to TP with a note (`:68`) | **R1** (verified): the bar fills on a dBFS scale (`programme.rs:113` `bar_fill`) and its ticks are a fixed dBFS list (`programme/meters.rs:19, 52, 113`); a dBu or dB SPL input reads `+4.0 dBu` beside a tick `−20`. dB SPL inputs carry no weighting (`programme.rs:268`). In dB SPL a peak is of the peak pressure, 3.01 dB over the sine's RMS level, as the SPL meter's (R6 OK). |
+| bar number | TP / Type I / II / VU, in dBTP / dBFS / dBu / dB SPL | `scene/programme.rs:101` `number`, `:263` `unit` | VU falls back to TP with a note (`:68`) | R1 OK: the bar spans the 60 dB under full scale and its ticks are round figures in the number's unit (`programme/scale_cols.rs`), a column with its unit at the head before each run of bars on one scale. dB SPL inputs carry no weighting (`programme.rs:268`). In dB SPL a peak is of the peak pressure, 3.01 dB over the sine's RMS level, as the SPL meter's (R6 OK). |
 | `max` | daemon hold since reset | `scene/programme.rs:293` | hold | OK. |
 | flying peak marker | ballistic peak, no number | `scene/programme.rs:380` `FlyingPeak::update` | app-side hold 1 s, falls 20 dB/s | R3/R7: second, differently ruled hold, unlabelled. |
 | true peak | dBTP | `scene/programme.rs:284` | per frame | OK. |
@@ -267,7 +267,7 @@ and state gaps.
 | 1 | Smoothed spectrum draws a tone ~15 dB under its level while H1 mark and plate read the true −20.4 dBFS; marks float off the curve | R4, R2 | `ac2d/src/jobs/spectrum.rs:669-678`; `scene/spectrum/harmonics.rs:470-478`; stored `ac2-traces/src/smooth.rs:49` |
 | 2 | Dynamics `drift` −0.8…−2.6 dB vs −0.15 dB in the recording; also drives false baseline `Moved` — **fixed**: read over the last carrier period that ends 10 ms before the next burst | R2 | `ac2-core/src/dynamics/analyse/step.rs:735` (no p/2 guard at `b.end`); `scene/dynamics.rs:626-648` |
 | 3 | Spectrum math "level difference" drawn and read as `dBFS (tone)` | R1, R6 | `ac2d/src/jobs/math/combine.rs:575-584` |
-| 4 | Programme bar and ticks on a dBFS scale beside a dBu / dB SPL number | R1, R2 | `scene/programme/meters.rs:19,113`; `scene/programme.rs:101,113,263` |
+| 4 | Programme bar and ticks on a dBFS scale beside a dBu / dB SPL number — **fixed**: the ticks are in the number's unit, a column per scale | R1, R2 | `scene/programme/scale_cols.rs`; `scene/programme/meters.rs` |
 | 5 | Unsmoothed spectrum: curve, H1 mark and peak rows on the raw bin (≤1.4 dB scallop) vs plate's between-bins estimate | R2 | `ac2d/src/jobs/spectrum.rs:678`; `scene/spectrum/harmonics.rs:523`; `scene/spectrum/peaks.rs:243` |
 | 6 | Spectrum cursor reads one column (and the glide target) while the line is per-pixel max between centres: ~0.6 dB | R2 | `scene/spectrum/draw.rs:262-272`; `scene/spectrum.rs:301,377-402` |
 | 7 | SPL big number held 0.5–1 s, bar under it live, not marked held | R2, R3 | `scene/spl.rs:55,259` |

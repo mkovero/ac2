@@ -83,8 +83,8 @@ fn a_mic_pair_reads_true_peak_and_correlation() {
     assert!(t.iter().any(|x| x == "+0.50"), "the chip: {t:?}");
 }
 
-/// Each column has its unit at its head under a loudness ballistic: `dBTP` while every
-/// true-peak bar is digital, `LUFS`; both go with the numbers at *traces only*.
+/// Each column has its unit at its head, the one its bars' numbers read; the heads go with
+/// the numbers at *traces only*.
 #[test]
 fn the_column_heads_name_their_units() {
     let rig = Rig::new();
@@ -94,7 +94,9 @@ fn the_column_heads_name_their_units() {
             .layers
             .iter()
             .flat_map(|l| &l.labels)
-            .filter(|l| l.pos[1] == 10.0 && (l.text == "dBTP" || l.text == "LUFS"))
+            .filter(|l| {
+                l.pos[1] == 10.0 && ["dBTP", "dBFS", "dBu", "LUFS"].contains(&l.text.as_str())
+            })
             .map(|l| l.text.clone())
             .collect::<Vec<_>>()
     };
@@ -107,12 +109,10 @@ fn the_column_heads_name_their_units() {
             input.scale = Scale::Dbu { fs_dbu: 13.0 };
         }
     }
-    assert_eq!(
-        heads(&cal, PlotChrome::Full),
-        ["LUFS"],
-        "a calibrated bar's own text says its unit"
-    );
-    assert!(heads(&rig.pane(&[2, 3], Ballistic::TruePeak), PlotChrome::Full).is_empty());
+    assert_eq!(heads(&cal, PlotChrome::Full), ["dBu", "LUFS"]);
+    let peaks = |b| heads(&rig.pane(&[2, 3], b), PlotChrome::Full);
+    assert_eq!(peaks(Ballistic::TruePeak), ["dBTP"]);
+    assert_eq!(peaks(Ballistic::Type1), ["dBFS"]);
 }
 
 fn floor_pane(reading: f64, target: f64) -> ProgrammePane {

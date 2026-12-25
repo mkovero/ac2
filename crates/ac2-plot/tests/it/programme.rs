@@ -209,6 +209,31 @@ fn programme_line_and_mic() {
     );
 }
 
+/// A line pair calibrated apart, a mic and a digital input: each run of one scale after its
+/// own column, its unit at the head, every bar ending at its number.
+#[test]
+fn programme_calibrated_scales() {
+    let inputs = vec![
+        input("Main L", Scale::Dbu { fs_dbu: 13.0 }, -9.0),
+        input("Main R", Scale::Dbu { fs_dbu: 18.6 }, -14.6),
+        input("Mic", Scale::DbSpl { fs_db_spl: 117.0 }, -20.0),
+        input("Aes", Scale::Dbfs, -20.0),
+    ];
+    let bars = inputs.iter().map(|i| peak(i.clone(), None)).collect();
+    let p = ProgrammePane {
+        ballistic: Ballistic::Type1,
+        ..inputs_pane(bars, inputs)
+    };
+    draw(
+        "programme_calibrated_scales",
+        &p,
+        &Theme::dark(),
+        PlotChrome::Full,
+        700.0,
+        400.0,
+    );
+}
+
 /// A mic alone falls back to its true peak on its own dBFS ticks with the reason under it;
 /// at *no grid* the scale's labels go, its bar stays.
 #[test]

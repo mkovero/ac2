@@ -3,9 +3,9 @@
 //! the loudness plate ([`loudness_plate`]), and where the parts sit ([`dock`], [`layout`]).
 //!
 //! The wire carries every level in dBFS; the scale an input is shown on
-//! ([`Scale`]) converts for the text only, so a line input reads `+4.0 dBu` while its bar
-//! fills exactly as the dBFS bar beside it: the bar is 60 dB from full scale down,
-//! whatever the unit (`meter.rs` sets that span). Vocabulary: `dBTP` is the true peak,
+//! ([`Scale`]) converts for the number under the bar and the figures beside it, so a line
+//! input reads `+4.0 dBu` against dBu ticks. The bar is 60 dB from full scale down, whatever
+//! the unit (`meter.rs` sets that span). Vocabulary: `dBTP` is the true peak,
 //! `over` an event over the rig's threshold, `CLIP` samples at full scale, `max` the daemon's
 //! hold since reset — four quantities, four words, never swapped.
 
@@ -105,15 +105,21 @@ impl Scale {
     /// A dBFS level as this scale's number without its unit: `−12.3`, `+4.0`, `94.0`;
     /// none for no level or silence.
     fn number(self, dbfs: Option<f32>) -> Option<String> {
-        let v = f64::from(dbfs.filter(|v| v.is_finite())?);
+        let v = f64::from(dbfs.filter(|v| v.is_finite())?) + self.full_scale();
         Some(match self {
-            Scale::Dbfs => format::signed(v, 1),
-            Scale::Dbu { fs_dbu } => format::signed(v + f64::from(fs_dbu), 1),
-            // Every detector a mic offers reads peaks.
-            Scale::DbSpl { fs_db_spl } => {
-                format::level(v + f64::from(fs_db_spl) + PEAK_OVER_RMS_DB)
-            }
+            Scale::Dbfs | Scale::Dbu { .. } => format::signed(v, 1),
+            Scale::DbSpl { .. } => format::level(v),
         })
+    }
+
+    /// What a reading of 0 dBFS, the top of the bar, is on this scale.
+    fn full_scale(self) -> f64 {
+        match self {
+            Scale::Dbfs => 0.0,
+            Scale::Dbu { fs_dbu } => f64::from(fs_dbu),
+            // Every detector a mic offers reads peaks.
+            Scale::DbSpl { fs_db_spl } => f64::from(fs_db_spl) + PEAK_OVER_RMS_DB,
+        }
     }
 }
 
@@ -522,13 +528,6 @@ impl ProgrammePane {
         }
     }
 
-    /// Whether any bar reads an input (a peak bar).
-    pub fn has_peak_bar(&self) -> bool {
-        self.bars
-            .iter()
-            .any(|b| matches!(b, ProgrammeBar::Peak { .. }))
-    }
-
     /// Whether any bar reads a loudness source.
     pub fn has_source_bar(&self) -> bool {
         self.bars
@@ -579,18 +578,13 @@ impl ProgrammePane {
         s
     }
 
-    /// The scale columns' total width at the plot font `small`: the dBFS column before the
-    /// peak bars (always under a peak ballistic), the LUFS column before the source bars.
+    /// The scale columns' total width at the plot font `small`: one before each run of
+    /// peak bars on one scale, the LUFS column before the source bars.
     pub fn scale_cols_w(&self, small: f32) -> f32 {
-        let peak = self.has_peak_bar() || !self.has_source_bar();
-        let mut w = 0.0;
-        if peak {
-            w += scale_w(ScaleKind::Dbfs, small);
-        }
-        if self.has_source_bar() {
-            w += scale_w(ScaleKind::Lufs, small);
-        }
-        w
+        scale_cols::columns(self)
+            .iter()
+            .map(|c| c.width(small))
+            .sum()
     }
 
     /// Where the parts go in `rect` at the plot fonts `font` and `small` and the **T** step
@@ -653,6 +647,7 @@ pub mod loudness;
 pub mod loudness_plate;
 mod meters;
 mod row;
+mod scale_cols;
 pub use bars::{
     LUFS_LOW, LUFS_SPAN, ProgrammeBar, Resolved, SourceBar, TRUE_PEAK_SHOWN, bars_of, floor_text,
     lufs_fill, on_lufs_span, peak_bars, sources,
