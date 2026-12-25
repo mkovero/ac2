@@ -477,6 +477,17 @@ fn limiter_constants_read_back() {
         .rfind(|q| q.edge == Edge::Start)
         .map_or(f32::NAN, |q| q.h_db[0]);
     assert_near("h2 point", f64::from(settled_point), -40.0, 0.1);
+    // A point well inside a window whose level holds reads the window's THD.
+    for (edge, w) in [(Edge::Start, 1), (Edge::End, 3)] {
+        let Reading::Db(thd) = sq.harmonics[w].thd else {
+            panic!("window {w}: {:?}", sq.harmonics[w]);
+        };
+        let point = res.inputs[2].envelopes[1]
+            .iter()
+            .rfind(|q| q.edge == edge)
+            .map_or(f32::NAN, |q| q.thd_db);
+        assert_near("thd point", f64::from(point), thd, 0.05);
+    }
 
     // Envelopes: a quarter period apart for 50 ms around the start, NaN harmonics (the ideal
     // limiter is below its floor), gain reduction from 0 to settled.
@@ -484,7 +495,11 @@ fn limiter_constants_read_back() {
     let start: Vec<_> = env.iter().filter(|q| q.edge == Edge::Start).collect();
     assert_near("first point", start[0].t, -0.050, p / 4.0);
     assert_near("spacing", start[1].t - start[0].t, p / 4.0, 1.0 / FS);
-    assert!(start.iter().all(|q| q.h_db.iter().all(|h| h.is_nan())));
+    assert!(
+        start
+            .iter()
+            .all(|q| q.thd_db.is_nan() && q.h_db.iter().all(|h| h.is_nan()))
+    );
     assert!(start[0].gr_db.abs() < 0.01);
     let last = start.last().map_or(0.0, |q| f64::from(q.gr_db));
     assert_near("settled point", last, GR, 0.05);

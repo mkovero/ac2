@@ -621,6 +621,7 @@ fn the_largest_programmes_table_and_envelope_fit_a_ctrl_message() {
             t: v(0),
             gr_db: v(1),
             h_db: [v(2), v(3), v(4), v(5)],
+            thd_db: v(6),
         }
     };
     let e = size(ReplyBody::DynamicsEnvelope(Box::new(DynamicsEnvelope {
@@ -672,6 +673,7 @@ fn big_dynamics_csv() -> Vec<u8> {
                 -0.05 + k as f32 * 0.000_125,
                 ((seed * 31 + j) % 977) as f32 * 0.010_3,
                 [-40.5 - (j % 13) as f32, -55.25, -70.0, -81.5],
+                -40.25 - (j % 13) as f32,
             );
         }
         e

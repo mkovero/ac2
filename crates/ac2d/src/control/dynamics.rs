@@ -586,7 +586,7 @@ fn edges(points: &[core::EnvelopePoint]) -> DynamicsEdges {
             core::Edge::Start => &mut e.start,
             core::Edge::End => &mut e.end,
         };
-        curve.push(p.t as f32, p.gr_db, p.h_db);
+        curve.push(p.t as f32, p.gr_db, p.h_db, p.thd_db);
     }
     e
 }

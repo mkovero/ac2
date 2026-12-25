@@ -1,0 +1,113 @@
+{
+  "format": "ac2-session",
+  "version": 63,
+  "saved_at": "1798180991803127794",
+  "measurements": [
+    {
+      "id": 1,
+      "config": {
+        "name": "VCA",
+        "kind": {
+          "type": "dynamics",
+          "config": {
+            "reference_input": 0,
+            "measurement_inputs": [
+              1
+            ],
+            "outputs": [
+              0
+            ],
+            "carrier": 1000.0,
+            "onset": "zero",
+            "pilot": -33.0,
+            "bursts": [
+              -20.0
+            ],
+            "durations": [
+              0.003
+            ],
+            "rest_max": 3.0
+          }
+        },
+        "scope": "session",
+        "stimulus": null
+      },
+      "running": false,
+      "delay": null,
+      "colour": null,
+      "layout": null,
+      "offset": 0.0,
+      "polarity": "normal",
+      "coherence_mask": null,
+      "phase_reference": null,
+      "visible": true,
+      "eq": [],
+      "next_run": 2
+    }
+  ],
+  "spl_logs": [],
+  "traces": [
+    {
+      "meta": {
+        "id": 1,
+        "edit": {
+          "name": "Run 1",
+          "colour": {
+            "r": 230,
+            "g": 159,
+            "b": 0
+          },
+          "visible": true,
+          "locked": false,
+          "order": 1,
+          "offset": 0.0,
+          "polarity": "normal",
+          "delay_nudge": 0.0,
+          "slot": null,
+          "smoothing": null,
+          "owner": {
+            "type": "meas",
+            "meas": 1
+          }
+        },
+        "kind": {
+          "type": "dynamics"
+        },
+        "source": {
+          "type": "dynamics",
+          "meas": 1,
+          "meas_name": "VCA",
+          "run": 1,
+          "number": 1,
+          "epoch": 1
+        },
+        "grid_id": "10983297762187872604",
+        "delay": 0.0,
+        "depth": null,
+        "lf_window": null,
+        "spectrum": null,
+        "cal": {
+          "type": "uncalibrated"
+        },
+        "mic": null,
+        "mic_curve": null,
+        "created_at": "1798020559726629374",
+        "eq_in": [],
+        "position": null,
+        "captured_unsettled": false,
+        "superseded": false
+      },
+      "grid": {
+        "type": "log",
+        "ppo": 48,
+        "k_min": 0,
+        "k_max": 0
+      },
+      "file": "traces/1-f6c25caf2b3e4032.csv",
+      "mic_curve_points": null
+    }
+  ],
+  "walks": [],
+  "plans": [],
+  "remote_inputs": []
+}

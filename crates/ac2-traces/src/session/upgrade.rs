@@ -172,6 +172,10 @@ pub static STEPS: Steps = Steps::new(
             from: 62,
             apply: dynamics_signal_of_62,
         },
+        Step {
+            from: 63,
+            apply: dynamics_thd_of_63,
+        },
     ],
 );
 
@@ -602,6 +606,14 @@ fn rta_weighting_of_61(m: &mut Map<String, Value>) -> Result<(), String> {
 /// and its manifest is the same.
 #[allow(clippy::unnecessary_wraps)]
 fn dynamics_signal_of_62(_: &mut Map<String, Value>) -> Result<(), String> {
+    Ok(())
+}
+
+/// 63 → 64: a dynamics trace's file holds the THD of each envelope point, a column a build of
+/// format 63 refuses. A file of format 63 has none and reads without it; its step table and
+/// its manifest are the same.
+#[allow(clippy::unnecessary_wraps)]
+fn dynamics_thd_of_63(_: &mut Map<String, Value>) -> Result<(), String> {
     Ok(())
 }
 

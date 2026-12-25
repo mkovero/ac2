@@ -552,6 +552,21 @@ fn every_version_from_the_floor_has_a_step_and_a_fixture_that_restores() {
             assert!(gr.unwrap().0.abs() < 0.5, "{gr:?}");
             assert!(drift.unwrap().0.abs() < 0.5, "{drift:?}");
         }
+        if v == 63 {
+            // Its dynamics trace keeps its table, THD and all, and has no THD per point.
+            use ac2_proto::model::DynamicsLevel;
+            let data = c.trace_data(ac2_proto::Command::TraceGet {
+                trace: st.traces[0].id,
+            });
+            let run = data.dynamics.unwrap();
+            let thd = run.inputs[0].rows[0].harmonics.release.thd;
+            assert!(matches!(thd, DynamicsLevel::Db { .. }), "{thd:?}");
+            for e in [&run.envelopes[0][0].start, &run.envelopes[0][0].end] {
+                assert!(e.points().is_some_and(|n| n > 0));
+                assert!(e.h_db[0].iter().any(|h| h.is_finite()));
+                assert!(e.thd_db.iter().all(|d| d.is_nan()));
+            }
+        }
         drop(c);
         h.shutdown();
         assert!(

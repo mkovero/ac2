@@ -169,9 +169,9 @@ pub fn dynamics_data() -> DynamicsData {
     };
     let h_db = [-40.5, f32::NAN, -70.0, f32::NAN];
     let mut edges = DynamicsEdges::default();
-    edges.start.push(-0.05, 0.0, h_db);
-    edges.start.push(0.00025, 4.5, h_db);
-    edges.end.push(0.5, 1.25, h_db);
+    edges.start.push(-0.05, 0.0, h_db, -40.25);
+    edges.start.push(0.00025, 4.5, h_db, -40.25);
+    edges.end.push(0.5, 1.25, h_db, -40.25);
     DynamicsData {
         info: DynamicsInfo {
             sample_rate_hz: Hz(48_000.0),

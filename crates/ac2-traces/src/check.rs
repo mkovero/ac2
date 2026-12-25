@@ -464,6 +464,7 @@ pub fn dynamics(d: &DynamicsData) -> Result<(), String> {
             c.t.iter().any(|t| !t.is_finite())
                 || c.gr_db.iter().any(|g| g.is_infinite())
                 || c.h_db.iter().flatten().any(|h| h.is_infinite())
+                || c.thd_db.iter().any(|h| h.is_infinite())
         }) {
             return Err("dynamics: an envelope point is not finite".into());
         }

@@ -8,8 +8,8 @@
 //! input,step,level_dbfs,burst_s,rest_s,recovered,gr_end_db,gr_settled_db,settled,…,drift_db
 //! 5,1,-8,0.001,4.25,true,0.5,8,true,0.0018,within_period,…,-0.0625
 //! # dynamics_envelopes: {"rows":5210}
-//! input,step,edge,t_s,gr_db,h2_db,h3_db,h4_db,h5_db
-//! 5,1,start,-0.05,0,nan,nan,nan,nan
+//! input,step,edge,t_s,gr_db,h2_db,h3_db,h4_db,h5_db,thd_db
+//! 5,1,start,-0.05,0,nan,nan,nan,nan,nan
 //! ```
 //!
 //! Inputs and steps are 1-based. A time reads seconds, `within_period` (one carrier period or
@@ -17,6 +17,10 @@
 //! an overshoot or settled gain reduction the level has none of reads `cant_tell`, a gain
 //! reduction or drift where the input held no carrier `no_signal`. Numbers
 //! are written in their shortest exact form, so the export re-imports as the trace it was.
+//!
+//! An envelope table without its last column, `thd_db`, reads as one whose every cell there is
+//! `nan`: the total cannot be made from the columns beside it, which lack what each harmonic
+//! read below its own floor.
 //!
 //! A dynamics trace has no frequency columns. Every trace sits on a grid, so it sits on the
 //! one log-grid column nearest its carrier, a gap.
@@ -92,7 +96,10 @@ fn step_header() -> String {
     h
 }
 
-const ENVELOPE_HEADER: &str = "input,step,edge,t_s,gr_db,h2_db,h3_db,h4_db,h5_db";
+const ENVELOPE_HEADER: &str = "input,step,edge,t_s,gr_db,h2_db,h3_db,h4_db,h5_db,thd_db";
+
+/// The envelope table of a run stored without its THD per point.
+const ENVELOPE_HEADER_WITHOUT_THD: &str = "input,step,edge,t_s,gr_db,h2_db,h3_db,h4_db,h5_db";
 
 pub(super) const CANT_TELL: &str = "cant_tell";
 const NO_SIGNAL: &str = "no_signal";
@@ -203,7 +210,7 @@ pub(super) fn write(out: &mut String, d: &DynamicsData) {
                     let h = |j: usize| c.h_db[j].get(k).copied().unwrap_or(f32::NAN);
                     let _ = writeln!(
                         out,
-                        "{},{},{edge},{},{},{},{},{},{}",
+                        "{},{},{edge},{},{},{},{},{},{},{}",
                         u32::from(i.input) + 1,
                         s + 1,
                         num32(t),
@@ -212,6 +219,7 @@ pub(super) fn write(out: &mut String, d: &DynamicsData) {
                         num32(h(1)),
                         num32(h(2)),
                         num32(h(3)),
+                        num32(c.thd_db.get(k).copied().unwrap_or(f32::NAN)),
                     );
                 }
             }
@@ -471,7 +479,15 @@ pub(super) fn read(lines: &[(usize, &str)]) -> Result<DynamicsData, ImportError>
             "every input needs one row per step",
         ));
     }
-    let (rows, _) = table(lines, env_at, ENVELOPE_HEADER, MAX_ENVELOPE_ROWS)?;
+    let without_thd = lines
+        .get(env_at + 1)
+        .is_some_and(|(_, h)| h.trim() == ENVELOPE_HEADER_WITHOUT_THD);
+    let header = if without_thd {
+        ENVELOPE_HEADER_WITHOUT_THD
+    } else {
+        ENVELOPE_HEADER
+    };
+    let (rows, _) = table(lines, env_at, header, MAX_ENVELOPE_ROWS)?;
     for (no, c) in rows {
         let input_no = c[0]
             .parse::<u32>()
@@ -517,6 +533,11 @@ pub(super) fn read(lines: &[(usize, &str)]) -> Result<DynamicsData, ImportError>
                 v32(7, false)?,
                 v32(8, false)?,
             ],
+            if without_thd {
+                f32::NAN
+            } else {
+                v32(9, false)?
+            },
         );
     }
     let d = DynamicsData {

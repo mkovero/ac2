@@ -483,10 +483,13 @@ fn envelope(step: u32, gr: f32) -> DynamicsEnvelope {
             ts.iter().map(|_| f32::NAN).collect(),
             ts.iter().map(|_| f32::NAN).collect(),
         ],
+        // More than the one harmonic left above its own floor: the total is the daemon's.
+        thd_db: ts.iter().map(|_| -34.0).collect(),
     };
     let mut start = edge(&[-0.004, 0.0, 0.0005, 0.1, 0.9]);
     // Blind in the middle: THD is NaN there.
     start.h_db[0][2] = f32::NAN;
+    start.thd_db[2] = f32::NAN;
     DynamicsEnvelope {
         input: 1,
         step,
@@ -536,13 +539,54 @@ fn envelopes_share_one_scale_and_thd_has_gaps_where_blind() {
     // Both curves on one scale: the louder is higher (smaller y) in both plots.
     let y = |l: &crate::primitives::Polyline| l.points[1][1];
     assert!(y(&lines[0]) < y(&lines[2]) && y(&lines[1]) < y(&lines[3]));
-    assert_eq!(thd_db([-40.0, f32::NAN, f32::NAN, f32::NAN]), -40.0);
-    assert!(thd_db([f32::NAN; 4]).is_nan());
     let thd = scene(&[a, b], DynamicsModes { thd: true, ..modes });
     let onset = &thd.scene.layers[1].polylines[0];
     assert!(onset.points[2][1].is_nan(), "a gap, never a zero");
     assert!(onset.points[1][1].is_finite());
     assert!(thd.caption.starts_with("THD envelopes"));
+}
+
+/// The THD curve is the total the daemon sent, point by point, not a sum of the harmonics
+/// beside it; without one (a run stored before it) there is no curve.
+#[test]
+fn the_thd_curve_is_the_daemons_values() {
+    let t = table(row);
+    let modes = DynamicsModes {
+        view: DynamicsView::Envelopes,
+        thd: true,
+        ..DynamicsModes::default()
+    };
+    let mut e = envelope(3, 12.0);
+    e.end.thd_db = vec![-30.0, -35.0, -47.5, -60.0];
+    let draw = |e: &DynamicsEnvelope, pointer: Option<[f32; 2]>| {
+        let mut a = curve(&t, 1, 1, "VCA L");
+        a.envelope = Some(e);
+        scene_at(std::slice::from_ref(&a), modes, pointer)
+    };
+    let s = draw(&e, None);
+    let ys: Vec<f32> = s.scene.layers[1].polylines[1]
+        .points
+        .iter()
+        .map(|p| p[1])
+        .collect();
+    let per_db = (ys[3] - ys[0]) / 30.0;
+    assert!(per_db > 0.0, "{ys:?}");
+    for (y, v) in ys.iter().zip(&e.end.thd_db) {
+        let want = ys[0] + (-30.0 - v) * per_db;
+        assert!((y - want).abs() < 0.01, "{v} dB at {y}, not {want}");
+    }
+    let r = s.plots[1];
+    let s = draw(&e, Some([r.right() - 1.0, r.y + 40.0]));
+    assert!(
+        s.readout.iter().any(|l| l == "VCA L  −60.0 dB"),
+        "{:?}",
+        s.readout
+    );
+    e.start.thd_db.fill(f32::NAN);
+    e.end.thd_db.fill(f32::NAN);
+    let s = draw(&e, None);
+    let drawn = |l: &crate::primitives::Polyline| l.points.iter().any(|p| p[1].is_finite());
+    assert!(!s.scene.layers[1].polylines.iter().any(drawn));
 }
 
 /// The cursor says what the Table says of a silent input, in either envelope: its points are
@@ -552,6 +596,7 @@ fn a_silent_inputs_cursor_reads_no_signal() {
     let t = table(|k, s| silent(row(k, s)));
     let mut gone = envelope(3, f32::NAN);
     gone.start.h_db[0].fill(f32::NAN);
+    gone.start.thd_db.fill(f32::NAN);
     let none = DynamicsEnvelope {
         start: DynamicsEdgeCurve::default(),
         end: DynamicsEdgeCurve::default(),

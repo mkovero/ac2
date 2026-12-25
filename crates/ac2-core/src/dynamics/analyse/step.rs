@@ -181,6 +181,14 @@ struct HarmonicSums {
 }
 
 impl HarmonicSums {
+    fn add(&mut self, h: &[f64; HARMONICS], floor: &[f64; HARMONICS]) {
+        for k in 0..HARMONICS {
+            self.h[k] += h[k];
+            self.floor[k] += floor[k];
+        }
+        self.n += 1;
+    }
+
     /// Harmonics that together outweigh the fundamental are not its distortion (a sine
     /// clipped to a square wave has −8 dB of H2 to H5): the carrier is missing from part of
     /// the window, and the window can't tell.
@@ -208,6 +216,24 @@ impl HarmonicSums {
             thd,
         }
     }
+}
+
+/// An envelope point's harmonics and their total, dB (NaN: no reading): a window of the one
+/// sample, read as a row's window is.
+fn point_levels(h: &[f64; HARMONICS], floor: &[f64; HARMONICS]) -> ([f32; HARMONICS], f32) {
+    // At a single sample harmonics can outweigh the fundamental and still be under their
+    // floor together: none is its distortion then either.
+    if h.iter().sum::<f64>() >= 1.0 {
+        return ([f32::NAN; HARMONICS], f32::NAN);
+    }
+    let mut one = HarmonicSums::default();
+    one.add(h, floor);
+    let read = one.reading();
+    let db = |r: Reading| match r {
+        Reading::Db(v) => v as f32,
+        Reading::BelowFloor | Reading::CantTell => f32::NAN,
+    };
+    (read.h.map(db), db(read.thd))
 }
 
 /// What one step of one input leaves for its level's rows.
@@ -534,7 +560,6 @@ impl StepJob {
         let edges = [b.s, b.e, b.end];
         let blind = |u: u64| edges.iter().any(|&x| u + 2 * p >= x && u <= x + 4 * p);
         let arith = 10f64.powf(ARITHMETIC_FLOOR_DB / 10.0);
-        let margin = 10f64.powf(FLOOR_MARGIN_DB / 10.0);
         let rec = Signal {
             x: &self.rec,
             abs0: self.a0,
@@ -572,7 +597,7 @@ impl StepJob {
                 *f = u >= self.windows[w].0 && u < self.windows[w].1;
             }
             let y1 = f64::from(self.y_amp[(u - self.a0) as usize]).powi(2);
-            let mut h_db = [f32::NAN; HARMONICS];
+            let (mut h_db, mut thd_db) = ([f32::NAN; HARMONICS], f32::NAN);
             if (point.is_some() || in_window.contains(&true))
                 && !blind(u)
                 && self.silent_at.is_none_or(|x| x + 4 * p < u)
@@ -581,18 +606,10 @@ impl StepJob {
                 let rh = yk.map(|v| v * v / y1);
                 let rf = fk.map(|v| (v * v / y1).max(arith));
                 for w in (0..4).filter(|&w| in_window[w]) {
-                    for k in 0..HARMONICS {
-                        self.sums[w].h[k] += rh[k];
-                        self.sums[w].floor[k] += rf[k];
-                    }
-                    self.sums[w].n += 1;
+                    self.sums[w].add(&rh, &rf);
                 }
-                // As a window's: harmonics that outweigh the fundamental are not its own.
-                let own = rh.iter().sum::<f64>() < 1.0;
-                for k in 0..HARMONICS {
-                    if own && rh[k] >= rf[k] * margin {
-                        h_db[k] = (10.0 * rh[k].log10()) as f32;
-                    }
+                if point.is_some() {
+                    (h_db, thd_db) = point_levels(&rh, &rf);
                 }
             }
             if let Some(q) = point {
@@ -601,6 +618,7 @@ impl StepJob {
                     t: q.2,
                     gr_db: self.gr[(u - self.a0) as usize],
                     h_db,
+                    thd_db,
                 });
             }
             if u + 1 < self.hi {
@@ -876,4 +894,42 @@ pub(super) fn finish_level(
             (row, q.envelope)
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Four equal harmonics, three of them under their own floor but the four together above
+    /// theirs: the point reads the total the row's window reads, not the one that is left.
+    #[test]
+    fn a_points_thd_is_its_windows() {
+        let h = [1e-6; HARMONICS];
+        let floor = [1e-9, 0.26e-6, 0.26e-6, 0.26e-6];
+        let mut window = HarmonicSums::default();
+        for _ in 0..100 {
+            window.add(&h, &floor);
+        }
+        let row = window.reading();
+        assert!(matches!(row.h[0], Reading::Db(_)));
+        assert_eq!(row.h[1..], [Reading::BelowFloor; 3]);
+        let Reading::Db(thd) = row.thd else {
+            panic!("{row:?}")
+        };
+        assert!((thd - (10.0 * 4e-6f64.log10())).abs() < 1e-9, "{thd}");
+        let (h_db, thd_db) = point_levels(&h, &floor);
+        assert!((h_db[0] + 60.0).abs() < 1e-3 && h_db[1..].iter().all(|v| v.is_nan()));
+        assert!(
+            (f64::from(thd_db) - thd).abs() < 1e-3,
+            "point {thd_db} dB, row {thd} dB"
+        );
+        // Together under their floors, or more than the fundamental: no total.
+        assert!(point_levels(&h, &[0.26e-6; HARMONICS]).1.is_nan());
+        assert!(point_levels(&[0.3; HARMONICS], &floor).1.is_nan());
+        assert!(
+            point_levels(&[0.3; HARMONICS], &[0.2; HARMONICS])
+                .1
+                .is_nan()
+        );
+    }
 }

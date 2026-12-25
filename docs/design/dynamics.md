@@ -212,12 +212,13 @@ holds the run's settings (actual carrier, onset, levels, actual burst lengths, `
 per measured input:
 
 - the step table above;
-- per step, the gain-reduction envelope and `h2`…`h5` from 50 ms before the burst to the end of
+- per step, the gain-reduction envelope, `h2`…`h5` and their THD (the table's rule: the total
+  against the total floor) from 50 ms before the burst to the end of
   the rest after it, stored at quarter-period steps for the first 50 ms after each edge and
   log-spaced at 1/48 decade after that.
 
 The CSV export holds the step table as one table and the envelopes as a second, long-format
-table (`input, step, edge, t_s, gr_db, h2_db … h5_db`), with the settings in a
+table (`input, step, edge, t_s, gr_db, h2_db … h5_db, thd_db`), with the settings in a
 `# dynamics_info:` JSON header line, so `trace import` restores the trace; sessions save that
 one CSV per trace (as for sweep traces). The kind is `MeasKind::Dynamics` with `stream() = None`;
 the run, its progress (a mirrored `dynamics` entity: step n of m, current phase) and its outcome
