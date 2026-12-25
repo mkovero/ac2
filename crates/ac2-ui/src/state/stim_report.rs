@@ -126,7 +126,7 @@ impl AppState {
         }
     }
 
-    /// No answer came to a fire, a run or the settings sent before one: the generator is as
+    /// No answer came to a fire or a run: the generator is as
     /// the daemon's state has it, and only what that does not show is said.
     pub(super) fn stim_unanswered(&mut self, call: StimCall, msg: &str, out: &mut Vec<Request>) {
         // The state answered it before, or a stop has the generator now.
@@ -138,20 +138,12 @@ impl AppState {
         self.rig.stimulus.phase = StimPhase::Armed;
         self.rig.sweep.arm_after_stop = false;
         self.send_change_made_meanwhile(out);
-        if call == StimCall::MeasUpdate {
-            self.rig.run_asked = None;
-        }
         self.follow_daemon(out);
         if self.rig.stimulus.phase == StimPhase::Firing {
             return;
         }
         let text = match (call, meas) {
             (StimCall::Fire, _) | (_, None) => ac2_scene::stim_bar::fire_unconfirmed(msg),
-            (StimCall::MeasUpdate, Some(m)) => {
-                let text = ac2_scene::stim_bar::run_settings_unconfirmed(msg);
-                self.run_unconfirmed(m, text.clone());
-                text
-            }
             (_, Some(m)) => {
                 let text = ac2_scene::stim_bar::run_unconfirmed(msg);
                 self.run_unconfirmed(m, text.clone());

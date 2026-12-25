@@ -21,6 +21,9 @@
 //! band = { highpass = 40.0, lowpass = 16000.0, order = "fourth" }
 //! ```
 //!
+//! `[stimulus_defaults."<rig id>"]`, what a new measurement on the rig starts from, has the
+//! same shape.
+//!
 //! A value out of range takes the rig's default; a table that is not a signal of this
 //! shape (one an older app wrote) is dropped, logged, and the rig starts from the
 //! defaults, the rest of the file kept.
@@ -34,7 +37,7 @@ use serde::{Deserialize, Serialize};
 
 use super::rig_file::parse_rig_id;
 
-/// What the stimulus bar remembers of one rig: the bar's fields, the chosen signal's as
+/// What is remembered of one rig's stimulus, its own generator's or a new measurement's: the bar's fields, the chosen signal's as
 /// its spec and the others' beside it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StimPrefs {
@@ -178,7 +181,7 @@ fn band_in_range(b: BandLimit) -> Option<BandLimit> {
 /// One rig's table.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct StimFile {
+struct StimFile {
     signal: StimSignal,
     #[serde(default)]
     aside: Aside,
@@ -205,17 +208,15 @@ struct SineAside {
 }
 
 /// The tables read: a key that names no rig, or a table that is not a signal of this
-/// shape, is dropped (logged), and the next save leaves it out.
-pub(super) fn read(f: &BTreeMap<String, toml::Value>) -> BTreeMap<RigId, StimPrefs> {
+/// shape, is dropped (logged as of `table`), and the next save leaves it out.
+pub(super) fn read(f: &BTreeMap<String, toml::Value>, table: &str) -> BTreeMap<RigId, StimPrefs> {
     f.iter()
         .filter_map(|(k, v)| {
             let rig = parse_rig_id(k)?;
             match StimFile::deserialize(v.clone()) {
                 Ok(t) => Some((rig, StimPrefs::of(&t.signal).with_aside(&t.aside))),
                 Err(e) => {
-                    tracing::warn!(
-                        "ui.toml: stimulus.{k} is not a stimulus signal ({e}); left out"
-                    );
+                    tracing::warn!("ui.toml: {table}.{k} is not a stimulus signal ({e}); left out");
                     None
                 }
             }
@@ -223,14 +224,14 @@ pub(super) fn read(f: &BTreeMap<String, toml::Value>) -> BTreeMap<RigId, StimPre
         .collect()
 }
 
-pub(super) fn write(p: &BTreeMap<RigId, StimPrefs>) -> BTreeMap<String, StimFile> {
+pub(super) fn write(p: &BTreeMap<RigId, StimPrefs>) -> BTreeMap<String, toml::Value> {
     p.iter()
-        .map(|(r, s)| {
+        .filter_map(|(r, s)| {
             let file = StimFile {
                 signal: s.signal(),
                 aside: s.aside(),
             };
-            (r.to_string(), file)
+            Some((r.to_string(), toml::Value::try_from(file).ok()?))
         })
         .collect()
 }
@@ -282,6 +283,18 @@ mod tests {
         assert!(text.contains("type = \"sine\""), "{text}");
         assert!(text.contains("on_bin = false"), "{text}");
         assert_eq!(UiPrefs::from_toml(&text).expect("parse"), p);
+        // The defaults for new measurements, a table of their own of the same shape.
+        assert!(!text.contains("stimulus_defaults"), "{text}");
+        let own = p.clone();
+        p.stimulus_defaults = std::mem::take(&mut p.stimulus);
+        let text = p.to_toml();
+        assert!(
+            text.contains("[stimulus_defaults.000000000000fa4e.signal]"),
+            "{text}"
+        );
+        let read = UiPrefs::from_toml(&text).expect("parse");
+        assert_eq!(read, p);
+        assert_eq!(read.stimulus_defaults, own.stimulus);
 
         let read = UiPrefs::from_toml(
             "[stimulus.000000000000fa4e.signal]\ntype = \"noise\"\nlevel = 3.0\n\

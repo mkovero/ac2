@@ -31,9 +31,7 @@ impl AppState {
     }
 
     /// The operator's choice of signal, from the bar or the settings rows: kept, and sent
-    /// at once while armed or playing with the generator (a sweep set up keeps its own
-    /// signal; the choice is what the next Space on a live view arms). The bar shows it,
-    /// so nothing else says it.
+    /// at once while armed or playing. The bar shows it, so nothing else says it.
     pub(super) fn choose_signal(&mut self, choice: SignalChoice, out: &mut Vec<Request>) {
         self.rig.stimulus.generator = choice.kind();
         match choice {
@@ -44,9 +42,7 @@ impl AppState {
             SignalChoice::Pink | SignalChoice::White => {}
         }
         self.remember_stimulus();
-        if !self.run_planned() {
-            self.resend_stimulus(out);
-        }
+        self.resend_stimulus(out);
     }
 
     /// Sends the current settings when armed or firing (level / output change). Nothing
@@ -60,11 +56,9 @@ impl AppState {
         ) {
             return;
         }
-        // A run's generator plays the measurement as stored: a level or outputs changed
-        // while armed are stored with the measurement when it fires. A measurement's own
-        // generator plays its stored stimulus, which the edit stores: the daemon applies a
-        // stored change to the generator armed or playing, so the level shown is the one
-        // played.
+        // A run's generator plays the measurement as stored. A measurement's own generator
+        // plays its stored stimulus, which the edit stores: the daemon applies a stored
+        // change to the generator armed or playing, so the level shown is the one played.
         if self.run_planned() {
             return;
         }
@@ -391,6 +385,10 @@ impl AppState {
         self.sync_generator_signal();
         match self.rig.due.gens.shown {
             crate::conn::GenRef::Key(ac2_proto::model::GenKey::Meas { meas }) => {
+                if self.first_store_due(meas) {
+                    self.rig.stimulus.arm_waits = Some(meas);
+                    return;
+                }
                 let store = self.store_before_arm();
                 self.send_arm_meas(meas, store, out);
             }
@@ -438,11 +436,9 @@ impl AppState {
             &inputs,
             &outputs,
             &mics,
-            // A sweep plays at full length through the system: its level is the operator's,
-            // never the bar's default.
-            self.rig.stimulus.level_set.then_some(self.rig.level_now()),
+            Some(self.default_level()),
         )
-        .play_on(self.rig.outputs_now());
+        .play_on(&self.default_outputs());
         let f = self.as_last_used(f);
         self.overlay = Overlay::Form(Box::new(f));
         if self.rig.devices.is_none() {
@@ -489,15 +485,10 @@ impl AppState {
         }
     }
 
-    /// The operator chose the level: the run's set up, else the generator's own.
+    /// The operator chose the generator's level.
     fn choose_level(&mut self, level: Dbfs, out: &mut Vec<Request>) {
-        if let Some(run) = &mut self.rig.armed_run {
-            run.level = level;
-            run.lowered = false;
-        } else {
-            self.rig.stimulus.level = level;
-            self.rig.stimulus.level_set = true;
-        }
+        self.rig.stimulus.level = level;
+        self.rig.stimulus.level_set = true;
         self.remember_stimulus();
         self.resend_stimulus(out);
     }

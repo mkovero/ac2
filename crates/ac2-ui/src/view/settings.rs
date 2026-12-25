@@ -341,18 +341,15 @@ fn max_level_section(
     }
 }
 
-/// The stimulus signal rows of the Audio I/O page: what the generator plays, a sine's
-/// frequency (and the one played, while the bin lock moves it), each with its hint line.
+/// The stimulus signal rows of the Audio I/O page: what a new measurement plays, a sine's
+/// frequency, each with its hint line.
 fn signal_section(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &mut Option<Msg>) {
     use ac2_scene::stimulus as text;
     use text::SignalRow;
     let st = &app.state;
-    let stim = &st.rig.stimulus;
-    let played = st.sine_played();
+    let stim = st.stimulus_default();
     section(ui, text::SIGNAL_SECTION, crate::settings::THIS_APP, ch);
-    for text::SignalRowText { row, title, value } in
-        text::signal_rows(stim.generator, stim.sine, played)
-    {
+    for text::SignalRowText { row, title, value } in text::signal_rows(stim.signal, stim.sine) {
         let focused = s.signal.focus == Some(row);
         let hint = row.settings_hint();
         ui.horizontal(|ui| {

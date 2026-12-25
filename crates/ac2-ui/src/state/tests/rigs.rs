@@ -347,6 +347,7 @@ fn a_window_remembers_its_rig() {
 #[test]
 fn devices_are_remembered_per_rig() {
     let mut t = T::new();
+    t.adhoc();
     t.st.prefs
         .outputs
         .insert((PUPU, "fake:loop".into()), vec![1]);

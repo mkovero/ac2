@@ -76,6 +76,12 @@ struct File {
     /// ([`super::stim_file::read`]): one stale table costs only itself.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     stimulus: BTreeMap<String, toml::Value>,
+    /// What a new measurement plays on, as `stimulus_outputs`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    default_outputs: BTreeMap<String, Vec<u32>>,
+    /// What a new measurement starts from, as `stimulus`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    stimulus_defaults: BTreeMap<String, toml::Value>,
     /// The settings last used in each measurement dialog per `<rig id>`, each table read on
     /// its own ([`super::dialog_file::read`]).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -575,10 +581,39 @@ impl AdviceFile {
     }
 }
 
+/// Zero-based outputs per rig and output device from the file's one-based ones; `what` names
+/// them when they are not channels.
+fn read_outputs(
+    f: BTreeMap<String, Vec<u32>>,
+    what: &str,
+) -> Result<BTreeMap<(RigId, String), Vec<u16>>, String> {
+    let mut out = BTreeMap::new();
+    for (device, chans) in f {
+        let z = zeros(&chans)
+            .filter(|z| !z.is_empty())
+            .ok_or_else(|| format!("ui.toml: {what} of {device:?} must be channels from 1"))?;
+        if let Some(k) = parse_rig_key(&device) {
+            out.insert(k, z);
+        }
+    }
+    Ok(out)
+}
+
+fn write_outputs(o: &BTreeMap<(RigId, String), Vec<u16>>) -> BTreeMap<String, Vec<u32>> {
+    o.iter().map(|(k, o)| (rig_key(k), ones(o))).collect()
+}
+
 impl UiPrefs {
     /// The outputs remembered for `device` of `rig`.
     pub fn outputs_for(&self, rig: RigId, device: &str) -> Option<&[u16]> {
         self.outputs
+            .get(&(rig, device.to_owned()))
+            .map(Vec::as_slice)
+    }
+
+    /// The outputs a new measurement of `rig` plays on, chosen for `device`.
+    pub fn default_outputs_for(&self, rig: RigId, device: &str) -> Option<&[u16]> {
+        self.default_outputs
             .get(&(rig, device.to_owned()))
             .map(Vec::as_slice)
     }
@@ -612,21 +647,8 @@ impl UiPrefs {
         for key in f.unknown.keys() {
             tracing::warn!("ui.toml: unknown setting `{key}` ignored");
         }
-        let mut outputs = BTreeMap::new();
-        for (device, chans) in f.stimulus_outputs {
-            match zeros(&chans) {
-                Some(z) if !z.is_empty() => {
-                    if let Some(k) = parse_rig_key(&device) {
-                        outputs.insert(k, z);
-                    }
-                }
-                _ => {
-                    return Err(format!(
-                        "ui.toml: stimulus outputs of {device:?} must be channels from 1"
-                    ));
-                }
-            }
-        }
+        let outputs = read_outputs(f.stimulus_outputs, "stimulus outputs")?;
+        let default_outputs = read_outputs(f.default_outputs, "default outputs")?;
         let mut sessions = BTreeMap::new();
         for (device, r) in f.sessions {
             let roles = r.parse().ok_or_else(|| {
@@ -683,7 +705,9 @@ impl UiPrefs {
                 .filter_map(|(r, u)| Some((parse_rig_id(&r)?, u)))
                 .collect(),
             outputs,
-            stimulus: super::stim_file::read(&f.stimulus),
+            stimulus: super::stim_file::read(&f.stimulus, "stimulus"),
+            default_outputs,
+            stimulus_defaults: super::stim_file::read(&f.stimulus_defaults, "stimulus_defaults"),
             dialogs: super::dialog_file::read(&f.dialogs),
             sessions,
             key_hints: f.key_hints.unwrap_or(true),
@@ -790,15 +814,10 @@ impl UiPrefs {
                 y: w.pos.map(|p| p.1),
             }),
             recent_sessions: self.recent_sessions.clone(),
-            stimulus_outputs: self
-                .outputs
-                .iter()
-                .map(|(k, o)| (rig_key(k), ones(o)))
-                .collect(),
-            stimulus: super::stim_file::write(&self.stimulus)
-                .into_iter()
-                .filter_map(|(k, t)| Some((k, toml::Value::try_from(t).ok()?)))
-                .collect(),
+            stimulus_outputs: write_outputs(&self.outputs),
+            stimulus: super::stim_file::write(&self.stimulus),
+            default_outputs: write_outputs(&self.default_outputs),
+            stimulus_defaults: super::stim_file::write(&self.stimulus_defaults),
             dialogs: super::dialog_file::write(&self.dialogs),
             sessions: self
                 .sessions

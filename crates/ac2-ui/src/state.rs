@@ -131,6 +131,7 @@ mod gen_mirror;
 mod sim_impl;
 mod sine_lock;
 mod stim_bar;
+mod stim_defaults;
 mod stim_events;
 mod stim_gens;
 mod stim_keys;

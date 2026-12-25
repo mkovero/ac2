@@ -11,13 +11,8 @@ use crate::format;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Locked {
     NotConnected,
-    /// A sweep or dynamics run plays what it was armed with.
+    /// A run of any kind is armed or plays: what the bar shows is what it plays.
     Run,
-    /// A sweep or dynamics run is set up (armed, not yet playing): its signal holds.
-    Plan,
-    /// A dynamics run is set up: it plays its bursts at their own levels on its own
-    /// outputs.
-    Bursts,
     /// A run's view with nothing armed: the measurement's own settings.
     Sweep,
     /// A run of a list of levels: the measurement's dialog edits them.
@@ -32,11 +27,8 @@ impl Locked {
     pub fn text(self) -> &'static str {
         match self {
             Locked::NotConnected => "not connected",
-            Locked::Run => "a run plays: its settings hold until it ends",
-            Locked::Plan => "a sweep or dynamics run is set up: its signal holds until it ends",
-            Locked::Bursts => {
-                "a dynamics run is set up: it plays its bursts at their own levels on its own \
-                 outputs"
+            Locked::Run => {
+                "locked while a run is armed or plays: Esc stops it, then edit the measurement"
             }
             Locked::Sweep => "the measurement's settings: its dialog edits them",
             Locked::Levels => super::LEVELS_TIP,
@@ -91,12 +83,6 @@ pub fn refused(why: &str) -> String {
     format!("stimulus: {why}")
 }
 
-/// Enter on a sweep whose level or outputs changed while armed: the daemon refused them as
-/// the measurement's settings, so no run was sent and nothing played.
-pub fn sweep_settings_refused(name: &str, why: &str) -> String {
-    format!("{name} not run: its new settings were refused ({why}); still armed")
-}
-
 /// A fire no answer came to: it may play.
 pub fn fire_unconfirmed(why: &str) -> String {
     format!("not confirmed: stimulus fired: {why}")
@@ -105,11 +91,6 @@ pub fn fire_unconfirmed(why: &str) -> String {
 /// A run no answer came to: it may play, or have played.
 pub fn run_unconfirmed(why: &str) -> String {
     format!("not confirmed: run started: {why}")
-}
-
-/// A sweep's new settings, sent before its run, no answer came to: no run was sent.
-pub fn run_settings_unconfirmed(why: &str) -> String {
-    format!("not confirmed: new settings stored, no run sent: {why}")
 }
 
 /// A re-sweep asked for while this app's stop is on its way.

@@ -27,7 +27,7 @@ use ac2_proto::model::{
     TraceMicCurve, TraceSource,
 };
 use ac2_proto::topic::{Stream, Topic};
-use ac2_proto::units::{ClientId, MeasId, Rev, RigId, Seconds, TraceId};
+use ac2_proto::units::{ClientId, MeasId, RigId, Seconds, TraceId};
 use ac2_proto::{Command, ErrorDetail, GridDef, GridId, ReplyBody, Subscription};
 use tokio::sync::mpsc;
 
@@ -141,18 +141,11 @@ pub enum Request {
     StimStop,
     /// `gen.stop` of generator `gen` alone.
     StimStopGen(GenRef),
-    /// `sweep.run` of sweep measurement `meas` under the held lease (its generator armed);
-    /// `update` first stores the settings it is run with (a level or outputs changed while
-    /// armed), so the run plays what the top bar said.
+    /// `sweep.run` of sweep measurement `meas` under the held lease (its generator armed).
     Sweep {
         meas: MeasId,
         /// The measurement's name, for messages.
         label: String,
-        /// The measurement's `edit_rev` the bar showed it at: the daemon refuses the update
-        /// when it moved.
-        base: ac2_proto::units::Rev,
-        /// The settings to store first, made on `base`.
-        update: Option<Box<ac2_proto::model::MeasConfig>>,
     },
     /// `dynamics.run` of dynamics measurement `meas` under the held lease (its generator
     /// armed), replaying `rests_from`'s rests if set.

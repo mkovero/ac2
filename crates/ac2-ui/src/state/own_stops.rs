@@ -64,6 +64,7 @@ fn stopped_by_another(g: &Generator, me: Option<&ClientId>, meas: Option<MeasId>
 impl AppState {
     /// Sends the stop of generator `of`, else of every one of the rig.
     pub(super) fn send_stop(&mut self, of: Option<GenRef>, out: &mut Vec<Request>) {
+        self.rig.stimulus.arm_waits = None;
         let r = &self.rig;
         let runs = (r.sweep.run.map(RunId::Sweep).into_iter())
             .chain(r.dynamics_run.run.map(RunId::Dynamics))

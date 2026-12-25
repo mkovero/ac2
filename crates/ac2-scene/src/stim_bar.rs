@@ -180,11 +180,8 @@ pub struct BarInputs<'a> {
     /// On a sweep, dynamics or level-steps view with nothing armed: the fields show the measurement's settings,
     /// which its own dialog edits.
     pub meas_idle: bool,
-    /// A sweep or dynamics run is set up: its signal holds until the set-up ends.
-    pub plan: bool,
-    /// A dynamics run is set up: it plays its bursts at their own levels on its own
-    /// outputs, so the level and outputs wait for it too.
-    pub run_levels: bool,
+    /// A run of any kind is armed or plays: no field changes until it ends.
+    pub run_held: bool,
     /// A run that plays a list of levels (a sweep with several, a level-steps run): the
     /// level field shows the list ([`levels_text`]) and edits nothing, its dialog does.
     pub levels: Option<&'a str>,
@@ -549,10 +546,14 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
     let (badge, badge_tone, badge_filled) = badge(i);
     let connected = i.link != BarLink::NotConnected;
     let running_run = i.keys == StimKeys::Run || i.run.is_some();
-    // A window has the mouse; a run plays what it was armed with.
-    let free = connected && !i.window && !running_run;
-    // A run set up plays its own signal: the signal and its second field wait for it.
-    let free_signal = free && !i.plan;
+    // A window has the mouse; a run plays its measurement's settings, which its dialog edits.
+    let free = connected && !i.window && !running_run && !i.run_held && !i.meas_idle;
+    let held = if i.run_held {
+        Some(Locked::Run.text())
+    } else {
+        i.meas_idle.then_some(SWEEP_TIP)
+    };
+    let tip = |own: &str| held.unwrap_or(own).to_owned();
     let freq_tip = match i.lock {
         Some(l) => format!("{} · {FREQ_TIP}", l.tip.lines().next().unwrap_or("")),
         None => FREQ_TIP.to_owned(),
@@ -562,8 +563,8 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
             let kind = SignalKind::of_signal(&signal);
             let sig = field(
                 kind.menu_name().to_owned(),
-                &keyed_tip(SIGNAL_TIP, i.signal_key),
-                free_signal,
+                &tip(&keyed_tip(SIGNAL_TIP, i.signal_key)),
+                free,
                 None,
                 BarField::Level,
             );
@@ -573,8 +574,8 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
                     field(
                         i.lock
                             .map_or_else(|| format::freq_exact(freq.0), |l| l.freq.clone()),
-                        &freq_tip,
-                        free_signal,
+                        &tip(&freq_tip),
+                        free,
                         i.typing,
                         BarField::Freq,
                     ),
@@ -583,8 +584,8 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
                     Second::Period,
                     field(
                         period_text(u32::try_from(period.0).unwrap_or(0), i.rate_hz),
-                        PERIOD_TIP,
-                        free_signal,
+                        &tip(PERIOD_TIP),
+                        free,
                         i.typing,
                         BarField::Period,
                     ),
@@ -593,8 +594,8 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
                     Second::Band,
                     field(
                         band_text(band.as_ref()),
-                        BAND_TIP,
-                        free_signal,
+                        &tip(BAND_TIP),
+                        free,
                         i.typing,
                         BarField::Band,
                     ),
@@ -605,14 +606,18 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
         Plays::Sweep { sweep, repeats } => (
             Field {
                 text: "Sweep".to_owned(),
-                tip: "Space on the sweep view runs this measurement".to_owned(),
+                tip: if i.run_held {
+                    Locked::Run.text().to_owned()
+                } else {
+                    "Space on the sweep view runs this measurement".to_owned()
+                },
                 ..Field::default()
             },
             Some((
                 Second::Sweep,
                 field(
                     sweep_text(&sweep, repeats),
-                    SWEEP_TIP,
+                    &tip(SWEEP_TIP),
                     false,
                     None,
                     BarField::Level,
@@ -630,7 +635,7 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
         Plays::Run => (
             Field {
                 text: "Sweep".to_owned(),
-                tip: "A sweep run plays".to_owned(),
+                tip: tip("A sweep run plays"),
                 ..Field::default()
             },
             None,
@@ -644,19 +649,14 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
             None,
         ),
     };
-    // On a run's view with nothing armed, the level and outputs are the measurement's.
-    let settable = free && !i.meas_idle && !i.run_levels && i.levels.is_none();
+    let settable = free && i.levels.is_none();
     let ceiling = i.ceiling.map_or(0.0, |c| c.0.min(0.0));
     let level = field(
         i.levels.map_or_else(|| level_text(i.level), str::to_owned),
-        &if i.levels.is_some() {
+        &if i.levels.is_some() && !i.run_held {
             LEVELS_TIP.to_owned()
-        } else if i.meas_idle {
-            SWEEP_TIP.to_owned()
-        } else if i.run_levels {
-            Locked::Bursts.text().to_owned()
         } else {
-            format!("{} · {LEVEL_TIP}", type_level(i.level_key))
+            tip(&format!("{} · {LEVEL_TIP}", type_level(i.level_key)))
         },
         settable,
         i.typing,
@@ -691,7 +691,7 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
             && matches!(i.keys, StimKeys::Off | StimKeys::Armed | StimKeys::Playing),
         edge: state_tone(i.state).filter(|_| connected),
         signal: Field {
-            editable: free_signal && matches!(i.plays, Plays::Generator { .. }),
+            editable: free && matches!(i.plays, Plays::Generator { .. }),
             ..signal
         },
         lock: match (i.plays, i.lock) {
@@ -703,8 +703,8 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
                 Some(l),
             ) => Some(Field {
                 text: l.state.clone(),
-                tip: l.tip.clone(),
-                editable: free_signal,
+                tip: tip(&l.tip),
+                editable: free,
                 typing: None,
             }),
             _ => None,
@@ -716,20 +716,14 @@ pub fn bar(i: &BarInputs<'_>) -> StimBar {
             .filter(|_| shows_settings)
             .map(|c| format!("max {}", level_text(c))),
         minus_text: MINUS,
-        minus_tip: MINUS_TIP,
+        minus_tip: held.unwrap_or(MINUS_TIP),
         plus_text: PLUS,
-        plus_tip: PLUS_TIP,
+        plus_tip: held.unwrap_or(PLUS_TIP),
         minus: shows_settings && settable && i.level.0 > LEVEL_FLOOR,
         plus: shows_settings && settable && i.level.0 < ceiling,
         outputs: field(
             outputs_text,
-            if i.meas_idle {
-                SWEEP_TIP
-            } else if i.run_levels {
-                Locked::Bursts.text()
-            } else {
-                OUTPUTS_TIP
-            },
+            &tip(OUTPUTS_TIP),
             settable,
             None,
             BarField::Level,

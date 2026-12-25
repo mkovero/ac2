@@ -307,10 +307,15 @@ impl StreamDialog {
         self.load_outputs();
         let n_out = self.outputs.len() as u16;
         let mut roles = remembered.unwrap_or_else(|| default_roles(kind, n_in, n_out));
-        // An S mark on open audio plays at once, without the Enter that remembers the roles:
-        // the marks are where the stimulus plays now.
+        // An S mark on open audio counts at once, without the Enter that remembers the roles:
+        // the marks are where a new measurement plays now.
         if self.is_open_output()
-            && let Some(now) = self.output_info().and_then(|d| prefs.outputs_for(&d.id.0))
+            && let Some(now) = (self.output_info())
+                .and_then(|d| prefs.default_outputs_for(&d.id.0))
+                .or_else(|| {
+                    let o = self.open.as_ref()?;
+                    Some(o.config.stimulus_outputs.as_slice()).filter(|v| !v.is_empty())
+                })
         {
             roles.stimulus = now.to_vec();
         }
@@ -445,15 +450,15 @@ impl StreamDialog {
     pub fn stimulus_tip(&self, channel: u16) -> String {
         if self.gives_sources() {
             format!(
-                "S: plays the stimulus; a measurement can read it as {}",
+                "S: new measurements play here; one can read it as {}",
                 ac2_scene::meter::output_source_name(channel)
             )
         } else {
-            "S: plays the stimulus, to the speakers and the loopback".into()
+            "S: new measurements play here; opened for the stimulus".into()
         }
     }
 
-    /// Another output device was chosen: its rows, with the stimulus outputs last used on
+    /// Another output device was chosen: its rows, with the stimulus outputs marked for
     /// it (none on a device never used) and the stream's output count clamped to it.
     fn change_output(&mut self, to: OutputDevice, prefs: RigPrefs<'_>) {
         self.out_device = to;
@@ -464,7 +469,7 @@ impl StreamDialog {
         let n_out = self.outputs.len() as u16;
         let stimulus: Vec<u16> = self
             .output_info()
-            .and_then(|d| prefs.outputs_for(&d.id.0))
+            .and_then(|d| prefs.default_outputs_for(&d.id.0))
             .unwrap_or_default()
             .iter()
             .copied()

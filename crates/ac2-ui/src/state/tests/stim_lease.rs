@@ -1,5 +1,5 @@
 //! Reducer tests of the lease's edges: an arm answered after its mirror, arms overtaken,
-//! a run's settings after its plan ends, a sweep's run re-sent, a run started behind a
+//! a run's settings after its plan ends, a run started behind a
 //! stop, and a sine on a bin.
 
 use super::stim_live::*;
@@ -52,33 +52,12 @@ fn a_change_mirrored_before_its_reply_is_remembered() {
     assert_eq!(level_text(&t), "−19.0 dBFS");
 }
 
-/// The sweep's new settings taken, its run refused, Enter again before the mirror shows
-/// them: the run alone is sent, not the settings again on an edit rev now stale.
-#[test]
-fn a_taken_sweep_update_is_not_sent_again() {
-    let mut t = sweep_live();
-    assert!(levels(&bar(&mut t, BarMsg::Level(-1))).is_empty());
-    assert_eq!(sweep_update(&t.key("Enter")), Some(Some(Dbfs(-51.0))));
-    let meas = t.st.rig.armed_run.as_ref().expect("a sweep set up").meas;
-    stim(
-        &mut t,
-        StimEvent::SweepStored {
-            meas,
-            edit_rev: Rev(900),
-        },
-    );
-    stim(&mut t, refused(StimCall::SweepRun));
-    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
-    assert_eq!(sweep_update(&t.key("Enter")), Some(None));
-    assert!(t.st.rig.armed_sweep().is_some());
-}
-
 /// Enter, then Esc before the run started: its start answered late leaves the bar on the
 /// stop, not playing.
 #[test]
 fn a_run_started_behind_a_stop_is_not_playing() {
     let mut t = sweep_live();
-    assert!(sweep_update(&t.key("Enter")).is_some());
+    assert!(runs_sweep(&t.key("Enter")));
     assert!(
         t.key("Escape")
             .iter()

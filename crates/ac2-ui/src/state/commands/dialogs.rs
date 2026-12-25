@@ -499,7 +499,7 @@ impl AppState {
                 d.focus_row(r);
                 d.assign(k);
                 if k == crate::stream_dialog::RoleKey::Stimulus {
-                    self.stimulus_ticks_now(out);
+                    self.stimulus_ticks_now();
                 }
             }
             StreamMsg::EditMic(r) => {
@@ -543,7 +543,9 @@ impl AppState {
     }
 
     /// Enter on the stream dialog: opens the stream its roles describe, remembers them
-    /// for the device, and points the stimulus at the chosen outputs (K4).
+    /// for the device, its stimulus outputs as what a new measurement plays on (K4). The
+    /// rig's own generator keeps its own among them; one of them not opened for the stimulus
+    /// may reach nothing, so it then takes the marked ones.
     pub(in crate::state) fn submit_stream(&mut self, out: &mut Vec<Request>) {
         let Overlay::Settings(s) = &mut self.overlay else {
             return;
@@ -570,12 +572,16 @@ impl AppState {
             plan.roles.clone(),
         );
         if !plan.roles.stimulus.is_empty() {
-            self.prefs.outputs.insert(
-                (self.rig.id, plan.output_device_id.clone()),
-                plan.roles.stimulus.clone(),
-            );
+            let key = (self.rig.id, plan.output_device_id.clone());
+            let marked = &plan.roles.stimulus;
+            let own = (self.prefs.outputs.get(&key))
+                .filter(|o| o.iter().all(|c| marked.contains(c)))
+                .unwrap_or(marked)
+                .clone();
+            self.prefs.outputs.insert(key.clone(), own.clone());
+            self.prefs.default_outputs.insert(key, marked.clone());
             if self.rig.stimulus.phase == StimPhase::Idle || self.rig.stimulus.meas_owned() {
-                self.set_generator_outputs(plan.roles.stimulus.clone());
+                self.set_generator_outputs(own);
                 self.rig.stim_device = Some(plan.output_device_id.clone());
             }
         }

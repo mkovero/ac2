@@ -199,8 +199,8 @@ impl AppState {
         if !self.settles() {
             return;
         }
-        // A run set up plays its measurement: the level and outputs in the bar are the run's
-        // until stored with the measurement when it fires.
+        // A run set up plays its measurement as stored, which the bar shows: never the live
+        // settings.
         if self.run_planned() {
             return;
         }

@@ -1,8 +1,7 @@
 //! Reducer tests of replies and mirrors crossing: a disarm mirrored while a fire was on
-//! its way, a stop's reply ahead of the mirror, a late refusal after a disarm already said,
-//! and a sweep run sent again before its stored settings are mirrored.
+//! its way, a stop's reply ahead of the mirror, and a late refusal after a disarm already said.
 
-use super::stim_live::{at, bar, levels, live_pink, refused, stim, sweep_live};
+use super::stim_live::{at, bar, levels, live_pink, stim};
 use super::*;
 use ac2_proto::samples::OneGen;
 
@@ -71,31 +70,6 @@ fn a_late_not_armed_after_a_disarm_says_nothing_more() {
     );
     assert!(r.is_empty(), "{r:?}");
     assert_eq!(t.st.toasts.list.len(), said);
-}
-
-/// The sweep's new settings stored, its run refused: the next Enter runs on the edit rev
-/// the store answered, not the mirror's older one (which the daemon would call stale).
-#[test]
-fn a_sweep_run_sent_again_goes_on_the_stored_edit_rev() {
-    let mut t = sweep_live();
-    assert!(levels(&bar(&mut t, BarMsg::Level(-1))).is_empty());
-    t.key("Enter");
-    let meas = t.st.rig.armed_run.as_ref().expect("a plan").meas;
-    stim(
-        &mut t,
-        StimEvent::SweepStored {
-            meas,
-            edit_rev: Rev(9_999),
-        },
-    );
-    stim(&mut t, refused(StimCall::SweepRun));
-    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
-    let r = t.key("Enter");
-    let base = r.iter().find_map(|x| match x {
-        Request::Sweep { base, update, .. } => Some((*base, update.is_some())),
-        _ => None,
-    });
-    assert_eq!(base, Some((Rev(9_999), false)), "{r:?}");
 }
 
 /// Connected again with no state yet, the bar shows no generator: Space arms nothing, Enter

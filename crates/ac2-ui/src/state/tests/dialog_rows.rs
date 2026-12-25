@@ -343,7 +343,7 @@ fn audio_io_faults() -> Vec<String> {
     // The page's rows of the stimulus do not depend on the signal: every one is drawn.
     for kind in ac2_scene::stimulus::SignalKind::ALL {
         let drawn: Vec<StimFocus> =
-            ac2_scene::stimulus::signal_rows(kind, ac2_scene::stimulus::DEFAULT_SINE, None)
+            ac2_scene::stimulus::signal_rows(kind, ac2_scene::stimulus::DEFAULT_SINE)
                 .iter()
                 .map(|r| StimFocus::Signal(r.row))
                 .collect();

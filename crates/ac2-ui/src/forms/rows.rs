@@ -296,8 +296,8 @@ impl Form {
         }
     }
 
-    /// The output row becomes the first of the app's stimulus outputs (`stimulus`: the S
-    /// roles of Inputs & outputs) the session has, so a new measurement plays where the I/O
+    /// The output row becomes the first of the default outputs (`stimulus`: the S
+    /// marks of Inputs & outputs) the session has, so a new measurement plays where the I/O
     /// settings say. Only that one: a further output would play the same signal unseen, so
     /// further outputs are the operator's picks, the loopback's among them (without it
     /// [`Form::play_outputs`] says what to add). With no stimulus output the session has,

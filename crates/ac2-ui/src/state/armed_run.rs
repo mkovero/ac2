@@ -1,8 +1,8 @@
 //! The run set up on a rig: which measurement Enter plays a run of (a sweep, a dynamics or a
 //! level-steps run), armed or arming. It is the one word on it. Its kind and its settings are
-//! the measurement's as Space read them; while it stands the bar shows its level and outputs
-//! ([`RigState::level_now`]) and the generator's own ([`Stimulus`]) wait untouched, so ending
-//! it is forgetting it.
+//! the measurement's as Space read them, and nothing changes them until it ends; while it
+//! stands the bar shows its level and outputs ([`RigState::level_now`]) and the generator's own
+//! ([`Stimulus`]) wait untouched, so ending it is forgetting it.
 
 use super::*;
 use ac2_proto::model::SweepConfig;
@@ -13,26 +13,14 @@ pub struct ArmedRun {
     pub meas: MeasId,
     /// The measurement's name, which it goes by once deleted.
     pub name: String,
-    /// The measurement's settings as the daemon holds them: read at Space, or as the mirror
-    /// has shown them taken since. The mirror showing others means they changed, and Enter
-    /// would play what the bar never showed.
+    /// The measurement's settings as the daemon held them at Space. The mirror showing others
+    /// means they changed, and Enter would play what the bar never showed.
     pub kind: MeasKind,
-    /// The measurement's `edit_rev` `kind` was read at: a sweep is sent on it, and the
-    /// daemon refuses it once the measurement changed.
-    pub edit_rev: Rev,
     /// A dynamics run: the one whose rests are replayed; `None`: adaptive rests.
     pub rests_from: Option<TraceId>,
-    /// What the bar shows: the run's loudest level, or a sweep's as changed since.
+    /// What the bar shows: the run's loudest level, on its outputs.
     pub level: Dbfs,
     pub outputs: Vec<u16>,
-    /// `level` was lowered by the max level, not by the operator.
-    pub lowered: bool,
-    /// The settings Enter sent as a sweep's own (a level or outputs changed while armed),
-    /// until the mirror shows them taken.
-    pub sent: Option<MeasKind>,
-    /// The edit rev the daemon stored `sent` at: a run sent again before the mirror shows
-    /// it goes on this rev, not the mirror's older one.
-    pub stored: Option<Rev>,
 }
 
 /// What a dynamics or level-steps run arms, as the daemon needs it: its first tone at its
@@ -61,23 +49,10 @@ impl ArmedRun {
             meas: m.id,
             name: m.config.name.clone(),
             kind: m.config.kind.clone(),
-            edit_rev: m.edit_rev,
             rests_from,
             level,
             outputs: outputs.to_vec(),
-            lowered: false,
-            sent: None,
-            stored: None,
         })
-    }
-
-    /// The run at its measurement's own level and outputs, whatever the bar changed.
-    pub(super) fn at_stored_level(mut self) -> Self {
-        if let Some(c) = self.sweep() {
-            (self.level, self.outputs) = (c.top_level(), c.outputs.clone());
-            self.lowered = false;
-        }
-        self
     }
 
     pub(super) fn sweep(&self) -> Option<&SweepConfig> {
@@ -148,15 +123,11 @@ impl AppState {
     pub(super) fn refused_above_max(&mut self, run: &ArmedRun) -> bool {
         let max = self.ceiling().filter(|c| run.level.0 > c.0);
         if let Some(c) = max {
-            self.refuse_above(run, c);
+            let why = run.above_max(c);
+            self.run_refused(run.meas, &why);
+            self.warn(why);
         }
         max.is_some()
-    }
-
-    fn refuse_above(&mut self, run: &ArmedRun, max: Dbfs) {
-        let why = run.above_max(max);
-        self.run_refused(run.meas, &why);
-        self.warn(why);
     }
 
     /// Arms the generator for a dynamics or level-steps run of `meas`, in place of any run
@@ -233,121 +204,49 @@ impl AppState {
         };
         let (meas, rests_from) = (run.meas, run.rests_from);
         let request = match &run.kind {
-            MeasKind::Sweep { .. } => return self.fire_sweep(out),
+            MeasKind::Sweep { .. } => Request::Sweep {
+                meas,
+                label: run.name.clone(),
+            },
             MeasKind::Dynamics { .. } => Request::DynamicsRun { meas, rests_from },
             _ => Request::LevelStepsRun { meas },
         };
-        self.run_requested(meas, request, out);
-    }
-
-    fn run_requested(&mut self, meas: MeasId, request: Request, out: &mut Vec<Request>) {
         self.run_again(meas);
         self.run_asked(meas);
         self.rig.stimulus.phase = StimPhase::FireRequested;
         out.push(request);
     }
 
-    /// Enter while armed with a sweep: `sweep.run` of its measurement. A level or outputs
-    /// changed while armed become the measurement's settings first: the run plays what the
-    /// stimulus bar named, and the next run the same. Whether they changed is read from the
-    /// measurement as the daemon holds it: an update refused before leaves it as it was, so
-    /// the next Enter sends it again.
-    pub(super) fn fire_sweep(&mut self, out: &mut Vec<Request>) {
-        let Some((run, config)) = self.rig.armed_sweep() else {
-            return;
-        };
-        // The max came down under the measurement's level while armed: the run would store
-        // a level nobody chose, so it waits for the operator to choose one.
-        if run.lowered
-            && let Some(c) = self.ceiling()
-        {
-            let run = run.clone();
-            self.refuse_above(&run, c);
-            return;
-        }
-        let mut config = config.clone();
-        // The bar shows one level: a run of one plays the bar's, a run of several the list
-        // its measurement holds, which only the sweep dialog edits.
-        if let [one] = config.levels.as_mut_slice() {
-            *one = run.level;
-        }
-        config.outputs.clone_from(&run.outputs);
-        let kind = MeasKind::Sweep { config };
-        let held = self.meas(run.meas);
-        // Taken before and not mirrored yet (its run refused): stored already, so the run
-        // goes on the edit rev that update made, which the mirror will show.
-        // Sent and never answered, they may not be: they are sent again.
-        let taken = run.sent.as_ref() == Some(&kind) && run.stored.is_some();
-        let changed = !taken && held.is_none_or(|m| m.config.kind != kind);
-        let base = if taken {
-            run.stored.max(held.map(|m| m.edit_rev))
-        } else {
-            None
-        }
-        .unwrap_or(run.edit_rev);
-        let (meas, label) = (run.meas, run.name.clone());
-        let update = changed.then(|| {
-            Box::new(ac2_proto::model::MeasConfig {
-                name: label.clone(),
-                kind: kind.clone(),
-                scope: ac2_proto::model::MeasScope::Session,
-                stimulus: None,
-            })
-        });
-        if !taken {
-            self.rig.run_sent = changed.then(|| run_refused::SentWithRun {
-                meas,
-                settings: kind.clone(),
-                stored: false,
-            });
-        }
-        // Taken once the mirror shows it (`follow_plan_config`): a refused run then leaves
-        // the sweep armed with what the daemon holds, not "changed".
-        if let Some(r) = &mut self.rig.armed_run {
-            if changed {
-                r.stored = None;
-            }
-            r.sent = (taken || changed).then_some(kind);
-        }
-        let request = Request::Sweep {
-            meas,
-            label,
-            base,
-            update,
-        };
-        self.run_requested(meas, request, out);
-    }
-
     /// A run set up whose measurement changed (another client, or an edit here) or went
     /// since Space: Enter would play what the daemon holds, not what the bar shows, so the
-    /// set-up ends and the stimulus disarms as a stop does. Only before Enter: a fire sends
-    /// the bar's settings as the measurement's own.
+    /// set-up ends and the stimulus disarms as a stop does. A sweep still waiting for a stop
+    /// is not armed yet: it takes the measurement's settings as they are now.
     pub(super) fn follow_plan_config(&mut self, out: &mut Vec<Request>) {
-        let Some(mut run) = self.rig.armed_run.take() else {
+        let Some(run) = &self.rig.armed_run else {
             return;
         };
         let held = self.meas(run.meas);
-        // The settings Enter sent, now the measurement's as the daemon holds them: what the
-        // set-up stands for from here on.
-        if let Some(m) = held.filter(|m| run.sent.as_ref() == Some(&m.config.kind)) {
-            run.kind = m.config.kind.clone();
-            run.edit_rev = m.edit_rev;
-            run.sent = None;
-            run.stored = None;
-        }
-        let same = held.is_some_and(|m| m.config.kind == run.kind);
-        let name = run.name.clone();
-        self.rig.armed_run = Some(run);
-        if same
-            || !matches!(
-                self.rig.stimulus.phase,
-                StimPhase::Arming | StimPhase::Armed
-            )
-        {
+        if held.is_some_and(|m| m.config.kind == run.kind) {
             return;
         }
+        if self.rig.sweep.arm_after_stop {
+            let now = held.and_then(|m| ArmedRun::of(m, None));
+            if now.is_some() {
+                self.rig.armed_run = now;
+                return;
+            }
+        } else if !matches!(
+            self.rig.stimulus.phase,
+            StimPhase::Arming | StimPhase::Armed
+        ) {
+            return;
+        }
+        let name = run.name.clone();
+        let armed = !self.rig.sweep.arm_after_stop;
         self.end_any_plan();
-        self.stop_shown(out);
+        if armed {
+            self.stop_shown(out);
+        }
         self.warn(ac2_scene::stim_rows::plan_changed(&name));
     }
 

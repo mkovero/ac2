@@ -19,24 +19,23 @@ use std::time::{Duration, Instant};
 use ac2_core::dynamics::{
     self as core, DynamicsResult, Onset, Phase, Programme, ProgrammeConfig, Release,
 };
-use ac2_proto::model::GenKey;
 use ac2_proto::model::{
     DynamicsData, DynamicsEdges, DynamicsFailure, DynamicsHarmonics, DynamicsInfo, DynamicsInput,
     DynamicsLevel, DynamicsOnset, DynamicsOvershoot, DynamicsPhase, DynamicsRow, DynamicsRun,
-    DynamicsStatus, DynamicsStep, DynamicsThump, DynamicsTime, DynamicsWindows, TraceOwner,
+    DynamicsStatus, DynamicsStep, DynamicsThump, DynamicsTime, DynamicsWindows, SweepFailure,
 };
 use ac2_proto::units::{Db, Dbfs, DynamicsId, Hz, MeasId, TraceId};
-use ac2_traces::meta;
 
 use super::gen_model::Plays;
+use super::runs::{Asked, Fire, RunKind};
 use super::{
-    CalState, Change, Control, CoreBandLimit, CoreGenerator, CoreSignal, CoreSource, GenAction,
-    GeneratorConfig, LeaseToken, MeasKind, ProtoError, ReplyBody, Seconds, StreamEpoch, TraceKind,
-    TraceMeta, TraceSource, WallNs, block_index, dbfs_to_rms, gen_err, jobs,
+    Change, Control, CoreBandLimit, CoreGenerator, CoreSignal, CoreSource, GeneratorConfig,
+    LeaseToken, MeasKind, ProtoError, ReplyBody, Seconds, StreamEpoch, TraceKind, TraceSource,
+    WallNs, gen_err, jobs,
 };
 use crate::jobs::JobHandle;
 use crate::route::Peer;
-use crate::util::{check_outputs, internal, invalid, refused, wall_ns};
+use crate::util::{invalid, refused, wall_ns};
 
 /// How long past the programme's longest run the job may take to see its end: the capture
 /// latency and the analysis of the last rest, with room to spare.
@@ -72,27 +71,18 @@ impl Control {
         name: Option<String>,
         rests_from: Option<TraceId>,
     ) -> Result<ReplyBody, ProtoError> {
-        self.check_lease(Instant::now());
-        let lease = self.lease_check(client, token)?;
-        let m = self.meas(meas)?;
-        let MeasKind::Dynamics { config } = &m.config.kind else {
-            return Err(invalid(format!(
-                "{} is not a dynamics measurement",
-                m.config.name
-            )));
-        };
-        let req = config.clone();
-        let meas_name = m.config.name.clone();
-        let number = self.next_run_number(meas);
-        let name = name.unwrap_or_else(|| format!("Run {number}"));
-        meta::check_edit(&name, None).map_err(invalid)?;
+        let Asked {
+            lease,
+            config: req,
+            meas_name,
+            number,
+            name,
+        } = self.run_asked(client, token, meas, name, RunKind::Dynamics, |k| match k {
+            MeasKind::Dynamics { config } => Some(config),
+            _ => None,
+        })?;
         req.check_inputs().map_err(invalid)?;
-        if self.pending.detecting.is_some() {
-            return Err(refused(
-                "a loopback detection is playing its burst; run once it is done",
-            ));
-        }
-        self.check_run_armed(meas, "dynamics run")?;
+        self.check_run_free(meas, RunKind::Dynamics)?;
         let replay = match rests_from {
             None => None,
             Some(t) => {
@@ -122,32 +112,14 @@ impl Control {
         // Checked when it plays, against the maximum in force now, as a sweep's level is: a
         // measurement louder than the maximum is kept between the runs the maximum is raised for.
         let top = programme.highest_dbfs();
-        if top > self.s.max_level_dbfs {
-            return Err(refused(format!(
-                "{top:.1} dBFS is above the max level {:.1} dBFS",
-                self.s.max_level_dbfs
-            )));
-        }
-        // A remote measured input is read from the joined feed, whose columns start with
-        // this rig's own, so the reference keeps its local column.
-        let joined = self.job_map(rt, &req.measurement_inputs, false)?;
-        let map = joined.as_deref().unwrap_or(&rt.input_map);
-        let idx = |map: &[u16], input: u16, what: &str| {
-            block_index(map, input).ok_or_else(|| self.not_captured(what, input))
-        };
-        let ref_idx = idx(&rt.input_map, req.reference_input, "reference")?;
-        let in_idx = req
-            .measurement_inputs
-            .iter()
-            .map(|&i| idx(map, i, "measured"))
-            .collect::<Result<Vec<_>, _>>()?;
-        let remote = self
-            .clock_placed(&req.measurement_inputs)?
-            .into_iter()
-            .map(|(ch, name)| idx(map, ch, "measured").map(|i| (i, name)))
-            .collect::<Result<Vec<_>, _>>()?;
-        check_outputs(&req.outputs, Some(rt.output_channels))?;
-        self.check_reference_played(&req.outputs, req.reference_input)?;
+        self.check_max_level("", top)?;
+        let mut take = self.run_inputs(
+            rt,
+            req.reference_input,
+            &req.measurement_inputs,
+            |_| "measured",
+        )?;
+        self.check_run_outputs(&req.outputs, req.reference_input)?;
         let programme = Arc::new(programme);
         let release = Release::new();
         let generator = CoreGenerator::new(&GeneratorConfig {
@@ -162,19 +134,14 @@ impl Control {
             ceiling_dbfs: self.s.max_level_dbfs,
         })
         .map_err(gen_err)?;
-        if !self
-            .s
-            .peak_limit
-            .admits_peak(dbfs_to_rms(top) * generator.crest_factor())
-        {
-            return Err(refused(
-                "the programme's peak would exceed the output limit",
-            ));
-        }
+        self.check_run_peak(
+            top,
+            generator.crest_factor(),
+            "the programme's peak would exceed the output limit",
+        )?;
 
-        // The job first: it must hear the linearity check from its first period.
         let id = self.ids.dynamics();
-        let analyser = core::Analyser::new(&programme, in_idx.len());
+        let analyser = core::Analyser::new(&programme, take.recorded.len());
         let titles = req
             .measurement_inputs
             .iter()
@@ -183,67 +150,35 @@ impl Control {
                 ac2_scene::not_measured::input_title(&self.input_name(i), remote)
             })
             .collect();
-        let mut job = jobs::dynamics::Recorder::new(
+        let joined = take.joined;
+        Self::take_from_now(&mut take, rt);
+        let job = jobs::dynamics::Recorder::new(
             id,
-            ref_idx,
-            in_idx,
+            take,
             titles,
             analyser,
             release,
             self.s.to_self.clone(),
         );
-        if joined.is_some() {
-            // The joined feed hands on audio held back by the link offset, older than any
-            // sample the programme can reach: the analysis starts where the capture stands
-            // now, before the programme is handed to the output, as on this rig's own feed.
-            let from = rt.fanout.latest.load(std::sync::atomic::Ordering::Acquire);
-            job = job.joined(from, remote);
-        }
-        let fid = self.ids.fanout();
-        let (job, tx) = jobs::spawn(
-            format!("ac2d-dynamics-{}", id.0),
-            self.job_env(rt),
-            fid,
-            Box::new(job),
-        )
-        .map_err(|e| internal(format!("cannot start the analysis: {e}")))?;
-        if joined.is_some() {
-            rt.fanout.attach_joined(fid, tx);
-        } else {
-            rt.fanout.attach(fid, tx);
-        }
-
-        let key = GenKey::Meas { meas };
-        let level = crate::stimulus::fixed_level(top, generator.crest_factor());
-        if let Err(e) = self.play_run(
-            key,
-            lease,
-            &req.outputs,
-            Box::new(CoreSource(generator)),
-            level,
-        ) {
-            if let Some(rt) = &self.stream {
-                rt.fanout.detach(fid);
-            }
-            drop(job);
-            return Err(e);
-        }
-
         let carrier = Hz(programme.carrier_hz());
-        let mut g = self.generator.clone();
-        if let Some(v) = g.voice_mut(key) {
-            v.firing = true;
-            v.fired_by = Some(lease);
-            v.detached = None;
+        let level = crate::stimulus::fixed_level(top, generator.crest_factor());
+        let job = self.fire_run(Fire {
+            kind: RunKind::Dynamics,
+            id: id.0,
+            meas,
+            client,
+            lease,
+            job: Box::new(job),
+            joined,
+            source: Box::new(CoreSource(generator)),
+            level,
             // The highest level is the generator's: what the output plays at its loudest.
-            v.plays = Plays::Run {
+            plays: Plays::Run {
                 level: Dbfs(top),
                 outputs: req.outputs.clone(),
                 carrier: Some(carrier),
-            };
-        }
-        self.audit(&mut g, GenAction::Fire, Some(client), Some(key));
-        self.commit_gen(g);
+            },
+        })?;
 
         let p_s = f64::from(programme.period) / fs;
         let longest = programme.longest_seconds();
@@ -372,17 +307,11 @@ impl Control {
         self.commit(Change::Dynamics(a.run));
     }
 
-    /// Detaches the job and silences the output; the generator is disarmed (the lease stays
-    /// with its holder): a run is one shot, and the operator arms again for the next.
     fn end_dynamics_output(&mut self) {
-        let Some(a) = self.dynamics.as_mut() else {
-            return;
-        };
-        let (job, meas) = (a.job.take(), a.run.meas);
-        if let (Some(job), Some(rt)) = (job, &self.stream) {
-            rt.fanout.detach(job.fanout_id);
+        if let Some(a) = self.dynamics.as_mut() {
+            let (job, meas) = (a.job.take(), a.run.meas);
+            self.end_run_output(meas, job);
         }
-        self.end_run_voice(GenKey::Meas { meas });
     }
 
     /// Fails a run whose job has not seen the programme's end well after it must have
@@ -402,14 +331,14 @@ impl Control {
     }
 
     /// Ends the dynamics run in progress without a result. The caller stops the output.
-    pub(super) fn abort_dynamics(&mut self, reason: DynamicsFailure, msg: &str) {
-        if !self.dynamics.as_ref().is_some_and(|d| d.run.active()) {
-            return;
-        }
+    pub(super) fn abort_dynamics(&mut self, reason: SweepFailure, msg: &str) {
         let job = self.dynamics.as_mut().and_then(|a| a.job.take());
-        if let (Some(job), Some(rt)) = (job, &self.stream) {
-            rt.fanout.detach(job.fanout_id);
-        }
+        self.end_run_job(job);
+        let reason = match reason {
+            SweepFailure::LeaseExpired => DynamicsFailure::LeaseExpired,
+            SweepFailure::StreamClosed => DynamicsFailure::StreamClosed,
+            _ => DynamicsFailure::Stopped,
+        };
         self.fail_dynamics(reason, msg.to_owned());
     }
 
@@ -469,37 +398,20 @@ impl Control {
         };
         let grid = ac2_traces::text::dynamics::grid(run.carrier);
         let tid = self.traces.alloc();
-        let t = TraceMeta {
-            id: tid,
-            edit: meta::new_edit(
-                tid,
-                run.name.clone(),
-                None,
-                TraceOwner::Meas { meas: run.meas },
-            ),
-            kind: TraceKind::Dynamics,
-            source: TraceSource::Dynamics {
+        let t = Self::run_trace(
+            tid,
+            run.name.clone(),
+            run.meas,
+            TraceKind::Dynamics,
+            TraceSource::Dynamics {
                 meas: run.meas,
                 meas_name: a.meas_name.clone(),
                 run: run.id,
                 number: a.number,
                 epoch: a.epoch,
             },
-            grid_id: grid.id(),
-            delay: Seconds(0.0),
-            depth: None,
-            lf_window: None,
-            spectrum: None,
-            // Gains of an input re the reference: no calibration applies.
-            cal: CalState::Uncalibrated,
-            mic: None,
-            mic_curve: None,
-            created_at: WallNs(wall_ns()),
-            eq_in: Vec::new(),
-            position: None,
-            captured_unsettled: false,
-            superseded: false,
-        };
+            grid.id(),
+        );
         tracing::info!(
             "dynamics {} stored as trace {tid}: {} steps, {} inputs",
             run.id.0,
@@ -596,9 +508,8 @@ impl Control {
     /// analysis reads the programme it was started with.
     pub(super) fn check_dynamics_idle(&self, meas: MeasId) -> Result<(), ProtoError> {
         if self
-            .dynamics
-            .as_ref()
-            .is_some_and(|d| d.run.meas == meas && d.run.active())
+            .run_under_way()
+            .is_some_and(|r| r.kind == RunKind::Dynamics && r.meas == meas)
         {
             return Err(refused(
                 "its dynamics run is playing: change it once the run has ended",

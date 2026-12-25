@@ -1,6 +1,7 @@
 //! UI preferences kept between runs (`ui.toml` in the ac2 config directory): the stimulus
 //! outputs last used on each output device (decision K4), the stimulus bar's level and
-//! signal per rig, the settings each kind of measurement was last made with per rig
+//! signal per rig, what a new measurement starts from (`[stimulus_defaults."<rig id>"]`,
+//! `[default_outputs]`), the settings each kind of measurement was last made with per rig
 //! (`[[dialogs."<rig id>"]]`), the stream dialog's choices
 //! per device — which inputs and outputs were in the stream, their roles and the mic
 //! names — the Leq view's layout, whether the panes show their key hints, how long the SPL
@@ -21,6 +22,9 @@
 //!
 //! [stimulus_outputs]
 //! "000000000000fa4e/hw:UMC1820" = [1, 2]
+//!
+//! [default_outputs]
+//! "000000000000fa4e/hw:UMC1820" = [1]
 //!
 //! [sessions."000000000000fa4e/coreaudio/hw:UMC1820"]
 //! inputs = [1, 2, 3]
@@ -265,9 +269,9 @@ pub struct RigPrefs<'a> {
 }
 
 impl RigPrefs<'_> {
-    /// The outputs remembered for `device`.
-    pub fn outputs_for(&self, device: &str) -> Option<&[u16]> {
-        self.prefs.outputs_for(self.rig, device)
+    /// The outputs a new measurement plays on, chosen for `device`.
+    pub fn default_outputs_for(&self, device: &str) -> Option<&[u16]> {
+        self.prefs.default_outputs_for(self.rig, device)
     }
 
     /// The stream dialog choices remembered for `key` ([`UiPrefs::device_key`]).
@@ -352,11 +356,17 @@ pub struct UiPrefs {
     pub unfolded: BTreeMap<RigId, Unfolded>,
     /// The sidebar's Inputs list is folded (it starts so): only its title line is listed.
     pub inputs_folded: bool,
-    /// Zero-based stimulus outputs per rig and output device id: two rigs both have a
-    /// `jack:system`, wired to different speakers.
+    /// The rig's own (ad-hoc) generator's zero-based outputs per rig and output device id:
+    /// two rigs both have a `jack:system`, wired to different speakers.
     pub outputs: BTreeMap<(RigId, String), Vec<u16>>,
-    /// The stimulus bar's level and signal per rig.
+    /// The rig's own generator's level and signal per rig.
     pub stimulus: BTreeMap<RigId, StimPrefs>,
+    /// The outputs a new measurement plays on, keyed as `outputs`: the S marks of Settings ›
+    /// Audio I/O.
+    pub default_outputs: BTreeMap<(RigId, String), Vec<u16>>,
+    /// The level and signal a new measurement starts from, per rig: set in Settings › Audio
+    /// I/O alone.
+    pub stimulus_defaults: BTreeMap<RigId, StimPrefs>,
     /// The settings each kind of measurement was last made with in its dialog, per rig; no
     /// level among them.
     pub dialogs: BTreeMap<RigId, LastUsed>,
@@ -498,6 +508,8 @@ impl Default for UiPrefs {
             inputs_folded: true,
             outputs: BTreeMap::new(),
             stimulus: BTreeMap::new(),
+            default_outputs: BTreeMap::new(),
+            stimulus_defaults: BTreeMap::new(),
             dialogs: BTreeMap::new(),
             sessions: BTreeMap::new(),
             key_hints: true,

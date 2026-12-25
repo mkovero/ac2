@@ -465,10 +465,8 @@ pub(super) fn handle(
         Request::StimStopGen(r#gen) => {
             let _ = stim.send(StimOp::StopGen(r#gen));
         }
-        Request::Sweep {
-            meas, base, update, ..
-        } => {
-            let _ = stim.send(StimOp::Sweep { meas, base, update });
+        Request::Sweep { meas, .. } => {
+            let _ = stim.send(StimOp::Sweep { meas });
         }
         Request::DynamicsRun { meas, rests_from } => {
             let _ = stim.send(StimOp::Dynamics { meas, rests_from });

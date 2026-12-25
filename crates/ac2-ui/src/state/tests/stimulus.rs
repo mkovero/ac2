@@ -165,6 +165,7 @@ fn level_never_exceeds_the_ceiling() {
 #[test]
 fn arrows_while_off_step_the_level_and_send_nothing() {
     let mut t = T::new();
+    t.adhoc();
     assert!(t.key("Up").is_empty());
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-49.0));
 }

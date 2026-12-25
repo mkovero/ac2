@@ -205,9 +205,8 @@ fn slow_a_restarted_app_shows_the_history_from_the_log() -> R {
         history_points(s).is_some_and(|(_, p)| p.len() >= 4)
     })?;
     let quiet = history_points(&d.st).ok_or("history")?.1[1].leq;
-    // The level typed before is kept: Space arms, Enter fires.
-    d.arm()?;
-    d.key("Enter");
+    // The meter's own level typed: Space arms, Enter fires.
+    d.fire()?;
     d.until("the 1 min window 10 dB up", |s| {
         history_points(s).is_some_and(|(_, p)| p.last().is_some_and(|x| x.leq > quiet + 10.0))
     })?;

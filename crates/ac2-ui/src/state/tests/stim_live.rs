@@ -111,15 +111,9 @@ pub(super) fn level_text(t: &T) -> String {
     t.st.stim_bar().level.text
 }
 
-/// The sweep's run as Enter sent it: its update's level, `None` without an update.
-pub(super) fn sweep_update(r: &[Request]) -> Option<Option<Dbfs>> {
-    r.iter().find_map(|x| match x {
-        Request::Sweep { update, .. } => Some(update.as_ref().map(|c| match &c.kind {
-            MeasKind::Sweep { config } => config.top_level(),
-            k => panic!("{k:?}"),
-        })),
-        _ => None,
-    })
+/// The sweep's run is sent.
+pub(super) fn runs_sweep(r: &[Request]) -> bool {
+    r.iter().any(|x| matches!(x, Request::Sweep { .. }))
 }
 
 /// A sweep armed at −50 dBFS by this app, the mirror showing it.
@@ -128,27 +122,6 @@ pub(super) fn sweep_live() -> T {
     super::sweep::sweep_armed(&mut t);
     mirror_shown(&mut t, false);
     t
-}
-
-/// The sweep's level changed while armed, the measurement's new settings refused at Enter:
-/// no run, still armed with the bar on the daemon's level; the next Enter sends the settings
-/// again rather than run the measurement's old ones.
-#[test]
-fn a_refused_sweep_update_is_sent_again_by_the_next_enter() {
-    let mut t = sweep_live();
-    assert!(levels(&bar(&mut t, BarMsg::Level(-1))).is_empty());
-    assert_eq!(sweep_update(&t.key("Enter")), Some(Some(Dbfs(-51.0))));
-    let r = stim(&mut t, refused(StimCall::MeasUpdate));
-    assert!(r.is_empty(), "{r:?}");
-    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);
-    assert_eq!(
-        t.last_toast(),
-        ac2_scene::stim_bar::sweep_settings_refused("Sweep 1", "refused")
-    );
-    assert!(t.st.rig.armed_sweep().is_some());
-    assert_eq!(t.st.stim_state(), Some(StimState::Armed));
-    assert_eq!(level_text(&t), "−51.0 dBFS");
-    assert_eq!(sweep_update(&t.key("Enter")), Some(Some(Dbfs(-51.0))));
 }
 
 /// Two changes on their way, the first refused, the second taken: the live level is the
@@ -259,7 +232,7 @@ fn a_change_refused_while_stopping_leaves_no_bookkeeping_behind() {
 #[test]
 fn a_sweep_fired_locks_the_bar_until_its_run_answers() {
     let mut t = sweep_live();
-    assert_eq!(sweep_update(&t.key("Enter")), Some(None));
+    assert!(runs_sweep(&t.key("Enter")));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::FireRequested);
     assert_eq!(t.st.bar_locked(false), Some(Locked::Run));
     for m in [BarMsg::Level(-1), BarMsg::Output(1)] {

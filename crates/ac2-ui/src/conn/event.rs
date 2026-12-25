@@ -157,12 +157,6 @@ pub enum StimEvent {
         why: StimRefusal,
         msg: String,
     },
-    /// A sweep run's new settings stored as its measurement's, at `edit_rev`, before the
-    /// run was sent.
-    SweepStored {
-        meas: MeasId,
-        edit_rev: Rev,
-    },
     /// `ir.capture` started this run.
     SweepStarted(Box<ac2_proto::model::SweepRun>),
     DynamicsStarted(Box<ac2_proto::model::DynamicsRun>),
@@ -190,9 +184,6 @@ impl GenRef {
 pub enum StimRefusal {
     /// The lease is not armed (the daemon disarmed it): nothing the app sent can play.
     NotArmed,
-    /// The run's measurement was changed since the app read it: it would play settings
-    /// nobody here saw.
-    MeasChanged,
     /// An output another generator plays on (outputs are owned, never summed): the
     /// output and the generator owning it, for the app to name.
     OutputOwned {
@@ -211,7 +202,6 @@ impl StimRefusal {
         match e {
             ac2_client::ClientError::Daemon(e) => match e.detail {
                 Some(ErrorDetail::NotArmed) => Self::NotArmed,
-                Some(ErrorDetail::StaleMeas { .. }) => Self::MeasChanged,
                 Some(ErrorDetail::OutputOwned { output, owner }) => {
                     Self::OutputOwned { output, owner }
                 }
@@ -236,8 +226,6 @@ pub enum StimCall {
     /// The generator's own fire.
     Fire,
     Stop,
-    /// The sweep measurement's settings stored before its run: refused, no run is sent.
-    MeasUpdate,
     SweepRun,
     DynamicsRun,
     LevelStepsRun,

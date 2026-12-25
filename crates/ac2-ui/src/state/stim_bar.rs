@@ -12,7 +12,6 @@ use ac2_scene::stimulus::{SignalChoice, SignalKind};
 use super::*;
 use crate::keys::STOP_ANYWHERE;
 use crate::prefs::StimPrefs;
-use ac2_proto::model::SweepConfig;
 
 /// The wheel raises the level by at most a decibel per this many seconds: 10 dB a second at
 /// most, slow enough to stop before a sounding signal is loud, however long a fling runs.
@@ -110,38 +109,33 @@ impl AppState {
         }
     }
 
+    /// The bar shows a run's generator: one set up here, or whoever's is armed, plays or is
+    /// analysed for the measurement shown. A run elsewhere on the rig leaves the generator
+    /// shown its own: what plays can be turned down.
+    fn run_shown(&self) -> bool {
+        self.run_planned()
+            || self
+                .bar_meas()
+                .is_some_and(|m| self.run_missing(m.id).is_some())
+            || self
+                .shown_gen_state()
+                .is_some_and(|g| matches!(g.kind, ac2_proto::model::GenKind::Run { .. }))
+    }
+
     /// Why the bar's settings cannot change now; `None` when they can. `outputs`: the
     /// outputs menu, which needs a stream to list.
     pub fn bar_locked(&self, outputs: bool) -> Option<Locked> {
-        let run = self.rig.sweep.run.is_some()
-            || self.rig.dynamics_run.run.is_some()
-            || self.rig.steps_run.run.is_some()
-            || self.daemon().is_some_and(|s| {
-                s.sweep.as_ref().is_some_and(|r| r.active())
-                    || s.dynamics.as_ref().is_some_and(|r| r.active())
-                    || s.level_steps.as_ref().is_some_and(|r| r.active())
-            });
         if !self.connected() || self.daemon().is_none() {
             Some(Locked::NotConnected)
-        } else if run
-            // Enter sent the sweep's run: it plays what it was fired with, never a change
-            // made before the daemon has answered.
-            || (self.rig.armed_sweep().is_some()
-                && matches!(
-                    self.rig.stimulus.phase,
-                    StimPhase::FireRequested | StimPhase::Firing
-                ))
-        {
+        } else if self.run_shown() {
+            // The run plays its measurement as stored, from the arm on: a change taken here
+            // would be shown and not played.
             Some(Locked::Run)
-        } else if self.rig.armed_run.as_ref().is_some_and(ArmedRun::dynamics) {
-            // The run plays its bursts at their levels on its outputs, whatever the bar says.
-            Some(Locked::Bursts)
         } else if !outputs && self.bar_levels().is_some() {
             // The run plays its list of levels: one level typed here would change nothing.
             Some(Locked::Levels)
         } else if self.idle_run().is_some()
             || (self.sweep_view()
-                && !self.run_planned()
                 // Without a sweep measurement the bar shows this app's own generator while it
                 // is live, and what plays can always be turned down.
                 && (self.bar_sweep().is_some() || self.rig.stimulus.phase == StimPhase::Idle))
@@ -152,13 +146,6 @@ impl AppState {
         } else {
             None
         }
-    }
-
-    /// Why a signal, its frequency, band or period cannot change now: the bar's locks, or a
-    /// sweep or dynamics run set up, which plays its own signal until the set-up ends.
-    pub(super) fn signal_locked(&self) -> Option<Locked> {
-        self.bar_locked(false)
-            .or(self.run_planned().then_some(Locked::Plan))
     }
 
     /// A level step from a key, a button or the wheel: refused, in words, whenever the bar
@@ -193,12 +180,9 @@ impl AppState {
             BarField::Period => kind == SignalKind::PeriodicPink,
             BarField::Band => matches!(kind, SignalKind::Pink | SignalKind::White),
         };
-        let why = if field == BarField::Level {
-            self.bar_locked(false)
-        } else {
-            self.signal_locked()
-        }
-        .or((!fits).then_some(Locked::Nothing));
+        let why = self
+            .bar_locked(false)
+            .or((!fits).then_some(Locked::Nothing));
         if let Some(why) = why {
             self.warn(why.text());
             return;
@@ -212,10 +196,7 @@ impl AppState {
 
     /// A menu of the bar opens, on what is chosen now.
     pub(super) fn bar_menu(&mut self, menu: BarMenu) {
-        let why = match menu {
-            BarMenu::Outputs => self.bar_locked(true),
-            BarMenu::Signal => self.signal_locked(),
-        };
+        let why = self.bar_locked(menu == BarMenu::Outputs);
         if let Some(why) = why {
             self.warn(why.text());
             return;
@@ -257,7 +238,7 @@ impl AppState {
     /// A signal picked from the menu: the sine, the period and the band as they were last
     /// set go with it.
     fn bar_signal(&mut self, kind: SignalKind, out: &mut Vec<Request>) {
-        if let Some(why) = self.signal_locked() {
+        if let Some(why) = self.bar_locked(false) {
             self.warn(why.text());
             return;
         }
@@ -270,6 +251,10 @@ impl AppState {
     /// armed or playing), and the open output device remembers it.
     pub(super) fn toggle_stim_output(&mut self, c: u16, out: &mut Vec<Request>) {
         if let Some(why) = self.bar_locked(true) {
+            // A lock that came while the menu was open: no row of it can be ticked.
+            if matches!(self.overlay, Overlay::Bar(_)) {
+                self.overlay = Overlay::None;
+            }
             self.warn(why.text());
             return;
         }
@@ -293,12 +278,8 @@ impl AppState {
                 ticked.sort_unstable();
             }
         }
-        match &mut self.rig.armed_run {
-            Some(run) => run.outputs = ticked,
-            None => self.rig.stimulus.outputs = ticked,
-        }
-        // A sweep armed plays its measurement's outputs, which its run then keeps; the
-        // device remembers the generator's, once the daemon has them when it is armed.
+        self.rig.stimulus.outputs = ticked;
+        // The device remembers them once the daemon has them when the generator is armed.
         if !self.stimulus_sent() {
             self.remember_outputs();
         }
@@ -332,7 +313,7 @@ impl AppState {
             self.step_level_unlocked(1.0, out);
             return;
         }
-        if let Some(why) = self.signal_locked() {
+        if let Some(why) = self.bar_locked(false) {
             self.warn(why.text());
             return;
         }
@@ -448,12 +429,7 @@ impl AppState {
         }
         // A lock that came while the field was open (another client's stimulus, a lease
         // from elsewhere, a run): what was typed is for settings no longer this field's.
-        let locked = if field == BarField::Level {
-            self.bar_locked(false)
-        } else {
-            self.signal_locked()
-        };
-        if let Some(why) = locked {
+        if let Some(why) = self.bar_locked(false) {
             self.overlay = Overlay::None;
             self.warn(why.text());
             return;
@@ -552,23 +528,6 @@ impl AppState {
         };
         let top = c.0.min(0.0);
         let planned = self.run_planned();
-        if let Some(run) = &mut self.rig.armed_run {
-            // A sweep's level the max lowered, the max raised again over it: the sweep's own
-            // level is back and Enter plays it.
-            if run.lowered
-                && let Some(own) = run.sweep().map(SweepConfig::top_level)
-                && own.0 <= top
-            {
-                run.level = own;
-                run.lowered = false;
-            }
-            // Lowered by the max, not by the operator: its run is refused rather than
-            // stored at a level nobody chose.
-            if run.level.0 > top {
-                run.level = Dbfs(top);
-                run.lowered = true;
-            }
-        }
         // The rig's own, set aside while a measurement's are shown, comes down and is
         // remembered so: a max raised later never brings back a level above it.
         let s = &mut self.rig.stimulus;
@@ -719,8 +678,7 @@ impl AppState {
                 sweep: c.sweep,
                 repeats: c.repeats,
             };
-            // What will play: this app's own, which a level or outputs changed while armed
-            // have become, stored with the measurement when the run fires.
+            // What will play: the measurement's, as it was armed.
             (plays, run.level, run.outputs.clone())
         } else if let Some(m) = &mirrored {
             // What plays is the run's sweep as it started; armed, the measurement's.
@@ -773,7 +731,11 @@ impl AppState {
         let next = st
             .stimulus_next()
             .map(|(n, what)| ac2_scene::stimulus::hint(n, &what));
-        let progress = st.operation();
+        // A sweep on another generator than the one shown has its progress over the panes.
+        let progress = st.operation().filter(|_| {
+            d.and_then(|d| d.sweep.as_ref())
+                .is_some_and(|r| shown == crate::conn::GenRef::meas(r.meas))
+        });
         let typing = match &st.overlay {
             Overlay::Bar(BarEdit::Typing { field, text, error }) => Some(Typing {
                 field: *field,
@@ -821,8 +783,7 @@ impl AppState {
             stop_key: &stop_key,
             window: st.window_over_panes(),
             meas_idle: sweep_shown.is_some() || no_sweep || run_shown.is_some(),
-            plan: st.run_planned() || run_shown.is_some(),
-            run_levels: armed.is_some_and(ArmedRun::dynamics),
+            run_held: st.bar_locked(false) == Some(Locked::Run),
             levels: levels.as_deref(),
             lock: lock.as_ref(),
             typing,

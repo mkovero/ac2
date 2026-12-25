@@ -125,9 +125,8 @@ fn slow_leq_limits_go_over_and_recover_from_the_app() -> R {
             .count()
     };
 
-    // The level typed before is kept: Space arms, Enter fires.
-    d.arm()?;
-    d.play()?;
+    // The meter's own level typed: Space arms, Enter fires.
+    d.fire()?;
     d.until("both tiles red", |s| {
         let t = tiles(s);
         t.len() >= 2 && t[0].state == TileState::Over && t[1].state == TileState::Over
@@ -313,8 +312,7 @@ fn slow_a_peak_limit_and_the_position_correction_from_the_app() -> R {
             })
             .count()
     };
-    d.arm()?;
-    d.key("Enter");
+    d.fire()?;
     d.until("LCpeak over", |s| {
         spl_log(s).is_some_and(|l| l.peaks.lcpeak.judgement == LeqJudgement::Over)
     })?;
@@ -460,8 +458,7 @@ fn slow_filling_windows_go_red_only_when_their_budget_is_spent() -> R {
     })?;
 
     // Loud: every window on course at once, amber, the value the Leq so far.
-    d.arm()?;
-    d.play()?;
+    d.fire()?;
     let th = Theme::dark();
     let amber = th.banner_warning.background;
     let red = th.banner_fault.background;

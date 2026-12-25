@@ -11,6 +11,8 @@ fn devices_are_remembered_per_rig() {
     let mut p = UiPrefs::default();
     p.outputs.insert((RIG, "jack:system".into()), vec![0]);
     p.outputs.insert((other, "jack:system".into()), vec![3]);
+    p.default_outputs
+        .insert((other, "jack:system".into()), vec![1]);
     let text = p.to_toml();
     assert!(
         text.contains("\"000000000000000a/jack:system\" = [1]"),
@@ -19,6 +21,9 @@ fn devices_are_remembered_per_rig() {
     let back = UiPrefs::from_toml(&text).expect("parses");
     assert_eq!(back.outputs_for(RIG, "jack:system"), Some(&[0u16][..]));
     assert_eq!(back.outputs_for(other, "jack:system"), Some(&[3u16][..]));
+    assert_eq!(back.default_outputs_for(RIG, "jack:system"), None);
+    let defaults = back.default_outputs_for(other, "jack:system");
+    assert_eq!(defaults, Some(&[1u16][..]));
     let old = UiPrefs::from_toml(
         "[stimulus_outputs]\n\"jack:system\" = [1]\n[sessions.\"jack/jack:system\"]\ninputs = [1]\n",
     )
