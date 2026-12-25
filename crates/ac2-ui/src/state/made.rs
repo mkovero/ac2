@@ -255,8 +255,8 @@ impl AppState {
 
     /// An edit of the own panes of measurement `meas`, made and not listed yet: nothing to
     /// store on yet, so kept as its store, the newest only. The screen of its own up is
-    /// stored when listed anyway. Panes none of which shows it are no layout of its, as
-    /// once listed ([`Self::store_layout`]): not its own panes any more, nothing kept.
+    /// stored when listed anyway. Panes none of which picked it are not its own any more and
+    /// nothing is kept: listed, it starts on its kind's first panes.
     pub(super) fn keep_unlisted_edit(&mut self, meas: MeasId) {
         if !self.made_on_screen(meas) {
             if self.rig.choice.own_panes == Some(meas) {

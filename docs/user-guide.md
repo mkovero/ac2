@@ -1987,8 +1987,8 @@ A measurement can carry its own panes. Choose its row (click, **Tab**), then edi
 panes — split, close, change a pane's kind or view, **T**, drag a split, lay out the
 transfer stack, drop a row on a pane, zoom or pan
 a pane's level axis — and the layout is stored on that measurement. Choosing its row again
-brings its panes back, all of them even when one pane was alone on screen (**W**). A
-measurement's row always puts it on screen: one without a layout that a pane already shows
+brings its panes back as they were left, all of them even when one pane was alone on screen
+(**W**). A measurement without a layout is put on screen by its row: one that a pane already shows
 keeps the panes as they are, unless they are another measurement's layout; otherwise it gets
 the panes a new measurement of its kind starts on (an SPL meter, a spectrum or a sweep one
 pane, a transfer the magnitude / phase / coherence stack) as the whole screen, nothing of
@@ -1997,8 +1997,10 @@ before back, one step per screen. A row under a measurement — its live curve, 
 a stored trace — brings the same screen, and a curve none of its panes draws gets a pane in
 that layout ([Choosing what a pane shows](#choosing-what-a-pane-shows)). A measurement picked into one of its panes is a guest there:
 the edit is stored on the measurement whose row was chosen, never on the guest, and never on
-any other measurement, even one whose panes happen to look the same. An edit after which no
-pane shows that measurement is stored on nobody. The list says it: `· 3 own panes`.
+any other measurement, even one whose panes happen to look the same. That holds when no pane
+shows that measurement any more (its own pane closed, another row dropped on it): its row
+then brings the panes that were left, without its curve, until its row is dragged onto a
+pane again. Panes that are all another rig's are not stored. The list says it: `· 3 own panes`.
 
 The layout lives in the session with the measurement: saved and opened with it, and shown
 by every app that selects it (another laptop, the kiosk), edits included. What travels is

@@ -6,7 +6,6 @@ use crate::harness::{R, choose_after_open, connected, first_transfer, measuring,
 use ac2_proto::model::MeasKind;
 use ac2_proto::topic::{Stream, Topic};
 use ac2_proto::units::MeasId;
-use ac2_scene::view::SpectrumMode;
 use ac2_ui::forms::FormKind;
 use ac2_ui::state::{AppState, Msg, Overlay};
 
@@ -244,7 +243,7 @@ fn tab_steps_through_the_measurements_from_an_empty_daemon() -> R {
 
 /// A child row of the list — a live curve, a stored trace — brings its measurement's
 /// screen, from an empty daemon: Spectrum 2 with a capture and panes of its own (a split),
-/// then Spectrum 1 on both halves, which makes the panes nobody's. Spectrum 2's live row:
+/// then Spectrum 1's screen up. Spectrum 2's live row:
 /// its own panes are back. Its stored trace row, with them up: the trace selected, no
 /// pane changes.
 #[test]
@@ -259,12 +258,6 @@ fn a_child_row_brings_its_measurements_panes_from_an_empty_daemon() -> R {
     d.key("N");
     let b = d.st.layout.focus;
     d.drop_meas(a, s1);
-    let shown = |s: &AppState| -> Vec<(Option<MeasId>, SpectrumMode)> {
-        [a, b]
-            .into_iter()
-            .map(|p| (s.pane_meas(p).map(|m| m.id), s.pane_modes(p).spectrum))
-            .collect()
-    };
     // Spectrum 2 on B: captured (with its row chosen: a capture is of the selected
     // measurement), and given panes of its own (B to its spectrograph and back).
     d.drop_meas(b, s2);
@@ -307,19 +300,10 @@ fn a_child_row_brings_its_measurements_panes_from_an_empty_daemon() -> R {
     d.until("Spectrum 2's own panes", |s| {
         s.meas(s2).and_then(|m| m.layout.as_ref()) == Some(&s.pane_layout())
     })?;
-    // B back on Spectrum 1; A (the left half) stepped to its spectrograph.
-    d.drop_meas(b, s1);
-    d.send(Msg::FocusPane(a));
-    d.key("G");
-    let before = [
-        (Some(s1), SpectrumMode::Spectrograph),
-        (Some(s1), SpectrumMode::Spectrum),
-    ];
-    assert_eq!(shown(&d.st), before);
-    // Pane B clicked, then Spectrum 2's live row: its own panes come.
-    d.send(Msg::FocusPane(b));
     let own = d.st.meas(s2).and_then(|m| m.layout.clone());
-    assert_ne!(Some(d.st.pane_layout()), own, "Spectrum 1 on both halves");
+    // Spectrum 1's own screen up, then Spectrum 2's live row: its own panes come.
+    d.send(Msg::SelectMeas(s1));
+    assert_ne!(Some(d.st.pane_layout()), own, "Spectrum 1's screen");
     d.send(Msg::SelectLive(s2));
     d.pump();
     assert_eq!(d.st.rig.selected_live, Some(s2));

@@ -744,29 +744,36 @@ fn a_click_on_a_guest_pane_then_an_edit_leaves_its_own_layout() {
 }
 
 /// `FOH SPL`'s row chosen (an SPL pane of its own, stored on it), then `TF 1` dropped on
-/// that pane: no pane shows `FOH SPL` any more, so an edit is not its layout — nothing is
-/// sent, and its own panes have ended.
+/// that pane: no pane shows `FOH SPL` any more, and the screen is still its own, stored on
+/// it with every edit after and never on `TF 1`. Its row brings that screen back; its own
+/// pane returns when the row is dragged in, stored again.
 #[test]
-fn an_edit_with_no_pane_showing_the_measurement_is_not_its_layout() {
+fn a_screen_without_its_measurement_is_still_stored_on_it() {
     let mut t = desk_on_tf1();
     let r = select(&mut t, 1);
     assert_eq!(layout_targets(&r), [MeasId(1)]);
     answer_layout_calls(&mut t, &r);
     assert_eq!(t.st.layout.focus_kind(), PaneKind::Spl);
     let r = t.drop_meas(t.st.layout.focus, MeasId(2));
-    assert!(layout_calls(&r).is_empty(), "the drop: {r:?}");
-    assert!(
-        !t.st
-            .layout
-            .panes()
-            .iter()
-            .any(|p| t.st.layout.kind(*p) == PaneKind::Spl),
-        "the SPL pane shows TF 1"
-    );
+    assert_eq!(layout_targets(&r), [MeasId(1)], "the drop: {r:?}");
+    answer_layout_calls(&mut t, &r);
+    assert_eq!(shown(&t), [Some(MeasId(2))]);
     for k in ["G", "N"] {
         let r = t.key(k);
-        assert!(layout_calls(&r).is_empty(), "{k}: {r:?}");
+        assert_eq!(layout_targets(&r), [MeasId(1)], "{k}: {r:?}");
+        answer_layout_calls(&mut t, &r);
     }
+    let left = t.st.pane_layout();
+    select(&mut t, 2);
+    assert_eq!(t.st.pane_layout(), three_transfer(2), "TF 1's own panes");
+    let r = select(&mut t, 1);
+    assert_eq!(t.st.pane_layout(), left, "FOH SPL's screen as left");
+    assert!(layout_calls(&r).is_empty(), "{r:?}");
+    // The keys that act on the chosen row still have it.
+    assert_eq!(t.st.rig.selected, Some(MeasId(1)));
+    let r = t.drop_meas(t.st.layout.focus, MeasId(1));
+    assert_eq!(layout_targets(&r), [MeasId(1)], "dragged back: {r:?}");
+    assert!(shown(&t).contains(&Some(MeasId(1))));
 }
 
 /// `FOH SPL`'s own layout already the same as `TF 1`'s (an earlier overwrite): an edit of

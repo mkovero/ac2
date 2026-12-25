@@ -2,6 +2,7 @@
 //! left.
 
 use super::*;
+use ac2_scene::meas_list::TreeKey;
 
 /// A screen: the split, what each pane shows, the focus and whether one pane is alone
 /// (the pane id counter runs on across screens).
@@ -156,4 +157,120 @@ fn a_level_range_set_by_hand_outlasts_the_other_rigs_frames() {
             "{shown:?}: kept over {away:?}'s frame"
         );
     }
+}
+
+/// Measurement 2's row of the shown rig chosen, its screen one pane showing it.
+fn alone_on_sub(t: &mut T) -> PaneId {
+    t.st.update(Msg::SelectMeas(MeasId(2)), &t.keys);
+    let own = *(t.st.layout.panes().iter())
+        .find(|p| t.st.pane_meas(**p).is_some_and(|m| m.id == MeasId(2)))
+        .expect("its pane");
+    for p in t.st.layout.panes() {
+        if p != own {
+            t.st.update(Msg::FocusPane(p), &t.keys);
+            t.st.update(Msg::Key(Chord::parse("Q").expect("Q")), &t.keys);
+        }
+    }
+    assert_eq!(t.st.layout.panes(), [own]);
+    t.st.update(Msg::FocusPane(own), &t.keys);
+    own
+}
+
+/// The chosen measurement's own pane closed (Q) beside one showing another measurement:
+/// what is left is its screen, on the rig first shown and on the other, stored on that rig
+/// alone; a level range set after it is stored too, and the row brings both back.
+#[test]
+fn a_screen_left_without_its_own_pane_comes_back_so() {
+    for (shown, away) in [(PUPU, RIG), (RIG, PUPU)] {
+        let mut t = two_mirrored();
+        let row = |t: &mut T, rig: RigId, meas: u32| {
+            let m = Msg::OnRig(rig, Box::new(Msg::SelectMeas(MeasId(meas))));
+            t.st.update(m, &t.keys)
+        };
+        let key = |t: &mut T, k: &str| {
+            t.st.update(Msg::Key(Chord::parse(k).expect("a chord")), &t.keys)
+        };
+        row(&mut t, away, 1);
+        row(&mut t, shown, 2);
+        let own = alone_on_sub(&mut t);
+        key(&mut t, "N");
+        let guest = t.st.layout.focus;
+        assert_ne!(own, guest);
+        let guest_row = TreeKey::Meas(MeasId(1));
+        t.drag_drop(
+            DragItem::Row {
+                rig: shown,
+                key: guest_row,
+            },
+            guest,
+            None,
+        );
+        t.st.update(Msg::FocusPane(own), &t.keys);
+        key(&mut t, "Q");
+        assert_eq!(t.st.layout.panes(), [guest]);
+        let left = t.st.pane_layout();
+        for other in [(shown, 1), (away, 1)] {
+            row(&mut t, other.0, other.1);
+            assert_ne!(t.st.pane_layout(), left, "another screen");
+            row(&mut t, shown, 2);
+            assert_eq!(t.st.pane_layout(), left, "{shown:?}: the guest alone");
+        }
+        key(&mut t, "Ctrl+I");
+        let set = t.st.pane_layout();
+        assert_ne!(set, left, "a level range set");
+        for _ in 0..40 {
+            t.st.update(
+                Msg::Tick {
+                    now_s: t.st.now_s + 0.05,
+                    dt_s: 0.05,
+                },
+                &t.keys,
+            );
+        }
+        row(&mut t, away, 1);
+        assert!(t.st.pane_layout() != set);
+        row(&mut t, shown, 2);
+        assert_eq!(t.st.pane_layout(), set, "{shown:?}: with its range");
+    }
+}
+
+/// Only a pane of another rig left on the chosen measurement's screen: that pane is stored
+/// in no measurement, and the screen stays the chosen one's, so its row dragged back in is
+/// stored on it.
+#[test]
+fn a_screen_of_another_rigs_pane_alone_is_stored_once_it_shows_its_own_rig() {
+    use super::rig_freq_layout::layout_calls;
+    let mut t = two_mirrored();
+    let row = |rig, meas| DragItem::Row {
+        rig,
+        key: TreeKey::Meas(MeasId(meas)),
+    };
+    let p = alone_on_sub(&mut t);
+    t.drag_drop(row(PUPU, 2), p, None);
+    assert!(!t.st.pane_ours(p), "pupu's pane alone");
+    let kept = t.st.own_layout(MeasId(2)).expect("its layout");
+    assert_eq!(kept.panes().len(), 1);
+    let r = t.st.update(
+        Msg::Zoom {
+            about_hz: 1_000.0,
+            factor: 2.0,
+        },
+        &t.keys,
+    );
+    assert!(layout_calls(&r).is_empty(), "{r:?}");
+    for i in 1..40 {
+        let tick = Msg::Tick {
+            now_s: f64::from(i) * 0.05,
+            dt_s: 0.05,
+        };
+        assert!(layout_calls(&t.st.update(tick, &t.keys)).is_empty());
+    }
+    assert_eq!(
+        t.st.own_layout(MeasId(2)),
+        Some(kept),
+        "pupu's pane is not in it"
+    );
+    t.drag_drop(row(RIG, 2), p, None);
+    assert_eq!(t.st.own_layout(MeasId(2)), Some(t.st.pane_layout()));
+    assert!(t.st.pane_ours(p));
 }

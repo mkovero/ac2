@@ -60,9 +60,9 @@ fn an_armed_measurements_stimulus_holds_while_another_is_focused() -> R {
     })?;
     // The second focused and selected: the bar shows its generator, off; the first's
     // stays armed as it was.
+    d.send(Msg::SelectMeas(b));
     let pane = d.st.layout.focus;
     d.drop_meas(pane, b);
-    d.send(Msg::SelectMeas(b));
     d.until("the bar on the second", |s| {
         s.pane_meas(pane).is_some_and(|m| m.id == b) && s.rig.stimulus.level == Dbfs(-30.0)
     })?;

@@ -282,3 +282,33 @@ fn slow_a_level_range_stays_on_either_rig() -> R {
     }
     Ok(())
 }
+
+/// The chosen measurement's own pane closed beside one showing its neighbour: the
+/// neighbour's pane alone comes back, and so does a level range set on it after.
+#[test]
+fn slow_a_closed_own_pane_stays_closed_on_either_rig() -> R {
+    let mut t = two()?;
+    for (rig, [x, y], other) in each_rig(&t) {
+        two_panes(&mut t, rig, x, y)?;
+        let theirs = stored(&t.app.st, other.0, other.1);
+        let own = t.app.st.visible_panes()[0];
+        t.app.send(Msg::FocusPane(own));
+        t.app.key("Q");
+        for away in [(rig, y), other] {
+            comes_back(&mut t, rig, x, away, "own pane closed");
+            let panes = t.app.st.visible_panes();
+            assert_eq!(panes.len(), 1);
+            assert_eq!(t.app.st.pane_meas(panes[0]).map(|m| m.id), Some(y));
+            t.app.key("Ctrl+I");
+            t.app.rest(1.0);
+            comes_back(&mut t, rig, x, away, "level range on what is left");
+        }
+        if theirs.is_some() {
+            assert!(
+                stored(&t.app.st, other.0, other.1) == theirs,
+                "the other rig's layout is its own"
+            );
+        }
+    }
+    Ok(())
+}
