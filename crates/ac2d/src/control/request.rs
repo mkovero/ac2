@@ -150,6 +150,11 @@ impl Control {
                 return;
             }
         };
+        // Before dedup admission too: the same request runs once the session is restored.
+        if self.restoring() && !req.cmd.answered_restoring() {
+            self.send_reply(route, &Reply::new(id, Err(ProtoError::restoring())));
+            return;
+        }
         let client = peer;
         // Reserved before anything executes, the asynchronous branches below included: a
         // copy of a request still running waits for its reply rather than running it again.

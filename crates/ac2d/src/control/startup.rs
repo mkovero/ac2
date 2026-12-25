@@ -25,6 +25,7 @@ impl Control {
             Some(p) => CalStore::open(p),
             None => (CalStore::memory(), calstore::Contents::default()),
         };
+        let restore = s.autosave.as_ref().is_some_and(|c| c.restore);
         let (autosave, status) = match &s.autosave {
             None => (None, AutosaveState::Off),
             Some(c) => match crate::autosave::Writer::spawn(
@@ -32,7 +33,14 @@ impl Control {
                 s.to_self.clone(),
                 s.session_upgrade,
             ) {
-                Ok(w) => (Some(Autosaver::new(c.dir.clone(), w)), AutosaveState::Saved),
+                Ok(w) => (
+                    Some(Autosaver::new(c.dir.clone(), w)),
+                    if restore {
+                        AutosaveState::Restoring
+                    } else {
+                        AutosaveState::Saved
+                    },
+                ),
                 Err(e) => {
                     tracing::error!("autosave disabled: cannot start its thread: {e}");
                     (
@@ -44,7 +52,6 @@ impl Control {
                 }
             },
         };
-        let restore = s.autosave.as_ref().is_some_and(|c| c.restore);
         let (mut rig, saved) = match &s.rig_settings {
             Some(p) => crate::rig::RigStore::open(p),
             None => (

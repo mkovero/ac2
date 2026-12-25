@@ -161,6 +161,7 @@ fn mirror_of(state: State, incarnation: u64, me: Option<&str>) -> ConnEvent {
         stream_epoch: Some(StreamEpoch(2)),
         rev: Rev(10),
         state: Some(Arc::new(state)),
+        restoring: false,
         last_ka: Some(Instant::now()),
         connected: Instant::now(),
         generator: None,

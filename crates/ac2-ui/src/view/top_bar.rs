@@ -86,6 +86,7 @@ impl App {
                 Some(server.as_str()),
                 BarLink::Connected {
                     responding: st.rig.mirror.as_ref().is_some_and(|m| m.responding(now)),
+                    restoring: st.rig.mirror.as_ref().is_some_and(|m| m.restoring),
                     synced: st.rig.mirror.as_ref().is_some_and(|m| m.synced()),
                     view_only: st.view_only(),
                 },

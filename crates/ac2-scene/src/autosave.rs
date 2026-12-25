@@ -48,6 +48,9 @@ fn shorten(s: &str, max: usize) -> String {
     }
 }
 
+/// A rig that started and is still reading its stored session.
+pub const RESTORING: &str = "restoring the session";
+
 /// The indicator for `a`, or `None` when the daemon does not autosave. Ages are on the
 /// daemon clock (`offset`).
 pub fn autosave_label(
@@ -62,6 +65,11 @@ pub fn autosave_label(
     );
     Some(match &a.state {
         AutosaveState::Off => return None,
+        AutosaveState::Restoring => AutosaveLabel {
+            text: format!("{RESTORING}…"),
+            tone: AutosaveTone::Busy,
+            detail: "The rig started and is still reading its stored session".to_owned(),
+        },
         AutosaveState::Saved => match a.saved_at {
             Some(t) => AutosaveLabel {
                 text: format!("autosaved {}", when(t)),
@@ -547,6 +555,10 @@ mod tests {
         );
         let l = |a| autosave_label(&a, now, off).expect("label");
         assert_eq!(l(at(AutosaveState::Saved, None)).text, "autosave on");
+        assert_eq!(
+            l(at(AutosaveState::Restoring, None)).text,
+            "restoring the session…"
+        );
         let saved = l(at(AutosaveState::Saved, Some(10_000 * S - 5 * S)));
         assert_eq!(saved.text, "autosaved just now");
         assert_eq!(saved.tone, AutosaveTone::Quiet);

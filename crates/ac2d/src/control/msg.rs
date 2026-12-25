@@ -126,6 +126,8 @@ pub(crate) enum ControlMsg {
         step: u32,
         result: Box<Result<jobs::level_steps::StepRead, jobs::level_steps::Failure>>,
     },
+    /// The start's reader of the stored session ended ([`super::restoring`]).
+    Restored,
     /// The autosave write finished: the time it was written, or why it failed.
     Autosaved { result: Box<Result<WallNs, String>> },
     /// An SPL meter's log file failed to be written (`Some`, the first failure of a run), or

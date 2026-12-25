@@ -72,6 +72,7 @@ fn mirror(ms: Vec<Measurement>) -> Msg {
             stream_epoch: Some(StreamEpoch(1)),
             rev: Rev(1),
             state: Some(Arc::new(s)),
+            restoring: false,
             last_ka: Some(Instant::now()),
             connected: Instant::now(),
             generator: None,

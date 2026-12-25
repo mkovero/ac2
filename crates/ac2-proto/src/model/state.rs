@@ -227,6 +227,9 @@ pub enum MeterLog {
 pub enum AutosaveState {
     /// This daemon does not autosave.
     Off,
+    /// The daemon started and is still reading the stored session: the measurements and
+    /// traces of a state that says so are not the session yet, and nothing is written.
+    Restoring,
     /// What is on disk is the current state.
     Saved,
     /// A change waits to be written, or is being written.

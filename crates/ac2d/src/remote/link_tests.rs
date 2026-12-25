@@ -7,7 +7,7 @@ use ac2_proto::model::RemoteLink;
 use ac2_proto::units::RigId;
 use ac2_zmq::MonitorEvent;
 
-use super::{Health, KEY_FAILURES, SILENT_AFTER, audio_rate};
+use super::{Health, KEY_FAILURES, SILENT_AFTER, audio_rate, refuses_the_key};
 
 const PAIRED: RigId = RigId(7);
 
@@ -146,4 +146,16 @@ fn what_it_finds_on_return_comes_before_network_off() {
         h.event(true, MonitorEvent::HandshakeFailedNoDetail { errno: 0 });
     }
     assert_eq!(h.status(t0), RemoteLink::KeyChanged);
+}
+
+/// A rig just restarted refuses a request while it reads its session: that is no word on
+/// this rig's key, so the link must not read as not admitted.
+#[test]
+fn a_rig_restoring_its_session_does_not_refuse_the_key() {
+    assert!(!refuses_the_key(&ac2_proto::ProtoError::restoring()));
+    let revoked = ac2_proto::ProtoError {
+        detail: None,
+        ..ac2_proto::ProtoError::restoring()
+    };
+    assert!(refuses_the_key(&revoked));
 }

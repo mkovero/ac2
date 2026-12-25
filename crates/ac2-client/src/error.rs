@@ -1,6 +1,6 @@
 //! Client errors.
 
-use ac2_proto::{CtrlError, ErrorCode, ProtoError};
+use ac2_proto::{CtrlError, ErrorCode, ErrorDetail, ProtoError};
 use thiserror::Error;
 
 /// Everything a client call can fail with.
@@ -176,6 +176,11 @@ impl ClientError {
             Self::VersionMismatch { .. } => Some(ErrorCode::VersionMismatch),
             _ => None,
         }
+    }
+
+    /// Whether the daemon refused the command because it is still restoring its session.
+    pub fn is_restoring(&self) -> bool {
+        matches!(self, Self::Daemon(e) if e.detail == Some(ErrorDetail::Restoring))
     }
 }
 

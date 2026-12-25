@@ -1333,4 +1333,14 @@ def events():
                 "rig_logs_held": True,
             },
         },
+        {
+            "kind": "autosave",
+            "rev": 123,
+            "payload": {
+                "state": {"type": "restoring"},
+                "saved_at": None,
+                "log_failures": [],
+                "rig_logs_held": False,
+            },
+        },
     ]

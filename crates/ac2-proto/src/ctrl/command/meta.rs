@@ -136,6 +136,21 @@ impl Command {
         }
     }
 
+    /// Whether a daemon still reading its stored session answers the command: who it is and
+    /// its state, which says it is restoring. Any other answer would be of a session that is
+    /// not there yet.
+    pub fn answered_restoring(&self) -> bool {
+        matches!(
+            self,
+            Self::Hello { .. }
+                | Self::StateSnapshot
+                | Self::StateSince { .. }
+                // A snapshot too large for one reply is fetched with these.
+                | Self::FileDownloadChunk { .. }
+                | Self::FileDownloadEnd { .. }
+        )
+    }
+
     /// Whether the command only reads: its reply is not kept, and a retry of its request id
     /// runs it again. Every other command acts (commits a change, or touches devices,
     /// files or the generator), so its reply is kept and a retry is answered from it,

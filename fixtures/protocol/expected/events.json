@@ -2433,5 +2433,17 @@
    "log_failures": [],
    "rig_logs_held": true
   }
+ },
+ {
+  "kind": "autosave",
+  "rev": 123,
+  "payload": {
+   "state": {
+    "type": "restoring"
+   },
+   "saved_at": null,
+   "log_failures": [],
+   "rig_logs_held": false
+  }
  }
 ]

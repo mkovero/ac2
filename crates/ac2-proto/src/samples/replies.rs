@@ -470,6 +470,7 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
             msg: "the reply is 21.3 MiB, over the 4 MiB limit of one message".into(),
             detail: None,
         }),
+        Err(ProtoError::restoring()),
         Err(ProtoError {
             code: ErrorCode::Unsupported,
             msg: "session format 2".into(),

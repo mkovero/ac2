@@ -77,6 +77,8 @@ mod remote_levels;
 mod remote_outputs;
 mod remote_runs;
 mod remote_stimulus;
+#[cfg(unix)]
+mod restoring;
 mod resume;
 mod resume_disk;
 mod resume_paths;

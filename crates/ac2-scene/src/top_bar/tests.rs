@@ -70,6 +70,7 @@ fn remote<'a>(line: &'a StreamLine) -> BarInputs<'a> {
         server: Some("ac2d 0.9.1 (build 85507b49)"),
         link: BarLink::Connected {
             responding: true,
+            restoring: false,
             synced: true,
             view_only: false,
         },
@@ -189,6 +190,7 @@ fn link_trouble_takes_the_segment_over() {
     assert_eq!(
         says(BarLink::Connected {
             responding: false,
+            restoring: false,
             synced: true,
             view_only: false,
         }),
@@ -200,6 +202,7 @@ fn link_trouble_takes_the_segment_over() {
     assert_eq!(
         says(BarLink::Connected {
             responding: true,
+            restoring: false,
             synced: false,
             view_only: false,
         }),
@@ -208,8 +211,21 @@ fn link_trouble_takes_the_segment_over() {
             format!("remote: ac2pi-0ab1c6 · syncing{after}")
         )
     );
+    assert_eq!(
+        says(BarLink::Connected {
+            responding: true,
+            restoring: true,
+            synced: false,
+            view_only: false,
+        }),
+        (
+            LinkTone::Warn,
+            format!("remote: ac2pi-0ab1c6 · restoring the session{after}")
+        )
+    );
     let (tone, text) = says(BarLink::Connected {
         responding: true,
+        restoring: false,
         synced: true,
         view_only: true,
     });

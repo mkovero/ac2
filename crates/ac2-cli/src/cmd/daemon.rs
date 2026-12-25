@@ -8,9 +8,8 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
-use ac2_client::{Client, Retry, expect_body};
+use ac2_client::{Client, Retry};
 use ac2_proto::frame::DaemonHealth;
-use ac2_proto::{Command, ReplyBody};
 use serde_json::json;
 
 use super::{connect, is_local, target};
@@ -131,9 +130,7 @@ async fn health(c: &Client, stream_open: bool) -> Option<DaemonHealth> {
 
 pub(crate) async fn status(cli: &Cli, verbose: bool, out: &mut Out<'_>) -> Result<(), CliError> {
     let c = connect(cli, false).await?;
-    let r = c.call(Command::StreamStatus).await?;
-    let stream = expect_body!("stream.status", r, ReplyBody::Stream(s) => s)?;
-    let st = super::state(&c).await?;
+    let (st, stream) = super::state_as_is(&c).await?;
     let local = is_local(cli);
     let h = health(&c, stream.open.is_some()).await;
     out.emit(&status_json(&c, &stream, &st, local, h.as_ref()), || {
@@ -199,9 +196,7 @@ pub fn find_ac2d() -> Option<PathBuf> {
 async fn start(cli: &Cli, out: &mut Out<'_>) -> Result<(), CliError> {
     local_only(cli, "start")?;
     if let Some(c) = probe(cli).await {
-        let r = c.call(Command::StreamStatus).await?;
-        let stream = expect_body!("stream.status", r, ReplyBody::Stream(s) => s)?;
-        let st = super::state(&c).await?;
+        let (st, stream) = super::state_as_is(&c).await?;
         let mut j = status_json(&c, &stream, &st, true, None);
         j["started"] = json!(false);
         j["already_running"] = json!(true);
@@ -274,9 +269,7 @@ async fn start(cli: &Cli, out: &mut Out<'_>) -> Result<(), CliError> {
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
     };
-    let r = c.call(Command::StreamStatus).await?;
-    let stream = expect_body!("stream.status", r, ReplyBody::Stream(s) => s)?;
-    let st = super::state(&c).await?;
+    let (st, stream) = super::state_as_is(&c).await?;
     let mut j = status_json(&c, &stream, &st, true, None);
     if lost_lock {
         j["started"] = json!(false);

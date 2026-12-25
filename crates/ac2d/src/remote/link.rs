@@ -20,8 +20,8 @@ use ac2_proto::frame::{AudioFrame, CodedFrame, FrameData, WireFrame, decode_audi
 use ac2_proto::model::{RemoteLink, RigPeer, SourceState};
 use ac2_proto::units::{RequestId, WallNs};
 use ac2_proto::{
-    Command, DataRefusal, DataRequest, DataUp, ErrorCode, FlowNotice, ReplyBody, Request,
-    Subscription, Topic, decode_notice, decode_reply, encode_data_request, encode_request,
+    Command, DataRefusal, DataRequest, DataUp, ErrorCode, ErrorDetail, FlowNotice, ReplyBody,
+    Request, Subscription, Topic, decode_notice, decode_reply, encode_data_request, encode_request,
 };
 use ac2_zmq::{
     Context, CurveClient, KeyPair, Monitor, MonitorEvent, PollItem, PublicKey, Socket, SocketType,
@@ -333,6 +333,13 @@ impl Health {
     }
 }
 
+/// Whether `e` refuses this rig: a connection that outlived its admission, or a key admitted
+/// as an app rather than a rig, is refused request by request. A rig restoring its session
+/// refuses the request alone, and is asked again at the next poll.
+fn refuses_the_key(e: &ac2_proto::ProtoError) -> bool {
+    e.code == ErrorCode::Refused && e.detail != Some(ErrorDetail::Restoring)
+}
+
 struct Link<'p> {
     peer: &'p RigPeer,
     ctrl: Socket,
@@ -601,9 +608,7 @@ impl<'p> Link<'p> {
                 Ok(_) => {}
                 Err(e) => {
                     self.poll = None;
-                    // A connection that outlived its admission, or a key admitted as an
-                    // app rather than a rig, is refused request by request.
-                    if e.code == ErrorCode::Refused {
+                    if refuses_the_key(&e) {
                         self.h.ctrl_hs.refused = true;
                     }
                     if self.warned.as_deref() != Some(e.msg.as_str()) {

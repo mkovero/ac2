@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ac2_proto::frame::{DaemonHealth, GenSummary, KaMeta};
-use ac2_proto::model::{ClientRole, State, TimingState};
+use ac2_proto::model::{AutosaveState, ClientRole, State, TimingState};
 use ac2_proto::units::{ClientId, DaemonIncarnation, Rev, StreamEpoch};
 use ac2_proto::{Change, Event, FrameStamp, Patch, StateSnapshot};
 
@@ -98,6 +98,9 @@ pub struct MirrorView {
     pub rev: Rev,
     /// Mirrored state; `None` until the first snapshot (and after an incarnation change).
     pub state: Option<Arc<State>>,
+    /// The daemon started and is still reading its stored session: `state` is `None`, and a
+    /// snapshot is asked for until it holds the session.
+    pub restoring: bool,
     /// When the last `ka` arrived.
     pub last_ka: Option<Instant>,
     /// When this connection was made. The daemon's silence is counted from here until the
@@ -156,6 +159,7 @@ pub struct Mirror {
     epoch: Option<StreamEpoch>,
     rev: Rev,
     state: Option<Arc<State>>,
+    restoring: bool,
     /// Events not yet applicable (before the snapshot, or after a gap), by rev.
     pending: BTreeMap<Rev, Event>,
     ahead_since: Option<Instant>,
@@ -180,6 +184,7 @@ impl Mirror {
             epoch: None,
             rev: Rev(0),
             state: None,
+            restoring: false,
             pending: BTreeMap::new(),
             ahead_since: None,
             last_request: None,
@@ -201,6 +206,7 @@ impl Mirror {
             stream_epoch: self.epoch,
             rev: self.rev,
             state: self.state.clone(),
+            restoring: self.restoring,
             last_ka: self.last_ka,
             connected: self.connected,
             generator: self.ka.as_ref().map(|k| k.generator.clone()),
@@ -253,6 +259,7 @@ impl Mirror {
             self.incarnation = Some(stamp.daemon_incarnation);
             self.epoch = Some(stamp.stream_epoch);
             self.state = None;
+            self.restoring = false;
             self.rev = Rev(0);
             self.pending.clear();
             self.ahead_since = None;
@@ -326,6 +333,14 @@ impl Mirror {
             return None;
         }
         self.incarnation = Some(snap.daemon_incarnation);
+        self.restoring = snap.state.autosave.state == AutosaveState::Restoring;
+        if self.restoring {
+            // Not the session, so never shown as one: asked for again until it is.
+            self.state = None;
+            self.phase = Phase::NeedSnapshot;
+            self.last_request = Some((Need::Snapshot, now));
+            return None;
+        }
         self.bump_epoch(snap.stream_epoch);
         self.bump_epoch(snap.state.stream.epoch);
         self.rev = snap.rev;

@@ -9,7 +9,7 @@ use ac2_proto::model::ClientRole;
 use ac2_proto::units::{ClientId, ClientInstance, RequestId};
 use ac2_proto::{
     Command, ErrorCode, ErrorDetail, GridDef, GridId, ProtoError, Reply, ReplyBody, Request,
-    StateSnapshot, Subscription, Warning, Welcome, encode_request,
+    Subscription, Warning, Welcome, encode_request,
 };
 use ac2_zmq::{Context, CurveClient, Socket, SocketType, TcpLiveness};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -228,6 +228,7 @@ impl CallCore {
         let (op, id, bytes, mut rx) = self.start(cmd)?;
         let call = Call {
             op,
+            id,
             bytes: &bytes,
             file_op,
         };
@@ -279,31 +280,61 @@ impl CallCore {
                 bytes: bytes.len(),
             });
         }
-        let (tx, rx) = oneshot::channel();
         let id = req.id.0;
+        let rx = self.send_awaited(id, &bytes)?;
+        Ok((op, id, bytes, rx))
+    }
+
+    /// Registers the waiter of request `id` and sends it as `bytes`.
+    fn send_awaited(&self, id: u64, bytes: &[u8]) -> Result<Waiter, ClientError> {
+        let (tx, rx) = oneshot::channel();
         self.io
             .pending
             .lock()
             .map_err(|_| ClientError::Closed)?
             .insert(id, tx);
-        if let Err(e) = self.io.send(&bytes) {
+        if let Err(e) = self.io.send(bytes) {
             self.forget(id);
             return Err(e);
         }
-        Ok((op, id, bytes, rx))
+        Ok(rx)
+    }
+
+    /// The reply to a request [`Self::start`] sent. A daemon still restoring its session
+    /// refuses it undone: it is asked again for as long as a daemon that does not answer
+    /// would be, so a command right after a restart finds the session.
+    async fn finish(
+        &self,
+        call: Call<'_>,
+        rx: &mut Waiter,
+        retry: Retry,
+        waiting: &mut (dyn FnMut(Duration) + Send),
+    ) -> Result<(ReplyBody, Vec<Warning>), ClientError> {
+        let give_up = retry.give_up();
+        loop {
+            let r = self.reply_to(call, rx, retry, waiting).await;
+            match &r {
+                Err(e) if e.is_restoring() && restoring::again_before(give_up).await => {
+                    *rx = self.send_awaited(call.id, call.bytes)?;
+                }
+                _ => return r,
+            }
+        }
     }
 
     /// The reply to a request [`Self::start`] sent, resent after each timeout the retry
     /// policy allows; a file operation's is awaited while the daemon is alive instead
     /// ([`patience`]).
-    async fn finish(
+    async fn reply_to(
         &self,
         call: Call<'_>,
-        rx: &mut oneshot::Receiver<Result<Reply, ClientError>>,
+        rx: &mut Waiter,
         retry: Retry,
         waiting: &mut (dyn FnMut(Duration) + Send),
     ) -> Result<(ReplyBody, Vec<Warning>), ClientError> {
-        let Call { op, bytes, file_op } = call;
+        let Call {
+            op, bytes, file_op, ..
+        } = call;
         if file_op && let Some(live) = self.liveness.get() {
             return self
                 .finish_while_alive(op, bytes, rx, retry, live, waiting)
@@ -367,16 +398,13 @@ impl CallCore {
 #[derive(Clone, Copy)]
 struct Call<'a> {
     op: &'static str,
+    id: u64,
     bytes: &'a [u8],
     file_op: bool,
 }
 
-type Started = (
-    &'static str,
-    u64,
-    Vec<u8>,
-    oneshot::Receiver<Result<Reply, ClientError>>,
-);
+type Waiter = oneshot::Receiver<Result<Reply, ClientError>>;
+type Started = (&'static str, u64, Vec<u8>, Waiter);
 
 /// A request sent whose reply is still to come ([`Client::send_warned`]).
 #[derive(Debug)]
@@ -396,6 +424,7 @@ impl SentCall {
         let core = self.core.clone();
         let call = Call {
             op: self.op,
+            id: self.id,
             bytes: &self.bytes,
             file_op: self.file_op,
         };
@@ -680,12 +709,6 @@ impl Client {
         self.inner.core.call(cmd, retry).await
     }
 
-    /// `state.snapshot`, fetched as a transfer when it does not fit one reply.
-    pub async fn snapshot(&self) -> Result<StateSnapshot, ClientError> {
-        let core = &self.inner.core;
-        crate::snapshot::take(core, core.retry, &mut || {}).await
-    }
-
     /// Current mirror view.
     pub fn view(&self) -> Arc<MirrorView> {
         self.inner.view.borrow().clone()
@@ -943,4 +966,5 @@ mod patience;
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
 mod patience_tests;
+mod restoring;
 mod sync;

@@ -53,6 +53,9 @@ impl Client {
         };
         // A refused sync connection is sent no event: that, not a slow daemon, is why.
         tokio::time::timeout(timeout, fut).await.map_err(|_| {
+            if self.view().restoring {
+                return ClientError::Daemon(ac2_proto::ProtoError::restoring());
+            }
             self.data_refused().map_or(
                 ClientError::Timeout {
                     op: "state sync",

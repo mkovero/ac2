@@ -1013,7 +1013,8 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   - **The stimulus** is not in the top bar: it has the stimulus bar along the window's
     bottom edge ([Stimulus](#stimulus) has its states).
   - **Link trouble takes this part over:** `connecting to pupu…`, `remote: pupu · not
-    responding`, `remote: pupu · syncing`, `remote: pupu · has not authorized this app`,
+    responding`, `remote: pupu · syncing`,
+    `remote: pupu · restoring the session`, `remote: pupu · has not authorized this app`,
     or the error and *retrying*.
   - **The audio I/O:** rate and period, *no audio I/O* with the key that opens it, or
     *audio stopped · reopening (attempt 3, next in 8 s)*; the device's name is in the
@@ -4587,7 +4588,8 @@ The daemon (`ac2d`, whether the app, `ac2 daemon start` or the user service star
 content 1.5 s after the last edit of a burst (at most 10 s after the first) and once more
 when it stops. On the next start it loads it as `session load` does — disarmed, no audio
 stream (restored measurements wait for one), same session name and *unsaved changes* — and
-logs what was restored. A simulated rig does not.
+logs what was restored. A simulated rig does not. While a large session loads, the top bar
+and `ac2 status` say *restoring the session*, and the rig takes no commands.
 
 The top bar shows the state (`ac2 status` and `ac2 session status` print it too):
 *autosaved 5 min ago*, *saving…*, or *autosave failed: <reason>* in the warning colour

@@ -289,5 +289,14 @@ pub fn events() -> Vec<Event> {
             122,
             Change::Measurement(Patch::Set(super::level_steps::level_steps_measurement())),
         ),
+        ev(
+            123,
+            Change::Autosave(Autosave {
+                state: AutosaveState::Restoring,
+                saved_at: None,
+                log_failures: Vec::new(),
+                rig_logs_held: false,
+            }),
+        ),
     ]
 }
