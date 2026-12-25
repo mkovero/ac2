@@ -5,11 +5,10 @@ Short orientation; read this instead of the whole of `PLAN.md`. Versions live in
 `docs/design/backlog-done.md`.
 
 ## Where things stand
-- **Current focus (2026-12-22): display truth.** The operator must be able to trust and
-  understand every number on every pane and view; today a smoothed spectrum draws a tone
-  ~15 dB under its plate value and marks. Rules, plan and proof: `docs/design/display-truth.md`;
-  folded-in defects, what is on main, building and queued (spectrum and friction batches
-  building; batch 5, the dynamics/steps/sweep family): `docs/design/backlog.md` top.
+- **Display truth**: the operator must be able to trust and understand every number on every
+  pane and view. Rules and proof: `docs/design/display-truth.md`; the known defects are fixed,
+  what is left (pane families without a truth test, the rig check) is in
+  `docs/design/backlog.md`.
 - Phases 0–6 (1.0 scope) pass their CI criteria; phase 7 (post-1.0 extras) is in progress.
   Per-phase table with CI and hardware results: `PLAN.md` §9.0.
 - Hardware verified on Linux: the `pupu` rig (`docs/rigs/pupu.md`), a Pi 4 kiosk client.
