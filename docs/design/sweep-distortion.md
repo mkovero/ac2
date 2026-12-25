@@ -196,12 +196,13 @@ reads `—`.
 
 Mic curves (acoustic sweeps): each term is read through its own input's curve, so the true
 ratio is `X_c + c_M(f) − c_X(f)`, floor alike, an input without a curve counting as flat; the
-same curve on both cancels. `c_X` in use at the run is taken off when the trace is stored (the
-trace names one mic curve, M's); `c_M` is the trace's display edit (`q7-calibration.md` §9), so
-one put on after the capture reads as one in use at it. Digital silence stays at −200 dB.
+same curve on both cancels. The curves are stored as measured; both corrections are display
+edits (`q7-calibration.md` §9): `c_M` the trace's, so one put on after the capture reads as one
+in use at it, `c_X` the crosstalk curve's own, set to the one in use at the run. Digital silence
+stays at −200 dB.
 
-Each crosstalk input is a curve on M's trace (`SweepData.crosstalk`: input, name as at the
-run, level and floor per column), drawn in the lower plot in its own colour after the orders',
+Each crosstalk input is a curve on M's trace (`SweepData.crosstalk`: input, name, mic and
+mic curve as at the run, level and floor per column), drawn in the lower plot in its own colour after the orders',
 dashed at its floor where not valid; it has no trace, no distortion figures and no room
 parameters. Crosstalk needs exactly one measurement input: with several the reference for the
 ratio would be ambiguous. With several levels each level's trace carries its own curves.

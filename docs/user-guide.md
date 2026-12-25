@@ -4266,8 +4266,11 @@ ac2 ir capture --ref 2 --mic 1 --crosstalk 6,pupu:6 --out 1,2 --level -50dbfs
   at the run (`pupu in 5`); a line input's export keeps the room parameters' JSON line
   without the readable table. `ac2 trace import` restores the sweep.
 - With a mic curve in use on its input the sweep shows it corrected
-  ([after capture](#mic-curve-on-a-stored-trace)); export columns stay as measured, except that
-  a crosstalk input's own mic curve in use at the run is in its crosstalk columns.
+  ([after capture](#mic-curve-on-a-stored-trace)); export columns stay as measured. A crosstalk
+  curve is corrected for both mics: the measurement input's curve and the one in use on the
+  crosstalk input at the run. `ac2 trace show`, the pane's caption and the export's
+  `# crosstalk_mic:` lines name it, or say there is none; a sweep stored before this was
+  recorded has none.
 
 ### Arrival
 

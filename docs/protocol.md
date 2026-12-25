@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 153`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 154`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -1929,12 +1929,13 @@ display edits and are never applied to the stored data.
   normalised to 0 dB at `f_norm`, from the magnitude before the smoothing — per column on
   log and linear grids, as the band power average on IEC bands, phase and coherence never —
   and corrects a sweep's distortion (order n at f by c(f) − c(n·f), floors alike, THD
-  re-summed from the corrected orders; crosstalk by +c(f), its floor alike; the impulse
-  response untouched). `f_norm` is the
+  re-summed from the corrected orders; crosstalk by +c(f), its floor alike, whatever curve
+  its undriven input has (`CrosstalkCurve.mic_curve`, taken off by the same rules: −c(f)); the
+  impulse response untouched). `f_norm` is the
   normalisation frequency of the trace's sensitivity calibration (the calibrator's; 1 kHz
   for an electrical one), else of the newest sensitivity calibration of the mic, else 1 kHz. The daemon keeps the curve's points with the trace, so a later change to the
   calibration store does not change it. `trace.export` writes the uncorrected columns and
-  names the curve in its `# mic:` line; `trace.average` and math traces combine corrected
+  names the curve in its `# mic:` line (a crosstalk input's in its `# crosstalk_mic:` line); `trace.average` and math traces combine corrected
   columns, and an average's `mic.curve` names the curve its columns now carry. Refused:
   a trace whose `mic.curve` is set (captured with the curve in its columns: a second
   correction would count it twice) and a locked trace (`refused`), a target (`invalid`),
@@ -2031,7 +2032,8 @@ display edits and are never applied to the stored data.
   `notes` lists what the file held that the trace does not keep (`ImportNote`:
   `sweep_off_grid` — distortion is never resampled;
   `mic_curve_not_applied` — the export named a mic curve applied after capture, the
-  columns are without it; `ir_truncated` — an impulse response longer than 65536 samples,
+  columns are without it; `crosstalk_mic_curve_not_applied` — it named one of a crosstalk
+  input, likewise; `ir_truncated` — an impulse response longer than 65536 samples,
   cut around its peak). `ir_file` (`IrFile` \| nil) are the facts of an imported impulse
   response (§7.6). `level_difference` (bool): the ac2 header's `kind` named a level
   difference, so the levels are in dB, not in the kind's `scale`. The trace is listed under `owner` (`TraceOwner`: a measurement, or
@@ -2321,12 +2323,15 @@ what plays.
   `reference_harmonics` ([`HarmonicCurve`] \| nil: the reference input's own H2…H5,
   separated against the emitted sweep as the measurement's are, re its own fundamental; nil
   only for a sweep imported from an export written without them); `crosstalk`
-  ([`CrosstalkCurve` {`input`, `name` (as at the run), `curve`}], one per crosstalk input in
+  ([`CrosstalkCurve` {`input`, `name` (as at the run), `mic` (`MicState | nil`), `mic_curve`
+  (`TraceMicCurve | nil`), `curve`}], one per crosstalk input in
   `crosstalk_inputs` order, empty for none: `level_db` is the undriven input's response over
   the measurement input's linear window, opened back to the reference's arrival, re the
   measurement's fundamental at the same column, `floor_db` its noise in a window of that length
-  re the same fundamental; magnitude only; the undriven input's own mic curve in use at the run
-  is in the stored curve, the measurement input's is the trace's `mic_curve`; a digital silence
+  re the same fundamental; magnitude only; `mic` and `mic_curve` are the undriven input's as the
+  trace's are the measurement input's: set to the curve in use at the run, stored as measured,
+  served corrected by both curves; both nil: not corrected for that input's mic (none, or not
+  recorded: a sweep stored before session format 65); no command changes them; a digital silence
   reads −200 dB; valid by the
   same rule as a distortion point);
   `ir` (`TraceIr` {`t0`, `dt` re the arrival (the trace's `delay`), `linear`, `etc_db`}, from H5's window to the
@@ -4101,10 +4106,11 @@ need a magnitude. `auto` picks ac2 CSV when the first line starts with
 ColourFamily | null, layout: PaneLayout | null, offset: Db, polarity: Polarity,
 coherence_mask: f64 | null, phase_reference: CurveRef | null, visible: bool, eq: [EqSet], next_run: u32}], spl_logs:
 [{meas, file, bands: file | null}], traces: [{meta: TraceMeta, grid: GridDef, file, mic_curve_points: [[Hz,
-dB]] | null}], walks: [WalkState], plans: [PlanSpec], remote_inputs: [RemoteInput]}` (JSON, field names as in this
+dB]] | null, crosstalk_mic_points: [[[Hz, dB]] | null]}], walks: [WalkState], plans: [PlanSpec], remote_inputs: [RemoteInput]}` (JSON, field names as in this
 document; `plans` are the session's copies of the plans its walks walk; `remote_inputs` are
 the other rigs' inputs the session took, by slot; `mic_curve_points` are the points of
-`meta.mic_curve`, a curve applied after capture; `next_run` is the number the
+`meta.mic_curve`, a curve applied after capture, and `crosstalk_mic_points` those of each
+crosstalk input's `mic_curve`, empty when none has one; `next_run` is the number the
 measurement's next sweep or dynamics run takes: past every run it made, deleted ones
 included, never lowered, so a run number never names two runs). A trace
 file is named by its trace id and a 64-bit FNV-1a hash of its content, so it never changes

@@ -431,9 +431,11 @@ fn import_current(lines: &[(usize, &str)], origin: Origin) -> Result<Imported, I
                 .map(|(j, h)| CrosstalkCurve {
                     input: h.input,
                     name: h.name,
+                    mic: h.mic,
+                    mic_curve: h.mic_curve,
                     curve: curve(xt_at + 2 * j),
                 })
-                .collect(),
+                .collect::<Vec<_>>(),
         )
     });
     let ir = match (ir_head, ir_at) {
@@ -491,7 +493,14 @@ fn import_current(lines: &[(usize, &str)], origin: Origin) -> Result<Imported, I
                 notes.push(ImportNote::SweepOffGrid);
                 None
             }
-            (Some((harmonics, thd, reference_harmonics, crosstalk)), Some(info), Some(ir)) => {
+            (Some((harmonics, thd, reference_harmonics, mut crosstalk)), Some(info), Some(ir)) => {
+                // The file has the curve's name, not its points. A session keeps those.
+                if origin == Origin::Given {
+                    let named = crosstalk.iter_mut().filter_map(|x| x.mic_curve.take());
+                    if named.count() > 0 {
+                        notes.push(ImportNote::CrosstalkMicCurveNotApplied);
+                    }
+                }
                 Some(SweepData {
                     harmonics,
                     thd,

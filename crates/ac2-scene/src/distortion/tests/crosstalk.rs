@@ -11,6 +11,8 @@ fn with_crosstalk() -> TraceData {
     d.sweep.as_mut().unwrap().crosstalk = vec![CrosstalkCurve {
         input: 32_773,
         name: "pupu in 6".into(),
+        mic: None,
+        mic_curve: None,
         curve: DistortionCurve {
             level_db: f
                 .iter()

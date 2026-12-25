@@ -10,7 +10,7 @@ use crate::sweep_inputs::import_curve;
 
 use ac2_audio::fake::{FakeDrive, FakePath};
 use ac2_audio::{FakeBackend, FakeConfig};
-use ac2_proto::model::{MeasConfig, MeasKind, MicCurveId, SweepConfig, SweepStatus};
+use ac2_proto::model::{MeasConfig, MeasKind, MicCurveId, SessionRef, SweepConfig, SweepStatus};
 use ac2_proto::{Command, ErrorCode};
 use ac2d::Daemon;
 use common::*;
@@ -112,9 +112,10 @@ fn slow_crosstalk_inputs_are_curves_on_the_measurement_inputs_trace() {
 
 /// Crosstalk is a ratio of two inputs' levels, each read through its own mic curve: with the
 /// true ratio −60 dB, a curve c_M in use on the driven input and c_X on the undriven one the
-/// curve reads −60 + c_M − c_X, and −60 + c_M for an undriven input without one. Taking the
-/// driven input's curve off leaves −60 − c_X; put on again after the capture it reads as at
-/// the capture.
+/// curve reads −60 + c_M − c_X, and −60 + c_M for an undriven input without one. Each curve is
+/// named on the trace and its columns are stored as measured. Taking the driven input's curve
+/// off leaves −60 − c_X; put on again after the capture it reads as at the capture. A session
+/// keeps both, and so does a daemon that loads it.
 #[test]
 fn slow_crosstalk_is_corrected_by_both_inputs_mic_curves() {
     use ac2_core::mic_curve::MicCurve;
@@ -193,6 +194,33 @@ fn slow_crosstalk_is_corrected_by_both_inputs_mic_curves() {
         assert!(n > 100, "{n} columns");
     };
     check(&captured, 1.0);
+    let xt = &captured.sweep.as_ref().unwrap().crosstalk;
+    let mic = |i: usize| xt[i].mic.as_ref().map(|m| (m.name.as_str(), &m.curve));
+    assert_eq!(mic(0), Some(("X", &None)));
+    let applied = xt[0].mic_curve.as_ref().unwrap();
+    assert_eq!(
+        (applied.mic.as_str(), applied.curve.label.as_str()),
+        ("X", "X")
+    );
+    assert_eq!(xt[1].mic_curve, None);
+    // As exported, the columns are as measured.
+    let csv = c.export_text(Command::TraceExport {
+        trace,
+        format: ac2_proto::model::ExportFormat::Ac2Csv,
+    });
+    let raw = ac2_traces::text::import(
+        csv.as_bytes(),
+        ac2_proto::model::ImportFormat::Ac2Csv,
+        ac2_proto::model::ImportRole::Trace,
+    )
+    .unwrap();
+    for x in &raw.sweep.unwrap().crosstalk {
+        for (f, l) in centres.iter().zip(&x.curve.level_db) {
+            if (200.0..=4000.0).contains(f) {
+                assert!((l + 60.0).abs() < 0.3, "{f:.0} Hz: {l:.2} dB");
+            }
+        }
+    }
     c.ok(Command::TraceMicCurve { trace, curve: None });
     check(&c.trace_data(Command::TraceGet { trace }), 0.0);
     c.ok(Command::TraceMicCurve {
@@ -211,6 +239,24 @@ fn slow_crosstalk_is_corrected_by_both_inputs_mic_curves() {
             .collect()
     };
     assert_eq!(bits(&late), bits(&captured));
+    let session = SessionRef::Name {
+        name: "crosstalk-mics".into(),
+    };
+    c.ok(Command::FileSave {
+        session: session.clone(),
+        overwrite: false,
+    });
+    c.ok(Command::TraceDelete { trace });
+    c.ok(Command::FileLoad {
+        session,
+        discard: true,
+    });
+    let loaded = c.trace_data(Command::TraceGet { trace });
+    assert_eq!(bits(&loaded), bits(&captured));
+    assert_eq!(
+        loaded.sweep.unwrap().crosstalk[0].mic_curve,
+        captured.sweep.unwrap().crosstalk[0].mic_curve
+    );
 }
 
 /// The measurement is refused at creation, in words, before any run.

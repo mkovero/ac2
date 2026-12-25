@@ -39,6 +39,8 @@ pub(crate) struct TraceStore {
     irs: BTreeMap<TraceId, TransferIr>,
     /// Mic curves applied after capture.
     mic_curves: BTreeMap<TraceId, Correction>,
+    /// Mic curves of sweep traces' crosstalk inputs, for a trace that has one.
+    crosstalk_mics: BTreeMap<TraceId, Vec<Option<Correction>>>,
     /// Step tables and envelopes of dynamics traces.
     dynamics: BTreeMap<TraceId, Box<DynamicsData>>,
     /// Tables of level-steps traces.
@@ -95,6 +97,15 @@ impl TraceStore {
         }
     }
 
+    /// The mic curve of each of a sweep trace's crosstalk inputs, in the sweep's order.
+    pub(crate) fn set_crosstalk_mics(&mut self, id: TraceId, mics: Vec<Option<Correction>>) {
+        if mics.iter().any(Option::is_some) {
+            self.crosstalk_mics.insert(id, mics);
+        } else {
+            self.crosstalk_mics.remove(&id);
+        }
+    }
+
     /// A dynamics trace's step table and envelopes, set after its columns.
     pub(crate) fn set_dynamics(&mut self, id: TraceId, d: Option<Box<DynamicsData>>) {
         match d {
@@ -126,6 +137,7 @@ impl TraceStore {
         self.sweeps.remove(&id);
         self.irs.remove(&id);
         self.mic_curves.remove(&id);
+        self.crosstalk_mics.remove(&id);
     }
 
     pub(crate) fn clear(&mut self) {
@@ -135,6 +147,7 @@ impl TraceStore {
         self.sweeps.clear();
         self.irs.clear();
         self.mic_curves.clear();
+        self.crosstalk_mics.clear();
     }
 
     pub(crate) fn get(&self, id: TraceId) -> Option<&(GridDef, Columns)> {
@@ -229,6 +242,12 @@ impl Control {
             level_steps: self.traces.level_steps.get(&id).cloned(),
             ir: self.traces.irs.get(&id).cloned(),
             mic_curve: self.traces.mic_curves.get(&id).cloned(),
+            crosstalk_mics: self
+                .traces
+                .crosstalk_mics
+                .get(&id)
+                .cloned()
+                .unwrap_or_default(),
         })
     }
 

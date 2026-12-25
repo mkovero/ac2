@@ -10,7 +10,9 @@ use ac2_core::ir_view::FLOOR_DB;
 pub use ac2_core::mic_curve::Correction;
 use ac2_core::mic_curve::MicCurve;
 use ac2_proto::GridDef;
-use ac2_proto::model::{BandFraction, DistortionCurve, MicState, SweepData, TraceKind, TraceMeta};
+use ac2_proto::model::{
+    BandFraction, DistortionCurve, MicState, SweepData, TraceKind, TraceMeta, TraceMicCurve,
+};
 
 use crate::columns::StoredTrace;
 
@@ -143,10 +145,15 @@ pub fn correct_sweep(grid: &GridDef, s: &SweepData, k: &Correction) -> SweepData
     out
 }
 
-/// A crosstalk curve through the undriven input's own mic, whose correction is `k`: the level
-/// that input picked up at `f`, and its noise, were c(f) lower.
-pub fn correct_undriven(grid: &GridDef, c: &mut DistortionCurve, k: &Correction) {
-    shift_crosstalk(&grid.centres(), c, |fi| -k.db(fi));
+/// Each crosstalk curve through its undriven input's own mic, whose correction is `mics` at
+/// its place: the level that input picked up at `f`, and its noise, were c(f) lower.
+pub fn correct_undriven(grid: &GridDef, s: &mut SweepData, mics: &[Option<Correction>]) {
+    let f = grid.centres();
+    for (x, k) in s.crosstalk.iter_mut().zip(mics) {
+        if let Some(k) = k {
+            shift_crosstalk(&f, &mut x.curve, |fi| -k.db(fi));
+        }
+    }
 }
 
 /// Moves a crosstalk curve, level and floor, by `by` dB at each column. An input of digital
@@ -198,19 +205,29 @@ pub(crate) fn resum_thd(s: &mut SweepData) {
 /// with it: what averages and A−B combine, so a derived trace holds corrected columns and
 /// says so in its `mic`. The columns and the sweep are corrected and stay unsmoothed; the
 /// trace's smoothing stays set and is applied when it is displayed, once, after the
-/// correction, as on the unbaked trace ([`StoredTrace::display_columns`]).
+/// correction, as on the unbaked trace ([`StoredTrace::display_columns`]). A crosstalk
+/// input's curve moves into that input's columns the same way.
 pub fn bake(t: &StoredTrace) -> StoredTrace {
-    let (Some(k), Some(mc)) = (&t.mic_curve, &t.meta.mic_curve) else {
-        return t.clone();
-    };
     let mut b = t.clone();
-    correct(&t.grid, &mut b.columns.mag_db, k);
-    b.sweep = t.sweep.as_ref().map(|s| correct_sweep(&t.grid, s, k));
-    b.meta.mic = Some(MicState {
+    let in_columns = |mc: &TraceMicCurve| MicState {
         name: mc.mic.clone(),
         curve: Some(mc.curve.clone()),
-    });
-    b.meta.mic_curve = None;
-    b.mic_curve = None;
+    };
+    if let (Some(k), Some(mc)) = (&t.mic_curve, &t.meta.mic_curve) {
+        correct(&t.grid, &mut b.columns.mag_db, k);
+        b.sweep = t.sweep.as_ref().map(|s| correct_sweep(&t.grid, s, k));
+        b.meta.mic = Some(in_columns(mc));
+        b.meta.mic_curve = None;
+        b.mic_curve = None;
+    }
+    if let Some(s) = &mut b.sweep {
+        correct_undriven(&t.grid, s, &t.crosstalk_mics);
+        for x in &mut s.crosstalk {
+            if let Some(mc) = x.mic_curve.take() {
+                x.mic = Some(in_columns(&mc));
+            }
+        }
+        b.crosstalk_mics.clear();
+    }
     b
 }

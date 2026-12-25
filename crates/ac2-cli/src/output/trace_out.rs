@@ -96,6 +96,18 @@ fn time_base(s: &TraceSource) -> &'static str {
     }
 }
 
+/// The mic of each crosstalk input of a sweep, as lines under [`trace_meta`]: its `mic` is
+/// the measurement input's, and says nothing of theirs.
+pub fn crosstalk_mics(s: &ac2_proto::model::SweepData) -> String {
+    s.crosstalk
+        .iter()
+        .map(|x| {
+            let mic = ac2_scene::trace::crosstalk_mic_text(x);
+            format!("\n  crosstalk   {}: mic {mic}", x.name)
+        })
+        .collect()
+}
+
 /// Every metadata field of one trace.
 pub fn trace_meta(t: &TraceMeta) -> String {
     let smoothing = match t.edit.smoothing {

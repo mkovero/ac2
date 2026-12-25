@@ -293,6 +293,30 @@ fn trace_show_dates_the_trace() {
     );
 }
 
+/// `trace show` names the mic of each crosstalk input beside the trace's own.
+#[test]
+fn trace_show_names_the_crosstalk_inputs_mics() {
+    let s = ac2_proto::samples::replies()
+        .into_iter()
+        .find_map(|r| match r {
+            Ok(ac2_proto::ReplyBody::TraceData(d)) => d.sweep,
+            _ => None,
+        })
+        .expect("a sweep's data");
+    let text = crosstalk_mics(&s);
+    let lines: Vec<_> = text.lines().skip(1).collect();
+    assert_eq!(lines.len(), 2, "{text}");
+    assert!(
+        lines[0].starts_with("  crosstalk   Input 3: mic M30 #1235 (curve ")
+            && lines[0].contains("applied after capture, 0 dB at 1000 Hz"),
+        "{text}"
+    );
+    assert_eq!(
+        lines[1],
+        "  crosstalk   pupu in 6: mic — (not corrected for this input's mic)"
+    );
+}
+
 /// `trace show` reads a captured spectrum's band level as the plate does; one taken of an
 /// input of digital silence, at the frame's floor, reads no value, not −400 dB SPL.
 #[test]

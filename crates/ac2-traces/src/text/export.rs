@@ -354,12 +354,21 @@ pub fn export_csv(t: &StoredTrace) -> String {
                 .map(|x| CrosstalkHeader {
                     input: x.input,
                     name: x.name.clone(),
+                    mic: x.mic.clone(),
+                    mic_curve: x.mic_curve.clone(),
                 })
                 .collect();
             line(
                 "sweep_crosstalk",
                 serde_json::to_string(&head).unwrap_or_else(|_| "null".into()),
             );
+            for x in &sw.crosstalk {
+                let mic = match (&x.mic, &x.mic_curve) {
+                    (None, None) => "none, not corrected for this input's mic".to_owned(),
+                    (m, c) => mic_text(m.as_ref(), c.as_deref()),
+                };
+                line("crosstalk_mic", format!("{}: {mic}", x.name));
+            }
         }
         if let Some(u) = &sw.unresolved {
             line(

@@ -29,8 +29,11 @@
 //! (`ref_h2_db,ref_h2_floor_db,…`, absent from an export written without them), then each
 //! stated undriven input's crosstalk re the fundamental and its floor
 //! (`xtalk1_db,xtalk1_floor_db,…`, in the order of the header line
-//! `# sweep_crosstalk: [{"input":…,"name":…}]`, both absent for a sweep without crosstalk
-//! inputs; a reader of this version that meets a file without them reads none). Its analysis facts are one JSON header line
+//! `# sweep_crosstalk: [{"input":…,"name":…,"mic":…,"mic_curve":…}]`, both absent for a sweep
+//! without crosstalk inputs; a reader of this version that meets a file without them reads
+//! none). The crosstalk columns are as measured, as every column is: `mic_curve` names the
+//! correction of the undriven input, said again for reading in one line `# crosstalk_mic: …`
+//! per input, and an import comes back without it. Its analysis facts are one JSON header line
 //! (`# sweep_info: {…}`, [`SweepInfo`]), its decimated impulse response a second table after
 //! the frequency rows, announced by `# sweep_ir: {"t0":…,"dt":…,"points":n}`:
 //!
@@ -94,7 +97,8 @@ pub use export::export_csv;
 use ac2_proto::GridDef;
 use ac2_proto::ImportProblem;
 use ac2_proto::model::{
-    ImportFormat, ImportNote, ImportRole, SweepData, TraceIr, TraceKind, TransferIr,
+    ImportFormat, ImportNote, ImportRole, MicState, SweepData, TraceIr, TraceKind, TraceMicCurve,
+    TransferIr,
 };
 use ac2_proto::units::{Hz, Seconds};
 use serde::{Deserialize, Serialize};
@@ -111,12 +115,15 @@ const AC2_CSV_PREFIX: &str = "# ac2 trace export";
 const IR_HEADER: &str = "t_s,linear,etc_db";
 
 /// One entry of the `# sweep_crosstalk:` header line: whose crosstalk the `xtalk<n>`
-/// columns hold.
+/// columns hold, with its mic and mic curve as the trace's own (absent from a file written
+/// without them).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CrosstalkHeader {
     input: u16,
     name: String,
+    mic: Option<MicState>,
+    mic_curve: Option<Box<TraceMicCurve>>,
 }
 
 /// The `# sweep_ir:` header line: where the impulse response's points sit in time.

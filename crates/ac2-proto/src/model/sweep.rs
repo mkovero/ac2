@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use super::{EssSpec, Resolution, Unresolved, input_words};
+use super::{EssSpec, MicState, Resolution, TraceMicCurve, Unresolved, input_words};
 use crate::units::{ClientId, Db, Dbfs, Hz, MeasId, RigId, Seconds, SweepId, TraceId, WallNs};
 
 /// A sweep measurement's settings: what each `sweep.run` of it plays and records.
@@ -366,6 +366,13 @@ pub struct CrosstalkCurve {
     pub input: u16,
     /// Its name at the run (`pupu in 6`).
     pub name: String,
+    /// Its mic at the run, as `TraceMeta::mic` holds the measurement input's; `None` for an
+    /// input without a mic, and when it was not recorded.
+    pub mic: Option<MicState>,
+    /// Its mic curve, as `TraceMeta::mic_curve` holds the measurement input's: the stored
+    /// curve is as measured, the served one reads the correction lower, its floor alike.
+    /// `None`: not corrected for this input's mic.
+    pub mic_curve: Option<Box<TraceMicCurve>>,
     /// `level_db`: its response over the driven input's linear window re the driven
     /// fundamental; `floor_db`: its noise in the same window re the driven fundamental.
     pub curve: DistortionCurve,

@@ -216,6 +216,7 @@ fn linear_grid_spectrum_round_trips_with_dc_bin() {
         level_steps: None,
         ir: None,
         mic_curve: None,
+        crosstalk_mics: Vec::new(),
     };
     let back = import(
         export_csv(&t).as_bytes(),

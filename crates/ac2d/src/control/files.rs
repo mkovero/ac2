@@ -663,6 +663,7 @@ impl Control {
             self.register_grid(t.grid.clone());
             self.traces
                 .insert(t.meta.id, t.grid, t.columns, t.sweep, t.ir, t.mic_curve);
+            self.traces.set_crosstalk_mics(t.meta.id, t.crosstalk_mics);
             self.traces.set_dynamics(t.meta.id, t.dynamics);
             self.traces.set_level_steps(t.meta.id, t.level_steps);
             self.commit(Change::Trace(Patch::Set(t.meta)));

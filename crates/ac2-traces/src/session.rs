@@ -47,7 +47,7 @@ use std::path::{Path, PathBuf};
 use ac2_proto::GridDef;
 use ac2_proto::model::{
     ColourFamily, MeasConfig, PaneLayout, PlanSpec, RemoteInput, SplLogRow, TraceKind, TraceMeta,
-    WalkState,
+    TraceMicCurve, WalkState,
 };
 use ac2_proto::units::{Db, MeasId, Seconds, WallNs};
 use serde::{Deserialize, Serialize};
@@ -64,7 +64,7 @@ pub mod upgrade;
 /// `format` of every manifest.
 pub const FORMAT: &str = "ac2-session";
 /// The manifest version this build writes.
-pub const VERSION: u32 = 64;
+pub const VERSION: u32 = 65;
 /// The oldest manifest version this build reads, upgrading it ([`upgrade::STEPS`]): the
 /// version the hosts last ran. Not `VERSION - 1`: deploys skip versions, so a host meets
 /// the version it last ran, however many bumps ago. Raised to the deployed version at each
@@ -138,6 +138,9 @@ pub struct SavedTrace {
     pub file: String,
     /// Points (Hz, dB) of the mic curve applied after capture (`meta.mic_curve`).
     pub mic_curve_points: Option<Vec<[f64; 2]>>,
+    /// The points of each crosstalk input's mic curve (`mic_curve` of the crosstalk in the
+    /// data file), in the sweep's order; empty when none has one.
+    pub crosstalk_mic_points: Vec<Option<Vec<[f64; 2]>>>,
 }
 
 /// An SPL log entry of the manifest.
@@ -485,6 +488,11 @@ fn save_into(dir: &Path, s: &Session, mode: &Mode<'_>) -> Result<Manifest, Sessi
             grid: t.grid.clone(),
             file,
             mic_curve_points: t.mic_curve.as_ref().map(crate::mic::points),
+            crosstalk_mic_points: t
+                .crosstalk_mics
+                .iter()
+                .map(|k| k.as_ref().map(crate::mic::points))
+                .collect(),
         });
     }
     let m = Manifest {
@@ -771,27 +779,45 @@ fn load_trace(dir: &Path, name: &str, t: &SavedTrace) -> Result<StoredTrace, Ses
             "a sweep trace without its distortion, analysis facts or impulse response".into(),
         ));
     }
-    let mic_curve = match (&t.meta.mic_curve, &t.mic_curve_points) {
-        (Some(mc), Some(p)) => {
-            crate::check::mic_f_norm(mc.f_norm.0).map_err(|e| SessionError::Corrupt {
-                path: dir.join(name),
-                msg: format!("trace {}: {e}", t.meta.id),
-            })?;
-            Some(
-                crate::mic::correction(p, mc.f_norm.0).map_err(|e| SessionError::Corrupt {
-                    path: dir.join(name),
-                    msg: format!("trace {}: mic curve: {e}", t.meta.id),
-                })?,
-            )
-        }
-        (None, None) => None,
-        _ => {
-            return Err(SessionError::Corrupt {
-                path: dir.join(name),
-                msg: format!("trace {}: mic curve and its points disagree", t.meta.id),
-            });
-        }
+    let damaged = |msg: String| SessionError::Corrupt {
+        path: dir.join(name),
+        msg: format!("trace {}: {msg}", t.meta.id),
     };
+    let with_points =
+        |mc: Option<&TraceMicCurve>, points: Option<&Vec<[f64; 2]>>| match (mc, points) {
+            (Some(mc), Some(p)) => crate::check::mic_f_norm(mc.f_norm.0)
+                .and_then(|()| {
+                    crate::mic::correction(p, mc.f_norm.0).map_err(|e| format!("mic curve: {e}"))
+                })
+                .map(Some),
+            (None, None) => Ok(None),
+            _ => Err("mic curve and its points disagree".to_owned()),
+        };
+    let mic_curve =
+        with_points(t.meta.mic_curve.as_deref(), t.mic_curve_points.as_ref()).map_err(damaged)?;
+    let undriven = imp.sweep.as_ref().map_or(&[][..], |s| &s.crosstalk);
+    let points = &t.crosstalk_mic_points;
+    if !points.is_empty() && points.len() != undriven.len() {
+        return Err(damaged(format!(
+            "mic curve points of {} crosstalk inputs, the trace has {}",
+            points.len(),
+            undriven.len()
+        )));
+    }
+    let mut crosstalk_mics = undriven
+        .iter()
+        .enumerate()
+        .map(|(i, x)| {
+            with_points(
+                x.mic_curve.as_deref(),
+                points.get(i).and_then(Option::as_ref),
+            )
+            .map_err(|e| damaged(format!("crosstalk {}: {e}", x.name)))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if points.is_empty() {
+        crosstalk_mics.clear();
+    }
     let trace = StoredTrace {
         meta: t.meta.clone(),
         grid: t.grid.clone(),
@@ -801,6 +827,7 @@ fn load_trace(dir: &Path, name: &str, t: &SavedTrace) -> Result<StoredTrace, Ses
         level_steps: imp.level_steps,
         ir: imp.ir,
         mic_curve,
+        crosstalk_mics,
     };
     crate::check::trace(&trace).map_err(|e| corrupt(format!("trace {}: {e}", t.meta.id)))?;
     Ok(trace)

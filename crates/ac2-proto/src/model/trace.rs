@@ -377,6 +377,9 @@ pub enum ImportNote {
     /// The export showed a mic curve applied afterwards as a display edit; its columns are
     /// as measured, without the curve (apply it again with `trace.mic_curve`).
     MicCurveNotApplied,
+    /// The export showed a mic curve of a crosstalk input: its crosstalk columns are as
+    /// measured, without the curve.
+    CrosstalkMicCurveNotApplied,
     /// An impulse response longer than [`TraceIr::MAX_POINTS`] samples: that many were
     /// kept, from shortly before its peak ([`IrFile::first`]).
     IrTruncated,

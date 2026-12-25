@@ -282,9 +282,9 @@ needed the curve's points kept anyway to undo it.
   distortion is corrected too: order n at fundamental f is the ratio of what the mic picked
   up at n·f to what it picked up at f, so level and floor move by c(f) − c(n·f); THD is
   re-summed from the corrected orders (the analysis's power sum). Crosstalk, an undriven
-  input's level re what the mic picked up at f, moves by +c(f); the undriven input's own curve
-  is taken off when the run is stored (`sweep-distortion.md` *Crosstalk inputs*), the one curve
-  in a trace's stored numbers. The impulse response is
+  input's level re what the mic picked up at f, moves by +c(f), and by −c(f) of the undriven
+  input's own curve, which the crosstalk carries by these rules (`CrosstalkCurve.mic_curve`: the
+  one in use at the run; `trace.mic_curve` changes the trace's alone). The impulse response is
   not corrected (a time-domain view; the curve is a magnitude-only display correction).
 - **No double correction.** `TraceMeta.mic.curve` (the full `MicCurveRef`: label, file,
   hash) set means the capture's columns carry that curve already (the live job corrected

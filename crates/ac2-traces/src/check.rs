@@ -263,6 +263,11 @@ pub fn trace(t: &StoredTrace) -> Result<(), String> {
     if let Some(mc) = &t.meta.mic_curve {
         mic_f_norm(mc.f_norm.0)?;
     }
+    for x in t.sweep.iter().flat_map(|s| &s.crosstalk) {
+        if let Some(mc) = &x.mic_curve {
+            mic_f_norm(mc.f_norm.0)?;
+        }
+    }
     if let Some(c) = &t.meta.spectrum {
         spectrum_capture(c)?;
     }

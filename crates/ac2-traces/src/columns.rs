@@ -55,6 +55,12 @@ pub struct StoredTrace {
     /// The mic curve applied after capture (`meta.mic_curve`), normalised at its `f_norm`;
     /// a display edit, never in `columns` ([`crate::mic`]).
     pub mic_curve: Option<Correction>,
+    /// The mic curve of each of the sweep's crosstalk inputs ([`CrosstalkCurve::mic_curve`]),
+    /// normalised at its `f_norm`, in the sweep's order; empty when none has one. A display
+    /// edit, as `mic_curve` is.
+    ///
+    /// [`CrosstalkCurve::mic_curve`]: ac2_proto::model::CrosstalkCurve::mic_curve
+    pub crosstalk_mics: Vec<Option<Correction>>,
 }
 
 impl StoredTrace {
@@ -85,13 +91,14 @@ impl StoredTrace {
         c
     }
 
-    /// The sweep data as displayed: its distortion corrected by the mic curve, when one is
-    /// applied, then smoothed as the response is (the order of [`Self::display_columns`]).
+    /// The sweep data as displayed: its distortion corrected by the mic curve and each
+    /// crosstalk input's by that input's too, where one is applied, then smoothed as the response is (the order of [`Self::display_columns`]).
     pub fn display_sweep(&self) -> Option<SweepData> {
         let mut s = self.sweep.clone()?;
         if let Some(k) = &self.mic_curve {
             s = crate::mic::correct_sweep(&self.grid, &s, k);
         }
+        crate::mic::correct_undriven(&self.grid, &mut s, &self.crosstalk_mics);
         if let Some(sm) = self.meta.edit.smoothing {
             crate::smooth::smooth_sweep(&self.grid, &mut s, sm);
         }

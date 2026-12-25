@@ -97,6 +97,7 @@ pub(super) fn sweep_trace(id: u32) -> StoredTrace {
         }),
         ir: None,
         mic_curve: None,
+        crosstalk_mics: Vec::new(),
     }
 }
 
@@ -426,6 +427,8 @@ fn crosstalk_curves_round_trip_through_the_csv() {
     let xt = |a: f32, input: u16, name: &str| CrosstalkCurve {
         input,
         name: name.into(),
+        mic: None,
+        mic_curve: None,
         curve: DistortionCurve {
             level_db: (0..n).map(|i| a + i as f32 * 0.013).collect(),
             floor_db: (0..n)
@@ -442,8 +445,8 @@ fn crosstalk_curves_round_trip_through_the_csv() {
     let csv = export_csv(&t);
     assert!(
         csv.contains(
-            "\n# sweep_crosstalk: [{\"input\":5,\"name\":\"pupu in 6\"},\
-             {\"input\":32773,\"name\":\"ketunkolo in 2\"}]\n"
+            "\n# sweep_crosstalk: [{\"input\":5,\"name\":\"pupu in 6\",\"mic\":null,\"mic_curve\":null},\
+             {\"input\":32773,\"name\":\"ketunkolo in 2\",\"mic\":null,\"mic_curve\":null}]\n"
         ),
         "{}",
         &csv[..1500]
