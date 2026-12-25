@@ -153,7 +153,8 @@ impl Control {
         match existing {
             Some(mut t) => {
                 let gid = self.register_grid(grid.clone());
-                self.traces.insert(t.id, grid, columns, None, None, None);
+                self.traces
+                    .insert(t.id, grid, columns.into(), None, None, None);
                 t.source = source;
                 t.grid_id = gid;
                 t.edit.name.clone_from(&set.body.name);

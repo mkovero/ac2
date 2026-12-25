@@ -479,7 +479,7 @@ fn level_trace(grid: GridDef, columns: Columns) -> StoredTrace {
             superseded: false,
         },
         grid,
-        columns,
+        columns: columns.into(),
         sweep: None,
         dynamics: None,
         level_steps: None,

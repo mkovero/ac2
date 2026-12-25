@@ -166,7 +166,7 @@ fn all_shared(ts: &[&StoredTrace]) -> bool {
 /// `t`'s columns on `grid` (resampled when its own grid differs).
 fn on_grid(t: &StoredTrace, grid: &GridDef, freqs: &[f64]) -> Columns {
     if t.grid.id() == grid.id() {
-        t.columns.clone()
+        Columns::clone(&t.columns)
     } else {
         resample(&t.grid.centres(), &t.columns, freqs)
     }

@@ -23,6 +23,7 @@ pub mod ops;
 pub mod raw;
 pub mod rig_logs;
 pub mod session;
+pub mod shared;
 pub mod smooth;
 pub mod target;
 pub mod text;

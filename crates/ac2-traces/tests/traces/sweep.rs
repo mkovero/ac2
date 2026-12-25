@@ -34,67 +34,71 @@ pub(super) fn sweep_trace(id: u32) -> StoredTrace {
             mag_db: ramp(-6.0),
             phase_deg: Some(ramp(10.0)),
             coherence: None,
-        },
+        }
+        .into(),
         dynamics: None,
         level_steps: None,
-        sweep: Some(SweepData {
-            harmonics: vec![
-                HarmonicCurve {
-                    order: 2,
-                    curve: curve(level.clone()),
+        sweep: Some(
+            SweepData {
+                harmonics: vec![
+                    HarmonicCurve {
+                        order: 2,
+                        curve: curve(level.clone()),
+                    },
+                    HarmonicCurve {
+                        order: 3,
+                        curve: curve(ramp(-50.0)),
+                    },
+                ],
+                thd: curve(ramp(-39.6)),
+                reference_harmonics: Some(vec![
+                    HarmonicCurve {
+                        order: 2,
+                        curve: curve(ramp(-95.0)),
+                    },
+                    HarmonicCurve {
+                        order: 3,
+                        curve: curve(ramp(-101.0)),
+                    },
+                ]),
+                crosstalk: Vec::new(),
+                ir: TraceIr {
+                    t0: Seconds(-0.75),
+                    dt: Seconds(1.0 / 48_000.0),
+                    linear: vec![0.0, 0.5, -0.25, 0.125],
+                    etc_db: vec![-200.0, -6.0, -12.0, -18.0],
                 },
-                HarmonicCurve {
-                    order: 3,
-                    curve: curve(ramp(-50.0)),
+                info: SweepInfo {
+                    sample_rate_hz: Hz(48_000.0),
+                    rate: Seconds(0.45),
+                    duration: Seconds(3.1),
+                    repeats: 2,
+                    arrival: Seconds(0.0033),
+                    reference_level: Db(2.3),
+                    window_pre: Seconds(0.008),
+                    window_post: Seconds(0.09),
+                    gate_pre: Seconds(0.03),
+                    gate: Seconds(0.88),
+                    floor_margin: Db(6.0),
+                    clipped: false,
                 },
-            ],
-            thd: curve(ramp(-39.6)),
-            reference_harmonics: Some(vec![
-                HarmonicCurve {
-                    order: 2,
-                    curve: curve(ramp(-95.0)),
-                },
-                HarmonicCurve {
-                    order: 3,
-                    curve: curve(ramp(-101.0)),
-                },
-            ]),
-            crosstalk: Vec::new(),
-            ir: TraceIr {
-                t0: Seconds(-0.75),
-                dt: Seconds(1.0 / 48_000.0),
-                linear: vec![0.0, 0.5, -0.25, 0.125],
-                etc_db: vec![-200.0, -6.0, -12.0, -18.0],
-            },
-            info: SweepInfo {
-                sample_rate_hz: Hz(48_000.0),
-                rate: Seconds(0.45),
-                duration: Seconds(3.1),
-                repeats: 2,
-                arrival: Seconds(0.0033),
-                reference_level: Db(2.3),
-                window_pre: Seconds(0.008),
-                window_post: Seconds(0.09),
-                gate_pre: Seconds(0.03),
-                gate: Seconds(0.88),
-                floor_margin: Db(6.0),
-                clipped: false,
-            },
-            room: Some(room()),
-            unresolved: Some(SweepUnresolved {
-                response: Unresolved {
-                    resolution: Resolution::FortyEighth,
-                    ranges: Vec::new(),
-                },
-                harmonics: Unresolved {
-                    resolution: Resolution::FortyEighth,
-                    ranges: vec![FreqRange {
-                        lo_hz: Hz(20.0),
-                        hi_hz: Hz(350.5),
-                    }],
-                },
-            }),
-        }),
+                room: Some(room()),
+                unresolved: Some(SweepUnresolved {
+                    response: Unresolved {
+                        resolution: Resolution::FortyEighth,
+                        ranges: Vec::new(),
+                    },
+                    harmonics: Unresolved {
+                        resolution: Resolution::FortyEighth,
+                        ranges: vec![FreqRange {
+                            lo_hz: Hz(20.0),
+                            hi_hz: Hz(350.5),
+                        }],
+                    },
+                }),
+            }
+            .into(),
+        ),
         ir: None,
         mic_curve: None,
     }
@@ -269,15 +273,18 @@ pub(super) fn transfer_with_ir(id: u32) -> StoredTrace {
         .iter()
         .map(|v| (20.0 * v.abs().log10()).max(-200.0))
         .collect();
-    t.ir = Some(TransferIr {
-        sample_rate_hz: Hz(fs),
-        ir: TraceIr {
-            t0: Seconds(-2048.0 / fs),
-            dt: Seconds(1.0 / fs),
-            linear,
-            etc_db,
-        },
-    });
+    t.ir = Some(
+        TransferIr {
+            sample_rate_hz: Hz(fs),
+            ir: TraceIr {
+                t0: Seconds(-2048.0 / fs),
+                dt: Seconds(1.0 / fs),
+                linear,
+                etc_db,
+            },
+        }
+        .into(),
+    );
     t
 }
 
@@ -320,7 +327,7 @@ fn transfer_ir_csv_and_session_round_trip() {
     assert!(added < 200_000, "the IR adds {added} bytes");
     let imp = import(csv.as_bytes(), ImportFormat::Ac2Csv, ImportRole::Trace).unwrap();
     assert_eq!(imp.kind, TraceKind::Transfer);
-    assert_eq!(imp.ir, t.ir, "bit for bit");
+    assert_eq!(imp.ir.as_ref(), t.ir.as_deref(), "bit for bit");
     assert!(imp.sweep.is_none());
     // A target keeps the magnitude only.
     let tgt = import(csv.as_bytes(), ImportFormat::Ac2Csv, ImportRole::Target).unwrap();
@@ -351,7 +358,11 @@ fn transfer_ir_csv_and_session_round_trip() {
     let back = session::load(&dir).unwrap();
     assert_eq!(back.traces.len(), 2);
     assert_eq!(back.traces[0].ir, t.ir);
-    assert_eq!(back.traces[0].data().ir, t.ir, "served with the trace");
+    assert_eq!(
+        back.traces[0].data().ir.as_ref(),
+        t.ir.as_deref(),
+        "served with the trace"
+    );
     assert_eq!(back.traces[1].ir, None);
     assert_eq!(back.traces[1].columns, without.columns);
 }

@@ -113,9 +113,9 @@ fn trace(id: u32) -> StoredTrace {
     StoredTrace {
         meta: meta(id, source, 0.0, TraceKind::Dynamics, &grid),
         grid,
-        columns: ac2_traces::text::dynamics::columns(),
+        columns: ac2_traces::text::dynamics::columns().into(),
         sweep: None,
-        dynamics: Some(Box::new(d)),
+        dynamics: Some(d.into()),
         level_steps: None,
         ir: None,
         mic_curve: None,
@@ -231,6 +231,6 @@ fn an_envelope_stored_without_its_thd_reads_without_it() {
     same(&want, back.dynamics.as_deref().unwrap());
     // Saved again it stays a run without it.
     let mut again = t.clone();
-    again.dynamics = back.dynamics;
+    again.dynamics = back.dynamics.map(Into::into);
     assert_eq!(export_csv(&again), old);
 }

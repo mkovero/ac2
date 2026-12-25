@@ -210,7 +210,8 @@ fn linear_grid_spectrum_round_trips_with_dc_bin() {
             mag_db: (0..n).map(|i| -(i as f32)).collect(),
             phase_deg: None,
             coherence: None,
-        },
+        }
+        .into(),
         sweep: None,
         dynamics: None,
         level_steps: None,
