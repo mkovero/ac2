@@ -734,6 +734,7 @@ fn big_dynamics_csv() -> Vec<u8> {
         level_steps: None,
         ir: None,
         mic_curve: None,
+        crosstalk_mics: Vec::new(),
     };
     ac2_traces::text::export_csv(&t).into_bytes()
 }

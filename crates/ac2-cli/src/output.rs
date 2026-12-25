@@ -24,7 +24,7 @@ pub(crate) use inputs::{
     input_channels, input_kind_text, pair_kind, reference_long, reference_short,
 };
 pub use inputs::{inputs, inputs_json, kind_word, line_calibration, line_calibrations};
-pub use trace_out::{trace_columns, trace_meta, traces};
+pub use trace_out::{crosstalk_mics, trace_columns, trace_meta, traces};
 
 /// Output sink.
 pub struct Out<'a> {

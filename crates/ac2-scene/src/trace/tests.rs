@@ -43,8 +43,57 @@ fn mic_wording() {
         curve_note(None, Some(&a)).as_deref(),
         Some("mic curve: MM1 34804 0°")
     );
+    sweep_mic_wording(&m, &a);
     assert_eq!(mic_text(None, None), "—");
     assert_eq!(curve_note(None, None), None);
+}
+
+/// A crosstalk curve is corrected by two inputs' curves: the caption names both, and an input
+/// without one (a trace stored before it was recorded is such) reads as not corrected.
+fn sweep_mic_wording(m: &MicState, a: &TraceMicCurve) {
+    let mut t = ac2_proto::samples::state().traces[0].clone();
+    let xt = |name: &str, mic: Option<MicState>, mic_curve: Option<TraceMicCurve>| CrosstalkCurve {
+        input: 5,
+        name: name.into(),
+        mic,
+        mic_curve: mic_curve.map(Box::new),
+        curve: ac2_proto::model::DistortionCurve {
+            level_db: vec![],
+            floor_db: vec![],
+        },
+    };
+    let mut s = ac2_proto::samples::replies()
+        .into_iter()
+        .find_map(|r| match r {
+            Ok(ac2_proto::ReplyBody::TraceData(d)) => d.sweep,
+            _ => None,
+        })
+        .expect("a sweep's data");
+    s.crosstalk = vec![
+        xt("in 6", None, Some(a.clone())),
+        xt("pupu in 6", None, None),
+    ];
+    assert!(crosstalk_mic_text(&s.crosstalk[0]).starts_with("MM1 34804 (curve 0° applied"));
+    assert_eq!(
+        crosstalk_mic_text(&s.crosstalk[1]),
+        "— (not corrected for this input's mic)"
+    );
+    (t.mic, t.mic_curve) = (Some(m.clone()), None);
+    let note = |t: &TraceMeta, s: &SweepData| sweep_curve_note(t, Some(s));
+    assert_eq!(
+        note(&t, &s).as_deref(),
+        Some(
+            "mic curve: MM1 34804 90° · crosstalk in 6: mic curve: MM1 34804 0° · \
+             crosstalk pupu in 6: no mic curve"
+        )
+    );
+    t.mic = None;
+    assert!(note(&t, &s).is_some_and(|n| n.starts_with("no mic curve · crosstalk in 6: mic")));
+    s.crosstalk.remove(0);
+    assert_eq!(note(&t, &s), None);
+    t.mic = Some(m.clone());
+    s.crosstalk.clear();
+    assert_eq!(note(&t, &s).as_deref(), Some("mic curve: MM1 34804 90°"));
 }
 
 const EPOCH: StreamEpoch = StreamEpoch(3);

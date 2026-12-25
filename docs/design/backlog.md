@@ -4,15 +4,11 @@ Work found in use, not yet scheduled into a phase. Newest first. When an item la
 to `backlog-done.md` as one line with the commit. No status reports here: what is deployed is in
 `docs/rigs/pupu.md` *Deploy log*. Checked entry by entry against the code on 2026-12-25.
 
-## Sweep crosstalk curve, two small errors (owner agreed 2026-12-25)
+## Sweep crosstalk: a mic curve put on the undriven input later
 
-- **A leak that arrives before the driven input's sound reads low.** Crosstalk is read through the
-  driven input's window, which fades in before the arrival (`lin_pre` in `ac2-core`
-  `sweep/analyse.rs`). Measured 0.38 dB low at 2 ms early on an 80 Hz–8 kHz, 1 s sweep. By
-  calculation, 20 Hz–20 kHz: 0.87 dB at 1 s, 0.21 dB at 2 s, 0.03 dB at 5 s.
-  `sweep-distortion.md` says a leak inside the window "reads whole", which is wrong within the fade.
-- **A mic curve applied after the capture leaves crosstalk as it was** (`correct_sweep` in
-  `ac2-traces` `mic.rs`). Read from the code, not tested. Matters only for an acoustic sweep.
+- `trace.mic_curve` addresses a trace's one curve, the driven input's. A crosstalk input keeps the
+  curve that was in use at the run; one imported later cannot be put on it. Needs the input in the
+  command, in `ac2 trace mic` and in the app's *Set trace mic curve…*.
 
 ## Display truth (rules and proof: `display-truth.md`)
 

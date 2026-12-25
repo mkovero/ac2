@@ -567,6 +567,24 @@ fn every_version_from_the_floor_has_a_step_and_a_fixture_that_restores() {
                 assert!(e.thd_db.is_empty());
             }
         }
+        if v == 64 {
+            // Its sweep's crosstalk, a true −60 dB run with a curve in use on both inputs,
+            // kept the driven one's alone (0 dB at 1 kHz, +6 dB from 4 kHz): it reads
+            // corrected by that one, and says it is not by the other.
+            let trace = st.traces[0].id;
+            let data = c.trace_data(ac2_proto::Command::TraceGet { trace });
+            assert!(data.meta.mic_curve.is_some());
+            let grid = c.grid(ac2_proto::Command::GridGet {
+                grid_id: data.meta.grid_id,
+            });
+            let x = &data.sweep.unwrap().crosstalk[0];
+            assert_eq!((&x.mic, &x.mic_curve), (&None, &None));
+            for (f, want) in [(500.0, -60.0), (4200.0, -54.0)] {
+                let i = grid.centres().iter().position(|c| *c >= f).unwrap();
+                let l = f64::from(x.curve.level_db[i]);
+                assert!((l - want).abs() < 0.3, "{f} Hz: {l:.2} dB");
+            }
+        }
         drop(c);
         h.shutdown();
         assert!(

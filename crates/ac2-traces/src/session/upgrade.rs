@@ -176,6 +176,10 @@ pub static STEPS: Steps = Steps::new(
             from: 63,
             apply: dynamics_thd_of_63,
         },
+        Step {
+            from: 64,
+            apply: crosstalk_mics_of_64,
+        },
     ],
 );
 
@@ -614,6 +618,26 @@ fn dynamics_signal_of_62(_: &mut Map<String, Value>) -> Result<(), String> {
 /// its manifest are the same.
 #[allow(clippy::unnecessary_wraps)]
 fn dynamics_thd_of_63(_: &mut Map<String, Value>) -> Result<(), String> {
+    Ok(())
+}
+
+/// 64 → 65: a sweep trace's file names the mic and the mic curve of each crosstalk input, and
+/// the manifest holds that curve's points. Format 64 recorded neither, so a trace of it is not
+/// corrected for those mics: which curve was in use at the run is not known.
+fn crosstalk_mics_of_64(m: &mut Map<String, Value>) -> Result<(), String> {
+    let Some(ts) = m.get_mut("traces") else {
+        return Ok(());
+    };
+    let Value::Array(ts) = ts else {
+        return Err("traces is not a list".into());
+    };
+    for (i, t) in ts.iter_mut().enumerate() {
+        let Some(t) = t.as_object_mut() else {
+            return Err(format!("trace {} is not an object", i + 1));
+        };
+        t.entry("crosstalk_mic_points")
+            .or_insert_with(|| Value::Array(Vec::new()));
+    }
     Ok(())
 }
 

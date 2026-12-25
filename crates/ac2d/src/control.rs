@@ -307,8 +307,8 @@ struct ActiveSweep {
     epoch: StreamEpoch,
     /// One per measurement input, in the run's order.
     inputs: Vec<SweepInput>,
-    /// Each crosstalk input with its name at the run, in the run's order.
-    crosstalk: Vec<(u16, String)>,
+    /// One per crosstalk input, in the run's order.
+    crosstalk: Vec<CrosstalkInput>,
     /// The walk the run records for, and where.
     walk: Option<walk_sweep::WalkSweepAt>,
     /// Levels recorded whose analysis is under way.
@@ -317,6 +317,22 @@ struct ActiveSweep {
     stored: Vec<(u8, Vec<ac2_proto::units::TraceId>)>,
     /// Why the run ended before its last level was recorded, once it has.
     ended: Option<(SweepFailure, String)>,
+}
+
+/// A mic curve in use on an input at a run, as its trace names it and as it is applied.
+type CurveInUse = (
+    Box<ac2_proto::model::TraceMicCurve>,
+    ac2_core::mic_curve::Correction,
+);
+
+/// A crosstalk input of the sweep in progress, as the trace will carry it: its mic and mic
+/// curve by the rules of [`SweepInput`]'s.
+struct CrosstalkInput {
+    input: u16,
+    /// Its name at the run, as every client names it.
+    name: String,
+    mic: Option<MicState>,
+    mic_curve: Option<CurveInUse>,
 }
 
 /// A measurement input of the sweep in progress, as its trace will carry it.
@@ -333,10 +349,7 @@ struct SweepInput {
     mic: Option<MicState>,
     /// The input's active mic curve, put on the trace after capture (as the live jobs on
     /// the input apply it), so the sweep reads what a live transfer of the input reads.
-    mic_curve: Option<(
-        Box<ac2_proto::model::TraceMicCurve>,
-        ac2_core::mic_curve::Correction,
-    )>,
+    mic_curve: Option<CurveInUse>,
     /// Where the input's mic stood, when the run records for a walk.
     position: Option<ac2_proto::model::TracePosition>,
 }

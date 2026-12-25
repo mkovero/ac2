@@ -214,7 +214,8 @@ pub(super) struct Raw {
     columns: Columns,
 }
 
-/// Whose file is read: how many of its rows must hold a magnitude.
+/// Whose file is read: how many of its rows must hold a magnitude, and whether the points of
+/// the mic curves it names are at hand.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Origin {
     /// A file handed to an import: fewer than two magnitudes draw no curve, so it is most

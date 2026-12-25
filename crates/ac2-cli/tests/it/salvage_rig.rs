@@ -371,7 +371,7 @@ async fn saved_as(version: u32, into: &Path) -> PathBuf {
     copy_dir(&r.dir.path().join("sessions/now"), &dir);
     let file = dir.join("session.json");
     let mut doc: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
-    assert_eq!(doc["version"], 64, "this build's save");
+    assert_eq!(doc["version"], 65, "this build's save");
     doc["version"] = version.into();
     for m in doc["measurements"].as_array_mut().unwrap() {
         let o = m.as_object_mut().unwrap();

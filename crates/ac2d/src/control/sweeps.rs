@@ -20,15 +20,15 @@ use super::gen_model::Plays;
 use super::runs::{Asked, Fire, RunKind};
 use super::{
     ActiveSweep, Change, Control, ControlMsg, CoreBandLimit, CoreGenerator, CoreSignal,
-    GeneratorConfig, LeaseToken, MeasKind, ProtoError, Recording, ReplyBody, Seconds,
-    SweepAnalysis, SweepConfig, SweepError, SweepFailure, SweepId, SweepInput, SweepRun,
+    CrosstalkInput, GeneratorConfig, LeaseToken, MeasKind, ProtoError, Recording, ReplyBody,
+    Seconds, SweepAnalysis, SweepConfig, SweepError, SweepFailure, SweepId, SweepInput, SweepRun,
     SweepStatus, SweepTrain, TraceKind, TraceMeta, TraceSource, WallNs, gen_err, jobs,
 };
 use crate::route::Peer;
 use crate::sweep;
 use crate::util::{invalid, refused, wall_ns};
 use ac2_proto::model::GenKey;
-use ac2_proto::model::SweepInputKind;
+use ac2_proto::model::{CrosstalkCurve, MicState, SweepInputKind};
 use ac2_proto::units::Dbfs;
 use ac2_proto::units::MeasId;
 use ac2_scene::not_measured::{self, Stimulus};
@@ -228,17 +228,19 @@ impl Control {
                 input_name: self.input_name(input),
                 kind: self.input_kind(input),
                 position,
-                mic: self
-                    .cal_and_mic(input)
-                    .1
-                    .map(|m| ac2_proto::model::MicState { curve: None, ..m }),
+                mic: self.sweep_mic(input),
                 mic_curve: self.input_after_capture(input),
             })
             .collect();
         let crosstalk = run
             .crosstalk_inputs
             .iter()
-            .map(|&input| (input, self.input_name(input)))
+            .map(|&input| CrosstalkInput {
+                input,
+                name: self.input_name(input),
+                mic: self.sweep_mic(input),
+                mic_curve: self.input_after_capture(input),
+            })
             .collect();
         self.sweep = Some(ActiveSweep {
             run: run.clone(),
@@ -279,6 +281,13 @@ impl Control {
                     .collect()
             })
             .collect()
+    }
+
+    /// The mic on `input` for a sweep trace, without a curve: its columns are of the raw
+    /// recording.
+    fn sweep_mic(&self, input: u16) -> Option<MicState> {
+        let mic = self.cal_and_mic(input).1?;
+        Some(MicState { curve: None, ..mic })
     }
 
     /// Input `i`'s kind for a sweep trace: a mic unless declared otherwise (an undeclared
@@ -546,14 +555,20 @@ impl Control {
         let mut crosstalk = Vec::with_capacity(xt_results.len());
         let mut xt_clipped = false;
         if refused.is_none() {
-            for ((input, name), r) in active.crosstalk.iter().zip(xt_results) {
+            for (xi, r) in active.crosstalk.iter().zip(xt_results) {
                 match r {
                     Ok(x) => {
                         xt_clipped |= x.clipped;
-                        crosstalk.push(sweep::crosstalk_curve(*input, name.clone(), &x));
+                        crosstalk.push(CrosstalkCurve {
+                            input: xi.input,
+                            name: xi.name.clone(),
+                            mic: xi.mic.clone(),
+                            mic_curve: xi.mic_curve.as_ref().map(|(m, _)| m.clone()),
+                            curve: sweep::crosstalk_curve(&x),
+                        });
                     }
                     Err(e) => {
-                        let msg = format!("crosstalk {}: {e}", names.words(*input));
+                        let msg = format!("crosstalk {}: {e}", names.words(xi.input));
                         refused = Some((sweep::failure(&e), msg));
                         break;
                     }
@@ -643,7 +658,7 @@ impl Control {
         active: &ActiveSweep,
         level: u8,
         a: &SweepAnalysis,
-        (crosstalk, crosstalk_clipped): (Vec<ac2_proto::model::CrosstalkCurve>, bool),
+        (crosstalk, crosstalk_clipped): (Vec<CrosstalkCurve>, bool),
         input: u16,
         si: &SweepInput,
     ) -> ac2_proto::units::TraceId {
@@ -684,6 +699,9 @@ impl Control {
             a.reference_db,
             if a.clipped { ", CLIPPED" } else { "" }
         );
+        let mics = active.crosstalk.iter();
+        let mics = mics.map(|x| x.mic_curve.as_ref().map(|(_, k)| k.clone()));
+        self.traces.set_crosstalk_mics(tid, mics.collect());
         self.add_trace(
             t,
             grid,

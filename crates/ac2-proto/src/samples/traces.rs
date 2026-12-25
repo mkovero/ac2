@@ -277,11 +277,22 @@ pub(super) fn sweep_data() -> SweepData {
             CrosstalkCurve {
                 input: 2,
                 name: "Input 3".into(),
+                mic: Some(MicState {
+                    name: "M30 #1235".into(),
+                    curve: None,
+                }),
+                mic_curve: Some(Box::new(TraceMicCurve {
+                    mic: "M30 #1235".into(),
+                    curve: mic_curve_ref(),
+                    f_norm: Hz(1000.0),
+                })),
                 curve: curve(-86.0),
             },
             CrosstalkCurve {
                 input: 32_773,
                 name: "pupu in 6".into(),
+                mic: None,
+                mic_curve: None,
                 curve: curve(-71.5),
             },
         ],

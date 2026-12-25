@@ -330,6 +330,7 @@ fn a_trace_of_format_56_has_no_spectrum_analysis() {
     for t in back["traces"].as_array_mut().unwrap() {
         t["meta"].as_object_mut().unwrap().remove("spectrum");
     }
+    without_crosstalk_mics(&mut back);
     back["version"] = Value::from(56);
     assert_eq!(back, old);
     let mut bad = manifest(56);
@@ -380,6 +381,7 @@ fn a_sweep_of_format_57_plays_its_level_as_a_list_of_one() {
         src.remove("input_name");
         src.remove("input_kind");
     }
+    without_crosstalk_mics(&mut back);
     back["version"] = Value::from(57);
     assert_eq!(back, old);
 
@@ -437,6 +439,14 @@ fn a_manifest_of_format_59_moves_on_unchanged() {
     assert_eq!(new, old);
 }
 
+/// Takes off what the step from format 64 gives every trace.
+fn without_crosstalk_mics(m: &mut Value) {
+    for t in m["traces"].as_array_mut().unwrap() {
+        let p = t.as_object_mut().unwrap().remove("crosstalk_mic_points");
+        assert_eq!(p, Some(Value::Array(Vec::new())));
+    }
+}
+
 /// Format 60's captured spectra kept no tones, and an A-weighted band level beside the
 /// plain one: each reads as having no tones and loses that level; a trace without an
 /// analysis keeps none, an import holds levels, and nothing else of the manifest moves.
@@ -457,6 +467,7 @@ fn a_captured_spectrum_of_format_60_has_no_tones() {
     assert_eq!(s.remove("tones"), Some(Value::Array(Vec::new())));
     let s = new["traces"][1]["meta"]["source"].as_object_mut().unwrap();
     assert_eq!(s.remove("level_difference"), Some(Value::Bool(false)));
+    without_crosstalk_mics(&mut new);
     new["version"] = Value::from(60);
     old["traces"][2]["meta"]["spectrum"]["noise"]["reading"]
         .as_object_mut()
@@ -515,12 +526,28 @@ fn the_weighting_of_an_rta_of_format_61_is_not_recorded() {
     assert_eq!(new["version"], Value::from(VERSION));
     let kind = new["traces"][0]["meta"]["kind"].as_object_mut().unwrap();
     assert_eq!(kind.remove("weighting"), Some(Value::Null));
+    without_crosstalk_mics(&mut new);
     new["version"] = Value::from(61);
     assert_eq!(new, old);
 }
 
-/// A manifest of format 62 or 63 is a current one as it is: only a dynamics trace's file may
-/// say more.
+/// Format 64 kept no mic curve of a crosstalk input: every trace reads as having none, and
+/// nothing else of the manifest moves.
+#[test]
+fn a_trace_of_format_64_has_no_crosstalk_mic_curves() {
+    let mut old = manifest(64);
+    old["traces"] = serde_json::json!([
+        { "meta": { "id": 1 }, "file": "traces/1.csv", "mic_curve_points": [[1000.0, 0.0]] },
+    ]);
+    let mut new = STEPS.upgrade_value(64, old.clone()).unwrap();
+    assert_eq!(new["version"], Value::from(VERSION));
+    without_crosstalk_mics(&mut new);
+    new["version"] = Value::from(64);
+    assert_eq!(new, old);
+}
+
+/// A manifest of format 62 or 63 without traces is a current one as it is: only a dynamics
+/// trace's file may say more.
 #[test]
 fn a_manifest_of_format_62_or_63_is_unchanged() {
     for v in [62, 63] {

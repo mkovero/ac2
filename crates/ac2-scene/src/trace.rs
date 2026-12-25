@@ -48,7 +48,8 @@
 
 use ac2_proto::frame::{FrameStamp, TfFrame, ValidityMask};
 use ac2_proto::model::{
-    ImportNote, MicState, Polarity, Smoothing, TraceData, TraceMicCurve, TraceSource,
+    CrosstalkCurve, ImportNote, MicState, Polarity, Smoothing, SweepData, TraceData, TraceMeta,
+    TraceMicCurve, TraceSource,
 };
 use ac2_proto::units::{MeasId, Seconds, StreamEpoch, TraceId};
 use std::sync::{Arc, Mutex};
@@ -62,7 +63,9 @@ mod display;
 mod text;
 pub use cache::{DisplayCache, display_traces};
 pub use display::{DisplayTrace, Joined, display_trace};
-pub use text::{curve_note, import_note, ir_file_text, mic_text};
+pub use text::{
+    crosstalk_mic_text, curve_note, import_note, ir_file_text, mic_text, sweep_curve_note,
+};
 
 /// Identity of a displayed trace.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

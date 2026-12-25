@@ -372,6 +372,8 @@ fn crosstalk_trace() -> (TraceData, Vec<f64>) {
         CrosstalkCurve {
             input: 32_773,
             name: "pupu in 6".into(),
+            mic: None,
+            mic_curve: None,
             curve: DistortionCurve {
                 level_db: vec![-105.0, -104.0, -103.0, -86.2, -71.4, -75.0],
                 floor_db: vec![-101.3, -101.3, -101.3, -110.0, -110.0, -110.0],
@@ -380,6 +382,8 @@ fn crosstalk_trace() -> (TraceData, Vec<f64>) {
         CrosstalkCurve {
             input: 2,
             name: "Input 3".into(),
+            mic: None,
+            mic_curve: None,
             curve: DistortionCurve {
                 level_db: vec![-120.0; n],
                 floor_db: vec![-118.0; n],

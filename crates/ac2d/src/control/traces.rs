@@ -4,17 +4,14 @@
 //! columns and grid of every trace live here and leave only by `trace.get`, `trace.export`
 //! and `file.save`.
 
-use std::collections::BTreeMap;
-
 use ac2_core::mic_curve::Correction;
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::frame::{Frame, MathQuantity, MathState, OperandStatus};
 use ac2_proto::model::{
-    AverageMethod, CalState, DelayReference, DynamicsData, ExportFormat, ImportFormat, ImportRole,
-    IrImport, LevelStepsData, MathConfig, MathExpr, MeasKind, Measurement, MicCurveId, MicState,
-    NamedOperand, Operand, Smoothing, SmoothingMode, SpectrumCapture, SweepData, TargetCurve,
-    TraceEdit, TraceIr, TraceKind, TraceMeta, TraceMicCurve, TraceOwner, TracePosition,
-    TraceSource, TransferIr,
+    AverageMethod, CalState, DelayReference, ExportFormat, ImportFormat, ImportRole, IrImport,
+    MathConfig, MathExpr, MeasKind, Measurement, MicCurveId, MicState, NamedOperand, Operand,
+    Smoothing, SmoothingMode, SpectrumCapture, SweepData, TargetCurve, TraceEdit, TraceIr,
+    TraceKind, TraceMeta, TraceMicCurve, TraceOwner, TracePosition, TraceSource, TransferIr,
 };
 use ac2_proto::units::{Hz, MeasId, Seconds, TraceId, TransferId, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, FrameData, GridDef, ImportProblem, ProtoError, ReplyBody};
@@ -22,7 +19,6 @@ use ac2_traces::columns::{Columns, StoredTrace};
 use ac2_traces::meta;
 use ac2_traces::mic::{self, MicCurveError};
 use ac2_traces::ops::{self, Derived, OpError};
-use ac2_traces::shared::Shared;
 use ac2_traces::text::{self, ImportError};
 
 use super::Control;
@@ -30,133 +26,9 @@ use crate::jobs::fresh;
 use crate::route::Peer;
 use crate::util::{internal, invalid, missing, perr, perr_detail, refused, wall_ns};
 
-/// Columns and grids of the stored traces, by id.
-#[derive(Debug, Default)]
-pub(crate) struct TraceStore {
-    data: BTreeMap<TraceId, (GridDef, Shared<Columns>)>,
-    /// Distortion and IR of sweep traces.
-    sweeps: BTreeMap<TraceId, Shared<SweepData>>,
-    /// The IR transfer traces were captured with.
-    irs: BTreeMap<TraceId, Shared<TransferIr>>,
-    /// Mic curves applied after capture.
-    mic_curves: BTreeMap<TraceId, Correction>,
-    /// Step tables and envelopes of dynamics traces.
-    dynamics: BTreeMap<TraceId, Shared<DynamicsData>>,
-    /// Tables of level-steps traces.
-    level_steps: BTreeMap<TraceId, Box<LevelStepsData>>,
-    next_id: u32,
-}
+mod store;
 
-impl TraceStore {
-    pub(crate) fn alloc(&mut self) -> TraceId {
-        self.next_id = self.next_id.max(1);
-        let id = TraceId(self.next_id);
-        self.next_id += 1;
-        id
-    }
-
-    pub(crate) fn insert(
-        &mut self,
-        id: TraceId,
-        grid: GridDef,
-        columns: Shared<Columns>,
-        sweep: Option<Shared<SweepData>>,
-        ir: Option<Shared<TransferIr>>,
-        mic_curve: Option<Correction>,
-    ) {
-        self.next_id = self.next_id.max(id.0.saturating_add(1));
-        self.data.insert(id, (grid, columns));
-        match sweep {
-            Some(s) => {
-                self.sweeps.insert(id, s);
-            }
-            None => {
-                self.sweeps.remove(&id);
-            }
-        }
-        match ir {
-            Some(i) => {
-                self.irs.insert(id, i);
-            }
-            None => {
-                self.irs.remove(&id);
-            }
-        }
-        self.set_mic_curve(id, mic_curve);
-    }
-
-    pub(crate) fn set_mic_curve(&mut self, id: TraceId, c: Option<Correction>) {
-        match c {
-            Some(c) => {
-                self.mic_curves.insert(id, c);
-            }
-            None => {
-                self.mic_curves.remove(&id);
-            }
-        }
-    }
-
-    /// A dynamics trace's step table and envelopes, set after its columns.
-    pub(crate) fn set_dynamics(&mut self, id: TraceId, d: Option<impl Into<Shared<DynamicsData>>>) {
-        match d {
-            Some(d) => {
-                self.dynamics.insert(id, d.into());
-            }
-            None => {
-                self.dynamics.remove(&id);
-            }
-        }
-    }
-
-    /// A level-steps trace's table, set after its columns.
-    pub(crate) fn set_level_steps(&mut self, id: TraceId, d: Option<Box<LevelStepsData>>) {
-        match d {
-            Some(d) => {
-                self.level_steps.insert(id, d);
-            }
-            None => {
-                self.level_steps.remove(&id);
-            }
-        }
-    }
-
-    pub(crate) fn remove(&mut self, id: TraceId) {
-        self.data.remove(&id);
-        self.dynamics.remove(&id);
-        self.level_steps.remove(&id);
-        self.sweeps.remove(&id);
-        self.irs.remove(&id);
-        self.mic_curves.remove(&id);
-    }
-
-    pub(crate) fn clear(&mut self) {
-        self.data.clear();
-        self.dynamics.clear();
-        self.level_steps.clear();
-        self.sweeps.clear();
-        self.irs.clear();
-        self.mic_curves.clear();
-    }
-
-    pub(crate) fn get(&self, id: TraceId) -> Option<&(GridDef, Shared<Columns>)> {
-        self.data.get(&id)
-    }
-
-    /// A level-steps trace's table.
-    pub(crate) fn level_steps(&self, id: TraceId) -> Option<&LevelStepsData> {
-        self.level_steps.get(&id).map(|d| &**d)
-    }
-
-    /// A dynamics trace's step table and envelopes.
-    pub(crate) fn dynamics(&self, id: TraceId) -> Option<&DynamicsData> {
-        self.dynamics.get(&id).map(|d| &**d)
-    }
-
-    /// A sweep trace's distortion, impulse response and room parameters.
-    pub(crate) fn sweep(&self, id: TraceId) -> Option<&SweepData> {
-        self.sweeps.get(&id).map(|s| &**s)
-    }
-}
+pub(super) use store::TraceStore;
 
 fn op_err(e: &OpError) -> ProtoError {
     invalid(e.to_string())
@@ -230,6 +102,12 @@ impl Control {
             level_steps: self.traces.level_steps.get(&id).cloned(),
             ir: self.traces.irs.get(&id).cloned(),
             mic_curve: self.traces.mic_curves.get(&id).cloned(),
+            crosstalk_mics: self
+                .traces
+                .crosstalk_mics
+                .get(&id)
+                .cloned()
+                .unwrap_or_default(),
         })
     }
 

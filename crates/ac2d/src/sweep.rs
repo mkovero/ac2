@@ -93,15 +93,11 @@ fn finite(v: &[f64], floor: f32) -> Vec<f32> {
         .collect()
 }
 
-/// A crosstalk input's reading as the trace carries it, named as at the run.
-pub(crate) fn crosstalk_curve(input: u16, name: String, x: &CrosstalkAnalysis) -> CrosstalkCurve {
-    CrosstalkCurve {
-        input,
-        name,
-        curve: DistortionCurve {
-            level_db: f32s(&x.level_db),
-            floor_db: f32s(&x.floor_db),
-        },
+/// A crosstalk input's reading as the trace carries it: as measured.
+pub(crate) fn crosstalk_curve(x: &CrosstalkAnalysis) -> DistortionCurve {
+    DistortionCurve {
+        level_db: f32s(&x.level_db),
+        floor_db: f32s(&x.floor_db),
     }
 }
 

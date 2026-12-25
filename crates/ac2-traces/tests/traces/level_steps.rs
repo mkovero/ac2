@@ -22,6 +22,7 @@ fn trace(id: u32) -> StoredTrace {
         level_steps: Some(Box::new(d)),
         ir: None,
         mic_curve: None,
+        crosstalk_mics: Vec::new(),
     }
 }
 

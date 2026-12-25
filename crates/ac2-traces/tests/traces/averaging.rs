@@ -168,6 +168,7 @@ fn a_over_b_of_stored_traces() {
         level_steps: None,
         ir: None,
         mic_curve: None,
+        crosstalk_mics: Vec::new(),
     };
     let d = binary(&a, &tt, MathOp::Divide).unwrap();
     let i = col(&a.grid, 1000.0);
@@ -198,6 +199,7 @@ pub(super) fn level_trace(id: u32, kind: TraceKind, g: GridDef) -> StoredTrace {
         level_steps: None,
         ir: None,
         mic_curve: None,
+        crosstalk_mics: Vec::new(),
     }
 }
 

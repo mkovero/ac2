@@ -171,20 +171,38 @@ X_c(f) = 10·log10( P_X(f) / P_M(f) )     dB re M's fundamental
 ```
 
 Both are deconvolved by the reference R (`X/R`, `M/R`, the same repeats averaged) and cut by
-M's linear window around its arrival `d`, so the band powers `P_X` and `P_M` (the orders'
-band: 1/24 octave, at least three cells) come from the same stretch of time. A leak with its
-own delay inside that window reads whole; a leak far later than M's arrival falls outside it,
-as a reflection would. The window is M's because the crosstalk is a property of the path
-driven into M; X's own impulse is not searched for (an undriven input has none to find).
+one window around M's arrival `d`, so the band powers `P_X` and `P_M` (the orders'
+band: 1/24 octave, at least three cells of M's linear window) come from the same stretch of
+time. The window is M's linear window with its rise (0.1·L·ln 2) moved ahead: it is flat from
+the moment R heard the play (`t = 0`) to the arrival, because a leak may lead M's sound (an
+electrical one leaves before sound has crossed the air) and a leak on the rise reads low
+(0.8 dB at 2 ms, 5.5 dB at 5 ms before the arrival on a 20 Hz–20 kHz, 1 s sweep). It never
+reaches into H2's window: the flat part is at most `L·ln 2 − post − 0.1·L·ln 2` long (`post`:
+the harmonic window's), for 20 Hz–20 kHz 63 ms at 1 s, 127 ms at 2 s, 370 ms at 5 s. Within
+that a leak reads its level to 0.06 dB with 1, 2 and 5 s sweeps (synthetic path, ungated,
+noise included); one further ahead of the arrival, or ahead of R itself, falls on the rise or
+before it and reads low, as one far later than the arrival does, like a reflection. With
+`d ≤ 0` the window is the linear window. The window is M's because the crosstalk is a property
+of the path driven into M; X's own impulse is not searched for (an undriven input has none to
+find).
 
 The floor is X's noise in the shared harmonic windows of the post-roll (as the orders'), its
-band power scaled by the energy ratio of the linear window to those windows (Σlw²/Σw²) and
-divided by `P_M`. A point is valid by the orders' rule (`X_c ≥ floor + margin`); elsewhere it
-reads `<` that bound. An input of digital silence has no power at all: its level and floor read the
-IR view's −200 dB and every point reads `—`.
+band power scaled by the energy ratio of the crosstalk window to those windows (Σlw²/Σw²) and
+divided by `P_M`: the longer window holds more noise (0.5 dB for an arrival at 100 ms; more
+with a short gate, 5 dB for 20 ms with a 5 ms gate after a 1 s sweep). A point is valid by the
+orders' rule (`X_c ≥ floor + margin`); elsewhere it reads `<` that bound. An input of digital
+silence has no power at all: its level and floor read the IR view's −200 dB and every point
+reads `—`.
 
-Each crosstalk input is a curve on M's trace (`SweepData.crosstalk`: input, name as at the
-run, level and floor per column), drawn in the lower plot in its own colour after the orders',
+Mic curves (acoustic sweeps): each term is read through its own input's curve, so the true
+ratio is `X_c + c_M(f) − c_X(f)`, floor alike, an input without a curve counting as flat; the
+same curve on both cancels. The curves are stored as measured; both corrections are display
+edits (`q7-calibration.md` §9): `c_M` the trace's, so one put on after the capture reads as one
+in use at it, `c_X` the crosstalk curve's own, set to the one in use at the run. Digital silence
+stays at −200 dB.
+
+Each crosstalk input is a curve on M's trace (`SweepData.crosstalk`: input, name, mic and
+mic curve as at the run, level and floor per column), drawn in the lower plot in its own colour after the orders',
 dashed at its floor where not valid; it has no trace, no distortion figures and no room
 parameters. Crosstalk needs exactly one measurement input: with several the reference for the
 ratio would be ambiguous. With several levels each level's trace carries its own curves.

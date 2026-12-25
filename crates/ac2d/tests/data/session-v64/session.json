@@ -1,0 +1,168 @@
+{
+  "format": "ac2-session",
+  "version": 64,
+  "saved_at": "1798201856070775003",
+  "measurements": [
+    {
+      "id": 1,
+      "config": {
+        "name": "L to R",
+        "kind": {
+          "type": "sweep",
+          "config": {
+            "reference_input": 0,
+            "measurement_inputs": [
+              1
+            ],
+            "crosstalk_inputs": [
+              2
+            ],
+            "outputs": [
+              0
+            ],
+            "levels": [
+              -20.0
+            ],
+            "sweep": {
+              "start": 200.0,
+              "end": 5000.0,
+              "duration": 0.1,
+              "fade_in": 0.0035889713172782755,
+              "fade_out": 0.0008972428293195689
+            },
+            "repeats": 1,
+            "gate": 0.005,
+            "tail": null,
+            "lf_harmonics": "standard",
+            "resolution": "twelfth"
+          }
+        },
+        "scope": "session",
+        "stimulus": null
+      },
+      "running": false,
+      "delay": null,
+      "colour": null,
+      "layout": null,
+      "offset": 0.0,
+      "polarity": "normal",
+      "coherence_mask": null,
+      "phase_reference": null,
+      "visible": true,
+      "eq": [],
+      "next_run": 2
+    }
+  ],
+  "spl_logs": [],
+  "traces": [
+    {
+      "meta": {
+        "id": 1,
+        "edit": {
+          "name": "Run 1",
+          "colour": {
+            "r": 230,
+            "g": 159,
+            "b": 0
+          },
+          "visible": true,
+          "locked": false,
+          "order": 1,
+          "offset": 0.0,
+          "polarity": "normal",
+          "delay_nudge": 0.0,
+          "slot": null,
+          "smoothing": null,
+          "owner": {
+            "type": "meas",
+            "meas": 1
+          }
+        },
+        "kind": {
+          "type": "sweep"
+        },
+        "source": {
+          "type": "sweep",
+          "meas": 1,
+          "meas_name": "L to R",
+          "run": 1,
+          "number": 1,
+          "epoch": 1,
+          "sweep": {
+            "start": 200.0,
+            "end": 5000.0,
+            "duration": 0.1,
+            "fade_in": 0.0035889713172782755,
+            "fade_out": 0.0008972428293195689
+          },
+          "level": -20.0,
+          "repeats": 1,
+          "lf_harmonics": "standard",
+          "reference_input": 0,
+          "measurement_input": 1,
+          "input_name": "M",
+          "input_kind": "mic"
+        },
+        "grid_id": "17257444896913918987",
+        "delay": 0.00249997978337306,
+        "depth": null,
+        "lf_window": null,
+        "spectrum": null,
+        "cal": {
+          "type": "uncalibrated"
+        },
+        "mic": {
+          "name": "M",
+          "curve": null
+        },
+        "mic_curve": {
+          "mic": "M",
+          "curve": {
+            "label": "M",
+            "file_name": "M.frd",
+            "content_hash": "1d65b7576cca9836",
+            "points": 4,
+            "f_lo": 20.0,
+            "f_hi": 24000.0,
+            "imported_at": "1798201853852339682",
+            "stated_sensitivity": null
+          },
+          "f_norm": 1000.0
+        },
+        "created_at": "1798201856029422898",
+        "eq_in": [],
+        "position": null,
+        "captured_unsettled": false,
+        "superseded": false
+      },
+      "grid": {
+        "type": "log",
+        "ppo": 12,
+        "k_min": -28,
+        "k_max": 28
+      },
+      "file": "traces/1-7a7bc6c5e1430bae.csv",
+      "mic_curve_points": [
+        [
+          20.0,
+          0.0
+        ],
+        [
+          1000.0,
+          0.0
+        ],
+        [
+          4000.0,
+          6.0
+        ],
+        [
+          24000.0,
+          6.0
+        ]
+      ]
+    }
+  ],
+  "walks": [],
+  "plans": [],
+  "remote_inputs": []
+}

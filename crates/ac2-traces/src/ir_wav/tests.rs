@@ -189,6 +189,7 @@ fn export_then_import_is_bit_exact() {
         level_steps: None,
         ir: imp.ir.clone().map(Into::into),
         mic_curve: None,
+        crosstalk_mics: Vec::new(),
     };
     let out = export(&trace).expect("export");
     assert_eq!(out, bytes);
@@ -254,6 +255,7 @@ fn a_trace_without_an_ir_or_with_a_decimated_one_is_not_exported() {
         level_steps: None,
         ir: None,
         mic_curve: None,
+        crosstalk_mics: Vec::new(),
     };
     assert_eq!(export(&trace), Err(IrExportError::NoIr));
     let mut ir = imp.ir.expect("ir");

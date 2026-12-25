@@ -298,7 +298,8 @@ pub fn analyse_recording(
 /// Reads `undriven`, an input the operator states no output drives, as crosstalk re the
 /// driven `measurement`'s fundamental: both re the reference, through the linear window
 /// `driven` found on the measurement (an undriven input's own impulse is never searched: in
-/// noise its peak would place the window anywhere). Per column, the undriven response's power
+/// noise its peak would place the window anywhere), opened early enough to hold a leak that
+/// left with the reference. Per column, the undriven response's power
 /// over the band an order is read in ([`DISTORTION_BAND_OCT`], at least
 /// [`DISTORTION_MIN_CELLS`] of the window) re the driven one's over the same band; its floor
 /// is the undriven noise of the post-roll (as the orders' floors, over [`FLOOR_BAND_OCT`])
@@ -344,19 +345,28 @@ pub fn analyse_crosstalk(
     }
     let (h_m, h_x) = (fft_inverse(acc_m, n), fft_inverse(acc_x, n));
 
+    let win = SharedWindow::new(&timing, fs);
     let LinearSamples { arrival, pre, post } = driven.linear_samples;
-    let lin_len = pre + post;
+    // A leak may lead the driven input's sound (an electrical one leaves before the sound has
+    // crossed the air), and what lies on the window's rise reads low: the rise ends where the
+    // reference heard the play, before which no path carries it. It never starts inside the
+    // window of the driven input's second harmonic, whose impulse lies L·ln 2 ahead of the
+    // arrival. Both inputs are read through the same window, so what it cuts off a band edge's
+    // ringing cancels in the ratio.
+    let h2_end = (timing.plan.rate_s * LN_2 * fs).round() as i64 - win.post_n as i64;
+    let early = arrival.min(h2_end - pre as i64).max(0) as usize;
+    let lin_len = pre + early + post;
     let lw = taper(lin_len, pre, (post / 10).max(1));
     let nl = 2 * lin_len.next_power_of_two();
-    let start = arrival - pre as i64;
+    let start = arrival - (pre + early) as i64;
     let s1 = power_spectrum(&segment(&h_m, start, &lw), nl);
     let sx = power_spectrum(&segment(&h_x, start, &lw), nl);
     let bin_l = fs / nl as f64;
-    let min_hz = DISTORTION_MIN_CELLS * fs / lin_len as f64;
+    // The band a column reads is the driven window's, however early the rise.
+    let min_hz = DISTORTION_MIN_CELLS * fs / (pre + post) as f64;
 
     // Noise in the shared harmonic windows of the post-roll; a stationary noise's power in a
     // window grows with the window's energy, so it is scaled from that window to this one.
-    let win = SharedWindow::new(&timing, fs);
     let (noise_end, _) = noise_region(timing.shared_roll_s, fs);
     let noise = noise_power(
         &h_x,

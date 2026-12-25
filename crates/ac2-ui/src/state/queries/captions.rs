@@ -102,7 +102,9 @@ impl AppState {
                     });
                 meas_input(&m.config.kind).and_then(|i| self.curve_note(i, applied))
             }
-            PaneKind::Distortion => self.pane_sweep(id).and_then(|(d, _)| stored(&d.meta)),
+            PaneKind::Distortion => self
+                .pane_sweep(id)
+                .and_then(|(d, _)| ac2_scene::trace::sweep_curve_note(&d.meta, d.sweep.as_ref())),
             PaneKind::Spl | PaneKind::Programme | PaneKind::Walk | PaneKind::Dynamics => None,
         }
     }

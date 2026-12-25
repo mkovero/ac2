@@ -111,8 +111,11 @@ pub(crate) async fn trace(cli: &Cli, cmd: &TraceCmd, out: &mut Out<'_>) -> Resul
                 let grid = c.grid(t.grid_id).await?;
                 out.emit(&d, || {
                     format!(
-                        "{}\n{}",
+                        "{}{}\n{}",
                         output::trace_meta(&t),
+                        d.sweep
+                            .as_ref()
+                            .map_or_else(String::new, output::crosstalk_mics),
                         output::trace_columns(&d, &grid)
                     )
                 })?;
@@ -122,9 +125,16 @@ pub(crate) async fn trace(cli: &Cli, cmd: &TraceCmd, out: &mut Out<'_>) -> Resul
                 } else {
                     run_table(&c, &s, &t).await?
                 };
+                let crosstalk = if t.kind == TraceKind::Sweep && !out.json {
+                    let r = c.call(Command::TraceGet { trace: t.id }).await?;
+                    let d = expect_body!("trace.get", r, ReplyBody::TraceData(d) => d)?;
+                    d.sweep.as_ref().map(output::crosstalk_mics)
+                } else {
+                    None
+                };
                 out.emit(&t, || match &table {
                     Some(tb) => format!("{}\n{}\n{}", output::trace_meta(&t), tb.head, tb.text()),
-                    None => output::trace_meta(&t),
+                    None => output::trace_meta(&t) + crosstalk.as_deref().unwrap_or_default(),
                 })?;
             }
         }
