@@ -48,6 +48,9 @@ pub const MAX_ENTRIES: usize = 20_000;
 pub const MANIFEST: &str = "session.json";
 const TOP_FILES: [&str; 2] = [MANIFEST, "session.prev.json"];
 const SUBDIRS: [&str; 2] = ["traces", "spl"];
+/// Longest a file's name may be when it travels in an entry of its own, bytes: such an entry
+/// is held in memory whole. No file system takes a name near this.
+const MAX_NAME_BYTES: u64 = 64 << 10;
 
 /// Why an archive could not be packed or unpacked.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -410,6 +413,23 @@ pub fn unpack_from(archive: impl Read, into: &Path, room: u64) -> Result<(), Arc
     unpack_within(archive, into, room, MAX_UNPACKED_BYTES)
 }
 
+/// The name in a long-name entry, which [`pack_dir_to`] writes before a file whose name does
+/// not fit its header.
+fn read_name(entry: &mut tar::Entry<'_, impl Read>, max: u64) -> Result<PathBuf, ArchiveError> {
+    let corrupt = |m: String| ArchiveError::Corrupt(m);
+    let len = entry.header().size().map_err(|e| corrupt(e.to_string()))?;
+    if len > MAX_NAME_BYTES {
+        return Err(corrupt(format!("a file name of {len} bytes")));
+    }
+    let mut name = Vec::new();
+    entry.read_to_end(&mut name).map_err(|e| read_err(e, max))?;
+    if name.last() == Some(&0) {
+        name.pop();
+    }
+    let name = String::from_utf8(name).map_err(|e| corrupt(e.to_string()))?;
+    Ok(PathBuf::from(name))
+}
+
 fn unpack_within(
     archive: impl Read,
     into: &Path,
@@ -429,17 +449,30 @@ fn unpack_within(
     let mut total = 0u64;
     let mut manifest = false;
     let mut made = Vec::new();
-    for entry in ar.entries().map_err(read_err)? {
+    // Every entry as it stands: left to interpret them, the tar reader holds an entry that
+    // only describes the next one whole in memory, whatever its size.
+    let mut long_name = None;
+    for entry in ar.entries().map_err(read_err)?.raw(true) {
         let mut entry = entry.map_err(read_err)?;
+        if entry.header().entry_type() == tar::EntryType::GNULongName {
+            let name = read_name(&mut entry, max_unpacked)?;
+            if long_name.replace(name).is_some() {
+                return Err(ArchiveError::Corrupt("two names for one entry".into()));
+            }
+            continue;
+        }
         entries += 1;
         if entries > MAX_ENTRIES {
             return Err(ArchiveError::TooManyEntries);
         }
         let kind = entry.header().entry_type();
-        let path = entry
-            .path()
-            .map_err(|e| ArchiveError::Corrupt(e.to_string()))?
-            .into_owned();
+        let path = match long_name.take() {
+            Some(name) => name,
+            None => entry
+                .path()
+                .map_err(|e| ArchiveError::Corrupt(e.to_string()))?
+                .into_owned(),
+        };
         let is_dir = match kind {
             tar::EntryType::Regular => false,
             tar::EntryType::Directory => true,
@@ -481,6 +514,9 @@ fn unpack_within(
         io::copy(&mut entry, &mut f).map_err(read_err)?;
         f.flush().map_err(io_err(&target))?;
         manifest |= rel == Path::new(MANIFEST);
+    }
+    if long_name.is_some() {
+        return Err(ArchiveError::Corrupt("a name without its entry".into()));
     }
     if manifest {
         Ok(())
@@ -674,5 +710,103 @@ mod tests {
             unpack_within(a.as_slice(), &tmp.path().join("o"), u64::MAX, max),
             Err(ArchiveError::TooLarge { .. })
         ));
+    }
+
+    /// A name too long for the header travels in an entry of its own before the file's.
+    #[test]
+    fn long_file_names_round_trip() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let src = tmp.path().join("show");
+        session(&src);
+        // The longest a file system takes is 255, which with its folder is 262.
+        let names = [95, 100, 101, 180, 251, 255].map(|n| {
+            let stem = n - ".csv".len();
+            format!(
+                "traces/{}.csv",
+                format!("{n}-").repeat(stem)[..stem].to_owned()
+            )
+        });
+        for n in &names {
+            fs::write(src.join(n), n).expect("w");
+        }
+        let out = tmp.path().join("out");
+        unpack(&pack_dir(&src).expect("pack"), &out).expect("unpack");
+        for n in &names {
+            assert_eq!(fs::read_to_string(out.join(n)).expect("r"), *n);
+        }
+        // The names' own entries do not count as files.
+        assert_eq!(session_files(&out).expect("files").len(), 3 + names.len());
+    }
+
+    /// Whatever an entry before a file's claims to say of it, no more than a name's worth is
+    /// read before it is refused.
+    #[test]
+    fn an_entry_that_is_no_file_is_refused_before_it_is_read() {
+        struct Taken<'a>(&'a [u8], u64);
+        impl Read for Taken<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                let n = self.0.read(buf)?;
+                self.1 += n as u64;
+                Ok(n)
+            }
+        }
+        let tmp = tempfile::tempdir().expect("tmp");
+        let long = vec![b'a'; 8 << 20];
+        for (i, kind) in [
+            tar::EntryType::GNULongName,
+            tar::EntryType::GNULongLink,
+            tar::EntryType::XHeader,
+            tar::EntryType::XGlobalHeader,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            // Stored, not compressed: what is read of the archive is what is unpacked.
+            let mut gz = GzEncoder::new(Vec::new(), Compression::none());
+            let mut h = tar::Header::new_gnu();
+            h.set_entry_type(kind);
+            h.set_size(long.len() as u64);
+            h.set_path("long").expect("path");
+            h.set_cksum();
+            gz.write_all(h.as_bytes()).expect("w");
+            gz.write_all(&long).expect("w");
+            gz.write_all(&tar_of(MANIFEST, b"{}")).expect("w");
+            let a = gz.finish().expect("gz");
+            let mut taken = Taken(&a, 0);
+            let r = unpack_from(&mut taken, &tmp.path().join(format!("o{i}")), u64::MAX);
+            assert!(r.is_err(), "{kind:?}");
+            assert!(taken.1 < 256 << 10, "{kind:?}: {} bytes read", taken.1);
+        }
+    }
+
+    /// A tar of one file, uncompressed.
+    fn tar_of(name: &str, data: &[u8]) -> Vec<u8> {
+        let mut t = tar::Builder::new(Vec::new());
+        let mut h = tar::Header::new_ustar();
+        h.set_size(data.len() as u64);
+        t.append_data(&mut h, name, data).expect("append");
+        t.into_inner().expect("tar")
+    }
+
+    #[test]
+    fn a_long_name_belongs_to_the_file_after_it() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let name = |n: &'static [u8]| ("long", tar::EntryType::GNULongName, n);
+        let file = |n: &'static str| (n, tar::EntryType::Regular, &b"{}"[..]);
+        let unpack = |entries: &[_], into: &str| unpack(&tar_gz(entries), &tmp.path().join(into));
+        unpack(&[name(b"session.json\0"), file("x")], "named").expect("named");
+        assert!(tmp.path().join("named/session.json").is_file());
+        for (into, entries) in [
+            (
+                "twice",
+                vec![name(b"a\0"), name(b"session.json\0"), file("x")],
+            ),
+            ("nothing", vec![file(MANIFEST), name(b"traces/a.csv\0")]),
+        ] {
+            let r = unpack(&entries, into);
+            assert!(matches!(r, Err(ArchiveError::Corrupt(_))), "{into}: {r:?}");
+        }
+        let r = unpack(&[file(MANIFEST), name(b"../evil\0"), file("x")], "out");
+        assert!(matches!(r, Err(ArchiveError::Foreign(_))), "{r:?}");
     }
 }
