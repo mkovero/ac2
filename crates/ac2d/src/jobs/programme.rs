@@ -25,11 +25,11 @@ use ac2_core::protection::peak_dbfs;
 use ac2_core::stereo::{Correlator, GonioPicker, Side};
 use ac2_proto::cal;
 use ac2_proto::frame::{
-    GONIO_POINTS, GonioFrame, GonioPair, LoudnessSourceMeta, MeterPair, PairLevels, SourceLoudness,
+    GONIO_POINTS, GonioFrame, GonioPair, LoudnessSourceMeta, MeterPair, PairLevels, QuietSide,
+    SourceLoudness,
 };
 use ac2_proto::model::{
     Ballistic, Detector, DeviceId, InputSetup, LevelsSettings, LineCalEntry, MeterFace, Pair,
-    PairSide,
 };
 
 use crate::fanout::Block;
@@ -583,8 +583,9 @@ impl Programme {
             out.pair_levels.push(PairLevels {
                 correlation: c.r,
                 quiet: c.quiet.map(|s| match s {
-                    Side::Left => PairSide::Left,
-                    Side::Right => PairSide::Right,
+                    Side::Left => QuietSide::Left,
+                    Side::Right => QuietSide::Right,
+                    Side::Both => QuietSide::Both,
                 }),
             });
             if let Some(g) = &mut out.gonio {
@@ -892,7 +893,7 @@ mod tests {
         let r = m.take(false);
         assert_eq!(r.pair_levels.len(), 1);
         assert_eq!((r.pairs[0].left, r.pairs[0].right), (3, 5));
-        assert_eq!(r.pair_levels[0].quiet, Some(PairSide::Right));
+        assert_eq!(r.pair_levels[0].quiet, Some(QuietSide::Right));
         assert_eq!(r.pair_levels[0].correlation, None);
         assert!((r.true_peak[1] + 20.0).abs() < 0.2, "{:?}", r.true_peak);
         assert_eq!(r.true_peak[2], f32::NEG_INFINITY);
@@ -931,7 +932,7 @@ mod tests {
             start += 512;
         }
         let r = m.take(false);
-        assert_eq!(r.pair_levels[0].quiet, Some(PairSide::Right));
+        assert_eq!(r.pair_levels[0].quiet, Some(QuietSide::Right));
         assert_eq!(r.pair_levels[0].correlation, None);
         {
             let mut g = p.lock().expect("policy");
@@ -945,8 +946,17 @@ mod tests {
         assert_eq!(r.ballistic, Ballistic::Vu);
         assert!((r.ppm[0] + 20.0).abs() < 0.2, "{:?}", r.ppm);
         // Silence is below any gate.
-        assert_eq!(r.pair_levels[0].quiet, Some(PairSide::Right));
+        assert_eq!(r.pair_levels[0].quiet, Some(QuietSide::Right));
         assert_eq!(m.settings.correlation_window, CorrelationWindow::Short);
+    }
+
+    #[test]
+    fn two_silent_sides_are_named_both() {
+        let (mut m, _) = programme(LevelsSettings::default());
+        m.push(&block(0, 512, 0.0, true));
+        let r = m.take(false);
+        assert_eq!(r.pair_levels[0].quiet, Some(QuietSide::Both));
+        assert_eq!(r.pair_levels[0].correlation, None);
     }
 
     /// Under either loudness ballistic each input's own column is its true peak and hold.

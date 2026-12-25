@@ -136,12 +136,13 @@ pub fn ballistic(b: ac2_proto::model::Ballistic) -> Ballistic {
 
 /// A pair's correlation as its levels frame carries it.
 pub fn correlation(p: Option<&ac2_proto::frame::PairLevels>) -> Correlation {
-    use ac2_proto::model::PairSide;
+    use ac2_proto::frame::QuietSide;
     match p {
         None => Correlation::NoData,
         Some(p) => match (p.correlation, p.quiet) {
-            (_, Some(PairSide::Left)) => Correlation::Quiet(Side::Left),
-            (_, Some(PairSide::Right)) => Correlation::Quiet(Side::Right),
+            (_, Some(QuietSide::Left)) => Correlation::Quiet(Side::Left),
+            (_, Some(QuietSide::Right)) => Correlation::Quiet(Side::Right),
+            (_, Some(QuietSide::Both)) => Correlation::Quiet(Side::Both),
             (Some(r), None) => Correlation::Value(r),
             (None, None) => Correlation::NoData,
         },

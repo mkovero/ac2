@@ -11,6 +11,7 @@ use std::net::{SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
 use ac2_client::{Client, ClientError, OnDrop};
+use ac2_core::leq::round_tenth;
 use ac2_proto::model::{
     Cue, CueAction, CueState, CueSubject, GeneratorSettings, LeqConfig, LeqWindow, MeasConfig,
     MeasKind, OscArg, OscMessage, OscPath, OwnedTraces, PeakWeighting, Signal, SplConfig,
@@ -346,10 +347,19 @@ async fn slow_a_tone_over_the_limit_lights_over_and_back_ok() {
     assert!((level_of(&mc) - 94.0).abs() < 0.5, "{:?}", mc.args);
     rig_cue_until(&c, m, CueState::Over).await;
 
-    // 20 dB down (74 dB SPL): the 1 s window is back under at once, so ok.
+    // 20 dB down (74 dB SPL): the 1 s window is back under at once, so ok. The second the
+    // change falls in holds some of both levels: its mean is ok up to the margin's edge,
+    // 3 dB below the limit, at the 0.1 dB levels are judged at.
     lease.settings(tone(-40.0)).await.unwrap();
-    let (w, _) = rx.until("/w/ok");
-    assert!(level_of(&w) < 87.0, "{:?}", w.args);
+    let (mut w, _) = rx.until("/w/ok");
+    let l = level_of(&w);
+    assert!(round_tenth(f64::from(l)) <= 87.0, "{:?}", w.args);
+    // The seconds after it hold the lower tone alone, and the repeated cue says so.
+    let deadline = Instant::now() + WAIT;
+    while (level_of(&w) - 74.0).abs() >= 0.5 {
+        assert!(Instant::now() < deadline, "never 74 dB SPL: {:?}", w.args);
+        w = rx.until("/w/ok").0;
+    }
     rx.until("/meter/ok");
     rig_cue_until(&c, m, CueState::Ok).await;
     drop(lease);

@@ -48,6 +48,7 @@ mod damage;
 mod dedup;
 mod detect;
 mod dmx;
+mod drops;
 mod fanout;
 #[cfg(feature = "fault-injection")]
 mod fault;

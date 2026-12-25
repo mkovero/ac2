@@ -619,7 +619,7 @@ def frames():
                 "sources": [PAIR_SOURCE],
             },
             levels_arrays("dbtp", [-12.0, -40.5], [-20.0, -52.25], [0, CLIP], [-11.75, -40.25],
-                          [-11.75, -40.25], [-3.0, -38.0], [1, 0], [NAN], [2], [PAIR_LOUDNESS]),
+                          [-11.75, -40.25], [-3.0, -38.0], [1, 0], [NAN], [3], [PAIR_LOUDNESS]),
             protection=0,
         ),
         "timing": frame(

@@ -25,9 +25,10 @@ use ac2_proto::units::{DaemonIncarnation, MeasId, Rev, SampleIndex, StreamEpoch,
 use ac2_zmq::Context;
 
 use crate::cadence::Cadence;
+use crate::drops::FrameDrops;
 use crate::fanout::{Batch, Block, JobFeed, Queue};
 use crate::io::Interest;
-use crate::outbox::{FrameTx, Outbox};
+use crate::outbox::{FrameTx, Outbox, Unsent};
 
 #[cfg(test)]
 pub(crate) use pace::REFRESH;
@@ -131,6 +132,7 @@ pub(crate) struct Emitter {
     /// Each topic's config rev as of the last frame of it that reached the I/O thread:
     /// what that topic's latest slot holds.
     sent: RefCell<Vec<(Topic, Rev)>>,
+    drops: RefCell<FrameDrops>,
 }
 
 /// Which of the topics this thread asks about have a subscriber, as of `generation` of the
@@ -156,6 +158,7 @@ impl Emitter {
             env,
             asked: RefCell::default(),
             sent: RefCell::default(),
+            drops: RefCell::default(),
         }
     }
 
@@ -194,29 +197,30 @@ impl Emitter {
         }
     }
 
-    /// Publishes `data`, quantised here and encoded by the I/O thread; `false` if it did
-    /// not reach the I/O thread (channel full).
+    /// Publishes `data`, quantised here and encoded by the I/O thread; `false` if it was
+    /// dropped, which is logged.
     pub(crate) fn send(&self, s: StampArgs, data: FrameData) -> bool {
         let topic = data.topic();
+        let sent = self.offer(s, data);
+        self.drops
+            .borrow_mut()
+            .observe(Instant::now(), topic, &sent);
+        sent.is_ok()
+    }
+
+    /// [`Emitter::send`] for a caller that tries again: a drop is not logged.
+    fn offer(&self, s: StampArgs, data: FrameData) -> Result<(), Unsent> {
+        let topic = data.topic();
         let frame = self.frame(s, self.env.seqs.next(topic), data);
-        match ac2_proto::CodedFrame::from_frame(&frame) {
-            Ok(coded) => {
-                let sent = self.env.frames.send(coded);
-                if sent {
-                    self.outbox.wake();
-                    let mut v = self.sent.borrow_mut();
-                    match v.iter_mut().find(|(k, _)| *k == topic) {
-                        Some(e) => e.1 = s.config_rev,
-                        None => v.push((topic, s.config_rev)),
-                    }
-                }
-                sent
-            }
-            Err(e) => {
-                tracing::error!("{topic}: frame not encodable: {e}");
-                false
-            }
+        let coded = ac2_proto::CodedFrame::from_frame(&frame).map_err(Unsent::NotEncodable)?;
+        self.env.frames.send(coded)?;
+        self.outbox.wake();
+        let mut v = self.sent.borrow_mut();
+        match v.iter_mut().find(|(k, _)| *k == topic) {
+            Some(e) => e.1 = s.config_rev,
+            None => v.push((topic, s.config_rev)),
         }
+        Ok(())
     }
 }
 
@@ -354,7 +358,8 @@ pub(crate) trait Analysis: Send {
     /// a math trace cannot use as an operand.
     fn result_generation(&self) -> Option<u64>;
     /// How current [`Analysis::capture`]'s result is; `None` for an analysis whose result
-    /// takes in every block it is handed, so it is as new as its audio.
+    /// takes in every block it is handed, so it is as new as its audio. Read right after
+    /// the capture: a math trace's is that of the operands the capture took in.
     fn freshness(&self) -> Option<fresh::Freshness>;
     /// On stop, the frames that outlive the job: a transfer sends its `tf`, its impulse
     /// response and (at the `bins` resolution) every stage's bins from the same averages
@@ -377,6 +382,8 @@ pub(crate) struct Live {
     pub(crate) frame: Frame,
     /// [`Analysis::column_hz`].
     pub(crate) column_hz: Option<Arc<[f64]>>,
+    /// [`Analysis::freshness`] as it was formed.
+    pub(crate) fresh: Option<fresh::Freshness>,
 }
 
 /// A job's result as `trace.capture` stores it.
@@ -644,21 +651,14 @@ fn run(
                     true
                 }
                 JobMsg::Capture(reply) => {
-                    let f = a.capture().map(|(s, d)| Live {
-                        frame: em.frame(s, 0, d),
-                        column_hz: a.column_hz(),
-                    });
-                    let _ = reply.send(f);
+                    let _ = reply.send(live(a, em));
                     false
                 }
                 JobMsg::CaptureBins(reply) => {
                     // Nothing comes between the two reads, so the stages are of the same
                     // averages as the result.
-                    let c = a.capture().map(|(s, d)| bins::OperandBins {
-                        tf: Live {
-                            frame: em.frame(s, 0, d),
-                            column_hz: a.column_hz(),
-                        },
+                    let c = live(a, em).map(|tf| bins::OperandBins {
+                        tf,
                         stages: a.stage_bins(),
                     });
                     let _ = reply.send(c);
@@ -748,11 +748,19 @@ const PARK_MAX: Duration = Duration::from_secs(1);
 /// it once enough has arrived, and `JobHandle` for anything else.
 /// The analysis's current result with its impulse response, as `trace.capture` stores it.
 fn captured(a: &mut dyn Analysis, em: &Emitter) -> Option<Captured> {
-    let fresh = a.freshness();
     a.capture().map(|(s, d)| Captured {
         frame: em.frame(s, 0, d),
         ir: a.capture_ir(),
-        fresh,
+        fresh: a.freshness(),
+    })
+}
+
+/// The analysis's current result as a math takes it.
+fn live(a: &mut dyn Analysis, em: &Emitter) -> Option<Live> {
+    a.capture().map(|(s, d)| Live {
+        frame: em.frame(s, 0, d),
+        column_hz: a.column_hz(),
+        fresh: a.freshness(),
     })
 }
 

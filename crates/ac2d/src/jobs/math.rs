@@ -22,7 +22,7 @@ use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use ac2_core::spectrum::{column_max, column_mean};
-use ac2_proto::frame::{BinsFrame, FrameData, ProtectionFlags};
+use ac2_proto::frame::{BinsFrame, FrameData, OperandStatus, ProtectionFlags};
 use ac2_proto::grid::{GridDef, GridId};
 use ac2_proto::model::{LevelScale, MathConfig, Operand, SpecLevel, Weighting};
 use ac2_proto::topic::Topic;
@@ -30,6 +30,7 @@ use ac2_proto::units::{MeasId, Rev, StreamEpoch};
 use ac2_traces::columns::Columns;
 
 use super::bins::OperandBins;
+use super::fresh::{Freshness, Verdict};
 use super::{
     Analysis, Due, Emitter, Flush, JobCmd, JobCtx, Live, Pace, Probes, SmoothingChange, StampArgs,
 };
@@ -120,6 +121,8 @@ pub(crate) struct MathJob {
     pace: Pace,
     /// Newest inserted delay seen per operand: the reference while that operand is left out.
     seen_delay: Vec<Option<f64>>,
+    /// The first operand in the newest result that its job no longer renews.
+    stale: Option<Freshness>,
     /// The `bins/<meas>/<stage>` streams of the layout the newest result states.
     stages: stages::Streams,
 }
@@ -158,6 +161,7 @@ impl MathJob {
             operand_states: Vec::new(),
             pace: Pace::new(Duration::ZERO),
             seen_delay,
+            stale: None,
             stages: stages::Streams::new(meas),
         }
     }
@@ -241,6 +245,7 @@ impl MathJob {
             &self.seen_delay,
             &answers,
         );
+        self.stale = stale_operand(&c, &answers);
         let frames = match &c {
             FrameData::Tf(tf) if !wanted.is_empty() => stages::frames(
                 &self.cfg,
@@ -326,10 +331,31 @@ impl MathJob {
     }
 }
 
+/// The first operand combined into `c` whose own capture would be refused as no longer
+/// renewed. One left out gave the result nothing, however old it is.
+fn stale_operand(c: &FrameData, answers: &[Answer]) -> Option<Freshness> {
+    let state = match c {
+        FrameData::Tf(f) => f.meta.math.as_deref(),
+        FrameData::Spec(f) => f.meta.math.as_deref(),
+        FrameData::Rta(f) => f.meta.math.as_deref(),
+        _ => None,
+    }?;
+    state
+        .operands
+        .iter()
+        .zip(answers)
+        .filter(|(o, _)| o.status == OperandStatus::Included)
+        .filter_map(|(_, a)| match a {
+            Answer::Result(l) => l.fresh,
+            _ => None,
+        })
+        .find(|f| f.verdict() != Verdict::Current)
+}
+
 impl Analysis for MathJob {
-    fn freshness(&self) -> Option<super::fresh::Freshness> {
-        // Formed from its operands on request; it keeps no averages of its own.
-        None
+    fn freshness(&self) -> Option<Freshness> {
+        // Formed from its operands on request, it is as stale as an operand it took in.
+        self.stale
     }
 
     fn result_generation(&self) -> Option<u64> {

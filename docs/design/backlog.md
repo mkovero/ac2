@@ -139,9 +139,8 @@ Items found by measuring the master rack across two rigs; the fixes landed in ba
   window and alignment on a local input read through the joined feed.
 - **The status line keeps the link offset the stream opened with** after late frames widened
   it (ketunkolo 2026-12-13 18:36 UTC: widened to 10.7 ms in the log, "link offset 9 ms" shown).
-- **Trace capture's "no longer renewed" rule** does not look at a math trace's stale operand,
-  and with programme as the reference a pause longer than the averaging span refuses the
-  capture.
+- **Trace capture's "no longer renewed" rule**: with programme as the reference a pause longer
+  than the averaging span refuses the capture.
 - **An uncabled loopback between generator runs** reads "needs noise or programme" in `status`, not
   "returns nothing"; the app shows neither.
 - **JACK ports are taken by position among all physical ports**: a second client with
@@ -151,15 +150,10 @@ Items found by measuring the master rack across two rigs; the fixes landed in ba
 
 - **Programme pane polish.** The goniometer frames arrive with the session's input meters whether or not a
   Programme pane shows them (`session/` prefix), a separate subscription would spare the
-  bandwidth on a rig with many pairs; *both quiet* never shows (the wire names one quiet
-  side, the left first).
+  bandwidth on a rig with many pairs.
 
 ## Band Leq (design `band-leq.md`)
 
-- **The daemon drops a frame that fails to encode without a word.** With 22 band windows the
-  `band_leq` frame meta passed the old 1 KiB header cap and no band frame arrived, with
-  nothing in the log (cap now 8 KiB, `MAX_HEADER_BYTES`). Log once per stream and job when an
-  encode or send fails.
 - **Predicted window only from a preset**: its length and day/night LAeq limits are not
   settable in the dialog or `spl bands set`.
 - **No per-band warn margin beyond the window's own**; a range added with "+ range…" copies
@@ -272,10 +266,6 @@ Targets: laptops with integrated GPUs on battery, and a Pi 4 class daemon for SP
   BlackHole in one day: watch for a third. The −481 is inferred to be the player slipping one
   interleaved sample (`macos-ci-audio.md` Q3); the smoke now plays a pre-rendered file and
   uploads the recording on a wrong delay (`virtual-audio-captures-macOS`) to settle it.
-- **ac2d `osc::slow_a_tone_over_the_limit_lights_over_and_back_ok` on macOS CI**: the
-  `/w/ok` cue carried 87.0004 against the test's `< 87.0` (run 39383093276); the ok edge
-  sits at the limit's hysteresis, so the bound or the edge's comparison is off by rounding.
-  Seen once.
 - **ac2-cli `json::trace::trace_commands_json` on Windows CI**: `session save-as` exited 3,
   "daemon did not answer `file.save` (3 attempts)" (run 39387937301, c7ba3b04); passed on
   rerun. Seen once.

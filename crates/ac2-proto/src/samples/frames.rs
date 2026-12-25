@@ -9,8 +9,8 @@ use crate::frame::{
     LeqFlags, LeqFrame, LeqMeta, LeqPeak, LeqRun, LevelAbsence, LevelsFrame, LevelsMark,
     LevelsMeta, LoadOwner, LoudnessSource, LoudnessSourceMeta, MathQuantity, MathState, MeterPair,
     NoTone, NoiseReading, OperandState, OperandStatus, PairLevels, PreviewLevelsFrame,
-    PreviewLevelsMeta, ProtectionFlags, RemoteLevelState, RemoteLevels, RtaFrame, RtaMeta,
-    SourceLevelsFrame, SourceLevelsMeta, SourceLoudness, SpecBand, SpecBands, SpecFrame,
+    PreviewLevelsMeta, ProtectionFlags, QuietSide, RemoteLevelState, RemoteLevels, RtaFrame,
+    RtaMeta, SourceLevelsFrame, SourceLevelsMeta, SourceLoudness, SpecBand, SpecBands, SpecFrame,
     SpecHarmonics, SpecMeta, SpecNoise, SplFrame, SplMeta, StreamLevelsFrame, StreamLevelsMeta,
     TfFrame, TfMeta, ThdnReading, ThreadLoad, TimingMeta, TimingWindow, ValidityMask,
 };
@@ -667,7 +667,7 @@ pub fn frames() -> Vec<Frame> {
                 },
                 pair_levels: vec![PairLevels {
                     correlation: None,
-                    quiet: Some(PairSide::Right),
+                    quiet: Some(QuietSide::Both),
                 }],
                 loudness: vec![pair_loudness()],
                 peak: vec![-12.0, -40.5],

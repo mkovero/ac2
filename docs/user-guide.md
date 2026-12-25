@@ -1345,7 +1345,7 @@ shifts as the value changes.
 - **Correlation** (a pair): −1 … +1 over the rig's window (0.3 s or 1 s, *Correlation
   window*), in a strip under the bars and under the goniometer. Negative turns red: a sub or a mono fill fed the sum will
   cancel. When a side is under the rig's gate (−60 dBFS RMS by default, *Correlation gate*)
-  the chip says *left quiet* or *right quiet* instead of a number: a dead channel must not
+  the chip says *left quiet*, *right quiet* or *both quiet* instead of a number: a dead channel must not
   read 0 and pass for wide stereo.
 - **Goniometer** (a pair's Goniometer view): a square as large as the pane allows, centred,
   with the correlation under it; left up-left, right up-right, mono on the vertical, out of

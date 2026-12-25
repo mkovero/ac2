@@ -19,6 +19,8 @@ use ac2_proto::topic::{MAX_BIN_STAGES, Topic};
 use ac2_proto::units::{Hz, MeasId, Rev, Samples, Seconds};
 use num_complex::Complex64;
 
+use crate::outbox::Unsent;
+
 use super::{Due, Emitter, Flush, JobMsg, Live, Pace, Probe, StampArgs};
 
 /// What every stage frame of an emit repeats from that emit's `tf`.
@@ -292,8 +294,14 @@ pub(crate) fn send_final(e: &Emitter, stamp: StampArgs, data: FrameData, kept: &
     kept.push(e.frame(stamp, 0, data.clone()));
     let topic = data.topic();
     for _ in 0..FINAL_TRIES {
-        if e.send(stamp, data.clone()) {
-            return;
+        match e.offer(stamp, data.clone()) {
+            Ok(()) => return,
+            // As unencodable on the next try.
+            Err(Unsent::NotEncodable(e)) => {
+                tracing::error!("{topic}: final frame dropped, not encodable: {e}");
+                return;
+            }
+            Err(Unsent::Full | Unsent::Closed) => {}
         }
         std::thread::sleep(Duration::from_millis(1));
     }

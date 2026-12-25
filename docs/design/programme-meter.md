@@ -219,7 +219,7 @@ exponential window:
 must not read as two quantities). Mono reads +1, uncorrelated (wide) stereo 0,
 polarity-reversed −1. The reading is **gated per side**: when either side is below the gate
 (rig setting, default −60 dBFS) the frame carries no correlation and the chip says which
-side is quiet (*right quiet*) instead of a number — a dead channel must not read 0 and look
+side is quiet (*right quiet*, *both quiet*) instead of a number — a dead channel must not read 0 and look
 like wide stereo, and the MSD's forced zero does exactly that. Negative values are shown in
 the warning colour (not mono-compatible: a sub fed the sum will cancel).
 
@@ -1687,7 +1687,6 @@ had no plate*. A pair's Meters view keeps the correlation chip under its bars.
 - The goniometer frames come with the input meters (`session/` subscription), not a
   subscription of their own while a Programme pane is visible; the app folds them into ember
   rings only for the pairs a visible pane shows.
-- `PairLevels.quiet` names one side, the left first, so the chip never says *both quiet*.
 - The rig's four values are on Settings › Rig monitor (←/→ steps, each step one `levels.set`
   of that value) besides `ac2 levels set`.
 

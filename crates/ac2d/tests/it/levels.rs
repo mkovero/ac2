@@ -9,10 +9,10 @@ use crate::common;
 use std::path::Path;
 use std::time::Duration;
 
-use ac2_proto::frame::{FrameData, GONIO_POINTS, StreamLevelsFrame};
+use ac2_proto::frame::{FrameData, GONIO_POINTS, QuietSide, StreamLevelsFrame};
 use ac2_proto::model::{
     Ballistic, CorrelationWindow, GeneratorSettings, InputKind, InputSetup, LevelsSettings, Pair,
-    PairSide, Signal,
+    Signal,
 };
 use ac2_proto::units::{Dbfs, Dbtp, Hz, Lufs, Rev};
 use ac2_proto::{Command, ErrorCode, ReplyBody, Subscription};
@@ -245,8 +245,8 @@ fn slow_stream_meters_carry_the_programme_columns_and_count_an_over_once() {
         }
     })
     .unwrap();
-    // Silence first: every column present, nothing over, the pair quiet on the left (the
-    // first side checked).
+    // Silence first: every column present, nothing over, the pair quiet on both
+    // sides.
     let f = meters(&s, "silence", |l| l.meta.pairs.len() == 1);
     assert_eq!(f.meta.channels, [0, 1, 2, 3]);
     assert_eq!(f.meta.ballistic, Ballistic::TruePeak);
@@ -256,7 +256,7 @@ fn slow_stream_meters_carry_the_programme_columns_and_count_an_over_once() {
     assert_eq!(f.overs, [0, 0, 0, 0]);
     assert_eq!((f.meta.pairs[0].left, f.meta.pairs[0].right), (1, 2));
     let p = &f.pair_levels[0];
-    assert_eq!(p.quiet, Some(PairSide::Left));
+    assert_eq!(p.quiet, Some(QuietSide::Both));
     assert_eq!(p.correlation, None);
     // A −12 dBFS tone out of output 0: input 0 (loopback) reads −12 dBTP, input 1
     // (ACOUSTIC_GAIN down) −18; both above −20 dBTP, so both go over, once.
@@ -284,7 +284,7 @@ fn slow_stream_meters_carry_the_programme_columns_and_count_an_over_once() {
     assert_eq!(f.overs[1], 1);
     assert_eq!(f.overs[2], 0);
     let p = &f.pair_levels[0];
-    assert_eq!(p.quiet, Some(PairSide::Right));
+    assert_eq!(p.quiet, Some(QuietSide::Right));
     assert_eq!(p.correlation, None);
     // A second later the tone still sounds and the count is still one.
     std::thread::sleep(Duration::from_secs(1));
