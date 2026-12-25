@@ -15,6 +15,7 @@ use crate::banner::{BannerRow, Status};
 use crate::canvas::{self, Canvas, Margins, PANE_GAP, anchor, gapped, label, visible_columns};
 use crate::format;
 use crate::grid::nearest_column;
+use crate::plate::PlateStack;
 use crate::primitives::{
     Band, BandPoint, Color, Dash, HAlign, Polyline, Rect, Scene, Stroke, VAlign, Viewport,
 };
@@ -683,6 +684,7 @@ pub fn distortion_scene(
             rows,
         })
     });
+    let mut plates = PlateStack::new(legend_box.as_ref(), view, theme);
     let readout_box = cursor.as_ref().map(|cur| {
         let x = xm.to_px(cur.freq_hz);
         canvas::vline(&mut c.overlay, plot, x, theme.cursor);
@@ -691,15 +693,7 @@ pub fn distortion_scene(
             .chain(cur.rows.iter().map(|(n, v)| crate::readout::row(&[n, v])))
             .zip(row_colors.iter().copied())
             .collect();
-        crate::plate::readout(
-            &mut c.overlay,
-            &lines,
-            plot,
-            &legend_box.iter().map(|b| b.rect).collect::<Vec<_>>(),
-            &view.plates.readout,
-            view.plate_hover,
-            theme,
-        )
+        plates.readout(&mut c.overlay, &lines, plot)
     });
     let mark = cursor
         .as_ref()
@@ -710,21 +704,7 @@ pub fn distortion_scene(
         for p in [plot, fundamental] {
             canvas::vline(&mut c.overlay, p, x, canvas::mark_stroke(theme));
         }
-        let avoid: Vec<Rect> = legend_box
-            .iter()
-            .map(|b| b.rect)
-            .chain(readout_box.map(|b| b.rect))
-            .collect();
-        crate::plate::mark(
-            &mut c.overlay,
-            &m.lines,
-            plot,
-            readout_box.as_ref().map(|b| (b, &view.plates.readout)),
-            &avoid,
-            &view.plates.mark,
-            view.plate_hover,
-            theme,
-        )
+        plates.mark(&mut c.overlay, &m.lines, plot)
     });
     let extremes = sweep.filter(|_| view.distortion.peaks).map(|(t, _)| {
         peaks::extremes(
@@ -743,13 +723,7 @@ pub fn distortion_scene(
         .filter(|_| view.chrome.peak_marks())
         .map(|e| {
             let text = crate::tf::extremes::list_text(e, !compared.is_empty());
-            let avoid: Vec<Rect> = legend_box
-                .iter()
-                .map(|b| b.rect)
-                .chain(readout_box.map(|b| b.rect))
-                .chain(mark_box.map(|b| b.rect))
-                .collect();
-            let b = crate::peak_marks::list_plate(&mut c, &text, plot, &avoid, view, theme);
+            let b = plates.peaks(&mut c, &text, plot);
             (text, b)
         })
         .unzip();
@@ -763,13 +737,6 @@ pub fn distortion_scene(
         })
         .unwrap_or_default();
     let summary_box = (!summary.is_empty()).then(|| {
-        let avoid: Vec<Rect> = legend_box
-            .iter()
-            .map(|b| b.rect)
-            .chain(readout_box.map(|b| b.rect))
-            .chain(mark_box.map(|b| b.rect))
-            .chain(extremes_box.map(|b| b.rect))
-            .collect();
         let foot = row_h * near_reference.len() as f32;
         let lines: Vec<(String, Color)> = summary.iter().map(|l| (l.clone(), theme.text)).collect();
         plates::summary_plate(
@@ -778,7 +745,7 @@ pub fn distortion_scene(
             &lines,
             plot,
             foot,
-            &avoid,
+            &plates.rects(),
             view,
             theme,
         )
