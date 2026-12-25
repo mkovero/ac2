@@ -32,7 +32,7 @@ pub(crate) struct Rig {
     /// Keeps the wake-ups' end of the pipe bound.
     _pull: Socket,
     frames: FrameRx,
-    env: JobEnv,
+    pub(crate) env: JobEnv,
     pub(crate) em: Emitter,
     _ctx: Context,
 }

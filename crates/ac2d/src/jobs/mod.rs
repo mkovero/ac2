@@ -354,7 +354,8 @@ pub(crate) trait Analysis: Send {
     /// a math trace cannot use as an operand.
     fn result_generation(&self) -> Option<u64>;
     /// How current [`Analysis::capture`]'s result is; `None` for an analysis whose result
-    /// takes in every block it is handed, so it is as new as its audio.
+    /// takes in every block it is handed, so it is as new as its audio. Read right after
+    /// the capture: a math trace's is that of the operands the capture took in.
     fn freshness(&self) -> Option<fresh::Freshness>;
     /// On stop, the frames that outlive the job: a transfer sends its `tf`, its impulse
     /// response and (at the `bins` resolution) every stage's bins from the same averages
@@ -377,6 +378,8 @@ pub(crate) struct Live {
     pub(crate) frame: Frame,
     /// [`Analysis::column_hz`].
     pub(crate) column_hz: Option<Arc<[f64]>>,
+    /// [`Analysis::freshness`] as it was formed.
+    pub(crate) fresh: Option<fresh::Freshness>,
 }
 
 /// A job's result as `trace.capture` stores it.
@@ -644,21 +647,14 @@ fn run(
                     true
                 }
                 JobMsg::Capture(reply) => {
-                    let f = a.capture().map(|(s, d)| Live {
-                        frame: em.frame(s, 0, d),
-                        column_hz: a.column_hz(),
-                    });
-                    let _ = reply.send(f);
+                    let _ = reply.send(live(a, em));
                     false
                 }
                 JobMsg::CaptureBins(reply) => {
                     // Nothing comes between the two reads, so the stages are of the same
                     // averages as the result.
-                    let c = a.capture().map(|(s, d)| bins::OperandBins {
-                        tf: Live {
-                            frame: em.frame(s, 0, d),
-                            column_hz: a.column_hz(),
-                        },
+                    let c = live(a, em).map(|tf| bins::OperandBins {
+                        tf,
                         stages: a.stage_bins(),
                     });
                     let _ = reply.send(c);
@@ -748,11 +744,19 @@ const PARK_MAX: Duration = Duration::from_secs(1);
 /// it once enough has arrived, and `JobHandle` for anything else.
 /// The analysis's current result with its impulse response, as `trace.capture` stores it.
 fn captured(a: &mut dyn Analysis, em: &Emitter) -> Option<Captured> {
-    let fresh = a.freshness();
     a.capture().map(|(s, d)| Captured {
         frame: em.frame(s, 0, d),
         ir: a.capture_ir(),
-        fresh,
+        fresh: a.freshness(),
+    })
+}
+
+/// The analysis's current result as a math takes it.
+fn live(a: &mut dyn Analysis, em: &Emitter) -> Option<Live> {
+    a.capture().map(|(s, d)| Live {
+        frame: em.frame(s, 0, d),
+        column_hz: a.column_hz(),
+        fresh: a.freshness(),
     })
 }
 

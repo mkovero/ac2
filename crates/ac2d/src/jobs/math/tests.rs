@@ -19,6 +19,7 @@ use super::*;
 use crate::jobs::{Live, Probe};
 
 mod column_hz;
+mod stale;
 
 const EPOCH: StreamEpoch = StreamEpoch(3);
 
@@ -76,6 +77,7 @@ fn member(meas: u32, db: f32, arrival: f64, inserted: f64, prot: ProtectionFlags
     Answer::Result(Box::new(Live {
         frame,
         column_hz: None,
+        fresh: None,
     }))
 }
 

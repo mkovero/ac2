@@ -147,9 +147,8 @@ Items found by measuring the master rack across two rigs; the fixes landed in ba
   window and alignment on a local input read through the joined feed.
 - **The status line keeps the link offset the stream opened with** after late frames widened
   it (ketunkolo 2026-12-13 18:36 UTC: widened to 10.7 ms in the log, "link offset 9 ms" shown).
-- **Trace capture's "no longer renewed" rule** does not look at a math trace's stale operand,
-  and with programme as the reference a pause longer than the averaging span refuses the
-  capture.
+- **Trace capture's "no longer renewed" rule**: with programme as the reference a pause longer
+  than the averaging span refuses the capture.
 - **An uncabled loopback between generator runs** reads "needs noise or programme" in `status`, not
   "returns nothing"; the app shows neither.
 - **JACK ports are taken by position among all physical ports**: a second client with
