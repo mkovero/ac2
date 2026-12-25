@@ -154,8 +154,8 @@ impl AppState {
     /// A dragged split sent now (before anything else changes the panes). Another
     /// client's layout that came meanwhile is shown with the gesture on top and that is
     /// stored, or shown alone where the two cannot be merged ([`merge_gesture`]); panes that
-    /// no longer show the measurement (replaced meanwhile) still store the gesture's last
-    /// layout, so its edit is not lost. A measurement deleted meanwhile has no layout to
+    /// are no longer the measurement's own (another row chosen meanwhile) still store the
+    /// gesture's last layout, so its edit is not lost. A measurement deleted meanwhile has no layout to
     /// store.
     pub(in crate::state) fn flush_layout_drag(&mut self, out: &mut Vec<Request>) {
         // A rig in the background: its gesture waits, due, until the rig is shown; the
@@ -188,7 +188,7 @@ impl AppState {
                 self.rig.layout_queue.calls.retain(|c| c.meas != id);
                 self.rig.layout_queue.queued.remove(&id);
                 match merge_gesture(&base, &ours, &theirs) {
-                    Some(merged) if self.panes_show(id) => {
+                    Some(merged) if self.own_screen(id) => {
                         if !self.on_screen(&merged) {
                             self.show_layout(&merged);
                         }
@@ -198,7 +198,7 @@ impl AppState {
                     Some(merged) => self.store_given(id, merged, out),
                     // Theirs is what the daemon holds: shown, nothing stored over it.
                     None => {
-                        if self.panes_show(id) && !self.on_screen(&theirs) {
+                        if self.own_screen(id) && !self.on_screen(&theirs) {
                             self.show_layout(&theirs);
                         }
                     }

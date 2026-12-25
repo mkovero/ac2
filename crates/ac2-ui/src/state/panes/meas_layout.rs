@@ -11,8 +11,9 @@
 //! layout, and every client that selects it shows the same. A measurement
 //! picked into one of its panes is a guest there: the edit is still the chosen one's, never
 //! the guest's own layout, and never any other measurement's: two measurements whose
-//! layouts happen to be alike are still two layouts. Panes none of which shows the
-//! measurement are no layout of its: nothing is sent, and they stop being its own.
+//! layouts happen to be alike are still two layouts. The screen stays the chosen one's when
+//! none of its panes shows it any more: its row brings back what was left. Only a screen
+//! with no pane of its rig is not stored: a pane all of another rig is in no layout.
 //!
 //! A selection this app made by itself — the first one, the measurement a remembered pane
 //! shows, or a stand-in for one the daemon lost (a restart, a session reopened or salvaged)
@@ -355,7 +356,7 @@ impl AppState {
         if !conn && self.pane_layout() != before.panes {
             // Panes of a rig in the background edited on another rig's screen: no edit of
             // its own panes, which that screen does not hold.
-            if self.others.visiting.is_some() {
+            if self.others.visiting.is_some() || !self.any_pane_stored() {
                 return;
             }
             if drag {
@@ -478,8 +479,7 @@ impl AppState {
 
     /// The panes on screen sent as measurement `id`'s layout, unless it has them already;
     /// held until the call in flight for it is answered.
-    /// Panes none of which shows `id` are no layout of its: nothing is sent, and they are
-    /// not its own panes any more.
+    /// Nothing is sent when the panes are not its own, or none of them is of its rig.
     pub(in crate::state) fn store_layout(&mut self, id: MeasId, out: &mut Vec<Request>) {
         self.store_layout_as(id, false, out);
     }
@@ -497,10 +497,7 @@ impl AppState {
             self.keep_unlisted_edit(id);
             return;
         }
-        if !self.panes_show(id) {
-            if self.rig.choice.own_panes == Some(id) {
-                self.rig.choice.own_panes = None;
-            }
+        if !self.own_screen(id) || !self.any_pane_stored() {
             return;
         }
         let l = self.pane_layout();
@@ -549,6 +546,16 @@ impl AppState {
             return;
         }
         self.send_layout(id, l, automatic, out);
+    }
+
+    /// The screen is measurement `id`'s own, whether or not a pane of it shows `id`.
+    fn own_screen(&self, id: MeasId) -> bool {
+        self.rig.choice.own_panes == Some(id)
+    }
+
+    /// Some pane on screen goes in a layout of the rig in `rig` ([`Self::pane_stored`]).
+    fn any_pane_stored(&self) -> bool {
+        self.layout.panes().into_iter().any(|p| self.pane_stored(p))
     }
 
     /// Some pane on screen shows measurement `id`: one of a kind that draws it, showing it.

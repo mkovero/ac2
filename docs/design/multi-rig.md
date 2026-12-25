@@ -283,7 +283,8 @@ opens (Goniometer and Meters, one undo step) take the rig of the Inputs list the
 picked from, and the picker's per-rig headings list `Meter` rows too.
 
 **P1 across rigs.** P1 says choosing a measurement row brings its own panes and stores the
-panes edited while it is chosen. With rigs, a measurement's layout **stores only `ThisRig`
+panes edited while it is chosen, also when none of them shows it any more; a screen with no
+pane of its rig left is not stored. With rigs, a measurement's layout **stores only `ThisRig`
 panes**: a pane pinned to another rig is never written into a measurement's layout (it
 would come back as a duplicate of the pinned pane already on screen); it lives in the app's
 layout prefs. Bringing rig A's measurement replaces the panes whose source is `Active` or

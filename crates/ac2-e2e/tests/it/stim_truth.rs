@@ -84,9 +84,10 @@ impl Rig {
 
     /// The bar on measurement `m`.
     fn show(&mut self, m: MeasId) {
+        // The row first: dropped on another's screen, it would change that one's panes.
+        self.d.send(Msg::SelectMeas(m));
         let pane = self.d.st.layout.focus;
         self.d.drop_meas(pane, m);
-        self.d.send(Msg::SelectMeas(m));
     }
 
     /// Pumps for `time`; the app asks for no sound of its own accord.

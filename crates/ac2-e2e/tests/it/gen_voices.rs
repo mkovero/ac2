@@ -114,10 +114,11 @@ fn id(s: &AppState, name: &str) -> R<MeasId> {
 /// The transfer pane shows `meas`, which the bar then shows: Space arms its generator,
 /// Enter fires it.
 fn play(d: &mut Driver, meas: MeasId) -> R {
+    // The row first: dropped on another's screen, it would change that one's panes.
+    d.send(Msg::SelectMeas(meas));
     let pane = crate::common::pane(&d.st, PaneKind::Transfer);
     d.send(Msg::FocusPane(pane));
     d.drop_meas(pane, meas);
-    d.send(Msg::SelectMeas(meas));
     d.until("the bar on it", |s| {
         s.pane_meas(pane).is_some_and(|m| m.id == meas)
     })?;
