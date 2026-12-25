@@ -27,7 +27,12 @@ impl<'a> PlateStack<'a> {
         }
     }
 
-    /// Where the plates placed so far are, in that order.
+    /// The plates placed so far, in that order.
+    pub fn placed(&self) -> &[PlateBox] {
+        &self.placed
+    }
+
+    /// Where they are.
     pub fn rects(&self) -> Vec<Rect> {
         self.placed.iter().map(|b| b.rect).collect()
     }

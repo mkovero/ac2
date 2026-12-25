@@ -2,6 +2,7 @@
 //! valid-resolution marker, the legend, the cursor and the tracked peaks.
 
 use super::*;
+use crate::plate::PlateStack;
 use crate::view::Style;
 
 pub fn spectrum_scene(
@@ -302,22 +303,14 @@ pub fn spectrum_scene(
     let mark = cursor
         .as_ref()
         .and_then(|_| mark::readout(traces, view, &xm));
+    let mut plates = PlateStack::new(legend_box.as_ref(), view, theme);
     let mut readout_box = None;
     if let Some(cur) = &cursor {
         canvas::vline(&mut c.overlay, plot, xm.to_px(cur.freq_hz), theme.cursor);
         let mut lines = vec![cur.freq.clone()];
         lines.extend(cur.rows.iter().map(|(n, v)| crate::readout::row(&[n, v])));
         let lines: Vec<(String, Color)> = lines.into_iter().map(|l| (l, theme.text)).collect();
-        let b = crate::plate::readout(
-            &mut c.overlay,
-            &lines,
-            plot,
-            &legend_box.iter().map(|b| b.rect).collect::<Vec<_>>(),
-            &view.plates.readout,
-            view.plate_hover,
-            theme,
-        );
-        readout_box = Some(b);
+        readout_box = Some(plates.readout(&mut c.overlay, &lines, plot));
     }
     let mark_box = mark.as_ref().map(|m| {
         canvas::vline(
@@ -326,21 +319,7 @@ pub fn spectrum_scene(
             xm.to_px(m.freq_hz),
             canvas::mark_stroke(theme),
         );
-        let avoid: Vec<Rect> = legend_box
-            .iter()
-            .map(|b| b.rect)
-            .chain(readout_box.map(|b| b.rect))
-            .collect();
-        crate::plate::mark(
-            &mut c.overlay,
-            &m.lines,
-            plot,
-            readout_box.as_ref().map(|b| (b, &view.plates.readout)),
-            &avoid,
-            &view.plates.mark,
-            view.plate_hover,
-            theme,
-        )
+        plates.mark(&mut c.overlay, &m.lines, plot)
     });
     let marks_on = view.chrome.peak_marks();
     let peaks = tracked_peaks(traces, &xm, Some(&ym), plot, marks_on, true);
@@ -366,22 +345,13 @@ pub fn spectrum_scene(
         .zip(&peaks)
         .collect();
     let peak_list = (marks_on && !listed.is_empty()).then(|| list_text(&listed, true));
-    let peaks_box = peak_list.as_ref().map(|list| {
-        let avoid: Vec<Rect> = legend_box
-            .iter()
-            .map(|b| b.rect)
-            .chain(readout_box.map(|b| b.rect))
-            .chain(mark_box.map(|b| b.rect))
-            .collect();
-        crate::peak_marks::list_plate(&mut c, list, plot, &avoid, view, theme)
-    });
-    // Placed last, so it knows every plate it has to stand clear of.
-    let avoid: Vec<crate::plate::PlateBox> = readout_box
-        .into_iter()
-        .chain(mark_box)
-        .chain(peaks_box)
-        .chain(legend_box.as_ref().map(|b| b.plate))
-        .collect();
+    let peaks_box = peak_list
+        .as_ref()
+        .map(|list| plates.peaks(&mut c, list, plot));
+    // Placed last, so it knows every plate it has to stand clear of. Of several in its way it
+    // climbs over the first listed: the legend comes last.
+    let mut avoid = plates.placed().to_vec();
+    avoid.rotate_left(usize::from(legend_box.is_some()));
     let (harmonics, harmonic_list, harmonics_box) = harmonics::draw(
         &mut c,
         traces,
