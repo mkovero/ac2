@@ -10,12 +10,13 @@
 use super::harness::{Cli, Driver, NAME, R};
 use super::truth_spectrum::number_after;
 use ac2_e2e::{Setup, SimDaemon, sim_daemon_with};
-use ac2_proto::Command;
 use ac2_proto::model::{
-    GeneratorSettings, MeasConfig, MeasKind, MeasScope, PeakMode, Resolution, Signal, Smoothing,
-    SmoothingFraction, TransferConfig,
+    DepthPolicy, GeneratorSettings, MeasConfig, MeasKind, MeasScope, PeakMode, Resolution, Signal,
+    Smoothing, SmoothingFraction, TfAveraging, TransferConfig,
 };
-use ac2_proto::units::Dbfs;
+use ac2_proto::topic::{Stream, Topic};
+use ac2_proto::units::{Dbfs, Seconds};
+use ac2_proto::{Command, FrameData};
 use ac2_scene::format;
 use ac2_scene::primitives::Viewport;
 use ac2_scene::tf::{TfPaneKind, TfScene};
@@ -39,16 +40,33 @@ const DELAY_FRAMES: u32 = 10;
 const NOISE_RMS: f32 = 2.5e-3;
 /// Points per octave of the measurement's grid.
 const PPO: i32 = 48;
+/// Blocks the full-rate stage averages. The random stimulus weights a column's bins unevenly,
+/// so across a slope of the comb a column scatters even at full coherence, as 1/√blocks:
+/// with 32, standard deviations of 0.10 dB on the steepest column read outside the dips
+/// (5.7 kHz) and 0.19 dB in the dips, over 8000 independent averages of the engine alone.
+const BLOCKS: u32 = 32;
+/// About five of those standard deviations.
+const TOLERANCE_DB: f64 = 0.5;
+const DIP_TOLERANCE_DB: f64 = 1.0;
 
 /// The grid column `k` steps from 1 kHz.
 fn column(k: i32) -> f64 {
     1000.0 * (f64::from(k) / f64::from(PPO)).exp2()
 }
 
-/// `|H|²` of the comb at `hz`.
+/// `|H|²` of the comb on the column at `hz`: of the mean of H over the bins it holds, whose
+/// centre lies up to half a bin off the column's (0.15 dB on the comb's slope at 5.7 kHz).
 fn power(hz: f64) -> f64 {
-    let w = TAU * hz * ECHO_FRAMES as f64 / FS;
-    1.0 + ECHO * ECHO + 2.0 * ECHO * w.cos()
+    // 4096-point windows, at the full rate from about 1 kHz and at a quarter of it below.
+    let bin = if hz < 999.0 { FS / 4.0 } else { FS } / 4096.0;
+    let edge = (0.5 / f64::from(PPO)).exp2();
+    let bins = (hz / edge / bin).ceil() as u32..=(hz * edge / bin).floor() as u32;
+    let n = bins.clone().count() as f64;
+    let (re, im) = bins.fold((0.0, 0.0), |(re, im), k| {
+        let w = TAU * f64::from(k) * bin * ECHO_FRAMES as f64 / FS;
+        (re + 1.0 + ECHO * w.cos(), im - ECHO * w.sin())
+    });
+    (re * re + im * im) / (n * n)
 }
 
 /// The comb's level at column `k` under `smoothing`, dB: the power average over a Hann of
@@ -232,6 +250,12 @@ fn comb_reads_the_same_everywhere(smoothing: Option<SmoothingFraction>) -> R {
                     resolution: Resolution::FortyEighth.into(),
                     smoothing: smoothing.map(Smoothing::of),
                     peak: PeakMode::Track,
+                    averaging: TfAveraging::Fifo { blocks: BLOCKS },
+                    // The low stages would take many seconds to match that depth; the
+                    // columns read there lie on gentle slopes or have the dips' tolerance.
+                    depth: DepthPolicy::FastLf {
+                        max_settle_s: Seconds(1.0),
+                    },
                     ..TransferConfig::with_inputs(0, 1)
                 },
             },
@@ -253,15 +277,24 @@ fn comb_reads_the_same_everywhere(smoothing: Option<SmoothingFraction>) -> R {
     d.drop_meas(p, id);
     d.st.view.cursor_hz = Some(1000.0);
     let what = format!("smoothing {smoothing:?}");
+    let topic = Topic::Data {
+        meas: id,
+        stream: Stream::Tf,
+    };
+    // Every stage holds all its blocks: the averaging the tolerances stand on.
+    let averaged = |s: &AppState| {
+        let frame = s.rig.data.as_ref().and_then(|d| d.latest.get(&topic));
+        frame.is_some_and(|f| matches!(&f.frame.data, FrameData::Tf(tf) if tf.meta.filled >= 1.0))
+    };
     let ready = |s: &AppState| {
+        if !averaged(s) {
+            return false;
+        }
         let sc = scene(s, p);
         sc.extremes.is_some()
             && curve(&sc, TfPaneKind::Magnitude).is_ok_and(|c| at(&sc, &c, column(-192)).is_ok())
     };
     d.until("the comb drawn", ready)?;
-    // Let the average fill once more after the first curve.
-    std::thread::sleep(std::time::Duration::from_millis(800));
-    d.pump();
 
     let sc = scene(&d.st, p);
     let drawn = curve(&sc, TfPaneKind::Magnitude)?;
@@ -270,7 +303,11 @@ fn comb_reads_the_same_everywhere(smoothing: Option<SmoothingFraction>) -> R {
     for k in [-PPO, -24, 0, 28, 63, 96, 120] {
         let (is, want) = (at(&sc, &drawn, column(k))?, analytic(k, smoothing));
         // Down in a dip the signal is weakest against the noise and the estimate scatters.
-        let tol = if want < -8.0 { 2.0 } else { 0.5 };
+        let tol = if want < -8.0 {
+            DIP_TOLERANCE_DB
+        } else {
+            TOLERANCE_DB
+        };
         assert!(
             (is - want).abs() <= tol,
             "{what}: {:.0} Hz drawn {is}, analytic {want}",
