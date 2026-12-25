@@ -269,3 +269,54 @@ impl FromStr for DayOffsetArg {
         })
     }
 }
+
+/// The predicted window's length: `60min`; `none` turns the prediction off. It is an LAeq:
+/// `a:` may be typed, another weighting is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PredictedArg(pub Option<u32>);
+
+impl FromStr for PredictedArg {
+    type Err = UnitError;
+    fn from_str(s: &str) -> Result<Self, UnitError> {
+        use ac2_proto::model::Weighting;
+        if s.trim().eq_ignore_ascii_case("none") {
+            return Ok(Self(None));
+        }
+        let w: LeqWindowArg = s.parse()?;
+        match w.weighting {
+            None | Some(Weighting::A) => Ok(Self(Some(w.seconds))),
+            Some(_) => fail(format!(
+                "{s:?}: the predicted level is an LAeq, type its length alone, e.g. 60min"
+            )),
+        }
+    }
+}
+
+/// A day or night limit of the predicted LAeq, dB SPL at the place: `25db`; `none` removes
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PredictedLimitArg(pub Option<DbSpl>);
+
+impl FromStr for PredictedLimitArg {
+    type Err = UnitError;
+    fn from_str(s: &str) -> Result<Self, UnitError> {
+        if s.trim().eq_ignore_ascii_case("none") {
+            return Ok(Self(None));
+        }
+        let l: SplLevel = s.parse()?;
+        let v = in_range(s, l.0.0, 0.0, 150.0, "a predicted limit")?;
+        Ok(Self(Some(DbSpl(v))))
+    }
+}
+
+/// A warn margin: near when this close below a limit: `3db`, 0 … 20 dB.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WarnMarginArg(pub Db);
+
+impl FromStr for WarnMarginArg {
+    type Err = UnitError;
+    fn from_str(s: &str) -> Result<Self, UnitError> {
+        let g: Gain = s.parse()?;
+        Ok(Self(Db(in_range(s, g.0.0, 0.0, 20.0, "a warn margin")?)))
+    }
+}

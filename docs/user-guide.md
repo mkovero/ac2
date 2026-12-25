@@ -5379,6 +5379,11 @@ bedroom"; "receiving room" until then).
   Tab, type 80.
 - **+ range…** (**Shift+Insert**): **from ‹20 Hz› to ‹200 Hz› ‹LZeq 60 min› ‹Z›**; **Add**
   (Enter) adds one window per band not yet a window of that kind (× or Delete closes it).
+- **Predicted LAeq**: ←/→ **off** / **on**, then its length (**LAeq 60 min**), **Day limit
+  (dB)** (07–22) and **Night limit (dB)** (22–07), each empty for none, and **Warn within
+  (dB)**: the A-weighted level at the place, which needs a [band
+  transfer](#measuring-the-band-transfer). Turned off it keeps what was typed until the
+  page closes.
 - The §13 **impulse** (+5 / +10 dB) and **narrowband** (+3 / +6 dB) corrections, put in
   force while the character is heard (ac2 does not detect it). Their rows are there while
   the band meter is off too, and set nothing then.
@@ -5393,6 +5398,7 @@ Enter applies. In the terminal:
 | `ac2 spl bands set --limit z:60min@63hz=42db` | a window's limit (`=none` removes it; repeatable; a range sets each band's window) |
 | `ac2 spl bands set --day-offset z:60min@20hz..200hz=5db` | the limits are the night's, the day's 5 dB higher (`=none`: the same day and night) |
 | `ac2 spl bands set --warn 3db --impulse 5 --tonal none` | every window's warn margin; the §13 corrections |
+| `ac2 spl bands set --predicted 60min --predicted-day 35db --predicted-night 25db` | the predicted LAeq's length and limits (`none` removes a limit, `--predicted none` the prediction); `--predicted-warn 3db` its warn margin |
 | `ac2 spl bands set --off` | turns it off |
 
 **Without a transfer** the limits are judged at the mic as typed: right for a meter at the

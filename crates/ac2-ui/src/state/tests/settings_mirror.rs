@@ -72,7 +72,7 @@ fn the_leq_page_holds_its_focus_and_scroll_through_mirror_updates() {
     {
         let d = t.st.overlay.leq_mut().expect("the SPL / Leq page");
         // The band meter's row, then its 545 preset: 11 band windows.
-        d.move_cell(-5);
+        d.move_cell(-6);
         d.cycle(2);
         assert_eq!(d.bands.rows.len(), 11);
         d.focus = Focus::Preset;

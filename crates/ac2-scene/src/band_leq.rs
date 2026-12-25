@@ -14,7 +14,7 @@ use ac2_proto::frame::BandLeqFrame;
 use ac2_proto::model::{
     BAND_NOMINAL_HZ, BandLeqConfig, BandLeqPreset, BandLimitPlace, BandPeriod, BandTransferBand,
     BandTransferSet, BandWindow, LeqJudgement, LevelScale, PositionCorrection, PredictedLeq,
-    TransferOrigin, Weighting, band_index,
+    PredictedWindow, TransferOrigin, Weighting, band_index,
 };
 
 use crate::banner::{BannerRow, Status};
@@ -29,8 +29,8 @@ mod draw;
 mod summary;
 pub use draw::{BandLeqScene, BandLeqView, band_leq_scene, bar_range};
 pub use summary::{
-    limits_summary, predicted_text, preset_source, preset_summary, transfer_band_text,
-    transfer_summary, windows_summary,
+    limits_summary, predicted_note, predicted_summary, predicted_text, preset_source,
+    preset_summary, transfer_band_text, transfer_summary, windows_summary,
 };
 
 /// A band window's name, as a Leq window's: `LZeq 60 min`.

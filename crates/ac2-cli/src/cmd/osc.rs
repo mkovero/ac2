@@ -380,7 +380,7 @@ fn cue_slot(
                 .and_then(|b| b.predicted.as_mut())
                 .ok_or_else(|| {
                     usage(
-                        "the meter has no predicted window; `ac2 spl bands set --preset` sets one"
+                        "the meter has no predicted window; `ac2 spl bands set --predicted 60min` sets one"
                             .into(),
                     )
                 })?;

@@ -57,8 +57,6 @@ to `backlog-done.md` as one line with the commit. No status reports here: what i
 
 ## Band Leq (design `band-leq.md`)
 
-- **Predicted window only from a preset**: its length and day/night LAeq limits are not
-  settable in the dialog or `spl bands set`.
 - **Warn margin in the CLI is one for all bands** (`spl bands set --warn`); the dialog has one per
   window.
 - **Arrows in the Band column shift a little** with the label width ("31.5 Hz" vs "20 Hz"), as in

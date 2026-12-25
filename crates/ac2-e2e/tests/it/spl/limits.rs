@@ -233,8 +233,8 @@ fn slow_a_peak_limit_and_the_position_correction_from_the_app() -> R {
     d.send(Msg::Text("L".into()));
     d.until("the Leq dialog", |s| s.overlay.leq().is_some())?;
     // Up wraps to the last rows: the cue fold, the rig scope, the band meter (off: its
-    // corrections and its own row), then the Extras.
-    for _ in 0..7 {
+    // corrections, the predicted window and its own row), then the Extras.
+    for _ in 0..8 {
         d.key("ArrowUp");
     }
     let Some(x) = d.st.overlay.leq() else {

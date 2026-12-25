@@ -55,6 +55,14 @@ fn bands_and_band_limits() {
     assert_eq!((d.window.bands(), d.offset), (0..=10, Some(Db(5.0))));
     assert_eq!(ok::<DayOffsetArg>("60min@63hz=none").offset, None);
     assert!(bad::<DayOffsetArg>("60min@63hz=40db").contains("day offset"));
+    assert_eq!(ok::<PredictedArg>("60min").0, Some(3600));
+    assert_eq!(ok::<PredictedArg>("a:15min").0, Some(900));
+    assert_eq!(ok::<PredictedArg>("none").0, None);
+    assert!(bad::<PredictedArg>("c:60min").contains("the predicted level is an LAeq"));
+    assert_eq!(ok::<PredictedLimitArg>("25db").0, Some(DbSpl(25.0)));
+    assert_eq!(ok::<PredictedLimitArg>("none").0, None);
+    assert!(bad::<PredictedLimitArg>("160db").contains("a predicted limit must be within 0…150"));
+    assert!(bad::<WarnMarginArg>("-1db").contains("a warn margin must be within 0…20"));
 }
 
 #[test]

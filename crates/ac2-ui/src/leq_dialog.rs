@@ -4,7 +4,7 @@
 //! the headroom horizon, and under the windows the LCpeak and LAFmax limits and the
 //! measuring-position correction, typed; last the band meter ([`bands`]): off, on or a
 //! rule's preset, its windows (one band each, a row like a Leq window's; a range row adds
-//! one per band), the §13 corrections, the transfer as it stands; then the rig: whether
+//! one per band), the predicted window, the §13 corrections, the transfer as it stands; then the rig: whether
 //! the rig keeps the meter across session loads, and the cues ([`cues`]), folded until
 //! shown.
 //! Pure data; the reducer routes keys here and the view draws it. Enter sends the meter's
@@ -21,11 +21,13 @@ use crate::caret::Caret;
 mod bands;
 mod cues;
 mod edit;
+mod predicted;
 mod transfer;
 pub use bands::{
     BandCol, BandField, BandFocus, BandMeter, BandRow, BandSection, RangeCol, RangeRow,
 };
 pub use cues::{CueCol, CueEdit, CueRow};
+pub use predicted::{PredictedCol, PredictedRow};
 pub use transfer::{Ask, Sources, Span, TransferStep};
 
 /// Window lengths offered, shortest first (→ longer). A length outside the list (from the
