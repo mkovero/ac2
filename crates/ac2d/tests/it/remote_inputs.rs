@@ -152,6 +152,7 @@ pub(super) fn rig_with_clock_source(
     cfg.system_clock = system;
     cfg.mdns = mdns.map(|options| ac2d::Mdns { options });
     cfg.recording_dir = Some(d.join("recordings"));
+    cfg.session_dir = Some(d.join("sessions"));
     Daemon::start(cfg).unwrap()
 }
 

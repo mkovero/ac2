@@ -234,11 +234,7 @@ impl Control {
                             Some(r) => Some(remote_label(r)),
                             None => names.get(usize::from(input)).cloned(),
                         },
-                        mic: st
-                            .inputs
-                            .iter()
-                            .find(|i| i.channel == input)
-                            .and_then(|i| i.kind.mic().map(str::to_owned)),
+                        mic: self.mic_as_declared(input),
                         roles: roles(self, rt, input),
                     })
                     .collect(),

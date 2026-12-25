@@ -370,7 +370,7 @@ impl Control {
         }
         let head = LogHead {
             input: config.input,
-            mic: self.input_mic(config.input),
+            mic: self.mic_as_declared(config.input),
         };
         if let Some(l) = self.logs.live.get(&m.id) {
             leq_log::lock(l).set_basis(basis, head);
@@ -506,11 +506,16 @@ impl Control {
         }
     }
 
-    /// The mic named on `input`.
-    fn input_mic(&self, input: u16) -> Option<String> {
-        let inputs = &self.store.state().inputs;
-        let i = inputs.iter().find(|i| i.channel == input)?;
-        i.kind.mic().map(str::to_owned)
+    /// The mic `log`'s header names for `input`. A remote input's is known only while its rig
+    /// is heard; until it is heard again the log keeps the one its rows were taken with.
+    fn log_mic(&self, input: u16, log: &SharedLog) -> Option<String> {
+        if ac2_proto::model::remote_slot(input).is_some() && self.remote_input_kind(input).is_none()
+        {
+            let log = leq_log::lock(log);
+            let head = log.head().filter(|h| h.input == input)?;
+            return head.mic.clone();
+        }
+        self.mic_as_declared(input)
     }
 
     /// What the header of `log`'s file names, `m` being its SPL meter.
@@ -523,7 +528,7 @@ impl Control {
             meas: m.id,
             name: m.config.name.clone(),
             input: config.input,
-            mic: self.input_mic(config.input),
+            mic: self.log_mic(config.input, log),
             zone: self.log_zone(&self.store.state().rig.zone, started),
             started,
         })

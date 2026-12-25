@@ -384,6 +384,66 @@ fn slow_a_remote_mics_curve_is_its_rigs_on_a_sweep_and_on_a_capture() {
     p.b.shutdown();
 }
 
+/// The SPL log and the recording of a remote input name the mic its own rig declares, the
+/// log's also once that rig is no longer heard.
+#[test]
+fn slow_a_remote_mic_is_named_by_the_spl_log_and_the_recording() {
+    use ac2_proto::model::{RecordRequest, SessionRef};
+    const MIC: &str = "M30";
+    let mut p = pair();
+    import_curve(&mut p.cb, MIC, 1, "* m\n20 0\n1000 1\n24000 6\n");
+    placed(&mut p);
+    let t0 = Instant::now();
+    while remote(&mut p.ca).inputs[0].curve.is_none() {
+        assert!(t0.elapsed() < T, "the curve never came");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let meter = p.ca.measurement(Command::MeasCreate {
+        config: spl("remote meter", REMOTE_BASE),
+    });
+    p.ca.ok(Command::MeasStart { meas: meter.id });
+    let rec = p.ca.recording(Command::RecStart {
+        request: RecordRequest {
+            inputs: vec![0, REMOTE_BASE],
+            name: Some("mics".into()),
+            max_duration: Seconds(60.0),
+            max_bytes: None,
+        },
+    });
+    std::thread::sleep(Duration::from_millis(2500));
+    p.ca.recording(Command::RecStop);
+    let dir = p._dir.path();
+    let s = ac2_traces::raw::read_sidecar(&dir.join("rig-a").join("recordings"), &rec.name);
+    let mics: Vec<_> = s
+        .unwrap()
+        .audio
+        .channels
+        .into_iter()
+        .map(|c| c.mic)
+        .collect();
+    assert_eq!(mics, [None, Some(MIC.to_owned())]);
+
+    let mut logged = |name: &str| {
+        p.ca.ok(Command::FileSave {
+            session: SessionRef::Name { name: name.into() },
+            overwrite: false,
+        });
+        let saved = std::fs::read_dir(dir.join("rig-a").join("sessions")).unwrap();
+        let path = saved
+            .map(|e| e.unwrap().path())
+            .find(|p| p.file_stem().is_some_and(|s| s == name))
+            .expect("the saved session");
+        let l = ac2_traces::session::load(&path).unwrap().spl_logs.remove(0);
+        assert!(!l.rows.is_empty(), "{name}: no second logged");
+        l.info.mic
+    };
+    assert_eq!(logged("heard").as_deref(), Some(MIC));
+    p.b.shutdown();
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(logged("lost").as_deref(), Some(MIC));
+    p.a.shutdown();
+}
+
 /// The remote rig's stream closes during the sweep: its samples never arrive, and the run
 /// fails naming the input, with no trace.
 #[test]

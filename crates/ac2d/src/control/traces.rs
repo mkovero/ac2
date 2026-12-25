@@ -286,7 +286,7 @@ impl Control {
     }
 
     /// The mic on `input`, as the rig it is on declares it.
-    fn mic_as_declared(&self, input: u16) -> Option<String> {
+    pub(super) fn mic_as_declared(&self, input: u16) -> Option<String> {
         let kind = if ac2_proto::model::remote_slot(input).is_some() {
             self.remote_input_kind(input)?
         } else {
