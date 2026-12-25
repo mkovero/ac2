@@ -464,7 +464,8 @@ fn layout_is_remembered_and_restored() {
 }
 
 /// The link receives the streams the visible panes draw: the TF of every transfer
-/// measurement with the transfer pane shown, the IR of the one the IR pane follows, spectra
+/// measurement with the transfer pane shown and the median coherence its headroom advice
+/// reads, the IR of the one the IR pane follows, spectra
 /// with the spectrum pane shown or peak hold on, SPL meters always; and frames reach the UI
 /// less often when only the SPL pane is in view.
 #[test]
@@ -489,18 +490,17 @@ fn the_link_receives_what_the_panes_draw() {
     );
     assert!(t.st.sync_link().is_empty(), "sent once");
     let ir_of = crate::scenes::focus_tf(&t.st).map_or(0, |m| m.id.0);
-    assert_eq!(
-        t.st.wanted_topics(),
-        want(&[
-            (1, Stream::Tf),
-            (3, Stream::Tf),
-            (ir_of, Stream::Ir),
-            (2, Stream::Spec),
-            (4, Stream::Rta),
-            (5, Stream::Spl),
-            (5, Stream::Leq),
-        ])
-    );
+    let mut shown = want(&[
+        (1, Stream::Tf),
+        (3, Stream::Tf),
+        (ir_of, Stream::Ir),
+        (2, Stream::Spec),
+        (4, Stream::Rta),
+        (5, Stream::Spl),
+        (5, Stream::Leq),
+    ]);
+    shown.extend([1, 3].map(|m| Topic::MedianCoherence { meas: MeasId(m) }));
+    assert_eq!(t.st.wanted_topics(), shown);
     assert_eq!(t.st.display_period(), crate::conn::DISPLAY_PERIOD);
     // The IR view closed: no IR.
     t.key("Alt+3");

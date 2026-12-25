@@ -33,6 +33,8 @@ _HOLD_TOPIC = re.compile(r"^hold/(0|[1-9][0-9]*)/(peak|min_max)$")
 _GROUP_DELAY_TOPIC = re.compile(r"^tf/(0|[1-9][0-9]*)/group_delay$")
 # Carries no frames: asks for the turns that unwrap the phase in the measurement's `tf`.
 _PHASE_TURNS_TOPIC = re.compile(r"^tf/(0|[1-9][0-9]*)/phase_turns$")
+# Carries no frames: asks for the median coherence in the measurement's `tf`.
+_MEDIAN_COHERENCE_TOPIC = re.compile(r"^tf/(0|[1-9][0-9]*)/median_coherence$")
 # Carries no frames: asks for the peaks and dips in the measurement's `tf`, `spec` or `rta`.
 _PEAKS_TOPIC = re.compile(r"^curve/(0|[1-9][0-9]*)/peaks$")
 
@@ -186,7 +188,7 @@ def parse_topic(b: bytes):
             raise DecodeError("meas id out of range")
         return {"topic": "hold", "kind": "hold", "meas": meas, "hold": k.group(2)}
     for name, pattern in (("group_delay", _GROUP_DELAY_TOPIC), ("phase_turns", _PHASE_TURNS_TOPIC),
-                          ("peaks", _PEAKS_TOPIC)):
+                          ("median_coherence", _MEDIAN_COHERENCE_TOPIC), ("peaks", _PEAKS_TOPIC)):
         g = pattern.match(s)
         if g:
             meas = int(g.group(1))
@@ -293,14 +295,15 @@ _MATH = ("opt", [("operands", ("list", [("operand", _OPERAND), ("status", _OPERA
 _POSITION = [("level", None), ("peak", None)]
 _HARMONIC_READING = ("tagged", {
     "read": [("fundamental", None),
-             ("harmonics", ("list", [("order", None), ("level", None), ("floor", None), ("resolved", None)])),
+             ("harmonics", ("list", [("order", None), ("level", None), ("floor", None), ("resolved", None),
+                                    ("below", None)])),
              ("thd", None), ("thd_bound", None)],
     "settling": [],
     "unreadable": [("reason", None)],
 })
 # THD+N by sine fit, beside the harmonics: readable or not on its own.
 _THDN_READING = ("tagged", {
-    "read": [("ratio", None), ("f_fit", None), ("f_fit_sigma", None), ("close_in", None)],
+    "read": [("ratio", None), ("f_fit", None), ("f_fit_sigma", None), ("close_in", None), ("below", None)],
     "unreadable": [("reason", ("tagged", {
         "not_steady": [("f_fit", None), ("why", None)],
         "off_nominal": [("f_fit", None)],
@@ -331,6 +334,8 @@ _NOISE = ("opt", [("band", [("lo_hz", None), ("hi_hz", None)]),
                                           "settling": []}))])
 _GONIO_PAIR = [("left", None), ("right", None), ("gain_dbfs", None)]
 # A peak or dip goes as `[freq, column]`.
+# The median γ² of a transfer's judged columns; nil inside: none judged.
+_COHERENCE = ("opt", [("median", None)])
 _PEAKS = ("opt", [("max", None), ("min", None), ("comb", None)])
 META = {
     "tf": [("delay", None), ("nudged", None), ("smoothing", ("opt", _SMOOTHING)), ("mic_curve", None),
@@ -338,7 +343,8 @@ META = {
            ("unresolved", ("opt", ("list", [("lo_hz", None), ("hi_hz", None), ("bin_hz", None)]))),
            ("bins", ("opt", [("stages", ("list", [("first_bin", None), ("bins", None), ("bin_hz", None)])),
                              ("blends", ("list", [("lo_hz", None), ("hi_hz", None)]))])),
-           ("settling", ("opt", [("lo_hz", None), ("hi_hz", None)])), ("filled", None), ("peaks", _PEAKS)],
+           ("settling", ("opt", [("lo_hz", None), ("hi_hz", None)])), ("filled", None),
+           ("coherence", _COHERENCE), ("peaks", _PEAKS)],
     "bins": [("stage", None), ("factor", None), ("sample_rate_hz", None), ("bin_hz", None), ("first_bin", None),
              ("hop", None), ("delay", None), ("nudged", None), ("mic_curve", None),
              ("mic_range", ("opt", [("lo_hz", None), ("hi_hz", None)])), ("blocks", None), ("eff_avg", None)],
@@ -367,7 +373,8 @@ META = {
     "band_leq": [("scale", None), ("cal", _CAL), ("mic_curve", None), ("horizon", None),
                  ("correction", None), ("limits_from", None),
                  ("windows", ("list", [("band", None), ("duration", None), ("weighting", None), ("elapsed", None),
-                                       ("measured", None), ("period", None), ("period_after_horizon", None)])),
+                                       ("measured", None), ("period", None), ("period_after_horizon", None),
+                                       ("severity", None)])),
                  ("predicted", ("opt", [("duration", None), ("estimate", None), ("at_most", None),
                                         ("limit", None), ("judgement", None)]))],
     "levels": _LEVELS,
@@ -411,7 +418,7 @@ FORM_KEY, FORM_DELTA = 0, 1
 _GONIO_DELTA = [("gains", None)]
 DELTA_META = {
     "tf": [("filled", None), ("settling", ("opt", [("lo_hz", None), ("hi_hz", None)])),
-           ("delay", None), ("nudged", None), ("align", _ALIGN), ("peaks", _PEAKS)],
+           ("delay", None), ("nudged", None), ("align", _ALIGN), ("coherence", _COHERENCE), ("peaks", _PEAKS)],
     "bins": [("blocks", None), ("eff_avg", None), ("delay", None), ("nudged", None)],
     "spl": [("level", None), ("lmax", None), ("lmin", None), ("leq", None), ("lpeak", None),
             ("duration", None)],
@@ -456,7 +463,7 @@ def per_frame(kind: str, m: dict):
     if kind == "tf":
         align = m["math"]["align"] if m["math"] is not None else None
         return {"filled": m["filled"], "settling": m["settling"], "delay": m["delay"],
-                "nudged": m["nudged"], "align": align, "peaks": m["peaks"]}
+                "nudged": m["nudged"], "align": align, "coherence": m["coherence"], "peaks": m["peaks"]}
     if kind == "spec":
         ages = [b["age"] for b in m["bands"]["bands"]] if m["bands"] is not None else []
         return {"ages": ages, "harmonics": m["harmonics"], "no_tone": m["no_tone"], "noise": m["noise"],
@@ -474,7 +481,7 @@ def with_per_frame(kind: str, m: dict, pf):
             raise DecodeError("per-frame metadata on a kind without any")
         return m
     if kind == "tf":
-        for f in ("filled", "settling", "delay", "nudged", "peaks"):
+        for f in ("filled", "settling", "delay", "nudged", "coherence", "peaks"):
             m[f] = pf[f]
         if m["math"] is not None:
             m["math"]["align"] = pf["align"]

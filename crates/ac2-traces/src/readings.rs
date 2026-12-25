@@ -3,8 +3,8 @@
 
 use ac2_core::ir_view::{peak_amplitude, peak_level};
 use ac2_core::sweep::reading::{
-    self, Columns, Limits, REFERENCE_BOUND_DB, Reading, harmonic_arrival_s, highest, measured,
-    near_reference, reading_at, sample_bound, within_noise,
+    self, Columns, Limits, REFERENCE_BOUND_DB, Reading, harmonic_arrival_s, highest, lowest_floor,
+    measured, near_reference, reading_at, sample_bound, within_noise,
 };
 use ac2_proto::model::{
     CrosstalkReadings, CurveReadings, DistortionAt, DistortionCurve, DistortionPeak,
@@ -61,6 +61,13 @@ pub fn sweep(freqs: &[f64], s: &SweepData) -> SweepReadings {
                 })
             })
             .collect(),
+        lowest_floor: lowest_floor(
+            &s.harmonics
+                .iter()
+                .map(|h| h.curve.floor_db.as_slice())
+                .collect::<Vec<_>>(),
+            freqs.len(),
+        ),
         crosstalk: s
             .crosstalk
             .iter()

@@ -58,6 +58,7 @@ fn member(meas: u32, db: f32, arrival: f64, inserted: f64, prot: ProtectionFlags
             group_delay: None,
             meas: MeasId(meas),
             meta: TfMeta {
+                coherence: None,
                 peaks: None,
                 delay: Seconds(inserted),
                 nudged: Seconds(0.0),

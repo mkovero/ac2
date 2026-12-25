@@ -6,7 +6,8 @@ use crate::topic::Topic;
 
 use super::schema::desc;
 use super::{
-    ArrayDesc, ArrayName, DecodeError, EncodeError, Frame, FrameKind, FrameMeta, FrameStamp, Unit,
+    ArrayDesc, ArrayName, DecodeError, EncodeError, Frame, FrameKind, FrameMeta, FrameStamp,
+    MedianCoherence, Unit,
 };
 
 /// A frame as codes: the header fields and every array quantised to its element encoding
@@ -86,6 +87,24 @@ impl CodedFrame {
         d.len = self.n;
         packing::put_i8(&mut out.codes, &steps);
         out.arrays.push(d);
+        Some(out)
+    }
+
+    /// The median coherence it carries; `None` without one and for a kind that has none.
+    pub fn coherence(&self) -> Option<MedianCoherence> {
+        match &self.meta {
+            FrameMeta::Tf(m) => m.coherence,
+            _ => None,
+        }
+    }
+
+    /// This `tf` frame with the median coherence `c`; `None` for any other kind.
+    pub fn with_coherence(&self, c: MedianCoherence) -> Option<Self> {
+        let mut out = self.clone();
+        let FrameMeta::Tf(m) = &mut out.meta else {
+            return None;
+        };
+        m.coherence = Some(c);
         Some(out)
     }
 

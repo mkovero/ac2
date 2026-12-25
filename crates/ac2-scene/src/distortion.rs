@@ -502,12 +502,7 @@ pub fn distortion_scene(
             .clone()
             .zip(&xs)
             .map(|(i, x)| {
-                let f = s
-                    .harmonics
-                    .iter()
-                    .filter_map(|h| h.curve.floor_db.get(i).map(|v| f64::from(*v)))
-                    .filter(|v| v.is_finite())
-                    .fold(f64::NAN, f64::min);
+                let f = said.lowest_floor.get(i).map_or(f64::NAN, |v| f64::from(*v));
                 let y = ym.to_px(y_value(f, unit)).clamp(plot.y, plot.bottom());
                 BandPoint {
                     x: *x,

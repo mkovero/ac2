@@ -1050,6 +1050,7 @@ def data_requests():
         {"type": "subscribe", "sub": "evt"},
         {"type": "subscribe", "sub": "tf/1/group_delay"},
         {"type": "subscribe", "sub": "tf/1/phase_turns"},
+        {"type": "subscribe", "sub": "tf/1/median_coherence"},
         {"type": "subscribe", "sub": "curve/1/peaks"},
         {"type": "unsubscribe", "sub": "d/3/tf"},
         {"type": "keyframe", "topic": "d/3/tf"},

@@ -1,6 +1,7 @@
 use super::*;
 use crate::canvas::tests::intersects;
 use crate::plate::PlateKind;
+use crate::served_tests::below;
 use crate::spectrum::harmonics::{fit_note, rows};
 use crate::spectrum::peaks::Peak;
 use ac2_proto::frame::{
@@ -18,6 +19,7 @@ const BAND: FreqRange = FreqRange {
 fn thdn(ratio: f64, f_fit: f64, close_in: f64) -> ThdnReading {
     ThdnReading::Read {
         ratio: Db(ratio),
+        below: below(ratio, None),
         f_fit: Hz(f_fit),
         f_fit_sigma: Hz(1e-6),
         close_in,
@@ -30,6 +32,7 @@ fn harmonic(order: u8, level: f64, floor: f64, resolved: bool) -> HarmonicLevel 
         level: Db(level),
         floor: Db(floor),
         resolved,
+        below: below(level, (!resolved).then_some(floor)),
     }
 }
 
@@ -275,6 +278,7 @@ fn the_hover_tells_the_fit() {
     // An offset that would print as no ppm at all is not told, however small the spread.
     h.thd_n = ThdnReading::Read {
         ratio: Db(-88.0),
+        below: None,
         f_fit: Hz(1000.0 + 1e-7),
         f_fit_sigma: Hz(0.0),
         close_in: 0.034,
@@ -389,7 +393,8 @@ fn every_order_keeps_its_row_resolved_or_not() {
 }
 
 /// A ratio at the wire's lowest value is a power of exactly zero, not a reading: every
-/// such row is a limit at what a sample resolves, as a sweep's and level steps' are.
+/// such row is a limit at what a sample resolves, as a sweep's and level steps' are. The
+/// daemon holds the bound of the THD there itself.
 #[test]
 fn digital_silence_reads_as_a_limit_never_as_minus_400() {
     let h = SpecHarmonics {
@@ -400,7 +405,7 @@ fn digital_silence_reads_as_a_limit_never_as_minus_400() {
             fundamental: -6.0,
             harmonics: vec![harmonic(2, HARMONIC_DB_MIN, HARMONIC_DB_MIN, false)],
             thd: None,
-            thd_bound: Some(Db(HARMONIC_DB_MIN)),
+            thd_bound: below(HARMONIC_DB_MIN, None),
         },
         lobe_kept: true,
         louder: Vec::new(),

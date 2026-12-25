@@ -471,6 +471,7 @@ fn live_frame(freqs: &[f64], tau: f64, applied: f64, nudged: f64) -> TfFrame {
         range: None,
         meas: MeasId(1),
         meta: ac2_proto::frame::TfMeta {
+            coherence: None,
             peaks: None,
             delay: Seconds(applied),
             nudged: Seconds(nudged),

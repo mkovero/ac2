@@ -31,6 +31,9 @@ pub fn data_requests() -> Vec<DataRequest> {
             sub: Subscription::Topic(Topic::PhaseTurns { meas: MeasId(1) }),
         },
         DataUp::Subscribe {
+            sub: Subscription::Topic(Topic::MedianCoherence { meas: MeasId(1) }),
+        },
+        DataUp::Subscribe {
             sub: Subscription::Topic(Topic::Peaks { meas: MeasId(1) }),
         },
         DataUp::Unsubscribe {

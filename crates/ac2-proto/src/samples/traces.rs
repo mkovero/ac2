@@ -381,6 +381,7 @@ pub(super) fn sweep_readings() -> SweepReadings {
                 hi_hz: Hz(1000.0),
             },
         }],
+        lowest_floor: vec![-80.0, -78.0, f32::NAN],
         crosstalk: vec![
             CrosstalkReadings {
                 curve: within,

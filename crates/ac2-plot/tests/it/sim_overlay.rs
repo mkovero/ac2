@@ -55,6 +55,7 @@ fn sim() -> SimState {
         SimArrival {
             time: Seconds(0.0375 + ms / 1000.0),
             energy: vec![e, e],
+            level: Some(ac2_proto::units::Db(db)),
             path: path.to_vec(),
         }
     };

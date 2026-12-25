@@ -770,6 +770,7 @@ fn tf_frame(grid: &GridDef, meas: u32, gain: f64, tau: f64, bump_hz: f64) -> TfF
         range: None,
         meas: MeasId(meas),
         meta: TfMeta {
+            coherence: None,
             peaks: None,
             delay: Seconds(0.0125),
             nudged: Seconds(0.0),

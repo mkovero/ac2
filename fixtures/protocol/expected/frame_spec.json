@@ -98,13 +98,15 @@
         "order": 2,
         "level": -80.25,
         "floor": -112.0,
-        "resolved": true
+        "resolved": true,
+        "below": null
        },
        {
         "order": 3,
         "level": -110.5,
         "floor": -110.5,
-        "resolved": false
+        "resolved": false,
+        "below": -110.5
        }
       ],
       "thd": -80.25,
@@ -115,7 +117,8 @@
       "ratio": -74.5,
       "f_fit": 1000.25,
       "f_fit_sigma": 5e-07,
-      "close_in": 0.125
+      "close_in": 0.125,
+      "below": null
      },
      "lobe_kept": true,
      "louder": [

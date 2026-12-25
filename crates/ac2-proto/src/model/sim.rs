@@ -6,7 +6,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{RoomAcoustics, Surface, WalkPointSpec, WalkRoom};
-use crate::units::{Hz, Seconds, SimId, WalkId};
+use crate::units::{Db, Hz, Seconds, SimId, WalkId};
 
 /// The material of a wall or the ceiling a plan leaves untagged (a name in the simulator's
 /// table): plastered masonry, the common hard wall of a venue.
@@ -301,6 +301,9 @@ pub struct SimArrival {
     /// Energy per band of [`SimState::bands`], relative to the direct sound at 1 m in free
     /// field (the direct sound at d metres carries 1/d², less the air).
     pub energy: Vec<f32>,
+    /// Its energy summed over the bands, dB re that of the receiver's direct sound, or of its
+    /// first arrival where the room hides the direct sound. `None` when either is zero.
+    pub level: Option<Db>,
     /// The surfaces it reflected from, in order; empty for the direct sound.
     pub path: Vec<Surface>,
 }
@@ -426,6 +429,18 @@ pub struct SimMap {
     pub window: Seconds,
     /// The cells inside a zone, row by row.
     pub cells: Vec<SimMapCell>,
+    /// How far the cells lie under the loudest; `None` without a cell.
+    pub spread: Option<SimMapSpread>,
+}
+
+/// How far a map's cells lie under the loudest, dB (≤ 0).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SimMapSpread {
+    /// The median cell's level (the louder of the middle two).
+    pub median: f32,
+    /// The quietest cell's.
+    pub quietest: f32,
 }
 
 impl SimMap {

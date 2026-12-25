@@ -253,6 +253,7 @@ pub(super) fn topic_kind(topic: Topic) -> Option<FrameKind> {
         | Topic::Audio { .. }
         | Topic::GroupDelay { .. }
         | Topic::PhaseTurns { .. }
+        | Topic::MedianCoherence { .. }
         | Topic::Peaks { .. } => return None,
     })
 }

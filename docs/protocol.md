@@ -1683,8 +1683,10 @@ Meta: `scale` (`db_spl` once calibrated; limits are judged only then), `cal`, `m
 `horizon`, `correction` (Db in force), `limits_from` (`BandLimitPlace`: `at_mic` (no
 transfer: the limits as typed) \| `transferred` \| `estimated` (an estimated transfer)),
 `windows`: [`BandWindowState` {`band`: Hz, `duration`, `weighting`, `elapsed`, `measured`
-(Seconds), `period`, `period_after_horizon` (`BandPeriod`: `day` \| `night`)}] one per
-column, in the configuration's order (the front end groups and ranks them), `predicted`: `PredictedLeq` {`duration`, `estimate`, `at_most`:
+(Seconds), `period`, `period_after_horizon` (`BandPeriod`: `day` \| `night`), `severity`
+(u8 \| nil: its place among the frame's windows from the worst, 0, on: over, near and on
+course, near, ok, then how far above its limit it reads at 0.1 dB; windows that stand alike
+share a place; nil without a judged limit)}] one per column, in the configuration's order (the front end groups them), `predicted`: `PredictedLeq` {`duration`, `estimate`, `at_most`:
 f64 (dB SPL; NaN uncalibrated), `limit`: DbSpl \| nil, `judgement`} \| nil without a transfer
 or a predicted window.
 
@@ -2208,7 +2210,9 @@ the session. One runs at a time (runs, fits and maps share the worker).
   grid of `spacing` squares over the zones' extent, a cell kept when its centre lies in a
   zone (the first that holds it gives its ear height) and inside the room. The result is
   `SimState.map`: `SimMap` {`spacing`, `origin` [x, y] (centre of column 0, row 0), `band`,
-  `window`, `cells` [`SimMapCell` {`col`, `row`, `db`}]} with `db` the cell's level re the
+  `window`, `cells` [`SimMapCell` {`col`, `row`, `db`}], `spread`
+  (`SimMapSpread` {`median` (the louder of the middle two), `quietest`} dB re the loudest \|
+  nil without a cell)} with `db` the cell's level re the
   map's loudest cell, ≤ 0, floored at −40. At most 4096 cells: a finer spacing is refused
   `map_too_fine` {`cells`, `max`}; no zone, or no cell centre in one, `no_zones`; `invalid`
   for a band that is not an octave of the simulation, or a spacing or window out of range.
@@ -2228,8 +2232,10 @@ the session. One runs at a time (runs, fits and maps share the worker).
   `absorption` {`type`: `assumed` \| `fitted` {`walk`, `positions`, `bands` [`SimFitBand`
   {`scale` \| nil (nil: assumed), `measured`, `simulated` (s \| nil), `converged`}]}},
   `sources` [`SimSource` {`name`, `at`, `receivers` [`SimReceiver` {`label`, `at`,
-  `arrivals` [`SimArrival` {`time` s, `energy` [per band], `path` [surfaces, empty for the
-  direct sound]}] (the first 48 by time), `late` `SimEchogram` {`bin` s, `energy` [per band
+  `arrivals` [`SimArrival` {`time` s, `energy` [per band], `level` (Db \| nil:
+  its energy over all bands re that of the direct sound, or of the first arrival where the
+  room hides it; nil when either is zero), `path` [surfaces, empty
+  for the direct sound]}] (the first 48 by time), `late` `SimEchogram` {`bin` s, `energy` [per band
   [≤ 128 bins]]} (the ray-traced late energy), `room`: `RoomAcoustics` (ISO 3382-1, octave
   bands and broadband; no third-octave bands)}], `room`: `WalkRoom` \| nil (the mean over
   the receivers)}] (empty until done), `schroeder` Hz \| nil, `valid_above` Hz \| nil (below
@@ -2364,7 +2370,8 @@ what plays.
   ([`DistortionAt` {`at`, `reading`}] at 100 Hz, 1 kHz and 10 kHz; `reading` is `{type:
   not_measured}`, `{type: below_floor, bound}` or `{type: level, level}` of the nearest column
   within 1/12 octave); `near_reference` ([{`order`, `within`, `columns`, `span`}]: the orders
-  that somewhere read less than `within` above the reference's own); `crosstalk` ([{`curve`
+  that somewhere read less than `within` above the reference's own); `lowest_floor` ([db] per
+  column: the lowest `floor_db` of the orders, NaN where none has one); `crosstalk` ([{`curve`
   (`CurveReadings`), `at` (`DistortionAt`, 1 kHz), `measured`, `below` (column counts),
   `below_span` (`FreqRange` \| nil)}], in `SweepData.crosstalk` order).
 - `RoomAcoustics` (ISO 3382-1 room parameters of the full-rate impulse response, design
@@ -2911,7 +2918,10 @@ A mic curve is applied per bin before reading, as the frame's `level` has it.
   an upper limit of the distortion in `band`: every harmonic listed there at the larger of
   its level and its floor, without `thd` at least −144.4 dB, nil when none lies in `band`}. `HarmonicLevel` {`order`: u8, `level`: Db re the fundamental (dBc), `floor`: Db
   re the fundamental, what the harmonic's lobe would hold from the noise or the
-  fundamental's skirt around it, `resolved`: bool, `level` stands 6 dB above `floor`}. A
+  fundamental's skirt around it, `resolved`: bool, `level` stands 6 dB above `floor`,
+  `below`: Db \| nil, the bound under which the harmonic lies when no level of it can be
+  told: the larger of `level` and `floor` when not `resolved`, at least −144.4 dB; nil: it
+  reads its `level`}. A
   harmonic that is not resolved has `level` = `floor`: it is below that, by how much is not
   known. No ratio is NaN or infinite: a power of exactly zero is sent as −400 dB.
 - `settling` {}: the averaged spectrum still holds frames from before the sine last
@@ -2933,7 +2943,9 @@ with the same time constant), is THD+N. `ThdnReading` is tagged by `type`:
 - `read` {`ratio`: Db (not below −400), `f_fit`: Hz, the sine's frequency as fitted, in
   the input's clock; `f_fit_sigma`: Hz, its Cramér–Rao spread (one σ) at the residual
   measured; `close_in`: f64 0…1, the share of the residual within ±4 bins of the sine:
-  wander or modulation of the sine itself rather than distortion or broadband noise}.
+  wander or modulation of the sine itself rather than distortion or broadband noise;
+  `below`: Db \| nil, −144.4 dB, what a sample resolves, where `ratio` lies under it: THD+N
+  is then only known to be below that; nil: it reads its `ratio`}.
 - `unreadable` {`reason`: `ThdnUnreadable`, tagged by `type`: `not_steady` {`f_fit`: Hz,
   `why`: `frequency_moving` \| `level_moving` \| `sweeping`} (a sine was fitted but did
   not hold still between fits: its frequency left its prediction, its level its spread, or
@@ -3456,6 +3468,7 @@ Replay buffer: last 1024 events or 60 s, whichever holds fewer.
 | `hold/<meas>/<kind>` | a hold over the measurement's live curve (§3.2 *Holds*); `<kind>` `peak` or `min_max` |
 | `tf/<meas>/group_delay` | no frames: asks for `group_delay` in the measurement's `d/<meas>/tf` (§5.4) |
 | `tf/<meas>/phase_turns` | no frames: asks for `phase_turns` in the same |
+| `tf/<meas>/median_coherence` | no frames: asks for `coherence` in the metadata of the same (§5.4) |
 | `curve/<meas>/peaks` | no frames: asks for `peaks` in the metadata of the measurement's `d/<meas>/tf`, `spec` or `rta` (§5.4) |
 | `stream/levels` | input meters of every input of the open stream |
 | `stream/preview` | input meters of every input of the previewed device |
@@ -3493,7 +3506,7 @@ The kind a topic carries (§5.3 `kind`, and the `meta` key):
 | `d/<meas>/<stream>` | that stream's kind (`tf`, `ir`, `rta`, `spec`, `spl`, `leq`, `band_leq`, `levels`) |
 | `bins/<meas>/<stage>` | `bins` |
 | `hold/<meas>/<kind>` | `hold` |
-| `tf/<meas>/group_delay`, `tf/<meas>/phase_turns`, `curve/<meas>/peaks` | none (never sent) |
+| `tf/<meas>/group_delay`, `tf/<meas>/phase_turns`, `tf/<meas>/median_coherence`, `curve/<meas>/peaks` | none (never sent) |
 | `stream/levels` | `stream_levels` |
 | `stream/preview` | `preview_levels` |
 | `source/levels` | `source_levels` |
@@ -3553,7 +3566,7 @@ metadata (§5.4) is the base's, and a frame whose rest differs goes as a keyfram
 
 | kind | per-frame fields |
 |---|---|
-| `tf` | `filled`, `settling`, `delay`, `nudged`, `align` (the `math.align` of §5.4; nil on a frame of no `math` or no alignment), `peaks` |
+| `tf` | `filled`, `settling`, `delay`, `nudged`, `align` (the `math.align` of §5.4; nil on a frame of no `math` or no alignment), `coherence`, `peaks` |
 | `bins` | `blocks`, `eff_avg`, `delay`, `nudged` |
 | `spl` | `level`, `lmax`, `lmin`, `leq`, `lpeak`, `duration` |
 | `spec` | `ages` (one `age` per band of `bands`, in its order; empty without `bands`), `harmonics`, `no_tone`, `noise`, `peaks` |
@@ -3701,7 +3714,7 @@ newest frame's age is over that, or when the daemon stopped responding.
 
 | kind | arrays (name: unit) | meta |
 |---|---|---|
-| `tf` | `mag`: db, `phase`: deg, `coh`: coherence, `validity`: bitmask; an alignment's (all four or none) `align_phase_before`, `align_phase_after`: deg (A − B as measured and with the fit applied), `align_sum_before`, `align_sum_after`: db (the summation per column); an average's range across positions (all three or none) `range_lo`, `range_hi`: db, `range_coh`: coherence; while any client subscribes `tf/<meas>/group_delay`, `group_delay`: seconds (below), and while any subscribes `tf/<meas>/phase_turns`, `phase_turns`: turns (below) | `delay`, `nudged` (Seconds: the part of `delay` `delay.nudge` steps added to the arrival; 0 for a math trace), `smoothing`, `mic_curve`, `mic_range` (`FreqRange` \| nil: the lowest and highest point of that mic curve; outside them the curve is held at its end value, so those columns are not corrected; nil without a curve; a transfer math's is the intersection of its included operands' when each states one and they overlap, else nil, and a spectrum or RTA math's is nil), `math` (`MathState` \| nil: a math trace's operands, below), `unresolved` ([`BinRange`] \| nil: where the columns are finer than the bins serving them, with their width, §3.2 *Resolution*), `bins` (`BinLayout` \| nil: at the `bins` resolution, {`stages` ([`BinStage`] {`first_bin`, `bins`, `bin_hz`}, the index is the stage of `bins/<meas>/<stage>`), `blends` ([`FreqRange`]: per hand-over between stage `b` and `b + 1`, where both stages are blended, so the columns are drawn there)}; nil at a grid resolution; a transfer math's (not an alignment's) is its operands' layout when every operand is live, included and at `bins` with one layout (one rate and LF window), whether or not a stage is subscribed, and nil otherwise: with a stored operand, one at a grid resolution or left out, or a stopped one), `settling` (`FreqRange` \| nil: the frequencies whose averages are still filling, the span served by the analysis stages short of their depth; nil once all are full; a math trace's spans its included live operands'), `filled` (f32, 0…1: how full the averages are, counted in accumulated blocks of the least full analysis stage, so refused blocks add nothing; a math trace's is the least of its included live operands, 1 for traces), `peaks` (`CurvePeaks` \| nil, below) |
+| `tf` | `mag`: db, `phase`: deg, `coh`: coherence, `validity`: bitmask; an alignment's (all four or none) `align_phase_before`, `align_phase_after`: deg (A − B as measured and with the fit applied), `align_sum_before`, `align_sum_after`: db (the summation per column); an average's range across positions (all three or none) `range_lo`, `range_hi`: db, `range_coh`: coherence; while any client subscribes `tf/<meas>/group_delay`, `group_delay`: seconds (below), and while any subscribes `tf/<meas>/phase_turns`, `phase_turns`: turns (below) | `delay`, `nudged` (Seconds: the part of `delay` `delay.nudge` steps added to the arrival; 0 for a math trace), `smoothing`, `mic_curve`, `mic_range` (`FreqRange` \| nil: the lowest and highest point of that mic curve; outside them the curve is held at its end value, so those columns are not corrected; nil without a curve; a transfer math's is the intersection of its included operands' when each states one and they overlap, else nil, and a spectrum or RTA math's is nil), `math` (`MathState` \| nil: a math trace's operands, below), `unresolved` ([`BinRange`] \| nil: where the columns are finer than the bins serving them, with their width, §3.2 *Resolution*), `bins` (`BinLayout` \| nil: at the `bins` resolution, {`stages` ([`BinStage`] {`first_bin`, `bins`, `bin_hz`}, the index is the stage of `bins/<meas>/<stage>`), `blends` ([`FreqRange`]: per hand-over between stage `b` and `b + 1`, where both stages are blended, so the columns are drawn there)}; nil at a grid resolution; a transfer math's (not an alignment's) is its operands' layout when every operand is live, included and at `bins` with one layout (one rate and LF window), whether or not a stage is subscribed, and nil otherwise: with a stored operand, one at a grid resolution or left out, or a stopped one), `settling` (`FreqRange` \| nil: the frequencies whose averages are still filling, the span served by the analysis stages short of their depth; nil once all are full; a math trace's spans its included live operands'), `filled` (f32, 0…1: how full the averages are, counted in accumulated blocks of the least full analysis stage, so refused blocks add nothing; a math trace's is the least of its included live operands, 1 for traces), `coherence` (`MedianCoherence` \| nil, below), `peaks` (`CurvePeaks` \| nil, below) |
 | `bins` | `mag`: db (20·log10\|H1\|, the mic curve taken off at each bin's frequency), `phase`: deg (arg H1, the delay applied), `coh`: coherence (γ²); element i is bin `first_bin + i` at `(first_bin + i)·bin_hz`; NaN where the reference or the response has no energy (as the column holding that bin reads), and everywhere with `blocks` 0 | `stage`, `factor`, `sample_rate_hz`, `bin_hz`, `first_bin`, `hop` (Samples: between the stage's blocks, at the full rate), `delay`, `nudged`, `mic_curve`, `mic_range` (as that emit's `tf`'s), `blocks` (u64: blocks in the stage's average; 0 when it started over or a cross-rig job stopped), `eff_avg` (f32: effective averages per bin; NaN with `blocks` 0). Per frame: `blocks`, `eff_avg`. The header stamp is that of the `tf` formed in the same emit (`grid_id` nil); a stage is paced by its own `hop` and the 250 ms refresh, so a client draws a stage frame over the shown `tf` only while it is fresh: the same `config_rev`, `delay` and `nudged` as that `tf`, `blocks` > 0, and `audio_sample` at most `hop` + 250 ms (in full-rate samples) behind the `tf`'s for a running curve, equal to it for a stopped one; at a stop the daemon sends a final `tf` and every stage under one stamp (a transfer at any resolution sends its final `tf` and `ir`, subscribed or not, so a client subscribing after the stop gets them). A transfer math's stage is formed only while subscribed, from its operands' unquantised bins of that stage taken with the same answers as the `tf` beside it, combined per bin by the same operation and delay reference as its columns (a bin's phase referred at the bin's own frequency; a live operand's column at the mean frequency of the bins it sums, blend-weighted across a hand-over, so a column holding one bin equals that bin's result, when every included operand is live with one layout; otherwise every operand's column at its centre, as a stored operand's always is, so the operands of one math are referred alike); `delay`, `nudged` and `mic_curve` are the math `tf`'s, `blocks` and `eff_avg` the least of its operands', `hop` the slowest operand's, `mic_range` the intersection of theirs, as the math `tf`'s; an average's range band stays on the grid; a math sends no final frames, so after its `meas.stop` a stage keeps the frame of its last emit |
 | `hold` | `hold_hi`: the highest level per column, in the live curve's unit (db for a transfer function's magnitude, else the unit `reading` states), `hold_lo`: the lowest, of a `min_max` only; NaN in a column that has had no level; column i is column i of the live frame with the same `grid_id` | `hold` (`peak` \| `min_max`, the topic's), `reading` (`HoldReading` \| nil: `scale`, `level` (`SpecLevel` \| nil for an RTA), `cal`, `mic_curve`, as the live frame's; nil for a transfer function), `blank_below` (γ² \| nil: the coherence mask a transfer function's band was taken under; nil for a peak hold, which stays when the mask changes). The header stamp is that of the newest result folded in |
 | `ir` | `ir_linear`: full_scale, `ir_etc`: db (optional) | `sample_rate_hz`, `t0`, `dt`, `inserted_delay`, `peak` (`IrPeak` {`amplitude`: f64 \| nil, the largest finite absolute sample, nil when every one is zero; `etc`: db \| nil, the highest finite envelope value, nil without an envelope}, of the values as they are decoded from the frame's codes, so a client's dB re the peak has its 0 dB on a point it draws); point i at `t0 + i·dt`, from 42.7 ms before the inserted delay to 85.3 ms after it at every rate (6144 points at 48 kHz, 12288 at 96 kHz). Estimated through a Hann window of its own, the smallest power of two of samples that spans 341 ms, its autocorrelation divided out so a late arrival reads its level; a new one every quarter window (≈ 12 per second), the first one window after a restart. The header stamp is that of the `tf` formed in the same emit (`grid_id` nil); at a transfer's stop the daemon sends a final `ir` under the final `tf`'s stamp (none from a cross-rig transfer whose clocks parted) |
@@ -3739,6 +3752,14 @@ repeats the turns before it; the coherence mask does not count. On the wire each
 what the column gains on the one before it, the first on 0; their running sum is the turns.
 It comes and goes with its subscriptions and re-sends the newest `tf` as `group_delay` does.
 `trace.get` gives the turns themselves.
+
+`coherence` (`MedianCoherence` {`median`: f64 \| nil}, on `tf` while any client subscribes
+`tf/<meas>/median_coherence`, else nil) is the median γ² of the frame's own `coh` over the
+columns that say something about the stimulus: all but those whose `validity` has `THINNED`,
+`OUT_OF_BAND`, `SETTLING`, `NO_REFERENCE`, `PROTECTED`, `INSUFFICIENT_RESOLUTION`,
+`ABOVE_NYQUIST` or `FEW_OPERANDS`. A column without a value counts as 0, the median of an even
+count is the mean of the middle two, and `median` is nil when no column is judged. It re-sends
+the newest `tf` as `group_delay` does.
 
 `peaks` (`CurvePeaks`, on `tf`, `spec` and `rta` while any client subscribes
 `curve/<meas>/peaks`, else nil) are the marked peaks and dips of the frame's own `mag` or

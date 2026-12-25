@@ -230,6 +230,9 @@
      "hi_hz": 68.0
     },
     "filled": 0.625,
+    "coherence": {
+     "median": 0.8125
+    },
     "peaks": {
      "max": [
       [

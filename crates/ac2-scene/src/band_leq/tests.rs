@@ -61,6 +61,11 @@ fn cfg() -> BandLeqConfig {
     c
 }
 
+/// The text of `f` as the daemon sends it, its windows placed from the worst on.
+fn band_leq_text(c: &BandLeqConfig, f: &BandLeqFrame, chrome: PlotChrome) -> BandLeqText {
+    super::band_leq_text(c, &crate::served_tests::placed(f), chrome)
+}
+
 /// The frame's column of band `i` (into the 11) of row `row` of [`cfg`]: the quarter's
 /// windows were added high to low.
 fn col(row: usize, i: usize) -> usize {
@@ -84,6 +89,7 @@ fn frame() -> BandLeqFrame {
         measured: Seconds(elapsed),
         period: Some(BandPeriod::Night),
         period_after_horizon: Some(BandPeriod::Night),
+        severity: None,
     };
     let mut windows: Vec<BandWindowState> = (0..n)
         .map(|i| state(i, 3600.0, Weighting::Z, 3600.0))
@@ -654,6 +660,7 @@ fn a_single_band_window_is_one_bar_named_by_its_band() {
         measured: Seconds(60.0),
         period: Some(BandPeriod::Day),
         period_after_horizon: Some(BandPeriod::Day),
+        severity: None,
     }];
     f.leq = vec![72.0];
     f.limit = vec![80.0];

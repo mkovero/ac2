@@ -63,8 +63,8 @@ const ALLOWED: &[(&str, Form, usize, &str)] = &[
     (
         "distortion.rs",
         Extreme,
-        2,
-        "the level ranges that frame the curves",
+        1,
+        "the level range that frames the curves",
     ),
     (
         "distortion/level_steps.rs",
@@ -167,12 +167,6 @@ const ALLOWED: &[(&str, Form, usize, &str)] = &[
         Decibel,
         1,
         "the log radius of the goniometer's picture",
-    ),
-    (
-        "room/sim_marks.rs",
-        Decibel,
-        1,
-        "a simulated reflection re the direct sound",
     ),
     // What the daemon sent, picked out or put side by side in words.
     (

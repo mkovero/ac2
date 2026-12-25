@@ -193,6 +193,7 @@ def tf_frame():
             "bins": BIN_LAYOUT,
             "settling": {"lo_hz": 7.8125, "hi_hz": 68.0},
             "filled": 0.625,
+            "coherence": {"median": 0.8125},
             "peaks": {"max": [[1002.5, 2], [125.25, 1]], "min": [[500.0, 0]], "comb": 996.75},
         },
         [
@@ -395,8 +396,8 @@ def frames():
                         "type": "read",
                         "fundamental": -12.5,
                         "harmonics": [
-                            {"order": 2, "level": -80.25, "floor": -112.0, "resolved": True},
-                            {"order": 3, "level": -110.5, "floor": -110.5, "resolved": False},
+                            {"order": 2, "level": -80.25, "floor": -112.0, "resolved": True, "below": None},
+                            {"order": 3, "level": -110.5, "floor": -110.5, "resolved": False, "below": -110.5},
                         ],
                         "thd": -80.25,
                         "thd_bound": -80.0,
@@ -407,6 +408,7 @@ def frames():
                         "f_fit": 1000.25,
                         "f_fit_sigma": 0.5e-6,
                         "close_in": 0.125,
+                        "below": None,
                     },
                     "lobe_kept": True,
                     "louder": [{"order": 2, "at": {"lo_hz": 1998.0, "hi_hz": 1998.75}}],
@@ -531,6 +533,7 @@ def frames():
                         "measured": 1790.0,
                         "period": "night",
                         "period_after_horizon": "night",
+                        "severity": 0,
                     },
                     {
                         "band": 63.0,
@@ -540,6 +543,7 @@ def frames():
                         "measured": 1790.0,
                         "period": None,
                         "period_after_horizon": None,
+                        "severity": 1,
                     },
                     {
                         "band": 1000.0,
@@ -549,6 +553,7 @@ def frames():
                         "measured": 900.0,
                         "period": "night",
                         "period_after_horizon": "day",
+                        "severity": None,
                     },
                 ],
                 "predicted": {

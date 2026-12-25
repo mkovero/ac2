@@ -7,7 +7,7 @@ use super::*;
 
 use ac2_proto::FrameData;
 use ac2_proto::topic::{Stream, Topic};
-use ac2_scene::advice::{Reading, Stimulus, pane_coherence};
+use ac2_scene::advice::{Reading, Stimulus};
 
 impl AppState {
     /// The headroom advice to show for `m` on a transfer pane.
@@ -69,7 +69,7 @@ impl RigState {
                     protection: tf.frame.stamp.protection,
                     ref_peak_dbfs: level(config.reference_input, |l| &l.peak),
                     meas_rms_dbfs: level(config.measurement_input, |l| &l.rms),
-                    coherence: pane_coherence(&f.coh, &f.validity),
+                    coherence: f.meta.coherence.and_then(|c| c.median),
                     stimulus,
                     // An SPL calibration applied to the input: its readings rely on the gain staying as it is.
                     meas_calibrated: self.daemon().is_some_and(|s| {

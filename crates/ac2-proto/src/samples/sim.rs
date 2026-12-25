@@ -76,11 +76,13 @@ pub fn sim_state() -> SimState {
                     SimArrival {
                         time: Seconds(0.0375),
                         energy: vec![0.0078125, 0.0078125],
+                        level: Some(Db(0.0)),
                         path: vec![],
                     },
                     SimArrival {
                         time: Seconds(0.04),
                         energy: vec![0.005, 0.00375],
+                        level: Some(Db(-2.518)),
                         path: vec![Surface::Floor, Surface::Wall { edge: 3 }],
                     },
                 ],
@@ -179,6 +181,10 @@ pub fn sim_map_state() -> SimState {
                     db: -6.25,
                 },
             ],
+            spread: Some(SimMapSpread {
+                median: -1.5,
+                quietest: -6.25,
+            }),
         }),
         ..sim_state()
     }

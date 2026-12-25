@@ -26,8 +26,18 @@ fn at(t: f64, ratio: f32, path: Vec<Surface>) -> SimArrival {
     SimArrival {
         time: Seconds(t),
         energy: vec![0.01 * ratio, 0.01 * ratio],
+        level: None,
         path,
     }
+}
+
+/// The marks of `s` as the daemon sends it, its reflections' levels read.
+fn reflection_marks(
+    s: &SimState,
+    plan: Option<&PlanSpec>,
+    position: &TracePosition,
+) -> Option<SimMarks> {
+    super::reflection_marks(&crate::served_tests::levelled(s), plan, position)
 }
 
 /// The sample fit, its receiver P1 with a direct sound at 37.5 ms, the back wall 10 ms
@@ -163,6 +173,7 @@ fn only_a_finished_simulation_heard_at_the_trace_marks_it() {
         band: None,
         window: Seconds(0.05),
         cells: Vec::new(),
+        spread: None,
     });
     assert!(reflection_marks(&map, None, &pos).is_none());
 }

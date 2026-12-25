@@ -332,6 +332,7 @@ fn an_unlocked_sine_through_a_quiet_device_reads_its_noise() {
             f_fit,
             f_fit_sigma,
             close_in,
+            below: None,
         } = h.thd_n
         else {
             panic!("{drift_ppm} ppm: {:?}", h.thd_n)

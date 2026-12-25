@@ -668,6 +668,7 @@ fn harmonic_readings_roundtrip_by_name() {
                 level: Db(-131.0),
                 floor: Db(-131.0),
                 resolved: false,
+                below: Some(Db(-131.0)),
             }],
             thd: None,
             thd_bound: None,
@@ -894,6 +895,7 @@ fn the_largest_simulation_fits_in_an_event() {
         .map(|i| SimArrival {
             time: Seconds(0.012_345_678 * i as f64),
             energy: vec![0.123_456_7; bands as usize],
+            level: Some(units::Db(-12.345_678)),
             path: (0..4).map(|e| Surface::Wall { edge: e + 10 }).collect(),
         })
         .collect();

@@ -415,6 +415,7 @@ impl Transfer {
             group_delay: None,
             meas: self.meas,
             meta: TfMeta {
+                coherence: None,
                 peaks: None,
                 delay: Seconds(self.delay_s),
                 nudged: Seconds(self.nudged_samples / self.fs),
@@ -517,6 +518,7 @@ impl Transfer {
             group_delay: None,
             meas: self.meas,
             meta: TfMeta {
+                coherence: None,
                 peaks: None,
                 delay: Seconds(self.delay_s),
                 nudged: Seconds(self.nudged_samples / self.fs),

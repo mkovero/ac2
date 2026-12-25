@@ -6,11 +6,11 @@ use serde::{Deserialize, Serialize, Serializer};
 use crate::model::{AlignState, CurvePeaks, FreqRange, IrPeak};
 use crate::units::Seconds;
 
-use super::{FrameKind, FrameMeta, LevelsMark, NoTone, SpecHarmonics, SpecNoise};
+use super::{FrameKind, FrameMeta, LevelsMark, MedianCoherence, NoTone, SpecHarmonics, SpecNoise};
 
 /// A `tf` delta's: how full its averages are and where they still fill, the delay the
-/// phase is referred to (a nudge moves it without a new configuration), an alignment's fit
-/// and the peaks, which follow the curves.
+/// phase is referred to (a nudge moves it without a new configuration), an alignment's fit,
+/// the median coherence and the peaks, which follow the curves.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct TfPerFrame {
@@ -19,6 +19,7 @@ pub(super) struct TfPerFrame {
     delay: Seconds,
     nudged: Seconds,
     align: Option<Box<AlignState>>,
+    coherence: Option<MedianCoherence>,
     peaks: Option<Box<CurvePeaks>>,
 }
 
@@ -141,6 +142,7 @@ pub(super) fn of(m: &FrameMeta) -> PerFrame {
             delay: t.delay,
             nudged: t.nudged,
             align: t.math.as_ref().and_then(|m| m.align.clone()),
+            coherence: t.coherence,
             peaks: t.peaks.clone(),
         }),
         FrameMeta::Bins(b) => PerFrame::Bins(BinsPerFrame {
@@ -199,6 +201,7 @@ pub(super) fn with(base: &FrameMeta, p: &PerFrame) -> Option<FrameMeta> {
             t.settling = p.settling;
             t.delay = p.delay;
             t.nudged = p.nudged;
+            t.coherence = p.coherence;
             t.peaks.clone_from(&p.peaks);
             match (&mut t.math, &p.align) {
                 (Some(math), a) => math.align.clone_from(a),

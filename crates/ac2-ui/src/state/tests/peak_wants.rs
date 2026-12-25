@@ -111,3 +111,25 @@ fn phase_turns_are_asked_for_in_the_unwrapped_view_only() {
     t.key("Shift+P");
     assert!(!turns(&t));
 }
+
+#[test]
+fn a_transfers_median_coherence_is_asked_for_while_its_advice_reads_it() {
+    let mut t = T::new();
+    t.go(PaneKind::Transfer);
+    let asked = |t: &T| {
+        t.st.wanted_topics()
+            .contains(&Topic::MedianCoherence { meas: MeasId(1) })
+    };
+    assert!(t.st.prefs.advice.on);
+    assert!(asked(&t));
+    t.st.prefs.advice.on = false;
+    assert!(!asked(&t));
+    t.st.prefs.advice.on = true;
+    // Of a stopped one no advice is given.
+    t.remirror(|s| {
+        for m in &mut s.measurements {
+            m.running = false;
+        }
+    });
+    assert!(!asked(&t));
+}

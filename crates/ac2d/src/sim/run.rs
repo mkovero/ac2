@@ -9,7 +9,7 @@ use ac2_proto::model::{
     RoomAcoustics, SimAbsorption, SimArrival, SimEchogram, SimReceiver, SimSettings, SimSource,
     SimStage, SimState, SimStatus,
 };
-use ac2_proto::units::{Hz, Seconds};
+use ac2_proto::units::{Db, Hz, Seconds};
 use ac2_roomsim::{
     Absorption, BAND_COUNT, Band, Control, Echogram, PerBand, Prism, Progress, Receiver,
     ReceiverResult, SimConfig, SimError, Simulation, Source, Stage, simulate,
@@ -217,19 +217,29 @@ impl From<SimError> for SimEnd {
 
 /// One receiver's result as the wire carries it.
 fn receiver(label: &str, r: &ReceiverResult, seed: u64) -> Result<SimReceiver, SimEnd> {
+    let mut arrivals: Vec<SimArrival> = r
+        .arrivals
+        .iter()
+        .take(SimReceiver::MAX_ARRIVALS)
+        .map(|a| SimArrival {
+            time: Seconds(a.time_s),
+            energy: a.energy.iter().map(|&e| e as f32).collect(),
+            level: None,
+            path: a.path.iter().map(|&s| super::plan::surface(s)).collect(),
+        })
+        .collect();
+    // A direct sound the room hides (round a corner) leaves the first arrival as the one a
+    // measurement's time zero finds.
+    let direct = arrivals.iter().position(|a| a.path.is_empty()).unwrap_or(0);
+    let energy: Vec<&[f32]> = arrivals.iter().map(|a| a.energy.as_slice()).collect();
+    let levels = ac2_core::simulated::arrival_levels(&energy, direct);
+    for (a, l) in arrivals.iter_mut().zip(levels) {
+        a.level = l.map(Db);
+    }
     Ok(SimReceiver {
         label: label.to_owned(),
         at: r.at,
-        arrivals: r
-            .arrivals
-            .iter()
-            .take(SimReceiver::MAX_ARRIVALS)
-            .map(|a| SimArrival {
-                time: Seconds(a.time_s),
-                energy: a.energy.iter().map(|&e| e as f32).collect(),
-                path: a.path.iter().map(|&s| super::plan::surface(s)).collect(),
-            })
-            .collect(),
+        arrivals,
         late: summary(&r.late),
         room: room(r, seed)?,
     })

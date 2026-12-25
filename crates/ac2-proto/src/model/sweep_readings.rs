@@ -112,6 +112,9 @@ pub struct SweepReadings {
     pub reference_harmonics: Vec<CurveReadings>,
     /// Every order that comes near the reference's own somewhere.
     pub near_reference: Vec<NearReference>,
+    /// The lowest noise floor of the orders per column, dB re the fundamental: under it every
+    /// order is within the noise. NaN where no order's floor was measured.
+    pub lowest_floor: Vec<f32>,
     /// Each crosstalk input's, as `SweepData::crosstalk` lists them.
     pub crosstalk: Vec<CrosstalkReadings>,
 }
