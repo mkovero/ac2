@@ -503,6 +503,51 @@ fn group_delay_cost() {
     }
 }
 
+/// What marking the peaks of every curve of four transfer functions and two spectra at
+/// 96 kHz adds, and unwrapping the four phases beside it, printed: bytes and CPU
+/// (`--ignored --nocapture`).
+#[test]
+#[ignore = "measurement, not a check"]
+fn peaks_cost() {
+    let mut meas: Vec<MeasConfig> = (1..=4u32)
+        .map(|i| {
+            let mut m = transfer(&format!("tf {i}"));
+            if let MeasKind::Transfer { config } = &mut m.kind {
+                config.measurement_input = ((i - 1) % 3 + 1) as u16;
+            }
+            m
+        })
+        .collect();
+    meas.extend([spectrum("spec 1"), spectrum("spec 2")]);
+    for (what, peaks, turns) in [
+        ("the curves alone", false, false),
+        ("with peaks", true, false),
+        ("with peaks and phase turns", true, true),
+    ] {
+        eprintln!("{what}");
+        let mut topics: Vec<String> = (1..=4).map(|i| format!("d/{i}/tf")).collect();
+        topics.extend((5..=6).map(|i| format!("d/{i}/spec")));
+        if peaks {
+            topics.extend((1..=6).map(|i| format!("curve/{i}/peaks")));
+        }
+        if turns {
+            topics.extend((1..=4).map(|i| format!("tf/{i}/phase_turns")));
+        }
+        run_with(
+            &Setup {
+                fs: 96_000,
+                meas: &meas,
+                inputs: vec![0, 1, 2, 3],
+                stimulus: true,
+                prefixes: topics.into_iter().map(String::into_bytes).collect(),
+                fps: Some(60),
+                starved: false,
+            },
+            20.0,
+        );
+    }
+}
+
 fn short_spectrum(name: &str) -> MeasConfig {
     let mut config = SpectrumConfig::on_input(2);
     config.resolution = ac2_proto::model::SpecResolution::Fixed { fft_len: 4096 };

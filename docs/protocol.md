@@ -3866,8 +3866,10 @@ than most real curves); bytes include topic, header and payload, not the transpo
 |---|---|---|---|
 | `tf`, 720 columns | | ≈ 2 700 B (header ≈ 180 B) | ≈ 1 350 B |
 | `tf`, 720 columns, with its `group_delay` | | ≈ 5 000 B | ≈ 3 450 B |
+| `tf`, 720 columns, with its `peaks`; and `phase_turns` | | ≈ 2 950 B; 3 000 B | ≈ 1 550 B; 1 550 B |
 | `tf` power average with its range band | | ≈ 4 440 B | ≈ 2 800 B |
 | `spec`, 65 536 points (897 columns) | 3 696 B | ≈ 1 590 B | ≈ 1 430 B |
+| `spec`, 65 536 points, with its `peaks` | | ≈ 1 750 B | ≈ 1 600 B |
 | `spec`, 4 096 points (513 columns) | 2 161 B | ≈ 1 025 B | ≈ 930 B |
 | `hold` `peak` of the `tf`, and of the two `spec` above | | ≈ 850 B; 1 480 B, 910 B | ≈ 80 B; 200 B, 80 B |
 | `hold` `min_max` of the same | | ≈ 1 600 B; 2 910 B, 1 810 B | ≈ 110 B; 400 B, 100 B |
