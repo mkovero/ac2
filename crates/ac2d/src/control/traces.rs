@@ -11,10 +11,10 @@ use ac2_proto::event::{Change, Patch};
 use ac2_proto::frame::{Frame, MathQuantity, MathState, OperandStatus};
 use ac2_proto::model::{
     AverageMethod, CalState, DelayReference, DynamicsData, ExportFormat, ImportFormat, ImportRole,
-    IrImport, LevelStepsData, MathConfig, MathExpr, MeasKind, Measurement, MicCurveId, MicCurveRef,
-    MicState, NamedOperand, Operand, Smoothing, SmoothingMode, SpectrumCapture, SweepData,
-    TargetCurve, TraceEdit, TraceIr, TraceKind, TraceMeta, TraceMicCurve, TraceOwner,
-    TracePosition, TraceSource, TransferIr,
+    IrImport, LevelStepsData, MathConfig, MathExpr, MeasKind, Measurement, MicCurveId, MicState,
+    NamedOperand, Operand, Smoothing, SmoothingMode, SpectrumCapture, SweepData, TargetCurve,
+    TraceEdit, TraceIr, TraceKind, TraceMeta, TraceMicCurve, TraceOwner, TracePosition,
+    TraceSource, TransferIr,
 };
 use ac2_proto::units::{Hz, MeasId, Seconds, TraceId, TransferId, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, FrameData, GridDef, ImportProblem, ProtoError, ReplyBody};
@@ -264,7 +264,7 @@ impl Control {
 
     /// Calibration and mic of `input` at capture (`docs/design/q7-calibration.md` §3): the
     /// input setup's mic name with the curve applied to it, and this mic's sensitivity
-    /// calibration on this input.
+    /// calibration on this input. A remote input's are its own rig's.
     pub(super) fn cal_and_mic(&self, input: u16) -> (CalState, Option<MicState>) {
         let Some(rt) = self.stream.as_ref() else {
             return (CalState::Uncalibrated, None);
@@ -278,32 +278,39 @@ impl Control {
             },
             None => CalState::Uncalibrated,
         };
-        let mic = ac2_proto::cal::input_setup(&self.store.state().inputs, input)
-            .kind
-            .mic()
-            .map(|name| MicState {
-                name: name.to_owned(),
-                curve: c.curve,
-            });
+        let mic = self.mic_as_declared(input).map(|name| MicState {
+            name,
+            curve: c.curve,
+        });
         (cal, mic)
     }
 
+    /// The mic on `input`, as the rig it is on declares it.
+    fn mic_as_declared(&self, input: u16) -> Option<String> {
+        let kind = if ac2_proto::model::remote_slot(input).is_some() {
+            self.remote_input_kind(input)?
+        } else {
+            ac2_proto::cal::input_kind(&self.store.state().inputs, input)
+        };
+        kind.mic().map(str::to_owned)
+    }
+
     /// The mic curve a capture of `input` puts on its trace after capture, for a trace
-    /// whose columns are of the raw input (a sweep): the input's active curve normalised
-    /// where the live jobs on that input normalise it, so the trace reads what a live
-    /// transfer of the same input reads. `None` when the input has no curve in use.
+    /// whose columns are of the raw input (a sweep): the correction the live jobs on that
+    /// input subtract, so the trace reads what a live transfer of the same input reads.
+    /// `None` when the input has no curve in use.
     pub(super) fn input_after_capture(
         &self,
         input: u16,
     ) -> Option<(Box<TraceMicCurve>, Correction)> {
         let rt = self.stream.as_ref()?;
         let c = self.input_cal(rt, input);
-        let curve = c.curve?;
-        let row = ac2_proto::cal::input_setup(&self.store.state().inputs, input);
-        let mic = row.kind.mic()?;
-        let points = self.cal.curve(mic, &curve.label)?;
-        let f_norm = crate::calstore::f_norm(c.spl_entry.as_ref());
-        Some(after_capture(mic.to_owned(), curve, points, f_norm))
+        let applied = Box::new(TraceMicCurve {
+            mic: self.mic_as_declared(input)?,
+            curve: c.curve?,
+            f_norm: Hz(crate::calstore::f_norm(c.spl_entry.as_ref())),
+        });
+        Some((applied, c.correction?.as_ref().clone()))
     }
 
     pub(super) fn trace_capture(
@@ -921,9 +928,13 @@ impl Control {
                 .filter(|e| e.key.mic == m.mic)
                 .max_by_key(|e| e.spl.calibrated_at)
         }));
-        let (applied, k) = after_capture(m.mic.clone(), curve_ref, &points, f_norm);
-        t.mic_curve = Some(applied);
-        self.traces.set_mic_curve(id, Some(k));
+        t.mic_curve = Some(Box::new(TraceMicCurve {
+            mic: m.mic.clone(),
+            curve: curve_ref,
+            f_norm: Hz(f_norm),
+        }));
+        self.traces
+            .set_mic_curve(id, Some(points.normalised(f_norm)));
         self.commit(Change::Trace(Patch::Set(t.clone())));
         // The curve corrects the trace's columns as a math trace combines them.
         self.restart_maths_naming(Operand::Trace { trace: id });
@@ -953,26 +964,6 @@ impl Control {
         };
         self.offer_download(client, file_name, &data)
     }
-}
-
-/// An after-capture mic curve and the correction it subtracts: `points` normalised to 0 dB
-/// at `f_norm`. One constructor for `trace.mic_curve` and for sweeps, so both normalise
-/// alike.
-fn after_capture(
-    mic: String,
-    curve: MicCurveRef,
-    points: &ac2_core::mic_curve::MicCurve,
-    f_norm: f64,
-) -> (Box<TraceMicCurve>, Correction) {
-    let k = points.normalised(f_norm);
-    (
-        Box::new(TraceMicCurve {
-            mic,
-            curve,
-            f_norm: Hz(f_norm),
-        }),
-        k,
-    )
 }
 
 /// Whether `frame` of `m` (with its delay `d`) is a settled average: every stage full, no

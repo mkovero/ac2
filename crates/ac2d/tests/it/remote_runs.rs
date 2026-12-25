@@ -6,6 +6,7 @@
 
 use std::time::{Duration, Instant};
 
+use ac2_core::mic_curve::MicCurve;
 use ac2_proto::Command;
 use ac2_proto::model::{
     DynamicsConfig, DynamicsFailure, DynamicsOnset, DynamicsRun, DynamicsStatus, EssSpec,
@@ -17,7 +18,8 @@ use ac2_proto::units::{Dbfs, Hz, LeaseToken, MeasId, RigId, Seconds};
 use ac2_zmq::{Context, KeyPair};
 
 use crate::common::*;
-use crate::remote_inputs::{Net, client, remote, rig_with_clock_source};
+use crate::remote_inputs::{Net, client, remote, rig_with_clock_source, spectrum};
+use crate::sweep_inputs::{csv_mag, import_curve};
 
 const T: Duration = Duration::from_secs(30);
 const SYNCED: SystemClock = SystemClock::Synced { maxerror_us: 100 };
@@ -304,6 +306,80 @@ fn slow_a_sweep_measures_a_remote_input_placed_by_the_clock() {
     sweep_run(&mut p.ca, token, local_only).unwrap();
     let st = until_ended(&mut p.ca, token, || {}, sweep_end);
     assert!(matches!(st, SweepStatus::Done { .. }), "{st:?}");
+    p.a.shutdown();
+    p.b.shutdown();
+}
+
+/// A sweep through a remote mic puts the curve its own rig applies on the trace, normalised
+/// where that rig's calibration is (1 kHz without one), and names the mic, as a capture of
+/// a live measurement on it does. This rig's library needs neither mic nor curve.
+#[test]
+fn slow_a_remote_mics_curve_is_its_rigs_on_a_sweep_and_on_a_capture() {
+    const MIC: &str = "M30";
+    let curve = MicCurve::from_points(&[(20.0, 0.0), (1000.0, 1.0), (4000.0, 6.0), (24e3, 6.0)])
+        .unwrap()
+        .normalised(1000.0);
+    let mut p = pair();
+    import_curve(&mut p.cb, MIC, 1, "* m\n20 0\n1000 1\n4000 6\n24000 6\n");
+    placed(&mut p);
+    let t0 = Instant::now();
+    while remote(&mut p.ca).inputs[0].curve.is_none() {
+        assert!(t0.elapsed() < T, "the curve never came");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(p.ca.state().mics.is_empty());
+
+    let token = p.ca.acquire();
+    // This rig's own mic hears the sweep; the fake rigs share no air, and a run no input
+    // hears stores nothing.
+    let meas = sweep_meas_of(&mut p.ca, vec![1, REMOTE_BASE], 0.3);
+    // A loaded host can hold the other rig's audio back past its slot: play it again.
+    let mut tries = 0;
+    let trace = loop {
+        sweep_run(&mut p.ca, token, meas).unwrap();
+        tries += 1;
+        match until_ended(&mut p.ca, token, || {}, sweep_end) {
+            SweepStatus::Done { traces } => break traces[1],
+            st => assert!(tries < 5, "{st:?}"),
+        }
+    };
+    let t = p.ca.trace_data(Command::TraceGet { trace });
+    assert_eq!(t.meta.mic.as_ref().map(|m| m.name.as_str()), Some(MIC));
+    let mc = t.meta.mic_curve.as_ref().expect("the mic's curve applied");
+    assert_eq!((mc.mic.as_str(), mc.f_norm), (MIC, Hz(1000.0)));
+    let (f, raw) = csv_mag(&mut p.ca, trace);
+    let mut checked = 0;
+    for ((f, raw), shown) in f.iter().zip(&raw).zip(&t.mag_db) {
+        let shown = f64::from(*shown);
+        if raw.is_finite() && shown.is_finite() {
+            let want = curve.db(*f);
+            assert!((raw - shown - want).abs() < 1e-3, "{f} Hz: {raw} → {shown}");
+            checked += usize::from(want.abs() > 1.0);
+        }
+    }
+    assert!(checked > 20, "{checked}");
+
+    // A live measurement's columns hold the curve already, and its capture says so: a
+    // second one is refused.
+    let live = p.ca.measurement(Command::MeasCreate {
+        config: spectrum(REMOTE_BASE),
+    });
+    p.ca.ok(Command::MeasStart { meas: live.id });
+    let t0 = Instant::now();
+    let cap = loop {
+        match p.ca.call(Command::TraceCapture {
+            meas: live.id,
+            name: "live".into(),
+            slot: None,
+        }) {
+            Ok(r) => break r.trace(),
+            Err(e) => assert!(t0.elapsed() < T, "{e:?}"),
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    let mic = cap.mic.expect("the capture names its mic");
+    assert_eq!(mic.name, MIC);
+    assert!(mic.curve.is_some());
     p.a.shutdown();
     p.b.shutdown();
 }

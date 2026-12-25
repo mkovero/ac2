@@ -199,7 +199,7 @@ fn with_remote(rig: RigId, sample_rate_hz: u32) -> StreamConfig {
     }
 }
 
-fn spectrum(input: u16) -> MeasConfig {
+pub(super) fn spectrum(input: u16) -> MeasConfig {
     MeasConfig {
         scope: MeasScope::Session,
         name: "remote spectrum".into(),
