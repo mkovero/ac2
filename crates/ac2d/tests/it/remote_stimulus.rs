@@ -9,9 +9,9 @@
 
 use crate::common;
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use ac2_client::{Client, ClientConfig, Endpoints, OnDrop};
+use ac2_client::{Client, ClientConfig, Endpoints, OnDrop, TopicFrame};
 use ac2_proto::frame::{FrameData, SplMeta};
 use ac2_proto::model::{
     GenAction, GeneratorSettings, Signal, SplConfig, State, TimeWeighting, Weighting,
@@ -36,16 +36,23 @@ fn tone(outputs: Vec<u16>) -> GeneratorSettings {
     }
 }
 
-/// The newest fresh SPL reading of measurement 1 satisfying `ok`.
+/// The first SPL reading of measurement 1 satisfying `ok` whose audio was captured after the
+/// call. A starved daemon publishes late (its readings are right and marked stale), so what a
+/// reading answers is told by when it was captured, not by how soon it arrived.
 async fn spl_until(c: &Client, what: &str, ok: impl Fn(&SplMeta) -> bool) -> SplMeta {
     let poll = Poll::new(Duration::from_secs(10), 30);
+    let from = Instant::now();
     frame_until(c, (MeasId(1), Stream::Spl), poll, what, |f| {
         match &f.frame.data {
-            FrameData::Spl(s) if !f.stale && ok(&s.meta) => Some(s.meta),
+            FrameData::Spl(s) if captured_since(from, f) && ok(&s.meta) => Some(s.meta),
             _ => None,
         }
     })
     .await
+}
+
+fn captured_since(from: Instant, f: &TopicFrame) -> bool {
+    f.age.is_some_and(|age| age < from.elapsed().as_secs_f64())
 }
 
 async fn state_until(c: &Client, what: &str, ok: impl Fn(&State) -> bool) -> std::sync::Arc<State> {
@@ -76,7 +83,9 @@ async fn slow_remote_client_fires_reroutes_and_recovers_from_expiry() {
         authorized_clients_file: authorized,
     };
     let mut cfg = net_config(realtime_rig(), security);
-    cfg.lease_expiry = Duration::from_millis(600);
+    // The lease left to expire must be seen playing first: the Fast meter takes 0.3 s to come
+    // within 0.5 dB of the tone, and a starved daemon publishes a reading each 1.5 s or so.
+    cfg.lease_expiry = Duration::from_secs(2);
     let h = Daemon::start(cfg).unwrap();
     let mut cc = ClientConfig::new(
         Endpoints {
