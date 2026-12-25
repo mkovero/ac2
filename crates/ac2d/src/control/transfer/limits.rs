@@ -62,10 +62,10 @@ impl TransferLimits {
     pub const RESERVE: u64 = 1 << 30;
     /// 64 MiB.
     pub const PACK_RESERVE: u64 = 64 << 20;
-    /// 256 MiB. The largest trace files are exports of dynamics runs, about 70 bytes for
-    /// each point of an envelope: this holds over three million, ten times a long run's. An
+    /// 512 MiB. The largest trace files are exports of dynamics runs, about 70 bytes for
+    /// each point of an envelope: this holds over seven million, more than an import takes. An
     /// impulse response of 8 channels at 96 kHz may last a minute.
-    pub const TRACE_FILE: u64 = 256 << 20;
+    pub const TRACE_FILE: u64 = 512 << 20;
 }
 
 impl Default for TransferLimits {

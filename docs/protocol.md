@@ -2629,7 +2629,7 @@ with the autosave (§7.3).
   operation reads it). Then `file.load` / `file.salvage` with `{type: upload}` or
   `file.import` (stores it as a named session; `session_exists` unless `overwrite`;
   `conflict` when the name holds a folder that is not a session, `overwrite` or not), or
-  `trace.import` (reads it as a trace file of at most 256 MiB, else `invalid`, named after the last component of the upload's
+  `trace.import` (reads it as a trace file of at most 512 MiB, else `invalid`, named after the last component of the upload's
   `file` when the file names no trace; the upload is used up whether the import succeeds or
   not, except a refusal with `import` problem `pick_channel` or `bad_options`: the client
   sends `trace.import` again on the same `transfer` with other options, or
@@ -4191,7 +4191,7 @@ reads seconds, `within_period`, `cant_tell` or `no_gain_reduction`, a level cell
 `below_floor` or `cant_tell`; `gr_end_db` and `drift_db` read `no_signal` where the input held
 no carrier; envelope gaps read `nan`. Import restores the trace exactly.
 Import takes at most 6 144 000 envelope rows (128 steps × 8 inputs × 6000 points), its own
-cap in place of the 65536-row table cap, in a file of at most 256 MiB (over three million rows).
+cap in place of the 65536-row table cap, in a file of at most 512 MiB.
 
 **Analyzer text** (`analyzer_text`): columns separated by `,`, `;` (decimal commas
 allowed), tabs or spaces; UTF-8 or Latin-1; comment lines starting with `#`, `*`, `;`,
