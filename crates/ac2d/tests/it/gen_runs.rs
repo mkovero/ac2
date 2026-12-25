@@ -14,14 +14,14 @@ use ac2_audio::{FakeBackend, FakeConfig, FakeDriver};
 use ac2_proto::event::Change;
 use ac2_proto::model::{
     DynamicsConfig, DynamicsFailure, DynamicsOnset, DynamicsRun, DynamicsStatus, EssSpec, GenKey,
-    GenKind, GenState, GenWhich, GeneratorSettings, MeasConfig, MeasKind, StimSpec, SweepConfig,
-    SweepFailure, SweepRun, SweepStatus,
+    GenKind, GenState, GenWhich, GeneratorSettings, LevelStepsRun, LevelStepsStatus, MeasConfig,
+    MeasKind, StimSpec, SweepConfig, SweepFailure, SweepRun, SweepStatus,
 };
 use ac2_proto::units::{Dbfs, Hz, LeaseToken, MeasId, Rev, Seconds};
 use ac2_proto::{
     Command, DataMessage, ErrorCode, ErrorDetail, GenMaxLevelArgs, ProtoError, ReplyBody,
 };
-use ac2d::{Daemon, Handle};
+use ac2d::{Daemon, DaemonConfig, Handle, Listen};
 use common::*;
 
 fn backend() -> FakeBackend {
@@ -43,17 +43,17 @@ fn backend() -> FakeBackend {
 }
 
 #[derive(Clone, Copy)]
-struct Held {
-    token: LeaseToken,
-    id: Rev,
+pub(super) struct Held {
+    pub(super) token: LeaseToken,
+    pub(super) id: Rev,
 }
 
-struct Rig {
-    h: Handle,
-    d: FakeDriver,
-    a: Client,
-    b: Client,
-    evt: Sub,
+pub(super) struct Rig {
+    pub(super) h: Handle,
+    pub(super) d: FakeDriver,
+    pub(super) a: Client,
+    pub(super) b: Client,
+    pub(super) evt: Sub,
     ka: Sub,
     /// Input 0: the run's loopback.
     m0: Meter,
@@ -61,10 +61,15 @@ struct Rig {
     m3: Meter,
 }
 
-fn start(name: &str) -> Rig {
+pub(super) fn start(name: &str) -> Rig {
+    start_with(name, steady_config)
+}
+
+/// [`start`] of a daemon configured by `config`.
+pub(super) fn start_with(name: &str, config: fn(FakeBackend, Listen) -> DaemonConfig) -> Rig {
     init_log();
     let backend = backend();
-    let h = Daemon::start(steady_config(backend.clone(), inproc(name))).unwrap();
+    let h = Daemon::start(config(backend.clone(), inproc(name))).unwrap();
     let (mut a, evt) = connect(&h, &[b"evt"]);
     let (b, _sub) = connect(&h, &[b"evt"]);
     let ka = Sub::connect(h.context(), h.data_endpoint(), &[b"ka"]);
@@ -100,24 +105,37 @@ fn start(name: &str) -> Rig {
     }
 }
 
-/// A run's end or a step of it: the sweep or dynamics event seen.
-enum Run {
+/// A run's end or a step of it: the event of its kind seen.
+#[derive(Debug)]
+pub(super) enum Run {
     Sweep(SweepRun),
     Dynamics(DynamicsRun),
+    LevelSteps(LevelStepsRun),
 }
 
 impl Run {
-    fn active(&self) -> bool {
+    /// The run a state change is of, if it is one's.
+    pub(super) fn of(change: Change) -> Option<Self> {
+        match change {
+            Change::Sweep(r) => Some(Run::Sweep(r)),
+            Change::Dynamics(r) => Some(Run::Dynamics(r)),
+            Change::LevelSteps(r) => Some(Run::LevelSteps(r)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn active(&self) -> bool {
         match self {
             Run::Sweep(r) => r.active(),
             Run::Dynamics(r) => r.active(),
+            Run::LevelSteps(r) => r.active(),
         }
     }
 }
 
 impl Rig {
     /// Device time in 0.25 s steps until a run has ended; the RMS on input 3 over each step.
-    fn until_ended(&mut self) -> (Run, Vec<f32>) {
+    pub(super) fn until_ended(&mut self) -> (Run, Vec<f32>) {
         let deadline = Instant::now() + Duration::from_secs(60);
         let mut rms = Vec::new();
         loop {
@@ -128,12 +146,7 @@ impl Rig {
             // step, or the run reports a dropout the test caused.
             handed_on(&self.ka, end_sample(&self.d));
             while let Some(DataMessage::Event(e)) = self.evt.next(Duration::from_millis(5)) {
-                let r = match e.change {
-                    Change::Sweep(r) => Run::Sweep(r),
-                    Change::Dynamics(r) => Run::Dynamics(r),
-                    _ => continue,
-                };
-                if !r.active() {
+                if let Some(r) = Run::of(e.change).filter(|r| !r.active()) {
                     return (r, rms);
                 }
             }
@@ -141,7 +154,7 @@ impl Rig {
     }
 
     /// (peak on input 0, RMS on input 3) once a fade has passed.
-    fn now(&mut self) -> (f32, f32) {
+    pub(super) fn now(&mut self) -> (f32, f32) {
         let _ = self.m0.level(&mut self.d, 0.1);
         let (p0, _) = self.m0.level(&mut self.d, 0.2);
         let _ = self.m3.level(&mut self.d, 0.05);
@@ -149,7 +162,7 @@ impl Rig {
         (p0, r3)
     }
 
-    fn shutdown(mut self) {
+    pub(super) fn shutdown(mut self) {
         let h = self.h;
         let stop = std::thread::spawn(move || h.shutdown());
         while !stop.is_finished() {
@@ -160,7 +173,7 @@ impl Rig {
     }
 }
 
-fn acquire(c: &mut Client) -> Held {
+pub(super) fn acquire(c: &mut Client) -> Held {
     let l = c.lease(Command::GenAcquire {
         instance: ac2_proto::units::ClientInstance(1),
     });
@@ -177,12 +190,12 @@ fn noise(level: f64, output: u16) -> GeneratorSettings {
     }
 }
 
-fn key(meas: MeasId) -> GenKey {
+pub(super) fn key(meas: MeasId) -> GenKey {
     GenKey::Meas { meas }
 }
 
 /// Measurement A: a transfer playing pink at `level` on output 2, armed and fired.
-fn pink_on_2(c: &mut Client, l: Held, level: f64) -> MeasId {
+pub(super) fn pink_on_2(c: &mut Client, l: Held, level: f64) -> MeasId {
     let mut config = transfer("A");
     config.stimulus = Some(StimSpec::of(&noise(level, 2)));
     let meas = c.measurement(Command::MeasCreate { config }).id;
@@ -199,14 +212,14 @@ fn fire(c: &mut Client, l: Held, key: GenKey) -> Result<ReplyBody, ProtoError> {
     })
 }
 
-fn stop(c: &mut Client, key: GenKey) {
+pub(super) fn stop(c: &mut Client, key: GenKey) {
     c.ok(Command::GenStop {
         which: GenWhich::Gens { gens: vec![key] },
     });
 }
 
 /// A sweep at `level` on `outputs`, measured on input 2 against the loopback.
-fn sweep_config(level: f64, outputs: Vec<u16>) -> SweepConfig {
+pub(super) fn sweep_config(level: f64, outputs: Vec<u16>) -> SweepConfig {
     SweepConfig {
         reference_input: 0,
         measurement_inputs: vec![2],
@@ -222,7 +235,7 @@ fn sweep_config(level: f64, outputs: Vec<u16>) -> SweepConfig {
     }
 }
 
-fn sweep_meas(c: &mut Client, config: SweepConfig) -> MeasId {
+pub(super) fn sweep_meas(c: &mut Client, config: SweepConfig) -> MeasId {
     c.measurement(Command::MeasCreate {
         config: MeasConfig {
             scope: ac2_proto::model::MeasScope::Session,
@@ -258,7 +271,7 @@ fn dynamics_meas(c: &mut Client) -> MeasId {
     .id
 }
 
-fn sweep_run(c: &mut Client, l: Held, meas: MeasId) -> Result<SweepRun, ProtoError> {
+pub(super) fn sweep_run(c: &mut Client, l: Held, meas: MeasId) -> Result<SweepRun, ProtoError> {
     c.call(Command::SweepRun(ac2_proto::SweepRunArgs {
         lease_token: l.token,
         meas,
@@ -270,7 +283,11 @@ fn sweep_run(c: &mut Client, l: Held, meas: MeasId) -> Result<SweepRun, ProtoErr
     })
 }
 
-fn dynamics_run(c: &mut Client, l: Held, meas: MeasId) -> Result<DynamicsRun, ProtoError> {
+pub(super) fn dynamics_run(
+    c: &mut Client,
+    l: Held,
+    meas: MeasId,
+) -> Result<DynamicsRun, ProtoError> {
     c.call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
         lease_token: l.token,
         meas,
@@ -290,7 +307,7 @@ fn edit_sweep(c: &mut Client, meas: MeasId, f: impl FnOnce(&mut SweepConfig)) {
     c.update(meas, config).unwrap();
 }
 
-fn state_of(c: &mut Client, key: GenKey) -> Option<GenState> {
+pub(super) fn state_of(c: &mut Client, key: GenKey) -> Option<GenState> {
     c.state()
         .generator
         .generators
@@ -298,7 +315,7 @@ fn state_of(c: &mut Client, key: GenKey) -> Option<GenState> {
         .find(|s| s.key == key)
 }
 
-fn outputs(s: &GenState) -> Vec<u16> {
+pub(super) fn outputs(s: &GenState) -> Vec<u16> {
     s.outputs.iter().map(|r| r.output).collect()
 }
 
@@ -311,7 +328,7 @@ fn near(rms: f32, level: f64) {
 }
 
 #[track_caller]
-fn owned(e: &ProtoError, output: u16, owner: GenKey) {
+pub(super) fn owned(e: &ProtoError, output: u16, owner: GenKey) {
     assert_eq!(e.code, ErrorCode::Refused, "{e:?}");
     assert_eq!(
         e.detail,
@@ -330,6 +347,11 @@ fn done(end: &Run) {
         ),
         Run::Dynamics(r) => assert!(
             matches!(r.status, DynamicsStatus::Done { .. }),
+            "{:?}",
+            r.status
+        ),
+        Run::LevelSteps(r) => assert!(
+            matches!(r.status, LevelStepsStatus::Done { .. }),
             "{:?}",
             r.status
         ),
