@@ -217,8 +217,15 @@ impl Control {
                 dropped.push(v.key);
             }
         }
+        // The output path also drops a fire whose gate passed before it took it. The lease is
+        // what ended that one, and what its run is told.
+        if !dropped.is_empty() {
+            self.check_lease(std::time::Instant::now());
+        }
         for key in dropped {
-            self.fire_dropped(key);
+            if self.generator.voice(key).is_some_and(|v| v.firing) {
+                self.fire_dropped(key);
+            }
         }
         for (_, lease) in &tripped {
             if let Some(l) = lease {

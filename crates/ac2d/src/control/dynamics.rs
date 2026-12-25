@@ -301,6 +301,9 @@ impl Control {
         id: DynamicsId,
         result: Result<DynamicsResult, jobs::dynamics::Failure>,
     ) {
+        if result.is_err() {
+            self.lease_before_fault();
+        }
         if self.active_dynamics(id).is_none() {
             return;
         }

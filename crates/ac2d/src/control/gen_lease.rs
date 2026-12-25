@@ -98,6 +98,14 @@ impl Control {
         self.check_detached(now);
     }
 
+    /// Before a run fails for what its recording lacks: a lease that ran out faded the
+    /// stimulus on the audio thread, and the job reading the capture can say so first. The
+    /// lease is then why the run ended, not the recording.
+    pub(super) fn lease_before_fault(&mut self) {
+        self.check_muted();
+        self.check_lease(Instant::now());
+    }
+
     /// The detached generators: a timed one whose time is up is stopped as `gen.stop`
     /// stops it, and the gates of those still firing are moved on, a third of the lease
     /// expiry at a time. No client keeps that gate open, the control loop does: if the loop

@@ -332,6 +332,12 @@ impl Control {
         step: u32,
         result: Result<StepRead, jobs::level_steps::Failure>,
     ) {
+        if !result
+            .as_ref()
+            .is_ok_and(|(r, _)| r.fundamental().is_some())
+        {
+            self.lease_before_fault();
+        }
         let Some(a) = self
             .level_steps
             .as_mut()
