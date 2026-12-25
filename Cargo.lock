@@ -144,6 +144,7 @@ dependencies = [
  "ac2-proto",
  "ac2-scene",
  "ac2-testkit",
+ "ac2-traces",
  "bytemuck",
  "glyphon",
  "pollster",

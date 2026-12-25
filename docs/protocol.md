@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 155`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 156`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -285,7 +285,7 @@ from the store.
 | `sweep.run` | `lease_token`, `meas` (a sweep measurement), `name: string \| nil` | `sweep` (the run as started) | L (held for the run), armed |
 | `dynamics.run` | `lease_token`, `meas` (a dynamics measurement), `name: string \| nil`, `rests_from: TraceId \| nil` | `dynamics` (the run as started) | L (held for the run), armed |
 | `level_steps.run` | `lease_token`, `meas` (a level-steps measurement), `name: string \| nil` | `level_steps` (the run as started) | L (held for the run), armed |
-| `dynamics.table` | `trace` (a dynamics trace, else `invalid`) | `dynamics_table` (`DynamicsTable`: `info`, `inputs`, as in `DynamicsData` without `envelopes`) | read |
+| `dynamics.table` | `trace` (a dynamics trace, else `invalid`) | `dynamics_table` (`DynamicsTable`: `info`, `inputs`, as in `DynamicsData` without `envelopes`, and `judged`, what the rows say taken together: *Dynamics runs*) | read |
 | `dynamics.envelope` | `trace` (a dynamics trace), `input: u16` (a measured input, zero-based), `step: u32` (zero-based); else `invalid` | `dynamics_envelope` (`DynamicsEnvelope`: `input`, `step`, `start`, `end`, each edge a `DynamicsEdgeCurve` of parallel f32 arrays {`t`, `gr_db`, `h_db`: four arrays, H2…H5, NaN where blind}) | read |
 | `state.snapshot` | — | `snapshot`, or `snapshot_transfer` when it would not fit one reply (§4.2) | read |
 | `state.since` | `rev` | `events`, or `resync_required` when an event after `rev` is no longer replayable or the events would not fit one reply | read |
@@ -2432,6 +2432,18 @@ an A/B pair plays an identical programme. The generator's level is the highest b
   `DynamicsTime` (tagged by `type`): `seconds` {`value`}, `within_period`, `cant_tell`,
   `no_gain_reduction`; a level a `DynamicsLevel`: `db` {`value`}, `below_floor`,
   `cant_tell`. Smoothing, averages and math traces refuse a dynamics trace.
+- `dynamics.table`'s `judged` is worked out from the rows when it is asked for and stored
+  nowhere: per input (as `inputs`) a `DynamicsJudged` {`steps`, `levels`, `reduction`}.
+  `steps`: per step {`baseline`, `flagged`}; `baseline` is where the step's rest left the
+  processor (`DynamicsBaseline`, tagged by `type`: `steady`, `moved` {`drift`}: further off
+  than its release leaves it, `not_recovered`, `cant_tell`), `flagged` true where it moved or
+  that of the step before did, so the step compares with no other run's. `levels`: every level
+  played, once each, the quietest first, {`level`, `says`: `no_signal` \| `cant_tell` \|
+  `no_gain_reduction` \| `gain_reduction`}. `reduction` (`DynamicsReduction`, tagged by
+  `type`): `none` (no level reduces gain), `ringing` {`above`: Db over the baseline at a rest's
+  end, 1 dB or more: the path may still ring, so no gain reduction is claimed at any level}, or
+  `reached` {`gr`, `level`, `settled`}: the largest settled gain reduction and its level, or
+  the largest at a burst's end where none settled (`settled` false).
 
 #### Level-steps runs (`level_steps.run`)
 

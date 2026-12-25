@@ -53,12 +53,12 @@ pub(super) fn run_meta(id: u32, number: u32) -> TraceMeta {
 
 /// The sample table with a second input: one run, two curves (VCA L, VCA R).
 fn table() -> DynamicsTable {
-    let mut t = ac2_proto::samples::dynamics_data().table();
+    let mut t = ac2_proto::samples::dynamics_data();
     let mut r = t.inputs[0].clone();
     r.input = 5;
     r.name = "VCA R".into();
     t.inputs.push(r);
-    t
+    ac2_traces::dynamics::table(&t.info, &t.inputs)
 }
 
 pub(super) fn run(status: DynamicsStatus) -> DynamicsRun {

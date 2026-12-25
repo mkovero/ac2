@@ -323,7 +323,10 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
             ..sweep_run()
         })),
         Ok(ReplyBody::DynamicsTable(Box::new(
-            super::dynamics::dynamics_data().table(),
+            super::dynamics::dynamics_table(),
+        ))),
+        Ok(ReplyBody::DynamicsTable(Box::new(
+            super::dynamics::dynamics_table_in_every_word(),
         ))),
         Ok(ReplyBody::DynamicsEnvelope(Box::new(
             super::dynamics::dynamics_data()

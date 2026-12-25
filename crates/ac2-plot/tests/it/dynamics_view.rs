@@ -46,7 +46,7 @@ fn row(level: f64, length: f64, gr_scale: f64) -> DynamicsRow {
 }
 
 fn table(gr_scale: f64) -> DynamicsTable {
-    let base = ac2_proto::samples::dynamics_data().table();
+    let base = ac2_proto::samples::dynamics_table();
     let mut info = base.info.clone();
     info.bursts = LEVELS.iter().map(|l| Dbfs(*l)).collect();
     info.durations = LENGTHS.iter().map(|d| Seconds(*d)).collect();
@@ -66,15 +66,15 @@ fn table(gr_scale: f64) -> DynamicsTable {
         .iter()
         .map(|s| row(s.level.0, s.burst.0, gr_scale))
         .collect();
-    DynamicsTable {
-        info,
-        inputs: vec![DynamicsInput {
+    ac2_traces::dynamics::table(
+        &info,
+        &[DynamicsInput {
             input: if gr_scale == 1.0 { 1 } else { 2 },
             name: if gr_scale == 1.0 { "VCA L" } else { "VCA R" }.into(),
             rows,
             ..base.inputs[0].clone()
         }],
-    }
+    )
 }
 
 /// Step `step`'s envelopes: gain reduction rising with the attack from the burst's start,
