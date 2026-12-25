@@ -8,7 +8,7 @@ use ac2_proto::model::{ClientRole, SessionRef};
 use ac2_proto::units::{RigId, TransferId};
 
 /// What a viewer may send, by wire name: reads that do not act on the rig, and `gen.stop`.
-const VIEWER: [&str; 22] = [
+const VIEWER: [&str; 23] = [
     "hello",
     "state.snapshot",
     "state.since",
@@ -19,6 +19,7 @@ const VIEWER: [&str; 22] = [
     "trace.export",
     "dynamics.table",
     "dynamics.envelope",
+    "align.overlap",
     "cal.list",
     "spl.log_get",
     "spl.history_get",

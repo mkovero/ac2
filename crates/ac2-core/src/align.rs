@@ -17,6 +17,8 @@ use std::f64::consts::{PI, TAU};
 
 use num_complex::Complex64;
 
+pub mod overlap;
+
 /// Where to look.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Params {

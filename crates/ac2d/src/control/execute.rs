@@ -376,6 +376,7 @@ impl Control {
             Command::TraceGet { trace, peaks } => self.trace_get(trace, &peaks),
             Command::DynamicsTable { trace } => self.dynamics_table(trace),
             Command::DynamicsEnvelope(a) => self.dynamics_envelope(a.trace, a.input, a.step),
+            Command::AlignOverlap { a, b } => self.align_overlap(a, b),
             Command::TraceUpdate { trace, edit } => self.trace_update(trace, edit),
             Command::TraceDelete { trace } => self.trace_delete(trace),
             Command::TraceAverage {

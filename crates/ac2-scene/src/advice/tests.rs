@@ -302,24 +302,6 @@ fn lower_wins_over_raise() {
     assert!(matches!(h.shown(), Some(Advice::Lower { .. })));
 }
 
-#[test]
-fn pane_coherence_is_the_median_of_the_judged_columns() {
-    let v = ValidityMask::NONE;
-    let coh = [0.9, 0.2, f32::NAN, 0.8, 0.1, 0.0];
-    let validity = [
-        v,
-        v,
-        ValidityMask::BELOW_FLOOR,
-        v,
-        ValidityMask::SETTLING,
-        ValidityMask::OUT_OF_BAND,
-    ];
-    // Judged: 0.9, 0.2, NaN below floor → 0, 0.8 → median of [0, 0.2, 0.8, 0.9] = 0.5.
-    let m = pane_coherence(&coh, &validity).expect("judged columns");
-    assert!((m - 0.5).abs() < 1e-6, "{m}");
-    assert_eq!(pane_coherence(&[0.5], &[ValidityMask::NO_REFERENCE]), None);
-}
-
 /// A held average (weak reference) freezes the advice: neither started nor cleared on the
 /// coherence from before the drop.
 #[test]

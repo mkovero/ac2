@@ -1032,6 +1032,11 @@ def requests():
         req(122, "rig.shared_clock", {"rig_id": 0x6B657475, "shared": True}),
         req(123, "level_steps.run", {"lease_token": TOKEN, "meas": 13, "name": "Run 1"}),
         req(124, "meas.hold_clear", {"meas": 1, "hold": "min_max"}),
+        req(
+            125,
+            "align.overlap",
+            {"a": {"type": "meas", "meas": 1}, "b": {"type": "trace", "trace": 7}},
+        ),
     ]
 
 
@@ -1045,6 +1050,7 @@ def data_requests():
         {"type": "subscribe", "sub": "evt"},
         {"type": "subscribe", "sub": "tf/1/group_delay"},
         {"type": "subscribe", "sub": "tf/1/phase_turns"},
+        {"type": "subscribe", "sub": "tf/1/median_coherence"},
         {"type": "subscribe", "sub": "curve/1/peaks"},
         {"type": "unsubscribe", "sub": "d/3/tf"},
         {"type": "keyframe", "topic": "d/3/tf"},

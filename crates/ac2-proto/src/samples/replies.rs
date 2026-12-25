@@ -251,6 +251,11 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
                     comb: Some(Hz(250.0)),
                 },
             }],
+            sweep_readings: None,
+            ir_peak: Some(IrPeak {
+                amplitude: Some(0.75),
+                etc: Some(Db(-2.5)),
+            }),
             sweep: None,
             dynamics: None,
             level_steps: None,
@@ -272,6 +277,11 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
             group_delay_s: None,
             phase_turns: None,
             peaks: Vec::new(),
+            sweep_readings: Some(Box::new(sweep_readings())),
+            ir_peak: Some(IrPeak {
+                amplitude: Some(0.5),
+                etc: Some(Db(-6.0)),
+            }),
             sweep: Some(sweep_data()),
             dynamics: None,
             level_steps: None,
@@ -285,6 +295,8 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
             group_delay_s: None,
             phase_turns: None,
             peaks: Vec::new(),
+            sweep_readings: None,
+            ir_peak: None,
             sweep: None,
             dynamics: Some(Box::new(super::dynamics::dynamics_data())),
             level_steps: None,
@@ -298,6 +310,8 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
             group_delay_s: None,
             phase_turns: None,
             peaks: Vec::new(),
+            sweep_readings: None,
+            ir_peak: None,
             sweep: None,
             dynamics: None,
             level_steps: Some(Box::new(super::level_steps::level_steps_data())),
@@ -328,6 +342,13 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
         Ok(ReplyBody::DynamicsTable(Box::new(
             super::dynamics::dynamics_table_in_every_word(),
         ))),
+        Ok(ReplyBody::AlignOverlap {
+            band: Some(AlignBand {
+                lo_hz: Hz(65.0),
+                hi_hz: Hz(130.0),
+            }),
+        }),
+        Ok(ReplyBody::AlignOverlap { band: None }),
         Ok(ReplyBody::DynamicsEnvelope(Box::new(
             super::dynamics::dynamics_data()
                 .envelope(4, 0)

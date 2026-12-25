@@ -7,7 +7,7 @@ use std::sync::{Mutex, PoisonError};
 use super::*;
 use ac2_proto::frame::{HarmonicReading, NoTone, SpecHarmonics, ThdnReading, ThdnUnreadable};
 use ac2_proto::grid::GridId;
-use ac2_proto::model::{DistortionCurve, LevelScale, Measurement, State};
+use ac2_proto::model::{LevelScale, Measurement, State};
 use ac2_scene::distortion::percent;
 use ac2_scene::spectrum::harmonics::{NO_SINE_TEXT, fit_note, no_tone_text, plate_rows};
 
@@ -79,9 +79,9 @@ pub(crate) fn json_of(
         _ => None,
     };
     let thd_n = match h.thd_n {
-        ThdnReading::Read { ratio, .. } if ratio.0 >= DistortionCurve::SAMPLE_LIMIT_DB => {
-            Some(percent(ratio.0))
-        }
+        ThdnReading::Read {
+            ratio, below: None, ..
+        } => Some(percent(ratio.0)),
         _ => None,
     };
     json!({
@@ -251,12 +251,14 @@ mod tests {
                         level: Db(-80.0),
                         floor: Db(-120.0),
                         resolved: true,
+                        below: None,
                     },
                     HarmonicLevel {
                         order: 3,
                         level: Db(-130.0),
                         floor: Db(-125.0),
                         resolved: false,
+                        below: Some(Db(-125.0)),
                     },
                 ],
                 thd: Some(Db(-80.0)),
@@ -266,6 +268,7 @@ mod tests {
             louder: Vec::new(),
             thd_n: ThdnReading::Read {
                 ratio: Db(-60.0),
+                below: None,
                 f_fit: Hz(1000.0),
                 f_fit_sigma: Hz(0.001),
                 close_in: 0.1,
@@ -318,8 +321,9 @@ mod tests {
         assert_eq!(j["text"].as_array().unwrap().len(), 7, "{j}");
         // Under what a sample resolves there is no percentage, as the row has none.
         let mut h = read();
-        if let ThdnReading::Read { ratio, .. } = &mut h.thd_n {
+        if let ThdnReading::Read { ratio, below, .. } = &mut h.thd_n {
             *ratio = Db(-150.0);
+            *below = Some(Db(-144.4));
         }
         let j = json_of(Some(&h), None, LevelScale::DbSpl, 24_000.0, false);
         assert!(j["thd_n_percent"].is_null(), "{j}");

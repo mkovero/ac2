@@ -34,6 +34,7 @@ fn frame() -> IrFrame {
     IrFrame {
         meas: MeasId(1),
         meta: IrMeta {
+            peak: ac2_traces::readings::ir_peak(&linear, None),
             sample_rate_hz: Hz(48_000.0),
             t0: Seconds(-0.0005),
             dt: Seconds(0.0001),
@@ -153,6 +154,7 @@ fn etc_missing_or_present() {
     );
     assert!(s.scene.layers[1].polylines.is_empty());
     f.etc = Some((0..21).map(|i| -10.0 - i as f32).collect());
+    f.meta.peak.etc = Some(ac2_proto::units::Db(-10.0));
     let v = ir_values(&f, IrMode::Etc).expect("etc");
     assert_eq!(v[0], 0.0);
     assert_eq!(v[20], -20.0);
@@ -461,6 +463,7 @@ fn labels(s: &IrScene) -> Vec<String> {
 fn the_cursor_reads_time_and_value_in_every_mode() {
     let mut f = frame();
     f.etc = Some((0..21).map(|i| -10.0 - i as f32).collect());
+    f.meta.peak.etc = Some(ac2_proto::units::Db(-10.0));
     let axes = IrAxes {
         // Between samples 8 and 9: snaps to 9, 0.4 ms.
         cursor_ms: Some(0.37),

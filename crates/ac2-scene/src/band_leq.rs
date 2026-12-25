@@ -119,6 +119,8 @@ pub struct BandBar {
     pub recover: Option<String>,
     /// Leq − limit, dB (positive: over), when judged and measured.
     pub over_db: Option<f64>,
+    /// Its place among the frame's windows from the worst (0) on; none when not judged.
+    pub severity: Option<u8>,
     /// Under the band's label: the time it cools down in when over (`OVER` when the daemon
     /// has no time), else the level to stay under (`≤ 41.3`). Without limit text the bar's
     /// colour says over and the level is not written: only a cooling-down time is.
@@ -126,26 +128,6 @@ pub struct BandBar {
     /// The bar's length while it eases to `leq_db` ([`crate::bar_ease`]), dB; `None`:
     /// drawn at `leq_db`.
     pub drawn_db: Option<f64>,
-}
-
-impl BandBar {
-    /// Whether its limit is judged.
-    fn judged(&self) -> bool {
-        matches!(
-            self.state,
-            TileState::Ok | TileState::Near | TileState::Over
-        )
-    }
-
-    /// Severity: ok, near, on course, over.
-    fn rank(&self) -> u8 {
-        match self.state {
-            TileState::Over => 3,
-            TileState::Near if self.on_course => 2,
-            TileState::Near => 1,
-            _ => 0,
-        }
-    }
 }
 
 /// The predicted level at the transfer's place as shown.
@@ -383,6 +365,7 @@ fn bar(f: &BandLeqFrame, k: usize, chrome: PlotChrome) -> BandBar {
         over_db: limit_db
             .filter(|_| leq_db.is_finite())
             .map(|l| rounded(leq_db - l)),
+        severity: st.severity,
         under: match state {
             TileState::Over => match recover_s {
                 Some(r) => Some(crate::leq::time_to(r)),
@@ -394,13 +377,6 @@ fn bar(f: &BandLeqFrame, k: usize, chrome: PlotChrome) -> BandBar {
         },
         drawn_db: None,
     }
-}
-
-/// The worse of two judged bars: the more severe, then the further above (or less below)
-/// its limit.
-fn worse(a: &BandBar, b: &BandBar) -> std::cmp::Ordering {
-    let ex = |b: &BandBar| b.over_db.unwrap_or(f64::NEG_INFINITY);
-    a.rank().cmp(&b.rank()).then(ex(a).total_cmp(&ex(b)))
 }
 
 /// One row's text from its windows (frame indices, low band to high).
@@ -433,9 +409,9 @@ fn row_text(
     let worst = bars
         .iter()
         .enumerate()
-        .filter(|(_, b)| b.judged())
-        .max_by(|(i, a), (j, b)| worse(a, b).then(j.cmp(i)))
-        .map(|(i, _)| i);
+        .filter_map(|(i, b)| Some((b.severity?, i)))
+        .min()
+        .map(|(_, i)| i);
     BandRowText {
         name: window_name(duration, st.weighting),
         worst,
@@ -485,9 +461,9 @@ pub fn band_leq_text(cfg: &BandLeqConfig, f: &BandLeqFrame, chrome: PlotChrome) 
     let worst = rows
         .iter()
         .enumerate()
-        .filter_map(|(r, t)| t.worst.map(|i| (r, i, &t.bars[i])))
-        .max_by(|a, b| worse(a.2, b.2).then(b.0.cmp(&a.0)))
-        .map(|(r, i, _)| (r, i));
+        .filter_map(|(r, t)| t.worst.map(|i| (t.bars[i].severity, r, i)))
+        .min()
+        .map(|(_, r, i)| (r, i));
     let place = place_of(cfg.transfer.as_ref());
     let (headline, headline_state) = headline(f, &rows, worst);
     let mut shown: Vec<usize> = m

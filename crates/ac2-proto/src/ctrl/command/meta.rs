@@ -86,6 +86,7 @@ impl Command {
             Self::LevelStepsRun(_) => "level_steps.run",
             Self::DynamicsTable { .. } => "dynamics.table",
             Self::DynamicsEnvelope(_) => "dynamics.envelope",
+            Self::AlignOverlap { .. } => "align.overlap",
             Self::StateSnapshot => "state.snapshot",
             Self::StateSince { .. } => "state.since",
             Self::GridGet { .. } => "grid.get",
@@ -168,6 +169,7 @@ impl Command {
             | Self::SplHistoryGet { .. }
             | Self::DynamicsTable { .. }
             | Self::DynamicsEnvelope(_)
+            | Self::AlignOverlap { .. }
             | Self::StateSnapshot
             | Self::StateSince { .. }
             | Self::GridGet { .. }

@@ -41,6 +41,8 @@ impl AppState {
     ///   it, so it goes on behind a hidden pane;
     /// - the group delay of each curve a transfer pane in its group delay view draws, and the
     ///   phase turns of each one in its unwrapped view;
+    /// - the median coherence of each running transfer measurement whose TF comes, while
+    ///   headroom advice, which reads it, is on;
     /// - the peaks of the curve a pane in view marks them on (P);
     /// - the goniometer's points while a pane in view draws one;
     /// - each SPL meter's readout and Leq windows always: the held reading, the Leq history
@@ -70,6 +72,8 @@ impl AppState {
         out.extend(self.hold_topics(&visible));
         out.extend(self.phase_topics(&visible));
         out.extend(self.peak_topics(&visible));
+        let coherence = self.coherence_topics(&out);
+        out.extend(coherence);
         if !self.goniometer_pairs_shown().is_empty() {
             out.insert(Topic::StreamGonio);
         }
@@ -103,6 +107,25 @@ impl AppState {
             );
         }
         out
+    }
+
+    /// The median coherence of the running transfer measurements whose TF is among `topics`,
+    /// for their headroom advice.
+    fn coherence_topics(&self, topics: &HashSet<Topic>) -> Vec<Topic> {
+        if !self.prefs.advice.on {
+            return Vec::new();
+        }
+        self.measurements()
+            .into_iter()
+            .filter(|m| m.running && matches!(m.config.kind, MeasKind::Transfer { .. }))
+            .filter(|m| {
+                topics.contains(&Topic::Data {
+                    meas: m.id,
+                    stream: Stream::Tf,
+                })
+            })
+            .map(|m| Topic::MedianCoherence { meas: m.id })
+            .collect()
     }
 
     /// The peaks of each live curve a pane in view marks them on.

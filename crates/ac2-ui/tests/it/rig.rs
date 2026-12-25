@@ -770,6 +770,7 @@ fn tf_frame(grid: &GridDef, meas: u32, gain: f64, tau: f64, bump_hz: f64) -> TfF
         range: None,
         meas: MeasId(meas),
         meta: TfMeta {
+            coherence: None,
             peaks: None,
             delay: Seconds(0.0125),
             nudged: Seconds(0.0),
@@ -796,7 +797,7 @@ fn tf_frame(grid: &GridDef, meas: u32, gain: f64, tau: f64, bump_hz: f64) -> TfF
 fn ir_frame(meas: u32) -> IrFrame {
     let dt = 1.0 / 48_000.0;
     let n = 960;
-    let linear = (0..n)
+    let linear: Vec<f32> = (0..n)
         .map(|i| {
             let t = (i as f64 - 96.0) * dt;
             if t < 0.0 {
@@ -810,6 +811,7 @@ fn ir_frame(meas: u32) -> IrFrame {
     IrFrame {
         meas: MeasId(meas),
         meta: IrMeta {
+            peak: ac2_traces::readings::ir_peak(&linear, None),
             sample_rate_hz: Hz(48_000.0),
             t0: Seconds(-96.0 * dt),
             dt: Seconds(dt),

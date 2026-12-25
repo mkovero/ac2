@@ -606,7 +606,10 @@ fn the_impulse_response_is_the_paths(d: &mut Driver, p: PaneId, run: Shown) -> R
         // the width of a pulse of the sweep's band.
         if mode == IrMode::Etc {
             let (data, _) = d.st.rig.traces.get(&run.trace).ok_or("the trace")?;
-            let marks = harmonic_marks(data.sweep.as_ref().ok_or("no sweep")?);
+            let marks = harmonic_marks(
+                data.sweep.as_ref().ok_or("no sweep")?,
+                data.sweep_readings.as_ref().ok_or("no readings")?,
+            );
             for (t, name) in marks.into_iter().take(2) {
                 set(d, Range::new(t - 2.0, t + 2.0), t)?;
                 let sc = ir_scene(d, p)?;

@@ -348,6 +348,12 @@ impl AppState {
                 self.fit_new_sweep();
             }
             ConnEvent::DynamicsTable(trace, t) => self.dynamics_table_arrived(trace, *t),
+            // The dialog acts on the rig shown; another rig's answer is about other curves.
+            ConnEvent::AlignOverlap { pair, result } => {
+                if self.others.visiting.is_none() {
+                    self.align_band_arrived(pair, result);
+                }
+            }
             ConnEvent::DynamicsEnvelope { key, result } => {
                 self.dynamics_envelope_arrived(key, result);
             }

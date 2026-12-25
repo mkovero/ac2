@@ -566,6 +566,7 @@ pub(crate) fn combine(
             phase_turns: None,
             meas,
             meta: TfMeta {
+                coherence: None,
                 peaks: None,
                 delay: Seconds(delay),
                 nudged: Seconds(0.0),

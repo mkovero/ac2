@@ -30,6 +30,7 @@ impl Request {
             | Self::ExportLeqLog { .. }
             | Self::BandLogGet(_)
             | Self::DynamicsEnvelope { .. }
+            | Self::AlignOverlap { .. }
             | Self::Topics(_)
             | Self::DisplayPeriod(_)
             | Self::TracePeaks(_)

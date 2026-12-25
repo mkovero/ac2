@@ -1,7 +1,7 @@
 //! The summary of a stored sweep trace, printed when its run is done: THD, each order's
 //! highest point, the reference's own, its crosstalk inputs, the room parameters.
 
-use ac2_proto::model::{HarmonicCurve, SweepInputKind, TraceData, TraceSource};
+use ac2_proto::model::{CurveReadings, HarmonicCurve, SweepInputKind, TraceData, TraceSource};
 use ac2_scene::distortion::{self, Reading};
 use ac2_scene::room::{BandSet, room_table};
 use serde_json::json;
@@ -31,30 +31,29 @@ fn max_json(
     order: u8,
     peak: Option<(f64, f64)>,
     curves: &[HarmonicCurve],
-    freqs: &[f64],
-    margin_db: f64,
+    said: &[CurveReadings],
 ) -> serde_json::Value {
     let mut v = json!({
         "order": order,
         "hz": peak.map(|x| x.0),
         "db": peak.map(|x| x.1),
     });
-    let curve = curves.iter().find(|h| h.order == order).map(|h| &h.curve);
-    let bound = curve.and_then(|c| distortion::sample_bound(c, freqs, margin_db));
+    let curve = curves.iter().zip(said).find(|(h, _)| h.order == order);
+    let bound = curve.and_then(|(_, c)| c.sample_bound);
     if let (None, Some(b)) = (peak, bound) {
         v["below_floor"] = json!(true);
-        v["bound_db"] = json!(b);
+        v["bound_db"] = json!(b.0);
     }
     v
 }
 
 /// The summary of a stored sweep: THD at 100 Hz / 1 kHz / 10 kHz, each order's highest
 /// valid point, the arrival and the reference level.
-pub fn print_summary(out: &mut Out<'_>, data: &TraceData, freqs: &[f64]) {
-    let Some(s) = &data.sweep else {
+pub fn print_summary(out: &mut Out<'_>, data: &TraceData) {
+    let (Some(s), Some(said)) = (&data.sweep, &data.sweep_readings) else {
         return;
     };
-    let sum = distortion::summary(s, freqs);
+    let sum = distortion::summary(s, said);
     if out.json {
         let j = json!({
             "event": "done",
@@ -70,10 +69,10 @@ pub fn print_summary(out: &mut Out<'_>, data: &TraceData, freqs: &[f64]) {
                 v
             }).collect::<Vec<_>>(),
             "max": sum.peaks.iter().map(|(k, p)| {
-                max_json(*k, *p, s.harmonics.as_slice(), freqs, s.info.floor_margin.0)
+                max_json(*k, *p, &s.harmonics, &said.harmonics)
             }).collect::<Vec<_>>(),
             "reference_max": sum.reference_peaks.iter().map(|(k, p)| {
-                max_json(*k, *p, s.reference_harmonics.as_deref().unwrap_or_default(), freqs, s.info.floor_margin.0)
+                max_json(*k, *p, s.reference_harmonics.as_deref().unwrap_or_default(), &said.reference_harmonics)
             }).collect::<Vec<_>>(),
             "near_reference": sum.near_reference.iter().map(|n| json!({
                 "order": n.order,
@@ -102,7 +101,7 @@ pub fn print_summary(out: &mut Out<'_>, data: &TraceData, freqs: &[f64]) {
         let _ = out.json_line(&j);
         return;
     }
-    let text = distortion::summary_text(s, freqs);
+    let text = distortion::summary_text(s, said);
     let mut t = format!(
         "DONE   trace {} {:?}: {}\n",
         data.meta.id, data.meta.edit.name, text.head

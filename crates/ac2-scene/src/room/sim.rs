@@ -206,16 +206,13 @@ pub fn map_legend(s: &SimState) -> Vec<String> {
 
 /// *812 cells of 1.0 m · median −6.1 dB, quietest −18.2 dB re the loudest*.
 pub fn map_summary(m: &SimMap) -> String {
-    let mut db: Vec<f32> = m.cells.iter().map(|c| c.db).collect();
-    db.sort_by(f32::total_cmp);
-    let median = db.get(db.len() / 2).copied().unwrap_or(0.0);
-    let least = db.first().copied().unwrap_or(0.0);
+    let (median, quietest) = m.spread.map_or((0.0, 0.0), |s| (s.median, s.quietest));
     format!(
         "{} cells of {:.1} m · median {} dB, quietest {} dB re the loudest",
         m.cells.len(),
         m.spacing,
         format::signed(f64::from(median), 1),
-        format::signed(f64::from(least), 1)
+        format::signed(f64::from(quietest), 1)
     )
 }
 

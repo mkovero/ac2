@@ -1,7 +1,6 @@
 //! An alignment of two systems in their overlap, as the app and the CLI say it
 //! (`docs/design/alignment.md`): which one to delay and by how much, the polarity, how well
-//! it fits, how fully the two then add; the band prefilled from where both curves are
-//! alike; and the alignment view ([`view`]). The daemon fits; this only words and draws.
+//! it fits, how fully the two then add; and the alignment view ([`view`]). The daemon fits; this only words and draws.
 
 use ac2_proto::model::{
     AlignBand, AlignCandidate, AlignFit, AlignNoFit, AlignOutcome, AlignSide, AlignState,
@@ -14,12 +13,6 @@ pub mod view;
 
 /// Between the two systems' names in an alignment's expression: `Sub ↔ Main`.
 pub const SYMBOL: &str = "↔";
-
-/// How far apart in level two curves may be and still overlap, dB: within 6 dB a sum can
-/// gain or lose more than 3.5 dB by phase, so their alignment matters there.
-pub const OVERLAP_DB: f64 = 6.0;
-/// How far below its own peak a curve still counts as playing, dB.
-pub const PLAYING_DB: f64 = 20.0;
 
 /// `60–120 Hz`; `800 Hz–1.80 kHz` across the kilohertz.
 pub fn band_text(b: AlignBand) -> String {
@@ -161,55 +154,6 @@ pub fn readout(state: &AlignState, a: &str, b: &str, band: AlignBand, temp_c: f6
             }
         }
     }
-}
-
-/// `v` to two significant digits: a prefilled band edge reads as a round number.
-fn round2(v: f64) -> f64 {
-    let mag = v.abs().log10().floor() as i32;
-    let scale = 10f64.powi(1 - mag);
-    (v * scale).round() / scale
-}
-
-/// Where two curves overlap: the widest run of columns where both play (within
-/// [`PLAYING_DB`] of their own peak) and are within [`OVERLAP_DB`] of each other, edges to
-/// two significant digits. `None` without three such columns in a row. The dialog
-/// prefills the band with it; the user names the band.
-pub fn overlap(freqs: &[f64], a_db: &[f32], b_db: &[f32]) -> Option<(f64, f64)> {
-    let peak = |v: &[f32]| {
-        v.iter()
-            .copied()
-            .filter(|x| x.is_finite())
-            .fold(f32::NEG_INFINITY, f32::max)
-    };
-    let (pa, pb) = (peak(a_db), peak(b_db));
-    if !(pa.is_finite() && pb.is_finite()) {
-        return None;
-    }
-    let ok = |i: usize| {
-        let (x, y) = (a_db[i], b_db[i]);
-        x.is_finite()
-            && y.is_finite()
-            && f64::from(pa - x) <= PLAYING_DB
-            && f64::from(pb - y) <= PLAYING_DB
-            && f64::from((x - y).abs()) <= OVERLAP_DB
-    };
-    let n = freqs.len().min(a_db.len()).min(b_db.len());
-    let mut best: Option<(usize, usize)> = None;
-    let mut start = None;
-    for i in 0..=n {
-        if i < n && ok(i) {
-            start.get_or_insert(i);
-            continue;
-        }
-        if let Some(s) = start.take()
-            && best.is_none_or(|(bs, be)| i - s > be - bs)
-        {
-            best = Some((s, i));
-        }
-    }
-    let (s, e) = best.filter(|(s, e)| e - s >= 3)?;
-    let (lo, hi) = (round2(freqs[s]), round2(freqs[e - 1]));
-    (lo < hi).then_some((lo, hi))
 }
 
 #[cfg(test)]

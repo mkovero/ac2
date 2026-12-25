@@ -71,6 +71,7 @@ use crate::room::RoomAnalysis;
 
 mod analyse;
 mod locate;
+pub mod reading;
 mod spectral;
 
 pub use analyse::{analyse_crosstalk, analyse_recording};
@@ -515,7 +516,17 @@ pub struct CrosstalkAnalysis {
 
 /// Whether a distortion point counts: [`FLOOR_MARGIN_DB`] above its noise floor.
 pub fn is_valid(level_db: f64, floor_db: f64) -> bool {
-    level_db.is_finite() && (!floor_db.is_finite() || level_db >= floor_db + FLOOR_MARGIN_DB)
+    // A floor that is no level says nothing, and no sample's limit is asked for.
+    let floor_db = if floor_db.is_finite() {
+        floor_db
+    } else {
+        f64::NAN
+    };
+    let by = reading::Limits {
+        margin_db: FLOOR_MARGIN_DB,
+        sample_db: f64::NEG_INFINITY,
+    };
+    reading::reading(level_db, floor_db, by).level().is_some()
 }
 
 /// dB re fundamental as percent.

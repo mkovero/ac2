@@ -202,7 +202,6 @@ impl AppState {
                     self.capture_keys()
                 )
             })?;
-        f.set_levels(self.transfer_levels());
         f.choose_align();
         Ok(f)
     }
@@ -238,40 +237,27 @@ impl AppState {
         Ok(f)
     }
 
-    /// Every transfer curve's magnitude as drawn now, live and stored: what an alignment's
-    /// band is prefilled from.
-    pub(super) fn transfer_levels(&self) -> Vec<crate::math_dialog::Level> {
-        use ac2_scene::grid::columns;
-        let mut v = Vec::new();
-        if let Some(d) = self.rig.data.as_ref() {
-            for m in self.measurements() {
-                let Some(tf) = d.latest.get(&Topic::Data {
-                    meas: m.id,
-                    stream: Stream::Tf,
-                }) else {
-                    continue;
-                };
-                let (ac2_proto::FrameData::Tf(f), Some(g)) = (
-                    &tf.frame.data,
-                    tf.frame.stamp.grid_id.and_then(|g| d.grids.get(&g)),
-                ) else {
-                    continue;
-                };
-                v.push(crate::math_dialog::Level {
-                    operand: Operand::Meas { meas: m.id },
-                    cols: columns(g),
-                    db: f.mag.clone(),
-                });
-            }
+    /// Asks the daemon where the two curves picked in an open alignment dialog overlap: once
+    /// a pair.
+    pub(super) fn want_align_band(&mut self, out: &mut Vec<Request>) {
+        if let Overlay::Form(f) = &mut self.overlay
+            && let Some((a, b)) = f.ask_overlap()
+        {
+            out.push(Request::AlignOverlap { a, b });
         }
-        for (t, g) in self.rig.traces.values() {
-            v.push(crate::math_dialog::Level {
-                operand: Operand::Trace { trace: t.meta.id },
-                cols: columns(g),
-                db: t.mag_db.clone(),
-            });
+    }
+
+    /// Where a pair overlaps arrived, or why not: then the dialog's band stays asked.
+    pub(super) fn align_band_arrived(
+        &mut self,
+        pair: crate::math_dialog::Pair,
+        result: Result<Option<ac2_proto::model::AlignBand>, String>,
+    ) {
+        match (result, &mut self.overlay) {
+            (Ok(Some(band)), Overlay::Form(f)) => f.overlap_found(pair, band),
+            (Ok(_), _) => {}
+            (Err(msg), _) => tracing::debug!("align.overlap {pair:?}: {msg}"),
         }
-        v
     }
 
     /// The Sessions dialog, due once the daemon's state shows no audio I/O, opened on the

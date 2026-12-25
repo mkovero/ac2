@@ -771,6 +771,8 @@ pub struct TraceData {
     pub peaks: Vec<crate::model::TracePeaks>,
     /// Distortion and impulse response of a [`TraceKind::Sweep`] trace.
     pub sweep: Option<SweepData>,
+    /// What the curves of `sweep` say, judged against their noise; `None` without one.
+    pub sweep_readings: Option<Box<crate::model::SweepReadings>>,
     /// Step table and envelopes of a [`TraceKind::Dynamics`] trace.
     pub dynamics: Option<Box<DynamicsData>>,
     /// Table of a [`TraceKind::LevelSteps`] trace.
@@ -779,6 +781,8 @@ pub struct TraceData {
     /// the measurement had none to show at capture (no reference yet) and for traces that
     /// were not captured from a transfer measurement.
     pub ir: Option<TransferIr>,
+    /// The peaks of the trace's impulse response (`ir`'s or `sweep`'s); `None` without one.
+    pub ir_peak: Option<crate::model::IrPeak>,
 }
 
 impl TraceData {

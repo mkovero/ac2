@@ -400,3 +400,16 @@ fn snap_to_bin_lands_on_the_nearest_interior_bin() {
         assert!(!is_on_bin((100.0 + 1e-6) * bin, fs, n));
     }
 }
+
+#[test]
+fn a_figure_not_told_from_the_noise_or_the_sample_reads_a_bound() {
+    const SAMPLE: f64 = -144.4;
+    // Resolved: its level, down to what a sample resolves.
+    assert_eq!(below(-80.0, None, SAMPLE), None);
+    assert_eq!(below(SAMPLE, None, SAMPLE), None);
+    assert_eq!(below(-150.0, None, SAMPLE), Some(SAMPLE));
+    // Not resolved: the larger of level and floor, never under the sample's.
+    assert_eq!(below(-110.0, Some(-108.0), SAMPLE), Some(-108.0));
+    assert_eq!(below(-107.0, Some(-108.0), SAMPLE), Some(-107.0));
+    assert_eq!(below(-160.0, Some(-150.0), SAMPLE), Some(SAMPLE));
+}

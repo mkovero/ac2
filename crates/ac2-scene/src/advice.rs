@@ -42,7 +42,7 @@
 //! - the raise step and the readings in its text change only when the step moves by
 //!   [`HYSTERESIS_DB`] or more.
 
-use ac2_proto::frame::{ProtectionFlags, ValidityMask};
+use ac2_proto::frame::ProtectionFlags;
 
 use crate::format;
 
@@ -151,48 +151,12 @@ pub struct Reading {
     pub ref_peak_dbfs: Option<f64>,
     /// The measurement input's RMS, dBFS.
     pub meas_rms_dbfs: Option<f64>,
-    /// [`pane_coherence`] of the newest transfer frame.
+    /// The daemon's median coherence of the newest transfer frame
+    /// ([`MedianCoherence`](ac2_proto::frame::MedianCoherence)).
     pub coherence: Option<f64>,
     pub stimulus: Option<Stimulus>,
     /// The measurement input has an SPL calibration applied: its gain must stay.
     pub meas_calibrated: bool,
-}
-
-/// Columns that say nothing about the stimulus's level: no bin there, outside the band,
-/// still averaging, no stimulus energy there (a band-limited stimulus), withheld, or a
-/// math column. Below-floor and no-measurement columns stay in: a too-quiet measurement
-/// input is exactly what makes them.
-const NOT_JUDGED: ValidityMask = ValidityMask(
-    ValidityMask::THINNED.0
-        | ValidityMask::OUT_OF_BAND.0
-        | ValidityMask::SETTLING.0
-        | ValidityMask::NO_REFERENCE.0
-        | ValidityMask::PROTECTED.0
-        | ValidityMask::INSUFFICIENT_RESOLUTION.0
-        | ValidityMask::ABOVE_NYQUIST.0
-        | ValidityMask::FEW_OPERANDS.0,
-);
-
-/// The pane's coherence: the median γ² over the judged columns (a column without a value
-/// counts as 0), so a few reflection notches do not decide it, a broadly noisy response
-/// does. `None` without a judged column.
-pub fn pane_coherence(coh: &[f32], validity: &[ValidityMask]) -> Option<f64> {
-    let mut v: Vec<f64> = coh
-        .iter()
-        .enumerate()
-        .filter(|(i, _)| validity.get(*i).is_none_or(|m| m.0 & NOT_JUDGED.0 == 0))
-        .map(|(_, c)| if c.is_finite() { f64::from(*c) } else { 0.0 })
-        .collect();
-    if v.is_empty() {
-        return None;
-    }
-    v.sort_by(f64::total_cmp);
-    let n = v.len();
-    Some(if n % 2 == 1 {
-        v[n / 2]
-    } else {
-        (v[n / 2 - 1] + v[n / 2]) / 2.0
-    })
 }
 
 /// An advice being shown.

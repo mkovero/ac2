@@ -7,7 +7,7 @@
 
 use ac2_core::band_leq::{
     BANDS, BandIntegrator, BandLimits, BandSecond, BandState, BandWindows, Period, PredictedSecond,
-    Transfer,
+    Standing, Transfer, severity,
 };
 use ac2_core::leq::{Headroom, Judgement, Latch, RollingLeq, judge_window};
 use ac2_core::spectrum::power_dbfs;
@@ -592,7 +592,27 @@ impl BandMeter {
                     .then(|| conv::band_period(w.windows.period())),
                 period_after_horizon: (!self.host.time_of_day_unknown())
                     .then(|| conv::band_period(w.windows.period_after_horizon(w.at_horizon))),
+                severity: None,
             });
+        }
+        // Of the values as the frame carries them, so that the order is that of what it reads.
+        let standings: Vec<Option<Standing>> = (0..flags.len())
+            .map(|k| {
+                Some(Standing {
+                    judgement: match flags[k].judgement() {
+                        LeqJudgement::Ok => Judgement::Ok,
+                        LeqJudgement::Near => Judgement::Near,
+                        LeqJudgement::Over => Judgement::Over,
+                        _ => return None,
+                    },
+                    on_course: flags[k].contains(LeqFlags::ON_COURSE),
+                    level_db: f64::from(leq[k]),
+                    limit_db: f64::from(limit[k]),
+                })
+            })
+            .collect();
+        for (w, place) in windows.iter_mut().zip(severity(&standings)) {
+            w.severity = place.and_then(|p| u8::try_from(p).ok());
         }
         let predicted = self.predicted.as_ref().map(|p| {
             let at = |ch: usize| {

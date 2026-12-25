@@ -490,6 +490,18 @@ fn transfer_magnitude_delay_timing_and_ir() {
         "arrival at t = {t_peak}"
     );
     assert!((vmax - ACOUSTIC_GAIN).abs() < 0.05, "arrival gain {vmax}");
+    // The peaks its dB views are relative to are those of the values received, to the bit.
+    let max = |v: &mut dyn Iterator<Item = f32>| v.fold(f32::NEG_INFINITY, f32::max);
+    let etc = ir.etc.as_ref().expect("an envelope");
+    assert_eq!(
+        ir.meta.peak,
+        ac2_proto::model::IrPeak {
+            amplitude: Some(f64::from(max(&mut ir.linear.iter().map(|v| v.abs())))),
+            etc: Some(ac2_proto::units::Db(f64::from(max(&mut etc
+                .iter()
+                .copied())))),
+        }
+    );
 
     c.ok(Command::GenStop {
         which: ac2_proto::model::GenWhich::All,

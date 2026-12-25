@@ -299,11 +299,11 @@ fn an_offset_shifts_the_fundamental_and_what_reads_it() {
 /// H2's reading at 1 kHz in [`data`], whatever the fundamental's offset.
 fn data_h2_text() -> String {
     let d = data();
-    let s = d.sweep.as_ref().unwrap();
+    let (s, said) = crate::distortion::read(&d).unwrap();
     let f = grid().centres();
     let i = nearest_column(&f, 1000.0).unwrap();
     reading_text(
-        reading(&s.harmonics[0].curve, i, s.info.floor_margin.0),
+        reading(&s.harmonics[0].curve, &said.harmonics[0], i),
         crate::view::DistortionUnit::Db,
     )
 }

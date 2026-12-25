@@ -1,7 +1,7 @@
 {
  "topic": "d/4/band_leq",
  "header": {
-  "v": 156,
+  "v": 157,
   "kind": "band_leq",
   "seq": 1234,
   "audio_sample": 172800000,
@@ -75,7 +75,8 @@
       "elapsed": 1800.0,
       "measured": 1790.0,
       "period": "night",
-      "period_after_horizon": "night"
+      "period_after_horizon": "night",
+      "severity": 0
      },
      {
       "band": 63.0,
@@ -84,7 +85,8 @@
       "elapsed": 1800.0,
       "measured": 1790.0,
       "period": null,
-      "period_after_horizon": null
+      "period_after_horizon": null,
+      "severity": 1
      },
      {
       "band": 1000.0,
@@ -93,7 +95,8 @@
       "elapsed": 900.0,
       "measured": 900.0,
       "period": "night",
-      "period_after_horizon": "day"
+      "period_after_horizon": "day",
+      "severity": null
      }
     ],
     "predicted": {

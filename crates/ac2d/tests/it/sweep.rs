@@ -278,6 +278,7 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
         data.meta.delay.0
     );
     let s = data.sweep.expect("sweep data");
+    let said = data.sweep_readings.expect("its readings");
     let a = 10f64.powf(LEVEL / 20.0);
     let (c2, c3) = (FAKE_RIG_DISTORTION[0], FAKE_RIG_DISTORTION[1]);
     let fund = a + 0.75 * c3 * a.powi(3);
@@ -291,9 +292,10 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
     let mut worst = (0.0f64, 0.0f64);
     for (i, f) in freqs.iter().enumerate() {
         if (200.0..=5000.0 / 3.0 / 1.2).contains(f) {
-            let m = s.info.floor_margin;
-            assert!(s.harmonics[0].curve.valid(i, m), "H2 at {f}");
-            assert!(s.harmonics[1].curve.valid(i, m), "H3 at {f}");
+            for (h, r) in s.harmonics.iter().zip(&said.harmonics).take(2) {
+                let valid = h.curve.level_db[i].is_finite() && r.below[i].is_none();
+                assert!(valid, "H{} at {f}", h.order);
+            }
             worst.0 = worst
                 .0
                 .max((f64::from(s.harmonics[0].curve.level_db[i]) - h2).abs());
@@ -712,9 +714,15 @@ fn slow_fine_lf_harmonics_report_h2_below_20_hz() {
                 grid_id: data.meta.grid_id,
             })
             .centres();
-        let h2 = s.harmonics.iter().find(|h| h.order == 2).expect("H2");
+        let said = data.sweep_readings.expect("its readings");
+        let (h2, h2_said) = s
+            .harmonics
+            .iter()
+            .zip(&said.harmonics)
+            .find(|(h, _)| h.order == 2)
+            .expect("H2");
         let lowest = (0..freqs.len())
-            .find(|&i| h2.curve.valid(i, s.info.floor_margin))
+            .find(|&i| h2.curve.level_db[i].is_finite() && h2_said.below[i].is_none())
             .map_or(f64::INFINITY, |i| freqs[i]);
         (lowest, r.post_roll.0, stored)
     };

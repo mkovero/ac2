@@ -46,7 +46,9 @@ fn run() -> TraceData {
             .collect(),
     };
     let bump = |x: f64, at: f64, db: f64| db * (-((x / at).log2() * 4.0).powi(2)).exp();
-    TraceData {
+    let mut d = TraceData {
+        sweep_readings: None,
+        ir_peak: None,
         phase_turns: None,
         peaks: Vec::new(),
         meta: TraceMeta {
@@ -144,7 +146,9 @@ fn run() -> TraceData {
             },
             room: None,
         }),
-    }
+    };
+    ac2_traces::readings::read(&mut d, &f);
+    d
 }
 
 /// The cursor on the resonance read against its mark on the notch: the legend on its plate

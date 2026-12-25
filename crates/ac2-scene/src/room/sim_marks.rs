@@ -115,7 +115,6 @@ pub fn reflection_marks(
     pos: &TracePosition,
 ) -> Option<SimMarks> {
     let (source, r) = receiver(s, pos)?;
-    let broadband = |e: &[f32]| e.iter().map(|&v| f64::from(v)).sum::<f64>();
     // A direct sound the room hides (round a corner) leaves the first arrival as the one
     // the measurement's time zero found.
     let direct = r
@@ -123,18 +122,15 @@ pub fn reflection_marks(
         .iter()
         .find(|a| a.path.is_empty())
         .or_else(|| r.arrivals.first())?;
-    let (t0, e0) = (direct.time.0, broadband(&direct.energy));
-    if e0 <= 0.0 {
-        return None;
-    }
+    direct.level?;
+    let t0 = direct.time.0;
     let marks = r
         .arrivals
         .iter()
         .filter(|a| !std::ptr::eq(*a, direct))
         .filter_map(|a| {
-            let e = broadband(&a.energy);
-            let level_db = 10.0 * (e / e0).log10();
-            (e > 0.0 && level_db >= MARK_FLOOR_DB).then(|| SimMark {
+            let level_db = a.level?.0;
+            (level_db >= MARK_FLOOR_DB).then(|| SimMark {
                 t_ms: (a.time.0 - t0) * 1000.0,
                 level_db,
                 name: path_name(plan, &a.path),

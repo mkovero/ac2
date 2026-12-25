@@ -577,6 +577,10 @@ pub fn commands() -> Vec<Command> {
             meas: MeasId(1),
             hold: crate::topic::HoldKind::MinMax,
         }),
+        Command::AlignOverlap {
+            a: Operand::Meas { meas: MeasId(1) },
+            b: Operand::Trace { trace: TraceId(7) },
+        },
     ])
     .collect()
 }

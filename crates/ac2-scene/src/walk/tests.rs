@@ -855,6 +855,7 @@ fn the_walk_pane_draws_a_coverage_map_under_its_points_and_the_simulation_line()
                 db: -40.0,
             },
         ],
+        spread: None,
     });
     let p = WalkPane {
         walk: &w,

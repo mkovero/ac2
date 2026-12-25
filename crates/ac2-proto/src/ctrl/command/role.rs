@@ -49,6 +49,7 @@ impl Command {
             | Self::TraceExport { .. }
             | Self::DynamicsTable { .. }
             | Self::DynamicsEnvelope(_)
+            | Self::AlignOverlap { .. }
             | Self::CalList
             | Self::SplLogGet { .. }
             | Self::SplHistoryGet { .. }

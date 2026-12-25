@@ -250,7 +250,7 @@ async fn slow_ir_capture_on_the_simulated_rig() -> R {
     let median = band[band.len() / 2];
     assert!((median + 50.08).abs() < 0.5, "H3 median {median}");
     let mut human = Vec::new();
-    print_summary(&mut Out::new(false, &mut human), &data, &freqs);
+    print_summary(&mut Out::new(false, &mut human), &data);
     let human = String::from_utf8(human)?;
     eprintln!("{human}");
     assert!(human.starts_with("DONE   trace "), "{human}");
@@ -272,7 +272,7 @@ async fn slow_ir_capture_on_the_simulated_rig() -> R {
         *input_kind = ac2_proto::model::SweepInputKind::Line;
     }
     let mut lh = Vec::new();
-    print_summary(&mut Out::new(false, &mut lh), &line, &freqs);
+    print_summary(&mut Out::new(false, &mut lh), &line);
     let lh = String::from_utf8(lh)?;
     assert!(
         lh.contains(&format!("  room parameters: ac2 ir metrics {id}\n")),
@@ -397,14 +397,15 @@ fn crosstalk_trace() -> (TraceData, Vec<f64>) {
     ];
     data.mag_db = vec![-6.0; n];
     data.phase_deg = None;
+    ac2_traces::readings::read(&mut data, &freqs);
     (data, freqs)
 }
 
 #[test]
 fn the_summary_reads_each_crosstalk_input() -> R {
-    let (data, freqs) = crosstalk_trace();
+    let (data, _) = crosstalk_trace();
     let mut human = Vec::new();
-    print_summary(&mut Out::new(false, &mut human), &data, &freqs);
+    print_summary(&mut Out::new(false, &mut human), &data);
     let human = String::from_utf8(human)?;
     let lines: Vec<&str> = human.lines().filter(|l| l.contains("crosstalk")).collect();
     assert_eq!(
@@ -418,7 +419,7 @@ fn the_summary_reads_each_crosstalk_input() -> R {
         "{human}"
     );
     let mut j = Vec::new();
-    print_summary(&mut Out::new(true, &mut j), &data, &freqs);
+    print_summary(&mut Out::new(true, &mut j), &data);
     let done: serde_json::Value = serde_json::from_slice(&j)?;
     let db = |v: f32| -> f64 { v.into() };
     assert_eq!(
@@ -459,8 +460,9 @@ fn a_silent_crosstalk_input_reads_no_value() -> R {
         level_db: vec![floor; n],
         floor_db: vec![floor; n],
     };
+    ac2_traces::readings::read(&mut data, &freqs);
     let mut human = Vec::new();
-    print_summary(&mut Out::new(false, &mut human), &data, &freqs);
+    print_summary(&mut Out::new(false, &mut human), &data);
     let human = String::from_utf8(human)?;
     let lines: Vec<&str> = human.lines().filter(|l| l.contains("Input 3")).collect();
     assert_eq!(
@@ -472,7 +474,7 @@ fn a_silent_crosstalk_input_reads_no_value() -> R {
         "{human}"
     );
     let mut j = Vec::new();
-    print_summary(&mut Out::new(true, &mut j), &data, &freqs);
+    print_summary(&mut Out::new(true, &mut j), &data);
     let done: serde_json::Value = serde_json::from_slice(&j)?;
     assert_eq!(
         done["crosstalk"][1]["at"],
@@ -499,8 +501,9 @@ fn a_digital_loopbacks_residue_reads_as_a_bound() -> R {
         level_db: vec![-179.8; n],
         floor_db: vec![f32::NEG_INFINITY; n],
     };
+    ac2_traces::readings::read(&mut data, &freqs);
     let mut human = Vec::new();
-    print_summary(&mut Out::new(false, &mut human), &data, &freqs);
+    print_summary(&mut Out::new(false, &mut human), &data);
     let human = String::from_utf8(human)?;
     assert!(
         human.contains("  max reference H3 < \u{2212}144.4 dB everywhere\n"),
@@ -512,7 +515,7 @@ fn a_digital_loopbacks_residue_reads_as_a_bound() -> R {
     );
     assert!(!human.contains("179.8"), "{human}");
     let mut j = Vec::new();
-    print_summary(&mut Out::new(true, &mut j), &data, &freqs);
+    print_summary(&mut Out::new(true, &mut j), &data);
     let done: serde_json::Value = serde_json::from_slice(&j)?;
     assert_eq!(
         done["reference_max"],

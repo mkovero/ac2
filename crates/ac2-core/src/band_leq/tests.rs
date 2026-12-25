@@ -2,6 +2,54 @@ use super::*;
 use crate::leq::Headroom;
 use std::f64::consts::TAU;
 
+/// The window with the first place of [`severity`]; `None` when no window is judged.
+fn worst_band(states: &[BandState]) -> Option<usize> {
+    let standing = |s: &BandState| {
+        let v = s.verdict?;
+        Some(Standing {
+            judgement: v.judgement,
+            on_course: v.on_course,
+            level_db: s.level_db,
+            limit_db: s.limit_db?,
+        })
+    };
+    let standings: Vec<_> = states.iter().map(standing).collect();
+    severity(&standings).iter().position(|p| *p == Some(0))
+}
+
+/// Over before on course before near before ok, whatever the levels; then by how far above
+/// the limit a window reads, at 0.1 dB, those alike together.
+#[test]
+fn windows_are_placed_from_the_worst_on() {
+    let at = |judgement, on_course, level_db, limit_db| {
+        Some(Standing {
+            judgement,
+            on_course,
+            level_db,
+            limit_db,
+        })
+    };
+    use Judgement::{Near, Ok, Over};
+    let w = [
+        at(Ok, false, 30.0, 45.0),
+        at(Near, false, 44.0, 45.0),
+        None,
+        at(Near, true, 40.0, 45.0),
+        at(Over, false, 46.0, 45.0),
+        at(Over, false, 43.0, 40.0),
+        // 3.04 dB over reads 3.0, as the one above.
+        at(Over, true, 53.04, 50.0),
+        at(Ok, false, f64::NAN, 45.0),
+        at(Ok, false, 31.0, 45.0),
+    ];
+    let places = [5, 3, 0, 2, 1, 0, 0, 6, 4].map(Some);
+    let mut want = places.to_vec();
+    want[2] = None;
+    assert_eq!(severity(&w), want);
+    assert!(severity(&[]).is_empty());
+    assert_eq!(severity(&[None, None]), [None, None]);
+}
+
 /// The bands of the decree's low-frequency table.
 const LF: [usize; LF_BANDS] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 

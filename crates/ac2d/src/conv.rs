@@ -107,6 +107,7 @@ pub(crate) fn spec_harmonics(
     sensitivity_db: f64,
 ) -> ac2_proto::frame::SpecHarmonics {
     use ac2_proto::frame::{HarmonicLevel, HarmonicReading, SpecHarmonics};
+    use ac2_proto::units::Db;
     // One rule for a figure or a bound with level steps, so that a sine reads the same in both.
     let thd = super::control::level_steps::step_level(core::level_steps::thd(&reading));
     let reading = match reading {
@@ -124,11 +125,21 @@ pub(crate) fn spec_harmonics(
             harmonics: h
                 .harmonics
                 .iter()
-                .map(|x| HarmonicLevel {
-                    order: u8::try_from(x.order).unwrap_or(u8::MAX),
-                    level: harmonic_ratio_db(x.power / h.fundamental),
-                    floor: harmonic_ratio_db(x.floor / h.fundamental),
-                    resolved: x.resolved,
+                .map(|x| {
+                    let level = harmonic_ratio_db(x.power / h.fundamental);
+                    let floor = harmonic_ratio_db(x.floor / h.fundamental);
+                    HarmonicLevel {
+                        order: u8::try_from(x.order).unwrap_or(u8::MAX),
+                        level,
+                        floor,
+                        resolved: x.resolved,
+                        below: core::harmonics::below(
+                            level.0,
+                            (!x.resolved).then_some(floor.0),
+                            pm::DistortionCurve::SAMPLE_LIMIT_DB,
+                        )
+                        .map(Db),
+                    }
                 })
                 .collect(),
         },
@@ -159,8 +170,11 @@ pub(crate) fn thdn_reading(
     use core::thdn::{ThdnUnreadable as U, Unsteady};
     let reason = match r {
         Ok(t) => {
+            let ratio = harmonic_ratio_db(t.ratio);
+            let limit = pm::DistortionCurve::SAMPLE_LIMIT_DB;
             return ThdnReading::Read {
-                ratio: harmonic_ratio_db(t.ratio),
+                ratio,
+                below: core::harmonics::below(ratio.0, None, limit).map(ac2_proto::units::Db),
                 f_fit: Hz(t.f_fit),
                 f_fit_sigma: Hz(t.f_fit_sigma),
                 close_in: t.close_in,
@@ -696,10 +710,13 @@ mod tests {
     fn a_spectrums_thd_is_a_figure_where_level_steps_is() {
         let mut digital = over_floor(-60.0);
         (digital.thd, digital.thd_bound) = (1e-15, Some(2e-15));
+        let mut silent = over_floor(-60.0);
+        (silent.thd, silent.thd_bound, silent.thd_clear) = (0.0, Some(0.0), false);
         for (h, figure) in [
             (over_floor(-83.0), false),
             (over_floor(-60.0), true),
             (digital, false),
+            (silent, false),
         ] {
             let reading = Some(Ok(h));
             let step =

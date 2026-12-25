@@ -143,6 +143,7 @@ mod tests {
         IrFrame {
             meas: MeasId(1),
             meta: IrMeta {
+                peak: ac2_traces::readings::ir_peak(&linear, None),
                 sample_rate_hz: Hz(rate),
                 t0: Seconds(-(at as f64) * dt),
                 dt: Seconds(dt),

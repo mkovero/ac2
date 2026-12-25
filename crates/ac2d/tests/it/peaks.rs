@@ -304,3 +304,27 @@ fn a_stored_trace_comes_with_its_peaks_under_each_mask() {
     }
     r.h.shutdown();
 }
+
+#[test]
+fn a_transfer_carries_its_median_coherence_while_asked_for() {
+    let mut r = rig("median-coherence", Signal::Pink);
+    run(&mut r.d, 3.0);
+    r.next(TF, Stream::Tf, |f| tf(f).meta.coherence.is_none());
+    r.c.ok(Command::MeasStop { meas: TF });
+    let ask = Subscription::Topic(Topic::MedianCoherence { meas: TF });
+    r.sub.subscribe(ask);
+    let f = r.next(TF, Stream::Tf, |f| tf(f).meta.coherence.is_some());
+    let t = tf(&f);
+    let m = t.meta.coherence.unwrap().median.expect("judged columns");
+    // As many of the valid columns lie at or above it as at or below.
+    let valid: Vec<f64> = (0..t.coh.len())
+        .filter(|&i| t.validity[i] == ValidityMask::NONE)
+        .map(|i| f64::from(t.coh[i]))
+        .collect();
+    assert!(valid.len() > 100, "{}", valid.len());
+    let half = valid.len().div_ceil(2);
+    let above = valid.iter().filter(|c| **c >= m).count();
+    assert!(above >= half, "{above} of {} at {m}", valid.len());
+    assert!((0.5..=1.0).contains(&m), "{m}");
+    r.h.shutdown();
+}

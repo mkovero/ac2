@@ -35,6 +35,8 @@ fn tree_dots_have_the_colours_of_their_curves() {
         };
         t.conn(ConnEvent::Trace(
             Arc::new(TraceData {
+                sweep_readings: None,
+                ir_peak: None,
                 phase_turns: None,
                 peaks: Vec::new(),
                 dynamics: None,

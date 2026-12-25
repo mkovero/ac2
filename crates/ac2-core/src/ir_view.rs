@@ -314,6 +314,25 @@ fn extreme(values: &[f64], lo: usize, hi: usize, better: impl Fn(f64, f64) -> bo
     best
 }
 
+/// The largest finite one of `values`; `None` without any.
+fn largest(values: impl Iterator<Item = f32>) -> Option<f64> {
+    values
+        .filter(|v| v.is_finite())
+        .reduce(f32::max)
+        .map(f64::from)
+}
+
+/// The peak amplitude of a response's samples, full scale: what its log view is relative to.
+/// `None` where no sample differs from zero: nothing is a level re that.
+pub fn peak_amplitude(linear: &[f32]) -> Option<f64> {
+    largest(linear.iter().map(|x| x.abs())).filter(|p| *p > 0.0)
+}
+
+/// The peak of a response's envelope (dB): what its ETC view is relative to.
+pub fn peak_level(etc_db: &[f32]) -> Option<f64> {
+    largest(etc_db.iter().copied())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -482,5 +501,17 @@ mod tests {
         let short = [1.0, 3.0, 2.0];
         let d = bucket_max(&short, 10);
         assert_eq!(d.iter().map(|p| p.value).collect::<Vec<_>>(), short);
+    }
+
+    #[test]
+    fn the_peak_is_the_largest_finite_sample_of_either_sign() {
+        let (nan, inf) = (f32::NAN, f32::INFINITY);
+        assert_eq!(peak_amplitude(&[0.25, -0.5, nan, inf, -inf]), Some(0.5));
+        for none in [&[][..], &[0.0, -0.0], &[nan, inf]] {
+            assert_eq!(peak_amplitude(none), None, "{none:?}");
+        }
+        assert_eq!(peak_level(&[-200.0, nan, -6.5, -inf]), Some(-6.5));
+        assert_eq!(peak_level(&[0.0, inf]), Some(0.0));
+        assert_eq!(peak_level(&[nan]), None);
     }
 }

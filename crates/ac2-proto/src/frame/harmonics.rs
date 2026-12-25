@@ -121,6 +121,11 @@ pub struct HarmonicLevel {
     pub floor: Db,
     /// `level` stands at least 6 dB above `floor`.
     pub resolved: bool,
+    /// The bound under which the harmonic lies when no level of it can be told: the larger of
+    /// `level` and `floor` when it is not `resolved`, and never under what a sample resolves
+    /// ([`DistortionCurve::SAMPLE_LIMIT_DB`](crate::model::DistortionCurve::SAMPLE_LIMIT_DB)).
+    /// `None`: it reads its `level`.
+    pub below: Option<Db>,
 }
 
 /// THD+N by sine fit, or why there is none.
@@ -139,6 +144,9 @@ pub enum ThdnReading {
         /// The share of the residual within ±4 bins of the sine (0…1): wander and
         /// modulation of the sine itself rather than distortion or broadband noise.
         close_in: f64,
+        /// What a sample resolves, where `ratio` lies under it: all that is known is that
+        /// THD+N lies under this. `None`: it reads its `ratio`.
+        below: Option<Db>,
     },
     /// No reading this frame.
     Unreadable {

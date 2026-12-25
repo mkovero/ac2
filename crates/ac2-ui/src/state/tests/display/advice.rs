@@ -22,6 +22,9 @@ fn feed(t: &mut T, now_s: f64, coh: f32, ref_peak: f32, meas_rms: f32) {
         tf.meta.math = None;
         tf.coh.iter_mut().for_each(|c| *c = coh);
         tf.validity.iter_mut().for_each(|v| *v = ValidityMask::NONE);
+        tf.meta.coherence = Some(ac2_proto::frame::MedianCoherence {
+            median: ac2_core::coherence::median(&tf.coh, |_| true),
+        });
     }
     f.stamp.protection = ac2_proto::frame::ProtectionFlags::NONE;
     let meters = ac2_proto::Frame {

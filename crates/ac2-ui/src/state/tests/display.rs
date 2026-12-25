@@ -32,6 +32,8 @@ pub(super) fn data(meta: &TraceMeta, mag: Vec<f32>) -> ConnEvent {
     };
     ConnEvent::Trace(
         Arc::new(TraceData {
+            sweep_readings: None,
+            ir_peak: None,
             phase_turns: None,
             peaks: Vec::new(),
             dynamics: None,

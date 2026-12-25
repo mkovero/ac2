@@ -59,9 +59,23 @@ pub struct TfMeta {
     /// client that waits for a settled average (a capture at a position) needs this.
     /// For a math trace: the least of its included live operands (1 for a stored trace).
     pub filled: f32,
+    /// [`Topic::MedianCoherence`](crate::topic::Topic::MedianCoherence); `None` unless a
+    /// client asked.
+    pub coherence: Option<MedianCoherence>,
     /// The peaks and dips of these columns ([`Topic::Peaks`](crate::topic::Topic::Peaks));
     /// `None` unless a client asked.
     pub peaks: Option<Box<crate::model::CurvePeaks>>,
+}
+
+/// The median γ² of a transfer's columns that say something about its stimulus.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MedianCoherence {
+    /// Over the columns judged, one without a value counting as 0: a few reflection notches
+    /// do not decide it, a broadly noisy response does. A column is not judged when it is
+    /// thinned, outside the band, still averaging, without stimulus energy, withheld,
+    /// unresolved, above fs/2 or short of operands. `None` when none is judged.
+    pub median: Option<f64>,
 }
 
 /// What the values of a math trace's result are.
@@ -174,6 +188,8 @@ pub struct IrMeta {
     pub dt: Seconds,
     /// Delay inserted before the IR was computed (absolute time = t + this).
     pub inserted_delay: Seconds,
+    /// The peaks of this frame's samples and envelope, as they are decoded.
+    pub peak: crate::model::IrPeak,
 }
 
 /// RTA metadata.
@@ -378,6 +394,11 @@ pub struct BandWindowState {
     /// The limit its headroom figures are computed against (once the horizon has passed);
     /// `None` while the time of day is not known.
     pub period_after_horizon: Option<crate::model::BandPeriod>,
+    /// Its place among the frame's windows from the worst (0) on, each judged as it reads at
+    /// 0.1 dB: over its limit, then near it and on course over, then near, then ok; of
+    /// those alike the one further above (or less below) its limit. Windows that stand
+    /// alike share a place. `None` for a window whose limit is not judged.
+    pub severity: Option<u8>,
 }
 
 /// A peak limit's state: the highest second within the hold, judged against the limit.

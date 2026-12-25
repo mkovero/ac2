@@ -17,6 +17,7 @@ use ac2d::Daemon;
 use common::*;
 
 mod capture;
+mod overlap;
 mod owners;
 mod session;
 mod smoothing;

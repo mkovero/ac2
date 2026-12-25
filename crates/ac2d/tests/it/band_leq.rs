@@ -266,6 +266,7 @@ async fn slow_two_band_windows_judge_a_63_hz_tone_at_the_mic_and_the_transfer_mo
     // 80 Hz: the decree's 40 dB, +5 by day.
     assert_eq!(cell(&f, Z80).1, Some(45.0));
     assert!(f.meta.predicted.is_none());
+    assert!(f.meta.windows.iter().all(|w| w.severity.is_none()));
 
     let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
     calibrate(&c, &lease).await;
@@ -288,6 +289,12 @@ async fn slow_two_band_windows_judge_a_63_hz_tone_at_the_mic_and_the_transfer_mo
     );
     for k in [Z40, Z40 + 1, Z80] {
         assert_ne!(cell(&f, k).2, LeqJudgement::Over, "window {k}");
+    }
+    // 5.8 dB over A-weighted before 5 dB over, those not over after both.
+    assert_eq!(f.meta.windows[A63W].severity, Some(0));
+    assert_eq!(f.meta.windows[Z63].severity, Some(1));
+    for k in [Z40, Z40 + 1, Z80] {
+        assert!(f.meta.windows[k].severity > Some(1), "window {k}");
     }
     let l = log_until(&c, "63 Hz alarms", |l| l.alarms.len() >= 2).await;
     let z63 = AlarmSubject::Band {

@@ -78,6 +78,8 @@ fn empty_hint_yields_to_stored_traces() {
     });
     let data = |meta: &TraceMeta| {
         Arc::new(TraceData {
+            sweep_readings: None,
+            ir_peak: None,
             phase_turns: None,
             peaks: Vec::new(),
             dynamics: None,

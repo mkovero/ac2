@@ -413,6 +413,7 @@ fn spectrum_harmonics_plate() {
         level: Db(level),
         floor: Db(if resolved { -62.0 } else { level }),
         resolved,
+        below: (!resolved).then_some(Db(level)),
     };
     let mut harmonics = vec![order(2, -30.0, true), order(3, -38.0, true)];
     harmonics.extend((4..=10).map(|k| order(k, -58.0 - f64::from(k), false)));
@@ -437,6 +438,7 @@ fn spectrum_harmonics_plate() {
             louder: Vec::new(),
             thd_n: ac2_proto::frame::ThdnReading::Read {
                 ratio: Db(-27.1),
+                below: None,
                 f_fit: Hz(1000.0),
                 f_fit_sigma: Hz(1e-6),
                 close_in: 0.01,

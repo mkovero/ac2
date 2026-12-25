@@ -8,10 +8,10 @@ use crate::distortion::{Reading, order_color, order_name, percent_text, reading_
 use crate::plate::{Metrics, PlateBox, PlateKind, PlatePlace};
 use crate::view::DistortionUnit;
 use ac2_proto::frame::{
-    HarmonicLevel, HarmonicReading, HarmonicUnreadable, NoTone, NoiseReading, SpecHarmonics,
-    SpecNoise, ThdnReading, ThdnUnreadable, Unsteady,
+    HarmonicReading, HarmonicUnreadable, NoTone, NoiseReading, SpecHarmonics, SpecNoise,
+    ThdnReading, ThdnUnreadable, Unsteady,
 };
-use ac2_proto::model::DistortionCurve;
+use ac2_proto::units::Db;
 
 /// THD+N reads as *mostly beside the sine* when more than this share of the residual lies
 /// within ±4 bins of it: wander or modulation of the sine itself, which the figure counts
@@ -111,34 +111,19 @@ pub fn unreadable_text(r: HarmonicUnreadable) -> &'static str {
     }
 }
 
-/// A ratio re the fundamental as a reading: a level, or a limit when `limit` or below
-/// what a sample resolves ([`DistortionCurve::SAMPLE_LIMIT_DB`]), as in a sweep and in level
-/// steps.
-fn ratio(db: f64, limit: bool) -> Reading {
-    if limit || db < DistortionCurve::SAMPLE_LIMIT_DB {
-        Reading::BelowFloor(db.max(DistortionCurve::SAMPLE_LIMIT_DB))
-    } else {
-        Reading::Level(db)
-    }
-}
-
-fn ratio_text(db: f64, limit: bool) -> String {
-    reading_text(ratio(db, limit), DistortionUnit::Db)
+/// A ratio re the fundamental as a reading: a level, or the bound it lies `below`.
+fn ratio(db: f64, below: Option<Db>) -> Reading {
+    below.map_or(Reading::Level(db), |b| Reading::BelowFloor(b.0))
 }
 
 /// `−95.1 dB · 0.00176 %`; a limit in dB alone, as a percentage of a limit would read as
 /// a measured share.
-fn ratio_both(db: f64) -> String {
-    match ratio(db, false) {
-        Reading::Level(v) => format!("{} · {}", ratio_text(v, false), percent_text(v)),
-        _ => ratio_text(db, false),
+fn ratio_both(r: Reading) -> String {
+    let db = reading_text(r, DistortionUnit::Db);
+    match r {
+        Reading::Level(v) => format!("{db} · {}", percent_text(v)),
+        _ => db,
     }
-}
-
-/// What an unresolved harmonic is below: the larger of its level and its floor, as the
-/// daemon's distortion limit counts it.
-fn limit_of(h: &HarmonicLevel) -> f64 {
-    h.level.0.max(h.floor.0)
 }
 
 /// `20 Hz–20 kHz`: the band THD and THD+N are summed in.
@@ -158,8 +143,14 @@ fn fitted(hz: f64) -> String {
 /// The THD row of a reading, in `band`.
 fn thd_row(thd: Option<f64>, bound: Option<f64>, band: &str) -> HarmonicRow {
     match (thd, bound) {
-        (Some(thd), _) => row(format!("THD  {}  ({band})", ratio_both(thd))),
-        (None, Some(bound)) => row(format!("THD  {}  ({band})", ratio_text(bound, true))),
+        (Some(thd), _) => row(format!(
+            "THD  {}  ({band})",
+            ratio_both(Reading::Level(thd))
+        )),
+        (None, Some(bound)) => row(format!(
+            "THD  {}  ({band})",
+            ratio_both(Reading::BelowFloor(bound))
+        )),
         (None, None) => HarmonicRow {
             text: format!("THD  {} · no harmonic in band", format::NO_VALUE),
             order: None,
@@ -172,14 +163,20 @@ fn thd_row(thd: Option<f64>, bound: Option<f64>, band: &str) -> HarmonicRow {
 pub fn thdn_row(h: &SpecHarmonics, band: &str) -> HarmonicRow {
     let why = match h.thd_n {
         ThdnReading::Read {
-            ratio, close_in, ..
+            ratio: db,
+            close_in,
+            below,
+            ..
         } => {
             let beside = if close_in > CLOSE_IN_SHARE {
                 " · mostly beside the sine"
             } else {
                 ""
             };
-            return row(format!("THD+N  {}  ({band}){beside}", ratio_both(ratio.0)));
+            return row(format!(
+                "THD+N  {}  ({band}){beside}",
+                ratio_both(ratio(db.0, below))
+            ));
         }
         ThdnReading::Unreadable { reason } => match reason {
             ThdnUnreadable::NotSteady { f_fit, why } => format!(
@@ -329,11 +326,7 @@ pub fn rows(h: &SpecHarmonics, scale: LevelScale, top_hz: f64) -> Vec<HarmonicRo
             // harmonic that dips under its floor and comes back must not move the rows the
             // eye is on. An unresolved one is below its own floor.
             for k in harmonics {
-                let text = if k.resolved {
-                    ratio_text(k.level.0, false)
-                } else {
-                    ratio_text(limit_of(k), true)
-                };
+                let text = reading_text(ratio(k.level.0, k.below), DistortionUnit::Db);
                 out.push(HarmonicRow {
                     text: format!("{}  {text}", order_name(k.order)),
                     order: Some(k.order),

@@ -179,6 +179,13 @@ pub enum Topic {
         /// Measurement.
         meas: MeasId,
     },
+    /// `tf/<meas>/median_coherence`: no frames of its own. While any client subscribes it,
+    /// the measurement's `tf` frames carry their median coherence
+    /// ([`TfMeta::coherence`](crate::frame::TfMeta::coherence)).
+    MedianCoherence {
+        /// Measurement.
+        meas: MeasId,
+    },
     /// `curve/<meas>/peaks`: no frames of its own. While any client subscribes it, the
     /// measurement's `tf`, `spec` or `rta` frames carry the peaks and dips of their curve
     /// ([`CurvePeaks`](crate::model::CurvePeaks)).
@@ -255,6 +262,7 @@ impl Topic {
             }),
             ("tf", b"group_delay") => Ok(Self::GroupDelay { meas }),
             ("tf", b"phase_turns") => Ok(Self::PhaseTurns { meas }),
+            ("tf", b"median_coherence") => Ok(Self::MedianCoherence { meas }),
             ("curve", b"peaks") => Ok(Self::Peaks { meas }),
             _ => Err(err()),
         }
@@ -282,6 +290,7 @@ impl fmt::Display for Topic {
             Self::Hold { meas, hold } => write!(f, "hold/{}/{}", meas.0, hold.as_str()),
             Self::GroupDelay { meas } => write!(f, "tf/{}/group_delay", meas.0),
             Self::PhaseTurns { meas } => write!(f, "tf/{}/phase_turns", meas.0),
+            Self::MedianCoherence { meas } => write!(f, "tf/{}/median_coherence", meas.0),
             Self::Peaks { meas } => write!(f, "curve/{}/peaks", meas.0),
         }
     }
@@ -418,6 +427,7 @@ mod tests {
                 meas: MeasId(u32::MAX),
             },
             Topic::PhaseTurns { meas: MeasId(0) },
+            Topic::MedianCoherence { meas: MeasId(3) },
             Topic::Peaks { meas: MeasId(7) },
         ] {
             assert_eq!(Topic::parse(&t.to_bytes()), Ok(t));
@@ -455,6 +465,7 @@ mod tests {
             b"d/1/xx",
             b"tf/1/phase",
             b"tf/01/group_delay",
+            b"curve/1/median_coherence",
             b"tf/1/peaks",
             b"curve/01/peaks",
             b"d/4294967296/tf",

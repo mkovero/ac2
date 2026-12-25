@@ -82,6 +82,7 @@ fn ir_chain() -> Vec<Frame> {
     for x in &mut r.linear {
         *x *= 0.5;
     }
+    r.meta.peak.amplitude = Some(0.5);
     vec![f0, f1, f2]
 }
 

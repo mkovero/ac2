@@ -5,7 +5,9 @@
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use ac2_proto::model::{PlanSpec, SimMap, SimMapCell, SimMapRequest, SimRefusal, SimStage};
+use ac2_proto::model::{
+    PlanSpec, SimMap, SimMapCell, SimMapRequest, SimMapSpread, SimRefusal, SimStage,
+};
 use ac2_proto::units::{Hz, Seconds};
 use ac2_roomsim::{
     Absorption, Band, Control, PerBand, Prism, Receiver, ReceiverResult, SimConfig, Source,
@@ -194,7 +196,7 @@ pub(crate) fn map(
         }
     }
     let loudest = energy.iter().copied().fold(0.0, f64::max);
-    let cells = spec
+    let cells: Vec<SimMapCell> = spec
         .grid
         .cells
         .iter()
@@ -209,12 +211,15 @@ pub(crate) fn map(
             },
         })
         .collect();
+    let db: Vec<f32> = cells.iter().map(|c| c.db).collect();
     Ok(SimMap {
         spacing: spec.grid.spacing,
         origin: spec.grid.origin,
         band: spec.band_hz,
         window: spec.window,
         cells,
+        spread: ac2_core::simulated::spread(&db)
+            .map(|(median, quietest)| SimMapSpread { median, quietest }),
     })
 }
 

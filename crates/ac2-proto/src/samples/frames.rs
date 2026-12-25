@@ -88,6 +88,9 @@ pub fn tf_frame() -> Frame {
                     hi_hz: crate::units::Hz(68.0),
                 }),
                 filled: 0.625,
+                coherence: Some(crate::frame::MedianCoherence {
+                    median: Some(0.8125),
+                }),
                 unresolved: Some(vec![
                     BinRange {
                         lo_hz: Hz(31.25),
@@ -337,6 +340,10 @@ pub fn frames() -> Vec<Frame> {
                     t0: Seconds(-0.005),
                     dt: Seconds(1.0 / 12_000.0),
                     inserted_delay: Seconds(0.0125),
+                    peak: crate::model::IrPeak {
+                        amplitude: Some(1.0),
+                        etc: Some(Db(0.0)),
+                    },
                 },
                 linear: vec![0.0, 0.5, -1.0, 0.3, 1.0e-3, -0.0],
                 etc: Some(vec![-60.0, -6.0, 0.0, -12.0, -200.0, -200.0]),
@@ -442,12 +449,14 @@ pub fn frames() -> Vec<Frame> {
                                     level: Db(-80.25),
                                     floor: Db(-112.0),
                                     resolved: true,
+                                    below: None,
                                 },
                                 HarmonicLevel {
                                     order: 3,
                                     level: Db(-110.5),
                                     floor: Db(-110.5),
                                     resolved: false,
+                                    below: Some(Db(-110.5)),
                                 },
                             ],
                             thd: Some(Db(-80.25)),
@@ -466,6 +475,7 @@ pub fn frames() -> Vec<Frame> {
                             f_fit: Hz(1000.25),
                             f_fit_sigma: Hz(0.5e-6),
                             close_in: 0.125,
+                            below: None,
                         },
                     })),
                     // Every optional field set, to carry each on the wire; a daemon sends
@@ -851,6 +861,7 @@ pub(super) fn band_leq_frame() -> BandLeqFrame {
                     measured: Seconds(1790.0),
                     period: Some(BandPeriod::Night),
                     period_after_horizon: Some(BandPeriod::Night),
+                    severity: Some(0),
                 },
                 BandWindowState {
                     band: Hz(63.0),
@@ -860,6 +871,7 @@ pub(super) fn band_leq_frame() -> BandLeqFrame {
                     measured: Seconds(1790.0),
                     period: None,
                     period_after_horizon: None,
+                    severity: Some(1),
                 },
                 BandWindowState {
                     band: Hz(1000.0),
@@ -869,6 +881,7 @@ pub(super) fn band_leq_frame() -> BandLeqFrame {
                     measured: Seconds(900.0),
                     period: Some(BandPeriod::Night),
                     period_after_horizon: Some(BandPeriod::Day),
+                    severity: None,
                 },
             ],
             predicted: Some(PredictedLeq {

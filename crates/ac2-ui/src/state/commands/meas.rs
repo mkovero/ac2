@@ -88,11 +88,7 @@ impl AppState {
             }
             MeasKind::Math { config } => {
                 let candidates = self.math_candidates(Some(config.owner));
-                let levels = self.transfer_levels();
-                Form::edit_math(m, candidates).map(|mut f| {
-                    f.set_levels(levels);
-                    f
-                })
+                Form::edit_math(m, candidates)
             }
             MeasKind::Spl { .. } => {
                 let leq = crate::leq_dialog::LeqDialog::new(

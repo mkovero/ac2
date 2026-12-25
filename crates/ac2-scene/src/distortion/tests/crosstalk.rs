@@ -24,7 +24,7 @@ fn with_crosstalk() -> TraceData {
                 .collect(),
         },
     }];
-    d
+    read(d)
 }
 
 fn scene(d: &TraceData, view: &ViewState) -> DistortionScene {
@@ -103,6 +103,7 @@ fn a_silent_crosstalk_input_reads_no_value_at_the_cursor() {
         level_db: vec![silent; n],
         floor_db: vec![silent; n],
     };
+    let d = read(d);
     let view = ViewState {
         cursor_hz: Some(500.0),
         ..ViewState::default()
@@ -146,7 +147,10 @@ fn a_crosstalk_curve_is_solid_where_valid_and_dashed_at_its_bound() {
 fn the_summary_reads_each_crosstalk_input() {
     let d = with_crosstalk();
     let f = grid().centres();
-    let sum = summary(d.sweep.as_ref().unwrap(), &f);
+    let sum = summary(
+        d.sweep.as_ref().unwrap(),
+        d.sweep_readings.as_ref().unwrap(),
+    );
     assert_eq!(sum.crosstalk.len(), 1);
     let x = &sum.crosstalk[0];
     assert_eq!((x.input, x.name.as_str()), (32_773, "pupu in 6"));

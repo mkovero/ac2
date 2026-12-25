@@ -338,6 +338,72 @@ pub(super) fn sweep_data() -> SweepData {
     }
 }
 
+/// What the curves of [`sweep_data`] say, on columns at 500, 1000 and 2000 Hz.
+pub(super) fn sweep_readings() -> SweepReadings {
+    let point = |freq: f64, level: f64| DistortionPeak {
+        freq: Hz(freq),
+        level: Db(level),
+    };
+    let valid = |l: f64| CurveReadings {
+        below: vec![None; 3],
+        sample_bound: None,
+        highest: Some(point(500.0, l)),
+    };
+    let within = CurveReadings {
+        below: vec![Some(Db(-74.0)), Some(Db(-72.0)), None],
+        sample_bound: None,
+        highest: None,
+    };
+    let at = |hz: f64, reading: DistortionReading| DistortionAt {
+        at: Hz(hz),
+        reading,
+    };
+    SweepReadings {
+        harmonics: vec![valid(-40.0), valid(-50.0)],
+        harmonic_arrivals: vec![Seconds(-0.476_5), Seconds(-0.755_3)],
+        thd: valid(-39.5),
+        thd_at: vec![
+            at(100.0, DistortionReading::NotMeasured),
+            at(1000.0, DistortionReading::Level { level: Db(-45.5) }),
+            at(10_000.0, DistortionReading::NotMeasured),
+        ],
+        reference_harmonics: vec![CurveReadings {
+            below: vec![Some(Db(-144.4)); 3],
+            sample_bound: Some(Db(-144.4)),
+            highest: None,
+        }],
+        near_reference: vec![NearReference {
+            order: 2,
+            within: Db(6.0),
+            columns: 2,
+            span: FreqRange {
+                lo_hz: Hz(500.0),
+                hi_hz: Hz(1000.0),
+            },
+        }],
+        lowest_floor: vec![-80.0, -78.0, f32::NAN],
+        crosstalk: vec![
+            CrosstalkReadings {
+                curve: within,
+                at: at(1000.0, DistortionReading::BelowFloor { bound: Db(-72.0) }),
+                measured: 2,
+                below: 2,
+                below_span: Some(FreqRange {
+                    lo_hz: Hz(500.0),
+                    hi_hz: Hz(1000.0),
+                }),
+            },
+            CrosstalkReadings {
+                curve: valid(-71.5),
+                at: at(1000.0, DistortionReading::Level { level: Db(-77.5) }),
+                measured: 2,
+                below: 0,
+                below_span: None,
+            },
+        ],
+    }
+}
+
 pub(super) fn room_band(centre: Option<Hz>) -> RoomBand {
     RoomBand {
         centre,

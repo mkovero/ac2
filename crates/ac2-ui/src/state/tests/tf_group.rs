@@ -60,6 +60,8 @@ fn two_groups() -> State {
 fn trace_data(meta: &TraceMeta) -> ConnEvent {
     ConnEvent::Trace(
         Arc::new(TraceData {
+            sweep_readings: None,
+            ir_peak: None,
             phase_turns: None,
             peaks: Vec::new(),
             dynamics: None,

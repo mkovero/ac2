@@ -78,6 +78,27 @@ pub struct IrFrame {
     pub etc: Option<Vec<f32>>,
 }
 
+impl IrFrame {
+    /// The samples and the envelope as a receiver decodes them: their codes hold fewer
+    /// digits, so a value named beside them, such as their peak, is taken from these.
+    pub fn as_decoded(&self) -> (Vec<f32>, Option<Vec<f32>>) {
+        let coded = |name, unit, v: &[f32]| {
+            let elem = super::schema::desc(name, unit).elem;
+            let mut codes = Vec::new();
+            crate::packing::put_f32(&mut codes, elem, false, v);
+            crate::packing::get_f32(&codes, elem).unwrap_or_default()
+        };
+        (
+            coded(
+                super::ArrayName::IrLinear,
+                super::Unit::FullScale,
+                &self.linear,
+            ),
+            (self.etc.as_ref()).map(|e| coded(super::ArrayName::IrEtc, super::Unit::Db, e)),
+        )
+    }
+}
+
 /// RTA frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RtaFrame {

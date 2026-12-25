@@ -162,6 +162,13 @@ fn a_run_reports_progress_and_its_t20_follows_eyring() {
     let p1 = &src.receivers[0];
     assert_eq!(p1.label, "P1");
     assert!(p1.arrivals[0].path.is_empty(), "the direct sound first");
+    assert_eq!(p1.arrivals[0].level, Some(Db(0.0)));
+    for a in &p1.arrivals[1..] {
+        let sum = |a: &SimArrival| a.energy.iter().map(|e| f64::from(*e)).sum::<f64>();
+        let want = 10.0 * (sum(a) / sum(&p1.arrivals[0])).log10();
+        let level = a.level.expect("an arrival with energy").0;
+        assert!((level - want).abs() < 1e-9, "{level} for {want}");
+    }
     assert!(p1.arrivals.iter().any(|a| a.path == [Surface::Floor]));
     assert!(
         p1.late
@@ -368,6 +375,11 @@ fn a_coverage_map_is_the_states_map_and_too_fine_is_refused() {
     let m = done.map.as_ref().unwrap();
     assert_eq!(m.cells.len(), 42);
     assert!(m.cells.iter().any(|c| c.db == 0.0));
+    let s = m.spread.expect("cells");
+    let under = m.cells.iter().filter(|c| c.db < s.median).count();
+    let upto = m.cells.iter().filter(|c| c.db <= s.median).count();
+    assert!(under <= 21 && upto > 21, "{under} and {upto} of 42");
+    assert!(m.cells.iter().all(|c| c.db >= s.quietest));
     let st = r.c.state();
     assert_eq!(st.sim_map.as_ref(), Some(&done));
     assert_eq!(st.sim, None, "a map leaves the run's place alone");

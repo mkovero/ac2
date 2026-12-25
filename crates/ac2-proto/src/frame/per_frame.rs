@@ -3,14 +3,14 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 
-use crate::model::{AlignState, CurvePeaks, FreqRange};
+use crate::model::{AlignState, CurvePeaks, FreqRange, IrPeak};
 use crate::units::Seconds;
 
-use super::{FrameKind, FrameMeta, LevelsMark, NoTone, SpecHarmonics, SpecNoise};
+use super::{FrameKind, FrameMeta, LevelsMark, MedianCoherence, NoTone, SpecHarmonics, SpecNoise};
 
 /// A `tf` delta's: how full its averages are and where they still fill, the delay the
-/// phase is referred to (a nudge moves it without a new configuration), an alignment's fit
-/// and the peaks, which follow the curves.
+/// phase is referred to (a nudge moves it without a new configuration), an alignment's fit,
+/// the median coherence and the peaks, which follow the curves.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct TfPerFrame {
@@ -19,6 +19,7 @@ pub(super) struct TfPerFrame {
     delay: Seconds,
     nudged: Seconds,
     align: Option<Box<AlignState>>,
+    coherence: Option<MedianCoherence>,
     peaks: Option<Box<CurvePeaks>>,
 }
 
@@ -64,6 +65,13 @@ pub(super) struct RtaPerFrame {
     peaks: Option<Box<CurvePeaks>>,
 }
 
+/// An `ir` delta's: the peaks of its samples and envelope.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct IrPerFrame {
+    peak: IrPeak,
+}
+
 /// A goniometer delta's: each pair's auto gain, dBFS.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -87,6 +95,7 @@ pub(super) enum PerFrame {
     Spl(SplPerFrame),
     Spec(SpecPerFrame),
     Rta(RtaPerFrame),
+    Ir(IrPerFrame),
     Gonio(GonioPerFrame),
     Source(SourcePerFrame),
     Static,
@@ -100,6 +109,7 @@ impl Serialize for PerFrame {
             Self::Spl(p) => p.serialize(s),
             Self::Spec(p) => p.serialize(s),
             Self::Rta(p) => p.serialize(s),
+            Self::Ir(p) => p.serialize(s),
             Self::Gonio(p) => p.serialize(s),
             Self::Source(p) => p.serialize(s),
             Self::Static => s.serialize_unit(),
@@ -116,6 +126,7 @@ fn kind_has_per_frame(kind: FrameKind) -> bool {
             | FrameKind::Spl
             | FrameKind::Spec
             | FrameKind::Rta
+            | FrameKind::Ir
             | FrameKind::StreamGonio
             | FrameKind::PreviewGonio
             | FrameKind::SourceLevels
@@ -131,6 +142,7 @@ pub(super) fn of(m: &FrameMeta) -> PerFrame {
             delay: t.delay,
             nudged: t.nudged,
             align: t.math.as_ref().and_then(|m| m.align.clone()),
+            coherence: t.coherence,
             peaks: t.peaks.clone(),
         }),
         FrameMeta::Bins(b) => PerFrame::Bins(BinsPerFrame {
@@ -161,14 +173,14 @@ pub(super) fn of(m: &FrameMeta) -> PerFrame {
         FrameMeta::Rta(r) => PerFrame::Rta(RtaPerFrame {
             peaks: r.peaks.clone(),
         }),
+        FrameMeta::Ir(i) => PerFrame::Ir(IrPerFrame { peak: i.peak }),
         FrameMeta::StreamGonio(g) | FrameMeta::PreviewGonio(g) => PerFrame::Gonio(GonioPerFrame {
             gains: g.pairs.iter().map(|p| p.gain_dbfs).collect(),
         }),
         FrameMeta::SourceLevels(s) => PerFrame::Source(SourcePerFrame { mark: s.mark }),
         // Named one by one: a new kind of metadata has to say here whether any of it
         // moves from frame to frame.
-        FrameMeta::Ir(_)
-        | FrameMeta::Hold(_)
+        FrameMeta::Hold(_)
         | FrameMeta::Leq(_)
         | FrameMeta::BandLeq(_)
         | FrameMeta::Levels(_)
@@ -189,6 +201,7 @@ pub(super) fn with(base: &FrameMeta, p: &PerFrame) -> Option<FrameMeta> {
             t.settling = p.settling;
             t.delay = p.delay;
             t.nudged = p.nudged;
+            t.coherence = p.coherence;
             t.peaks.clone_from(&p.peaks);
             match (&mut t.math, &p.align) {
                 (Some(math), a) => math.align.clone_from(a),
@@ -226,6 +239,7 @@ pub(super) fn with(base: &FrameMeta, p: &PerFrame) -> Option<FrameMeta> {
             s.peaks.clone_from(&p.peaks);
         }
         (FrameMeta::Rta(r), PerFrame::Rta(p)) => r.peaks.clone_from(&p.peaks),
+        (FrameMeta::Ir(i), PerFrame::Ir(p)) => i.peak = p.peak,
         (FrameMeta::StreamGonio(g) | FrameMeta::PreviewGonio(g), PerFrame::Gonio(p)) => {
             if g.pairs.len() != p.gains.len() {
                 return None;

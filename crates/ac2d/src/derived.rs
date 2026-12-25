@@ -1,6 +1,7 @@
 //! What is calculated from a curve's own values, while a client asks for it: a transfer's
 //! group delay ([`Topic::GroupDelay`]) and the whole turns of its phase
-//! ([`Topic::PhaseTurns`]), and the marked peaks and dips of any curve ([`Topic::Peaks`]).
+//! ([`Topic::PhaseTurns`]), its median coherence ([`Topic::MedianCoherence`]), and the marked
+//! peaks and dips of any curve ([`Topic::Peaks`]).
 //!
 //! Added where the frames wait to be sent, not where they are formed: a measurement that has
 //! stopped forms none, and its curve is still drawn. It is calculated from the values the
@@ -14,7 +15,7 @@ use ac2_core::extremes::trusted;
 use ac2_core::group_delay::{Column, Columns, group_delay};
 use ac2_core::peaks::ExtremeTracker;
 use ac2_core::phase_turns::phase_turns;
-use ac2_proto::frame::{FrameData, RtaFrame, SpecFrame, TfFrame, ValidityMask};
+use ac2_proto::frame::{FrameData, MedianCoherence, RtaFrame, SpecFrame, TfFrame, ValidityMask};
 use ac2_proto::grid::{GridDef, GridId};
 use ac2_proto::model::{CalStatus, CurvePeaks, LevelScale, Smoothing};
 use ac2_proto::units::MeasId;
@@ -68,6 +69,7 @@ impl Masks {
 struct Asked {
     group_delay: bool,
     phase_turns: bool,
+    coherence: bool,
     peaks: bool,
 }
 
@@ -116,6 +118,9 @@ impl Derived {
                 match t {
                     Topic::GroupDelay { meas } => asked.entry(meas).or_default().group_delay = true,
                     Topic::PhaseTurns { meas } => asked.entry(meas).or_default().phase_turns = true,
+                    Topic::MedianCoherence { meas } => {
+                        asked.entry(meas).or_default().coherence = true;
+                    }
                     Topic::Peaks { meas } => asked.entry(meas).or_default().peaks = true,
                     _ => {}
                 }
@@ -143,6 +148,7 @@ impl Derived {
                 let mut need = *a;
                 need.group_delay &= stream == Stream::Tf && !f.has_group_delay();
                 need.phase_turns &= stream == Stream::Tf && !f.has_phase_turns();
+                need.coherence &= stream == Stream::Tf && f.coherence().is_none();
                 let mask = known.masks.get(meas).filter(|_| stream == Stream::Tf);
                 need.peaks &= f.peaks().is_none()
                     || marks
@@ -168,7 +174,7 @@ fn with<'a>(
     freqs: &mut HashMap<GridId, Vec<f64>>,
     marks: impl FnOnce() -> &'a mut Marks,
 ) -> Option<CodedFrame> {
-    if !(need.group_delay || need.phase_turns || need.peaks) {
+    if !(need.group_delay || need.phase_turns || need.coherence || need.peaks) {
         return None;
     }
     let id = f.stamp.grid_id?;
@@ -190,6 +196,14 @@ fn with<'a>(
                 .with_phase_turns(&turns(tf))
                 .or(out);
         }
+        if need.coherence {
+            let c = MedianCoherence {
+                median: ac2_core::coherence::median(&tf.coh, |i| {
+                    tf.validity[i].0 & NOT_JUDGED.0 == 0
+                }),
+            };
+            out = out.as_ref().unwrap_or(f).with_coherence(c).or(out);
+        }
     }
     if need.peaks {
         let (found, reading) = found(&frame.data, freqs, mask)?;
@@ -203,6 +217,21 @@ fn with<'a>(
     }
     out
 }
+
+/// Columns that say nothing about the stimulus's level: no bin there, outside the band,
+/// still averaging, no stimulus energy there (a band-limited stimulus), withheld, or a
+/// math column. Below-floor and no-measurement columns stay in: a too-quiet measurement
+/// input is exactly what makes them.
+const NOT_JUDGED: ValidityMask = ValidityMask(
+    ValidityMask::THINNED.0
+        | ValidityMask::OUT_OF_BAND.0
+        | ValidityMask::SETTLING.0
+        | ValidityMask::NO_REFERENCE.0
+        | ValidityMask::PROTECTED.0
+        | ValidityMask::INSUFFICIENT_RESOLUTION.0
+        | ValidityMask::ABOVE_NYQUIST.0
+        | ValidityMask::FEW_OPERANDS.0,
+);
 
 /// The whole turns of `tf`'s phase. The coherence mask does not count: a column left out for
 /// its low coherence still carries the phase on.

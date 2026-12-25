@@ -31,6 +31,7 @@ pub(super) fn ir_event(meas: u32) -> ConnEvent {
         data: FrameData::Ir(IrFrame {
             meas: MeasId(meas),
             meta: IrMeta {
+                peak: ac2_traces::readings::ir_peak(&linear, None),
                 sample_rate_hz: Hz(48_000.0),
                 t0: Seconds(-0.0005),
                 dt: Seconds(0.0001),
@@ -253,6 +254,7 @@ fn sweep_with_ir(t: &mut T) {
     if let Some(s) = d.sweep.as_mut() {
         s.ir.linear[100] = 1.0;
     }
+    ac2_traces::readings::read(&mut d, &g.centres());
     t.conn(with_sweeps(vec![sweep_meta(14)]));
     t.conn(ConnEvent::Trace(Arc::new(d), g));
 }
@@ -354,7 +356,9 @@ fn stored_tf(id: u32, name: &str, ir: Option<TransferIr>) -> (TraceMeta, Arc<Tra
     m.edit.name = name.into();
     m.delay = Seconds(0.0125);
     let n = 480;
-    let d = TraceData {
+    let mut d = TraceData {
+        sweep_readings: None,
+        ir_peak: None,
         phase_turns: None,
         peaks: Vec::new(),
         dynamics: None,
@@ -367,6 +371,7 @@ fn stored_tf(id: u32, name: &str, ir: Option<TransferIr>) -> (TraceMeta, Arc<Tra
         sweep: None,
         ir,
     };
+    ac2_traces::readings::read(&mut d, &[]);
     (m, Arc::new(d))
 }
 

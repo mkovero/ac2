@@ -68,12 +68,14 @@ fn sine() -> SpecHarmonics {
                     level: Db(-60.0),
                     floor: Db(-120.0),
                     resolved: true,
+                    below: None,
                 },
                 HarmonicLevel {
                     order: 3,
                     level: Db(-118.0),
                     floor: Db(-118.0),
                     resolved: false,
+                    below: Some(Db(-118.0)),
                 },
             ],
             thd: Some(Db(-60.0)),
@@ -83,6 +85,7 @@ fn sine() -> SpecHarmonics {
         louder: Vec::new(),
         thd_n: ThdnReading::Read {
             ratio: Db(-59.0),
+            below: None,
             f_fit: Hz(1000.0),
             f_fit_sigma: Hz(1e-6),
             close_in: 0.0,

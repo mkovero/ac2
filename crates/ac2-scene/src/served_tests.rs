@@ -1,10 +1,14 @@
 //! What the daemon serves with a curve, for tests that build their own: its peaks and dips,
-//! and the turns that unwrap its phase. Worked out by the code the daemon runs.
+//! and the turns that unwrap its phase; the bound a harmonic lies under, the places of band
+//! windows, a simulation's reflection levels. Worked out by the code the daemon runs.
 
+use ac2_core::band_leq::{Standing, severity};
+use ac2_core::leq::Judgement;
 use ac2_core::peaks::ExtremeTracker;
 use ac2_core::phase_turns::phase_turns;
-use ac2_proto::frame::ValidityMask;
-use ac2_proto::model::CurvePeaks;
+use ac2_proto::frame::{BandLeqFrame, LeqFlags, ValidityMask};
+use ac2_proto::model::{CurvePeaks, DistortionCurve, LeqJudgement, SimState};
+use ac2_proto::units::Db;
 use ac2_traces::peaks::Found;
 
 use crate::spectrum::peaks::Marks;
@@ -57,4 +61,50 @@ pub(crate) fn tracking(t: TfTrace<'_>) -> TfTrace<'_> {
 /// The turns of `phase_deg`.
 pub(crate) fn turns(phase_deg: &[f32]) -> Vec<i32> {
     phase_turns(phase_deg.iter().map(|p| f64::from(*p)))
+}
+
+/// The bound a ratio of `level` dB re the sine lies under; `floor` when it is not resolved
+/// from that.
+pub(crate) fn below(level: f64, floor: Option<f64>) -> Option<Db> {
+    ac2_core::harmonics::below(level, floor, DistortionCurve::SAMPLE_LIMIT_DB).map(Db)
+}
+
+/// `f` with each window's place from the worst on.
+pub(crate) fn placed(f: &BandLeqFrame) -> BandLeqFrame {
+    let mut f = f.clone();
+    let at = |v: &[f32], k: usize| v.get(k).map_or(f64::NAN, |v| f64::from(*v));
+    let standings: Vec<_> = (0..f.meta.windows.len())
+        .map(|k| {
+            let flags = *f.flags.get(k)?;
+            Some(Standing {
+                judgement: match flags.judgement() {
+                    LeqJudgement::Ok => Judgement::Ok,
+                    LeqJudgement::Near => Judgement::Near,
+                    LeqJudgement::Over => Judgement::Over,
+                    _ => return None,
+                },
+                on_course: flags.contains(LeqFlags::ON_COURSE),
+                level_db: at(&f.leq, k),
+                limit_db: at(&f.limit, k),
+            })
+        })
+        .collect();
+    for (w, p) in f.meta.windows.iter_mut().zip(severity(&standings)) {
+        w.severity = p.and_then(|p| u8::try_from(p).ok());
+    }
+    f
+}
+
+/// `s` with each arrival's level re its receiver's direct sound.
+pub(crate) fn levelled(s: &SimState) -> SimState {
+    let mut s = s.clone();
+    for r in s.sources.iter_mut().flat_map(|s| &mut s.receivers) {
+        let direct = r.arrivals.iter().position(|a| a.path.is_empty());
+        let energy: Vec<&[f32]> = r.arrivals.iter().map(|a| a.energy.as_slice()).collect();
+        let levels = ac2_core::simulated::arrival_levels(&energy, direct.unwrap_or(0));
+        for (a, l) in r.arrivals.iter_mut().zip(levels) {
+            a.level = l.map(Db);
+        }
+    }
+    s
 }
