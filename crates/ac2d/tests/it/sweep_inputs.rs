@@ -51,7 +51,10 @@ pub(crate) fn import_curve(c: &mut Client, mic: &str, input: u16, curve: &str) {
 }
 
 fn data(c: &mut Client, trace: TraceId) -> TraceData {
-    c.trace_data(Command::TraceGet { trace })
+    c.trace_data(Command::TraceGet {
+        trace,
+        peaks: Vec::new(),
+    })
 }
 
 /// The trace's frequencies and magnitude as measured (the CSV export keeps the columns as

@@ -6,12 +6,14 @@ use ac2_scene::theme::Theme;
 
 /// Octave columns from 31.25 Hz to 16 kHz: flat at 0 dB but for a 6 dB peak at 1 kHz and
 /// a 6 dB notch at 4 kHz.
-fn bumpy(meta: &TraceMeta) -> ConnEvent {
+pub(super) fn bumpy(meta: &TraceMeta) -> ConnEvent {
     let mut mag = vec![0.0f32; 10];
     mag[5] = 6.0;
     mag[7] = -6.0;
     ConnEvent::Trace(
         Arc::new(TraceData {
+            phase_turns: None,
+            peaks: Vec::new(),
             dynamics: None,
             level_steps: None,
             meta: meta.clone(),

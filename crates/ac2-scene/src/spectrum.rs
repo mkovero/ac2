@@ -203,7 +203,7 @@ pub struct SpectrumTrace<'a> {
     /// The lowest and highest level per column while the pane's min / max is on
     /// ([`crate::min_max`]).
     pub min_max: Option<crate::min_max::MinMax<'a>>,
-    /// Tracked peaks and dips ([`peaks::ExtremeTracker`]); `Some` on the one curve of
+    /// Tracked peaks and dips ([`peaks::Marks`]); `Some` on the one curve of
     /// the pane whose peaks show: the pane's own while its peak mode tracks (P), ranked
     /// and listed.
     pub tracked: Option<peaks::Tracked<'a>>,

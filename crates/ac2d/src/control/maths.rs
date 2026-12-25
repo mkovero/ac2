@@ -432,7 +432,7 @@ impl Control {
                 .is_empty()
                 .then(|| self.meas(own).ok()?.grid_id)
                 .flatten()
-                .and_then(|g| self.grids.get(g))
+                .and_then(|g| self.known.grids.get(g))
                 .map(|g| (g, String::new()))
         });
         let (grid, _) = grid.ok_or_else(|| invalid("a math trace needs operands"))?;

@@ -165,6 +165,8 @@ fn grid() -> GridDef {
 fn stored(id: u32, freqs: &[f64]) -> TraceData {
     let n = freqs.len();
     TraceData {
+        phase_turns: None,
+        peaks: Vec::new(),
         group_delay_s: None,
         meta: TraceMeta {
             id: TraceId(id),
@@ -237,6 +239,7 @@ fn transfer_view_with_a_live_trace_and_eight_stored() {
         hold: None,
         min_max: None,
         tracks: false,
+        peaks: None,
         bins: None,
         blank_below: None,
         range: None,
@@ -251,6 +254,7 @@ fn transfer_view_with_a_live_trace_and_eight_stored() {
         coherence: Some(&coh),
         validity: Some(&validity),
         group_delay_s: None,
+        phase_turns: None,
         offset_db: 0.0,
         polarity: Polarity::Normal,
         nudge: Seconds(0.0),

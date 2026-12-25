@@ -348,9 +348,10 @@ impl DataState {
                     Some(kp) => {
                         let bump = newer(&k.stamp, &kp.coded.stamp);
                         // The same frame again (a subscriber joined): nothing new to draw,
-                        // unless it came with an array it did not have.
+                        // unless it came with an array or peaks it did not have.
                         if bump || k.stamp.seq == kp.coded.stamp.seq {
-                            kp.fresh |= bump || k.arrays != kp.coded.arrays;
+                            kp.fresh |=
+                                bump || k.arrays != kp.coded.arrays || k.meta != kp.coded.meta;
                             kp.coded = k;
                             kp.broken = false;
                             if bump {
@@ -382,9 +383,12 @@ impl DataState {
                 let kp = self.kept.get_mut(&topic)?;
                 match d.apply(&kp.coded) {
                     Ok(c) => {
+                        // A standing frame sent again with other peaks is no newer.
+                        if newer(&c.stamp, &kp.coded.stamp) {
+                            kp.received = now;
+                        }
                         kp.coded = c;
                         kp.fresh = true;
-                        kp.received = now;
                         Some(kp.coded.stamp)
                     }
                     Err(_) => {

@@ -148,7 +148,7 @@ pub(crate) struct Setup {
     pub(crate) ctx: Context,
     pub(crate) endpoint: String,
     pub(crate) interest: Arc<Interest>,
-    pub(crate) grids: crate::group_delay::Grids,
+    pub(crate) known: crate::derived::Known,
     pub(crate) fps: u32,
     /// Frames from the jobs to the I/O thread.
     pub(crate) frames: crate::outbox::FrameTx,
@@ -389,7 +389,7 @@ pub(crate) struct Control {
     generator: gen_model::Gen,
     /// What each local connection is, for the name of who changed the max level.
     programs: max_level::Programs,
-    grids: crate::group_delay::Grids,
+    known: crate::derived::Known,
     seqs: Arc<Seqs>,
     ka: Keepalive,
     /// The clocks entity's sources.
@@ -935,7 +935,7 @@ impl Control {
 
     fn register_grid(&mut self, g: GridDef) -> GridId {
         let id = g.id();
-        self.grids.add(id, g);
+        self.known.grids.add(id, g);
         id
     }
 }

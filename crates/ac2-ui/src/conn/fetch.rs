@@ -6,17 +6,20 @@
 //! outlast the client's deadline, are asked again (and read again), and the reply queue
 //! overflows and drops them. A small window keeps every request answered in time.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
 use ac2_client::{Client, ClientError};
+use ac2_proto::model::{Smoothing, TraceKind, TraceMeta, TraceMicCurve, TraceSource};
 use ac2_proto::units::TraceId;
 use ac2_proto::{Command, GridId, ReplyBody};
 use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
+
+use super::TracePeaksWanted;
 
 /// Fetches in flight at once. More would not arrive sooner from a daemon that answers one
 /// request at a time: each one beyond the window only waits in its reply queue.
@@ -38,7 +41,7 @@ pub(crate) enum Want<J> {
     /// already waiting.
     Fetch(TraceId, J),
     /// Fetch again a trace already fetched in this session, now shown another way
-    /// (smoothing, mic curve, an EQ edit): the operator is looking at it, so it goes ahead
+    /// (smoothing, mic curve, an EQ edit, its peaks marked): the operator is looking at it, so it goes ahead
     /// of the wants still waiting.
     Refetch(TraceId, J),
     /// The trace left the session: no fetch, no retry.
@@ -194,13 +197,112 @@ pub(crate) async fn fetch_worker<J, F, Fut>(
 }
 
 /// What a stored trace's curve is fetched with.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) enum CurveJob {
-    /// Its columns, on this grid.
-    Trace(GridId),
+    /// Its columns, on this grid, with its peaks under each of these coherence masks.
+    Trace(GridId, Vec<Option<f32>>),
     /// A dynamics run's step table: the envelopes are asked for one step at a time, as a
     /// pane shows them.
     Dynamics,
+}
+
+/// What the link says when the fetch worker is gone.
+pub(super) const STOPPED: &str = "the curve fetcher stopped, reconnecting";
+
+/// The fetch worker stopped: a want it cannot take would be lost while it counts as
+/// fetched. A new session starts a new worker and fetches everything again.
+#[derive(Debug)]
+pub(super) struct WorkerGone;
+
+/// What served columns are made with: the trace's display smoothing and mic curve, and an
+/// EQ curve its set's rev. A new setting means new data.
+type Shown = (Option<Smoothing>, Option<Box<TraceMicCurve>>, Option<u32>);
+
+/// The stored curves this session asked the worker for, each as last asked.
+pub(super) struct Curves {
+    worker: mpsc::UnboundedSender<Want<CurveJob>>,
+    asked: HashMap<TraceId, (Shown, CurveJob)>,
+    /// The peaks a pane marks, as last wanted ([`super::Request::TracePeaks`]).
+    peaks: TracePeaksWanted,
+}
+
+impl Curves {
+    pub(super) fn new(
+        worker: mpsc::UnboundedSender<Want<CurveJob>>,
+        peaks: &TracePeaksWanted,
+    ) -> Self {
+        Self {
+            worker,
+            asked: HashMap::new(),
+            peaks: peaks.clone(),
+        }
+    }
+
+    /// Asks for the curve of every trace listed that is new or now served another way, and
+    /// forgets those no longer listed.
+    pub(super) fn follow(&mut self, traces: &[TraceMeta]) -> Result<(), WorkerGone> {
+        for t in traces {
+            // An EQ set's filter curve is recomputed on every edit of the set.
+            let eq_rev = match t.source {
+                TraceSource::Eq { rev, .. } => Some(rev),
+                _ => None,
+            };
+            let shown = (t.edit.smoothing, t.mic_curve.clone(), eq_rev);
+            let before = self.asked.get(&t.id);
+            if before.is_some_and(|(s, _)| *s == shown) {
+                continue;
+            }
+            let job = if t.kind == TraceKind::Dynamics {
+                CurveJob::Dynamics
+            } else {
+                CurveJob::Trace(
+                    t.grid_id,
+                    self.peaks.get(&t.id).cloned().unwrap_or_default(),
+                )
+            };
+            let again = before.is_some();
+            self.asked.insert(t.id, (shown, job.clone()));
+            self.send(if again {
+                Want::Refetch(t.id, job)
+            } else {
+                Want::Fetch(t.id, job)
+            })?;
+        }
+        let listed: HashSet<TraceId> = traces.iter().map(|t| t.id).collect();
+        let gone: Vec<TraceId> = self
+            .asked
+            .keys()
+            .filter(|id| !listed.contains(id))
+            .copied()
+            .collect();
+        for id in gone {
+            self.asked.remove(&id);
+            self.send(Want::Gone(id))?;
+        }
+        Ok(())
+    }
+
+    /// The peaks now marked: a curve last asked for without some of them is fetched again
+    /// with them.
+    pub(super) fn want_peaks(&mut self, peaks: &TracePeaksWanted) -> Result<(), WorkerGone> {
+        self.peaks.clone_from(peaks);
+        for (id, masks) in peaks {
+            let Some((_, CurveJob::Trace(grid, held))) = self.asked.get_mut(id) else {
+                continue;
+            };
+            if masks.iter().all(|m| held.contains(m)) {
+                continue;
+            }
+            held.clone_from(masks);
+            let job = CurveJob::Trace(*grid, masks.clone());
+            self.send(Want::Refetch(*id, job))?;
+        }
+        Ok(())
+    }
+
+    fn send(&self, want: Want<CurveJob>) -> Result<(), WorkerGone> {
+        self.worker.send(want).map_err(|_| WorkerGone)
+    }
 }
 
 /// One stored trace's curve, sent to the UI when it arrives.
@@ -215,8 +317,8 @@ pub(super) async fn fetch_curve(c: Client, id: TraceId, job: CurveJob, out: supe
             Ok(_) => Outcome::Settled,
             Err(e) => outcome(&e),
         },
-        CurveJob::Trace(grid) => {
-            let data = match c.call(Command::TraceGet { trace: id }).await {
+        CurveJob::Trace(grid, peaks) => {
+            let data = match c.call(Command::TraceGet { trace: id, peaks }).await {
                 Ok(ReplyBody::TraceData(d)) => *d,
                 Ok(_) => return Outcome::Settled,
                 Err(e) => return outcome(&e),

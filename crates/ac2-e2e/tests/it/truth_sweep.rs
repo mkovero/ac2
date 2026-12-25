@@ -705,7 +705,11 @@ fn swept(levels: &[f64]) -> R<(SimDaemon, Cli, Driver, PaneId, Vec<Shown>)> {
             offset: 0.0,
         })
         .collect();
-    d.st.layout.view_mut(p).ok_or("no pane")?.modes.sweep_peaks = true;
+    d.key("P");
+    assert!(d.st.view_for(p).distortion.peaks);
+    d.until("the shown run's peaks", |s| {
+        s.pane_sweep(p).is_some_and(|(t, _)| !t.peaks.is_empty())
+    })?;
     Ok((daemon, cli, d, p, runs))
 }
 

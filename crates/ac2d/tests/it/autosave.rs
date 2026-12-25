@@ -35,7 +35,10 @@ pub(crate) fn start(name: &str, dir: &Path, restore: bool) -> (Handle, ac2_audio
 }
 
 fn trace_data(c: &mut Client, id: TraceId) -> TraceData {
-    c.trace_data(Command::TraceGet { trace: id })
+    c.trace_data(Command::TraceGet {
+        trace: id,
+        peaks: Vec::new(),
+    })
 }
 
 /// The next `autosave` event matching `pred`.

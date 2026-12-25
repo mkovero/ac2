@@ -10,8 +10,9 @@ use ac2_proto::frame::{Frame, MathQuantity, MathState, OperandStatus};
 use ac2_proto::model::{
     AverageMethod, CalState, DelayReference, ExportFormat, ImportFormat, ImportRole, IrImport,
     MathConfig, MathExpr, MeasKind, Measurement, MicCurveId, MicState, NamedOperand, Operand,
-    Smoothing, SmoothingMode, SpectrumCapture, SweepData, TargetCurve, TraceEdit, TraceIr,
-    TraceKind, TraceMeta, TraceMicCurve, TraceOwner, TracePosition, TraceSource, TransferIr,
+    Smoothing, SmoothingMode, SpectrumCapture, SweepData, TargetCurve, TraceData, TraceEdit,
+    TraceIr, TraceKind, TraceMeta, TraceMicCurve, TraceOwner, TracePosition, TraceSource,
+    TransferIr,
 };
 use ac2_proto::units::{Hz, MeasId, Seconds, TraceId, TransferId, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, FrameData, GridDef, ImportProblem, ProtoError, ReplyBody};
@@ -76,7 +77,7 @@ fn no_trace(id: TraceId) -> ProtoError {
 }
 
 impl Control {
-    fn trace_meta(&self, id: TraceId) -> Result<&TraceMeta, ProtoError> {
+    pub(super) fn trace_meta(&self, id: TraceId) -> Result<&TraceMeta, ProtoError> {
         self.store
             .state()
             .traces
@@ -246,7 +247,7 @@ impl Control {
         let grid = frame
             .stamp
             .grid_id
-            .and_then(|g| self.grids.get(g))
+            .and_then(|g| self.known.grids.get(g))
             .ok_or_else(|| internal("the frame's grid is not registered"))?;
         if let MeasKind::Math { config } = &m.config.kind {
             return self.capture_math(
@@ -473,34 +474,33 @@ impl Control {
         Ok(self.add_trace(t, grid, columns, None, None, None))
     }
 
-    pub(super) fn trace_get(&self, id: TraceId) -> Result<ReplyBody, ProtoError> {
-        Ok(ReplyBody::TraceData(Box::new(self.stored(id)?.data())))
-    }
-
-    pub(super) fn dynamics_table(&self, id: TraceId) -> Result<ReplyBody, ProtoError> {
-        self.trace_meta(id)?;
-        let d = self
-            .traces
-            .dynamics
-            .get(&id)
-            .ok_or_else(|| invalid(format!("trace {id} is not a dynamics trace")))?;
-        Ok(ReplyBody::DynamicsTable(Box::new(d.table())))
-    }
-
-    pub(super) fn dynamics_envelope(
+    /// `trace.get`: the trace as displayed, with its peaks under each coherence mask of
+    /// `peaks`.
+    pub(super) fn trace_get(
         &self,
         id: TraceId,
-        input: u16,
-        step: u32,
+        peaks: &[Option<f32>],
     ) -> Result<ReplyBody, ProtoError> {
-        self.trace_meta(id)?;
-        let d = self
-            .traces
-            .dynamics
-            .get(&id)
-            .ok_or_else(|| invalid(format!("trace {id} is not a dynamics trace")))?;
-        let e = d.envelope(input, step).map_err(invalid)?;
-        Ok(ReplyBody::DynamicsEnvelope(Box::new(e)))
+        let t = self.stored(id)?;
+        if peaks.len() > TraceData::PEAK_MASKS {
+            return Err(invalid(format!(
+                "peaks under at most {} coherence masks at a time",
+                TraceData::PEAK_MASKS
+            )));
+        }
+        if peaks
+            .iter()
+            .flatten()
+            .any(|b| !Measurement::coherence_mask_ok(f64::from(*b)))
+        {
+            return Err(invalid("a coherence mask lies between 0 and 1"));
+        }
+        if !peaks.is_empty() && !t.meta.kind.is_response() {
+            return Err(invalid(format!(
+                "trace {id} is no response: it has no peaks"
+            )));
+        }
+        Ok(ReplyBody::TraceData(Box::new(t.data(peaks))))
     }
 
     pub(super) fn trace_update(

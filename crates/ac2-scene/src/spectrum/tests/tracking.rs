@@ -1,19 +1,14 @@
 use super::*;
 use crate::canvas::tests::{intersects, label_box};
 use crate::plate::PlateKind;
-use crate::spectrum::peaks::{Peak, PeakInput, PeakTracker, find_peaks};
+use crate::spectrum::peaks::Peak;
 
-/// An RTA with peaks at 100 Hz, 1 kHz and 4 kHz, tracked as the UI does.
+/// An RTA with peaks at 100 Hz, 1 kHz and 4 kHz, tracked as the daemon does.
 fn tracked_rta(f: &[f64], level: &[f32]) -> Vec<Peak> {
-    let mut t = PeakTracker::default();
-    t.update(&find_peaks(&PeakInput {
-        freqs: f,
-        level,
-        validity: None,
-        unresolved: None,
-        narrow: false,
-    }));
-    t.peaks().to_vec()
+    crate::served_tests::level_marks(f, level, false)
+        .tracked()
+        .max
+        .to_vec()
 }
 
 fn levels(f: &[f64]) -> Vec<f32> {

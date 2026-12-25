@@ -46,6 +46,7 @@ mod control;
 mod conv;
 mod damage;
 mod dedup;
+mod derived;
 mod detect;
 mod dmx;
 mod drops;
@@ -53,7 +54,6 @@ mod fanout;
 #[cfg(feature = "fault-injection")]
 mod fault;
 mod firewall;
-mod group_delay;
 mod health;
 mod hop_wake;
 mod hostclock;
@@ -525,7 +525,7 @@ impl Daemon {
         let timer = ac2_audio::timer::fine_resolution();
         let fps = config.publish_fps.max(1);
         let interest = Arc::new(Interest::default());
-        let grids = group_delay::Grids::default();
+        let known = derived::Known::default();
         let (frames, frames_rx) = outbox::frame_channel();
         let io = io::spawn(
             IoSockets {
@@ -537,7 +537,7 @@ impl Daemon {
             },
             tx.clone(),
             Arc::clone(&interest),
-            grids.clone(),
+            known.clone(),
             fps,
         )
         .map_err(StartError::Io)?;
@@ -563,7 +563,7 @@ impl Daemon {
             ctx: ctx.clone(),
             endpoint: pull_ep,
             interest,
-            grids,
+            known,
             fps,
             frames,
             outbox,

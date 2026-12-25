@@ -106,7 +106,12 @@ pub(crate) async fn trace(cli: &Cli, cmd: &TraceCmd, out: &mut Out<'_>) -> Resul
             let s = state(&c).await?;
             let t = find_trace(&s, trace)?.clone();
             if *data {
-                let r = c.call(Command::TraceGet { trace: t.id }).await?;
+                let r = c
+                    .call(Command::TraceGet {
+                        trace: t.id,
+                        peaks: Vec::new(),
+                    })
+                    .await?;
                 let d = expect_body!("trace.get", r, ReplyBody::TraceData(d) => d)?;
                 let grid = c.grid(t.grid_id).await?;
                 out.emit(&d, || {
@@ -126,7 +131,12 @@ pub(crate) async fn trace(cli: &Cli, cmd: &TraceCmd, out: &mut Out<'_>) -> Resul
                     run_table(&c, &s, &t).await?
                 };
                 let crosstalk = if t.kind == TraceKind::Sweep && !out.json {
-                    let r = c.call(Command::TraceGet { trace: t.id }).await?;
+                    let r = c
+                        .call(Command::TraceGet {
+                            trace: t.id,
+                            peaks: Vec::new(),
+                        })
+                        .await?;
                     let d = expect_body!("trace.get", r, ReplyBody::TraceData(d) => d)?;
                     d.sweep.as_ref().map(output::crosstalk_mics)
                 } else {

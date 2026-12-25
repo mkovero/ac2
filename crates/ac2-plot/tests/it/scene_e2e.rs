@@ -73,6 +73,7 @@ fn trace<'a>(c: &'a Cols, meas: u32, color: usize, delay: f64) -> TfTrace<'a> {
         hold: None,
         min_max: None,
         tracks: false,
+        peaks: None,
         bins: None,
         blank_below: None,
         range: None,
@@ -87,6 +88,7 @@ fn trace<'a>(c: &'a Cols, meas: u32, color: usize, delay: f64) -> TfTrace<'a> {
         coherence: Some(&c.coh),
         validity: Some(&c.validity),
         group_delay_s: None,
+        phase_turns: None,
         offset_db: 0.0,
         polarity: Polarity::Normal,
         nudge: Seconds(0.0),
@@ -507,6 +509,7 @@ fn spectrum_golden_with(
     let spec = SpecFrame {
         meas: MeasId(1),
         meta: SpecMeta {
+            peaks: None,
             window: Window::Hann,
             scale: LevelScale::Dbfs,
             level: ac2_proto::model::SpecLevel::Tone,

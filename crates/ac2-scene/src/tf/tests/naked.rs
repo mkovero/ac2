@@ -77,7 +77,7 @@ pub(crate) fn naked_case(stage: bool, placement: CoherencePlacement) -> crate::p
         coh: vec![0.9; 100],
     };
     let mut live = trace(&c, TraceKey::Live(MeasId(1)), 0.002);
-    live.tracks = true;
+    live = crate::served_tests::tracking(live);
     live.selected = true;
     live.range = Some(crate::range_band::Source {
         spread: ac2_proto::model::RangeSpread::of(4),

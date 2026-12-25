@@ -1,11 +1,12 @@
 //! Generic delimited-table parsing shared by every text import: delimiters, numbers,
 //! column layout, row validation and the grid the rows land on.
 
+use ac2_core::phase_turns::wrap_deg;
 use ac2_proto::GridDef;
 use ac2_proto::ImportProblem;
 use ac2_proto::frame::MAX_N;
 
-use crate::columns::{Columns, resample, wrap_deg};
+use crate::columns::{Columns, resample};
 
 use super::{ImportError, fail};
 

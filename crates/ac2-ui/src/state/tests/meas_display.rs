@@ -63,11 +63,17 @@ fn spectra_at_rev(
         fs: Hz(48_000.0),
         n: 8,
     };
+    let freqs = grid.centres();
     let mut latest = Latest::default();
     for (meas, level) in frames {
+        // With its peaks, as a pane marking them asks for.
+        let v: Vec<f64> = level.iter().map(|l| f64::from(*l)).collect();
+        let peaks = ac2_traces::peaks::Found::level(&freqs, &v, |_| true)
+            .mark(&mut ac2_core::peaks::ExtremeTracker::default());
         let data = FrameData::Spec(SpecFrame {
             meas: MeasId(*meas),
             meta: SpecMeta {
+                peaks: Some(Box::new(peaks)),
                 window: Window::Hann,
                 scale: LevelScale::Dbfs,
                 level: ac2_proto::model::SpecLevel::Tone,
@@ -337,8 +343,7 @@ fn tracking_draws_no_hold() {
     t.key_answered("P");
     assert_eq!(mode(&t), Some(PeakMode::Track));
     assert_eq!(hold(&t), None, "tracking draws no hold line");
-    // Nothing tracked yet: the curve still lists, its list of no peaks shown.
-    t.st.rig.folded.peak_tracks.remove(&MeasId(2));
+    // The flat curve has none: it still lists, its list of no peaks shown.
     let listed = crate::scenes::with_spectrum(
         &t.st,
         t.pane(PaneKind::Spectrum),
@@ -367,8 +372,7 @@ fn tracking_draws_no_hold() {
 
 /// The daemon restarted (another incarnation) while the app stayed up: its frames number
 /// afresh from 1, far below the `seq` the old daemon reached. The old daemon's hold is not
-/// drawn over the new one's curve, and the tracked peaks start again from its frames instead
-/// of waiting for `seq` to catch up.
+/// drawn over the new one's curve, and the marks are those its frames carry.
 #[test]
 fn hold_and_tracks_start_afresh_after_a_daemon_restart() {
     use ac2_proto::model::PeakMode;
@@ -419,22 +423,14 @@ fn hold_and_tracks_start_afresh_after_a_daemon_restart() {
     held(&mut t, 2, HoldKind::Peak, (0.0, -45.0));
     assert_eq!(hold(&t), Some(vec![-45.0; 5]));
 
-    // Tracking follows the new daemon's frames too.
+    // The marks are those of the new daemon's frames too.
     t.key_answered("P");
     assert_eq!(
         t.st.meas(MeasId(2)).map(|m| t.st.display_of(m).peak),
         Some(PeakMode::Track)
     );
     let held = t.st.daemon().expect("mirrored").clone();
-    let tracked = |t: &T| -> Vec<f64> {
-        t.st.rig
-            .folded
-            .peak_tracks
-            .get(&MeasId(2))
-            .map_or(vec![], |p| {
-                p.1.tracked().max.iter().map(|p| p.freq_hz).collect()
-            })
-    };
+    let tracked = |t: &T| -> Vec<f64> { marks(t).0.iter().map(|p| p.freq_hz).collect() };
     let bump = |at: usize| {
         let mut l = vec![-80.0; 5];
         l[at] = -20.0;
@@ -565,6 +561,23 @@ fn a_transfer_draws_its_peak_hold() {
     );
 }
 
+/// The peaks and dips marked on Sub in the spectrum pane.
+fn marks(
+    t: &T,
+) -> (
+    Vec<ac2_scene::spectrum::peaks::Peak>,
+    Vec<ac2_scene::spectrum::peaks::Peak>,
+) {
+    let p = t.pane(PaneKind::Spectrum);
+    crate::scenes::with_spectrum(&t.st, p, &Theme::dark(), now(), |traces, _, _| {
+        let k = traces
+            .iter()
+            .find(|c| c.name == "Sub")
+            .and_then(|c| c.tracked);
+        k.map_or_else(Default::default, |k| (k.max.to_vec(), k.min.to_vec()))
+    })
+}
+
 /// Peak tracking keeps a spectrum's dips beside its peaks.
 #[test]
 fn tracking_keeps_a_spectrums_dips_too() {
@@ -577,10 +590,10 @@ fn tracking_keeps_a_spectrums_dips_too() {
     level[3] = -90.0;
     let stamp = ac2_proto::samples::stamp(None);
     spectra_of(&mut t, &[(2, level)], stamp.seq, stamp.daemon_incarnation);
-    let marks = t.st.rig.folded.peak_tracks[&MeasId(2)].1.tracked();
-    assert_eq!(marks.max[0].level, -20.0, "{marks:?}");
-    assert_eq!(marks.min.len(), 1, "{marks:?}");
-    assert_eq!(marks.min[0].level, -90.0);
+    let (max, min) = marks(&t);
+    assert_eq!(max[0].level, -20.0, "{max:?}");
+    assert_eq!(min.len(), 1, "{min:?}");
+    assert_eq!(min[0].level, -90.0);
 }
 
 /// P on the spectrum pane steps the focused pane's measurement off → peak hold → peak

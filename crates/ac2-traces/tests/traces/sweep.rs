@@ -238,7 +238,7 @@ fn sweep_csv_and_session_round_trip() {
     assert_eq!(bs.room, s.room);
     assert_eq!(bs.harmonics[1], s.harmonics[1]);
     // The served data carries the sweep.
-    assert!(b.data().sweep.is_some());
+    assert!(b.data(&[]).sweep.is_some());
 
     // A sweep trace whose CSV lost its impulse response is damaged, not silently a
     // transfer.
@@ -360,7 +360,7 @@ fn transfer_ir_csv_and_session_round_trip() {
     assert_eq!(back.traces.len(), 2);
     assert_eq!(back.traces[0].ir, t.ir);
     assert_eq!(
-        back.traces[0].data().ir.as_ref(),
+        back.traces[0].data(&[]).ir.as_ref(),
         t.ir.as_deref(),
         "served with the trace"
     );

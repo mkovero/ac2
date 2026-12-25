@@ -12,9 +12,10 @@ use std::time::Duration;
 use ac2_proto::model::{MathDomain, MeasKind};
 use ac2_proto::topic::{HoldKind, Stream, Topic};
 use ac2_proto::units::{MeasId, RigId};
+use ac2_scene::trace::TraceKey;
 use ac2_scene::view::PhaseView;
 
-use crate::conn::{DISPLAY_PERIOD, Request};
+use crate::conn::{DISPLAY_PERIOD, Request, TracePeaksWanted};
 use crate::state::{AppState, PaneId, PaneKind, RigState};
 
 /// Display period when only the SPL pane is in view: its readout is held for at least a
@@ -25,6 +26,7 @@ pub const SPL_ONLY_PERIOD: Duration = Duration::from_millis(100);
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sent {
     topics: Option<HashSet<Topic>>,
+    trace_peaks: Option<TracePeaksWanted>,
     period: Option<Duration>,
 }
 
@@ -32,12 +34,14 @@ impl AppState {
     /// The streams the rig in `rig` should send now, for its panes on screen:
     /// - each transfer measurement's TF while a transfer pane draws its response, and the
     ///   IR and TF of the one a transfer pane in its IR view shows;
-    /// - each spectrum / RTA while the spectrum pane is in view or peak tracking or the
-    ///   spectrograph is on (both fold every frame, so a hidden pane keeps its history);
+    /// - each spectrum / RTA while the spectrum pane is in view or the spectrograph is on (it
+    ///   folds every frame, so a hidden pane keeps its history);
     /// - each peak hold that is on while a pane in view draws its curve, and each min / max
     ///   band a pane has on, in view or not: the daemon keeps a band while an app receives
     ///   it, so it goes on behind a hidden pane;
-    /// - the group delay of each curve a transfer pane in its group delay view draws;
+    /// - the group delay of each curve a transfer pane in its group delay view draws, and the
+    ///   phase turns of each one in its unwrapped view;
+    /// - the peaks of the curve a pane in view marks them on (P);
     /// - each SPL meter's readout and Leq windows always: the held reading, the Leq history
     ///   and its alarms follow every frame, shown or not.
     ///
@@ -63,20 +67,26 @@ impl AppState {
         let mut out = topics_of(&self.rig, shows, &ir_of, spectrum);
         out.extend(self.bin_topics(&visible));
         out.extend(self.hold_topics(&visible));
-        out.extend(self.group_delay_topics(&visible));
+        out.extend(self.phase_topics(&visible));
+        out.extend(self.peak_topics(&visible));
         out
     }
 
-    /// The group delay of every live curve a transfer pane in its group delay view draws.
-    fn group_delay_topics(&self, visible: &[PaneId]) -> HashSet<Topic> {
+    /// What the phase view of each transfer pane needs beside the phase, for every live curve
+    /// it draws: the group delay, or the turns that unwrap it.
+    fn phase_topics(&self, visible: &[PaneId]) -> HashSet<Topic> {
         let mut out = HashSet::new();
         for &pane in visible {
             if self.layout.kind(pane) != PaneKind::Transfer
                 || self.layout.view(pane).is_some_and(|v| v.shows_ir())
-                || !matches!(self.view_for(pane).tf.phase, PhaseView::GroupDelay { .. })
             {
                 continue;
             }
+            let topic: fn(MeasId) -> Topic = match self.view_for(pane).tf.phase {
+                PhaseView::GroupDelay { .. } => |meas| Topic::GroupDelay { meas },
+                PhaseView::Unwrapped { .. } => |meas| Topic::PhaseTurns { meas },
+                PhaseView::Wrapped => continue,
+            };
             let shows = self.pane_meas(pane);
             out.extend(
                 self.measurements()
@@ -85,10 +95,60 @@ impl AppState {
                         self.live_on_pane(PaneKind::Transfer, m, shows)
                             || self.live_compared_on(PaneKind::Transfer, m, pane)
                     })
-                    .map(|m| Topic::GroupDelay { meas: m.id }),
+                    .map(|m| topic(m.id)),
             );
         }
         out
+    }
+
+    /// The peaks of each live curve a pane in view marks them on.
+    fn peak_topics(&self, visible: &[PaneId]) -> HashSet<Topic> {
+        visible
+            .iter()
+            .filter_map(|&pane| match self.layout.kind(pane) {
+                PaneKind::Spectrum => crate::scenes::spectrum_marks_shown(self, pane),
+                PaneKind::Transfer => match self.transfer_marks(pane)? {
+                    (TraceKey::Live(m), _) => Some(m),
+                    (TraceKey::Stored(_), _) => None,
+                },
+                _ => None,
+            })
+            .map(|meas| Topic::Peaks { meas })
+            .collect()
+    }
+
+    /// The stored traces a pane in view marks peaks on, with the coherence masks: a capture
+    /// a transfer pane follows, and the run whose response a sweep pane marks.
+    pub fn wanted_trace_peaks(&self) -> TracePeaksWanted {
+        let mut out = TracePeaksWanted::new();
+        for pane in self.own_visible_panes() {
+            let (id, mask) = match self.layout.kind(pane) {
+                PaneKind::Transfer => match self.transfer_marks(pane) {
+                    Some((TraceKey::Stored(id), mask)) => (id, mask),
+                    _ => continue,
+                },
+                PaneKind::Distortion if self.view_for(pane).distortion.peaks => {
+                    match self.pane_sweep(pane) {
+                        Some((d, _)) => (d.meta.id, None),
+                        None => continue,
+                    }
+                }
+                _ => continue,
+            };
+            let masks = out.entry(id).or_default();
+            if !masks.contains(&mask) {
+                masks.push(mask);
+            }
+        }
+        out
+    }
+
+    /// The curve transfer pane `pane` marks peaks on; none in its IR view.
+    fn transfer_marks(&self, pane: PaneId) -> Option<(TraceKey, Option<f32>)> {
+        if self.layout.view(pane).is_some_and(|v| v.shows_ir()) {
+            return None;
+        }
+        crate::scenes::transfer_marks_shown(self, pane)
     }
 
     fn hold_topics(&self, visible: &[PaneId]) -> HashSet<Topic> {
@@ -123,7 +183,7 @@ impl AppState {
             .map(|id| self.layout.kind(id))
             .collect();
         if kinds.is_empty() {
-            // No pane shows this rig: what it folds sets the pace. Tracked peaks fold every
+            // No pane shows this rig: what it folds sets the pace. A spectrograph folds every
             // frame; SPL readings and Leq windows move slower.
             let spectra = self.wanted_topics().iter().any(|t| {
                 matches!(
@@ -156,7 +216,8 @@ impl AppState {
         for id in ids {
             self.visit(id, |st| {
                 let (topics, period) = (st.wanted_topics(), st.display_period());
-                sync(&mut st.rig, topics, period, &mut out);
+                let peaks = st.wanted_trace_peaks();
+                sync(&mut st.rig, topics, peaks, period, &mut out);
             });
         }
         out
@@ -165,16 +226,26 @@ impl AppState {
 
 mod bins;
 
-/// The requests that bring `rig`'s link to `topics` at `period`.
+/// The requests that bring `rig`'s link to `topics` at `period`, with the peaks of
+/// `trace_peaks`.
 fn sync(
     rig: &mut RigState,
     topics: HashSet<Topic>,
+    trace_peaks: TracePeaksWanted,
     period: Duration,
     out: &mut Vec<(RigId, Request)>,
 ) {
     if rig.asked.link_wants.topics.as_ref() != Some(&topics) {
         rig.asked.link_wants.topics = Some(topics.clone());
         out.push((rig.id, Request::Topics(topics)));
+    }
+    let peaks = &mut rig.asked.link_wants.trace_peaks;
+    if peaks
+        .as_ref()
+        .map_or(!trace_peaks.is_empty(), |p| *p != trace_peaks)
+    {
+        *peaks = Some(trace_peaks.clone());
+        out.push((rig.id, Request::TracePeaks(trace_peaks)));
     }
     if rig.asked.link_wants.period != Some(period) {
         rig.asked.link_wants.period = Some(period);
@@ -183,20 +254,14 @@ fn sync(
 }
 
 /// The streams `rig` should send: those of the measurements a pane draws (`shows` a pane
-/// kind outside an IR view, `ir_of` the measurements an IR view shows, `spectrum_shown` a
-/// spectrum pane or spectrograph), and those folded whether shown or not (a spectrum's
-/// tracked peaks, every SPL meter).
+/// kind outside an IR view, `ir_of` the measurements an IR view shows, `spectrum` a
+/// spectrum pane or spectrograph), and those folded whether shown or not (every SPL meter).
 fn topics_of(
     rig: &RigState,
     shows: impl Fn(PaneKind) -> bool,
     ir_of: &[MeasId],
-    spectrum_shown: bool,
+    spectrum: bool,
 ) -> HashSet<Topic> {
-    let spectrum = spectrum_shown
-        || rig
-            .measurements()
-            .iter()
-            .any(|m| rig.display_of(m).peak.tracks());
     let mut out = HashSet::new();
     for m in rig.measurements() {
         let streams: &[Stream] = match &m.config.kind {

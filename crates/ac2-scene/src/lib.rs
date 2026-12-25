@@ -114,6 +114,8 @@ pub mod walk;
 mod hover_tests;
 #[cfg(test)]
 pub(crate) mod naked_tests;
+#[cfg(test)]
+pub(crate) mod served_tests;
 
 pub use primitives::*;
 pub use theme::Theme;

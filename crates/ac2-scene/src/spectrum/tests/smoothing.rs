@@ -3,7 +3,6 @@
 //! marked where its level is and says that it is unsmoothed.
 
 use super::*;
-use crate::spectrum::peaks::{Peak, PeakInput, PeakTracker, find_dips, find_peaks};
 use ac2_proto::frame::{HarmonicLevel, HarmonicReading, SpecHarmonics, ThdnReading};
 use ac2_proto::model::FreqRange;
 use ac2_proto::units::Db;
@@ -117,21 +116,6 @@ fn view(cursor_hz: f64) -> ViewState {
     }
 }
 
-fn tracked(f: &[f64], level: &[f32]) -> (Vec<Peak>, Vec<Peak>) {
-    let input = PeakInput {
-        freqs: f,
-        level,
-        validity: None,
-        unresolved: None,
-        narrow: true,
-    };
-    let mut max = PeakTracker::new(crate::spectrum::peaks::Extreme::Max);
-    max.update(&find_peaks(&input));
-    let mut min = PeakTracker::new(crate::spectrum::peaks::Extreme::Min);
-    min.update(&find_dips(&input));
-    (max.peaks().to_vec(), min.peaks().to_vec())
-}
-
 /// The drawn line of colour `color`: the longest solid polyline of that colour.
 fn curve_of(s: &SpectrumScene, color: Color) -> Vec<[f32; 2]> {
     s.scene
@@ -185,12 +169,9 @@ fn agrees(said: f64, drawn: f64, s: &SpectrumScene) -> bool {
 fn a_smoothed_curve_reads_where_it_is_drawn() {
     let (f, e) = columns();
     let level = smoothed(&f);
-    let (max, min) = tracked(&f, &level);
+    let marks = crate::served_tests::level_marks(&f, &level, true);
     let mut t = narrow(&f, &e, &level, Quantity::SmoothedTone(THIRD));
-    t.tracked = Some(crate::spectrum::peaks::Tracked {
-        max: &max,
-        min: &min,
-    });
+    t.tracked = Some(marks.tracked());
     let color = t.color;
     // At column centres: between two, the cursor reads the column whose band holds it
     // while the line runs straight to the next centre, up to half a column's step apart
@@ -493,14 +474,11 @@ fn a_curve_with_its_tones_kept_out_says_generators_tones_unsmoothed_rest_smoothe
     let (f, e) = columns();
     let level = with_tones(&f, &e, vec![-110.0; f.len()]);
     let h = sine();
-    let (max, min) = tracked(&f, &level);
+    let marks = crate::served_tests::level_marks(&f, &level, true);
     let mut t = narrow(&f, &e, &level, Quantity::SmoothedFloor(THIRD));
     t.harmonics = Some(&h);
     t.bin_hz = Some(5.859375);
-    t.tracked = Some(crate::spectrum::peaks::Tracked {
-        max: &max,
-        min: &min,
-    });
+    t.tracked = Some(marks.tracked());
     let scene = |traces: &[SpectrumTrace<'_>], hz: f64| {
         spectrum_scene(traces, &Status::default(), &view(hz), &Theme::dark(), SIZE)
     };
@@ -552,13 +530,10 @@ fn a_narrow_pane_shortens_the_note_of_the_generators_tones() {
     let (f, e) = columns();
     let level = with_tones(&f, &e, vec![-110.0; f.len()]);
     let h = sine();
-    let (max, min) = tracked(&f, &level);
+    let marks = crate::served_tests::level_marks(&f, &level, true);
     let mut t = narrow(&f, &e, &level, Quantity::SmoothedFloor(THIRD));
     t.harmonics = Some(&h);
-    t.tracked = Some(crate::spectrum::peaks::Tracked {
-        max: &max,
-        min: &min,
-    });
+    t.tracked = Some(marks.tracked());
     for (w, long) in [
         (400.0, false),
         (480.0, false),
@@ -621,6 +596,7 @@ fn a_sine_with_no_lobe_kept_out_is_not_said_unsmoothed() {
         (false, Quantity::SmoothedTone(THIRD)),
     ] {
         let meta = ac2_proto::frame::SpecMeta {
+            peaks: None,
             window: ac2_proto::model::Window::BlackmanHarris4,
             scale: LevelScale::Dbfs,
             level: ac2_proto::model::SpecLevel::Tone,

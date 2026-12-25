@@ -200,7 +200,7 @@ fn dynamics_csv_and_session_round_trip() {
     let b = &back.traces[0];
     assert_eq!(b.meta, t.meta);
     same(d, b.dynamics.as_deref().unwrap());
-    assert!(b.data().dynamics.is_some());
+    assert!(b.data(&[]).dynamics.is_some());
 }
 
 /// A run stored without its envelope's THD reads as it was, its step table's THD with it, and

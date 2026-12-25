@@ -26,12 +26,21 @@ fn tf_chain() -> Vec<Frame> {
     }
     t.phase[100] = 179.5;
     t.meta.filled = 0.75;
+    // The highest peak moves a column.
+    if let Some(p) = &mut t.meta.peaks {
+        p.max[0].column = 3;
+        p.comb = None;
+    }
     // A conflated frame never went out: the next delta skips its `seq`.
     let mut f2 = later(&f1, 2);
     let FrameData::Tf(t) = &mut f2.data else {
         unreachable!("a tf sample")
     };
     t.phase[100] = -179.5;
+    // Turned over there: a turn more from that column up.
+    for k in t.phase_turns.iter_mut().flat_map(|k| &mut k[100..]) {
+        *k += 1;
+    }
     t.mag[2] = -3.25;
     t.mag[200] = f32::NAN;
     t.mag[201] = f32::INFINITY;

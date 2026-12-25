@@ -384,7 +384,7 @@ impl Control {
             .frame
             .stamp
             .grid_id
-            .and_then(|g| self.grids.get(g))
+            .and_then(|g| self.known.grids.get(g))
             .and_then(|g| match g {
                 GridDef::Log { ppo, k_min, k_max } => {
                     Some(ac2_core::grid::LogGrid { ppo, k_min, k_max })

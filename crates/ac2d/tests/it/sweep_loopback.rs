@@ -22,7 +22,10 @@ fn a_digital_loopbacks_harmonics_read_under_what_a_sample_resolves() {
     let SweepStatus::Done { traces } = done.status else {
         panic!("sweep failed: {:?}", done.status);
     };
-    let data = c.trace_data(Command::TraceGet { trace: traces[0] });
+    let data = c.trace_data(Command::TraceGet {
+        trace: traces[0],
+        peaks: Vec::new(),
+    });
     let freqs = c
         .grid(Command::GridGet {
             grid_id: data.meta.grid_id,

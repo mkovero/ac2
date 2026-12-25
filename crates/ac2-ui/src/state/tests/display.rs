@@ -32,6 +32,8 @@ pub(super) fn data(meta: &TraceMeta, mag: Vec<f32>) -> ConnEvent {
     };
     ConnEvent::Trace(
         Arc::new(TraceData {
+            phase_turns: None,
+            peaks: Vec::new(),
             dynamics: None,
             level_steps: None,
             meta: meta.clone(),
@@ -290,6 +292,7 @@ fn spec_frame_captured(
     let data = FrameData::Spec(SpecFrame {
         meas: MeasId(meas),
         meta: SpecMeta {
+            peaks: None,
             window: Window::Hann,
             scale: LevelScale::Dbfs,
             level: ac2_proto::model::SpecLevel::Tone,

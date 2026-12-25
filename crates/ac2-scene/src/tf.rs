@@ -889,26 +889,19 @@ pub fn transfer_scene(
     // The curve the pane follows says whether its peaks and dips are tracked (its
     // measurement's peak mode).
     let tracks = extremes::tracked(traces).is_some_and(|i| traces[i].tracks);
-    let extremes = match mag.filter(|_| tracks) {
-        Some(p) => extremes::extremes(
+    let extremes = mag.filter(|_| tracks).and_then(|p| {
+        extremes::extremes(
             &mut c,
             traces,
             drawn,
-            cache,
             p.plot,
             &xm,
             &p.y_axis.mapping,
             view.chrome.peak_marks(),
             view.temperature_c,
             theme,
-        ),
-        None => {
-            if !tracks {
-                cache.clear_extremes();
-            }
-            None
-        }
-    };
+        )
+    });
     let (extremes_list, extremes_box) = extremes
         .as_ref()
         .filter(|_| view.chrome.peak_marks())
@@ -949,7 +942,7 @@ pub mod bins;
 pub(crate) mod extremes;
 mod line;
 mod mark;
-pub use extremes::{Comb, TfExtremes};
+pub use extremes::{Comb, TfExtremes, tracked};
 pub use mark::jump;
 
 #[cfg(test)]

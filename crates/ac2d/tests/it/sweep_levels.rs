@@ -50,7 +50,12 @@ fn slow_a_run_of_three_levels_stores_a_trace_per_level() {
     assert_eq!(traces.len(), 3);
     let data: Vec<_> = traces
         .iter()
-        .map(|&trace| c.trace_data(Command::TraceGet { trace }))
+        .map(|&trace| {
+            c.trace_data(Command::TraceGet {
+                trace,
+                peaks: Vec::new(),
+            })
+        })
         .collect();
     for (t, (name, level)) in data.iter().zip([
         ("Run 1 \u{b7} \u{2212}40.0 dBFS", -40.0),
@@ -143,7 +148,10 @@ fn slow_a_stop_during_level_two_keeps_level_one() {
     };
     assert_eq!(reason, SweepFailure::Stopped, "{msg}");
     assert_eq!(traces.len(), 1, "level 1 kept");
-    let t = c.trace_data(Command::TraceGet { trace: traces[0] });
+    let t = c.trace_data(Command::TraceGet {
+        trace: traces[0],
+        peaks: Vec::new(),
+    });
     assert_eq!(t.meta.edit.name, "Run 1 \u{b7} \u{2212}40.0 dBFS");
     let st = c.state();
     assert_eq!(st.traces.len(), 1);

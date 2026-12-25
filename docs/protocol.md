@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 154`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 155`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -246,7 +246,7 @@ from the store.
 | `delay.track` | `meas`, `enabled` | `delay` | |
 | `trace.capture` | `meas`, `name`, `slot` (1…9 \| nil) | `trace` | |
 | `trace.list` | — | `traces` | read |
-| `trace.get` | `trace` | `trace_data` | read |
+| `trace.get` | `trace`, `peaks` ([γ² \| nil], at most 16: the coherence masks to read its peaks under) | `trace_data` | read |
 | `trace.update` | `trace`, `edit: TraceEdit` (full replacement) | `trace` | |
 | `trace.delete` | `trace` | `ack` | |
 | `trace.average` | `traces`, `method`, `reference`, `name` | `trace` | |
@@ -1902,12 +1902,15 @@ measurement: its `config_rev` and `edit_rev` stay.
 A trace's metadata (`TraceMeta`, §4.1) is mirrored state; its columns leave the daemon only
 through `trace.get` (`TraceData`: `meta`, `mag_db`, `phase_deg` (nil = magnitude only),
 `coherence` (nil = unknown), `group_delay_s` (of the columns served, §5.4; nil without a
-phase), `sweep` (`SweepData` of a sweep trace, else nil), `dynamics`
+phase), `phase_turns` ([i32]: the whole turns that unwrap `phase_deg`, §5.4; nil without a
+phase), `peaks` ([`TracePeaks`] {`blank_below` (γ² \| nil), `peaks` (`CurvePeaks`, §5.4)}: those
+of `mag_db`, one per mask of the request, in its order; only a transfer, target or sweep
+trace takes any), `sweep` (`SweepData` of a sweep trace, else nil), `dynamics`
 (`DynamicsData` of a dynamics trace, else nil), `level_steps` (`LevelStepsData` of a
 level-steps trace, else nil), `ir` (`TransferIr` of a transfer trace
 captured with one, else nil), column order = the trace's grid, NaN = no value),
 `trace.export` and `file.save`. A dynamics trace's `mag_db` is one NaN column at its
-carrier; its `phase_deg`, `coherence`, `group_delay_s`, `sweep` and `ir` are nil. Columns are stored as
+carrier; its `phase_deg`, `coherence`, `group_delay_s`, `phase_turns`, `sweep` and `ir` are nil. Columns are stored as
 measured: offset, polarity, nudge, smoothing and a mic curve applied after capture are
 display edits and are never applied to the stored data.
 
@@ -3421,6 +3424,8 @@ Replay buffer: last 1024 events or 60 s, whichever holds fewer.
 | `bins/<meas>/<stage>` | a transfer's bins of one analysis stage (§5.4 `bins`), at the `bins` resolution only, or a transfer math's whose `tf` states a layout; `<stage>` one digit, 0 = full rate |
 | `hold/<meas>/<kind>` | a hold over the measurement's live curve (§3.2 *Holds*); `<kind>` `peak` or `min_max` |
 | `tf/<meas>/group_delay` | no frames: asks for `group_delay` in the measurement's `d/<meas>/tf` (§5.4) |
+| `tf/<meas>/phase_turns` | no frames: asks for `phase_turns` in the same |
+| `curve/<meas>/peaks` | no frames: asks for `peaks` in the metadata of the measurement's `d/<meas>/tf`, `spec` or `rta` (§5.4) |
 | `stream/levels` | input meters of every input of the open stream |
 | `stream/preview` | input meters of every input of the previewed device |
 | `stream/gonio` | goniometer points of every pair of the open stream |
@@ -3441,8 +3446,8 @@ that stands says nothing of the stream.
 
 `<meas>` is the decimal measurement id without sign or leading zeros; a topic has exactly
 one spelling. A subscription (§5.8) is one topic or one of the prefixes `d/` (all measurement streams), `d/<meas>/` (one measurement —
-the trailing slash keeps `d/1/` from matching `d/12/…`; neither takes a `bins/` stage, a hold or a
-group delay, which are subscribed to by their full topic, so a client receives one only while it draws it), `stream/` (both input-meter
+the trailing slash keeps `d/1/` from matching `d/12/…`; neither takes a `bins/` stage, a hold, a
+group delay, phase turns or peaks, which are subscribed to by their full topic, so a client receives one only while it draws it), `stream/` (both input-meter
 topics and the stream's goniometer; the preview's goniometer is under `preview/`, so a
 client metering alone does not receive its points). Longest topic: 32 bytes.
 
@@ -3457,7 +3462,7 @@ The kind a topic carries (§5.3 `kind`, and the `meta` key):
 | `d/<meas>/<stream>` | that stream's kind (`tf`, `ir`, `rta`, `spec`, `spl`, `leq`, `band_leq`, `levels`) |
 | `bins/<meas>/<stage>` | `bins` |
 | `hold/<meas>/<kind>` | `hold` |
-| `tf/<meas>/group_delay` | none (never sent) |
+| `tf/<meas>/group_delay`, `tf/<meas>/phase_turns`, `curve/<meas>/peaks` | none (never sent) |
 | `stream/levels` | `stream_levels` |
 | `stream/preview` | `preview_levels` |
 | `source/levels` | `source_levels` |
@@ -3517,10 +3522,11 @@ metadata (§5.4) is the base's, and a frame whose rest differs goes as a keyfram
 
 | kind | per-frame fields |
 |---|---|
-| `tf` | `filled`, `settling`, `delay`, `nudged`, `align` (the `math.align` of §5.4; nil on a frame of no `math` or no alignment) |
+| `tf` | `filled`, `settling`, `delay`, `nudged`, `align` (the `math.align` of §5.4; nil on a frame of no `math` or no alignment), `peaks` |
 | `bins` | `blocks`, `eff_avg`, `delay`, `nudged` |
 | `spl` | `level`, `lmax`, `lmin`, `leq`, `lpeak`, `duration` |
-| `spec` | `ages` (one `age` per band of `bands`, in its order; empty without `bands`), `harmonics`, `no_tone`, `noise` |
+| `spec` | `ages` (one `age` per band of `bands`, in its order; empty without `bands`), `harmonics`, `no_tone`, `noise`, `peaks` |
+| `rta` | `peaks` |
 | `stream_gonio`, `preview_gonio` | `gains` (each pair's `gain_dbfs`, in `pairs` order) |
 | `source_levels` | `mark` |
 
@@ -3585,7 +3591,7 @@ Element encodings (`elem`), all little-endian:
 | `u16` | 2 | ten-thousandths, `round(x × 10 000)` rounding halves up, clamped to 0 … 10 000; 65 535 = NaN; any other code above 10 000 refuses the frame. Decoded as code ÷ 10 000 |
 | `i16_mag_offset` | 2 | an `i16` code minus the `i16` code of the same column's `mag`, modulo 2¹⁶ (as signed: the edge's hundredths of dB from the curve); decoded by adding the `mag` code back, modulo 2¹⁶, then as `i16`. Exact for every pair of codes, NaN and ±∞ included |
 | `u8` | 1 | γ² in hundredths rounded down: the largest `k` in 0 … 100 with `k ÷ 100` (as f32) ≤ x, 0 below 0, 100 above 1; 255 = NaN; any other code above 100 refuses the frame. Decoded as code ÷ 100 in f32. A coherence mask in hundredths compares the same on it as on x (0.2996 reads 0.29, below a mask at 0.3); rounding to nearest would lift it over the mask |
-| `i8` | 1 | signed; the goniometer's coordinates, −127 … 127 of the pair's auto gain |
+| `i8` | 1 | signed; the goniometer's coordinates, −127 … 127 of the pair's auto gain, and whole turns |
 | `bfp16` | 2 (+ 1 per array) | block floating point: the array's bytes start with one signed exponent byte `e`, then one `i16` mantissa per element, `round(x × 2^−e)` rounding halves up, clamped to ±32 766, with the `i16` codes of NaN and ±∞. `e` is the smallest integer in [−128, 113] for which every finite \|x\| × 2^−e ≤ 32 765 (from `frexp(peak) = (m, k)`: `k − 14` if `m × 2^15 > 32 765`, else `k − 15`), 0 when no element is finite and non-zero; an exponent above 113 refuses the frame. Decoded as mantissa × 2^e rounded to f32 |
 
 Which arrays use which encoding is fixed by name: `mag`, `phase`, `level` (rta, spec),
@@ -3595,7 +3601,7 @@ loudness (`peak`, `rms`, `ppm`, `true_peak`, `max`, `lufs_m`, `lufs_s`, `lufs_m_
 `lufs_s_max`, `lufs_i`, `lra`, `tp_max`), which a bar or readout shows to 0.1 dB and which
 go in a delta as small differences from the frame before; `range_lo` and `range_hi` are
 `i16_mag_offset`; `coh` is `u16`; `range_coh` is `u8`; `ir_linear` is `bfp16`; bitmasks,
-counts (`overs`) and sides (`pair_quiet`) are `u32`; `gonio_x` and `gonio_y` are `i8`;
+counts (`overs`) and sides (`pair_quiet`) are `u32`; `gonio_x`, `gonio_y` and `phase_turns` are `i8`;
 everything else (`group_delay`, `pair_corr`, `loud_s`, Leq and band Leq windows) is `f32`. A meter's
 level below −327.66 dB reads −327.66 (digital silence is −∞, which has its code). Precision: `i16` is within
 0.005 dB or 0.005° of the value computed, `u16` within 5·10⁻⁵ of γ² — below the readouts
@@ -3649,7 +3655,7 @@ layout as code.
 `elem` is `f32`, `u32`, `i16`, `i16_mag_offset`, `u16`, `u8`, `i8` or `bfp16` (§5.2), fixed per array name. `unit` is one of `db`, `dbfs`, `dbtp` (dB true peak), `db_spl`, `dbfs_per_hz`, `db_spl_per_hz` (a spectrum density), `deg`, `coherence`
 (γ², 0…1), `full_scale` (linear, full scale = 1), `seconds`, `bitmask` (always
 `u32`), `count` (an event count, always `u32`), `gonio_unit` (a goniometer coordinate,
-always `i8`), `correlation` (a pair's correlation coefficient, −1 … 1), `side` (a pair's
+always `i8`), `turns` (whole turns of 360°, always `i8`), `correlation` (a pair's correlation coefficient, −1 … 1), `side` (a pair's
 side: 0 none, 1 left, 2 right, 3 both; always `u32`), `lufs` (BS.1770 loudness re full scale),
 `lu` (a loudness difference: a range).
 
@@ -3663,12 +3669,12 @@ newest frame's age is over that, or when the daemon stopped responding.
 
 | kind | arrays (name: unit) | meta |
 |---|---|---|
-| `tf` | `mag`: db, `phase`: deg, `coh`: coherence, `validity`: bitmask; an alignment's (all four or none) `align_phase_before`, `align_phase_after`: deg (A − B as measured and with the fit applied), `align_sum_before`, `align_sum_after`: db (the summation per column); an average's range across positions (all three or none) `range_lo`, `range_hi`: db, `range_coh`: coherence; while any client subscribes `tf/<meas>/group_delay`, `group_delay`: seconds (below) | `delay`, `nudged` (Seconds: the part of `delay` `delay.nudge` steps added to the arrival; 0 for a math trace), `smoothing`, `mic_curve`, `mic_range` (`FreqRange` \| nil: the lowest and highest point of that mic curve; outside them the curve is held at its end value, so those columns are not corrected; nil without a curve; a transfer math's is the intersection of its included operands' when each states one and they overlap, else nil, and a spectrum or RTA math's is nil), `math` (`MathState` \| nil: a math trace's operands, below), `unresolved` ([`BinRange`] \| nil: where the columns are finer than the bins serving them, with their width, §3.2 *Resolution*), `bins` (`BinLayout` \| nil: at the `bins` resolution, {`stages` ([`BinStage`] {`first_bin`, `bins`, `bin_hz`}, the index is the stage of `bins/<meas>/<stage>`), `blends` ([`FreqRange`]: per hand-over between stage `b` and `b + 1`, where both stages are blended, so the columns are drawn there)}; nil at a grid resolution; a transfer math's (not an alignment's) is its operands' layout when every operand is live, included and at `bins` with one layout (one rate and LF window), whether or not a stage is subscribed, and nil otherwise: with a stored operand, one at a grid resolution or left out, or a stopped one), `settling` (`FreqRange` \| nil: the frequencies whose averages are still filling, the span served by the analysis stages short of their depth; nil once all are full; a math trace's spans its included live operands'), `filled` (f32, 0…1: how full the averages are, counted in accumulated blocks of the least full analysis stage, so refused blocks add nothing; a math trace's is the least of its included live operands, 1 for traces) |
+| `tf` | `mag`: db, `phase`: deg, `coh`: coherence, `validity`: bitmask; an alignment's (all four or none) `align_phase_before`, `align_phase_after`: deg (A − B as measured and with the fit applied), `align_sum_before`, `align_sum_after`: db (the summation per column); an average's range across positions (all three or none) `range_lo`, `range_hi`: db, `range_coh`: coherence; while any client subscribes `tf/<meas>/group_delay`, `group_delay`: seconds (below), and while any subscribes `tf/<meas>/phase_turns`, `phase_turns`: turns (below) | `delay`, `nudged` (Seconds: the part of `delay` `delay.nudge` steps added to the arrival; 0 for a math trace), `smoothing`, `mic_curve`, `mic_range` (`FreqRange` \| nil: the lowest and highest point of that mic curve; outside them the curve is held at its end value, so those columns are not corrected; nil without a curve; a transfer math's is the intersection of its included operands' when each states one and they overlap, else nil, and a spectrum or RTA math's is nil), `math` (`MathState` \| nil: a math trace's operands, below), `unresolved` ([`BinRange`] \| nil: where the columns are finer than the bins serving them, with their width, §3.2 *Resolution*), `bins` (`BinLayout` \| nil: at the `bins` resolution, {`stages` ([`BinStage`] {`first_bin`, `bins`, `bin_hz`}, the index is the stage of `bins/<meas>/<stage>`), `blends` ([`FreqRange`]: per hand-over between stage `b` and `b + 1`, where both stages are blended, so the columns are drawn there)}; nil at a grid resolution; a transfer math's (not an alignment's) is its operands' layout when every operand is live, included and at `bins` with one layout (one rate and LF window), whether or not a stage is subscribed, and nil otherwise: with a stored operand, one at a grid resolution or left out, or a stopped one), `settling` (`FreqRange` \| nil: the frequencies whose averages are still filling, the span served by the analysis stages short of their depth; nil once all are full; a math trace's spans its included live operands'), `filled` (f32, 0…1: how full the averages are, counted in accumulated blocks of the least full analysis stage, so refused blocks add nothing; a math trace's is the least of its included live operands, 1 for traces), `peaks` (`CurvePeaks` \| nil, below) |
 | `bins` | `mag`: db (20·log10\|H1\|, the mic curve taken off at each bin's frequency), `phase`: deg (arg H1, the delay applied), `coh`: coherence (γ²); element i is bin `first_bin + i` at `(first_bin + i)·bin_hz`; NaN where the reference or the response has no energy (as the column holding that bin reads), and everywhere with `blocks` 0 | `stage`, `factor`, `sample_rate_hz`, `bin_hz`, `first_bin`, `hop` (Samples: between the stage's blocks, at the full rate), `delay`, `nudged`, `mic_curve`, `mic_range` (as that emit's `tf`'s), `blocks` (u64: blocks in the stage's average; 0 when it started over or a cross-rig job stopped), `eff_avg` (f32: effective averages per bin; NaN with `blocks` 0). Per frame: `blocks`, `eff_avg`. The header stamp is that of the `tf` formed in the same emit (`grid_id` nil); a stage is paced by its own `hop` and the 250 ms refresh, so a client draws a stage frame over the shown `tf` only while it is fresh: the same `config_rev`, `delay` and `nudged` as that `tf`, `blocks` > 0, and `audio_sample` at most `hop` + 250 ms (in full-rate samples) behind the `tf`'s for a running curve, equal to it for a stopped one; at a stop the daemon sends a final `tf` and every stage under one stamp (a transfer at any resolution sends its final `tf` and `ir`, subscribed or not, so a client subscribing after the stop gets them). A transfer math's stage is formed only while subscribed, from its operands' unquantised bins of that stage taken with the same answers as the `tf` beside it, combined per bin by the same operation and delay reference as its columns (a bin's phase referred at the bin's own frequency; a live operand's column at the mean frequency of the bins it sums, blend-weighted across a hand-over, so a column holding one bin equals that bin's result, when every included operand is live with one layout; otherwise every operand's column at its centre, as a stored operand's always is, so the operands of one math are referred alike); `delay`, `nudged` and `mic_curve` are the math `tf`'s, `blocks` and `eff_avg` the least of its operands', `hop` the slowest operand's, `mic_range` the intersection of theirs, as the math `tf`'s; an average's range band stays on the grid; a math sends no final frames, so after its `meas.stop` a stage keeps the frame of its last emit |
 | `hold` | `hold_hi`: the highest level per column, in the live curve's unit (db for a transfer function's magnitude, else the unit `reading` states), `hold_lo`: the lowest, of a `min_max` only; NaN in a column that has had no level; column i is column i of the live frame with the same `grid_id` | `hold` (`peak` \| `min_max`, the topic's), `reading` (`HoldReading` \| nil: `scale`, `level` (`SpecLevel` \| nil for an RTA), `cal`, `mic_curve`, as the live frame's; nil for a transfer function), `blank_below` (γ² \| nil: the coherence mask a transfer function's band was taken under; nil for a peak hold, which stays when the mask changes). The header stamp is that of the newest result folded in |
 | `ir` | `ir_linear`: full_scale, `ir_etc`: db (optional) | `sample_rate_hz`, `t0`, `dt`, `inserted_delay`; point i at `t0 + i·dt`, from 42.7 ms before the inserted delay to 85.3 ms after it at every rate (6144 points at 48 kHz, 12288 at 96 kHz). Estimated through a Hann window of its own, the smallest power of two of samples that spans 341 ms, its autocorrelation divided out so a late arrival reads its level; a new one every quarter window (≈ 12 per second), the first one window after a restart. The header stamp is that of the `tf` formed in the same emit (`grid_id` nil); at a transfer's stop the daemon sends a final `ir` under the final `tf`'s stamp (none from a cross-rig transfer whose clocks parted) |
-| `rta` | `level`: dbfs or db_spl (band power), `validity`: bitmask | `fraction`, `weighting` (nil only on a math trace: of stored bands whose weighting was not recorded, or without a result), `scale`, `cal`, `mic_curve`, `mic_range` (as `tf`'s), `math` (`MathState` \| nil) |
-| `spec` | `level`: dbfs or db_spl (tone level), dbfs_per_hz or db_spl_per_hz (density; §3.2 *Spectrum level*); smoothed when `smoothing` is set; NaN for no power; on a `log_bins` grid (`fixed`) or a `log` grid (`multi`, §3.2 *Spectrum resolution*): each column the highest level among its bins (tone) or their mean power (density) | `window`, `scale`, `level` (`SpecLevel`), `cal`, `mic_curve`, `mic_range` (as `tf`'s), `smoothing`, `math` (`MathState` \| nil), `bands` (`SpecBands` \| nil), `harmonics` (`SpecHarmonics` \| nil, §3.2 *Harmonics of the generator's sine*), `noise` (`SpecNoise` \| nil, §3.2 *Level over the band*) |
+| `rta` | `level`: dbfs or db_spl (band power), `validity`: bitmask | `fraction`, `weighting` (nil only on a math trace: of stored bands whose weighting was not recorded, or without a result), `scale`, `cal`, `mic_curve`, `mic_range` (as `tf`'s), `math` (`MathState` \| nil), `peaks` (`CurvePeaks` \| nil, below) |
+| `spec` | `level`: dbfs or db_spl (tone level), dbfs_per_hz or db_spl_per_hz (density; §3.2 *Spectrum level*); smoothed when `smoothing` is set; NaN for no power; on a `log_bins` grid (`fixed`) or a `log` grid (`multi`, §3.2 *Spectrum resolution*): each column the highest level among its bins (tone) or their mean power (density) | `window`, `scale`, `level` (`SpecLevel`), `cal`, `mic_curve`, `mic_range` (as `tf`'s), `smoothing`, `math` (`MathState` \| nil), `bands` (`SpecBands` \| nil), `harmonics` (`SpecHarmonics` \| nil, §3.2 *Harmonics of the generator's sine*), `noise` (`SpecNoise` \| nil, §3.2 *Level over the band*), `peaks` (`CurvePeaks` \| nil, below) |
 | `spl` | none (n = 0) | `scale`, `weighting`, `time_weighting`, `peak_weighting`, `level`, `lmax`, `lmin`, `leq`, `lpeak`, `duration`, `cal`, `mic_curve`, `position` (`PositionCorrection` \| nil: included in the levels) |
 | `leq` | one column per window of the meter's configuration (`config_rev`), in its order: `leq`: dbfs or db_spl, `elapsed`: seconds, `measured`: seconds, `allowed`: dbfs or db_spl (headroom; NaN without a judged limit or when it cannot recover), `recover`: seconds (to recover at the limit; NaN unless it cannot within the horizon), `least`: dbfs or db_spl (the Leq the window ends at if the rest is silent; the Leq once full), `over_in`: seconds (until a window `ON_COURSE` spends its budget; else NaN), `leq_flags`: bitmask | `scale`, `cal`, `mic_curve`, `horizon`, `logged` (rows logged so far), `run` (`LeqRun` \| nil, §3.2 SPL log), `lcpeak`, `lafmax` (`LeqPeak` \| nil), `position` (`PositionCorrection` \| nil: included in every level) |
 | `band_leq` | one column per band window, in configuration order: `leq`: dbfs or db_spl, `limit`: dbfs or db_spl, `allowed`: dbfs or db_spl, `recover`: seconds, `leq_flags`: bitmask | `scale`, `cal`, `mic_curve`, `horizon`, `correction`, `limits_from`, `windows` ([`BandWindowState`]), `predicted` (`PredictedLeq` \| nil); §3.2 *Band meter* |
@@ -3693,6 +3699,29 @@ so a client may receive it unasked. Subscribing re-sends the newest `tf`, a stop
 measurement's too, as a keyframe with the array and an unchanged `seq`: such a keyframe
 replaces the one held. `trace.get`'s `group_delay_s` (§3.2 *Traces*) is the same
 calculation.
+
+A `tf`'s `phase_turns` unwraps its `phase`: the whole turns to add to each column so that
+every step to the last column with a phase lies in (−180°, 180°], the first column's phase
+wrapped into it. A column with a non-zero `validity` or a non-finite value takes no part and
+repeats the turns before it; the coherence mask does not count. On the wire each element is
+what the column gains on the one before it, the first on 0; their running sum is the turns.
+It comes and goes with its subscriptions and re-sends the newest `tf` as `group_delay` does.
+`trace.get` gives the turns themselves.
+
+`peaks` (`CurvePeaks`, on `tf`, `spec` and `rta` while any client subscribes
+`curve/<meas>/peaks`, else nil) are the marked peaks and dips of the frame's own `mag` or
+`level`: `max` and `min`, at most 5 each, every one `[freq, column]` (`freq` Hz: the vertex of
+the parabola through the column and its neighbours; the column's own on an `rta` and inside a
+`spec`'s `unresolved` ranges), and `comb` (Hz \| nil): on a `tf`, the spacing of four or more
+neighbouring dips evenly spaced within 10 %. The level is the array's at `column`. A peak
+stands out by at least 6 dB (its topographic prominence) and is the highest within 1/6
+octave; a dip is the same upside down. A `tf`'s columns of a γ² below the measurement's
+coherence mask hold none, nor do columns with a non-zero `validity`; one that is `THINNED`
+alone inside an `unresolved` range is left out before neighbours are counted. From frame to
+frame a marked peak keeps its mark until another beats it by 3 dB, and its place in the list
+until one below it is more than 1 dB higher; the marks start afresh with the subscription and,
+on `spec` and `rta`, with another scale, calibration or mic curve. A mask changed while no
+new result comes re-sends the newest frame with its peaks read again and an unchanged `seq`.
 
 A loudness source's readings (BS.1770-5 / EBU Tech 3341 and 3342;
 docs/design/programme-meter.md §6.1), its column in the per-source arrays: `lufs_m` and
@@ -3845,8 +3874,10 @@ than most real curves); bytes include topic, header and payload, not the transpo
 |---|---|---|---|
 | `tf`, 720 columns | | ≈ 2 700 B (header ≈ 180 B) | ≈ 1 350 B |
 | `tf`, 720 columns, with its `group_delay` | | ≈ 5 000 B | ≈ 3 450 B |
+| `tf`, 720 columns, with its `peaks`; and `phase_turns` | | ≈ 2 950 B; 3 000 B | ≈ 1 550 B; 1 550 B |
 | `tf` power average with its range band | | ≈ 4 440 B | ≈ 2 800 B |
 | `spec`, 65 536 points (897 columns) | 3 696 B | ≈ 1 590 B | ≈ 1 430 B |
+| `spec`, 65 536 points, with its `peaks` | | ≈ 1 750 B | ≈ 1 600 B |
 | `spec`, 4 096 points (513 columns) | 2 161 B | ≈ 1 025 B | ≈ 930 B |
 | `hold` `peak` of the `tf`, and of the two `spec` above | | ≈ 850 B; 1 480 B, 910 B | ≈ 80 B; 200 B, 80 B |
 | `hold` `min_max` of the same | | ≈ 1 600 B; 2 910 B, 1 810 B | ≈ 110 B; 400 B, 100 B |

@@ -108,6 +108,9 @@ pub enum EncodeError {
         /// Got.
         got: usize,
     },
+    /// Neighbouring columns further apart in whole turns of phase than an element holds.
+    #[error("phase turns out of range")]
+    Turns,
     /// `n` above [`MAX_N`](super::MAX_N).
     #[error("n = {0} exceeds the limit")]
     TooManyElements(usize),

@@ -176,6 +176,12 @@ impl TraceKind {
     pub fn carries_phase(self) -> bool {
         matches!(self, Self::Transfer | Self::Sweep)
     }
+
+    /// Whether its magnitude is a response (a ratio in dB), not a level: what a transfer
+    /// function is drawn with, and what `trace.get` finds peaks and dips of.
+    pub fn is_response(self) -> bool {
+        matches!(self, Self::Transfer | Self::Target | Self::Sweep)
+    }
 }
 
 /// Export format.
@@ -756,6 +762,13 @@ pub struct TraceData {
     /// [`Smoothing::group_delay_span_b`]; NaN where a column has none. `None` when the trace
     /// has no phase.
     pub group_delay_s: Option<Vec<f32>>,
+    /// The whole turns to add to each of `phase_deg` to unwrap it, as
+    /// [`TfFrame::phase_turns`](crate::frame::TfFrame::phase_turns). `None` when the trace
+    /// has no phase.
+    pub phase_turns: Option<Vec<i32>>,
+    /// The peaks and dips of `mag_db` under each coherence mask asked for, in the order
+    /// asked.
+    pub peaks: Vec<crate::model::TracePeaks>,
     /// Distortion and impulse response of a [`TraceKind::Sweep`] trace.
     pub sweep: Option<SweepData>,
     /// Step table and envelopes of a [`TraceKind::Dynamics`] trace.
@@ -766,6 +779,12 @@ pub struct TraceData {
     /// the measurement had none to show at capture (no reference yet) and for traces that
     /// were not captured from a transfer measurement.
     pub ir: Option<TransferIr>,
+}
+
+impl TraceData {
+    /// The most coherence masks one `trace.get` reads peaks under: as many as an app has
+    /// panes showing the trace.
+    pub const PEAK_MASKS: usize = 16;
 }
 
 /// The impulse response a transfer trace was captured with: the samples the IR pane drew at

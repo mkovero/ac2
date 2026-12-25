@@ -71,6 +71,7 @@ pub fn tf_frame() -> Frame {
         data: FrameData::Tf(TfFrame {
             meas: MeasId(1),
             meta: TfMeta {
+                peaks: Some(Box::new(curve_peaks())),
                 delay: Seconds(0.0125),
                 nudged: Seconds(0.0),
                 smoothing: Some(Smoothing {
@@ -203,7 +204,26 @@ pub fn tf_frame() -> Frame {
                     .map(|i| val(i, ((i % 50) as f32 - 10.0) / 1024.0))
                     .collect(),
             ),
+            // One turn down every 40 columns, one up at 200.
+            phase_turns: Some(
+                (0..n)
+                    .map(|i| i32::from(i >= 200) - i as i32 / 40)
+                    .collect(),
+            ),
         }),
+    }
+}
+
+/// Two peaks, a dip and a comb.
+fn curve_peaks() -> crate::model::CurvePeaks {
+    let at = |hz, column| crate::model::PeakAt {
+        freq: Hz(hz),
+        column,
+    };
+    crate::model::CurvePeaks {
+        max: vec![at(1002.5, 2), at(125.25, 1)],
+        min: vec![at(500.0, 0)],
+        comb: Some(Hz(996.75)),
     }
 }
 
@@ -327,6 +347,10 @@ pub fn frames() -> Vec<Frame> {
             data: FrameData::Rta(RtaFrame {
                 meas: MeasId(3),
                 meta: RtaMeta {
+                    peaks: Some(Box::new(crate::model::CurvePeaks {
+                        comb: None,
+                        ..curve_peaks()
+                    })),
                     fraction: BandFraction::Third,
                     weighting: Some(Weighting::Z),
                     scale: LevelScale::DbSpl,
@@ -356,6 +380,7 @@ pub fn frames() -> Vec<Frame> {
             data: FrameData::Spec(SpecFrame {
                 meas: MeasId(5),
                 meta: SpecMeta {
+                    peaks: None,
                     window: Window::Hann,
                     scale: LevelScale::Dbfs,
                     cal: CalStatus::Uncalibrated,

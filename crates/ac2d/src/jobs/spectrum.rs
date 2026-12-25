@@ -606,6 +606,7 @@ impl Spectrum {
         noise: Option<Box<SpecNoise>>,
     ) -> SpecMeta {
         SpecMeta {
+            peaks: None,
             window: self.cfg.window,
             scale: if self.cal.sensitivity.is_some() {
                 LevelScale::DbSpl

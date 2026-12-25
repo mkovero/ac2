@@ -1,5 +1,6 @@
 //! A frame quantised to its wire codes: what a keyframe carries whole and a delta changes.
 
+use crate::model::CurvePeaks;
 use crate::packing;
 use crate::topic::Topic;
 
@@ -67,6 +68,50 @@ impl CodedFrame {
         Some(out)
     }
 
+    /// Whether it carries its phase's whole turns.
+    pub fn has_phase_turns(&self) -> bool {
+        self.arrays.iter().any(|d| d.name == ArrayName::PhaseTurns)
+    }
+
+    /// This `tf` frame with `turns`, whole turns per column, beside its arrays, as
+    /// [`Self::with_group_delay`] adds that. `None` too for turns no frame can carry.
+    pub fn with_phase_turns(&self, turns: &[i32]) -> Option<Self> {
+        if self.kind() != FrameKind::Tf || self.has_phase_turns() || turns.len() != self.n as usize
+        {
+            return None;
+        }
+        let steps = super::encode::turn_steps(turns)?;
+        let mut out = self.clone();
+        let mut d = desc(ArrayName::PhaseTurns, Unit::Turns);
+        d.len = self.n;
+        packing::put_i8(&mut out.codes, &steps);
+        out.arrays.push(d);
+        Some(out)
+    }
+
+    /// The peaks it carries; `None` without any and for a kind that has none.
+    pub fn peaks(&self) -> Option<&CurvePeaks> {
+        match &self.meta {
+            FrameMeta::Tf(m) => m.peaks.as_deref(),
+            FrameMeta::Spec(m) => m.peaks.as_deref(),
+            FrameMeta::Rta(m) => m.peaks.as_deref(),
+            _ => None,
+        }
+    }
+
+    /// This frame with `peaks`, in place of any it has; `None` for a kind that has none.
+    pub fn with_peaks(&self, peaks: CurvePeaks) -> Option<Self> {
+        let mut out = self.clone();
+        let at = match &mut out.meta {
+            FrameMeta::Tf(m) => &mut m.peaks,
+            FrameMeta::Spec(m) => &mut m.peaks,
+            FrameMeta::Rta(m) => &mut m.peaks,
+            _ => return None,
+        };
+        *at = Some(Box::new(peaks));
+        Some(out)
+    }
+
     /// CRC-32 (IEEE, as zlib's) of the codes: what a receiver checks a frame it built from a
     /// chain of deltas against, so an encoder or decoder bug or a wrong base never draws.
     pub fn crc(&self) -> u32 {
@@ -85,17 +130,24 @@ mod tests {
     use crate::frame::FrameData;
 
     #[test]
-    fn a_group_delay_added_is_the_frame_quantised_with_it() {
+    fn derived_values_added_are_the_frame_quantised_with_them() {
         let whole = crate::samples::tf_frame();
         let mut bare = whole.clone();
         let FrameData::Tf(f) = &mut bare.data else {
             panic!("not a tf");
         };
         let g = f.group_delay.take().expect("the sample has one");
+        let k = f.phase_turns.take().expect("the sample has them");
+        let p = *f.meta.peaks.take().expect("the sample has them");
         let bare = CodedFrame::from_frame(&bare).expect("quantised");
-        let added = bare.with_group_delay(&g).expect("a tf without one");
+        let added = bare
+            .with_group_delay(&g)
+            .and_then(|f| f.with_phase_turns(&k))
+            .and_then(|f| f.with_peaks(p))
+            .expect("a tf without them");
         assert_eq!(Ok(&added), CodedFrame::from_frame(&whole).as_ref());
         assert_eq!(added.with_group_delay(&g), None);
+        assert_eq!(added.with_phase_turns(&k), None);
         assert_eq!(bare.with_group_delay(&g[1..]), None);
     }
 }

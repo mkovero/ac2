@@ -12,13 +12,11 @@
 //!   their kind and grid while named.
 #![allow(clippy::unwrap_used)]
 
-use crate::common;
-use ac2_proto::DelaySetArgs;
-
 use std::time::{Duration, Instant};
 
 use ac2_audio::fake::FakePath;
 use ac2_audio::{FakeBackend, FakeConfig, FakeDriver};
+use ac2_core::phase_turns::wrap_deg;
 use ac2_proto::frame::{
     Frame, FrameData, MathQuantity, OperandStatus, ProtectionFlags, TfFrame, ValidityMask,
 };
@@ -28,9 +26,10 @@ use ac2_proto::model::{
     TraceSource,
 };
 use ac2_proto::units::{Blob, Dbfs, LeaseToken, MeasId, Seconds, TraceId};
-use ac2_proto::{Command, ErrorCode};
+use ac2_proto::{Command, DelaySetArgs, ErrorCode};
 use ac2d::Daemon;
-use common::*;
+
+use crate::common::*;
 
 const T: Duration = Duration::from_secs(60);
 
@@ -381,7 +380,7 @@ fn ratio_edit_capture_and_summation() {
     assert!(cols.len() > 100, "valid columns {}", cols.len());
     for &i in &cols {
         assert!((t.mag[i] - 6.0).abs() < 0.3, "{} dB", t.mag[i]);
-        let off = ac2_traces::columns::wrap_deg(f64::from(t.phase[i]) - 360.0 * grid_freq(i) * dt);
+        let off = wrap_deg(f64::from(t.phase[i]) - 360.0 * grid_freq(i) * dt);
         assert!(off.abs() < 5.0, "{:.0} Hz: {}° off", grid_freq(i), off);
     }
 
@@ -423,7 +422,8 @@ fn ratio_edit_capture_and_summation() {
     for &i in &band(t) {
         assert!(t.mag[i].abs() < 0.3, "{} dB", t.mag[i]);
     }
-    let data = c.trace_data(Command::TraceGet { trace: captured.id });
+    let (trace, peaks) = (captured.id, Vec::new());
+    let data = c.trace_data(Command::TraceGet { trace, peaks });
     for &i in &band(t) {
         assert!((data.mag_db[i] - 6.0).abs() < 0.3, "{}", data.mag_db[i]);
     }

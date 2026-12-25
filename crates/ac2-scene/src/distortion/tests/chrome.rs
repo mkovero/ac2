@@ -248,7 +248,7 @@ fn traces_only_leaves_every_view_its_curves_alone() {
 /// and stay. The legend says the offset and the smoothing.
 #[test]
 fn an_offset_shifts_the_fundamental_and_what_reads_it() {
-    let mut d = bumpy(200.0, 1000.0);
+    let mut d = super::peaks::served(bumpy(200.0, 1000.0));
     d.meta.edit.offset = Db(10.0);
     // The daemon serves the run smoothed; the legend says at what, as a transfer row does.
     d.meta.edit.smoothing = Some(ac2_proto::model::Smoothing {

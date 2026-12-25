@@ -55,7 +55,7 @@ def arr(name, unit, elem=None):
     if elem is None:
         elem = {"mag": "i16", "phase": "i16", "level": "i16", "hold_hi": "i16", "hold_lo": "i16",
                 "ir_etc": "i16", "coh": "u16", "ir_linear": "bfp16",
-                "gonio_x": "i8", "gonio_y": "i8", "overs": "u32", "pair_quiet": "u32"}.get(name, "f32")
+                "gonio_x": "i8", "gonio_y": "i8", "phase_turns": "i8", "overs": "u32", "pair_quiet": "u32"}.get(name, "f32")
         if name.startswith("align_") or name in LEVELS_I16:
             elem = "i16"
         if name in ("range_lo", "range_hi"):
@@ -193,6 +193,7 @@ def tf_frame():
             "bins": BIN_LAYOUT,
             "settling": {"lo_hz": 7.8125, "hi_hz": 68.0},
             "filled": 0.625,
+            "peaks": {"max": [[1002.5, 2], [125.25, 1]], "min": [[500.0, 0]], "comb": 996.75},
         },
         [
             (arr("mag", "db"), [val(i, (3 * i - 600) / 100.0) for i in range(n)]),
@@ -210,6 +211,8 @@ def tf_frame():
             (arr("range_hi", "db"), [val(i, (3 * i - 300) / 100.0) for i in range(n)]),
             (arr("range_coh", "coherence"), [val(i, (i % 37) * 250 / 10000.0) for i in range(n)]),
             (arr("group_delay", "seconds"), [val(i, (i % 50 - 10) / 1024.0) for i in range(n)]),
+            # One turn down every 40 columns, one up at 200, each as the step from the last.
+            (arr("phase_turns", "turns"), [int(i == 200) - int(i > 0 and i % 40 == 0) for i in range(n)]),
         ],
     )
 
@@ -334,6 +337,7 @@ def frames():
                 "mic_curve": True,
                 "mic_range": {"lo_hz": 20.0, "hi_hz": 20000.0},
                 "math": None,
+                "peaks": {"max": [[1002.5, 2], [125.25, 1]], "min": [[500.0, 0]], "comb": None},
             },
             [
                 (arr("level", "db_spl"), [NAN, 74.5, 61.25]),
@@ -411,6 +415,7 @@ def frames():
                     "band": {"lo_hz": 20.0, "hi_hz": 20000.0},
                     "reading": {"type": "read", "level": -98.25},
                 },
+                "peaks": None,
             },
             [
                 (arr("level", "dbfs_per_hz"), [-120.0, -20.0, INF, NAN]),

@@ -51,6 +51,7 @@ pub(crate) fn request_name(r: &Request) -> String {
         Request::BandTransfer { .. } => "band transfer".into(),
         Request::Topics(_) => "subscribe".into(),
         Request::DisplayPeriod(_) => "display rate".into(),
+        Request::TracePeaks(_) => "peaks".into(),
         Request::EditLink(_) => "edit link".into(),
         Request::Reconnect => "reconnect".into(),
         Request::ServerInfo => "server info".into(),
@@ -590,6 +591,7 @@ pub(super) fn handle(
         // Applied by the session loop.
         Request::Topics(_)
         | Request::DisplayPeriod(_)
+        | Request::TracePeaks(_)
         | Request::EditLink(_)
         | Request::Reconnect => {}
     }

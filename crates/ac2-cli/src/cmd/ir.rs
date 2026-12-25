@@ -47,7 +47,12 @@ async fn metrics(cli: &Cli, a: &IrMetricsArgs, out: &mut Out<'_>) -> Result<(), 
     let c = connect(cli, false).await?;
     let st = state(&c).await?;
     let t = find_trace(&st, &a.trace)?;
-    let data = c.call(Command::TraceGet { trace: t.id }).await?;
+    let data = c
+        .call(Command::TraceGet {
+            trace: t.id,
+            peaks: Vec::new(),
+        })
+        .await?;
     let data = expect_body!("trace.get", data, ReplyBody::TraceData(d) => d)?;
     let set = if a.third {
         BandSet::Third
@@ -497,7 +502,12 @@ async fn foreground(
     end.map_err(CliError::from)?;
     let (traces, incomplete) = traces;
     for trace in traces {
-        let data = c.call(Command::TraceGet { trace }).await?;
+        let data = c
+            .call(Command::TraceGet {
+                trace,
+                peaks: Vec::new(),
+            })
+            .await?;
         let data = expect_body!("trace.get", data, ReplyBody::TraceData(d) => d)?;
         let grid = c.grid(data.meta.grid_id).await?;
         let freqs = grid.centres();

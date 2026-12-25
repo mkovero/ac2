@@ -470,7 +470,28 @@ impl Inner {
             .state
             .delay(ac2_proto::units::MeasId(meas))
             .map_or(Seconds(0.0), |d| d.applied);
+        f.meta.peaks = self.peaks(meas, &f);
         f
+    }
+
+    /// The marks of `f`'s magnitude while its measurement's peak mode tracks, as the daemon
+    /// sends them to a pane marking them.
+    fn peaks(&self, meas: u32, f: &TfFrame) -> Option<Box<CurvePeaks>> {
+        let m = self.state.measurements.iter().find(|m| m.id.0 == meas)?;
+        if m.config.kind.peak() != Some(PeakMode::Track) {
+            return None;
+        }
+        let mask = m.coherence_mask.map(|b| b as f32);
+        let mag: Vec<f64> = f
+            .mag
+            .iter()
+            .zip(&f.coh)
+            .map(|(m, c)| f64::from(ac2_core::extremes::trusted(*m, *c, mask)))
+            .collect();
+        let found = ac2_traces::peaks::Found::transfer(&self.tf_grid.centres(), &mag, |_| false);
+        Some(Box::new(
+            found.mark(&mut ac2_core::peaks::ExtremeTracker::default()),
+        ))
     }
 
     fn spec(&self, meas: u32) -> SpecFrame {
@@ -743,10 +764,12 @@ fn tf_frame(grid: &GridDef, meas: u32, gain: f64, tau: f64, bump_hz: f64) -> TfF
         .map(|f| (1.0 - (35.0 / f).powi(2)).clamp(0.05, 0.99) as f32)
         .collect();
     TfFrame {
+        phase_turns: None,
         group_delay: None,
         range: None,
         meas: MeasId(meas),
         meta: TfMeta {
+            peaks: None,
             delay: Seconds(0.0125),
             nudged: Seconds(0.0),
             smoothing: Some(Smoothing {
@@ -810,6 +833,7 @@ fn spec_frame(grid: &GridDef, meas: u32) -> SpecFrame {
     SpecFrame {
         meas: MeasId(meas),
         meta: SpecMeta {
+            peaks: None,
             window: Window::Hann,
             scale: LevelScale::Dbfs,
             level: SpecLevel::Tone,

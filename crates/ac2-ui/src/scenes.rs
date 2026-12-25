@@ -19,7 +19,7 @@ use ac2_scene::primitives::Viewport;
 use ac2_scene::tf::{TfScene, transfer_scene};
 use ac2_scene::theme::Theme;
 use ac2_scene::time::{ClockOffset, Freshness};
-use ac2_scene::trace::{TfTrace, TimeBase};
+use ac2_scene::trace::{TfTrace, TimeBase, TraceKey};
 
 use crate::state::{AppState, PaneId, PaneKind};
 
@@ -37,6 +37,7 @@ pub use dynamics::dynamics;
 pub use ir_pane::ir;
 pub(crate) use ir_pane::stored_irs;
 pub use programme::programme;
+pub(crate) use spectrum_pane::marks_shown as spectrum_marks_shown;
 #[cfg(test)]
 pub(crate) use spectrum_pane::with_spectrum;
 pub use spectrum_pane::{
@@ -499,6 +500,19 @@ pub fn transfer_jump(
     })
 }
 
+/// The curve whose peaks and dips transfer pane `pane` marks, with the coherence mask it is
+/// drawn under; `None` while the pane does not track (P).
+pub(crate) fn transfer_marks_shown(st: &AppState, pane: PaneId) -> Option<(TraceKey, Option<f32>)> {
+    if !pane_tf(st, pane).is_some_and(|m| st.rig.peak_of(m).tracks()) {
+        return None;
+    }
+    let theme = st.scene_theme();
+    with_transfer(st, pane, &theme, |traces, _| {
+        let t = &traces[ac2_scene::tf::tracked(traces)?];
+        Some((t.key, t.blank_below))
+    })
+}
+
 /// Calls `f` with the transfer pane's curves in legend order and the live frames they
 /// come from.
 fn with_transfer<R>(
@@ -634,6 +648,9 @@ fn with_transfer<R>(
         t.blank_below = stored_mask;
         t.selected = st.rig.selected_trace == Some(data.meta.id);
         t.tracks = tracks;
+        // Those read under another mask stand until these are fetched.
+        let read = data.peaks.iter().find(|p| p.blank_below == stored_mask);
+        t.peaks = read.or_else(|| data.peaks.first()).map(|p| &p.peaks);
         if let Some(tags) = eq_curve_tags(st, &data.meta) {
             t.note = Some(tags);
         }

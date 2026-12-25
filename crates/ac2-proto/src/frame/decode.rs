@@ -175,6 +175,20 @@ impl<'a> Arrays<'a> {
         Ok(packing::get_u32(b))
     }
 
+    /// The whole turns of each column, from the steps the wire carries.
+    fn opt_turns(&mut self) -> Result<Option<Vec<i32>>, DecodeError> {
+        let mut turns = 0;
+        Ok(self.find(ArrayName::PhaseTurns, Unit::Turns)?.map(|b| {
+            packing::get_i8(b)
+                .into_iter()
+                .map(|s| {
+                    turns += i32::from(s);
+                    turns
+                })
+                .collect()
+        }))
+    }
+
     /// A goniometer coordinate array.
     fn gonio(&mut self, name: ArrayName) -> Result<Vec<i8>, DecodeError> {
         let b = self
@@ -235,7 +249,11 @@ pub(super) fn topic_kind(topic: Topic) -> Option<FrameKind> {
         Topic::Timing => FrameKind::Timing,
         Topic::Ka => FrameKind::Ka,
         // Raw capture has its own format (`super::audio`); a group delay comes in the `tf`.
-        Topic::Evt | Topic::Audio { .. } | Topic::GroupDelay { .. } => return None,
+        Topic::Evt
+        | Topic::Audio { .. }
+        | Topic::GroupDelay { .. }
+        | Topic::PhaseTurns { .. }
+        | Topic::Peaks { .. } => return None,
     })
 }
 
@@ -300,6 +318,7 @@ pub(super) fn to_frame(c: &CodedFrame) -> Result<Frame, DecodeError> {
             align: align_curves(&mut a)?,
             range: range_band(&mut a, mag_codes)?,
             group_delay: a.opt_f32(ArrayName::GroupDelay, Unit::Seconds)?,
+            phase_turns: a.opt_turns()?,
         }),
         FrameMeta::Bins(meta) => {
             if topic

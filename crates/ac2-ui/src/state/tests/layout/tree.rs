@@ -35,6 +35,8 @@ fn tree_dots_have_the_colours_of_their_curves() {
         };
         t.conn(ConnEvent::Trace(
             Arc::new(TraceData {
+                phase_turns: None,
+                peaks: Vec::new(),
                 dynamics: None,
                 level_steps: None,
                 meta: m.clone(),
@@ -62,6 +64,7 @@ fn tree_dots_have_the_colours_of_their_curves() {
         data: FrameData::Spec(SpecFrame {
             meas: MeasId(2),
             meta: SpecMeta {
+                peaks: None,
                 window: Window::Hann,
                 scale: LevelScale::Dbfs,
                 level: ac2_proto::model::SpecLevel::Tone,

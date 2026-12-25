@@ -59,6 +59,9 @@ pub struct TfMeta {
     /// client that waits for a settled average (a capture at a position) needs this.
     /// For a math trace: the least of its included live operands (1 for a stored trace).
     pub filled: f32,
+    /// The peaks and dips of these columns ([`Topic::Peaks`](crate::topic::Topic::Peaks));
+    /// `None` unless a client asked.
+    pub peaks: Option<Box<crate::model::CurvePeaks>>,
 }
 
 /// What the values of a math trace's result are.
@@ -194,6 +197,9 @@ pub struct RtaMeta {
     pub mic_range: Option<FreqRange>,
     /// What a math trace combined; `None` for an RTA measurement.
     pub math: Option<Box<MathState>>,
+    /// The peaks and dips of these columns ([`Topic::Peaks`](crate::topic::Topic::Peaks));
+    /// `None` unless a client asked.
+    pub peaks: Option<Box<crate::model::CurvePeaks>>,
 }
 
 /// Spectrum metadata.
@@ -231,6 +237,9 @@ pub struct SpecMeta {
     /// The spectrum's level over the audio band; present exactly when neither `harmonics`
     /// nor `no_tone` is (no generator sine fires that it reads), never for a math trace.
     pub noise: Option<Box<SpecNoise>>,
+    /// The peaks and dips of these columns ([`Topic::Peaks`](crate::topic::Topic::Peaks));
+    /// `None` unless a client asked.
+    pub peaks: Option<Box<crate::model::CurvePeaks>>,
 }
 
 /// The windows of a multi-resolution spectrum as of this frame

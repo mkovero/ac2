@@ -23,8 +23,7 @@ use ac2_client::{
 use ac2_proto::model::{
     BackendInfo, BackendKind, DelayFinding, DelayPick, DeviceId, FinderBand, Generator,
     GeneratorSettings, ImportFormat, ImportRole, InputSetup, LoopbackDetection, MeasConfig,
-    Measurement, OwnedTraces, Preview, Smoothing, SplHistory, StreamConfig, TraceData, TraceMeta,
-    TraceMicCurve, TraceSource,
+    Measurement, OwnedTraces, Preview, SplHistory, StreamConfig, TraceData, TraceMeta,
 };
 use ac2_proto::topic::{Stream, Topic};
 use ac2_proto::units::{ClientId, MeasId, RigId, Seconds, TraceId};
@@ -267,6 +266,9 @@ pub enum Request {
     /// reducer folds (an IR nobody shows is never computed, since the daemon derives it
     /// only for subscribers). Kept across reconnects.
     Topics(HashSet<Topic>),
+    /// The stored traces whose peaks a visible pane marks, each with the coherence masks they
+    /// are read under. Kept across reconnects.
+    TracePeaks(TracePeaksWanted),
     /// How often new frames may reach the UI: what the visible panes can show.
     DisplayPeriod(Duration),
     /// Drop the connection and connect again now.
@@ -556,12 +558,16 @@ enum Next {
     Exit,
 }
 
+/// The coherence masks each stored trace's peaks are wanted under.
+pub type TracePeaksWanted = HashMap<TraceId, Vec<Option<f32>>>;
+
 /// What the UI asked to receive; kept across reconnects and applied to each connection.
 #[derive(Debug)]
 struct Wants {
     /// The input meters (`stream/`).
     meters: bool,
     topics: HashSet<Topic>,
+    trace_peaks: TracePeaksWanted,
     period: Duration,
     /// [`Request::EditLink`]'s generation, carried by every measurement edit's answer.
     edit_link: u64,
@@ -573,6 +579,7 @@ async fn run(target: Target, mut ctl: mpsc::UnboundedReceiver<Ctl>, out: Out) {
     let mut wants = Wants {
         meters: false,
         topics: HashSet::new(),
+        trace_peaks: HashMap::new(),
         period: DISPLAY_PERIOD,
         edit_link: 0,
     };
@@ -734,6 +741,7 @@ async fn wait_retry(
                 // Applied on the next connection.
                 Some(Ctl::Req(Request::Meters(on))) => wants.meters = on,
                 Some(Ctl::Req(Request::Topics(t))) => wants.topics = t,
+                Some(Ctl::Req(Request::TracePeaks(p))) => wants.trace_peaks = p,
                 Some(Ctl::Req(Request::DisplayPeriod(p))) => wants.period = p,
                 // Asked again once connected: the history follows the daemon's log.
                 Some(Ctl::Req(Request::LeqBackfill { .. })) => {}
@@ -812,10 +820,6 @@ async fn session(
     let mut shown_mirror: Option<Arc<MirrorView>> = None;
     let mut poll = DataPoll::default();
     let mut clock = PollClock::new(tokio::time::Instant::now());
-    // Served columns carry the trace's display smoothing and mic curve, and an EQ curve its
-    // set's rev: a new setting means new data.
-    type Shown = (Option<Smoothing>, Option<Box<TraceMicCurve>>, Option<u32>);
-    let mut fetched: HashMap<TraceId, Shown> = HashMap::new();
     let (fetch_tx, fetch_rx) = mpsc::unbounded_channel();
     let mut fetcher = tokio::spawn(fetch::fetch_worker(
         fetch_rx,
@@ -825,6 +829,7 @@ async fn session(
         },
         fetch::RETRY_PAUSE,
     ));
+    let mut curves = fetch::Curves::new(fetch_tx, &wants.trace_peaks);
     let next = loop {
         tokio::select! {
             c = ctl.recv() => match c {
@@ -848,6 +853,13 @@ async fn session(
                     resubscribe(&client, &mut subscribed, &wants.topics, out);
                     // A new stream's first frame is worth showing at the display rate.
                     clock.poll_now(tokio::time::Instant::now());
+                }
+                Some(Ctl::Req(Request::TracePeaks(p))) => {
+                    wants.trace_peaks = p;
+                    if curves.want_peaks(&wants.trace_peaks).is_err() {
+                        tracing_free_note(out, "traces", fetch::STOPPED);
+                        break Next::Reconnect;
+                    }
                 }
                 Some(Ctl::Req(Request::DisplayPeriod(p))) => wants.period = p,
                 Some(Ctl::Req(Request::EditLink(n))) => wants.edit_link = n,
@@ -881,43 +893,10 @@ async fn session(
                     break Next::Reconnect;
                 }
                 let v = mirror.borrow_and_update().clone();
-                // A want the worker cannot take would be lost while `fetched` says it is
-                // shown; a new session starts a new worker and fetches everything again.
-                let mut worker_gone = false;
-                if let Some(st) = &v.state {
-                    for t in &st.traces {
-                        // An EQ set's filter curve is recomputed on every edit of the set.
-                        let eq_rev = match t.source {
-                            TraceSource::Eq { rev, .. } => Some(rev),
-                            _ => None,
-                        };
-                        let shown = (t.edit.smoothing, t.mic_curve.clone(), eq_rev);
-                        let before = fetched.insert(t.id, shown.clone());
-                        if before.as_ref() != Some(&shown) {
-                            let job = if t.kind == ac2_proto::model::TraceKind::Dynamics {
-                                fetch::CurveJob::Dynamics
-                            } else {
-                                fetch::CurveJob::Trace(t.grid_id)
-                            };
-                            let want = if before.is_some() {
-                                fetch::Want::Refetch(t.id, job)
-                            } else {
-                                fetch::Want::Fetch(t.id, job)
-                            };
-                            worker_gone |= fetch_tx.send(want).is_err();
-                        }
-                    }
-                    let listed: HashSet<TraceId> = st.traces.iter().map(|t| t.id).collect();
-                    fetched.retain(|id, _| {
-                        let kept = listed.contains(id);
-                        if !kept {
-                            worker_gone |= fetch_tx.send(fetch::Want::Gone(*id)).is_err();
-                        }
-                        kept
-                    });
-                }
-                if worker_gone {
-                    tracing_free_note(out, "traces", "the curve fetcher stopped, reconnecting");
+                if let Some(st) = &v.state
+                    && curves.follow(&st.traces).is_err()
+                {
+                    tracing_free_note(out, "traces", fetch::STOPPED);
                     break Next::Reconnect;
                 }
                 // Keepalives arrive four times a second and change only their own time:
@@ -950,7 +929,7 @@ async fn session(
     };
     // The fetch worker stops its fetches in flight when its channel closes, so no curve of
     // this session lands after the next one began.
-    drop(fetch_tx);
+    drop(curves);
     let _ = tokio::time::timeout(QUIT_GRACE, &mut fetcher).await;
     fetcher.abort();
     // The preview task ends with its channel; the daemon expires a preview nobody renews.

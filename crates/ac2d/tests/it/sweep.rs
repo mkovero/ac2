@@ -259,7 +259,10 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
     assert!(e.msg.contains("arm"), "{}", e.msg);
 
-    let data = c.trace_data(Command::TraceGet { trace });
+    let data = c.trace_data(Command::TraceGet {
+        trace,
+        peaks: Vec::new(),
+    });
     assert_eq!(data.meta.kind, TraceKind::Sweep);
     assert!(matches!(
         &data.meta.source,
@@ -329,7 +332,10 @@ fn slow_sweep_measures_the_rigs_harmonics_from_an_empty_daemon() {
     assert_eq!(back.edit.owner, TraceOwner::Imported);
     assert!((back.delay.0 - data.meta.delay.0).abs() < 1e-12);
     assert!(matches!(&back.source, TraceSource::Imported { notes, .. } if notes.is_empty()));
-    let again = c.trace_data(Command::TraceGet { trace: back.id });
+    let again = c.trace_data(Command::TraceGet {
+        trace: back.id,
+        peaks: Vec::new(),
+    });
     let s2 = again.sweep.expect("sweep data after import");
     assert_eq!((s2.ir, s2.info), (s.ir, s.info));
     assert_eq!(s2.harmonics.len(), s.harmonics.len());
@@ -580,7 +586,10 @@ fn a_sweep_in_a_hall_reads_its_reverberation_time() {
         panic!("sweep failed: {:?}", done.status);
     };
     let trace = traces[0];
-    let data = c.trace_data(Command::TraceGet { trace });
+    let data = c.trace_data(Command::TraceGet {
+        trace,
+        peaks: Vec::new(),
+    });
     // 100 Hz … 10 kHz at 96 points per octave.
     assert!(data.mag_db.len() > 600, "{}", data.mag_db.len());
     let s = data.sweep.expect("sweep data");
@@ -654,7 +663,10 @@ fn a_sweep_in_a_hall_reads_its_reverberation_time() {
         content: Blob(csv.into_bytes()),
         owner: ac2_proto::model::TraceOwner::Imported,
     });
-    let again = c.trace_data(Command::TraceGet { trace: back.id });
+    let again = c.trace_data(Command::TraceGet {
+        trace: back.id,
+        peaks: Vec::new(),
+    });
     let again = again.sweep.expect("sweep data after import");
     assert_eq!(again.room, Some(room));
     assert_eq!(again.unresolved, Some(unresolved));
@@ -683,7 +695,10 @@ fn slow_fine_lf_harmonics_report_h2_below_20_hz() {
             panic!("sweep failed: {:?}", done.status);
         };
         let trace = traces[0];
-        let data = c.trace_data(Command::TraceGet { trace });
+        let data = c.trace_data(Command::TraceGet {
+            trace,
+            peaks: Vec::new(),
+        });
         let TraceSource::Sweep {
             lf_harmonics: stored,
             ..
@@ -773,7 +788,10 @@ fn a_sweep_through_a_corrected_mic_applies_its_curve() {
         panic!("sweep failed: {:?}", done.status);
     };
     let trace = traces[0];
-    let shown = c.trace_data(Command::TraceGet { trace });
+    let shown = c.trace_data(Command::TraceGet {
+        trace,
+        peaks: Vec::new(),
+    });
     let meta = &shown.meta;
     assert_eq!(
         meta.mic
@@ -834,7 +852,10 @@ fn a_sweep_through_a_corrected_mic_applies_its_curve() {
 
     // Taken off, the trace serves what was measured.
     c.ok(Command::TraceMicCurve { trace, curve: None });
-    let bare = c.trace_data(Command::TraceGet { trace });
+    let bare = c.trace_data(Command::TraceGet {
+        trace,
+        peaks: Vec::new(),
+    });
     for (i, a) in raw["mag_db"].iter().enumerate() {
         if a.is_finite() {
             assert!((a - f64::from(bare.mag_db[i])).abs() < 1e-3);

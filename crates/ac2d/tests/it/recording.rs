@@ -67,7 +67,10 @@ fn capture(c: &mut Client, meas: u32, name: &str) -> TraceData {
             slot: None,
         })
         .id;
-    c.trace_data(Command::TraceGet { trace: id })
+    c.trace_data(Command::TraceGet {
+        trace: id,
+        peaks: Vec::new(),
+    })
 }
 
 fn record(inputs: Vec<u16>, name: &str, max_s: f64) -> Command {

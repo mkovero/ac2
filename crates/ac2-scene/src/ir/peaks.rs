@@ -19,12 +19,10 @@ use crate::view::{IrAxes, IrMode};
 use super::{extent, ir_values, times_ms};
 
 /// Marks one shown span holds side by side: arrivals closer than this fraction of the
-/// shown time are one. A frequency plot keeps marks [`SPACING_OCT`] apart, sixty across
+/// shown time are one. A frequency plot keeps marks a sixth of an octave apart, sixty across
 /// its ten octaves; an impulse response's time axis has no octaves, so the same density
 /// is taken from the span shown: zooming in parts what was one arrival into the reflections
 /// it was made of, as zooming a frequency plot shows finer detail.
-///
-/// [`SPACING_OCT`]: crate::spectrum::peaks::SPACING_OCT
 pub const MARKS_ACROSS: f64 = 60.0;
 
 /// The level of every sample as the view reads arrivals, dB re the peak: the ETC in the

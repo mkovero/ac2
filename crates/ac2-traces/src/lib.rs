@@ -20,6 +20,7 @@ pub mod math;
 pub mod meta;
 pub mod mic;
 pub mod ops;
+pub mod peaks;
 pub mod raw;
 pub mod rig_logs;
 pub mod session;

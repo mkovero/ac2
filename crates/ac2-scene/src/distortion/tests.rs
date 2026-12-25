@@ -38,6 +38,8 @@ pub(crate) fn data() -> TraceData {
             .collect(),
     };
     TraceData {
+        phase_turns: None,
+        peaks: Vec::new(),
         meta: TraceMeta {
             id: TraceId(3),
             edit: TraceEdit {

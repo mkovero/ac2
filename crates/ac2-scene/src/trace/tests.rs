@@ -121,13 +121,16 @@ struct Data {
     coh: Vec<f32>,
     validity: Vec<ValidityMask>,
     group_delay: Vec<f32>,
+    turns: Vec<i32>,
 }
 
 impl Data {
     fn delay(n: usize, tau: f64, comp: f64) -> Self {
         let freqs = log_freqs(n);
+        let phase = measured_phase(&freqs, tau, comp);
         Self {
-            phase: measured_phase(&freqs, tau, comp),
+            turns: crate::served_tests::turns(&phase),
+            phase,
             mag: vec![0.0; n],
             coh: vec![1.0; n],
             validity: vec![ValidityMask::NONE; n],
@@ -141,6 +144,7 @@ impl Data {
             hold: None,
             min_max: None,
             tracks: false,
+            peaks: None,
             bins: None,
             blank_below: None,
             range: None,
@@ -155,6 +159,7 @@ impl Data {
             coherence: Some(&self.coh),
             validity: Some(&self.validity),
             group_delay_s: Some(&self.group_delay),
+            phase_turns: Some(&self.turns),
             offset_db: 0.0,
             polarity: Polarity::Normal,
             nudge: Seconds(0.0),
@@ -462,9 +467,11 @@ fn unwrap_follows_a_long_delay() {
 fn live_frame(freqs: &[f64], tau: f64, applied: f64, nudged: f64) -> TfFrame {
     let n = freqs.len();
     TfFrame {
+        phase_turns: None,
         range: None,
         meas: MeasId(1),
         meta: ac2_proto::frame::TfMeta {
+            peaks: None,
             delay: Seconds(applied),
             nudged: Seconds(nudged),
             smoothing: None,

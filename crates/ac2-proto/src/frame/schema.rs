@@ -70,6 +70,8 @@ pub enum ArrayName {
     RangeCoh,
     /// TF group delay.
     GroupDelay,
+    /// The whole turns a TF's unwrapped phase gains from the column before.
+    PhaseTurns,
     /// Validity bitmask.
     Validity,
     /// IR samples, linear.
@@ -200,6 +202,8 @@ pub enum Unit {
     Count,
     /// Goniometer coordinate, −127 … 127 of the pair's auto gain (i8 elements).
     GonioUnit,
+    /// Whole turns of 360° (i8 elements).
+    Turns,
     /// Normalised correlation, −1 … 1.
     Correlation,
     /// A pair's side (u32 elements): 0 none, 1 left, 2 right.
@@ -267,7 +271,7 @@ pub(super) fn desc(name: ArrayName, unit: Unit) -> ArrayDesc {
     // dB, and they stay f32.
     let elem = match (name, unit) {
         (_, Unit::Bitmask | Unit::Count | Unit::Side) => Elem::U32,
-        (_, Unit::GonioUnit) => Elem::I8,
+        (_, Unit::GonioUnit | Unit::Turns) => Elem::I8,
         (
             ArrayName::Mag
             | ArrayName::Phase

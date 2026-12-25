@@ -15,12 +15,13 @@ use ac2_proto::model::{
     Smoothing, SmoothingFraction, TfAveraging, TransferConfig,
 };
 use ac2_proto::topic::{Stream, Topic};
-use ac2_proto::units::{Dbfs, Seconds};
+use ac2_proto::units::{Dbfs, MeasId, Seconds};
 use ac2_proto::{Command, FrameData};
 use ac2_scene::format;
 use ac2_scene::primitives::Viewport;
 use ac2_scene::tf::{TfPaneKind, TfScene};
 use ac2_scene::theme::Theme;
+use ac2_scene::trace::TraceKey;
 use ac2_scene::view::PhaseView;
 use ac2_ui::state::{AppState, Msg, PaneId, TransferView};
 use std::f64::consts::{PI, TAU};
@@ -389,7 +390,63 @@ fn comb_reads_the_same_everywhere(smoothing: Option<SmoothingFraction>) -> R {
     d.send(Msg::Command(ac2_ui::keys::CommandId::CoherencePlacement));
     turn_to(&mut d.st, p, TransferView::Magnitude)?;
     assert!(scene(&d.st, p).coherence_overlay.is_some());
-    cursor_reads_the_curves(&mut d, p, TransferView::Magnitude, &what)
+    cursor_reads_the_curves(&mut d, p, TransferView::Magnitude, &what)?;
+    a_capture_is_marked_as_it_is_drawn(&cli, &mut d, p, id, &what)
+}
+
+/// The curve captured and selected takes the marks: each on the capture's own columns at
+/// its own level, and its phase unwrapped without a jump.
+fn a_capture_is_marked_as_it_is_drawn(
+    cli: &Cli,
+    d: &mut Driver,
+    p: PaneId,
+    meas: MeasId,
+    what: &str,
+) -> R {
+    cli.call(Command::TraceCapture {
+        meas,
+        name: "kept".into(),
+        slot: None,
+    })?;
+    d.until("the capture", |s| !s.rig.traces.is_empty())?;
+    let id = *d.st.rig.traces.keys().next().ok_or("no capture")?;
+    let key = TraceKey::Stored(id);
+    d.send(Msg::SelectTrace(id));
+    d.until("the capture marked", |s| {
+        let e = scene(s, p).extremes;
+        e.is_some_and(|e| e.key == key && !e.max.is_empty() && !e.min.is_empty())
+    })?;
+    // Wrapped again after the three phase views: one step to unwrapped.
+    d.key("Shift+P");
+    let phase = d.st.view_for(p).tf.phase;
+    assert!(matches!(phase, PhaseView::Unwrapped { .. }), "{phase:?}");
+    let sc = scene(&d.st, p);
+    let drawn = sc
+        .traces
+        .iter()
+        .find(|t| t.key == key)
+        .ok_or("the capture is not drawn")?;
+    let e = sc.extremes.as_ref().ok_or("no extremes")?;
+    for row in e.max.iter().chain(&e.min) {
+        assert!(
+            drawn.magnitude_db.contains(&row.level),
+            "{what}: {} is no level of the capture",
+            row.text
+        );
+    }
+    assert!(e.comb.is_some() || what.contains("Third"), "{what}: {e:?}");
+    let u = &drawn.phase_unwrapped_deg;
+    let steps: Vec<f64> = u.windows(2).map(|w| (w[1] - w[0]).abs()).collect();
+    let read = steps.iter().filter(|s| s.is_finite()).count();
+    assert!(read > 300, "{what}: {read} steps");
+    assert!(
+        steps.iter().all(|s| s.is_nan() || *s <= 180.0 + 1e-6),
+        "{what}: a jump in the unwrapped phase"
+    );
+    // 0.2 ms and the echo's: the phase has turned well past once by the top.
+    let last = u.iter().rev().find(|v| v.is_finite()).ok_or("no phase")?;
+    assert!(*last < -360.0, "{what}: unwrapped to {last}");
+    Ok(())
 }
 
 #[test]

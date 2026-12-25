@@ -77,7 +77,10 @@ fn slow_crosstalk_inputs_are_curves_on_the_measurement_inputs_trace() {
     };
     // One trace: the measurement input's. No crosstalk input makes one.
     assert_eq!(traces.len(), 1);
-    let t = c.trace_data(Command::TraceGet { trace: traces[0] });
+    let t = c.trace_data(Command::TraceGet {
+        trace: traces[0],
+        peaks: Vec::new(),
+    });
     let centres = c
         .grid(Command::GridGet {
             grid_id: t.meta.grid_id,
@@ -167,7 +170,10 @@ fn slow_crosstalk_is_corrected_by_both_inputs_mic_curves() {
         panic!("sweep failed: {:?}", done.status);
     };
     let trace = traces[0];
-    let captured = c.trace_data(Command::TraceGet { trace });
+    let captured = c.trace_data(Command::TraceGet {
+        trace,
+        peaks: Vec::new(),
+    });
     let centres = c
         .grid(Command::GridGet {
             grid_id: captured.meta.grid_id,
@@ -222,7 +228,13 @@ fn slow_crosstalk_is_corrected_by_both_inputs_mic_curves() {
         }
     }
     c.ok(Command::TraceMicCurve { trace, curve: None });
-    check(&c.trace_data(Command::TraceGet { trace }), 0.0);
+    check(
+        &c.trace_data(Command::TraceGet {
+            trace,
+            peaks: Vec::new(),
+        }),
+        0.0,
+    );
     c.ok(Command::TraceMicCurve {
         trace,
         curve: Some(MicCurveId {
@@ -230,7 +242,10 @@ fn slow_crosstalk_is_corrected_by_both_inputs_mic_curves() {
             label: "M".into(),
         }),
     });
-    let late = c.trace_data(Command::TraceGet { trace });
+    let late = c.trace_data(Command::TraceGet {
+        trace,
+        peaks: Vec::new(),
+    });
     let bits = |t: &ac2_proto::model::TraceData| -> Vec<u32> {
         let x = &t.sweep.as_ref().unwrap().crosstalk;
         x.iter()
@@ -251,7 +266,10 @@ fn slow_crosstalk_is_corrected_by_both_inputs_mic_curves() {
         session,
         discard: true,
     });
-    let loaded = c.trace_data(Command::TraceGet { trace });
+    let loaded = c.trace_data(Command::TraceGet {
+        trace,
+        peaks: Vec::new(),
+    });
     assert_eq!(bits(&loaded), bits(&captured));
     assert_eq!(
         loaded.sweep.unwrap().crosstalk[0].mic_curve,

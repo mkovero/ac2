@@ -323,7 +323,10 @@ fn scene(name: &str, build: fn(&Cli) -> R) -> R {
     }
     let mut traces = Vec::new();
     for t in &state.traces {
-        match cli.call(Command::TraceGet { trace: t.id })? {
+        match cli.call(Command::TraceGet {
+            trace: t.id,
+            peaks: Vec::new(),
+        })? {
             ReplyBody::TraceData(data) => traces.push(*data),
             other => return Err(format!("trace.get: {other:?}").into()),
         }

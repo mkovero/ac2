@@ -285,8 +285,8 @@ impl RigState {
         }
     }
 
-    /// Folds a new data snapshot into what is kept of it (tracked peaks, spectrographs, Leq
-    /// histories, held readings, glides, advice, programme rings) and keeps it as the newest.
+    /// Folds a new data snapshot into what is kept of it (spectrographs, Leq histories,
+    /// held readings, glides, advice, programme rings) and keeps it as the newest.
     /// Returns the meters with a new log, as [`Self::follow_leq_logs`].
     #[must_use]
     pub(super) fn fold_data(
@@ -295,7 +295,6 @@ impl RigState {
         fold: &Folding,
         out: &mut Vec<Request>,
     ) -> Vec<MeasId> {
-        self.fold_peak_tracks(&d);
         if fold.spectrograph_shown {
             self.fold_spectrographs(&d, fold.spec_ease);
         }

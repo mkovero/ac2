@@ -38,7 +38,7 @@ fn member(meas: u32, db: f32, arrival: f64, inserted: f64, prot: ProtectionFlags
     let f = g.centres();
     let phase = f
         .iter()
-        .map(|f| ac2_traces::columns::wrap_deg(-360.0 * f * (arrival - inserted)) as f32)
+        .map(|f| ac2_core::phase_turns::wrap_deg(-360.0 * f * (arrival - inserted)) as f32)
         .collect();
     let frame = Frame {
         stamp: FrameStamp {
@@ -53,10 +53,12 @@ fn member(meas: u32, db: f32, arrival: f64, inserted: f64, prot: ProtectionFlags
             protection: prot,
         },
         data: FrameData::Tf(TfFrame {
+            phase_turns: None,
             range: None,
             group_delay: None,
             meas: MeasId(meas),
             meta: TfMeta {
+                peaks: None,
                 delay: Seconds(inserted),
                 nudged: Seconds(0.0),
                 smoothing: None,
@@ -376,7 +378,7 @@ fn reference_operand_left_out_keeps_its_delay() {
         .iter()
         .position(|f| (f - 125.0).abs() < 1.0)
         .unwrap_or(0);
-    let want = ac2_traces::columns::wrap_deg(-360.0 * freqs[k] * 0.002);
+    let want = ac2_core::phase_turns::wrap_deg(-360.0 * freqs[k] * 0.002);
     assert!(
         (f64::from(f.phase[k]) - want).abs() < 1e-3,
         "{} vs {want}",
@@ -436,7 +438,7 @@ fn ratio_of_a_live_and_a_stored_operand() {
     for (k, hz) in freqs.iter().enumerate() {
         assert!((f.mag[k] - 6.0).abs() < 1e-4);
         // Compared on the circle: ±180° are one phase.
-        let d = ac2_traces::columns::wrap_deg(f64::from(f.phase[k]) + 360.0 * hz * 0.001);
+        let d = ac2_core::phase_turns::wrap_deg(f64::from(f.phase[k]) + 360.0 * hz * 0.001);
         assert!(d.abs() < 1e-2, "{hz} Hz: {} off", d);
         assert!((f.coh[k] - 0.5).abs() < 1e-6);
     }

@@ -93,7 +93,10 @@ fn deg_diff(a: f64, b: f64) -> f64 {
 }
 
 fn data(c: &mut Client, id: TraceId) -> TraceData {
-    c.trace_data(Command::TraceGet { trace: id })
+    c.trace_data(Command::TraceGet {
+        trace: id,
+        peaks: Vec::new(),
+    })
 }
 
 fn traces(c: &mut Client) -> Vec<TraceMeta> {

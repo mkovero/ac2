@@ -176,7 +176,10 @@ fn slow_a_run_stores_one_trace_of_every_step_with_the_paths_gain() {
     let st = r.c.state();
     assert!(!st.generator.firing(), "one shot");
 
-    let data = r.c.trace_data(Command::TraceGet { trace });
+    let data = r.c.trace_data(Command::TraceGet {
+        trace,
+        peaks: Vec::new(),
+    });
     assert_eq!(data.meta.kind, TraceKind::LevelSteps);
     assert_eq!(data.meta.edit.owner, TraceOwner::Meas { meas });
     assert!(matches!(
@@ -261,9 +264,12 @@ fn slow_a_run_stopped_part_way_keeps_its_finished_steps() {
         panic!("not a stopped run with a trace: {:?}", end.status);
     };
     let t =
-        r.c.trace_data(Command::TraceGet { trace })
-            .level_steps
-            .expect("level-steps data");
+        r.c.trace_data(Command::TraceGet {
+            trace,
+            peaks: Vec::new(),
+        })
+        .level_steps
+        .expect("level-steps data");
     assert!(t.incomplete());
     assert_eq!(t.info.planned, 4);
     assert_eq!(t.info.steps.len(), 2);
@@ -338,9 +344,12 @@ fn slow_a_low_step_under_the_noise_beside_a_loud_one_measures() {
         panic!("the run did not measure: {:?}", end.status);
     };
     let t =
-        r.c.trace_data(Command::TraceGet { trace })
-            .level_steps
-            .expect("level-steps data");
+        r.c.trace_data(Command::TraceGet {
+            trace,
+            peaks: Vec::new(),
+        })
+        .level_steps
+        .expect("level-steps data");
     let rows = &t.inputs[0].rows;
     assert_eq!(rows.len(), 2);
     assert!(

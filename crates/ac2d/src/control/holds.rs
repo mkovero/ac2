@@ -55,9 +55,14 @@ pub(super) fn hold_of(state: &State, m: &Measurement) -> Option<HoldAsk> {
 
 impl Control {
     /// Every hold follows its measurement as now committed: a new configuration starts it
-    /// over, and a peak hold turned off goes, from the slots too.
+    /// over, and a peak hold turned off goes, from the slots too. So do its peaks: they are
+    /// read under its coherence mask.
     pub(super) fn holds_follow(&mut self) {
         let state = self.store.state();
+        let mask = |m: &Measurement| Some((m.id, m.coherence_mask? as f32));
+        self.known
+            .masks
+            .set(state.measurements.iter().filter_map(mask).collect());
         let asks: HashMap<MeasId, HoldAsk> = state
             .measurements
             .iter()

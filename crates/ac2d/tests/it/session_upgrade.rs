@@ -545,6 +545,7 @@ fn every_version_from_the_floor_has_a_step_and_a_fixture_that_restores() {
             // Its dynamics trace, a number in every cell, reads as it did.
             let data = c.trace_data(ac2_proto::Command::TraceGet {
                 trace: st.traces[0].id,
+                peaks: Vec::new(),
             });
             let input = &data.dynamics.unwrap().inputs[0];
             assert!(input.g0.is_some() && input.delay.is_some());
@@ -557,6 +558,7 @@ fn every_version_from_the_floor_has_a_step_and_a_fixture_that_restores() {
             use ac2_proto::model::DynamicsLevel;
             let data = c.trace_data(ac2_proto::Command::TraceGet {
                 trace: st.traces[0].id,
+                peaks: Vec::new(),
             });
             let run = data.dynamics.unwrap();
             let thd = run.inputs[0].rows[0].harmonics.release.thd;
@@ -572,7 +574,10 @@ fn every_version_from_the_floor_has_a_step_and_a_fixture_that_restores() {
             // kept the driven one's alone (0 dB at 1 kHz, +6 dB from 4 kHz): it reads
             // corrected by that one, and says it is not by the other.
             let trace = st.traces[0].id;
-            let data = c.trace_data(ac2_proto::Command::TraceGet { trace });
+            let data = c.trace_data(ac2_proto::Command::TraceGet {
+                trace,
+                peaks: Vec::new(),
+            });
             assert!(data.meta.mic_curve.is_some());
             let grid = c.grid(ac2_proto::Command::GridGet {
                 grid_id: data.meta.grid_id,

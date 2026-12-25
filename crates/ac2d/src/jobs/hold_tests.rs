@@ -180,6 +180,7 @@ fn only_drawn_columns_are_held() {
     let n = f.mag.len();
     let tf = |db: f32| {
         let mut t = TfFrame {
+            phase_turns: None,
             mag: vec![db; n],
             coh: vec![0.9; n],
             validity: vec![ValidityMask::NONE; n],

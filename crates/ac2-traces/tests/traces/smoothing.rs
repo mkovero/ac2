@@ -21,9 +21,9 @@ fn spiky(id: u32) -> StoredTrace {
 fn smoothing_is_applied_when_served_and_never_stored() {
     let mut t = spiky(1);
     let i = col(&t.grid, 1000.0);
-    assert_eq!(t.data().mag_db[i], 12.0, "unsmoothed until asked");
+    assert_eq!(t.data(&[]).mag_db[i], 12.0, "unsmoothed until asked");
     t.meta.edit.smoothing = Some(sixth());
-    let shown = t.data();
+    let shown = t.data(&[]);
     assert!(
         shown.mag_db[i] < 8.0 && shown.mag_db[i] > 2.0,
         "{}",
@@ -40,7 +40,7 @@ fn smoothing_is_applied_when_served_and_never_stored() {
         mode: SmoothingMode::Magnitude,
     });
     // At 1/48 octave on a 48 ppo grid the kernel is the identity.
-    assert!((t.data().mag_db[i] - 12.0).abs() < 1e-4);
+    assert!((t.data(&[]).mag_db[i] - 12.0).abs() < 1e-4);
     // Spectra and RTA bands are levels: smoothing does not apply to them.
     let mut l = level_trace(
         3,
@@ -51,7 +51,7 @@ fn smoothing_is_applied_when_served_and_never_stored() {
         third_octaves(-10, 10),
     );
     l.meta.edit.smoothing = Some(sixth());
-    assert_eq!(l.data().mag_db, l.columns.mag_db);
+    assert_eq!(l.data(&[]).mag_db, l.columns.mag_db);
 }
 
 /// Served with every trace that has a phase, of the columns served: fitted over the phase's
@@ -62,7 +62,7 @@ fn a_group_delay_is_served_with_the_phase() {
     let i = col(&t.grid, 1000.0);
     let n = t.columns.len();
     t.columns.mag_db[i] = f32::NAN;
-    let g = t.data().group_delay_s.unwrap();
+    let g = t.data(&[]).group_delay_s.unwrap();
     assert_eq!(g.len(), n);
     assert!(g[i].is_nan());
     assert!((g[i + 1] - 1e-3).abs() < 1e-7, "{}", g[i + 1]);
@@ -72,9 +72,9 @@ fn a_group_delay_is_served_with_the_phase() {
     let reach = |smoothing| {
         let mut t = delayed(1, 2, 0.010, 0.010, 0.9);
         t.meta.edit.smoothing = smoothing;
-        let g = t.data().group_delay_s.unwrap();
+        let g = t.data(&[]).group_delay_s.unwrap();
         t.columns.phase_deg.as_mut().unwrap()[i] = 1.0;
-        let stepped = t.data().group_delay_s.unwrap();
+        let stepped = t.data(&[]).group_delay_s.unwrap();
         (i..n).take_while(|&j| j == i || stepped[j] != g[j]).count() - 1
     };
     assert_eq!(reach(None), 2);
@@ -86,7 +86,7 @@ fn a_group_delay_is_served_with_the_phase() {
     assert!(reach(Some(both)) > 4);
 
     t.columns.phase_deg = None;
-    assert_eq!(t.data().group_delay_s, None);
+    assert_eq!(t.data(&[]).group_delay_s, None);
 }
 
 #[test]
@@ -120,12 +120,12 @@ fn a_sweeps_distortion_is_smoothed_with_its_response() {
     s.thd.level_db[i] = 0.0;
     let stored = t.sweep.clone();
     let h2_at = |s: &Option<SweepData>| s.as_ref().unwrap().harmonics[0].curve.level_db[i];
-    assert_eq!(h2_at(&t.data().sweep), 0.0, "unsmoothed until asked");
+    assert_eq!(h2_at(&t.data(&[]).sweep), 0.0, "unsmoothed until asked");
     t.meta.edit.smoothing = Some(Smoothing {
         fraction: SmoothingFraction::Sixth,
         mode: SmoothingMode::MagnitudePhase,
     });
-    let d = t.data();
+    let d = t.data(&[]);
     let shown = d.sweep.as_ref().unwrap();
     let h2 = &shown.harmonics[0].curve.level_db;
     assert!(h2[i] < -3.0 && h2[i] > -30.0, "{}", h2[i]);
@@ -151,7 +151,7 @@ fn a_smoothed_sweeps_thd_is_the_sum_of_its_smoothed_orders() {
     let s = t.sweep.as_mut().unwrap();
     s.harmonics[0].curve.level_db[i] = 0.0;
     t.meta.edit.smoothing = Some(sixth());
-    let d = t.data();
+    let d = t.data(&[]);
     let shown = d.sweep.as_ref().unwrap();
     let mut summed = 0;
     for j in 0..shown.thd.level_db.len() {

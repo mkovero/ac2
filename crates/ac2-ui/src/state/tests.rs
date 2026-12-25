@@ -814,6 +814,8 @@ mod tf_group;
 
 mod bin_wants;
 
+mod peak_wants;
+
 mod panes;
 
 mod meas_layout;
