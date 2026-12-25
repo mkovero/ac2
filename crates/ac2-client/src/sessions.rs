@@ -214,7 +214,7 @@ pub async fn import_upload(
 }
 
 /// Imports `content` (the file `file_name`) as a trace: uploaded in chunks, then read by
-/// `trace.import`, so a file of any size up to the upload limit arrives. One try: an
+/// `trace.import`, so one larger than a ctrl message arrives. One try: an
 /// upload the daemon kept for a retry is ended.
 pub async fn import_trace(
     c: &Client,

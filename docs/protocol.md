@@ -76,6 +76,11 @@ fields first:
 - An envelope (`v`, `id`) that does not parse is dropped without a reply. An envelope that
   parses with a body that does not decode is answered `invalid`. A request without `id` is
   answered as id 0.
+- A request of a client that is not an operator is judged by its command's name before its
+  arguments are decoded: `refused` when its role may send no such command, whatever the
+  arguments hold.
+- A connection to the network pair has 5 s to finish its handshake (three round trips and a
+  part of a fourth), then it is closed.
 
 The first request on a connection is `hello` {`client`: string, the client software's
 name: the daemon keeps at most 64 characters of it, an ellipsis last when cut, control and
@@ -163,6 +168,15 @@ Warning { type: "<name>", … }
   copy of it sent after the reply runs again. Requests refused before
   execution (protocol version, undecodable, revoked key) are not remembered. Revoking a
   client forgets its stored replies and running ids.
+- A request without a reply at its deadline is in one of two states, which a client tells
+  apart. Never sent, as no connection took it: it is given up with its caller, not kept for
+  the next connection, so it was not done and never will be. Sent: a read has only gone
+  unanswered, any other command may have been done or may still be.
+- Requests wait per client (a network key, or a local connection) and one of each client is
+  served in turn, a client's own in the order sent. At most 1024 of one client wait, and
+  16 MiB of them. A request past that is `refused` and stays so for its id, except a copy of
+  one running or answered (it gets that one's reply) and `gen.stop`, which is always
+  taken. 1024 refusals may wait as well; past those a request is dropped unanswered.
 - `stream.control_panel`, `delay.find`, `stream.detect_loopback` and the file jobs
   (`file.list`, `file.save`, `file.load`, `file.new`, `file.recover`, `file.salvage`,
   `file.import`, `file.download_begin`, `file.delete`, `file.rename`) run beside the ctrl loop: other requests are
@@ -181,7 +195,8 @@ Warning { type: "<name>", … }
 - Every receiving socket bounds a message part before buffering it (`ZMQ_MAXMSGSIZE`): the
   largest legal part plus 64 KiB of slack (CURVE's framing; a request a little over 4 MiB is
   still read and answered `too_large`). A part past that closes the connection that carried
-  it, unanswered. The bounds: ctrl 4 MiB both ways; a data request 4 KiB; a frame or event
+  it, unanswered. The bound is per part, not per message: a paired client can make the
+  daemon hold one message of many parts, as large as it sends. The bounds: ctrl 4 MiB both ways; a data request 4 KiB; a frame or event
   part toward a client or rig 2 MiB. The daemon never sends a frame whose message is over
   2 MiB: it logs and counts it, and the topic's next frame that fits goes instead.
 
@@ -2614,7 +2629,7 @@ with the autosave (§7.3).
   operation reads it). Then `file.load` / `file.salvage` with `{type: upload}` or
   `file.import` (stores it as a named session; `session_exists` unless `overwrite`;
   `conflict` when the name holds a folder that is not a session, `overwrite` or not), or
-  `trace.import` (reads it as a trace file, named after the last component of the upload's
+  `trace.import` (reads it as a trace file of at most 256 MiB, else `invalid`, named after the last component of the upload's
   `file` when the file names no trace; the upload is used up whether the import succeeds or
   not, except a refusal with `import` problem `pick_channel` or `bad_options`: the client
   sends `trace.import` again on the same `transfer` with other options, or
@@ -4176,7 +4191,7 @@ reads seconds, `within_period`, `cant_tell` or `no_gain_reduction`, a level cell
 `below_floor` or `cant_tell`; `gr_end_db` and `drift_db` read `no_signal` where the input held
 no carrier; envelope gaps read `nan`. Import restores the trace exactly.
 Import takes at most 6 144 000 envelope rows (128 steps × 8 inputs × 6000 points), its own
-cap in place of the 65536-row table cap.
+cap in place of the 65536-row table cap, in a file of at most 256 MiB (over three million rows).
 
 **Analyzer text** (`analyzer_text`): columns separated by `,`, `;` (decimal commas
 allowed), tabs or spaces; UTF-8 or Latin-1; comment lines starting with `#`, `*`, `;`,
