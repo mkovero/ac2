@@ -76,9 +76,9 @@ fn a_transfer_carries_its_group_delay_while_asked_for() {
     let before = next(&r.sub, 1, false);
     next(&r.sub, 3, false);
 
-    // No audio runs: the frames standing are sent again with it.
+    // No audio runs: the frames standing are sent again with it. One asked for at a time:
+    // the daemon sends topics in no fixed order, and a wait for one drops the others.
     r.sub.subscribe(asked(1));
-    r.sub.subscribe(asked(3));
     let f = next(&r.sub, 1, true);
     assert!(f.stamp.seq >= before.stamp.seq);
     is_of_its_phase(&f);
@@ -88,6 +88,7 @@ fn a_transfer_carries_its_group_delay_while_asked_for() {
     mid.sort_by(f32::total_cmp);
     let mid = f64::from(mid[mid.len() / 2]);
     assert!((mid - LEFT).abs() < 0.01 * LEFT, "{mid}");
+    r.sub.subscribe(asked(3));
     is_of_its_phase(&next(&r.sub, 3, true));
 
     // And so is every frame formed from here; a transfer not asked for has none.
