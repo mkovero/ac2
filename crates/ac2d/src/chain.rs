@@ -14,6 +14,7 @@
 //! base) pair, which one send round encodes once ([`Encodes`]).
 
 use std::collections::HashMap;
+use std::fmt::Display;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -21,6 +22,8 @@ use std::time::{Duration, Instant};
 use ac2_proto::frame::MAX_FRAME_BYTES;
 use ac2_proto::{CodedFrame, Topic, encode_delta, encode_key};
 use ac2_zmq::Part;
+
+use crate::drops::{Cause, Drops};
 
 /// Longest a topic goes without a keyframe to one peer. A receiver that lost a delta and
 /// could not ask for a keyframe draws again within this, half the STALE threshold
@@ -76,11 +79,45 @@ type EncodeKey = (Topic, u64, Option<u64>);
 #[derive(Debug, Default)]
 pub(crate) struct Encodes {
     by: HashMap<EncodeKey, Option<Rc<Encoded>>>,
+    unencodable: Unencodable,
     /// Encodes refused for their size, over every round.
     oversize: u64,
 }
 
-fn encode(f: &CodedFrame, base: Option<&CodedFrame>, oversize: &mut u64) -> Option<Rc<Encoded>> {
+/// Frames dropped as not encodable.
+#[derive(Debug)]
+struct Unencodable {
+    drops: Drops,
+    /// Each topic's newest dropped frame ([`Slot::put`]). It stays in its slot and every
+    /// send round tries it again, for each peer: one frame dropped all the same.
+    newest: HashMap<Topic, u64>,
+}
+
+impl Default for Unencodable {
+    fn default() -> Self {
+        Self {
+            drops: Drops::new(Cause::NotEncodable),
+            newest: HashMap::new(),
+        }
+    }
+}
+
+impl Unencodable {
+    fn dropped(&mut self, slot: &Slot, why: &dyn Display) {
+        let topic = slot.frame.topic;
+        if self.newest.insert(topic, slot.put) != Some(slot.put) {
+            self.drops.dropped(Instant::now(), topic, why);
+        }
+    }
+}
+
+fn encode(
+    slot: &Slot,
+    base: Option<&CodedFrame>,
+    unencodable: &mut Unencodable,
+    oversize: &mut u64,
+) -> Option<Rc<Encoded>> {
+    let f = &*slot.frame;
     let (r, form) = match base {
         Some(b) => (encode_delta(f, b), Form::Delta),
         None => (encode_key(f).map(Some), Form::Key),
@@ -89,7 +126,7 @@ fn encode(f: &CodedFrame, base: Option<&CodedFrame>, oversize: &mut u64) -> Opti
         Ok(Some(p)) => p,
         Ok(None) => return None,
         Err(e) => {
-            tracing::error!("{}: frame not encodable: {e}", f.topic);
+            unencodable.dropped(slot, &e);
             return None;
         }
     };
@@ -116,15 +153,17 @@ fn encode(f: &CodedFrame, base: Option<&CodedFrame>, oversize: &mut u64) -> Opti
             form,
         })),
         _ => {
-            tracing::error!("{}: frame not shaped as topic and body", f.topic);
+            unencodable.dropped(slot, &"not shaped as topic and body");
             None
         }
     }
 }
 
 impl Encodes {
+    /// Ends a send round.
     pub(crate) fn clear(&mut self) {
         self.by.clear();
+        self.unencodable.drops.tell_due(Instant::now());
     }
 
     /// Encodes refused for their size so far.
@@ -134,11 +173,10 @@ impl Encodes {
     }
 
     fn get(&mut self, slot: &Slot, base: Option<&(u64, Arc<CodedFrame>)>) -> Option<Rc<Encoded>> {
-        let f = &slot.frame;
-        let oversize = &mut self.oversize;
+        let (unencodable, oversize) = (&mut self.unencodable, &mut self.oversize);
         self.by
-            .entry((f.topic, slot.put, base.map(|b| b.0)))
-            .or_insert_with(|| encode(f, base.map(|b| &*b.1), oversize))
+            .entry((slot.frame.topic, slot.put, base.map(|b| b.0)))
+            .or_insert_with(|| encode(slot, base.map(|b| &*b.1), unencodable, oversize))
             .clone()
     }
 }
@@ -295,6 +333,31 @@ mod tests {
         // The next frame of normal size goes again.
         let t = now + Duration::from_millis(20);
         assert!(c.form(&s[2], t, &mut enc).is_some());
+    }
+
+    /// A frame no encoding takes is counted once, however often it is tried, and told with
+    /// its topic; the next one counts again.
+    #[test]
+    fn a_frame_that_does_not_encode_is_counted_once() {
+        let mut enc = Encodes::default();
+        let c = Chain::default();
+        let now = Instant::now();
+        let mut slot = slots().remove(0);
+        // Fewer codes than its arrays describe.
+        let f = Arc::get_mut(&mut slot.frame).unwrap();
+        f.codes.truncate(1);
+        for _ in 0..3 {
+            assert!(c.form(&slot, now, &mut enc).is_none());
+            enc.clear();
+        }
+        // The first is told at once, so nothing is left to tell.
+        assert_eq!(enc.unencodable.drops.untold(), 0);
+        slot.put += 1;
+        for _ in 0..3 {
+            assert!(c.form(&slot, now, &mut enc).is_none());
+            enc.clear();
+        }
+        assert_eq!(enc.unencodable.drops.untold(), 1);
     }
 
     /// A refused send keeps the base and turns the next frame into a keyframe; a request

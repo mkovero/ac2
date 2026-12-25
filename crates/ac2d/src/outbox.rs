@@ -14,6 +14,7 @@
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 
 use ac2_proto::CodedFrame;
+use ac2_proto::frame::EncodeError;
 use ac2_zmq::{Context, Error as ZmqError, Part, Socket, SocketType};
 
 use crate::route::{NetEpoch, Route};
@@ -165,6 +166,16 @@ const FRAME_QUEUE: usize = 1024;
 #[derive(Debug, Clone)]
 pub(crate) struct FrameTx(SyncSender<CodedFrame>);
 
+/// Why a frame did not reach the I/O thread.
+#[derive(Debug)]
+pub(crate) enum Unsent {
+    NotEncodable(EncodeError),
+    /// The channel is full.
+    Full,
+    /// The I/O thread has ended: the daemon is stopping, and nobody is served any more.
+    Closed,
+}
+
 /// The I/O thread's end.
 pub(crate) type FrameRx = Receiver<CodedFrame>;
 
@@ -175,14 +186,13 @@ pub(crate) fn frame_channel() -> (FrameTx, FrameRx) {
 }
 
 impl FrameTx {
-    /// Queues a frame without blocking; `false` if the channel is full or closed (frames
+    /// Queues a frame without blocking; refused if the channel is full or closed (frames
     /// are latest-wins, the next one supersedes it).
-    pub(crate) fn send(&self, f: CodedFrame) -> bool {
-        match self.0.try_send(f) {
-            Ok(()) => true,
-            Err(TrySendError::Full(_)) => false,
-            Err(TrySendError::Disconnected(_)) => false,
-        }
+    pub(crate) fn send(&self, f: CodedFrame) -> Result<(), Unsent> {
+        self.0.try_send(f).map_err(|e| match e {
+            TrySendError::Full(_) => Unsent::Full,
+            TrySendError::Disconnected(_) => Unsent::Closed,
+        })
     }
 }
 

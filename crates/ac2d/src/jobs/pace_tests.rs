@@ -696,3 +696,19 @@ fn a_stopped_job_reads_no_pass() {
         "no pass after the stop"
     );
 }
+
+/// Every frame the I/O thread's full queue refuses is counted for the log.
+#[test]
+fn frames_a_full_queue_refuses_are_counted() {
+    let r = Rig::new("full-queue");
+    let mut s = spectrum();
+    let (mut at, mut seed) = (0, 9);
+    feed(&mut s, &mut at, (FS / BLOCK) as usize, 0.01, &mut seed);
+    let (stamp, data) = s.capture().expect("a result");
+    let refused = (0..2_000)
+        .filter(|_| !r.em.send(stamp, data.clone()))
+        .count() as u64;
+    assert!(refused > 100, "{refused}");
+    // The first was told at once.
+    assert_eq!(r.em.drops.borrow().unqueued(), refused - 1);
+}

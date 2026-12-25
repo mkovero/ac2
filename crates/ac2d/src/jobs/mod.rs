@@ -25,9 +25,10 @@ use ac2_proto::units::{DaemonIncarnation, MeasId, Rev, SampleIndex, StreamEpoch,
 use ac2_zmq::Context;
 
 use crate::cadence::Cadence;
+use crate::drops::FrameDrops;
 use crate::fanout::{Batch, Block, JobFeed, Queue};
 use crate::io::Interest;
-use crate::outbox::{FrameTx, Outbox};
+use crate::outbox::{FrameTx, Outbox, Unsent};
 
 #[cfg(test)]
 pub(crate) use pace::REFRESH;
@@ -131,6 +132,7 @@ pub(crate) struct Emitter {
     /// Each topic's config rev as of the last frame of it that reached the I/O thread:
     /// what that topic's latest slot holds.
     sent: RefCell<Vec<(Topic, Rev)>>,
+    drops: RefCell<FrameDrops>,
 }
 
 /// Which of the topics this thread asks about have a subscriber, as of `generation` of the
@@ -156,6 +158,7 @@ impl Emitter {
             env,
             asked: RefCell::default(),
             sent: RefCell::default(),
+            drops: RefCell::default(),
         }
     }
 
@@ -194,29 +197,30 @@ impl Emitter {
         }
     }
 
-    /// Publishes `data`, quantised here and encoded by the I/O thread; `false` if it did
-    /// not reach the I/O thread (channel full).
+    /// Publishes `data`, quantised here and encoded by the I/O thread; `false` if it was
+    /// dropped, which is logged.
     pub(crate) fn send(&self, s: StampArgs, data: FrameData) -> bool {
         let topic = data.topic();
+        let sent = self.offer(s, data);
+        self.drops
+            .borrow_mut()
+            .observe(Instant::now(), topic, &sent);
+        sent.is_ok()
+    }
+
+    /// [`Emitter::send`] for a caller that tries again: a drop is not logged.
+    fn offer(&self, s: StampArgs, data: FrameData) -> Result<(), Unsent> {
+        let topic = data.topic();
         let frame = self.frame(s, self.env.seqs.next(topic), data);
-        match ac2_proto::CodedFrame::from_frame(&frame) {
-            Ok(coded) => {
-                let sent = self.env.frames.send(coded);
-                if sent {
-                    self.outbox.wake();
-                    let mut v = self.sent.borrow_mut();
-                    match v.iter_mut().find(|(k, _)| *k == topic) {
-                        Some(e) => e.1 = s.config_rev,
-                        None => v.push((topic, s.config_rev)),
-                    }
-                }
-                sent
-            }
-            Err(e) => {
-                tracing::error!("{topic}: frame not encodable: {e}");
-                false
-            }
+        let coded = ac2_proto::CodedFrame::from_frame(&frame).map_err(Unsent::NotEncodable)?;
+        self.env.frames.send(coded)?;
+        self.outbox.wake();
+        let mut v = self.sent.borrow_mut();
+        match v.iter_mut().find(|(k, _)| *k == topic) {
+            Some(e) => e.1 = s.config_rev,
+            None => v.push((topic, s.config_rev)),
         }
+        Ok(())
     }
 }
 

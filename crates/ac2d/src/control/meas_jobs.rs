@@ -425,7 +425,7 @@ impl Control {
     /// and tried again, [`jobs::FINAL_TRIES`] times.
     fn send_retrying(&self, coded: ac2_proto::CodedFrame) -> bool {
         for _ in 0..jobs::FINAL_TRIES {
-            if self.s.frames.send(coded.clone()) {
+            if self.s.frames.send(coded.clone()).is_ok() {
                 self.s.outbox.wake();
                 return true;
             }

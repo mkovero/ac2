@@ -163,10 +163,6 @@ Items found by measuring the master rack across two rigs; the fixes landed in ba
 
 ## Band Leq (design `band-leq.md`)
 
-- **The daemon drops a frame that fails to encode without a word.** With 22 band windows the
-  `band_leq` frame meta passed the old 1 KiB header cap and no band frame arrived, with
-  nothing in the log (cap now 8 KiB, `MAX_HEADER_BYTES`). Log once per stream and job when an
-  encode or send fails.
 - **Predicted window only from a preset**: its length and day/night LAeq limits are not
   settable in the dialog or `spl bands set`.
 - **No per-band warn margin beyond the window's own**; a range added with "+ range…" copies
