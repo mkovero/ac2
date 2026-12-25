@@ -30,6 +30,8 @@ pub mod mic_curve;
 pub mod mtw;
 pub mod multires;
 pub mod noise;
+pub mod peaks;
+pub mod phase_turns;
 pub mod power_average;
 pub mod ppm;
 pub mod protection;
