@@ -3,6 +3,7 @@
 Items moved here from `backlog.md` when they land, newest first, one line each with the
 commit; `git show <commit>` and the linked design notes have the rest.
 
+- A calibration on an input that clipped in the last 2 s is refused, now with a test, acoustic and electrical (`calibration/clipped.rs`; 2026-12-25).
 - Outputs opened as sources (`remote-outputs.md` steps 1–6): the generator's own signal as a reference without a cable, on the rig itself and from a paired rig (PROTO 140–143; c1c0e799c, f3eea27b8, 3552fbc4a, ec410611e, b8ff51b74, 75f7420aa, 1b52766a4); a stimulus output is a source too (c25f6b28e); a load while the audio is stopped or being reopened keeps them, with its refusals tested (432e427b9).
 - Display truth, spectrum: a sine and its harmonics are drawn at the plate's level under smoothing (385092a13), the cursor and its marks read a drawn point (ab291298d, 01e8cf7bf), proved by `truth_spectrum.rs`; an RTA has no smoothing to check.
 - Display truth, runs: dynamics drift is read before the next burst (ca0ad8900); one floor rule for THD in level steps, sweep and spectrum (e3bae0a05, 87abb41ee, 4f8c920a8); what is below what can be measured reads as a limit (8d81a47c9, d0d195e37).

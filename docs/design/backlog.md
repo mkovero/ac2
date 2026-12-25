@@ -127,8 +127,6 @@ Targets: laptops with integrated GPUs on battery, and a Pi 4 class daemon for SP
 - **Stored traces do not record the method**: `CalState::Calibrated` names the key and the
   sensitivity, not whether it was electrical or its uncertainty; trace captions say `cal`
   either way. Adding it is a session-format change.
-- **The clipping refusal has no test** (`clipped_until` in `ac2d` `control/cal.rs`). The fake rig
-  can clip an input (`ac2-e2e` `window/programme.rs`), so a test is possible.
 - **No guided in-line tone**: the operator starts the 1 kHz tone (own source or the
   generator); the dialog could offer to arm a 1 kHz sine under the usual ceiling.
 

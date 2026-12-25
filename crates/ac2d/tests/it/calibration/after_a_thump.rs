@@ -7,7 +7,7 @@ use ac2_proto::units::{ClientInstance, DbSpl, Dbfs, Hz};
 use ac2_proto::{Command, ErrorCode, ReplyBody};
 use ac2d::Daemon;
 
-fn tone(level: f64) -> GeneratorSettings {
+pub(super) fn tone(level: f64) -> GeneratorSettings {
     GeneratorSettings {
         signal: Signal::Sine {
             freq: Hz(1000.0),
