@@ -11,6 +11,7 @@ fn the_load_is_named_under_the_audio_and_overload_is_trouble() {
             DaemonHealth {
                 host: "pupu".into(),
                 cpu: Some(0.2),
+                memory: None,
                 audio: Some(AudioHealth {
                     load: Some(0.12),
                     peak: Some(0.3),
@@ -28,6 +29,8 @@ fn the_load_is_named_under_the_audio_and_overload_is_trouble() {
                     lost_blocks,
                     dropped_blocks,
                     late_handoffs,
+                    discontinuities: 0,
+                    last_discontinuity: None,
                 }),
             }
         };
@@ -49,7 +52,7 @@ fn the_load_is_named_under_the_audio_and_overload_is_trouble() {
     let rows = |t: &str| -> Vec<String> {
         t.lines()
             .skip_while(|l| !l.trim_start().starts_with("load") && !l.contains(" load "))
-            .take(3)
+            .take(5)
             .map(str::to_owned)
             .collect()
     };
@@ -105,5 +108,34 @@ fn the_load_is_named_under_the_audio_and_overload_is_trouble() {
                 "2 xruns · 17 blocks lost (5 at capture) · 0 late hand-offs since audio opened"
             ),
         "{dropped}"
+    );
+    // The breaks no other figure has, on their own line, and the daemon's memory.
+    let r = rows(&quiet);
+    assert_eq!(
+        r[3].trim(),
+        "0 capture discontinuities since audio opened",
+        "{quiet}"
+    );
+    assert!(
+        !quiet.contains("of its own memory"),
+        "none stated: no row\n{quiet}"
+    );
+    let mut broken = health_with(0.4, 0, 0, 0, 0);
+    broken.memory = Some(142_000_000);
+    if let Some(a) = &mut broken.audio {
+        a.discontinuities = 2;
+        a.last_discontinuity = Some(WallNs(NOW.0 - 60 * S));
+    }
+    let t = page(&broken);
+    let r = rows(&t);
+    assert!(!r[2].starts_with('!'), "no xrun and no block lost\n{t}");
+    assert!(
+        r[3].contains("2 capture discontinuities since audio opened, the last at "),
+        "{t}"
+    );
+    assert!(r[3].contains('!'), "audio was lost\n{t}");
+    assert!(
+        r[4].contains("ac2d ") && r[4].ends_with("holds 142.0 MB of its own memory"),
+        "{t}"
     );
 }

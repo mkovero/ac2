@@ -23,6 +23,7 @@ fn top_bar_health_meter() {
     rig.set_health(DaemonHealth {
         host: "pupu".into(),
         cpu: Some(0.23),
+        memory: None,
         audio: Some(AudioHealth {
             load: Some(0.14),
             peak: Some(0.31),
@@ -37,6 +38,8 @@ fn top_bar_health_meter() {
             lost_blocks: 0,
             dropped_blocks: 0,
             late_handoffs: 0,
+            discontinuities: 0,
+            last_discontinuity: None,
         }),
     });
     step_until(&mut h, "the daemon's figures", |a| {
@@ -104,6 +107,7 @@ fn top_bar_line_scrolls_when_narrow() {
     rig.set_health(DaemonHealth {
         host: "pupu".into(),
         cpu: Some(0.23),
+        memory: None,
         audio: Some(AudioHealth {
             load: Some(0.14),
             peak: Some(0.31),
@@ -118,6 +122,8 @@ fn top_bar_line_scrolls_when_narrow() {
             lost_blocks: 0,
             dropped_blocks: 0,
             late_handoffs: 0,
+            discontinuities: 0,
+            last_discontinuity: None,
         }),
     });
     step_until(&mut h, "the daemon's figures", |a| {

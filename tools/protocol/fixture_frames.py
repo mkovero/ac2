@@ -676,6 +676,7 @@ def frames():
                 "health": {
                     "host": "pupu",
                     "cpu": 0.25,
+                    "memory": 142_000_128,
                     "audio": {
                         "load": 0.125,
                         "peak": 0.5,
@@ -687,6 +688,8 @@ def frames():
                         "lost_blocks": 12,
                         "dropped_blocks": 5,
                         "late_handoffs": 2,
+                        "discontinuities": 4,
+                        "last_discontinuity": 1_790_000_000_000_000_000,
                     },
                 },
             },

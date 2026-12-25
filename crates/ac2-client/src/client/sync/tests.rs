@@ -158,6 +158,7 @@ async fn keepalives_are_applied_while_a_rejoin_waits() {
             health: DaemonHealth {
                 host: "rig".into(),
                 cpu: None,
+                memory: None,
                 audio: None,
             },
         }),

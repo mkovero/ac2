@@ -364,6 +364,7 @@ mod tests {
         let d = DaemonHealth {
             host: "pupu".into(),
             cpu: Some(cpu),
+            memory: None,
             audio: Some(AudioHealth {
                 load: Some(dsp),
                 peak: None,
@@ -378,6 +379,8 @@ mod tests {
                 lost_blocks: 0,
                 dropped_blocks: 0,
                 late_handoffs: 0,
+                discontinuities: 0,
+                last_discontinuity: None,
             }),
         };
         let i = HealthInputs {

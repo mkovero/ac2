@@ -24,6 +24,7 @@ mod mic_curve;
 mod sessions;
 mod smoothing;
 mod sweep;
+mod trace_names;
 
 use averaging::{binary, level_trace, third_octaves};
 use sweep::sweep_trace;

@@ -14,6 +14,7 @@
 //! not watched.
 
 use std::fmt::Write as _;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use ac2_audio::BlockFlags;
@@ -24,6 +25,7 @@ use ac2_proto::model::{StampMove, StampMoveKind, StampSpread, StampWatch, StampW
 use ac2_proto::units::{SampleIndex, Seconds};
 
 use super::Block;
+use crate::load::FanoutLoad;
 
 /// Discontinuity warnings at most this often; the rest are counted into a summary.
 const DISCONTINUITY_WARN_EVERY: Duration = Duration::from_secs(10);
@@ -97,6 +99,47 @@ impl Discontinuities {
         }
         self.suppressed = 0;
         self.warned = Some(now);
+    }
+}
+
+/// Capture discontinuities as the health meter counts them: a break the host reports as an
+/// xrun or the capture ring as a dropped block is that count's, so it is not one here.
+#[derive(Default)]
+struct Uncounted {
+    /// A live capture. A replay's host reports no xrun and drops no block, so no other
+    /// figure has its recorded breaks, whatever their flags.
+    live: bool,
+    /// A break waiting for the block after it: the host may report its xrun one block late,
+    /// which makes the two one event. The wall time of its block and when it was seen.
+    pending: Option<(u64, Instant)>,
+}
+
+/// A break waits at most this long for the next block: a stream that stalls after one
+/// still counts it. Past any period a device runs at.
+const NEXT_BLOCK_WAIT: Duration = Duration::from_millis(500);
+
+impl Uncounted {
+    /// The next block, flagged by the backend with `flags`, its breaks counted into `load`.
+    fn block(&mut self, now: Instant, wall_ns: u64, flags: BlockFlags, load: &FanoutLoad) {
+        let xrun = self.live && flags.contains(BlockFlags::XRUN);
+        let dropped = self.live && flags.contains(BlockFlags::OVERFLOW);
+        if let Some((at, _)) = self.pending.take()
+            && !xrun
+        {
+            load.discontinuity(at);
+        }
+        if flags.breaks_continuity() && !xrun && !dropped {
+            self.pending = Some((wall_ns, now));
+        }
+    }
+
+    fn flush(&mut self, now: Instant, load: &FanoutLoad) {
+        if let Some((at, _)) = self
+            .pending
+            .take_if(|(_, seen)| now.duration_since(*seen) >= NEXT_BLOCK_WAIT)
+        {
+            load.discontinuity(at);
+        }
     }
 }
 
@@ -444,6 +487,8 @@ impl OwnStamps {
 /// The fan-out's continuity breaks: counted, warned of, and the stream's own stamps watched.
 pub(crate) struct Breaks {
     gaps: Discontinuities,
+    uncounted: Uncounted,
+    load: Arc<FanoutLoad>,
     own: Option<OwnStamps>,
     count: u64,
     /// When the stream's own words were last logged.
@@ -461,9 +506,15 @@ pub(crate) fn opening_watch() -> StampWatch {
 
 impl Breaks {
     /// `watched`: a live capture, whose stamps are watched (a replay's are its index).
-    pub(crate) fn new(rate: f64, period_frames: u32, watched: bool) -> Self {
+    /// Discontinuities no other figure has are counted into `load`.
+    pub(crate) fn new(rate: f64, period_frames: u32, watched: bool, load: Arc<FanoutLoad>) -> Self {
         Self {
             gaps: Discontinuities::default(),
+            uncounted: Uncounted {
+                live: watched,
+                pending: None,
+            },
+            load,
             own: (watched && rate > 0.0).then(|| OwnStamps::new(rate, period_frames)),
             count: 0,
             told_at: None,
@@ -475,6 +526,7 @@ impl Breaks {
     /// has its own line, which says more).
     pub(crate) fn block(&mut self, now: Instant, b: &mut Block) {
         let flagged = b.flags.breaks_continuity();
+        self.uncounted.block(now, b.wall_ns, b.flags, &self.load);
         if let Some(o) = &mut self.own {
             o.block(b);
         }
@@ -488,6 +540,7 @@ impl Breaks {
 
     pub(crate) fn flush(&mut self, now: Instant) {
         self.gaps.flush(now);
+        self.uncounted.flush(now, &self.load);
     }
 
     /// The stream's own stamp watch for the state; `None` for a replay.

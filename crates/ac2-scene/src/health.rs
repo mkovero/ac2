@@ -10,6 +10,7 @@
 //! first second) is left out rather than shown as zero: a zero reads as a measurement.
 
 use ac2_proto::frame::{AudioHealth, Busiest, DaemonHealth, LoadOwner, ThreadLoad};
+use ac2_proto::units::WallNs;
 
 use crate::format;
 
@@ -315,6 +316,38 @@ pub fn overload_text(a: &AudioHealth, form: OverloadForm) -> String {
     .join(" · ")
 }
 
+/// The capture discontinuities no xrun or lost block is, since the stream opened, in the
+/// daemon log's words: `2 capture discontinuities since audio opened, the last at 4:01`.
+/// `now` and the last one's time are on the daemon's clock.
+pub fn discontinuities_text(
+    a: &AudioHealth,
+    now: WallNs,
+    offset_s: impl Fn(WallNs) -> i32,
+) -> String {
+    let n = a.discontinuities;
+    let what = if n == 1 {
+        "capture discontinuity"
+    } else {
+        "capture discontinuities"
+    };
+    let last = match a.last_discontinuity {
+        Some(at) if n == 1 => format!(", at {}", crate::time::local_clock(at, now, offset_s)),
+        Some(at) => format!(
+            ", the last at {}",
+            crate::time::local_clock(at, now, offset_s)
+        ),
+        None => String::new(),
+    };
+    format!("{n} {what} since audio opened{last}")
+}
+
+/// The daemon's memory after its name: `holds 142.0 MB of its own memory`; `None` where
+/// its system states no figure.
+pub fn memory_text(d: &DaemonHealth) -> Option<String> {
+    d.memory
+        .map(|b| format!("holds {} of its own memory", crate::recording::bytes(b)))
+}
+
 /// A share as a figure: `CPU 23 %`, its number in a slot as wide as `slot`.
 fn percent_part(label: String, share: f64, slot: &str, warn: bool) -> HealthPart {
     HealthPart {
@@ -467,6 +500,7 @@ mod tests {
         DaemonHealth {
             host: host.into(),
             cpu,
+            memory: None,
             audio,
         }
     }
@@ -490,6 +524,8 @@ mod tests {
             lost_blocks: 0,
             dropped_blocks: 0,
             late_handoffs: 0,
+            discontinuities: 0,
+            last_discontinuity: None,
         }
     }
 
@@ -719,6 +755,8 @@ mod load_tests {
             lost_blocks,
             dropped_blocks: 0,
             late_handoffs,
+            discontinuities: 0,
+            last_discontinuity: None,
         }
     }
 
@@ -726,6 +764,7 @@ mod load_tests {
         DaemonHealth {
             host: "pupu".into(),
             cpu: Some(0.23),
+            memory: None,
             audio: Some(a),
         }
     }

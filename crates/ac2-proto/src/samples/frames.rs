@@ -776,6 +776,7 @@ pub fn frames() -> Vec<Frame> {
                 health: DaemonHealth {
                     host: "pupu".into(),
                     cpu: Some(0.25),
+                    memory: Some(142_000_128),
                     audio: Some(AudioHealth {
                         load: Some(0.125),
                         peak: Some(0.5),
@@ -796,6 +797,8 @@ pub fn frames() -> Vec<Frame> {
                         lost_blocks: 12,
                         dropped_blocks: 5,
                         late_handoffs: 2,
+                        discontinuities: 4,
+                        last_discontinuity: Some(WallNs(1_790_000_000_000_000_000)),
                     }),
                 },
             }),

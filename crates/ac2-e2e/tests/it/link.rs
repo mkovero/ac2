@@ -395,6 +395,68 @@ fn preview_requests_reach_the_daemon_in_order() -> R {
     Ok(())
 }
 
+/// The input meters come without the goniometer's points, which start as soon as a pane asks
+/// for them, whole from the first frame, stop when it goes, and start again as fast.
+#[test]
+fn goniometer_points_come_only_while_asked_for() -> R {
+    use ac2_proto::frame::FrameData;
+    use ac2_proto::model::{InputKind, InputSetup, Pair};
+    use ac2_proto::topic::Topic;
+    let (daemon, cli) = rig()?;
+    let line = |channel| InputSetup {
+        channel,
+        kind: InputKind::Line,
+        pair: None,
+    };
+    cli.call(ac2_proto::Command::StreamInputs {
+        inputs: vec![line(0), line(1)],
+        pairs: vec![Pair {
+            left: 0,
+            right: 1,
+            name: None,
+        }],
+    })?;
+    let conn = link(daemon.endpoints().clone())?;
+    wait_for(&conn, "connected", |e| {
+        matches!(e, ConnEvent::Connected { .. })
+    });
+    conn.send(Request::Meters(true));
+    let seq = |e: &ConnEvent, topic: Topic| match e {
+        ConnEvent::Data(d) => d.latest.get(&topic).map(|f| f.frame.stamp.seq),
+        _ => None,
+    };
+    // `n` new levels frames, which come at the points' rate; whether points came meanwhile.
+    let levels = |n: usize| {
+        let (mut seen, mut points) = (std::collections::BTreeSet::new(), false);
+        wait_for(&conn, "the input meters", |e| {
+            seen.extend(seq(e, Topic::StreamLevels));
+            points |= seq(e, Topic::StreamGonio).is_some();
+            seen.len() >= n
+        });
+        points
+    };
+    assert!(!levels(20), "points nobody asked for");
+    for round in 0..3 {
+        let asked = Instant::now();
+        conn.send(Request::Topics([Topic::StreamGonio].into()));
+        wait_for(&conn, "the goniometer's points", |e| {
+            match e {
+            ConnEvent::Data(d) => d
+                .latest
+                .get(&Topic::StreamGonio)
+                .is_some_and(|f| matches!(&f.frame.data, FrameData::StreamGonio(g) if g.pairs.iter().any(|p| (p.left, p.right) == (0, 1)))),
+            _ => false,
+        }
+        });
+        eprintln!("round {round}: first points after {:?}", asked.elapsed());
+        conn.send(Request::Topics(std::collections::HashSet::new()));
+        // Frames on their way when it was turned off, then none.
+        levels(5);
+        assert!(!levels(20), "points after the pane went");
+    }
+    Ok(())
+}
+
 /// "Export Leq log…": every row of the meter's log (a loaded session's, longer than a page
 /// of `spl.log_get`), read a page at a time off the UI thread, written as the log CSV in a
 /// folder made for it; the toast counts the seconds.

@@ -1,5 +1,6 @@
 //! The figures of the health meter keepalives carry: whole-host CPU use, the stream's
-//! real-time load (callback, fan-out, jobs, their queues), xruns and what was lost.
+//! real-time load (callback, fan-out, jobs, their queues), xruns and what was lost, and the
+//! daemon's own memory.
 //!
 //! Everything here runs on the control thread when a keepalive is due. The audio callback,
 //! the fan-out and the jobs only add to counters ([`ac2_audio::StreamHealth`],
@@ -11,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use ac2_audio::{LoadTotals, StreamHealth};
 use ac2_proto::frame::{AudioHealth, Busiest, DaemonHealth, LoadOwner, ThreadLoad};
+use ac2_proto::units::WallNs;
 
 use crate::load::{FanoutLoad, busy_share};
 
@@ -42,6 +44,30 @@ impl HostCpu {
     }
 }
 
+/// Memory this process holds itself, bytes: its private pages (`RssAnon`). The resident size
+/// would add JACK's shared memory and the program file, which are not the daemon's to free.
+#[cfg(target_os = "linux")]
+fn own_memory() -> Option<u64> {
+    rss_anon(&std::fs::read_to_string("/proc/self/status").ok()?)
+}
+
+/// No such figure is read on this platform.
+#[cfg(not(target_os = "linux"))]
+fn own_memory() -> Option<u64> {
+    None
+}
+
+/// `RssAnon` of a `/proc/<pid>/status`, bytes (the kernel writes it in KiB).
+#[cfg(any(target_os = "linux", test))]
+fn rss_anon(status: &str) -> Option<u64> {
+    let kib = status
+        .lines()
+        .find_map(|l| l.strip_prefix("RssAnon:"))?
+        .trim()
+        .strip_suffix(" kB")?;
+    kib.trim().parse::<u64>().ok()?.checked_mul(1024)
+}
+
 /// The open stream's audio across the device streams it ran on: a recovery opens a new
 /// device stream, and the counts keep counting across it.
 struct StreamAudio {
@@ -55,6 +81,7 @@ struct StreamAudio {
     carried_lost: u64,
     carried_dropped: u64,
     carried_late: u64,
+    carried_discontinuities: u64,
     /// The current stream's callback totals when the running window began.
     window_start: LoadTotals,
     shown: AudioHealth,
@@ -74,6 +101,7 @@ impl StreamAudio {
             carried_lost: 0,
             carried_dropped: 0,
             carried_late: 0,
+            carried_discontinuities: 0,
             window_start: LoadTotals::default(),
             shown: AudioHealth {
                 load: None,
@@ -86,6 +114,8 @@ impl StreamAudio {
                 lost_blocks: 0,
                 dropped_blocks,
                 late_handoffs: 0,
+                discontinuities: 0,
+                last_discontinuity: None,
             },
         }
     }
@@ -98,6 +128,10 @@ impl StreamAudio {
         self.carried_lost += gone.lost_blocks;
         self.carried_dropped += self.stream.dropped_blocks();
         self.carried_late += gone.late;
+        self.carried_discontinuities += gone.discontinuities;
+        if let Some(at) = gone.last_discontinuity {
+            self.shown.last_discontinuity = Some(WallNs(at));
+        }
         self.window_start = LoadTotals::default();
         self.stream = stream;
         self.read_at = load.opened;
@@ -137,6 +171,11 @@ impl StreamAudio {
             lost_blocks: self.carried_lost + r.lost_blocks,
             dropped_blocks: self.carried_dropped + self.stream.dropped_blocks(),
             late_handoffs: self.carried_late + r.late,
+            discontinuities: self.carried_discontinuities + r.discontinuities,
+            last_discontinuity: r
+                .last_discontinuity
+                .map(WallNs)
+                .or(self.shown.last_discontinuity),
         };
     }
 }
@@ -172,6 +211,7 @@ pub(crate) struct Health {
     host: String,
     cpu: HostCpu,
     cpu_shown: Option<f64>,
+    memory: Option<u64>,
     audio: Option<StreamAudio>,
     window_end: Option<Instant>,
 }
@@ -182,6 +222,7 @@ impl Health {
             host: ac2_discovery::local_host_label(),
             cpu: HostCpu::new(),
             cpu_shown: None,
+            memory: None,
             audio: None,
             window_end: None,
         }
@@ -205,6 +246,7 @@ impl Health {
         }
         self.window_end = Some(now + WINDOW);
         self.cpu_shown = self.cpu.sample();
+        self.memory = own_memory();
         if let Some(a) = &mut self.audio {
             a.read(now);
         }
@@ -220,6 +262,7 @@ impl Health {
         DaemonHealth {
             host: self.host.clone(),
             cpu: self.cpu_shown,
+            memory: self.memory,
             audio: self.audio.as_ref().map(|a| a.shown),
         }
     }
@@ -256,6 +299,7 @@ mod tests {
         load_a.passes.pass(t0, t0 + WINDOW / 10, None);
         load_a.lost_blocks.fetch_add(3, Ordering::Relaxed);
         load_a.late.fetch_add(1, Ordering::Relaxed);
+        load_a.discontinuity(7_000);
         h.tick(t0 + WINDOW, StreamState::Running(&a.health(), &load_a));
         let read = h.snapshot().audio.expect("a stream");
         let load = read.load.expect("the fake device's callback ran");
@@ -283,6 +327,18 @@ mod tests {
             (5, 1),
             "the overload counts carry across the reopen"
         );
+        assert_eq!(
+            (after.discontinuities, after.last_discontinuity),
+            (1, Some(WallNs(7_000))),
+            "so do the discontinuities and the last one's time"
+        );
+        load_b.discontinuity(9_000);
+        h.tick(t0 + 4 * WINDOW, StreamState::Running(&b.health(), &load_b));
+        let again = h.snapshot().audio.expect("still the stream");
+        assert_eq!(
+            (again.discontinuities, again.last_discontinuity),
+            (2, Some(WallNs(9_000)))
+        );
         assert_eq!(after.load, None, "no block on the new stream yet");
         assert_eq!(
             (after.fanout, after.busiest),
@@ -291,8 +347,21 @@ mod tests {
         );
 
         h.stream_closed();
-        h.tick(t0 + 4 * WINDOW, StreamState::Closed);
+        h.tick(t0 + 5 * WINDOW, StreamState::Closed);
         assert_eq!(h.snapshot().audio, None);
+    }
+
+    #[test]
+    fn own_memory_is_the_private_pages_and_absent_where_not_stated() {
+        let status = "VmRSS:\t  300000 kB\nRssAnon:\t  142000 kB\nRssShmem:\t  100000 kB\n";
+        assert_eq!(rss_anon(status), Some(142_000 * 1024));
+        assert_eq!(
+            rss_anon("VmRSS:\t  300000 kB\n"),
+            None,
+            "left out, not zero"
+        );
+        #[cfg(target_os = "linux")]
+        assert!(own_memory().is_some_and(|b| b > 100_000));
     }
 
     /// A fake stream whose capture ring holds 9 blocks of 256 frames.

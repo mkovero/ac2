@@ -743,6 +743,10 @@ pub struct DaemonHealth {
     /// share of the host's capacity (1.0 = every core busy). `None` until the daemon has
     /// sampled twice, or where the system states none.
     pub cpu: Option<f64>,
+    /// Memory the daemon itself holds, bytes: its private pages, so neither the audio
+    /// server's shared memory nor its program file is in it. `None` where the system
+    /// states no such figure (stated on Linux only).
+    pub memory: Option<u64>,
     /// The open stream's audio; `None` with no stream open.
     pub audio: Option<AudioHealth>,
 }
@@ -800,6 +804,15 @@ pub struct AudioHealth {
     /// Hand-offs since the stream opened that finished after the next one at the cadence
     /// was due: a slow pass, or a wake a whole cadence late.
     pub late_handoffs: u64,
+    /// Capture discontinuities since the stream opened that no other count here has: the
+    /// device's frame count jumped or its configuration changed, with no xrun reported and
+    /// no block dropped by the capture ring. A break the host reported as an xrun is in
+    /// [`AudioHealth::xruns`] alone, one of a dropped block in
+    /// [`AudioHealth::dropped_blocks`] alone, and a move of the capture stamps in
+    /// [`crate::model::StampWatch::moves`] alone.
+    pub discontinuities: u64,
+    /// When the last of [`AudioHealth::discontinuities`] was captured, daemon wall clock.
+    pub last_discontinuity: Option<WallNs>,
 }
 
 /// Whose real-time share a figure is.

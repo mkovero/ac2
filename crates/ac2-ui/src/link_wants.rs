@@ -42,6 +42,7 @@ impl AppState {
     /// - the group delay of each curve a transfer pane in its group delay view draws, and the
     ///   phase turns of each one in its unwrapped view;
     /// - the peaks of the curve a pane in view marks them on (P);
+    /// - the goniometer's points while a pane in view draws one;
     /// - each SPL meter's readout and Leq windows always: the held reading, the Leq history
     ///   and its alarms follow every frame, shown or not.
     ///
@@ -69,6 +70,9 @@ impl AppState {
         out.extend(self.hold_topics(&visible));
         out.extend(self.phase_topics(&visible));
         out.extend(self.peak_topics(&visible));
+        if !self.goniometer_pairs_shown().is_empty() {
+            out.insert(Topic::StreamGonio);
+        }
         out
     }
 

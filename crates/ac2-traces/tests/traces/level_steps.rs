@@ -3,7 +3,7 @@
 
 use super::*;
 
-fn trace(id: u32) -> StoredTrace {
+pub(super) fn trace(id: u32) -> StoredTrace {
     let d = ac2_proto::samples::level_steps_data();
     let grid = ac2_traces::text::level_steps::grid(d.info.steps[0].freq);
     let source = TraceSource::LevelSteps {

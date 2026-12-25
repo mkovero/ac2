@@ -11,6 +11,16 @@ use std::sync::{Arc, Mutex};
 const NS: u64 = 1_000_000_000;
 const T0: u64 = 1_790_000_000 * NS;
 
+/// A write by a process that saved nothing before.
+pub(super) fn write(
+    dir: &Path,
+    data: &SessionData,
+    linked: &[SavedSplLogFile],
+    reads: &session::upgrade::Steps,
+) -> Result<Manifest, SessionError> {
+    super::write(dir, data, linked, reads, &mut TraceNames::default())
+}
+
 pub(super) fn data(at: u64) -> SessionData {
     SessionData {
         saved_at: WallNs(at),

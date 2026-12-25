@@ -3,7 +3,7 @@
 
 use super::*;
 
-fn trace(id: u32) -> StoredTrace {
+pub(super) fn trace(id: u32) -> StoredTrace {
     let info = DynamicsInfo {
         sample_rate_hz: Hz(44_100.0),
         carrier: Hz(44_100.0 / 44.0),

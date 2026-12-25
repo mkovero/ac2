@@ -587,7 +587,12 @@ fn run(
         .block_period
         .map_or(0, |p| (p.as_secs_f64() * cfg.rate).round() as u32);
     let slack = (cfg.handoff.as_secs_f64() * cfg.rate) as u64 + u64::from(period_frames);
-    let mut breaks = Breaks::new(cfg.rate, period_frames, cfg.lossless.is_none());
+    let mut breaks = Breaks::new(
+        cfg.rate,
+        period_frames,
+        cfg.lossless.is_none(),
+        Arc::clone(&cfg.load),
+    );
     let mut pool = Pool::default();
     let queue_limit = (JOB_QUEUE_S * cfg.rate) as u64;
     // Meter frames are due every other hand-off; a frame may go half a hand-off ahead of

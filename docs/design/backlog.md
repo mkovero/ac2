@@ -45,12 +45,6 @@ to `backlog-done.md` as one line with the commit. No status reports here: what i
   second client with physical ports would shift "output k". Not live on the rigs (only `system`
   has them).
 
-## Programme metering (design `programme-meter.md`)
-
-- **Goniometer frames arrive whenever audio is open**, Programme pane or not: the app subscribes to
-  all of `stream/` (`Subscription::InputMeters`). Subscribing to `stream/gonio` only while a pane
-  shows it would spare bandwidth on a rig with many pairs.
-
 ## Band Leq (design `band-leq.md`)
 
 - **Band history view** (per-band Leq over time from the band log); a recorder's file-time marks
@@ -68,13 +62,6 @@ to `backlog-done.md` as one line with the commit. No status reports here: what i
 Targets: laptops with integrated GPUs on battery, and a Pi 4 class daemon for SPL (PLAN
 §12 decision 4). Measured numbers: PLAN §9.0.
 
-- **ac2d holds 666 MB with four transfer measurements** (54 MB with SPL + spectrum only;
-  phase 1 run on pupu, `docs/rigs/pupu.md`). Stable over the hour, so not a leak, but large
-  for a Pi 4 class daemon: account for the MTW ladders' buffers (and the 65536-point
-  spectrum) per job.
-- **Not in `ac2 status`**: a count of capture discontinuities with the last one's time (only in the
-  log), and ac2d's memory. Xruns, lost blocks, late hand-offs and load are there. Wanted for the
-  24 h check (`docs/rigs/pupu.md`) as one command.
 - **Core Audio backend** (`coreaudio.md`, decision H1): stages (a)–(c) built: `coreaudio`
   is the only macOS backend (cpal removed), exact on BlackHole CI (§12, *Settled on CI*),
   Audio MIDI Setup behind P, only the used input streams on. Not yet verified with an audio

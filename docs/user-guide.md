@@ -1054,10 +1054,14 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   cost since audio opened (`0 xruns · 0 blocks lost · 0 late hand-offs`), and the app's
   host or *this window* with its own CPU, data rate, frame rate and longest gap. `ac2
   status` prints the same under AUDIO, as `load` and `lost`; its `lost` row also says how
-  many of the blocks lost were dropped at capture (`17 blocks lost (5 at capture)`) and is
-  marked `!` after an xrun or a block lost, not for late hand-offs alone. Each number keeps a
-  fixed width, so the words after it stay put as its digits change. A figure not known yet
-  is left out, never shown as zero.
+  many of the blocks lost were dropped at capture (`17 blocks lost (5 at capture)`) and is marked
+  `!` after an xrun or a block lost, not for late hand-offs alone. Under it come the breaks of the
+  capture that neither count has (the device's frame count jumped, or its configuration changed),
+  with the last one's time: `2 capture discontinuities since audio opened, the last at 4:01`; an
+  xrun or a block dropped at capture is not counted there again. The `ac2d` row is what the daemon
+  itself holds of the memory (`holds 142.0 MB of its own memory`, without what it shares with
+  JACK; Linux only). Each number keeps a fixed width, so the words after it stay put as its digits
+  change. A figure not known yet is left out, never shown as zero.
 - When the line is wider than the room between the rig drop-down and the bar's right end,
   the whole line scrolls slowly leftwards through it and comes round again after a gap;
   resting the pointer on it holds it still, so any part can be read, hovered and clicked.

@@ -8,6 +8,10 @@ commit; `git show <commit>` and the linked design notes have the rest.
 - The ‹ › of the band and Leq windows' columns keep their place whatever the value's width (2026-12-25).
 - `ac2 spl bands set --warn z:60min@63hz=3db` sets one window's warn margin, a range each band's (2026-12-25).
 - Band Leq: the predicted LAeq's length, day and night limits and warn margin are a row of the SPL / Leq page and `ac2 spl bands set --predicted …` (2026-12-25).
+- An autosave turns only changed traces into text: 17 ms of CPU instead of 7.0 s with 542 stored traces (365 spectra, 125 sweeps, 52 transfers), the files byte for byte the same; the first save after a start still works out every name (2026-12-25).
+- The app receives the goniometer's points only while a pane in view draws them: 5.6 kB/s of `stream/` instead of 63.6 kB/s with 4 pairs open and no goniometer shown; the first points come within one frame of showing it (2026-12-25).
+- `ac2 status` counts the capture discontinuities no xrun or dropped block accounts for, with the last one's time, and says what ac2d itself holds of the memory (PROTO 154; 2026-12-25).
+- ac2d's 666 MB with four transfer measurements was a delay find's plans and buffers, kept as long as the transfer ran: 1351 MB of live heap before, 73 MB after, four transfers at 96 kHz (46a496745); shared windows and plans (97c589704), shared trace arrays (c2d7855f4) and a log buffer of its own size (8fcc816d6) took the rest (2026-12-25).
 - `ac2-core`'s Band Leq comments say *place*, as the app and the CLI do (2026-12-25).
 - `ac2-zmq`'s test binary links with GNU ld, x86_64 and cross-built for aarch64: libzmq, libsodium and the C++ runtime go on the link line in dependency order (2026-12-25).
 - A calibration on an input that clipped in the last 2 s is refused, now with a test, acoustic and electrical (`calibration/clipped.rs`; 2026-12-25).

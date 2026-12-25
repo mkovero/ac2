@@ -200,6 +200,10 @@ pub(crate) struct FanoutLoad {
     pub(crate) late: AtomicU64,
     /// Device blocks a job did not receive because its queue was full.
     pub(crate) lost_blocks: AtomicU64,
+    /// Capture discontinuities nothing else counts ([`crate::fanout`]'s `Breaks`).
+    pub(crate) discontinuities: AtomicU64,
+    /// Wall time of the last of them, ns; 0 for none.
+    pub(crate) last_discontinuity: AtomicU64,
     /// The fullest job queue at a hand-off since the last read, millionths of its bound,
     /// plus one: 0 is no fill recorded.
     queue_ppm: AtomicU64,
@@ -223,6 +227,9 @@ pub(crate) struct LoadReading {
     pub(crate) queue: Option<f64>,
     pub(crate) late: u64,
     pub(crate) lost_blocks: u64,
+    pub(crate) discontinuities: u64,
+    /// `None`: none yet.
+    pub(crate) last_discontinuity: Option<u64>,
 }
 
 impl FanoutLoad {
@@ -234,6 +241,8 @@ impl FanoutLoad {
             passes: PassMeter::default(),
             late: AtomicU64::new(0),
             lost_blocks: AtomicU64::new(0),
+            discontinuities: AtomicU64::new(0),
+            last_discontinuity: AtomicU64::new(0),
             queue_ppm: AtomicU64::new(0),
             jobs: Mutex::new(Vec::new()),
         }
@@ -252,6 +261,12 @@ impl FanoutLoad {
         if done.saturating_duration_since(due) > cadence {
             self.late.fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    /// A capture discontinuity at wall time `at_ns`.
+    pub(crate) fn discontinuity(&self, at_ns: u64) {
+        self.last_discontinuity.store(at_ns, Ordering::Relaxed);
+        self.discontinuities.fetch_add(1, Ordering::Release);
     }
 
     /// The fullest queue at one hand-off, as a share of its bound.
@@ -287,12 +302,17 @@ impl FanoutLoad {
             0 => None,
             q => Some(from_ppm(q - 1)),
         };
+        // Before its time, which the fan-out stores first: a count never comes without one.
+        let discontinuities = self.discontinuities.load(Ordering::Acquire);
         LoadReading {
             fanout,
             queue,
             jobs: busiest,
             late: self.late.load(Ordering::Relaxed),
             lost_blocks: self.lost_blocks.load(Ordering::Relaxed),
+            discontinuities,
+            last_discontinuity: (discontinuities > 0)
+                .then(|| self.last_discontinuity.load(Ordering::Relaxed)),
         }
     }
 }
