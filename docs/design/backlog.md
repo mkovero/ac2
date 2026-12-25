@@ -159,16 +159,11 @@ Targets: laptops with integrated GPUs on battery, and a Pi 4 class daemon for SP
 - **ac2-cli `json::trace::trace_commands_json` on Windows CI**: `session save-as` exited 3,
   "daemon did not answer `file.save` (3 attempts)" (run 39387937301, c7ba3b04); passed on
   rerun. Seen once.
-- **ac2d `remote_stimulus` "timed out waiting for the tone"**: once in a full workspace run
-  at load ~30; passed 4/4 alone.
 - **ac2d `traces::capture::capture_average_math_export_import`, unaligned capture at 301.6 Hz:
   −6.37 dB (want −6.02 ± 0.3)**, once, at load ~40. Unloaded −0.002 ± 0.028 dB (300 runs,
   max 0.10); 200 runs at load 40–130 did not repeat it; no capture-discontinuity warning.
   Next: log `eff_avg` and the block count the low-frequency stage averaged when the band
   check fails.
-
-- **ac2d `transfer::a_retried_delay_find_runs_once`**: failed once in a local run under load;
-  6/6 alone.
 
 ## Parked
 
