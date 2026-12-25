@@ -1893,8 +1893,8 @@ display edits and are never applied to the stored data.
 - **Smoothing.** `TraceEdit.smoothing` (`Smoothing` \| nil; transfer, sweep and spectrum
   traces only — any other kind is `invalid`) is applied by the daemon when it serves
   `trace.get`, with the live job's kernel (a spectrum has no phase: its power is smoothed in
-  either `mode`; a spectrum capture starts with `magnitude`; a sweep's `DistortionCurve`s,
-  level and floor, are smoothed as magnitudes in either `mode`, after its mic curve, and
+  either `mode`; a spectrum capture starts with `magnitude`; a sweep's `DistortionCurve`s
+  (the orders, the reference's and the crosstalk), level and floor, are smoothed as magnitudes in either `mode`, after its mic curve, and
   its THD is then the power sum of the smoothed orders, as measured THD is of the orders);
   coherence is never smoothed.
   `trace.export` and `file.save` write the unsmoothed columns (the setting is listed in the

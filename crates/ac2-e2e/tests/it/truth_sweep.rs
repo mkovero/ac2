@@ -299,11 +299,6 @@ fn the_curves_are_the_paths(d: &mut Driver, p: PaneId, run: Shown) -> R {
     d.st.view.cursor_hz = Some(1000.0);
     let sc = scene(d, p)?;
     for (name, c, color) in run_curves(d, &sc, run)? {
-        // The run's smoothing leaves its crosstalk as measured, so a smoothed run's
-        // crosstalk has no smoothed path to be held against.
-        if c == Curve::Crosstalk && run.smoothing.is_some() {
-            continue;
-        }
         let (plot, y) = plot_of(&sc, c);
         let points = drawn(&sc, plot, &y, color, stroke_of(c));
         let mut read = 0;
