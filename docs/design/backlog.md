@@ -1,17 +1,8 @@
 # Backlog
 
 Work found in use, not yet scheduled into a phase. Newest first. When an item lands, move it
-to `backlog-done.md` as one line with the commit.
-
-## View settings of another rig's measurement are not kept (owner, 2026-12-24)
-
-Seen on ketunkolo (app at 994a53df) with a measurement of the other rig: click `spectrum 10`,
-which is on pupu, in the measurement list; it opens with two panes. Remove one with Q, click
-another measurement, come back: the removed pane is there again. Other changes to the panes,
-level ranges among them, are lost the same way. Expected: a measurement comes back as it was
-left. Only the other rig's measurements seem affected: the owner finds that ketunkolo's own,
-worked on from ketunkolo, keep their changes. Cause not looked into. Closed when these same
-clicks, on a measurement of the other rig, bring back what was left.
+to `backlog-done.md` as one line with the commit. No status reports here: what is deployed is in
+`docs/rigs/pupu.md` *Deploy log*. Checked entry by entry against the code on 2026-12-25.
 
 ## Sweep crosstalk curve, two small errors (owner agreed 2026-12-25)
 
@@ -23,159 +14,60 @@ clicks, on a measurement of the other rig, bring back what was left.
 - **A mic curve applied after the capture leaves crosstalk as it was** (`correct_sweep` in
   `ac2-traces` `mic.rs`). Read from the code, not tested. Matters only for an acoustic sweep.
 
-## Display truth (2026-12-22): every number on screen trusted, in every view
+## Display truth (rules and proof: `display-truth.md`)
 
-Owner, on a smoothed spectrum of a 1 kHz sine where the plate read H1 −20.4 dBFS, the marks
-sat at −20 and the curve peaked at −35: "how I should be able to tell correct value from graph
-when legend says one, graph another and harmonics markers third?" and "I need to be able trust
-what I see on the screen and understand it. on every measurement type and view pane."
-Freeze item 32 (12-12) had reported the same; its fixes (53d3e5352, 9e293a03e, 0f0e63671)
-moved the readout and the marks and left the curve. The rules and the plan are in
-`display-truth.md`: truth matrix (every pane × view × element), truth tests per pane family
-on the real daemon with known signals, fixes per family closed only by those tests and the
-same situation on the rig, then a rig check page. A defect the owner saw is closed only when
-the same situation, set up again, no longer shows it.
+- **Pane families without a truth test in `ac2-e2e`** (`truth_*.rs` covers spectrum, transfer,
+  live impulse response, sweep, and a stored RTA's weighting): live RTA, spectrograph, SPL / Leq,
+  Programme, dynamics, level steps.
+- **Rig check**: one screenshot per view on ketunkolo, the situations the owner saw set up again.
+  Needs the rig. Include the level axis left on the floor after pink → sine (not reproduced off
+  the rig) and the hint that names the capture keys.
+- **Every setting has a visible control**: done for the Connection page (05828de9e); no record of
+  the audit of the other settings.
+- Need a design choice first:
+  - No view shows whether a spare input is fed. `ac2 status` names its port only; the backend can
+    already list the port's sources (`spare_links` in `ac2-audio` `jack_host.rs`).
+  - Nothing says that a noise reading is no higher than an unused input's, so it may be the
+    interface's own noise and not the device's.
 
-Folded in (each a display-truth defect):
-- Spectrum tone under smoothing drawn ~15 dB low; raw bin peak up to ~1.4 dB under the
-  plate's between-bins estimate (Hann). Decided shape: tones and harmonics drawn from the
-  plate's estimate, the floor between them from the bins, smoothed as set.
-- Smoothing against readouts in the RTA: never checked (the transfer is, `truth_transfer.rs`).
-- Cursor between column centres reads ~0.6 dB off.
-- Dynamics `drift` with peak onset reads −0.8…−2.6 dB where the recording shows −0.15 dB
-  (noted 2026-11-20, never in this backlog).
-- Level-steps THD at the floor printed as plain numbers where the sweep marks `<`; the two
-  floor tests differ.
-- Sweep summary prints `max reference H3 −179.8 dB 0.000000 %`.
+## Remote outputs (`remote-outputs.md`)
 
-Found lost by the 12-22 check of every owner finding (about 70 of ~90 landed; these did not),
-friction, after display truth:
-- A refused dynamics run shows only as a toast; the pane still says "no run yet".
-- `ac2 trace show` cannot print a stored dynamics or level-steps table.
-- The output list starts at out 1 and hides out 6 below the fold.
-- Dialog rows that appear or vanish (Output 3, Crosstalk 2) shift the Down count.
-- Sweep durations: no 10 s step (6 s, then 12 s).
-Need a design choice first: a silent loopback between generator runs reads only "needs a
-stimulus" and the app shows nothing; no view shows whether a spare input is fed; "below the
-input's own floor" when the noise equals an unused input's floor (item 17). To check on the
-rig: the capture-key hint (now built from the key table).
+- **Delay with the stated device latency subtracted**, beside the raw figure (decision 3). Today
+  the stated latency is shown only with the audio I/O, never taken off a delay.
 
-Where it stands, 2026-12-22 ~04:00 UTC:
-- **On main 44c6eddcc, Linux CI running, not yet deployed:** batch 7 (app navigation: Ctrl+K
-  finds measurements and traces by name and Enter acts as a row click; another rig's branch
-  starts folded the first time the app lists it, never the rig shown; a compared curve's row
-  changes no pane; K sets the smoothing of every shown curve of the pane, hidden ones left
-  alone, the legend names smoothings that differ) and batch 4 (Settings › Audio I/O bound row,
-  typed twice; a transfer's tree row and title say averaging, then settled; the sweep pane
-  shows its run summary and the dynamics pane each verdict). Two review rounds each. Round 1
-  of batch 7 found folding the shown rig made the tree two headings and no rows again (fixed);
-  batch 4's toast called a lost answer "bound not changed" though the daemon may have raised
-  it (now "not confirmed"). N5 (tone under smoothing) moved into the spectrum family below;
-  N6 (level axis left on the floor after pink → sine) not reproduced off the rig.
-- **Building:** spectrum family (`truth-f1`: tests first with known sines between and on bins,
-  then tones and harmonics drawn from the plate's estimate, cursor and peaks reading what is
-  drawn, smoothing named in every legend, RTA history not labelled tone, math difference in dB,
-  floor path in the shared formatters); friction batch (`friction-b8`: the five lost items
-  above, the "input 16390" text that should say out 5 and how to add it, and three leftovers
-  from batch 7's review).
-- **Queued, in order:** batch 5 (dialogs keep last-used settings per kind, one input order
-  everywhere, Output 2 no longer prefilled with out 6, Connection page grouped with a visible
-  shared-clock control and an audit of settings with no visible control, repros of the
-  Levels field focus and the CLOCK DRIFT banner on a pair stated to share a clock); dynamics /
-  level steps / sweep floor family (`F2`: drift's missing guard at the next burst, a −∞ floor
-  passing the floor test, one floor rule and spelling).
-  Each batch is done only after a non-emitting UX test on the ketunkolo app shows the seen
-  situation gone (owner, 12-22); anything emitting needs the owner's permission.
-- **Challenges:** fixes earlier closed against a narrower restatement of what the owner saw
-  (freeze item 32 moved marks only), so briefs now quote the owner and acceptance is the same
-  situation reproduced. Several owner findings were lost between batches (the audit above);
-  the backlog is the single list. Two builders share one machine, so test runs under load
-  show timing flakes (one CLI and one e2e flake on 12-22, both passed on rerun); a real
-  failure (an e2e test that dragged a row from a branch batch 7 now folds) was told apart by
-  rerunning alone. Snapshot images conflict whenever two app batches merge; they are
-  regenerated on the merged code.
-- **Owner question open:** measurement tree default (owner: "should not be collapsed by
-  default imo").
+## Measuring across rigs and on the master rack
 
-## Rack batch rerun (2026-12-14): where the work stands
-
-The rack batch (generators per measurement, level steps, sweep levels, noise rows, CLI runs
-without keys, issues #31–#37) is on main and on all four hosts (`docs/rigs/pupu.md` *Deploy
-log*, 36934b8b). Rerun set: stream, noise, level steps, transfer, sweep with levels,
-dynamics, save, on ketunkolo out 5/6 → rack → pupu in 5/6.
-
-- **CLI-only pass: done**, 5 min 32 s, every step in `ac2` commands typed one at a time; only
-  the transfer reference came from outside ac2 (JACK link). Numbers within 0.4 dB of
-  2026-12-13.
-- **App-only pass: stopped part-way** (stream built in the app, noise rows read: L −107.5 /
-  A −110.0, R −108.1 / A −110.5 dBFS; level steps begun). To be run again in full.
-- **Built, on branch `rack-batch2`, not on main, no CI run yet:** `ac2 stream edit` changes
-  every setting `stream open` sets except the backend; `ac2 tf run` waits when a measurement
-  that ran with a silent reference still shows its no-reference banner at the start (it
-  refused within a second on the rig).
-- **Begun, unfinished, local branch `rb-silent` (one WIP commit, not compiled as a whole):**
-  level steps, sweep and dynamics recognise an input that does not carry the stimulus: not
-  measured, reason naming input and stimulus, nothing stored, generator released; a
-  level-steps row under the noise says so and the run goes on. Seen on the rig with a dead
-  chain: `steps run` printed gains of −79 … −141 dB, `sweep run` stored arrivals of 214, 459
-  and 152 ms and "max H4 +14.3 dB", `dynamics run` failed with "pilot is not below
-  threshold".
-- **Remote outputs** (`remote-outputs.md`): designed, decisions and two open questions
-  there; not built.
-- **Seen in the CLI pass, not acted on:** `meas noise` says "settling false" 4 s after the
-  start though 32 averages of 65536 samples need about 22 s; the level-steps table prints
-  floor-limited THD as plain numbers where the sweep marks them "<"; the sweep summary
-  prints "max reference H3 −179.8 dB 0.000000 %"; the dynamics delay (7.474 ms) differs from
-  the finder's (7.536 ms) with no word on why; no view shows whether a spare input is fed.
-- **Rig note:** ketunkolo's outputs 5/6 passed nothing until `jackd` and PipeWire were
-  restarted there (2026-12-14 18:25 UTC); ac2 emitted and JACK was linked throughout.
-
-## Remote outputs, left after review round 3 (2026-12-20)
-
-- Tests: refusals read from the recovery stream (load while stopped); the stopped-load test
-  relies on the first 1 s backoff not elapsing.
-
-## Master-rack chain run (2026-12-11), open after the feature freeze
-
-Items found by measuring the master rack across two rigs; the fixes landed in batches deployed
-2026-12-13 (`docs/rigs/pupu.md` *Deploy log*). Open:
-
-- **Held as features:** (the generator signal as a reference without a cable, and a
-  measurement's stimulus playing on a paired rig: now `remote-outputs.md`); absolute level in dBu from a known input
-  full scale; dynamic range readout; polarity self-check of a rig's own DA→AD path.
-- **Sweep and dynamics on a remote input: placement by the clock is checked at the start
-  only.** A relation lost during the run ends it only when it shows as a gap, slip or switch
-  of the column. Not proven with sound: the fake rigs share no air, so the tests show the
-  window and alignment on a local input read through the joined feed.
-- **The status line keeps the link offset the stream opened with** after late frames widened
-  it (ketunkolo 2026-12-13 18:36 UTC: widened to 10.7 ms in the log, "link offset 9 ms" shown).
-- **Trace capture's "no longer renewed" rule**: with programme as the reference a pause longer
-  than the averaging span refuses the capture.
-- **An uncabled loopback between generator runs** reads "needs noise or programme" in `status`, not
-  "returns nothing"; the app shows neither.
-- **JACK ports are taken by position among all physical ports**: a second client with
-  physical ports would shift "output k". Not live on the rigs (only `system` has them).
+- **Held as features:** dBu outside the meters (a line calibration, `ac2 cal line`, reaches the
+  input meters and Programme; spectrum, level steps, sweep and dynamics read dBFS); a dynamic
+  range readout.
+- **Sweep and dynamics on a remote input are not proven with sound**: the fake rigs share no air,
+  so the tests show window and alignment on a local input read through the joined feed
+  (`remote_runs.rs`). Needs the rigs.
+- **Trace capture refuses after a long pause**: with programme as the reference, a pause longer
+  than the averaging span refuses the capture (`bound` in `ac2d` `jobs/fresh.rs`).
+- **JACK ports are taken by position among all physical ports** (`physical` in `jack_host.rs`): a
+  second client with physical ports would shift "output k". Not live on the rigs (only `system`
+  has them).
 
 ## Programme metering (design `programme-meter.md`)
 
-- **Programme pane polish.** The goniometer frames arrive with the session's input meters whether or not a
-  Programme pane shows them (`session/` prefix), a separate subscription would spare the
-  bandwidth on a rig with many pairs.
+- **Goniometer frames arrive whenever audio is open**, Programme pane or not: the app subscribes to
+  all of `stream/` (`Subscription::InputMeters`). Subscribing to `stream/gonio` only while a pane
+  shows it would spare bandwidth on a rig with many pairs.
 
 ## Band Leq (design `band-leq.md`)
 
 - **Predicted window only from a preset**: its length and day/night LAeq limits are not
   settable in the dialog or `spl bands set`.
-- **No per-band warn margin beyond the window's own**; a range added with "+ range…" copies
-  one margin to every band.
-- **+ / − are mouse-only in the dialog**; keys are Insert / Shift+Insert / Delete. Arrows in
-  the Band column shift a little with the label width ("31.5 Hz" vs "20 Hz"), as in the Leq rows.
-- **Transfer step**: per-band numbers are a text wall (a table would read better); typing an
-  estimated attenuation is CLI-only (`ac2 spl bands estimate`).
-- **Band history view** (per-band Leq over time from the band log); recorder file-time marks
+- **Warn margin in the CLI is one for all bands** (`spl bands set --warn`); the dialog has one per
+  window.
+- **Arrows in the Band column shift a little** with the label width ("31.5 Hz" vs "20 Hz"), as in
+  the Leq rows. By eye only.
+- **Transfer step**: per-band numbers are a text wall (a table would read better); an estimated
+  attenuation is CLI-only (`ac2 spl bands estimate`).
+- **Band history view** (per-band Leq over time from the band log); a recorder's file-time marks
   for transfer spans; spans of a fast-pace replay.
-- **`ac2-core` comments still say "dwelling"** (`band_leq.rs`; never shown to users, the UI
-  names the operator's place).
+- **`ac2-core` comments still say "dwelling"** (`band_leq.rs`; never shown to users).
 
 ## Protocol tidy-up
 
@@ -193,12 +85,9 @@ Targets: laptops with integrated GPUs on battery, and a Pi 4 class daemon for SP
   phase 1 run on pupu, `docs/rigs/pupu.md`). Stable over the hour, so not a leak, but large
   for a Pi 4 class daemon: account for the MTW ladders' buffers (and the 65536-point
   spectrum) per job.
-- **Audio continuity is not in `ac2 status`**: the xrun count since the session opened, the
-  callback load and host CPU reach clients in the keepalive and the app's top bar, but the
-  CLI prints none of them, and capture discontinuities are still only logged (`capture
-  discontinuity at sample …`). The keepalive's health plus a discontinuity count (and the
-  last one's time) in `status` / `--json` would make the 24 h check (`docs/rigs/pupu.md`) one
-  command. Memory over time is likewise only a `/proc` sample.
+- **Not in `ac2 status`**: a count of capture discontinuities with the last one's time (only in the
+  log), and ac2d's memory. Xruns, lost blocks, late hand-offs and load are there. Wanted for the
+  24 h check (`docs/rigs/pupu.md`) as one command.
 - **Core Audio backend** (`coreaudio.md`, decision H1): stages (a)–(c) built: `coreaudio`
   is the only macOS backend (cpal removed), exact on BlackHole CI (§12, *Settled on CI*),
   Audio MIDI Setup behind P, only the used input streams on. Not yet verified with an audio
@@ -238,8 +127,8 @@ Targets: laptops with integrated GPUs on battery, and a Pi 4 class daemon for SP
 - **Stored traces do not record the method**: `CalState::Calibrated` names the key and the
   sensitivity, not whether it was electrical or its uncertainty; trace captions say `cal`
   either way. Adding it is a session-format change.
-- **Clipping refusal is not exercised end to end**: the fake rig's generator ceiling keeps
-  the input below full scale; the clip tracking is covered only by reading.
+- **The clipping refusal has no test** (`clipped_until` in `ac2d` `control/cal.rs`). The fake rig
+  can clip an input (`ac2-e2e` `window/programme.rs`), so a test is possible.
 - **No guided in-line tone**: the operator starts the 1 kHz tone (own source or the
   generator); the dialog could offer to arm a 1 kHz sine under the usual ceiling.
 
@@ -251,15 +140,6 @@ Targets: laptops with integrated GPUs on battery, and a Pi 4 class daemon for SP
   passthrough) passes the 1 h silent duplex and loopback timing (`asio.md` §4c). Open: the
   driver's control panel during a run, unplugging the device, another program holding the
   driver, and a tester on a real PC (§4d, `testing/windows/README.md`, dev.13 MSI).
-- ~~**No stimulus on a WASAPI capture endpoint**~~ — done: Settings › Audio has an
-  **Output** device row (default: the input device when it has outputs, else the system
-  default output), `ac2 session open --out-device`, and loopback detection plays on the
-  output device. The tester guide now chooses the playback endpoint there.
-- ~~**Sluggish without a GPU**~~ — done: a CPU adapter (type `Cpu`, or WARP / llvmpipe /
-  lavapipe / SwiftShader by name; `ac2_plot::adapter::classify`) paces data and animation
-  frames to 30 fps, drops egui's popup/window shadows (no MSAA or blur exists to skip) and
-  toasts "software rendering: reduced frame rate" once. A dense 1080p frame is ≈ 20 ms on
-  llvmpipe (prepare_bench), so the cap halves the drawing from saturated to ≈ 60 %.
 
 ## Flaky tests
 

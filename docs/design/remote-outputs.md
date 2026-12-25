@@ -1,6 +1,7 @@
 # Remote outputs: a rig's output as a source
 
-Status: design; steps 1 to 5 built (below). Decisions and open questions below.
+Status: built, steps 1 to 6 (below). Not built: the delay with the stated latency subtracted
+(decision 3).
 
 ## Why
 
@@ -20,7 +21,7 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
 
 ## Model
 
-- A stream channel in its own range, `OUT_BASE + n` (proposed `0x4000`; device and spare
+- A stream channel in its own range, `OUT_BASE + n` (`0x4000`; device and spare
   inputs sit below, remote slots at `0x8000`), listed in the stream's input channels. No new
   input kind and no new config field: transfers, spectra, meters, recordings and scenes
   already speak `u16` channels (the argument of `remote-inputs.md` §1).
@@ -162,5 +163,5 @@ Steps 3–5 can run beside each other after step 2.
   (`control/cal.rs`), later bound to another rig's output source, stays stored: SPL runs
   on it are refused at job start, but the calibration data is not cleared.
 
-Decision 3b of `open-questions.md` ("no loopback → no internal reference") is replaced by
-this design once step 2 lands.
+Decision 3b of `open-questions.md` takes an output opened as a source as a reference, beside a
+loopback.
