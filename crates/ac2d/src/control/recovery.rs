@@ -337,6 +337,20 @@ impl Control {
             }
             return;
         }
+        // A session loaded while the attempt ran moved the epoch on and may have added output
+        // sources ([`Self::rebase_recovery`]); the attempt opened what was asked before it.
+        // Its stream lacks those sources and carries an epoch the loaded state already has,
+        // so it is closed and the configuration as it now stands is opened.
+        if let Ok(rt) = &result
+            && self
+                .audio_recovery
+                .as_ref()
+                .is_some_and(|r| rt.epoch.0 != r.epoch.0 + 1)
+        {
+            let closed = result.ok().map(close_off_thread);
+            self.start_attempt(closed);
+            return;
+        }
         match result {
             Ok(mut rt) => {
                 let Some(r) = self.audio_recovery.take() else {
