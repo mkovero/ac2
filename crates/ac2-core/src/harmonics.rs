@@ -49,6 +49,17 @@ mod tests;
 /// measurement.
 pub const RESOLVED_MARGIN_DB: f64 = FLOOR_MARGIN_DB;
 
+/// The bound under which a figure of `level_db` lies when no level of it can be told; `None`
+/// when it reads `level_db`. `floor_db` is the noise of one not resolved from it, which says
+/// only that it lies under the larger of the two; nothing is told below `sample_db`, what a
+/// sample resolves.
+pub fn below(level_db: f64, floor_db: Option<f64>, sample_db: f64) -> Option<f64> {
+    match floor_db {
+        Some(f) => Some(level_db.max(f).max(sample_db)),
+        None => (level_db < sample_db).then_some(sample_db),
+    }
+}
+
 /// Lobe widths of spectrum on each side of a harmonic that estimate its floor: enough bins
 /// for a median to ignore a stray line, few enough to stay local on a sloping skirt.
 const FLOOR_LOBES: usize = 3;

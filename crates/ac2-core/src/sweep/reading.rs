@@ -160,6 +160,20 @@ pub fn within_noise(freqs: &[f64], readings: &[Reading]) -> Option<Columns> {
     )
 }
 
+/// The lowest of the `floors` per column, over `columns` columns: under it every curve is
+/// within its noise. NaN where none has a finite one.
+pub fn lowest_floor(floors: &[&[f32]], columns: usize) -> Vec<f32> {
+    (0..columns)
+        .map(|i| {
+            floors
+                .iter()
+                .filter_map(|f| f.get(i).copied())
+                .filter(|f| f.is_finite())
+                .fold(f32::NAN, f32::min)
+        })
+        .collect()
+}
+
 /// How many columns were measured.
 pub fn measured(readings: &[Reading]) -> usize {
     readings
@@ -205,6 +219,16 @@ mod tests {
             assert_eq!(reading(-144.4, floor, BY), Level(-144.4), "{floor}");
         }
         assert_eq!(reading(-200.0, -200.0, BY), Below(-194.0), "silence");
+    }
+
+    #[test]
+    fn the_lowest_floor_is_per_column_of_those_measured() {
+        const N: f32 = f32::NAN;
+        let low = lowest_floor(&[&[-90.0, N, N, f32::NEG_INFINITY], &[-95.0, -80.0, N]], 4);
+        assert_eq!(low[..2], [-95.0, -80.0]);
+        assert!(low[2].is_nan() && low[3].is_nan(), "{low:?}");
+        assert!(lowest_floor(&[], 1)[0].is_nan());
+        assert!(lowest_floor(&[], 0).is_empty());
     }
 
     #[test]

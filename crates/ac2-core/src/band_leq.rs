@@ -15,9 +15,9 @@
 //! allocates after construction (the bank's decimation buffers grow to the largest block
 //! once).
 
-#[cfg(test)]
-use crate::leq::Judgement;
-use crate::leq::{Headroom, RollingLeq, Slot, Verdict, WindowValue, judge_window, mean_square};
+use crate::leq::{
+    Headroom, Judgement, RollingLeq, Slot, Verdict, WindowValue, judge_window, mean_square,
+};
 use crate::rta::{BandFraction, BandInfo, OctaveFilterBank, RtaError};
 use crate::spectrum::power_dbfs;
 use crate::weighting::Weighting;
@@ -298,33 +298,53 @@ pub struct BandState {
     pub headroom: Option<Headroom>,
 }
 
-impl BandState {
-    /// Severity: ok, near, on course, over.
-    #[cfg(test)]
-    fn rank(&self) -> Option<u8> {
-        self.verdict.map(|v| match (v.judgement, v.on_course) {
+/// How a judged window stands against its limit.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Standing {
+    /// The judgement.
+    pub judgement: Judgement,
+    /// Its limit will be passed if it goes on as it is.
+    pub on_course: bool,
+    /// Its level, dB; NaN when nothing was measured.
+    pub level_db: f64,
+    /// Its limit, dB.
+    pub limit_db: f64,
+}
+
+impl Standing {
+    /// Severity: ok, near, on course, over; then how far above its limit it reads, both the
+    /// level and the difference at 0.1 dB, so that two that read alike stand alike.
+    fn key(&self) -> (u8, f64) {
+        let tenths = |v: f64| (v * 10.0).round() / 10.0;
+        let rank = match (self.judgement, self.on_course) {
             (Judgement::Ok, _) => 0,
             (Judgement::Near, false) => 1,
             (Judgement::Near, true) => 2,
             (Judgement::Over, _) => 3,
-        })
+        };
+        let above = if self.level_db.is_finite() && self.limit_db.is_finite() {
+            tenths(tenths(self.level_db) - self.limit_db)
+        } else {
+            f64::NEG_INFINITY
+        };
+        (rank, above)
     }
 }
 
-/// The band that is worst off: the most severe judgement, then the furthest above (or
-/// least below) its limit. `None` when no band has a judgement.
-#[cfg(test)]
-pub(crate) fn worst_band(states: &[BandState]) -> Option<usize> {
-    states
+/// Each window's place from the worst (0) on, by [`Standing`]; windows that stand alike share
+/// one, and one that is not judged (`None`) has none.
+pub fn severity(windows: &[Option<Standing>]) -> Vec<Option<usize>> {
+    let worse = |a: &(u8, f64), b: &(u8, f64)| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1));
+    let mut keys: Vec<(u8, f64)> = windows.iter().flatten().map(Standing::key).collect();
+    keys.sort_by(worse);
+    keys.dedup_by(|a, b| worse(a, b).is_eq());
+    windows
         .iter()
-        .enumerate()
-        .filter_map(|(i, s)| {
-            let r = s.rank()?;
-            let excess = s.limit_db.map_or(f64::NEG_INFINITY, |l| s.level_db - l);
-            Some((i, r, excess))
+        .map(|w| {
+            let k = w.as_ref()?.key();
+            keys.binary_search_by(|x| worse(x, &k)).ok()
         })
-        .max_by(|a, b| a.1.cmp(&b.1).then(a.2.total_cmp(&b.2)))
-        .map(|(i, _, _)| i)
+        .collect()
 }
 
 /// The weighting of band `band` as a level offset, dB: `w` at the band's exact mid-band
