@@ -115,9 +115,14 @@ fn tick_text(t: f64) -> String {
     }
 }
 
-/// What an envelope point reads: gain reduction, or THD (NaN where blind).
+/// What an envelope point reads: gain reduction, or THD (NaN where blind, and in a run
+/// stored without it).
 fn y_of(e: &ac2_proto::model::DynamicsEdgeCurve, i: usize, thd: bool) -> f32 {
-    if thd { e.thd_db[i] } else { e.gr_db[i] }
+    if thd {
+        e.thd_db.get(i).copied().unwrap_or(f32::NAN)
+    } else {
+        e.gr_db[i]
+    }
 }
 
 /// The upper plot's time labels sit under it: the gap leaves them a row clear of the
@@ -298,6 +303,7 @@ pub(super) fn envelopes(
             let text = match at.map(|i| y_of(edge, i, thd)) {
                 None => NO_SIGNAL.to_string(),
                 Some(v) if v.is_finite() => format!("{} dB", fixed(f64::from(v), 1)),
+                Some(_) if edge.thd_db.is_empty() => CANT_TELL.to_string(),
                 Some(_) => BELOW_FLOOR.to_string(),
             };
             lines.push((format!("{}  {text}", cv.name), cv.color));

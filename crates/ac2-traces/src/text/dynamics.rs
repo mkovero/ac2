@@ -18,9 +18,9 @@
 //! reduction or drift where the input held no carrier `no_signal`. Numbers
 //! are written in their shortest exact form, so the export re-imports as the trace it was.
 //!
-//! An envelope table without its last column, `thd_db`, reads as one whose every cell there is
-//! `nan`: the total cannot be made from the columns beside it, which lack what each harmonic
-//! read below its own floor.
+//! An envelope table without its last column, `thd_db`, is a run stored without it, and is
+//! written without it again: the total cannot be made from the columns beside it, which lack
+//! what each harmonic read below its own floor, and `nan` would say it was not above its own.
 //!
 //! A dynamics trace has no frequency columns. Every trace sits on a grid, so it sits on the
 //! one log-grid column nearest its carrier, a gap.
@@ -201,16 +201,27 @@ pub(super) fn write(out: &mut String, d: &DynamicsData) {
         .map(|e| e.start.t.len() + e.end.t.len())
         .sum();
     let _ = writeln!(out, "# dynamics_envelopes: {{\"rows\":{points}}}");
-    out.push_str(ENVELOPE_HEADER);
+    // One table, one header: a run has the total at all its points or at none.
+    let without_thd = d
+        .envelopes
+        .iter()
+        .flatten()
+        .flat_map(|e| [&e.start, &e.end])
+        .any(|c| !c.t.is_empty() && c.thd_db.is_empty());
+    out.push_str(if without_thd {
+        ENVELOPE_HEADER_WITHOUT_THD
+    } else {
+        ENVELOPE_HEADER
+    });
     out.push('\n');
     for (i, envelopes) in d.inputs.iter().zip(&d.envelopes) {
         for (s, env) in envelopes.iter().enumerate() {
             for (edge, c) in [("start", &env.start), ("end", &env.end)] {
                 for (k, (&t, &gr)) in c.t.iter().zip(&c.gr_db).enumerate() {
                     let h = |j: usize| c.h_db[j].get(k).copied().unwrap_or(f32::NAN);
-                    let _ = writeln!(
+                    let _ = write!(
                         out,
-                        "{},{},{edge},{},{},{},{},{},{},{}",
+                        "{},{},{edge},{},{},{},{},{},{}",
                         u32::from(i.input) + 1,
                         s + 1,
                         num32(t),
@@ -219,8 +230,11 @@ pub(super) fn write(out: &mut String, d: &DynamicsData) {
                         num32(h(1)),
                         num32(h(2)),
                         num32(h(3)),
-                        num32(c.thd_db.get(k).copied().unwrap_or(f32::NAN)),
                     );
+                    if !without_thd {
+                        let _ = write!(out, ",{}", num32(c.thd_db[k]));
+                    }
+                    out.push('\n');
                 }
             }
         }
@@ -534,9 +548,9 @@ pub(super) fn read(lines: &[(usize, &str)]) -> Result<DynamicsData, ImportError>
                 v32(8, false)?,
             ],
             if without_thd {
-                f32::NAN
+                None
             } else {
-                v32(9, false)?
+                Some(v32(9, false)?)
             },
         );
     }

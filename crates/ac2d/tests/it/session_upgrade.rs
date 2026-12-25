@@ -564,7 +564,7 @@ fn every_version_from_the_floor_has_a_step_and_a_fixture_that_restores() {
             for e in [&run.envelopes[0][0].start, &run.envelopes[0][0].end] {
                 assert!(e.points().is_some_and(|n| n > 0));
                 assert!(e.h_db[0].iter().any(|h| h.is_finite()));
-                assert!(e.thd_db.iter().all(|d| d.is_nan()));
+                assert!(e.thd_db.is_empty());
             }
         }
         drop(c);

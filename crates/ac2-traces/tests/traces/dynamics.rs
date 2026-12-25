@@ -82,7 +82,7 @@ fn trace(id: u32) -> StoredTrace {
                 -0.05 + j as f32 * 0.0137,
                 if j == 0 { 0.0 } else { 6.1 / (k + j) as f32 },
                 [-40.0, f32::NAN, -71.3, f32::NAN],
-                if j == 1 { f32::NAN } else { -39.5 - j as f32 },
+                Some(if j == 1 { f32::NAN } else { -39.5 - j as f32 }),
             );
         }
         e
@@ -225,8 +225,12 @@ fn an_envelope_stored_without_its_thd_reads_without_it() {
     assert!(old.contains("\ninput,step,edge,t_s,gr_db,h2_db,h3_db,h4_db,h5_db\n"));
     let back = import(old.as_bytes(), ImportFormat::Auto, ImportRole::Trace).unwrap();
     for e in want.envelopes.iter_mut().flatten() {
-        e.start.thd_db.fill(f32::NAN);
-        e.end.thd_db.fill(f32::NAN);
+        e.start.thd_db.clear();
+        e.end.thd_db.clear();
     }
     same(&want, back.dynamics.as_deref().unwrap());
+    // Saved again it stays a run without it.
+    let mut again = t.clone();
+    again.dynamics = back.dynamics;
+    assert_eq!(export_csv(&again), old);
 }

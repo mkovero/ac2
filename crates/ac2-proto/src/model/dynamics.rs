@@ -434,27 +434,30 @@ pub struct DynamicsEdgeCurve {
     pub h_db: [Vec<f32>; 4],
     /// Total of `h2 … h5` re the fundamental, dB, by the rule of [`DynamicsHarmonics::thd`]
     /// (the four together against their floors together, so it can read where one of `h_db`
-    /// does not); NaN where blind or not above that floor, and throughout for a run stored
-    /// without it.
+    /// does not); NaN where blind or not above that floor. Empty for a run stored without it:
+    /// unknown, which no point below its floor is.
     pub thd_db: Vec<f32>,
 }
 
 impl DynamicsEdgeCurve {
-    /// Its points: the length every array shares, or `None` when they differ.
+    /// Its points: the length every array shares (`thd_db` may be empty), or `None` when they
+    /// differ.
     pub fn points(&self) -> Option<usize> {
         let n = self.t.len();
-        (self.gr_db.len() == n && self.h_db.iter().all(|h| h.len() == n) && self.thd_db.len() == n)
+        (self.gr_db.len() == n
+            && self.h_db.iter().all(|h| h.len() == n)
+            && (self.thd_db.is_empty() || self.thd_db.len() == n))
             .then_some(n)
     }
 
-    /// Adds a point.
-    pub fn push(&mut self, t: f32, gr_db: f32, h_db: [f32; 4], thd_db: f32) {
+    /// Adds a point; `thd_db` is `None` at every point of a run stored without it.
+    pub fn push(&mut self, t: f32, gr_db: f32, h_db: [f32; 4], thd_db: Option<f32>) {
         self.t.push(t);
         self.gr_db.push(gr_db);
         for (h, v) in self.h_db.iter_mut().zip(h_db) {
             h.push(v);
         }
-        self.thd_db.push(thd_db);
+        self.thd_db.extend(thd_db);
     }
 }
 

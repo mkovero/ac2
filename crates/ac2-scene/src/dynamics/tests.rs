@@ -582,8 +582,14 @@ fn the_thd_curve_is_the_daemons_values() {
         "{:?}",
         s.readout
     );
-    e.start.thd_db.fill(f32::NAN);
-    e.end.thd_db.fill(f32::NAN);
+    e.end.thd_db[3] = f32::NAN;
+    let at_last = Some([r.right() - 1.0, r.y + 40.0]);
+    let read = |e: &DynamicsEnvelope| draw(e, at_last).readout.last().cloned();
+    assert_eq!(read(&e).as_deref(), Some("VCA L  < floor+6 dB"));
+    // Not recorded is not "below the floor".
+    e.start.thd_db.clear();
+    e.end.thd_db.clear();
+    assert_eq!(read(&e).as_deref(), Some("VCA L  can't tell"));
     let s = draw(&e, None);
     let drawn = |l: &crate::primitives::Polyline| l.points.iter().any(|p| p[1].is_finite());
     assert!(!s.scene.layers[1].polylines.iter().any(drawn));
