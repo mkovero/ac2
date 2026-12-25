@@ -13,7 +13,6 @@
 //! A run stopped part-way keeps its finished steps as an incomplete trace.
 
 use std::sync::atomic::Ordering;
-use std::time::Instant;
 
 use ac2_core::generator::{FADE_OUT_SECONDS, RAMP_SECONDS};
 use ac2_core::level_steps::{self as core, ChannelReading, Figure};
@@ -22,23 +21,22 @@ use ac2_proto::frame::HARMONIC_DB_MIN;
 use ac2_proto::model::{
     DistortionCurve, FreqRange, GenKey, LevelStep, LevelStepRow, LevelStepsData, LevelStepsFailure,
     LevelStepsInfo, LevelStepsInput, LevelStepsRun, LevelStepsStatus, StepLevel, SweepFailure,
-    TraceOwner,
 };
 use ac2_proto::units::{Db, Dbfs, Hz, LevelStepsId, MeasId, TraceId};
 use ac2_scene::distortion::level_steps::{self as steps_scene, sine_read};
 use ac2_scene::not_measured;
-use ac2_traces::meta;
 
 use super::gen_model::Plays;
+use super::runs::{Asked, Fire, RunKind};
 use super::{
-    CalState, Change, Control, CoreBandLimit, CoreGenerator, CoreSignal, CoreSource, GenAction,
-    GeneratorConfig, LeaseToken, MeasKind, ProtoError, ReplyBody, Seconds, StreamEpoch, TraceKind,
-    TraceMeta, TraceSource, WallNs, block_index, dbfs_to_rms, gen_err, jobs,
+    Change, Control, CoreBandLimit, CoreGenerator, CoreSignal, CoreSource, GeneratorConfig,
+    LeaseToken, MeasKind, ProtoError, ReplyBody, StreamEpoch, TraceKind, TraceSource, WallNs,
+    dbfs_to_rms, gen_err, jobs,
 };
 use crate::jobs::JobHandle;
 use crate::jobs::level_steps::{StepCmd, StepRead, Stepper};
 use crate::route::Peer;
-use crate::util::{check_outputs, internal, invalid, refused, wall_ns};
+use crate::util::{internal, invalid, refused, wall_ns};
 
 pub(super) struct ActiveLevelSteps {
     pub(super) run: LevelStepsRun,
@@ -124,47 +122,38 @@ impl Control {
         meas: MeasId,
         name: Option<String>,
     ) -> Result<ReplyBody, ProtoError> {
-        self.check_lease(Instant::now());
-        let lease = self.lease_check(client, token)?;
-        let m = self.meas(meas)?;
-        let MeasKind::LevelSteps { config } = &m.config.kind else {
-            return Err(invalid(format!(
-                "{} is not a level-steps measurement",
-                m.config.name
-            )));
-        };
-        let req = config.clone();
-        let meas_name = m.config.name.clone();
-        let number = self.next_run_number(meas);
-        let name = name.unwrap_or_else(|| format!("Run {number}"));
-        meta::check_edit(&name, None).map_err(invalid)?;
+        let Asked {
+            lease,
+            config: req,
+            meas_name,
+            number,
+            name,
+        } = self.run_asked(
+            client,
+            token,
+            meas,
+            name,
+            RunKind::LevelSteps,
+            |k| match k {
+                MeasKind::LevelSteps { config } => Some(config),
+                _ => None,
+            },
+        )?;
         req.check_inputs().map_err(invalid)?;
         req.check_steps().map_err(invalid)?;
-        if self.pending.detecting.is_some() {
-            return Err(refused(
-                "a loopback detection is playing its burst; run once it is done",
-            ));
-        }
-        self.check_run_armed(meas, "level-steps run")?;
+        self.check_run_free(meas, RunKind::LevelSteps)?;
         // Every level is admitted before anything plays: a run refused at its tenth step
         // would leave nine steps of a list the operator did not ask for.
         for l in &req.levels {
-            if l.0 > self.s.max_level_dbfs {
-                return Err(refused(format!(
-                    "level {:.1} dBFS is above the max level {:.1} dBFS",
-                    l.0, self.s.max_level_dbfs
-                )));
-            }
-            if !self
-                .s
-                .peak_limit
-                .admits_peak(dbfs_to_rms(l.0) * std::f64::consts::SQRT_2)
-            {
-                return Err(refused(format!(
+            self.check_max_level("level ", l.0)?;
+            self.check_run_peak(
+                l.0,
+                std::f64::consts::SQRT_2,
+                &format!(
                     "level {:.1} dBFS: the sine's peak would exceed the output limit",
                     l.0
-                )));
-            }
+                ),
+            )?;
         }
         let Some(rt) = self.stream.as_ref() else {
             return Err(refused("no open stream to play into"));
@@ -182,51 +171,24 @@ impl Control {
                 f.0
             )));
         }
-        // A remote measured input is read from the joined feed, whose columns start with
-        // this rig's own, so the reference keeps its local column.
-        let joined = self.job_map(rt, &req.measurement_inputs, false)?;
-        let map = joined.as_deref().unwrap_or(&rt.input_map);
-        let idx = |map: &[u16], input: u16, what: &str| {
-            block_index(map, input).ok_or_else(|| self.not_captured(what, input))
-        };
-        let ref_idx = idx(&rt.input_map, req.reference_input, "reference")?;
-        let in_idx = req
-            .measurement_inputs
+        let take = self.run_inputs(
+            rt,
+            req.reference_input,
+            &req.measurement_inputs,
+            |_| "measured",
+        )?;
+        self.check_run_outputs(&req.outputs, req.reference_input)?;
+        let remote_inputs: Vec<u16> = take
+            .remote
             .iter()
-            .map(|&i| idx(map, i, "measured"))
-            .collect::<Result<Vec<_>, _>>()?;
-        let remote = self
-            .clock_placed(&req.measurement_inputs)?
-            .into_iter()
-            .map(|(ch, name)| idx(map, ch, "measured").map(|i| (i, name)))
-            .collect::<Result<Vec<_>, _>>()?;
-        check_outputs(&req.outputs, Some(rt.output_channels))?;
-        self.check_reference_played(&req.outputs, req.reference_input)?;
-        let remote_inputs: Vec<u16> = remote
-            .iter()
-            .filter_map(|(c, _)| in_idx.iter().position(|i| i == c))
+            .filter_map(|(c, _)| take.recorded.iter().position(|i| i == c))
             .map(|p| req.measurement_inputs[p])
             .collect();
 
         let id = self.ids.level_steps();
-        let mut job = Stepper::new(id, fs, n, ref_idx, in_idx, self.s.to_self.clone());
-        if joined.is_some() {
-            job = job.joined(remote);
-        }
-        let fid = self.ids.fanout();
-        let (job, tx) = jobs::spawn(
-            format!("ac2d-level-steps-{}", id.0),
-            self.job_env(rt),
-            fid,
-            Box::new(job),
-        )
-        .map_err(|e| internal(format!("cannot start the analysis: {e}")))?;
-        if joined.is_some() {
-            rt.fanout.attach_joined(fid, tx);
-        } else {
-            rt.fanout.attach(fid, tx);
-        }
-
+        // Each step states the sample it is read from: the take itself has no start.
+        let joined = take.joined;
+        let job = Stepper::new(id, fs, n, take, self.s.to_self.clone());
         let plan: Vec<LevelStep> = played
             .iter()
             .flat_map(|&freq| {
@@ -235,28 +197,24 @@ impl Control {
                     .map(move |&level| LevelStep { freq, level })
             })
             .collect();
-        let key = GenKey::Meas { meas };
-        if let Err(e) = self.play_step_sine(key, lease, &req.outputs, plan[0]) {
-            if let Some(rt) = &self.stream {
-                rt.fanout.detach(fid);
-            }
-            drop(job);
-            return Err(e);
-        }
         let top = req.highest().unwrap_or(plan[0].level);
-        let mut g = self.generator.clone();
-        if let Some(v) = g.voice_mut(key) {
-            v.firing = true;
-            v.fired_by = Some(lease);
-            v.detached = None;
-            v.plays = Plays::Run {
+        let (source, level) = self.step_sine(fs, plan[0])?;
+        let job = self.fire_run(Fire {
+            kind: RunKind::LevelSteps,
+            id: id.0,
+            meas,
+            client,
+            lease,
+            job: Box::new(job),
+            joined,
+            source,
+            level,
+            plays: Plays::Run {
                 level: top,
                 outputs: req.outputs.clone(),
                 carrier: Some(plan[0].freq),
-            };
-        }
-        self.audit(&mut g, GenAction::Fire, Some(client), Some(key));
-        self.commit_gen(g);
+            },
+        })?;
 
         let steps = plan.len() as u32;
         let run = LevelStepsRun {
@@ -321,20 +279,13 @@ impl Control {
         Ok(ReplyBody::LevelSteps(run))
     }
 
-    /// Fires a sine of `step`'s frequency and level, under the mixer's level control so
-    /// that the next level of the same frequency ramps to it.
-    fn play_step_sine(
-        &mut self,
-        key: GenKey,
-        lease: ac2_proto::units::Rev,
-        outputs: &[u16],
+    /// A sine of `step`'s frequency and level, under the mixer's level control so that the
+    /// next level of the same frequency ramps to it.
+    fn step_sine(
+        &self,
+        fs: f64,
         step: LevelStep,
-    ) -> Result<(), ProtoError> {
-        let fs = self
-            .stream
-            .as_ref()
-            .map(|rt| f64::from(rt.sample_rate))
-            .ok_or_else(|| refused("no open stream to play into"))?;
+    ) -> Result<(Box<dyn ac2_audio::SignalSource>, ac2_audio::SourceLevel), ProtoError> {
         let generator = CoreGenerator::new(&GeneratorConfig {
             signal: CoreSignal::Sine {
                 freq_hz: step.freq.0,
@@ -348,8 +299,7 @@ impl Control {
         .map_err(gen_err)?;
         let level =
             crate::stimulus::controlled_level(&generator, step.level.0, self.s.max_level_dbfs);
-        self.play_run(key, lease, outputs, Box::new(CoreSource(generator)), level)?;
-        Ok(())
+        Ok((Box::new(CoreSource(generator)), level))
     }
 
     /// Tells the job to read step `step` at `f0`, from the sample at which a change made
@@ -438,6 +388,7 @@ impl Control {
         let (prev, s) = (a.plan[step as usize], a.plan[next as usize]);
         a.run.status = LevelStepsStatus::Playing { step: next, steps };
         let (run, meas, outputs) = (a.run.clone(), a.run.meas, a.run.outputs.clone());
+        let fs = a.fs;
         self.commit(Change::LevelSteps(run));
         let key = GenKey::Meas { meas };
         let changed = if s.freq == prev.freq {
@@ -446,8 +397,11 @@ impl Control {
             let lease = self.generator.voice(key).and_then(|v| v.fired_by);
             lease
                 .ok_or_else(|| internal("the run's generator was fired by no lease"))
-                .and_then(|lease| self.play_step_sine(key, lease, &outputs, s))
-                .map(|()| {
+                .and_then(|lease| {
+                    let (source, level) = self.step_sine(fs, s)?;
+                    self.play_run(key, lease, &outputs, source, level)
+                })
+                .map(|_| {
                     self.step_carrier(key, s.freq);
                     FADE_OUT_SECONDS + RAMP_SECONDS
                 })
@@ -495,28 +449,17 @@ impl Control {
         self.commit_gen(g);
     }
 
-    /// Detaches the job and silences the output; the generator is disarmed (the lease stays
-    /// with its holder): a run is one shot.
     fn end_level_steps_output(&mut self) {
-        let Some(a) = self.level_steps.as_mut() else {
-            return;
-        };
-        let (job, meas) = (a.job.take(), a.run.meas);
-        if let (Some(job), Some(rt)) = (job, &self.stream) {
-            rt.fanout.detach(job.fanout_id);
+        if let Some(a) = self.level_steps.as_mut() {
+            let (job, meas) = (a.job.take(), a.run.meas);
+            self.end_run_output(meas, job);
         }
-        self.end_run_voice(GenKey::Meas { meas });
     }
 
     /// Ends the run in progress, keeping its finished steps. The caller stops the output.
     pub(super) fn abort_level_steps(&mut self, reason: SweepFailure, msg: &str) {
-        if !self.level_steps.as_ref().is_some_and(|d| d.run.active()) {
-            return;
-        }
         let job = self.level_steps.as_mut().and_then(|a| a.job.take());
-        if let (Some(job), Some(rt)) = (job, &self.stream) {
-            rt.fanout.detach(job.fanout_id);
-        }
+        self.end_run_job(job);
         let reason = match reason {
             SweepFailure::LeaseExpired => LevelStepsFailure::LeaseExpired,
             SweepFailure::StreamClosed => LevelStepsFailure::StreamClosed,
@@ -529,15 +472,10 @@ impl Control {
     /// which deletes every trace, so the run names none that is gone. The caller stops the
     /// output.
     pub(super) fn discard_level_steps(&mut self, msg: &str) {
-        if !self.level_steps.as_ref().is_some_and(|d| d.run.active()) {
-            return;
-        }
         let Some(mut a) = self.level_steps.take() else {
             return;
         };
-        if let (Some(job), Some(rt)) = (a.job.take(), &self.stream) {
-            rt.fanout.detach(job.fanout_id);
-        }
+        self.end_run_job(a.job.take());
         tracing::warn!("level steps {} discarded: {msg}", a.run.id.0);
         a.run.status = LevelStepsStatus::Failed {
             reason: LevelStepsFailure::Stopped,
@@ -615,37 +553,20 @@ impl Control {
         };
         let grid = ac2_traces::text::level_steps::grid(a.plan[0].freq);
         let tid = self.traces.alloc();
-        let t = TraceMeta {
-            id: tid,
-            edit: meta::new_edit(
-                tid,
-                run.name.clone(),
-                None,
-                TraceOwner::Meas { meas: run.meas },
-            ),
-            kind: TraceKind::LevelSteps,
-            source: TraceSource::LevelSteps {
+        let t = Self::run_trace(
+            tid,
+            run.name.clone(),
+            run.meas,
+            TraceKind::LevelSteps,
+            TraceSource::LevelSteps {
                 meas: run.meas,
                 meas_name: a.meas_name.clone(),
                 run: run.id,
                 number: a.number,
                 epoch: a.epoch,
             },
-            grid_id: grid.id(),
-            delay: Seconds(0.0),
-            depth: None,
-            lf_window: None,
-            spectrum: None,
-            // Gains of an input re the reference: no calibration applies.
-            cal: CalState::Uncalibrated,
-            mic: None,
-            mic_curve: None,
-            created_at: WallNs(wall_ns()),
-            eq_in: Vec::new(),
-            position: None,
-            captured_unsettled: false,
-            superseded: false,
-        };
+            grid.id(),
+        );
         tracing::info!(
             "level steps {} stored as trace {tid}: {} of {} steps, {} inputs",
             run.id.0,

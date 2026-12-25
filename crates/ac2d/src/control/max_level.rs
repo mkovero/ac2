@@ -8,7 +8,7 @@
 //! and a loopback detection's burst is cut.
 
 use ac2_proto::model::{GenAction, GenKey, MaxLevelBy, SweepFailure};
-use ac2_proto::units::{ClientId, Dbfs, MeasId};
+use ac2_proto::units::{ClientId, Dbfs};
 use ac2_proto::{ProtoError, ReplyBody, Warning};
 
 use super::Control;
@@ -75,9 +75,7 @@ impl Control {
     /// still running counts, and an arm waiting for one.
     fn may_sound(&self) -> bool {
         self.generator.any_armed()
-            || self.sweep.as_ref().is_some_and(|s| s.run.active())
-            || self.dynamics.as_ref().is_some_and(|d| d.run.active())
-            || self.level_steps.as_ref().is_some_and(|l| l.run.active())
+            || self.run_under_way().is_some()
             || self.pending.detecting.is_some()
             || !self.pending.arms.is_empty()
             || self.any_slot_sounding()
@@ -169,29 +167,13 @@ impl Control {
             {
                 self.cut_burst();
             }
-            // Each run above it is aborted; a run within it plays on.
-            let runs_above: Vec<MeasId> = self
-                .sweep
-                .as_ref()
-                .filter(|s| s.run.active() && s.run.levels.iter().any(|l| l.0 > new))
-                .map(|s| s.run.meas)
-                .into_iter()
-                .chain(
-                    self.dynamics
-                        .as_ref()
-                        .filter(|d| d.run.active() && d.run.bursts.iter().any(|b| b.0 > new))
-                        .map(|d| d.run.meas),
-                )
-                .chain(
-                    self.level_steps
-                        .as_ref()
-                        .filter(|d| d.run.active() && d.run.levels.iter().any(|l| l.0 > new))
-                        .map(|d| d.run.meas),
-                )
-                .collect();
-            for &meas in &runs_above {
-                self.abort_run(
-                    meas,
+            // A run above it is aborted; a run within it plays on.
+            let run_above = self
+                .run_under_way()
+                .filter(|r| r.loudest > new)
+                .map(|r| r.meas);
+            if run_above.is_some() {
+                self.abort_runs(
                     SweepFailure::Stopped,
                     "the max level was lowered below the run's level",
                 );
@@ -205,7 +187,7 @@ impl Control {
                 .iter()
                 .filter(|v| {
                     v.plays.level().0 > new
-                        || matches!(v.key, GenKey::Meas { meas } if v.is_run() && runs_above.contains(&meas))
+                        || matches!(v.key, GenKey::Meas { meas } if v.is_run() && run_above == Some(meas))
                 })
                 .map(|v| v.key)
                 .collect();

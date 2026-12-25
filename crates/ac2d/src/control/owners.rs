@@ -167,13 +167,7 @@ impl Control {
         what: OwnedTraces,
     ) -> Result<ReplyBody, ProtoError> {
         let name = self.meas(meas)?.config.name.clone();
-        if self.sweep.as_ref().is_some_and(|s| s.run.meas == meas)
-            || self.dynamics.as_ref().is_some_and(|d| d.run.meas == meas)
-            || self
-                .level_steps
-                .as_ref()
-                .is_some_and(|d| d.run.meas == meas)
-        {
+        if self.run_under_way().is_some_and(|r| r.meas == meas) {
             return Err(refused(format!(
                 "a run of {name} is playing; stop it first"
             )));

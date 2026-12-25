@@ -610,7 +610,9 @@ impl Control {
     }
 
     /// A run's `source` handed to the slot of run generator `key` on `outputs` and fired
-    /// under lease `lease`'s gate: the run re-claims its outputs as it fires.
+    /// under lease `lease`'s gate: the run re-claims its outputs as it fires. A run firing
+    /// already goes on to its next source by itself, with no word from its client: the gate
+    /// stays where the client left it, or the run would outlive a client that is gone.
     pub(super) fn play_run(
         &mut self,
         key: GenKey,
@@ -619,14 +621,18 @@ impl Control {
         source: Box<dyn ac2_audio::SignalSource>,
         level: SourceLevel,
     ) -> Result<Generation, ProtoError> {
-        let (slot, before) = self
+        let (slot, before, firing) = self
             .generator
             .voice(key)
-            .map(|v| (v.slot, v.plays.routes()))
+            .map(|v| (v.slot, v.plays.routes(), v.firing))
             .ok_or_else(|| internal("the run's generator is not armed"))?;
         let routes = super::gen_model::Plays::run_routes(outputs);
         self.check_claims(&routes, Some(slot))?;
-        let deadline = self.refresh_deadline(lease);
+        let deadline = if firing {
+            self.lease_deadline(Some(lease))
+        } else {
+            self.refresh_deadline(lease)
+        };
         self.claim_slot(slot, key, &routes)?;
         let rt = self
             .stream

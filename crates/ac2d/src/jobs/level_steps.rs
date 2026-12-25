@@ -15,6 +15,7 @@ use ac2_core::level_steps::{ChannelReading, StepReader};
 use ac2_proto::model::LevelStepsFailure;
 use ac2_proto::units::LevelStepsId;
 
+use super::take::Take;
 use super::{Analysis, Emitter, Flush, JobCmd, StampArgs};
 use crate::control::ControlMsg;
 use crate::fanout::Block;
@@ -50,51 +51,37 @@ pub(crate) struct Stepper {
     fs: f64,
     n: usize,
     max_order: u32,
-    ref_idx: usize,
-    in_idx: Vec<usize>,
+    take: Take,
     step: Option<Reading>,
     reference: Vec<f32>,
     inputs: Vec<Vec<f32>>,
-    end: Option<u64>,
-    /// Measured columns carrying another rig's audio, with their names.
-    remote: Vec<(usize, String)>,
     /// Ended: nothing more is read or reported.
     ended: bool,
     to: Sender<ControlMsg>,
 }
 
 impl Stepper {
-    /// A job reading `in_idx` re `ref_idx` with an `n`-point analysis at `fs`.
+    /// A job reading `take` with an `n`-point analysis at `fs`.
     pub(crate) fn new(
         id: LevelStepsId,
         fs: f64,
         n: usize,
-        ref_idx: usize,
-        in_idx: Vec<usize>,
+        take: Take,
         to: Sender<ControlMsg>,
     ) -> Self {
-        let inputs = in_idx.iter().map(|_| Vec::new()).collect();
+        let inputs = take.recorded.iter().map(|_| Vec::new()).collect();
         Self {
             id,
             fs,
             n,
             max_order: super::spectrum::HARMONIC_MAX_ORDER,
-            ref_idx,
-            in_idx,
+            take,
             step: None,
             reference: Vec::new(),
             inputs,
-            end: None,
-            remote: Vec::new(),
             ended: false,
             to,
         }
-    }
-
-    /// With `remote` (column, name) read from the joined feed.
-    pub(crate) fn joined(mut self, remote: Vec<(usize, String)>) -> Self {
-        self.remote = remote;
-        self
     }
 
     fn report(&mut self, step: u32, result: Result<StepRead, Failure>) {
@@ -125,16 +112,7 @@ impl Analysis for Stepper {
             return;
         }
         let step = self.step.as_ref().map_or(0, |s| s.cmd.step);
-        if let Some(e) = self.end
-            && (b.start_sample != e || b.flags.breaks_continuity())
-        {
-            let why = format!("{}; run it again", super::broken_at(b, e, "while reading"));
-            self.report(step, Err((LevelStepsFailure::Dropout, why)));
-            return;
-        }
-        self.end = Some(b.end_sample());
-        if let Some((_, name)) = self.remote.iter().find(|(c, _)| b.marks.breaks(*c)) {
-            let why = format!("remote input {name}: audio was lost while reading; run it again");
+        if let Err(why) = self.take.follows(b, "while reading", "run it again") {
             self.report(step, Err((LevelStepsFailure::Dropout, why)));
             return;
         }
@@ -153,8 +131,8 @@ impl Analysis for Stepper {
             v.clear();
         }
         for frame in b.data.chunks(n).skip(skip).take(take) {
-            self.reference.push(frame[self.ref_idx]);
-            for (v, &i) in self.inputs.iter_mut().zip(&self.in_idx) {
+            self.reference.push(frame[self.take.reference]);
+            for (v, &i) in self.inputs.iter_mut().zip(&self.take.recorded) {
                 v.push(frame[i]);
             }
         }
@@ -179,7 +157,7 @@ impl Analysis for Stepper {
                     len,
                     cmd.f0,
                     self.max_order,
-                    self.in_idx.len(),
+                    self.take.recorded.len(),
                 ),
                 read: 0,
             });

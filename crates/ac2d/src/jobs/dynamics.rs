@@ -17,6 +17,7 @@ use ac2_proto::model::DynamicsFailure;
 use ac2_proto::units::DynamicsId;
 use ac2_scene::not_measured::{self, Stimulus};
 
+use super::take::Take;
 use super::{Analysis, Emitter, Flush, JobCmd, StampArgs};
 use crate::control::ControlMsg;
 use crate::fanout::Block;
@@ -26,17 +27,11 @@ pub(crate) type Failure = (DynamicsFailure, String);
 
 pub(crate) struct Recorder {
     id: DynamicsId,
-    ref_idx: usize,
-    in_idx: Vec<usize>,
+    take: Take,
     analyser: Option<Analyser>,
     release: Release,
     reference: Vec<f32>,
     inputs: Vec<Vec<f32>>,
-    end: Option<u64>,
-    /// The first sample to analyse: 0 analyses from the first block on.
-    from: u64,
-    /// Measured columns carrying another rig's audio, with their names.
-    remote: Vec<(usize, String)>,
     /// The measured inputs as a run's texts name them, in feed order.
     titles: Vec<String>,
     phase: Phase,
@@ -46,38 +41,24 @@ pub(crate) struct Recorder {
 impl Recorder {
     pub(crate) fn new(
         id: DynamicsId,
-        ref_idx: usize,
-        in_idx: Vec<usize>,
+        take: Take,
         titles: Vec<String>,
         analyser: Analyser,
         release: Release,
         to: Sender<ControlMsg>,
     ) -> Self {
-        let inputs = in_idx.iter().map(|_| Vec::new()).collect();
+        let inputs = take.recorded.iter().map(|_| Vec::new()).collect();
         Self {
             id,
-            ref_idx,
-            in_idx,
+            take,
             analyser: Some(analyser),
             release,
             reference: Vec::new(),
             inputs,
-            end: None,
-            from: 0,
-            remote: Vec::new(),
             titles,
             phase: Phase::Waiting,
             to,
         }
-    }
-
-    /// Analyses from sample `from` on, with `remote` (column, name) read from the joined
-    /// feed: an edge or a release time measured across a remote sample missing or moved would
-    /// be wrong.
-    pub(crate) fn joined(mut self, from: u64, remote: Vec<(usize, String)>) -> Self {
-        self.from = from;
-        self.remote = remote;
-        self
     }
 
     fn finish(&mut self, result: Result<ac2_core::dynamics::DynamicsResult, Failure>) {
@@ -118,36 +99,24 @@ impl Analysis for Recorder {
         if self.analyser.is_none() {
             return;
         }
-        if let Some(e) = self.end
-            && (b.start_sample != e || b.flags.breaks_continuity())
-        {
-            self.finish(Err((
-                DynamicsFailure::Dropout,
-                format!(
-                    "{}; run it again",
-                    super::broken_at(b, e, "while recording")
-                ),
-            )));
-            return;
-        }
-        self.end = Some(b.end_sample());
-        if b.end_sample() <= self.from {
-            return;
-        }
-        if let Some((_, name)) = self.remote.iter().find(|(c, _)| b.marks.breaks(*c)) {
-            let why = format!("remote input {name}: audio was lost while recording; run it again");
-            self.finish(Err((DynamicsFailure::Dropout, why)));
-            return;
+        match self.take.follows(b, "while recording", "run it again") {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(why) => {
+                self.finish(Err((DynamicsFailure::Dropout, why)));
+                return;
+            }
         }
         let n = usize::from(b.channels).max(1);
         self.reference.clear();
         for v in &mut self.inputs {
             v.clear();
         }
-        let skip = usize::try_from(self.from.saturating_sub(b.start_sample)).unwrap_or(usize::MAX);
+        let skip =
+            usize::try_from(self.take.from.saturating_sub(b.start_sample)).unwrap_or(usize::MAX);
         for frame in b.data.chunks(n).skip(skip) {
-            self.reference.push(frame[self.ref_idx]);
-            for (v, &i) in self.inputs.iter_mut().zip(&self.in_idx) {
+            self.reference.push(frame[self.take.reference]);
+            for (v, &i) in self.inputs.iter_mut().zip(&self.take.recorded) {
                 v.push(frame[i]);
             }
         }
