@@ -659,6 +659,33 @@ fn stopping_the_last_transfer_leaves_a_run_alone() {
     }
 }
 
+/// Armed, what Enter is said to play is the run's own signal, as the bar names it, never the
+/// generator's.
+#[test]
+fn an_armed_run_names_its_own_signal() {
+    for (call, signal) in [
+        (StimCall::DynamicsRun, "sine 1000 Hz"),
+        (StimCall::LevelStepsRun, "sine 1000 Hz"),
+    ] {
+        for mirror_too in [false, true] {
+            let (mut t, id) = arming(call);
+            answer(&mut t, id, StimEvent::Armed(armed_reply()));
+            if mirror_too {
+                mirrored(&mut t, id);
+            }
+            let (next, what) = t.st.stimulus_next().expect("armed");
+            let (long, _) = ac2_scene::stimulus::hint(next, &what);
+            assert!(
+                long.starts_with(&format!("Enter fires: {signal} ")),
+                "{call:?}: {long}"
+            );
+            let bar = t.st.stim_bar();
+            assert_eq!(bar.signal.text, "Sine", "{call:?}");
+            assert!(bar.hint_tip.contains(signal), "{call:?}: {}", bar.hint_tip);
+        }
+    }
+}
+
 /// The dynamics question of the rests open while its measurement's id came to name another
 /// kind (a restart, a session loaded by another client): its answer arms nothing.
 #[test]

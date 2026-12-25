@@ -248,11 +248,17 @@ impl AppState {
     }
 
     /// The generator as the live views play it: the operator's choice, never a sweep; on a
-    /// dynamics or level-steps pane the carrier its run arms.
+    /// dynamics or level-steps pane the carrier its run arms, and with such a run armed its.
     pub(super) fn generator_stimulus(&self) -> NextStimulus {
         let rig = &self.rig;
         let (signal, level, outputs) = self.idle_run().map_or_else(
-            || (self.generator_signal(), rig.level_now(), rig.outputs_now()),
+            || {
+                let run = rig.armed_run.as_ref();
+                let signal = run
+                    .and_then(|r| armed_run::run_tone(&r.kind))
+                    .map_or_else(|| self.generator_signal(), |(signal, ..)| signal);
+                (signal, rig.level_now(), rig.outputs_now())
+            },
             |(_, signal, level, outputs)| (signal, level, outputs),
         );
         NextStimulus::Generator {
