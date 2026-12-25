@@ -3,6 +3,7 @@
 Items moved here from `backlog.md` when they land, newest first, one line each with the
 commit; `git show <commit>` and the linked design notes have the rest.
 
+- `ac2-core`'s Band Leq comments say *place*, as the app and the CLI do (2026-12-25).
 - `ac2-zmq`'s test binary links with GNU ld, x86_64 and cross-built for aarch64: libzmq, libsodium and the C++ runtime go on the link line in dependency order (2026-12-25).
 - A calibration on an input that clipped in the last 2 s is refused, now with a test, acoustic and electrical (`calibration/clipped.rs`; 2026-12-25).
 - Outputs opened as sources (`remote-outputs.md` steps 1–6): the generator's own signal as a reference without a cable, on the rig itself and from a paired rig (PROTO 140–143; c1c0e799c, f3eea27b8, 3552fbc4a, ec410611e, b8ff51b74, 75f7420aa, 1b52766a4); a stimulus output is a source too (c25f6b28e); a load while the audio is stopped or being reopened keeps them, with its refusals tested (432e427b9).

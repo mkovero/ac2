@@ -67,7 +67,6 @@ to `backlog-done.md` as one line with the commit. No status reports here: what i
   attenuation is CLI-only (`ac2 spl bands estimate`).
 - **Band history view** (per-band Leq over time from the band log); a recorder's file-time marks
   for transfer spans; spans of a fast-pace replay.
-- **`ac2-core` comments still say "dwelling"** (`band_leq.rs`; never shown to users).
 
 ## Protocol tidy-up
 

@@ -1,14 +1,14 @@
 //! Rolling 1/3-octave band Leq with per-band limits, a day/night limit set and a
-//! FOH → dwelling transfer (`docs/design/band-leq.md`).
+//! FOH → place transfer (`docs/design/band-leq.md`).
 //!
 //! [`BandIntegrator`] filters the unweighted signal through the IEC 61260-1 1/3-octave bank
 //! of [`crate::rta`] and sums each band's energy into one-second [`BandSecond`]s, a capture
 //! gap adding neither energy nor measured time. [`BandWindows`] keeps one rolling window per
 //! selected band on [`RollingLeq`] (the same sums, headroom and recovery as the A/C/Z
 //! windows), weights each band at its mid-band frequency ([`weighting_db`]) and judges it
-//! with [`judge_window`] against the limit set in force ([`Period`]). [`Transfer`] turns a setup measurement (band levels at FOH and in the
-//! dwelling, with the dwelling's background) into a per-band attenuation, FOH limits and a
-//! predicted dwelling LAeq per second ([`PredictedSecond`]).
+//! with [`judge_window`] against the limit set in force ([`Period`]). [`Transfer`] turns a setup measurement (band levels at FOH and at the
+//! place, with the place's background) into a per-band attenuation, FOH limits and a
+//! predicted LAeq at the place per second ([`PredictedSecond`]).
 //!
 //! Levels are dBFS on the scale of decision 4a (`10·lg(2·ms)`), as in [`crate::leq`]; limits
 //! in dB SPL are given with the sensitivity as an offset, as to [`judge_window`]. Nothing
@@ -470,7 +470,7 @@ impl BandWindows {
 
 /// Logged seconds placed by wall time on the grid of the `seconds` seconds before a
 /// moment, as [`RollingLeq::refill`] places A/C/Z seconds: what rebuilds band windows (and
-/// anything fed the same seconds, such as the predicted dwelling level) from a log.
+/// anything fed the same seconds, such as the predicted level at the place) from a log.
 #[derive(Debug, Clone)]
 pub struct Placed {
     span_start_ns: u64,
@@ -550,7 +550,7 @@ impl Placed {
     }
 }
 
-/// The dwelling level must be this far above the dwelling's background for the band's
+/// The level at the place must be this far above its background for the band's
 /// difference to be taken as is: the background then adds at most 0.41 dB.
 pub const CLEAN_MARGIN_DB: f64 = 10.0;
 
@@ -559,13 +559,13 @@ pub const CLEAN_MARGIN_DB: f64 = 10.0;
 /// the attenuation.
 pub const MIN_MARGIN_DB: f64 = 3.0;
 
-/// One band of a FOH → dwelling transfer, from band levels of the same test signal measured
-/// over the same period at FOH and in the dwelling.
+/// One band of a FOH → place transfer, from band levels of the same test signal measured
+/// over the same period at FOH and at the place.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum BandTransfer {
     /// No background measured: the level difference as is.
     Unchecked {
-        /// FOH level − dwelling level, dB.
+        /// FOH level − level at the place, dB.
         attenuation_db: f64,
     },
     /// At least [`CLEAN_MARGIN_DB`] above the background: the level difference as is.
@@ -574,11 +574,11 @@ pub enum BandTransfer {
         attenuation_db: f64,
     },
     /// [`MIN_MARGIN_DB`] … [`CLEAN_MARGIN_DB`] above the background: the background's
-    /// energy subtracted from the dwelling level first.
+    /// energy subtracted from the level at the place first.
     Corrected {
         /// dB.
         attenuation_db: f64,
-        /// Dwelling level − background, dB.
+        /// Level at the place − background, dB.
         margin_db: f64,
     },
     /// Less than [`MIN_MARGIN_DB`] above the background: the transmitted part is below the
@@ -593,7 +593,7 @@ pub enum BandTransfer {
 
 impl BandTransfer {
     /// From the band levels (dB on one scale: both mics calibrated, or one mic moved) at
-    /// FOH, in the dwelling, and of the dwelling's background without the signal.
+    /// FOH, at the place, and of the place's background without the signal.
     pub fn measure(foh_db: f64, dwelling_db: f64, background_db: Option<f64>) -> Self {
         if !(foh_db.is_finite() && dwelling_db.is_finite()) {
             return BandTransfer::Missing;
@@ -644,7 +644,7 @@ impl BandTransfer {
     }
 }
 
-/// One second of the predicted dwelling A-weighted energy: [`Self::ESTIMATE`] from the bands
+/// One second of the A-weighted energy predicted at the place: [`Self::ESTIMATE`] from the bands
 /// with a measured attenuation, [`Self::AT_MOST`] adding the unusable bands at their bound.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PredictedSecond {
@@ -678,11 +678,11 @@ impl Slot for PredictedSecond {
     }
 }
 
-/// FOH → dwelling transfer per band.
+/// FOH → place transfer per band.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Transfer {
     bands: [BandTransfer; BANDS],
-    /// Energy gain FOH → dwelling with A weighting at the band centre, per channel of
+    /// Energy gain FOH → place with A weighting at the band centre, per channel of
     /// [`PredictedSecond`].
     gain: [[f64; 2]; BANDS],
 }
@@ -700,8 +700,8 @@ impl Transfer {
         Self { bands, gain }
     }
 
-    /// From band levels at FOH and in the dwelling over the same period of one test
-    /// signal, and the dwelling's background without it.
+    /// From band levels at FOH and at the place over the same period of one test
+    /// signal, and the place's background without it.
     pub fn measure(
         foh_db: &[f64; BANDS],
         dwelling_db: &[f64; BANDS],
@@ -719,7 +719,7 @@ impl Transfer {
         &self.bands
     }
 
-    /// FOH limits that keep the dwelling at `dwelling` limits: each plus the band's
+    /// FOH limits that keep the place at `dwelling` limits: each plus the band's
     /// conservative attenuation; a band without a transfer has no FOH limit.
     pub fn foh_limits(&self, dwelling: &BandLimits) -> BandLimits {
         let shift = |l: &[Option<f64>; BANDS]| {
@@ -737,7 +737,7 @@ impl Transfer {
         }
     }
 
-    /// The dwelling's A-weighted energy predicted from a FOH second: each band less its
+    /// The place's A-weighted energy predicted from a FOH second: each band less its
     /// attenuation, A-weighted at the band centre, summed.
     pub fn predict(&self, s: &BandSecond) -> PredictedSecond {
         let mut energy = [0.0; 2];

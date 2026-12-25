@@ -365,7 +365,7 @@ fn foh_limits_are_dwelling_limits_plus_attenuation() {
     assert_eq!(l.night[11], None);
 }
 
-/// One band at the FOH: the dwelling level is the band level less the attenuation, plus
+/// One band at the FOH: the level at the place is the band level less the attenuation, plus
 /// the A weighting at the band centre; bands add as energies; an unusable band only in the
 /// upper bound.
 #[test]
