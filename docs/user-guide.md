@@ -2173,7 +2173,7 @@ the grey resolution marker and a multi-resolution spectrum's window changes (`17
 step but the naked view. The step
 belongs to the pane (kept when **Tab** changes its measurement, copied by a split) and
 covers the spectrograph, the Leq history strip and the sweep's IR too. On the SPL pane the
-step past full also takes the limit text: OK / NEAR / OVER, "stay ≤ … dB SPL" and "limit … dB SPL"
+step past full also takes the limit text: OK / NEAR / OVER, "stay ≤ …" and "limit …"
 leave the Leq columns, tiles, meter + Leq and band bars, and the colours, limit lines and
 the band view's allowed-level marks say it; on course, cooling down and not calibrated
 stay. The 10 dB lines across the Leq columns and band bars go with the grid, and traces
@@ -5132,7 +5132,7 @@ over the limit; each going over and recovering also shows as a message.
 
 Each column (and tile) says, large: its **state** (OK, NEAR, OVER, or "over in 47 s" when a
 filling window is on course to go over); the **headroom**, the highest steady level for the
-next minute that keeps the window at or under its limit (**"stay ≤ 101.5 dB SPL"**); or, over and
+next minute that keeps the window at or under its limit (**"stay ≤ 101.5 dB SPL (A)"**); or, over and
 unable to recover within the minute, **"cooling down in 7 min 30 s"** (time back under if the
 level stays at the limit). Smaller: the limit; the window's Leq low on the bar; while
 filling, how much there is; **"offline for 1 min 20 s"** when part of the window has no audio
@@ -5160,7 +5160,7 @@ limit allows over the whole window.
 - Before that, a Leq so far above the limit is **amber, "ON COURSE — over in 12 min"**:
   turning down now still keeps it under.
 - Its bar shows the budget spent; its headroom is the level that uses exactly what is left
-  by the time it is full ("stay ≤ 98.2 dB SPL"; the CLI says "until full: …").
+  by the time it is full ("stay ≤ 98.2 dB SPL (A)"; the CLI says "until full: …").
 
 Example: 70 dB against 60 dB limits on a fresh log is ten times the limit's power: the
 1 min window is red after about 6 s, the 60 min one after about 6 min. The regulations

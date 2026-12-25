@@ -164,7 +164,7 @@ Elements: 3.1 7, 3.2 1, 3.4 6 — **14**.
 | stats `LAeq / LCpeak / LAFmax / LAFmin` | dB | `scene/spl.rs:241-244` | since meter start | names carry weighting/time; unit only in caption (low). `LCpeak` in dBFS is 0 at a full-scale sine's peak, as the input and Programme meters (R6 OK). |
 | state text | STALE / STOPPED / AUDIO STOPPED | `scene/spl.rs:249-255` | — | OK (R7). |
 | input meter text | RMS dBFS | `scene/meter.rs:71` `MeterReading::new`, `:99` `with_unit` | RMS bar + unnumbered peak tick | R3/R6: `−12.3 dBFS` without "RMS"; R5: `—` below floor, not `< x`. |
-| Leq tiles / columns | LAeq T, `dB SPL (A)` | `scene/leq/tiles.rs:175-188`, `scene/leq/columns.rs` | window; "so far" while filling; held highest-of-last-T | value OK; **R6**: limit/allowance `limit 99.0 dB SPL`, `stay ≤ … dB SPL` without weighting (`columns.rs:350,363`, `tiles.rs:181`). |
+| Leq tiles / columns | LAeq T, `dB SPL (A)` | `scene/leq/tiles.rs:175-188`, `scene/leq/columns.rs` | window; "so far" while filling; held highest-of-last-T | value OK; R6 OK: limit and allowance name the weighting as the value does (`limit 99.0 dB SPL (A)`, `stay ≤ 101.5 (A)`); a column too narrow for it leaves it to the value's unit. |
 | Leq history strip + cursor | Leq per window, axis `dB SPL` | `scene/leq/history.rs:457` axis, `:636` `strip_readout` | buckets > 1 s = highest; min/max per pixel (`:334`) | **R1**: A and C windows share one `dB SPL` axis (admitted `:453-456`). R2 small: cursor nearest point vs min/max line. |
 | run totals | `LAeq total 97.8` | `scene/leq/run.rs:63-101` | whole run | R6: `short_total` reads `total 97.8`. |
 | band bars | band LZeq T, caption `band Leq 1/1 oct, dB SPL` | `scene/band_leq.rs:359` `bar`, `band_leq/draw.rs:100,335`, `bar_range` `:48` | per-row own range; no broadband bar | not on the broadband axis (R1/R3 OK). **R5**: `band_leq/summary.rs:40,43` `day ≤ {} dB` from an unrounded f64. |
@@ -277,7 +277,7 @@ and state gaps.
 | 11 | Smoothing not named on the spectrum legend, dropped from narrow/mixed axes, not on TF cursor/extremes; TF averaging never named | R3 | `scene/spectrum/legend.rs:73-99`; `scene/spectrum/units.rs:113-137`; `scene/readout.rs:118` |
 | 12 | Align readout is a γ²-weighted RMS/mean, not said | R3 | `scene/align.rs:131`; `ac2-core/src/align.rs:39,51` |
 | 13 | Export: A-weighted noise labelled `dBFS`, no floor | R3, R5, R6 | `ac2-traces/src/text/export.rs:209` |
-| 14 | Leq limit/allowance text without weighting next to `dB SPL (A)` values | R6 | `scene/leq/columns.rs:350,363`; `scene/leq/tiles.rs:181` |
+| 14 | Leq limit/allowance text without weighting next to `dB SPL (A)` values — **fixed** | R6 | `scene/leq/columns.rs:350,363`; `scene/leq/tiles.rs:181` |
 | 15 | Sweep summary / cursor reference rows `−179.8 dB 0.000000 %`: −∞ floor passes the floor test — **fixed**: a level is a figure only above −144.4 dB, what a 24-bit sample resolves | R5 | `ac2-proto/src/model/sweep.rs:340`; `scene/distortion/reading.rs:47-54,81`; `ac2-cli/src/cmd/ir/summary.rs:138-147` |
 | 16 | Level-steps THD a plain number once any order resolves (unresolved dropped); THD+N no floor test — **fixed**: THD needs 6 dB over the summed floors, else it reads as a bound; THD+N has the noise in it, so no floor test: it reads as a bound only under −144.4 dB, what a 24-bit sample resolves | R5, R6 | `ac2-core/src/level_steps.rs:196-209`; `scene/distortion/level_steps.rs:43` |
 | 17 | No floor path in shared formatters: spectrum cursor/peaks, TF cursor, IR cursor print any digits | R5 | `scene/format.rs:217,434` |

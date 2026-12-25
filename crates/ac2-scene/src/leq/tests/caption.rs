@@ -406,7 +406,7 @@ fn peak_tiles_and_the_correction() {
     );
     assert_eq!(lc.state, TileState::Over);
     assert_eq!(lc.state_text.as_deref(), Some("OVER"));
-    assert_eq!(lc.limit.as_deref(), Some("limit 135.0 dB SPL"));
+    assert_eq!(lc.limit.as_deref(), Some("limit 135.0 dB SPL (C)"));
     assert_eq!(lc.held.as_deref(), Some("highest of the last 10 s"));
     assert_eq!(lc.limit_db, Some(135.0));
     assert!(lc.headroom.is_none() && lc.filling.is_none() && !lc.filling());

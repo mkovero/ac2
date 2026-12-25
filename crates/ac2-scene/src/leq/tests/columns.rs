@@ -390,9 +390,9 @@ fn column_texts() {
         "OVER",
         "NEAR",
         "OK",
-        "limit 99.0 dB SPL",
+        "limit 99.0 dB SPL (A)",
         // What to do: the level to stay under, alone (not what it holds for).
-        "stay ≤ 101.5 dB SPL",
+        "stay ≤ 101.5 (A)",
         // How long an over window cools down when it cannot recover within the horizon,
         // in the longest wording that fits.
         "cooling down in 7 min 30 s",
@@ -425,7 +425,7 @@ fn column_texts() {
     assert!(v < size_of(&s, "15 min"), "{v}");
     assert!((size_of(&s, "OVER") - k.large).abs() < 1e-3);
     // The instruction may shrink a little to keep its wording.
-    let stay = size_of(&s, "stay ≤ 101.5 dB SPL");
+    let stay = size_of(&s, "stay ≤ 101.5 (A)");
     assert!(stay <= k.large && stay > v, "{stay}");
     assert!(v <= k.large * VALUE_RATIO + 1e-3, "{v} vs {}", k.large);
     let small = leq_scene(
@@ -713,4 +713,33 @@ fn columns_keep_banners_and_history_clear() {
     );
     let rects: Vec<Rect> = cols(&b).columns.iter().map(|x| x.rect).collect();
     crate::canvas::tests::assert_banners_clear(&b.scene, &b.banners, &rects);
+}
+
+/// Every limit and level to stay under names the weighting its window's value has; a column
+/// too narrow for it writes the bare figure, over a value whose unit still says it.
+#[test]
+fn limits_name_their_weighting() {
+    let th = Theme::dark();
+    let (c, f) = many(8, true, LevelScale::DbSpl);
+    let drawn = |w: f32, h: f32| -> Vec<(String, &str)> {
+        let v = columns_view(&c, &f, None);
+        let s = leq_scene(&v, &Status::default(), &th, size(w, h));
+        let k = cols(&s);
+        column_labels(&s)
+            .iter()
+            .filter(|(l, _)| l.text.contains('≤') || l.text.contains("99.0"))
+            .map(|(l, col)| {
+                let window = k.columns[col.expect("a limit in its column")].window;
+                (l.text.clone(), c.windows[window].weighting.letter())
+            })
+            .collect()
+    };
+    for (w, h) in [(640.0, 400.0), (960.0, 540.0), (1920.0, 1080.0)] {
+        let all = drawn(w, h);
+        assert!(all.iter().any(|(t, _)| t.contains('≤')), "{w}: {all:?}");
+        for (t, letter) in &all {
+            assert!(t.ends_with(&format!("({letter})")), "{w}×{h}: {t}");
+        }
+    }
+    assert!(drawn(480.0, 320.0).iter().any(|(t, _)| t == "≤ 101.5"));
 }
