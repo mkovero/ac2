@@ -96,8 +96,8 @@ one period away; a band outside the data is `no fit`.
   `(live)` and stored ones, two under one measurement too; **Overlap from / to** (Hz, typed);
   **Max delay**; **Name** (`Sub ↔ Main`, following the picks). The band is asked, never
   assumed: it is prefilled with where both curves are within 6 dB of each other and within
-  20 dB of their own peak (`ac2_scene::align::overlap`, over the curves the app already
-  draws), and empty when there is no such region. Enter creates and starts it; *Edit
+  20 dB of their own peak (`ac2_core::align::overlap`; the dialog asks the daemon with
+  `align.overlap` when the pair is picked), and empty when there is no such region. Enter creates and starts it; *Edit
   measurement…* reopens it.
 - A new alignment opens on a screen of its own, one pane on the **alignment view**; the
   panes before stay with the measurement they belong to.
@@ -129,7 +129,7 @@ trace's name and smoothing.
   operand delays, the after-sum ≥ before-sum in the band).
 - daemon: the math job's align frame; `tests/it` fake rig: live A + stored B, refusal of an
   operand without phase, mismatch across epochs.
-- scene: readout strings, overlap prefill, no-fit text; GPU snapshot of the view.
+- core: the overlap band. scene: readout strings, no-fit text; GPU snapshot of the view.
 - UI e2e from an empty daemon: two captures, Alt+M, Enter, the view's readout.
 - CLI: `align new` / `show` on the fake rig.
 
