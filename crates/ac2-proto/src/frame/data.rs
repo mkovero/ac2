@@ -6,8 +6,8 @@ use crate::topic::{Stream, Topic};
 use crate::units::{DaemonIncarnation, MeasId, Rev, SampleIndex, StreamEpoch, WallNs};
 
 use super::{
-    BandLeqMeta, BinsFrame, ClipFlags, FrameKind, GonioMeta, GonioPairMeta, IrMeta, KaMeta,
-    LeqFlags, LeqMeta, LevelsMeta, LoudnessSource, LoudnessSourceMeta, PairLevels,
+    BandLeqMeta, BinsFrame, ClipFlags, FrameKind, GonioMeta, GonioPairMeta, HoldFrame, IrMeta,
+    KaMeta, LeqFlags, LeqMeta, LevelsMeta, LoudnessSource, LoudnessSourceMeta, PairLevels,
     PreviewLevelsMeta, ProtectionFlags, RtaMeta, SourceLevelsMeta, SourceLoudness, SpecMeta,
     SplMeta, StreamLevelsMeta, TfMeta, TimingMeta, ValidityMask,
 };
@@ -357,6 +357,8 @@ pub enum FrameData {
     Tf(TfFrame),
     /// `bins/<meas>/<stage>`.
     Bins(BinsFrame),
+    /// `hold/<meas>/<kind>`.
+    Hold(HoldFrame),
     /// `d/<meas>/ir`.
     Ir(IrFrame),
     /// `d/<meas>/rta`.
@@ -402,6 +404,7 @@ impl FrameData {
         match self {
             Self::Tf(_) => FrameKind::Tf,
             Self::Bins(_) => FrameKind::Bins,
+            Self::Hold(_) => FrameKind::Hold,
             Self::Ir(_) => FrameKind::Ir,
             Self::Rta(_) => FrameKind::Rta,
             Self::Spec(_) => FrameKind::Spec,
@@ -427,6 +430,10 @@ impl FrameData {
             Self::Bins(f) => Topic::Bins {
                 meas: f.meas,
                 stage: f.meta.stage,
+            },
+            Self::Hold(f) => Topic::Hold {
+                meas: f.meas,
+                hold: f.meta.hold,
             },
             Self::Ir(f) => data(f.meas, Stream::Ir),
             Self::Rta(f) => data(f.meas, Stream::Rta),

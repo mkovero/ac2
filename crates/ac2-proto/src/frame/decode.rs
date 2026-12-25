@@ -2,15 +2,15 @@
 
 use crate::event::decode_event;
 use crate::packing::{self, array_size};
-use crate::topic::{Stream, Topic};
+use crate::topic::{HoldKind, Stream, Topic};
 use crate::units::MeasId;
 
 use super::flags::MaskBits;
 use super::schema::{desc, level_unit, spec_unit};
 use super::{
     ArrayDesc, ArrayName, BandLeqFrame, BinsFrame, CodedFrame, DataMessage, DecodeError, Frame,
-    FrameData, FrameKind, FrameMeta, GONIO_POINTS, GonioFrame, GonioPair, IrFrame, LeqFrame,
-    LevelsFrame, PreviewLevelsFrame, RtaFrame, SourceLevelsFrame, SpecFrame, SplFrame,
+    FrameData, FrameKind, FrameMeta, GONIO_POINTS, GonioFrame, GonioPair, HoldFrame, IrFrame,
+    LeqFrame, LevelsFrame, PreviewLevelsFrame, RtaFrame, SourceLevelsFrame, SpecFrame, SplFrame,
     StreamLevelsFrame, TfFrame, Unit,
 };
 
@@ -226,6 +226,7 @@ pub(super) fn topic_kind(topic: Topic) -> Option<FrameKind> {
     Some(match topic {
         Topic::Data { stream, .. } => stream_kind(stream),
         Topic::Bins { .. } => FrameKind::Bins,
+        Topic::Hold { .. } => FrameKind::Hold,
         Topic::StreamLevels => FrameKind::StreamLevels,
         Topic::PreviewLevels => FrameKind::PreviewLevels,
         Topic::SourceLevels => FrameKind::SourceLevels,
@@ -270,7 +271,7 @@ pub(super) fn to_frame(c: &CodedFrame) -> Result<Frame, DecodeError> {
     }
     let h = c;
     let meas = match topic {
-        Topic::Data { meas, .. } | Topic::Bins { meas, .. } => meas,
+        Topic::Data { meas, .. } | Topic::Bins { meas, .. } | Topic::Hold { meas, .. } => meas,
         _ => MeasId(0),
     };
     let mut rest = c.codes.as_slice();
@@ -314,6 +315,26 @@ pub(super) fn to_frame(c: &CodedFrame) -> Result<Frame, DecodeError> {
                 mag: a.f32(ArrayName::Mag, Unit::Db)?,
                 phase: a.f32(ArrayName::Phase, Unit::Deg)?,
                 coh: a.f32(ArrayName::Coh, Unit::Coherence)?,
+            })
+        }
+        FrameMeta::Hold(meta) => {
+            if topic
+                != (Topic::Hold {
+                    meas,
+                    hold: meta.hold,
+                })
+            {
+                return Err(DecodeError::KindMismatch);
+            }
+            FrameData::Hold(HoldFrame {
+                meas,
+                meta,
+                hi: a.f32(ArrayName::HoldHi, meta.unit())?,
+                // A peak hold with a low edge leaves an array unread, which is refused.
+                lo: match meta.hold {
+                    HoldKind::Peak => None,
+                    HoldKind::MinMax => Some(a.f32(ArrayName::HoldLo, meta.unit())?),
+                },
             })
         }
         FrameMeta::Ir(meta) => FrameData::Ir(IrFrame {

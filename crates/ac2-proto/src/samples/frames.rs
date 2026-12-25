@@ -5,17 +5,19 @@ use super::state::*;
 use crate::frame::{
     AudioHealth, BandLeqFrame, BandLeqMeta, BandWindowState, BinLayout, BinStage, BinsFrame,
     BinsMeta, Busiest, ClipFlags, DaemonHealth, Frame, FrameData, FrameStamp, GONIO_POINTS,
-    GenSummary, GonioFrame, GonioPair, HarmonicLevel, HarmonicReading, IrFrame, IrMeta, KaMeta,
-    LeqFlags, LeqFrame, LeqMeta, LeqPeak, LeqRun, LevelAbsence, LevelsFrame, LevelsMark,
-    LevelsMeta, LoadOwner, LoudnessSource, LoudnessSourceMeta, MathQuantity, MathState, MeterPair,
-    NoTone, NoiseReading, OperandState, OperandStatus, PairLevels, PreviewLevelsFrame,
-    PreviewLevelsMeta, ProtectionFlags, QuietSide, RemoteLevelState, RemoteLevels, RtaFrame,
-    RtaMeta, SourceLevelsFrame, SourceLevelsMeta, SourceLoudness, SpecBand, SpecBands, SpecFrame,
-    SpecHarmonics, SpecMeta, SpecNoise, SplFrame, SplMeta, StreamLevelsFrame, StreamLevelsMeta,
-    TfFrame, TfMeta, ThdnReading, ThreadLoad, TimingMeta, TimingWindow, ValidityMask,
+    GenSummary, GonioFrame, GonioPair, HarmonicLevel, HarmonicReading, HoldFrame, HoldMeta,
+    HoldReading, IrFrame, IrMeta, KaMeta, LeqFlags, LeqFrame, LeqMeta, LeqPeak, LeqRun,
+    LevelAbsence, LevelsFrame, LevelsMark, LevelsMeta, LoadOwner, LoudnessSource,
+    LoudnessSourceMeta, MathQuantity, MathState, MeterPair, NoTone, NoiseReading, OperandState,
+    OperandStatus, PairLevels, PreviewLevelsFrame, PreviewLevelsMeta, ProtectionFlags, QuietSide,
+    RemoteLevelState, RemoteLevels, RtaFrame, RtaMeta, SourceLevelsFrame, SourceLevelsMeta,
+    SourceLoudness, SpecBand, SpecBands, SpecFrame, SpecHarmonics, SpecMeta, SpecNoise, SplFrame,
+    SplMeta, StreamLevelsFrame, StreamLevelsMeta, TfFrame, TfMeta, ThdnReading, ThreadLoad,
+    TimingMeta, TimingWindow, ValidityMask,
 };
 use crate::grid::GridDef;
 use crate::model::*;
+use crate::topic::HoldKind;
 use crate::units::*;
 
 /// A pair's loudness 45 s after its reset: integrated passed the gate, LRA still settling.
@@ -260,6 +262,38 @@ pub fn bins_frame() -> Frame {
     }
 }
 
+/// A band over eight columns of [`frames`]' spectrum; column 5 has taken no level (NaN).
+fn hold_frame(grid: GridDef) -> Frame {
+    let from = |top: f32| {
+        let level = |i| {
+            if i == 5 {
+                f32::NAN
+            } else {
+                top - i as f32 * 0.25
+            }
+        };
+        (0..8).map(level).collect::<Vec<_>>()
+    };
+    Frame {
+        stamp: stamp(Some(grid)),
+        data: FrameData::Hold(HoldFrame {
+            meas: MeasId(5),
+            meta: HoldMeta {
+                hold: HoldKind::MinMax,
+                reading: Some(HoldReading {
+                    scale: LevelScale::Dbfs,
+                    level: Some(SpecLevel::Density),
+                    cal: CalStatus::Uncalibrated,
+                    mic_curve: false,
+                }),
+                blank_below: None,
+            },
+            hi: from(-20.0),
+            lo: Some(from(-90.0)),
+        }),
+    }
+}
+
 /// One frame of every kind.
 pub fn frames() -> Vec<Frame> {
     let mut g = grids();
@@ -268,6 +302,7 @@ pub fn frames() -> Vec<Frame> {
     vec![
         tf_frame(),
         bins_frame(),
+        hold_frame(log_bins.clone()),
         Frame {
             stamp: stamp(None),
             data: FrameData::Ir(IrFrame {

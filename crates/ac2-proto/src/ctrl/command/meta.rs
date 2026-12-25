@@ -52,6 +52,7 @@ impl Command {
             Self::MeasStart { .. } => "meas.start",
             Self::MeasStop { .. } => "meas.stop",
             Self::MeasReset { .. } => "meas.reset",
+            Self::MeasHoldClear(_) => "meas.hold_clear",
             Self::DelayFind { .. } => "delay.find",
             Self::DelayInsert { .. } => "delay.insert",
             Self::DelaySet { .. } => "delay.set",
@@ -217,6 +218,7 @@ impl Command {
             | Self::MeasStart { .. }
             | Self::MeasStop { .. }
             | Self::MeasReset { .. }
+            | Self::MeasHoldClear(_)
             | Self::DelayFind { .. }
             | Self::DelayInsert { .. }
             | Self::DelaySet { .. }

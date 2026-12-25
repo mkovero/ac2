@@ -3,12 +3,13 @@
 //! Topic strings: `d/<meas>/<stream>` (measurement streams), `stream/levels` and
 //! `stream/preview` (input meters of the stream and of a device preview), `timing`,
 //! `evt`, `ka`, `audio/<channel>` (raw capture, rig to rig) and `bins/<meas>/<stage>` (a
-//! transfer's bins of one analysis stage).
+//! transfer's bins of one analysis stage) and `hold/<meas>/<kind>` (what its curve has been
+//! at since the hold began).
 //! `<meas>` is the decimal [`MeasId`] without sign or leading zeros, so every topic has
 //! exactly one spelling and ZMQ prefix matching on `d/<meas>/` selects one measurement.
 //! `bins/` stands beside `d/`, so a subscription to every measurement stream does not take
 //! the stage bins, which a view asks for stage by stage. `<stage>` is one digit: a topic is
-//! never a byte prefix of another stage's.
+//! never a byte prefix of another stage's. `hold/` stands beside `d/` for the same reason.
 
 use std::fmt;
 
@@ -22,6 +23,33 @@ pub const MAX_TOPIC_BYTES: usize = 32;
 
 /// Analysis stages a `bins/<meas>/<stage>` topic can name: one decimal digit.
 pub const MAX_BIN_STAGES: u8 = 10;
+
+/// A hold over a measurement's live curve.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HoldKind {
+    /// The highest level of each column.
+    Peak,
+    /// The lowest and the highest level of each column.
+    MinMax,
+}
+
+impl HoldKind {
+    /// All holds.
+    pub const ALL: [HoldKind; 2] = [Self::Peak, Self::MinMax];
+
+    /// Topic segment.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Peak => "peak",
+            Self::MinMax => "min_max",
+        }
+    }
+
+    fn parse(s: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|k| k.as_str() == s)
+    }
+}
 
 /// A measurement's published stream.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -127,6 +155,15 @@ pub enum Topic {
         /// Stage, below [`MAX_BIN_STAGES`].
         stage: u8,
     },
+    /// `hold/<meas>/<kind>`: a hold over a measurement's live curve, sent only to apps.
+    /// `min_max` is kept only while a client subscribes it; `peak` while the measurement's
+    /// peak mode holds.
+    Hold {
+        /// Measurement.
+        meas: MeasId,
+        /// Which hold.
+        hold: HoldKind,
+    },
 }
 
 /// A topic that does not parse.
@@ -190,6 +227,10 @@ impl Topic {
                 meas,
                 stage: d - b'0',
             }),
+            ("hold", _) => Ok(Self::Hold {
+                meas,
+                hold: HoldKind::parse(last).ok_or_else(err)?,
+            }),
             _ => Err(err()),
         }
     }
@@ -213,6 +254,7 @@ impl fmt::Display for Topic {
                 debug_assert!(*stage < MAX_BIN_STAGES, "bin stage {stage}");
                 write!(f, "bins/{}/{stage}", meas.0)
             }
+            Self::Hold { meas, hold } => write!(f, "hold/{}/{}", meas.0, hold.as_str()),
         }
     }
 }

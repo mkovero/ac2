@@ -14,7 +14,10 @@ mod walk;
 pub use delay::{DelayFindArgs, DelayInsertArgs, DelayNudgeArgs, DelaySetArgs, DelayTrackArgs};
 pub use generator::{GenArmArgs, GenMaxLevelArgs, GenSettingsArgs};
 pub use import::{CalCurveImportArgs, CalSplElectricalArgs, TraceImportArgs, TraceTargetArgs};
-pub use meas::{MeasCoherenceMaskArgs, MeasPhaseReferenceArgs, MeasPolarityArgs, MeasVisibleArgs};
+pub use meas::{
+    MeasCoherenceMaskArgs, MeasHoldClearArgs, MeasPhaseReferenceArgs, MeasPolarityArgs,
+    MeasVisibleArgs,
+};
 pub use run::{DynamicsEnvelopeArgs, DynamicsRunArgs, LevelStepsRunArgs, SweepRunArgs};
 pub use sim::{SimFitArgs, SimMapArgs, SimRunArgs};
 pub use spl::SplBandLogGetArgs;
@@ -401,6 +404,9 @@ pub enum Command {
         /// Measurement.
         meas: MeasId,
     },
+    /// Start one of a measurement's holds over ([`MeasHoldClearArgs`]).
+    #[serde(rename = "meas.hold_clear")]
+    MeasHoldClear(MeasHoldClearArgs),
 
     // -- delay --------------------------------------------------------------------------
     /// Run the delay finder ([`DelayFindArgs`]).

@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::model::{CurveRef, Polarity};
+use crate::topic::HoldKind;
 use crate::units::MeasId;
 
 /// Arguments of `meas.polarity`.
@@ -26,6 +27,16 @@ pub struct MeasCoherenceMaskArgs {
     /// The γ² under which the panes it leads leave a transfer curve's columns out, strictly
     /// between 0 and 1; `None`: every column drawn.
     pub below: Option<f64>,
+}
+
+/// Arguments of `meas.hold_clear`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MeasHoldClearArgs {
+    /// Measurement: a transfer function, a spectrum, an RTA or a math trace.
+    pub meas: MeasId,
+    /// The hold that starts over, for every client that shows it.
+    pub hold: HoldKind,
 }
 
 /// Arguments of `meas.phase_reference`.
