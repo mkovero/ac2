@@ -241,6 +241,7 @@ fn main() -> ExitCode {
         tracing::info!("audit trail in {}", path.display());
     }
     ac2_paths::log::install_panic_hook("ac2d");
+    ac2d::raise_open_files();
     if args.no_mdns {
         tracing::info!(
             "mDNS off (--no-mdns): no advert and no browse; paired rigs are dialled at their \

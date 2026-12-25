@@ -7,6 +7,7 @@
 //! [`NetStatus::Failed`], retried on [`Backoff`], so an unattended rig comes back by itself.
 
 use std::fmt;
+use std::io;
 use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -93,7 +94,7 @@ pub enum NetworkChoice {
 
 /// Lists the host's interfaces; injectable so tests make interfaces appear and vanish.
 #[derive(Clone)]
-pub struct Interfaces(Arc<dyn Fn() -> Vec<NetInterface> + Send + Sync>);
+pub struct Interfaces(Arc<dyn Fn() -> io::Result<Vec<NetInterface>> + Send + Sync>);
 
 impl fmt::Debug for Interfaces {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -110,27 +111,28 @@ impl Default for Interfaces {
 impl Interfaces {
     /// The host's own (`if-addrs`), loopback included: an address is checked against it.
     pub fn host() -> Self {
-        Self::new(host_interfaces)
+        Self::fallible(host_interfaces)
     }
 
     /// A lister of the caller's.
     pub fn new(f: impl Fn() -> Vec<NetInterface> + Send + Sync + 'static) -> Self {
+        Self::fallible(move || Ok(f()))
+    }
+
+    /// A lister of the caller's that may fail, as the host's does with no file descriptor
+    /// left.
+    pub fn fallible(f: impl Fn() -> io::Result<Vec<NetInterface>> + Send + Sync + 'static) -> Self {
         Self(Arc::new(f))
     }
 
-    pub(crate) fn list(&self) -> Vec<NetInterface> {
+    pub(crate) fn list(&self) -> io::Result<Vec<NetInterface>> {
         (self.0)()
     }
 }
 
-fn host_interfaces() -> Vec<NetInterface> {
-    let all = match if_addrs::get_if_addrs() {
-        Ok(a) => a,
-        Err(e) => {
-            tracing::warn!("cannot list the network interfaces: {e}");
-            return Vec::new();
-        }
-    };
+fn host_interfaces() -> io::Result<Vec<NetInterface>> {
+    let all = if_addrs::get_if_addrs()
+        .inspect_err(|e| tracing::warn!("cannot list the network interfaces: {e}"))?;
     let mut out: Vec<NetInterface> = Vec::new();
     for i in all {
         let up = i.is_oper_up();
@@ -147,7 +149,7 @@ fn host_interfaces() -> Vec<NetInterface> {
             }),
         }
     }
-    out
+    Ok(out)
 }
 
 /// Retry delays of a network that is not listening: from `first`, doubling up to `max`.
@@ -306,6 +308,12 @@ pub(crate) fn bind_pair(
     })
 }
 
+/// How long a network connection may take over its handshake before it is closed. Anyone who
+/// reaches the port can open one, key or not, and say nothing, and each holds an open file.
+/// The handshake is three round trips and a part of a fourth: 3.5 s on a link with a second
+/// of each, the slowest worth serving, which leaves it time for a lost packet.
+const HANDSHAKE: Duration = Duration::from_secs(5);
+
 /// The two network sockets of `secure`, their options set, unbound.
 fn sockets(secure: &SecureContext, keys: &KeyPair) -> Result<(Socket, Socket), NetReason> {
     let router = secure
@@ -323,6 +331,8 @@ fn sockets(secure: &SecureContext, keys: &KeyPair) -> Result<(Socket, Socket), N
     for s in [&router, &data] {
         s.set_linger(Some(NET_LINGER))
             .map_err(other("network linger"))?;
+        s.set_handshake_interval(Some(HANDSHAKE))
+            .map_err(other("handshake limit"))?;
     }
     Ok((router, data))
 }

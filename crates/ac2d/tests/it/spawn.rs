@@ -423,6 +423,36 @@ fn print_endpoints_reports_the_bound_endpoints() {
     assert!(answers(&Context::new().unwrap(), &ctrl));
 }
 
+/// Started with few open files allowed, it allows itself more, as far as the hard limit.
+#[cfg(target_os = "linux")]
+#[test]
+fn the_limit_of_open_files_is_raised_at_the_start() {
+    for (hard, want) in [("512", "512"), ("$(ulimit -Hn)", "10240")] {
+        let home = Home::new();
+        let mut plain = home.ac2d();
+        plain.arg("--ephemeral").args(home.pair("files"));
+        let mut p = Process::new("sh");
+        p.arg("-c")
+            .arg(format!(
+                "ulimit -Sn 256 && ulimit -Hn {hard} && exec \"$0\" \"$@\""
+            ))
+            .arg(plain.get_program())
+            .args(plain.get_args())
+            .stdin(Stdio::null());
+        for (k, v) in plain.get_envs() {
+            match v {
+                Some(v) => p.env(k, v),
+                None => p.env_remove(k),
+            };
+        }
+        let (d, ..) = Daemon::spawn_printing(p);
+        let limits = read(Path::new(&format!("/proc/{}/limits", d.child.id())));
+        let line = limits.lines().find(|l| l.starts_with("Max open files"));
+        let soft = line.unwrap().split_whitespace().nth(3).unwrap();
+        assert_eq!(soft, want);
+    }
+}
+
 /// The parent's pipe closing stops the daemon through its orderly shutdown: exit 0, and
 /// an edit made just before (inside the autosave's debounce) is in the autosave.
 #[test]

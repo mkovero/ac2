@@ -103,6 +103,7 @@ mod set_aside;
 mod set_aside_disk;
 mod set_aside_rig_logs_disk;
 mod shared_clock;
+mod silent_peers;
 mod silent_traces;
 mod sim;
 mod spawn;

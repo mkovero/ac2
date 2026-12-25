@@ -221,6 +221,7 @@ impl NetCtl {
     pub(crate) fn interfaces(&self) -> Vec<ac2_proto::model::NetInterface> {
         self.interfaces
             .list()
+            .unwrap_or_default()
             .into_iter()
             .filter(|i| !i.addrs.is_empty() && !i.addrs.iter().all(std::net::IpAddr::is_loopback))
             .collect()
@@ -504,9 +505,14 @@ impl NetCtl {
             self.due = Some(now + self.retry.first);
             return;
         }
+        // Not being able to look says nothing about the address: the pair stays.
+        let Ok(interfaces) = self.interfaces.list() else {
+            self.due = Some(now + self.retry.first);
+            return;
+        };
         // A listener on an address that went away silently accepts nothing; one bound
         // where the interface no longer resolves serves the wrong network.
-        match resolve(&l.bind, &self.interfaces.list()) {
+        match resolve(&l.bind, &interfaces) {
             Ok(h) if h == b.host => self.due = Some(now + self.retry.first),
             r => {
                 let reason = r.err().unwrap_or(NetReason::AddressMissing);
@@ -533,9 +539,14 @@ impl NetCtl {
             self.wait(NetReason::NoServerKey, now);
             return;
         };
-        let host = match resolve(&l.bind, &self.interfaces.list()) {
+        let interfaces = self.interfaces.list();
+        let known = interfaces.as_deref().unwrap_or_default();
+        let host = match resolve(&l.bind, known) {
             Ok(h) => h,
-            Err(reason) => {
+            Err(missing) => {
+                let reason = interfaces.err().map_or(missing, |e| NetReason::Other {
+                    detail: format!("cannot list the network interfaces: {e}"),
+                });
                 self.wait(reason, now);
                 return;
             }

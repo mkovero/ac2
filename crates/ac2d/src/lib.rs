@@ -67,6 +67,7 @@ mod leq_log;
 mod load;
 pub mod network;
 mod network_store;
+mod open_files;
 mod osc;
 mod outbox;
 mod own_sessions;
@@ -110,6 +111,7 @@ pub use network::{
     Backoff, Interfaces, NetBind, NetInterface, NetListen, NetPort, NetReason, NetStatus,
     NetworkChoice, check_port,
 };
+pub use open_files::raise_open_files;
 pub use rtc::FollowingRtc;
 
 pub use backend::{
