@@ -71,6 +71,7 @@ use crate::room::RoomAnalysis;
 
 mod analyse;
 mod locate;
+pub mod reading;
 mod spectral;
 
 pub use analyse::{analyse_crosstalk, analyse_recording};
