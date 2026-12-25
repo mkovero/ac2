@@ -116,11 +116,6 @@ Targets: laptops with integrated GPUs on battery, and a Pi 4 class daemon for SP
   outside this repo). The aarch64 suites pass under qemu-user. Open, needs the board: a USB
   interface on it, NEON speed of the RTA's 4-band groups and the f32 mic-curve FIR, frame
   time (§8.3), SD-card writes, a measured CPU budget; then an HW gate in PLAN.
-- **`ac2-zmq`'s test binary does not link with GNU ld**: `-lsodium` comes before the static
-  `libzmq.a` on its link line, so ld drops it (`undefined reference to sodium_init`). Hidden
-  on x86_64 Linux (rustc links with rust-lld); seen cross-building for aarch64 and natively on
-  a Pi. `crates/ac2-zmq/build.rs` should emit the libraries in dependency order (zmq, then
-  sodium); `-fuse-ld=lld` works around it.
 
 ## Electrical calibration (`q7-calibration.md` §11)
 

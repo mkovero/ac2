@@ -46,6 +46,16 @@ fn main() {
         .with_libsodium(Some(zeromq_src::LibLocation::new(sodium_lib, include)))
         .build();
 
+    if target.contains("linux-gnu") {
+        // GNU ld takes from a library only what is undefined when it reaches it, so each must
+        // follow the ones that need it: libzmq, libsodium, then the C++ runtime. zeromq-src
+        // names them the other way round; naming one again moves it to the end of rustc's
+        // link line.
+        for lib in ["static=sodium", "stdc++"] {
+            println!("cargo:rustc-link-lib={lib}");
+        }
+    }
+
     if target.contains("windows") {
         // libzmq uses Winsock and the IP helper API; libsodium's randombytes uses RtlGenRandom
         // from advapi32. zeromq-src only names iphlpapi, and Rust's std does not guarantee the
