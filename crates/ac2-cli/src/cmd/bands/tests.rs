@@ -100,7 +100,9 @@ fn windows_and_limits_are_set_like_leq_windows() {
             "--day-offset",
             "c:5min@50hz..100hz=3db",
             "--warn",
-            "2db",
+            "c:5min@50hz..100hz=2db",
+            "--warn",
+            "z:60min@50hz=1.5db",
         ]),
     )
     .expect("test value")
@@ -123,7 +125,14 @@ fn windows_and_limits_are_set_like_leq_windows() {
     assert_eq!(c.windows[1].limit, Some(DbSpl(70.0)));
     assert_eq!(c.windows[0].limit, None);
     assert!(c.windows[..4].iter().all(|w| w.day_offset == Some(Db(3.0))));
-    assert!(c.windows.iter().all(|w| w.warn_margin == Db(2.0)));
+    let margins: Vec<f64> = c.windows.iter().map(|w| w.warn_margin.0).collect();
+    assert_eq!(margins, [2.0, 2.0, 2.0, 2.0, 1.5, 3.0], "each its own");
+    let e = apply(Some(&c), &set_args(&["--warn", "z:60min@1khz=2db"])).expect_err("refused");
+    assert!(
+        e.to_string()
+            .contains("no band window 1000 Hz band LZeq 60 min"),
+        "{e}"
+    );
     // `=none` makes a window's limit hold day and night.
     let d = apply(Some(&c), &set_args(&["--day-offset", "c:5min@63hz=none"]))
         .expect("test value")
@@ -137,7 +146,7 @@ fn windows_and_limits_are_set_like_leq_windows() {
     );
     assert!(
         text.contains(
-            "  63 Hz band LZeq 60 min (z:1h@63hz): night 42 dB, day 5 dB higher · warn 2 dB"
+            "  63 Hz band LZeq 60 min (z:1h@63hz): night 42 dB, day 5 dB higher · warn 3 dB"
         ),
         "{text}"
     );

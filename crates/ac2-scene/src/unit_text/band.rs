@@ -270,6 +270,30 @@ impl FromStr for DayOffsetArg {
     }
 }
 
+/// A band window's warn margin: `z:60min@63hz=3db`, 0 … 20 dB (a range: each band's
+/// window).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BandWarnArg {
+    pub window: BandWindowArg,
+    pub margin: Db,
+}
+
+impl FromStr for BandWarnArg {
+    type Err = UnitError;
+    fn from_str(s: &str) -> Result<Self, UnitError> {
+        let Some((w, m)) = s.split_once('=') else {
+            return fail(format!(
+                "{s:?}: expected window=margin, e.g. z:60min@63hz=3db (or \
+                 z:60min@20hz..200hz=3db for every band's window)"
+            ));
+        };
+        Ok(Self {
+            window: w.parse()?,
+            margin: m.parse::<WarnMarginArg>()?.0,
+        })
+    }
+}
+
 /// The predicted window's length: `60min`; `none` turns the prediction off. It is an LAeq:
 /// `a:` may be typed, another weighting is refused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

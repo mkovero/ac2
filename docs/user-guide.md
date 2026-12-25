@@ -5397,7 +5397,8 @@ Enter applies. In the terminal:
 | `ac2 spl bands set --windows z:60min@20hz..200hz` | a range is shorthand for one window per band (here eleven) |
 | `ac2 spl bands set --limit z:60min@63hz=42db` | a window's limit (`=none` removes it; repeatable; a range sets each band's window) |
 | `ac2 spl bands set --day-offset z:60min@20hz..200hz=5db` | the limits are the night's, the day's 5 dB higher (`=none`: the same day and night) |
-| `ac2 spl bands set --warn 3db --impulse 5 --tonal none` | every window's warn margin; the §13 corrections |
+| `ac2 spl bands set --warn z:60min@63hz=3db` | a window's warn margin (repeatable; `z:60min@20hz..200hz=3db` sets each band's window) |
+| `ac2 spl bands set --impulse 5 --tonal none` | the §13 corrections |
 | `ac2 spl bands set --predicted 60min --predicted-day 35db --predicted-night 25db` | the predicted LAeq's length and limits (`none` removes a limit, `--predicted none` the prediction); `--predicted-warn 3db` its warn margin |
 | `ac2 spl bands set --off` | turns it off |
 

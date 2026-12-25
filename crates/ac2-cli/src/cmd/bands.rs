@@ -173,9 +173,9 @@ pub(crate) fn apply(
             c.windows[i].limit = l.limit;
         }
     }
-    if let Some(w) = s.warn {
-        for x in &mut c.windows {
-            x.warn_margin = Db(w.0.0);
+    for w in &s.warn {
+        for i in find_windows(&c, &w.window)? {
+            c.windows[i].warn_margin = w.margin;
         }
     }
     set_predicted(&mut c, s)?;

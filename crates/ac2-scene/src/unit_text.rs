@@ -21,8 +21,8 @@ mod input;
 pub use input::{InputChannel, InputChannels, this_rig_input, this_rig_inputs};
 
 pub use band::{
-    BandLimitArg, BandNominalArg, BandRangeArg, BandSourceArg, BandWindowArg, DayOffsetArg,
-    PredictedArg, PredictedLimitArg, TimeRef, WarnMarginArg,
+    BandLimitArg, BandNominalArg, BandRangeArg, BandSourceArg, BandWarnArg, BandWindowArg,
+    DayOffsetArg, PredictedArg, PredictedLimitArg, TimeRef, WarnMarginArg,
 };
 
 /// A rejected value, with the reason.
