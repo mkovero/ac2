@@ -80,6 +80,69 @@ fn an_armed_measurements_stimulus_holds_while_another_is_focused() -> R {
     d.stop()
 }
 
+/// A transfer's noise playing from the app while another client's dynamics run plays beside
+/// it on the other output: the bar shows the noise, unlocked, and turned down there the
+/// daemon plays it quieter, the run going on.
+#[test]
+fn noise_beside_another_clients_run_is_turned_down() -> R {
+    let (daemon, mut d) = measuring()?;
+    let a = d.st.selected_meas().cloned().ok_or("measurement")?;
+    let run = super::dynamics::create(&mut d)?;
+    let cli = Cli::connect(daemon.endpoints())?;
+    // The noise on output 2; the run has output 1, which feeds its reference.
+    let a = d.st.meas(a.id).cloned().ok_or("the transfer")?;
+    let mut config = a.config.clone();
+    config.stimulus = Some(StimSpec {
+        signal: StimSignal::Noise {
+            colour: NoiseColour::Pink,
+            band: None,
+            level: Dbfs(-30.0),
+        },
+        routes: vec![Route::unity(1)],
+    });
+    cli.call(Command::MeasUpdate {
+        meas: a.id,
+        base: a.edit_rev,
+        config,
+    })?;
+    d.send(Msg::SelectMeas(a.id));
+    d.until("the bar on the transfer", |s| {
+        s.rig.stimulus.level == Dbfs(-30.0) && s.rig.stimulus.outputs == [1]
+    })?;
+    d.arm()?;
+    d.play()?;
+
+    let lease = cli.armed_meas_lease(run)?;
+    cli.call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
+        lease_token: lease.token(),
+        meas: run,
+        name: None,
+        rests_from: None,
+    }))?;
+    let runs = |s: &AppState| {
+        let r = s.daemon().and_then(|x| x.dynamics.as_ref());
+        r.is_some_and(|r| r.meas == run && r.active())
+    };
+    d.until("the run listed", runs)?;
+    assert_eq!(d.st.bar_locked(false), None);
+    let b = d.st.stim_bar();
+    assert!(b.minus && b.level.editable, "{b:?}");
+    d.key("Down");
+    d.until("the noise quieter", |s| {
+        generator_level(s, a.id) == Some(-31.0)
+    })?;
+    assert!(runs(&d.st), "the run goes on");
+    let toasts: Vec<_> = d.st.toasts.list.iter().map(|t| &t.text).collect();
+    assert!(!toasts.iter().any(|t| t.contains("refused")), "{toasts:?}");
+    let firing = |m| {
+        let g = &d.st.daemon()?.generator;
+        g.gen_of(GenKey::Meas { meas: m }).map(|g| g.firing)
+    };
+    assert_eq!((firing(a.id), firing(run)), (Some(true), Some(true)));
+    cli.block_on(lease.end())?;
+    d.stop()
+}
+
 /// The default level chosen in Settings while a measurement plays: the daemon plays on as it
 /// did and the measurement keeps its level; a measurement made after it, keeping no stimulus,
 /// starts at the default, which its arm stores with it.

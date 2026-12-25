@@ -1614,10 +1614,10 @@ writes it (`−30.0, −20.0, −10.0 dBFS`), read-only: its dialog edits them. 
 while armed or playing brings the level down at once; idle, the lowered level is what the
 rig remembers.
 
-While a run of any kind (a sweep, dynamics or level steps) is armed or plays, nothing in the
-bar can be changed: it shows what Enter plays, and every field's hover and every key that
-would change one says *locked while a run is armed or plays: Esc stops it, then edit the
-measurement*.
+While the bar shows a run of any kind (a sweep, dynamics or level steps), armed or playing,
+nothing in it can be changed: it shows what Enter plays, and every field's hover and every key
+that would change one says *locked while a run is armed or plays: Esc stops it, then edit the
+measurement*. Noise or a sine playing beside another client's run can be changed as ever.
 When the set-up ends (a stop, an arm refused, the link lost or found again, the daemon
 restarted) the generator has its own level and outputs back; a run already playing that
 the daemon still lists as this app's is followed on after the link comes back. A

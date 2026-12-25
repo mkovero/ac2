@@ -1,9 +1,11 @@
 //! While a run of any kind is armed, asked for or playing, nothing of the stimulus bar can be
 //! changed, by any way in, and one text says so: what the bar shows is what Enter plays.
 
-use super::run_refused::{shown, starts};
+use super::run_refused::{show, shown, starts};
+use super::stim_meas::{pink, stored};
 use super::*;
 use crate::conn::GenRef;
+use ac2_proto::model::{GenKey, GenKind, GenState, NoiseColour, Route, StimSignal, StimSpec};
 use ac2_proto::samples::OneGen;
 use ac2_scene::stim_bar::{BarField, BarMenu, Locked};
 
@@ -195,6 +197,132 @@ fn nothing_changes_a_run_armed_or_playing_whatever_kind_it_is() {
                 assert!(!f.editable, "{kind:?}, {phase:?}: {f:?}");
                 assert_eq!(f.tip, Locked::Run.text(), "{kind:?}, {phase:?}");
             }
+        }
+    }
+}
+
+/// Measurement 1's generator with `signal` on output 1, armed (playing with `firing`) and
+/// shown in the bar, while a run of `kind` plays on output 3: another client's, or this
+/// app's own (`own`), followed on since the link came back.
+fn beside_a_run(kind: Kind, own: bool, signal: StimSignal, firing: bool) -> T {
+    let mut t = run(kind, Phase::Playing);
+    let run_meas = t.st.planned_meas().expect("the run's measurement");
+    t.st.end_any_plan();
+    if !own {
+        t.st.rig.sweep.run = None;
+        t.st.rig.dynamics_run.run = None;
+        t.st.rig.steps_run.run = None;
+    }
+    let spec = StimSpec {
+        signal,
+        routes: vec![Route::unity(0)],
+    };
+    let r#gen = |meas, kind, output, firing| GenState {
+        key: GenKey::Meas { meas },
+        kind,
+        outputs: vec![Route::unity(output)],
+        played: None,
+        armed: true,
+        firing,
+        detached: None,
+    };
+    let owner = ClientId(if own { "c1" } else { "c2" }.into());
+    t.remirror(|s| {
+        let m = s.measurements.iter_mut().find(|m| m.id == MeasId(1));
+        m.expect("measurement 1").config.stimulus = Some(spec);
+        let runs = [
+            s.sweep.as_mut().map(|r| &mut r.owner),
+            s.dynamics.as_mut().map(|r| &mut r.owner),
+            s.level_steps.as_mut().map(|r| &mut r.owner),
+        ];
+        for o in runs.into_iter().flatten() {
+            o.clone_from(&owner);
+        }
+        let level = Dbfs(-20.0);
+        s.generator.generators = vec![
+            r#gen(run_meas, GenKind::Run { level }, 2, true),
+            r#gen(MeasId(1), GenKind::Live { spec: None }, 0, firing),
+        ];
+    });
+    let p = t.st.layout.focus;
+    show(&mut t, p, PaneKind::Transfer, MeasId(1));
+    t.tick(0.1);
+    t
+}
+
+/// Noise or a sine the bar shows, armed or playing, is not the run's: beside a run of any
+/// kind, another client's or this app's own, every way into the bar works as without one.
+#[test]
+fn a_run_locks_no_other_generator() {
+    let noise = |colour| StimSignal::Noise {
+        colour,
+        band: None,
+        level: Dbfs(-30.0),
+    };
+    let signals = [
+        noise(NoiseColour::Pink),
+        noise(NoiseColour::PeriodicPink {
+            period: ac2_proto::units::Samples(65_536),
+        }),
+        StimSignal::Sine {
+            freq: Hz(1000.0),
+            on_bin: false,
+            level: Dbfs(-30.0),
+        },
+    ];
+    for kind in Kind::ALL {
+        for (own, firing) in [(false, false), (false, true), (true, false), (true, true)] {
+            let what = format!("{kind:?}, own {own}, playing {firing}");
+            for (way, act) in WAYS {
+                let mut acted = false;
+                for signal in signals {
+                    let mut t = beside_a_run(kind, own, signal, firing);
+                    t.st.toasts.list.clear();
+                    let r = act(&mut t);
+                    let said = t.st.toasts.list.iter().map(|t| t.text.as_str());
+                    let locked = said.into_iter().any(|s| s == Locked::Run.text());
+                    assert!(!locked, "{what}, {way}");
+                    acted |= !r.is_empty() || t.st.overlay != Overlay::None;
+                }
+                assert!(acted, "{what}, {way}: nothing");
+            }
+            let mut t = beside_a_run(kind, own, signals[0], firing);
+            let b = t.st.stim_bar();
+            assert_eq!(b.level.text, "−30.0 dBFS", "{what}");
+            let (_, second) = b.second.expect("a band");
+            assert!(b.minus && b.plus, "{what}");
+            for f in [b.signal, second, b.level, b.outputs] {
+                assert!(f.editable, "{what}: {f:?}");
+                assert_ne!(f.tip, Locked::Run.text(), "{what}");
+            }
+            let r = t.key("Down");
+            assert_eq!(stored(&r), [(MeasId(1), Some(pink(-31.0, &[0])))], "{what}");
+
+            // The run's own generator shown: locked, whoever plays it.
+            let run_meas = match kind {
+                Kind::Sweep | Kind::Sweeps => {
+                    t.st.daemon().and_then(|d| d.sweep.as_ref()).map(|r| r.meas)
+                }
+                Kind::Dynamics => {
+                    t.st.daemon()
+                        .and_then(|d| d.dynamics.as_ref())
+                        .map(|r| r.meas)
+                }
+                Kind::LevelSteps => {
+                    t.st.daemon()
+                        .and_then(|d| d.level_steps.as_ref())
+                        .map(|r| r.meas)
+                }
+            };
+            let pane = match kind {
+                Kind::Dynamics => PaneKind::Dynamics,
+                _ => PaneKind::Distortion,
+            };
+            let p = t.st.layout.focus;
+            show(&mut t, p, pane, run_meas.expect("the run"));
+            t.tick(0.1);
+            assert_eq!(t.st.bar_locked(false), Some(Locked::Run), "{what}");
+            assert_eq!(t.st.stim_bar().level.tip, Locked::Run.text(), "{what}");
         }
     }
 }

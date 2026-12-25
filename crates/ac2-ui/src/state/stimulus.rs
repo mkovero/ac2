@@ -56,9 +56,9 @@ impl AppState {
         ) {
             return;
         }
-        // A run's generator plays the measurement as stored. A measurement's own generator plays its stored stimulus, which the edit stores: the daemon applies a
-        // stored change to the generator armed or playing, so the level shown is the one
-        // played.
+        // A run's generator plays the measurement as stored. A measurement's own generator
+        // plays its stored stimulus, which the edit stores: the daemon applies a stored
+        // change to the generator armed or playing, so the level shown is the one played.
         if self.run_planned() {
             return;
         }

@@ -109,20 +109,25 @@ impl AppState {
         }
     }
 
+    /// The bar shows a run's generator: one set up here, or whoever's is armed, plays or is
+    /// analysed for the measurement shown. A run elsewhere on the rig leaves the generator
+    /// shown its own: what plays can be turned down.
+    fn run_shown(&self) -> bool {
+        self.run_planned()
+            || self
+                .bar_meas()
+                .is_some_and(|m| self.run_missing(m.id).is_some())
+            || self
+                .shown_gen_state()
+                .is_some_and(|g| matches!(g.kind, ac2_proto::model::GenKind::Run { .. }))
+    }
+
     /// Why the bar's settings cannot change now; `None` when they can. `outputs`: the
     /// outputs menu, which needs a stream to list.
     pub fn bar_locked(&self, outputs: bool) -> Option<Locked> {
-        let run = self.rig.sweep.run.is_some()
-            || self.rig.dynamics_run.run.is_some()
-            || self.rig.steps_run.run.is_some()
-            || self.daemon().is_some_and(|s| {
-                s.sweep.as_ref().is_some_and(|r| r.active())
-                    || s.dynamics.as_ref().is_some_and(|r| r.active())
-                    || s.level_steps.as_ref().is_some_and(|r| r.active())
-            });
         if !self.connected() || self.daemon().is_none() {
             Some(Locked::NotConnected)
-        } else if run || self.run_planned() {
+        } else if self.run_shown() {
             // The run plays its measurement as stored, from the arm on: a change taken here
             // would be shown and not played.
             Some(Locked::Run)
@@ -726,7 +731,11 @@ impl AppState {
         let next = st
             .stimulus_next()
             .map(|(n, what)| ac2_scene::stimulus::hint(n, &what));
-        let progress = st.operation();
+        // A sweep on another generator than the one shown has its progress over the panes.
+        let progress = st.operation().filter(|_| {
+            d.and_then(|d| d.sweep.as_ref())
+                .is_some_and(|r| shown == crate::conn::GenRef::meas(r.meas))
+        });
         let typing = match &st.overlay {
             Overlay::Bar(BarEdit::Typing { field, text, error }) => Some(Typing {
                 field: *field,
