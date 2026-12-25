@@ -117,11 +117,7 @@ fn tick_text(t: f64) -> String {
 
 /// What an envelope point reads: gain reduction, or THD (NaN where blind).
 fn y_of(e: &ac2_proto::model::DynamicsEdgeCurve, i: usize, thd: bool) -> f32 {
-    if thd {
-        thd_db([e.h_db[0][i], e.h_db[1][i], e.h_db[2][i], e.h_db[3][i]])
-    } else {
-        e.gr_db[i]
-    }
+    if thd { e.thd_db[i] } else { e.gr_db[i] }
 }
 
 /// The upper plot's time labels sit under it: the gap leaves them a row clear of the

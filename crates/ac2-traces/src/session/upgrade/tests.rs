@@ -519,12 +519,15 @@ fn the_weighting_of_an_rta_of_format_61_is_not_recorded() {
     assert_eq!(new, old);
 }
 
-/// A manifest of format 62 is one of 63 as it is: only a dynamics trace's file may say more.
+/// A manifest of format 62 or 63 is a current one as it is: only a dynamics trace's file may
+/// say more.
 #[test]
-fn a_manifest_of_format_62_is_unchanged() {
-    let old = manifest(62);
-    let mut new = STEPS.upgrade_value(62, old.clone()).unwrap();
-    assert_eq!(new["version"], Value::from(VERSION));
-    new["version"] = Value::from(62);
-    assert_eq!(new, old);
+fn a_manifest_of_format_62_or_63_is_unchanged() {
+    for v in [62, 63] {
+        let old = manifest(v);
+        let mut new = STEPS.upgrade_value(v, old.clone()).unwrap();
+        assert_eq!(new["version"], Value::from(VERSION));
+        new["version"] = Value::from(v);
+        assert_eq!(new, old);
+    }
 }

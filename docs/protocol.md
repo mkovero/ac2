@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 151`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 152`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -2385,7 +2385,10 @@ an A/B pair plays an identical programme. The generator's level is the highest b
   has no readings and no envelope points; the run goes on while another input does), `rows`: one `DynamicsRow` per step}], `envelopes`: per input
   (as `inputs`), one `DynamicsEdges` {`start`, `end`} per step, each edge a
   `DynamicsEdgeCurve` of parallel f32 arrays of one length {`t` (s from the edge), `gr_db`,
-  `h_db` (four arrays, H2…H5 re the fundamental, NaN where blind)}, as `dynamics.envelope`. A long run at a
+  `h_db` (four arrays, H2…H5 re the fundamental, NaN where blind or not above the
+  floor), `thd_db` (their total, by the rule of `DynamicsRow`'s `thd`: the four together against
+  their floors together, so not the sum of the `h_db` that read; NaN where blind or not above that
+  floor, and everywhere in a run stored without it)}, as `dynamics.envelope`. A long run at a
   high carrier holds tens of MB of envelopes, over the ctrl message limit (`too_large`):
   `dynamics.table` reads its step table, `dynamics.envelope` one step's envelopes of one
   input, `trace.export` all of it. `gr_db` is NaN where the input is silent.
@@ -4011,7 +4014,8 @@ release_tau_s,recovery_2db_s,recovery_0_5db_s`, then `<w>_h2_db…<w>_h5_db,<w>_
 `w` = `attack`, `settled`, `release`, `rest`, then
 `thump_start_peak_db,thump_start_rms_db,thump_end_peak_db,thump_end_rms_db,drift_db`; then the
 envelopes announced by `# dynamics_envelopes: {"rows":m}` with the header
-`input,step,edge,t_s,gr_db,h2_db,h3_db,h4_db,h5_db`. Inputs and steps are 1-based; a time cell
+`input,step,edge,t_s,gr_db,h2_db,h3_db,h4_db,h5_db,thd_db` (a table without the last column
+reads as `nan` there: a run stored before it). Inputs and steps are 1-based; a time cell
 reads seconds, `within_period`, `cant_tell` or `no_gain_reduction`, a level cell dB,
 `below_floor` or `cant_tell`; `gr_end_db` and `drift_db` read `no_signal` where the input held
 no carrier; envelope gaps read `nan`. Import restores the trace exactly.

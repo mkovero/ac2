@@ -529,6 +529,10 @@ pub struct EnvelopePoint {
     /// `h2 … h5` re the fundamental, dB; NaN where blind (a window holding an edge) or not
     /// 6 dB above the floor.
     pub h_db: [f32; 4],
+    /// Their total re the fundamental, dB, by the rule of [`WindowHarmonics::thd`]: the four
+    /// together against their floors together, so it can read where one of `h_db` is NaN. NaN
+    /// where blind or not above that floor.
+    pub thd_db: f32,
 }
 
 /// One measured input of a run.

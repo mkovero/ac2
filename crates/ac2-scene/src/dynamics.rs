@@ -693,20 +693,6 @@ pub fn baseline_text(b: Baseline) -> String {
     }
 }
 
-/// Total of the H2…H5 levels (dB re the carrier); NaN where every one is blind.
-pub fn thd_db(h: [f32; 4]) -> f32 {
-    let p: f32 = h
-        .iter()
-        .filter(|v| v.is_finite())
-        .map(|v| 10f32.powf(v / 10.0))
-        .sum();
-    if h.iter().any(|v| v.is_finite()) {
-        10.0 * p.log10()
-    } else {
-        f32::NAN
-    }
-}
-
 fn levels_text(levels: &[f64]) -> String {
     let l: Vec<String> = levels.iter().map(|v| fixed(*v, 1)).collect();
     format!("{} dBFS", l.join(", "))

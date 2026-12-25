@@ -97,6 +97,14 @@ fn envelope(t: &DynamicsTable, step: u32, input: u16) -> DynamicsEnvelope {
                 .collect(),
             ts.iter().map(|_| f32::NAN).collect(),
         ],
+        thd_db: ts
+            .iter()
+            .map(|x| {
+                let fall = (x.abs() * 20.0).min(1.0);
+                let power = |db: f32| 10f32.powf(db / 10.0);
+                10.0 * (power(-30.0 - 20.0 * fall) + power(-45.0 - 10.0 * fall)).log10()
+            })
+            .collect(),
         gr_db: ts.iter().map(|x| gr(*x)).collect(),
         t: ts,
     };
