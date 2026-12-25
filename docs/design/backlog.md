@@ -275,10 +275,6 @@ Targets: laptops with integrated GPUs on battery, and a Pi 4 class daemon for SP
   BlackHole in one day: watch for a third. The −481 is inferred to be the player slipping one
   interleaved sample (`macos-ci-audio.md` Q3); the smoke now plays a pre-rendered file and
   uploads the recording on a wrong delay (`virtual-audio-captures-macOS`) to settle it.
-- **ac2d `osc::slow_a_tone_over_the_limit_lights_over_and_back_ok` on macOS CI**: the
-  `/w/ok` cue carried 87.0004 against the test's `< 87.0` (run 39383093276); the ok edge
-  sits at the limit's hysteresis, so the bound or the edge's comparison is off by rounding.
-  Seen once.
 - **ac2-cli `json::trace::trace_commands_json` on Windows CI**: `session save-as` exited 3,
   "daemon did not answer `file.save` (3 attempts)" (run 39387937301, c7ba3b04); passed on
   rerun. Seen once.
