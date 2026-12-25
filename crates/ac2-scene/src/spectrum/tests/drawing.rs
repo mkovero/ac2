@@ -151,31 +151,6 @@ fn offset_traces_move_and_say_so() {
 }
 
 #[test]
-fn peak_hold_decays_and_restarts() {
-    let mut p = PeakHold::new(10.0);
-    p.update(&[-20.0, -30.0], None, 0.0);
-    assert_eq!(p.values(), [-20.0, -30.0]);
-    p.update(&[-40.0, -25.0], None, 0.5);
-    assert_eq!(p.values(), [-25.0, -25.0]);
-    // Invalid column only decays.
-    p.update(
-        &[0.0, -60.0],
-        Some(&[ValidityMask::SETTLING, ValidityMask::NONE]),
-        0.1,
-    );
-    assert_eq!(p.values(), [-26.0, -26.0]);
-    // New grid restarts.
-    p.update(&[-50.0], None, 0.1);
-    assert_eq!(p.values(), [-50.0]);
-    let mut hold = PeakHold::new(0.0);
-    hold.update(&[-10.0], None, 1.0);
-    hold.update(&[-90.0], None, 100.0);
-    assert_eq!(hold.values(), [-10.0]);
-    hold.reset();
-    assert!(hold.values().is_empty());
-}
-
-#[test]
 fn peak_overlay_drawn_when_enabled() {
     let g = third_octaves();
     let (f, e) = (g.centres(), g.edges());

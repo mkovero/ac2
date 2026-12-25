@@ -1,5 +1,5 @@
 {
-  "proto_version": 152,
+  "proto_version": 153,
   "value": {
     "grids": [
       {
@@ -490,11 +490,11 @@
           "peaks": {
             "lafmax": {
               "judgement": "no_limit",
-              "since": "now-64477610"
+              "since": "now-62723627"
             },
             "lcpeak": {
               "judgement": "no_limit",
-              "since": "now-64477610"
+              "since": "now-62723627"
             }
           },
           "started_at": null,
@@ -502,31 +502,31 @@
             {
               "duration": 60.0,
               "judgement": "no_limit",
-              "since": "now-64477610",
+              "since": "now-62723627",
               "weighting": "a"
             },
             {
               "duration": 300.0,
               "judgement": "no_limit",
-              "since": "now-64477610",
+              "since": "now-62723627",
               "weighting": "a"
             },
             {
               "duration": 600.0,
               "judgement": "no_limit",
-              "since": "now-64477610",
+              "since": "now-62723627",
               "weighting": "a"
             },
             {
               "duration": 1800.0,
               "judgement": "no_limit",
-              "since": "now-64477610",
+              "since": "now-62723627",
               "weighting": "a"
             },
             {
               "duration": 3600.0,
               "judgement": "no_limit",
-              "since": "now-64477610",
+              "since": "now-62723627",
               "weighting": "a"
             }
           ]
@@ -568,7 +568,7 @@
           "driver_change": null,
           "driver_reset": null,
           "input_device": "fake",
-          "opened_at": "now-122846432",
+          "opened_at": "now-144910091",
           "output_device": "fake",
           "replay": null,
           "sample_rate_hz": 48000,
@@ -597,7 +597,7 @@
           "type": "name"
         },
         "recover": null,
-        "saved_at": "now-12954307"
+        "saved_at": "now-10862750"
       }
     },
     "traces": []

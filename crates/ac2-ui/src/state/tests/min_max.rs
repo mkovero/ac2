@@ -1,7 +1,9 @@
-//! Min / max (M): the pane's band behind its live curves, kept from when it went on, started
-//! over by R and by new settings, dropped when off; M no longer averages.
+//! Min / max (M): the daemon's band behind the pane's live curves, asked for while the switch
+//! is on, started over by M and R, drawn only over the curve it is of; M no longer averages.
 
 use super::*;
+use ac2_proto::frame::{HoldFrame, HoldMeta, HoldReading};
+use ac2_proto::topic::HoldKind;
 use ac2_scene::theme::Theme;
 
 fn now() -> crate::scenes::Now {
@@ -59,6 +61,80 @@ fn tf_frames(t: &mut T, frames: &[(MeasId, u64, f32, f32)], rev: u64) {
     })));
 }
 
+/// The newest snapshot with hold `kind` of measurement `meas` from `lo` to `hi` in every
+/// column beside its live curve, as the daemon makes it of that curve; `edit` changes it.
+pub(super) fn hold_with(
+    t: &mut T,
+    meas: u32,
+    kind: HoldKind,
+    (lo, hi): (f32, f32),
+    edit: impl FnOnce(&mut ac2_proto::Frame, &mut HoldMeta),
+) {
+    use ac2_proto::FrameData;
+    let meas = MeasId(meas);
+    let mut d = (**t.st.rig.data.as_ref().expect("a live curve")).clone();
+    let live = d
+        .latest
+        .frames
+        .values()
+        .find(|f| matches!(f.topic, Topic::Data { meas: m, .. } if m == meas))
+        .expect("a live curve")
+        .clone();
+    let (n, tf) = match &live.frame.data {
+        FrameData::Tf(f) => (f.mag.len(), true),
+        FrameData::Spec(f) => (f.level.len(), false),
+        other => panic!("{other:?}"),
+    };
+    let mask = t.st.rig.meas(meas).and_then(|m| m.coherence_mask);
+    let mut meta = HoldMeta {
+        hold: kind,
+        reading: HoldReading::of(&live.frame.data),
+        blank_below: mask.filter(|_| tf && kind == HoldKind::MinMax),
+    };
+    let mut frame = (*live.frame).clone();
+    edit(&mut frame, &mut meta);
+    frame.data = FrameData::Hold(HoldFrame {
+        meas,
+        meta,
+        hi: vec![hi; n],
+        lo: (kind == HoldKind::MinMax).then(|| vec![lo; n]),
+    });
+    let topic = Topic::Hold { meas, hold: kind };
+    let f = ac2_client::TopicFrame {
+        topic,
+        frame: Arc::new(frame),
+        ..live
+    };
+    d.latest.frames.insert(topic.to_string().into(), f);
+    t.conn(ConnEvent::Data(Arc::new(d)));
+}
+
+/// [`hold_with`] as it is.
+pub(super) fn hold(t: &mut T, meas: u32, kind: HoldKind, edges: (f32, f32)) {
+    hold_with(t, meas, kind, edges, |_, _| {});
+}
+
+/// The holds `r` starts over, in order.
+pub(super) fn cleared(r: &[Request]) -> Vec<(u32, HoldKind)> {
+    r.iter()
+        .filter_map(|r| match r {
+            Request::Call {
+                cmd: Command::MeasHoldClear(a),
+                ..
+            } => Some((a.meas.0, a.hold)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether the band of measurement `meas` is asked for, which has the daemon keep it.
+fn asked(t: &T, meas: u32) -> bool {
+    t.st.wanted_topics().contains(&Topic::Hold {
+        meas: MeasId(meas),
+        hold: HoldKind::MinMax,
+    })
+}
+
 /// The transfer pane's band of Main L as drawn, in dB to a thousandth: one `(lo, hi)` if
 /// every pixel of it has the same edges.
 fn tf_band(t: &T) -> Option<(f64, f64)> {
@@ -95,51 +171,54 @@ fn tf_band(t: &T) -> Option<(f64, f64)> {
 }
 
 #[test]
-fn m_on_a_transfer_pane_keeps_the_magnitudes_extremes() {
+fn m_on_a_transfer_pane_draws_the_daemons_band() {
     let mut t = T::new();
     assert_eq!(t.st.scope(), Scope::Transfer);
     tf_frame(&mut t, 2, 0.0, 1.0, 40);
+    hold(&mut t, 1, HoldKind::MinMax, (-6.0, 3.0));
     assert_eq!(tf_band(&t), None, "off: no band");
+    assert!(!asked(&t, 1), "nor asked for");
     t.set_mask(MeasId(1), Some(0.5));
     let r = t.key("M");
-    assert!(r.is_empty(), "M sends nothing: no average is made");
-    assert!(t.st.modes().min_max);
+    assert_eq!(cleared(&r), [(1, HoldKind::MinMax)], "from now on");
+    assert!(t.st.modes().min_max && asked(&t, 1));
     assert_eq!(t.last_toast(), "min/max: on");
-    tf_frame(&mut t, 3, 3.0, 1.0, 40);
-    tf_frame(&mut t, 4, -6.0, 1.0, 40);
+    hold(&mut t, 1, HoldKind::MinMax, (-6.0, 3.0));
     assert_eq!(tf_band(&t), Some((-6.0, 3.0)), "both ways");
-    tf_frame(&mut t, 5, 12.0, 0.1, 40);
-    assert_eq!(
-        tf_band(&t),
-        Some((-6.0, 3.0)),
-        "a blanked frame adds nothing"
+    // R starts it over, after the averages.
+    let r = t.key("R");
+    assert!(
+        matches!(
+            r.first(),
+            Some(Request::Call {
+                cmd: Command::MeasReset { meas: MeasId(1) },
+                ..
+            })
+        ),
+        "{r:?}"
     );
-    // R starts it over with the averages.
-    t.key("R");
-    tf_frame(&mut t, 6, 1.0, 1.0, 40);
-    assert_eq!(tf_band(&t), Some((1.0, 1.0)));
-    // New settings: the old extremes are of another quantity, and a frame still of the old
-    // configuration adds nothing.
-    let mut s = daemon_state();
+    assert_eq!(cleared(&r), [(1, HoldKind::MinMax)]);
+    // New settings: a band still of the old ones is of another quantity.
+    let mut s = t.st.daemon().expect("mirrored").clone();
     for m in &mut s.measurements {
         if m.id == MeasId(1) {
             m.config_rev = Rev(41);
         }
     }
     t.conn(mirror(s));
-    tf_frame(&mut t, 7, 9.0, 1.0, 40);
+    tf_frame(&mut t, 7, 9.0, 1.0, 41);
+    hold_with(&mut t, 1, HoldKind::MinMax, (-6.0, 3.0), |f, _| {
+        f.stamp.config_rev = Rev(40);
+    });
     assert_eq!(tf_band(&t), None);
-    tf_frame(&mut t, 8, 2.0, 1.0, 41);
+    hold(&mut t, 1, HoldKind::MinMax, (2.0, 2.0));
     assert_eq!(tf_band(&t), Some((2.0, 2.0)));
-    // Off drops it; on again starts afresh.
-    t.key("M");
+    // Off drops it.
+    let r = t.key("M");
+    assert_eq!(cleared(&r), []);
     assert_eq!(t.last_toast(), "min/max: off");
     assert_eq!(tf_band(&t), None);
-    tf_frame(&mut t, 9, 5.0, 1.0, 41);
-    assert!(!t.st.rig.folded.min_max.contains_key(&MeasId(1)));
-    t.key("M");
-    tf_frame(&mut t, 10, -1.0, 1.0, 41);
-    assert_eq!(tf_band(&t), Some((-1.0, -1.0)));
+    assert!(!asked(&t, 1));
 }
 
 /// The band is the magnitude's: the phase and coherence views keep M off and say why.
@@ -180,14 +259,13 @@ fn m_on_a_spectrum_pane_bands_its_curve_view_alone() {
                 .iter()
                 .find(|c| c.name == "Sub")
                 .and_then(|c| c.min_max)
-                .map(|m| (m.lo()[0], m.hi()[0]))
+                .map(|m| (m.lo[0], m.hi[0]))
         })
     };
     t.key("M");
     assert!(t.st.pane_modes(p).min_max);
-    spectrum(&mut t, 10, -40.0);
-    spectrum(&mut t, 11, -50.0);
     spectrum(&mut t, 12, -45.0);
+    hold(&mut t, 2, HoldKind::MinMax, (-50.0, -40.0));
     assert_eq!(band(&t), Some((-50.0, -40.0)));
     // Off, then each spectrograph view: M stays off there.
     t.key("M");
@@ -246,10 +324,10 @@ fn m_is_min_max_and_never_average() {
 }
 
 /// M is saved with the pane: the layout the daemon keeps (a session saved and loaded with
-/// it, another app on the rig) brings the switch on, and the band starts empty: what it
-/// held was of the frames the other app drew.
+/// it, another app on the rig) brings the switch on, and the other app takes the band the
+/// daemon has rather than starting it over.
 #[test]
-fn m_comes_back_with_the_layout_and_its_band_starts_empty() {
+fn m_comes_back_with_the_layout_and_leaves_the_band() {
     let mut t = T::new();
     t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
     let r = t.key("M");
@@ -264,8 +342,6 @@ fn m_comes_back_with_the_layout_and_its_band_starts_empty() {
         })
         .expect("the layout goes out with the switch");
     assert!(sent.panes().iter().any(|p| p.min_max), "{sent:?}");
-    tf_frame(&mut t, 2, 6.0, 1.0, 40);
-    assert_eq!(tf_band(&t), Some((6.0, 6.0)));
 
     let mut s = daemon_state();
     for m in &mut s.measurements {
@@ -275,22 +351,19 @@ fn m_comes_back_with_the_layout_and_its_band_starts_empty() {
     }
     let mut u = T::fresh();
     u.connect(s);
-    u.st.apply(Msg::SelectMeas(MeasId(1)), &u.keys);
-    assert!(u.st.modes().min_max);
-    assert!(u.st.rig.folded.min_max.is_empty());
-    assert_eq!(tf_band(&u), None, "empty until a frame is drawn");
+    let r = u.st.apply(Msg::SelectMeas(MeasId(1)), &u.keys);
+    assert_eq!(cleared(&r), []);
+    assert!(u.st.modes().min_max && asked(&u, 1));
     tf_frame(&mut u, 3, -2.0, 1.0, 40);
-    assert_eq!(
-        tf_band(&u),
-        Some((-2.0, -2.0)),
-        "of this app's frames alone"
-    );
+    assert_eq!(tf_band(&u), None, "none before the daemon's");
+    hold(&mut u, 1, HoldKind::MinMax, (-2.0, 6.0));
+    assert_eq!(tf_band(&u), Some((-2.0, 6.0)));
 }
 
 /// The switch is the pane's whatever view it shows, drawn in the magnitude view alone. A
 /// layout restored with it on in the phase view and a band put on by M before G stepped
-/// away read the same: M there flips nothing and says so, nothing is kept while it is not
-/// drawn, and back in the magnitude view the band starts empty.
+/// away read the same: M there flips nothing and says so, and no band is asked for while it
+/// is not drawn.
 #[test]
 fn the_switch_in_another_view_is_kept_however_it_was_set() {
     for restored in [true, false] {
@@ -315,8 +388,7 @@ fn the_switch_in_another_view_is_kept_however_it_was_set() {
             t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys);
         } else {
             t.key("M");
-            tf_frame(&mut t, 2, 4.0, 1.0, 40);
-            assert_eq!(tf_band(&t), Some((4.0, 4.0)));
+            assert!(asked(&t, 1));
             t.key("G");
         }
         assert_eq!(t.st.modes().transfer, TransferView::Phase, "{restored}");
@@ -331,16 +403,10 @@ fn the_switch_in_another_view_is_kept_however_it_was_set() {
             "{restored}: {}",
             t.last_toast()
         );
-        tf_frame(&mut t, 3, 5.0, 1.0, 40);
-        assert!(
-            !t.st.rig.folded.min_max.contains_key(&MeasId(1)),
-            "{restored}: nothing kept while not drawn"
-        );
+        assert!(!asked(&t, 1), "{restored}: not kept while not drawn");
         t.key("Shift+G");
         assert_eq!(t.st.modes().transfer, TransferView::Magnitude, "{restored}");
-        assert_eq!(tf_band(&t), None, "{restored}: empty until a frame");
-        tf_frame(&mut t, 4, -1.0, 1.0, 40);
-        assert_eq!(tf_band(&t), Some((-1.0, -1.0)), "{restored}");
+        assert!(asked(&t, 1), "{restored}");
     }
 }
 
@@ -359,90 +425,49 @@ fn r_starts_over_the_compared_curves_bands_too() {
     t.st.layout.view_mut(p).expect("pane").with = With::of(&picks);
     t.st.layout.focus = p;
     t.key("M");
-    tf_frame(&mut t, 2, 1.0, 1.0, 40);
-    tf_frame_of(&mut t, MeasId(3), 3, 2.0, 1.0, 40);
-    assert!(t.st.rig.folded.min_max.contains_key(&MeasId(1)));
-    assert!(t.st.rig.folded.min_max.contains_key(&MeasId(3)));
-    t.key("R");
-    assert!(!t.st.rig.folded.min_max.contains_key(&MeasId(1)));
-    assert!(
-        !t.st.rig.folded.min_max.contains_key(&MeasId(3)),
-        "the compared curve's band starts over too"
-    );
+    assert!(asked(&t, 1) && asked(&t, 3));
+    let both = [(1, HoldKind::MinMax), (3, HoldKind::MinMax)];
+    assert_eq!(cleared(&t.key("R")), both);
+    t.key("M");
+    assert_eq!(cleared(&t.key("R")), [], "none shown here: not this app's");
 }
 
-/// A new coherence threshold refolds the frame in hand at once: on a stopped measurement no
-/// other frame comes, and the band would otherwise stay of the old threshold's columns (or
-/// empty) for good.
+/// A band taken under another coherence threshold is of other columns than the curve now
+/// shows.
 #[test]
-fn a_new_threshold_refolds_the_frame_in_hand() {
+fn a_band_of_another_threshold_is_not_drawn() {
     let mut t = T::new();
     t.set_mask(MeasId(1), Some(0.9));
     t.key("M");
-    tf_frame(&mut t, 2, 3.0, 1.0, 40);
-    tf_frame(&mut t, 3, -3.0, 1.0, 40);
-    tf_frame(&mut t, 4, 1.0, 0.3, 40);
-    assert_eq!(tf_band(&t), Some((-3.0, 3.0)), "the last frame is blanked");
-    // 0.9 steps round to no mask: the last frame's columns are all shown, once the daemon
-    // keeps the new mask.
-    let r = t.st.apply(Msg::Command(CommandId::CoherenceMask), &t.keys);
-    t.answer(&r);
-    assert_eq!(t.st.meas(MeasId(1)).expect("TF").coherence_mask, None);
-    assert_eq!(tf_band(&t), Some((1.0, 1.0)), "without a new frame");
+    tf_frame(&mut t, 4, 1.0, 1.0, 40);
+    hold(&mut t, 1, HoldKind::MinMax, (-3.0, 3.0));
+    assert_eq!(tf_band(&t), Some((-3.0, 3.0)));
+    t.set_mask(MeasId(1), Some(0.5));
+    assert_eq!(tf_band(&t), None);
+    hold(&mut t, 1, HoldKind::MinMax, (-1.0, 1.0));
+    assert_eq!(tf_band(&t), Some((-1.0, 1.0)));
 }
 
-/// The band is of the columns shown: a new coherence threshold shows others for the same
-/// frames, so the band starts over; a smoothing change is a new configuration and starts it
-/// over too; an offset moves the curve and its band together, keeping what it held.
+/// An offset moves the curve and its band together.
 #[test]
-fn a_new_threshold_or_smoothing_starts_the_band_over_and_an_offset_moves_it() {
+fn an_offset_moves_the_band_with_its_curve() {
     let mut t = T::new();
-    t.set_mask(MeasId(1), Some(0.5));
     t.key("M");
-    tf_frame(&mut t, 2, 3.0, 1.0, 40);
-    tf_frame(&mut t, 3, -3.0, 1.0, 40);
-    assert_eq!(tf_band(&t), Some((-3.0, 3.0)));
-    t.set_mask(MeasId(1), None);
-    tf_frame(&mut t, 4, 1.0, 0.3, 40);
-    // Started over from the frame in hand when the new mask came: the band the old
-    // threshold kept (frame 2's top) is gone.
-    assert_eq!(
-        tf_band(&t),
-        Some((-3.0, 1.0)),
-        "kept under the old threshold: gone"
-    );
-
-    let mut s = daemon_state();
-    for m in &mut s.measurements {
-        if m.id == MeasId(1) {
-            m.offset = ac2_proto::units::Db(6.0);
+    tf_frame(&mut t, 4, 1.0, 1.0, 40);
+    hold(&mut t, 1, HoldKind::MinMax, (-3.0, 1.0));
+    t.remirror(|s| {
+        for m in &mut s.measurements {
+            if m.id == MeasId(1) {
+                m.offset = ac2_proto::units::Db(6.0);
+            }
         }
-    }
-    t.conn(mirror(s.clone()));
-    assert_eq!(tf_band(&t), Some((3.0, 7.0)), "the offset moves the band");
-
-    for m in &mut s.measurements {
-        if m.id == MeasId(1)
-            && let MeasKind::Transfer { config } = &mut m.config.kind
-        {
-            config.smoothing = Some(ac2_proto::model::Smoothing::of(
-                ac2_proto::model::SmoothingFraction::Sixth,
-            ));
-            m.config_rev = Rev(41);
-        }
-    }
-    t.conn(mirror(s));
-    tf_frame(&mut t, 5, -2.0, 1.0, 41);
-    assert_eq!(
-        tf_band(&t),
-        Some((4.0, 4.0)),
-        "smoothed: of the new frames alone"
-    );
+    });
+    assert_eq!(tf_band(&t), Some((3.0, 7.0)));
 }
 
 /// A coherence mask is its measurement's: in a pane drawing the curves of two measurements
-/// with different masks, each curve is blanked by its own, and its peak hold and min / max
-/// band fold the same columns its line draws, whichever measurement the pane leads with.
+/// with different masks, each curve is blanked by its own and takes the band of its own,
+/// whichever measurement the pane leads with.
 #[test]
 fn each_curve_is_blanked_by_its_own_measurements_mask() {
     let mut t = T::fresh();
@@ -473,13 +498,12 @@ fn each_curve_is_blanked_by_its_own_measurements_mask() {
             d.magnitude_db.iter().any(|v| v.is_finite())
         })
     };
-    let banded = |t: &T| {
-        [MeasId(1), MeasId(3)].map(|m| {
-            t.st.rig
-                .folded
-                .min_max
-                .get(&m)
-                .is_some_and(|f| f.band.lo().iter().any(|v| v.is_finite()))
+    let banded = |t: &mut T| {
+        [1, 3].map(|m| {
+            hold(t, m, HoldKind::MinMax, (0.0, 3.0));
+            let live = crate::scenes::frame(&t.st, MeasId(m), ac2_proto::Stream::Tf);
+            let of = t.st.meas(MeasId(m)).expect("listed");
+            crate::scenes::band(&t.st, of, live.expect("a live curve")).is_some()
         })
     };
     // The pane's own measurement masks at 0.5, the compared one not at all; every column at
@@ -495,77 +519,46 @@ fn each_curve_is_blanked_by_its_own_measurements_mask() {
         [false, true],
         "the compared curve is not the lead's to mask"
     );
-    assert_eq!(banded(&t), drawn(&t), "each band folds what its line draws");
+    assert_eq!(banded(&mut t), [true; 2]);
     // The other way round: the compared measurement's own mask blanks it, under a lead
     // without one.
     t.set_mask(MeasId(1), None);
     t.set_mask(MeasId(3), Some(0.5));
-    t.key("R");
     tf_frames(
         &mut t,
         &[(MeasId(1), 3, 3.0, 0.3), (MeasId(3), 3, 3.0, 0.3)],
         40,
     );
     assert_eq!(drawn(&t), [true, false]);
-    assert_eq!(banded(&t), drawn(&t));
+    assert_eq!(banded(&mut t), [true; 2]);
 }
 
-/// Another calibration in force on the input: the same sound reads another number, so the
-/// peak hold and the band over the old one start over, without any new configuration.
+/// Another calibration in force on the input: the same sound reads another number, so a
+/// hold over the old one is not drawn over the new curve.
 #[test]
-fn another_calibration_starts_the_hold_and_the_band_over() {
-    use ac2_proto::FrameData;
-    use ac2_proto::model::{CalBasis, CalStatus, LevelScale};
+fn a_hold_of_another_calibration_is_not_drawn() {
+    use ac2_proto::model::CalStatus;
     let mut t = T::new();
     t.key("Alt+2");
     t.key_answered("P");
     t.key("M");
-    let id = MeasId(2);
-    // One frame of the measurement's level, at a calibration taken at `cal` s.
-    let frame = |t: &mut T, seq: u64, level: f32, cal: Option<u64>| {
-        let stamp = ac2_proto::samples::stamp(None);
-        let mut from = T::new();
-        super::meas_display::spectra_of(
-            &mut from,
-            &[(id.0, vec![level; 5])],
-            seq,
-            stamp.daemon_incarnation,
-        );
-        let d = from.st.rig.data.clone().expect("data");
-        let mut latest = d.latest.clone();
-        for f in latest.frames.values_mut() {
-            let mut frame = (*f.frame).clone();
-            if let (FrameData::Spec(s), Some(at)) = (&mut frame.data, cal) {
-                s.meta.scale = LevelScale::DbSpl;
-                s.meta.cal = CalStatus::Verified {
-                    calibrated_at: WallNs(at * 1_000_000_000),
-                    basis: CalBasis::Acoustic {
-                        calibrator_level: ac2_proto::units::DbSpl(94.0),
-                    },
-                };
-            }
-            f.frame = Arc::new(frame);
+    let p = t.pane(PaneKind::Spectrum);
+    let drawn = |t: &T| {
+        crate::scenes::with_spectrum(&t.st, p, &Theme::dark(), now(), |traces, _, _| {
+            let c = traces.iter().find(|c| c.name == "Sub").expect("Sub");
+            (c.peak.is_some(), c.min_max.is_some())
+        })
+    };
+    for (applied, want) in [(false, (true, true)), (true, (false, false))] {
+        let s = ac2_proto::samples::stamp(None);
+        super::meas_display::spectra_of(&mut t, &[(2, vec![-30.0; 5])], 1, s.daemon_incarnation);
+        for kind in HoldKind::ALL {
+            hold_with(&mut t, 2, kind, (-50.0, -20.0), |_, m| {
+                let r = m.reading.as_mut().expect("a level");
+                assert_eq!(r.cal, CalStatus::Uncalibrated);
+                r.mic_curve = applied;
+            });
         }
-        t.conn(ConnEvent::Data(Arc::new(crate::conn::DataSnapshot {
-            latest,
-            grids: d.grids.clone(),
-            drained: Instant::now(),
-        })));
-        let f = &t.st.rig.folded;
-        let band = &f.min_max[&id].band;
-        (f.peaks[&id].2.values()[1], format!("{band:?}"))
-    };
-    let fresh = |level: f32, cal: Option<u64>| {
-        let mut t = T::new();
-        t.key("Alt+2");
-        t.key_answered("P");
-        t.key("M");
-        frame(&mut t, 1, level, cal)
-    };
-    let (spl, again) = (fresh(80.0, Some(1)), fresh(70.0, Some(2)));
-    assert_eq!(frame(&mut t, 1, -20.0, None).0, -20.0);
-    assert_eq!(frame(&mut t, 2, -30.0, None).0, -20.0, "held");
-    assert_eq!(frame(&mut t, 3, 80.0, Some(1)), spl, "calibrated");
-    assert_eq!(frame(&mut t, 4, 75.0, Some(1)).0, 80.0, "held");
-    assert_eq!(frame(&mut t, 5, 70.0, Some(2)), again, "recalibrated");
+        assert_eq!(drawn(&t), want);
+    }
 }

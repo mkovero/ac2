@@ -100,6 +100,7 @@ fn topic_panes(topic: &Topic) -> &'static [PaneKind] {
             Stream::Levels => &[],
         },
         Topic::Bins { .. } => &[PaneKind::Transfer],
+        Topic::Hold { .. } => &[PaneKind::Transfer, PaneKind::Spectrum],
         // Named one by one: a new topic has to say here which panes draw it.
         Topic::PreviewLevels
         | Topic::PreviewGonio

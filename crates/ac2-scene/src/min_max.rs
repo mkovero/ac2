@@ -1,16 +1,13 @@
-//! Min / max (M): per column, the lowest and the highest level a live curve has been drawn
-//! at since the band went on, shaded faintly behind the curve in its own colour (over a
+//! Min / max (M): per column, the lowest and the highest level a live curve has had
+//! since the band went on, shaded faintly behind the curve in its own colour (over a
 //! filled curve, stronger and edged: [`over_fill`]). Where a
 //! peak hold keeps only the top, the band shows how far the curve has wandered both ways:
 //! a modulation, a fan, a seat-to-seat walk with the mic.
 //!
-//! Display state like [`crate::spectrum::PeakHold`], kept by the UI between frames: it only
-//! remembers what was shown. A transfer function's band is of its magnitude only. Wrapped
+//! A transfer function's band is of its magnitude only. Wrapped
 //! phase has no lowest or highest value (−179° and +179° are 2° apart), an unwrapped phase
 //! is unwrapped from a reference that moves with the delay, and coherence is a confidence,
 //! not a level the operator tunes against.
-
-use ac2_proto::frame::ValidityMask;
 
 use crate::axis::Mapping;
 use crate::primitives::{Band, BandPoint, Color, Polyline, Rect, Stroke};
@@ -26,54 +23,27 @@ const OVER_FILL_EDGE: f32 = 0.5;
 /// The edges' opacity: under the curve's own line, which stays the strongest stroke.
 const OVER_FILL_EDGE_ALPHA: f32 = 0.7;
 
-/// The extremes of one curve, column-aligned; NaN where no column has been shown yet.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct MinMax {
-    lo: Vec<f32>,
-    hi: Vec<f32>,
+/// The extremes of one curve, column-aligned; NaN where a column has had no level. The
+/// daemon keeps them (`hold/<meas>/min_max`), from every result it forms.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MinMax<'a> {
+    /// Lowest level per column.
+    pub lo: &'a [f32],
+    /// Highest level per column.
+    pub hi: &'a [f32],
 }
 
-impl MinMax {
-    /// Folds in a frame's `level`. A column count change (a new grid: the resolution
-    /// changed, so a column no longer means the same frequency span) starts over; an
-    /// invalid or non-finite column adds nothing.
-    pub fn update(&mut self, level: &[f32], validity: Option<&[ValidityMask]>) {
-        let n = level.len();
-        if self.lo.len() != n {
-            self.lo = vec![f32::NAN; n];
-            self.hi = vec![f32::NAN; n];
-        }
-        for (i, &l) in level.iter().enumerate() {
-            let ok = validity.is_none_or(|v| v.get(i).is_some_and(|m| *m == ValidityMask::NONE));
-            if !ok || !l.is_finite() {
-                continue;
-            }
-            let (lo, hi) = (&mut self.lo[i], &mut self.hi[i]);
-            *lo = if lo.is_finite() { lo.min(l) } else { l };
-            *hi = if hi.is_finite() { hi.max(l) } else { l };
-        }
-    }
-
-    /// Lowest level per column.
-    pub fn lo(&self) -> &[f32] {
-        &self.lo
-    }
-
-    /// Highest level per column.
-    pub fn hi(&self) -> &[f32] {
-        &self.hi
-    }
-
+impl<'a> MinMax<'a> {
     /// The band's edges per column in dB plus `offset_db` (the curve's display offset), NaN
-    /// where nothing has been shown; `None` when it was kept on another grid than the
-    /// curve's `n` columns (its keeper starts over with the next frame). The edges are read
+    /// where a column has had no level; `None` when it is of another grid than the curve's
+    /// `n` columns. The edges are read
     /// in place, not copied: the scene is built again every display frame, and a narrowband
     /// curve has tens of thousands of columns. What is drawn of them ([`band`]) is new each
     /// frame, at most a point per pixel.
-    pub fn edges(&self, n: usize, offset_db: f64) -> Option<Edges<'_>> {
-        (self.lo.len() == n).then_some(Edges {
-            lo: &self.lo,
-            hi: &self.hi,
+    pub fn edges(self, n: usize, offset_db: f64) -> Option<Edges<'a>> {
+        (self.lo.len() == n && self.hi.len() == n).then_some(Edges {
+            lo: self.lo,
+            hi: self.hi,
             offset_db,
         })
     }

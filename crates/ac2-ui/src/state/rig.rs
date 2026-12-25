@@ -216,8 +216,6 @@ pub(super) struct Folding {
     pub pairs_shown: Vec<(u16, u16)>,
     /// A spectrum pane shows a spectrograph: only then are histories kept.
     pub spectrograph_shown: bool,
-    /// The live measurements whose min / max band a pane draws (M).
-    pub min_max: BTreeSet<MeasId>,
 }
 
 impl RigState {
@@ -285,7 +283,7 @@ impl RigState {
         }
     }
 
-    /// Folds a new data snapshot into what is kept of it (peaks, spectrographs, Leq
+    /// Folds a new data snapshot into what is kept of it (tracked peaks, spectrographs, Leq
     /// histories, held readings, glides, advice, programme rings) and keeps it as the newest.
     /// Returns the meters with a new log, as [`Self::follow_leq_logs`].
     #[must_use]
@@ -295,9 +293,7 @@ impl RigState {
         fold: &Folding,
         out: &mut Vec<Request>,
     ) -> Vec<MeasId> {
-        self.fold_peaks(&d);
         self.fold_peak_tracks(&d);
-        self.fold_min_max(&d, &fold.min_max);
         if fold.spectrograph_shown {
             self.fold_spectrographs(&d, fold.spec_ease);
         }
@@ -330,7 +326,7 @@ impl RigState {
             return;
         };
         let stopped_rev = |t: &Topic| match t {
-            Topic::Data { meas, .. } | Topic::Bins { meas, .. } => state
+            Topic::Data { meas, .. } | Topic::Bins { meas, .. } | Topic::Hold { meas, .. } => state
                 .measurements
                 .iter()
                 .find(|m| m.id == *meas && !m.running)
@@ -464,7 +460,6 @@ impl AppState {
             cooling: self.ember_cooling(),
             pairs_shown: self.programme_pairs_shown(),
             spectrograph_shown: self.spectrograph_shown(),
-            min_max: self.min_max_wanted(),
         }
     }
 }

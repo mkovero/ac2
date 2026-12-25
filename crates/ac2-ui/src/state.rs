@@ -27,7 +27,6 @@ use ac2_proto::units::{ClientId, Db, Dbfs, Hz, MeasId, Rev, RigId, Seconds, Swee
 pub use ac2_scene::banner::Severity;
 use ac2_scene::format;
 // The reducer tests read these through `super::*`.
-use ac2_scene::spectrum::PeakHold;
 use ac2_scene::stimulus::{
     Drive, Next as NextKey, SignalChoice, SignalKind, SineSetting, Stimulus as NextStimulus,
 };
@@ -119,9 +118,8 @@ pub use sessions_impl::SessionsMsg;
 mod eq_impl;
 mod folded;
 pub use folded::Folded;
-mod min_max;
-pub use min_max::MinMaxFold;
 mod follow;
+mod min_max;
 use follow::{Due, MeasChoice};
 mod made;
 use made::Made;

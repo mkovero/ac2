@@ -117,8 +117,8 @@ impl AppState {
     }
 
     /// P: peak hold, then peak tracking, then off, on a transfer pane as on a spectrum (the
-    /// hold and the tracked peaks are this app's, kept while the mode asks for them, so
-    /// each hold starts afresh).
+    /// daemon keeps the hold and this app the tracked peaks, each while the mode asks for
+    /// it, so each hold starts afresh).
     pub(in crate::state) fn step_peak_mode(&mut self, out: &mut Vec<Request>) {
         if self.layout.focus_kind() == PaneKind::Distortion {
             self.toggle_sweep_peaks();

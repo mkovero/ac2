@@ -302,16 +302,3 @@ fn the_hold_draws_with_the_curves_offset() {
     let (other_grid, lines_drawn) = lines(Some(&hold[..n - 1]));
     assert_eq!((other_grid, lines_drawn), (None, plain));
 }
-
-/// Columns the plot leaves out for their coherence add nothing to a hold.
-#[test]
-fn a_hold_takes_only_the_shown_magnitude() {
-    let got = crate::trace::shown_magnitude(&[1.0, 2.0, 3.0], &[0.9, 0.2, f32::NAN], Some(0.5));
-    assert_eq!(got[0], 1.0);
-    assert!(got[1].is_nan(), "γ² 0.2 is blanked below 0.5");
-    assert_eq!(got[2], 3.0, "no coherence known: drawn, so held");
-    assert_eq!(
-        crate::trace::shown_magnitude(&[1.0, 2.0], &[0.9, 0.2], None),
-        vec![1.0, 2.0]
-    );
-}

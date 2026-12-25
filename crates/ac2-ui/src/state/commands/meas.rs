@@ -435,15 +435,6 @@ impl AppState {
 
             C::ResetAverage => {
                 let m = self.focused_pane_meas();
-                // A peak hold and a min / max start over with the averages: what they
-                // held is of the curve before the reset. The band is of every curve the
-                // pane draws one behind (M put them all on together), the compared ones too.
-                if let Some(m) = &m {
-                    self.rig.folded.peaks.remove(&m.id);
-                }
-                for id in self.min_max_curves(self.layout.focus) {
-                    self.rig.folded.min_max.remove(&id);
-                }
                 if let Some(m) = &m
                     && let MeasKind::Math { config } = &m.config.kind
                 {
@@ -458,12 +449,19 @@ impl AppState {
                             );
                         }
                     }
-                } else if let Some(m) = m {
+                } else if let Some(m) = &m {
                     self.call(
                         out,
                         Command::MeasReset { meas: m.id },
                         format!("{} averaging reset", m.config.name),
                     );
+                }
+                // A peak hold and a min / max start over with the averages: what they
+                // held is of the curve before the reset. After it, so they take nothing
+                // from it again. The band is of every curve the pane draws one behind (M
+                // put them all on together), the compared ones too.
+                if let Some(m) = &m {
+                    self.clear_holds_with(out, m);
                 }
             }
             C::StartStop => {

@@ -2,8 +2,10 @@
 //! a spectrum's style, peak hold and spectrograph (B, P, Shift+B, colours), its display
 //! offset; and what a pane draws behind its lead (C's ticks).
 
+use super::min_max::hold as held;
 use super::*;
 use ac2_proto::model::SpectrumStyle;
+use ac2_proto::topic::HoldKind;
 use ac2_scene::primitives::Viewport;
 use ac2_scene::theme::Theme;
 
@@ -312,9 +314,9 @@ fn c_ticks_into_the_focused_pane_only() {
 }
 
 /// P steps hold → tracking → off: the hold line is drawn only while the mode holds, tracking
-/// shows the marks alone, and a hold turned on again starts afresh, not from an old one.
+/// shows the marks alone, and the daemon's hold is asked for only while the mode holds.
 #[test]
-fn tracking_draws_no_hold_and_a_new_hold_starts_afresh() {
+fn tracking_draws_no_hold() {
     use ac2_proto::model::PeakMode;
     let mut t = on_sub(two_spectra(), &[]);
     let hold = |t: &T| -> Option<Vec<f32>> {
@@ -329,11 +331,11 @@ fn tracking_draws_no_hold_and_a_new_hold_starts_afresh() {
     let mode = |t: &T| t.st.meas(MeasId(2)).map(|m| t.st.display_of(m).peak);
     t.key_answered("P");
     assert_eq!(mode(&t), Some(PeakMode::Hold));
-    spectra(&mut t, &[(2, -40.0)]);
+    spectra(&mut t, &[(2, -60.0)]);
+    held(&mut t, 2, HoldKind::Peak, (0.0, -40.0));
     assert_eq!(hold(&t), Some(vec![-40.0; 5]));
     t.key_answered("P");
     assert_eq!(mode(&t), Some(PeakMode::Track));
-    spectra(&mut t, &[(2, -60.0)]);
     assert_eq!(hold(&t), None, "tracking draws no hold line");
     // Nothing tracked yet: the curve still lists, its list of no peaks shown.
     t.st.rig.folded.peak_tracks.remove(&MeasId(2));
@@ -351,21 +353,22 @@ fn tracking_draws_no_hold_and_a_new_hold_starts_afresh() {
         },
     );
     assert_eq!(listed, Some(0), "tracked, with no peak");
-    assert!(
-        !t.st.rig.folded.peaks.contains_key(&MeasId(2)),
-        "nor keeps one"
-    );
+    let peak = Topic::Hold {
+        meas: MeasId(2),
+        hold: HoldKind::Peak,
+    };
+    assert!(!t.st.wanted_topics().contains(&peak), "nor asks for one");
     t.key_answered("P");
     assert_eq!(mode(&t), Some(PeakMode::Off));
     t.key_answered("P");
     assert_eq!(mode(&t), Some(PeakMode::Hold));
-    spectra(&mut t, &[(2, -60.0)]);
-    assert_eq!(hold(&t), Some(vec![-60.0; 5]), "a fresh hold");
+    assert!(t.st.wanted_topics().contains(&peak));
 }
 
 /// The daemon restarted (another incarnation) while the app stayed up: its frames number
-/// afresh from 1, far below the `seq` the old daemon reached. The hold and the tracked peaks
-/// start again from the new daemon's frames instead of waiting for `seq` to catch up.
+/// afresh from 1, far below the `seq` the old daemon reached. The old daemon's hold is not
+/// drawn over the new one's curve, and the tracked peaks start again from its frames instead
+/// of waiting for `seq` to catch up.
 #[test]
 fn hold_and_tracks_start_afresh_after_a_daemon_restart() {
     use ac2_proto::model::PeakMode;
@@ -387,9 +390,10 @@ fn hold_and_tracks_start_afresh_after_a_daemon_restart() {
         t.st.meas(MeasId(2)).map(|m| t.st.display_of(m).peak),
         Some(PeakMode::Hold)
     );
-    spectra_of(&mut t, &flat(-40.0), 3_000_000, old);
+    spectra_of(&mut t, &flat(-60.0), 3_000_000, old);
+    held(&mut t, 2, HoldKind::Peak, (0.0, -40.0));
     assert_eq!(hold(&t), Some(vec![-40.0; 5]));
-    let held = t.st.daemon().expect("mirrored").clone();
+    let held_state = t.st.daemon().expect("mirrored").clone();
     let restart = |t: &mut T, held: &State, incarnation: u64| {
         t.conn(ConnEvent::Failed {
             down: ac2_scene::chrome::RigDown::Unreachable,
@@ -406,20 +410,14 @@ fn hold_and_tracks_start_afresh_after_a_daemon_restart() {
         });
         t.conn(mirror_of(held.clone(), incarnation, Some("c1")));
     };
-    // A brief loss of the same daemon: its numbering goes on and the hold is kept.
-    restart(&mut t, &held, 1);
-    spectra_of(&mut t, &flat(-60.0), 3_000_001, old);
-    assert_eq!(
-        hold(&t),
-        Some(vec![-40.0; 5]),
-        "the same daemon keeps the hold"
-    );
-    // Another incarnation: a fresh hold from its first frame, then folding on.
-    restart(&mut t, &held, 2);
+    restart(&mut t, &held_state, 2);
     spectra_of(&mut t, &flat(-50.0), 1, new);
-    assert_eq!(hold(&t), Some(vec![-50.0; 5]), "a fresh hold");
-    spectra_of(&mut t, &flat(-45.0), 2, new);
-    assert_eq!(hold(&t), Some(vec![-45.0; 5]), "folding on");
+    super::min_max::hold_with(&mut t, 2, HoldKind::Peak, (0.0, -40.0), |f, _| {
+        f.stamp.daemon_incarnation = old;
+    });
+    assert_eq!(hold(&t), None, "the old daemon's");
+    held(&mut t, 2, HoldKind::Peak, (0.0, -45.0));
+    assert_eq!(hold(&t), Some(vec![-45.0; 5]));
 
     // Tracking follows the new daemon's frames too.
     t.key_answered("P");
@@ -454,52 +452,38 @@ fn hold_and_tracks_start_afresh_after_a_daemon_restart() {
     );
 }
 
-/// A new smoothing (as any new configuration) makes the curve another quantity: its hold
-/// starts over from the first frame of it, and a frame still of the old one adds nothing,
-/// so the hold line never stands at levels the curve under it no longer has.
+/// A new smoothing (as any new configuration) makes the curve another quantity: a hold still
+/// of the old configuration is not drawn over it.
 #[test]
-fn the_hold_starts_over_when_the_smoothing_changes() {
-    use ac2_proto::model::{MeasKind, SmoothingFraction};
+fn a_hold_of_an_older_configuration_is_not_drawn() {
     let mut t = on_sub(two_spectra(), &[]);
-    let hold = |t: &T| -> Option<Vec<f32>> {
+    let hold = |t: &T| -> Option<f32> {
         let p = t.pane(PaneKind::Spectrum);
         crate::scenes::with_spectrum(&t.st, p, &Theme::dark(), now(), |traces, _, _| {
             traces
                 .iter()
                 .find(|c| c.name == "Sub")
-                .and_then(|c| c.peak.map(<[f32]>::to_vec))
+                .and_then(|c| c.peak.map(|p| p[0]))
         })
     };
     let inc = ac2_proto::samples::stamp(None).daemon_incarnation;
     t.key_answered("P");
     let rev = t.st.meas(MeasId(2)).expect("Sub").config_rev;
-    let flat = |l: f32| vec![(2, vec![l; 5])];
-    spectra_at_rev(&mut t, &flat(-12.0), 10, inc, rev);
-    assert_eq!(
-        hold(&t),
-        Some(vec![-12.0; 5]),
-        "unsmoothed: the sine's own level"
-    );
-    let mut s = t.st.daemon().expect("mirrored").clone();
     let next = Rev(rev.0 + 1);
-    for m in &mut s.measurements {
-        if m.id == MeasId(2) {
-            m.config_rev = next;
-            if let MeasKind::Spectrum { config } = &mut m.config.kind {
-                config.smoothing = Some(SmoothingFraction::Third);
+    t.remirror(|s| {
+        for m in &mut s.measurements {
+            if m.id == MeasId(2) {
+                m.config_rev = next;
             }
         }
-    }
-    t.conn(mirror(s));
-    spectra_at_rev(&mut t, &flat(-12.0), 11, inc, rev);
-    spectra_at_rev(&mut t, &flat(-34.0), 12, inc, next);
-    assert_eq!(
-        hold(&t),
-        Some(vec![-34.0; 5]),
-        "1/3 oct: the hold is the smoothed curve's"
-    );
-    spectra_at_rev(&mut t, &flat(-30.0), 13, inc, next);
-    assert_eq!(hold(&t), Some(vec![-30.0; 5]), "and holds on");
+    });
+    spectra_at_rev(&mut t, &[(2, vec![-34.0; 5])], 12, inc, next);
+    super::min_max::hold_with(&mut t, 2, HoldKind::Peak, (0.0, -12.0), |f, _| {
+        f.stamp.config_rev = rev;
+    });
+    assert_eq!(hold(&t), None);
+    held(&mut t, 2, HoldKind::Peak, (0.0, -30.0));
+    assert_eq!(hold(&t), Some(-30.0));
 }
 
 /// Live transfer frames of measurement 1, numbered `seq`: every column at `mag` dB with
@@ -537,11 +521,10 @@ pub(super) fn transfer_frame(t: &mut T, seq: u64, mag: f32, coh: f32) {
     })));
 }
 
-/// A transfer's peak hold is kept as a spectrum's: the highest magnitude each column has
-/// reached where the curve is drawn (a column blanked for its coherence adds nothing),
-/// started over by R and by turning the hold on again; tracking draws no hold.
+/// A transfer draws the daemon's peak hold as a spectrum does, whatever its coherence mask
+/// (the hold stays when the mask changes); R starts it over; tracking draws no hold.
 #[test]
-fn a_transfer_holds_its_highest_shown_magnitude() {
+fn a_transfer_draws_its_peak_hold() {
     use ac2_proto::model::PeakMode;
     let mut t = T::new();
     assert_eq!(t.st.scope(), Scope::Transfer);
@@ -565,30 +548,21 @@ fn a_transfer_holds_its_highest_shown_magnitude() {
     t.set_mask(MeasId(1), Some(0.5));
     t.key_answered("P");
     assert_eq!(mode(&t), Some(PeakMode::Hold));
-    transfer_frame(&mut t, 2, 3.0, 1.0);
-    assert!(all(hold(&t), 3.0));
     transfer_frame(&mut t, 3, -6.0, 1.0);
-    assert!(all(hold(&t), 3.0), "a lower frame leaves the hold");
-    transfer_frame(&mut t, 4, 12.0, 0.1);
-    assert!(all(hold(&t), 3.0), "a blanked frame adds nothing");
+    held(&mut t, 1, HoldKind::Peak, (0.0, 3.0));
+    assert!(all(hold(&t), 3.0));
+    t.set_mask(MeasId(1), Some(0.6));
+    assert!(all(hold(&t), 3.0), "the mask leaves it");
     // R starts the hold over with the averages.
-    t.key("R");
-    transfer_frame(&mut t, 5, -6.0, 1.0);
-    assert!(all(hold(&t), -6.0), "{:?}", hold(&t));
+    let r = t.key("R");
+    assert_eq!(super::min_max::cleared(&r), [(1, HoldKind::Peak)]);
     t.key_answered("P");
     assert_eq!(mode(&t), Some(PeakMode::Track));
-    transfer_frame(&mut t, 6, -6.0, 1.0);
     assert_eq!(hold(&t), None, "tracking draws no hold line");
-    assert!(!t.st.rig.folded.peaks.contains_key(&MeasId(1)));
     assert!(
         scene(&t).extremes.is_some(),
         "the pane's measurement tracks"
     );
-    t.key_answered("P");
-    t.key_answered("P");
-    assert_eq!(mode(&t), Some(PeakMode::Hold));
-    transfer_frame(&mut t, 7, -9.0, 1.0);
-    assert!(all(hold(&t), -9.0), "a fresh hold");
 }
 
 /// Peak tracking keeps a spectrum's dips beside its peaks.

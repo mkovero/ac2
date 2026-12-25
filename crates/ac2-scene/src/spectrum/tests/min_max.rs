@@ -12,9 +12,11 @@ fn the_band_follows_the_style_and_the_offset() {
     let g = third_octaves();
     let (f, e) = (g.centres(), g.edges());
     let level = vec![-40.0f32; f.len()];
-    let mut mm = MinMax::default();
-    mm.update(&level, None);
-    mm.update(&vec![-30.0f32; f.len()], None);
+    let hi = vec![-30.0f32; f.len()];
+    let mm = MinMax {
+        lo: &level,
+        hi: &hi,
+    };
     let view = ViewState::default();
     let mut t = rta_trace(&f, &e, &level, LevelScale::Dbfs);
     t.offset_db = 3.0;
@@ -25,7 +27,7 @@ fn the_band_follows_the_style_and_the_offset() {
         &Theme::dark(),
         SIZE,
     );
-    t.min_max = Some(&mm);
+    t.min_max = Some(mm);
     let s = spectrum_scene(
         &[t.clone()],
         &Status::default(),
@@ -78,16 +80,18 @@ fn over_a_fill_the_band_is_stronger_and_edged() {
     let g = third_octaves();
     let (f, e) = (g.centres(), g.edges());
     let level = vec![-40.0f32; f.len()];
-    let mut mm = MinMax::default();
-    mm.update(&level, None);
-    mm.update(&vec![-30.0f32; f.len()], None);
+    let hi = vec![-30.0f32; f.len()];
+    let mm = MinMax {
+        lo: &level,
+        hi: &hi,
+    };
     let view = ViewState::default();
     let theme = Theme::dark();
     let mut t = rta_trace(&f, &e, &level, LevelScale::Dbfs);
     t.style = SpectrumStyle::Fill;
     t.quantity = Quantity::Band;
     let plain = spectrum_scene(&[t.clone()], &Status::default(), &view, &theme, SIZE);
-    t.min_max = Some(&mm);
+    t.min_max = Some(mm);
     let s = spectrum_scene(&[t], &Status::default(), &view, &theme, SIZE);
     let fill = bands(&plain)[0];
     let band = bands(&s)
@@ -123,8 +127,10 @@ fn no_band_when_off_or_of_another_grid() {
     let g = third_octaves();
     let (f, e) = (g.centres(), g.edges());
     let level = vec![-40.0f32; f.len()];
-    let mut mm = MinMax::default();
-    mm.update(&level[1..], None);
+    let mm = MinMax {
+        lo: &level[1..],
+        hi: &level[1..],
+    };
     let mut t = rta_trace(&f, &e, &level, LevelScale::Dbfs);
     let view = ViewState::default();
     let off = spectrum_scene(
@@ -134,7 +140,7 @@ fn no_band_when_off_or_of_another_grid() {
         &Theme::dark(),
         SIZE,
     );
-    t.min_max = Some(&mm);
+    t.min_max = Some(mm);
     let other = spectrum_scene(&[t], &Status::default(), &view, &Theme::dark(), SIZE);
     assert_eq!(bands(&off).len(), bands(&other).len());
 }

@@ -145,13 +145,12 @@ pub struct TfTrace<'a> {
     /// Its delay includes the offset between their clocks or the network's transit, neither
     /// measured, so its readout says that instead of a distance.
     pub delay_between: Option<crate::cross_rig::DelayBetween>,
-    /// The highest magnitude each column has reached, column-aligned
-    /// ([`crate::spectrum::PeakHold`] over [`shown_magnitude`]), while its measurement's
-    /// peak mode holds.
+    /// The highest magnitude each column has reached where the curve is drawn,
+    /// column-aligned (`hold/<meas>/peak`), while its measurement's peak mode holds.
     pub hold: Option<&'a [f32]>,
     /// The lowest and highest shown magnitude per column while the pane's min / max is on
     /// ([`crate::min_max`]).
-    pub min_max: Option<&'a crate::min_max::MinMax>,
+    pub min_max: Option<crate::min_max::MinMax<'a>>,
     /// Its measurement's peak mode tracks: the pane marks and lists the peaks and dips of
     /// the curve it follows when this is the one.
     pub tracks: bool,
@@ -161,23 +160,6 @@ pub struct TfTrace<'a> {
     /// measurement the curve belongs to, so its line, hold, band and readout leave out the
     /// same columns whichever pane draws it. `None` = no blanking.
     pub blank_below: Option<f32>,
-}
-
-/// A live transfer frame's magnitude as a peak hold may take it: NaN where the curve is
-/// not drawn for its coherence (γ² below `blank_below`), so a column the plot leaves out
-/// adds nothing to the hold. Invalid columns are the hold's own to skip (it takes the
-/// frame's validity).
-pub fn shown_magnitude(mag_db: &[f32], coherence: &[f32], blank_below: Option<f32>) -> Vec<f32> {
-    mag_db
-        .iter()
-        .enumerate()
-        .map(|(i, m)| {
-            let blanked = blank_below
-                .zip(coherence.get(i))
-                .is_some_and(|(th, g)| g.is_finite() && *g < th);
-            if blanked { f32::NAN } else { *m }
-        })
-        .collect()
 }
 
 /// The legend tag of a compared curve, and the measurement tree's mark of a compared row.

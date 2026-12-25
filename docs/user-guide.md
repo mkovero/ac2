@@ -2454,8 +2454,8 @@ so only RTA traces become bars; a narrowband spectrum in bars is drawn as the li
 one-bin tone as a bar would be thinner than a pixel. The fill follows the line exactly: a
 tone stays a spike, a gap in the line is a gap in the fill, stale traces dim, and the peak
 hold stays a line on top. **P** steps the peaks (below): the peak hold is the highest level
-of each bin since it was turned on, drawn as a thin line over the curve; new settings or
-another calibration on the input start it over.
+of each bin since it was turned on, in every result the rig measured, drawn as a thin line
+over the curve; new settings or another calibration on the input start it over.
 
 The style, the peak mode and the spectrograph's history and colours belong to the
 measurement, not the app or the pane: **B**, **P**, **Shift+B** and the colour maps change
@@ -3023,15 +3023,18 @@ They are this app's settings (`ui.toml`, `[advice]`).
 pane's measurement through **off → hold → tracking → off**, the toast naming the step
 (`Sub: peaks: hold`). From the command line: `ac2 meas set <meas> --peak off|hold|track`
 (`--peak` on `ac2 meas new tf|spectrum|rta` too). The mode is the measurement's, so every
-client shows it; the hold and the tracked marks are each app's own, started when the mode
-asks for them.
+client shows it, and so is the hold: the rig keeps it, and every app watching the
+measurement draws the same line. The tracked marks are each app's own.
 The transfer pane's IR view steps the same mode; it has no hold line, and tracking there marks
 arrivals ([The impulse-response view](#the-impulse-response-view)).
 
 **Hold** draws, as a faint line over the live curve, the highest value each column has
-reached: a spectrum's level, a transfer function's magnitude. Invalid columns add nothing
-to it, nor do a transfer function's coherence-blanked ones. **R** starts it over, as does
-turning hold on again; a change of the measurement's frequency grid drops it.
+reached: a spectrum's level, a transfer function's magnitude. The rig takes in every result
+it measures, so a burst too short for a slow link or a busy screen to show is in the hold.
+Invalid columns add nothing to it, nor do a transfer function's coherence-blanked ones.
+**R** starts it over for every app watching the measurement, as does turning hold on again;
+a change of the measurement's frequency grid drops it. Turned on while the measurement is
+stopped, it shows from the next start.
 
 **Tracking** marks the five highest peaks and the five deepest dips of one curve and lists
 them on the **peak list**, a plate you can drag and size ([Moving the plates and their text
@@ -3092,17 +3095,19 @@ every mark and the list, on both panes.
 
 **M** (palette *Min/max*) on a transfer pane's magnitude view or a spectrum pane's curve
 view shades, behind each live curve and in its colour, the band between the lowest and the
-highest value each column has been drawn at since **M** turned it on: how far the curve
-wanders both ways, where the hold (**P**) keeps only the top. It is the pane's, not the
-measurement's: another pane of the same curve shows it only with its own **M**. A transfer
+highest value each column has had since **M** turned it on (on a stopped measurement: from
+its next start): how far the curve wanders both ways, where the hold (**P**) keeps only the top. Whether it is shown is the
+pane's: another pane of the same curve shows it only with its own **M**. The band itself is
+the rig's, from every result it measures, and one for every app showing it: starting it over
+in one, with **R** or by turning **M** on, starts it over in all. A transfer
 function's band is of its magnitude only (a wrapped phase has no lowest or highest value).
 Invalid and coherence-blanked columns add nothing. **R**, a change of the measurement's
 settings (what it measures, not its delay or how it is drawn), another calibration on its
 input and a new frequency grid start it over; **M** again drops it. Over a curve drawn filled (**B**) the band is shaded
 stronger than the fill and edged by a thin line at its lowest and highest values. The switch
 is saved with the pane's layout, as its views are: it is on again after a restart, a session
-load and on another app showing the measurement's panes. What the band held is not saved: it
-starts empty and fills from the frames drawn since.
+load and on another app showing the measurement's panes. What the band held is not saved: the
+rig keeps it while an app shows it, and it starts empty when the first one does.
 
 ### Math traces
 
