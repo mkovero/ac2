@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 151`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 152`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -2961,7 +2961,8 @@ exceeds the 4 MiB ctrl message limit, §3.1).
 saved_at} (§3.2 sessions), `mic_curve_file` {line, reason} and
 `cal_store` {path, reason} (§3.2 calibration), `sim` {reason} (§3.2 room simulation),
 `view_only` (with `refused`: the client is a viewer and the command is not one a viewer may
-send, §3.5), `not_armed` (with `refused`: the generator a fire, settings change or run needs is
+send, §3.5), `restoring` (with `refused`: the daemon is still reading its stored session,
+§7.3; it did nothing, send the same command again later), `not_armed` (with `refused`: the generator a fire, settings change or run needs is
 not armed), `reference_not_played` {output} (with `refused`: a run whose reference is the
 loopback's input does not play on the loopback's `output`, or whose reference is the output
 source `OUT_BASE + output` does not play on `output`), `output_owned` {output, owner}
@@ -3260,7 +3261,7 @@ never corrected for),
 `sweep` (`SweepRun` | nil: the latest `sweep.run` run),
 `dynamics` (`DynamicsRun` | nil: the latest `dynamics.run` run), `level_steps`
 (`LevelStepsRun` | nil: the latest `level_steps.run` run),
-`autosave` (`Autosave`: `state` {off | saved | pending | failed{reason}}, `saved_at: WallNs |
+`autosave` (`Autosave`: `state` {off | restoring | saved | pending | failed{reason}}, `saved_at: WallNs |
 nil`, `log_failures: [LogWriteFailure]`; see §7.3), `recording` (`RecordingRun` | nil: the latest recording, §3.2), `working`
 (`WorkingSession`: the working state's session and unsaved changes, §3.2 sessions), `rig`
 (`Rig`: rig settings, OSC and Art-Net sending and cue states, §3.2 *Rig monitor, OSC and Art-Net cues*),
@@ -3361,7 +3362,9 @@ and tells the operator.
    goes to a connection not subscribed to it. Steps 4 and 6 repair an event missed before
    the subscription took effect.
 3. `state.snapshot` (inline, or fetched from its `snapshot_transfer`) → rev R. Apply
-   buffered events with rev > R in order, then live ones.
+   buffered events with rev > R in order, then live ones. One whose `autosave.state` is
+   `restoring` (§7.3) does not hold the session yet: show that, not its measurements and
+   traces, and ask again.
 4. Event with rev > last + 1 → `state.since(last)`; the `resync_required` notice → back
    to 3.
 5. `ka` with another `daemon_incarnation` → drop all state, back to 1.
@@ -4151,7 +4154,14 @@ autosave without it restores untitled (dirty when it holds anything). The state 
 session directory with its own `working.json`) for `file.recover`; without an autosave it
 is kept in memory.
 
-The `autosave` entity: `off` (no autosave directory), `saved` (the disk holds the current
+The read takes time with the session's size. Meanwhile the daemon sends keepalives and
+answers `hello`, `state.snapshot` (and the download commands that fetch one) and
+`state.since`; `autosave.state` is `restoring` until the whole session is in, and every
+other command is `refused` with detail `restoring`. Nothing is written to the autosave
+then, and a daemon stopped then leaves it as it was. The audio I/O, the links to other rigs
+and systemd's `READY=1` come after it.
+
+The `autosave` entity: `off` (no autosave directory), `restoring` (above), `saved` (the disk holds the current
 state; `saved_at` nil until the first write), `pending` (a change is waiting or being
 written), `failed{reason}` (the last write failed; shown until a write succeeds, retried
 10 s later), `off_this_run{reason}` (the directory is not out of the way and was not read: of another

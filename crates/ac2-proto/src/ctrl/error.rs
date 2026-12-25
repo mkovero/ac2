@@ -135,6 +135,10 @@ pub enum ErrorDetail {
     /// `refused`: the client's key is authorized as a viewer, and the command is not one a
     /// viewer may send.
     ViewOnly,
+    /// `refused`: the daemon started and is still reading its stored session
+    /// ([`crate::model::AutosaveState::Restoring`]); it did nothing. The same command is
+    /// taken once the session is restored.
+    Restoring,
     /// `refused`: the calibration store file cannot be read, so it is never written.
     CalStore {
         /// File on the daemon host.
@@ -227,4 +231,15 @@ pub struct ProtoError {
     pub msg: String,
     /// Typed detail.
     pub detail: Option<ErrorDetail>,
+}
+
+impl ProtoError {
+    /// The refusal of a command that needs the session while the daemon is still reading it.
+    pub fn restoring() -> Self {
+        Self {
+            code: ErrorCode::Refused,
+            msg: "the rig is restoring its session; try again once it is done".to_owned(),
+            detail: Some(ErrorDetail::Restoring),
+        }
+    }
 }
