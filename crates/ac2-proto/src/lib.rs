@@ -35,7 +35,7 @@ pub use ctrl::{
     SourceNotCaptured, SplBandLogGetArgs, SweepRunArgs, TraceImportArgs, TraceTargetArgs,
     WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkNewArgs, WalkRedoArgs, WalkSkipArgs,
     WalkSwapArgs, WalkUpdateArgs, Warning, Welcome, decode_reply, decode_request, encode_reply,
-    encode_request, peek_envelope,
+    encode_request, op_allowed, peek_envelope, peek_id, peek_op,
 };
 pub use event::{
     Change, Event, EventError, Patch, SnapshotTransfer, StateSnapshot, decode_event,

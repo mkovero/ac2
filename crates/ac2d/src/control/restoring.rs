@@ -78,11 +78,7 @@ impl Control {
                 .due()
                 .map_or(self.ka.due, |d| d.min(self.ka.due));
             match rx.recv_timeout(wake.saturating_duration_since(Instant::now())) {
-                Ok(ControlMsg::Request {
-                    route,
-                    peer,
-                    payload,
-                }) => self.on_request(&route, peer, &payload),
+                Ok(ControlMsg::Request) => self.next_request(),
                 Ok(ControlMsg::NetFailed { epoch, reason }) => self.net_failed(epoch, reason),
                 Ok(ControlMsg::Restored) => break None,
                 Ok(ControlMsg::Fatal(why)) => {

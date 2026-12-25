@@ -2,11 +2,12 @@
 //! key loses when its role is taken down.
 
 use ac2_proto::model::ClientRole;
+use ac2_proto::printable::{MAX_CLIENT_CHARS, printable};
 use ac2_proto::{Command, ErrorCode, ErrorDetail, ProtoError};
 use ac2_zmq::PublicKey;
 
 use crate::route::Peer;
-use crate::util::{perr_detail, refused};
+use crate::util::{invalid, perr_detail, refused};
 
 use super::Control;
 use super::transfer::MAX_VIEWER_TRANSFERS;
@@ -30,12 +31,36 @@ impl Control {
         }
     }
 
+    /// Refuses `payload`, a request of `peer` not decoded, when no request of that name is
+    /// its role's to send. An operator's is left to the decoder, whose errors tell what is
+    /// wrong with it.
+    pub(super) fn name_gate(&mut self, peer: &Peer, payload: &[u8]) -> Result<(), ProtoError> {
+        if self.peer_role(peer) == Some(ClientRole::Operator) {
+            return Ok(());
+        }
+        let Some(op) = ac2_proto::peek_op(payload) else {
+            return Err(invalid("malformed ctrl message: it names no command"));
+        };
+        let op = printable(op, MAX_CLIENT_CHARS);
+        self.role_may(peer, &op, |role| ac2_proto::op_allowed(&op, role))
+            .map(|_| ())
+    }
+
     /// Refuses `cmd` from `peer` unless its role may send it. Checked before dedup
     /// admission and before anything runs, so a refused request stores and changes nothing.
     pub(super) fn role_gate(
         &mut self,
         peer: &Peer,
         cmd: &Command,
+    ) -> Result<ClientRole, ProtoError> {
+        self.role_may(peer, cmd.name(), |role| cmd.allowed(role))
+    }
+
+    fn role_may(
+        &mut self,
+        peer: &Peer,
+        op: &str,
+        allowed: impl Fn(&ClientRole) -> bool,
     ) -> Result<ClientRole, ProtoError> {
         let Some(role) = self.peer_role(peer) else {
             let name = peer.curve().map_or("", |(n, _)| n);
@@ -57,12 +82,12 @@ impl Control {
                 "the key of client {name:?} was revoked on this rig"
             )));
         };
-        if cmd.allowed(&role) {
+        if allowed(&role) {
             return Ok(role);
         }
         let name = peer.id().0.as_str();
         Err(match role {
-            ClientRole::Viewer => view_only(cmd.name()),
+            ClientRole::Viewer => view_only(op),
             // Only a rig reads the source state: a rig whose key was admitted as an app
             // would otherwise see its link up and its audio subscriptions refused without a
             // word.

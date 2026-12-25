@@ -33,6 +33,7 @@ mod eq;
 mod file_jobs;
 mod file_ops;
 mod file_wait;
+mod floods;
 mod freq_axis;
 mod gen_arm;
 mod gen_detach;

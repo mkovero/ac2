@@ -6,6 +6,7 @@ mod import;
 mod meas;
 mod meta;
 mod role;
+pub use role::op_allowed;
 mod run;
 mod sim;
 mod spl;

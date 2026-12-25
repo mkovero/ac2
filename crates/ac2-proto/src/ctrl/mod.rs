@@ -17,7 +17,7 @@ pub use command::{
     MeasHoldClearArgs, MeasPhaseReferenceArgs, MeasPolarityArgs, MeasVisibleArgs, SimFitArgs,
     SimMapArgs, SimRunArgs, SplBandLogGetArgs, SweepRunArgs, TraceImportArgs, TraceTargetArgs,
     WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkNewArgs, WalkRedoArgs, WalkSkipArgs,
-    WalkSwapArgs, WalkUpdateArgs,
+    WalkSwapArgs, WalkUpdateArgs, op_allowed,
 };
 pub use error::{
     ErrorCode, ErrorDetail, ImportProblem, MicCurveFileReason, OutputSourceRefusal, ProtoError,
@@ -25,6 +25,7 @@ pub use error::{
 pub use reply::{Reply, ReplyBody, Welcome};
 pub use warning::{SourceNotCaptured, Warning};
 
+use serde::de::{Deserializer, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -108,6 +109,48 @@ pub fn peek_envelope(b: &[u8]) -> Result<Envelope, CtrlError> {
         });
     }
     env.map_err(|e| CtrlError::Malformed(e.to_string()))
+}
+
+/// The request id of a request cut short after its first fields, where every encoder puts
+/// it, read without the rest.
+pub fn peek_id(head: &[u8]) -> Option<RequestId> {
+    /// Leaves the map at the id, so nothing past it needs to be there.
+    struct UpToId<'f>(&'f mut Option<RequestId>);
+    impl<'de> Visitor<'de> for UpToId<'_> {
+        type Value = ();
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a ctrl message")
+        }
+        fn visit_map<A: MapAccess<'de>>(self, mut m: A) -> Result<(), A::Error> {
+            while let Some(k) = m.next_key::<&str>()? {
+                if k == "id" {
+                    *self.0 = Some(m.next_value()?);
+                    return Ok(());
+                }
+                m.next_value::<IgnoredAny>()?;
+            }
+            Ok(())
+        }
+    }
+    let mut id = None;
+    // The decoder calls a map left early an error; what was read stands.
+    let _ = rmp_serde::Deserializer::from_read_ref(head).deserialize_map(UpToId(&mut id));
+    id
+}
+
+/// The name (`op`) of a request's command, its arguments skipped, not decoded. `None` when
+/// the message is not a request naming one.
+pub fn peek_op(b: &[u8]) -> Option<&str> {
+    #[derive(Deserialize)]
+    struct Named<'a> {
+        #[serde(borrow)]
+        cmd: Op<'a>,
+    }
+    #[derive(Deserialize)]
+    struct Op<'a> {
+        op: &'a str,
+    }
+    rmp_serde::from_slice::<Named<'_>>(b).ok().map(|n| n.cmd.op)
 }
 
 pub(crate) fn check_version(b: &[u8]) -> Result<(), CtrlError> {

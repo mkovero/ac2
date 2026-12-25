@@ -7,8 +7,8 @@
 //! `TAG_DETACH`), so the switch is ordered with every reply and event; a closing pair is
 //! dropped on a closer thread, never here.
 //!
-//! - ctrl ROUTER: each request is handed to the control thread with its route (pair and
-//!   routing id) and, on the network, its ZAP identity; replies come back through the PULL.
+//! - ctrl ROUTER: each request is handed to the control thread ([`crate::inbox`]) with its
+//!   route (pair and routing id) and, on the network, its ZAP identity; replies come back through the PULL.
 //! - data ROUTER: one peer per client connection ([`crate::peers`]): its subscriptions
 //!   update the shared [`Interest`], its credit paces what it is sent. Frames come from the
 //!   jobs as codes ([`crate::outbox::FrameTx`]) into per-topic latest slots; each peer is
@@ -33,6 +33,7 @@ use ac2_zmq::{Error as ZmqError, Message, Part, PollItem, Socket, poll};
 use crate::chain::Slot;
 use crate::control::ControlMsg;
 use crate::derived::{Derived, Known};
+use crate::inbox::Inbox;
 use crate::network::{NetReason, Pair};
 use crate::outbox::{
     FrameRx, TAG_ATTACH, TAG_AUDIO, TAG_CLEAR, TAG_DETACH, TAG_EVENT, TAG_FRAME, TAG_KA, TAG_REPLY,
@@ -127,6 +128,8 @@ pub(crate) struct IoSockets {
     pub(crate) frames: FrameRx,
     /// Network pairs, each taken when its `TAG_ATTACH` comes through the pipe.
     pub(crate) attach: AttachQueue,
+    /// Where requests wait for the control thread.
+    pub(crate) requests: Arc<Inbox>,
 }
 
 /// A network pair bound by control, to serve from its `TAG_ATTACH` on.
@@ -346,10 +349,10 @@ mod reply_drops_tests {
 }
 
 /// Reads a batch from a ctrl ROUTER.
-fn ctrl_batch(router: &Socket, origin: Origin, to_control: &Sender<ControlMsg>) {
+fn ctrl_batch(router: &Socket, origin: Origin, requests: &Inbox, to_control: &Sender<ControlMsg>) {
     for _ in 0..BATCH {
         match router.try_recv() {
-            Ok(Some(m)) => forward_request(m, origin, to_control),
+            Ok(Some(m)) => forward_request(m, origin, requests, to_control),
             Ok(None) => break,
             Err(e) => {
                 tracing::warn!("ctrl recv: {e}");
@@ -384,6 +387,7 @@ fn run(s: IoSockets, to_control: &Sender<ControlMsg>, interest: &Interest, known
         pull,
         frames,
         attach,
+        requests,
     } = s;
     let period = Duration::from_secs_f64(1.0 / f64::from(fps.max(1)));
     // Shortest interval between two frames of one topic to one peer. Publishers pace
@@ -452,10 +456,15 @@ fn run(s: IoSockets, to_control: &Sender<ControlMsg>, interest: &Interest, known
         let [p_ready, r_ready, d_ready, nr_ready, nd_ready] = ready;
 
         if r_ready {
-            ctrl_batch(&router, Origin::Local, to_control);
+            ctrl_batch(&router, Origin::Local, &requests, to_control);
         }
         if nr_ready && let Some(n) = &net {
-            ctrl_batch(&n.pair.router, Origin::Network(n.epoch), to_control);
+            ctrl_batch(
+                &n.pair.router,
+                Origin::Network(n.epoch),
+                &requests,
+                to_control,
+            );
         }
 
         // Frames first: a subscription that arrives with them is served the newest.
@@ -700,7 +709,7 @@ fn run(s: IoSockets, to_control: &Sender<ControlMsg>, interest: &Interest, known
     tracing::debug!("io thread stopped");
 }
 
-fn forward_request(m: Message, origin: Origin, to_control: &Sender<ControlMsg>) {
+fn forward_request(m: Message, origin: Origin, requests: &Inbox, to_control: &Sender<ControlMsg>) {
     let curve = match origin {
         Origin::Local => None,
         Origin::Network(_) => match curve_peer(&m, "ctrl") {
@@ -719,11 +728,9 @@ fn forward_request(m: Message, origin: Origin, to_control: &Sender<ControlMsg>) 
     let payload = f.pop().unwrap_or_default();
     let id = f.pop().unwrap_or_default();
     let peer = curve.map_or_else(|| Peer::local(&id), Peer::from);
-    let _ = to_control.send(ControlMsg::Request {
-        route: Route { origin, id },
-        peer,
-        payload,
-    });
+    if requests.put(Route { origin, id }, peer, payload) {
+        let _ = to_control.send(ControlMsg::Request);
+    }
 }
 
 #[cfg(test)]

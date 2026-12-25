@@ -57,6 +57,7 @@ mod firewall;
 mod health;
 mod hop_wake;
 mod hostclock;
+mod inbox;
 pub mod instance;
 mod io;
 mod jobs;
@@ -527,6 +528,7 @@ impl Daemon {
         let interest = Arc::new(Interest::default());
         let known = derived::Known::default();
         let (frames, frames_rx) = outbox::frame_channel();
+        let requests = Arc::<inbox::Inbox>::default();
         let io = io::spawn(
             IoSockets {
                 router,
@@ -534,6 +536,7 @@ impl Daemon {
                 pull,
                 frames: frames_rx,
                 attach,
+                requests: Arc::clone(&requests),
             },
             tx.clone(),
             Arc::clone(&interest),
@@ -568,6 +571,7 @@ impl Daemon {
             frames,
             outbox,
             to_self: tx.clone(),
+            requests,
             session_dir,
             cal_store: config.cal_store.clone(),
             autosave: config.autosave.clone(),

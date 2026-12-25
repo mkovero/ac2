@@ -6,18 +6,14 @@ use ac2_proto::units::{MeasId, Rev, StreamEpoch, SweepId, WallNs};
 
 use super::{file_jobs, osc};
 use crate::jobs;
-use crate::route::{Peer, Route};
 use crate::stream::Runtime;
 use crate::sweep::Recording;
 
 /// Everything that reaches the control thread.
 pub(crate) enum ControlMsg {
-    /// A ctrl request from the I/O thread, with the pair it came in on.
-    Request {
-        route: Route,
-        peer: Peer,
-        payload: Vec<u8>,
-    },
+    /// Requests wait in the [`Inbox`](crate::inbox::Inbox): one is taken per message, and
+    /// this one sent again while more wait, so whatever else came meanwhile goes between.
+    Request,
     /// The I/O thread closed network pair `epoch` (its ZAP handler died).
     NetFailed {
         epoch: crate::route::NetEpoch,

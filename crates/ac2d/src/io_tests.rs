@@ -19,6 +19,7 @@ struct Rig {
     outbox: Outbox,
     attach: AttachQueue,
     control: mpsc::Receiver<ControlMsg>,
+    requests: Arc<Inbox>,
     server: KeyPair,
     client: KeyPair,
     authorized: AuthorizedHandle,
@@ -46,6 +47,7 @@ impl Rig {
         let (frames, frames_rx) = outbox::frame_channel();
         let attach = AttachQueue::default();
         let (to_control, control) = mpsc::channel();
+        let requests = Arc::<Inbox>::default();
         let interest = Arc::new(Interest::default());
         let io = spawn(
             IoSockets {
@@ -54,6 +56,7 @@ impl Rig {
                 pull,
                 frames: frames_rx,
                 attach: attach.clone(),
+                requests: Arc::clone(&requests),
             },
             to_control,
             Arc::clone(&interest),
@@ -72,6 +75,7 @@ impl Rig {
             outbox,
             attach,
             control,
+            requests,
             server: KeyPair::generate().unwrap(),
             client,
             authorized: AuthorizedHandle::new(keys),
@@ -123,17 +127,12 @@ impl Rig {
     fn request(&self, s: &Socket, body: &[u8]) -> (Route, crate::route::Peer) {
         s.send(&[body]).unwrap();
         loop {
-            match self
-                .control
-                .recv_timeout(WAIT)
-                .expect("no request reached control")
-            {
-                ControlMsg::Request {
-                    route,
-                    peer,
-                    payload,
-                } if payload == body => return (route, peer),
-                _ => {}
+            let m = self.control.recv_timeout(WAIT);
+            m.expect("no request reached control");
+            while let Some((r, _)) = self.requests.take() {
+                if r.payload == body {
+                    return (r.route, r.peer);
+                }
             }
         }
     }

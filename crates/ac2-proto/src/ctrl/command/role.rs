@@ -18,6 +18,45 @@ enum Access {
     Rig,
 }
 
+/// The commands some viewer request may name: [`Access::Viewer`] by name, for a request
+/// judged before its arguments are decoded.
+const VIEWER_OPS: &[&str] = &[
+    "state.snapshot",
+    "state.since",
+    "grid.get",
+    "stream.status",
+    "trace.list",
+    "trace.get",
+    "trace.export",
+    "dynamics.table",
+    "dynamics.envelope",
+    "align.overlap",
+    "cal.list",
+    "spl.log_get",
+    "spl.history_get",
+    "spl.band_log_get",
+    "file.list",
+    "rec.list",
+    "plan.list",
+    "server.info",
+    "gen.stop",
+    "file.download_chunk",
+    "file.download_begin",
+    "file.download_end",
+];
+
+/// Whether a client of `role` may send any request naming the command `op`. Tells a request
+/// to refuse from its name alone, before the work of decoding it; one it lets pass is still
+/// judged by [`Command::allowed`], as a few commands are a viewer's only with some arguments.
+pub fn op_allowed(op: &str, role: &ClientRole) -> bool {
+    op == "hello"
+        || match role {
+            ClientRole::Operator => true,
+            ClientRole::Viewer => VIEWER_OPS.contains(&op),
+            ClientRole::Rig { .. } => op == "source.state",
+        }
+}
+
 impl Command {
     /// Whether a client of `role` may send this command. Checked before anything else
     /// runs, so a refused command stores and changes nothing.

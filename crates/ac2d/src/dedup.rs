@@ -26,7 +26,13 @@ struct Window {
     /// the count nor the age limit can drop a request that has not replied yet.
     order: VecDeque<(RequestId, Instant)>,
     slots: HashMap<RequestId, Slot>,
+    /// Ids refused unrun ([`Dedup::refuse`]), oldest first. Apart from `order`, so a flood of
+    /// refusals pushes no stored reply out.
+    refused: VecDeque<(RequestId, Instant)>,
 }
+
+/// Refused ids remembered per client: as many as one client may have waiting to be refused.
+const REFUSED_IDS: usize = 1024;
 
 impl Window {
     fn pending(&self) -> bool {
@@ -53,6 +59,8 @@ pub(crate) enum Admit {
     Attached,
     /// The id was answered: send this stored reply.
     Stored(Vec<u8>),
+    /// The id was refused unrun, and stays so: its sender may have been told already.
+    Refused,
 }
 
 /// Remembered replies per client: a local connection by its route, a network one by its
@@ -82,6 +90,37 @@ impl Dedup {
                 w.slots.remove(&id);
             }
         }
+        while w.refused.len() > REFUSED_IDS
+            || w.refused
+                .front()
+                .is_some_and(|(_, t)| now.saturating_duration_since(*t) > limits.age)
+        {
+            w.refused.pop_front();
+        }
+    }
+
+    /// Refuses request `id` unrun, unless it is a copy of one running or answered, which is
+    /// owed that one's reply. A later copy of a refused id is refused too: run then, it
+    /// would act after its sender was told it had not.
+    pub(crate) fn refuse(
+        &mut self,
+        client: &Peer,
+        id: RequestId,
+        route: &Route,
+        now: Instant,
+    ) -> Admit {
+        let known = self
+            .clients
+            .get(client)
+            .is_some_and(|w| w.slots.contains_key(&id));
+        if known {
+            // A known id keeps the class it was admitted with.
+            return self.admit(client, id, route, now, Retry::Stored);
+        }
+        let w = self.clients.entry(client.clone()).or_default();
+        w.refused.push_back((id, now));
+        Self::evict(w, self.limits, now);
+        Admit::Refused
     }
 
     /// Admits request `id` from `client`, received on `route`. A new id is reserved
@@ -108,6 +147,7 @@ impl Dedup {
                 }
                 Admit::Attached
             }
+            None if w.refused.iter().any(|(r, _)| *r == id) => Admit::Refused,
             None => {
                 w.slots
                     .insert(id, Slot::Pending(vec![route.clone()], retry));
@@ -156,12 +196,11 @@ impl Dedup {
         Self::evict(w, limits, now);
         // Forget clients with nothing pending and nothing recent, so departed peers do not
         // accumulate.
-        self.clients.retain(|_, w| {
-            w.pending()
-                || w.order
-                    .back()
-                    .is_some_and(|(_, t)| now.saturating_duration_since(*t) <= limits.age)
-        });
+        let recent = |last: Option<&(RequestId, Instant)>| {
+            last.is_some_and(|(_, t)| now.saturating_duration_since(*t) <= limits.age)
+        };
+        self.clients
+            .retain(|_, w| w.pending() || recent(w.order.back()) || recent(w.refused.back()));
         waiters
     }
 
@@ -231,6 +270,36 @@ mod tests {
             d.admit(&c, RequestId(1), &r(b"z"), t0, Retry::Runs),
             Admit::Execute
         );
+    }
+
+    #[test]
+    fn a_refused_id_stays_refused_and_a_known_one_keeps_its_reply() {
+        let mut d = Dedup::new(DedupLimits {
+            ids: 4,
+            age: Duration::from_secs(30),
+        });
+        let c = peer("a");
+        let t0 = Instant::now();
+        let admit = |d: &mut Dedup, id, t| d.admit(&c, RequestId(id), &r(b"y"), t, Retry::Stored);
+        let refuse = |d: &mut Dedup, id| d.refuse(&c, RequestId(id), &r(b"y"), t0);
+        // A copy of one running is answered with it, a copy of one answered as it was.
+        assert_eq!(admit(&mut d, 1, t0), Admit::Execute);
+        assert_eq!(refuse(&mut d, 1), Admit::Attached);
+        d.complete(&c, RequestId(1), &r(b"y"), &[7], t0);
+        assert_eq!(refuse(&mut d, 1), Admit::Stored(vec![7]));
+        // An unknown one is refused, and a retry that finds room is not run after that.
+        assert_eq!(refuse(&mut d, 2), Admit::Refused);
+        assert_eq!(admit(&mut d, 2, t0), Admit::Refused);
+        // However many are refused, the stored reply stands and memory is bounded.
+        for id in 100..100 + 2 * REFUSED_IDS as u64 {
+            assert_eq!(refuse(&mut d, id), Admit::Refused);
+        }
+        assert_eq!(admit(&mut d, 1, t0), Admit::Stored(vec![7]));
+        assert_eq!(d.clients[&c].refused.len(), REFUSED_IDS);
+        // Forgotten with age.
+        let later = t0 + Duration::from_secs(31);
+        done(&mut d, &peer("b"), 1, 1, later);
+        assert!(!d.clients.contains_key(&c));
     }
 
     #[test]

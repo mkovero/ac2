@@ -9,17 +9,18 @@ use ac2_proto::topic::Topic;
 use ac2_proto::units::{RequestId, SampleIndex, WallNs};
 use ac2_proto::{
     Command, CtrlError, ErrorCode, MAX_CTRL_BYTES, PROTO_VERSION, ProtoError, Reply, ReplyBody,
-    decode_request, encode_reply, peek_envelope,
+    decode_request, encode_reply, peek_envelope, peek_id,
 };
 
 use ac2_proto::printable::printable;
 
 use crate::dedup::{Admit, Retry};
 use crate::health::StreamState;
+use crate::inbox::{Incoming, WAITING};
 use crate::refusals::LOGGED_ERROR_CHARS;
-use crate::util::{internal, invalid, perr, wall_ns};
+use crate::util::{internal, invalid, perr, refused, wall_ns};
 
-use super::{Control, PendingDetect, PendingFind, PendingReply, PreviewKey};
+use super::{Control, ControlMsg, PendingDetect, PendingFind, PendingReply, PreviewKey};
 use crate::route::{Peer, Route};
 
 impl Control {
@@ -72,7 +73,40 @@ impl Control {
         }
     }
 
-    pub(super) fn on_request(&mut self, route: &Route, peer: Peer, payload: &[u8]) {
+    /// Runs the next request waiting, and asks to be woken again while others wait.
+    pub(super) fn next_request(&mut self) {
+        let Some((r, more)) = self.s.requests.take() else {
+            return;
+        };
+        if more {
+            let _ = self.s.to_self.send(ControlMsg::Request);
+        }
+        if r.over {
+            self.refuse_over(&r);
+        } else {
+            self.on_request(&r.route, r.peer, &r.payload);
+        }
+    }
+
+    /// Answers a request past what its client may have waiting, from its head: a copy of one
+    /// running or answered gets that one's reply, any other is refused.
+    fn refuse_over(&mut self, r: &Incoming) {
+        let who = &r.peer.id().0;
+        let key = r.peer.curve().map(|(_, k)| *k);
+        if self.refusals.first(key, "over the bound") {
+            tracing::warn!("{who} has over {WAITING} requests waiting: refused (repeats at debug)");
+        }
+        let Some(id) = peek_id(&r.payload) else {
+            return;
+        };
+        match self.dedup.refuse(&r.peer, id, &r.route, Instant::now()) {
+            Admit::Stored(reply) => self.s.outbox.reply(&r.route, &reply),
+            Admit::Refused => self.send_reply(&r.route, &Reply::new(id, Err(over_bound()))),
+            Admit::Attached | Admit::Execute => {}
+        }
+    }
+
+    fn on_request(&mut self, route: &Route, peer: Peer, payload: &[u8]) {
         let now = Instant::now();
         let env = match peek_envelope(payload) {
             Ok(e) => e,
@@ -134,6 +168,13 @@ impl Control {
             self.send_reply(route, &Reply::version_refusal(id, env.v));
             return;
         }
+        // Only the name is read before the role is known to allow it: decoding arguments
+        // costs far more than sending them, and a client that may not send the command must
+        // not have the daemon spend it. An operator may send every command its error names.
+        if let Err(e) = self.name_gate(&peer, payload) {
+            self.send_reply(route, &Reply::new(id, Err(e)));
+            return;
+        }
         let req = match decode_request(payload) {
             Ok(r) => r,
             Err(e) => {
@@ -179,6 +220,10 @@ impl Control {
                     req.id.0
                 );
                 self.s.outbox.reply(route, &stored);
+                return;
+            }
+            Admit::Refused => {
+                self.send_reply(route, &Reply::new(req.id, Err(over_bound())));
                 return;
             }
         }
@@ -355,6 +400,14 @@ impl Control {
             self.s.outbox.reply(route, &b);
         }
     }
+}
+
+/// The refusal of a request past what its client may have waiting.
+fn over_bound() -> ProtoError {
+    refused(format!(
+        "not done: {WAITING} requests of this client already wait; ask again once they are \
+         answered"
+    ))
 }
 
 /// What a retry of `cmd` gets once it is answered ([`Command::is_read`]). Every command that

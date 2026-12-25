@@ -154,6 +154,8 @@ pub(crate) struct Setup {
     pub(crate) frames: crate::outbox::FrameTx,
     pub(crate) outbox: Outbox,
     pub(crate) to_self: Sender<ControlMsg>,
+    /// Where the I/O thread leaves requests.
+    pub(crate) requests: Arc<crate::inbox::Inbox>,
     /// Session directory for `file.*` by name.
     pub(crate) session_dir: std::path::PathBuf,
     pub(crate) cal_store: Option<std::path::PathBuf>,
@@ -592,11 +594,7 @@ impl Control {
                 wake = wake.min(d);
             }
             match rx.recv_timeout(wake.saturating_duration_since(Instant::now())) {
-                Ok(ControlMsg::Request {
-                    route,
-                    peer,
-                    payload,
-                }) => self.on_request(&route, peer, &payload),
+                Ok(ControlMsg::Request) => self.next_request(),
                 Ok(ControlMsg::NetFailed { epoch, reason }) => self.net_failed(epoch, reason),
                 Ok(ControlMsg::DeviceChanged { epoch }) => {
                     if self.stream.as_ref().is_some_and(|r| r.epoch == epoch) {
