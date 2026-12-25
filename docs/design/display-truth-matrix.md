@@ -96,7 +96,7 @@ octave, the curve against the analytic power average, and the cursor plate (magn
 phase view, coherence in its own view and over the magnitude), the tracked peaks and dips with
 their marks, and the legend against the curve.
 
-### 2.2 IR: linear / log / ETC (also the sweep's IR views, `scene/distortion/sweep_ir.rs`, *unverified* that it reuses all of this)
+### 2.2 IR: linear / log / ETC (also the sweep's IR views, `scene/distortion/sweep_ir.rs`)
 
 | element | quantity / unit | value from | processing | risk |
 |---|---|---|---|---|
@@ -105,6 +105,15 @@ their marks, and the legend against the curve.
 | arrival marks + list | ms, dB re \|h\| peak | `scene/ir/peaks.rs:145` `mark_arrivals`, `levels` | marks clamped to `m.floor` (`:157-160`); list in dB in the FS view too | R1 acceptable (unit stated); R2/R5: mark at floor vs list value below it. |
 | mark / Δ plate | ms, m, dB | `scene/ir/peaks.rs:206` `mark` | \|h\| dB even in linear view | R5: Δ dB has no floor. |
 | overlay curves | re lead's peak | `scene/ir/overlay.rs`; `ir.rs:235,510` | cursor reads the lead only | OK. |
+
+Proved on the real daemon by `ac2-e2e/tests/it/truth_ir.rs`: two known arrivals (one inverted)
+in the linear, log and ETC displays, at two inserted delays and two zooms: their time and level
+drawn, and the title, origin line, cursor, mark and arrival list against the curve; a capture
+compared at another inserted delay by its Δt and its level re the lead's peak. The sweep's IR
+views (`truth_sweep.rs`): two arrivals, the cursor, and the H2 and H3 marks on their impulses.
+Not right: the live IR is estimated through one 4096-sample Hann window, so an arrival far
+from the inserted delay is drawn low: 20 ms after it (48 kHz) 3.3 dB (**R3**, not said in the
+view; at 3 ms under 0.1 dB).
 
 ### 2.3 Alignment
 
@@ -124,12 +133,19 @@ Elements: 2.1 10, 2.2 5, 2.3 4 — **19**.
 | element | quantity / unit | value from | processing | risk |
 |---|---|---|---|---|
 | fundamental | dB | `scene/distortion/reading.rs:300` `SweepView::level` | stored smoothing `edit.smoothing` (`ac2-traces/src/columns.rs:63`) + offset | smoothing named on run name (`reading.rs:307`). |
-| H2…Hn, THD curves | dB or % re fundamental | `scene/distortion.rs:275-300, 550-575` | `smooth_sweep` smooths level and floor (`ac2-traces/src/smooth.rs:107-131`), then `resum_thd` | R3: order/THD rows naming smoothing — *unverified* (`plates.rs` legend not read). How a −∞ floor averages — *unverified*. |
+| H2…Hn, THD curves | dB or % re fundamental | `scene/distortion.rs:275-300, 550-575` | `smooth_sweep` smooths level and floor (`ac2-traces/src/smooth.rs:107-131`), then `resum_thd` | The run's legend row names the smoothing. How a −∞ floor averages — *unverified*. |
+| crosstalk curves | dB or % re fundamental | `scene/distortion.rs`; `SweepData.crosstalk` | `smooth_sweep` leaves them as measured | **R3**: unsmoothed under a run named as smoothed. |
 | below-floor orders | dashed at the bound (floor + 6 dB), shading | `scene/distortion.rs:556`; legend `LegendMark::Dashed` (`reading.rs:354`) | `reading` → `DistortionCurve::valid` | see 3.3. |
 | cursor plate | dB, % | `scene/distortion.rs:640-665`, `reading_text` (`reading.rs:71`) | `< x` below floor | reference rows (`:659-664`) carry the residue of 3.3 (R5). |
 | peaks / dips, mark | Hz, dB | `scene/distortion/peaks.rs` `extremes`, `mark.rs` `readout` | from the drawn fundamental | OK. |
 | summary text (CLI `ac2 ir` summary, scene `Summary`) | THD at 100 Hz/1 k/10 k, max per order, reference max, near-reference | `scene/distortion/reading.rs:192` `summary`, `:81` `peak`; printed `ac2-cli/src/cmd/ir/summary.rs:122-147` | valid columns only | **R5 broken** (3.3). |
 | near-reference note | text | `reading.rs:259` → `distortion.rs:426` | 6 dB bound | OK. |
+
+Proved on the real daemon by `ac2-e2e/tests/it/truth_sweep.rs`: a comb behind a known square
+and cube, swept: the response, H2, H3, THD and the reference's H2 against the analytic path
+unsmoothed and at 1/6 and 1/3 octave (with an offset), crosstalk unsmoothed, the cursor in dB
+and % (values and bounds), mark, peaks and dips, summary and legend against the curves; and
+two levels of one run, the compared one in its own colour with its own distortion.
 
 ### 3.2 Room parameters
 
@@ -158,7 +174,7 @@ Elements: 2.1 10, 2.2 5, 2.3 4 — **19**.
 | plotted points | dB / % | `level_steps.rs:360` `figure_y` | a bound drawn hollow | OK. |
 | gain, level dBFS | dB | `level_steps.rs:133` `table` | no-sine rows `—` | OK. |
 
-Elements: 3.1 7, 3.2 1, 3.4 6 — **14**.
+Elements: 3.1 8, 3.2 1, 3.4 6 — **15**.
 
 ## 4. SPL family
 
@@ -290,14 +306,14 @@ and state gaps.
 | 20 | Tree row reads `running` for stale / audio-stopped / refused; math row hides left-out operands | R7 | `scene/meas_list.rs:58,109,~640` |
 | 21 | Flying peak (app hold 1 s, 20 dB/s) unlabelled beside `max`; goniometer auto-gain unstated | R3, R7 | `scene/programme.rs:380`; `scene/gonio.rs:108` |
 
-Element count: Spectrum 22, Transfer 19, Sweep/distortion 14, SPL 8, Programme 8,
-Dynamics 4, Walk 5, Math 6, Shared plates/formatters 7, Tree rows 4 — **97**.
+Element count: Spectrum 22, Transfer 19, Sweep/distortion 15, SPL 8, Programme 8,
+Dynamics 4, Walk 5, Math 6, Shared plates/formatters 7, Tree rows 4 — **98**.
 
 ### Not verified
 
 - Multi-res vs fixed spectrum engines' smoothing kernels agree.
 - RTA band-edge split size; TF/Leq cursor-vs-line gap in pixels.
-- TF hold of smoothed or raw data; sweep order/THD legend naming smoothing; `smooth_sweep`
-  with a −∞ floor; sweep IR views reusing `ir.rs`.
+- TF hold of smoothed or raw data; `smooth_sweep`
+  with a −∞ floor.
 - Whether spectrum math operands arrive smoothed; `target_curve*`, `eq*`, `stitch.rs`.
 - Room sim marks; toast-only refusals and `not_measured.rs` vs R7; UI-side tree-row state.
