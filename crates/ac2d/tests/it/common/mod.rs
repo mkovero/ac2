@@ -25,6 +25,7 @@ use ac2d::{DaemonConfig, Handle, Listen};
 
 mod drive;
 mod generator;
+mod restored;
 mod slots;
 // Test binaries that never drive the backend by hand, or play through a client lease,
 // share this module.
@@ -399,20 +400,6 @@ impl Client {
     pub fn recv_raw(&self, timeout: Duration) -> Option<Vec<u8>> {
         let m = self.sock.recv_timeout(timeout).unwrap()?;
         Some(m.into_frames().remove(0))
-    }
-
-    pub fn call_req(&mut self, req: Request) -> Reply {
-        self.send(&req);
-        let deadline = Instant::now() + CALL_TIMEOUT;
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let r = self
-                .recv(left)
-                .unwrap_or_else(|| panic!("no reply to {}", req.cmd.name()));
-            if r.id == req.id {
-                return r;
-            }
-        }
     }
 
     pub fn call(&mut self, cmd: Command) -> Result<ReplyBody, ProtoError> {
@@ -965,7 +952,9 @@ impl Sub {
 
 /// Connects a ctrl client and a data subscriber to `h`.
 pub fn connect(h: &Handle, prefixes: &[&[u8]]) -> (Client, Sub) {
-    let c = Client::connect(h.context(), h.ctrl_endpoint());
+    let mut c = Client::connect(h.context(), h.ctrl_endpoint());
+    // The restore's own events are not the test's.
+    c.state();
     let s = Sub::connect(h.context(), h.data_endpoint(), prefixes);
     (c, s)
 }

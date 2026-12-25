@@ -84,6 +84,7 @@ mod redact;
 mod remote;
 mod remote_jobs;
 mod request;
+mod restoring;
 mod resume;
 pub(crate) mod rig;
 mod rig_meas;
@@ -465,13 +466,18 @@ impl Control {
     pub(crate) fn run(mut self, rx: &Receiver<ControlMsg>) -> crate::Ended {
         self.sync_levels_policy();
         self.load_rig_meas();
-        self.start_autosave();
+        if let Err(ended) = self.start_autosave(rx) {
+            self.shutdown();
+            return ended;
+        }
         self.start_links();
         self.start_audio();
         self.recover_recordings();
         self.publish_damage();
         // The sockets were bound before this thread started; the restore and the rig
-        // monitor's start are done or under way.
+        // monitor's start are done or under way. Not sooner, though clients are answered
+        // while the session is read: a unit ordered after this one finds the session and
+        // the audio, and the watchdog, which counts from here, never sees the restore.
         if let Some(e) = self.notify.ready() {
             tracing::warn!("systemd notification failed: {e}");
         }
@@ -573,12 +579,7 @@ impl Control {
                     peer,
                     payload,
                 }) => self.on_request(&route, peer, &payload),
-                Ok(ControlMsg::NetFailed { epoch, reason }) => {
-                    if self.s.server.network.failed(epoch, reason, Instant::now()) {
-                        self.drop_network_lease();
-                    }
-                    self.server_sync();
-                }
+                Ok(ControlMsg::NetFailed { epoch, reason }) => self.net_failed(epoch, reason),
                 Ok(ControlMsg::DeviceChanged { epoch }) => {
                     if self.stream.as_ref().is_some_and(|r| r.epoch == epoch) {
                         tracing::warn!("device or configuration change: reopening the audio I/O");
@@ -667,6 +668,8 @@ impl Control {
                 Ok(ControlMsg::LevelStepRead { id, step, result }) => {
                     self.level_step_read(id, step, *result);
                 }
+                // Taken by the wait it ends.
+                Ok(ControlMsg::Restored) => {}
                 Ok(ControlMsg::Autosaved { result }) => self.autosaved(*result),
                 Ok(ControlMsg::LogWrite { meas, log, failure }) => {
                     self.log_write(meas, log, failure);
@@ -710,6 +713,13 @@ impl Control {
         };
         self.shutdown();
         ended
+    }
+
+    fn net_failed(&mut self, epoch: crate::route::NetEpoch, reason: crate::network::NetReason) {
+        if self.s.server.network.failed(epoch, reason, Instant::now()) {
+            self.drop_network_lease();
+        }
+        self.server_sync();
     }
 
     /// A state file found damaged (logged already); clients see it with the next
@@ -844,12 +854,16 @@ impl Control {
             }
             Err(e) => tracing::error!("event not encodable: {e}"),
         }
-        if saved {
+        // A restore commits every trace in turn: `working` hashes them all, so once per
+        // commit the time would grow with their number squared. It is set when they are in.
+        if saved && !self.restoring() {
             if std::mem::take(&mut self.layout_keeps_clean) {
                 self.take_as_saved();
             } else {
                 self.working_changed();
             }
+        }
+        if saved {
             self.autosave_changed();
         }
         self.sim_after(sim_stops);

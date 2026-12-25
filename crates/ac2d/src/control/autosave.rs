@@ -1,13 +1,14 @@
 //! The control thread's side of the autosave (`crate::autosave`): restore at start, a
 //! debounced write after changes to the measurements or traces, the status on the wire.
 
+use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 use ac2_proto::event::Change;
 use ac2_proto::model::{Autosave, AutosaveState, LogWriteFailure, MeasScope, MeterLog, StateFile};
 use ac2_proto::units::{MeasId, WallNs};
 
-use super::Control;
+use super::{Control, ControlMsg};
 use crate::autosave::{self, Fingerprint};
 
 impl Control {
@@ -111,12 +112,33 @@ impl Control {
     }
 
     /// Loads the autosave (disarmed, as `file.load`; the audio device is not opened), or
-    /// with `--no-restore` moves it aside.
-    pub(super) fn start_autosave(&mut self) {
+    /// with `--no-restore` moves it aside. `Err`: the daemon is to end, the stored session
+    /// as it was.
+    pub(super) fn start_autosave(&mut self, rx: &Receiver<ControlMsg>) -> Result<(), crate::Ended> {
+        self.restore_autosave(rx)?;
+        // Nothing restored; the rig meters may have left a write waiting.
+        if self.restoring() {
+            let waiting = self
+                .autosave
+                .as_ref()
+                .is_some_and(autosave::Autosaver::busy);
+            self.set_autosave(
+                if waiting {
+                    AutosaveState::Pending
+                } else {
+                    AutosaveState::Saved
+                },
+                None,
+            );
+        }
+        Ok(())
+    }
+
+    fn restore_autosave(&mut self, rx: &Receiver<ControlMsg>) -> Result<(), crate::Ended> {
         let Some(dir) = self.autosave.as_ref().map(|a| a.dir.clone()) else {
             self.clear_staging();
             self.start_working(false);
-            return;
+            return Ok(());
         };
         self.clear_staging();
         if !self.restore {
@@ -124,13 +146,13 @@ impl Control {
                 self.hold_autosave(&why);
             }
             self.start_working(false);
-            return;
+            return Ok(());
         }
         let autosave::Read {
             restored,
             damage,
             held,
-        } = autosave::restore(&dir, self.s.session_upgrade);
+        } = self.read_autosave(&dir, rx)?;
         // A restore that left anything out (a file set aside) names on disk what the
         // session no longer holds: the meter's new log goes unnamed until it is written.
         let whole = damage.is_empty();
@@ -140,7 +162,7 @@ impl Control {
         if let Some(h) = held {
             self.hold_autosave(&h.autosave_reason());
             self.start_working(false);
-            return;
+            return Ok(());
         }
         let Some(autosave::Restored {
             mut data,
@@ -152,7 +174,7 @@ impl Control {
             autosave::set_aside_not_carried(&dir, &[]);
             tracing::info!("autosave: nothing to restore in {}", dir.display());
             self.start_working(false);
-            return;
+            return Ok(());
         };
         // What this build refuses costs only itself: a check added since the write.
         let aside = super::load_check::salvage(&mut data);
@@ -198,11 +220,12 @@ impl Control {
                 if let Some(a) = self.autosave.as_mut() {
                     a.restored(as_read.then_some(fp), specs);
                 }
+                self.start_working(true);
+                // Last: until then a state says it is restoring, never a part as the whole.
                 self.set_autosave(AutosaveState::Saved, Some(at));
                 if !as_read {
                     self.autosave_changed();
                 }
-                self.start_working(true);
             }
             Err(e) => {
                 // A folder not restored and still in place is not this run's to write.
@@ -233,6 +256,7 @@ impl Control {
                 self.start_working(false);
             }
         }
+        Ok(())
     }
 
     /// The measurements or traces changed.
@@ -308,7 +332,10 @@ impl Control {
         let Some(mut a) = self.autosave.take() else {
             return;
         };
-        let data = if a.busy() || self.store.state().autosave.state != AutosaveState::Saved {
+        // Stopped while restoring: what is held is not the session, which stays as stored.
+        let data = if self.restoring() {
+            None
+        } else if a.busy() || self.store.state().autosave.state != AutosaveState::Saved {
             self.session_data(false).ok().map(|d| {
                 (
                     d,
