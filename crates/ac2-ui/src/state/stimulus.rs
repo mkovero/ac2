@@ -699,7 +699,8 @@ impl AppState {
     /// measurement running and this app holds the lease, armed or playing: the noise is there to excite
     /// transfer functions, and with none left measuring it only makes the room loud. SPL,
     /// spectrum and RTA read whatever plays and need no stimulus of their own, so they keep
-    /// nothing playing; a sweep is its own measurement and is never cut by this. The stop is
+    /// nothing playing; a sweep, dynamics or level-steps run, armed or playing, is its own
+    /// measurement and is never cut by this. The stop is
     /// the one Esc sends (faded out, disarmed, the lease released); another client's stimulus
     /// is never stopped this way. Says whether it stopped.
     pub(super) fn stop_stimulus_with(
@@ -710,8 +711,10 @@ impl AppState {
         let transfer = |m: &Measurement| matches!(m.config.kind, MeasKind::Transfer { .. });
         if !transfer(stopping)
             || !stopping.running
+            || self.run_planned()
             || self.rig.sweep.run.is_some()
-            || self.rig.armed_sweep().is_some()
+            || self.rig.dynamics_run.run.is_some()
+            || self.rig.steps_run.run.is_some()
         {
             return false;
         }

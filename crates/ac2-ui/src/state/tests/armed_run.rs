@@ -609,6 +609,56 @@ fn a_sweep_waiting_on_a_stop_arms_once_it_lands_or_not_at_all() {
     }
 }
 
+/// S on the last running transfer, or its deletion, leaves a run armed or playing alone: a
+/// run is its own measurement, not the noise that transfer was measured with.
+#[test]
+fn stopping_the_last_transfer_leaves_a_run_alone() {
+    const TRANSFER: MeasId = MeasId(1);
+    for call in KINDS {
+        for plays in [false, true] {
+            for delete in [false, true] {
+                let what = format!("{call:?}: plays {plays}, delete {delete}");
+                let (mut t, id) = if plays {
+                    let (mut t, _, id) = shown(call);
+                    starts(&mut t, call, id, 3);
+                    (t, id)
+                } else {
+                    armed(call)
+                };
+                t.put(PaneKind::Transfer);
+                t.st.rig.selected = Some(TRANSFER);
+                let phase = t.st.rig.stimulus.phase;
+                assert!(t.st.meas(TRANSFER).expect("it").running, "{what}");
+                let r = if delete {
+                    let mut out = Vec::new();
+                    t.st.ask_delete();
+                    t.st.delete(true, &mut out);
+                    out
+                } else {
+                    t.key("S")
+                };
+                let asked = r.iter().any(|x| {
+                    matches!(
+                        x,
+                        Request::Call {
+                            cmd: Command::MeasStop { meas } | Command::MeasDelete { meas, .. },
+                            ..
+                        } if *meas == TRANSFER
+                    )
+                });
+                assert!(asked, "{what}: {r:?}");
+                assert!(
+                    !r.iter()
+                        .any(|x| matches!(x, Request::StimStop | Request::StimStopGen(_))),
+                    "{what}: {r:?}"
+                );
+                assert_eq!(t.st.rig.stimulus.phase, phase, "{what}");
+                assert_eq!(t.st.planned_meas(), Some(id), "{what}");
+            }
+        }
+    }
+}
+
 /// The dynamics question of the rests open while its measurement's id came to name another
 /// kind (a restart, a session loaded by another client): its answer arms nothing.
 #[test]

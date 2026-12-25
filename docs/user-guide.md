@@ -1707,8 +1707,8 @@ hover of that hint what they would start: `Space arms: sweep Genelec 1 m · 3 s 
 The noise is there to excite transfer functions. When **S** (or the palette) stops, or a
 delete removes, the last running transfer measurement, the app also stops the stimulus it
 holds, armed or playing, as Esc does: `Main L stopped · stimulus stopped (no transfer
-measurement left running)`. SPL meters, spectra and RTAs do not keep it playing; a sweep
-and another client's stimulus are never stopped this way; `ac2 meas stop` stops only the
+measurement left running)`. SPL meters, spectra and RTAs do not keep it playing; a sweep,
+dynamics or level-steps run and another client's stimulus are never stopped this way; `ac2 meas stop` stops only the
 measurement (a script gets no side effect it did not ask for).
 
 ### Stopping the stimulus stops its transfers
