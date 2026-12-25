@@ -11,10 +11,10 @@ use std::time::{Duration, Instant};
 use ac2_client::{Client, expect_body};
 use ac2_proto::cal;
 use ac2_proto::frame::{
-    ClipFlags, FrameData, LevelAbsence, LoudnessSource, LoudnessSourceMeta, RemoteLevelState,
-    SourceLoudness, StreamLevelsFrame,
+    ClipFlags, FrameData, LevelAbsence, LoudnessSource, LoudnessSourceMeta, QuietSide,
+    RemoteLevelState, SourceLoudness, StreamLevelsFrame,
 };
-use ac2_proto::model::{Ballistic, LevelsSettings, MeterFace, PairSide, Rig, State, remote_slot};
+use ac2_proto::model::{Ballistic, LevelsSettings, MeterFace, Rig, State, remote_slot};
 use ac2_proto::topic::Topic;
 use ac2_proto::units::WallNs;
 use ac2_proto::{Command, ReplyBody, Subscription};
@@ -531,11 +531,12 @@ fn level_text(v: impl Into<f64>, unit: &str) -> String {
 }
 
 /// `+0.87`, or which side is quiet.
-pub(crate) fn correlation_text(r: Option<f32>, quiet: Option<PairSide>) -> String {
+pub(crate) fn correlation_text(r: Option<f32>, quiet: Option<QuietSide>) -> String {
     match (r, quiet) {
         (Some(r), _) => format!("{r:+.2}"),
-        (None, Some(PairSide::Left)) => "left quiet".to_owned(),
-        (None, Some(PairSide::Right)) => "right quiet".to_owned(),
+        (None, Some(QuietSide::Left)) => "left quiet".to_owned(),
+        (None, Some(QuietSide::Right)) => "right quiet".to_owned(),
+        (None, Some(QuietSide::Both)) => "both quiet".to_owned(),
         (None, None) => "—".to_owned(),
     }
 }

@@ -3,11 +3,13 @@
 //! loudness. Every reading is an array, so the metadata holds only what stands until the
 //! configuration changes and a frame goes as a delta on the one before.
 
-use crate::model::{Ballistic, PairSide};
+use crate::model::Ballistic;
 use crate::units::{Db, Dbtp, Lufs, Seconds};
 
 use super::schema::desc;
-use super::{ArrayDesc, ArrayName, ClipFlags, DecodeError, PairLevels, SourceLoudness, Unit};
+use super::{
+    ArrayDesc, ArrayName, ClipFlags, DecodeError, PairLevels, QuietSide, SourceLoudness, Unit,
+};
 
 /// The unit of `ppm` and `max`: dBTP where every input's column is a true peak (the
 /// true-peak detector, and under a loudness ballistic, where the bars read the sources'
@@ -41,11 +43,12 @@ pub(super) enum Values<'a> {
     U(Vec<u32>),
 }
 
-fn side_code(s: Option<PairSide>) -> u32 {
+fn side_code(s: Option<QuietSide>) -> u32 {
     match s {
         None => 0,
-        Some(PairSide::Left) => 1,
-        Some(PairSide::Right) => 2,
+        Some(QuietSide::Left) => 1,
+        Some(QuietSide::Right) => 2,
+        Some(QuietSide::Both) => 3,
     }
 }
 
@@ -144,11 +147,12 @@ pub(super) trait Read {
     fn clip(&mut self) -> Result<Vec<ClipFlags>, DecodeError>;
 }
 
-fn side(code: u32) -> Result<Option<PairSide>, DecodeError> {
+fn side(code: u32) -> Result<Option<QuietSide>, DecodeError> {
     match code {
         0 => Ok(None),
-        1 => Ok(Some(PairSide::Left)),
-        2 => Ok(Some(PairSide::Right)),
+        1 => Ok(Some(QuietSide::Left)),
+        2 => Ok(Some(QuietSide::Right)),
+        3 => Ok(Some(QuietSide::Both)),
         _ => Err(DecodeError::Schema(format!("pair_quiet: side {code}"))),
     }
 }
@@ -211,4 +215,22 @@ pub(super) fn read(a: &mut impl Read, ballistic: Ballistic) -> Result<Levels, De
         pair_levels,
         loudness,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_quiet_side_comes_back_and_an_unknown_code_is_refused() {
+        for q in [
+            None,
+            Some(QuietSide::Left),
+            Some(QuietSide::Right),
+            Some(QuietSide::Both),
+        ] {
+            assert_eq!(side(side_code(q)).ok(), Some(q));
+        }
+        assert!(side(4).is_err());
+    }
 }

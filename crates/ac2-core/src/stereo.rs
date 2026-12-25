@@ -4,16 +4,17 @@
 
 use crate::spectrum::power_dbfs;
 
-/// One side of a pair.
+/// Which side of a pair, or both.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Side {
     Left,
     Right,
+    Both,
 }
 
-/// A correlator reading. `quiet` names the first side (left checked first) whose level is
-/// below the gate; then `r` is `None`: a dead channel must not read 0 and look like wide
-/// stereo. Otherwise `r` is the normalised correlation in [−1, 1].
+/// A correlator reading. `quiet` names the side whose level is below the gate, or both; then
+/// `r` is `None`: a dead channel must not read 0 and look like wide stereo. Otherwise `r` is
+/// the normalised correlation in [−1, 1].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Correlation {
     pub r: Option<f32>,
@@ -63,12 +64,12 @@ impl Correlator {
 
     /// The reading, gated per side at `gate_dbfs` (RMS level, 0 dBFS = full-scale sine).
     pub fn reading(&self, gate_dbfs: f64) -> Correlation {
-        let quiet = if power_dbfs(self.ll) < gate_dbfs {
-            Some(Side::Left)
-        } else if power_dbfs(self.rr) < gate_dbfs {
-            Some(Side::Right)
-        } else {
-            None
+        let below = |ms: f64| power_dbfs(ms) < gate_dbfs;
+        let quiet = match (below(self.ll), below(self.rr)) {
+            (true, true) => Some(Side::Both),
+            (true, false) => Some(Side::Left),
+            (false, true) => Some(Side::Right),
+            (false, false) => None,
         };
         let r = match quiet {
             Some(_) => None,

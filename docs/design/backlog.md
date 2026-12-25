@@ -158,8 +158,7 @@ Items found by measuring the master rack across two rigs; the fixes landed in ba
 
 - **Programme pane polish.** The goniometer frames arrive with the session's input meters whether or not a
   Programme pane shows them (`session/` prefix), a separate subscription would spare the
-  bandwidth on a rig with many pairs; *both quiet* never shows (the wire names one quiet
-  side, the left first).
+  bandwidth on a rig with many pairs.
 
 ## Band Leq (design `band-leq.md`)
 

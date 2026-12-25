@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::grid::GridId;
 use crate::model::{
     BackendKind, Ballistic, BandFraction, BinRange, CalStatus, Detector, DeviceId, FreqRange,
-    LeqJudgement, LevelScale, MathDomain, MathExpr, MathOp, MeterFace, Operand, Pair, PairSide,
+    LeqJudgement, LevelScale, MathDomain, MathExpr, MathOp, MeterFace, Operand, Pair,
     PeakWeighting, PhaseBasis, PositionCorrection, PreviewInput, Smoothing, SmoothingFraction,
     SpecLevel, TimeWeighting, TimingState, TimingStatus, Unresolved, Weighting, Window,
 };
@@ -430,9 +430,18 @@ pub struct PairLevels {
     /// Normalised zero-lag correlation over the rig's window, −1 … 1 (mono +1, wide 0,
     /// reversed −1); `None` while a side is below the gate.
     pub correlation: Option<f32>,
-    /// The side below the rig's correlation gate (left checked first), when one is: a dead
-    /// channel must not read 0 and look like wide stereo.
-    pub quiet: Option<PairSide>,
+    /// What is below the rig's correlation gate, when anything is: a dead channel must not
+    /// read 0 and look like wide stereo.
+    pub quiet: Option<QuietSide>,
+}
+
+/// Which side of a pair is below the correlation gate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QuietSide {
+    Left,
+    Right,
+    Both,
 }
 
 /// A pair of inputs the meters read together: zero-based device input channels.

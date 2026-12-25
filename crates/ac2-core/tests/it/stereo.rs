@@ -33,6 +33,7 @@ fn cases(g: &GoldenSet) -> Vec<(&'static str, Vec<f32>, Vec<f32>)> {
         ("independent", f32s(&p), f32s(&q)),
         ("delayed_1ms", f32s(&p), f32s(&delayed)),
         ("gated_left", f32s(&quiet), f32s(&q)),
+        ("gated_both", f32s(&quiet), f32s(&quiet)),
     ]
 }
 
@@ -61,6 +62,7 @@ fn correlator_matches_golden() {
                 0 => None,
                 1 => Some(Side::Left),
                 2 => Some(Side::Right),
+                3 => Some(Side::Both),
                 _ => unreachable!(),
             };
             assert_eq!(c.quiet, want, "{name} block {i}");
@@ -85,6 +87,7 @@ fn correlator_reads_mono_reversed_and_quiet_sides() {
             "right_only" | "gated_left" => {
                 assert_eq!(last.quiet, Some(Side::Left), "{name}: {last:?}")
             }
+            "gated_both" => assert_eq!(last.quiet, Some(Side::Both), "{name}: {last:?}"),
             "independent" => assert!(last.r.expect("r").abs() < 0.2, "{name}: {last:?}"),
             "delayed_1ms" => {
                 let r = last.r.expect("r");
@@ -224,4 +227,13 @@ fn landing_intensity_spans_the_window() {
     let at_minus_15 = landing_intensity([0, 23]);
     assert!((at_minus_15 - 0.5).abs() < 0.02, "−14.8 dB: {at_minus_15}");
     assert!(landing_intensity([3, 2]) < 0.02, "below −30 dB");
+}
+
+/// With nothing on either side neither is named alone.
+#[test]
+fn two_silent_sides_are_both_quiet() {
+    let mut c = Correlator::new(FS, WINDOW_S);
+    c.process(&[0.0; BLOCK], &[0.0; BLOCK]);
+    assert_eq!(c.reading(GATE_DBFS).quiet, Some(Side::Both));
+    assert_eq!(c.reading(GATE_DBFS).r, None);
 }

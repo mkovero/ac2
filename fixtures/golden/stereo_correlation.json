@@ -2,7 +2,7 @@
   "format": "ac2-golden",
   "format_version": 1,
   "name": "stereo_correlation",
-  "description": "Zero-lag normalised cross-correlation over an exponential 0.3 s window, one reading per 480-sample block, gated per side at -60 dBFS; pink noise pairs: mono, one side only, reversed, independent, 1 ms delayed copy, and a left side 50 dB down (gated).",
+  "description": "Zero-lag normalised cross-correlation over an exponential 0.3 s window, one reading per 480-sample block, gated per side at -60 dBFS; pink noise pairs: mono, one side only, reversed, independent, 1 ms delayed copy, a left side 50 dB down (gated), and both sides 50 dB down.",
   "generator": {
     "script": "tools/refgen/generate.py",
     "function": "gen_stereo_correlation"
@@ -17,13 +17,14 @@
     "gate_dbfs": -60.0,
     "block_samples": 480,
     "detector": "(identical in `ac2_core::stereo::",
-    "gate": "mean square < 10^(gate/10) / 2 (0 dBFS = full-scale sine); left checked first; r = 0 where gated",
+    "gate": "mean square < 10^(gate/10) / 2 (0 dBFS = full-scale sine); r = 0 where gated",
     "quiet_codes": {
       "none": 0.0,
       "left": 1.0,
-      "right": 2.0
+      "right": 2.0,
+      "both": 3.0
     },
-    "cases": "l, r from p, q (rounded to f32 after composition): mono (p, p); left_only (p, 0); right_only (0, p); reversed (p, -p); independent (p, q); delayed_1ms (p, p delayed 48 samples, zeros first); gated_left (p * 10^(-50/20), q)",
+    "cases": "l, r from p, q (rounded to f32 after composition): mono (p, p); left_only (p, 0); right_only (0, p); reversed (p, -p); independent (p, q); delayed_1ms (p, p delayed 48 samples, zeros first); gated_left (p * 10^(-50/20), q); gated_both (p * 10^(-50/20), the same)",
     "pink": "white Gaussian shaped 1/sqrt(f) in the FFT domain, unit RMS, scaled to -20 dBFS RMS (0.1 FS); seed 0x5EEDC0; delayed copy: 48 samples"
   },
   "references": [
@@ -34,8 +35,8 @@
   },
   "blob": {
     "file": "stereo_correlation.bin",
-    "nbytes": 779200,
-    "sha256": "07a69cff360a80246cff166609f0e564ef36042b0ecccac8131b9b72acbd0161"
+    "nbytes": 780800,
+    "sha256": "b4ce56631ea803b9289658d349efbf094637c31ba8c442cfcb57a661c5bf4d94"
   },
   "arrays": [
     {
@@ -248,6 +249,33 @@
       "nbytes": 800,
       "unit": "code",
       "description": "gated_left quiet side code"
+    },
+    {
+      "name": "gated_both_r",
+      "dtype": "f64",
+      "shape": [
+        100
+      ],
+      "offset": 779200,
+      "nbytes": 800,
+      "unit": "1",
+      "description": "gated_both correlation per block",
+      "tolerance": {
+        "kind": "linear",
+        "abs": 0.0001,
+        "rel": 0.0
+      }
+    },
+    {
+      "name": "gated_both_quiet",
+      "dtype": "f64",
+      "shape": [
+        100
+      ],
+      "offset": 780000,
+      "nbytes": 800,
+      "unit": "code",
+      "description": "gated_both quiet side code"
     }
   ]
 }
