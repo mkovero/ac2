@@ -6,6 +6,7 @@
 //! log-grid column for transfer and sweep traces, per bin for spectra, as the band power
 //! average for RTA bands. Phase and coherence are never touched (decision 7c).
 
+use ac2_core::ir_view::FLOOR_DB;
 pub use ac2_core::mic_curve::Correction;
 use ac2_core::mic_curve::MicCurve;
 use ac2_proto::GridDef;
@@ -117,7 +118,9 @@ pub fn correct(grid: &GridDef, mag_db: &mut [f32], k: &Correction) {
 /// ratio of what the mic picked up at `n·f` to what it picked up at `f`, so its true
 /// level is the measured one − (c(n·f) − c(f)); the floor (noise around `n·f`, re the
 /// same fundamental) shifts the same way. THD is re-summed from the corrected orders as
-/// the analysis sums them: the power sum of the orders measured in that column.
+/// the analysis sums them: the power sum of the orders measured in that column. Crosstalk at
+/// `f` is an undriven input's level re what the mic picked up at `f`, so it reads c(f)
+/// higher; the undriven input's own curve is no part of `k` ([`correct_undriven`]).
 pub fn correct_sweep(grid: &GridDef, s: &SweepData, k: &Correction) -> SweepData {
     let f = grid.centres();
     let mut out = s.clone();
@@ -134,7 +137,28 @@ pub fn correct_sweep(grid: &GridDef, s: &SweepData, k: &Correction) -> SweepData
         }
     }
     resum_thd(&mut out);
+    for x in &mut out.crosstalk {
+        shift_crosstalk(&f, &mut x.curve, |fi| k.db(fi));
+    }
     out
+}
+
+/// A crosstalk curve through the undriven input's own mic, whose correction is `k`: the level
+/// that input picked up at `f`, and its noise, were c(f) lower.
+pub fn correct_undriven(grid: &GridDef, c: &mut DistortionCurve, k: &Correction) {
+    shift_crosstalk(&grid.centres(), c, |fi| -k.db(fi));
+}
+
+/// Moves a crosstalk curve, level and floor, by `by` dB at each column. An input of digital
+/// silence reads at [`FLOOR_DB`]: no gain gives it a level.
+fn shift_crosstalk(f: &[f64], c: &mut DistortionCurve, by: impl Fn(f64) -> f64) {
+    for v in [&mut c.level_db, &mut c.floor_db] {
+        for (v, fi) in v.iter_mut().zip(f) {
+            if f64::from(*v) > FLOOR_DB {
+                *v = (f64::from(*v) + by(*fi)) as f32;
+            }
+        }
+    }
 }
 
 /// THD (level and floor) as the analysis sums it: in each column where it is measured, the

@@ -1929,7 +1929,8 @@ display edits and are never applied to the stored data.
   normalised to 0 dB at `f_norm`, from the magnitude before the smoothing — per column on
   log and linear grids, as the band power average on IEC bands, phase and coherence never —
   and corrects a sweep's distortion (order n at f by c(f) − c(n·f), floors alike, THD
-  re-summed from the corrected orders; the impulse response untouched). `f_norm` is the
+  re-summed from the corrected orders; crosstalk by +c(f), its floor alike; the impulse
+  response untouched). `f_norm` is the
   normalisation frequency of the trace's sensitivity calibration (the calibrator's; 1 kHz
   for an electrical one), else of the newest sensitivity calibration of the mic, else 1 kHz. The daemon keeps the curve's points with the trace, so a later change to the
   calibration store does not change it. `trace.export` writes the uncorrected columns and
@@ -2322,9 +2323,11 @@ what plays.
   only for a sweep imported from an export written without them); `crosstalk`
   ([`CrosstalkCurve` {`input`, `name` (as at the run), `curve`}], one per crosstalk input in
   `crosstalk_inputs` order, empty for none: `level_db` is the undriven input's response over
-  the measurement input's linear window re the measurement's fundamental at the same column,
-  `floor_db` its noise in a window of that length re the same fundamental; magnitude only, no
-  mic curve applies (a ratio of two inputs); a digital silence reads −200 dB; valid by the
+  the measurement input's linear window, opened back to the reference's arrival, re the
+  measurement's fundamental at the same column, `floor_db` its noise in a window of that length
+  re the same fundamental; magnitude only; the undriven input's own mic curve in use at the run
+  is in the stored curve, the measurement input's is the trace's `mic_curve`; a digital silence
+  reads −200 dB; valid by the
   same rule as a distortion point);
   `ir` (`TraceIr` {`t0`, `dt` re the arrival (the trace's `delay`), `linear`, `etc_db`}, from H5's window to the
   end of the linear window, at most 16384 points, peak-preserving); `info` (`SweepInfo`:

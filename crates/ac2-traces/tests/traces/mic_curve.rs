@@ -149,3 +149,51 @@ fn mic_curve_corrects_sweep_distortion() {
     // The impulse response is never touched.
     assert_eq!(d.ir, s.ir);
 }
+
+/// Crosstalk through the driven input's curve: the ratio's lower term moves by −c(f), so the
+/// curve reads +c(f) higher, floor alike. A digital silence has no level to move, and an
+/// undriven input's own curve moves its term the other way: the same curve on both cancels.
+#[test]
+fn mic_curve_corrects_crosstalk() {
+    let mut t = with_curve(sweep_trace(5));
+    let n = t.grid.centres().len();
+    let xt = |input: u16, level: f32, floor: f32| CrosstalkCurve {
+        input,
+        name: format!("Input {}", input + 1),
+        curve: DistortionCurve {
+            level_db: (0..n)
+                .map(|i| if i == 3 { f32::NAN } else { level })
+                .collect(),
+            floor_db: vec![floor; n],
+        },
+    };
+    t.sweep.as_mut().unwrap().crosstalk = vec![xt(5, -60.0, -90.0), xt(6, -200.0, -200.0)];
+    let k = t.mic_curve.clone().unwrap();
+    let d = t.data().sweep.unwrap();
+    for (i, f) in t.grid.centres().iter().enumerate() {
+        let c = &d.crosstalk[0].curve;
+        assert!((f64::from(c.floor_db[i]) - (-90.0 + k.db(*f))).abs() < 1e-4);
+        if i == 3 {
+            assert!(c.level_db[i].is_nan());
+        } else {
+            let l = f64::from(c.level_db[i]);
+            assert!((l - (-60.0 + k.db(*f))).abs() < 1e-4, "{f}: {l}");
+        }
+    }
+    let raw = t.sweep.clone().unwrap();
+    assert_eq!(
+        d.crosstalk[1].curve.floor_db,
+        raw.crosstalk[1].curve.floor_db
+    );
+    assert_eq!(d.crosstalk[1].curve.level_db[10], -200.0);
+
+    for x in &mut t.sweep.as_mut().unwrap().crosstalk {
+        ac2_traces::mic::correct_undriven(&t.grid, &mut x.curve, &k);
+    }
+    let both = t.data().sweep.unwrap();
+    for i in (0..n).filter(|i| *i != 3) {
+        assert!((both.crosstalk[0].curve.level_db[i] + 60.0).abs() < 1e-4);
+        assert!((both.crosstalk[0].curve.floor_db[i] + 90.0).abs() < 1e-4);
+        assert_eq!(both.crosstalk[1].curve.level_db[i], -200.0);
+    }
+}

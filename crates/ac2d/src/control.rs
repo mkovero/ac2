@@ -306,8 +306,9 @@ struct ActiveSweep {
     epoch: StreamEpoch,
     /// One per measurement input, in the run's order.
     inputs: Vec<SweepInput>,
-    /// Each crosstalk input with its name at the run, in the run's order.
-    crosstalk: Vec<(u16, String)>,
+    /// Each crosstalk input with its name and the mic curve in use on it at the run, in the
+    /// run's order.
+    crosstalk: Vec<(u16, String, Option<ac2_core::mic_curve::Correction>)>,
     /// The walk the run records for, and where.
     walk: Option<walk_sweep::WalkSweepAt>,
     /// Levels recorded whose analysis is under way.

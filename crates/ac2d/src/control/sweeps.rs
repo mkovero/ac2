@@ -314,7 +314,10 @@ impl Control {
         let crosstalk = run
             .crosstalk_inputs
             .iter()
-            .map(|&input| (input, self.input_name(input)))
+            .map(|&input| {
+                let curve = self.input_after_capture(input).map(|(_, k)| k);
+                (input, self.input_name(input), curve)
+            })
             .collect();
         self.sweep = Some(ActiveSweep {
             run: run.clone(),
@@ -653,11 +656,18 @@ impl Control {
         let mut crosstalk = Vec::with_capacity(xt_results.len());
         let mut xt_clipped = false;
         if refused.is_none() {
-            for ((input, name), r) in active.crosstalk.iter().zip(xt_results) {
+            let grid = sweep::grid(&active.spec);
+            for ((input, name, curve), r) in active.crosstalk.iter().zip(xt_results) {
                 match r {
                     Ok(x) => {
                         xt_clipped |= x.clipped;
-                        crosstalk.push(sweep::crosstalk_curve(*input, name.clone(), &x));
+                        let mut x = sweep::crosstalk_curve(*input, name.clone(), &x);
+                        // The trace's mic curve is the measurement input's: this input's own
+                        // has no place on the trace, so its share of the ratio is taken here.
+                        if let Some(k) = curve {
+                            ac2_traces::mic::correct_undriven(&grid, &mut x.curve, k);
+                        }
+                        crosstalk.push(x);
                     }
                     Err(e) => {
                         let msg = format!("crosstalk {}: {e}", names.words(*input));
