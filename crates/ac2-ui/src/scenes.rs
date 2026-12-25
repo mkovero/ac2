@@ -7,13 +7,14 @@ use std::time::Instant;
 
 use ac2_client::TopicFrame;
 use ac2_proto::FrameData;
-use ac2_proto::frame::ProtectionFlags;
+use ac2_proto::frame::{HoldFrame, HoldReading, ProtectionFlags};
 use ac2_proto::model::{MeasKind, Measurement, PhaseBasis};
-use ac2_proto::topic::{Stream, Topic};
+use ac2_proto::topic::{HoldKind, Stream, Topic};
 use ac2_proto::units::{MeasId, WallNs};
 use ac2_scene::banner::{NoDelayEstimate, Status, no_delay_estimate};
 use ac2_scene::grid::{GridColumns, columns};
 use ac2_scene::math::MathStatus;
+use ac2_scene::min_max::MinMax;
 use ac2_scene::primitives::Viewport;
 use ac2_scene::tf::{TfScene, transfer_scene};
 use ac2_scene::theme::Theme;
@@ -62,6 +63,41 @@ pub fn frame(st: &AppState, meas: MeasId, stream: Stream) -> Option<&TopicFrame>
         .as_ref()?
         .latest
         .get(&Topic::Data { meas, stream })
+}
+
+/// Hold `hold` of measurement `m` as its live curve `live` may be drawn with it: `None` while
+/// the daemon's newest is of another configuration, reading, grid or coherence mask than the
+/// curve's, whose levels would be of another quantity.
+fn held<'a>(
+    st: &'a AppState,
+    m: &Measurement,
+    live: &TopicFrame,
+    hold: HoldKind,
+) -> Option<&'a HoldFrame> {
+    let f = st
+        .rig
+        .data
+        .as_ref()?
+        .latest
+        .get(&Topic::Hold { meas: m.id, hold })?;
+    let FrameData::Hold(h) = &f.frame.data else {
+        return None;
+    };
+    let (at, curve) = (&f.frame.stamp, &live.frame);
+    let masked = hold == HoldKind::MinMax && matches!(curve.data, FrameData::Tf(_));
+    (at.config_rev >= m.config_rev
+        && at.daemon_incarnation == curve.stamp.daemon_incarnation
+        && at.grid_id == curve.stamp.grid_id
+        && h.meta.reading == HoldReading::of(&curve.data)
+        && h.meta.blank_below == m.coherence_mask.filter(|_| masked))
+    .then_some(h)
+}
+
+/// The min / max band of measurement `m`'s live curve `live` ([`held`]).
+pub(crate) fn band<'a>(st: &'a AppState, m: &Measurement, live: &TopicFrame) -> Option<MinMax<'a>> {
+    let h = held(st, m, live, HoldKind::MinMax)?;
+    let (lo, hi) = (h.lo.as_deref()?, h.hi.as_slice());
+    Some(MinMax { lo, hi })
 }
 
 /// The newest frame of each of measurement `meas`'s `n` analysis stages held
@@ -559,10 +595,10 @@ fn with_transfer<R>(
         t.compared = st.live_compared_on(PaneKind::Transfer, l.meas, pane);
         t.tracks = tracks;
         if st.rig.peak_of(l.meas).holds() {
-            t.hold = st.rig.folded.peaks.get(&l.meas.id).map(|p| p.2.values());
+            t.hold = held(st, l.meas, l.tf, HoldKind::Peak).map(|h| h.hi.as_slice());
         }
         if min_max {
-            t.min_max = st.rig.folded.min_max.get(&l.meas.id).map(|m| &m.band);
+            t.min_max = band(st, l.meas, l.tf);
         }
         if let Some(layout) = f.meta.bins.as_deref() {
             t.bins = Some(ac2_scene::tf::bins::BinSource {

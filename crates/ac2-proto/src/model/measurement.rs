@@ -42,7 +42,8 @@ pub struct TransferConfig {
     pub depth: DepthPolicy,
     /// Longest analysis window: how far down the columns are resolved.
     pub lf_window: LfWindow,
-    /// What P draws over the live magnitude; the hold and the tracking are each client's.
+    /// What P draws over the live magnitude: the hold is the daemon's (`hold/<meas>/peak`),
+    /// the tracking each client's.
     pub peak: PeakMode,
 }
 

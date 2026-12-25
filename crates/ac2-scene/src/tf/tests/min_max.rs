@@ -25,17 +25,18 @@ fn bands(s: &TfScene) -> Vec<&crate::primitives::Band> {
 #[test]
 fn the_band_is_the_magnitudes_alone() {
     let c = comb_cols();
-    let mut mm = MinMax::default();
-    mm.update(&c.mag, None);
     let lower: Vec<f32> = c.mag.iter().map(|m| m - 4.0).collect();
-    mm.update(&lower, None);
+    let mm = MinMax {
+        lo: &lower,
+        hi: &c.mag,
+    };
     let plain = scene(TfTrace {
         offset_db: 2.0,
         ..trace(&c, TraceKey::Live(MeasId(1)), 0.0)
     });
     let with = scene(TfTrace {
         offset_db: 2.0,
-        min_max: Some(&mm),
+        min_max: Some(mm),
         ..trace(&c, TraceKey::Live(MeasId(1)), 0.0)
     });
     assert_eq!(plain.panes.len(), 3, "magnitude, phase, coherence");
@@ -82,15 +83,16 @@ fn the_band_is_the_magnitudes_alone() {
     );
 }
 
-/// A band kept on another grid (the resolution changed under it) is not drawn: its keeper
-/// starts it over with the next frame.
+/// A band of another grid (the resolution changed under it) is not drawn.
 #[test]
 fn a_band_of_another_grid_is_not_drawn() {
     let c = comb_cols();
-    let mut mm = MinMax::default();
-    mm.update(&c.mag[1..], None);
+    let mm = MinMax {
+        lo: &c.mag[1..],
+        hi: &c.mag[1..],
+    };
     let s = scene(TfTrace {
-        min_max: Some(&mm),
+        min_max: Some(mm),
         ..trace(&c, TraceKey::Live(MeasId(1)), 0.0)
     });
     let plain = scene(trace(&c, TraceKey::Live(MeasId(1)), 0.0));

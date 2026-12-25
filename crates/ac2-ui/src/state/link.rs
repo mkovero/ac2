@@ -199,9 +199,6 @@ impl AppState {
                     self.rig.choice.restored = self.rig.selected;
                 }
                 self.rig.keep_listed(reborn, keep);
-                // A coherence mask changed shows other columns: the bands fold again at
-                // once, as a stopped measurement brings no frame to fold them.
-                self.refold_min_max();
                 self.rig.follow_spectrum_starts();
                 self.rig.follow_generator_edges();
                 // What was asked and is now shown done, before anything reads the phase.
@@ -364,6 +361,10 @@ impl AppState {
             } if self.leq_refused(&what, &e, out) => {}
             ConnEvent::Reply { what, result } if self.group_shown_answered(&what, &result) => {}
             ConnEvent::Reply { what, result } if self.layout_reply(&what, &result, out) => {}
+            ConnEvent::Reply {
+                what,
+                result: Ok(_),
+            } if what == min_max::HOLD_CLEARED => {}
             ConnEvent::Reply { what, result } if self.eq_reply(asked(&what), &result, out) => {}
             ConnEvent::Reply { what, result } => {
                 if let Overlay::Settings(s) = &mut self.overlay {
@@ -768,72 +769,6 @@ impl RigState {
             if ease && moved {
                 self.keep_scroll(meas, d.drained, audio_s);
             }
-        }
-    }
-
-    /// Folds each newest frame into the hold of the measurements whose peak mode holds (P),
-    /// from when it went on: a spectrum's or an RTA's level, a transfer function's
-    /// magnitude where its own panes draw it (its coherence mask leaves columns out). Any
-    /// new configuration (smoothing, averaging, window, input…) makes the curve differently,
-    /// and a hold over a differently made curve is not a hold of this one: it starts over
-    /// with the measurement's configuration revision, as the min / max band does, and with
-    /// another calibration ([`FoldedAt`]). A delay
-    /// has its own revision and moves neither: a tracked delay steps it all the time, and
-    /// the magnitude they hold stands.
-    pub(super) fn fold_peaks(&mut self, d: &DataSnapshot) {
-        use ac2_proto::FrameData;
-        use ac2_proto::units::Rev;
-        // Held only for the measurements whose peak hold is on (P), from when it went on.
-        let held: BTreeMap<MeasId, Rev> = self
-            .measurements()
-            .iter()
-            .filter(|m| self.peak_of(m).holds())
-            .map(|m| (m.id, m.config_rev))
-            .collect();
-        self.folded
-            .peaks
-            .retain(|id, e| held.get(id).is_some_and(|r| *r == e.3));
-        if held.is_empty() {
-            return;
-        }
-        for tf in d.latest.frames.values() {
-            let shown;
-            let (meas, level, validity) = match &tf.frame.data {
-                FrameData::Spec(f) => (f.meas, &f.level, None),
-                FrameData::Rta(f) => (f.meas, &f.level, Some(f.validity.as_slice())),
-                FrameData::Tf(f) if held.contains_key(&f.meas) => {
-                    let blank_below = self.blank_below(f.meas);
-                    shown = ac2_scene::trace::shown_magnitude(&f.mag, &f.coh, blank_below);
-                    (f.meas, &shown, Some(f.validity.as_slice()))
-                }
-                _ => continue,
-            };
-            let stamp = &tf.frame.stamp;
-            // A frame of an older configuration (still on its way) is not of the quantity
-            // the hold now holds.
-            let Some(&rev) = held.get(&meas).filter(|r| stamp.config_rev >= **r) else {
-                continue;
-            };
-            let at = stamp.capture_wall_ns.0;
-            let e = self
-                .folded
-                .peaks
-                .entry(meas)
-                .or_insert_with(|| (None, at, PeakHold::new(0.0), rev));
-            match FoldedAt::next(e.0, &tf.frame) {
-                NextFrame::Seen => continue,
-                NextFrame::Newer => {}
-                // Another calibration, or another daemon's measurement under this id, whose
-                // clock says nothing of the time since the held frame.
-                NextFrame::Afresh => {
-                    e.1 = at;
-                    e.2 = PeakHold::new(0.0);
-                }
-            }
-            let dt = (at.saturating_sub(e.1)) as f32 / 1e9;
-            e.2.update(level, validity, dt);
-            e.0 = Some(FoldedAt::of(&tf.frame));
-            e.1 = at;
         }
     }
 

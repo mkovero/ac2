@@ -14,7 +14,7 @@ import zlib
 
 import msgpack
 
-PROTO_VERSION = 152
+PROTO_VERSION = 153
 MAX_HEADER_BYTES = 8192
 MAX_N = 1 << 16
 MAX_ARRAYS = 20
@@ -27,6 +27,8 @@ _DATA_TOPIC = re.compile(r"^d/(0|[1-9][0-9]*)/(" + "|".join(STREAMS) + r")$")
 # A transfer's bins of one analysis stage, beside `d/`; the stage is one digit.
 MAX_BIN_STAGES = 10
 _BINS_TOPIC = re.compile(r"^bins/(0|[1-9][0-9]*)/([0-9])$")
+# A hold over a measurement's live curve, beside `d/`.
+_HOLD_TOPIC = re.compile(r"^hold/(0|[1-9][0-9]*)/(peak|min_max)$")
 
 
 # Input-meter topics and the frame kind each carries.
@@ -171,6 +173,12 @@ def parse_topic(b: bytes):
         if meas >= 1 << 32:
             raise DecodeError("meas id out of range")
         return {"topic": "bins", "kind": "bins", "meas": meas, "stage": int(b.group(2))}
+    k = _HOLD_TOPIC.match(s)
+    if k:
+        meas = int(k.group(1))
+        if meas >= 1 << 32:
+            raise DecodeError("meas id out of range")
+        return {"topic": "hold", "kind": "hold", "meas": meas, "hold": k.group(2)}
     m = _DATA_TOPIC.match(s)
     if not m:
         raise DecodeError(f"bad topic {s!r}")
@@ -317,6 +325,9 @@ META = {
     "bins": [("stage", None), ("factor", None), ("sample_rate_hz", None), ("bin_hz", None), ("first_bin", None),
              ("hop", None), ("delay", None), ("nudged", None), ("mic_curve", None),
              ("mic_range", ("opt", [("lo_hz", None), ("hi_hz", None)])), ("blocks", None), ("eff_avg", None)],
+    "hold": [("hold", None),
+             ("reading", ("opt", [("scale", None), ("level", None), ("cal", _CAL), ("mic_curve", None)])),
+             ("blank_below", None)],
     "ir": [("sample_rate_hz", None), ("t0", None), ("dt", None), ("inserted_delay", None)],
     "rta": [("fraction", None), ("weighting", None), ("scale", None), ("cal", _CAL), ("mic_curve", None),
             ("mic_range", ("opt", [("lo_hz", None), ("hi_hz", None)])), ("math", _MATH)],
@@ -967,6 +978,8 @@ def decode_wire(parts: list):
             raise DecodeError(f"{d['name']}: {d['len']!r} elements")
     if expected_kind == "bins" and h["meta"]["bins"]["stage"] != topic["stage"]:
         raise DecodeError("stage mismatch")
+    if expected_kind == "hold" and h["meta"]["hold"]["hold"] != topic["hold"]:
+        raise DecodeError("hold mismatch")
     codes = b""
     if descs:
         expected = sum(array_size(d["elem"], d["len"]) for d in descs)

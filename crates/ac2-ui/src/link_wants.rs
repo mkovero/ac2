@@ -9,12 +9,12 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
-use ac2_proto::model::{MathDomain, MeasKind, PeakMode};
-use ac2_proto::topic::{Stream, Topic};
+use ac2_proto::model::{MathDomain, MeasKind};
+use ac2_proto::topic::{HoldKind, Stream, Topic};
 use ac2_proto::units::{MeasId, RigId};
 
 use crate::conn::{DISPLAY_PERIOD, Request};
-use crate::state::{AppState, PaneKind, RigState};
+use crate::state::{AppState, PaneId, PaneKind, RigState};
 
 /// Display period when only the SPL pane is in view: its readout is held for at least a
 /// tenth of a second and its Leq windows move once a second, so faster shows nothing new.
@@ -29,10 +29,13 @@ pub struct Sent {
 
 impl AppState {
     /// The streams the rig in `rig` should send now, for its panes on screen:
-    /// - each transfer measurement's TF while a transfer pane draws its response or its
-    ///   peak hold is on, and the IR and TF of the one a transfer pane in its IR view shows;
-    /// - each spectrum / RTA while the spectrum pane is in view or peak hold or the
+    /// - each transfer measurement's TF while a transfer pane draws its response, and the
+    ///   IR and TF of the one a transfer pane in its IR view shows;
+    /// - each spectrum / RTA while the spectrum pane is in view or peak tracking or the
     ///   spectrograph is on (both fold every frame, so a hidden pane keeps its history);
+    /// - each peak hold that is on while a pane in view draws its curve, and each min / max
+    ///   band a pane has on, in view or not: the daemon keeps a band while an app receives
+    ///   it, so it goes on behind a hidden pane;
     /// - each SPL meter's readout and Leq windows always: the held reading, the Leq history
     ///   and its alarms follow every frame, shown or not.
     ///
@@ -57,6 +60,30 @@ impl AppState {
         let spectrum = shows(PaneKind::Spectrum) || self.spectrograph_shown();
         let mut out = topics_of(&self.rig, shows, &ir_of, spectrum);
         out.extend(self.bin_topics(&visible));
+        out.extend(self.hold_topics(&visible));
+        out
+    }
+
+    fn hold_topics(&self, visible: &[PaneId]) -> HashSet<Topic> {
+        let hold = |meas, hold| Topic::Hold { meas, hold };
+        let mut out: HashSet<Topic> = self
+            .min_max_wanted()
+            .into_iter()
+            .map(|m| hold(m, HoldKind::MinMax))
+            .collect();
+        let curves = |p: &&PaneId| self.layout.view(**p).is_some_and(|v| !v.shows_ir());
+        for &pane in visible.iter().filter(curves) {
+            out.extend(
+                self.min_max_curves(pane)
+                    .into_iter()
+                    .filter(|&id| {
+                        self.rig
+                            .meas(id)
+                            .is_some_and(|m| self.rig.peak_of(m).holds())
+                    })
+                    .map(|m| hold(m, HoldKind::Peak)),
+            );
+        }
         out
     }
 
@@ -69,7 +96,7 @@ impl AppState {
             .map(|id| self.layout.kind(id))
             .collect();
         if kinds.is_empty() {
-            // No pane shows this rig: what it folds sets the pace. Peak holds fold every
+            // No pane shows this rig: what it folds sets the pace. Tracked peaks fold every
             // frame; SPL readings and Leq windows move slower.
             let spectra = self.wanted_topics().iter().any(|t| {
                 matches!(
@@ -130,8 +157,8 @@ fn sync(
 
 /// The streams `rig` should send: those of the measurements a pane draws (`shows` a pane
 /// kind outside an IR view, `ir_of` the measurements an IR view shows, `spectrum_shown` a
-/// spectrum pane or spectrograph), and those folded whether shown or not (a spectrum's or
-/// a transfer's peak hold, every SPL meter).
+/// spectrum pane or spectrograph), and those folded whether shown or not (a spectrum's
+/// tracked peaks, every SPL meter).
 fn topics_of(
     rig: &RigState,
     shows: impl Fn(PaneKind) -> bool,
@@ -142,15 +169,12 @@ fn topics_of(
         || rig
             .measurements()
             .iter()
-            .any(|m| rig.display_of(m).peak != PeakMode::Off);
+            .any(|m| rig.display_of(m).peak.tracks());
     let mut out = HashSet::new();
     for m in rig.measurements() {
         let streams: &[Stream] = match &m.config.kind {
             MeasKind::Transfer { .. } => {
-                // A held transfer folds every frame, as a held spectrum does, so its hold
-                // goes on while no pane shows it.
-                let tf = shows(PaneKind::Transfer) || rig.peak_of(m).holds();
-                match (tf, ir_of.contains(&m.id)) {
+                match (shows(PaneKind::Transfer), ir_of.contains(&m.id)) {
                     (true, true) => &[Stream::Tf, Stream::Ir],
                     (true, false) => &[Stream::Tf],
                     // The IR view carries its transfer stream's banners (no reference, no
@@ -168,9 +192,7 @@ fn topics_of(
             }
             MeasKind::Spl { .. } => &[Stream::Spl, Stream::Leq],
             MeasKind::Math { config } => match config.domain {
-                MathDomain::Transfer if shows(PaneKind::Transfer) || rig.peak_of(m).holds() => {
-                    &[Stream::Tf]
-                }
+                MathDomain::Transfer if shows(PaneKind::Transfer) => &[Stream::Tf],
                 MathDomain::Spectrum if spectrum => &[Stream::Spec],
                 MathDomain::Rta if spectrum => &[Stream::Rta],
                 _ => &[],

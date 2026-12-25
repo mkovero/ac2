@@ -171,6 +171,7 @@ impl Control {
             jobs: BTreeMap::new(),
             kept: kept::Kept::default(),
             probes: Arc::new(Probes::default()),
+            holds: super::holds::Holds::default(),
             timing_job: None,
             preview: None,
             pending: Pending::default(),

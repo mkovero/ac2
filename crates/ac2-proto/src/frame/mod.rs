@@ -27,6 +27,7 @@ mod encode;
 mod error;
 mod flags;
 mod harmonics;
+mod hold;
 mod levels;
 mod meta;
 mod noise;
@@ -53,6 +54,7 @@ pub use harmonics::{
     HARMONIC_DB_MIN, HarmonicLevel, HarmonicReading, HarmonicUnreadable, LouderBin, NoTone,
     SpecHarmonics, ThdnReading, ThdnUnreadable, Unsteady,
 };
+pub use hold::{HoldFrame, HoldMeta, HoldReading};
 pub use meta::{
     AudioHealth, BandLeqMeta, BandWindowState, Busiest, DaemonHealth, FrameHeader, FrameMeta,
     GenSummary, GonioMeta, GonioPairMeta, IrMeta, KaMeta, LeqMeta, LeqPeak, LeqRun, LevelAbsence,

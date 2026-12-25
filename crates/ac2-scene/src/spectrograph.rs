@@ -2,7 +2,7 @@
 //! colour field under the spectrum, frequency on the spectrum's own axis (it follows zoom
 //! and pan) and the newest frame at the top.
 //!
-//! The history is display state kept by the UI between frames, like [`PeakHold`]: the
+//! The history is display state kept by the UI between frames: the
 //! frames' columns resampled once, when they arrive, onto an even log-frequency grid of
 //! [`ROWS_PER_OCTAVE`], and placed by the audio time they end at (the stream's sample
 //! clock, `audio_sample ÷ rate`) on a time grid of
@@ -22,8 +22,6 @@
 //! The renderer keeps the history's columns on the GPU and uploads only the slots a new
 //! frame wrote ([`crate::primitives::Heatmap`]); zoom, pan and the level range change the
 //! drawing, not the texture.
-//!
-//! [`PeakHold`]: crate::spectrum::PeakHold
 
 use std::sync::Arc;
 

@@ -79,7 +79,7 @@ fn health_shown(v: &MirrorView) -> Option<HealthShown<'_>> {
 /// columns are NaN in every levels frame and must not wake the UI each time.
 fn same_data(a: &ac2_proto::FrameData, b: &ac2_proto::FrameData) -> bool {
     use ac2_proto::FrameData;
-    use ac2_proto::frame::{LevelsFrame, StreamLevelsFrame};
+    use ac2_proto::frame::{HoldFrame, LevelsFrame, StreamLevelsFrame};
     let bits = |x: &[f32], y: &[f32]| {
         x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.to_bits() == q.to_bits())
     };
@@ -121,6 +121,17 @@ fn same_data(a: &ac2_proto::FrameData, b: &ac2_proto::FrameData) -> bool {
                 && *clip == y.clip
                 && bits(peak, &y.peak)
                 && bits(rms, &y.rms)
+        }
+        // A column with no level yet is NaN.
+        (FrameData::Hold(x), FrameData::Hold(y)) => {
+            let HoldFrame { meas, meta, hi, lo } = x;
+            *meas == y.meas
+                && *meta == y.meta
+                && bits(hi, &y.hi)
+                && match (lo, &y.lo) {
+                    (Some(p), Some(q)) => bits(p, q),
+                    (p, q) => p.is_none() && q.is_none(),
+                }
         }
         _ => a == b,
     }

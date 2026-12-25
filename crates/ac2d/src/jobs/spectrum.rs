@@ -39,7 +39,7 @@ use ac2_proto::units::{Hz, MeasId, Rev, Seconds};
 use num_complex::Complex64;
 
 use super::{
-    Analysis, Due, Emitter, Flush, JobCmd, LevelsMeter, Pace, SineTone, SmoothingChange, StampArgs,
+    Analysis, Emitter, Flush, JobCmd, LevelsMeter, Pace, SineTone, SmoothingChange, StampArgs,
     channel_f64,
 };
 use crate::calstore::InputCal;
@@ -921,30 +921,30 @@ impl Analysis for Spectrum {
         let due = self
             .pace
             .due(e, topic, self.generation, &stamp, std::time::Instant::now());
-        if due == Due::Send && self.fill_power() {
-            let at = self.result_stamp(end);
-            let harmonics = self.harmonics();
-            let noise = self.noise();
-            let level = self.live_levels(harmonics.as_deref());
-            let live = SpecFrame {
-                meas: self.meas,
-                meta: self.meta(at.audio_sample + 1, harmonics, noise),
-                level,
-            };
-            if e.send(
-                StampArgs {
-                    protection: stamp.protection,
-                    ..at
-                },
-                FrameData::Spec(live),
-            ) {
-                self.fresh = false;
-            } else {
-                self.pace.unsent();
-            }
+        match e.curve(due, self.generation, || self.curve()) {
+            Some(true) => self.fresh = false,
+            Some(false) => self.pace.unsent(),
+            None => {}
         }
         self.levels.send(e, self.meas, stamp);
         Flush::from_due(due)
+    }
+
+    fn curve(&mut self) -> Option<(StampArgs, FrameData)> {
+        let end = self.end?;
+        if !self.fill_power() {
+            return None;
+        }
+        let at = self.result_stamp(end);
+        let harmonics = self.harmonics();
+        let noise = self.noise();
+        let level = self.live_levels(harmonics.as_deref());
+        let live = SpecFrame {
+            meas: self.meas,
+            meta: self.meta(at.audio_sample + 1, harmonics, noise),
+            level,
+        };
+        Some((at, FrameData::Spec(live)))
     }
 
     fn capture(&mut self) -> Option<(StampArgs, FrameData)> {

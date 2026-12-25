@@ -128,6 +128,14 @@ pub(super) fn quantise(frame: &Frame) -> Result<CodedFrame, EncodeError> {
             ));
             FrameMeta::Spec(f.meta.clone())
         }
+        FrameData::Hold(f) => {
+            let unit = f.meta.unit();
+            cols.push((desc(ArrayName::HoldHi, unit), Col::F(&f.hi)));
+            if let Some(lo) = &f.lo {
+                cols.push((desc(ArrayName::HoldLo, unit), Col::F(lo)));
+            }
+            FrameMeta::Hold(f.meta)
+        }
         FrameData::Spl(f) => FrameMeta::Spl(f.meta),
         FrameData::BandLeq(f) => {
             let unit = level_unit(f.meta.scale);

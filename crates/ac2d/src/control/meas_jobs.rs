@@ -19,6 +19,7 @@ use crate::stream::Runtime;
 use crate::stream_meters;
 use crate::util::{internal, invalid, wall_ns};
 
+use super::holds::hold_of;
 use super::{
     Control, DelaySource, MAX_DELAY_S, check_delay, check_find, delay_samples, static_grid,
 };
@@ -43,6 +44,7 @@ impl Control {
             interest: Arc::clone(&self.s.interest),
             fps: self.s.fps,
             frames: self.s.frames.clone(),
+            hold: None,
         }
     }
 
@@ -237,7 +239,10 @@ impl Control {
         let fid = self.ids.fanout();
         let (handle, tx) = jobs::spawn(
             format!("ac2d-meas-{}", m.id.0),
-            self.job_env(rt),
+            JobEnv {
+                hold: hold_of(self.store.state(), m).map(|a| self.holds.of(m.id, a)),
+                ..self.job_env(rt)
+            },
             fid,
             analysis,
         )
@@ -353,6 +358,7 @@ impl Control {
                 .outbox
                 .clear(&ac2_proto::Subscription::Meas(meas).prefix());
             self.s.outbox.clear(format!("bins/{}/", meas.0).as_bytes());
+            self.s.outbox.clear(format!("hold/{}/", meas.0).as_bytes());
             self.kept.unframed(meas);
         }
     }
@@ -423,7 +429,7 @@ impl Control {
 
     /// Hands `coded` to the I/O thread as a job's final frame is: a full queue is woken
     /// and tried again, [`jobs::FINAL_TRIES`] times.
-    fn send_retrying(&self, coded: ac2_proto::CodedFrame) -> bool {
+    pub(super) fn send_retrying(&self, coded: ac2_proto::CodedFrame) -> bool {
         for _ in 0..jobs::FINAL_TRIES {
             if self.s.frames.send(coded.clone()).is_ok() {
                 self.s.outbox.wake();

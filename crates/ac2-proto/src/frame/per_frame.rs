@@ -151,6 +151,7 @@ pub(super) fn of(m: &FrameMeta) -> PerFrame {
         // Named one by one: a new kind of metadata has to say here whether any of it
         // moves from frame to frame.
         FrameMeta::Ir(_)
+        | FrameMeta::Hold(_)
         | FrameMeta::Rta(_)
         | FrameMeta::Leq(_)
         | FrameMeta::BandLeq(_)

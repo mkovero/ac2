@@ -18,6 +18,8 @@ pub enum FrameKind {
     Rta,
     /// Spectrum.
     Spec,
+    /// A hold over a live curve.
+    Hold,
     /// SPL meter.
     Spl,
     /// Rolling Leq windows of an SPL meter.
@@ -74,6 +76,10 @@ pub enum ArrayName {
     IrEtc,
     /// Band / bin level.
     Level,
+    /// Highest level a hold kept.
+    HoldHi,
+    /// Lowest level a hold kept.
+    HoldLo,
     /// Input peak.
     Peak,
     /// Input RMS.
@@ -264,6 +270,8 @@ pub(super) fn desc(name: ArrayName, unit: Unit) -> ArrayDesc {
             ArrayName::Mag
             | ArrayName::Phase
             | ArrayName::Level
+            | ArrayName::HoldHi
+            | ArrayName::HoldLo
             | ArrayName::IrEtc
             | ArrayName::AlignPhaseBefore
             | ArrayName::AlignPhaseAfter

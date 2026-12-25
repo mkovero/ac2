@@ -837,6 +837,8 @@ pub enum FrameMeta {
     Tf(TfMeta),
     /// A stage's bins.
     Bins(super::BinsMeta),
+    /// Hold.
+    Hold(super::HoldMeta),
     /// IR.
     Ir(IrMeta),
     /// RTA.
@@ -891,6 +893,7 @@ impl FrameMeta {
         match self {
             Self::Tf(_) => FrameKind::Tf,
             Self::Bins(_) => FrameKind::Bins,
+            Self::Hold(_) => FrameKind::Hold,
             Self::Ir(_) => FrameKind::Ir,
             Self::Rta(_) => FrameKind::Rta,
             Self::Spec(_) => FrameKind::Spec,

@@ -1031,6 +1031,7 @@ def requests():
         req(121, "rig.resume_stream_at_start", {"base": 38, "on": True}),
         req(122, "rig.shared_clock", {"rig_id": 0x6B657475, "shared": True}),
         req(123, "level_steps.run", {"lease_token": TOKEN, "meas": 13, "name": "Run 1"}),
+        req(124, "meas.hold_clear", {"meas": 1, "hold": "min_max"}),
     ]
 
 

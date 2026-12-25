@@ -6,6 +6,7 @@ use ac2_client::TopicFrame;
 use ac2_proto::FrameData;
 use ac2_proto::model::layout::EntryRef;
 use ac2_proto::model::{LevelScale, Measurement, TraceKind};
+use ac2_proto::topic::HoldKind;
 use ac2_proto::units::MeasId;
 use ac2_scene::banner::Status;
 use ac2_scene::grid::{GridColumns, columns};
@@ -24,7 +25,7 @@ use ac2_scene::trace::TraceKey;
 
 use crate::state::{AppState, PaneId, PaneKind};
 
-use super::{Now, frame, freshness, math_status, pane_order, shown_math, status};
+use super::{Now, band, frame, freshness, held, math_status, pane_order, shown_math, status};
 
 /// The scale spectrum pane `pane` shows its curves in: dB SPL when every curve it draws
 /// (its group's, live and stored, and those compared) is calibrated, else dBFS. Picks which
@@ -328,10 +329,10 @@ pub(crate) fn with_spectrum<R>(
         let display = st.display_of(c.meas);
         t.style = display.style;
         if display.peak.holds() {
-            t.peak = st.rig.folded.peaks.get(&c.meas.id).map(|p| p.2.values());
+            t.peak = held(st, c.meas, c.tf, HoldKind::Peak).map(|h| h.hi.as_slice());
         }
         if min_max {
-            t.min_max = st.rig.folded.min_max.get(&c.meas.id).map(|m| &m.band);
+            t.min_max = band(st, c.meas, c.tf);
         }
         // One curve's peaks: the pane's own measurement's while it tracks (the first live
         // curve without one). Five marks per curve on several curves crowd the plot, and a

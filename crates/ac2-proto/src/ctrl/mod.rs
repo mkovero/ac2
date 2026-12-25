@@ -14,10 +14,10 @@ pub use command::{
     CalCurveImportArgs, CalSplElectricalArgs, Command, DelayFindArgs, DelayInsertArgs,
     DelayNudgeArgs, DelaySetArgs, DelayTrackArgs, DynamicsEnvelopeArgs, DynamicsRunArgs,
     GenArmArgs, GenMaxLevelArgs, GenSettingsArgs, LevelStepsRunArgs, MeasCoherenceMaskArgs,
-    MeasPhaseReferenceArgs, MeasPolarityArgs, MeasVisibleArgs, SimFitArgs, SimMapArgs, SimRunArgs,
-    SplBandLogGetArgs, SweepRunArgs, TraceImportArgs, TraceTargetArgs, WalkCaptureArgs,
-    WalkDeleteArgs, WalkGotoArgs, WalkNewArgs, WalkRedoArgs, WalkSkipArgs, WalkSwapArgs,
-    WalkUpdateArgs,
+    MeasHoldClearArgs, MeasPhaseReferenceArgs, MeasPolarityArgs, MeasVisibleArgs, SimFitArgs,
+    SimMapArgs, SimRunArgs, SplBandLogGetArgs, SweepRunArgs, TraceImportArgs, TraceTargetArgs,
+    WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkNewArgs, WalkRedoArgs, WalkSkipArgs,
+    WalkSwapArgs, WalkUpdateArgs,
 };
 pub use error::{
     ErrorCode, ErrorDetail, ImportProblem, MicCurveFileReason, OutputSourceRefusal, ProtoError,

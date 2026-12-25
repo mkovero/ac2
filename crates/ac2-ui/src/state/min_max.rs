@@ -1,102 +1,17 @@
-//! Min / max (M): which measurements a pane keeps the band of, folding their frames into it,
-//! and the key. The band itself is the scene's ([`ac2_scene::min_max`]).
+//! Min / max (M): which measurements a pane draws the band of, and the key; and starting a
+//! hold over. The daemon keeps the band and the peak hold (`hold/<meas>/<kind>`), one for
+//! every app watching the measurement.
 
 use super::*;
-use ac2_proto::units::Rev;
-use ac2_scene::min_max::MinMax;
+use ac2_proto::topic::HoldKind;
 
-/// One measurement's band, with the frame folded in last and the configuration it is of.
-#[derive(Clone, Debug)]
-pub struct MinMaxFold {
-    pub(super) at: Option<FoldedAt>,
-    /// The measurement's configuration revision the band is of: a new one changed what its
-    /// job computes (input, weighting, resolution, averaging…), so the old extremes are of
-    /// another quantity and the band starts over. A delay has its own revision and moves
-    /// nothing here: a tracked delay steps it all the time, and the magnitude stands.
-    pub(super) rev: Rev,
-    /// The coherence threshold a transfer function's magnitude was blanked under when
-    /// folded: columns kept under another threshold are not the ones shown now, so a
-    /// changed threshold starts the band over. `None` for a spectrum, whose columns are
-    /// never blanked.
-    pub(super) blank_below: Option<f32>,
-    pub band: MinMax,
-}
-
-impl RigState {
-    /// Folds each newest frame of the measurements in `wanted` into its band: a spectrum's
-    /// or an RTA's level, a transfer function's magnitude where its own panes draw it (its
-    /// coherence mask leaves columns out), as the peak hold takes them.
-    pub(super) fn fold_min_max(&mut self, d: &DataSnapshot, wanted: &BTreeSet<MeasId>) {
-        use ac2_proto::FrameData;
-        let revs: BTreeMap<MeasId, Rev> = self
-            .measurements()
-            .iter()
-            .filter(|m| wanted.contains(&m.id))
-            .map(|m| (m.id, m.config_rev))
-            .collect();
-        self.folded
-            .min_max
-            .retain(|id, e| revs.get(id).is_some_and(|r| *r == e.rev));
-        for tf in d.latest.frames.values() {
-            let shown;
-            let (meas, level, validity, blank) = match &tf.frame.data {
-                FrameData::Spec(f) => (f.meas, &f.level, None, None),
-                FrameData::Rta(f) => (f.meas, &f.level, Some(f.validity.as_slice()), None),
-                FrameData::Tf(f) if revs.contains_key(&f.meas) => {
-                    let blank_below = self.blank_below(f.meas);
-                    shown = ac2_scene::trace::shown_magnitude(&f.mag, &f.coh, blank_below);
-                    (f.meas, &shown, Some(f.validity.as_slice()), blank_below)
-                }
-                _ => continue,
-            };
-            let stamp = &tf.frame.stamp;
-            // A frame of an older configuration (still on its way, or a stopped run's last)
-            // is not of the quantity the band now holds.
-            let Some(&rev) = revs.get(&meas).filter(|r| stamp.config_rev >= **r) else {
-                continue;
-            };
-            let e = self
-                .folded
-                .min_max
-                .entry(meas)
-                .or_insert_with(|| MinMaxFold {
-                    at: None,
-                    rev,
-                    blank_below: blank,
-                    band: MinMax::default(),
-                });
-            if e.blank_below != blank {
-                // The frame in hand shows other columns now: folded again, it starts the
-                // band, where a stopped measurement brings no other frame.
-                e.blank_below = blank;
-                e.band = MinMax::default();
-                e.at = None;
-            }
-            match FoldedAt::next(e.at, &tf.frame) {
-                NextFrame::Seen => continue,
-                NextFrame::Newer => {}
-                // Another daemon's measurement under this id, or another calibration.
-                NextFrame::Afresh => e.band = MinMax::default(),
-            }
-            e.band.update(level, validity);
-            e.at = Some(FoldedAt::of(&tf.frame));
-        }
-    }
-}
+/// `what` of a hold started over: answered silently, as the key that asked says its own.
+pub(super) const HOLD_CLEARED: &str = "peak hold or min/max started over";
 
 impl AppState {
-    /// The bands folded again from the newest frames, as a new coherence threshold needs
-    /// at once rather than at the next frame.
-    pub(super) fn refold_min_max(&mut self) {
-        if let Some(d) = self.rig.data.clone() {
-            let f = self.folding();
-            self.rig.fold_min_max(&d, &f.min_max);
-        }
-    }
-
     /// The live measurements drawn on this rig's panes whose min / max is on: a transfer
     /// pane's, a spectrum pane's while it draws the curve view (not a spectrograph view).
-    pub(super) fn min_max_wanted(&self) -> BTreeSet<MeasId> {
+    pub(crate) fn min_max_wanted(&self) -> BTreeSet<MeasId> {
         let mut out = BTreeSet::new();
         for (&id, v) in &self.layout.views {
             if self.ours(v) && v.modes.min_max && min_max_drawn(v) {
@@ -108,7 +23,7 @@ impl AppState {
 
     /// The live measurements pane `pane` draws a band behind when its min / max is on: its
     /// own and those it draws as compared.
-    pub(super) fn min_max_curves(&self, pane: PaneId) -> Vec<MeasId> {
+    pub(crate) fn min_max_curves(&self, pane: PaneId) -> Vec<MeasId> {
         let Some(v) = self.layout.view(pane) else {
             return Vec::new();
         };
@@ -127,7 +42,7 @@ impl AppState {
     /// it stays as it is while the pane shows another view, however it was set (M, or a
     /// layout restored in that view), and M there only says where the band is drawn, as a
     /// switch flipped where nothing shows would be one nobody saw change.
-    pub(super) fn toggle_min_max(&mut self) {
+    pub(super) fn toggle_min_max(&mut self, out: &mut Vec<Request>) {
         let pane = self.layout.focus;
         let Some(v) = self.layout.view(pane).copied() else {
             return;
@@ -144,14 +59,35 @@ impl AppState {
         }
         let on = !v.modes.min_max;
         self.modes_mut().min_max = on;
-        if on {
+        // A viewer watches the band as it is: starting it over is not its to do.
+        if on && !self.view_only() {
             // A curve already kept for another pane starts over too: the band is of the
             // time since it went on, and there is one band per curve.
             for id in self.min_max_curves(pane) {
-                self.rig.folded.min_max.remove(&id);
+                self.clear_hold(out, id, HoldKind::MinMax);
             }
         }
         self.toast(if on { "min/max: on" } else { "min/max: off" });
+    }
+
+    /// Starts hold `hold` of measurement `meas` over.
+    fn clear_hold(&mut self, out: &mut Vec<Request>, meas: MeasId, hold: HoldKind) {
+        let args = ac2_proto::MeasHoldClearArgs { meas, hold };
+        self.call(out, Command::MeasHoldClear(args), HOLD_CLEARED.to_owned());
+    }
+
+    /// Starts over, with the averages of `m`, its peak hold, and the band of every curve
+    /// the focused pane draws that a pane shows one of.
+    pub(super) fn clear_holds_with(&mut self, out: &mut Vec<Request>, m: &Measurement) {
+        if self.rig.peak_of(m).holds() {
+            self.clear_hold(out, m.id, HoldKind::Peak);
+        }
+        let shown = self.min_max_wanted();
+        for id in self.min_max_curves(self.layout.focus) {
+            if shown.contains(&id) {
+                self.clear_hold(out, id, HoldKind::MinMax);
+            }
+        }
     }
 }
 

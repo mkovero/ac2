@@ -261,6 +261,7 @@ impl Control {
             | Command::MeasPhaseReference(_)
             | Command::MeasEq { .. }
             | Command::MeasReset { .. }
+            | Command::MeasHoldClear(_)
             | Command::DelayFind { .. }
             | Command::DelayInsert { .. }
             | Command::DelaySet { .. }

@@ -1,0 +1,67 @@
+{
+ "topic": "hold/5/min_max",
+ "header": {
+  "v": 153,
+  "kind": "hold",
+  "seq": 1234,
+  "audio_sample": 172800000,
+  "stream_epoch": 2,
+  "daemon_incarnation": 6840227782638526189,
+  "config_rev": 40,
+  "config_applied_at": 168000000,
+  "capture_wall_ns": 1790000000123456789,
+  "grid_id": 9397280517459893125,
+  "protection": 8,
+  "n": 8,
+  "arrays": [
+   {
+    "name": "hold_hi",
+    "unit": "dbfs_per_hz",
+    "elem": "i16",
+    "len": 8
+   },
+   {
+    "name": "hold_lo",
+    "unit": "dbfs_per_hz",
+    "elem": "i16",
+    "len": 8
+   }
+  ],
+  "meta": {
+   "hold": {
+    "hold": "min_max",
+    "reading": {
+     "scale": "dbfs",
+     "level": "density",
+     "cal": {
+      "type": "uncalibrated"
+     },
+     "mic_curve": false
+    },
+    "blank_below": null
+   }
+  }
+ },
+ "arrays": {
+  "hold_hi": [
+   -20.0,
+   -20.25,
+   -20.5,
+   -20.75,
+   -21.0,
+   NaN,
+   -21.5,
+   -21.75
+  ],
+  "hold_lo": [
+   -90.0,
+   -90.25,
+   -90.5,
+   -90.75,
+   -91.0,
+   NaN,
+   -91.5,
+   -91.75
+  ]
+ }
+}

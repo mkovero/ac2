@@ -45,6 +45,7 @@ mod gen_voices;
 mod generator_rev;
 mod harmonics;
 mod hidden_curves;
+mod holds;
 mod inputs;
 mod jack;
 mod leq;

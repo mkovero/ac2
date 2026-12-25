@@ -140,7 +140,8 @@ impl PeakMode {
 pub struct SpectrumDisplay {
     /// Curve style (B).
     pub style: SpectrumStyle,
-    /// What P draws over the live curve; the hold and the tracking are each client's.
+    /// What P draws over the live curve: the hold is the daemon's (`hold/<meas>/peak`), the
+    /// tracking each client's.
     pub peak: PeakMode,
     /// Spectrograph history shown, seconds: one of [`SpectrumDisplay::SPANS_S`].
     pub spectrograph_span_s: u32,

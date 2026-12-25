@@ -198,11 +198,11 @@ pub struct SpectrumTrace<'a> {
     /// marks and the peak rows read its drawn points.
     pub drawn: Option<&'a [f32]>,
     pub validity: Option<&'a [ValidityMask]>,
-    /// Peak-hold values, column-aligned ([`PeakHold`]).
+    /// Peak-hold values, column-aligned (`hold/<meas>/peak`).
     pub peak: Option<&'a [f32]>,
     /// The lowest and highest level per column while the pane's min / max is on
     /// ([`crate::min_max`]).
-    pub min_max: Option<&'a crate::min_max::MinMax>,
+    pub min_max: Option<crate::min_max::MinMax<'a>>,
     /// Tracked peaks and dips ([`peaks::ExtremeTracker`]); `Some` on the one curve of
     /// the pane whose peaks show: the pane's own while its peak mode tracks (P), ranked
     /// and listed.
@@ -432,52 +432,6 @@ impl<'a> SpectrumTrace<'a> {
 
     fn is_stale(&self) -> bool {
         self.freshness.is_some_and(|f| f.is_stale())
-    }
-}
-
-/// Peak hold with optional decay, kept by the UI between frames. Display state like a
-/// zoom, not DSP: it only remembers what was shown.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PeakHold {
-    /// dB per second; 0 = hold until reset.
-    pub decay_db_per_s: f32,
-    values: Vec<f32>,
-}
-
-impl PeakHold {
-    pub fn new(decay_db_per_s: f32) -> Self {
-        Self {
-            decay_db_per_s,
-            values: Vec::new(),
-        }
-    }
-
-    pub fn reset(&mut self) {
-        self.values.clear();
-    }
-
-    pub fn values(&self) -> &[f32] {
-        &self.values
-    }
-
-    /// Folds in a frame `dt_s` seconds after the previous one. A column count change
-    /// (new grid) restarts the hold; an invalid column only decays.
-    pub fn update(&mut self, level: &[f32], validity: Option<&[ValidityMask]>, dt_s: f32) {
-        if self.values.len() != level.len() {
-            self.values = vec![f32::NAN; level.len()];
-        }
-        let decay = self.decay_db_per_s * dt_s.max(0.0);
-        for (i, p) in self.values.iter_mut().enumerate() {
-            let ok = validity.is_none_or(|v| v.get(i).is_some_and(|m| *m == ValidityMask::NONE));
-            let l = if ok { level[i] } else { f32::NAN };
-            let decayed = *p - decay;
-            *p = match (decayed.is_finite(), l.is_finite()) {
-                (true, true) => decayed.max(l),
-                (true, false) => decayed,
-                (false, true) => l,
-                (false, false) => f32::NAN,
-            };
-        }
     }
 }
 

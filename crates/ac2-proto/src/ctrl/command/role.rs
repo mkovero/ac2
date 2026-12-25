@@ -111,6 +111,7 @@ impl Command {
             | Self::MeasStart { .. }
             | Self::MeasStop { .. }
             | Self::MeasReset { .. }
+            | Self::MeasHoldClear(_)
             | Self::DelayFind { .. }
             | Self::DelayInsert { .. }
             | Self::DelaySet { .. }

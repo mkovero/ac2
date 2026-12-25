@@ -20,7 +20,7 @@ use ac2_proto::frame::{
     ProtectionFlags,
 };
 use ac2_proto::grid::GridId;
-use ac2_proto::topic::Topic;
+use ac2_proto::topic::{HoldKind, Topic};
 use ac2_proto::units::{DaemonIncarnation, MeasId, Rev, SampleIndex, StreamEpoch, WallNs};
 use ac2_zmq::Context;
 
@@ -30,9 +30,11 @@ use crate::fanout::{Batch, Block, JobFeed, Queue};
 use crate::io::Interest;
 use crate::outbox::{FrameTx, Outbox, Unsent};
 
+pub(crate) use hold::{HoldAsk, HoldCell};
 #[cfg(test)]
 pub(crate) use pace::REFRESH;
 pub(crate) use pace::{Due, Flush, Pace};
+pub(crate) use probes::{Probe, Probes};
 
 mod bins;
 pub(crate) use bins::FINAL_TRIES;
@@ -40,6 +42,7 @@ pub(crate) mod cross_rig;
 pub(crate) mod dynamics;
 pub(crate) mod finder;
 pub(crate) mod fresh;
+mod hold;
 pub(crate) mod level_steps;
 mod loudness;
 pub(crate) mod math;
@@ -47,6 +50,7 @@ pub(crate) mod meters;
 mod pace;
 #[cfg(test)]
 pub(crate) mod pace_tests;
+mod probes;
 pub(crate) mod programme;
 pub(crate) mod record;
 pub(crate) mod routing;
@@ -84,6 +88,8 @@ pub(crate) struct JobEnv {
     pub(crate) fps: u32,
     /// Where frames go to the I/O thread.
     pub(crate) frames: FrameTx,
+    /// The holds over the measurement's curve; `None` for a job without one.
+    pub(crate) hold: Option<Arc<HoldCell>>,
 }
 
 /// The measurement a job runs: its id, its configuration at `config_rev`, and the stream
@@ -133,6 +139,7 @@ pub(crate) struct Emitter {
     /// what that topic's latest slot holds.
     sent: RefCell<Vec<(Topic, Rev)>>,
     drops: RefCell<FrameDrops>,
+    folds: RefCell<hold::Folds>,
 }
 
 /// Which of the topics this thread asks about have a subscriber, as of `generation` of the
@@ -159,6 +166,7 @@ impl Emitter {
             asked: RefCell::default(),
             sent: RefCell::default(),
             drops: RefCell::default(),
+            folds: RefCell::default(),
         }
     }
 
@@ -182,18 +190,22 @@ impl Emitter {
     /// The frame `data` stamped with `s` and sequence number `seq`.
     fn frame(&self, s: StampArgs, seq: u64, data: FrameData) -> Frame {
         Frame {
-            stamp: FrameStamp {
-                seq,
-                audio_sample: SampleIndex(s.audio_sample),
-                stream_epoch: self.env.epoch,
-                daemon_incarnation: self.env.incarnation,
-                config_rev: s.config_rev,
-                config_applied_at: SampleIndex(s.applied_at),
-                capture_wall_ns: WallNs(s.wall_ns),
-                grid_id: s.grid_id,
-                protection: s.protection,
-            },
+            stamp: self.frame_stamp(s, seq),
             data,
+        }
+    }
+
+    fn frame_stamp(&self, s: StampArgs, seq: u64) -> FrameStamp {
+        FrameStamp {
+            seq,
+            audio_sample: SampleIndex(s.audio_sample),
+            stream_epoch: self.env.epoch,
+            daemon_incarnation: self.env.incarnation,
+            config_rev: s.config_rev,
+            config_applied_at: SampleIndex(s.applied_at),
+            capture_wall_ns: WallNs(s.wall_ns),
+            grid_id: s.grid_id,
+            protection: s.protection,
         }
     }
 
@@ -296,6 +308,9 @@ pub(crate) enum JobMsg {
     /// Blocks of one hand-off, oldest first.
     Blocks(Batch),
     Cmd(JobCmd),
+    /// Start a hold over the curve over. Of the job's queue, so it follows a reset sent
+    /// before it: the hold then takes nothing from the averages the reset dropped.
+    HoldClear(HoldKind),
     /// Form the current result for a math trace's operand and answer on the channel.
     Capture(SyncSender<Option<Live>>),
     /// As `Capture`, with every analysis stage's bins of the same averages and stamp.
@@ -319,6 +334,12 @@ pub(crate) trait Analysis: Send {
     /// carry it but before display smoothing (a stored trace is re-smoothed); `None` for
     /// analyses without one, or before the first result.
     fn capture(&mut self) -> Option<(StampArgs, FrameData)>;
+    /// The curve as its next live frame draws it, for the holds, asked before the audio
+    /// after it is taken in; `None` before the first, and for an analysis that forms its
+    /// results only as it emits (there is then none between two emits to miss).
+    fn curve(&mut self) -> Option<(StampArgs, FrameData)> {
+        None
+    }
     /// The impulse response the IR pane would draw of the result [`Analysis::capture`]
     /// returns, formed from the same state; `None` for analyses without one, or before
     /// there is one (a transfer job that has accepted no block with a reference yet).
@@ -423,6 +444,11 @@ impl JobHandle {
         self.wake();
     }
 
+    pub(crate) fn clear_hold(&self, kind: HoldKind) {
+        let _ = self.tx.send(JobMsg::HoldClear(kind));
+        self.wake();
+    }
+
     /// Ends an [`Analysis::frames_needed`] sleep: anything but audio is handled at once.
     fn wake(&self) {
         if let Some(t) = &self.thread {
@@ -473,59 +499,6 @@ impl Drop for JobHandle {
         if self.thread.is_some() {
             self.stop_inner(None);
         }
-    }
-}
-
-/// Asks a running job for its current result, as `trace.capture` does, from another thread
-/// (a math trace asking its live operands). A probe of a stopped job answers nothing.
-#[derive(Clone, Debug)]
-pub(crate) struct Probe {
-    tx: Sender<JobMsg>,
-    thread: std::thread::Thread,
-    results: Arc<AtomicU64>,
-}
-
-impl Probe {
-    /// Sends the request; the answer arrives on the returned channel (nothing if the job
-    /// has stopped).
-    pub(crate) fn request(&self) -> Option<Receiver<Option<Live>>> {
-        let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        self.tx.send(JobMsg::Capture(tx)).ok()?;
-        self.thread.unpark();
-        Some(rx)
-    }
-
-    /// The job's result generation as of its last drain of audio and commands: unchanged,
-    /// it has nothing new to answer a request with.
-    pub(crate) fn results(&self) -> u64 {
-        self.results.load(Ordering::Acquire)
-    }
-}
-
-/// The probes of running transfer, spectrum and RTA jobs by measurement, kept by control as
-/// jobs start and stop, read by math traces when they publish.
-#[derive(Debug, Default)]
-pub(crate) struct Probes(Mutex<HashMap<MeasId, Probe>>);
-
-impl Probes {
-    pub(crate) fn set(&self, meas: MeasId, p: Option<Probe>) {
-        let mut m = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        match p {
-            Some(p) => {
-                m.insert(meas, p);
-            }
-            None => {
-                m.remove(&meas);
-            }
-        }
-    }
-
-    pub(crate) fn get(&self, meas: MeasId) -> Option<Probe> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .get(&meas)
-            .cloned()
     }
 }
 
@@ -638,6 +611,7 @@ fn run(
                 JobMsg::Blocks(batch) => {
                     let mut frames = 0u64;
                     for b in batch.iter() {
+                        em.hold_result(a);
                         a.push(b);
                         frames += u64::from(b.frames);
                     }
@@ -648,6 +622,10 @@ fn run(
                 }
                 JobMsg::Cmd(c) => {
                     a.command(c);
+                    true
+                }
+                JobMsg::HoldClear(kind) => {
+                    em.clear_hold(kind);
                     true
                 }
                 JobMsg::Capture(reply) => {
@@ -672,6 +650,7 @@ fn run(
                     // Only a `meas.stop` leaves a result: a job ended for a delete, a
                     // restart or the audio closing leaves nothing for the views to draw.
                     if let Some(reply) = keep {
+                        em.hold_result(a);
                         let last_revs = em.sent.borrow().clone();
                         let finals = a.final_frames(em);
                         let _ = reply.send(captured(a, em).map(|captured| Stopped {
@@ -724,6 +703,7 @@ fn run(
                         Flush::Done => None,
                         Flush::Pending(at) => Some(at),
                     };
+                    em.send_holds();
                 }
             }
         }

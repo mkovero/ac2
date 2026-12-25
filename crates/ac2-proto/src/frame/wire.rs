@@ -560,6 +560,7 @@ fn decode_delta(topic: Topic, kind: FrameKind, body: &[u8]) -> Result<DeltaFrame
         FrameKind::StreamGonio | FrameKind::PreviewGonio => read(body, PerFrame::Gonio)?,
         FrameKind::SourceLevels => read(body, PerFrame::Source)?,
         FrameKind::Ir
+        | FrameKind::Hold
         | FrameKind::Rta
         | FrameKind::Leq
         | FrameKind::BandLeq

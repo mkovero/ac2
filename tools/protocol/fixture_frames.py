@@ -53,7 +53,8 @@ LEVELS_I16 = ("peak", "rms", "ppm", "true_peak", "max", "lufs_m", "lufs_s", "luf
 def arr(name, unit, elem=None):
     """The element encoding is fixed per array (docs/protocol.md §5.3)."""
     if elem is None:
-        elem = {"mag": "i16", "phase": "i16", "level": "i16", "ir_etc": "i16", "coh": "u16", "ir_linear": "bfp16",
+        elem = {"mag": "i16", "phase": "i16", "level": "i16", "hold_hi": "i16", "hold_lo": "i16",
+                "ir_etc": "i16", "coh": "u16", "ir_linear": "bfp16",
                 "gonio_x": "i8", "gonio_y": "i8", "overs": "u32", "pair_quiet": "u32"}.get(name, "f32")
         if name.startswith("align_") or name in LEVELS_I16:
             elem = "i16"
@@ -284,6 +285,25 @@ def frames():
     return {
         "tf": tf_frame(),
         "bins": bins_frame(),
+        "hold": frame(
+            "hold/5/min_max",
+            "hold",
+            LOG_BINS_GRID,
+            {
+                "hold": "min_max",
+                "reading": {
+                    "scale": "dbfs",
+                    "level": "density",
+                    "cal": {"type": "uncalibrated"},
+                    "mic_curve": False,
+                },
+                "blank_below": None,
+            },
+            [
+                (arr("hold_hi", "dbfs_per_hz"), [NAN if i == 5 else -20.0 - i * 0.25 for i in range(8)]),
+                (arr("hold_lo", "dbfs_per_hz"), [NAN if i == 5 else -90.0 - i * 0.25 for i in range(8)]),
+            ],
+        ),
         "ir": frame(
             "d/1/ir",
             "ir",

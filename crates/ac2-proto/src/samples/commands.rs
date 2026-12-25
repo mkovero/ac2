@@ -570,6 +570,10 @@ pub fn commands() -> Vec<Command> {
             meas: MeasId(13),
             name: Some("Run 1".into()),
         }),
+        Command::MeasHoldClear(crate::MeasHoldClearArgs {
+            meas: MeasId(1),
+            hold: crate::topic::HoldKind::MinMax,
+        }),
     ])
     .collect()
 }

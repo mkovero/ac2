@@ -387,8 +387,9 @@ impl Control {
         self.s
             .outbox
             .clear(&ac2_proto::Subscription::Meas(id).prefix());
-        // A transfer's stage bins stand beside its streams, under `bins/<meas>/`.
+        // Its stage bins and its holds stand beside its streams.
         self.s.outbox.clear(format!("bins/{}/", id.0).as_bytes());
+        self.s.outbox.clear(format!("hold/{}/", id.0).as_bytes());
         self.kept.unframed(id);
         self.drop_spl_log(id);
         self.drop_delay(id);

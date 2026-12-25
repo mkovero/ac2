@@ -8,6 +8,7 @@ mod doc_parity;
 mod fixtures;
 mod fuzz;
 mod gen_state;
+mod holds;
 mod leq_presets;
 mod per_frame;
 mod roles;

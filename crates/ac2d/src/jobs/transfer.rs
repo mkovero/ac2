@@ -850,14 +850,8 @@ impl Analysis for Transfer {
             stream: Stream::Tf,
         };
         let tf_due = self.tf_pace.due(e, tf_topic, self.generation, &stamp, now);
-        if tf_due == Due::Send {
-            let f = match self.stopped_frame(false) {
-                Some(f) => f,
-                None => self.tf_frame(true),
-            };
-            if !e.send(stamp, FrameData::Tf(f)) {
-                self.tf_pace.unsent();
-            }
+        if e.curve(tf_due, self.generation, || self.curve()) == Some(false) {
+            self.tf_pace.unsent();
         }
         let shared = self.shared();
         let bins_flush = match &mut self.bins {
@@ -898,11 +892,9 @@ impl Analysis for Transfer {
             return kept;
         };
         let stamp = self.stamp(end, self.last_prot);
-        let tf = match self.stopped_frame(false) {
-            Some(f) => f,
-            None => self.tf_frame(true),
-        };
-        send_final(e, stamp, FrameData::Tf(tf), &mut kept);
+        if let Some((stamp, tf)) = self.curve() {
+            send_final(e, stamp, tf, &mut kept);
+        }
         let shared = self.shared();
         if let Some(b) = &mut self.bins {
             b.final_frames(e, &self.mtw, stamp, &shared, &mut kept);
@@ -915,6 +907,15 @@ impl Analysis for Transfer {
             send_final(e, stamp, FrameData::Ir(ir), &mut kept);
         }
         kept
+    }
+
+    fn curve(&mut self) -> Option<(StampArgs, FrameData)> {
+        let stamp = self.stamp(self.end?, self.last_prot);
+        let f = match self.stopped_frame(false) {
+            Some(f) => f,
+            None => self.tf_frame(true),
+        };
+        Some((stamp, FrameData::Tf(f)))
     }
 
     fn capture(&mut self) -> Option<(StampArgs, FrameData)> {

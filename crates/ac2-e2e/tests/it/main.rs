@@ -30,6 +30,7 @@ mod eq;
 mod gen_voices;
 mod harness;
 mod hidden_curves;
+mod holds;
 mod ir_overlay;
 mod keep;
 mod level_steps;

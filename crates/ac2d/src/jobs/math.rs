@@ -429,7 +429,7 @@ impl Analysis for MathJob {
             ..stamp
         };
         let (wanted, stages_flush) = self.stages.due(e, self.generation, &bins_stamp, now);
-        if due == Due::Send || !wanted.is_empty() {
+        if due == Due::Send || !wanted.is_empty() || e.hold_due(self.generation) {
             // A stage frame takes its layout, delay and eligibility from the grid result, so
             // that is formed even when only a stage goes out. That is rare: both paces run
             // on the same generation and stamp, so they fall due together except for a new
@@ -444,7 +444,8 @@ impl Analysis for MathJob {
                     self.stages.unsent(stage);
                 }
             }
-            if due == Due::Send && !e.send(stamp, self.shown(c)) {
+            let form = || Some((stamp, self.shown(c)));
+            if e.curve(due, self.generation, form) == Some(false) {
                 self.pace.unsent();
             }
         }

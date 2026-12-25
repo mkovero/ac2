@@ -15,6 +15,7 @@ pub mod clock_rate;
 pub mod delay;
 pub mod dynamics;
 pub mod eq;
+pub mod extremes;
 pub mod generator;
 pub mod harmonics;
 pub mod ir_response;
