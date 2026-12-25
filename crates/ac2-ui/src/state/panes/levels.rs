@@ -616,6 +616,11 @@ impl AppState {
     pub(in crate::state) fn fit_first_shows(&mut self) {
         self.rearm_started_spectra();
         for pane in self.layout.root.leaves() {
+            // Another rig's pane reads as showing nothing here: noted so, the operator's
+            // range on it would be taken for one set for other data and framed over.
+            if self.layout.view(pane).is_some_and(|v| !self.ours(v)) {
+                continue;
+            }
             // A pane waiting for its remembered measurement has nothing to frame yet.
             if self.layout.kind(pane) != PaneKind::Spectrum
                 || self.rig.pending.pane_meas.contains_key(&pane)

@@ -126,3 +126,34 @@ fn a_dragged_in_pane_travels_with_its_screen() {
         format!("pupu · {}", PaneKind::Spectrum.title())
     );
 }
+
+/// A spectrum's level range set by hand is there again when its row is chosen again, on the
+/// rig first shown and on the other: a frame of the rig in the background, in before the
+/// next one of the rig shown, does not make its pane frame the curve afresh.
+#[test]
+fn a_level_range_set_by_hand_outlasts_the_other_rigs_frames() {
+    for (shown, away) in [(PUPU, RIG), (RIG, PUPU)] {
+        let mut t = two_mirrored();
+        let row = |t: &mut T, meas: u32| {
+            let m = Msg::OnRig(shown, Box::new(Msg::SelectMeas(MeasId(meas))));
+            t.st.update(m, &t.keys);
+            assert_eq!(t.st.active(), shown);
+        };
+        row(&mut t, 2);
+        to(&mut t, shown, spectrum_at(1, -20.0));
+        t.st.update(Msg::Key(Chord::parse("Ctrl+I").expect("a chord")), &t.keys);
+        let set = t.st.operator_levels(t.st.layout.focus);
+        assert_ne!(set, Default::default(), "a range set by hand");
+        row(&mut t, 1);
+        row(&mut t, 2);
+        let p = t.st.layout.focus;
+        assert_eq!(t.st.operator_levels(p), set, "back with the row");
+        to(&mut t, away, levels(-3.0));
+        to(&mut t, shown, spectrum_at(2, -20.0));
+        assert_eq!(
+            t.st.operator_levels(p),
+            set,
+            "{shown:?}: kept over {away:?}'s frame"
+        );
+    }
+}
