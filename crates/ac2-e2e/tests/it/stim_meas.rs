@@ -5,7 +5,8 @@ use super::harness::{Cli, R, measuring};
 use ac2_proto::Command;
 use ac2_proto::model::{GenKey, NoiseColour, Route, StimSignal, StimSpec};
 use ac2_proto::units::{Dbfs, MeasId};
-use ac2_ui::state::{AppState, Msg, StimPhase};
+use ac2_ui::settings::Page;
+use ac2_ui::state::{AppState, Msg, SettingsMsg, StimPhase};
 
 /// The level measurement `meas`'s generator plays at, armed or playing: its stored stimulus.
 fn generator_level(s: &AppState, meas: MeasId) -> Option<f64> {
@@ -22,7 +23,7 @@ fn generator_level(s: &AppState, meas: MeasId) -> Option<f64> {
 fn an_armed_measurements_stimulus_holds_while_another_is_focused() -> R {
     let (daemon, mut d) = measuring()?;
     let a = d.st.selected_meas().cloned().ok_or("measurement")?;
-    // The arm of the rig's own settings in `measuring` was stored with it.
+    // The level typed in `measuring` was stored with it.
     d.until("the first transfer keeping its stimulus", |s| {
         s.meas(a.id)
             .and_then(|m| m.config.stimulus.as_ref())
@@ -75,6 +76,63 @@ fn an_armed_measurements_stimulus_holds_while_another_is_focused() -> R {
     d.arm()?;
     d.until("both armed", |s| {
         generator_level(s, b) == Some(-30.0) && generator_level(s, a.id) == Some(-20.0)
+    })?;
+    d.stop()
+}
+
+/// The default level chosen in Settings while a measurement plays: the daemon plays on as it
+/// did and the measurement keeps its level; a measurement made after it, keeping no stimulus,
+/// starts at the default, which its arm stores with it.
+#[test]
+fn a_default_level_is_a_new_measurements_only() -> R {
+    let (daemon, mut d) = measuring()?;
+    let a = d.st.selected_meas().cloned().ok_or("measurement")?;
+    d.fire()?;
+    d.until("the first playing at −20 dBFS", |s| {
+        s.daemon().is_some_and(|x| x.generator.firing()) && generator_level(s, a.id) == Some(-20.0)
+    })?;
+    let rev = |s: &AppState| s.daemon().map(|x| x.generator.rev);
+    let before = rev(&d.st);
+    d.key("Ctrl+P");
+    d.until("the Audio I/O page", |s| {
+        s.overlay
+            .settings()
+            .is_some_and(|x| x.page == Page::AudioIo)
+    })?;
+    d.send(Msg::Settings(SettingsMsg::Stim(
+        ac2_scene::stim_rows::StimRow::Level,
+        0,
+    )));
+    d.send(Msg::Text("-35".into()));
+    d.key("Enter");
+    assert_eq!(d.st.stimulus_default().level, Dbfs(-35.0));
+    d.key("Escape");
+    for _ in 0..20 {
+        d.pump();
+    }
+    assert_eq!(rev(&d.st), before, "nothing reached the generators");
+    assert_eq!(generator_level(&d.st, a.id), Some(-20.0));
+    d.stop()?;
+
+    let mut config = a.config.clone();
+    config.name = "Second".into();
+    config.stimulus = None;
+    Cli::connect(daemon.endpoints())?.call(Command::MeasCreate { config })?;
+    let second = |s: &AppState| {
+        let ms = s.measurements();
+        ms.iter().find(|m| m.config.name == "Second").map(|m| m.id)
+    };
+    d.until("the second transfer", |s| second(s).is_some())?;
+    let b = second(&d.st).ok_or("second")?;
+    d.send(Msg::SelectMeas(b));
+    let pane = d.st.layout.focus;
+    d.drop_meas(pane, b);
+    d.until("the bar on the default", |s| {
+        s.pane_meas(pane).is_some_and(|m| m.id == b) && s.rig.stimulus.level == Dbfs(-35.0)
+    })?;
+    d.arm()?;
+    d.until("armed at −35 dBFS", |s| {
+        generator_level(s, b) == Some(-35.0)
     })?;
     d.stop()
 }

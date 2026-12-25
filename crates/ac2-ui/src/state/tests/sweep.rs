@@ -74,25 +74,11 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
     );
     // The reference field has the focus: → picks the first input.
     t.key("Right");
-    // No level, no sweep: the dialog says so and stays.
-    assert!(t.key("Enter").is_empty());
+    // The level is the default one, shown.
     let Overlay::Form(f) = &t.st.overlay else {
         panic!("dialog closed");
     };
-    assert!(
-        f.error.as_deref().is_some_and(|e| e.contains("level")),
-        "{:?}",
-        f.error
-    );
-    let at = f
-        .fields
-        .iter()
-        .position(|x| x.id == crate::forms::FieldId::Level)
-        .expect("level field");
-    for _ in 0..at {
-        t.key("Down");
-    }
-    t.text("-50");
+    assert_eq!(f.text(crate::forms::FieldId::Level), "-50.0");
     let r = t.key("Enter");
     let c = r
         .iter()

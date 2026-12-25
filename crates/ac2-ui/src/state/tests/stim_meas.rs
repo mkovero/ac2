@@ -116,20 +116,13 @@ fn a_refused_store_leaves_the_bar_on_the_measurements_value() {
     );
 }
 
-/// A measurement keeping none shows the rig's own settings: an idle edit sends no
-/// `meas.update` and is remembered as the rig's; Space stores them with the measurement
+/// A measurement keeping none shows the defaults; Space stores them with the measurement
 /// first, since the daemon arms a measurement's generator from what it keeps.
 #[test]
-fn a_measurement_keeping_none_shows_the_rigs_own_until_an_arm_stores_them() {
+fn a_measurement_keeping_none_shows_the_defaults_until_an_arm_stores_them() {
     let mut t = T::new();
     t.pink_at(-40.0);
-    assert_eq!(source(&t).as_deref(), Some("Main L · rig settings"));
-    let r = t.key("Up");
-    assert!(stored(&r).is_empty(), "{r:?}");
-    assert_eq!(
-        t.st.prefs.stimulus.get(&RIG).map(|p| p.level),
-        Some(Dbfs(-39.0))
-    );
+    assert_eq!(source(&t).as_deref(), Some("Main L · defaults"));
     let r = t.key("Space");
     let store: Vec<_> = r
         .iter()
@@ -145,7 +138,7 @@ fn a_measurement_keeping_none_shows_the_rigs_own_until_an_arm_stores_them() {
             _ => None,
         })
         .collect();
-    assert_eq!(store, [(MeasId(1), Some(pink(-39.0, &[0])))]);
+    assert_eq!(store, [(MeasId(1), Some(pink(-40.0, &[0])))]);
 }
 
 /// With no live measurement focused or selected, the bar is the rig's own and names none.

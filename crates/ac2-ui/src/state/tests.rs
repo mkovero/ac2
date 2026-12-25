@@ -252,11 +252,31 @@ impl T {
         t
     }
 
-    /// Pink noise at `db`, the level set as the bar sets it.
+    /// Pink at `db` whatever the bar shows: the rig's own generator, and the defaults a
+    /// measurement keeping no stimulus shows.
     fn pink_at(&mut self, db: f64) {
-        self.st.rig.stimulus.generator = SignalKind::Pink;
-        self.st.rig.stimulus.level = Dbfs(db);
-        self.st.rig.stimulus.level_set = true;
+        let p = crate::prefs::StimPrefs {
+            level: Dbfs(db),
+            ..Default::default()
+        };
+        self.st.prefs.stimulus_defaults.insert(self.st.rig.id, p);
+        let outputs = self.st.default_outputs();
+        let s = &mut self.st.rig.stimulus;
+        s.generator = SignalKind::Pink;
+        s.level = Dbfs(db);
+        s.level_set = true;
+        if s.stash.is_some() {
+            s.stash = Some(OwnStimulus::of(p, outputs));
+        }
+    }
+
+    /// [`T::pink_at`] on `outputs`.
+    fn pink_on(&mut self, db: f64, outputs: &[u16]) {
+        let dev = self.st.open_stream().map(|o| o.output_device.0.clone());
+        let key = (self.st.rig.id, dev.expect("a stream open"));
+        self.st.prefs.default_outputs.insert(key, outputs.to_vec());
+        self.st.rig.stimulus.outputs = outputs.to_vec();
+        self.pink_at(db);
     }
 
     /// No measurement listed: the bar shows this client's own ad-hoc generator, the rig's
@@ -735,6 +755,7 @@ fn tree_state() -> State {
 mod signal;
 mod stim_bar;
 mod stim_chips;
+mod stim_defaults;
 mod stim_gens;
 mod stim_keys;
 mod stim_lease;

@@ -542,7 +542,7 @@ once).
 
 | Page | What | Opened also by |
 |---|---|---|
-| Audio I/O | backend, input and output device, rate, buffer; inputs and outputs by name, roles, mics, the stimulus outputs, the reference; the **stimulus signal** (pink, periodic pink, white noise or a sine; with a sine its frequency and its bin lock); this app's **Stop transfers with the stimulus** (on/off) and **Stimulus level** of the rig shown (typed, Enter); the **max level**; Enter opens the audio I/O | **Shift+O** (on the input device), palette *Input setup…* (on the first input) |
+| Audio I/O | backend, input and output device, rate, buffer; inputs and outputs by name, roles, mics, the stimulus outputs, the reference; what a **new measurement** starts with (**Default signal**, **Default sine frequency**, **Default level**); this app's **Stop transfers with the stimulus** (on/off); the **max level**; Enter opens the audio I/O | **Shift+O** (on the input device), palette *Input setup…* (on the first input) |
 | Calibration | mics, curves, sensitivity calibrations ([below](#the-calibrations-view)) | palette *Calibrations…* |
 | SPL / Leq | the SPL meter's Leq windows, limits and band meter ([below](#leq-windows-and-limits)) | **Shift+L** |
 | Recording | how long the record toggle records (this app); where the daemon records (the rig) | |
@@ -901,7 +901,7 @@ remote inputs, *Wait for remote inputs* is its link offset (**Enter** types it).
 
 Nothing on this page is a channel number to type. Rows run in the order you decide them:
 device (backend, input and output device, sample rate and buffer), *Add an input from
-another rig…*, what there is to say of the device (its clocks, its driver's panel), inputs, outputs, the reference (loopback), the stimulus signal, this app's stop and level rows, then the system max
+another rig…*, what there is to say of the device (its clocks, its driver's panel), inputs, outputs, the reference (loopback), what a new measurement starts with, this app's stop row, then the system max
 level; **↑/↓** walk them and wrap; **Enter** (or the
 *Open audio I/O* button, kept in view at the foot of the page — *Open new session* after
 Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes without opening.
@@ -937,14 +937,13 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   until a line calibration (see *Calibrating a line input*) makes it read dBu; a digital
   input always reads dBFS of its full scale.
 - **Roles**: **R** *reference* (the loopback return, one input; a line or digital input, so
-  **R** on a mic row drops the mic name); **S** *stimulus* (the outputs the stimulus plays
-  on; this app's choice, remembered per rig and device; applied at once when the open stream has
-  the output; on JACK connected to the playback ports when Enter opens the stream, at no other
+  **R** on a mic row drops the mic name); **S** *stimulus* (the outputs a new
+  measurement plays on; this app's choice, remembered per rig and device; on JACK connected to the playback ports when Enter opens the stream, at no other
   moment). An output marked **S** is a *source* too, the loopback's output included: the stream
   also captures what it plays, as the input *out N* (see *An output opened as a source*
   below), which the Inputs list shows (`out 2 · digital`) and every measurement dialog offers
   as a reference or input; a new measurement never starts on it by itself. Marked while audio
-  is open, it plays at once but becomes a source when Enter reopens the stream; one whose **S** is
+  is open, new measurements play there at once, but it becomes a source when Enter reopens the stream; one whose **S** is
   taken away stops being a source then; until then a line beside the **Enter** button says so,
   naming the running measurements that read one about to end
   (`on Enter: out 1 stops being a source (TF 1 reads it)`). A source opened from the CLI or
@@ -974,19 +973,17 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   under the stimulus lease and the max level, faded — and marks the input it returns on as the
   Reference (or says none answered and which came closest). While the burst plays every
   app on the rig shows the stimulus playing, and the stop key cuts it.
-- **Stimulus signal** (this app's, like the stimulus outputs; between the channels and
-  the max level): two rows, whatever the signal, each with a line under it saying what it
-  does ([The stimulus bar](#the-stimulus-bar)):
-  - **Signal** (**←/→**): *pink noise*, *periodic pink*, *white noise* or *sine*, as the
-    stimulus bar's signal menu (**0**) picks.
-  - **Sine frequency**, what a sine plays (typed while a noise is chosen, it is kept for
-    the next sine and changes nothing that plays): 1 kHz until you type another (`997`, `1k`,
-    `1.5 kHz`) and press **Enter**; a frequency the generator cannot play is refused in
-    words under the row. While the bin lock moves the sine, the row shows both:
-    `1000 Hz → 1001.95 Hz`, typed → played. The lock itself is the stimulus bar's
-    ([Bin lock](#the-stimulus-bar)).
-
-  A change takes effect at once while the stimulus is armed or playing.
+- **Stimulus** (this app's, per rig): what a **new measurement** on this rig starts with.
+  The rows can be changed whatever is armed or plays, and change nothing that exists: not a
+  measurement, the bar of one, the generator with no measurement, or anything armed or playing.
+  - **Default signal** (**←/→**): *pink noise*, *periodic pink*, *white noise* or *sine*.
+  - **Default sine frequency**: 1 kHz until you type another (`997`, `1k`, `1.5 kHz`) and
+    press **Enter**.
+  - **Default level**: −50 dBFS (or the max level, if lower) until you type another. One above
+    the max level is refused; if the max level is lowered later, the default is used at the max.
+  - The outputs marked **S** are the default outputs. They are also what the stream opens for
+    the stimulus: a mark made on open audio counts for new measurements at once, but on JACK
+    the output is connected at the next opening.
 - **Driver control panel…** (**P**, ASIO devices): opens the driver's own settings
   window (sample rate, buffer size, clock source, routing). On a Core Audio device the same
   key is **Audio MIDI Setup…**: it brings up macOS's Audio MIDI Setup, where the device's
@@ -1483,12 +1480,11 @@ armed it.
   its hover the whole name), so the fields after it never move. An edit in the bar is stored with that
   measurement, with no message (the bar shows it); if the daemon refuses it, a warning says why and the bar shows what the
   measurement still holds. **Space** arms exactly what the bar shows.
-- A measurement that keeps **no stimulus yet** shows the rig's own settings (the bar says
-  `<name> · rig settings`) and edits them as if none were focused: nothing is stored with
-  the measurement until Space, which stores them with it and then arms its generator. With no
-  measurement focused or selected, the bar shows the rig's own settings too. The app
-  remembers the rig's own per rig; a measurement's are never written there, and after a
-  stimulus armed from a measurement stops, the rig's own are what they were before.
+- A measurement that keeps **no stimulus yet** shows the defaults of Settings › Audio I/O (the
+  bar says `<name> · defaults`). Its first edit in the bar, or Space, stores them with it; the
+  defaults stay as they are.
+- With no measurement focused or selected, the bar shows the generator's own settings, which
+  the app remembers per rig, apart from the defaults and from every measurement's.
 - A stored stimulus is never changed for you: a level above the
   [max level](#max-level), or a sine or band past half the stream's rate, makes
   Space refuse it with a warning, and you change it in the bar.
@@ -1621,7 +1617,7 @@ rig remembers.
 While a run of any kind (a sweep, dynamics or level steps) is armed or plays, nothing in the
 bar can be changed: it shows what Enter plays, and every field's hover and every key that
 would change one says *locked while a run is armed or plays: Esc stops it, then edit the
-measurement*. Outputs ticked in Settings meanwhile are the generator's.
+measurement*.
 When the set-up ends (a stop, an arm refused, the link lost or found again, the daemon
 restarted) the generator has its own level and outputs back; a run already playing that
 the daemon still lists as this app's is followed on after the link comes back. A
@@ -1638,10 +1634,8 @@ once it lands. When the daemon disarms by itself (the max level brought below
 the armed level, or the stimulus taken over) the app is idle too and says why (*the
 stimulus was disarmed: the max level −60.0 dBFS is below its level*), so neither Enter nor
 a level step arms anything without Space; a sweep armed replaces a
-dynamics set-up and the other way round. The Settings signal and level rows hold as the
-bar does.
-A rig with nothing remembered starts at the defaults: pink, full band, −50 dBFS (or its
-max level). With a window open the bar takes no click. The narrower the
+dynamics set-up and the other way round.
+A rig with nothing remembered starts at pink, full band, −50 dBFS (or its max level). With a window open the bar takes no click. The narrower the
 window, the less the bar says: the key hint goes first, then the outputs' names give way
 to their numbers, then a noise's band; the badge, the signal, a sine's frequency and the
 level always stay. The stage view draws nothing of the generator: no bar (a field or menu of
@@ -1651,12 +1645,13 @@ shown there); nor does Enter, and Space never arms there (the generator they act
 shown there), but Space stops that generator while it is armed or plays, as anywhere, and
 Esc and Shift+Esc stop as anywhere.
 
-The signal chosen, with its level (and the sine's frequency and bin lock, or the noise's
+With no measurement shown, the signal chosen, with its level (and the sine's frequency and bin lock, or the noise's
 period and band), is remembered per rig in `ui.toml` (`[stimulus."<rig id>"]`, the rig's own
 generator's signal as the wire spells it), the outputs per device: at once while nothing
 is armed, and while armed or playing once the daemon shows the change taken, so a refused
-level is never remembered. **Settings › Audio
-I/O** keeps the same choices as rows (*Stimulus signal*, *Stimulus level*).
+level is never remembered. The defaults
+of **Settings › Audio I/O** are kept beside them (`[stimulus_defaults."<rig id>"]`,
+`[default_outputs]`).
 
 **Bin lock.** Beside a sine's frequency the bar shows its **bin lock**; click it (or run
 *Lock sine to FFT bins* from the palette or a spectrum pane's right-click menu) to turn it
@@ -4061,7 +4056,7 @@ A sweep is a **measurement**. **Shift+S** (palette *New sweep…*) opens its
 dialog. The first one opens on the values below; after that a dialog opens on what the last
 measurement of its kind was made with on this rig (`ui.toml`), as do the transfer, spectrum,
 RTA, SPL, dynamics and level-steps dialogs. **A level is never remembered**, in the app or in
-the file: a sweep opens on the stimulus bar's level as it is now, a dynamics or level-steps
+the file: a sweep opens on the **Default level** of Settings › Audio I/O, a dynamics or level-steps
 dialog with its level rows empty. Inputs and outputs are remembered with the input and output
 device they were picked on; on another device the dialog has that device's own (*Output 2* at
 *none*). Every value is in its row, the name is a new one, and nothing plays: **Enter** makes
@@ -4075,11 +4070,11 @@ another or reopen the audio I/O with it.
 |---|---|
 | reference | the stream's loopback input; without a loopback mapping it reads "choose the reference" and nothing is made until one is picked |
 | measurement | by name: the first mic |
-| output | by name: the first **stimulus output** of *Inputs & outputs* (the **S** rows); with no stimulus output, the first other than the loopback's. *Output 2* starts at *none* unless your last sweep on this output device had one: a second output would play the same sweep unseen, so further outputs are yours to add. While the reference is the loopback's input, its output must be among them: **Enter** without it is refused, naming the output to add |
+| output | by name: the first **default output** (the **S** rows of Settings › Audio I/O). *Output 2* starts at *none* unless your last sweep on this output device had one: a second output would play the same sweep unseen, so further outputs are yours to add. While the reference is the loopback's input, its output must be among them: **Enter** without it is refused, naming the output to add |
 | output 2, 3 … | further outputs the same play drives. *Measurement 2* and *Output 2* are always there, after the dialog's other rows; the rows a pick adds (measurement 3 …, crosstalk 2 …, output 3 …) come below them, so a pick shifts none of the rows always there: after the last an empty row (*none*) adds the next; **←/→** to *none* drops one. **Space** lists every output on every output row, one that another row plays on marked with it (*out 6 · on Output 2*): picked, it moves here, that row taking this one's output, and a toast says what moved (**←/→** steps over those). On JACK **←/→** on an output row steps only over the outputs connected at open (stimulus outputs and the loopback's); **Space** lists every output |
 | measurement 2, 3 … | further mics the same play records, each into its own trace: once a mic is picked an empty row (*none*) follows to add the next; **←/→** to *none* drops one. No input twice, none the reference; at most 16 |
 | crosstalk, crosstalk 2 … | *none* by default. An input you state no output drives (the other channel of a stereo path, a neighbouring channel of the rack): the same play records it and the run reads it as **crosstalk** re the measurement input, a curve on the measurement's trace, not a trace of its own and no distortion figures for it. A pick adds the next empty row; **←/→** to *none* drops one. No input twice, none the reference, none a measurement input; it needs exactly one measurement input (each of these is refused at **Enter** in words). Nothing is detected from level: what you name is read |
-| **level** | typed; the stimulus bar's level now, once you have set one there, never the last sweep's. Several, comma-separated (`-40, -30, -20`, at most 16): one run plays each in the order typed, a trace per level |
+| **level** | typed; opens on the **Default level** of Settings › Audio I/O, never the last sweep's. Several, comma-separated (`-40, -30, -20`, at most 16): one run plays each in the order typed, a trace per level |
 | from, to | typed, 20 Hz and 20 kHz by default |
 | duration | 1 s quick look, 3 s default; 6 s, 10 s and 12 s lower the noise floor |
 | repeats | each doubling lowers the floor by 3 dB |

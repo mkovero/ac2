@@ -10,8 +10,8 @@ pub enum BarSource<'a> {
     Rig,
     /// The measurement's stored stimulus: bar edits are stored with it, Space arms it.
     Meas(&'a str),
-    /// A measurement that keeps no stimulus yet: the bar shows the rig's own, which Space
-    /// (or a bar edit) stores with it.
+    /// A measurement that keeps no stimulus yet: the bar shows the defaults, which Space (or
+    /// a bar edit) stores with it.
     Unset(&'a str),
     /// A sweep, dynamics or level-steps measurement: the bar shows its run's settings.
     Run(&'a str),
@@ -60,11 +60,8 @@ pub fn source(s: BarSource<'_>) -> Option<Field> {
             format!("{n}'s stimulus: an edit here is stored with it, and Space arms it"),
         ),
         BarSource::Unset(n) => (
-            name(n, " · rig settings"),
-            format!(
-                "{n} keeps no stimulus yet: these are the rig's own settings. Space arms \
-                 them and stores them with {n}, as an edit here does."
-            ),
+            name(n, " · defaults"),
+            format!("{n} has no stimulus yet: an edit or Space stores this one with it"),
         ),
         BarSource::Run(n) => (name(n, ""), format!("{n}: what its run plays")),
         BarSource::Gone(n) => (

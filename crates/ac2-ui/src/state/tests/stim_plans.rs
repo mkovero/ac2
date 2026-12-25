@@ -135,45 +135,6 @@ fn a_dynamics_set_up_gives_way_to_a_sweep_and_to_the_generator() {
     assert!(t.st.rig.armed_run.is_none());
 }
 
-/// Outputs ticked in Settings while a sweep is set up are the generator's: the
-/// sweep plays its own, and the generator has the new ones after it.
-#[test]
-fn outputs_set_under_a_sweep_are_the_generators() {
-    let mut t = T::new();
-    super::sweep::sweep_armed(&mut t);
-    let run_outputs = t.st.rig.outputs_now().to_vec();
-    let held = t.st.rig.settings_now();
-    // The open stream on the simulated rig the dialog lists, so a tick applies at once; the
-    // generator armed with the sweep's settings, as the daemon holds it after the arm.
-    t.remirror(|s| {
-        s.generator.set_armed(true);
-        s.generator.set_settings(Some(held));
-        s.generator
-            .set_meas(super::fixtures::sweep_measurement().id);
-        if let Some(o) = &mut s.stream.open {
-            o.backend = BackendKind::Fake;
-        }
-    });
-    open_outputs_row(&mut t);
-    t.conn(ConnEvent::Devices(Ok(backends(true))));
-    t.key("ArrowDown");
-    t.key("S");
-    assert_eq!(t.st.rig.outputs_now(), run_outputs);
-    assert!(
-        dialog(&t)
-            .notice
-            .as_deref()
-            .is_some_and(|n| n.ends_with("once the run set up ends (this app)")),
-        "{:?}",
-        dialog(&t).notice
-    );
-    t.key("Escape");
-    t.key("Escape");
-    t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
-    assert!(t.st.rig.armed_run.is_none());
-    assert_eq!(t.st.rig.stimulus.outputs, vec![1]);
-}
-
 /// The wheel raises a level at most a decibel per tenth of a second, however many rows a
 /// fling sends over however many frames; down it goes as far as asked.
 #[test]
@@ -207,6 +168,7 @@ fn a_wheel_fling_raises_the_level_one_decibel() {
 #[test]
 fn a_level_the_max_lowered_is_remembered() {
     let mut t = T::new();
+    t.adhoc();
     t.pink_at(-20.0);
     t.st.remember_stimulus();
     t.remirror(|s| s.generator.max_level = Dbfs(-30.0));
@@ -214,27 +176,6 @@ fn a_level_the_max_lowered_is_remembered() {
     t.st.rig.stimulus.remembered_for = None;
     t.remirror(|_| {});
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
-}
-
-/// The Settings level and signal rows lock as the bar does.
-#[test]
-fn the_settings_rows_lock_as_the_bar_does() {
-    let mut t = dynamics_armed();
-    let before = (t.st.rig.level_now(), t.st.rig.stimulus.generator);
-    open_signal_row(&mut t);
-    let r = t.key("ArrowRight");
-    assert!(r.is_empty(), "{r:?}");
-    assert_eq!(t.last_toast(), Locked::Run.text());
-    for _ in 0..3 {
-        t.key("ArrowDown");
-    }
-    t.text("-20");
-    t.key("Enter");
-    let Overlay::Settings(s) = &t.st.overlay else {
-        panic!("no settings");
-    };
-    assert_eq!(s.signal.error.as_deref(), Some(Locked::Run.text()));
-    assert_eq!((t.st.rig.level_now(), t.st.rig.stimulus.generator), before);
 }
 
 /// A rate that cannot carry the sine of an armed generator is said, not acted on: the sine

@@ -54,6 +54,7 @@ fn off_the_bar_shows_what_space_arms() {
 #[test]
 fn l_types_the_level_and_keeps_space_enter_and_esc_from_the_stimulus() {
     let mut t = T::new();
+    t.adhoc();
     t.type_key("L", "l");
     assert_eq!(typing(&t), Some(("", None)));
     t.text("-30");
@@ -191,6 +192,7 @@ fn outputs_tick_and_the_last_stays() {
 #[test]
 fn the_rig_remembers_its_level_and_signal() {
     let mut t = T::new();
+    t.adhoc();
     let id = t.st.rig.id;
     t.st.prefs.stimulus.insert(
         id,
@@ -280,9 +282,7 @@ fn level_keys_step_only_the_generators_level() {
 #[test]
 fn a_sweep_hands_the_generator_its_level_back() {
     let mut t = T::new();
-    t.type_key("L", "l");
-    t.text("-30");
-    t.key("Enter");
+    t.pink_at(-30.0);
     super::sweep::sweep_armed(&mut t);
     assert_eq!(t.st.rig.level_now(), Dbfs(-50.0));
     t.key("Escape");
@@ -358,6 +358,7 @@ fn a_max_below_the_floor_holds_the_level_there() {
 #[test]
 fn half_the_sample_rate_bounds_the_sine_and_the_band() {
     let mut t = T::new();
+    t.adhoc();
     t.st.rig.stimulus.generator = SignalKind::Sine;
     bar(&mut t, BarMsg::Type(BarField::Freq));
     t.text("30k");

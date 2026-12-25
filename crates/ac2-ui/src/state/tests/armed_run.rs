@@ -30,8 +30,7 @@ fn failed(call: StimCall, why: StimRefusal) -> StimEvent {
 /// `call`'s measurement armed for a run by Space, its arm not answered yet.
 fn arming(call: StimCall) -> (T, MeasId) {
     let (mut t, _, id) = shown(call);
-    t.pink_at(OWN.0.0);
-    t.st.rig.stimulus.outputs = vec![OWN.1];
+    t.pink_on(OWN.0.0, &[OWN.1]);
     let r = t.key("Space");
     assert!(
         matches!(r.as_slice(), [Request::StimArm { meas: Some(m), .. }] if *m == id),
@@ -359,8 +358,7 @@ fn a_run_over_ends_its_set_up() {
     for call in KINDS {
         for end in [End::Stopped, End::StreamClosed, End::LeaseExpired] {
             let (mut t, _, id) = shown(call);
-            t.pink_at(OWN.0.0);
-            t.st.rig.stimulus.outputs = vec![OWN.1];
+            t.pink_on(OWN.0.0, &[OWN.1]);
             starts(&mut t, call, id, 3);
             assert_eq!(t.st.planned_meas(), Some(id), "{call:?}");
             for key in ["Enter", "Space"] {

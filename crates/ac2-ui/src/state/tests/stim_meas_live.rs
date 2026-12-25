@@ -10,7 +10,7 @@ use ac2_proto::samples::OneGen;
 
 /// Measurement 1 ("Main L", focused) keeping `st`, armed from it (playing with `firing`),
 /// the daemon's state showing what it plays.
-fn live_from(st: StimSpec, firing: bool) -> T {
+pub(super) fn live_from(st: StimSpec, firing: bool) -> T {
     let mut t = T::new();
     t.pink_at(-40.0);
     keeps(&mut t, 1, Some(st));
@@ -155,54 +155,6 @@ fn a_new_output_device_after_a_stop_is_the_rigs_own() {
     assert_eq!(source(&t), None);
     assert_eq!(t.st.rig.stimulus.outputs, vec![1]);
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-40.0));
-}
-
-/// The stream dialog's stimulus outputs belong to the device: while the bar shows a
-/// measurement's stored stimulus, idle or armed from it, a tick is the rig's own, set aside
-/// and remembered; neither the measurement, the bar nor the generator moves, and the rig's
-/// own come back with it.
-#[test]
-fn a_stream_dialog_tick_is_the_rigs_own_while_a_measurement_is_shown() {
-    for live in [false, true] {
-        let mut t = T::new();
-        t.remirror(|s| {
-            if let Some(o) = &mut s.stream.open {
-                o.backend = BackendKind::Fake;
-            }
-        });
-        keeps(&mut t, 1, Some(pink(-30.0, &[0])));
-        if live {
-            armed(&mut t);
-        }
-        open_outputs_row(&mut t);
-        t.conn(ConnEvent::Devices(Ok(backends(true))));
-        t.key("Down");
-        let r = t.key("S");
-        assert!(stored(&r).is_empty() && starts_nothing(&r), "{r:?}");
-        assert_eq!(t.st.prefs.outputs_for(RIG, "fake:loop"), Some(&[1u16][..]));
-        assert!(
-            dialog(&t)
-                .notice
-                .as_deref()
-                .is_some_and(|n| n.starts_with("the rig's own stimulus plays on 2 · ")),
-            "{:?}",
-            dialog(&t).notice
-        );
-        let r = t.key("Escape");
-        assert!(stored(&r).is_empty(), "{r:?}");
-        assert_eq!(t.st.rig.stimulus.outputs, vec![0]);
-        assert_eq!(held(&t), Some(pink(-30.0, &[0])));
-        if live {
-            assert!(matches!(
-                t.key("Space").as_slice(),
-                [Request::StimStopGen(_)]
-            ));
-            released(&mut t);
-        }
-        t.remirror(|s| s.measurements.clear());
-        assert_eq!(source(&t), None);
-        assert_eq!(t.st.rig.stimulus.outputs, vec![1]);
-    }
 }
 
 /// An idle level key on a measurement, its store still on its way, focus away and back

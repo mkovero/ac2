@@ -385,6 +385,10 @@ impl AppState {
         self.sync_generator_signal();
         match self.rig.due.gens.shown {
             crate::conn::GenRef::Key(ac2_proto::model::GenKey::Meas { meas }) => {
+                if self.first_store_due(meas) {
+                    self.rig.stimulus.arm_waits = Some(meas);
+                    return;
+                }
                 let store = self.store_before_arm();
                 self.send_arm_meas(meas, store, out);
             }
@@ -432,11 +436,9 @@ impl AppState {
             &inputs,
             &outputs,
             &mics,
-            // A sweep plays at full length through the system: its level is the operator's,
-            // never the bar's default.
-            self.rig.stimulus.level_set.then_some(self.rig.level_now()),
+            Some(self.default_level()),
         )
-        .play_on(self.rig.outputs_now());
+        .play_on(&self.default_outputs());
         let f = self.as_last_used(f);
         self.overlay = Overlay::Form(Box::new(f));
         if self.rig.devices.is_none() {

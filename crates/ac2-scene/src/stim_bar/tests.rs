@@ -627,7 +627,7 @@ fn the_toasts_that_stay() {
 }
 
 /// The bar names whose settings it shows beside the badge: none for the rig's own, the
-/// measurement's name, `· rig settings` for one keeping none, `· deleted` once gone; a
+/// measurement's name, `· defaults` for one keeping none, `· deleted` once gone; a
 /// narrow bar keeps the name alone.
 #[test]
 fn the_source_names_the_measurement_whose_stimulus_shows() {
@@ -644,7 +644,7 @@ fn the_source_names_the_measurement_whose_stimulus_shows() {
         Some("TF 1")
     );
     let unset = with(BarSource::Unset("TF 1"));
-    assert_eq!(text(&unset).as_deref(), Some("TF 1 · rig settings"));
+    assert_eq!(text(&unset).as_deref(), Some("TF 1 · defaults"));
     let gone = with(BarSource::Gone("TF 1"));
     assert_eq!(text(&gone).as_deref(), Some("TF 1 · deleted"));
     let narrow = gone.narrowed(5);
@@ -698,7 +698,7 @@ fn the_source_is_elided_at_its_cell() {
     assert!(f.tip.contains(long), "{}", f.tip);
     let f = source(BarSource::Unset(long)).expect("a source");
     assert_eq!(f.text.chars().count(), SOURCE_CHARS);
-    assert!(f.text.ends_with("… · rig settings"), "{}", f.text);
+    assert!(f.text.ends_with("… · defaults"), "{}", f.text);
     let short = source(BarSource::Meas("Sub")).expect("a source");
     assert_eq!(short.text, "Sub");
     assert_eq!(elide("Sub", SOURCE_CHARS), "Sub");

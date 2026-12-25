@@ -8,7 +8,7 @@ use ac2_proto::samples::OneGen;
 use ac2_scene::stim_bar::{BarField, BarMenu, Locked};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Kind {
+pub(super) enum Kind {
     Sweep,
     /// A sweep of several levels.
     Sweeps,
@@ -17,7 +17,7 @@ enum Kind {
 }
 
 impl Kind {
-    const ALL: [Self; 4] = [Self::Sweep, Self::Sweeps, Self::Dynamics, Self::LevelSteps];
+    pub(super) const ALL: [Self; 4] = [Self::Sweep, Self::Sweeps, Self::Dynamics, Self::LevelSteps];
 
     fn call(self) -> StimCall {
         match self {
@@ -29,7 +29,7 @@ impl Kind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Phase {
+pub(super) enum Phase {
     Arming,
     Armed,
     FireRequested,
@@ -37,7 +37,7 @@ enum Phase {
 }
 
 /// A run of `kind` in `phase`; the generator's own sine −30 dBFS on output 2 waits aside.
-fn run(kind: Kind, phase: Phase) -> T {
+pub(super) fn run(kind: Kind, phase: Phase) -> T {
     let (mut t, _, id) = shown(kind.call());
     t.remirror(|s| {
         let m = s.measurements.iter_mut().find(|m| m.id == id);
@@ -47,8 +47,7 @@ fn run(kind: Kind, phase: Phase) -> T {
             config.levels = vec![Dbfs(-50.0), Dbfs(-40.0)];
         }
     });
-    t.pink_at(-30.0);
-    t.st.rig.stimulus.outputs = vec![1];
+    t.pink_on(-30.0, &[1]);
     if phase == Phase::Playing {
         starts(&mut t, kind.call(), id, 3);
         return t;

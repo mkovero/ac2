@@ -20,13 +20,6 @@ impl AppState {
         sine.then_some((&d.generator, s))
     }
 
-    /// The frequency the rig's own sine plays at while it fires.
-    pub fn sine_played(&self) -> Option<Hz> {
-        let s = self.rig.stimulus.sine;
-        let (_, g) = self.firing_sine(s.freq, s.on_bin)?;
-        g.played.map(|p| p.freq)
-    }
-
     /// The sine typed at `freq` with the lock `on_bin` as the bar says it: the frequency
     /// played and the lock's state while it fires, each spectrum it judged by name.
     pub fn sine_lock(&self, freq: Hz, on_bin: bool) -> LockShown {

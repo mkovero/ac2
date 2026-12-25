@@ -204,8 +204,7 @@ fn no_dialog_remembers_a_level() {
         }
         let mut t = T::new();
         four(&mut t);
-        t.st.rig.stimulus.level = Dbfs(-20.0);
-        t.st.rig.stimulus.level_set = true;
+        t.pink_at(-20.0);
         open(&mut t, kind);
         if !levels(&mut t).is_empty() {
             with_levels.push(kind);
@@ -224,16 +223,15 @@ fn no_dialog_remembers_a_level() {
         }
 
         for mut t in [restarted(&t), t] {
-            for (bar, set) in [(-50.0, true), (-50.0, false)] {
-                t.st.rig.stimulus.level = Dbfs(bar);
-                t.st.rig.stimulus.level_set = set;
+            for default in [-50.0, -30.0] {
+                t.pink_at(default);
                 open(&mut t, kind);
                 for (id, text) in levels(&mut t) {
-                    let want = match (kind, set) {
-                        (NewKind::Sweep, true) => "-50.0",
-                        _ => "",
+                    let want = match kind {
+                        NewKind::Sweep => format!("{default:.1}"),
+                        _ => String::new(),
                     };
-                    assert_eq!(text, want, "{kind:?} {id:?}, the bar set: {set}");
+                    assert_eq!(text, want, "{kind:?} {id:?}, the default {default}");
                 }
                 t.key("Escape");
             }
@@ -277,7 +275,7 @@ fn channels_are_remembered_with_their_device() {
         four(&mut t);
         // Card B plays its stimulus on output 2.
         let key = (t.st.rig.id, "card B".to_owned());
-        t.st.prefs.outputs.insert(key, vec![1]);
+        t.st.prefs.default_outputs.insert(key, vec![1]);
         reopened(&mut t, "card B", "card B");
         open(&mut t, kind);
         let (fresh_in, fresh_out) = (inputs(&mut t), form(&mut t).sweep_outputs());

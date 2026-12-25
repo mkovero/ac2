@@ -67,7 +67,8 @@ fn each_stop(d: &mut Driver, cli: &Cli) -> R {
     let raised = |s: &AppState| s.daemon().is_some_and(|x| x.generator.max_level == was);
     d.until("the max raised again", raised)?;
 
-    // Armed only: the daemon disarms it, and the app says the max is why.
+    // Armed only: the daemon disarms it, and the app says so, with the max as the reason once
+    // it knows the new one: the daemon's disarm can reach it just before the lowered max.
     d.key("Space");
     d.until("armed again", |s| {
         s.rig.stimulus.phase == StimPhase::Armed && s.daemon().is_some_and(|x| x.generator.armed())
@@ -76,9 +77,9 @@ fn each_stop(d: &mut Driver, cli: &Cli) -> R {
     d.until("disarmed", |s| {
         s.rig.stimulus.phase == StimPhase::Idle && !s.run_planned()
     })?;
-    let why = ac2_scene::stim_rows::disarmed_by_daemon(Some(Dbfs(-60.0)));
-    d.until("the max level named", |s| {
-        s.toasts.list.last().is_some_and(|t| t.text == why)
+    let why = [Some(Dbfs(-60.0)), None].map(ac2_scene::stim_rows::disarmed_by_daemon);
+    d.until("the disarm said", |s| {
+        (s.toasts.list.last()).is_some_and(|t| why.contains(&t.text))
     })?;
     d.key("Enter");
     assert!(!d.st.run_planned() && d.st.rig.stimulus.phase == StimPhase::Idle);

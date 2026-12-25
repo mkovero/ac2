@@ -102,8 +102,8 @@ impl AppState {
         Ok(())
     }
 
-    /// The stimulus outputs follow the open stream's output device: the ones last used on
-    /// it, output 1 on a device never used (decision K4). Outputs never change under a held
+    /// The rig's own generator's outputs follow the open stream's output device: the ones
+    /// last used on it, the ones a new measurement plays on where it was never used (K4). Outputs never change under a held
     /// stimulus; a device change re-opens the stream, which disarms it anyway.
     pub(in crate::state) fn follow_output_device(&mut self) {
         let dev = self
@@ -120,7 +120,7 @@ impl AppState {
         let outputs = self
             .prefs
             .outputs_for(self.rig.id, &dev)
-            .map_or_else(|| vec![0], <[u16]>::to_vec);
+            .map_or_else(|| self.default_outputs(), <[u16]>::to_vec);
         self.set_generator_outputs(outputs);
         self.rig.stim_device = Some(dev);
     }

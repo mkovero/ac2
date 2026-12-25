@@ -140,7 +140,7 @@ fn audio_stopped_comes_and_goes_by_itself() -> R {
 }
 
 /// The stimulus follows the view, from an empty daemon on the simulated rig: the transfer
-/// measurement made and played at −20 dBFS keeps that arm's pink noise as its own; a sweep
+/// measurement made and played at −20 dBFS keeps that pink noise as its own; a sweep
 /// measurement from the dialog at −26 dBFS, run once; then on the sweep view Space arms and
 /// Enter plays it again with the same settings (a second run under it, no dialog); on the
 /// transfer view Space and Enter play the transfer's own −20 dBFS noise, never the sweep's
@@ -157,8 +157,7 @@ fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
     d.st.set_prefs(crate::common::grid_with_sweep_ui_prefs());
     measure_from_empty(&mut d)?;
     let meas = d.st.selected_meas().map(|m| m.id).ok_or("measurement")?;
-    // Its arm at −20 dBFS on out 1 (it kept none) is stored with it; the rig's own level is
-    // that too.
+    // The −20 dBFS typed on out 1 (it kept none) is stored with it alone.
     let pink_20 = ac2_proto::model::StimSpec {
         signal: ac2_proto::model::StimSignal::Noise {
             colour: ac2_proto::model::NoiseColour::Pink,
@@ -171,8 +170,8 @@ fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
     d.until("the arm stored with the transfer", |s| {
         kept(s).as_ref() == Some(&pink_20)
     })?;
-    let own_level = |s: &AppState| s.prefs.stimulus.get(&s.rig.id).map(|p| p.level.0);
-    assert_eq!(own_level(&d.st), Some(-20.0));
+    let own = |s: &AppState| !s.prefs.stimulus.is_empty() || !s.prefs.stimulus_defaults.is_empty();
+    assert!(!own(&d.st));
 
     let sweeps_before = sweep_count(&d.st);
     d.key("Shift+S");
@@ -277,7 +276,7 @@ fn slow_the_stimulus_follows_the_view_from_the_app() -> R {
             && s.rig.stimulus.phase == StimPhase::Idle
     })?;
     assert_eq!(kept(&d.st), Some(pink_20.clone()));
-    assert_eq!(own_level(&d.st), Some(-20.0));
+    assert!(!own(&d.st));
     d.send(Msg::SelectMeas(meas));
     d.key("Alt+1");
     assert_eq!(d.st.layout.focus_kind(), PaneKind::Transfer);

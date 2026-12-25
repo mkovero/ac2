@@ -352,9 +352,8 @@ pub struct SignalRowText {
     pub value: String,
 }
 
-/// The rows of the signal choice for `kind` and the sine as set; `played`: the frequency
-/// the daemon plays it at while it fires.
-pub fn signal_rows(kind: SignalKind, sine: SineSetting, played: Option<Hz>) -> Vec<SignalRowText> {
+/// The rows of the signal choice for `kind` and the sine as set.
+pub fn signal_rows(kind: SignalKind, sine: SineSetting) -> Vec<SignalRowText> {
     SignalRow::ALL
         .into_iter()
         .map(|row| SignalRowText {
@@ -362,34 +361,23 @@ pub fn signal_rows(kind: SignalKind, sine: SineSetting, played: Option<Hz>) -> V
             title: row.title(),
             value: match row {
                 SignalRow::Signal => kind.name().to_owned(),
-                SignalRow::Frequency => {
-                    sine_freq_value(sine, played.filter(|_| kind == SignalKind::Sine))
-                }
+                SignalRow::Frequency => format::freq_exact(sine.freq.0),
             },
         })
         .collect()
 }
 
 /// The settings section of the rows.
-pub const SIGNAL_SECTION: &str = "Stimulus signal";
+pub const SIGNAL_SECTION: &str = "Stimulus";
 /// The signal row: title, its hint line.
-pub const SIGNAL_ROW: &str = "Signal";
-pub const SIGNAL_ROW_HINT: &str = "What the generator plays on the live views (a sweep plays \
-     its own signal). Changed while armed or playing, it takes effect at once.";
+pub const SIGNAL_ROW: &str = "Default signal";
+pub const SIGNAL_ROW_HINT: &str = "What a new measurement starts with. The measurements there \
+     are, and what is armed or plays, stay as they are.";
 /// The sine frequency row.
-pub const SINE_FREQ_ROW: &str = "Sine frequency";
+pub const SINE_FREQ_ROW: &str = "Default sine frequency";
 pub const SINE_FREQ_HINT: &str =
-    "What a sine plays. Type a frequency (997, 1k, 1.5 kHz), then Enter.";
+    "What a new sine plays. Type a frequency (997, 1k, 1.5 kHz), then Enter.";
 pub const SINE_FREQ_EMPTY: &str = "type the sine's frequency (e.g. 1k), then Enter";
-/// The sine frequency row's value: the frequency typed, and after an arrow the one
-/// played when the bin lock moved it: `1000 Hz → 1001.95 Hz`.
-pub fn sine_freq_value(sine: SineSetting, played: Option<Hz>) -> String {
-    let typed = format::freq_exact(sine.freq.0);
-    match played.map(|p| format::freq_exact(p.0)) {
-        Some(p) if p != typed => format!("{typed} → {p}"),
-        _ => typed,
-    }
-}
 
 /// A signal by name, a sine with its frequency to the hundredth of a hertz as the
 /// harmonics plate prints it: a sine on an FFT bin (`999.76 Hz`) must not read `1.00 kHz`
