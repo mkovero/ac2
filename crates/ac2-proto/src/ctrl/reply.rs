@@ -87,6 +87,11 @@ pub enum ReplyBody {
     DynamicsTable(Box<crate::model::DynamicsTable>),
     /// `dynamics.envelope`.
     DynamicsEnvelope(Box<crate::model::DynamicsEnvelope>),
+    /// `align.overlap`.
+    AlignOverlap {
+        /// `None`: they overlap nowhere, or one has no curve yet.
+        band: Option<crate::model::AlignBand>,
+    },
     /// `cal.spl`, `cal.spl_electrical`.
     Calibration(CalEntry),
     /// `cal.curve_import`, `cal.curve_rename`: the mic with its curves.

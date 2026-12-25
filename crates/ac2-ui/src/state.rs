@@ -498,6 +498,7 @@ impl AppState {
             self.frame_new_pictures();
         }
         self.want_dynamics_envelopes(&mut out);
+        self.want_align_band(&mut out);
         // Starting or stopping a generator changes what the plot shows; it is no work on the
         // plot, so the level axis may follow the new signal at once.
         let generator_key = self.history.ran_command.is_some_and(|c| {

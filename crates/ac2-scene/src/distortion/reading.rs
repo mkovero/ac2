@@ -1,6 +1,8 @@
 //! What a distortion curve reads at a column, its texts, the sweep summary and the legend
 //! entries: the values the view, its cursor and the CLI print.
 
+use ac2_proto::model::{DistortionAt, DistortionReading};
+
 use super::*;
 use crate::trace::TraceKey;
 
@@ -9,47 +11,35 @@ use crate::trace::TraceKey;
 pub enum Reading {
     /// Not measured there (outside the band this order can be measured in).
     NotMeasured,
-    /// Within the noise: less than the analysis' margin above its floor, or under what a
-    /// sample resolves, so all that is known is that it lies under this bound (dB re
+    /// Within the noise: all that is known is that it lies under this bound (dB re
     /// fundamental).
     BelowFloor(f64),
     /// Distortion, dB re fundamental.
     Level(f64),
 }
 
-/// The reading of `c` at column `i` under the analysis' margin `margin_db`.
-pub fn reading(c: &DistortionCurve, i: usize, margin_db: f64) -> Reading {
-    let level = c.level_db.get(i).map_or(f64::NAN, |v| f64::from(*v));
-    let floor = c.floor_db.get(i).map_or(f64::NAN, |v| f64::from(*v));
-    if level.is_nan() || level == f64::INFINITY {
-        return Reading::NotMeasured;
-    }
-    // An input of digital silence keeps its own bound: it is told by it
-    // ([`crosstalk_silent`]).
-    if level == CROSSTALK_SILENT_DB && floor == CROSSTALK_SILENT_DB {
-        return Reading::BelowFloor(floor + margin_db);
-    }
-    let margin = ac2_proto::units::Db(margin_db);
-    if c.valid(i, margin) {
-        Reading::Level(level)
-    } else {
-        Reading::BelowFloor(c.bound(i, margin))
+/// The reading of `c` at column `i`, `said` of it by the daemon.
+pub fn reading(c: &DistortionCurve, said: &CurveReadings, i: usize) -> Reading {
+    match (said.below.get(i), c.level_db.get(i)) {
+        (Some(Some(bound)), _) => Reading::BelowFloor(bound.0),
+        (_, Some(l)) if l.is_finite() => Reading::Level(f64::from(*l)),
+        _ => Reading::NotMeasured,
     }
 }
 
-/// The highest bound of `c`'s columns within their noise, where one of them reads under what
-/// a sample resolves ([`DistortionCurve::SAMPLE_LIMIT_DB`]) instead of its floor and the
-/// margin: "less than 6 dB above the noise floor" is then not true of all of them, "<" this is.
-pub fn sample_bound(c: &DistortionCurve, freqs: &[f64], margin_db: f64) -> Option<f64> {
-    let bounds: Vec<f64> = (0..freqs.len())
-        .filter_map(|i| match reading(c, i, margin_db) {
-            Reading::BelowFloor(b) => Some(b),
-            _ => None,
-        })
-        .collect();
-    bounds
-        .contains(&DistortionCurve::SAMPLE_LIMIT_DB)
-        .then(|| bounds.iter().copied().fold(f64::NEG_INFINITY, f64::max))
+/// A frequency and the reading there.
+fn read_at(a: &DistortionAt) -> (f64, Reading) {
+    let r = match a.reading {
+        DistortionReading::NotMeasured => Reading::NotMeasured,
+        DistortionReading::BelowFloor { bound } => Reading::BelowFloor(bound.0),
+        DistortionReading::Level { level } => Reading::Level(level.0),
+    };
+    (a.at.0, r)
+}
+
+/// A curve's highest valid point: (frequency, dB re fundamental).
+fn highest(said: &CurveReadings) -> Option<(f64, f64)> {
+    said.highest.map(|p| (p.freq.0, p.level.0))
 }
 
 /// dB re fundamental as percent.
@@ -121,35 +111,12 @@ pub fn reading_text(r: Reading, unit: DistortionUnit) -> String {
     }
 }
 
-/// The highest valid point of an order: (frequency, dB re fundamental).
-pub fn peak(c: &DistortionCurve, freqs: &[f64], margin_db: f64) -> Option<(f64, f64)> {
-    (0..freqs.len())
-        .filter_map(|i| match reading(c, i, margin_db) {
-            Reading::Level(v) => Some((freqs[i], v)),
-            _ => None,
-        })
-        .max_by(|a, b| a.1.total_cmp(&b.1))
-}
-
-/// The reading at `hz`: the nearest column within 1/12 octave, else not measured.
-pub fn reading_at(c: &DistortionCurve, freqs: &[f64], hz: f64, margin_db: f64) -> Reading {
-    match nearest_column(freqs, hz) {
-        Some(i) if (freqs[i] / hz).log2().abs() <= 1.0 / 12.0 => reading(c, i, margin_db),
-        _ => Reading::NotMeasured,
-    }
-}
-
-/// A measured harmonic less than this far above the reference input's own is flagged, dB.
-/// Where the loopback shares the measured path's converters, their distortion is in both:
-/// 6 dB above it, the converters' share adds at most 1 dB to the measured level (power sum,
-/// 10·log10(1 + 10^−0.6)); closer, the system's own harmonic cannot be told from theirs.
-pub const REFERENCE_BOUND_DB: f64 = 6.0;
-
-/// Where one order of the measurement reads within [`REFERENCE_BOUND_DB`] of the reference's
-/// own valid level.
+/// Where one order of the measurement reads near the reference's own valid level.
 #[derive(Clone, Debug, PartialEq)]
 pub struct NearReference {
     pub order: u8,
+    /// How near: less than this above it, dB.
+    pub within_db: f64,
     /// Columns flagged.
     pub columns: usize,
     /// Lowest and highest flagged fundamental, Hz.
@@ -174,16 +141,13 @@ pub fn crosstalk_text(r: Reading, margin_db: f64, unit: DistortionUnit) -> Strin
     }
 }
 
-/// Where a crosstalk input's summary reads its level.
-pub const CROSSTALK_AT_HZ: f64 = 1000.0;
-
 /// One crosstalk input of a sweep, summarised.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CrosstalkSummary {
     /// The undriven input and its name at the run.
     pub input: u16,
     pub name: String,
-    /// `(frequency, reading)` at [`CROSSTALK_AT_HZ`].
+    /// `(frequency, reading)` at 1 kHz.
     pub at: Vec<(f64, Reading)>,
     /// Highest valid point: (frequency, dB re the driven fundamental).
     pub max: Option<(f64, f64)>,
@@ -204,83 +168,51 @@ pub struct Summary {
     /// The reference input's own orders, as [`Summary::peaks`]; empty when the sweep has
     /// none.
     pub reference_peaks: Vec<(u8, Option<(f64, f64)>)>,
-    /// Orders that read within [`REFERENCE_BOUND_DB`] of the reference's own somewhere.
+    /// Orders that read near the reference's own somewhere.
     pub near_reference: Vec<NearReference>,
     /// Each crosstalk input, in the run's order.
     pub crosstalk: Vec<CrosstalkSummary>,
 }
 
-/// A crosstalk curve summarised over `freqs` under the margin `m`.
-fn crosstalk_summary(
-    x: &ac2_proto::model::CrosstalkCurve,
-    freqs: &[f64],
-    m: f64,
-) -> CrosstalkSummary {
-    let below: Vec<f64> = (0..freqs.len())
-        .filter(|&i| matches!(reading(&x.curve, i, m), Reading::BelowFloor(_)))
-        .map(|i| freqs[i])
-        .collect();
-    let measured = (0..freqs.len())
-        .filter(|&i| reading(&x.curve, i, m) != Reading::NotMeasured)
-        .count();
-    CrosstalkSummary {
-        input: x.input,
-        name: x.name.clone(),
-        at: vec![(
-            CROSSTALK_AT_HZ,
-            reading_at(&x.curve, freqs, CROSSTALK_AT_HZ, m),
-        )],
-        max: peak(&x.curve, freqs, m),
-        below: below.len(),
-        measured,
-        below_span: below.first().zip(below.last()).map(|(a, b)| (*a, *b)),
-    }
-}
-
 /// THD at 100 Hz, 1 kHz and 10 kHz and every order's highest point, the reference's own,
-/// and where the measurement comes near those.
-pub fn summary(s: &SweepData, freqs: &[f64]) -> Summary {
-    let m = s.info.floor_margin.0;
-    let reference = s.reference_harmonics.as_deref().unwrap_or_default();
+/// and where the measurement comes near those: what the daemon `said` of `s`, by name.
+pub fn summary(s: &SweepData, said: &SweepReadings) -> Summary {
+    let peaks = |of: &[HarmonicCurve], said: &[CurveReadings]| {
+        of.iter()
+            .zip(said)
+            .map(|(h, c)| (h.order, highest(c)))
+            .collect()
+    };
     Summary {
-        thd: [100.0, 1000.0, 10_000.0]
-            .into_iter()
-            .map(|f| (f, reading_at(&s.thd, freqs, f, m)))
-            .collect(),
-        peaks: s
-            .harmonics
+        thd: said.thd_at.iter().map(read_at).collect(),
+        peaks: peaks(&s.harmonics, &said.harmonics),
+        reference_peaks: peaks(
+            s.reference_harmonics.as_deref().unwrap_or_default(),
+            &said.reference_harmonics,
+        ),
+        near_reference: said
+            .near_reference
             .iter()
-            .map(|h| (h.order, peak(&h.curve, freqs, m)))
-            .collect(),
-        reference_peaks: reference
-            .iter()
-            .map(|h| (h.order, peak(&h.curve, freqs, m)))
-            .collect(),
-        near_reference: s
-            .harmonics
-            .iter()
-            .filter_map(|h| {
-                let r = reference.iter().find(|r| r.order == h.order)?;
-                let near: Vec<f64> = (0..freqs.len())
-                    .filter(
-                        |&i| match (reading(&h.curve, i, m), reading(&r.curve, i, m)) {
-                            (Reading::Level(v), Reading::Level(rv)) => v < rv + REFERENCE_BOUND_DB,
-                            _ => false,
-                        },
-                    )
-                    .map(|i| freqs[i])
-                    .collect();
-                Some(NearReference {
-                    order: h.order,
-                    columns: near.len(),
-                    span_hz: (*near.first()?, *near.last()?),
-                })
+            .map(|n| NearReference {
+                order: n.order,
+                within_db: n.within.0,
+                columns: n.columns as usize,
+                span_hz: (n.span.lo_hz.0, n.span.hi_hz.0),
             })
             .collect(),
         crosstalk: s
             .crosstalk
             .iter()
-            .map(|x| crosstalk_summary(x, freqs, m))
+            .zip(&said.crosstalk)
+            .map(|(x, r)| CrosstalkSummary {
+                input: x.input,
+                name: x.name.clone(),
+                at: vec![read_at(&r.at)],
+                max: highest(&r.curve),
+                below: r.below as usize,
+                measured: r.measured as usize,
+                below_span: r.below_span.map(|b| (b.lo_hz.0, b.hi_hz.0)),
+            })
             .collect(),
     }
 }
@@ -321,7 +253,7 @@ pub fn near_reference_text(n: &NearReference) -> String {
     format!(
         "{} within {} dB of {} {span}",
         order_name(n.order),
-        format::fixed(REFERENCE_BOUND_DB, 0),
+        format::fixed(n.within_db, 0),
         reference_order_name(n.order)
     )
 }

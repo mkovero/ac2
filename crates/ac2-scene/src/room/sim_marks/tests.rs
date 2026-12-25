@@ -170,15 +170,17 @@ fn only_a_finished_simulation_heard_at_the_trace_marks_it() {
 #[test]
 fn the_overlay_draws_dashed_marks_names_and_the_legend() {
     let theme = crate::theme::Theme::dark();
+    let linear: Vec<f32> = (0..60).map(|i| if i == 5 { 1.0 } else { 0.01 }).collect();
     let frame = IrFrame {
         meas: MeasId(1),
         meta: IrMeta {
+            peak: ac2_traces::readings::ir_peak(&linear, None),
             sample_rate_hz: Hz(48_000.0),
             t0: Seconds(-0.005),
             dt: Seconds(0.001),
             inserted_delay: Seconds(0.0),
         },
-        linear: (0..60).map(|i| if i == 5 { 1.0 } else { 0.01 }).collect(),
+        linear,
         etc: None,
     };
     let view = ViewState::default();
@@ -227,15 +229,17 @@ fn the_overlay_draws_dashed_marks_names_and_the_legend() {
 #[test]
 fn names_avoid_each_other_and_every_line() {
     let theme = crate::theme::Theme::dark();
+    let linear: Vec<f32> = (0..800).map(|i| if i == 50 { 1.0 } else { 0.01 }).collect();
     let frame = IrFrame {
         meas: MeasId(1),
         meta: IrMeta {
+            peak: ac2_traces::readings::ir_peak(&linear, None),
             sample_rate_hz: Hz(48_000.0),
             t0: Seconds(-0.005),
             dt: Seconds(0.0001),
             inserted_delay: Seconds(0.0),
         },
-        linear: (0..800).map(|i| if i == 50 { 1.0 } else { 0.01 }).collect(),
+        linear,
         etc: None,
     };
     let view = ViewState::default();

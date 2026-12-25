@@ -13,6 +13,7 @@ pub fn ir_frame(d: &TraceData) -> Option<ac2_proto::frame::IrFrame> {
             t0: s.ir.t0,
             dt: s.ir.dt,
             inserted_delay: s.info.arrival,
+            peak: d.ir_peak?,
         },
         linear: s.ir.linear.clone(),
         etc: Some(s.ir.etc_db.clone()),
@@ -34,7 +35,7 @@ pub fn sweep_ir_scene(
     theme: &Theme,
     size: Viewport,
 ) -> Option<crate::ir::IrScene> {
-    let s = d.sweep.as_ref()?;
+    let (s, said) = read(d)?;
     let frame = ir_frame(d)?;
     let table = s
         .room
@@ -100,7 +101,7 @@ pub fn sweep_ir_scene(
     // traces only (T) takes them with those, so the same key clears every pane alike.
     let marks_on = view.chrome.peak_marks();
     if let Some(overlay) = sc.scene.layers.get_mut(2).filter(|_| marks_on) {
-        for (t_ms, name) in harmonic_marks(s) {
+        for (t_ms, name) in harmonic_marks(s, said) {
             let x = xm.to_px(t_ms);
             if !(x >= plot.x && x <= plot.right()) {
                 continue;
@@ -130,15 +131,11 @@ pub fn sweep_ir_scene(
     Some(sc)
 }
 
-/// Times (ms re the arrival) and names of the harmonic impulses: `(−L·ln k, "H k")`.
-pub fn harmonic_marks(s: &SweepData) -> Vec<(f64, String)> {
+/// Times (ms re the arrival) and names of the harmonic impulses, as the daemon gave them.
+pub fn harmonic_marks(s: &SweepData, said: &SweepReadings) -> Vec<(f64, String)> {
     s.harmonics
         .iter()
-        .map(|h| {
-            (
-                -s.info.rate.0 * f64::from(h.order).ln() * 1000.0,
-                order_name(h.order),
-            )
-        })
+        .zip(&said.harmonic_arrivals)
+        .map(|(h, t)| (t.0 * 1000.0, order_name(h.order)))
         .collect()
 }

@@ -23,6 +23,7 @@ pub mod mic;
 pub mod ops;
 pub mod peaks;
 pub mod raw;
+pub mod readings;
 pub mod rig_logs;
 pub mod session;
 pub mod shared;

@@ -32,10 +32,11 @@ fn a_digital_loopbacks_harmonics_read_under_what_a_sample_resolves() {
         })
         .centres();
     let s = data.sweep.unwrap();
+    let said = data.sweep_readings.unwrap();
     let reference = s.reference_harmonics.as_ref().unwrap();
     assert!(!reference.is_empty());
 
-    let text = distortion::summary_text(&s, &freqs).readings.join("\n");
+    let text = distortion::summary_text(&s, &said).readings.join("\n");
     // At the sweep's edge its leakage stands above the limit in the low orders; the high
     // ones are under it everywhere.
     for order in [4, 5] {
@@ -47,10 +48,10 @@ fn a_digital_loopbacks_harmonics_read_under_what_a_sample_resolves() {
     }
     assert!(!text.contains("0.000000 %"), "{text}");
     let mut limited = 0;
-    for h in reference {
+    for (h, r) in reference.iter().zip(&said.reference_harmonics) {
         for (i, f) in freqs.iter().enumerate() {
             let (level, floor) = (h.curve.level_db[i], h.curve.floor_db[i]);
-            let r = distortion::reading(&h.curve, i, s.info.floor_margin.0);
+            let r = distortion::reading(&h.curve, r, i);
             if level.is_nan() || level >= -144.4 || floor >= -150.4 {
                 continue;
             }
@@ -67,8 +68,9 @@ fn a_digital_loopbacks_harmonics_read_under_what_a_sample_resolves() {
     }
     assert!(limited > 100, "{limited} columns");
     // The acoustic path's own distortion is a level as before.
+    let at_1k = ac2_scene::grid::nearest_column(&freqs, 1000.0).unwrap();
     assert!(matches!(
-        distortion::reading_at(&s.harmonics[0].curve, &freqs, 1000.0, 6.0),
+        distortion::reading(&s.harmonics[0].curve, &said.harmonics[0], at_1k),
         Reading::Level(_)
     ));
 }

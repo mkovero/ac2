@@ -216,35 +216,16 @@ fn a_level_goes_through_a_stored_transfer_trace() {
     ));
 }
 
-/// A main rising and a sub falling, crossing at 90 Hz, on one grid.
-fn crossing() -> Vec<Level> {
-    let freqs: Vec<f64> = (0..200).map(|i| 20.0 * 1.03f64.powi(i)).collect();
-    let cols = std::sync::Arc::new(ac2_scene::grid::GridColumns {
-        freqs: freqs.clone(),
-        edges: Vec::new(),
-        bin_hz: None,
-    });
-    let curve = |sign: f64| -> Vec<f32> {
-        freqs
-            .iter()
-            .map(|f| {
-                let o = (f / 90.0).log10();
-                (40.0 * if sign > 0.0 { o.min(0.0) } else { -o.max(0.0) }) as f32
-            })
-            .collect()
-    };
-    vec![
-        Level {
-            operand: Operand::Meas { meas: MeasId(1) },
-            cols: cols.clone(),
-            db: curve(1.0),
+/// The daemon's answer for measurements 1 and 2, a main and a sub crossing at 90 Hz.
+fn crossing(f: &mut Form) {
+    let (a, b) = (MeasId(1), MeasId(2));
+    f.overlap_found(
+        (Operand::Meas { meas: a }, Operand::Meas { meas: b }),
+        AlignBand {
+            lo_hz: ac2_proto::units::Hz(65.0),
+            hi_hz: ac2_proto::units::Hz(130.0),
         },
-        Level {
-            operand: Operand::Meas { meas: MeasId(2) },
-            cols,
-            db: curve(-1.0),
-        },
-    ]
+    );
 }
 
 fn ids(f: &Form) -> Vec<FieldId> {
@@ -272,8 +253,19 @@ fn the_operator_and_the_name_never_shift() {
 #[test]
 fn alignment_prefills_the_band() {
     let mut f = Form::math(candidates(), None, TraceOwner::Imported).expect("two candidates");
-    f.set_levels(crossing());
+    assert_eq!(f.ask_overlap(), None, "no alignment yet");
     f.choose_align();
+    let pair = f.ask_overlap().expect("a pair to ask about");
+    assert_eq!(f.ask_overlap(), None, "asked once");
+    assert_eq!(
+        pair,
+        (
+            Operand::Meas { meas: MeasId(1) },
+            Operand::Meas { meas: MeasId(2) }
+        )
+    );
+    assert_eq!(f.text(FieldId::AlignFrom), "");
+    crossing(&mut f);
     assert_eq!(
         f.field(FieldId::Smoothing).map(Field::display),
         Some("off".into())
@@ -378,7 +370,7 @@ fn alignment_edit_prefills_its_rows() {
         },
     );
     let mut f = Form::edit_math(&m, candidates()).unwrap_or_else(|e| panic!("{e}"));
-    f.set_levels(crossing());
+    crossing(&mut f);
     assert_eq!(f.text(FieldId::AlignFrom), "60 Hz");
     assert_eq!(f.text(FieldId::AlignTo), "120 Hz");
     assert_eq!(f.text(FieldId::MaxDelay), "30 ms");

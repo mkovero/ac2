@@ -312,7 +312,8 @@ def frames():
             "d/1/ir",
             "ir",
             None,
-            {"sample_rate_hz": 48000.0, "t0": -0.005, "dt": 1.0 / 12000.0, "inserted_delay": 0.0125},
+            {"sample_rate_hz": 48000.0, "t0": -0.005, "dt": 1.0 / 12000.0, "inserted_delay": 0.0125,
+             "peak": {"amplitude": 1.0, "etc": 0.0}},
             [
                 (
                     arr("ir_linear", "full_scale"),

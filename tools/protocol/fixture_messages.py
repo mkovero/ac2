@@ -1032,6 +1032,11 @@ def requests():
         req(122, "rig.shared_clock", {"rig_id": 0x6B657475, "shared": True}),
         req(123, "level_steps.run", {"lease_token": TOKEN, "meas": 13, "name": "Run 1"}),
         req(124, "meas.hold_clear", {"meas": 1, "hold": "min_max"}),
+        req(
+            125,
+            "align.overlap",
+            {"a": {"type": "meas", "meas": 1}, "b": {"type": "trace", "trace": 7}},
+        ),
     ]
 
 

@@ -23,6 +23,20 @@ pub(crate) fn grid() -> GridDef {
     }
 }
 
+/// `d` as the daemon serves it: with what its curves say.
+pub(crate) fn read(mut d: TraceData) -> TraceData {
+    ac2_traces::readings::read(&mut d, &grid().centres());
+    d
+}
+
+/// The reading of `c`'s column 0 against `margin` dB, on its one column.
+fn reading_of(c: &DistortionCurve, margin: f64) -> Reading {
+    let mut s = data().sweep.expect("a sweep");
+    s.info.floor_margin = Db(margin);
+    s.thd = c.clone();
+    reading(c, &ac2_traces::readings::sweep(&[1000.0], &s).thd, 0)
+}
+
 /// H2 at −40 dB (valid) up to 2 kHz, H3 within the noise, nothing above f2/k.
 pub(crate) fn data() -> TraceData {
     let f = grid().centres();
@@ -37,7 +51,9 @@ pub(crate) fn data() -> TraceData {
             .map(|x| if *x <= top { floor } else { f32::NAN })
             .collect(),
     };
-    TraceData {
+    read(TraceData {
+        sweep_readings: None,
+        ir_peak: None,
         phase_turns: None,
         peaks: Vec::new(),
         meta: TraceMeta {
@@ -133,7 +149,7 @@ pub(crate) fn data() -> TraceData {
             },
             room: None,
         }),
-    }
+    })
 }
 
 fn status() -> Status {
@@ -179,7 +195,7 @@ fn a_printed_bound_is_never_under_the_value() {
             floor_db: vec![floor as f32],
         };
         let level = f64::from(c.level_db[0]);
-        let r = reading(&c, 0, margin);
+        let r = reading_of(&c, margin);
         if let Some(b) = printed(&reading_text(r, DistortionUnit::Db)) {
             assert!(level <= b, "{level} dB printed as < {b} dB");
             bounds += 1;
@@ -199,7 +215,7 @@ fn a_printed_bound_is_never_under_the_value() {
         floor_db: vec![-80.05],
     };
     assert_eq!(
-        reading_text(reading(&c, 0, 6.0), DistortionUnit::Db),
+        reading_text(reading_of(&c, 6.0), DistortionUnit::Db),
         "< −74.0 dB"
     );
 }
@@ -207,20 +223,20 @@ fn a_printed_bound_is_never_under_the_value() {
 #[test]
 fn readings_and_their_text() {
     let d = data();
-    let s = d.sweep.as_ref().unwrap();
+    let (s, said) = super::read(&d).unwrap();
     let f = grid().centres();
     let at1k = nearest_column(&f, 1000.0).unwrap();
     assert_eq!(
-        reading(&s.harmonics[0].curve, at1k, 6.0),
+        reading(&s.harmonics[0].curve, &said.harmonics[0], at1k),
         Reading::Level(-40.0)
     );
     assert_eq!(
-        reading(&s.harmonics[1].curve, at1k, 6.0),
+        reading(&s.harmonics[1].curve, &said.harmonics[1], at1k),
         Reading::BelowFloor(-64.0)
     );
     let at3k = nearest_column(&f, 3000.0).unwrap();
     assert_eq!(
-        reading(&s.harmonics[0].curve, at3k, 6.0),
+        reading(&s.harmonics[0].curve, &said.harmonics[0], at3k),
         Reading::NotMeasured
     );
     assert_eq!(
@@ -243,7 +259,7 @@ fn readings_and_their_text() {
     assert_eq!(percent_text(-20.0), "10.0 %");
     assert_eq!(percent_text(0.0), "100 %");
 
-    let sum = summary(s, &f);
+    let sum = summary(s, said);
     assert_eq!(sum.thd[1], (1000.0, Reading::Level(-39.9_f32 as f64)));
     // 10 kHz is above the sweep: not measured.
     assert_eq!(sum.thd[2].1, Reading::NotMeasured);
@@ -280,7 +296,7 @@ fn the_summary_names_orders_near_the_references_own() {
             curve: curve(-90.0, -110.0, 1333.0),
         },
     ]);
-    let sum = summary(s, &f);
+    let sum = summary(s, &ac2_traces::readings::sweep(&f, s));
     assert_eq!(sum.reference_peaks[0].0, 2);
     assert!((sum.reference_peaks[0].1.unwrap().1 + 44.0).abs() < 1e-9);
     assert_eq!(sum.near_reference.len(), 1);
@@ -301,7 +317,7 @@ fn the_summary_names_orders_near_the_references_own() {
 
     // Without the reference's own orders: nothing to compare.
     s.reference_harmonics = None;
-    let sum = summary(s, &f);
+    let sum = summary(s, &ac2_traces::readings::sweep(&f, s));
     assert!(sum.reference_peaks.is_empty() && sum.near_reference.is_empty());
 }
 
@@ -364,7 +380,10 @@ fn distortion_view_draws_valid_points_and_shades_the_floor() {
         "the noise's shaded sample"
     );
     // The run's summary on its plate, the lines `ac2 sweep run` prints.
-    let text = summary_text(d.sweep.as_ref().expect("a sweep"), &f);
+    let text = summary_text(
+        d.sweep.as_ref().expect("a sweep"),
+        d.sweep_readings.as_ref().expect("its readings"),
+    );
     assert_eq!(sc.summary[0], text.head);
     assert_eq!(sc.summary[1..], text.readings[..]);
     assert!(sc.summary[1].starts_with("THD at"), "{:?}", sc.summary);
@@ -577,6 +596,7 @@ fn lone_valid_points_are_short_lines_and_noise_is_dashed() {
             *l = if i % 2 == 0 { -50.0 } else { -66.0 };
         }
     }
+    let d = read(d);
     let f = grid().centres();
     // Columns closer than the pixels of a 1/4 pane would make dots.
     let size = Viewport::new(420.0, 300.0);
@@ -691,7 +711,8 @@ fn the_sweep_ir_marks_the_harmonics() {
         .collect();
     assert_eq!(marks, ["H2", "H3"]);
     // H2 at −L·ln 2.
-    assert!((harmonic_marks(d.sweep.as_ref().unwrap())[0].0 + 400.0 * 2f64.ln()).abs() < 1e-9);
+    let (s, said) = super::read(&d).unwrap();
+    assert!((harmonic_marks(s, said)[0].0 + 400.0 * 2f64.ln()).abs() < 1e-9);
 }
 
 /// The sweep's IR view keeps its own time axis and cursor: the IR pane's zoom does not
@@ -839,7 +860,7 @@ fn with_reference() -> TraceData {
             curve: curve(-90.0, -110.0, 1333.0),
         },
     ]);
-    d
+    read(d)
 }
 
 #[test]

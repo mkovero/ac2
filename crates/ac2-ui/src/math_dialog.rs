@@ -15,7 +15,7 @@ use ac2_proto::units::MeasId;
 use crate::forms::{Field, FieldId, Form, FormKind, Value};
 
 mod align;
-pub use align::Level;
+pub use align::Pair;
 
 /// Something a math trace can combine.
 #[derive(Clone, Debug, PartialEq)]
@@ -201,8 +201,8 @@ pub struct MathForm {
     auto_name: String,
     /// The smoothing mode kept from the math trace being edited.
     mode: SmoothingMode,
-    /// The transfer curves an alignment's band is prefilled from.
-    levels: Vec<Level>,
+    /// Where the pairs picked for an alignment overlap: what its band is prefilled from.
+    bands: align::Bands,
     /// The band the dialog last prefilled: while the rows still hold it, it follows A and B.
     auto_band: (String, String),
     /// Made from the New measurement chooser's Spatial average row: the average opens in a
@@ -315,7 +315,7 @@ impl Form {
             owner,
             auto_name: String::new(),
             mode: SmoothingMode::MagnitudePhase,
-            levels: Vec::new(),
+            bands: align::Bands::default(),
             auto_band: Default::default(),
             own_pane: false,
         }));
@@ -354,7 +354,7 @@ impl Form {
             owner,
             auto_name: String::new(),
             mode: SmoothingMode::MagnitudePhase,
-            levels: Vec::new(),
+            bands: align::Bands::default(),
             auto_band: Default::default(),
             own_pane: false,
         }));
@@ -429,7 +429,7 @@ impl Form {
             mode: config
                 .smoothing
                 .map_or(SmoothingMode::MagnitudePhase, |s| s.mode),
-            levels: Vec::new(),
+            bands: align::Bands::default(),
             auto_band: Default::default(),
             own_pane: false,
         }));

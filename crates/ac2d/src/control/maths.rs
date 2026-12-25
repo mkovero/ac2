@@ -8,17 +8,21 @@
 
 use std::sync::Arc;
 
-use ac2_proto::ProtoError;
+use ac2_core::align::overlap::overlap;
+use ac2_core::grid::LogGrid;
+use ac2_proto::frame::{CodedFrame, Frame, FrameData};
 use ac2_proto::grid::{BinColumns, GridDef};
 use ac2_proto::model::{
-    ALIGN_MAX_DELAY_LIMIT, AverageMethod, MathConfig, MathDomain, MathExpr, MathOp, MathReference,
-    MeasKind, Measurement, Operand, TraceKind, TraceMeta,
+    ALIGN_MAX_DELAY_LIMIT, AlignBand, AverageMethod, MathConfig, MathDomain, MathExpr, MathOp,
+    MathReference, MeasKind, Measurement, Operand, TraceKind, TraceMeta,
 };
-use ac2_proto::units::{EqSetId, MeasId, StreamEpoch, TraceId};
+use ac2_proto::units::{EqSetId, Hz, MeasId, StreamEpoch, TraceId};
+use ac2_proto::{ProtoError, ReplyBody};
 use ac2_traces::math::trace_on_grid;
 
 use super::{Control, static_grid};
 use crate::jobs::math::{Grids, Held, is_filter, needs_shared_time_base};
+use crate::jobs::tf_smooth::resmooth;
 use crate::util::{invalid, missing, refused};
 
 /// A stored operand's columns, or `None` for a live one.
@@ -140,6 +144,74 @@ pub(super) fn validate(c: &MathConfig) -> Result<(), ProtoError> {
         ));
     }
     Ok(())
+}
+
+impl Control {
+    /// `align.overlap`: where `a` and `b` overlap, as displayed.
+    pub(super) fn align_overlap(&self, a: Operand, b: Operand) -> Result<ReplyBody, ProtoError> {
+        let (a, b) = (self.magnitude(a)?, self.magnitude(b)?);
+        let band = a.zip(b).and_then(|((ga, a), (gb, b))| {
+            let freqs = ga.centres();
+            // Two grids have no columns in common to compare.
+            if freqs != gb.centres() {
+                return None;
+            }
+            let (lo, hi) = overlap(&freqs, &a, &b)?;
+            Some(AlignBand {
+                lo_hz: Hz(lo),
+                hi_hz: Hz(hi),
+            })
+        });
+        Ok(ReplyBody::AlignOverlap { band })
+    }
+
+    /// Transfer curve `o`'s grid and magnitude, dB, as displayed; `None` for a measurement
+    /// without a result.
+    fn magnitude(&self, o: Operand) -> Result<Option<(GridDef, Vec<f32>)>, ProtoError> {
+        let no_transfer = |name: &str| invalid(format!("{name} is no transfer function"));
+        match o {
+            Operand::Trace { trace } => {
+                let t = self.stored(trace)?;
+                if trace_domain(t.meta.kind) != Some(MathDomain::Transfer) {
+                    return Err(no_transfer(&t.meta.edit.name));
+                }
+                let mag = t.display_columns().mag_db;
+                Ok(Some((t.grid, mag)))
+            }
+            Operand::Meas { meas } => {
+                let m = self.meas(meas)?;
+                if !matches!(m.config.kind, MeasKind::Transfer { .. }) {
+                    return Err(no_transfer(&m.config.name));
+                }
+                let result = match self.jobs.get(&meas) {
+                    Some(j) => j.capture(),
+                    None => self.kept.get(meas).map(|k| k.captured.clone()),
+                };
+                let Some(frame) = result.map(|c| c.frame) else {
+                    return Ok(None);
+                };
+                let grid = frame.stamp.grid_id.and_then(|g| self.known.grids.get(g));
+                let (FrameData::Tf(raw), Some(GridDef::Log { ppo, k_min, k_max })) =
+                    (&frame.data, grid)
+                else {
+                    return Ok(None);
+                };
+                let shown = Frame {
+                    data: FrameData::Tf(resmooth(raw, LogGrid { ppo, k_min, k_max })),
+                    ..frame.clone()
+                };
+                // Of the values the app draws, which hold hundredths of a dB.
+                let shown = CodedFrame::from_frame(&shown)
+                    .ok()
+                    .and_then(|c| c.to_frame().ok());
+                Ok(match shown.map(|f| f.data) {
+                    Some(FrameData::Tf(tf)) => Some((GridDef::Log { ppo, k_min, k_max }, tf.mag)),
+                    _ => None,
+                })
+            }
+            Operand::Eq { .. } => Err(no_transfer(&operand_word(o))),
+        }
+    }
 }
 
 /// `measurement 3`, `trace 7`.

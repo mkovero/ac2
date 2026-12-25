@@ -337,6 +337,10 @@ pub fn frames() -> Vec<Frame> {
                     t0: Seconds(-0.005),
                     dt: Seconds(1.0 / 12_000.0),
                     inserted_delay: Seconds(0.0125),
+                    peak: crate::model::IrPeak {
+                        amplitude: Some(1.0),
+                        etc: Some(Db(0.0)),
+                    },
                 },
                 linear: vec![0.0, 0.5, -1.0, 0.3, 1.0e-3, -0.0],
                 etc: Some(vec![-60.0, -6.0, 0.0, -12.0, -200.0, -200.0]),

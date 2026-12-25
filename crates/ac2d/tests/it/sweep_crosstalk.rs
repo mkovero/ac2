@@ -93,8 +93,8 @@ fn slow_crosstalk_inputs_are_curves_on_the_measurement_inputs_trace() {
         .map(|x| (x.input, x.name.as_str()))
         .collect();
     assert_eq!(names, [(2, "Input 3"), (3, "Input 4")]);
-    let margin = s.info.floor_margin;
-    let (leak, silent) = (&s.crosstalk[0].curve, &s.crosstalk[1].curve);
+    let said = t.sweep_readings.unwrap().crosstalk;
+    let leak = &s.crosstalk[0].curve;
     let mut n = 0;
     for (i, f) in centres.iter().enumerate() {
         if !(200.0..=4000.0).contains(f) {
@@ -102,9 +102,12 @@ fn slow_crosstalk_inputs_are_curves_on_the_measurement_inputs_trace() {
         }
         let l = f64::from(leak.level_db[i]);
         assert!((l + 60.0).abs() < 0.3, "{f:.0} Hz: {l:.2} dB");
-        assert!(leak.valid(i, margin), "{f:.0} Hz under its floor");
         assert!(
-            !silent.valid(i, margin),
+            said[0].curve.below[i].is_none(),
+            "{f:.0} Hz under its floor"
+        );
+        assert!(
+            said[1].curve.below[i].is_some(),
             "{f:.0} Hz: silence over its floor"
         );
         n += 1;

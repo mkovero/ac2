@@ -122,6 +122,7 @@ fn g_frames_the_sweep_ir_views() {
     let ir = &mut d.sweep.as_mut().expect("sweep").ir;
     ir.linear[100] = 0.5;
     ir.linear[110] = 0.05;
+    ac2_traces::readings::read(&mut d, &g.centres());
     t.conn(ConnEvent::Trace(Arc::new(d), g));
     assert_eq!(t.focus_kind(), PaneKind::Distortion);
     // Response → IR linear → IR log.

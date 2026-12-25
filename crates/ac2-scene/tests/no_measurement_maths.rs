@@ -55,12 +55,6 @@ const WORDS: [&str; 3] = ["_text", "_name", "_table"];
 const ALLOWED: &[(&str, Form, usize, &str)] = &[
     // What the axes, the level range and the layout are made from.
     (
-        "align.rs",
-        Extreme,
-        1,
-        "the level range that frames the curves",
-    ),
-    (
         "band_leq/draw.rs",
         Extreme,
         2,
@@ -187,7 +181,6 @@ const ALLOWED: &[(&str, Form, usize, &str)] = &[
         1,
         "the smallest margin of those listed",
     ),
-    ("align.rs", Neighbour, 1, "the ends of a range of columns"),
     ("plate/stack.rs", Named, 1, "places the peak list's plate"),
     (
         "spectrum/draw.rs",
@@ -258,14 +251,17 @@ const ALLOWED: &[(&str, Form, usize, &str)] = &[
         2,
         "columns that share a row of pixels",
     ),
-    // Measurement values still worked out here: to move to the daemon.
-    ("ir.rs", Decibel, 1, "the impulse response re its peak"),
-    ("ir.rs", Extreme, 1, "the impulse response's peak"),
     (
-        "distortion/reading.rs",
+        "ir.rs",
+        Decibel,
+        1,
+        "a sample in dB re the peak the view picked",
+    ),
+    (
+        "ir.rs",
         Extreme,
         1,
-        "the bound over a run's samples",
+        "the amplitude range that frames the curves",
     ),
 ];
 

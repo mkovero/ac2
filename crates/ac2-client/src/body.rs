@@ -21,6 +21,7 @@ pub fn body_name(b: &ReplyBody) -> &'static str {
         ReplyBody::TraceData(_) => "trace_data",
         ReplyBody::DynamicsTable(_) => "dynamics_table",
         ReplyBody::DynamicsEnvelope(_) => "dynamics_envelope",
+        ReplyBody::AlignOverlap { .. } => "align_overlap",
         ReplyBody::Plan(_) => "plan",
         ReplyBody::Plans(_) => "plans",
         ReplyBody::Walk(_) => "walk",

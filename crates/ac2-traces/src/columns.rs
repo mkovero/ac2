@@ -142,7 +142,9 @@ impl StoredTrace {
     /// with the peaks of its magnitude under each coherence mask of `peaks`.
     pub fn data(&self, peaks: &[Option<f32>]) -> TraceData {
         let c = self.display_columns();
-        TraceData {
+        let mut data = TraceData {
+            sweep_readings: None,
+            ir_peak: None,
             phase_turns: self.phase_turns(&c),
             peaks: crate::peaks::of_stored(
                 &self.grid.centres(),
@@ -159,7 +161,9 @@ impl StoredTrace {
             dynamics: self.dynamics.as_deref().cloned().map(Box::new),
             level_steps: self.level_steps.clone(),
             ir: self.ir.as_deref().cloned(),
-        }
+        };
+        crate::readings::read(&mut data, &self.grid.centres());
+        data
     }
 }
 

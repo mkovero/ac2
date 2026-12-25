@@ -1,22 +1,23 @@
-//! The math dialog's alignment rows: the overlap band (asked, prefilled from where the two
-//! curves the app already draws are alike) and the longest delay to look at.
-
-use std::sync::Arc;
+//! The math dialog's alignment rows: the overlap band (asked, prefilled from where the
+//! daemon finds the two curves alike) and the longest delay to look at.
 
 use ac2_proto::model::{ALIGN_MAX_DELAY_DEFAULT, AlignBand, Operand};
 use ac2_proto::units::{Hz, Seconds};
-use ac2_scene::grid::GridColumns;
 use ac2_scene::unit_text::{Freq, Time, in_field};
 
 use super::{Choice, MathForm, Picks};
 use crate::forms::{Field, FieldId, Form};
 
-/// A transfer curve's magnitude as last drawn: what the band is prefilled from.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Level {
-    pub operand: Operand,
-    pub cols: Arc<GridColumns>,
-    pub db: Vec<f32>,
+/// The two curves of an alignment, A and B.
+pub type Pair = (Operand, Operand);
+
+/// What the daemon answers of the pairs asked about while the dialog is open.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Bands {
+    /// Asked, so not asked again for every frame.
+    asked: Vec<Pair>,
+    /// Where they overlap.
+    found: Vec<(Pair, AlignBand)>,
 }
 
 /// The band row's hint, when the band is prefilled.
@@ -40,21 +41,16 @@ pub(super) fn default_max_delay() -> String {
 }
 
 impl MathForm {
-    /// The band where A's and B's curves overlap ([`ac2_scene::align::overlap`]), as the
-    /// rows hold it; `None` without both curves on one grid or without an overlap.
+    /// The band where A's and B's curves overlap, as the rows hold it; `None` until the
+    /// daemon says, and where it finds none.
     pub(super) fn band_prefill(
         &self,
         a: Option<Operand>,
         b: Option<Operand>,
     ) -> Option<(String, String)> {
-        let level =
-            |o: Option<Operand>| o.and_then(|o| self.levels.iter().find(|l| l.operand == o));
-        let (la, lb) = (level(a)?, level(b)?);
-        if la.cols.freqs != lb.cols.freqs {
-            return None;
-        }
-        let (lo, hi) = ac2_scene::align::overlap(&la.cols.freqs, &la.db, &lb.db)?;
-        Some((hz_text(lo), hz_text(hi)))
+        let pair = a.zip(b)?;
+        let (_, band) = self.bands.found.iter().find(|(p, _)| *p == pair)?;
+        Some(band_texts(*band))
     }
 }
 
@@ -96,12 +92,25 @@ impl MathForm {
 }
 
 impl Form {
-    /// Gives the math dialog the curves its alignment band is prefilled from.
-    pub fn set_levels(&mut self, levels: Vec<Level>) {
-        if let Some(m) = self.math.as_mut() {
-            m.levels = levels;
+    /// The pair whose overlap the rows want and nobody asked the daemon for yet; from now
+    /// on it counts as asked.
+    pub(crate) fn ask_overlap(&mut self) -> Option<Pair> {
+        let p = self.picks()?;
+        let pair = p.a.zip(p.b).filter(|_| p.choice == Choice::Align)?;
+        let asked = &mut self.math.as_mut()?.bands.asked;
+        if asked.contains(&pair) {
+            return None;
         }
-        self.math_changed();
+        asked.push(pair);
+        Some(pair)
+    }
+
+    /// The daemon found `pair` overlapping in `band`.
+    pub fn overlap_found(&mut self, pair: Pair, band: AlignBand) {
+        if let Some(m) = self.math.as_mut() {
+            m.bands.found.push((pair, band));
+            self.math_changed();
+        }
     }
 
     /// The math dialog's operator set to align (Alt+M), the focus on B.

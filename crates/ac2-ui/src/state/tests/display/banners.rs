@@ -208,17 +208,19 @@ fn the_ir_pane_says_why_there_is_no_ir() {
     };
     let mut tf = ac2_proto::samples::tf_frame();
     tf.stamp.protection = ProtectionFlags::NO_REFERENCE;
+    let linear = vec![0.0, 0.5, 0.1, -0.05, 0.0];
     let ir = Frame {
         stamp: ac2_proto::samples::stamp(None),
         data: FrameData::Ir(IrFrame {
             meas: MeasId(1),
             meta: IrMeta {
+                peak: ac2_traces::readings::ir_peak(&linear, None),
                 sample_rate_hz: Hz(48_000.0),
                 t0: Seconds(-0.0005),
                 dt: Seconds(0.0001),
                 inserted_delay: Seconds(0.0125),
             },
-            linear: vec![0.0, 0.5, 0.1, -0.05, 0.0],
+            linear,
             etc: None,
         }),
     };

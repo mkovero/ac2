@@ -509,9 +509,7 @@ async fn foreground(
             })
             .await?;
         let data = expect_body!("trace.get", data, ReplyBody::TraceData(d) => d)?;
-        let grid = c.grid(data.meta.grid_id).await?;
-        let freqs = grid.centres();
-        print_summary(out, &data, &freqs);
+        print_summary(out, &data);
     }
     match incomplete {
         Some(msg) => Err(CliError::Refused(format!("sweep incomplete: {msg}"))),

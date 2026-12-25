@@ -42,6 +42,10 @@ fn alignment_from_an_empty_daemon() -> R {
     d.tf_frames(live, 336)?;
 
     d.key("Alt+M");
+    d.until(
+        "the band prefilled",
+        |s| matches!(&s.overlay, Overlay::Form(f) if !f.text(FieldId::AlignFrom).is_empty()),
+    )?;
     let Overlay::Form(f) = &d.st.overlay else {
         return Err(format!("{:?}", d.st.overlay).into());
     };

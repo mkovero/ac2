@@ -174,6 +174,8 @@ pub struct IrMeta {
     pub dt: Seconds,
     /// Delay inserted before the IR was computed (absolute time = t + this).
     pub inserted_delay: Seconds,
+    /// The peaks of this frame's samples and envelope, as they are decoded.
+    pub peak: crate::model::IrPeak,
 }
 
 /// RTA metadata.

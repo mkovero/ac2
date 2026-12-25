@@ -8,7 +8,9 @@
 //! Anywhere else it reads "<" that bound (floor + margin), never a number that is really
 //! noise. Harmonic `k` measured at `k·f` is drawn at the fundamental `f`.
 
-use ac2_proto::model::{DistortionCurve, SweepData, TraceData};
+use ac2_proto::model::{
+    CurveReadings, DistortionCurve, HarmonicCurve, SweepData, SweepReadings, TraceData,
+};
 
 use crate::axis::{self, Axis, Range};
 use crate::banner::{BannerRow, Status};
@@ -84,7 +86,7 @@ pub struct DistortionScene {
     /// fundamental's plot is a third of the pane, too low for the list's fixed rows.
     pub extremes_list: Option<String>,
     pub extremes_box: Option<crate::plate::PlateBox>,
-    /// Where an order reads within [`REFERENCE_BOUND_DB`] of the reference's own
+    /// Where an order reads near the reference's own
     /// ([`near_reference_text`]), one line each, along the bottom of the distortion plot
     /// at its full length (a plate cuts a line to its width, and this one says which
     /// readings not to trust); shown whether or not the reference's lines are, and with the
@@ -248,6 +250,11 @@ fn runs(xs: &[f32], ys: &[f32]) -> Vec<[f32; 2]> {
     out
 }
 
+/// A sweep trace's curves with what the daemon said of them.
+fn read(d: &TraceData) -> Option<(&SweepData, &SweepReadings)> {
+    Some((d.sweep.as_ref()?, d.sweep_readings.as_deref()?))
+}
+
 /// A compared run's legend name: `Run 2 · cmp`.
 pub fn compared_name(name: &str) -> String {
     format!("{name} · {}", crate::trace::COMPARED)
@@ -272,6 +279,7 @@ fn draw_compared(
     c: &mut Canvas,
     v: &SweepView<'_>,
     s: &SweepData,
+    said: &SweepReadings,
     plot: Rect,
     fundamental: Rect,
     xm: &axis::Mapping,
@@ -280,18 +288,18 @@ fn draw_compared(
     unit: DistortionUnit,
     theme: &Theme,
 ) {
-    let margin = s.info.floor_margin.0;
     let cols = visible_columns(v.freqs, xm.range.lo, xm.range.hi);
     let xs: Vec<f32> = v.freqs[cols.clone()].iter().map(|f| xm.to_px(*f)).collect();
     let curves = s
         .harmonics
         .iter()
-        .map(|h| (h.order, &h.curve))
-        .chain(std::iter::once((0u8, &s.thd)));
-    for (order, curve) in curves {
+        .zip(&said.harmonics)
+        .map(|(h, r)| (h.order, &h.curve, r))
+        .chain(std::iter::once((0u8, &s.thd, &said.thd)));
+    for (order, curve, said) in curves {
         let ys: Vec<f32> = cols
             .clone()
-            .map(|i| match reading(curve, i, margin) {
+            .map(|i| match reading(curve, said, i) {
                 Reading::Level(l) => ym.to_px(y_value(l, unit)),
                 _ => f32::NAN,
             })
@@ -348,19 +356,26 @@ pub fn distortion_scene(
     let unit = view.distortion.unit;
     let x_axis = axis::freq_axis(view.freq.range(), plot.x, plot.right());
     let xm = x_axis.mapping;
-    let sweep = t.and_then(|t| t.data.sweep.as_ref().map(|s| (t, s)));
-    let (unresolved_response, unresolved_harmonics) = unresolved_marks(sweep, view);
+    let sweep = t.and_then(|t| {
+        let (s, said) = read(t.data)?;
+        Some((t, s, said))
+    });
+    let (unresolved_response, unresolved_harmonics) =
+        unresolved_marks(sweep.map(|(t, s, _)| (t, s)), view);
 
-    let compared: Vec<(&SweepView<'_>, &SweepData)> = compared
+    let compared: Vec<(&SweepView<'_>, &SweepData, &SweepReadings)> = compared
         .iter()
-        .filter_map(|v| Some((v, v.data.sweep.as_ref()?)))
+        .filter_map(|v| {
+            let (s, said) = read(v.data)?;
+            Some((v, s, said))
+        })
         .collect();
     // Fundamental: its own range, 40 dB under its maximum (the pane's run's, else the
     // highest compared one's).
     let fund_max = sweep
-        .map(|(t, _)| t)
+        .map(|(t, _, _)| t)
         .into_iter()
-        .chain(compared.iter().map(|(v, _)| **v))
+        .chain(compared.iter().map(|(v, _, _)| **v))
         .flat_map(|t| (0..t.data.mag_db.len()).map(move |i| t.level(i)))
         .filter(|v| v.is_finite())
         .fold(f64::NAN, f64::max);
@@ -392,7 +407,7 @@ pub fn distortion_scene(
         theme,
     );
 
-    let margin = sweep.map_or(6.0, |(_, s)| s.info.floor_margin.0);
+    let margin = sweep.map_or(6.0, |(_, s, _)| s.info.floor_margin.0);
     // Percent on a log axis over the same ratios as the dB view: equal ratios keep equal
     // distances, so 0.01 % and 10 % are both readable and the picture does not change shape
     // when the unit does.
@@ -431,19 +446,20 @@ pub fn distortion_scene(
     // axis labels and the cursor's values.
     let near_reference: Vec<String> = sweep
         .filter(|_| view.chrome.labels())
-        .map(|(t, s)| summary(s, t.freqs).near_reference)
+        .map(|(_, s, said)| summary(s, said).near_reference)
         .unwrap_or_default()
         .iter()
         .map(near_reference_text)
         .collect();
     // The reference input's own orders, those the measurement has, when shown.
-    let reference: Vec<&ac2_proto::model::HarmonicCurve> = sweep
+    let reference: Vec<(&HarmonicCurve, &CurveReadings)> = sweep
         .filter(|_| view.distortion.reference)
-        .and_then(|(_, s)| {
+        .and_then(|(_, s, said)| {
             let r = s.reference_harmonics.as_deref()?;
             Some(
                 r.iter()
-                    .filter(|r| s.harmonics.iter().any(|h| h.order == r.order))
+                    .zip(&said.reference_harmonics)
+                    .filter(|(r, _)| s.harmonics.iter().any(|h| h.order == r.order))
                     .collect(),
             )
         })
@@ -453,11 +469,12 @@ pub fn distortion_scene(
         Some(_) => None,
     };
     // Under the pane's own run, so that one stays on top.
-    for (v, s) in &compared {
+    for (v, s, said) in &compared {
         draw_compared(
             &mut c,
             v,
             s,
+            said,
             plot,
             fundamental,
             &xm,
@@ -467,7 +484,7 @@ pub fn distortion_scene(
             theme,
         );
     }
-    if let Some((t, s)) = sweep {
+    if let Some((t, s, said)) = sweep {
         // Right of the axis title, with a gap; never over it.
         let room = fundamental.w
             - 12.0
@@ -510,10 +527,10 @@ pub fn distortion_scene(
         });
         // Behind the measurement's own: only where the reference's order is valid (its
         // floor would be noise drawn as context).
-        for r in &reference {
+        for (r, said) in &reference {
             let ys: Vec<f32> = cols
                 .clone()
-                .map(|i| match reading(&r.curve, i, margin) {
+                .map(|i| match reading(&r.curve, said, i) {
                     Reading::Level(v) => ym.to_px(y_value(v, unit)),
                     _ => f32::NAN,
                 })
@@ -529,23 +546,37 @@ pub fn distortion_scene(
         }
         // The orders, THD drawn heavier, then each crosstalk input in its own colour: a
         // curve re the fundamental as an order is, so it reads and floors as one.
-        let curves: Vec<(String, Color, f32, &DistortionCurve)> = s
+        let curves: Vec<(String, Color, f32, &DistortionCurve, &CurveReadings)> = s
             .harmonics
             .iter()
-            .map(|h| {
+            .zip(&said.harmonics)
+            .map(|(h, r)| {
                 let color = order_color(theme, h.order);
-                (order_name(h.order), color, theme.trace_width, &h.curve)
+                (order_name(h.order), color, theme.trace_width, &h.curve, r)
             })
             .chain(std::iter::once((
                 "THD".to_string(),
                 order_color(theme, 0),
                 theme.trace_width * 1.4,
                 &s.thd,
+                &said.thd,
             )))
-            .chain(s.crosstalk.iter().enumerate().map(|(j, x)| {
-                let color = crosstalk_color(theme, s, j);
-                (crosstalk_name(&x.name), color, theme.trace_width, &x.curve)
-            }))
+            .chain(
+                s.crosstalk
+                    .iter()
+                    .zip(&said.crosstalk)
+                    .enumerate()
+                    .map(|(j, (x, r))| {
+                        let color = crosstalk_color(theme, s, j);
+                        (
+                            crosstalk_name(&x.name),
+                            color,
+                            theme.trace_width,
+                            &x.curve,
+                            &r.curve,
+                        )
+                    }),
+            )
             .collect();
         legend.push(LegendEntry {
             name: t.legend_name(t.data.meta.edit.name.clone()),
@@ -554,8 +585,8 @@ pub fn distortion_scene(
             key: t.key(),
             selected: t.selected,
         });
-        for &(ref name, color, width, curve) in &curves {
-            let readings: Vec<Reading> = cols.clone().map(|i| reading(curve, i, margin)).collect();
+        for &(ref name, color, width, curve, said) in &curves {
+            let readings: Vec<Reading> = cols.clone().map(|i| reading(curve, said, i)).collect();
             // Where the order is within the noise, the bound the readout says it is under,
             // dashed; where it is valid, its level, solid.
             let floor_ys: Vec<f32> = readings
@@ -592,7 +623,7 @@ pub fn distortion_scene(
                 selected: false,
             });
         }
-        legend.extend(compared.iter().map(|(v, _)| compared_entry(v)));
+        legend.extend(compared.iter().map(|(v, _, _)| compared_entry(v)));
         // What the dotted, dashed and shaded parts of the run's picture are: rows of the
         // run's, so a click on one selects it as its other rows do.
         let sample = |name: &str, mark| LegendEntry {
@@ -621,7 +652,7 @@ pub fn distortion_scene(
     }
 
     if sweep.is_none() {
-        legend.extend(compared.iter().map(|(v, _)| compared_entry(v)));
+        legend.extend(compared.iter().map(|(v, _, _)| compared_entry(v)));
     }
     // On its plate, under the axis title at the distortion plot's top left unless dragged.
     let legend_area = Rect::new(
@@ -640,34 +671,34 @@ pub fn distortion_scene(
     let cursor_hz = view.cursor_hz.filter(|_| view.chrome.cursor());
     // Each value in its curve's colour, as the transfer view's cursor values are.
     let mut row_colors = vec![theme.text];
-    let cursor = cursor_hz.zip(sweep).and_then(|(hz, (t, s))| {
+    let cursor = cursor_hz.zip(sweep).and_then(|(hz, (t, s, said))| {
         let i = nearest_column(t.freqs, hz)?;
         let f = t.freqs[i];
         let mut rows = vec![(FUNDAMENTAL.to_string(), format::ratio_readout(t.level(i)))];
         row_colors.push(t.color);
-        for h in &s.harmonics {
+        for (h, r) in s.harmonics.iter().zip(&said.harmonics) {
             rows.push((
                 order_name(h.order),
-                reading_text(reading(&h.curve, i, margin), unit),
+                reading_text(reading(&h.curve, r, i), unit),
             ));
             row_colors.push(order_color(theme, h.order));
         }
         rows.push((
             "THD".to_string(),
-            reading_text(reading(&s.thd, i, margin), unit),
+            reading_text(reading(&s.thd, &said.thd, i), unit),
         ));
         row_colors.push(order_color(theme, 0));
-        for (j, x) in s.crosstalk.iter().enumerate() {
+        for (j, (x, r)) in s.crosstalk.iter().zip(&said.crosstalk).enumerate() {
             rows.push((
                 crosstalk_row_name(&x.name),
-                crosstalk_text(reading(&x.curve, i, margin), margin, unit),
+                crosstalk_text(reading(&x.curve, &r.curve, i), margin, unit),
             ));
             row_colors.push(crosstalk_color(theme, s, j));
         }
-        for r in &reference {
+        for (r, said) in &reference {
             rows.push((
                 reference_order_name(r.order),
-                reading_text(reading(&r.curve, i, margin), unit),
+                reading_text(reading(&r.curve, said, i), unit),
             ));
             row_colors.push(theme.text_dim);
         }
@@ -698,7 +729,7 @@ pub fn distortion_scene(
     let mark = cursor
         .as_ref()
         .zip(sweep)
-        .and_then(|(_, (t, _))| mark::readout(&t, !compared.is_empty(), view));
+        .and_then(|(_, (t, _, _))| mark::readout(&t, !compared.is_empty(), view));
     let mark_box = mark.as_ref().map(|m| {
         let x = xm.to_px(m.freq_hz);
         for p in [plot, fundamental] {
@@ -706,7 +737,7 @@ pub fn distortion_scene(
         }
         plates.mark(&mut c.overlay, &m.lines, plot)
     });
-    let extremes = sweep.filter(|_| view.distortion.peaks).map(|(t, _)| {
+    let extremes = sweep.filter(|_| view.distortion.peaks).map(|(t, _, _)| {
         peaks::extremes(
             &mut c,
             &t,
@@ -731,8 +762,8 @@ pub fn distortion_scene(
     let row_h = theme.small_font_size * 1.25 + 2.0;
     let summary: Vec<String> = sweep
         .filter(|_| view.chrome.plates())
-        .map(|(t, s)| {
-            let text = summary_text(s, t.freqs);
+        .map(|(_, s, said)| {
+            let text = summary_text(s, said);
             std::iter::once(text.head).chain(text.readings).collect()
         })
         .unwrap_or_default();

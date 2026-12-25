@@ -3,7 +3,7 @@
 
 use serde::{Deserialize, Serialize, Serializer};
 
-use crate::model::{AlignState, CurvePeaks, FreqRange};
+use crate::model::{AlignState, CurvePeaks, FreqRange, IrPeak};
 use crate::units::Seconds;
 
 use super::{FrameKind, FrameMeta, LevelsMark, NoTone, SpecHarmonics, SpecNoise};
@@ -64,6 +64,13 @@ pub(super) struct RtaPerFrame {
     peaks: Option<Box<CurvePeaks>>,
 }
 
+/// An `ir` delta's: the peaks of its samples and envelope.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct IrPerFrame {
+    peak: IrPeak,
+}
+
 /// A goniometer delta's: each pair's auto gain, dBFS.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -87,6 +94,7 @@ pub(super) enum PerFrame {
     Spl(SplPerFrame),
     Spec(SpecPerFrame),
     Rta(RtaPerFrame),
+    Ir(IrPerFrame),
     Gonio(GonioPerFrame),
     Source(SourcePerFrame),
     Static,
@@ -100,6 +108,7 @@ impl Serialize for PerFrame {
             Self::Spl(p) => p.serialize(s),
             Self::Spec(p) => p.serialize(s),
             Self::Rta(p) => p.serialize(s),
+            Self::Ir(p) => p.serialize(s),
             Self::Gonio(p) => p.serialize(s),
             Self::Source(p) => p.serialize(s),
             Self::Static => s.serialize_unit(),
@@ -116,6 +125,7 @@ fn kind_has_per_frame(kind: FrameKind) -> bool {
             | FrameKind::Spl
             | FrameKind::Spec
             | FrameKind::Rta
+            | FrameKind::Ir
             | FrameKind::StreamGonio
             | FrameKind::PreviewGonio
             | FrameKind::SourceLevels
@@ -161,14 +171,14 @@ pub(super) fn of(m: &FrameMeta) -> PerFrame {
         FrameMeta::Rta(r) => PerFrame::Rta(RtaPerFrame {
             peaks: r.peaks.clone(),
         }),
+        FrameMeta::Ir(i) => PerFrame::Ir(IrPerFrame { peak: i.peak }),
         FrameMeta::StreamGonio(g) | FrameMeta::PreviewGonio(g) => PerFrame::Gonio(GonioPerFrame {
             gains: g.pairs.iter().map(|p| p.gain_dbfs).collect(),
         }),
         FrameMeta::SourceLevels(s) => PerFrame::Source(SourcePerFrame { mark: s.mark }),
         // Named one by one: a new kind of metadata has to say here whether any of it
         // moves from frame to frame.
-        FrameMeta::Ir(_)
-        | FrameMeta::Hold(_)
+        FrameMeta::Hold(_)
         | FrameMeta::Leq(_)
         | FrameMeta::BandLeq(_)
         | FrameMeta::Levels(_)
@@ -226,6 +236,7 @@ pub(super) fn with(base: &FrameMeta, p: &PerFrame) -> Option<FrameMeta> {
             s.peaks.clone_from(&p.peaks);
         }
         (FrameMeta::Rta(r), PerFrame::Rta(p)) => r.peaks.clone_from(&p.peaks),
+        (FrameMeta::Ir(i), PerFrame::Ir(p)) => i.peak = p.peak,
         (FrameMeta::StreamGonio(g) | FrameMeta::PreviewGonio(g), PerFrame::Gonio(p)) => {
             if g.pairs.len() != p.gains.len() {
                 return None;

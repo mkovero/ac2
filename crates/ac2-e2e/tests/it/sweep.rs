@@ -19,7 +19,8 @@ use std::time::{Duration, Instant};
 /// with the rig's harmonics, and the stimulus is off again: nothing re-arms after a sweep.
 #[test]
 fn empty_simulated_rig_sweeps_from_the_app() -> R {
-    use ac2_scene::distortion::{Reading, reading_at};
+    use ac2_scene::distortion::{Reading, reading};
+    use ac2_scene::grid::nearest_column;
     use ac2_ui::forms::FieldId;
     use ac2_ui::state::PaneKind;
     let (_daemon, mut d) = measuring()?;
@@ -66,14 +67,16 @@ fn empty_simulated_rig_sweeps_from_the_app() -> R {
     let (data, grid) = d.st.kind_sweep().ok_or("no sweep")?;
     let freqs = grid.centres();
     let s = data.sweep.as_ref().ok_or("no sweep data")?;
-    let m = s.info.floor_margin.0;
+    let said = data.sweep_readings.as_ref().ok_or("no readings")?;
+    let at_1k = nearest_column(&freqs, 1000.0).ok_or("no columns")?;
     for (order, want) in [(2u8, -40.0), (3, -50.0)] {
-        let h = s
+        let (h, r) = s
             .harmonics
             .iter()
-            .find(|h| h.order == order)
+            .zip(&said.harmonics)
+            .find(|(h, _)| h.order == order)
             .ok_or("order")?;
-        match reading_at(&h.curve, &freqs, 1000.0, m) {
+        match reading(&h.curve, r, at_1k) {
             Reading::Level(v) => assert!((v - want).abs() < 1.0, "H{order} at 1 kHz: {v}"),
             other => return Err(format!("H{order} at 1 kHz: {other:?}").into()),
         }

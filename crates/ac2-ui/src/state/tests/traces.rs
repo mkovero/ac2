@@ -496,6 +496,8 @@ fn resmoothed_trace_data_keeps_its_smoothing_until_refetched() {
     let meta = stored(10, Some(3), 2);
     t.conn(with_traces(vec![meta.clone()]));
     let data = Arc::new(TraceData {
+        sweep_readings: None,
+        ir_peak: None,
         phase_turns: None,
         peaks: Vec::new(),
         dynamics: None,
@@ -524,6 +526,8 @@ fn resmoothed_trace_data_keeps_its_smoothing_until_refetched() {
     assert_eq!(held.edit.smoothing, None);
     assert_eq!(held.edit.name, "renamed");
     let fresh = Arc::new(TraceData {
+        sweep_readings: None,
+        ir_peak: None,
         phase_turns: None,
         peaks: Vec::new(),
         dynamics: None,

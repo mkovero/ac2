@@ -14,7 +14,7 @@ import zlib
 
 import msgpack
 
-PROTO_VERSION = 156
+PROTO_VERSION = 157
 MAX_HEADER_BYTES = 8192
 MAX_N = 1 << 16
 MAX_ARRAYS = 20
@@ -232,6 +232,7 @@ def grid_id(g: dict) -> int:
 # ("tagged", {variant: fields}) for a `type`-tagged enum (array: variant name, then its
 # fields), or ("meta", {kind: t}) for the one-key metadata map.
 
+_IR_PEAK = [("amplitude", None), ("etc", None)]
 _SMOOTHING = [("fraction", None), ("mode", None)]
 _MIC_LOADING = [("mic_impedance", None), ("input_impedance", None)]
 _CAL_BASIS = ("tagged", {
@@ -344,7 +345,8 @@ META = {
     "hold": [("hold", None),
              ("reading", ("opt", [("scale", None), ("level", None), ("cal", _CAL), ("mic_curve", None)])),
              ("blank_below", None)],
-    "ir": [("sample_rate_hz", None), ("t0", None), ("dt", None), ("inserted_delay", None)],
+    "ir": [("sample_rate_hz", None), ("t0", None), ("dt", None), ("inserted_delay", None),
+           ("peak", _IR_PEAK)],
     "rta": [("fraction", None), ("weighting", None), ("scale", None), ("cal", _CAL), ("mic_curve", None),
             ("mic_range", ("opt", [("lo_hz", None), ("hi_hz", None)])), ("math", _MATH), ("peaks", _PEAKS)],
     "spec": [("window", None), ("scale", None), ("level", None), ("cal", _CAL), ("mic_curve", None),
@@ -415,6 +417,7 @@ DELTA_META = {
             ("duration", None)],
     "spec": [("ages", None), ("harmonics", _HARMONICS), ("no_tone", None), ("noise", _NOISE), ("peaks", _PEAKS)],
     "rta": [("peaks", _PEAKS)],
+    "ir": [("peak", _IR_PEAK)],
     "stream_gonio": _GONIO_DELTA,
     "preview_gonio": _GONIO_DELTA,
     "source_levels": [("mark", ("opt", _LEVELS_MARK))],

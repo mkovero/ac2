@@ -272,6 +272,7 @@ impl Control {
             | Command::TraceGet { .. }
             | Command::DynamicsTable { .. }
             | Command::DynamicsEnvelope(_)
+            | Command::AlignOverlap { .. }
             | Command::TraceUpdate { .. }
             | Command::TraceDelete { .. }
             | Command::TraceAverage { .. }

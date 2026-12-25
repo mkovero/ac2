@@ -30,6 +30,7 @@ use ac2_proto::units::{ClientId, MeasId, RigId, Seconds, TraceId};
 use ac2_proto::{Command, ErrorDetail, GridDef, GridId, ReplyBody, Subscription};
 use tokio::sync::mpsc;
 
+mod align;
 mod event;
 mod fetch;
 mod max_level;
@@ -249,6 +250,11 @@ pub enum Request {
     },
     /// `spl.band_log_get` of a span, its average alone ([`ConnEvent::BandLog`]).
     BandLogGet(crate::leq_dialog::Ask),
+    /// `align.overlap` of two transfer curves ([`ConnEvent::AlignOverlap`]).
+    AlignOverlap {
+        a: ac2_proto::model::Operand,
+        b: ac2_proto::model::Operand,
+    },
     /// `dynamics.envelope` of one step of one input ([`ConnEvent::DynamicsEnvelope`]).
     DynamicsEnvelope {
         trace: TraceId,
@@ -757,6 +763,12 @@ async fn wait_retry(
                     ask,
                     result: Err("not connected".into()),
                 }),
+                Some(Ctl::Req(Request::AlignOverlap { a, b })) => {
+                    out.send(ConnEvent::AlignOverlap {
+                        pair: (a, b),
+                        result: Err("not connected".into()),
+                    });
+                }
                 Some(Ctl::Req(Request::DynamicsEnvelope { trace, input, step })) => {
                     out.send(ConnEvent::DynamicsEnvelope {
                         key: (trace, input, step),

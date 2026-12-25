@@ -127,20 +127,15 @@ pub fn title(mode: IrMode) -> &'static str {
     }
 }
 
-fn finite_max(v: impl Iterator<Item = f64>) -> f64 {
-    v.filter(|x| x.is_finite())
-        .fold(f64::NEG_INFINITY, f64::max)
-}
-
 /// The level `mode`'s dB are relative to for `frame`: its peak amplitude (log view) or its
 /// ETC peak in dB (ETC view); `None` in the linear view or with no such peak.
 pub fn peak_ref(frame: &IrFrame, mode: IrMode) -> Option<f64> {
-    let p = match mode {
-        IrMode::Linear => return None,
-        IrMode::Log => finite_max(frame.linear.iter().map(|x| f64::from(x.abs()))),
-        IrMode::Etc => finite_max(frame.etc.as_ref()?.iter().map(|x| f64::from(*x))),
-    };
-    (p.is_finite() && (mode == IrMode::Etc || p > 0.0)).then_some(p)
+    let peak = &frame.meta.peak;
+    match mode {
+        IrMode::Linear => None,
+        IrMode::Log => peak.amplitude,
+        IrMode::Etc => peak.etc.map(|e| e.0),
+    }
 }
 
 /// Values drawn for `mode`: amplitude (FS) or dB re the peak; `None` when the mode has no
@@ -156,31 +151,24 @@ pub fn ir_values_re(frame: &IrFrame, mode: IrMode, re: Option<f64>) -> Option<Ve
         IrMode::Linear => Some(frame.linear.iter().map(|x| f64::from(*x)).collect()),
         IrMode::Log => {
             let peak = re?;
-            if peak.is_nan() || peak <= 0.0 {
-                return None;
-            }
-            let v = frame
-                .linear
-                .iter()
-                .map(|x| {
-                    let a = f64::from(x.abs());
-                    if a > 0.0 && a.is_finite() {
-                        20.0 * (a / peak).log10()
-                    } else {
-                        f64::NAN
-                    }
-                })
-                .collect();
-            Some(v)
+            let level = |x: &f32| level_re(f64::from(x.abs()), peak);
+            Some(frame.linear.iter().map(level).collect())
         }
         IrMode::Etc => {
             let etc = frame.etc.as_ref()?;
             let peak = re?;
-            if !peak.is_finite() {
-                return None;
-            }
             Some(etc.iter().map(|x| f64::from(*x) - peak).collect())
         }
+    }
+}
+
+/// Amplitude `a` in dB re `peak`; NaN for silence, which has no level. The unit the log view
+/// draws in: which curve's peak it is re, the view chooses.
+fn level_re(a: f64, peak: f64) -> f64 {
+    if a > 0.0 && a.is_finite() {
+        20.0 * (a / peak).log10()
+    } else {
+        f64::NAN
     }
 }
 
@@ -199,8 +187,7 @@ fn level_text(frame: &IrFrame, mode: IrMode, db: f64) -> String {
 /// The linear view's amplitude range when none was chosen: symmetric, 10 % over the peak,
 /// so both polarities of the arrival show at the same scale.
 pub fn auto_amplitude(frame: &IrFrame) -> Range {
-    let peak = finite_max(frame.linear.iter().map(|x| f64::from(x.abs())));
-    let lim = if peak > 0.0 { peak * 1.1 } else { 1.0 };
+    let lim = frame.meta.peak.amplitude.map_or(1.0, |peak| peak * 1.1);
     Range::new(-lim, lim)
 }
 
@@ -240,13 +227,20 @@ pub fn drawn_y_range<'a>(
             if r != IrAxes::DEFAULT_LEVEL_DB {
                 return r;
             }
-            let re = peak_ref(frame, mode);
-            let loudest = finite_max(
-                others
-                    .into_iter()
-                    .filter_map(|f| ir_values_re(f, mode, re))
-                    .flatten(),
-            );
+            let Some(re) = peak_ref(frame, mode) else {
+                return r;
+            };
+            // Each other curve is loudest at its own peak.
+            let loudest = others
+                .into_iter()
+                .filter_map(|f| {
+                    let peak = peak_ref(f, mode)?;
+                    Some(match mode {
+                        IrMode::Etc => peak - re,
+                        IrMode::Linear | IrMode::Log => level_re(peak, re),
+                    })
+                })
+                .fold(f64::NEG_INFINITY, f64::max);
             let step = IrAxes::DEFAULT_LEVEL_DB.hi;
             if loudest.is_finite() && loudest + step > r.hi {
                 Range::new(r.lo, ((loudest + step) / step).ceil() * step)
@@ -343,6 +337,7 @@ pub fn stored_frame(d: &TraceData) -> Option<IrFrame> {
             t0: s.ir.t0,
             dt: s.ir.dt,
             inserted_delay: d.meta.delay,
+            peak: d.ir_peak?,
         },
         linear: s.ir.linear.clone(),
         etc: Some(s.ir.etc_db.clone()),

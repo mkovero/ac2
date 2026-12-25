@@ -1,7 +1,7 @@
 {
  "topic": "d/1/ir",
  "header": {
-  "v": 156,
+  "v": 157,
   "kind": "ir",
   "seq": 1234,
   "audio_sample": 172800000,
@@ -32,7 +32,11 @@
     "sample_rate_hz": 48000.0,
     "t0": -0.005,
     "dt": 8.333333333333333e-05,
-    "inserted_delay": 0.0125
+    "inserted_delay": 0.0125,
+    "peak": {
+     "amplitude": 1.0,
+     "etc": 0.0
+    }
    }
   }
  },

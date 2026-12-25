@@ -153,25 +153,6 @@ fn readout_without_a_fit_says_why() {
     assert_eq!(r.lines, vec!["waiting for both curves (see the banner)"]);
 }
 
-/// A sub falling and a main rising, crossing at 90 Hz: the prefill is where they are alike.
-#[test]
-fn overlap_is_where_both_play_alike() {
-    let freqs: Vec<f64> = (0..200).map(|i| 20.0 * 1.03f64.powi(i)).collect();
-    let sub: Vec<f32> = freqs
-        .iter()
-        .map(|f| (-40.0 * (f / 90.0).log10().max(0.0)) as f32)
-        .collect();
-    let main: Vec<f32> = freqs
-        .iter()
-        .map(|f| (40.0 * (f / 90.0).log10().min(0.0)) as f32)
-        .collect();
-    let (lo, hi) = overlap(&freqs, &sub, &main).expect("an overlap");
-    // 6 dB apart at 90·10^(±6/40) = 64 / 127 Hz, on the grid's columns, two significant digits.
-    assert_eq!((lo, hi), (65.0, 130.0));
-    let none = vec![-60.0f32; freqs.len()];
-    assert_eq!(overlap(&freqs, &sub, &none), None);
-}
-
 fn curves(n: usize) -> AlignCurves {
     AlignCurves {
         phase_before: (0..n).map(|i| (i as f32 * 7.0) % 360.0 - 180.0).collect(),

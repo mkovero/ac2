@@ -71,7 +71,7 @@ fn frame() -> IrFrame {
     let dt = 1e-4;
     let n = 800;
     let mut noise = 0x2545_f491_u32;
-    let linear = (0..n)
+    let linear: Vec<f32> = (0..n)
         .map(|i| {
             let t = -0.005 + i as f64 * dt;
             noise ^= noise << 13;
@@ -97,6 +97,7 @@ fn frame() -> IrFrame {
     IrFrame {
         meas: MeasId(1),
         meta: IrMeta {
+            peak: ac2_traces::readings::ir_peak(&linear, None),
             sample_rate_hz: Hz(48_000.0),
             t0: Seconds(-0.005),
             dt: Seconds(dt),

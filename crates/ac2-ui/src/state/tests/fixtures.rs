@@ -195,7 +195,9 @@ pub(super) fn sweep_data(id: u32) -> (Arc<TraceData>, Arc<GridDef>) {
         level_db: vec![l; n],
         floor_db: vec![-80.0; n],
     };
-    let data = TraceData {
+    let mut data = TraceData {
+        sweep_readings: None,
+        ir_peak: None,
         phase_turns: None,
         peaks: Vec::new(),
         dynamics: None,
@@ -238,6 +240,7 @@ pub(super) fn sweep_data(id: u32) -> (Arc<TraceData>, Arc<GridDef>) {
             room: None,
         }),
     };
+    ac2_traces::readings::read(&mut data, &grid.centres());
     (Arc::new(data), Arc::new(grid))
 }
 

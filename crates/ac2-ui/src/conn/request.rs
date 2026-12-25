@@ -47,6 +47,7 @@ pub(crate) fn request_name(r: &Request) -> String {
         Request::LeqSpan { .. } => "SPL history span".into(),
         Request::ExportLeqLog { info, .. } => format!("export {} log", info.name),
         Request::BandLogGet(_) => "band log".into(),
+        Request::AlignOverlap { .. } => "alignment overlap".into(),
         Request::DynamicsEnvelope { .. } => "dynamics envelope".into(),
         Request::BandTransfer { .. } | Request::BandEstimate(_) => "band transfer".into(),
         Request::Topics(_) => "subscribe".into(),
@@ -525,6 +526,7 @@ pub(super) fn handle(
                 });
             });
         }
+        Request::AlignOverlap { a, b } => super::align::overlap(client, out, (a, b)),
         Request::DynamicsEnvelope { trace, input, step } => {
             let (c, o) = (client.clone(), out.clone());
             tokio::spawn(async move {

@@ -638,6 +638,17 @@ pub enum Command {
     #[serde(rename = "dynamics.envelope")]
     DynamicsEnvelope(DynamicsEnvelopeArgs),
 
+    // -- alignment -----------------------------------------------------------------------
+    /// Where two transfer curves, live or stored, overlap as they are displayed: the band an
+    /// alignment of them is offered (`docs/design/alignment.md`).
+    #[serde(rename = "align.overlap")]
+    AlignOverlap {
+        /// One.
+        a: crate::model::Operand,
+        /// The other.
+        b: crate::model::Operand,
+    },
+
     // -- level steps --------------------------------------------------------------------
     /// Run a level-steps measurement ([`LevelStepsRunArgs`]).
     #[serde(rename = "level_steps.run")]

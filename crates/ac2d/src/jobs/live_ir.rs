@@ -7,6 +7,7 @@ use ac2_core::ir_view::amp_db;
 use ac2_core::live_ir::LiveIr;
 use ac2_core::mtw::{Averaging, SampleGate, StageSpec};
 use ac2_proto::frame::{IrFrame, IrMeta};
+use ac2_proto::model::IrPeak;
 use ac2_proto::units::{Hz, MeasId, Seconds};
 
 pub(super) struct IrStage {
@@ -70,16 +71,24 @@ impl IrStage {
     pub(super) fn frame(&mut self, meas: MeasId, delay_s: f64) -> Option<IrFrame> {
         let fs = self.fs;
         let r = self.est.response()?;
-        Some(IrFrame {
+        let mut f = IrFrame {
             meas,
             meta: IrMeta {
                 sample_rate_hz: Hz(fs),
                 t0: Seconds(-(r.before as f64) / fs),
                 dt: Seconds(1.0 / fs),
                 inserted_delay: Seconds(delay_s),
+                peak: IrPeak {
+                    amplitude: None,
+                    etc: None,
+                },
             },
             linear: r.linear.iter().map(|v| *v as f32).collect(),
             etc: Some(r.envelope.iter().map(|v| amp_db(*v) as f32).collect()),
-        })
+        };
+        // Of the values the app draws: 0 dB is at the peak it draws.
+        let (linear, etc) = f.as_decoded();
+        f.meta.peak = ac2_traces::readings::ir_peak(&linear, etc.as_deref());
+        Some(f)
     }
 }

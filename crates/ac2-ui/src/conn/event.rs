@@ -111,6 +111,11 @@ pub enum ConnEvent {
     },
     /// A dynamics trace's step table (`dynamics.table`), fetched as the trace is listed.
     DynamicsTable(TraceId, Box<ac2_proto::model::DynamicsTable>),
+    /// Where two transfer curves overlap ([`Request::AlignOverlap`]).
+    AlignOverlap {
+        pair: crate::math_dialog::Pair,
+        result: Result<Option<ac2_proto::model::AlignBand>, String>,
+    },
     /// One step's envelopes of one input ([`Request::DynamicsEnvelope`]).
     DynamicsEnvelope {
         key: crate::state::dynamics::EnvelopeKey,
