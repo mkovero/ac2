@@ -10,6 +10,9 @@ use crate::legend::{GRIP, INSET, PAD_X, PAD_Y, ROW};
 use crate::primitives::{Color, FillRect, HAlign, Layer, Rect, VAlign};
 use crate::theme::Theme;
 
+mod stack;
+pub(crate) use stack::PlateStack;
+
 /// Bounds of a plate's text scale: below the lower one the text is smaller than the plot's
 /// own labels; above the upper one a few rows fill a small pane.
 pub const SCALE_LIMITS: RangeInclusive<f32> = 0.75..=3.0;
