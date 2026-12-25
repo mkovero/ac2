@@ -361,6 +361,7 @@ fn stored_tf(id: u32, name: &str, ir: Option<TransferIr>) -> (TraceMeta, Arc<Tra
         mag_db: vec![0.0; n],
         phase_deg: Some(vec![0.0; n]),
         coherence: None,
+        group_delay_s: None,
         sweep: None,
         ir,
     };

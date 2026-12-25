@@ -234,8 +234,8 @@ pub(super) fn topic_kind(topic: Topic) -> Option<FrameKind> {
         Topic::PreviewGonio => FrameKind::PreviewGonio,
         Topic::Timing => FrameKind::Timing,
         Topic::Ka => FrameKind::Ka,
-        // Raw capture has its own format (`super::audio`).
-        Topic::Evt | Topic::Audio { .. } => return None,
+        // Raw capture has its own format (`super::audio`); a group delay comes in the `tf`.
+        Topic::Evt | Topic::Audio { .. } | Topic::GroupDelay { .. } => return None,
     })
 }
 
@@ -299,6 +299,7 @@ pub(super) fn to_frame(c: &CodedFrame) -> Result<Frame, DecodeError> {
             validity: a.mask(ArrayName::Validity)?,
             align: align_curves(&mut a)?,
             range: range_band(&mut a, mag_codes)?,
+            group_delay: a.opt_f32(ArrayName::GroupDelay, Unit::Seconds)?,
         }),
         FrameMeta::Bins(meta) => {
             if topic

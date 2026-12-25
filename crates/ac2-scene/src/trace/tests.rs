@@ -71,6 +71,7 @@ struct Data {
     phase: Vec<f32>,
     coh: Vec<f32>,
     validity: Vec<ValidityMask>,
+    group_delay: Vec<f32>,
 }
 
 impl Data {
@@ -81,6 +82,7 @@ impl Data {
             mag: vec![0.0; n],
             coh: vec![1.0; n],
             validity: vec![ValidityMask::NONE; n],
+            group_delay: vec![(tau - comp) as f32; n],
             freqs,
         }
     }
@@ -103,6 +105,7 @@ impl Data {
             phase_deg: Some(&self.phase),
             coherence: Some(&self.coh),
             validity: Some(&self.validity),
+            group_delay_s: Some(&self.group_delay),
             offset_db: 0.0,
             polarity: Polarity::Normal,
             nudge: Seconds(0.0),
@@ -163,12 +166,7 @@ fn identical_paths_show_relative_delay() {
         let got = d[1].phase_wrapped_deg[i];
         assert!(wrap_deg(got - want).abs() < 1e-3, "{f} Hz: {got} vs {want}");
         assert!(d[0].phase_wrapped_deg[i].abs() < 1e-3);
-        // Group delay reads the 1.5 ms arrival difference; an end column of this
-        // coarse grid has one neighbour, too few to fit.
-        if i == 0 || i + 1 == d[1].freqs.len() {
-            assert!(d[1].group_delay_s[i].is_nan());
-            continue;
-        }
+        // Each comes with none of its own; the arrival difference is added.
         assert!((d[1].group_delay_s[i] - 0.0015).abs() < 1e-6, "{f}");
         assert!(d[0].group_delay_s[i].abs() < 1e-6);
     }
@@ -347,12 +345,14 @@ fn invalid_columns_are_gaps_everywhere() {
         assert!(d.coherence[i].is_nan());
     }
     assert!(d.magnitude_db[6].is_finite());
-    // Group delay needs three columns in its span: on this coarse grid the span is the
-    // two neighbours, so a column next to a gap has none.
-    assert!(d.group_delay_s[3].is_finite() && d.group_delay_s[9].is_finite());
-    for i in [4, 6, 8] {
-        assert!(d.group_delay_s[i].is_nan(), "{i}");
-    }
+    assert!(d.group_delay_s[6].is_finite());
+    // Not received yet: none, never one worked out here.
+    let t = TfTrace {
+        group_delay_s: None,
+        ..a.trace(1, shared(0.0))
+    };
+    let d = display_trace(&t, None, &CoherenceStyle::default());
+    assert!(d.group_delay_s.iter().all(|g| g.is_nan()));
 }
 
 #[test]
@@ -385,6 +385,7 @@ fn coherence_blanking_and_alpha() {
     let d = display_trace(&t, None, &style);
     // Blanked: gap in magnitude and phase, coherence itself still shown.
     assert!(d.magnitude_db[3].is_nan() && d.phase_wrapped_deg[3].is_nan());
+    assert!(d.group_delay_s[3].is_nan() && d.group_delay_s[4].is_finite());
     assert!((d.coherence[3] - 0.3).abs() < 1e-6);
     assert!(d.magnitude_db[2].is_finite());
     assert_eq!(d.alpha[2], 1.0);
@@ -404,7 +405,6 @@ fn unwrap_follows_a_long_delay() {
         let want = -360.0 * (d.freqs[i] - d.freqs[i0]) * 0.002;
         let got = d.phase_unwrapped_deg[i] - d.phase_unwrapped_deg[i0];
         assert!((got - want).abs() < 1e-2, "{}: {got} vs {want}", d.freqs[i]);
-        assert!((d.group_delay_s[i] - 0.002).abs() < 1e-6);
     }
 }
 
@@ -431,6 +431,7 @@ fn live_frame(freqs: &[f64], tau: f64, applied: f64, nudged: f64) -> TfFrame {
         phase: measured_phase(freqs, tau, applied),
         coh: vec![1.0; n],
         validity: vec![ValidityMask::NONE; n],
+        group_delay: None,
         align: None,
     }
 }
@@ -520,87 +521,4 @@ fn a_delay_step_moves_the_live_curve_alone() {
             assert_eq!(after[0].shift_s.to_bits(), before[0].shift_s.to_bits());
         }
     }
-}
-
-/// A path whose group delay is known exactly: a second-order Butterworth high-pass at
-/// 3 Hz and 3.7 µs of delay, measured with a phase ripple of 0.03° and period 1.1 Hz
-/// (an echo 0.9 s out, the size the sweep's LF phase shows). The neighbour difference
-/// reads the ripple's own slope, up to 476 µs, next to the high-pass's 2.7 ms at 16 Hz;
-/// a fit over most of a period averages it out.
-#[test]
-fn group_delay_fit_holds_at_low_frequencies() {
-    use std::f64::consts::{PI, SQRT_2};
-    let (f0, delay) = (3.0, 3.7e-6);
-    let ripple = |f: f64| 0.03 * (2.0 * PI * f / 1.1).sin();
-    // Phase lead of the high-pass, degrees, continuous above f0.
-    let hp = |f: f64| {
-        let (w, w0) = (2.0 * PI * f, 2.0 * PI * f0);
-        (PI - (w * w0 * SQRT_2).atan2(w0 * w0 - w * w)).to_degrees()
-    };
-    let path = |f: f64| hp(f) - 360.0 * f * delay;
-    let exact = |f: f64| {
-        let h = 1e-4;
-        -(path(f + h) - path(f - h)) / (2.0 * h) / 360.0
-    };
-    let freqs: Vec<f64> = (0..=240)
-        .map(|k| 10.0 * 2f64.powf(f64::from(k) / 48.0))
-        .collect();
-    let n = freqs.len();
-    let data = Data {
-        phase: freqs
-            .iter()
-            .map(|&f| wrap_deg(path(f) + ripple(f)) as f32)
-            .collect(),
-        mag: vec![0.0; n],
-        coh: vec![f32::NAN; n],
-        validity: vec![ValidityMask::NONE; n],
-        freqs,
-    };
-    // Worst relative error of the fit and of the neighbour difference in `lo..=hi` Hz.
-    let worst = |smoothing: Option<Smoothing>, lo: f64, hi: f64| {
-        let mut t = data.trace(1, TimeBase::Independent);
-        t.coherence = None;
-        t.smoothing = smoothing;
-        let d = display_trace(&t, None, &CoherenceStyle::default());
-        let u = &d.phase_unwrapped_deg;
-        let (mut fit, mut central) = (0.0f64, 0.0f64);
-        for i in (1..n - 1).filter(|&i| (lo..=hi).contains(&d.freqs[i])) {
-            let want = exact(d.freqs[i]);
-            let cd = -(u[i + 1] - u[i - 1]) / (360.0 * (d.freqs[i + 1] - d.freqs[i - 1]));
-            fit = fit.max((d.group_delay_s[i] / want - 1.0).abs());
-            central = central.max((cd / want - 1.0).abs());
-        }
-        (fit, central)
-    };
-    let (fit, central) = worst(None, 16.0, 25.0);
-    eprintln!(
-        "16–25 Hz, 1/12 oct: fit within {:.1} %, neighbour difference {:.1} %",
-        fit * 100.0,
-        central * 100.0
-    );
-    assert!(fit < 0.05, "fit {fit}");
-    assert!(central > 0.10, "neighbour difference {central}");
-
-    // A 1/6-octave phase-smoothed trace gets its group delay over 1/6 octave, which
-    // spans the ripple's period further up too.
-    let sixth = Smoothing {
-        fraction: ac2_proto::model::SmoothingFraction::Sixth,
-        mode: SmoothingMode::MagnitudePhase,
-    };
-    assert_eq!(group_delay_span(Some(sixth)), 6);
-    let (fit, central) = worst(Some(sixth), 16.0, 50.0);
-    eprintln!(
-        "16–50 Hz, 1/6 oct: fit within {:.1} %, neighbour difference {:.1} %",
-        fit * 100.0,
-        central * 100.0
-    );
-    assert!(fit < 0.035, "fit {fit}");
-    assert!(central > 0.20, "neighbour difference {central}");
-    // Magnitude-only smoothing leaves the phase, and its span, as measured.
-    let mag_only = Smoothing {
-        mode: SmoothingMode::Magnitude,
-        ..sixth
-    };
-    assert_eq!(group_delay_span(Some(mag_only)), GROUP_DELAY_SPAN_B);
-    assert_eq!(group_delay_span(None), 12);
 }

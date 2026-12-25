@@ -347,6 +347,22 @@ pub struct Smoothing {
     pub mode: SmoothingMode,
 }
 
+impl Smoothing {
+    /// The span a group delay is fitted over, as `b` of 1/b octave (centred on the column),
+    /// of a transfer function smoothed by `smoothing`: 1/12 octave, about five columns of a
+    /// 48-per-octave grid, 2× less noise than the neighbour difference while a resonance a
+    /// twelfth of an octave wide still shows; the phase smoothing where that is wider, since
+    /// a slope finer than the smoothing would only show its averaging. Magnitude-only
+    /// smoothing leaves the phase as measured.
+    pub fn group_delay_span_b(smoothing: Option<Self>) -> u32 {
+        const UNSMOOTHED: u32 = 12;
+        match smoothing {
+            Some(s) if s.mode == SmoothingMode::MagnitudePhase => s.fraction.b().min(UNSMOOTHED),
+            _ => UNSMOOTHED,
+        }
+    }
+}
+
 /// IEC 61672-1 frequency weighting.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -477,4 +493,19 @@ pub enum DelayReference {
         /// Delay.
         delay: Seconds,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_group_delay_is_fitted_over_the_phase_smoothing_where_that_is_wider() {
+        let b = |fraction, mode| Smoothing::group_delay_span_b(Some(Smoothing { fraction, mode }));
+        let both = SmoothingMode::MagnitudePhase;
+        assert_eq!(Smoothing::group_delay_span_b(None), 12);
+        assert_eq!(b(SmoothingFraction::Sixth, both), 6);
+        assert_eq!(b(SmoothingFraction::FortyEighth, both), 12);
+        assert_eq!(b(SmoothingFraction::Sixth, SmoothingMode::Magnitude), 12);
+    }
 }

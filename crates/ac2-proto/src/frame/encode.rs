@@ -92,6 +92,9 @@ pub(super) fn quantise(frame: &Frame) -> Result<CodedFrame, EncodeError> {
                 }
                 cols.push((desc(ArrayName::RangeCoh, Unit::Coherence), Col::F(&r.coh)));
             }
+            if let Some(g) = &f.group_delay {
+                cols.push((desc(ArrayName::GroupDelay, Unit::Seconds), Col::F(g)));
+            }
             FrameMeta::Tf(f.meta.clone())
         }
         FrameData::Bins(f) => {

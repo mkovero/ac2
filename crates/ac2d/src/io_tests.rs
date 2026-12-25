@@ -57,6 +57,7 @@ impl Rig {
             },
             to_control,
             Arc::clone(&interest),
+            Grids::default(),
             10,
         )
         .unwrap();

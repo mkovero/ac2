@@ -292,38 +292,3 @@ fn the_hold_and_the_overlaid_coherence_join_too() {
         assert_eq!(segments(&line.points).len(), 1, "line {k}");
     }
 }
-
-/// A linear phase (a pure delay) read through a joined range: the group delay there is the
-/// delay, fitted over the bins, and outside the range the same numbers as a curve with no
-/// thinning at all.
-#[test]
-fn group_delay_reads_the_bins_and_leaves_the_rest_alone() {
-    let delay = 0.002;
-    let linear = |c: &mut Cols| {
-        for (i, f) in c.freqs.iter().enumerate() {
-            c.phase[i] = crate::trace::wrap_deg(-360.0 * f * delay) as f32;
-        }
-    };
-    let mut full = cols(100);
-    linear(&mut full);
-    let mut thin = cols(100);
-    linear(&mut thin);
-    for i in (13..=31).step_by(2) {
-        thin.validity[i] = ValidityMask::THINNED;
-    }
-    let un = range(&thin);
-    let style = ViewState::default().tf.coherence;
-    let gd_full =
-        crate::trace::display_trace(&trace(&full, TraceKey::Live(MeasId(1)), 0.0), None, &style)
-            .group_delay_s;
-    let gd_thin = crate::trace::display_trace(&joined(&thin, &un), None, &style).group_delay_s;
-    for (i, g) in gd_thin.iter().enumerate().take(HI + 1).skip(LO) {
-        if i % 2 == 0 || !(13..=31).contains(&i) {
-            assert!((g - delay).abs() < 1e-6, "{i}: {g}");
-        }
-    }
-    // Outside the range, beyond the fit's reach into it (±1/24 octave, one column here).
-    for i in (0..LO - 1).chain(HI + 2..100) {
-        assert_eq!(gd_thin[i].to_bits(), gd_full[i].to_bits(), "{i}");
-    }
-}

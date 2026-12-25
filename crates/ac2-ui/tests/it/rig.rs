@@ -743,6 +743,7 @@ fn tf_frame(grid: &GridDef, meas: u32, gain: f64, tau: f64, bump_hz: f64) -> TfF
         .map(|f| (1.0 - (35.0 / f).powi(2)).clamp(0.05, 0.99) as f32)
         .collect();
     TfFrame {
+        group_delay: None,
         range: None,
         meas: MeasId(meas),
         meta: TfMeta {

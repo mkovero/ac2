@@ -361,7 +361,7 @@ impl Control {
         let grid = frame
             .stamp
             .grid_id
-            .and_then(|g| self.grids.get(&g).cloned())
+            .and_then(|g| self.grids.get(g))
             .ok_or_else(|| internal("the frame's grid is not registered"))?;
         if let MeasKind::Math { config } = &m.config.kind {
             return self.capture_math(

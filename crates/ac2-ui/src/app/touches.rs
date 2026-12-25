@@ -1,5 +1,7 @@
 //! Which panes a message makes stale, so a frame rebuilds only those.
 
+use std::sync::Arc;
+
 use ac2_proto::topic::{Stream, Topic};
 
 use crate::conn::DataSnapshot;
@@ -107,6 +109,7 @@ fn topic_panes(topic: &Topic) -> &'static [PaneKind] {
         | Topic::Timing
         | Topic::Evt
         | Topic::Ka
+        | Topic::GroupDelay { .. }
         | Topic::SourceLevels
         | Topic::Audio { .. } => &[],
     }
@@ -135,7 +138,7 @@ pub(super) fn data_touches(
     for (k, n) in &new.latest.frames {
         let changed = old.latest.frames.get(k).is_none_or(|o| {
             o.stale != n.stale
-                || (o.frame.stamp.seq != n.frame.stamp.seq
+                || (!Arc::ptr_eq(&o.frame, &n.frame)
                     && !crate::conn::same_picture(&o.frame, &n.frame))
         });
         if changed {

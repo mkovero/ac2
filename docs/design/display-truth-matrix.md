@@ -79,7 +79,7 @@ Elements: 1.1 10, 1.3 4, 1.4 4, 1.5 4 — **22**.
 | element | quantity / unit | value from | processing | risk |
 |---|---|---|---|---|
 | magnitude curve | dB re reference | `scene/tf.rs:596` `transfer_scene`, `scene/tf/line.rs` `trace_line`; stored `ac2-traces/src/columns.rs` `display_columns` | daemon smoothing `ac2d/src/jobs/tf_smooth.rs` (power average of \|H\|²); offset added; kept on grid `scene/tf/bins.rs` `kept_on_grid` | smoothing named in legend (`tf.rs:255`) and caption (`tf.rs:278`); not on cursor or extremes (R3). Averaging never named in legend or tree (R3). |
-| phase curve | °, unwrapped °, group delay ms | `scene/tf.rs:597-602`; span `scene/trace/display.rs` `group_delay_span` | smoothed only in MagPhase mode; wrap gap > 180° | OK: proved with the magnitude and coherence (below). |
+| phase curve | °, unwrapped °, group delay ms | `scene/tf.rs:597-602`; fit `ac2_core::group_delay`, span `Smoothing::group_delay_span_b` | smoothed only in MagPhase mode; wrap gap > 180° | OK: proved with the magnitude and coherence (below). |
 | coherence | γ² | `scene/tf.rs:603, 672` | never smoothed (`ac2-core/src/smoothing.rs:37`) | R3 minor: unsmoothed beside a smoothed magnitude, not said. A mask is: the legend reads `γ² < 0.50 hidden`. |
 | hold line | dB | `scene/tf.rs:655`, `scene/trace/display.rs:340` | from `t.hold` + offset | named on the legend row (`peak hold`). **R2**: cursor has no hold row; whether hold is of smoothed data — *unverified*. |
 | min/max band | dB | `scene/tf.rs:621` | grid columns | named on the legend row (`min/max`); cursor does not read it (R2 minor). |

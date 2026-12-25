@@ -216,6 +216,7 @@ fn a_base_that_does_not_fit_forces_a_keyframe() {
         t.phase.pop();
         t.coh.pop();
         t.validity.pop();
+        t.group_delay.as_mut().map(Vec::pop);
         if let Some(a) = &mut t.align {
             for v in [
                 &mut a.phase_before,
@@ -298,6 +299,7 @@ fn tf(n_mag: Vec<(f32, f32)>, phase: Vec<(f32, f32)>, coh: Vec<(f32, f32)>, firs
                 hi: pick(&n_mag).iter().map(|x| x - 3.0).collect(),
                 coh: pick(&coh),
             }),
+            group_delay: Some(pick(&n_mag)),
         }),
     }
 }

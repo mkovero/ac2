@@ -481,8 +481,7 @@ impl Control {
             Command::StateSince { rev } => self.state_since(rev),
             Command::GridGet { grid_id } => self
                 .grids
-                .get(&grid_id)
-                .cloned()
+                .get(grid_id)
                 .map(ReplyBody::Grid)
                 .ok_or_else(|| missing(format!("no grid {grid_id}"))),
             Command::FileSave { .. }

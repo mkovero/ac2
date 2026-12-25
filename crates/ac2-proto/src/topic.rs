@@ -4,7 +4,8 @@
 //! `stream/preview` (input meters of the stream and of a device preview), `timing`,
 //! `evt`, `ka`, `audio/<channel>` (raw capture, rig to rig) and `bins/<meas>/<stage>` (a
 //! transfer's bins of one analysis stage) and `hold/<meas>/<kind>` (what its curve has been
-//! at since the hold began).
+//! at since the hold began). `tf/<meas>/group_delay` carries nothing: it asks for the group
+//! delay in the measurement's `d/<meas>/tf`.
 //! `<meas>` is the decimal [`MeasId`] without sign or leading zeros, so every topic has
 //! exactly one spelling and ZMQ prefix matching on `d/<meas>/` selects one measurement.
 //! `bins/` stands beside `d/`, so a subscription to every measurement stream does not take
@@ -164,6 +165,13 @@ pub enum Topic {
         /// Which hold.
         hold: HoldKind,
     },
+    /// `tf/<meas>/group_delay`: no frames of its own. While any client subscribes it, the
+    /// measurement's `tf` frames carry their group delay
+    /// ([`TfFrame::group_delay`](crate::frame::TfFrame::group_delay)).
+    GroupDelay {
+        /// Measurement.
+        meas: MeasId,
+    },
 }
 
 /// A topic that does not parse.
@@ -231,6 +239,7 @@ impl Topic {
                 meas,
                 hold: HoldKind::parse(last).ok_or_else(err)?,
             }),
+            ("tf", b"group_delay") => Ok(Self::GroupDelay { meas }),
             _ => Err(err()),
         }
     }
@@ -255,6 +264,7 @@ impl fmt::Display for Topic {
                 write!(f, "bins/{}/{stage}", meas.0)
             }
             Self::Hold { meas, hold } => write!(f, "hold/{}/{}", meas.0, hold.as_str()),
+            Self::GroupDelay { meas } => write!(f, "tf/{}/group_delay", meas.0),
         }
     }
 }
@@ -386,6 +396,9 @@ mod tests {
             Topic::SourceLevels,
             Topic::Audio { channel: 0 },
             Topic::Audio { channel: u16::MAX },
+            Topic::GroupDelay {
+                meas: MeasId(u32::MAX),
+            },
         ] {
             assert_eq!(Topic::parse(&t.to_bytes()), Ok(t));
         }
@@ -420,6 +433,8 @@ mod tests {
             b"d//tf",
             b"d/1/tf/",
             b"d/1/xx",
+            b"tf/1/phase",
+            b"tf/01/group_delay",
             b"d/4294967296/tf",
             b"kaa",
             b"\xff",

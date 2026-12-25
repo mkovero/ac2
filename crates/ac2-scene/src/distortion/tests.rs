@@ -86,6 +86,7 @@ pub(crate) fn data() -> TraceData {
         mag_db: vec![-6.0; n],
         phase_deg: Some(vec![0.0; n]),
         coherence: None,
+        group_delay_s: None,
         ir: None,
         dynamics: None,
         level_steps: None,

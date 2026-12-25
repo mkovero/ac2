@@ -16,10 +16,10 @@ use crate::readout::{self, CursorReadout};
 use crate::theme::Theme;
 use crate::trace::{
     DisplayCache, DisplayTrace, PhaseReference, PhaseRelation, TfTrace, TraceKey, display_traces,
-    group_delay_span,
 };
 use crate::view::Style;
 use crate::view::{CoherencePlacement, PhaseView, TfView, ViewState};
+use ac2_proto::model::Smoothing;
 use line::{bin_points, trace_line};
 
 /// Relative heights of the panes.
@@ -298,15 +298,20 @@ fn common_mask(traces: &[TfTrace<'_>]) -> Option<f32> {
 
 /// What the transfer pane's title says about smoothing of the trace its keys act on:
 /// `smoothing 1/6 oct`, `smoothing off`.
-pub fn smoothing_caption(s: Option<ac2_proto::model::Smoothing>) -> String {
+pub fn smoothing_caption(s: Option<Smoothing>) -> String {
     format!("smoothing {}", format::smoothing(s))
 }
 
 /// The span the shown traces' group delay is fitted over: `1/12 oct`, or `1/12–1/6 oct`
 /// when their smoothing gives them different spans.
 fn group_delay_span_text(shown: &[DisplayTrace]) -> String {
-    let spans = shown.iter().map(|t| group_delay_span(t.smoothing));
-    let narrowest = spans.clone().max().unwrap_or(group_delay_span(None));
+    let spans = shown
+        .iter()
+        .map(|t| Smoothing::group_delay_span_b(t.smoothing));
+    let narrowest = spans
+        .clone()
+        .max()
+        .unwrap_or(Smoothing::group_delay_span_b(None));
     let widest = spans.min().unwrap_or(narrowest);
     if narrowest == widest {
         format!("1/{widest} oct")

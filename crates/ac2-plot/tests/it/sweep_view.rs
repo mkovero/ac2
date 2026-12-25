@@ -98,6 +98,7 @@ fn run() -> TraceData {
             .collect(),
         phase_deg: None,
         coherence: None,
+        group_delay_s: None,
         ir: None,
         dynamics: None,
         level_steps: None,

@@ -86,6 +86,7 @@ fn trace<'a>(c: &'a Cols, meas: u32, color: usize, delay: f64) -> TfTrace<'a> {
         phase_deg: Some(&c.phase),
         coherence: Some(&c.coh),
         validity: Some(&c.validity),
+        group_delay_s: None,
         offset_db: 0.0,
         polarity: Polarity::Normal,
         nudge: Seconds(0.0),

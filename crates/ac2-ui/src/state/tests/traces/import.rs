@@ -178,6 +178,7 @@ fn stored_trace_metadata_follows_the_mirror() {
         mag_db: vec![0.0; 3],
         phase_deg: None,
         coherence: None,
+        group_delay_s: None,
         sweep: None,
         ir: None,
     };

@@ -55,6 +55,10 @@ pub struct TfFrame {
     /// An average's range across positions ([`crate::frame::MathState::range`]); `None` for
     /// every other transfer frame and below three positions.
     pub range: Option<crate::model::RangeBand>,
+    /// Group delay, seconds, of the columns above as the wire carries them, fitted over
+    /// [`Smoothing::group_delay_span_b`](crate::model::Smoothing::group_delay_span_b)
+    /// ([`Topic::GroupDelay`]); NaN where a column has none. `None` unless a client asked.
+    pub group_delay: Option<Vec<f32>>,
 }
 
 /// IR frame.

@@ -1,8 +1,12 @@
 //! A frame quantised to its wire codes: what a keyframe carries whole and a delta changes.
 
+use crate::packing;
 use crate::topic::Topic;
 
-use super::{ArrayDesc, DecodeError, EncodeError, Frame, FrameKind, FrameMeta, FrameStamp};
+use super::schema::desc;
+use super::{
+    ArrayDesc, ArrayName, DecodeError, EncodeError, Frame, FrameKind, FrameMeta, FrameStamp, Unit,
+};
 
 /// A frame as codes: the header fields and every array quantised to its element encoding
 /// (`i16` hundredths, `u16` ten-thousandths, `bfp16` mantissas, bitmasks), concatenated in
@@ -40,6 +44,29 @@ impl CodedFrame {
         super::decode::to_frame(self)
     }
 
+    /// Whether it carries a group delay.
+    pub fn has_group_delay(&self) -> bool {
+        self.arrays.iter().any(|d| d.name == ArrayName::GroupDelay)
+    }
+
+    /// This `tf` frame with `group_delay`, seconds per column, beside its arrays: what
+    /// [`Self::from_frame`] makes of the frame holding it, without quantising the rest again.
+    /// `None` for any other kind, a frame that has one, or another number of columns.
+    pub fn with_group_delay(&self, group_delay: &[f32]) -> Option<Self> {
+        if self.kind() != FrameKind::Tf
+            || self.has_group_delay()
+            || group_delay.len() != self.n as usize
+        {
+            return None;
+        }
+        let mut out = self.clone();
+        let mut d = desc(ArrayName::GroupDelay, Unit::Seconds);
+        d.len = self.n;
+        packing::put_f32(&mut out.codes, d.elem, false, group_delay);
+        out.arrays.push(d);
+        Some(out)
+    }
+
     /// CRC-32 (IEEE, as zlib's) of the codes: what a receiver checks a frame it built from a
     /// chain of deltas against, so an encoder or decoder bug or a wrong base never draws.
     pub fn crc(&self) -> u32 {
@@ -49,5 +76,26 @@ impl CodedFrame {
     /// Kind.
     pub fn kind(&self) -> FrameKind {
         self.meta.kind()
+    }
+}
+
+#[cfg(all(test, feature = "samples"))]
+mod tests {
+    use super::*;
+    use crate::frame::FrameData;
+
+    #[test]
+    fn a_group_delay_added_is_the_frame_quantised_with_it() {
+        let whole = crate::samples::tf_frame();
+        let mut bare = whole.clone();
+        let FrameData::Tf(f) = &mut bare.data else {
+            panic!("not a tf");
+        };
+        let g = f.group_delay.take().expect("the sample has one");
+        let bare = CodedFrame::from_frame(&bare).expect("quantised");
+        let added = bare.with_group_delay(&g).expect("a tf without one");
+        assert_eq!(Ok(&added), CodedFrame::from_frame(&whole).as_ref());
+        assert_eq!(added.with_group_delay(&g), None);
+        assert_eq!(bare.with_group_delay(&g[1..]), None);
     }
 }

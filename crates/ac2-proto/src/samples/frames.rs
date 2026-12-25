@@ -198,6 +198,11 @@ pub fn tf_frame() -> Frame {
                     .map(|i| val(i, ((i % 37) * 250) as f32 / 10_000.0))
                     .collect(),
             }),
+            group_delay: Some(
+                (0..n)
+                    .map(|i| val(i, ((i % 50) as f32 - 10.0) / 1024.0))
+                    .collect(),
+            ),
         }),
     }
 }

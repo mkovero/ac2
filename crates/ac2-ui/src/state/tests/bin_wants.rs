@@ -365,6 +365,36 @@ fn three_curves() -> T {
 }
 
 #[test]
+fn group_delay_is_asked_for_the_curves_a_pane_draws_it_of() {
+    let mut t = three_curves();
+    let asked = |t: &T| {
+        let mut v: Vec<u32> =
+            t.st.wanted_topics()
+                .into_iter()
+                .filter_map(|tp| match tp {
+                    Topic::GroupDelay { meas } => Some(meas.0),
+                    _ => None,
+                })
+                .collect();
+        v.sort_unstable();
+        v
+    };
+    assert!(asked(&t).is_empty());
+    let set = |t: &mut T, pane, f: fn(&mut crate::state::PaneModes)| {
+        f(&mut t.st.layout.view_mut(PaneId(pane)).expect("pane").modes);
+    };
+    set(&mut t, 1, |m| m.phase = PhaseView::GROUP_DELAY);
+    assert_eq!(asked(&t), [1]);
+    // The measurement it shows and the math made on it.
+    set(&mut t, 2, |m| m.phase = PhaseView::GROUP_DELAY);
+    assert_eq!(asked(&t), [1, 3, 6]);
+    set(&mut t, 2, |m| {
+        m.transfer = TransferView::Ir(ac2_scene::view::IrMode::Linear);
+    });
+    assert_eq!(asked(&t), [1]);
+}
+
+#[test]
 fn what_each_view_wants() {
     /// A case: its name, what it changes, the stages then wanted.
     type Case = (&'static str, fn(&mut T), &'static [(u32, u8)]);

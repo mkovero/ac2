@@ -54,6 +54,7 @@ fn member(meas: u32, db: f32, arrival: f64, inserted: f64, prot: ProtectionFlags
         },
         data: FrameData::Tf(TfFrame {
             range: None,
+            group_delay: None,
             meas: MeasId(meas),
             meta: TfMeta {
                 delay: Seconds(inserted),

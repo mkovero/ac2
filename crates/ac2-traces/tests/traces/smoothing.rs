@@ -54,6 +54,41 @@ fn smoothing_is_applied_when_served_and_never_stored() {
     assert_eq!(l.data().mag_db, l.columns.mag_db);
 }
 
+/// Served with every trace that has a phase, of the columns served: fitted over the phase's
+/// smoothing, a gap where the magnitude has one.
+#[test]
+fn a_group_delay_is_served_with_the_phase() {
+    let mut t = delayed(1, 2, 0.011, 0.010, 0.9);
+    let i = col(&t.grid, 1000.0);
+    let n = t.columns.len();
+    t.columns.mag_db[i] = f32::NAN;
+    let g = t.data().group_delay_s.unwrap();
+    assert_eq!(g.len(), n);
+    assert!(g[i].is_nan());
+    assert!((g[i + 1] - 1e-3).abs() < 1e-7, "{}", g[i + 1]);
+
+    // A phase step of one column spreads as far as the fit reaches: ±1/24 octave, or half
+    // the smoothing.
+    let reach = |smoothing| {
+        let mut t = delayed(1, 2, 0.010, 0.010, 0.9);
+        t.meta.edit.smoothing = smoothing;
+        let g = t.data().group_delay_s.unwrap();
+        t.columns.phase_deg.as_mut().unwrap()[i] = 1.0;
+        let stepped = t.data().group_delay_s.unwrap();
+        (i..n).take_while(|&j| j == i || stepped[j] != g[j]).count() - 1
+    };
+    assert_eq!(reach(None), 2);
+    assert_eq!(reach(Some(sixth())), 2, "magnitude only");
+    let both = Smoothing {
+        mode: SmoothingMode::MagnitudePhase,
+        ..sixth()
+    };
+    assert!(reach(Some(both)) > 4);
+
+    t.columns.phase_deg = None;
+    assert_eq!(t.data().group_delay_s, None);
+}
+
 #[test]
 fn average_and_math_combine_unsmoothed_columns() {
     let a = spiky(1);

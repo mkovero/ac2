@@ -581,6 +581,7 @@ pub(crate) fn combine(
             validity,
             align: curves,
             range: range_band,
+            group_delay: None,
         }),
         MathDomain::Spectrum => {
             let (window, cal) = match first_frame {

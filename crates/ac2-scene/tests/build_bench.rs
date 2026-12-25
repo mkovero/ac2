@@ -165,6 +165,7 @@ fn grid() -> GridDef {
 fn stored(id: u32, freqs: &[f64]) -> TraceData {
     let n = freqs.len();
     TraceData {
+        group_delay_s: None,
         meta: TraceMeta {
             id: TraceId(id),
             edit: TraceEdit {
@@ -249,6 +250,7 @@ fn transfer_view_with_a_live_trace_and_eight_stored() {
         phase_deg: Some(&phase),
         coherence: Some(&coh),
         validity: Some(&validity),
+        group_delay_s: None,
         offset_db: 0.0,
         polarity: Polarity::Normal,
         nudge: Seconds(0.0),

@@ -69,7 +69,7 @@ the line, the smoothing and the peaks".
 | `ac2d/src/sweep.rs` | sweeps use the same uniform log grid, `Fill::Interpolated` |
 | `ac2-scene/src/grid.rs` | grid-agnostic: `centres()`/`edges()` cached per id |
 | `ac2-scene/src/unresolved.rs` | text "coarser than 1/48 oct (gaps)" from one `Resolution` |
-| `ac2-scene/src/trace.rs:437` group delay | fit over ±1/(2b) octave by frequency; spacing-agnostic |
+| `ac2-core/src/group_delay.rs` group delay | fit over ±1/(2b) octave by frequency; spacing-agnostic |
 | `ac2-scene/src/cursor_jump.rs:110-145` landmarks | adjacent-column comparison; spacing-agnostic, gap-hostile |
 | `ac2-scene/src/tf/mark.rs:13` cursor | nearest column in log f; may land on a thinned column |
 | `tools/crosscheck/crosscheck/checks_levels.py:29` | infers `ppo` from the median log spacing of a sweep trace |

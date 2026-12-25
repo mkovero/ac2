@@ -209,6 +209,7 @@ def tf_frame():
             (arr("range_lo", "db"), [val(i, (3 * i - 900) / 100.0) for i in range(n)]),
             (arr("range_hi", "db"), [val(i, (3 * i - 300) / 100.0) for i in range(n)]),
             (arr("range_coh", "coherence"), [val(i, (i % 37) * 250 / 10000.0) for i in range(n)]),
+            (arr("group_delay", "seconds"), [val(i, (i % 50 - 10) / 1024.0) for i in range(n)]),
         ],
     )
 

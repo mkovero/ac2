@@ -27,11 +27,13 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use ac2_proto::Topic;
+use ac2_proto::units::MeasId;
+use ac2_proto::{CodedFrame, Topic};
 use ac2_zmq::{Error as ZmqError, Message, Part, PollItem, Socket, poll};
 
 use crate::chain::Slot;
 use crate::control::ControlMsg;
+use crate::group_delay::{Grids, GroupDelays};
 use crate::network::{NetReason, Pair};
 use crate::outbox::{
     FrameRx, TAG_ATTACH, TAG_AUDIO, TAG_CLEAR, TAG_DETACH, TAG_EVENT, TAG_FRAME, TAG_KA, TAG_REPLY,
@@ -63,6 +65,15 @@ impl Interest {
     /// Whether any subscription lies under `prefix` (`audio/`: is any channel streamed).
     pub(crate) fn any_under(&self, prefix: &[u8]) -> bool {
         self.prefixes().keys().any(|p| p.starts_with(prefix))
+    }
+
+    /// The measurements whose group delay a client asks for.
+    pub(crate) fn group_delays(&self) -> Vec<MeasId> {
+        let asked = |p: &Vec<u8>| match Topic::parse(p) {
+            Ok(Topic::GroupDelay { meas }) => Some(meas),
+            _ => None,
+        };
+        self.prefixes().keys().filter_map(asked).collect()
     }
 
     /// The count of changes to the set of prefixes. It advances once the set has changed,
@@ -187,16 +198,17 @@ pub(crate) fn spawn(
     sockets: IoSockets,
     to_control: Sender<ControlMsg>,
     interest: Arc<Interest>,
+    grids: Grids,
     fps: u32,
 ) -> std::io::Result<JoinHandle<()>> {
     std::thread::Builder::new()
         .name("ac2d-io".into())
-        .spawn(move || run(sockets, &to_control, &interest, fps))
+        .spawn(move || run(sockets, &to_control, &interest, grids, fps))
 }
 
 /// The newest frame per topic, and the order peers are served them in.
 #[derive(Debug, Default)]
-struct Slots {
+pub(crate) struct Slots {
     map: HashMap<Topic, Slot>,
     order: Vec<Topic>,
     put: u64,
@@ -215,6 +227,20 @@ impl Slots {
             if self.map.insert(topic, slot).is_none() {
                 self.order.push(topic);
             }
+        }
+    }
+
+    /// The newest frame of `topic`.
+    pub(crate) fn get(&self, topic: &Topic) -> Option<&CodedFrame> {
+        self.map.get(topic).map(|s| &*s.frame)
+    }
+
+    /// Puts `f` in place of the frame it was made from: every peer is sent it.
+    pub(crate) fn replace(&mut self, f: CodedFrame) {
+        if let Some(s) = self.map.get_mut(&f.topic) {
+            self.put += 1;
+            s.put = self.put;
+            s.frame = Arc::new(f);
         }
     }
 
@@ -355,7 +381,7 @@ fn curve_peer(m: &Message, what: &str) -> Option<CurvePeer> {
 }
 
 #[allow(clippy::too_many_lines)]
-fn run(s: IoSockets, to_control: &Sender<ControlMsg>, interest: &Interest, fps: u32) {
+fn run(s: IoSockets, to_control: &Sender<ControlMsg>, interest: &Interest, grids: Grids, fps: u32) {
     let IoSockets {
         router,
         data,
@@ -371,6 +397,7 @@ fn run(s: IoSockets, to_control: &Sender<ControlMsg>, interest: &Interest, fps: 
     // defer.
     let min_gap = period / 2;
     let mut slots = Slots::default();
+    let mut group_delays = GroupDelays::new(grids);
     let mut peers = Peers::default();
     let mut net: Option<Net> = None;
     let mut drops = ReplyDrops::default();
@@ -645,6 +672,7 @@ fn run(s: IoSockets, to_control: &Sender<ControlMsg>, interest: &Interest, fps: 
         // before it.
         let now = Instant::now();
         slots.take(&frames);
+        group_delays.add(&mut slots, interest);
         peers.sweep(now, interest);
         due = peers.serve(&data, &slots.map, &slots.order, now, min_gap, interest);
         if let Some(n) = &mut net {

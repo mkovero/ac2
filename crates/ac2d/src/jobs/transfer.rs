@@ -411,6 +411,7 @@ impl Transfer {
         let n = self.grid.frequencies().len();
         TfFrame {
             range: None,
+            group_delay: None,
             meas: self.meas,
             meta: TfMeta {
                 delay: Seconds(self.delay_s),
@@ -510,6 +511,7 @@ impl Transfer {
         };
         TfFrame {
             range: None,
+            group_delay: None,
             meas: self.meas,
             meta: TfMeta {
                 delay: Seconds(self.delay_s),

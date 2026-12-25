@@ -12,6 +12,7 @@ use std::time::Duration;
 use ac2_proto::model::{MathDomain, MeasKind};
 use ac2_proto::topic::{HoldKind, Stream, Topic};
 use ac2_proto::units::{MeasId, RigId};
+use ac2_scene::view::PhaseView;
 
 use crate::conn::{DISPLAY_PERIOD, Request};
 use crate::state::{AppState, PaneId, PaneKind, RigState};
@@ -36,6 +37,7 @@ impl AppState {
     /// - each peak hold that is on while a pane in view draws its curve, and each min / max
     ///   band a pane has on, in view or not: the daemon keeps a band while an app receives
     ///   it, so it goes on behind a hidden pane;
+    /// - the group delay of each curve a transfer pane in its group delay view draws;
     /// - each SPL meter's readout and Leq windows always: the held reading, the Leq history
     ///   and its alarms follow every frame, shown or not.
     ///
@@ -61,6 +63,31 @@ impl AppState {
         let mut out = topics_of(&self.rig, shows, &ir_of, spectrum);
         out.extend(self.bin_topics(&visible));
         out.extend(self.hold_topics(&visible));
+        out.extend(self.group_delay_topics(&visible));
+        out
+    }
+
+    /// The group delay of every live curve a transfer pane in its group delay view draws.
+    fn group_delay_topics(&self, visible: &[PaneId]) -> HashSet<Topic> {
+        let mut out = HashSet::new();
+        for &pane in visible {
+            if self.layout.kind(pane) != PaneKind::Transfer
+                || self.layout.view(pane).is_some_and(|v| v.shows_ir())
+                || !matches!(self.view_for(pane).tf.phase, PhaseView::GroupDelay { .. })
+            {
+                continue;
+            }
+            let shows = self.pane_meas(pane);
+            out.extend(
+                self.measurements()
+                    .into_iter()
+                    .filter(|m| {
+                        self.live_on_pane(PaneKind::Transfer, m, shows)
+                            || self.live_compared_on(PaneKind::Transfer, m, pane)
+                    })
+                    .map(|m| Topic::GroupDelay { meas: m.id }),
+            );
+        }
         out
     }
 

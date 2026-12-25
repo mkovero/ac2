@@ -1,6 +1,6 @@
 //! A trace after display math, and the math itself: offset, polarity, validity gaps,
-//! coherence blanking and opacity, the phase rotation, unwrapped phase and the fitted group
-//! delay. One trace in, one drawn trace out; nothing here keeps state between scenes.
+//! coherence blanking and opacity, the phase rotation (the group delay's shift with it) and
+//! unwrapped phase. One trace in, one drawn trace out; nothing here keeps state between scenes.
 
 use super::*;
 
@@ -25,7 +25,7 @@ pub struct DisplayTrace {
     pub phase_wrapped_deg: Vec<f64>,
     /// Rotated phase, unwrapped along frequency.
     pub phase_unwrapped_deg: Vec<f64>,
-    /// Group delay of the rotated phase over [`group_delay_span`], seconds.
+    /// Group delay of the rotated phase, seconds; all NaN until the frame brings it.
     pub group_delay_s: Vec<f64>,
     /// γ² (not blanked by the coherence threshold).
     pub coherence: Vec<f64>,
@@ -135,70 +135,6 @@ fn joined_columns(t: &TfTrace<'_>, n: usize) -> Vec<Option<Joined>> {
         .collect()
 }
 
-/// Unsmoothed phase gets its group delay over 1/12 octave (±1/24): about five columns of a
-/// 48-per-octave grid, 2× less noise than the neighbour difference, while a resonance a
-/// twelfth of an octave wide still shows.
-pub const GROUP_DELAY_SPAN_B: u32 = 12;
-
-/// The span group delay is fitted over, as `b` of 1/b octave (centred on the column): the
-/// trace's phase smoothing when that is wider than [`GROUP_DELAY_SPAN_B`], since a slope
-/// finer than the smoothing would only show its averaging. Magnitude-only smoothing leaves
-/// the phase as measured.
-pub fn group_delay_span(smoothing: Option<Smoothing>) -> u32 {
-    match smoothing {
-        Some(s) if s.mode == SmoothingMode::MagnitudePhase => {
-            s.fraction.b().min(GROUP_DELAY_SPAN_B)
-        }
-        _ => GROUP_DELAY_SPAN_B,
-    }
-}
-
-/// `−dφ/df / 360` of `unwrapped` (degrees) at each column: the slope of a weighted
-/// least-squares line over the columns within ±1/(2b) octave, and at least the two
-/// neighbours on a grid too coarse for that. NaN with fewer than three columns to fit.
-fn fitted_group_delay(freqs: &[f64], unwrapped: &[f64], coherence: &[f64], b: u32) -> Vec<f64> {
-    // γ² of 1 would weigh infinitely; 1 − 10⁻⁶ already outweighs any noisy column.
-    let weight = |g: f64| {
-        if g.is_finite() {
-            let g = g.clamp(0.0, 1.0 - 1e-6);
-            g / (1.0 - g)
-        } else {
-            1.0
-        }
-    };
-    let half_oct = 0.5 / f64::from(b) * (1.0 + 1e-9);
-    let n = freqs.len();
-    let mut out = vec![f64::NAN; n];
-    for i in 0..n {
-        let fi = freqs[i];
-        if !unwrapped[i].is_finite() || fi.partial_cmp(&0.0) != Some(std::cmp::Ordering::Greater) {
-            continue;
-        }
-        let near = |j: usize| j.abs_diff(i) <= 1 || (freqs[j] / fi).log2().abs() <= half_oct;
-        let lo = (0..i).rev().take_while(|&j| near(j)).last().unwrap_or(i);
-        let hi = (i + 1..n).take_while(|&j| near(j)).last().unwrap_or(i);
-        let (mut sw, mut sx, mut sy, mut sxx, mut sxy, mut used) = (0.0, 0.0, 0.0, 0.0, 0.0, 0);
-        for j in lo..=hi {
-            let w = weight(coherence[j]);
-            if !unwrapped[j].is_finite() || w <= 0.0 {
-                continue;
-            }
-            let (x, y) = (freqs[j] - fi, unwrapped[j] - unwrapped[i]);
-            sw += w;
-            sx += w * x;
-            sy += w * y;
-            sxx += w * x * x;
-            sxy += w * x * y;
-            used += 1;
-        }
-        let den = sw * sxx - sx * sx;
-        if used >= 3 && den > 0.0 {
-            out[i] = -(sw * sxy - sx * sy) / den / 360.0;
-        }
-    }
-    out
-}
-
 fn get(v: Option<&[f32]>, i: usize) -> f64 {
     v.and_then(|v| v.get(i)).map_or(f64::NAN, |x| f64::from(*x))
 }
@@ -276,26 +212,17 @@ pub fn display_trace(
     }
     let rot = |i: usize| -360.0 * t.freqs[i] * shift_s;
 
-    // Group delay of the measured phase, then shifted by Δ: −dφ/df / 360 of the rotation
-    // term is exactly Δ, so it is added rather than fitted. Where the line joins its
-    // estimates the slope is fitted over the estimates alone, so its nearest neighbours
-    // are the next bins, not the empty columns between them.
-    let joined = joined_columns(t, n);
-    let own: Vec<usize> = (0..n)
-        .filter(|&i| joined.get(i) != Some(&Some(Joined::Thinned)))
+    // −dφ/df / 360 of the rotation term is exactly Δ, so it is added to the group delay the
+    // columns came with.
+    let group_delay_s = (0..n)
+        .map(|i| {
+            if shown(i) {
+                get(t.group_delay_s, i) + shift_s
+            } else {
+                f64::NAN
+            }
+        })
         .collect();
-    let pick = |v: &[f64]| own.iter().map(|&i| v[i]).collect::<Vec<f64>>();
-    let fitted = fitted_group_delay(
-        &pick(&t.freqs[..n]),
-        &pick(&unwrapped),
-        &pick(&coherence),
-        group_delay_span(t.smoothing),
-    );
-    let mut group_delay_s = vec![f64::NAN; n];
-    for (&i, g) in own.iter().zip(fitted) {
-        group_delay_s[i] = g;
-    }
-    group_delay_s.iter_mut().for_each(|g| *g += shift_s);
 
     let phase_unwrapped_deg: Vec<f64> = (0..n)
         .map(|i| {
@@ -315,11 +242,6 @@ pub fn display_trace(
             }
         })
         .collect();
-    for (i, g) in group_delay_s.iter_mut().enumerate() {
-        if !shown(i) {
-            *g = f64::NAN;
-        }
-    }
     let alpha = coherence
         .iter()
         .map(|&g| coherence_alpha(g, t.blank_below, style))
@@ -353,6 +275,6 @@ pub fn display_trace(
         dashed: t
             .stored
             .is_some_and(|d| matches!(d.meta.source, TraceSource::Eq { .. })),
-        joined,
+        joined: joined_columns(t, n),
     }
 }

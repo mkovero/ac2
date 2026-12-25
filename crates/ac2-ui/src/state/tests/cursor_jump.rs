@@ -18,6 +18,7 @@ fn bumpy(meta: &TraceMeta) -> ConnEvent {
             mag_db: mag,
             phase_deg: None,
             coherence: None,
+            group_delay_s: None,
             sweep: None,
             ir: None,
         }),

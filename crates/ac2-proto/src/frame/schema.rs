@@ -68,6 +68,8 @@ pub enum ArrayName {
     RangeHi,
     /// The lowest γ² among an average's positions.
     RangeCoh,
+    /// TF group delay.
+    GroupDelay,
     /// Validity bitmask.
     Validity,
     /// IR samples, linear.

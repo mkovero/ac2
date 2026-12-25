@@ -202,6 +202,7 @@ pub(super) fn sweep_data(id: u32) -> (Arc<TraceData>, Arc<GridDef>) {
         mag_db: vec![-6.0; n],
         phase_deg: Some(vec![0.0; n]),
         coherence: None,
+        group_delay_s: None,
         ir: None,
         sweep: Some(SweepData {
             unresolved: None,

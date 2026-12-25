@@ -249,7 +249,7 @@ impl PollClock {
 /// The data poll: what the UI was last given, per topic.
 #[derive(Default)]
 pub(super) struct DataPoll {
-    pub(super) seen: HashMap<Arc<str>, (u64, bool, Arc<ac2_proto::Frame>)>,
+    pub(super) seen: HashMap<Arc<str>, (bool, Arc<ac2_proto::Frame>)>,
     pub(super) responding: bool,
     /// When a frame with a new `seq` last arrived.
     pub(super) last_new: Option<Instant>,
@@ -276,9 +276,11 @@ impl DataPoll {
             latest.responding != self.responding || latest.frames.len() != self.seen.len();
         for (k, f) in &latest.frames {
             match self.seen.get(k) {
-                Some((seq, stale, prev)) => {
+                Some((stale, prev)) => {
                     shows |= *stale != f.stale;
-                    if *seq == f.frame.stamp.seq {
+                    // The frame itself, not its `seq`: a stopped transfer's comes again with
+                    // the group delay it was asked for.
+                    if Arc::ptr_eq(prev, &f.frame) {
                         continue;
                     }
                     new_seq = true;
@@ -313,7 +315,7 @@ impl DataPoll {
             self.seen = latest
                 .frames
                 .iter()
-                .map(|(k, f)| (k.clone(), (f.frame.stamp.seq, f.stale, f.frame.clone())))
+                .map(|(k, f)| (k.clone(), (f.stale, f.frame.clone())))
                 .collect();
             self.responding = latest.responding;
             let mut grids = BTreeMap::new();

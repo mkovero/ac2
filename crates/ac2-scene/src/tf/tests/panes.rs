@@ -388,10 +388,12 @@ fn stopped_trace_is_tagged_not_dimmed() {
 
 #[test]
 fn group_delay_pane() {
-    let mut c = cols(100);
-    for (i, f) in c.freqs.iter().enumerate() {
-        c.phase[i] = crate::trace::wrap_deg(-360.0 * f * 0.0002) as f32;
-    }
+    let c = cols(100);
+    let group_delay = [0.0002; 100];
+    let t = TfTrace {
+        group_delay_s: Some(&group_delay),
+        ..trace(&c, TraceKey::Live(MeasId(1)), 0.0)
+    };
     let view = ViewState {
         tf: crate::view::TfView {
             phase: PhaseView::GroupDelay {
@@ -404,7 +406,7 @@ fn group_delay_pane() {
         ..ViewState::default()
     };
     let s = transfer_scene(
-        &[trace(&c, TraceKey::Live(MeasId(1)), 0.0)],
+        &[t],
         &DisplayCache::default(),
         &Status::default(),
         &view,

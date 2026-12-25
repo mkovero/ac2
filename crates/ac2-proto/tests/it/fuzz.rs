@@ -41,6 +41,7 @@ fn tf_strategy() -> impl Strategy<Value = Frame> {
                 stamp,
                 data: FrameData::Tf(TfFrame {
                     range: None,
+                    group_delay: None,
                     meas: MeasId(meas),
                     meta: TfMeta {
                         delay: Seconds(0.001),
@@ -316,6 +317,7 @@ proptest! {
         // The alignment's curves and the range band are tested apart: these arrays are the grid's columns.
         t.align = None;
         t.range = None;
+        t.group_delay = None;
         let back = decode_frame(&parts_ref(&encode_frame(&f).expect("encodes"))).expect("decodes");
         let (mag, phase, coh) = tf_arrays(&back);
         for (i, (m, p, c)) in vals.iter().enumerate() {

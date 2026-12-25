@@ -749,6 +749,10 @@ pub struct TraceData {
     pub phase_deg: Option<Vec<f32>>,
     /// Coherence γ²; `None` when not available.
     pub coherence: Option<Vec<f32>>,
+    /// Group delay, seconds, of the columns above, fitted over
+    /// [`Smoothing::group_delay_span_b`]; NaN where a column has none. `None` when the trace
+    /// has no phase.
+    pub group_delay_s: Option<Vec<f32>>,
     /// Distortion and impulse response of a [`TraceKind::Sweep`] trace.
     pub sweep: Option<SweepData>,
     /// Step table and envelopes of a [`TraceKind::Dynamics`] trace.

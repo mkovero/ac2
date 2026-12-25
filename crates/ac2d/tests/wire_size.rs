@@ -41,9 +41,9 @@ fn comb(lag: usize) -> Vec<f32> {
     fir
 }
 
-fn noisy_rig() -> FakeBackend {
+fn noisy_rig(fs: u32) -> FakeBackend {
     FakeBackend::new(FakeConfig {
-        sample_rate: FS,
+        sample_rate: fs,
         block_frames: BLOCK,
         inputs: 4,
         outputs: 2,
@@ -199,6 +199,8 @@ fn starved_peer(
 
 /// What one run sets up and receives.
 struct Setup<'a> {
+    /// Sample rate.
+    fs: u32,
     meas: &'a [MeasConfig],
     /// Stream inputs.
     inputs: Vec<u16>,
@@ -214,6 +216,7 @@ struct Setup<'a> {
 fn run(meas: &[MeasConfig], seconds: f64) -> Sizes {
     run_with(
         &Setup {
+            fs: FS,
             meas,
             inputs: vec![0, 1],
             stimulus: false,
@@ -228,7 +231,7 @@ fn run(meas: &[MeasConfig], seconds: f64) -> Sizes {
 
 fn run_with(setup: &Setup<'_>, seconds: f64) -> (Sizes, Option<Starved>) {
     init_log();
-    let mut config = DaemonConfig::new(Arc::new(noisy_rig()), local_ipc());
+    let mut config = DaemonConfig::new(Arc::new(noisy_rig(setup.fs)), local_ipc());
     // The host's clock never decides a test: a synchronised clock, an RTC agreeing.
     config.system_clock = ac2d::SystemClockSource::Stated(ac2_proto::model::SystemClock::Synced {
         maxerror_us: 1000,
@@ -249,6 +252,7 @@ fn run_with(setup: &Setup<'_>, seconds: f64) -> (Sizes, Option<Starved>) {
     c.ok(Command::StreamOpen {
         config: StreamConfig {
             input_channels: setup.inputs.clone(),
+            sample_rate_hz: Some(setup.fs),
             ..stream(false)
         },
     });
@@ -449,11 +453,49 @@ fn hold_cost() {
         }
         run_with(
             &Setup {
+                fs: FS,
                 meas: &meas,
                 inputs: vec![0, 1, 2],
                 stimulus: true,
                 prefixes,
                 fps: None,
+                starved: false,
+            },
+            20.0,
+        );
+    }
+}
+
+/// What a pane drawing group delay adds to four transfer functions at 96 kHz, printed:
+/// bytes and CPU without and with it (`--ignored --nocapture`).
+#[test]
+#[ignore = "measurement, not a check"]
+fn group_delay_cost() {
+    let meas: Vec<MeasConfig> = (1..=4u32)
+        .map(|i| {
+            let mut m = transfer(&format!("tf {i}"));
+            if let MeasKind::Transfer { config } = &mut m.kind {
+                config.measurement_input = ((i - 1) % 3 + 1) as u16;
+            }
+            m
+        })
+        .collect();
+    for shown in [false, true] {
+        eprintln!("group delay shown: {shown}");
+        let mut prefixes: Vec<Vec<u8>> = (1..=4u32)
+            .map(|i| format!("d/{i}/tf").into_bytes())
+            .collect();
+        if shown {
+            prefixes.extend((1..=4u32).map(|i| format!("tf/{i}/group_delay").into_bytes()));
+        }
+        run_with(
+            &Setup {
+                fs: 96_000,
+                meas: &meas,
+                inputs: vec![0, 1, 2, 3],
+                stimulus: true,
+                prefixes,
+                fps: Some(60),
                 starved: false,
             },
             20.0,
@@ -550,6 +592,7 @@ fn session_sizes(fps: u32, seconds: f64, ir_view: bool, starved: bool) -> (Sizes
     let meas = tuning_session();
     run_with(
         &Setup {
+            fs: FS,
             meas: &meas,
             inputs: vec![0, 1, 2, 3],
             stimulus: true,

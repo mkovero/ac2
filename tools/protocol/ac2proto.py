@@ -29,6 +29,8 @@ MAX_BIN_STAGES = 10
 _BINS_TOPIC = re.compile(r"^bins/(0|[1-9][0-9]*)/([0-9])$")
 # A hold over a measurement's live curve, beside `d/`.
 _HOLD_TOPIC = re.compile(r"^hold/(0|[1-9][0-9]*)/(peak|min_max)$")
+# Carries no frames: asks for the group delay in the measurement's `tf`.
+_GROUP_DELAY_TOPIC = re.compile(r"^tf/(0|[1-9][0-9]*)/group_delay$")
 
 
 # Input-meter topics and the frame kind each carries.
@@ -179,6 +181,12 @@ def parse_topic(b: bytes):
         if meas >= 1 << 32:
             raise DecodeError("meas id out of range")
         return {"topic": "hold", "kind": "hold", "meas": meas, "hold": k.group(2)}
+    g = _GROUP_DELAY_TOPIC.match(s)
+    if g:
+        meas = int(g.group(1))
+        if meas >= 1 << 32:
+            raise DecodeError("meas id out of range")
+        return {"topic": "group_delay", "meas": meas}
     m = _DATA_TOPIC.match(s)
     if not m:
         raise DecodeError(f"bad topic {s!r}")

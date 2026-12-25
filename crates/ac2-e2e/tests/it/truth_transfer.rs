@@ -343,6 +343,11 @@ fn comb_reads_the_same_everywhere(smoothing: Option<SmoothingFraction>) -> R {
     for _ in 0..3 {
         cursor_reads_the_curves(&mut d, p, TransferView::Coherence, &what)?;
         d.key("Shift+P");
+        // A group delay is received once a pane draws it.
+        turn_to(&mut d.st, p, TransferView::Phase)?;
+        d.until("the phase view drawn", |s| {
+            curve(&scene(s, p), TfPaneKind::Phase).is_ok()
+        })?;
     }
     d.send(Msg::Command(ac2_ui::keys::CommandId::CoherencePlacement));
     turn_to(&mut d.st, p, TransferView::Magnitude)?;

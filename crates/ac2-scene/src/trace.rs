@@ -9,13 +9,8 @@
 //! - **Coherence.** Optional blanking (γ² below the curve's own threshold → gap) and an
 //!   opacity curve (low coherence fades). Coherence itself is never blanked or faded.
 //! - **Phase comparison time reference (decision 8b).** See below.
-//! - **Unwrapped phase and group delay** for the alternative phase views. Group delay is
-//!   the slope of a line fitted to the unwrapped phase over a stated span, not a
-//!   neighbour difference: on a 48-per-octave grid neighbours are 2.9 % of f apart, so a
-//!   phase error of 0.03° at 50 Hz is already 58 µs of a 187 µs group delay. The fit
-//!   weights each column by `γ²/(1−γ²)`, the inverse of an averaged phase estimate's
-//!   variance (columns without coherence weigh 1), and the span is
-//!   [`group_delay_span`]; the slope's error falls as `n^{−3/2}` with the columns fitted.
+//! - **Unwrapped phase** for the alternative phase view. The group delay arrives with the
+//!   columns ([`TfFrame::group_delay`]); only the shift below is added to it.
 //!
 //! # Phase relative to the shared reference delay
 //!
@@ -53,7 +48,7 @@
 
 use ac2_proto::frame::{FrameStamp, TfFrame, ValidityMask};
 use ac2_proto::model::{
-    ImportNote, MicState, Polarity, Smoothing, SmoothingMode, TraceData, TraceMicCurve, TraceSource,
+    ImportNote, MicState, Polarity, Smoothing, TraceData, TraceMicCurve, TraceSource,
 };
 use ac2_proto::units::{MeasId, Seconds, StreamEpoch, TraceId};
 use std::sync::{Arc, Mutex};
@@ -66,7 +61,7 @@ mod cache;
 mod display;
 mod text;
 pub use cache::{DisplayCache, display_traces};
-pub use display::{DisplayTrace, GROUP_DELAY_SPAN_B, Joined, display_trace, group_delay_span};
+pub use display::{DisplayTrace, Joined, display_trace};
 pub use text::{curve_note, import_note, ir_file_text, mic_text};
 
 /// Identity of a displayed trace.
@@ -99,6 +94,9 @@ pub struct TfTrace<'a> {
     pub phase_deg: Option<&'a [f32]>,
     pub coherence: Option<&'a [f32]>,
     pub validity: Option<&'a [ValidityMask]>,
+    /// Group delay of the columns, seconds; `None`: not received (a live frame carries it
+    /// only when asked), or no phase to have one.
+    pub group_delay_s: Option<&'a [f32]>,
     pub offset_db: f64,
     pub polarity: Polarity,
     /// Per-trace delay nudge on top of the measured delay (decision 8a).
@@ -196,6 +194,7 @@ impl<'a> TfTrace<'a> {
             phase_deg: Some(&frame.phase),
             coherence: Some(&frame.coh),
             validity: Some(&frame.validity),
+            group_delay_s: frame.group_delay.as_deref(),
             offset_db: 0.0,
             polarity: Polarity::Normal,
             nudge: Seconds(0.0),
@@ -273,6 +272,7 @@ impl<'a> TfTrace<'a> {
             phase_deg: data.phase_deg.as_deref(),
             coherence: data.coherence.as_deref(),
             validity: None,
+            group_delay_s: data.group_delay_s.as_deref(),
             offset_db: m.edit.offset.0,
             polarity: m.edit.polarity,
             nudge: m.edit.delay_nudge,

@@ -66,6 +66,7 @@ fn trace_data(meta: &TraceMeta) -> ConnEvent {
             mag_db: vec![0.0; 4],
             phase_deg: None,
             coherence: None,
+            group_delay_s: None,
             sweep: None,
             ir: None,
         }),

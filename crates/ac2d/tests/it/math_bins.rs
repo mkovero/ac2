@@ -60,11 +60,11 @@ fn seat(name: &str, input: u16, resolution: TransferResolution, lf: LfWindow) ->
     m
 }
 
-fn live(m: u32) -> Operand {
+pub(crate) fn live(m: u32) -> Operand {
     Operand::Meas { meas: MeasId(m) }
 }
 
-fn math(name: &str, expr: MathExpr) -> MeasConfig {
+pub(crate) fn math(name: &str, expr: MathExpr) -> MeasConfig {
     MeasConfig {
         scope: ac2_proto::model::MeasScope::Session,
         name: name.into(),
@@ -79,7 +79,7 @@ fn math(name: &str, expr: MathExpr) -> MeasConfig {
     }
 }
 
-fn minus(a: Operand, b: Operand) -> MathExpr {
+pub(crate) fn minus(a: Operand, b: Operand) -> MathExpr {
     MathExpr::Binary {
         a,
         op: MathOp::Subtract,
@@ -87,16 +87,20 @@ fn minus(a: Operand, b: Operand) -> MathExpr {
     }
 }
 
-struct Rig {
-    h: Handle,
-    c: Client,
-    sub: Sub,
-    d: FakeDriver,
+pub(crate) struct Rig {
+    pub(crate) h: Handle,
+    pub(crate) c: Client,
+    pub(crate) sub: Sub,
+    pub(crate) d: FakeDriver,
 }
 
 /// Seats as `(name, input, resolution, LF window, delay in acoustic delays)`, measurements
 /// 1, 2, … in order, started, with pink noise playing.
-fn rig(name: &str, seats: &[(u16, TransferResolution, LfWindow, u32)], prefixes: &[&[u8]]) -> Rig {
+pub(crate) fn rig(
+    name: &str,
+    seats: &[(u16, TransferResolution, LfWindow, u32)],
+    prefixes: &[&[u8]],
+) -> Rig {
     init_log();
     let b = backend();
     let mut cfg = config(b.clone(), inproc(name));
@@ -131,13 +135,13 @@ fn rig(name: &str, seats: &[(u16, TransferResolution, LfWindow, u32)], prefixes:
     Rig { h, c, sub, d }
 }
 
-fn create(r: &mut Rig, config: MeasConfig) -> MeasId {
+pub(crate) fn create(r: &mut Rig, config: MeasConfig) -> MeasId {
     let id = r.c.measurement(Command::MeasCreate { config }).id;
     r.c.ok(Command::MeasStart { meas: id });
     id
 }
 
-const STD: LfWindow = LfWindow::Standard;
+pub(crate) const STD: LfWindow = LfWindow::Standard;
 const BINS: TransferResolution = TransferResolution::Bins;
 
 /// A bin of a wire frame as a complex response.

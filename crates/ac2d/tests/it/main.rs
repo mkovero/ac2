@@ -43,6 +43,7 @@ mod gen_runs;
 mod gen_state;
 mod gen_voices;
 mod generator_rev;
+mod group_delay;
 mod harmonics;
 mod hidden_curves;
 mod holds;

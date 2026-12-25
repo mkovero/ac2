@@ -1043,6 +1043,7 @@ def data_requests():
         {"type": "subscribe", "sub": "d/12/"},
         {"type": "subscribe", "sub": "stream/"},
         {"type": "subscribe", "sub": "evt"},
+        {"type": "subscribe", "sub": "tf/1/group_delay"},
         {"type": "unsubscribe", "sub": "d/3/tf"},
         {"type": "keyframe", "topic": "d/3/tf"},
         {"type": "credit", "bytes": 9000, "events": 3},

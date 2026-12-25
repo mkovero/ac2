@@ -347,10 +347,11 @@ impl DataState {
                 match self.kept.get_mut(&topic) {
                     Some(kp) => {
                         let bump = newer(&k.stamp, &kp.coded.stamp);
-                        // The same frame again (a subscriber joined): nothing new to draw.
+                        // The same frame again (a subscriber joined): nothing new to draw,
+                        // unless it came with an array it did not have.
                         if bump || k.stamp.seq == kp.coded.stamp.seq {
+                            kp.fresh |= bump || k.arrays != kp.coded.arrays;
                             kp.coded = k;
-                            kp.fresh |= bump;
                             kp.broken = false;
                             if bump {
                                 kp.received = now;
@@ -840,6 +841,24 @@ mod chain_tests {
             encode_frame(got).unwrap(),
             encode_frame(&want.to_frame().unwrap()).unwrap()
         );
+    }
+
+    /// A frame standing since before its group delay was asked for comes once more with it.
+    #[test]
+    fn a_frame_sent_again_with_another_array_is_new_to_draw() {
+        let t0 = Instant::now();
+        let mut d = data_state();
+        let whole = chain("tf").remove(0);
+        let mut bare = whole.to_frame().unwrap();
+        let FrameData::Tf(t) = &mut bare.data else {
+            panic!("not a tf");
+        };
+        t.group_delay.take().expect("the sample has one");
+        let bare = CodedFrame::from_frame(&bare).unwrap();
+        d.apply(key(&bare), &view(t0, 0), t0).unwrap();
+        same_values(&drain(&mut d, t0, &bare, 0), &TF1, &bare);
+        d.apply(key(&whole), &view(t0, 0), t0).unwrap();
+        same_values(&drain(&mut d, t0, &whole, 0), &TF1, &whole);
     }
 
     #[test]

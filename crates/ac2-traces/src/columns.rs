@@ -1,8 +1,9 @@
 //! Column data of a stored trace and resampling between grids.
 
+use ac2_core::group_delay;
 use ac2_core::mic_curve::Correction;
 use ac2_proto::GridDef;
-use ac2_proto::model::{DynamicsData, SweepData, TraceData, TraceMeta, TransferIr};
+use ac2_proto::model::{DynamicsData, Smoothing, SweepData, TraceData, TraceMeta, TransferIr};
 
 /// A trace's columns, in grid order. NaN = no value in that column (a gap, never bridged).
 #[derive(Debug, Clone, PartialEq)]
@@ -97,10 +98,27 @@ impl StoredTrace {
         Some(s)
     }
 
+    /// Group delay of the display columns `c`, seconds; `None` without a phase.
+    fn group_delay(&self, c: &Columns) -> Option<Vec<f32>> {
+        let columns = group_delay::Columns {
+            freqs: &self.grid.centres(),
+            phase_deg: c.phase_deg.as_deref()?,
+            coherence: c.coherence.as_deref(),
+        };
+        let column = |i: usize| match c.mag_db.get(i) {
+            Some(m) if m.is_finite() => group_delay::Column::Value,
+            _ => group_delay::Column::Gap,
+        };
+        let span_b = Smoothing::group_delay_span_b(self.meta.edit.smoothing);
+        let g = group_delay::group_delay(columns, column, span_b);
+        Some(g.into_iter().map(|g| g as f32).collect())
+    }
+
     /// The `trace.get` reply: display columns and sweep (mic curve and smoothing applied).
     pub fn data(&self) -> TraceData {
         let c = self.display_columns();
         TraceData {
+            group_delay_s: self.group_delay(&c),
             meta: self.meta.clone(),
             mag_db: c.mag_db,
             phase_deg: c.phase_deg,

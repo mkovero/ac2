@@ -502,6 +502,7 @@ fn resmoothed_trace_data_keeps_its_smoothing_until_refetched() {
         mag_db: vec![0.0; 4],
         phase_deg: None,
         coherence: None,
+        group_delay_s: None,
         sweep: None,
         ir: None,
     });
@@ -527,6 +528,7 @@ fn resmoothed_trace_data_keeps_its_smoothing_until_refetched() {
         mag_db: vec![1.0; 4],
         phase_deg: None,
         coherence: None,
+        group_delay_s: None,
         sweep: None,
         ir: None,
     });
