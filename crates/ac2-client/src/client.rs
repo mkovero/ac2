@@ -845,9 +845,18 @@ impl Client {
                 d.socket().notify_fd()?
             }
         };
-        let fd =
-            tokio::io::unix::AsyncFd::with_interest(NotifyFd(raw), tokio::io::Interest::READABLE)
-                .map_err(|e| ClientError::Invalid(format!("data socket descriptor: {e}")))?;
+        // SAFETY: libzmq keeps a socket's `ZMQ_FD` open and unchanged until the socket closes.
+        // Both sockets live in `Inner::data` and are never replaced; the registrations are
+        // `Inner` fields declared before it, so they are dropped first, and none is handed
+        // out but by reference. `NotifyFd` returns the one number it was made with.
+        #[allow(unsafe_code)]
+        let fd = unsafe {
+            tokio::io::unix::AsyncFd::register_with_interest(
+                NotifyFd(raw),
+                tokio::io::Interest::READABLE,
+            )
+        }
+        .map_err(|e| ClientError::Invalid(format!("data socket descriptor: {e}")))?;
         // A concurrent first call may have registered it already; keep that one.
         let _ = cell.set(fd);
         cell.get().ok_or(ClientError::Closed)
