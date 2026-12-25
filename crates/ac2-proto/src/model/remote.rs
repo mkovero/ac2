@@ -1,6 +1,8 @@
 //! Remote inputs (`docs/design/remote-inputs.md`): one rig measuring with another rig's
 //! input, the trust between the two rigs and what this rig can say about their clocks.
 
+use std::borrow::Cow;
+
 use serde::{Deserialize, Serialize};
 
 use super::{CalEntry, CalStatus, Clocks, InputSetup, MicCurveRef, StampSpread};
@@ -201,8 +203,10 @@ pub struct SourceCurve {
 /// What a remote input is called: its rig's mic name, if any, then the rig and that rig's
 /// input number: `ketunkolo in 1`, `MM1 34804 · ketunkolo in 1`; an output that rig opened
 /// as a source by its output number, `ketunkolo out 5`. Daemon and clients name it
-/// alike, so a trace the daemon names reads as the input's row does.
+/// alike, so a trace the daemon names reads as the input's row does. The rig is written as
+/// it is typed ([`rig_as_typed`]).
 pub fn remote_name(rig: &str, channel: u16, mic: Option<&str>) -> String {
+    let rig = rig_as_typed(rig);
     let (at, mic) = match output_source(channel) {
         // An output has no capsule: a mic name on it would name another input's mic.
         Some(n) => (format!("{rig} {}", output_source_name(n)), None),
@@ -211,6 +215,28 @@ pub fn remote_name(rig: &str, channel: u16, mic: Option<&str>) -> String {
     match mic.map(str::trim).filter(|m| !m.is_empty()) {
         Some(m) => format!("{m} · {at}"),
         None => at,
+    }
+}
+
+/// Rig name `rig` as an input of it is typed, `rig in 1` or `rig:1`: quoted when, read word
+/// by word in a list of inputs, part of the name would be an input of its own (`out2 rack`,
+/// `4 way`, `a,b`) or would end the name early (`hall in 2`, `a:b`). A name holding a quote
+/// has no quoted form and is left as it is.
+pub fn rig_as_typed(rig: &str) -> Cow<'_, str> {
+    let words: Vec<&str> = rig.split_whitespace().collect();
+    let digits = |w: &str| !w.is_empty() && w.chars().all(|c| c.is_ascii_digit());
+    let is = |w: &str, name: &str| w.eq_ignore_ascii_case(name);
+    let first_is_input = words.first().is_some_and(|w| {
+        w.chars().all(|c| c.is_ascii_digit() || c == '-')
+            || w.get(..3).is_some_and(|p| is(p, "out")) && digits(&w[3..])
+    });
+    let numbered = words
+        .windows(2)
+        .any(|p| (is(p[0], "in") || is(p[0], "out")) && digits(p[1]));
+    if !rig.contains('"') && (rig.contains([',', ':']) || first_is_input || numbered) {
+        Cow::Owned(format!("\"{rig}\""))
+    } else {
+        Cow::Borrowed(rig)
     }
 }
 

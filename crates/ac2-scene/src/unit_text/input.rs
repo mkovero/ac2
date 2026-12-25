@@ -162,15 +162,30 @@ fn remote_number(s: &str, n: &str) -> Result<u16, UnitError> {
     }
 }
 
+/// `s` split at its commas; one inside a quoted name belongs to the name.
+fn parts(s: &str) -> impl Iterator<Item = &str> {
+    let mut quoted = false;
+    s.split(move |c: char| {
+        quoted ^= c == '"';
+        c == ',' && !quoted
+    })
+}
+
 /// The items of `s`: comma-separated parts, each a quoted rig's input ([`quoted_rig`]) or
 /// numbers, runs and rig inputs separated by spaces. A rig's name may hold spaces, so it
 /// runs up to the `:`, or the word `in` or `out` before a number, that ends it.
 fn items(s: &str) -> Result<Vec<Item>, UnitError> {
     let mut out = Vec::new();
-    for part in s.split(',') {
+    for part in parts(s) {
         if let Some(c) = quoted_rig(s, part) {
             out.push(Item::One(c?));
             continue;
+        }
+        if part.contains('"') {
+            return fail(format!(
+                "{s:?}: a rig's name in quotes is an item of its own, between commas, like \
+                 1,\"out2 rack\":3"
+            ));
         }
         let words: Vec<&str> = part.split_whitespace().collect();
         if words.is_empty() {
@@ -244,7 +259,7 @@ impl FromStr for InputChannel {
     type Err = UnitError;
     fn from_str(s: &str) -> Result<Self, UnitError> {
         match items(s)?.as_mut_slice() {
-            [Item::One(c)] if !s.contains(',') => Ok(std::mem::replace(c, Self::Local(0))),
+            [Item::One(c)] => Ok(std::mem::replace(c, Self::Local(0))),
             _ => fail(format!("{s:?}: one input, {EXPECTED}")),
         }
     }
@@ -497,6 +512,72 @@ mod tests {
                 _ => continue,
             };
             assert_eq!(one(&at), c, "{at}");
+        }
+    }
+
+    #[test]
+    fn a_printed_name_reads_back_as_the_same_input() {
+        use ac2_proto::model::{OUT_BASE, rig_as_typed};
+        assert_eq!(remote("out2 rack", 3).to_string(), "\"out2 rack\" in 3");
+        for rig in [
+            "ketunkolo",
+            "ac2 on pupu",
+            "my rig",
+            "front out",
+            "rack out2",
+            "rack 2",
+            "2nd-rig",
+            "outback",
+            "out",
+            "in",
+            "out rack 2",
+            "out2 rack",
+            "OUT2",
+            "out 2",
+            "out 2 rack",
+            "4 way",
+            "4",
+            "3-6",
+            "hall in 2",
+            "hall in 2 b",
+            "hall Out 2",
+            "a:b",
+            "a, b",
+            "ä out3",
+        ] {
+            for channel in [2, OUT_BASE + 1] {
+                let c = InputChannel::Remote {
+                    rig: rig.into(),
+                    channel,
+                };
+                let n = ac2_proto::model::output_source(channel)
+                    .map_or_else(|| "3".to_owned(), |_| "out2".to_owned());
+                for s in [c.to_string(), format!("{}:{n}", rig_as_typed(rig))] {
+                    assert_eq!(s.parse::<InputChannel>().as_ref(), Ok(&c), "{s}");
+                    // In a list too, where a word of the name could be an input of its own.
+                    let l = format!("1,{s},9");
+                    assert_eq!(
+                        list(&l),
+                        [InputChannel::Local(0), c.clone(), InputChannel::Local(8)],
+                        "{l}"
+                    );
+                }
+            }
+        }
+        for plain in ["ac2 on pupu", "my rig", "front out", "rack out2", "rack 2"] {
+            assert_eq!(rig_as_typed(plain), plain);
+        }
+    }
+
+    #[test]
+    fn a_stray_quote_is_refused() {
+        let err = |s: &str| s.parse::<InputChannels>().expect_err(s).0;
+        for s in ["1 \"out2 rack\":3", "my\"rig:3", "1 my rig\" in 3", "1\""] {
+            assert!(
+                err(s).contains("in quotes is an item of its own"),
+                "{}",
+                err(s)
+            );
         }
     }
 
