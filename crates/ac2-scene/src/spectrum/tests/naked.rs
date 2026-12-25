@@ -52,24 +52,15 @@ fn traces_only_draws_the_curves_alone() {
 /// An RTA with tracked peaks under the cursor and its mark, and a stored curve drawn for
 /// compare, with every banner up ([`crate::naked_tests::cases`]).
 pub(crate) fn naked_case(stage: bool) -> crate::primitives::Scene {
-    use crate::spectrum::peaks::{PeakInput, PeakTracker, find_peaks};
     let g = third_octaves();
     let (f, e) = (g.centres(), g.edges());
     let level: Vec<f32> = (0..f.len())
         .map(|i| -50.0 + 12.0 * (i as f32 / 3.0).sin())
         .collect();
-    let mut tracker = PeakTracker::default();
-    tracker.update(&find_peaks(&PeakInput {
-        freqs: &f,
-        level: &level,
-        validity: None,
-        unresolved: None,
-        narrow: false,
-    }));
-    let peaks = tracker.peaks().to_vec();
+    let marks = crate::served_tests::level_marks(&f, &level, false);
     let mut live = rta_trace(&f, &e, &level, LevelScale::DbSpl);
     live.tracked = Some(crate::spectrum::peaks::Tracked {
-        max: &peaks,
+        max: marks.tracked().max,
         min: &[],
     });
     live.selected = true;

@@ -470,7 +470,28 @@ impl Inner {
             .state
             .delay(ac2_proto::units::MeasId(meas))
             .map_or(Seconds(0.0), |d| d.applied);
+        f.meta.peaks = self.peaks(meas, &f);
         f
+    }
+
+    /// The marks of `f`'s magnitude while its measurement's peak mode tracks, as the daemon
+    /// sends them to a pane marking them.
+    fn peaks(&self, meas: u32, f: &TfFrame) -> Option<Box<CurvePeaks>> {
+        let m = self.state.measurements.iter().find(|m| m.id.0 == meas)?;
+        if m.config.kind.peak() != Some(PeakMode::Track) {
+            return None;
+        }
+        let mask = m.coherence_mask.map(|b| b as f32);
+        let mag: Vec<f64> = f
+            .mag
+            .iter()
+            .zip(&f.coh)
+            .map(|(m, c)| f64::from(ac2_core::extremes::trusted(*m, *c, mask)))
+            .collect();
+        let found = ac2_traces::peaks::Found::transfer(&self.tf_grid.centres(), &mag, |_| false);
+        Some(Box::new(
+            found.mark(&mut ac2_core::peaks::ExtremeTracker::default()),
+        ))
     }
 
     fn spec(&self, meas: u32) -> SpecFrame {

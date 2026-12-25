@@ -1,15 +1,14 @@
 //! Peaks and dips of the sweep's response (P): the fundamental of the pane's own run marked
 //! and listed as the transfer view marks and lists its magnitude's ([`crate::tf::extremes`]),
-//! dips included, since the response is a transfer function too. A stored run does not
-//! change, so its marks are simply the most outstanding [`TRACKED`] of each; nothing is
-//! tracked from frame to frame.
+//! dips included, since the response is a transfer function too. They come with the stored
+//! run when P asks for them.
 
 use super::*;
-use crate::spectrum::peaks::{Extreme, TRACKED};
+use crate::spectrum::peaks::Extreme;
 use crate::tf::TfExtremes;
-use crate::tf::extremes::{self, Marking};
+use crate::tf::extremes::{self, Found, Marking};
 
-/// Finds and marks the response's peaks and dips in the fundamental's plot (`fundamental`,
+/// Marks and lists the response's peaks and dips in the fundamental's plot (`fundamental`,
 /// mapped by `xm` / `fm`); one zoomed off the plot is listed, not marked, as on the transfer
 /// view.
 pub(super) fn extremes(
@@ -22,9 +21,13 @@ pub(super) fn extremes(
     theme: &Theme,
 ) -> TfExtremes {
     let v = super::mark::values(t);
-    let (mut max, mut min, comb) = extremes::find(t.freqs, &v, view.temperature_c);
-    max.truncate(TRACKED);
-    min.truncate(TRACKED);
+    // The response is drawn whole: no coherence mask cuts it.
+    let served = t.data.peaks.iter().find(|p| p.blank_below.is_none());
+    let found = Found::of(
+        served.map(|p| &p.peaks),
+        |i| v.get(i).copied(),
+        view.temperature_c,
+    );
     let at = Marking {
         freqs: t.freqs,
         plot: fundamental,
@@ -36,8 +39,8 @@ pub(super) fn extremes(
     TfExtremes {
         key: t.key(),
         name: t.data.meta.edit.name.clone(),
-        max: extremes::rows(c, &max, Extreme::Max, &at, theme),
-        min: extremes::rows(c, &min, Extreme::Min, &at, theme),
-        comb,
+        max: extremes::rows(c, &found.max, Extreme::Max, &at, theme),
+        min: extremes::rows(c, &found.min, Extreme::Min, &at, theme),
+        comb: found.comb,
     }
 }

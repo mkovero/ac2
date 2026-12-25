@@ -194,8 +194,10 @@ dependencies = [
 name = "ac2-scene"
 version = "0.1.0"
 dependencies = [
+ "ac2-core",
  "ac2-proto",
  "ac2-room",
+ "ac2-traces",
 ]
 
 [[package]]

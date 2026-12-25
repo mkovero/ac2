@@ -186,24 +186,13 @@ fn selection_and_choices_stay_with_their_rig() {
     assert_eq!(t.st.rig.selected, Some(MeasId(2)));
 }
 
-/// Frames of the same topics from both rigs: the SPL hold, the Leq history, the flying
-/// peaks of inputs 0 and 1 and the tracked peaks each fold into the rig that sent them.
+/// Frames of the same topics from both rigs: the SPL hold, the Leq history, and the
+/// flying peaks of inputs 0 and 1 each fold into the rig that sent them.
 #[test]
 fn frames_fold_into_the_rig_that_sent_them() {
     let mut t = two_rigs();
     let mut held = with_spl();
-    held.measurements[0].config.kind = MeasKind::Spectrum {
-        config: SpectrumConfig {
-            display: ac2_proto::model::SpectrumDisplay {
-                peak: PeakMode::Track,
-                ..Default::default()
-            },
-            ..match spectrum() {
-                MeasKind::Spectrum { config } => config,
-                _ => unreachable!(),
-            }
-        },
-    };
+    held.measurements[0].config.kind = spectrum();
     t.conn(mirror(held.clone()));
     to(&mut t, PUPU, mirror(held));
     let none = ac2_proto::frame::LeqFlags::NONE;
@@ -219,20 +208,18 @@ fn frames_fold_into_the_rig_that_sent_them() {
     assert!(p.folded.spl_hold.contains_key(&MeasId(4)));
     assert!(p.leq.history.contains_key(&MeasId(4)));
     assert!(p.programme.flying.contains_key(&0) && p.programme.flying.contains_key(&1));
-    assert!(p.folded.peak_tracks.contains_key(&MeasId(2)));
     assert!(p.data.is_some());
     let a = &t.st.rig;
     assert!(
         a.folded.spl_hold.is_empty() && a.leq.history.is_empty(),
         "{a:?}"
     );
-    assert!(a.programme.flying.is_empty() && a.folded.peak_tracks.is_empty());
+    assert!(a.programme.flying.is_empty());
     assert!(a.data.is_none());
     // The active rig's own frames of the same topics land in its own maps alone.
     t.conn(spl_data(1, 1_000, 85.0, TimeWeighting::Fast, 1));
     t.conn(spectrum_at(1, -40.0));
     assert!(t.st.rig.folded.spl_hold.contains_key(&MeasId(4)));
-    assert!(t.st.rig.folded.peak_tracks.contains_key(&MeasId(2)));
 }
 
 /// A stored trace fetched over one rig's link is that rig's, under an id the other rig

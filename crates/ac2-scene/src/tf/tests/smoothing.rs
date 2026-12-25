@@ -58,7 +58,7 @@ fn a_smoothed_transfer_reads_each_pane_where_it_is_drawn() {
         fraction: SmoothingFraction::Third,
         mode: SmoothingMode::MagnitudePhase,
     });
-    t.tracks = true;
+    t = crate::served_tests::tracking(t);
     for k in [40usize, 50, 57, 79] {
         let hz = c.freqs[k];
         let v = ViewState {

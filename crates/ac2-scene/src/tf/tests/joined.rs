@@ -38,11 +38,10 @@ fn range(c: &Cols) -> Vec<BinRange> {
 }
 
 fn joined<'a>(c: &'a Cols, un: &'a [BinRange]) -> TfTrace<'a> {
-    TfTrace {
-        tracks: true,
+    crate::served_tests::tracking(TfTrace {
         unresolved: Some(crate::unresolved::Source::Joined(un)),
         ..trace(c, TraceKey::Live(MeasId(1)), 0.0)
-    }
+    })
 }
 
 fn scene(t: &TfTrace<'_>, v: &ViewState) -> TfScene {

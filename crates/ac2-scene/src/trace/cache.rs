@@ -48,18 +48,10 @@ fn columns_of_stored(t: &TfTrace<'_>, data: &TraceData) -> bool {
 /// change, so its unwrap, group delay and coherence opacity are worked out again only when
 /// its data, edits, reference or the coherence style change — not on every frame a live
 /// trace beside it moves. Entries not used by a scene are dropped. A clone starts empty.
-///
-/// It also keeps what peak tracking marked on each curve in the previous scene, so the
-/// marks hold still from frame to frame ([`crate::spectrum::peaks::PeakTracker`]).
 #[derive(Default)]
 pub struct DisplayCache {
     traces: Mutex<Vec<(CacheKey, DisplayTrace)>>,
-    extremes: Mutex<Vec<(TraceKey, crate::spectrum::peaks::ExtremeTracker)>>,
 }
-
-/// Curves whose marks are kept: a few transfer panes' worth, so the list stays small
-/// while each pane's tracked curve keeps its marks.
-const EXTREME_CURVES: usize = 8;
 
 impl Clone for DisplayCache {
     fn clone(&self) -> Self {
@@ -82,40 +74,6 @@ impl DisplayCache {
 
     pub fn is_empty(&self) -> bool {
         self.len() == 0
-    }
-
-    /// `key`'s marks chosen again from a scene's `max` peaks and `min` dips: (peaks, dips),
-    /// each in list order.
-    pub(crate) fn track_extremes(
-        &self,
-        key: TraceKey,
-        max: &[crate::spectrum::peaks::Peak],
-        min: &[crate::spectrum::peaks::Peak],
-    ) -> (
-        Vec<crate::spectrum::peaks::Peak>,
-        Vec<crate::spectrum::peaks::Peak>,
-    ) {
-        let mut all = self.extremes.lock().unwrap_or_else(|e| e.into_inner());
-        let mut t = match all.iter().position(|(k, _)| *k == key) {
-            Some(i) => all.remove(i).1,
-            None => Default::default(),
-        };
-        t.update(max, min);
-        let marks = t.tracked();
-        let out = (marks.max.to_vec(), marks.min.to_vec());
-        all.push((key, t));
-        if all.len() > EXTREME_CURVES {
-            all.remove(0);
-        }
-        out
-    }
-
-    /// Forgets every curve's marks: tracking off, the next start chooses afresh.
-    pub(crate) fn clear_extremes(&self) {
-        self.extremes
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
     }
 }
 

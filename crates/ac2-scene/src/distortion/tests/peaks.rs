@@ -10,6 +10,17 @@ fn bumpy() -> TraceData {
     let at = |hz| nearest_column(&f, hz).unwrap();
     d.mag_db[at(200.0)] = -18.0;
     d.mag_db[at(1000.0)] = 6.0;
+    served(d)
+}
+
+/// `d` as the daemon serves it to a pane whose P is on.
+pub(super) fn served(mut d: TraceData) -> TraceData {
+    let v: Vec<f64> = d.mag_db.iter().map(|m| f64::from(*m)).collect();
+    let found = ac2_traces::peaks::Found::transfer(&grid().centres(), &v, |_| false);
+    d.peaks = vec![ac2_proto::model::TracePeaks {
+        blank_below: None,
+        peaks: found.mark(&mut ac2_core::peaks::ExtremeTracker::default()),
+    }];
     d
 }
 
@@ -64,7 +75,7 @@ fn p_marks_and_lists_the_responses_peaks_and_dips() {
     assert_eq!(b.area, on.plot);
     assert!(on.plates().contains(&b));
     // A flat response keeps the rows: the plate never grows or shrinks with the signal.
-    let flat = data();
+    let flat = served(data());
     let ft = SweepView { data: &flat, ..t };
     let f_scene = distortion_scene(
         Some(ft),

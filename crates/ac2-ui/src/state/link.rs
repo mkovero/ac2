@@ -771,60 +771,6 @@ impl RigState {
             }
         }
     }
-
-    /// Chooses the tracked peaks and dips again from each newest frame of the spectrum and
-    /// RTA measurements whose peak mode tracks (P), from when it went on. A transfer
-    /// function's are chosen where it is drawn, from the magnitude as displayed.
-    pub(super) fn fold_peak_tracks(&mut self, d: &DataSnapshot) {
-        use ac2_proto::FrameData;
-        use ac2_scene::spectrum::peaks::{PeakInput, find_dips, find_peaks};
-        let tracked: BTreeSet<MeasId> = self
-            .measurements()
-            .iter()
-            .filter(|m| m.config.kind.publishes_levels() && self.peak_of(m).tracks())
-            .map(|m| m.id)
-            .collect();
-        self.folded.peak_tracks.retain(|id, _| tracked.contains(id));
-        if tracked.is_empty() {
-            return;
-        }
-        for tf in d.latest.frames.values() {
-            let (meas, level, validity, unresolved, narrow) = match &tf.frame.data {
-                FrameData::Spec(f) => (
-                    f.meas,
-                    &f.level,
-                    None,
-                    f.meta.bands.as_deref().map(|b| &b.unresolved),
-                    true,
-                ),
-                FrameData::Rta(f) => (f.meas, &f.level, Some(f.validity.as_slice()), None, false),
-                _ => continue,
-            };
-            if !tracked.contains(&meas) {
-                continue;
-            }
-            let Some(grid) = tf.frame.stamp.grid_id.and_then(|g| d.grids.get(&g)) else {
-                continue;
-            };
-            let e = self.folded.peak_tracks.entry(meas).or_default();
-            match FoldedAt::next(e.0, &tf.frame) {
-                NextFrame::Seen => continue,
-                NextFrame::Newer => {}
-                // Another daemon's measurement under this id, or another calibration.
-                NextFrame::Afresh => e.1.reset(),
-            }
-            let cols = ac2_scene::grid::columns(grid);
-            let input = PeakInput {
-                freqs: &cols.freqs,
-                level,
-                validity,
-                unresolved,
-                narrow,
-            };
-            e.1.update(&find_peaks(&input), &find_dips(&input));
-            e.0 = Some(FoldedAt::of(&tf.frame));
-        }
-    }
 }
 
 impl RigState {

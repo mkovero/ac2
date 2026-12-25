@@ -484,3 +484,46 @@ fn only_a_fetch_without_an_answer_is_asked_again() {
         assert_eq!(outcome(e), Outcome::Settled, "{e}");
     }
 }
+
+/// A curve comes again when it is served another way or a pane marks peaks it came without,
+/// each time with the peaks now marked; peaks nobody marks any more fetch nothing.
+#[test]
+fn a_curve_is_fetched_again_for_peaks_it_came_without() {
+    let mut meta = {
+        let mut t = ac2_proto::samples::state().traces;
+        t.retain(|t| t.kind == TraceKind::Transfer);
+        t.remove(0)
+    };
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut c = Curves::new(tx, &TracePeaksWanted::new());
+    let mut said = || match rx.try_recv() {
+        Ok(Want::Fetch(_, CurveJob::Trace(_, p))) => Some((false, p)),
+        Ok(Want::Refetch(_, CurveJob::Trace(_, p))) => Some((true, p)),
+        Ok(w) => panic!("{w:?}"),
+        Err(_) => None,
+    };
+    c.follow(std::slice::from_ref(&meta)).unwrap();
+    assert_eq!(said(), Some((false, vec![])));
+    let wanted = |m: &[Option<f32>]| [(meta.id, m.to_vec())].into_iter().collect();
+    let (one, two) = (wanted(&[Some(0.5)]), wanted(&[Some(0.6), None]));
+    c.want_peaks(&one).unwrap();
+    assert_eq!(said(), Some((true, vec![Some(0.5)])));
+    c.want_peaks(&one).unwrap();
+    c.want_peaks(&TracePeaksWanted::new()).unwrap();
+    c.want_peaks(&one).unwrap();
+    assert_eq!(said(), None, "held");
+    c.want_peaks(&two).unwrap();
+    assert_eq!(said(), Some((true, vec![Some(0.6), None])));
+    meta.edit.smoothing = match meta.edit.smoothing {
+        Some(_) => None,
+        None => Some(Smoothing {
+            fraction: ac2_proto::model::SmoothingFraction::Sixth,
+            mode: ac2_proto::model::SmoothingMode::Magnitude,
+        }),
+    };
+    c.follow(std::slice::from_ref(&meta)).unwrap();
+    assert_eq!(said(), Some((true, vec![Some(0.6), None])));
+    // A session's worker gone is said, not swallowed.
+    drop(rx);
+    assert!(c.want_peaks(&one).is_err());
+}

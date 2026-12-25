@@ -5,7 +5,8 @@
 
 use super::*;
 use crate::spectrum::PeakRow;
-use crate::spectrum::peaks::{self, Extreme, Peak, find_extremes};
+use crate::spectrum::peaks::{Extreme, Peak, on_curve};
+use ac2_proto::model::CurvePeaks;
 
 /// The tracked curve's peaks and dips as listed and marked.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,7 +20,7 @@ pub struct TfExtremes {
     pub comb: Option<Comb>,
 }
 
-/// Evenly spaced dips ([`peaks::comb_spacing`]): their spacing and the delay between the
+/// Evenly spaced dips ([`CurvePeaks::comb`]): their spacing and the delay between the
 /// two arrivals that makes it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Comb {
@@ -32,7 +33,7 @@ pub struct Comb {
 /// The curve peak tracking, the cursor's mark and jumps follow: the selected one when
 /// shown, else the first of the pane's own (not compared), else the first. One curve, so
 /// the marks and the list stay one statement.
-pub(super) fn tracked(traces: &[TfTrace<'_>]) -> Option<usize> {
+pub fn tracked(traces: &[TfTrace<'_>]) -> Option<usize> {
     traces
         .iter()
         .position(|t| t.selected)
@@ -40,15 +41,15 @@ pub(super) fn tracked(traces: &[TfTrace<'_>]) -> Option<usize> {
         .or_else(|| (!traces.is_empty()).then_some(0))
 }
 
-/// Finds, tracks and marks the extremes of the tracked curve's magnitude as drawn (`drawn`,
-/// the curves the cursor and the mark read: smoothed as served, offset, coherence-blanked
-/// columns left out) in the magnitude view `plot`.
+/// Marks and lists the extremes of the tracked curve ([`TfTrace::peaks`]) on its magnitude as
+/// drawn (`drawn`, the curves the cursor and the mark read: smoothed as served, offset,
+/// coherence-blanked columns left out) in the magnitude view `plot`. The list stands, its
+/// rows empty, until they are received.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn extremes(
     c: &mut Canvas,
     traces: &[TfTrace<'_>],
     drawn: &[DisplayTrace],
-    cache: &DisplayCache,
     plot: Rect,
     xm: &crate::axis::Mapping,
     ym: &crate::axis::Mapping,
@@ -56,18 +57,16 @@ pub(super) fn extremes(
     temp_c: f64,
     theme: &Theme,
 ) -> Option<TfExtremes> {
-    let d = drawn.get(tracked(traces)?)?;
+    let i = tracked(traces)?;
+    let d = drawn.get(i)?;
     // The displayed magnitude is NaN wherever the curve is not drawn (invalid or
-    // coherence-blanked columns), so no mark lands on what is not shown; where the line
-    // joins bins across empty columns, each bin's neighbours are the bins beside it.
-    let (freqs, mag) = d.own_estimates(&d.magnitude_db);
-    let (max, min, comb) = find(&freqs, &mag, temp_c);
-    let (max, min) = cache.track_extremes(d.key, &max, &min);
+    // coherence-blanked columns), so no mark lands on what is not shown.
+    let found = Found::of(traces[i].peaks, |c| d.magnitude_db.get(c).copied(), temp_c);
     let color = d
         .color
         .with_alpha(if d.is_stale() { theme.stale_alpha } else { 1.0 });
     let at = Marking {
-        freqs: &freqs,
+        freqs: &d.freqs,
         plot,
         xm,
         ym,
@@ -77,33 +76,44 @@ pub(super) fn extremes(
     Some(TfExtremes {
         key: d.key,
         name: d.name.clone(),
-        max: rows(c, &max, Extreme::Max, &at, theme),
-        min: rows(c, &min, Extreme::Min, &at, theme),
-        comb,
+        max: rows(c, &found.max, Extreme::Max, &at, theme),
+        min: rows(c, &found.min, Extreme::Min, &at, theme),
+        comb: found.comb,
     })
 }
 
-/// Every peak and dip of a magnitude (`freqs`, `mag` column-aligned, NaN where it is not
-/// drawn), and the comb its dips make, if any: what a peak tracking plot of a response marks.
-pub(crate) fn find(
-    freqs: &[f64],
-    mag: &[f64],
-    temp_c: f64,
-) -> (Vec<Peak>, Vec<Peak>, Option<Comb>) {
-    let max = find_extremes(freqs, mag, Extreme::Max, true);
-    let min = find_extremes(freqs, mag, Extreme::Min, true);
-    let comb = peaks::comb_spacing(&min).map(|spacing_hz| Comb {
-        spacing_hz,
-        delay_s: 1.0 / spacing_hz,
-        text: crate::readout::comb_text(spacing_hz, temp_c),
-    });
-    (max, min, comb)
+/// A response's peaks and dips with the levels they are marked at, and the comb the dips
+/// make, in words.
+pub(crate) struct Found {
+    pub max: Vec<Peak>,
+    pub min: Vec<Peak>,
+    pub comb: Option<Comb>,
+}
+
+impl Found {
+    /// `peaks` as received (`None`: not yet) on the curve reading `level` at a column.
+    pub fn of(
+        peaks: Option<&CurvePeaks>,
+        level: impl Fn(usize) -> Option<f64>,
+        temp_c: f64,
+    ) -> Self {
+        let on = |at: Option<&Vec<_>>| at.map_or_else(Vec::new, |p| on_curve(p, &level));
+        Self {
+            max: on(peaks.map(|p| &p.max)),
+            min: on(peaks.map(|p| &p.min)),
+            comb: peaks.and_then(|p| p.comb).map(|f| Comb {
+                spacing_hz: f.0,
+                delay_s: 1.0 / f.0,
+                text: crate::readout::comb_text(f.0, temp_c),
+            }),
+        }
+    }
 }
 
 /// Where a response's marks are drawn: its plot and axes, whether marks are drawn at all
 /// (not at traces only) and in which colour.
 pub(crate) struct Marking<'a> {
-    /// The columns searched, Hz: a mark stands on its column's point of the curve, not at
+    /// The curve's columns, Hz: a mark stands on its column's point of the curve, not at
     /// the frequency fitted between two.
     pub freqs: &'a [f64],
     pub plot: Rect,

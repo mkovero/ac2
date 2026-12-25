@@ -520,15 +520,15 @@ fn the_link_receives_what_the_panes_draw() {
         want(&[(5, Stream::Spl), (5, Stream::Leq)])
     );
     assert_eq!(t.st.display_period(), crate::link_wants::SPL_ONLY_PERIOD);
-    // Peak tracking folds every spectrum frame, shown or not.
+    // A tracked spectrum no pane shows is not received: its peaks are the daemon's to find.
     t.remirror(|s| {
         let m = s.measurements.iter_mut().find(|m| m.id == MeasId(2));
         if let Some(d) = m.and_then(|m| m.config.kind.display_mut()) {
             d.peak = ac2_proto::model::PeakMode::Track;
         }
     });
-    assert!(t.st.wanted_topics().contains(&topic(2, Stream::Spec)));
-    assert!(t.st.wanted_topics().contains(&topic(4, Stream::Rta)));
+    assert!(!t.st.wanted_topics().contains(&topic(2, Stream::Spec)));
+    assert!(!t.st.wanted_topics().contains(&topic(4, Stream::Rta)));
 }
 
 /// The stream dialog says when input and output may be on different clocks: an open

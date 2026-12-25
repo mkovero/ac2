@@ -185,8 +185,7 @@ pub fn display_trace(
         })
         .collect();
 
-    // Measured phase (+ polarity), unwrapped over valid columns. Blanking does not cut the
-    // unwrap: blanked columns still carry phase continuity.
+    // Measured phase (+ polarity).
     let raw: Vec<f64> = (0..n)
         .map(|i| {
             let p = get(t.phase_deg, i);
@@ -197,19 +196,16 @@ pub fn display_trace(
             }
         })
         .collect();
-    let mut unwrapped = vec![f64::NAN; n];
-    let mut prev: Option<f64> = None;
-    for i in 0..n {
-        if !raw[i].is_finite() {
-            continue;
-        }
-        let u = match prev {
-            None => wrap_deg(raw[i]),
-            Some(p) => p + wrap_deg(raw[i] - p),
-        };
-        unwrapped[i] = u;
-        prev = Some(u);
-    }
+    // The turns are the measured phase's own. The polarity flip and the delays' rotation are
+    // straight lines on top of it, so the unwrapped curve is lifted as a whole to start
+    // within one turn.
+    let turned = |i: usize| {
+        let k = t.phase_turns.and_then(|k| k.get(i));
+        k.map_or(f64::NAN, |k| raw[i] + 360.0 * f64::from(*k))
+    };
+    let lift = (0..n)
+        .find(|i| raw[*i].is_finite())
+        .map_or(0.0, |i| wrap_deg(raw[i]) - turned(i));
     let rot = |i: usize| -360.0 * t.freqs[i] * shift_s;
 
     // −dφ/df / 360 of the rotation term is exactly Δ, so it is added to the group delay the
@@ -227,7 +223,7 @@ pub fn display_trace(
     let phase_unwrapped_deg: Vec<f64> = (0..n)
         .map(|i| {
             if shown(i) {
-                unwrapped[i] + rot(i)
+                turned(i) + lift + rot(i)
             } else {
                 f64::NAN
             }

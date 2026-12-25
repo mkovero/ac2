@@ -48,7 +48,7 @@
 
 use ac2_proto::frame::{FrameStamp, TfFrame, ValidityMask};
 use ac2_proto::model::{
-    ImportNote, MicState, Polarity, Smoothing, TraceData, TraceMicCurve, TraceSource,
+    CurvePeaks, ImportNote, MicState, Polarity, Smoothing, TraceData, TraceMicCurve, TraceSource,
 };
 use ac2_proto::units::{MeasId, Seconds, StreamEpoch, TraceId};
 use std::sync::{Arc, Mutex};
@@ -97,6 +97,9 @@ pub struct TfTrace<'a> {
     /// Group delay of the columns, seconds; `None`: not received (a live frame carries it
     /// only when asked), or no phase to have one.
     pub group_delay_s: Option<&'a [f32]>,
+    /// The whole turns that unwrap the phase, column-aligned; `None`: not received (a live
+    /// frame carries them only when asked), or no phase.
+    pub phase_turns: Option<&'a [i32]>,
     pub offset_db: f64,
     pub polarity: Polarity,
     /// Per-trace delay nudge on top of the measured delay (decision 8a).
@@ -152,6 +155,9 @@ pub struct TfTrace<'a> {
     /// Its measurement's peak mode tracks: the pane marks and lists the peaks and dips of
     /// the curve it follows when this is the one.
     pub tracks: bool,
+    /// The peaks and dips of its magnitude; `None`: not received (a live frame carries them,
+    /// and a stored trace comes with them, only when asked).
+    pub peaks: Option<&'a CurvePeaks>,
     /// The measurement's own analysis bins ([`crate::tf::bins`]); `None` for a stored curve.
     pub bins: Option<crate::tf::bins::BinSource<'a>>,
     /// Columns with γ² below this are not drawn (a gap): the coherence mask of the
@@ -195,6 +201,8 @@ impl<'a> TfTrace<'a> {
             coherence: Some(&frame.coh),
             validity: Some(&frame.validity),
             group_delay_s: frame.group_delay.as_deref(),
+            phase_turns: frame.phase_turns.as_deref(),
+            peaks: frame.meta.peaks.as_deref(),
             offset_db: 0.0,
             polarity: Polarity::Normal,
             nudge: Seconds(0.0),
@@ -273,6 +281,8 @@ impl<'a> TfTrace<'a> {
             coherence: data.coherence.as_deref(),
             validity: None,
             group_delay_s: data.group_delay_s.as_deref(),
+            phase_turns: data.phase_turns.as_deref(),
+            peaks: None,
             offset_db: m.edit.offset.0,
             polarity: m.edit.polarity,
             nudge: m.edit.delay_nudge,

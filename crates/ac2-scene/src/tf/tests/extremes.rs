@@ -29,10 +29,7 @@ fn view(chrome: PlotChrome) -> ViewState {
 
 /// The curve of a measurement whose peak mode tracks.
 fn tracking<'a>(c: &'a Cols, key: TraceKey) -> TfTrace<'a> {
-    TfTrace {
-        tracks: true,
-        ..trace(c, key, 0.0)
-    }
+    crate::served_tests::tracking(trace(c, key, 0.0))
 }
 
 fn scene(c: &Cols, v: &ViewState, cache: &DisplayCache) -> TfScene {
@@ -129,6 +126,45 @@ fn each_mark_stands_on_a_drawn_point() {
     }
 }
 
+/// Between a mode change or a mask step and the marks that answer it, the list keeps its
+/// size and no mark stands where the curve is not drawn.
+#[test]
+fn a_mark_not_received_or_off_the_curve_is_not_shown() {
+    let c = comb_cols();
+    let v = view(PlotChrome::Full);
+    let at = |t: TfTrace<'_>| {
+        let cache = DisplayCache::default();
+        transfer_scene(&[t], &cache, &Status::default(), &v, &Theme::dark(), SIZE)
+    };
+    let marked = tracking(&c, TraceKey::Live(MeasId(1)));
+    let lines = |s: &TfScene| s.extremes_list.as_ref().expect("list").lines().count();
+    let full = at(marked.clone());
+    let none = at(TfTrace {
+        peaks: None,
+        ..marked.clone()
+    });
+    assert_eq!(lines(&none), lines(&full));
+    let e = none.extremes.expect("the list stands");
+    assert!(e.max.is_empty() && e.min.is_empty() && e.comb.is_none());
+    // A mask leaves the 500 Hz notch out before the marks chosen under it arrive.
+    let mut masked = comb_cols();
+    for (i, f) in masked.freqs.iter().enumerate() {
+        if (400.0..600.0).contains(f) {
+            masked.coh[i] = 0.1;
+        }
+    }
+    let e = at(TfTrace {
+        blank_below: Some(0.5),
+        coherence: Some(&masked.coh),
+        ..marked
+    })
+    .extremes
+    .expect("tracked");
+    let full = full.extremes.expect("tracked");
+    assert!(full.min.iter().any(|r| (r.freq_hz - 500.0).abs() < 10.0));
+    assert!(e.min.iter().all(|r| (r.freq_hz - 500.0).abs() > 100.0));
+}
+
 #[test]
 fn traces_only_hides_the_marks() {
     let c = comb_cols();
@@ -165,10 +201,10 @@ fn blanked_columns_hold_no_dip_and_off_tracks_nothing() {
     }
     let v = view(PlotChrome::Full);
     let cache = DisplayCache::default();
-    let t = TfTrace {
+    let t = crate::served_tests::tracking(TfTrace {
         blank_below: Some(0.5),
-        ..tracking(&c, TraceKey::Live(MeasId(1)))
-    };
+        ..trace(&c, TraceKey::Live(MeasId(1)), 0.0)
+    });
     let s = transfer_scene(&[t], &cache, &Status::default(), &v, &Theme::dark(), SIZE);
     let e = s.extremes.expect("extremes");
     assert!(

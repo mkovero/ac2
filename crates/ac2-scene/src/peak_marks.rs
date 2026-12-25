@@ -11,8 +11,8 @@ use crate::theme::Theme;
 use crate::view::ViewState;
 
 /// Half the side of a peak's box, logical pixels: big enough to find on a busy curve,
-/// small enough that marks a [`SPACING_OCT`](crate::spectrum::peaks::SPACING_OCT) apart do
-/// not touch on a wide pane.
+/// small enough that marks a sixth of an octave apart, the closest the daemon leaves them,
+/// do not touch on a wide pane.
 pub(crate) const BOX_HALF: f32 = 4.0;
 
 /// Half the width of a dip's triangle, logical pixels: as wide as a peak's box with its

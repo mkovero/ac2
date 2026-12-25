@@ -3,7 +3,7 @@
 //! harmonics' mark and the 3D view's list all give one level.
 
 use super::*;
-use crate::spectrum::peaks::{Peak, PeakInput, Tracked, find_dips, find_peaks};
+use crate::spectrum::peaks::{Peak, Tracked};
 use ac2_proto::frame::{HarmonicReading, SpecHarmonics, ThdnReading, ThdnUnreadable};
 use ac2_proto::model::FreqRange;
 
@@ -77,15 +77,20 @@ fn sine(f0: f64, db: f64) -> SpecHarmonics {
     }
 }
 
+/// Every peak and dip of the curve, not only those marked.
 fn found(f: &[f64], level: &[f32], narrow: bool) -> (Vec<Peak>, Vec<Peak>) {
-    let input = PeakInput {
-        freqs: f,
-        level,
-        validity: None,
-        unresolved: None,
-        narrow,
+    let v: Vec<f64> = level.iter().map(|l| f64::from(*l)).collect();
+    let all = ac2_traces::peaks::Found::level(f, &v, |_| narrow);
+    let on = |p: &[ac2_core::peaks::Peak]| {
+        p.iter()
+            .map(|p| Peak {
+                freq_hz: p.freq_hz,
+                column: p.column,
+                level: p.level,
+            })
+            .collect()
     };
-    (find_peaks(&input), find_dips(&input))
+    (on(&all.max), on(&all.min))
 }
 
 fn scene(t: &SpectrumTrace<'_>, cursor: f64, mark: Option<f64>, width: f32) -> SpectrumScene {

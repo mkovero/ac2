@@ -18,6 +18,7 @@ use ac2_scene::spectrograph::{
 use ac2_scene::spectrograph_3d::{
     Mirror3dInput, Skyline, Spectrograph3dInput, Spectrograph3dScene, spectrograph_3d_scene,
 };
+use ac2_scene::spectrum::peaks::Marks;
 use ac2_scene::spectrum::{Quantity, SpectrumScene, SpectrumTrace, spectrum_scene};
 use ac2_scene::theme::Theme;
 use ac2_scene::time::Freshness;
@@ -298,15 +299,19 @@ pub(crate) fn with_spectrum<R>(
                 .drawn(&c.tf.frame, now.instant)
         })
         .collect();
-    // The pane's own curve: its measurement's, else the first live one. Its mode (P) says
-    // whether its peaks are tracked.
-    let tracked = shown
-        .map(|m| m.id)
-        .filter(|id| cols.iter().any(|c| c.meas.id == *id))
-        .or_else(|| cols.first().map(|c| c.meas.id));
-    let listed = tracked
-        .and_then(|id| cols.iter().find(|c| c.meas.id == id))
-        .is_some_and(|c| st.rig.peak_of(c.meas).tracks());
+    let marks = marks_shown(st, pane).map(|id| {
+        // With no peak marked yet (a quiet input, a frame without them) the list still
+        // shows, its rows empty: P on reads the same whatever the signal.
+        let peaks = cols
+            .iter()
+            .find(|c| c.meas.id == id)
+            .and_then(|c| match &c.tf.frame.data {
+                FrameData::Spec(f) => Some(Marks::of(f.meta.peaks.as_deref()?, &f.level)),
+                FrameData::Rta(f) => Some(Marks::of(f.meta.peaks.as_deref()?, &f.level)),
+                _ => None,
+            });
+        (id, peaks.unwrap_or_default())
+    });
     let mut traces = Vec::new();
     for ((c, note), drawn) in cols.iter().zip(&notes).zip(&drawn) {
         let name = c.meas.config.name.clone();
@@ -334,20 +339,10 @@ pub(crate) fn with_spectrum<R>(
         if min_max {
             t.min_max = band(st, c.meas, c.tf);
         }
-        // One curve's peaks: the pane's own measurement's while it tracks (the first live
-        // curve without one). Five marks per curve on several curves crowd the plot, and a
-        // list of fifteen rows is no longer read at a glance.
-        // With no peak tracked yet (a quiet input, a frame not yet in) the list still
-        // shows, its rows empty: P on reads the same whatever the signal.
-        if listed && Some(c.meas.id) == tracked {
-            t.tracked = Some(
-                st.rig
-                    .folded
-                    .peak_tracks
-                    .get(&c.meas.id)
-                    .map_or(NO_PEAKS, |p| p.1.tracked()),
-            );
-        }
+        t.tracked = marks
+            .as_ref()
+            .filter(|(id, _)| *id == c.meas.id)
+            .map(|(_, m)| m.tracked());
         // Its own offset, compared into another measurement's pane too.
         t.offset_db = st.meas_offset(c.meas.id);
         // A math trace's caption is its expression and what it means.
@@ -492,9 +487,28 @@ pub(crate) fn with_spectrum<R>(
     f(&traces, &status, &view)
 }
 
-/// A tracked curve's peaks before any is found.
-const NO_PEAKS: ac2_scene::spectrum::peaks::Tracked<'static> =
-    ac2_scene::spectrum::peaks::Tracked { max: &[], min: &[] };
+/// The measurement whose peaks spectrum pane `pane` marks: the one it shows, or without a
+/// curve of that the first live one, while its mode (P) tracks. One curve's: five marks per
+/// curve on several curves crowd the plot, and a list of fifteen rows is no longer read at a
+/// glance.
+pub(crate) fn marks_shown(st: &AppState, pane: PaneId) -> Option<MeasId> {
+    let kind = PaneKind::Spectrum;
+    let shown = st.pane_meas(pane);
+    let grids = st.rig.data.as_ref().map(|d| &d.grids)?;
+    let drawn: Vec<&Measurement> = pane_order(st, pane)
+        .into_iter()
+        .map(|(_, m)| m)
+        .filter(|m| st.live_on_pane(kind, m, shown) || st.live_compared_on(kind, m, pane))
+        .filter(|m| {
+            crate::state::spectrum_stream(m)
+                .and_then(|stream| frame(st, m.id, stream)?.frame.stamp.grid_id)
+                .is_some_and(|g| grids.contains_key(&g))
+        })
+        .collect();
+    let own = shown.and_then(|s| drawn.iter().find(|m| m.id == s.id));
+    let m = own.or_else(|| drawn.first())?;
+    st.rig.peak_of(m).tracks().then_some(m.id)
+}
 
 /// The tones a stored spectrum was captured with, kept out of its smoothing.
 fn captured_tones(t: &ac2_proto::model::TraceMeta) -> &[ac2_proto::model::CapturedTone] {
