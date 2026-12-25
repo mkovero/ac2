@@ -312,7 +312,7 @@ impl AppState {
             return;
         }
         let stopping = self.rig.stimulus.phase == StimPhase::Stopping;
-        self.arm_sweep(run, out);
+        self.arm_sweep(run, None, out);
         if stopping {
             self.toast(ac2_scene::stim_bar::RESWEEP_AFTER_STOP);
         }

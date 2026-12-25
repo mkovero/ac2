@@ -126,7 +126,8 @@ pub enum Request {
     /// Acquire the lease if none is held and arm: measurement `meas`'s generator (its
     /// stored stimulus, or a sweep's or dynamics run's), or with none, `settings` ad hoc.
     /// `store`: the stimulus stored with the measurement first (`meas.update`), for one
-    /// that keeps none yet; refused, nothing is armed.
+    /// that keeps none yet, or a sweep's settings changed before its arm could go; refused,
+    /// nothing is armed.
     StimArm {
         settings: GeneratorSettings,
         meas: Option<MeasId>,

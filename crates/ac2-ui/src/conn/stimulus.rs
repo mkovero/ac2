@@ -192,7 +192,7 @@ async fn perform(
             store,
         } => (
             meas.map_or(GenRef::Own, GenRef::meas),
-            arm(client, lease, settings, meas, store).await,
+            arm(client, lease, settings, meas, store, out).await,
         ),
         StimOp::Settings(settings) => (
             GenRef::Own,
@@ -373,11 +373,23 @@ pub(super) async fn arm(
     settings: GeneratorSettings,
     meas: Option<MeasId>,
     store: Option<Box<Command>>,
+    out: &Out,
 ) -> StimEvent {
-    if let Some(cmd) = store
-        && let Err(e) = client.call(*cmd).await
-    {
-        return unsent(StimCall::Arm, &e);
+    if let Some(cmd) = store {
+        match client.call(*cmd).await {
+            // Said before the arm's answer: the run is sent on this rev, which the mirror
+            // may not show yet.
+            Ok(ReplyBody::Measurement(m))
+                if matches!(m.config.kind, ac2_proto::model::MeasKind::Sweep { .. }) =>
+            {
+                out.send(ConnEvent::Stimulus(StimEvent::SweepStored {
+                    meas: m.id,
+                    edit_rev: m.edit_rev,
+                }));
+            }
+            Ok(_) => {}
+            Err(e) => return unsent(StimCall::Arm, &e),
+        }
     }
     let l = match held(client, lease).await {
         Ok(l) => l,

@@ -801,3 +801,82 @@ fn a_new_sweep_opens_its_own_pane() -> R {
     assert_eq!(d.st.pane_layout(), own);
     Ok(())
 }
+
+/// A sweep armed with settings changed before its arm could go: they are its measurement's
+/// first, so its generator is armed at the level shown, and the edit rev they were stored at
+/// is said before the arm; refused, nothing is armed.
+#[test]
+fn a_sweeps_changed_settings_are_stored_before_it_arms_or_it_does_not() -> R {
+    use crate::harness::arm_a_dialog_sweep;
+    use ac2_proto::units::Dbfs;
+    use ac2_ui::conn::{ConnEvent, Request, StimCall, StimEvent, StimRefusal};
+    let (_daemon, mut d) = connected()?;
+    measure_from_empty(&mut d)?;
+    arm_a_dialog_sweep(&mut d)?;
+    d.until("armed", |s| s.rig.stimulus.phase == StimPhase::Armed)?;
+    d.key("Escape");
+    d.until("disarmed", |s| {
+        s.rig.stimulus.phase == StimPhase::Idle
+            && s.daemon().is_some_and(|x| !x.generator.armed_or_firing())
+    })?;
+    let m = d.st.sweep_meas().cloned().ok_or("a sweep")?;
+    let mut config = m.config.clone();
+    let MeasKind::Sweep { config: c } = &mut config.kind else {
+        return Err("no sweep".into());
+    };
+    c.levels = vec![Dbfs(-33.0)];
+    let arm = |d: &mut Driver| {
+        d.conn.send(Request::StimArm {
+            settings: d.st.rig.stimulus.settings(),
+            meas: Some(m.id),
+            store: Some(Box::new(ac2_proto::Command::MeasUpdate {
+                meas: m.id,
+                base: m.edit_rev,
+                config: config.clone(),
+            })),
+        });
+        let (t0, mut stored) = (std::time::Instant::now(), None);
+        while t0.elapsed() < Duration::from_secs(10) {
+            for e in d.conn.drain() {
+                match e {
+                    ConnEvent::Stimulus(StimEvent::SweepStored { meas, edit_rev }) => {
+                        assert_eq!(meas, m.id);
+                        stored = Some(edit_rev);
+                    }
+                    ConnEvent::StimFor { ev, .. } => return Ok((stored, ev)),
+                    _ => {}
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Err("no answer to the arm")
+    };
+    let (stored, ev) = arm(&mut d)?;
+    assert!(stored.is_some_and(|r| r > m.edit_rev), "{stored:?}");
+    let StimEvent::Armed(g) = ev else {
+        return Err(format!("{ev:?}").into());
+    };
+    let levels: Vec<Dbfs> = (g.generators.iter().filter(|g| g.armed))
+        .filter_map(|g| match g.kind {
+            ac2_proto::model::GenKind::Run { level } => Some(level),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(levels, [Dbfs(-33.0)]);
+    // The same again is made on settings no longer the measurement's.
+    d.conn.send(Request::StimStop);
+    let (stored, ev) = arm(&mut d)?;
+    assert_eq!(stored, None);
+    assert!(
+        matches!(
+            ev,
+            StimEvent::Failed {
+                call: StimCall::Arm,
+                why: StimRefusal::MeasChanged,
+                ..
+            }
+        ),
+        "{ev:?}"
+    );
+    Ok(())
+}

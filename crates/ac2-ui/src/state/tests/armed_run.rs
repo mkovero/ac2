@@ -6,6 +6,7 @@ use super::run_refused::{End, KINDS, OTHER, ended, shown, starts};
 use super::stim_gens::stops;
 use super::*;
 use crate::conn::GenRef;
+use ac2_proto::model::SweepConfig;
 use ac2_proto::samples::OneGen;
 use ac2_scene::stim_bar::{BarField, Locked, StimState};
 
@@ -573,7 +574,7 @@ fn a_change_made_while_armed_is_stored_before_the_sweep_plays() {
 }
 
 /// A sweep asked for by a walk's capture while its generator's stop is on its way arms once
-/// the stop has landed, at its measurement's own level; a stop pressed meanwhile drops it.
+/// the stop has landed; a stop pressed meanwhile drops it, and what was changed with it.
 #[test]
 fn a_sweep_waiting_on_a_stop_arms_once_it_lands_or_not_at_all() {
     for dropped in [false, true] {
@@ -603,10 +604,126 @@ fn a_sweep_waiting_on_a_stop_arms_once_it_lands_or_not_at_all() {
             "{r:?}"
         );
         assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
-        assert_eq!(t.st.stim_bar().level.text, "−50.0 dBFS");
         answer(&mut t, id, StimEvent::Armed(armed_reply()));
         still_armed(&t, id, StimCall::SweepRun, "after the stop");
     }
+}
+
+/// A sweep waiting on a stop, armed by its landing: `change` made meanwhile, what was sent
+/// once the stop landed, and the bar's level and outputs before it did.
+fn armed_after_stop(change: fn(&mut T)) -> (T, MeasId, Vec<Request>, (Dbfs, Vec<u16>)) {
+    let (mut t, id) = armed(StimCall::SweepRun);
+    // A change of the measurement ends the set-up with a stop.
+    t.remirror(|s| {
+        let m = s.measurements.iter_mut().find(|m| m.id == id);
+        if let MeasKind::Sweep { config } = &mut m.expect("it").config.kind {
+            config.repeats += 1;
+        }
+    });
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Stopping);
+    let mut out = Vec::new();
+    t.st.space_sweep(&t.keys, &mut out);
+    assert!(out.is_empty(), "{out:?}");
+    assert!(t.st.rig.sweep.arm_after_stop);
+    change(&mut t);
+    let shown = (t.st.rig.level_now(), t.st.rig.outputs_now().to_vec());
+    t.remirror(|s| s.generator.set_armed(false));
+    let r = answer(&mut t, id, StimEvent::Stopped(None));
+    (t, id, r, shown)
+}
+
+/// The settings stored by the arm in `r`, on what edit rev.
+fn stored_by_arm(r: &[Request]) -> Option<(Rev, SweepConfig)> {
+    let [Request::StimArm { store, .. }] = r else {
+        panic!("{r:?}");
+    };
+    match store.as_deref()? {
+        Command::MeasUpdate { base, config, .. } => match &config.kind {
+            MeasKind::Sweep { config } => Some((*base, config.clone())),
+            k => panic!("{k:?}"),
+        },
+        c => panic!("{c:?}"),
+    }
+}
+
+/// A level and outputs changed while a sweep waits on a stop are its measurement's before
+/// it arms, so what is armed is what the bar shows, and Enter plays that.
+#[test]
+fn a_change_made_while_a_sweep_waits_on_a_stop_is_what_it_is_armed_with() {
+    for mirror_first in [false, true] {
+        let (mut t, id, r, shown) = armed_after_stop(|t| {
+            t.st.apply(Msg::Bar(BarMsg::Level(-5)), &t.keys.clone());
+            t.st.apply(Msg::Bar(BarMsg::Output(1)), &t.keys.clone());
+        });
+        assert_eq!(shown, (Dbfs(-55.0), vec![0, 1]));
+        let (base, config) = stored_by_arm(&r).expect("stored first");
+        assert_eq!(base, t.st.meas(id).expect("it").edit_rev);
+        assert_eq!(config.levels, [Dbfs(-55.0)]);
+        assert_eq!(config.outputs, [0, 1]);
+        let took = |t: &mut T| {
+            let kind = MeasKind::Sweep {
+                config: config.clone(),
+            };
+            t.remirror(|s| {
+                let m = s.measurements.iter_mut().find(|m| m.id == id);
+                let m = m.expect("it");
+                (m.config.kind, m.edit_rev) = (kind, Rev(77));
+            })
+        };
+        t.conn(ConnEvent::Stimulus(StimEvent::SweepStored {
+            meas: id,
+            edit_rev: Rev(77),
+        }));
+        if mirror_first {
+            assert!(stops(&took(&mut t)).is_empty());
+        }
+        answer(&mut t, id, StimEvent::Armed(armed_reply()));
+        still_armed(&t, id, StimCall::SweepRun, "after the stop");
+        assert_eq!(t.st.stim_bar().level.text, "−55.0 dBFS");
+        let r = t.key("Enter");
+        assert!(
+            matches!(
+                r.as_slice(),
+                [Request::Sweep {
+                    update: None,
+                    base: Rev(77),
+                    ..
+                }]
+            ),
+            "{r:?}"
+        );
+        if !mirror_first {
+            assert!(stops(&took(&mut t)).is_empty());
+        }
+    }
+}
+
+/// Unchanged, nothing is stored; refused, nothing is armed; and a level the max lowered
+/// meanwhile, which nobody chose, is neither stored nor armed.
+#[test]
+fn a_sweep_waiting_on_a_stop_never_arms_at_another_level_than_shown() {
+    let (_, _, r, _) = armed_after_stop(|_| {});
+    assert_eq!(stored_by_arm(&r), None);
+
+    let (mut t, id, r, _) = armed_after_stop(|t| {
+        t.st.apply(Msg::Bar(BarMsg::Level(-5)), &t.keys.clone());
+    });
+    assert!(stored_by_arm(&r).is_some());
+    answer(&mut t, id, failed(StimCall::Arm, StimRefusal::MeasChanged));
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
+    ended_clean(&mut t, StimCall::SweepRun, "refused");
+
+    let (t, _, r, shown) = armed_after_stop(|t| {
+        t.remirror(|s| s.generator.max_level = Dbfs(-60.0));
+    });
+    assert_eq!(shown.0, Dbfs(-60.0));
+    assert!(!sounds(&r), "{r:?}");
+    assert_eq!(t.st.rig.stimulus.phase, StimPhase::Idle);
+    assert_eq!(
+        t.last_toast(),
+        ac2_scene::stim_rows::sweep_above_max("Sweep 1", Dbfs(-50.0), Dbfs(-60.0))
+    );
+    assert!(!t.st.run_planned());
 }
 
 /// S on the last running transfer, or its deletion, leaves a run armed or playing alone: a

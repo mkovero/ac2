@@ -158,7 +158,7 @@ pub enum StimEvent {
         msg: String,
     },
     /// A sweep run's new settings stored as its measurement's, at `edit_rev`, before the
-    /// run was sent.
+    /// run, or its arm, was sent.
     SweepStored {
         meas: MeasId,
         edit_rev: Rev,

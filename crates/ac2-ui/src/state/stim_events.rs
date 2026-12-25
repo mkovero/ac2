@@ -150,7 +150,7 @@ impl AppState {
                     .armed_run
                     .take_if(|r| pending && r.sweep().is_some())
                 {
-                    Some(run) => self.arm_sweep(run.at_stored_level(), out),
+                    Some(run) => self.arm_waiting_sweep(run, out),
                     None => {
                         self.end_sweep_mode();
                         if !releasing && !announced && transfers.is_empty() {

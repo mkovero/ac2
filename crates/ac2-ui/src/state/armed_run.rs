@@ -5,7 +5,7 @@
 //! it is forgetting it.
 
 use super::*;
-use ac2_proto::model::SweepConfig;
+use ac2_proto::model::{MeasConfig, MeasScope, SweepConfig};
 
 /// A run armed (or arming): Enter plays it.
 #[derive(Clone, Debug, PartialEq)]
@@ -50,6 +50,16 @@ pub(super) fn run_tone(kind: &MeasKind) -> Option<(Signal, Dbfs, &[u16])> {
     Some((Signal::Sine { freq, on_bin }, level, outputs))
 }
 
+/// A sweep measurement `name` with settings `kind`, as an update of it is sent.
+fn sweep_config(name: &str, kind: MeasKind) -> MeasConfig {
+    MeasConfig {
+        name: name.to_owned(),
+        kind,
+        scope: MeasScope::Session,
+        stimulus: None,
+    }
+}
+
 impl ArmedRun {
     /// A run of `m` as it is stored; `None` for a measurement that has none.
     pub(super) fn of(m: &Measurement, rests_from: Option<TraceId>) -> Option<Self> {
@@ -71,13 +81,16 @@ impl ArmedRun {
         })
     }
 
-    /// The run at its measurement's own level and outputs, whatever the bar changed.
-    pub(super) fn at_stored_level(mut self) -> Self {
-        if let Some(c) = self.sweep() {
-            (self.level, self.outputs) = (c.top_level(), c.outputs.clone());
-            self.lowered = false;
+    /// A sweep's settings with the level and outputs the bar shows. The bar shows one level:
+    /// a run of one plays the bar's, a run of several the list its measurement holds, which
+    /// only the sweep dialog edits.
+    fn as_shown(&self) -> Option<MeasKind> {
+        let mut config = self.sweep()?.clone();
+        if let [one] = config.levels.as_mut_slice() {
+            *one = self.level;
         }
-        self
+        config.outputs.clone_from(&self.outputs);
+        Some(MeasKind::Sweep { config })
     }
 
     pub(super) fn sweep(&self) -> Option<&SweepConfig> {
@@ -202,8 +215,45 @@ impl AppState {
         self.toast(said);
     }
 
-    /// Arms the generator for sweep `run`, in place of what was armed; Enter then plays it.
-    pub(super) fn arm_sweep(&mut self, run: ArmedRun, out: &mut Vec<Request>) {
+    /// The stop sweep `run` waited on has landed: it arms, a level or outputs changed
+    /// meanwhile stored with its measurement first, since its generator is armed with what
+    /// the measurement holds. That refused, or the level one the max lowered and nobody
+    /// chose, nothing is armed: never at another level than the bar shows.
+    pub(super) fn arm_waiting_sweep(&mut self, mut run: ArmedRun, out: &mut Vec<Request>) {
+        if run.lowered
+            && let Some(c) = self.ceiling()
+        {
+            self.refuse_above(&run, c);
+            self.rig.armed_run = Some(run);
+            self.end_sweep_mode();
+            return;
+        }
+        let meas = run.meas;
+        let changed = run.as_shown().filter(|k| *k != run.kind);
+        let store = changed.map(|kind| {
+            self.rig.run_sent = Some(run_refused::SentWithRun {
+                meas,
+                settings: kind.clone(),
+                stored: false,
+            });
+            run.sent = Some(kind.clone());
+            Command::MeasUpdate {
+                meas,
+                base: run.edit_rev,
+                config: sweep_config(&run.name, kind),
+            }
+        });
+        self.arm_sweep(run, store, out);
+    }
+
+    /// Arms the generator for sweep `run`, in place of what was armed, its settings stored
+    /// first when `store` has them; Enter then plays it.
+    pub(super) fn arm_sweep(
+        &mut self,
+        run: ArmedRun,
+        store: Option<Command>,
+        out: &mut Vec<Request>,
+    ) {
         let meas = run.meas;
         self.run_again(meas);
         self.rig.armed_run = Some(run);
@@ -212,7 +262,7 @@ impl AppState {
         match self.rig.stimulus.phase {
             // An arm while armed puts the measurement's generator in place of what was.
             StimPhase::Idle | StimPhase::Arming | StimPhase::Armed => {
-                self.send_arm_meas(meas, None, out);
+                self.send_arm_meas(meas, store, out);
             }
             StimPhase::Firing | StimPhase::FireRequested => {
                 self.warn(format!(
@@ -253,7 +303,7 @@ impl AppState {
     /// measurement as the daemon holds it: an update refused before leaves it as it was, so
     /// the next Enter sends it again.
     pub(super) fn fire_sweep(&mut self, out: &mut Vec<Request>) {
-        let Some((run, config)) = self.rig.armed_sweep() else {
+        let Some((run, _)) = self.rig.armed_sweep() else {
             return;
         };
         // The max came down under the measurement's level while armed: the run would store
@@ -265,14 +315,9 @@ impl AppState {
             self.refuse_above(&run, c);
             return;
         }
-        let mut config = config.clone();
-        // The bar shows one level: a run of one plays the bar's, a run of several the list
-        // its measurement holds, which only the sweep dialog edits.
-        if let [one] = config.levels.as_mut_slice() {
-            *one = run.level;
-        }
-        config.outputs.clone_from(&run.outputs);
-        let kind = MeasKind::Sweep { config };
+        let Some(kind) = run.as_shown() else {
+            return;
+        };
         let held = self.meas(run.meas);
         // Taken before and not mirrored yet (its run refused): stored already, so the run
         // goes on the edit rev that update made, which the mirror will show.
@@ -286,14 +331,7 @@ impl AppState {
         }
         .unwrap_or(run.edit_rev);
         let (meas, label) = (run.meas, run.name.clone());
-        let update = changed.then(|| {
-            Box::new(ac2_proto::model::MeasConfig {
-                name: label.clone(),
-                kind: kind.clone(),
-                scope: ac2_proto::model::MeasScope::Session,
-                stimulus: None,
-            })
-        });
+        let update = changed.then(|| Box::new(sweep_config(&label, kind.clone())));
         if !taken {
             self.rig.run_sent = changed.then(|| run_refused::SentWithRun {
                 meas,
