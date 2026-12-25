@@ -23,7 +23,6 @@ use ac2_scene::primitives::Viewport;
 use ac2_scene::theme::Theme;
 use ac2_scene::view::{IrAxes, IrMode};
 use ac2_ui::state::{AppState, PaneId, PaneKind, TransferView};
-use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -32,8 +31,6 @@ const SIZE: Viewport = Viewport::new(1600.0, 900.0);
 const FS_MS: f64 = 48.0;
 /// Speed of sound at the pane's 20 °C, m/s: 331.3·√(293.15 / 273.15).
 const SOUND: f64 = 343.21;
-/// The live IR's samples, and those of the window it is estimated through.
-const WINDOW: f64 = 4096.0;
 /// Half of a readout's last place: a time (0.01 ms) and a level (0.1 dB), and an f32 pixel's.
 const MS: f64 = 0.0051;
 const DB: f64 = 0.051;
@@ -60,14 +57,6 @@ const FAR: Path = Path {
     later: 72,
     echo: -0.1,
 };
-
-/// What an arrival `n` samples after the inserted delay reads of its gain: the reference
-/// and the measurement are cut by the same Hann window, which then hold only the part of
-/// the sound both have, the window's autocorrelation at `n`.
-fn seen(n: f64) -> f64 {
-    let u = n.abs() / WINDOW;
-    (1.0 - u) * (2.0 + (TAU * u).cos()) / 3.0 + (TAU * u).sin() / (2.0 * PI)
-}
 
 fn db(ratio: f64) -> f64 {
     20.0 * ratio.abs().log10()
@@ -372,7 +361,6 @@ fn slow_two_arrivals_read_the_same_everywhere() -> R {
         set_delay(&cli, near, inserted)?;
         let direct = f64::from(NEAR.delay - inserted) / FS_MS;
         let echo = direct + f64::from(NEAR.later) / FS_MS;
-        let tap = |ms: f64, gain: f64| gain * seen(ms * FS_MS);
         let deadline = Instant::now() + Duration::from_secs(20);
         turn_to(&mut d, p, IrMode::Linear)?;
         loop {
@@ -416,9 +404,9 @@ fn slow_two_arrivals_read_the_same_everywhere() -> R {
                     sc.origin
                 );
                 let lead = curves(&sc).pop().ok_or("no curve")?;
-                let peak = tap(direct, NEAR.direct);
+                let peak = NEAR.direct;
                 for (t, gain) in [(direct, NEAR.direct), (echo, NEAR.echo)] {
-                    let (is, want) = (at(&lead, t)?, shown(mode, tap(t, gain), peak));
+                    let (is, want) = (at(&lead, t)?, shown(mode, gain, peak));
                     assert!(
                         (is - want).abs() <= truth_tol(mode),
                         "{mode:?}, inserted {ms} ms: {t} ms drawn {is}, the path {want}"
@@ -480,7 +468,7 @@ fn slow_two_arrivals_read_the_same_everywhere() -> R {
         assert_eq!(both.len(), 2, "{mode:?}");
         let own = f64::from(FAR.later) / FS_MS;
         for (t, gain) in [(0.0, FAR.direct), (own, FAR.echo)] {
-            let want = shown(mode, gain * seen(t * FS_MS), NEAR.direct);
+            let want = shown(mode, gain, NEAR.direct);
             let is = at(&both[0], later + t)?;
             assert!(
                 (is - want).abs() <= truth_tol(mode),
@@ -492,4 +480,98 @@ fn slow_two_arrivals_read_the_same_everywhere() -> R {
         everything_reads_the_curve(&mut d, p, mode, [0.0, echo])?;
     }
     Ok(())
+}
+
+/// Arrivals 10, 20 and 50 ms after the inserted delay, each 8 dB under the direct sound,
+/// drawn at the path's level at `rate`: the analysis window sees less of a late arrival than
+/// of the direct sound, and what it misses must not show.
+fn late_arrivals_read_their_level(rate: u32) -> R {
+    use ac2_audio::fake::{FakeConfig, FakeDrive, FakePath, Pace};
+    const DIRECT: f64 = 0.5;
+    const ECHO: f64 = 0.2;
+    const LATER_MS: [u32; 3] = [10, 20, 50];
+    let per_ms = rate / 1000;
+    let inserted = 2 * per_ms;
+    // Paths into one input add: one tap each, as a filter this long would be all zeros.
+    let path = |input, delay_frames, gain: f64| FakePath {
+        output: 0,
+        input,
+        delay_frames,
+        fir: vec![gain as f32],
+        noise_rms: 1e-5,
+        nonlinearity: Vec::new(),
+        reverb: None,
+    };
+    let mut paths = vec![path(0, 0, 1.0), path(1, inserted, DIRECT)];
+    paths.extend(LATER_MS.map(|ms| path(1, inserted + ms * per_ms, ECHO)));
+    let dev: Arc<dyn ac2_audio::Backend> = Arc::new(ac2_audio::FakeBackend::new(FakeConfig {
+        sample_rate: rate,
+        drive: FakeDrive::Thread(Pace::Realtime),
+        inputs: 2,
+        outputs: 1,
+        paths,
+        ..FakeConfig::default()
+    })?);
+    let daemon: SimDaemon = sim_daemon_with(Setup::Empty, |c| c.backends = vec![Arc::clone(&dev)])?;
+    let cli = Cli::connect(daemon.endpoints())?;
+    let mut stream = ac2_ui::sim::demo_stream();
+    stream.loopback = None;
+    stream.input_channels = vec![0, 1];
+    cli.call(Command::StreamOpen { config: stream })?;
+    transfer(&cli, "late", 1)?;
+    let mut d = Driver::connect(daemon.client_config(NAME), &daemon.describe())?;
+    d.synced()?;
+    d.until("the transfer", |s| s.measurements().len() == 1)?;
+    let m = d.st.measurements()[0].id;
+    set_delay(&cli, m, 96)?;
+    let _lease = cli.lease(GeneratorSettings {
+        signal: Signal::Pink,
+        level: Dbfs(-20.0),
+        band: None,
+        outputs: vec![0],
+    })?;
+    cli.call(Command::MeasStart { meas: m })?;
+    let p = d.st.layout.focus;
+    d.drop_meas(p, m);
+    turn_to(&mut d, p, IrMode::Linear)?;
+    let end = Instant::now() + Duration::from_secs(4);
+    while Instant::now() < end {
+        d.pump();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let mut wrong = Vec::new();
+    for mode in MODES {
+        turn_to(&mut d, p, mode)?;
+        let sc = scene(&d, p);
+        let c = curves(&sc).pop().ok_or("no curve")?;
+        let level = |v: f64| if mode == IrMode::Linear { db(v) } else { v };
+        let direct = level(at(&c, 0.0)?);
+        for ms in LATER_MS {
+            match at(&c, f64::from(ms)) {
+                Ok(v) => {
+                    let off = level(v) - direct - db(ECHO / DIRECT);
+                    if off.abs() > 0.3 {
+                        wrong.push(format!("{mode:?}: {ms} ms {off:+.2} dB"));
+                    }
+                }
+                Err(e) => wrong.push(format!("{mode:?}: {e}")),
+            }
+        }
+        let (lo, hi) = (c[0].0, c[c.len() - 1].0);
+        if (lo + 42.7).abs() > 0.1 || (hi - 85.3).abs() > 0.1 {
+            wrong.push(format!("{mode:?}: drawn from {lo:.1} to {hi:.1} ms"));
+        }
+    }
+    assert!(wrong.is_empty(), "{rate} Hz: {wrong:#?}");
+    Ok(())
+}
+
+#[test]
+fn slow_late_arrivals_read_their_level_at_48k() -> R {
+    late_arrivals_read_their_level(48_000)
+}
+
+#[test]
+fn slow_late_arrivals_read_their_level_at_96k() -> R {
+    late_arrivals_read_their_level(96_000)
 }

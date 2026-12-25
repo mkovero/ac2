@@ -182,11 +182,9 @@ fn common_smoothing(inputs: &[&StoredTrace], kind: TraceKind) -> Option<Smoothin
 }
 
 /// The IR pane's frame as a transfer trace keeps it: every sample the pane drew, time zero
-/// at the inserted delay, which is the trace's `delay`. The live IR is the inverse FFT of the
-/// full-rate transfer stage, so it is circular over one FFT length (4096 points, ±42.7 ms at
-/// 48 kHz): an arrival further from the inserted delay wraps round into that span. The span
-/// therefore holds everything the IR can say and is kept whole, a fixed 32 KiB of samples
-/// per trace at any sample rate (about 190 kB as CSV rows in a session).
+/// at the inserted delay, which is the trace's `delay`. The span is the live IR's
+/// ([`ac2_core::live_ir`]) and is kept whole: 48 KiB of samples per trace at 48 kHz, 96 KiB at
+/// 96 kHz (about 280 and 560 kB as CSV rows in a session).
 fn transfer_ir(f: ac2_proto::frame::IrFrame) -> Option<TransferIr> {
     let etc_db = f.etc?;
     (etc_db.len() == f.linear.len()).then_some(TransferIr {

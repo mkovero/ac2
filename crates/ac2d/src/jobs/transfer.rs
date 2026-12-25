@@ -1,16 +1,15 @@
 //! Transfer-function job: protection → MTW ladder → optional smoothing → `tf` frames, plus
-//! the live IR view (only while someone subscribes to it) and input meters. The measurement
+//! the live IR ([`super::live_ir`]; formed only for a subscriber or a capture) and input meters. The measurement
 //! input's mic curve, when on, is subtracted from the displayed magnitude (never the phase,
 //! the IR or the delay finder: decision 7c).
 
 use ac2_core::grid::LogGrid;
-use ac2_core::ir_view::{IrEngine, UniformTf, amp_db};
 use ac2_core::mic_curve::Correction;
 use ac2_core::mtw::{Mtw, MtwConfig, MtwFrame, SampleGate, Validity};
 use ac2_core::protection::{BlockDecision, BlockLevels, Guard, ProtectionConfig};
 use ac2_core::smoothing::{Smoother, SmoothingMode};
 use ac2_proto::frame::{
-    BinsFrame, FrameData, IrFrame, IrMeta, ProtectionFlags, TfFrame, TfMeta, ValidityMask,
+    BinsFrame, FrameData, IrFrame, ProtectionFlags, TfFrame, TfMeta, ValidityMask,
 };
 use ac2_proto::grid::GridId;
 use ac2_proto::model::{Delay, FreqRange, TransferConfig, TransferResolution};
@@ -28,6 +27,7 @@ use super::bins::{Shared, StageStreams, send_final};
 use super::cross_rig::{ClockGate, CrossEvent, CrossRig};
 use super::finder::{Finder, RelockSeen};
 use super::fresh::{self, Freshness, Renewal};
+use super::live_ir::IrStage;
 use super::routing::{Routing, RoutingCheck, RoutingLatch};
 use super::tf_smooth::smoother;
 use super::{
@@ -86,9 +86,10 @@ pub(crate) struct Transfer {
     ir_pace: Pace,
     /// The newest MTW frame; its buffers are reused from frame to frame.
     frame: MtwFrame,
-    /// Scratch for the smoother's corrected H1 and the IR view's uniform-bin H1.
+    /// Scratch for the smoother's corrected H1.
     hbuf: Vec<Complex64>,
-    ir: IrEngine,
+    /// The live IR's own averages: it takes every block, delay and restart `mtw` takes.
+    ir: IrStage,
     /// Protection flags of the newest emit, for a capture's stamp.
     last_prot: ProtectionFlags,
     /// Its channels are on two rigs: it averages only while their clocks agree.
@@ -166,6 +167,7 @@ impl Transfer {
             delay_samples,
         })
         .map_err(|e| e.to_string())?;
+        let ir = IrStage::new(fs, averaging, &mtw.layout().stages[0], delay_samples)?;
         let smoother = smoother(grid, cfg.smoothing);
         let grid_id = ac2_proto::grid::GridDef::Log {
             ppo: grid.ppo,
@@ -214,7 +216,7 @@ impl Transfer {
             ir_pace: Pace::new(Duration::ZERO),
             frame,
             hbuf: Vec::new(),
-            ir: IrEngine::default(),
+            ir,
             last_prot: ProtectionFlags::NONE,
             grid,
             finder,
@@ -286,6 +288,7 @@ impl Transfer {
                 // Averages taken across the stop would mix two alignments; the framing
                 // restarts too, as the blocks of the stop never reached the ladder.
                 self.mtw.restart();
+                self.ir.restart();
                 self.renewal.start_over();
                 let relock = x.relock();
                 let tracking = self.finder.tracking();
@@ -314,6 +317,7 @@ impl Transfer {
     fn slipped(&mut self, by: i64) {
         self.delay_samples += by as f64;
         self.delay_s = self.delay_samples / self.fs;
+        self.ir.set_delay(self.delay_samples);
         if self.mtw.set_delay(self.delay_samples).restarted {
             self.renewal.start_over();
         }
@@ -461,43 +465,6 @@ impl Transfer {
         self.discontinuity_until = at + self.fs as u64;
     }
 
-    fn ir_frame(&mut self) -> Option<IrFrame> {
-        if !self.mtw.stage_h1_into(0, &mut self.hbuf) {
-            return None;
-        }
-        let tf = UniformTf {
-            h: &self.hbuf,
-            sample_rate: self.fs,
-            inserted_delay_s: self.delay_s,
-        };
-        let linear: Vec<f32> = self
-            .ir
-            .impulse(tf)
-            .ok()?
-            .iter()
-            .map(|v| *v as f32)
-            .collect();
-        let n = linear.len();
-        let etc: Vec<f32> = self
-            .ir
-            .envelope()
-            .iter()
-            .map(|v| amp_db(*v) as f32)
-            .collect();
-        Some(IrFrame {
-            meas: self.meas,
-            meta: IrMeta {
-                sample_rate_hz: Hz(self.fs),
-                // Sample n/2 is time zero, the inserted delay.
-                t0: Seconds(-((n / 2) as f64) / self.fs),
-                dt: Seconds(1.0 / self.fs),
-                inserted_delay: Seconds(self.delay_s),
-            },
-            linear,
-            etc: Some(etc),
-        })
-    }
-
     /// The current transfer function from the newest MTW frame: the measured curve with the
     /// mic curve taken off, display-smoothed when `smooth` and smoothing is on.
     fn tf_frame(&mut self, smooth: bool) -> TfFrame {
@@ -634,6 +601,7 @@ impl Analysis for Transfer {
                 // An xrun, an overflow or missing remote samples can leave the counter
                 // contiguous while audio was lost; the block grid must restart all the same.
                 self.mtw.restart();
+                self.ir.restart();
                 self.renewal.start_over();
             }
             self.mark_discontinuity(b.start_sample);
@@ -687,6 +655,7 @@ impl Analysis for Transfer {
             Ok(_) => {}
             Err(e) => tracing::error!("transfer {}: {e}", self.meas),
         }
+        self.ir.push(b.start_sample, &self.rbuf, &self.mbuf, gate);
         self.renewal.block(b.end_sample(), took);
         let pushed = if counted {
             Default::default()
@@ -724,6 +693,7 @@ impl Analysis for Transfer {
 
     fn command(&mut self, c: JobCmd) {
         self.generation += 1;
+        self.ir.touch();
         match c {
             JobCmd::SetDelay {
                 samples,
@@ -737,6 +707,7 @@ impl Analysis for Transfer {
                 self.delay_s = seconds;
                 self.config_rev = rev;
                 self.apply_pending = true;
+                self.ir.set_delay(samples);
                 let change = self.mtw.set_delay(samples);
                 if change.restarted {
                     self.renewal.start_over();
@@ -789,6 +760,7 @@ impl Analysis for Transfer {
             // starts them over as a reset does, and their fill counts from it.
             JobCmd::Reset | JobCmd::Stimulus => {
                 self.mtw.reset_averages();
+                self.ir.reset_averages();
                 self.renewal.start_over();
             }
             JobCmd::Cal(cal) => self.set_correction(cal.correction.as_deref()),
@@ -863,11 +835,13 @@ impl Analysis for Transfer {
             meas: self.meas,
             stream: Stream::Ir,
         };
-        let ir_due = self.ir_pace.due(e, ir_topic, self.generation, &stamp, now);
+        let ir_due = self
+            .ir_pace
+            .due(e, ir_topic, self.ir.generation(), &stamp, now);
         let stopped = self.cross.as_ref().is_some_and(|x| !x.running());
         if ir_due == Due::Send
             && !stopped
-            && let Some(ir) = self.ir_frame()
+            && let Some(ir) = self.ir.frame(self.meas, self.delay_s)
         {
             let sent = e.send(
                 StampArgs {
@@ -943,13 +917,17 @@ impl Analysis for Transfer {
         if self.cross.as_ref().is_some_and(|x| !x.running()) {
             return None;
         }
-        self.ir_frame()
+        self.ir.frame(self.meas, self.delay_s)
     }
 }
 
 #[cfg(test)]
 #[path = "transfer_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "transfer_ir_tests.rs"]
+mod ir_tests;
 
 #[cfg(test)]
 #[path = "transfer_cross_tests.rs"]
