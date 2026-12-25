@@ -3,16 +3,6 @@
 Work found in use, not yet scheduled into a phase. Newest first. When an item lands, move it
 to `backlog-done.md` as one line with the commit.
 
-## View settings of another rig's measurement are not kept (owner, 2026-12-24)
-
-Seen on ketunkolo (app at 994a53df) with a measurement of the other rig: click `spectrum 10`,
-which is on pupu, in the measurement list; it opens with two panes. Remove one with Q, click
-another measurement, come back: the removed pane is there again. Other changes to the panes,
-level ranges among them, are lost the same way. Expected: a measurement comes back as it was
-left. Only the other rig's measurements seem affected: the owner finds that ketunkolo's own,
-worked on from ketunkolo, keep their changes. Cause not looked into. Closed when these same
-clicks, on a measurement of the other rig, bring back what was left.
-
 ## Sweep crosstalk curve, two small errors (owner agreed 2026-12-25)
 
 - **A leak that arrives before the driven input's sound reads low.** Crosstalk is read through the
