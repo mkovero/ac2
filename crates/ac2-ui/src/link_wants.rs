@@ -38,6 +38,7 @@ impl AppState {
     ///   band a pane has on, in view or not: the daemon keeps a band while an app receives
     ///   it, so it goes on behind a hidden pane;
     /// - the group delay of each curve a transfer pane in its group delay view draws;
+    /// - the goniometer's points while a pane in view draws one;
     /// - each SPL meter's readout and Leq windows always: the held reading, the Leq history
     ///   and its alarms follow every frame, shown or not.
     ///
@@ -64,6 +65,9 @@ impl AppState {
         out.extend(self.bin_topics(&visible));
         out.extend(self.hold_topics(&visible));
         out.extend(self.group_delay_topics(&visible));
+        if !self.goniometer_pairs_shown().is_empty() {
+            out.insert(Topic::StreamGonio);
+        }
         out
     }
 

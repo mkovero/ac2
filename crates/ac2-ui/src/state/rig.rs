@@ -460,7 +460,7 @@ impl AppState {
             spec_ease: self.prefs.spec_ease,
             advice: self.prefs.advice,
             cooling: self.ember_cooling(),
-            pairs_shown: self.programme_pairs_shown(),
+            pairs_shown: self.goniometer_pairs_shown(),
             spectrograph_shown: self.spectrograph_shown(),
         }
     }

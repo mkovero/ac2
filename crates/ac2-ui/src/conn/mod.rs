@@ -802,7 +802,7 @@ async fn session(
     let mut subscribed: HashSet<Topic> = HashSet::new();
     resubscribe(&client, &mut subscribed, &wants.topics, out);
     if wants.meters {
-        let _ = client.subscribe(Subscription::InputMeters);
+        let _ = input_meters(&client, true);
     }
     let (stim_tx, stim_rx) = mpsc::unbounded_channel();
     let stim = tokio::spawn(stimulus_task(client.clone(), stim_rx, out.clone()));
@@ -833,12 +833,7 @@ async fn session(
                 Some(Ctl::Req(Request::Meters(on))) => {
                     if on != wants.meters {
                         wants.meters = on;
-                        let r = if on {
-                            client.subscribe(Subscription::InputMeters)
-                        } else {
-                            client.unsubscribe(Subscription::InputMeters)
-                        };
-                        if let Err(e) = r {
+                        if let Err(e) = input_meters(&client, on) {
                             tracing_free_note(out, "meters", &e.to_string());
                         }
                     }
@@ -960,6 +955,20 @@ async fn session(
     drop(stim_tx);
     let _ = tokio::time::timeout(QUIT_GRACE, stim).await;
     next
+}
+
+/// The meters of the stream's and the previewed device's inputs, on or off. Not the whole of
+/// `stream/`: the goniometer's points there are many times the meters' bytes, and come only
+/// for a pane that draws them ([`Request::Topics`]).
+fn input_meters(client: &Client, on: bool) -> Result<(), ac2_client::ClientError> {
+    for t in [Topic::StreamLevels, Topic::PreviewLevels].map(Subscription::Topic) {
+        if on {
+            client.subscribe(t)?;
+        } else {
+            client.unsubscribe(t)?;
+        }
+    }
+    Ok(())
 }
 
 /// Subscribes to the topics in `want` not yet in `have` and drops the rest.

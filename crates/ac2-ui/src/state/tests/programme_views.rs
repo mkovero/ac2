@@ -237,3 +237,33 @@ fn a_docked_plate_floats_on_its_first_drag() {
     let l = t.st.layout.view(pane).expect("pane").plates.loudness;
     assert_eq!((l.at, l.scale()), (None, 1.0), "docked again");
 }
+
+/// The goniometer's points are received only while a pane on screen draws one: split,
+/// alone or in the stage view, never for a pane on its meters or behind another alone.
+#[test]
+fn goniometer_points_are_wanted_only_while_a_goniometer_is_drawn() {
+    let mut t = meter_t();
+    let wants = |t: &T| {
+        t.st.wanted_topics()
+            .contains(&ac2_proto::topic::Topic::StreamGonio)
+    };
+    let first = t.st.layout.focus;
+    assert!(!wants(&t), "no Programme pane");
+    open_row(&mut t, 2);
+    let p = t.st.layout.focus;
+    assert_eq!(mode(&t, p), M::Goniometer);
+    assert!(wants(&t));
+    t.key("G");
+    assert_eq!(mode(&t, p), M::Meters);
+    assert!(!wants(&t), "its bars and correlation read the levels");
+    t.key("G");
+    assert!(wants(&t));
+    t.key("W");
+    assert!(t.st.layout.maximized && wants(&t), "alone");
+    t.key("W");
+    assert!(t.st.stage_view() && wants(&t), "the stage view");
+    t.key("W");
+    t.st.layout.focus = first;
+    t.key("W");
+    assert!(!wants(&t), "behind the other pane alone");
+}

@@ -49,12 +49,6 @@ to `backlog-done.md` as one line with the commit. No status reports here: what i
   second client with physical ports would shift "output k". Not live on the rigs (only `system`
   has them).
 
-## Programme metering (design `programme-meter.md`)
-
-- **Goniometer frames arrive whenever audio is open**, Programme pane or not: the app subscribes to
-  all of `stream/` (`Subscription::InputMeters`). Subscribing to `stream/gonio` only while a pane
-  shows it would spare bandwidth on a rig with many pairs.
-
 ## Band Leq (design `band-leq.md`)
 
 - **Predicted window only from a preset**: its length and day/night LAeq limits are not

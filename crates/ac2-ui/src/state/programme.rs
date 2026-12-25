@@ -19,6 +19,7 @@ use ac2_scene::programme::{
     Ballistic, Correlation, FlyingPeak, ProgrammeInput, ProgrammePair, ProgrammePane, Scale, Side,
     bars_of, peak_bars, sources,
 };
+use ac2_scene::view::ProgrammeMode;
 
 use crate::conn::{DataSnapshot, Request};
 use crate::keys::{CommandId, Scope};
@@ -236,13 +237,15 @@ impl AppState {
         self.rig.programme.glowing()
     }
 
-    /// The pairs the visible Programme panes show.
-    pub fn programme_pairs_shown(&self) -> Vec<(u16, u16)> {
+    /// The pairs whose goniometer a visible Programme pane draws.
+    pub fn goniometer_pairs_shown(&self) -> Vec<(u16, u16)> {
         let mut v: Vec<(u16, u16)> = self
             .own_visible_panes()
             .into_iter()
             .filter_map(|id| self.layout.view(id))
-            .filter(|v| v.kind == PaneKind::Programme)
+            .filter(|v| {
+                v.kind == PaneKind::Programme && v.modes.programme == ProgrammeMode::Goniometer
+            })
             .filter_map(|v| v.meters.and_then(|m| m.pair()))
             .collect();
         v.sort_unstable();
@@ -576,7 +579,7 @@ impl AppState {
 
 impl RigState {
     /// Feeds the flying peaks from a new levels frame and the shown pairs' rings from a new
-    /// gonio frame, at display time `now_s`; drops the rings no visible pane shows.
+    /// gonio frame, at display time `now_s`; drops the rings no visible pane draws.
     pub(in crate::state) fn fold_programme(&mut self, d: &DataSnapshot, fold: &Folding) {
         let now = fold.now_s;
         if let Some(tf) = d.latest.get(&Topic::StreamLevels)
