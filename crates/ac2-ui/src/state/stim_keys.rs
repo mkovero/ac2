@@ -146,9 +146,7 @@ impl AppState {
         match self.own_stim() {
             OwnStim::Playing => self.stop_shown(out),
             OwnStim::Armed if self.stim_unseen() => self.warn(STATE_NOT_HERE),
-            OwnStim::Armed if self.rig.dynamics_run.plan.is_some() => self.fire_dynamics(out),
-            OwnStim::Armed if self.rig.steps_run.plan.is_some() => self.fire_steps(out),
-            OwnStim::Armed if self.rig.sweep.plan.is_some() => self.fire_sweep(out),
+            OwnStim::Armed if self.run_planned() => self.fire_run(out),
             OwnStim::Armed => self.send_fire(out),
             OwnStim::Idle => self.warn(ac2_scene::stim_bar::NOT_ARMED),
             OwnStim::Arming | OwnStim::Run | OwnStim::Stopping => {}

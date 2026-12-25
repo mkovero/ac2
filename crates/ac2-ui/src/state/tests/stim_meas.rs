@@ -257,25 +257,25 @@ fn a_store_done_says_nothing_and_one_refused_says_why() {
 /// sweep's level comes down and its run is refused as clamped; the rig's own, waiting
 /// aside, comes down and is remembered so.
 #[test]
-fn a_lowered_max_clamps_a_run_borrowing_a_measurements_stimulus() {
+fn a_lowered_max_clamps_a_run_over_a_measurements_stimulus() {
     let mut t = T::new();
     t.pink_at(-40.0);
     keeps(&mut t, 1, Some(pink(-30.0, &[0])));
     assert!(t.st.rig.stimulus.meas_owned());
     super::sweep::sweep_armed(&mut t);
-    assert!(t.st.rig.sweep.plan.is_some());
+    assert!(t.st.rig.armed_sweep().is_some());
     assert!(!t.st.rig.stimulus.meas_owned());
-    assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
+    assert_eq!(t.st.rig.level_now(), Dbfs(-50.0));
     // Lowered while the sweep's arm is on its way: the daemon disarms nothing it has not
     // armed yet.
     t.st.rig.stimulus.phase = StimPhase::Arming;
     t.st.rig.stimulus.arms_due = 1;
     t.remirror(|s| s.generator.max_level = Dbfs(-60.0));
     stim(&mut t, StimEvent::Armed(armed_reply()));
-    let s = &t.st.rig.stimulus;
-    assert_eq!(s.level, Dbfs(-60.0));
-    assert!(s.clamped);
-    assert_eq!(s.own.as_ref().map(|o| o.0), Some(Dbfs(-60.0)));
+    let run = t.st.rig.armed_run.as_ref().expect("a run");
+    assert_eq!(run.level, Dbfs(-60.0));
+    assert!(run.lowered);
+    assert_eq!(t.st.rig.stimulus.level, Dbfs(-60.0));
     assert_eq!(
         t.st.prefs.stimulus.get(&RIG).map(|p| p.level),
         Some(Dbfs(-60.0))

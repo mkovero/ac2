@@ -146,7 +146,7 @@ fn a_chosen_sine_outlives_a_sweep() {
     assert!(r.is_empty(), "{r:?}");
     assert_eq!(t.last_toast(), ac2_scene::stim_bar::Locked::Plan.text());
     assert_eq!(t.st.rig.stimulus.generator, SignalKind::Sine);
-    assert!(t.st.rig.sweep.plan.is_some());
+    assert!(t.st.rig.armed_sweep().is_some());
     t.key("Escape");
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     assert_eq!(

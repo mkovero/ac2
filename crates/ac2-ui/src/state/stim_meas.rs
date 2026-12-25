@@ -190,9 +190,9 @@ impl AppState {
 
     fn follow_bar_meas(&mut self, out: &mut Vec<Request>) {
         let s = &self.rig.stimulus;
-        // A run set up borrows the bar's settings until it ends, and until the rig's own
+        // A run set up has the bar until it ends, and until the rig's own
         // are read there is nothing to set aside.
-        if s.own.is_some() || s.remembered_for != Some(self.rig.id) {
+        if self.run_planned() || s.remembered_for != Some(self.rig.id) {
             return;
         }
         // The measurement's settings as this app's own edits of them make them while any
@@ -345,8 +345,6 @@ impl AppState {
         let mut s = self.rig.stimulus.clone();
         if let Some(o) = s.stash.take() {
             s.put_own(&o);
-        } else if let Some((level, _)) = s.own.take() {
-            s.level = level;
         }
         // The trims are the measurement's the bar shows, not this one's.
         s.bound = None;

@@ -290,7 +290,7 @@ fn level_keys_step_only_the_generators_level() {
     assert_eq!(t.last_toast(), ac2_scene::stim_bar::Locked::Sweep.text());
 }
 
-/// A sweep set up borrows the stimulus at its own level and outputs; once it ends, the
+/// A sweep set up has the bar at its own level and outputs; once it ends, the
 /// generator has its own back: after a stop, and when its arm is refused, so Space on a
 /// live view arms the noise at the generator's level.
 #[test]
@@ -300,7 +300,7 @@ fn a_sweep_hands_the_generator_its_level_back() {
     t.text("-30");
     t.key("Enter");
     super::sweep::sweep_armed(&mut t);
-    assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
+    assert_eq!(t.st.rig.level_now(), Dbfs(-50.0));
     t.key("Escape");
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
@@ -308,13 +308,13 @@ fn a_sweep_hands_the_generator_its_level_back() {
     // Armed again on the sweep view, the arm refused: nothing is armed, so nothing is set up.
     assert!(t.st.sweep_view());
     t.key("Space");
-    assert_eq!(t.st.rig.stimulus.level, Dbfs(-50.0));
+    assert_eq!(t.st.rig.level_now(), Dbfs(-50.0));
     t.conn(ConnEvent::Stimulus(StimEvent::Failed {
         why: StimRefusal::Other,
         call: StimCall::Arm,
         msg: "busy".into(),
     }));
-    assert!(t.st.rig.sweep.plan.is_none());
+    assert!(t.st.rig.armed_run.is_none());
     assert_eq!(t.st.rig.stimulus.level, Dbfs(-30.0));
     t.go(PaneKind::Transfer);
     let r = t.key("Space");

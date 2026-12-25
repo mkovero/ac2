@@ -93,7 +93,7 @@ impl AppState {
         store: Option<Command>,
         out: &mut Vec<Request>,
     ) {
-        let settings = self.rig.stimulus.settings();
+        let settings = self.rig.settings_now();
         self.rig.stimulus.phase = StimPhase::Arming;
         self.rig.stimulus.arms_due += 1;
         out.push(Request::StimArm {
@@ -199,8 +199,8 @@ impl AppState {
         if !self.settles() {
             return;
         }
-        // A run set up plays its measurement as this app borrowed it: its level and outputs
-        // are this app's until stored with the measurement when it fires.
+        // A run set up plays its measurement: the level and outputs in the bar are the run's
+        // until stored with the measurement when it fires.
         if self.run_planned() {
             return;
         }

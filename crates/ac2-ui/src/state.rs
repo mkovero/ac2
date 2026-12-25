@@ -96,13 +96,15 @@ use rigs::OtherRigs;
 mod link;
 use link::Pending;
 use panes::meas_layout::LayoutQueue;
+mod armed_run;
 mod drop_math;
 pub(crate) mod dynamics;
 mod dynamics_run;
+pub use armed_run::ArmedRun;
 mod own_stops;
 mod run_refused;
 mod steps_run;
-pub use steps_run::{StepsPane, StepsPlan, StepsRunUi};
+pub use steps_run::{StepsPane, StepsRunUi};
 mod form_list;
 mod programme;
 pub use programme::{MAX_METERED, Metered, ProgrammeUi, ballistic};
@@ -175,32 +177,9 @@ pub use msg::{
 };
 use msg::{LeqLogSeen, Muted};
 
-/// A run of a sweep measurement, armed (or arming): Enter plays it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SweepPlan {
-    pub meas: MeasId,
-    /// The measurement's name.
-    pub name: String,
-    /// Its settings as the daemon holds them: armed with, or as the mirror has shown them
-    /// taken since. The generator is armed with its sweep, level and outputs.
-    pub config: ac2_proto::model::SweepConfig,
-    /// The settings Enter sent as the measurement's own (a level or outputs changed while
-    /// armed), until the mirror shows them taken.
-    pub sent: Option<ac2_proto::model::SweepConfig>,
-    /// The edit rev the daemon stored `sent` at: a run sent again before the mirror shows
-    /// it goes on this rev, not the mirror's older one.
-    pub stored: Option<ac2_proto::units::Rev>,
-    /// The measurement's `edit_rev` `config` was read at: the run is sent on it, and the
-    /// daemon refuses it once the measurement changed.
-    pub edit_rev: ac2_proto::units::Rev,
-}
-
 /// Sweep measurements as this client runs them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SweepUi {
-    /// The run armed (or arming): Enter plays it; cleared by a stop and once the run it
-    /// started has ended.
-    pub plan: Option<SweepPlan>,
     /// The run this client started, followed until it is stored or fails.
     pub run: Option<SweepId>,
     /// The last status of that run acted on.

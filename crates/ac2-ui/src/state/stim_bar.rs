@@ -12,6 +12,7 @@ use ac2_scene::stimulus::{SignalChoice, SignalKind};
 use super::*;
 use crate::keys::STOP_ANYWHERE;
 use crate::prefs::StimPrefs;
+use ac2_proto::model::SweepConfig;
 
 /// The wheel raises the level by at most a decibel per this many seconds: 10 dB a second at
 /// most, slow enough to stop before a sounding signal is loud, however long a fling runs.
@@ -89,7 +90,7 @@ impl AppState {
         ac2_scene::stim_bar::output_rows(
             &self.bar_outputs(),
             labels,
-            &self.rig.stimulus.outputs,
+            self.rig.outputs_now(),
             self.bar_connected(),
             &owned,
         )
@@ -98,22 +99,15 @@ impl AppState {
     /// The levels of the run the bar shows when it plays a list of them: a level-steps run
     /// set up, or a sweep of several levels set up or on its view.
     pub(super) fn bar_levels(&self) -> Option<Vec<Dbfs>> {
-        if let Some(p) = &self.rig.steps_run.plan {
-            return Some(p.config.levels.clone());
-        }
-        if let Some((m, ..)) = self.idle_run()
-            && let MeasKind::LevelSteps { config } = &m.config.kind
-        {
-            return Some(config.levels.clone());
-        }
-        let c = match &self.rig.sweep.plan {
-            Some(p) => &p.config,
-            None => match &self.bar_meas()?.config.kind {
-                MeasKind::Sweep { config } => config,
-                _ => return None,
-            },
+        let kind = match &self.rig.armed_run {
+            Some(run) => &run.kind,
+            None => &self.bar_meas()?.config.kind,
         };
-        (c.levels.len() > 1).then(|| c.levels.clone())
+        match kind {
+            MeasKind::LevelSteps { config } => Some(config.levels.clone()),
+            MeasKind::Sweep { config } => (config.levels.len() > 1).then(|| config.levels.clone()),
+            _ => None,
+        }
     }
 
     /// Why the bar's settings cannot change now; `None` when they can. `outputs`: the
@@ -132,14 +126,14 @@ impl AppState {
         } else if run
             // Enter sent the sweep's run: it plays what it was fired with, never a change
             // made before the daemon has answered.
-            || (self.rig.sweep.plan.is_some()
+            || (self.rig.armed_sweep().is_some()
                 && matches!(
                     self.rig.stimulus.phase,
                     StimPhase::FireRequested | StimPhase::Firing
                 ))
         {
             Some(Locked::Run)
-        } else if self.rig.dynamics_run.plan.is_some() {
+        } else if self.rig.armed_run.as_ref().is_some_and(ArmedRun::dynamics) {
             // The run plays its bursts at their levels on its outputs, whatever the bar says.
             Some(Locked::Bursts)
         } else if !outputs && self.bar_levels().is_some() {
@@ -232,7 +226,7 @@ impl AppState {
                 .position(|k| *k == self.rig.stimulus.generator)
                 .unwrap_or(0),
             BarMenu::Outputs => {
-                let first = self.rig.stimulus.outputs.first().copied().unwrap_or(0);
+                let first = self.rig.outputs_now().first().copied().unwrap_or(0);
                 self.bar_outputs()
                     .iter()
                     .position(|c| *c == first)
@@ -281,12 +275,11 @@ impl AppState {
         }
         // Outputs are owned, never summed: another generator's row is greyed and does
         // nothing.
-        if !self.rig.stimulus.outputs.contains(&c)
-            && self.owned_outputs().iter().any(|(o, _)| *o == c)
+        if !self.rig.outputs_now().contains(&c) && self.owned_outputs().iter().any(|(o, _)| *o == c)
         {
             return;
         }
-        let mut ticked = self.rig.stimulus.outputs.clone();
+        let mut ticked = self.rig.outputs_now().to_vec();
         match ticked.iter().position(|x| *x == c) {
             Some(_) if ticked.len() == 1 => {
                 self.warn(ac2_scene::stim_bar::LAST_OUTPUT);
@@ -300,7 +293,10 @@ impl AppState {
                 ticked.sort_unstable();
             }
         }
-        self.rig.stimulus.outputs = ticked;
+        match &mut self.rig.armed_run {
+            Some(run) => run.outputs = ticked,
+            None => self.rig.stimulus.outputs = ticked,
+        }
         // A sweep armed plays its measurement's outputs, which its run then keeps; the
         // device remembers the generator's, once the daemon has them when it is armed.
         if !self.stimulus_sent() {
@@ -495,8 +491,8 @@ impl AppState {
         }
     }
 
-    /// The level and signal kept as they are now. A sweep or dynamics run set up borrows
-    /// the stimulus with its measurement's settings: those stay its own.
+    /// The level and signal kept as they are now; while a run is set up, what the bar
+    /// changes is the run's.
     pub(super) fn store_stimulus_prefs(&mut self) {
         if self.run_planned() {
             return;
@@ -534,11 +530,7 @@ impl AppState {
             let stored = self.prefs.stimulus.get(&self.rig.id).copied();
             let p = stored.unwrap_or_default();
             let s = &mut self.rig.stimulus;
-            // A run set up keeps its level; the generator's own waits for it to end.
-            match &mut s.own {
-                Some((l, _)) => *l = p.level,
-                None => s.level = p.level,
-            }
+            s.level = p.level;
             s.level_set = stored.is_some() && p.level != ac2_scene::stim_bar::DEFAULT_LEVEL;
             s.generator = p.signal;
             s.sine = p.sine;
@@ -553,20 +545,29 @@ impl AppState {
     }
 
     /// The level brought down to the rig's max level, in any phase: a max lowered while
-    /// armed, playing or borrowed by a run never leaves a level above it for the next arm.
+    /// armed or playing never leaves a level above it for the next arm.
     pub(super) fn clamp_stim_level(&mut self) {
         let Some(c) = self.ceiling() else {
             return;
         };
         let top = c.0.min(0.0);
-        // A sweep's level the max lowered, the max raised again over it: the sweep's own
-        // level is back and Enter plays it.
-        if self.rig.stimulus.clamped
-            && let Some(p) = &self.rig.sweep.plan
-            && p.config.top_level().0 <= top
-        {
-            self.rig.stimulus.level = p.config.top_level();
-            self.rig.stimulus.clamped = false;
+        let planned = self.run_planned();
+        if let Some(run) = &mut self.rig.armed_run {
+            // A sweep's level the max lowered, the max raised again over it: the sweep's own
+            // level is back and Enter plays it.
+            if run.lowered
+                && let Some(own) = run.sweep().map(SweepConfig::top_level)
+                && own.0 <= top
+            {
+                run.level = own;
+                run.lowered = false;
+            }
+            // Lowered by the max, not by the operator: its run is refused rather than
+            // stored at a level nobody chose.
+            if run.level.0 > top {
+                run.level = Dbfs(top);
+                run.lowered = true;
+            }
         }
         // The rig's own, set aside while a measurement's are shown, comes down and is
         // remembered so: a max raised later never brings back a level above it.
@@ -579,33 +580,16 @@ impl AppState {
         }
         let s = &mut self.rig.stimulus;
         // A measurement's stored level is never lowered under the operator: the arm refuses
-        // it ([`Self::stored_misfit`]). A sweep or dynamics run set up meanwhile plays its own
-        // level, which comes down as on any rig; the measurement's waits aside, as stored.
-        let meas = s.meas_owned();
-        if meas && s.own.is_none() {
+        // it ([`Self::stored_misfit`]).
+        if s.meas_owned() || s.level.0 <= top {
             return;
         }
-        let lowered = s.level.0 > top;
-        if lowered {
-            s.level = Dbfs(top);
-            // A run's level lowered by the max, not by the operator: its run is refused
-            // rather than stored at a level nobody chose.
-            s.clamped = s.own.is_some();
-        }
-        if !meas
-            && let Some((l, _)) = &mut s.own
-            && l.0 > top
-        {
-            *l = Dbfs(top);
-            let level = *l;
-            let own = s.own_now().prefs();
-            self.keep_stim_prefs(StimPrefs { level, ..own });
-        }
+        s.level = Dbfs(top);
         // The generator's own level as the bar now shows it is what the rig remembers, so
         // a max raised later never brings back a level above what was last seen.
-        let s = &self.rig.stimulus;
-        if lowered && s.own.is_none() && s.phase == StimPhase::Idle {
-            self.remember_stimulus();
+        if planned || s.phase == StimPhase::Idle {
+            let p = s.own_now().prefs();
+            self.keep_stim_prefs(p);
         }
     }
 
@@ -715,8 +699,9 @@ impl AppState {
                 .then(|| gen_mirror::Mirrored::of(m, d))
                 .flatten()
         });
-        let sweep_plan = st.rig.sweep.plan.as_ref();
-        let sweep_shown = st.bar_sweep().filter(|_| sweep_plan.is_none());
+        let armed = st.rig.armed_run.as_ref();
+        let sweep_armed = st.rig.armed_sweep();
+        let sweep_shown = st.bar_sweep().filter(|_| sweep_armed.is_none());
         let no_sweep = st.sweep_view()
             && !st.run_planned()
             && sweep_shown.is_none()
@@ -728,15 +713,15 @@ impl AppState {
         let (plays, level, outputs) = if g.is_some_and(gen_mirror::detection_only) {
             // The burst plays at the detection's level on its output, which the generator
             // state does not carry: the bar names it and shows no settings.
-            (Plays::Detection, s.level, Vec::new())
-        } else if let Some(p) = sweep_plan {
+            (Plays::Detection, st.rig.level_now(), Vec::new())
+        } else if let Some((run, c)) = sweep_armed {
             let plays = Plays::Sweep {
-                sweep: p.config.sweep,
-                repeats: p.config.repeats,
+                sweep: c.sweep,
+                repeats: c.repeats,
             };
             // What will play: this app's own, which a level or outputs changed while armed
             // have become, stored with the measurement when the run fires.
-            (plays, s.level, s.outputs.clone())
+            (plays, run.level, run.outputs.clone())
         } else if let Some(m) = &mirrored {
             // What plays is the run's sweep as it started; armed, the measurement's.
             let playing = d.and_then(|d| d.sweep.as_ref()).filter(|r| {
@@ -756,14 +741,17 @@ impl AppState {
                 (None, None, None) => Plays::Run,
             };
             (plays, m.level, m.outputs.clone())
-        } else if st.rig.dynamics_run.plan.is_some() || st.rig.steps_run.plan.is_some() {
-            // Arming a dynamics or level-steps run, before the daemon says what it plays: the run's carrier
-            // at its loudest burst, as set up, not the operator's generator.
-            let plays = Plays::Generator {
-                signal: s.signal,
-                band: None,
-            };
-            (plays, s.level, s.outputs.clone())
+        } else if let Some((run, signal)) =
+            armed.and_then(|r| Some((r, armed_run::run_tone(&r.kind)?.0)))
+        {
+            // Arming a dynamics or level-steps run, before the daemon says what it plays: the
+            // run's tone at its loudest, as set up, not the operator's generator.
+            let band = None;
+            (
+                Plays::Generator { signal, band },
+                run.level,
+                run.outputs.clone(),
+            )
         } else if let Some(c) = sweep_shown {
             let plays = Plays::Sweep {
                 sweep: c.sweep,
@@ -802,12 +790,7 @@ impl AppState {
             Plays::Generator {
                 signal: Signal::Sine { freq, on_bin },
                 ..
-            } if st.rig.dynamics_run.plan.is_none()
-                && st.rig.steps_run.plan.is_none()
-                && run_shown.is_none() =>
-            {
-                Some(st.sine_lock(freq, on_bin))
-            }
+            } if armed.is_none() && run_shown.is_none() => Some(st.sine_lock(freq, on_bin)),
             _ => None,
         };
         let rig = st.many_rigs().then(|| st.rig_name(st.active()));
@@ -839,7 +822,7 @@ impl AppState {
             window: st.window_over_panes(),
             meas_idle: sweep_shown.is_some() || no_sweep || run_shown.is_some(),
             plan: st.run_planned() || run_shown.is_some(),
-            run_levels: st.rig.dynamics_run.plan.is_some(),
+            run_levels: armed.is_some_and(ArmedRun::dynamics),
             levels: levels.as_deref(),
             lock: lock.as_ref(),
             typing,

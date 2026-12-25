@@ -158,7 +158,7 @@ fn empty_simulated_rig_sweeps_from_the_app() -> R {
             && s.daemon().is_some_and(|x| !x.generator.armed_or_firing())
     })?;
     assert!(!d.st.stimulus_live(), "STIM OFF");
-    assert!(d.st.rig.sweep.plan.is_none());
+    assert!(d.st.rig.armed_run.is_none());
     Ok(())
 }
 
@@ -389,7 +389,7 @@ fn input_meters_and_a_stopped_sweep_set_from_the_app() -> R {
     // The app ends its sweep mode once it has seen the stop, which can be a step after the
     // daemon's state says so: wait for both.
     d.until("stopped and disarmed, the run discarded", |s| {
-        s.rig.sweep.plan.is_none()
+        s.rig.armed_run.is_none()
             && s.operation().is_none()
             && s.daemon().is_some_and(|x| {
                 !x.generator.firing()
@@ -406,7 +406,7 @@ fn input_meters_and_a_stopped_sweep_set_from_the_app() -> R {
             })
     })?;
     assert_eq!(d.st.operation(), None);
-    assert!(d.st.rig.sweep.plan.is_none());
+    assert!(d.st.rig.armed_run.is_none());
     Ok(())
 }
 

@@ -516,7 +516,7 @@ fn the_settings_a_refused_run_stored_itself_leave_it_said() {
     };
     t.key("Space");
     answer(&mut t, StimEvent::Armed(armed_reply()));
-    t.st.rig.stimulus.level = Dbfs(-47.0);
+    t.st.rig.armed_run.as_mut().expect("a run").level = Dbfs(-47.0);
     t.key("Enter");
     let edit_rev = t.st.meas(id).expect("it").edit_rev;
     t.conn(ConnEvent::Stimulus(StimEvent::SweepStored {

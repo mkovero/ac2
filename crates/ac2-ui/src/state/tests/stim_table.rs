@@ -186,7 +186,7 @@ fn a_second_stop_landing_leaves_the_next_arm_alone() {
             .is_empty()
     );
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Arming);
-    assert!(t.st.rig.sweep.plan.is_some(), "the sweep mode stays");
+    assert!(t.st.rig.armed_sweep().is_some(), "the sweep mode stays");
     assert_eq!(t.st.toasts.list.len(), n);
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     assert_eq!(t.st.rig.stimulus.phase, StimPhase::Armed);

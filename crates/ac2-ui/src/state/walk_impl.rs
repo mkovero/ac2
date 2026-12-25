@@ -471,7 +471,7 @@ impl AppState {
     /// The walk's sweep is armed: its capture plays it.
     fn walk_sweep_armed(&self, w: &WalkState) -> bool {
         self.rig.stimulus.phase == StimPhase::Armed
-            && self.rig.sweep.plan.as_ref().map(|p| p.meas) == w.mics.first().map(|m| m.meas)
+            && self.rig.armed_sweep().map(|(r, _)| r.meas) == w.mics.first().map(|m| m.meas)
     }
 
     /// A sweep walk's capture waits for the stimulus that plays now (its own sweep's run
@@ -508,7 +508,7 @@ impl AppState {
         }
         self.space_sweep(keymap, out);
         if self.rig.stimulus.phase == StimPhase::Arming
-            && self.rig.sweep.plan.as_ref().map(|p| p.meas) == meas
+            && self.rig.armed_sweep().map(|(r, _)| r.meas) == meas
         {
             self.toast(format!(
                 "arming the walk's sweep · {} again plays it · Esc stops",

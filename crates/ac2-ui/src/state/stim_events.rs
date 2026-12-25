@@ -44,15 +44,16 @@ impl AppState {
                 self.send_change_made_meanwhile(out);
                 self.reply_taken(&taken);
                 // The bar shows what is armed; a dynamics run's name is said nowhere else.
-                if let Some(p) = &self.rig.dynamics_run.plan {
-                    let st = &self.rig.stimulus;
+                if let Some(run) = self.rig.armed_run.as_ref().filter(|r| r.dynamics())
+                    && let Some((signal, ..)) = armed_run::run_tone(&run.kind)
+                {
                     let labels = self.daemon().map(|s| s.outputs.clone()).unwrap_or_default();
                     let d = ac2_scene::stim_bar::plays(
-                        &st.signal,
-                        st.level,
-                        &ac2_scene::rig::stimulus_outputs(&st.outputs, &labels),
+                        &signal,
+                        run.level,
+                        &ac2_scene::rig::stimulus_outputs(&run.outputs, &labels),
                     );
-                    self.toast(ac2_scene::stim_bar::armed_dynamics_toast(&d, &p.name));
+                    self.toast(ac2_scene::stim_bar::armed_dynamics_toast(&d, &run.name));
                 }
             }
             StimEvent::Fired(taken) => {
@@ -113,11 +114,11 @@ impl AppState {
                 if let Some(s) = self.rig.run_sent.as_mut().filter(|s| s.meas == meas) {
                     s.stored = true;
                 }
-                if let Some(p) = &mut self.rig.sweep.plan
-                    && p.meas == meas
-                    && p.sent.is_some()
+                if let Some(run) = &mut self.rig.armed_run
+                    && run.meas == meas
+                    && run.sent.is_some()
                 {
-                    p.stored = Some(edit_rev);
+                    run.stored = Some(edit_rev);
                 }
             }
             // A change answered never moves the phase: the arm, the fire and the stop do.
@@ -144,10 +145,13 @@ impl AppState {
                 }
                 let releasing = std::mem::take(&mut self.rig.sweep.releasing);
                 let pending = std::mem::take(&mut self.rig.sweep.arm_after_stop);
-                match self.rig.sweep.plan.take() {
-                    Some(plan) if pending => self.arm_sweep(plan, out),
-                    plan => {
-                        self.rig.sweep.plan = plan;
+                match self
+                    .rig
+                    .armed_run
+                    .take_if(|r| pending && r.sweep().is_some())
+                {
+                    Some(run) => self.arm_sweep(run.at_stored_level(), out),
+                    None => {
                         self.end_sweep_mode();
                         if !releasing && !announced && transfers.is_empty() {
                             self.toast(ac2_scene::stim_rows::stopped_with(&[]));
@@ -243,15 +247,8 @@ impl AppState {
                 | StimCall::MeasUpdate,
                 StimRefusal::MeasChanged,
             ) if phase == StimPhase::FireRequested => {
-                let name = self
-                    .rig
-                    .sweep
-                    .plan
-                    .as_ref()
-                    .map(|p| p.name.clone())
-                    .or_else(|| self.rig.dynamics_run.plan.as_ref().map(|p| p.name.clone()))
-                    .or_else(|| self.rig.steps_run.plan.as_ref().map(|p| p.name.clone()))
-                    .unwrap_or_default();
+                let run = self.rig.armed_run.as_ref();
+                let name = run.map_or_else(String::new, |r| r.name.clone());
                 self.rig.stimulus.phase = StimPhase::Armed;
                 self.end_any_plan();
                 self.stop_shown(out);
@@ -304,10 +301,10 @@ impl AppState {
                     self.rig.stimulus.phase = StimPhase::Armed;
                     self.rig.sweep.arm_after_stop = false;
                 }
-                let name = match &mut self.rig.sweep.plan {
-                    Some(p) => {
-                        p.sent = None;
-                        p.name.clone()
+                let name = match &mut self.rig.armed_run {
+                    Some(run) => {
+                        run.sent = None;
+                        run.name.clone()
                     }
                     None => String::new(),
                 };
@@ -328,7 +325,7 @@ impl AppState {
 
     /// The daemon disarmed this client's lease: idle, any run set up ended, and said why.
     pub(super) fn disarmed_by_daemon(&mut self) {
-        let max = self.ceiling().filter(|c| self.rig.stimulus.level.0 > c.0);
+        let max = self.ceiling().filter(|c| self.rig.level_now().0 > c.0);
         self.rig.stimulus_idle();
         self.end_any_plan();
         self.warn(ac2_scene::stim_rows::disarmed_by_daemon(max));

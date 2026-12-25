@@ -181,7 +181,7 @@ impl AppState {
                     level: g
                         .and_then(gen_mirror::live)
                         .and_then(|s| gen_mirror::Mirrored::of(s, r.daemon()))
-                        .map_or(r.stimulus.level, |m| m.level),
+                        .map_or(r.level_now(), |m| m.level),
                 })
             })
             .collect()

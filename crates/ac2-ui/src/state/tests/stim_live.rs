@@ -54,7 +54,7 @@ pub(super) fn daemon_holds_meas(
 /// The mirror showing the generator the bar shows as the app last set it, `firing` or
 /// armed: the measurement's, or this client's own ad-hoc one.
 pub(super) fn mirror_shown(t: &mut T, firing: bool) -> Vec<Request> {
-    let g = t.st.rig.stimulus.settings();
+    let g = t.st.rig.settings_now();
     match t.st.bar_gen() {
         crate::conn::GenRef::Key(ac2_proto::model::GenKey::Meas { meas }) => {
             daemon_holds_meas(t, firing, g, meas)
@@ -65,7 +65,7 @@ pub(super) fn mirror_shown(t: &mut T, firing: bool) -> Vec<Request> {
 
 /// The live settings at `db` dBFS.
 pub(super) fn at(t: &T, db: f64) -> GeneratorSettings {
-    let mut g = t.st.rig.stimulus.settings();
+    let mut g = t.st.rig.settings_now();
     g.level = Dbfs(db);
     g
 }
@@ -145,7 +145,7 @@ fn a_refused_sweep_update_is_sent_again_by_the_next_enter() {
         t.last_toast(),
         ac2_scene::stim_bar::sweep_settings_refused("Sweep 1", "refused")
     );
-    assert!(t.st.rig.sweep.plan.is_some());
+    assert!(t.st.rig.armed_sweep().is_some());
     assert_eq!(t.st.stim_state(), Some(StimState::Armed));
     assert_eq!(level_text(&t), "−51.0 dBFS");
     assert_eq!(sweep_update(&t.key("Enter")), Some(Some(Dbfs(-51.0))));

@@ -48,7 +48,7 @@ impl AppState {
     /// Space, Enter and the stops act on: the run's set up, else that of the measurement the
     /// focused view works on, else this client's own.
     pub(super) fn bar_gen(&self) -> GenRef {
-        if let Some((meas, _)) = self.plan_meas() {
+        if let Some(meas) = self.planned_meas() {
             return GenRef::meas(meas);
         }
         let run_view = self.layout.focus_kind() == PaneKind::Dynamics || self.steps_focused();
@@ -60,17 +60,6 @@ impl AppState {
             self.stim_target()
         };
         m.map_or(GenRef::Own, |m| GenRef::meas(m.id))
-    }
-
-    /// The measurement of the run set up, by the name it was set up under.
-    fn plan_meas(&self) -> Option<(MeasId, &str)> {
-        let r = &self.rig;
-        let sweep = r.sweep.plan.as_ref().map(|p| (p.meas, p.name.as_str()));
-        let dynamics = r.dynamics_run.plan.as_ref();
-        let steps = r.steps_run.plan.as_ref();
-        sweep
-            .or_else(|| dynamics.map(|p| (p.meas, p.name.as_str())))
-            .or_else(|| steps.map(|p| (p.meas, p.name.as_str())))
     }
 
     /// The measurement whose generator the bar shows; `None` for this client's own, or for
@@ -85,7 +74,7 @@ impl AppState {
     /// The source the bar names: whose generator [`Self::bar_gen`] is.
     pub(super) fn stim_source(&self) -> ac2_scene::stim_bar::BarSource<'_> {
         use ac2_scene::stim_bar::BarSource;
-        match (self.bar_meas(), self.plan_meas()) {
+        match (self.bar_meas(), &self.rig.armed_run) {
             (Some(m), _) => {
                 let name = m.config.name.as_str();
                 if !m.config.kind.takes_stimulus() {
@@ -96,7 +85,7 @@ impl AppState {
                     BarSource::Unset(name)
                 }
             }
-            (None, Some((_, name))) => BarSource::Gone(name),
+            (None, Some(run)) => BarSource::Gone(&run.name),
             (None, None) => BarSource::Rig,
         }
     }
@@ -241,9 +230,7 @@ impl AppState {
         // This client's own, or its run set up, ends only by the daemon (a lowered max, an
         // expiry): said. Another's may have been stopped by anyone; only a lowered max is
         // said. A run's end is its own to say.
-        let max = self
-            .ceiling()
-            .is_some_and(|c| self.rig.stimulus.level.0 > c.0);
+        let max = self.ceiling().is_some_and(|c| self.rig.level_now().0 > c.0);
         if self.followed_run().is_none() && (self.run_planned() || shown == GenRef::Own || max) {
             self.disarmed_by_daemon();
         } else {

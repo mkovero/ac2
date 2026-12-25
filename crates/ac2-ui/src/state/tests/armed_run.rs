@@ -465,7 +465,7 @@ fn a_run_armed_in_place_of_another_is_the_one_played() {
     let (mut t, _) = armed(StimCall::LevelStepsRun);
     t.remirror(|s| s.measurements.push(dynamics::measurement()));
     let mut out = Vec::new();
-    t.st.arm_dynamics(dynamics::MEAS, None, &mut out);
+    t.st.arm_run(dynamics::MEAS, None, &mut out);
     answer(&mut t, dynamics::MEAS, StimEvent::Armed(armed_reply()));
     assert_eq!(t.st.planned_meas(), Some(dynamics::MEAS));
     let r = t.key("Enter");
