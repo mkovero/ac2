@@ -4,6 +4,7 @@
 
 use super::leq::spl_data;
 use super::*;
+use ac2_proto::samples::OneGen;
 
 /// The second rig, as its hello reply names it.
 const PUPU: RigId = RigId(0x9e9e);
@@ -404,6 +405,34 @@ fn the_drop_down_switches_the_rig_shown() {
         !r.is_empty() && r.iter().all(|(rig, _)| *rig == PUPU),
         "{r:?}"
     );
+}
+
+/// A run armed on one rig stays that rig's: with another rig shown Enter plays nothing, and
+/// back on its own it is armed still, disarmed by its rig's state in the background too.
+#[test]
+fn a_run_armed_stays_with_its_rig() {
+    for disarmed in [false, true] {
+        let mut t = two_mirrored();
+        super::sweep::sweep_armed(&mut t);
+        let id = t.st.planned_meas().expect("a run armed");
+        super::stim_live::mirror_shown(&mut t, false);
+        pick(&mut t, RigRow::Rig(PUPU));
+        assert_eq!(t.st.planned_meas(), None);
+        let enter = Msg::Key(Chord::parse("Enter").expect("key"));
+        let r = t.st.update(enter, &t.keys);
+        assert!(r.is_empty(), "{r:?}");
+        if disarmed {
+            let mut s = t.st.find_rig(RIG).and_then(|r| r.daemon()).cloned();
+            let s = s.as_mut().expect("a state");
+            s.generator.set_armed(false);
+            to(&mut t, RIG, mirror(s.clone()));
+        }
+        pick(&mut t, RigRow::Rig(RIG));
+        assert_eq!(t.st.planned_meas(), (!disarmed).then_some(id));
+        let r = t.key("Enter");
+        let runs = r.iter().any(|x| matches!(x, Request::Sweep { .. }));
+        assert_eq!(runs, !disarmed, "{r:?}");
+    }
 }
 
 /// While a window is open the rig shown cannot change: the window acts on the rig it
