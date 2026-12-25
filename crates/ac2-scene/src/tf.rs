@@ -8,6 +8,7 @@ use crate::banner::{BannerRow, Status};
 use crate::canvas::{self, Canvas, MARGINS, Margins, PANE_GAP, anchor, label, visible_columns};
 use crate::format;
 use crate::legend::{LegendBox, RowStyle};
+use crate::plate::PlateStack;
 use crate::primitives::{
     Color, Dash, FillRect, HAlign, Layer, Polyline, Rect, Scene, Stroke, VAlign, Viewport,
 };
@@ -818,7 +819,6 @@ pub fn transfer_scene(
     });
     let mut legend_box = None;
     let mut legend_hits = Vec::new();
-    let mut readout_box = None;
     let mut readout_area = None;
     if let Some(&(_, top)) = panes_at.first() {
         // The text starts under the pane title, which in overlay mode sits under the
@@ -838,7 +838,7 @@ pub fn transfer_scene(
                 selected: e.selected,
             })
             .collect();
-        let (placed, hits) = crate::legend::legend_plate(
+        (legend_box, legend_hits) = crate::legend::legend_plate(
             &mut c.overlay,
             &legend,
             &styles,
@@ -848,35 +848,30 @@ pub fn transfer_scene(
             top,
             theme,
         );
-        legend_hits = hits;
-        if let Some(cr) = &cursor {
-            // At the top right as on every pane, the legend keeping only names: the
-            // frequency, then each curve's values in its colour.
-            let lines: Vec<(String, Color)> = std::iter::once((cr.freq.clone(), theme.text))
-                .chain(cr.rows.iter().filter_map(|r| {
-                    let t = drawn.iter().find(|t| t.key == r.key)?;
-                    let text = readout::row(&[&r.name, &r.magnitude, &r.phase, &r.coherence]);
-                    Some((text, trace_stroke(t, false, theme).color))
-                }))
-                .collect();
-            let plate_area = Rect::new(top.x, block, top.w, (top.bottom() - block).max(1.0));
-            readout_area = Some(plate_area);
-            readout_box = Some(crate::plate::readout(
-                &mut c.overlay,
-                &lines,
-                plate_area,
-                &placed.iter().map(|b| b.rect).collect::<Vec<_>>(),
-                &view.plates.readout,
-                view.plate_hover,
-                theme,
-            ));
-            // Under the plates: the line runs behind the legend, never through its text.
-            for (_, plot) in &panes_at {
-                canvas::vline(&mut c.data, *plot, xm.to_px(cr.freq_hz), theme.cursor);
-            }
-        }
-        legend_box = placed;
+        readout_area = Some(Rect::new(
+            top.x,
+            block,
+            top.w,
+            (top.bottom() - block).max(1.0),
+        ));
     }
+    let mut plates = PlateStack::new(legend_box.as_ref(), view, theme);
+    let readout_box = cursor.as_ref().zip(readout_area).map(|(cr, area)| {
+        // At the top right as on every pane, the legend keeping only names: the
+        // frequency, then each curve's values in its colour.
+        let lines: Vec<(String, Color)> = std::iter::once((cr.freq.clone(), theme.text))
+            .chain(cr.rows.iter().filter_map(|r| {
+                let t = drawn.iter().find(|t| t.key == r.key)?;
+                let text = readout::row(&[&r.name, &r.magnitude, &r.phase, &r.coherence]);
+                Some((text, trace_stroke(t, false, theme).color))
+            }))
+            .collect();
+        // Under the plates: the line runs behind the legend, never through its text.
+        for (_, plot) in &panes_at {
+            canvas::vline(&mut c.data, *plot, xm.to_px(cr.freq_hz), theme.cursor);
+        }
+        plates.readout(&mut c.overlay, &lines, area)
+    });
     let mag = panes.iter().find(|p| p.kind == TfPaneKind::Magnitude);
     let mark = cursor
         .as_ref()
@@ -884,22 +879,7 @@ pub fn transfer_scene(
     let mark_box = mark.as_ref().and_then(|m| {
         let plots: Vec<Rect> = panes_at.iter().map(|(_, r)| *r).collect();
         mark::line(&mut c, &plots, xm.to_px(m.freq_hz), theme);
-        let area = readout_area.or_else(|| mag.map(|p| p.plot))?;
-        let avoid: Vec<Rect> = legend_box
-            .iter()
-            .map(|b| b.rect)
-            .chain(readout_box.map(|b| b.rect))
-            .collect();
-        Some(crate::plate::mark(
-            &mut c.overlay,
-            &m.lines,
-            area,
-            readout_box.as_ref().map(|b| (b, &view.plates.readout)),
-            &avoid,
-            &view.plates.mark,
-            view.plate_hover,
-            theme,
-        ))
+        Some(plates.mark(&mut c.overlay, &m.lines, readout_area?))
     });
     // The curve the pane follows says whether its peaks and dips are tracked (its
     // measurement's peak mode).
@@ -908,7 +888,7 @@ pub fn transfer_scene(
         Some(p) => extremes::extremes(
             &mut c,
             traces,
-            &shown,
+            drawn,
             cache,
             p.plot,
             &xm,
@@ -930,13 +910,7 @@ pub fn transfer_scene(
         .zip(mag)
         .map(|(e, p)| {
             let text = extremes::list_text(e, shown.len() > 1);
-            let avoid: Vec<Rect> = legend_box
-                .iter()
-                .map(|b| b.rect)
-                .chain(readout_box.map(|b| b.rect))
-                .chain(mark_box.map(|b| b.rect))
-                .collect();
-            let b = crate::peak_marks::list_plate(&mut c, &text, p.plot, &avoid, view, theme);
+            let b = plates.peaks(&mut c, &text, p.plot);
             (text, b)
         })
         .unzip();
