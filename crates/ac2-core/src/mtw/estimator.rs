@@ -8,8 +8,9 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 
 use num_complex::Complex64;
-use realfft::{RealFftPlanner, RealToComplex};
+use realfft::RealToComplex;
 
+use crate::tables;
 use crate::window::Window;
 
 /// How block spectra are averaged.
@@ -353,7 +354,7 @@ impl Segments {
 pub(crate) struct StageEstimator {
     nfft: usize,
     hop: usize,
-    window: Vec<f64>,
+    window: Arc<Vec<f64>>,
     window_sum_sq: f64,
     fft: Arc<dyn RealToComplex<f64>>,
     fft_in: Vec<f64>,
@@ -400,9 +401,9 @@ pub(crate) enum BlockFate {
 
 impl StageEstimator {
     pub fn new(nfft: usize, hop: usize, averaging: StageAveraging, model: OverlapModel) -> Self {
-        let window = Window::Hann.coefficients(nfft);
+        let window = tables::window(Window::Hann, nfft);
         let window_sum_sq = window.iter().map(|v| v * v).sum();
-        let fft = RealFftPlanner::<f64>::new().plan_fft_forward(nfft);
+        let fft = tables::plan(nfft);
         let bins = nfft / 2 + 1;
         Self {
             nfft,
@@ -600,7 +601,7 @@ impl StageEstimator {
 
     fn transform(&mut self, y_leg: bool) {
         let src = if y_leg { &self.buf_y } else { &self.buf_x };
-        for ((d, s), w) in self.fft_in.iter_mut().zip(src).zip(&self.window) {
+        for ((d, s), w) in self.fft_in.iter_mut().zip(src).zip(self.window.iter()) {
             *d = s * w;
         }
         let out = if y_leg {
