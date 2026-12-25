@@ -119,6 +119,7 @@ fn every_hover_is_short() {
     let d = DaemonHealth {
         host: "ac2pi-0ab1c6".into(),
         cpu: Some(1.0),
+        memory: None,
         audio: Some(AudioHealth {
             load: Some(1.0),
             peak: Some(2.0),
@@ -139,6 +140,8 @@ fn every_hover_is_short() {
             lost_blocks: 123_456,
             dropped_blocks: 0,
             late_handoffs: 12_345,
+            discontinuities: 0,
+            last_discontinuity: None,
         }),
     };
     let health = health_line(&HealthInputs {

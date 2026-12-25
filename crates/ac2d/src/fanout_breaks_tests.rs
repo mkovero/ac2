@@ -52,6 +52,59 @@ fn pop_through(faults: Vec<FakeFault>, seconds: u64) -> (Vec<(u64, BlockFlags)>,
     )
 }
 
+fn no_load() -> Arc<FanoutLoad> {
+    Arc::new(FanoutLoad::new(Instant::now()))
+}
+
+/// The health meter's discontinuities after blocks of these flags, a millisecond of wall
+/// time apart from 1 ms on, and the last one's time in ms.
+fn uncounted(live: bool, blocks: &[BlockFlags]) -> (u64, Option<u64>) {
+    let load = no_load();
+    let mut u = Uncounted {
+        live,
+        pending: None,
+    };
+    let t = Instant::now();
+    for (ms, f) in (1u64..).zip(blocks) {
+        u.block(t, ms * 1_000_000, *f, &load);
+        u.flush(t, &load);
+    }
+    u.flush(t + NEXT_BLOCK_WAIT, &load);
+    let r = load.read(t);
+    (
+        r.discontinuities,
+        r.last_discontinuity.map(|ns| ns / 1_000_000),
+    )
+}
+
+/// One event is in one figure: a break the host calls an xrun, in its block or the one after,
+/// or the ring a dropped block, is not a discontinuity too.
+#[test]
+fn a_break_another_figure_counts_is_not_counted_as_a_discontinuity() {
+    let ok = BlockFlags::NONE;
+    let gap = BlockFlags::DISCONTINUITY;
+    let xrun = BlockFlags::XRUN;
+    let ring = BlockFlags::OVERFLOW | BlockFlags::DISCONTINUITY;
+    assert_eq!(uncounted(true, &[BlockFlags::FIRST, ok, ok]), (0, None));
+    assert_eq!(uncounted(true, &[ok, gap, ok]), (1, Some(2)));
+    assert_eq!(uncounted(true, &[ok, gap]), (1, Some(2)), "no block after");
+    assert_eq!(uncounted(true, &[gap, gap, ok, gap, ok]), (3, Some(4)));
+    assert_eq!(uncounted(true, &[ok, gap | xrun, ok, xrun, ok]), (0, None));
+    assert_eq!(
+        uncounted(true, &[ok, gap, xrun, ok]),
+        (0, None),
+        "told late"
+    );
+    assert_eq!(uncounted(true, &[ok, ring, ok]), (0, None));
+    assert_eq!(uncounted(true, &[ok, gap, ring, ok]), (1, Some(2)));
+    assert_eq!(
+        uncounted(true, &[ok, BlockFlags::CONFIG_CHANGE, ok]),
+        (1, Some(2))
+    );
+    // A replay: its host counts no xrun, so nothing else has the recorded ones.
+    assert_eq!(uncounted(false, &[ok, gap | xrun, ok, xrun]), (2, Some(4)));
+}
+
 /// [`pop_through`] for any fake device.
 fn pop_config(config: FakeConfig, seconds: u64) -> (Vec<(u64, BlockFlags)>, u64) {
     let (seen, breaks) = pop_breaks(config, seconds);
@@ -63,7 +116,7 @@ fn pop_breaks(config: FakeConfig, seconds: u64) -> (Vec<(u64, BlockFlags)>, Brea
     let backend = FakeBackend::new(config).expect("fake");
     let req = DuplexRequest::new(vec![0], 0, MaxLevel::from_peak_db(-6.0).expect("level"));
     let (mut stream, mut driver) = backend.open_manual(req).expect("open");
-    let mut breaks = Breaks::new(RATE as f64, PERIOD, true);
+    let mut breaks = Breaks::new(RATE as f64, PERIOD, true, no_load());
     let mut seen = Vec::new();
     let mut reuse = None;
     for _ in 0..seconds * RATE / u64::from(PERIOD) {
@@ -410,7 +463,10 @@ fn the_watch_says_its_state_and_the_last_move() {
         k @ StampMoveKind::RanAway { .. } => panic!("{k:?}"),
     }
 
-    assert_eq!(Breaks::new(RATE as f64, PERIOD, false).watch(), None);
+    assert_eq!(
+        Breaks::new(RATE as f64, PERIOD, false, no_load()).watch(),
+        None
+    );
 }
 
 /// The flagged moves a mark carries: one for a move that stayed and one for stamps that run

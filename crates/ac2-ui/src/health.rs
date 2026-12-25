@@ -292,6 +292,8 @@ mod tests {
             lost_blocks,
             dropped_blocks: 0,
             late_handoffs,
+            discontinuities: 0,
+            last_discontinuity: None,
         }
     }
 

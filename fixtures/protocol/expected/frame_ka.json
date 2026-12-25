@@ -1,7 +1,7 @@
 {
  "topic": "ka",
  "header": {
-  "v": 153,
+  "v": 154,
   "kind": "ka",
   "seq": 1234,
   "audio_sample": 172800000,
@@ -29,6 +29,7 @@
     "health": {
      "host": "pupu",
      "cpu": 0.25,
+     "memory": 142000128,
      "audio": {
       "load": 0.125,
       "peak": 0.5,
@@ -48,7 +49,9 @@
       },
       "lost_blocks": 12,
       "dropped_blocks": 5,
-      "late_handoffs": 2
+      "late_handoffs": 2,
+      "discontinuities": 4,
+      "last_discontinuity": 1790000000000000000
      }
     }
    }

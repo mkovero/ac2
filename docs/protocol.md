@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 153`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 154`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -3707,7 +3707,9 @@ sources that changed; new ones start afresh. Nothing is persisted.
 `DaemonHealth`: `host` (the daemon's host name as a DNS label, so a client on another
 machine names where the figures come from), `cpu` (f64 \| nil: whole-host CPU use over about
 the last second, every process on every core, as a share of capacity, 1.0 = every core
-busy; nil until sampled twice), `audio` (`AudioHealth` \| nil: nil with no stream open).
+busy; nil until sampled twice), `memory` (u64 \| nil: bytes the daemon itself holds, its private
+pages: Linux's `RssAnon`, so neither the audio server's shared memory nor the program file is in
+it; nil where the system states no such figure, as on every other platform), `audio` (`AudioHealth` \| nil: nil with no stream open).
 `AudioHealth`: `load`, `peak` (f64 \| nil: the mean, and the largest single-callback, share
 of the block period the daemon's own audio callback took over about the last second;
 1.0 = the whole period), `xruns` (u64: xruns the backend reported since the stream opened). The load is
@@ -3736,7 +3738,18 @@ blocks since the stream opened that this rig's capture ring dropped because the 
 not take them in time: the audio is gone for every consumer, each of which sees a
 discontinuity; the host reports no xrun for these), `late_handoffs` (u64:
 hand-offs since the stream opened that finished after the next one at the cadence was due:
-a slow pass, or a wake a whole cadence late). A pass's busy time counts in the span it
+a slow pass, or a wake a whole cadence late), `discontinuities` (u64: capture discontinuities
+since the stream opened that no other figure has), `last_discontinuity` (WallNs \| nil: when the
+last of them was captured; nil with none).
+One break of the capture is counted once, under the figure that says most of it: `xruns` when
+the host reported one, in the block that breaks or in the one after it (the report may come one
+block late); `dropped_blocks` when this rig's capture ring dropped the block; `moves` of the
+clocks' `stamp_watch` when only the capture stamps moved; `discontinuities` for what is left: the
+device's frame count jumped, its configuration changed or one of its callbacks was too large to
+take. `lost_blocks` is apart from all of these: a job missed audio that was captured. The daemon's
+log writes *capture discontinuity* for every break the backend flags, xruns and dropped blocks
+included, with the flags beside it. In a replay the recorded breaks are all in `discontinuities`:
+its host reports none. A pass's busy time counts in the span it
 falls in, so a pass longer than a span is busy in each.
 `ThreadLoad`: `load` (f64: busy time over wall time, over about the last second, at most 1.0),
 `peak` (f64 \| nil: the longest single pass over the same span as a share of its budget,

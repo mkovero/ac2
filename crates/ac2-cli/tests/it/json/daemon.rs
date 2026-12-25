@@ -148,6 +148,9 @@ async fn status_shows_the_load_and_the_overload_counts() -> R {
     assert_eq!(audio["lost_blocks"], 0, "{audio}");
     // A loaded machine can drop a capture block now and then: a count, whatever it is.
     assert!(audio["dropped_blocks"].is_u64(), "{audio}");
+    assert!(audio["discontinuities"].is_u64(), "{audio}");
+    #[cfg(target_os = "linux")]
+    assert!(v["health"]["memory"].as_u64() > Some(100_000), "{v}");
     let page = super::ac2(&f, &["status"]).await?.stdout;
     let rows: Vec<&str> = page
         .lines()

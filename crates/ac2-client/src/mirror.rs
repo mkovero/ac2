@@ -552,6 +552,7 @@ mod tests {
             health: DaemonHealth {
                 host: "rig".into(),
                 cpu: None,
+                memory: None,
                 audio: None,
             },
         };

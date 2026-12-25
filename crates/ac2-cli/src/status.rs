@@ -216,6 +216,7 @@ fn audio(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
         if i.verbose {
             rows.push(Row::new(["epoch", &i.stream.epoch.to_string()]));
         }
+        rows.extend(memory_row(i));
         rows.extend(at_start);
         return Section {
             heading: "AUDIO".into(),
@@ -303,6 +304,7 @@ fn audio(i: &Input<'_>, remote: &[RemoteInput]) -> Section {
     rows.push(clock_row(i, o));
     driver_rows(o, &mut rows);
     load_rows(i, &mut rows);
+    rows.extend(memory_row(i));
     rows.extend(at_start);
     Section {
         heading: "AUDIO".into(),
@@ -332,7 +334,18 @@ fn load_rows(i: &Input<'_>, rows: &mut Vec<Row>) {
     // Late hand-offs are listed but are no trouble on their own: the block still reached
     // every job, so no audio was lost.
     let lost = a.xruns > 0 || h::blocks_lost(&a) > 0;
-    rows.push(Row::new(["lost", &text]).trouble(lost));
+    let breaks = h::discontinuities_text(&a, i.now, i.offset_s);
+    rows.push(
+        Row::new(["lost", &text])
+            .trouble(lost)
+            .more(Line::trouble(breaks, a.discontinuities > 0)),
+    );
+}
+
+/// The daemon's own memory; no row where its system states none.
+fn memory_row(i: &Input<'_>) -> Option<Row> {
+    let text = ac2_scene::health::memory_text(i.health?)?;
+    Some(Row::new(["ac2d", &text]))
 }
 
 /// The stream's clock domain, its drift, then the sample and system clocks in the

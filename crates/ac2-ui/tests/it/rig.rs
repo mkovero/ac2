@@ -99,6 +99,7 @@ impl Rig {
             health: DaemonHealth {
                 host: "rig".into(),
                 cpu: None,
+                memory: None,
                 audio: None,
             },
             connected: false,

@@ -17,6 +17,7 @@ fn health(host: &str) -> HealthLine {
     let d = DaemonHealth {
         host: host.into(),
         cpu: Some(0.43),
+        memory: None,
         audio: Some(AudioHealth {
             load: Some(0.0),
             peak: None,
@@ -31,6 +32,8 @@ fn health(host: &str) -> HealthLine {
             lost_blocks: 0,
             dropped_blocks: 0,
             late_handoffs: 0,
+            discontinuities: 0,
+            last_discontinuity: None,
         }),
     };
     health_line(&HealthInputs {
