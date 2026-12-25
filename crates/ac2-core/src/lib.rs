@@ -43,6 +43,7 @@ pub mod spl;
 pub mod stamp_spread;
 pub mod stereo;
 pub mod sweep;
+mod tables;
 pub mod target;
 pub mod thdn;
 pub mod timing;

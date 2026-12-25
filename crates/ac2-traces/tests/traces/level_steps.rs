@@ -16,7 +16,7 @@ fn trace(id: u32) -> StoredTrace {
     StoredTrace {
         meta: meta(id, source, 0.0, TraceKind::LevelSteps, &grid),
         grid,
-        columns: ac2_traces::text::level_steps::columns(),
+        columns: ac2_traces::text::level_steps::columns().into(),
         sweep: None,
         dynamics: None,
         level_steps: Some(Box::new(d)),

@@ -155,6 +155,16 @@ pub(crate) fn lock(l: &SharedLog) -> std::sync::MutexGuard<'_, LeqLog> {
     l.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Room for one more of a log's rows. The buffer doubles as it fills, but never beyond the
+/// retention: a log runs for days and stays full, and its last doubling would hold half as
+/// much again as it can ever use.
+fn grow<T>(rows: &mut VecDeque<T>) {
+    let (len, max) = (rows.len(), SplLogPage::RETAINED_ROWS);
+    if len == rows.capacity() && len < max && 2 * len > max {
+        rows.reserve_exact(max - len);
+    }
+}
+
 /// Now on the wall clock to the millisecond: a log's start, which its file's header holds
 /// at that resolution, so a log read back keeps the identity it was served under.
 fn started_now() -> WallNs {
@@ -266,6 +276,7 @@ impl LeqLog {
         if self.bands.len() >= SplLogPage::RETAINED_ROWS {
             self.bands.pop_front();
         }
+        grow(&mut self.bands);
         self.bands.push_back(r);
         self.band_total += 1;
     }
@@ -358,8 +369,10 @@ impl LeqLog {
             .back()
             .map_or(0, |p| r.second.saturating_sub(p.second).saturating_sub(1));
         self.missing += missing;
+        grow(&mut self.missing_before);
         self.missing_before.push_back(missing);
         self.sum.add(&row_second(&r));
+        grow(&mut self.rows);
         self.rows.push_back(r);
         self.total += 1;
     }

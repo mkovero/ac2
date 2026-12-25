@@ -27,9 +27,10 @@
 
 #[cfg(test)]
 use crate::rta::BandFraction;
+use crate::tables;
 use crate::window::{Window, WindowGains};
 use num_complex::Complex64;
-use realfft::{RealFftPlanner, RealToComplex};
+use realfft::RealToComplex;
 use std::f64::consts::SQRT_2;
 use std::fmt;
 use std::ops::Range;
@@ -446,9 +447,8 @@ impl fmt::Debug for Fft {
 #[derive(Debug, Clone)]
 pub struct SpectrumAnalyzer {
     cfg: SpectrumConfig,
-    window: Vec<f64>,
+    window: Arc<Vec<f64>>,
     gains: WindowGains,
-    fold: Vec<f64>,
     fft: Fft,
     fft_in: Vec<f64>,
     fft_out: Vec<Complex64>,
@@ -499,14 +499,9 @@ impl SpectrumAnalyzer {
         }
         let n = cfg.n;
         let bins = n / 2 + 1;
-        let window = cfg.window.coefficients(n);
+        let window = tables::window(cfg.window, n);
         let gains = WindowGains::of(&window);
-        let mut fold = vec![2.0; bins];
-        fold[0] = 1.0;
-        if n.is_multiple_of(2) {
-            fold[bins - 1] = 1.0;
-        }
-        let fft = RealFftPlanner::<f64>::new().plan_fft_forward(n);
+        let fft = tables::plan(n);
         let fft_in = fft.make_input_vec();
         let fft_out = fft.make_output_vec();
         let scratch = fft.make_scratch_vec();
@@ -514,7 +509,6 @@ impl SpectrumAnalyzer {
         Ok(Self {
             window,
             gains,
-            fold,
             fft: Fft(fft),
             fft_in,
             fft_out,
@@ -644,8 +638,13 @@ impl SpectrumAnalyzer {
         {
             unreachable!("FFT buffers are sized by the planner");
         }
-        for ((p, x), c) in self.frame.iter_mut().zip(&self.fft_out).zip(&self.fold) {
-            *p = c * x.norm_sqr();
+        for (p, x) in self.frame.iter_mut().zip(&self.fft_out) {
+            *p = 2.0 * x.norm_sqr();
+        }
+        // DC and Nyquist have no negative-frequency half to fold in.
+        self.frame[0] = self.fft_out[0].norm_sqr();
+        if n.is_multiple_of(2) {
+            self.frame[n / 2] = self.fft_out[n / 2].norm_sqr();
         }
         self.accumulate();
     }

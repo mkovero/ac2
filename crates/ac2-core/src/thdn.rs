@@ -25,7 +25,7 @@
 use std::f64::consts::TAU;
 use std::fmt;
 
-use realfft::{RealFftPlanner, RealToComplex};
+use realfft::RealToComplex;
 use std::sync::Arc;
 
 use crate::power_average::PowerAverager;
@@ -33,6 +33,7 @@ use crate::sine_fit::{
     self, CHIRP_MAX, FitError, FitStart, MIN_CYCLES, START_PPM, SineFit, cold_start,
 };
 use crate::spectrum::Averaging;
+use crate::tables;
 use crate::window::{Window, WindowGains};
 use num_complex::Complex64;
 
@@ -209,7 +210,7 @@ enum Verdict {
 pub struct ThdnAnalyzer {
     cfg: ThdnConfig,
     fft: Arc<dyn RealToComplex<f64>>,
-    window: Vec<f64>,
+    window: Arc<Vec<f64>>,
     /// 1 / (N·S₂) of the Hann window: folded power to mean square.
     scale: f64,
     block: Vec<f64>,
@@ -260,9 +261,9 @@ impl ThdnAnalyzer {
         let avg = PowerAverager::new(averaging, 3).map_err(|_| InvalidConfig)?;
         let n = cfg.n;
         let bins = n / 2 + 1;
-        let window = Window::Hann.coefficients(n);
+        let window = tables::window(Window::Hann, n);
         let gains = WindowGains::of(&window);
-        let fft = RealFftPlanner::<f64>::new().plan_fft_forward(n);
+        let fft = tables::plan(n);
         let fft_in = fft.make_input_vec();
         let fft_out = fft.make_output_vec();
         let fft_scratch = fft.make_scratch_vec();
@@ -405,7 +406,7 @@ impl ThdnAnalyzer {
 
     /// Folded Hann power of `fft_in` (already holding the samples) into `power`.
     fn spectrum_of_input(&mut self) {
-        for (x, w) in self.fft_in.iter_mut().zip(&self.window) {
+        for (x, w) in self.fft_in.iter_mut().zip(self.window.iter()) {
             *x *= w;
         }
         // realfft only fails on wrong buffer lengths, which are fixed at construction.

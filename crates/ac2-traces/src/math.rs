@@ -168,7 +168,7 @@ pub fn op_symbol(op: MathOp) -> &'static str {
 pub fn trace_on_grid(t: &StoredTrace, grid: &GridDef, freqs: &[f64]) -> Columns {
     let t = crate::mic::bake(t);
     if t.grid.id() == grid.id() {
-        t.columns
+        Columns::clone(&t.columns)
     } else {
         resample(&t.grid.centres(), &t.columns, freqs)
     }

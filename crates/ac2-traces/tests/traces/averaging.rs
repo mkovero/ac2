@@ -162,7 +162,7 @@ fn a_over_b_of_stored_traces() {
             &target.grid,
         ),
         grid: target.grid,
-        columns: target.columns,
+        columns: target.columns.into(),
         sweep: None,
         dynamics: None,
         level_steps: None,
@@ -190,7 +190,8 @@ pub(super) fn level_trace(id: u32, kind: TraceKind, g: GridDef) -> StoredTrace {
             mag_db: vec![-20.0; n],
             phase_deg: None,
             coherence: None,
-        },
+        }
+        .into(),
         grid: g,
         sweep: None,
         dynamics: None,

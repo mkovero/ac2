@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 
 use ac2_core::delay::{
     Agreement, Band, Block as DBlock, Confidence, DelayStream, FinderConfig, FinderResult,
-    FinderScratch, NoEstimateReason, Outcome, Tracker, find_auto_with, find_with,
+    NoEstimateReason, Outcome, Tracker, find, find_auto,
 };
 
 use crate::conv::FindBand;
@@ -26,7 +26,6 @@ pub(crate) struct Finder {
     reference: VecDeque<f32>,
     measurement: VecDeque<f32>,
     start: u64,
-    scratch: FinderScratch,
     /// Band tracking runs in: the band of the last finding that was not refused.
     track_band: Band,
     tracking: Option<(DelayStream, Tracker)>,
@@ -122,7 +121,6 @@ impl Finder {
             reference: VecDeque::new(),
             measurement: VecDeque::new(),
             start: 0,
-            scratch: FinderScratch::new(),
             track_band: Band::FullRange,
             tracking: None,
             watching: false,
@@ -425,9 +423,11 @@ impl Finder {
             start: self.start + m0 as u64,
             samples: &m,
         };
+        // Its plans and buffers are not kept for the next find: up to a third of a gigabyte
+        // at 96 kHz, and an operator asks now and then.
         let res = match band {
-            FindBand::Auto => find_auto_with(&mut self.scratch, rb, mb, &cfg),
-            FindBand::Band(_) => find_with(&mut self.scratch, rb, mb, &cfg),
+            FindBand::Auto => find_auto(rb, mb, &cfg),
+            FindBand::Band(_) => find(rb, mb, &cfg),
         }
         .map_err(|e| e.to_string())?;
         if !matches!(res.outcome, Outcome::NoEstimate { .. }) && res.band != self.track_band {

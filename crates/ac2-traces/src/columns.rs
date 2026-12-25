@@ -5,6 +5,8 @@ use ac2_core::mic_curve::Correction;
 use ac2_proto::GridDef;
 use ac2_proto::model::{DynamicsData, Smoothing, SweepData, TraceData, TraceMeta, TransferIr};
 
+use crate::shared::Shared;
+
 /// A trace's columns, in grid order. NaN = no value in that column (a gap, never bridged).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Columns {
@@ -42,16 +44,17 @@ pub struct StoredTrace {
     pub meta: TraceMeta,
     /// Grid of the columns; `meta.grid_id` is its id.
     pub grid: GridDef,
-    /// Data.
-    pub columns: Columns,
+    /// Data; shared by every copy of the trace, so handing a store of long sweeps to a
+    /// writer copies no arrays.
+    pub columns: Shared<Columns>,
     /// A sweep trace's distortion and impulse response (on the same grid as `columns`).
-    pub sweep: Option<SweepData>,
+    pub sweep: Option<Shared<SweepData>>,
     /// A dynamics trace's step table and envelopes (it has no columns of its own).
-    pub dynamics: Option<Box<DynamicsData>>,
+    pub dynamics: Option<Shared<DynamicsData>>,
     /// A level-steps trace's table (it has no columns of its own).
     pub level_steps: Option<Box<ac2_proto::model::LevelStepsData>>,
     /// The impulse response a transfer trace was captured with.
-    pub ir: Option<TransferIr>,
+    pub ir: Option<Shared<TransferIr>>,
     /// The mic curve applied after capture (`meta.mic_curve`), normalised at its `f_norm`;
     /// a display edit, never in `columns` ([`crate::mic`]).
     pub mic_curve: Option<Correction>,
@@ -68,7 +71,7 @@ impl StoredTrace {
             .spectrum
             .as_ref()
             .map_or_else(Vec::new, |s| s.tones.clone());
-        let mut measured = self.columns.clone();
+        let mut measured = Columns::clone(&self.columns);
         if let Some(k) = &self.mic_curve {
             crate::mic::correct(&self.grid, &mut measured.mag_db, k);
             for t in &mut tones {
@@ -88,7 +91,7 @@ impl StoredTrace {
     /// The sweep data as displayed: its distortion corrected by the mic curve, when one is
     /// applied, then smoothed as the response is (the order of [`Self::display_columns`]).
     pub fn display_sweep(&self) -> Option<SweepData> {
-        let mut s = self.sweep.clone()?;
+        let mut s = self.sweep.as_deref()?.clone();
         if let Some(k) = &self.mic_curve {
             s = crate::mic::correct_sweep(&self.grid, &s, k);
         }
@@ -124,9 +127,9 @@ impl StoredTrace {
             phase_deg: c.phase_deg,
             coherence: c.coherence,
             sweep: self.display_sweep(),
-            dynamics: self.dynamics.clone(),
+            dynamics: self.dynamics.as_deref().cloned().map(Box::new),
             level_steps: self.level_steps.clone(),
-            ir: self.ir.clone(),
+            ir: self.ir.as_deref().cloned(),
         }
     }
 }

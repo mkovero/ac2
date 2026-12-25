@@ -107,7 +107,8 @@ fn delayed(id: u32, epoch: u32, arrival: f64, inserted: f64, coh: f32) -> Stored
                     .collect(),
             ),
             coherence: Some(vec![coh; f.len()]),
-        },
+        }
+        .into(),
         grid: g,
         sweep: None,
         dynamics: None,

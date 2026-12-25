@@ -181,7 +181,10 @@ pub fn bake(t: &StoredTrace) -> StoredTrace {
     };
     let mut b = t.clone();
     correct(&t.grid, &mut b.columns.mag_db, k);
-    b.sweep = t.sweep.as_ref().map(|s| correct_sweep(&t.grid, s, k));
+    b.sweep = t
+        .sweep
+        .as_ref()
+        .map(|s| correct_sweep(&t.grid, s, k).into());
     b.meta.mic = Some(MicState {
         name: mc.mic.clone(),
         curve: Some(mc.curve.clone()),

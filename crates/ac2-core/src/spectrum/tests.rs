@@ -1,5 +1,6 @@
 use super::*;
 use ac2_testkit::golden::GoldenSet;
+use realfft::RealFftPlanner;
 use std::f64::consts::TAU;
 
 fn analyzer(fs: f64, n: usize, window: Window, averaging: Averaging) -> SpectrumAnalyzer {

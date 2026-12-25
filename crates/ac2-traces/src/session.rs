@@ -795,11 +795,11 @@ fn load_trace(dir: &Path, name: &str, t: &SavedTrace) -> Result<StoredTrace, Ses
     let trace = StoredTrace {
         meta: t.meta.clone(),
         grid: t.grid.clone(),
-        columns: imp.columns,
-        sweep: imp.sweep,
-        dynamics: imp.dynamics,
+        columns: imp.columns.into(),
+        sweep: imp.sweep.map(Into::into),
+        dynamics: imp.dynamics.map(Into::into),
         level_steps: imp.level_steps,
-        ir: imp.ir,
+        ir: imp.ir.map(Into::into),
         mic_curve,
     };
     crate::check::trace(&trace).map_err(|e| corrupt(format!("trace {}: {e}", t.meta.id)))?;

@@ -41,6 +41,18 @@ fn pages_and_retention() {
     assert_eq!(l.started_at(), Some(WallNs(0)));
 }
 
+/// A full log's buffer holds the retention and no more.
+#[test]
+fn a_full_log_takes_no_more_room_than_its_retention() {
+    let mut l = LeqLog::default();
+    for k in 0..SplLogPage::RETAINED_ROWS as u64 + 10 {
+        l.push(row(k * NS, -20.0));
+    }
+    assert_eq!(l.rows.len(), SplLogPage::RETAINED_ROWS);
+    assert_eq!(l.rows.capacity(), SplLogPage::RETAINED_ROWS);
+    assert_eq!(l.missing_before.capacity(), SplLogPage::RETAINED_ROWS);
+}
+
 /// Rows placed by index: a two-minute pause becomes a gap, the windows count
 /// elapsed time from the oldest row in the span, and the Leq is over measured time.
 #[test]

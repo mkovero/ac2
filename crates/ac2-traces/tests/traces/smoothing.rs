@@ -135,7 +135,11 @@ fn a_sweeps_distortion_is_smoothed_with_its_response() {
     assert!(h2[h2.len() - 1].is_nan());
     let floor = &shown.harmonics[1].curve.floor_db;
     assert!((floor[i] - stored.as_ref().unwrap().harmonics[1].curve.floor_db[i]).abs() < 0.1);
-    assert_eq!(h2_at(&t.sweep), 0.0, "the stored curves are untouched");
+    assert_eq!(
+        h2_at(&t.sweep.as_deref().cloned()),
+        0.0,
+        "the stored curves are untouched"
+    );
 }
 
 /// Smoothed, THD is the power sum of the orders shown beside it, in every column where it is

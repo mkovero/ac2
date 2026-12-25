@@ -22,6 +22,7 @@ use ac2_traces::columns::{Columns, StoredTrace};
 use ac2_traces::meta;
 use ac2_traces::mic::{self, MicCurveError};
 use ac2_traces::ops::{self, Derived, OpError};
+use ac2_traces::shared::Shared;
 use ac2_traces::text::{self, ImportError};
 
 use super::Control;
@@ -32,15 +33,15 @@ use crate::util::{internal, invalid, missing, perr, perr_detail, refused, wall_n
 /// Columns and grids of the stored traces, by id.
 #[derive(Debug, Default)]
 pub(crate) struct TraceStore {
-    data: BTreeMap<TraceId, (GridDef, Columns)>,
+    data: BTreeMap<TraceId, (GridDef, Shared<Columns>)>,
     /// Distortion and IR of sweep traces.
-    sweeps: BTreeMap<TraceId, SweepData>,
+    sweeps: BTreeMap<TraceId, Shared<SweepData>>,
     /// The IR transfer traces were captured with.
-    irs: BTreeMap<TraceId, TransferIr>,
+    irs: BTreeMap<TraceId, Shared<TransferIr>>,
     /// Mic curves applied after capture.
     mic_curves: BTreeMap<TraceId, Correction>,
     /// Step tables and envelopes of dynamics traces.
-    dynamics: BTreeMap<TraceId, Box<DynamicsData>>,
+    dynamics: BTreeMap<TraceId, Shared<DynamicsData>>,
     /// Tables of level-steps traces.
     level_steps: BTreeMap<TraceId, Box<LevelStepsData>>,
     next_id: u32,
@@ -58,9 +59,9 @@ impl TraceStore {
         &mut self,
         id: TraceId,
         grid: GridDef,
-        columns: Columns,
-        sweep: Option<SweepData>,
-        ir: Option<TransferIr>,
+        columns: Shared<Columns>,
+        sweep: Option<Shared<SweepData>>,
+        ir: Option<Shared<TransferIr>>,
         mic_curve: Option<Correction>,
     ) {
         self.next_id = self.next_id.max(id.0.saturating_add(1));
@@ -96,10 +97,10 @@ impl TraceStore {
     }
 
     /// A dynamics trace's step table and envelopes, set after its columns.
-    pub(crate) fn set_dynamics(&mut self, id: TraceId, d: Option<Box<DynamicsData>>) {
+    pub(crate) fn set_dynamics(&mut self, id: TraceId, d: Option<impl Into<Shared<DynamicsData>>>) {
         match d {
             Some(d) => {
-                self.dynamics.insert(id, d);
+                self.dynamics.insert(id, d.into());
             }
             None => {
                 self.dynamics.remove(&id);
@@ -137,7 +138,7 @@ impl TraceStore {
         self.mic_curves.clear();
     }
 
-    pub(crate) fn get(&self, id: TraceId) -> Option<&(GridDef, Columns)> {
+    pub(crate) fn get(&self, id: TraceId) -> Option<&(GridDef, Shared<Columns>)> {
         self.data.get(&id)
     }
 
@@ -153,7 +154,7 @@ impl TraceStore {
 
     /// A sweep trace's distortion, impulse response and room parameters.
     pub(crate) fn sweep(&self, id: TraceId) -> Option<&SweepData> {
-        self.sweeps.get(&id)
+        self.sweeps.get(&id).map(|s| &**s)
     }
 }
 
@@ -254,8 +255,14 @@ impl Control {
             self.commit(Change::Trace(Patch::Set(other)));
         }
         debug_assert_eq!(mic_curve.is_some(), meta.mic_curve.is_some());
-        self.traces
-            .insert(meta.id, grid, columns, sweep, ir, mic_curve);
+        self.traces.insert(
+            meta.id,
+            grid,
+            columns.into(),
+            sweep.map(Into::into),
+            ir.map(Into::into),
+            mic_curve,
+        );
         self.commit(Change::Trace(Patch::Set(meta.clone())));
         ReplyBody::Trace(meta)
     }

@@ -183,11 +183,11 @@ fn export_then_import_is_bit_exact() {
     let trace = StoredTrace {
         meta: meta(&imp),
         grid: imp.grid.clone(),
-        columns: imp.columns.clone(),
+        columns: imp.columns.clone().into(),
         sweep: None,
         dynamics: None,
         level_steps: None,
-        ir: imp.ir.clone(),
+        ir: imp.ir.clone().map(Into::into),
         mic_curve: None,
     };
     let out = export(&trace).expect("export");
@@ -248,7 +248,7 @@ fn a_trace_without_an_ir_or_with_a_decimated_one_is_not_exported() {
     let mut trace = StoredTrace {
         meta: meta(&imp),
         grid: imp.grid.clone(),
-        columns: imp.columns.clone(),
+        columns: imp.columns.clone().into(),
         sweep: None,
         dynamics: None,
         level_steps: None,
@@ -258,7 +258,7 @@ fn a_trace_without_an_ir_or_with_a_decimated_one_is_not_exported() {
     assert_eq!(export(&trace), Err(IrExportError::NoIr));
     let mut ir = imp.ir.expect("ir");
     ir.ir.dt = Seconds(3.0 / 48_000.0);
-    trace.ir = Some(ir);
+    trace.ir = Some(ir.into());
     assert!(
         matches!(export(&trace), Err(IrExportError::Decimated { every }) if (every - 3.0).abs() < 1e-9)
     );
