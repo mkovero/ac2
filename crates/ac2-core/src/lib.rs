@@ -17,6 +17,7 @@ pub mod dynamics;
 pub mod eq;
 pub mod extremes;
 pub mod generator;
+pub mod group_delay;
 pub mod harmonics;
 pub mod ir_response;
 pub mod ir_view;
