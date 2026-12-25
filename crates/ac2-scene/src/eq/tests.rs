@@ -191,3 +191,14 @@ fn deleting_a_set_names_the_curves_that_go_with_it() {
         "Its filter curve goes with it; it cannot be undone."
     );
 }
+
+/// The editor steps a bandwidth in octaves by the conversion the EQ is designed with.
+#[test]
+fn a_bandwidths_octaves_are_those_the_design_takes() {
+    for i in 1..400 {
+        let v = f64::from(i) * 0.05;
+        let (q, n) = (octaves_of_q(v), q_of_octaves(v));
+        assert_eq!(q.to_bits(), ac2_core::eq::octaves_from_q(v).to_bits());
+        assert_eq!(n.to_bits(), ac2_core::eq::q_from_octaves(v).to_bits());
+    }
+}

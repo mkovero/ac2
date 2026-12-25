@@ -3,16 +3,12 @@
 use crate::comb::Comb;
 use crate::format;
 use crate::trace::{DisplayTrace, TraceKey};
+use crate::unit_text::Celsius;
 use crate::view::PhaseView;
-
-/// Speed of sound in air at `temp_c` °C, m/s: `c = 331.3 · √(1 + T / 273.15)`.
-pub fn speed_of_sound(temp_c: f64) -> f64 {
-    331.3 * (1.0 + temp_c / 273.15).sqrt()
-}
 
 /// Acoustic path distance of `delay_s` at `temp_c` (decision A: plain delay × c(T)), m.
 pub fn delay_distance_m(delay_s: f64, temp_c: f64) -> f64 {
-    delay_s * speed_of_sound(temp_c)
+    delay_s * Celsius(temp_c).speed_of_sound()
 }
 
 /// The path a delay stands for: `4.24 m @ 20 °C`.
@@ -267,9 +263,9 @@ mod tests {
 
     #[test]
     fn speed_of_sound_formula() {
-        assert!((speed_of_sound(0.0) - 331.3).abs() < 1e-12);
+        assert!((Celsius(0.0).speed_of_sound() - 331.3).abs() < 1e-12);
         // 20 °C: 331.3 · √(293.15 / 273.15) = 343.21 m/s.
-        assert!((speed_of_sound(20.0) - 343.2146).abs() < 1e-3);
+        assert!((Celsius(20.0).speed_of_sound() - 343.2146).abs() < 1e-3);
     }
 
     #[test]
