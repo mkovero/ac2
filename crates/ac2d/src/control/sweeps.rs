@@ -16,23 +16,19 @@
 //! recorded before it are kept (their analyses finish first) and the run reads as
 //! incomplete. A `file.load` discards what is not stored yet.
 
-use std::time::Instant;
-
 use super::gen_model::Plays;
+use super::runs::{Asked, Fire, RunKind};
 use super::{
-    ActiveSweep, CalState, Change, Control, ControlMsg, CoreBandLimit, CoreGenerator, CoreSignal,
-    GenAction, GeneratorConfig, LeaseToken, MeasKind, ProtoError, Recording, ReplyBody, Seconds,
+    ActiveSweep, Change, Control, ControlMsg, CoreBandLimit, CoreGenerator, CoreSignal,
+    GeneratorConfig, LeaseToken, MeasKind, ProtoError, Recording, ReplyBody, Seconds,
     SweepAnalysis, SweepConfig, SweepError, SweepFailure, SweepId, SweepInput, SweepRun,
-    SweepStatus, SweepTrain, TraceKind, TraceMeta, TraceSource, WallNs, block_index, dbfs_to_rms,
-    gen_err, jobs,
+    SweepStatus, SweepTrain, TraceKind, TraceMeta, TraceSource, WallNs, gen_err, jobs,
 };
 use crate::route::Peer;
 use crate::sweep;
-use crate::util::{check_outputs, internal, invalid, refused, wall_ns};
-use ac2_proto::model::DynamicsFailure;
+use crate::util::{invalid, refused, wall_ns};
 use ac2_proto::model::GenKey;
 use ac2_proto::model::SweepInputKind;
-use ac2_proto::model::TraceOwner;
 use ac2_proto::units::Dbfs;
 use ac2_proto::units::MeasId;
 use ac2_scene::not_measured::{self, Stimulus};
@@ -47,47 +43,29 @@ impl Control {
         meas: MeasId,
         name: Option<String>,
     ) -> Result<ReplyBody, ProtoError> {
-        self.check_lease(Instant::now());
-        let lease = self.lease_check(client, token)?;
-        let m = self.meas(meas)?;
-        let MeasKind::Sweep { config } = &m.config.kind else {
-            return Err(invalid(format!(
-                "{} is not a sweep measurement",
-                m.config.name
-            )));
-        };
-        let mut req: SweepConfig = config.clone();
-        let meas_name = m.config.name.clone();
-        let number = self.next_run_number(meas);
-        let name = name.unwrap_or_else(|| format!("Run {number}"));
-        meta::check_edit(&name, None).map_err(invalid)?;
+        let Asked {
+            lease,
+            config: mut req,
+            meas_name,
+            number,
+            name,
+        } = self.run_asked(client, token, meas, name, RunKind::Sweep, |k| match k {
+            MeasKind::Sweep { config } => Some(config),
+            _ => None,
+        })?;
         req.check_levels().map_err(|e| invalid(e.to_string()))?;
         // Every level is admitted before anything plays: a list with one level the output
         // would refuse plays none of it.
-        if let Some((i, l)) = req
-            .levels
-            .iter()
-            .enumerate()
-            .find(|(_, l)| l.0 > self.s.max_level_dbfs)
-        {
-            return Err(refused(format!(
-                "{}{:.1} dBFS is above the max level {:.1} dBFS",
-                if req.levels.len() > 1 {
-                    format!("level {}: ", i + 1)
-                } else {
-                    String::new()
-                },
-                l.0,
-                self.s.max_level_dbfs
-            )));
+        for (i, l) in req.levels.iter().enumerate() {
+            let named = if req.levels.len() > 1 {
+                format!("level {}: ", i + 1)
+            } else {
+                String::new()
+            };
+            self.check_max_level(&named, l.0)?;
         }
         let top = req.top_level().0;
-        if self.pending.detecting.is_some() {
-            return Err(refused(
-                "a loopback detection is playing its burst; sweep once it is done",
-            ));
-        }
-        self.check_run_armed(meas, "sweep")?;
+        self.check_run_free(meas, RunKind::Sweep)?;
         let Some(rt) = self.stream.as_ref() else {
             return Err(refused("no open stream to play into"));
         };
@@ -102,8 +80,6 @@ impl Control {
         }
         req.check_inputs().map_err(|e| invalid(e.to_string()))?;
         let reference = req.reference_input;
-        // A remote measured input is read from the joined feed, whose columns start with
-        // this rig's own, so the reference keeps its local column.
         // Crosstalk inputs are recorded as further columns after the measurement inputs.
         let recorded: Vec<u16> = req
             .measurement_inputs
@@ -111,28 +87,13 @@ impl Control {
             .chain(&req.crosstalk_inputs)
             .copied()
             .collect();
-        let joined = self.job_map(rt, &recorded, false)?;
-        let map = joined.as_deref().unwrap_or(&rt.input_map);
-        let idx = |map: &[u16], input: u16, what: &str| {
-            block_index(map, input).ok_or_else(|| self.not_captured(what, input))
-        };
-        let ref_idx = idx(&rt.input_map, reference, "reference")?;
-        let role = |input: u16| {
-            if req.crosstalk_inputs.contains(&input) {
+        let inputs = self.run_inputs(rt, reference, &recorded, |i| {
+            if req.crosstalk_inputs.contains(&i) {
                 "crosstalk"
             } else {
                 "measurement"
             }
-        };
-        let mic_idx = recorded
-            .iter()
-            .map(|&m| idx(map, m, role(m)))
-            .collect::<Result<Vec<_>, _>>()?;
-        let remote = self
-            .clock_placed(&recorded)?
-            .into_iter()
-            .map(|(ch, name)| idx(map, ch, role(ch)).map(|i| (i, name)))
-            .collect::<Result<Vec<_>, _>>()?;
+        })?;
         // The names are checked before anything plays.
         let (names, positions): (Vec<Vec<String>>, Vec<Option<_>>) = match walk {
             Some(ref p) => (
@@ -148,8 +109,7 @@ impl Control {
             meta::check_edit(n, None).map_err(invalid)?;
         }
         let walk = walk.map(|p| p.at);
-        check_outputs(&req.outputs, Some(rt.output_channels))?;
-        self.check_reference_played(&req.outputs, reference)?;
+        self.check_run_outputs(&req.outputs, reference)?;
         if !(1..=SweepConfig::MAX_REPEATS).contains(&req.repeats) {
             return Err(invalid(format!(
                 "repeats must be 1 … {}",
@@ -184,12 +144,9 @@ impl Control {
             .collect::<Result<Vec<_>, _>>()
             .map_err(gen_err)?;
         let crest = sweeps.first().map_or(1.0, CoreGenerator::crest_factor);
-        if !self.s.peak_limit.admits_peak(dbfs_to_rms(top) * crest) {
-            return Err(refused("the sweep's peak would exceed the output limit"));
-        }
+        self.check_run_peak(top, crest, "the sweep's peak would exceed the output limit")?;
         let levels = u8::try_from(req.levels.len()).map_err(|_| invalid("too many levels"))?;
 
-        // The recorder first: it must hear the first sweep from its first sample.
         let id = self.ids.sweep();
         let layout = jobs::sweep::Layout {
             lead: (sweep::LEAD_S * fs).round() as usize,
@@ -197,60 +154,38 @@ impl Control {
             repeats: req.repeats,
             levels,
         };
-        let mut recorder =
-            jobs::sweep::Recorder::new(id, ref_idx, mic_idx, layout, self.s.to_self.clone());
-        if joined.is_some() {
+        let mut recorder = jobs::sweep::Recorder::new(
+            id,
+            inputs.reference,
+            inputs.recorded,
+            layout,
+            self.s.to_self.clone(),
+        );
+        if inputs.joined {
             // The joined feed hands on audio held back by the link offset, older than any
             // sample the train can reach: the recording starts where the capture stands
             // now, before the train is handed to the output.
             let from = rt.fanout.latest.load(std::sync::atomic::Ordering::Acquire);
-            recorder = recorder.joined(from, remote);
+            recorder = recorder.joined(from, inputs.remote);
         }
-        let fid = self.ids.fanout();
-        let (job, tx) = jobs::spawn(
-            format!("ac2d-sweep-{}", id.0),
-            self.job_env(rt),
-            fid,
-            Box::new(recorder),
-        )
-        .map_err(|e| internal(format!("cannot start the recorder: {e}")))?;
-        if joined.is_some() {
-            rt.fanout.attach_joined(fid, tx);
-        } else {
-            rt.fanout.attach(fid, tx);
-        }
-
-        // Then the train, under the lease gate like any stimulus.
-        let key = GenKey::Meas { meas };
         let train = SweepTrain::new(sweeps, timing.sweep_samples(), timing.post_roll_samples(fs));
-        if let Err(e) = self.play_run(
-            key,
+        let job = self.fire_run(Fire {
+            kind: RunKind::Sweep,
+            id: id.0,
+            meas,
+            client,
             lease,
-            &req.outputs,
-            Box::new(train),
+            job: Box::new(recorder),
+            joined: inputs.joined,
+            source: Box::new(train),
             // The loudest level is what the output plays at most.
-            crate::stimulus::fixed_level(top, crest),
-        ) {
-            if let Some(rt) = &self.stream {
-                rt.fanout.detach(fid);
-            }
-            drop(job);
-            return Err(e);
-        }
-
-        let mut g = self.generator.clone();
-        if let Some(v) = g.voice_mut(key) {
-            v.firing = true;
-            v.fired_by = Some(lease);
-            v.detached = None;
-            v.plays = Plays::Run {
-                level: ac2_proto::units::Dbfs(top),
+            level: crate::stimulus::fixed_level(top, crest),
+            plays: Plays::Run {
+                level: Dbfs(top),
                 outputs: req.outputs.clone(),
                 carrier: None,
-            };
-        }
-        self.audit(&mut g, GenAction::Fire, Some(client), Some(key));
-        self.commit_gen(g);
+            },
+        })?;
 
         let run = SweepRun {
             id,
@@ -407,34 +342,7 @@ impl Control {
         invalid(names.not_captured(role, input, "the stream"))
     }
 
-    /// Ends every sweep, dynamics or level-steps run under way (a level-steps run keeps its
-    /// finished steps): its recorder stops, its
-    /// audio is discarded. The caller stops the output itself (it is stopping it anyway).
-    pub(super) fn abort_runs(&mut self, reason: SweepFailure, msg: &str) {
-        self.abort_dynamics(dynamics_failure(reason), msg);
-        self.abort_level_steps(reason, msg);
-        self.abort_sweep(reason, msg);
-    }
-
-    /// Ends measurement `meas`'s run, if one is under way, as [`Self::abort_runs`] does;
-    /// another measurement's run goes on.
-    pub(super) fn abort_run(&mut self, meas: MeasId, reason: SweepFailure, msg: &str) {
-        if self.dynamics.as_ref().is_some_and(|d| d.run.meas == meas) {
-            self.abort_dynamics(dynamics_failure(reason), msg);
-        }
-        if self
-            .level_steps
-            .as_ref()
-            .is_some_and(|d| d.run.meas == meas)
-        {
-            self.abort_level_steps(reason, msg);
-        }
-        if self.sweep.as_ref().is_some_and(|s| s.run.meas == meas) {
-            self.abort_sweep(reason, msg);
-        }
-    }
-
-    fn abort_sweep(&mut self, reason: SweepFailure, msg: &str) {
+    pub(super) fn abort_sweep(&mut self, reason: SweepFailure, msg: &str) {
         let Some(a) = self.sweep.as_ref() else {
             return;
         };
@@ -471,12 +379,13 @@ impl Control {
         let job = a.job.take();
         let playing = job.is_some();
         a.ended = Some((reason, msg));
-        if let (Some(job), Some(rt)) = (job, &self.stream) {
-            rt.fanout.detach(job.fanout_id);
-        }
-        if a.analysing > 0 && !matches!(a.run.status, SweepStatus::Analysing) {
-            a.run.status = SweepStatus::Analysing;
-            let run = a.run.clone();
+        let analysing =
+            (a.analysing > 0 && !matches!(a.run.status, SweepStatus::Analysing)).then(|| {
+                a.run.status = SweepStatus::Analysing;
+                a.run.clone()
+            });
+        self.end_run_job(job);
+        if let Some(run) = analysing {
             self.commit(Change::Sweep(run));
         }
         self.settle_sweep();
@@ -519,8 +428,6 @@ impl Control {
         let rec = match result {
             Ok(r) => r,
             Err(msg) => {
-                // Staying armed would leave a sweep source one Enter away from playing
-                // again without the operator having armed it.
                 if self.end_sweep(SweepFailure::Dropout, self.at_level(level, msg)) {
                     self.end_run_voice(GenKey::Meas { meas });
                 }
@@ -539,12 +446,9 @@ impl Control {
             let job = a.job.take();
             a.run.status = SweepStatus::Analysing;
             let run = a.run.clone();
-            if let (Some(job), Some(rt)) = (job, &self.stream) {
-                rt.fanout.detach(job.fanout_id);
-            }
             // The train has played out: silence the source and disarm before the (longer)
             // analysis.
-            self.end_run_voice(GenKey::Meas { meas });
+            self.end_run_output(meas, job);
             self.commit(Change::Sweep(run));
         }
         let to = self.s.to_self.clone();
@@ -759,44 +663,29 @@ impl Control {
         let grid = sweep::grid(&active.spec);
         let (columns, data) = sweep::trace_data(a, run.resolution, crosstalk, crosstalk_clipped);
         let tid = self.traces.alloc();
+        let source = TraceSource::Sweep {
+            meas: run.meas,
+            meas_name: active.meas_name.clone(),
+            run: run.id,
+            number: active.number,
+            epoch: active.epoch,
+            sweep: run.sweep,
+            level: run.levels[at],
+            repeats: run.repeats,
+            lf_harmonics: run.lf_harmonics,
+            reference_input: run.reference_input,
+            measurement_input: input,
+            input_name: si.input_name.clone(),
+            input_kind: si.kind,
+        };
+        let name = si.names[at].clone();
         let t = TraceMeta {
-            id: tid,
-            edit: meta::new_edit(
-                tid,
-                si.names[at].clone(),
-                None,
-                TraceOwner::Meas { meas: run.meas },
-            ),
-            kind: TraceKind::Sweep,
-            source: TraceSource::Sweep {
-                meas: run.meas,
-                meas_name: active.meas_name.clone(),
-                run: run.id,
-                number: active.number,
-                epoch: active.epoch,
-                sweep: run.sweep,
-                level: run.levels[at],
-                repeats: run.repeats,
-                lf_harmonics: run.lf_harmonics,
-                reference_input: run.reference_input,
-                measurement_input: input,
-                input_name: si.input_name.clone(),
-                input_kind: si.kind,
-            },
-            grid_id: grid.id(),
             delay: Seconds(a.arrival_s),
-            depth: None,
-            lf_window: None,
-            spectrum: None,
-            // A ratio of two inputs: no calibration applies.
-            cal: CalState::Uncalibrated,
             mic: si.mic.clone(),
             mic_curve: si.mic_curve.as_ref().map(|(m, _)| m.clone()),
-            created_at: WallNs(wall_ns()),
             eq_in: self.eq_in_live(run.meas),
             position: si.position.clone(),
-            captured_unsettled: false,
-            superseded: false,
+            ..Self::run_trace(tid, name, run.meas, TraceKind::Sweep, source, grid.id())
         };
         tracing::info!(
             "sweep {} level {level} input {} stored as trace {tid}: arrival {:.3} ms, reference {:+.1} dB{}",
@@ -815,13 +704,5 @@ impl Control {
             si.mic_curve.as_ref().map(|(_, k)| k.clone()),
         );
         tid
-    }
-}
-
-fn dynamics_failure(reason: SweepFailure) -> DynamicsFailure {
-    match reason {
-        SweepFailure::LeaseExpired => DynamicsFailure::LeaseExpired,
-        SweepFailure::StreamClosed => DynamicsFailure::StreamClosed,
-        _ => DynamicsFailure::Stopped,
     }
 }

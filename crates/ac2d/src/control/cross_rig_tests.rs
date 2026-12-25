@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use ac2_proto::model::{
     ArrivalReason, CantTellReason, ClockBasis, Clocks, DeviceClock, DeviceId, PeerRelation,
-    SampleClock, SystemClock,
+    SampleClock, SweepRun, SweepStatus, SystemClock,
 };
 use ac2_proto::units::{RigId, Seconds, WallNs};
 

@@ -11,11 +11,11 @@ use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
     Anchor, CantTellReason, Clocks, CrossRigTransfer, CrossTfState, DelayOutcome, DelaySlip,
     GapsSeen, MeasKind, Measurement, NotLockedReason, PeerRelation, Relock, RelockOutcome,
-    RemoteInput, RemoteInputStatus, RemoteSide, SampleClock, StopWhy, SweepRun, SweepStatus,
-    remote_slot,
+    RemoteInput, RemoteInputStatus, RemoteSide, SampleClock, StopWhy, remote_slot,
 };
 use ac2_proto::units::{MeasId, RigId, Seconds, StreamEpoch, WallNs};
 
+use super::runs::{RunKind, UnderWay};
 use super::{Control, DelaySource};
 use crate::conv;
 use crate::jobs::JobCmd;
@@ -84,32 +84,7 @@ pub(super) fn runs(rel: &PeerRelation, anchor: Option<Anchor>) -> bool {
     }
 }
 
-/// A run as its remote inputs' clocks bear on it.
-struct UnderWay {
-    active: bool,
-    /// Recorded whole: only its analysis runs.
-    recorded: bool,
-    /// The rig its clocks were lost to already.
-    was: Option<RigId>,
-    /// The inputs it takes.
-    played: Vec<u16>,
-}
-
 impl UnderWay {
-    fn sweep(r: &SweepRun) -> Self {
-        Self {
-            active: r.active(),
-            recorded: r.status == SweepStatus::Analysing,
-            was: r.clocks_lost,
-            played: [
-                &[r.reference_input][..],
-                &r.measurement_inputs,
-                &r.crosstalk_inputs,
-            ]
-            .concat(),
-        }
-    }
-
     /// The rig whose clocks fail it now: of its inputs among the stream's remote ones
     /// (`open`), the first that does not average (`inputs`), `rel` the relation to its rig.
     fn lost(
@@ -118,10 +93,10 @@ impl UnderWay {
         inputs: &[RemoteInputStatus],
         rel: &dyn Fn(RigId) -> Option<PeerRelation>,
     ) -> Option<RigId> {
-        if !self.active || self.was.is_some() {
+        if self.clocks_lost.is_some() {
             return None;
         }
-        self.played.into_iter().find_map(|ch| {
+        self.inputs.into_iter().find_map(|ch| {
             let slot = remote_slot(ch)?;
             let r = open.iter().find(|r| r.slot == slot)?;
             let averages = inputs.iter().any(|i| i.slot == slot && i.averages);
@@ -591,50 +566,39 @@ impl Control {
     /// the audio just recorded; audio that goes missing then is no longer the run's
     /// ([`tells_of_recorded`]).
     pub(super) fn runs_sync(&mut self, inputs: &[RemoteInputStatus]) {
-        let lost = |u: UnderWay| {
-            let open = &self.stream.as_ref()?.open.config.remote_inputs;
-            let rel = |rig| self.remote.watches.get(&rig).map(|w| w.clock.relation);
-            u.lost(open, inputs, &rel)
+        let Some(run) = self.run_under_way() else {
+            return;
         };
-        let sweep = (self.sweep.as_ref()).and_then(|a| lost(UnderWay::sweep(&a.run)));
-        let dynamics = self.dynamics.as_ref().and_then(|a| {
-            let r = &a.run;
-            lost(UnderWay {
-                active: r.active(),
-                recorded: false,
-                was: r.clocks_lost,
-                played: r.measurement_inputs.clone(),
-            })
+        let kind = run.kind;
+        let lost = self.stream.as_ref().and_then(|rt| {
+            let rel = |rig| self.remote.watches.get(&rig).map(|w| w.clock.relation);
+            run.lost(&rt.open.config.remote_inputs, inputs, &rel)
         });
-        let steps = self.level_steps.as_ref().and_then(|a| {
-            let r = &a.run;
-            lost(UnderWay {
-                active: r.active(),
-                recorded: false,
-                was: r.clocks_lost,
-                played: r.measurement_inputs.clone(),
-            })
-        });
-        let said = |run: &str, rig: RigId| {
+        let Some(rig) = lost else {
+            return;
+        };
+        let said = |run: &str| {
             tracing::warn!("{run}: the clocks between this rig and {rig} did not hold through it");
         };
-        if let (Some(rig), Some(a)) = (sweep, &mut self.sweep) {
-            a.run.clocks_lost = Some(rig);
-            let run = a.run.clone();
-            said(&run.name, rig);
-            self.commit(Change::Sweep(run));
-        }
-        if let (Some(rig), Some(a)) = (dynamics, &mut self.dynamics) {
-            a.run.clocks_lost = Some(rig);
-            let run = a.run.clone();
-            said(&run.name, rig);
-            self.commit(Change::Dynamics(run));
-        }
-        if let (Some(rig), Some(a)) = (steps, &mut self.level_steps) {
-            a.run.clocks_lost = Some(rig);
-            let run = a.run.clone();
-            said(&run.name, rig);
-            self.commit(Change::LevelSteps(run));
+        let change = match kind {
+            RunKind::Sweep => self.sweep.as_mut().map(|a| {
+                a.run.clocks_lost = Some(rig);
+                said(&a.run.name);
+                Change::Sweep(a.run.clone())
+            }),
+            RunKind::Dynamics => self.dynamics.as_mut().map(|a| {
+                a.run.clocks_lost = Some(rig);
+                said(&a.run.name);
+                Change::Dynamics(a.run.clone())
+            }),
+            RunKind::LevelSteps => self.level_steps.as_mut().map(|a| {
+                a.run.clocks_lost = Some(rig);
+                said(&a.run.name);
+                Change::LevelSteps(a.run.clone())
+            }),
+        };
+        if let Some(c) = change {
+            self.commit(c);
         }
     }
 
