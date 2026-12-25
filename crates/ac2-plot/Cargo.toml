@@ -21,3 +21,4 @@ wgpu = "30"
 [dev-dependencies]
 ac2-proto = { path = "../ac2-proto", features = ["samples"] }
 ac2-testkit = { path = "../ac2-testkit", features = ["image"] }
+ac2-traces = { path = "../ac2-traces" }

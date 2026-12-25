@@ -9,7 +9,9 @@
 //! rather than a number that compares unlike things.
 
 use ac2_proto::model::{
-    DynamicsEnvelope, DynamicsInfo, DynamicsLevel, DynamicsRow, DynamicsTable, DynamicsTime,
+    DynamicsBaseline, DynamicsEnvelope, DynamicsInfo, DynamicsJudged, DynamicsLevel,
+    DynamicsLevelSays, DynamicsReduction, DynamicsRow, DynamicsStepJudged, DynamicsTable,
+    DynamicsTime,
 };
 use ac2_proto::units::{RigId, TraceId};
 
@@ -108,6 +110,24 @@ impl DynCurve<'_> {
 
     pub fn info(&self) -> &DynamicsInfo {
         &self.table.info
+    }
+
+    /// What is judged of its steps, one per row.
+    pub fn judged(&self) -> &[DynamicsStepJudged] {
+        self.input_index()
+            .and_then(|i| self.table.judged.get(i))
+            .map_or(&[], |j| j.steps.as_slice())
+    }
+
+    /// Whether step `k` compares with no other run's.
+    fn flagged(&self, k: usize) -> bool {
+        self.judged().get(k).is_some_and(|s| s.flagged)
+    }
+
+    /// Its verdict ([`verdict`]).
+    fn verdict(&self) -> String {
+        self.input_index()
+            .map_or_else(|| CANT_TELL.to_owned(), |i| verdict(self.table, i))
     }
 }
 
@@ -595,101 +615,15 @@ pub fn diff_parts(d: Diff) -> Option<(String, &'static str)> {
     }
 }
 
-/// Where a step's rest left the processor.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Baseline {
-    /// Within what its release leaves.
-    Steady,
-    /// Moved by this drift, dB.
-    Moved(f64),
-    /// The rest reached its longest without recovering.
-    NotRecovered,
-    /// No time constant at the level to judge by, or no signal at the rest's end.
-    CantTell,
-}
-
-/// The residual a rest that ends when the gain moves under `FLAT_DB` over
-/// `FLAT_WINDOW_SECONDS` leaves on an exponential-in-dB tail, per second of the tail's
-/// time constant.
-pub const RESIDUAL_DB_PER_S: f64 = 0.05;
-/// Above twice the expected residual plus this, a step's baseline moved.
-pub const MOVED_MARGIN_DB: f64 = 0.1;
-/// Gain reduction from which recovery to 0.5 dB gives the tail's time constant: nearer
-/// 0.5 dB the logarithm goes to zero.
-pub const TAIL_MIN_GR_DB: f64 = 1.0;
-
-/// The tail time constant of each level of `info`'s steps, in step order: the longest of
-/// every step's release τ and recovery-to-0.5 dB over `ln(GR end / 0.5 dB)` at that level.
-fn tail_taus(info: &DynamicsInfo, rows: &[DynamicsRow]) -> Vec<Option<f64>> {
-    let at_level = |l: f64| {
-        info.steps
-            .iter()
-            .zip(rows)
-            .filter(|(s, _)| (s.level.0 - l).abs() < 1e-9)
-            .flat_map(|(_, r)| {
-                let release = match r.release_tau {
-                    DynamicsTime::Seconds { value } => Some(value.0),
-                    _ => None,
-                };
-                let recovery = match r.recovery_0_5db {
-                    DynamicsTime::Seconds { value } => r
-                        .gr_end
-                        .filter(|g| g.0 >= TAIL_MIN_GR_DB)
-                        .map(|g| value.0 / (g.0 / 0.5).ln()),
-                    _ => None,
-                };
-                [release, recovery]
-            })
-            .flatten()
-            .reduce(f64::max)
-    };
-    info.steps.iter().map(|s| at_level(s.level.0)).collect()
-}
-
-/// Each step's baseline check.
-pub fn baselines(info: &DynamicsInfo, rows: &[DynamicsRow]) -> Vec<Baseline> {
-    let taus = tail_taus(info, rows);
-    info.steps
-        .iter()
-        .zip(rows)
-        .zip(taus)
-        .map(|((s, r), tau)| {
-            let Some(drift) = r.drift else {
-                return Baseline::CantTell;
-            };
-            if !s.recovered {
-                return Baseline::NotRecovered;
-            }
-            let Some(tau) = tau else {
-                return Baseline::CantTell;
-            };
-            let limit = 2.0 * RESIDUAL_DB_PER_S * tau + MOVED_MARGIN_DB;
-            if drift.0.abs() > limit {
-                Baseline::Moved(drift.0)
-            } else {
-                Baseline::Steady
-            }
-        })
-        .collect()
-}
-
-/// Steps whose start is flagged: a moved step, and the one after it (it started from the
-/// moved baseline).
-pub fn flagged(b: &[Baseline]) -> Vec<bool> {
-    (0..b.len())
-        .map(|i| {
-            matches!(b[i], Baseline::Moved(_)) || (i > 0 && matches!(b[i - 1], Baseline::Moved(_)))
-        })
-        .collect()
-}
-
 /// The readout's words for a step's baseline.
-pub fn baseline_text(b: Baseline) -> String {
+pub fn baseline_text(b: DynamicsBaseline) -> String {
     match b {
-        Baseline::Steady => "baseline held".to_string(),
-        Baseline::Moved(d) => format!("baseline gain moved {} dB", signed(d, 2)),
-        Baseline::NotRecovered => NOT_RECOVERED.to_string(),
-        Baseline::CantTell => format!("baseline {CANT_TELL}"),
+        DynamicsBaseline::Steady => "baseline held".to_string(),
+        DynamicsBaseline::Moved { drift } => {
+            format!("baseline gain moved {} dB", signed(drift.0, 2))
+        }
+        DynamicsBaseline::NotRecovered => NOT_RECOVERED.to_string(),
+        DynamicsBaseline::CantTell => format!("baseline {CANT_TELL}"),
     }
 }
 
@@ -698,140 +632,60 @@ fn levels_text(levels: &[f64]) -> String {
     format!("{} dBFS", l.join(", "))
 }
 
-/// From this much gain above the baseline at a rest's end on, dB, a verdict claims no gain
-/// reduction: the least a level is said to reduce its gain by. A processor that reduces gain
-/// comes back to its baseline from below. An output above it may still ring with the burst, and
-/// what rings on had not built up during the burst either: that shortfall would read as gain
-/// reduction.
-pub const RINGING_DB: f64 = 1.0;
+/// The verdict of measured input `input` (its index in `d.inputs`) in words: whether the
+/// device reduced gain, from which level, and the largest gain reduction it reached. Levels
+/// where nothing is timed and levels without a signal draw no verdict and are named apart.
+pub fn verdict(d: &DynamicsTable, input: usize) -> String {
+    d.judged
+        .get(input)
+        .map_or_else(|| CANT_TELL.to_owned(), judged_text)
+}
 
-/// Whether nothing in the step times a gain reduction: its attack never settled, and after the
-/// burst no gain was seen to come back. An output that only builds up more slowly than the
-/// burst lasts reads so too: at the burst's end it is short of its level, and from the first
-/// period after it above it. A gain still [`RINGING_DB`] or more below its baseline at the rest's
-/// end is a slow processor's on its way back, which no such output leaves.
-fn untimed(r: &DynamicsRow) -> bool {
-    use DynamicsTime::{CantTell, NoGainReduction, WithinPeriod};
-    [r.attack_tau, r.attack_2db, r.settle_0_5db]
-        .iter()
-        .all(|t| *t == CantTell)
-        && [r.release_tau, r.recovery_2db, r.recovery_0_5db]
+fn judged_text(j: &DynamicsJudged) -> String {
+    use DynamicsLevelSays as Says;
+    let which = |of: &[Says]| -> Vec<f64> {
+        j.levels
             .iter()
-            .all(|t| matches!(t, CantTell | WithinPeriod | NoGainReduction))
-        && r.drift.is_none_or(|d| d.0 > -RINGING_DB)
-}
-
-/// The median; the mean of the middle two of an even count.
-fn median(mut v: Vec<f64>) -> Option<f64> {
-    v.sort_by(f64::total_cmp);
-    let n = v.len();
-    (n > 0).then(|| f64::midpoint(v[(n - 1) / 2], v[n / 2]))
-}
-
-/// The median drift after the longer half of one level's bursts, from (burst length, drift). A
-/// path rings the more the longer it was driven, so the short bursts would hide it; the median,
-/// since noise lifts single readings.
-fn long_burst_drift(mut v: Vec<(f64, f64)>) -> Option<f64> {
-    v.sort_by(|a, b| a.0.total_cmp(&b.0));
-    median(v[v.len() / 2..].iter().map(|x| x.1).collect())
-}
-
-/// One input's verdict, from its rows alone (`rows[k]` is step `k` of `steps`): whether the
-/// device reduced gain, from which level, and the largest gain reduction it reached. A level
-/// counts as reducing gain when any of its steps has an attack; levels where nothing is timed
-/// ([`untimed`]) are "can't tell", named apart and draw no verdict, as are levels without a signal. A path
-/// that may still ring at a rest's end ([`RINGING_DB`]) can't tell gain reduction at any level:
-/// how a path rings does not depend on the level. That is read from each level's longer bursts
-/// ([`long_burst_drift`]).
-pub fn verdict(rows: &[DynamicsRow], steps: &[ac2_proto::model::DynamicsStep]) -> String {
-    let mut levels: Vec<f64> = steps.iter().map(|s| s.level.0).collect();
-    levels.sort_by(f64::total_cmp);
-    levels.dedup();
-    let at = |l: f64| {
-        rows.iter()
-            .zip(steps)
-            .filter(move |(_, s)| s.level.0 == l)
-            .map(|(r, _)| r)
+            .filter(|l| of.contains(&l.says))
+            .map(|l| l.level.0)
+            .collect()
     };
-    let silent: Vec<f64> = levels
-        .iter()
-        .copied()
-        .filter(|l| at(*l).all(|r| r.gr_end.is_none()))
-        .collect();
-    if silent.len() == levels.len() {
+    let silent = which(&[Says::NoSignal]);
+    if silent.len() == j.levels.len() {
         return format!("{NO_SIGNAL} at any level");
     }
-    let cant_tell: Vec<f64> = levels
-        .iter()
-        .copied()
-        .filter(|l| !silent.contains(l))
-        .filter(|l| at(*l).all(untimed))
-        .collect();
-    let told: Vec<f64> = levels
-        .iter()
-        .copied()
-        .filter(|l| !cant_tell.contains(l) && !silent.contains(l))
-        .collect();
-    let gr: Vec<f64> = told
-        .iter()
-        .copied()
-        .filter(|l| {
-            at(*l).any(|r| r.gr_end.is_some() && r.attack_tau != DynamicsTime::NoGainReduction)
-        })
-        .collect();
-    let above = levels
-        .iter()
-        .filter_map(|l| {
-            let of_level = rows.iter().zip(steps).filter(|(_, s)| s.level.0 == *l);
-            long_burst_drift(
-                of_level
-                    .filter_map(|(r, s)| Some((s.burst.0, r.drift?.0)))
-                    .collect(),
-            )
-        })
-        .fold(0.0, f64::max);
-    if !gr.is_empty() && above >= RINGING_DB {
-        return format!(
-            "{CANT_TELL}: the gain is up to {} dB above its baseline after a burst",
-            fixed(above, 1)
-        );
-    }
-    let head = if gr.is_empty() {
-        if told.is_empty() {
-            String::new()
-        } else if told.len() == levels.len() {
-            format!("{NO_GAIN_REDUCTION} at any level")
-        } else {
-            format!("{NO_GAIN_REDUCTION} at {}", levels_text(&told))
+    let told = which(&[Says::NoGainReduction, Says::GainReduction]);
+    let head = match j.reduction {
+        DynamicsReduction::Ringing { above } => {
+            return format!(
+                "{CANT_TELL}: the gain is up to {} dB above its baseline after a burst",
+                fixed(above.0, 1)
+            );
         }
-    } else {
-        let largest = |f: fn(&DynamicsRow) -> Option<f64>| {
-            gr.iter()
-                .flat_map(|l| at(*l).filter_map(f).map(move |g| (g, *l)))
-                .max_by(|a, b| a.0.total_cmp(&b.0))
-        };
-        let (g, l, how) = match largest(|r| r.gr_settled.map(|g| g.0)) {
-            Some((g, l)) => (g, l, "settled"),
-            None => {
-                let (g, l) = largest(|r| r.gr_end.map(|g| g.0)).unwrap_or((0.0, gr[0]));
-                (g, l, "at burst end")
-            }
-        };
-        let which = if told.ends_with(&gr) {
-            format!("from {} dBFS up", fixed(gr[0], 1))
-        } else {
-            format!("at {}", levels_text(&gr))
-        };
-        format!(
-            "gain reduction {which}: {} dB at {} dBFS ({how})",
-            fixed(g, 1),
-            fixed(l, 1)
-        )
+        DynamicsReduction::None if told.is_empty() => String::new(),
+        DynamicsReduction::None if told.len() == j.levels.len() => {
+            format!("{NO_GAIN_REDUCTION} at any level")
+        }
+        DynamicsReduction::None => format!("{NO_GAIN_REDUCTION} at {}", levels_text(&told)),
+        DynamicsReduction::Reached { gr, level, settled } => {
+            let reducing = which(&[Says::GainReduction]);
+            let from = match reducing.first() {
+                Some(l) if told.ends_with(&reducing) => format!("from {} dBFS up", fixed(*l, 1)),
+                _ => format!("at {}", levels_text(&reducing)),
+            };
+            format!(
+                "gain reduction {from}: {} dB at {} dBFS ({})",
+                fixed(gr.0, 1),
+                fixed(level.0, 1),
+                if settled { "settled" } else { "at burst end" }
+            )
+        }
     };
     let mut parts = vec![head];
-    for (word, levels) in [(CANT_TELL, &cant_tell), (NO_SIGNAL, &silent)] {
+    for (word, says) in [(CANT_TELL, Says::CantTell), (NO_SIGNAL, Says::NoSignal)] {
+        let levels = which(&[says]);
         if !levels.is_empty() {
-            parts.push(format!("{word} at {}", levels_text(levels)));
+            parts.push(format!("{word} at {}", levels_text(&levels)));
         }
     }
     parts.retain(|p| !p.is_empty());
@@ -856,9 +710,10 @@ pub fn step_table(
     let blocks = d
         .inputs
         .iter()
-        .map(|input| StepsBlock {
+        .enumerate()
+        .map(|(n, input)| StepsBlock {
             title: name(input.input),
-            note: Some(verdict(&input.rows, &i.steps)),
+            note: Some(verdict(d, n)),
             rows: i
                 .steps
                 .iter()

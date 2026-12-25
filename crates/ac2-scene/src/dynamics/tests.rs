@@ -21,7 +21,7 @@ fn secs(v: f64) -> DynamicsTime {
 
 /// A run of 3 levels × 2 lengths, inputs 1 and 2 (zero-based), every row from `row`.
 fn table(row: impl Fn(usize, &DynamicsStep) -> DynamicsRow) -> DynamicsTable {
-    let base = ac2_proto::samples::dynamics_data().table();
+    let base = ac2_proto::samples::dynamics_table();
     let mut info = base.info.clone();
     info.bursts = LEVELS.iter().map(|l| Dbfs(*l)).collect();
     info.durations = LENGTHS.iter().map(|d| Seconds(*d)).collect();
@@ -48,10 +48,17 @@ fn table(row: impl Fn(usize, &DynamicsStep) -> DynamicsRow) -> DynamicsTable {
         rows: rows.clone(),
         ..base.inputs[0].clone()
     };
-    DynamicsTable {
-        info,
-        inputs: vec![input(1, "VCA L"), input(2, "VCA R")],
-    }
+    ac2_traces::dynamics::table(&info, &[input(1, "VCA L"), input(2, "VCA R")])
+}
+
+/// `t` with its rows or steps edited, as the daemon answers it.
+fn answered(t: &DynamicsTable) -> DynamicsTable {
+    ac2_traces::dynamics::table(&t.info, &t.inputs)
+}
+
+/// The baselines of the first input's steps.
+fn baselines(t: &DynamicsTable) -> Vec<DynamicsBaseline> {
+    t.judged[0].steps.iter().map(|s| s.baseline).collect()
 }
 
 /// GR rising with the level, release τ 0.1 s, recovery 1 s, no drift.
@@ -242,11 +249,12 @@ fn a_baseline_moves_beyond_twice_the_tails_residual() {
         }));
         r
     });
-    let b = baselines(&t.info, &t.inputs[0].rows);
-    assert_eq!(b[2], Baseline::Steady);
-    assert_eq!(b[3], Baseline::Moved(-0.14));
+    let b = baselines(&t);
+    assert_eq!(b[2], DynamicsBaseline::Steady);
+    assert_eq!(b[3], DynamicsBaseline::Moved { drift: Db(-0.14) });
     assert_eq!(baseline_text(b[3]), "baseline gain moved −0.14 dB");
-    assert_eq!(flagged(&b), vec![false, false, false, true, true, false]);
+    let flags: Vec<bool> = t.judged[0].steps.iter().map(|s| s.flagged).collect();
+    assert_eq!(flags, vec![false, false, false, true, true, false]);
 
     // The release τ alone reads the fast stage: a 5 s tail is in the recovery.
     let slow = table(|k, s| {
@@ -255,8 +263,8 @@ fn a_baseline_moves_beyond_twice_the_tails_residual() {
         r.drift = Some(Db(-0.3));
         r
     });
-    let b = baselines(&slow.info, &slow.inputs[0].rows);
-    assert!(b.iter().all(|b| *b == Baseline::Steady), "{b:?}");
+    let b = baselines(&slow);
+    assert!(b.iter().all(|b| *b == DynamicsBaseline::Steady), "{b:?}");
 
     // Under 1 dB GR the recovery term is not used; with no release either, can't tell.
     let none = table(|k, s| {
@@ -265,14 +273,12 @@ fn a_baseline_moves_beyond_twice_the_tails_residual() {
         r.release_tau = DynamicsTime::CantTell;
         r
     });
-    let b = baselines(&none.info, &none.inputs[0].rows);
-    assert!(b.iter().all(|b| *b == Baseline::CantTell), "{b:?}");
+    let b = baselines(&none);
+    assert!(b.iter().all(|b| *b == DynamicsBaseline::CantTell), "{b:?}");
     let mut unrecovered = table(row);
     unrecovered.info.steps[0].recovered = false;
-    assert_eq!(
-        baselines(&unrecovered.info, &unrecovered.inputs[0].rows)[0],
-        Baseline::NotRecovered
-    );
+    let unrecovered = answered(&unrecovered);
+    assert_eq!(baselines(&unrecovered)[0], DynamicsBaseline::NotRecovered);
 }
 
 #[test]
@@ -284,6 +290,7 @@ fn steps_show_a_minus_b_and_flagged_steps_cant_compare() {
     });
     // 6 dB, as [`row`] has it at −20 dBFS, less a half.
     t.inputs[1].rows[1].gr_end = Some(Db(5.5));
+    let t = answered(&t);
     let a = curve(&t, 1, 1, "VCA L · Run 1");
     let b = curve(&t, 1, 2, "VCA R · Run 1");
     let s = scene(&[a, b], DynamicsModes::default());
@@ -693,6 +700,7 @@ fn release_says_no_gain_reduction_of_a_step_that_had_none() {
     for i in &mut other.inputs {
         i.rows.drain(..2);
     }
+    let other = answered(&other);
     let curves = [
         curve(&flat, 1, 1, "VCA L · Run 1"),
         curve(&other, 2, 1, "VCA L · Run 2"),

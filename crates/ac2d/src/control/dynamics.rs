@@ -69,7 +69,9 @@ impl Control {
             .traces
             .dynamics(id)
             .ok_or_else(|| invalid(format!("trace {id} is not a dynamics trace")))?;
-        Ok(ReplyBody::DynamicsTable(Box::new(d.table())))
+        Ok(ReplyBody::DynamicsTable(Box::new(
+            ac2_traces::dynamics::table(&d.info, &d.inputs),
+        )))
     }
 
     pub(super) fn dynamics_envelope(

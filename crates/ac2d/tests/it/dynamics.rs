@@ -265,7 +265,7 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
     // The step table alone is what `trace.get` holds without the envelopes.
     assert_eq!(
         c.dynamics_table(Command::DynamicsTable { trace }),
-        dyn_data.table()
+        ac2_traces::dynamics::table(&dyn_data.info, &dyn_data.inputs)
     );
     // One step's envelopes of one input are the trace's, edge by edge.
     let env = |input, step| {
@@ -589,13 +589,14 @@ fn the_largest_programmes_table_and_envelope_fit_a_ctrl_message() {
         MAX_BURST_SECONDS, MAX_DURATIONS, MAX_LEVELS, MIN_PERIOD, REST_MAX_SECONDS,
         max_envelope_points,
     };
-    use ac2_proto::model::{DynamicsEdgeCurve, DynamicsEnvelope, DynamicsTable};
-    use ac2_proto::units::RequestId;
+    use ac2_proto::model::{
+        DynamicsBaseline, DynamicsEdgeCurve, DynamicsEnvelope, DynamicsStepJudged, DynamicsTable,
+    };
+    use ac2_proto::units::{Db, RequestId};
     use ac2_proto::{MAX_CTRL_BYTES, Reply, ReplyBody, encode_reply};
 
     const INPUTS: usize = 8;
-    let sample = ac2_proto::samples::dynamics_data();
-    let mut table: DynamicsTable = sample.table();
+    let mut table: DynamicsTable = ac2_proto::samples::dynamics_table();
     let step = table.info.steps[0];
     table.info.bursts = vec![Dbfs(-8.0); MAX_LEVELS];
     table.info.durations = vec![Seconds(0.001); MAX_DURATIONS];
@@ -609,6 +610,16 @@ fn the_largest_programmes_table_and_envelope_fit_a_ctrl_message() {
             ..input.clone()
         })
         .collect();
+    let mut judged = table.judged[0].clone();
+    judged.steps = vec![
+        DynamicsStepJudged {
+            baseline: DynamicsBaseline::Moved { drift: Db(-0.85) },
+            flagged: true,
+        };
+        MAX_LEVELS * MAX_DURATIONS
+    ];
+    judged.levels = vec![judged.levels[0]; MAX_LEVELS];
+    table.judged = vec![judged; INPUTS];
     let size = |body| {
         encode_reply(&Reply::new(RequestId(1), Ok(body)))
             .unwrap()
@@ -799,6 +810,7 @@ fn a_trace_bigger_than_a_ctrl_message_imports_and_exports() {
     assert_eq!(ta.info, tb.info);
     assert_eq!(ta.info.steps.len(), 36);
     assert_eq!(ta.inputs, tb.inputs);
+    assert_eq!(ta.judged, tb.judged);
     for (input, step) in [(4, 0), (5, 35)] {
         let env = |c: &mut Client, trace| {
             c.dynamics_envelope(Command::DynamicsEnvelope(ac2_proto::DynamicsEnvelopeArgs {

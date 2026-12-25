@@ -386,14 +386,6 @@ pub struct DynamicsData {
 }
 
 impl DynamicsData {
-    /// Its step table.
-    pub fn table(&self) -> DynamicsTable {
-        DynamicsTable {
-            info: self.info.clone(),
-            inputs: self.inputs.clone(),
-        }
-    }
-
     /// Step `step`'s envelopes of measured input `input` (a device input, zero-based), or
     /// why there are none: no such input or step.
     pub fn envelope(&self, input: u16, step: u32) -> Result<DynamicsEnvelope, String> {
@@ -486,7 +478,8 @@ pub struct DynamicsEnvelope {
 }
 
 /// A dynamics trace's step table without its envelopes (`dynamics.table`): a few kB where
-/// the envelopes of a long high-carrier run are tens of MB.
+/// the envelopes of a long high-carrier run are tens of MB. What the rows say taken together
+/// is worked out when it is asked for, never stored.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DynamicsTable {
@@ -494,4 +487,94 @@ pub struct DynamicsTable {
     pub info: DynamicsInfo,
     /// Per measured input.
     pub inputs: Vec<DynamicsInput>,
+    /// Per measured input (as `inputs`), what its rows say taken together.
+    pub judged: Vec<DynamicsJudged>,
+}
+
+/// What one measured input's rows say taken together.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DynamicsJudged {
+    /// Per step.
+    pub steps: Vec<DynamicsStepJudged>,
+    /// Every level played, once each, the quietest first.
+    pub levels: Vec<DynamicsLevelJudged>,
+    /// The gain reduction over every level.
+    pub reduction: DynamicsReduction,
+}
+
+/// Whether a step left the processor where it found it.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DynamicsStepJudged {
+    /// Where its rest left the processor.
+    pub baseline: DynamicsBaseline,
+    /// It compares with no other run's step: its baseline moved, or that of the step before
+    /// it, so it started from elsewhere.
+    pub flagged: bool,
+}
+
+/// Where a step's rest left the processor.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DynamicsBaseline {
+    /// Within what its release leaves.
+    Steady,
+    /// Further from its baseline than its release leaves it.
+    Moved {
+        /// The step's drift.
+        drift: Db,
+    },
+    /// The rest reached its longest without recovering.
+    NotRecovered,
+    /// No time constant at the level to judge by, or no signal at the rest's end.
+    CantTell,
+}
+
+/// One level played and what its steps say.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DynamicsLevelJudged {
+    /// Burst level.
+    pub level: Dbfs,
+    /// What its steps say.
+    pub says: DynamicsLevelSays,
+}
+
+/// What a level's steps say of the processor's gain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DynamicsLevelSays {
+    /// The input held no carrier at any burst's end.
+    NoSignal,
+    /// Nothing in any of its steps times a gain reduction.
+    CantTell,
+    /// No step of it has an attack.
+    NoGainReduction,
+    /// A step of it has an attack.
+    GainReduction,
+}
+
+/// The gain reduction of a measured input over every level.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DynamicsReduction {
+    /// No level reduces gain.
+    None,
+    /// The path may still ring with the burst at a rest's end, so what reads as gain reduction
+    /// may be its slow build-up.
+    Ringing {
+        /// How far the gain is above its baseline there.
+        above: Db,
+    },
+    /// The largest reached.
+    Reached {
+        /// Gain reduction.
+        gr: Db,
+        /// The level it was reached at.
+        level: Dbfs,
+        /// A settled gain reduction; else no level that reduces gain has one, and this is the
+        /// largest at a burst's end.
+        settled: bool,
+    },
 }

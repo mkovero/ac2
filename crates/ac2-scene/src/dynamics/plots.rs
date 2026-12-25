@@ -229,9 +229,8 @@ pub(super) fn envelopes(
         style,
     );
     for (cv, s, e) in &shown {
-        let flags = flagged(&baselines(cv.info(), cv.rows()));
         // A step after a moved baseline started from elsewhere: dashed.
-        let after_moved = *s > 0 && flags.get(*s) == Some(&true);
+        let after_moved = *s > 0 && cv.flagged(*s);
         let stroke = Stroke {
             color: cv.color,
             width: theme.trace_width,

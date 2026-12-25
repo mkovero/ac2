@@ -201,3 +201,61 @@ pub fn dynamics_data() -> DynamicsData {
         envelopes: vec![vec![edges]],
     }
 }
+
+/// The sample run's table, `judged` as the daemon works it out from its one step.
+pub fn dynamics_table() -> DynamicsTable {
+    let d = dynamics_data();
+    DynamicsTable {
+        info: d.info,
+        inputs: d.inputs,
+        judged: vec![DynamicsJudged {
+            steps: vec![DynamicsStepJudged {
+                baseline: DynamicsBaseline::Steady,
+                flagged: false,
+            }],
+            levels: vec![DynamicsLevelJudged {
+                level: Dbfs(-8.0),
+                says: DynamicsLevelSays::GainReduction,
+            }],
+            reduction: DynamicsReduction::Reached {
+                gr: Db(8.0),
+                level: Dbfs(-8.0),
+                settled: true,
+            },
+        }],
+    }
+}
+
+/// Every word a judgement can have. Its shape alone: no run of one step says all of them.
+pub(super) fn dynamics_table_in_every_word() -> DynamicsTable {
+    use DynamicsBaseline as B;
+    use DynamicsLevelSays as L;
+    let judged = |reduction| DynamicsJudged {
+        steps: [
+            (B::Moved { drift: Db(-0.85) }, true),
+            (B::NotRecovered, true),
+            (B::CantTell, false),
+        ]
+        .map(|(baseline, flagged)| DynamicsStepJudged { baseline, flagged })
+        .to_vec(),
+        levels: [
+            (-26.0, L::NoSignal),
+            (-20.0, L::CantTell),
+            (-14.0, L::NoGainReduction),
+            (-8.0, L::GainReduction),
+        ]
+        .map(|(l, says)| DynamicsLevelJudged {
+            level: Dbfs(l),
+            says,
+        })
+        .to_vec(),
+        reduction,
+    };
+    let mut t = dynamics_table();
+    t.inputs.push(t.inputs[0].clone());
+    t.judged = vec![
+        judged(DynamicsReduction::None),
+        judged(DynamicsReduction::Ringing { above: Db(2.875) }),
+    ];
+    t
+}

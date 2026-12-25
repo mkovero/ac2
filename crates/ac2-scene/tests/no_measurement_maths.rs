@@ -188,12 +188,6 @@ const ALLOWED: &[(&str, Form, usize, &str)] = &[
         "the smallest margin of those listed",
     ),
     ("align.rs", Neighbour, 1, "the ends of a range of columns"),
-    (
-        "dynamics.rs",
-        Neighbour,
-        1,
-        "whether the step before moved too",
-    ),
     ("plate/stack.rs", Named, 1, "places the peak list's plate"),
     (
         "spectrum/draw.rs",
@@ -273,13 +267,6 @@ const ALLOWED: &[(&str, Form, usize, &str)] = &[
         1,
         "the bound over a run's samples",
     ),
-    (
-        "dynamics.rs",
-        Extreme,
-        2,
-        "the largest difference between runs",
-    ),
-    ("dynamics.rs", Named, 1, "the median over a run's steps"),
 ];
 
 fn sources(dir: &Path, out: &mut Vec<PathBuf>) {

@@ -13,7 +13,7 @@ fn verdict_of(gr: impl Fn(f64) -> Option<DynamicsRow>) -> String {
             r
         })
     });
-    verdict(&t.inputs[0].rows, &t.info.steps)
+    verdict(&t, 0)
 }
 
 fn with_gr(level: f64, settled: Option<f64>) -> DynamicsRow {
@@ -59,8 +59,8 @@ fn a_baseline_that_cannot_tell_still_shows_its_drift() {
         r.drift = Some(Db(-0.36));
         r
     });
-    let b = baselines(&t.info, &t.inputs[0].rows);
-    assert!(b.iter().all(|b| *b == Baseline::CantTell), "{b:?}");
+    let b = baselines(&t);
+    assert!(b.iter().all(|b| *b == DynamicsBaseline::CantTell), "{b:?}");
     let steps = step_table(&t, |i| i.to_string());
     let col = DynamicsMetric::ALL
         .iter()
@@ -93,7 +93,7 @@ fn verdict_cannot_tell_a_long_decay_from_gain_reduction() {
     // One noisy reading of a level's lifts no verdict.
     let mut noisy = table(|_, s| with_gr(s.level.0, Some(s.level.0 + 21.0)));
     noisy.inputs[0].rows[0].drift = Some(Db(1.14));
-    let v = verdict(&noisy.inputs[0].rows, &noisy.info.steps);
+    let v = verdict(&answered(&noisy), 0);
     assert!(v.starts_with("gain reduction"), "{v}");
     // A decay of 0.4 s after bursts of 3 ms to 1 s, whatever order they were played in: the
     // short bursts hardly drive it, and their readings do not hide it.
@@ -117,7 +117,10 @@ fn verdict_cannot_tell_a_long_decay_from_gain_reduction() {
                 (r, s)
             })
             .unzip();
-        verdict(&rows, &steps)
+        let mut t = table(row);
+        t.info.steps = steps;
+        t.inputs[0].rows = rows;
+        verdict(&answered(&t), 0)
     };
     let mut reversed = ringing;
     reversed.reverse();
@@ -138,10 +141,7 @@ fn verdict_cannot_tell_a_long_decay_from_gain_reduction() {
         r.drift = Some(Db(20.0));
         r
     });
-    assert_eq!(
-        verdict(&gate.inputs[0].rows, &gate.info.steps),
-        "no gain reduction at any level"
-    );
+    assert_eq!(verdict(&gate, 0), "no gain reduction at any level");
 }
 
 /// The same path with rests long enough for its decay: no burst settles and the output is above

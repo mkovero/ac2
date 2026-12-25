@@ -12,6 +12,7 @@ pub mod band_levels;
 pub mod band_log;
 pub mod check;
 pub mod columns;
+pub mod dynamics;
 pub mod eq;
 pub mod ir_wav;
 mod log_files;

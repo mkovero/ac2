@@ -321,7 +321,7 @@ number the check reads "can't tell"; the drift itself was measured and is shown,
 Table, "baseline moved −0.85 dB" in the readout (a measured number, no cause), and Envelopes
 draws the following step's curve dashed. The drift metric in Steps shows the whole picture,
 including a slow thermal ramp, which crosses the threshold only once it is as large as a moved
-baseline. No wire change: `drift` and `release_tau` are in the step table.
+baseline. `ac2-core` judges it (`dynamics/judge.rs`) and the daemon sends it with the step table.
 
 A verdict of gain reduction also needs its baseline from below: a processor recovers towards
 `g₀` from a lower gain. A level whose rests end (the median after the longer half of its bursts: a

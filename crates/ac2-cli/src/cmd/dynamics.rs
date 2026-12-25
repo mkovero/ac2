@@ -393,11 +393,12 @@ const NARROW: [usize; 9] = [2, 3, 4, 5, 6, 7, 11, 13, 15];
 pub(crate) fn verdicts(d: &DynamicsTable) -> serde_json::Value {
     d.inputs
         .iter()
-        .map(|i| {
+        .enumerate()
+        .map(|(n, i)| {
             json!({
                 "input": i.input,
                 "name": i.name,
-                "text": ac2_scene::dynamics::verdict(&i.rows, &d.info.steps),
+                "text": ac2_scene::dynamics::verdict(d, n),
             })
         })
         .collect()
@@ -486,7 +487,7 @@ pub(crate) fn step_table(
         ac2_scene::format::dbfs(i.pilot.0),
         if i.replayed { ", rests replayed" } else { "" }
     );
-    for (input, rows) in d.inputs.iter().zip(&blocks) {
+    for (n, (input, rows)) in d.inputs.iter().zip(&blocks).enumerate() {
         // Another rig's input is named with its rig (`ketunkolo in 1`); this rig's by its
         // number alone, which needs the word.
         let name = names.name(input.input);
@@ -507,11 +508,7 @@ pub(crate) fn step_table(
                 None => format!("{NO_SIGNAL} at the pilot"),
             }
         );
-        let _ = writeln!(
-            s,
-            "  {}",
-            ac2_scene::dynamics::verdict(&input.rows, &i.steps)
-        );
+        let _ = writeln!(s, "  {}", ac2_scene::dynamics::verdict(d, n));
         let _ = writeln!(s, "{}", line(&header));
         for r in rows {
             let _ = writeln!(s, "{}", line(r));
@@ -797,11 +794,7 @@ mod tests {
     /// finder's and sweep's precision (a third decimal where there is one).
     #[test]
     fn the_head_line_says_envelope_delay_at_the_carrier() {
-        let d = ac2_proto::samples::dynamics_data();
-        let mut t = DynamicsTable {
-            info: d.info,
-            inputs: d.inputs,
-        };
+        let mut t = ac2_proto::samples::dynamics_table();
         t.inputs[0].delay = Some(ac2_proto::units::Seconds(0.007_515));
         let names = ac2_scene::remote_inputs::StreamInputNames::new(&[], None);
         let text = step_table(TraceId(3), &t, &names, Columns::Narrow);
@@ -817,11 +810,7 @@ mod tests {
     fn the_table_reads_as_the_panes_does() {
         use ac2_proto::model::layout::DynamicsMetric as M;
         use ac2_scene::dynamics::{metric_heading, value, value_text};
-        let d = ac2_proto::samples::dynamics_data();
-        let mut t = DynamicsTable {
-            info: d.info,
-            inputs: d.inputs,
-        };
+        let mut t = ac2_proto::samples::dynamics_table();
         t.inputs[0].g0 = Some(ac2_proto::units::Db(-0.25));
         let r = &mut t.inputs[0].rows[0];
         r.gr_end = Some(ac2_proto::units::Db(-0.04));
@@ -855,11 +844,7 @@ mod tests {
 
     /// A run of two inputs, the second another rig's, every step `r`.
     fn two_inputs(r: &ac2_proto::model::DynamicsRow, steps: usize) -> DynamicsTable {
-        let d = ac2_proto::samples::dynamics_data();
-        let mut t = DynamicsTable {
-            info: d.info,
-            inputs: d.inputs,
-        };
+        let mut t = ac2_proto::samples::dynamics_table();
         let step = t.info.steps[0];
         t.info.steps = vec![step; steps];
         let mut other = t.inputs[0].clone();
@@ -869,7 +854,7 @@ mod tests {
         for i in &mut t.inputs {
             i.rows = vec![r.clone(); steps];
         }
-        t
+        ac2_traces::dynamics::table(&t.info, &t.inputs)
     }
 
     fn remote() -> [ac2_proto::model::RemoteInput; 1] {
@@ -928,7 +913,7 @@ mod tests {
             .filter(|k| words(lines[*k]) == header)
             .collect();
         assert_eq!(heads.len(), 2, "{text}");
-        let verdict = ac2_scene::dynamics::verdict(&t.inputs[0].rows, &t.info.steps);
+        let verdict = ac2_scene::dynamics::verdict(&t, 0);
         for (h, name) in heads.iter().zip(["in 5 · ", "ketunkolo in 32 · "]) {
             assert!(lines[h - 2].starts_with(name), "{text}");
             assert_eq!(lines[h - 1], format!("  {verdict}"), "{text}");
