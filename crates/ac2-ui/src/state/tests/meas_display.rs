@@ -68,6 +68,7 @@ fn spectra_at_rev(
         let data = FrameData::Spec(SpecFrame {
             meas: MeasId(*meas),
             meta: SpecMeta {
+                peaks: None,
                 window: Window::Hann,
                 scale: LevelScale::Dbfs,
                 level: ac2_proto::model::SpecLevel::Tone,

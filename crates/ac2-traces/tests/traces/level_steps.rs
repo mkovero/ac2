@@ -70,5 +70,5 @@ fn level_steps_csv_and_session_round_trip() {
     let b = &back.traces[0];
     assert_eq!(b.meta, t.meta);
     assert_eq!(b.level_steps.as_deref(), Some(d));
-    assert!(b.data().level_steps.is_some());
+    assert!(b.data(&[]).level_steps.is_some());
 }

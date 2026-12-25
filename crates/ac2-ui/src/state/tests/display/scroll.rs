@@ -19,6 +19,7 @@ fn frame(t: &mut T, i: u64, drained: Instant) {
     let data = FrameData::Spec(SpecFrame {
         meas: MeasId(2),
         meta: SpecMeta {
+            peaks: None,
             window: Window::Hann,
             scale: LevelScale::Dbfs,
             level: ac2_proto::model::SpecLevel::Tone,

@@ -42,8 +42,10 @@ fn tf_strategy() -> impl Strategy<Value = Frame> {
                 data: FrameData::Tf(TfFrame {
                     range: None,
                     group_delay: None,
+                    phase_turns: None,
                     meas: MeasId(meas),
                     meta: TfMeta {
+                        peaks: None,
                         delay: Seconds(0.001),
                         nudged: Seconds(0.0),
                         smoothing: None,
@@ -318,6 +320,7 @@ proptest! {
         t.align = None;
         t.range = None;
         t.group_delay = None;
+        t.phase_turns = None;
         let back = decode_frame(&parts_ref(&encode_frame(&f).expect("encodes"))).expect("decodes");
         let (mag, phase, coh) = tf_arrays(&back);
         for (i, (m, p, c)) in vals.iter().enumerate() {

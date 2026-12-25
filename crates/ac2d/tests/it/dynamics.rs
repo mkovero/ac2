@@ -227,7 +227,10 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
         "one shot, disarmed"
     );
 
-    let data = c.trace_data(Command::TraceGet { trace });
+    let data = c.trace_data(Command::TraceGet {
+        trace,
+        peaks: Vec::new(),
+    });
     assert_eq!(data.meta.kind, TraceKind::Dynamics);
     assert_eq!(data.meta.edit.owner, TraceOwner::Meas { meas });
     assert!(matches!(
@@ -296,7 +299,10 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
         owner: TraceOwner::Imported,
     });
     assert_eq!(back.kind, TraceKind::Dynamics);
-    let again = c.trace_data(Command::TraceGet { trace: back.id });
+    let again = c.trace_data(Command::TraceGet {
+        trace: back.id,
+        peaks: Vec::new(),
+    });
     assert_eq!(
         again.dynamics.as_ref().map(|d| &d.info),
         data.dynamics.as_ref().map(|d| &d.info)
@@ -317,7 +323,10 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
 
     // A replayed run plays the first run's rests and is numbered after it.
     let replay = play(&mut d, &mut c, &sub, &ka, token, meas, Some(back.id));
-    let second = c.trace_data(Command::TraceGet { trace: replay });
+    let second = c.trace_data(Command::TraceGet {
+        trace: replay,
+        peaks: Vec::new(),
+    });
     assert!(matches!(
         &second.meta.source,
         TraceSource::Dynamics { number: 2, .. }
@@ -832,7 +841,10 @@ fn slow_a_silent_input_keeps_the_others_result() {
     );
     let trace = play(&mut d, &mut c, &sub, &ka, token, meas, None);
     let data = c
-        .trace_data(Command::TraceGet { trace })
+        .trace_data(Command::TraceGet {
+            trace,
+            peaks: Vec::new(),
+        })
         .dynamics
         .expect("dynamics data");
     let [silent, good] = &data.inputs[..] else {
@@ -868,7 +880,10 @@ fn slow_a_silent_input_keeps_the_others_result() {
         owner: TraceOwner::Imported,
     });
     let again = c
-        .trace_data(Command::TraceGet { trace: back.id })
+        .trace_data(Command::TraceGet {
+            trace: back.id,
+            peaks: Vec::new(),
+        })
         .dynamics
         .expect("dynamics data");
     assert_eq!(again.inputs[0].rows, silent.rows);

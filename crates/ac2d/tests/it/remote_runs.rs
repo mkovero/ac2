@@ -286,14 +286,20 @@ fn slow_a_sweep_measures_a_remote_input_placed_by_the_clock() {
         panic!("{st:?}");
     };
     assert_eq!(traces.len(), 2);
-    let local = p.ca.trace_data(Command::TraceGet { trace: traces[0] });
+    let local = p.ca.trace_data(Command::TraceGet {
+        trace: traces[0],
+        peaks: Vec::new(),
+    });
     let want = f64::from(ACOUSTIC_DELAY) / f64::from(FS);
     assert!(
         (local.meta.delay.0 - want).abs() < 1.5 / f64::from(FS),
         "{} s",
         local.meta.delay.0
     );
-    let theirs = p.ca.trace_data(Command::TraceGet { trace: traces[1] });
+    let theirs = p.ca.trace_data(Command::TraceGet {
+        trace: traces[1],
+        peaks: Vec::new(),
+    });
     assert!(theirs.sweep.is_some(), "{:?}", theirs.meta);
     // Named as every client names the input, never by its stream channel.
     assert!(
@@ -343,7 +349,10 @@ fn slow_a_remote_mics_curve_is_its_rigs_on_a_sweep_and_on_a_capture() {
             st => assert!(tries < 5, "{st:?}"),
         }
     };
-    let t = p.ca.trace_data(Command::TraceGet { trace });
+    let t = p.ca.trace_data(Command::TraceGet {
+        trace,
+        peaks: Vec::new(),
+    });
     assert_eq!(t.meta.mic.as_ref().map(|m| m.name.as_str()), Some(MIC));
     let mc = t.meta.mic_curve.as_ref().expect("the mic's curve applied");
     assert_eq!((mc.mic.as_str(), mc.f_norm), (MIC, Hz(1000.0)));
@@ -573,7 +582,12 @@ fn slow_a_dynamics_run_analyses_a_remote_input_and_fails_on_its_loss() {
     let DynamicsStatus::Done { trace } = st else {
         panic!("{st:?}");
     };
-    let data = p.ca.trace_data(Command::TraceGet { trace }).dynamics;
+    let data =
+        p.ca.trace_data(Command::TraceGet {
+            trace,
+            peaks: Vec::new(),
+        })
+        .dynamics;
     let inputs = data.expect("dynamics data").inputs;
     assert_eq!((inputs[0].input, inputs[1].input), (1, REMOTE_BASE));
     assert!(inputs[0].g0.is_some());

@@ -70,6 +70,7 @@ mod net_toggle;
 mod network;
 mod osc;
 mod output_sources;
+mod peaks;
 mod power_cut;
 mod publish;
 mod recording;

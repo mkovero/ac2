@@ -102,7 +102,7 @@ fn delayed(id: u32, epoch: u32, arrival: f64, inserted: f64, coh: f32) -> Stored
             phase_deg: Some(
                 f.iter()
                     .map(|f| {
-                        ac2_traces::columns::wrap_deg(-360.0 * f * (arrival - inserted)) as f32
+                        ac2_core::phase_turns::wrap_deg(-360.0 * f * (arrival - inserted)) as f32
                     })
                     .collect(),
             ),

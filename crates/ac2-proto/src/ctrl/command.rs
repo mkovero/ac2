@@ -444,6 +444,10 @@ pub enum Command {
     TraceGet {
         /// Trace.
         trace: TraceId,
+        /// The coherence masks to read its peaks and dips under, one set each
+        /// ([`TracePeaks::blank_below`](crate::model::TracePeaks::blank_below)), at most
+        /// [`TraceData::PEAK_MASKS`](crate::model::TraceData::PEAK_MASKS); empty: no peaks.
+        peaks: Vec<Option<f32>>,
     },
     /// Replace a trace's editable properties (the whole value: last write wins).
     #[serde(rename = "trace.update")]

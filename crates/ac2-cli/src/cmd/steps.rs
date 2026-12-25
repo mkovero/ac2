@@ -99,7 +99,12 @@ pub(super) async fn trace_table(
     c: &Client,
     trace: TraceId,
 ) -> Result<Box<LevelStepsData>, CliError> {
-    let r = c.call(Command::TraceGet { trace }).await?;
+    let r = c
+        .call(Command::TraceGet {
+            trace,
+            peaks: Vec::new(),
+        })
+        .await?;
     let d = expect_body!("trace.get", r, ReplyBody::TraceData(d) => d)?;
     d.level_steps
         .ok_or_else(|| CliError::Refused(format!("trace {trace} holds no level-steps table")))

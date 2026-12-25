@@ -12,6 +12,8 @@ fn bumpy(meta: &TraceMeta) -> ConnEvent {
     mag[7] = -6.0;
     ConnEvent::Trace(
         Arc::new(TraceData {
+            phase_turns: None,
+            peaks: Vec::new(),
             dynamics: None,
             level_steps: None,
             meta: meta.clone(),

@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use ac2_core::average::DelayReference as CoreReference;
+use ac2_core::phase_turns::wrap_deg;
 use ac2_proto::frame::{
     Frame, FrameData, MathQuantity, MathState, OperandState, OperandStatus, ProtectionFlags,
     RtaFrame, RtaMeta, SpecFrame, SpecMeta, TfFrame, TfMeta, ValidityMask,
@@ -16,7 +17,7 @@ use ac2_proto::model::{
     PhaseBasis, SpecLevel, Weighting, Window,
 };
 use ac2_proto::units::{Hz, MeasId, Seconds, StreamEpoch};
-use ac2_traces::columns::{Columns, wrap_deg};
+use ac2_traces::columns::Columns;
 use ac2_traces::math::{self, Combine, Input};
 use ac2_traces::ops::capture_columns;
 
@@ -562,8 +563,10 @@ pub(crate) fn combine(
     };
     match cfg.domain {
         MathDomain::Transfer => FrameData::Tf(TfFrame {
+            phase_turns: None,
             meas,
             meta: TfMeta {
+                peaks: None,
                 delay: Seconds(delay),
                 nudged: Seconds(0.0),
                 smoothing: None,
@@ -592,6 +595,7 @@ pub(crate) fn combine(
             FrameData::Spec(SpecFrame {
                 meas,
                 meta: SpecMeta {
+                    peaks: None,
                     mic_range: None,
                     window,
                     scale: level_scale(&included),
@@ -625,6 +629,7 @@ pub(crate) fn combine(
             FrameData::Rta(RtaFrame {
                 meas,
                 meta: RtaMeta {
+                    peaks: None,
                     mic_range: None,
                     fraction,
                     weighting: included.first().and_then(|(_, v)| v.weighting),

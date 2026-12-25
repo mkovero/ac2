@@ -47,6 +47,8 @@ fn run() -> TraceData {
     };
     let bump = |x: f64, at: f64, db: f64| db * (-((x / at).log2() * 4.0).powi(2)).exp();
     TraceData {
+        phase_turns: None,
+        peaks: Vec::new(),
         meta: TraceMeta {
             id: TraceId(3),
             edit: TraceEdit {

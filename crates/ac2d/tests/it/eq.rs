@@ -282,7 +282,10 @@ impl Rig {
     }
 
     fn data(&mut self, id: TraceId) -> TraceData {
-        self.c.trace_data(Command::TraceGet { trace: id })
+        self.c.trace_data(Command::TraceGet {
+            trace: id,
+            peaks: Vec::new(),
+        })
     }
 
     fn capture(&mut self, meas: MeasId, name: &str) -> TraceMeta {

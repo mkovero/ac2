@@ -30,6 +30,16 @@ impl Col<'_> {
     }
 }
 
+/// What each of `turns` gains on the one before it, the first on none; `None` where that is
+/// more than an element holds.
+pub(super) fn turn_steps(turns: &[i32]) -> Option<Vec<i8>> {
+    let mut last = 0;
+    turns
+        .iter()
+        .map(|&t| i8::try_from(t.checked_sub(std::mem::replace(&mut last, t))?).ok())
+        .collect()
+}
+
 /// A levels frame's arrays ([`super::levels::cols`]) as columns.
 fn levels_cols<'a>(cols: &mut Vec<(ArrayDesc, Col<'a>)>, f: &super::levels::LevelsRef<'a>) {
     use super::levels::Values;
@@ -94,6 +104,10 @@ pub(super) fn quantise(frame: &Frame) -> Result<CodedFrame, EncodeError> {
             }
             if let Some(g) = &f.group_delay {
                 cols.push((desc(ArrayName::GroupDelay, Unit::Seconds), Col::F(g)));
+            }
+            if let Some(t) = &f.phase_turns {
+                let steps = turn_steps(t).ok_or(EncodeError::Turns)?;
+                cols.push((desc(ArrayName::PhaseTurns, Unit::Turns), Col::I(steps)));
             }
             FrameMeta::Tf(f.meta.clone())
         }

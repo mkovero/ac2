@@ -743,10 +743,12 @@ fn tf_frame(grid: &GridDef, meas: u32, gain: f64, tau: f64, bump_hz: f64) -> TfF
         .map(|f| (1.0 - (35.0 / f).powi(2)).clamp(0.05, 0.99) as f32)
         .collect();
     TfFrame {
+        phase_turns: None,
         group_delay: None,
         range: None,
         meas: MeasId(meas),
         meta: TfMeta {
+            peaks: None,
             delay: Seconds(0.0125),
             nudged: Seconds(0.0),
             smoothing: Some(Smoothing {
@@ -810,6 +812,7 @@ fn spec_frame(grid: &GridDef, meas: u32) -> SpecFrame {
     SpecFrame {
         meas: MeasId(meas),
         meta: SpecMeta {
+            peaks: None,
             window: Window::Hann,
             scale: LevelScale::Dbfs,
             level: SpecLevel::Tone,

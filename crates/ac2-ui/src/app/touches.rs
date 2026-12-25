@@ -110,6 +110,8 @@ fn topic_panes(topic: &Topic) -> &'static [PaneKind] {
         | Topic::Evt
         | Topic::Ka
         | Topic::GroupDelay { .. }
+        | Topic::PhaseTurns { .. }
+        | Topic::Peaks { .. }
         | Topic::SourceLevels
         | Topic::Audio { .. } => &[],
     }

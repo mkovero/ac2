@@ -59,6 +59,10 @@ pub struct TfFrame {
     /// [`Smoothing::group_delay_span_b`](crate::model::Smoothing::group_delay_span_b)
     /// ([`Topic::GroupDelay`]); NaN where a column has none. `None` unless a client asked.
     pub group_delay: Option<Vec<f32>>,
+    /// The whole turns to add to each column's `phase` to unwrap it along the frequencies
+    /// ([`Topic::PhaseTurns`]); a column without a phase repeats those before it. `None`
+    /// unless a client asked.
+    pub phase_turns: Option<Vec<i32>>,
 }
 
 /// IR frame.

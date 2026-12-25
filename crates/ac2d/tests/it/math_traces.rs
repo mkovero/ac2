@@ -381,7 +381,8 @@ fn ratio_edit_capture_and_summation() {
     assert!(cols.len() > 100, "valid columns {}", cols.len());
     for &i in &cols {
         assert!((t.mag[i] - 6.0).abs() < 0.3, "{} dB", t.mag[i]);
-        let off = ac2_traces::columns::wrap_deg(f64::from(t.phase[i]) - 360.0 * grid_freq(i) * dt);
+        let off =
+            ac2_core::phase_turns::wrap_deg(f64::from(t.phase[i]) - 360.0 * grid_freq(i) * dt);
         assert!(off.abs() < 5.0, "{:.0} Hz: {}° off", grid_freq(i), off);
     }
 
@@ -423,7 +424,10 @@ fn ratio_edit_capture_and_summation() {
     for &i in &band(t) {
         assert!(t.mag[i].abs() < 0.3, "{} dB", t.mag[i]);
     }
-    let data = c.trace_data(Command::TraceGet { trace: captured.id });
+    let data = c.trace_data(Command::TraceGet {
+        trace: captured.id,
+        peaks: Vec::new(),
+    });
     for &i in &band(t) {
         assert!((data.mag_db[i] - 6.0).abs() < 0.3, "{}", data.mag_db[i]);
     }

@@ -165,6 +165,8 @@ fn grid() -> GridDef {
 fn stored(id: u32, freqs: &[f64]) -> TraceData {
     let n = freqs.len();
     TraceData {
+        phase_turns: None,
+        peaks: Vec::new(),
         group_delay_s: None,
         meta: TraceMeta {
             id: TraceId(id),

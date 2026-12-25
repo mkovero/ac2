@@ -58,6 +58,7 @@ fn frames(t: &mut T, meas: &[(u32, f32)], seq: u64, incarnation: u64) {
         let data = FrameData::Spec(SpecFrame {
             meas: MeasId(*m),
             meta: SpecMeta {
+                peaks: None,
                 window: Window::Hann,
                 scale: LevelScale::Dbfs,
                 level: ac2_proto::model::SpecLevel::Tone,

@@ -2,10 +2,10 @@
 //! every operand states the same ones, only by a change of delay, and then to the analytic
 //! value at those frequencies; otherwise every operand is taken at the column centres.
 
+use ac2_core::phase_turns::wrap_deg;
 use ac2_proto::frame::{ProtectionFlags, TfFrame};
 use ac2_proto::model::{AverageMethod, MathOp, MathReference, Operand};
 use ac2_proto::units::{Seconds, TraceId};
-use ac2_traces::columns::wrap_deg;
 
 use super::{Answer, EPOCH, at_hz, avg, binary, grid, meas, member, run, stored};
 

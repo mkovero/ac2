@@ -38,7 +38,7 @@ fn mic_curve_on_a_stored_trace_is_a_display_edit() {
     let raw = delayed(4, 2, 0.0125, 0.0125, 0.95);
     let t = with_curve(raw.clone());
     let g = &t.grid;
-    let d = t.data();
+    let d = t.data(&[]);
     // Flat 0 dB measured: the served magnitude is minus the curve, 0 at 1 kHz, −3 dB from
     // 10 kHz up, +2 dB from 50 Hz down (held flat outside the points).
     let k = t.mic_curve.clone().unwrap();
@@ -49,8 +49,8 @@ fn mic_curve_on_a_stored_trace_is_a_display_edit() {
     assert!((d.mag_db[col(g, 16_000.0)] + 3.0).abs() < 1e-5);
     assert!((d.mag_db[col(g, 31.25)] - 2.0).abs() < 1e-5);
     assert_eq!(t.columns, raw.columns);
-    assert_eq!(d.phase_deg, raw.data().phase_deg);
-    assert_eq!(d.coherence, raw.data().coherence);
+    assert_eq!(d.phase_deg, raw.data(&[]).phase_deg);
+    assert_eq!(d.coherence, raw.data(&[]).coherence);
     // Export: raw columns, the curve named.
     let csv = export_csv(&t);
     assert!(
@@ -82,7 +82,7 @@ fn mic_curve_on_a_stored_trace_is_a_display_edit() {
     .unwrap();
     let l = session::load(&dir).unwrap();
     assert_eq!(l.traces[0], t);
-    assert_eq!(l.traces[0].data(), d);
+    assert_eq!(l.traces[0].data(&[]), d);
     // Averages combine corrected columns.
     let other = with_curve(delayed(5, 2, 0.0125, 0.0125, 0.95));
     let avg = average(
@@ -131,7 +131,7 @@ fn mic_curve_corrects_sweep_distortion() {
     let t = with_curve(sweep_trace(5));
     let k = t.mic_curve.clone().unwrap();
     let s = t.sweep.as_ref().unwrap();
-    let d = t.data().sweep.unwrap();
+    let d = t.data(&[]).sweep.unwrap();
     let f = t.grid.centres();
     let i = col(&t.grid, 1000.0);
     for (h, raw) in d.harmonics.iter().zip(&s.harmonics) {

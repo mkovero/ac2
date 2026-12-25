@@ -260,6 +260,7 @@ fn capture_average_math_export_import() {
     let e = c
         .call(Command::TraceGet {
             trace: TraceId(999),
+            peaks: Vec::new(),
         })
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::NotFound);

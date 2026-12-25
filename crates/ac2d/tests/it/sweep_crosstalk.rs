@@ -76,7 +76,10 @@ fn slow_crosstalk_inputs_are_curves_on_the_measurement_inputs_trace() {
     };
     // One trace: the measurement input's. No crosstalk input makes one.
     assert_eq!(traces.len(), 1);
-    let t = c.trace_data(Command::TraceGet { trace: traces[0] });
+    let t = c.trace_data(Command::TraceGet {
+        trace: traces[0],
+        peaks: Vec::new(),
+    });
     let centres = c
         .grid(Command::GridGet {
             grid_id: t.meta.grid_id,

@@ -410,10 +410,12 @@ impl Transfer {
     fn blank_frame(&self) -> TfFrame {
         let n = self.grid.frequencies().len();
         TfFrame {
+            phase_turns: None,
             range: None,
             group_delay: None,
             meas: self.meas,
             meta: TfMeta {
+                peaks: None,
                 delay: Seconds(self.delay_s),
                 nudged: Seconds(self.nudged_samples / self.fs),
                 smoothing: self.cfg.smoothing,
@@ -510,10 +512,12 @@ impl Transfer {
             }
         };
         TfFrame {
+            phase_turns: None,
             range: None,
             group_delay: None,
             meas: self.meas,
             meta: TfMeta {
+                peaks: None,
                 delay: Seconds(self.delay_s),
                 nudged: Seconds(self.nudged_samples / self.fs),
                 smoothing: self.cfg.smoothing,

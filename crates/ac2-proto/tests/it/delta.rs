@@ -217,6 +217,7 @@ fn a_base_that_does_not_fit_forces_a_keyframe() {
         t.coh.pop();
         t.validity.pop();
         t.group_delay.as_mut().map(Vec::pop);
+        t.phase_turns.as_mut().map(Vec::pop);
         if let Some(a) = &mut t.align {
             for v in [
                 &mut a.phase_before,
@@ -246,6 +247,7 @@ fn a_base_that_does_not_fit_forces_a_keyframe() {
         t.meta.filled = 0.25;
         t.meta.delay = Seconds(0.5);
         t.meta.nudged = Seconds(0.25);
+        t.meta.peaks = None;
     }
     let x = coded(&g);
     let d = encode_delta(&x, &base).expect("encodes").expect("fits");
@@ -277,6 +279,7 @@ fn tf(n_mag: Vec<(f32, f32)>, phase: Vec<(f32, f32)>, coh: Vec<(f32, f32)>, firs
         data: FrameData::Tf(TfFrame {
             meas: MeasId(1),
             meta: TfMeta {
+                peaks: None,
                 delay: Seconds(0.001),
                 nudged: Seconds(0.0),
                 smoothing: None,
@@ -300,6 +303,7 @@ fn tf(n_mag: Vec<(f32, f32)>, phase: Vec<(f32, f32)>, coh: Vec<(f32, f32)>, firs
                 coh: pick(&coh),
             }),
             group_delay: Some(pick(&n_mag)),
+            phase_turns: Some((0..n_mag.len()).map(|i| i as i32 / 7 % 3).collect()),
         }),
     }
 }

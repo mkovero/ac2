@@ -109,7 +109,10 @@ pub fn commands() -> Vec<Command> {
             slot: Some(3),
         },
         Command::TraceList,
-        Command::TraceGet { trace: TraceId(7) },
+        Command::TraceGet {
+            trace: TraceId(7),
+            peaks: vec![None, Some(0.5)],
+        },
         Command::TraceUpdate {
             trace: TraceId(7),
             edit: edit(),

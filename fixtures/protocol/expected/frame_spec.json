@@ -1,7 +1,7 @@
 {
  "topic": "d/5/spec",
  "header": {
-  "v": 153,
+  "v": 154,
   "kind": "spec",
   "seq": 1234,
   "audio_sample": 172800000,
@@ -138,7 +138,8 @@
       "type": "read",
       "level": -98.25
      }
-    }
+    },
+    "peaks": null
    }
   }
  },

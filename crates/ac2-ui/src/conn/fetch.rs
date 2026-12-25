@@ -216,7 +216,13 @@ pub(super) async fn fetch_curve(c: Client, id: TraceId, job: CurveJob, out: supe
             Err(e) => outcome(&e),
         },
         CurveJob::Trace(grid) => {
-            let data = match c.call(Command::TraceGet { trace: id }).await {
+            let data = match c
+                .call(Command::TraceGet {
+                    trace: id,
+                    peaks: Vec::new(),
+                })
+                .await
+            {
                 Ok(ReplyBody::TraceData(d)) => *d,
                 Ok(_) => return Outcome::Settled,
                 Err(e) => return outcome(&e),

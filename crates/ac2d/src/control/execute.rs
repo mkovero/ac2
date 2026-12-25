@@ -373,7 +373,7 @@ impl Control {
             Command::TraceCapture { meas, name, slot } => {
                 self.trace_capture(meas, name, slot, None)
             }
-            Command::TraceGet { trace } => self.trace_get(trace),
+            Command::TraceGet { trace, peaks } => self.trace_get(trace, &peaks),
             Command::DynamicsTable { trace } => self.dynamics_table(trace),
             Command::DynamicsEnvelope(a) => self.dynamics_envelope(a.trace, a.input, a.step),
             Command::TraceUpdate { trace, edit } => self.trace_update(trace, edit),
@@ -480,6 +480,7 @@ impl Control {
             Command::StateSnapshot => self.state_snapshot(peer),
             Command::StateSince { rev } => self.state_since(rev),
             Command::GridGet { grid_id } => self
+                .known
                 .grids
                 .get(grid_id)
                 .map(ReplyBody::Grid)

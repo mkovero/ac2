@@ -27,6 +27,12 @@ pub fn data_requests() -> Vec<DataRequest> {
         DataUp::Subscribe {
             sub: Subscription::Topic(Topic::GroupDelay { meas: MeasId(1) }),
         },
+        DataUp::Subscribe {
+            sub: Subscription::Topic(Topic::PhaseTurns { meas: MeasId(1) }),
+        },
+        DataUp::Subscribe {
+            sub: Subscription::Topic(Topic::Peaks { meas: MeasId(1) }),
+        },
         DataUp::Unsubscribe {
             sub: Subscription::Topic(tf),
         },

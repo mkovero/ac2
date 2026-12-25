@@ -128,6 +128,7 @@ impl Fx {
                 validity: vec![ValidityMask::NONE; n],
             },
             meta: TfMeta {
+                peaks: None,
                 delay: Seconds(0.0),
                 nudged: Seconds(0.0),
                 smoothing: None,

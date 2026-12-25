@@ -27,13 +27,12 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use ac2_proto::units::MeasId;
 use ac2_proto::{CodedFrame, Topic};
 use ac2_zmq::{Error as ZmqError, Message, Part, PollItem, Socket, poll};
 
 use crate::chain::Slot;
 use crate::control::ControlMsg;
-use crate::group_delay::{Grids, GroupDelays};
+use crate::derived::{Derived, Known};
 use crate::network::{NetReason, Pair};
 use crate::outbox::{
     FrameRx, TAG_ATTACH, TAG_AUDIO, TAG_CLEAR, TAG_DETACH, TAG_EVENT, TAG_FRAME, TAG_KA, TAG_REPLY,
@@ -67,13 +66,10 @@ impl Interest {
         self.prefixes().keys().any(|p| p.starts_with(prefix))
     }
 
-    /// The measurements whose group delay a client asks for.
-    pub(crate) fn group_delays(&self) -> Vec<MeasId> {
-        let asked = |p: &Vec<u8>| match Topic::parse(p) {
-            Ok(Topic::GroupDelay { meas }) => Some(meas),
-            _ => None,
-        };
-        self.prefixes().keys().filter_map(asked).collect()
+    /// The topics subscribed in full, those without frames of their own among them.
+    pub(crate) fn topics(&self) -> Vec<Topic> {
+        let parsed = |p: &Vec<u8>| Topic::parse(p).ok();
+        self.prefixes().keys().filter_map(parsed).collect()
     }
 
     /// The count of changes to the set of prefixes. It advances once the set has changed,
@@ -198,12 +194,12 @@ pub(crate) fn spawn(
     sockets: IoSockets,
     to_control: Sender<ControlMsg>,
     interest: Arc<Interest>,
-    grids: Grids,
+    known: Known,
     fps: u32,
 ) -> std::io::Result<JoinHandle<()>> {
     std::thread::Builder::new()
         .name("ac2d-io".into())
-        .spawn(move || run(sockets, &to_control, &interest, grids, fps))
+        .spawn(move || run(sockets, &to_control, &interest, known, fps))
 }
 
 /// The newest frame per topic, and the order peers are served them in.
@@ -381,7 +377,7 @@ fn curve_peer(m: &Message, what: &str) -> Option<CurvePeer> {
 }
 
 #[allow(clippy::too_many_lines)]
-fn run(s: IoSockets, to_control: &Sender<ControlMsg>, interest: &Interest, grids: Grids, fps: u32) {
+fn run(s: IoSockets, to_control: &Sender<ControlMsg>, interest: &Interest, known: Known, fps: u32) {
     let IoSockets {
         router,
         data,
@@ -397,7 +393,7 @@ fn run(s: IoSockets, to_control: &Sender<ControlMsg>, interest: &Interest, grids
     // defer.
     let min_gap = period / 2;
     let mut slots = Slots::default();
-    let mut group_delays = GroupDelays::new(grids);
+    let mut derived = Derived::new(known);
     let mut peers = Peers::default();
     let mut net: Option<Net> = None;
     let mut drops = ReplyDrops::default();
@@ -672,7 +668,7 @@ fn run(s: IoSockets, to_control: &Sender<ControlMsg>, interest: &Interest, grids
         // before it.
         let now = Instant::now();
         slots.take(&frames);
-        group_delays.add(&mut slots, interest);
+        derived.add(&mut slots, interest);
         peers.sweep(now, interest);
         due = peers.serve(&data, &slots.map, &slots.order, now, min_gap, interest);
         if let Some(n) = &mut net {

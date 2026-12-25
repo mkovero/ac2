@@ -2,6 +2,7 @@
 
 use ac2_core::group_delay;
 use ac2_core::mic_curve::Correction;
+use ac2_core::phase_turns::{phase_turns, wrap_deg};
 use ac2_proto::GridDef;
 use ac2_proto::model::{DynamicsData, Smoothing, SweepData, TraceData, TraceMeta, TransferIr};
 
@@ -114,10 +115,31 @@ impl StoredTrace {
         Some(g.into_iter().map(|g| g as f32).collect())
     }
 
-    /// The `trace.get` reply: display columns and sweep (mic curve and smoothing applied).
-    pub fn data(&self) -> TraceData {
+    /// The whole turns that unwrap the phase of the display columns `c`; `None` without one.
+    fn phase_turns(&self, c: &Columns) -> Option<Vec<i32>> {
+        let p = c.phase_deg.as_deref()?;
+        let shown = |(p, m): (&f32, &f32)| {
+            if m.is_finite() {
+                f64::from(*p)
+            } else {
+                f64::NAN
+            }
+        };
+        Some(phase_turns(p.iter().zip(&c.mag_db).map(shown)))
+    }
+
+    /// The `trace.get` reply: display columns and sweep (mic curve and smoothing applied),
+    /// with the peaks of its magnitude under each coherence mask of `peaks`.
+    pub fn data(&self, peaks: &[Option<f32>]) -> TraceData {
         let c = self.display_columns();
         TraceData {
+            phase_turns: self.phase_turns(&c),
+            peaks: crate::peaks::of_stored(
+                &self.grid.centres(),
+                &c.mag_db,
+                c.coherence.as_deref(),
+                peaks,
+            ),
             group_delay_s: self.group_delay(&c),
             meta: self.meta.clone(),
             mag_db: c.mag_db,
@@ -131,31 +153,13 @@ impl StoredTrace {
     }
 }
 
-/// Unwraps degrees along the columns (NaN gaps restart nothing: the next finite value is
-/// unwrapped against the last finite one).
-fn unwrap_deg(p: &[f32]) -> Vec<f64> {
-    let mut out = Vec::with_capacity(p.len());
-    let mut last: Option<f64> = None;
-    for &v in p {
-        let v = f64::from(v);
-        if !v.is_finite() {
-            out.push(f64::NAN);
-            continue;
-        }
-        let u = match last {
-            None => v,
-            Some(l) => v + 360.0 * ((l - v) / 360.0).round(),
-        };
-        last = Some(u);
-        out.push(u);
-    }
-    out
-}
-
-/// Wraps degrees into (−180, 180].
-pub fn wrap_deg(d: f64) -> f64 {
-    let w = (d + 180.0).rem_euclid(360.0) - 180.0;
-    if w == -180.0 { 180.0 } else { w }
+/// Degrees along the columns without their jumps of whole turns; NaN stays NaN.
+fn unwrapped(p: &[f32]) -> Vec<f64> {
+    let turns = phase_turns(p.iter().map(|v| f64::from(*v)));
+    p.iter()
+        .zip(turns)
+        .map(|(v, k)| f64::from(*v) + 360.0 * f64::from(k))
+        .collect()
 }
 
 /// Linear interpolation of `y` (sampled at ascending `x`) at `at`; NaN outside the sampled
@@ -200,7 +204,7 @@ pub fn resample(from: &[f64], c: &Columns, to: &[f64]) -> Columns {
     Columns {
         mag_db: to32(run(c.mag_db.iter().map(|v| f64::from(*v)).collect())),
         phase_deg: c.phase_deg.as_ref().map(|p| {
-            run(unwrap_deg(p))
+            run(unwrapped(p))
                 .into_iter()
                 .map(|v| {
                     if v.is_finite() {
@@ -242,13 +246,5 @@ mod tests {
         assert!((p[2] - 180.0).abs() < 1e-3, "{}", p[2]);
         let k = r.coherence.unwrap();
         assert!((k[2] - 0.75).abs() < 1e-4);
-    }
-
-    #[test]
-    fn wrap() {
-        assert_eq!(wrap_deg(180.0), 180.0);
-        assert_eq!(wrap_deg(-180.0), 180.0);
-        assert_eq!(wrap_deg(190.0), -170.0);
-        assert_eq!(wrap_deg(-540.0), 180.0);
     }
 }

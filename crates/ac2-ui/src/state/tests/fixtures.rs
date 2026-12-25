@@ -196,6 +196,8 @@ pub(super) fn sweep_data(id: u32) -> (Arc<TraceData>, Arc<GridDef>) {
         floor_db: vec![-80.0; n],
     };
     let data = TraceData {
+        phase_turns: None,
+        peaks: Vec::new(),
         dynamics: None,
         level_steps: None,
         meta: sweep_meta(id),

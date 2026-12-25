@@ -110,6 +110,7 @@ fn spectrum_at(seq: u64, level: f32) -> ConnEvent {
     let data = FrameData::Spec(SpecFrame {
         meas: MeasId(2),
         meta: SpecMeta {
+            peaks: None,
             window: Window::Hann,
             scale: LevelScale::Dbfs,
             level: ac2_proto::model::SpecLevel::Tone,

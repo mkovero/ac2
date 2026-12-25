@@ -452,6 +452,7 @@ fn multires_spectrum_marks_where_its_windows_change() {
     let spec = SpecFrame {
         meas: MeasId(3),
         meta: ac2_proto::frame::SpecMeta {
+            peaks: None,
             window: Window::Hann,
             scale: LevelScale::Dbfs,
             level: SpecLevel::Tone,

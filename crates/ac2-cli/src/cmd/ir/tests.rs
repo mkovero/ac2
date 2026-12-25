@@ -218,7 +218,12 @@ async fn slow_ir_capture_on_the_simulated_rig() -> R {
     assert!((thd_1k["db"].as_f64().unwrap_or(f64::NAN) + 39.6).abs() < 1.0);
     // The human summary of the same trace.
     let id: u32 = done["trace"].as_u64().ok_or("trace id")?.try_into()?;
-    let data = c.call(Command::TraceGet { trace: TraceId(id) }).await?;
+    let data = c
+        .call(Command::TraceGet {
+            trace: TraceId(id),
+            peaks: Vec::new(),
+        })
+        .await?;
     let ReplyBody::TraceData(data) = data else {
         return Err("trace data".into());
     };

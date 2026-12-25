@@ -61,7 +61,10 @@ fn contents(c: &mut Client) -> Vec<String> {
     traces(c)
         .into_iter()
         .map(|t| {
-            let d = c.trace_data(Command::TraceGet { trace: t.id });
+            let d = c.trace_data(Command::TraceGet {
+                trace: t.id,
+                peaks: Vec::new(),
+            });
             format!("{t:?} {d:?}")
         })
         .collect()
@@ -152,7 +155,10 @@ fn captures_of_a_silent_input_save_open_and_come_back() {
         });
     }
     for t in traces(&mut c) {
-        let data = c.trace_data(Command::TraceGet { trace: t.id });
+        let data = c.trace_data(Command::TraceGet {
+            trace: t.id,
+            peaks: Vec::new(),
+        });
         assert!(
             data.mag_db.iter().all(|v| v.is_nan()),
             "{}: silence has no level",

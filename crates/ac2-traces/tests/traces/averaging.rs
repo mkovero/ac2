@@ -28,7 +28,7 @@ fn complex_average_rereferes_to_the_reference_delay() {
     )
     .unwrap();
     let i = col(&r.grid, 500.0);
-    let expect = ac2_traces::columns::wrap_deg(-360.0 * 500.0 * 0.0005);
+    let expect = ac2_core::phase_turns::wrap_deg(-360.0 * 500.0 * 0.0005);
     let got = f64::from(r.columns.phase_deg.as_ref().unwrap()[i]);
     assert!((got - expect).abs() < 0.01, "{got} vs {expect}");
 }
@@ -136,7 +136,7 @@ fn a_over_b_of_stored_traces() {
     assert_eq!(q.phase, PhaseBasis::SharedTimeBase);
     let i = col(&a.grid, 250.0);
     assert!((q.columns.mag_db[i] + 6.0).abs() < 1e-4);
-    let expect = ac2_traces::columns::wrap_deg(-360.0 * 250.0 * 0.001);
+    let expect = ac2_core::phase_turns::wrap_deg(-360.0 * 250.0 * 0.001);
     let got = f64::from(q.columns.phase_deg.as_ref().unwrap()[i]);
     assert!((got - expect).abs() < 0.01, "{got} vs {expect}");
 

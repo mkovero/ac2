@@ -185,7 +185,7 @@ impl Control {
                 lock_off: HashSet::new(),
                 detached_gate: None,
             },
-            grids: s.grids.clone(),
+            known: s.known.clone(),
             seqs: Arc::new(Seqs::default()),
             ka: Keepalive {
                 seq: 0,

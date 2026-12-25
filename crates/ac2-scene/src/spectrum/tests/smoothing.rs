@@ -621,6 +621,7 @@ fn a_sine_with_no_lobe_kept_out_is_not_said_unsmoothed() {
         (false, Quantity::SmoothedTone(THIRD)),
     ] {
         let meta = ac2_proto::frame::SpecMeta {
+            peaks: None,
             window: ac2_proto::model::Window::BlackmanHarris4,
             scale: LevelScale::Dbfs,
             level: ac2_proto::model::SpecLevel::Tone,

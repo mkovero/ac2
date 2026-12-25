@@ -174,6 +174,7 @@ impl Rta {
         Some(RtaFrame {
             meas: self.meas,
             meta: RtaMeta {
+                peaks: None,
                 fraction: self.cfg.fraction,
                 weighting: Some(self.cfg.weighting),
                 scale: if self.cal.sensitivity.is_some() {

@@ -141,7 +141,13 @@ async fn traces_and_sessions() {
         (slot(a.id) == Some(None) && slot(b.id) == Some(Some(1))).then_some(())
     })
     .await;
-    let ReplyBody::TraceData(data) = c.call(Command::TraceGet { trace: a.id }).await.unwrap()
+    let ReplyBody::TraceData(data) = c
+        .call(Command::TraceGet {
+            trace: a.id,
+            peaks: Vec::new(),
+        })
+        .await
+        .unwrap()
     else {
         panic!("trace data");
     };
