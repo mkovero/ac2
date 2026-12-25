@@ -3,6 +3,50 @@
 use super::*;
 use ac2_proto::DelaySetArgs;
 
+/// How deep [`transfer`]'s engine had averaged at `f`, for the failure message of a level
+/// check at `hz`: the lowest stage, and the one serving `hz`. `meta.filled` is the least full
+/// stage's share of the blocks it needs: from the start of the audio, with no delay change,
+/// that is the lowest one, whose hop is the longest. A stage is full unless `meta.settling`
+/// covers what it serves.
+fn averages(f: &ac2_proto::frame::TfFrame, hz: f64) -> String {
+    use ac2_core::mtw;
+    let g = transfer_grid();
+    let e = mtw::Mtw::new(mtw::MtwConfig {
+        sample_rate_hz: f64::from(FS),
+        ladder: mtw::Ladder::Standard,
+        depth: mtw::DepthPolicy::EqualConfidence,
+        averaging: mtw::Averaging::Fifo { blocks: 4 },
+        grid: ac2_core::grid::LogGrid {
+            ppo: g.ppo,
+            k_min: g.k_min,
+            k_max: g.k_max,
+        },
+        delay_samples: 0.0,
+    })
+    .unwrap();
+    let stages = &e.layout().stages;
+    let full = |i: usize| e.stage_averaging()[i].full_blocks();
+    let eff_avg = |i: usize, blocks: usize| {
+        let window = ac2_core::window::Window::Hann.coefficients(stages[i].nfft);
+        mtw::OverlapModel::new(&window, stages[i].hop).neff_fifo(blocks, 1)
+    };
+    let low = stages.len() - 1;
+    let low_blocks = (f64::from(f.meta.filled) * full(low)).round() as usize;
+    let at = stages.iter().rposition(|s| s.served_hi_hz >= hz).unwrap();
+    let filling = f.meta.settling.is_some_and(|r| hz <= r.hi_hz.0);
+    format!(
+        "the lowest stage (to {:.0} Hz) averaged {low_blocks} of {} blocks, eff_avg {:.2}; \
+         stage {at}, serving {hz:.1} Hz, {} {} blocks, eff_avg {:.2} when full; settling {:?}",
+        stages[low].served_hi_hz,
+        full(low),
+        eff_avg(low, low_blocks),
+        if filling { "fewer than its" } else { "all" },
+        full(at),
+        eff_avg(at, full(at) as usize),
+        f.meta.settling
+    )
+}
+
 #[test]
 fn capture_average_math_export_import() {
     let mut r = rig("traces");
@@ -37,9 +81,10 @@ fn capture_average_math_export_import() {
     for i in band() {
         assert!(
             (rd.mag_db[i] - gain_db).abs() < 0.3,
-            "{} Hz: {}",
+            "{} Hz: {} dB; {}",
             grid_freq(i),
-            rd.mag_db[i]
+            rd.mag_db[i],
+            averages(&r.settled, grid_freq(i))
         );
     }
 

@@ -161,6 +161,8 @@ fn math_capture(r: &mut Rig, a: TraceId, op: MathOp, b: TraceId, name: &str) -> 
 }
 
 struct Rig {
+    /// The result on show when [`rig`] returned: no audio has run since.
+    settled: ac2_proto::frame::TfFrame,
     h: ac2d::Handle,
     backend: ac2_audio::FakeBackend,
     c: Client,
@@ -206,8 +208,9 @@ fn rig(name: &str) -> Rig {
         },
     );
     let mut d = driver(&backend);
-    settle(&mut d, &mut c, &sub, tok, 0);
+    let settled = settle(&mut d, &mut c, &sub, tok, 0);
     Rig {
+        settled: crate::transfer::tf(&settled).clone(),
         h,
         backend,
         c,

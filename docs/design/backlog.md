@@ -162,8 +162,9 @@ Targets: laptops with integrated GPUs on battery, and a Pi 4 class daemon for SP
 - **ac2d `traces::capture::capture_average_math_export_import`, unaligned capture at 301.6 Hz:
   −6.37 dB (want −6.02 ± 0.3)**, once, at load ~40. Unloaded −0.002 ± 0.028 dB (300 runs,
   max 0.10); 200 runs at load 40–130 did not repeat it; no capture-discontinuity warning.
-  Next: log `eff_avg` and the block count the low-frequency stage averaged when the band
-  check fails.
+  A failed band check now prints the blocks and `eff_avg` of the lowest stage and of the
+  stage serving the frequency; read them at the next failure. In a normal run the lowest
+  (to 257 Hz) holds 12 of 14 blocks and the one serving 301.6 Hz all 7, `eff_avg` 3.92.
 
 ## Parked
 
