@@ -592,6 +592,8 @@ pub enum LeqMsg {
     AddRange,
     /// × on the range row: closed without adding.
     CloseRange,
+    /// On the band transfer step over the page.
+    Step(crate::leq_dialog::StepMsg),
     Submit,
     /// Closes the dialog without touching the stimulus.
     Cancel,

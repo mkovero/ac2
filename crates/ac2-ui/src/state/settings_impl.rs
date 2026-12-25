@@ -666,10 +666,11 @@ impl AppState {
             Page::AudioIo => s.stream.type_text(t),
             Page::Calibration => s.cal.type_text(t),
             Page::Leq => {
-                // The band transfer step takes keys, not text, but for the place's name.
+                // The band transfer step takes text on the place's name and typed
+                // attenuations, keys elsewhere.
                 if let Some(d) = &mut s.leq {
                     match &mut d.transfer {
-                        Some(step) => step.type_place(t),
+                        Some(step) => step.type_text(t),
                         None => d.type_text(t),
                     }
                 }
@@ -702,7 +703,7 @@ impl AppState {
             Page::Calibration => self.cal_view_key(Chord::key(Key::Delete), None, out),
             Page::Leq if s.leq.as_ref().is_some_and(|d| d.transfer.is_some()) => {
                 match s.leq.as_mut().and_then(|d| d.transfer.as_mut()) {
-                    Some(step) if step.on_place => step.backspace_place(),
+                    Some(step) if step.typing() => step.backspace(),
                     _ => self.band_transfer_key(Chord::key(Key::Delete), out),
                 }
             }

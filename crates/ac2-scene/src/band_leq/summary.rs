@@ -34,23 +34,36 @@ pub fn predicted_text(p: &PredictedLeq, place: &str, chrome: PlotChrome) -> Pred
 pub fn preset_summary(p: BandLeqPreset) -> String {
     let c = p.apply(None);
     let mut parts = windows_summary(&c.windows);
-    if let Some(pr) = c.predicted {
-        let mut pred = Vec::new();
-        if let Some(d) = pr.day {
-            pred.push(format!("day ≤ {} dB", d.0));
-        }
-        if let Some(n) = pr.night {
-            pred.push(format!("night ≤ {} dB", n.0));
-        }
-        if !pred.is_empty() {
-            parts.push(format!(
-                "predicted LAeq {} {}",
-                length(pr.duration.0),
-                pred.join(", ")
-            ));
-        }
-    }
+    parts.extend(c.predicted.as_ref().map(predicted_summary));
     format!("{}: {}", p.name(), parts.join("; "))
+}
+
+/// The predicted window in words: `predicted LAeq 60 min day ≤ 35 dB, night ≤ 30 dB`.
+pub fn predicted_summary(p: &PredictedWindow) -> String {
+    let limits: Vec<String> = [("day", p.day), ("night", p.night)]
+        .into_iter()
+        .filter_map(|(set, l)| l.map(|l| format!("{set} ≤ {} dB", l.0)))
+        .collect();
+    let limits = if limits.is_empty() {
+        "no limits".to_owned()
+    } else {
+        limits.join(", ")
+    };
+    format!("predicted LAeq {} {limits}", length(p.duration.0))
+}
+
+/// What the predicted window is, under its row in the dialog: `place` is the transfer's,
+/// `None` without one.
+pub fn predicted_note(place: Option<&str>) -> String {
+    match place {
+        Some(p) => format!(
+            "the A-weighted level in {p}, predicted from every band through the transfer; day \
+             07–22, night 22–07"
+        ),
+        None => "the A-weighted level at the place the limits are for; nothing is predicted \
+                 without a band transfer (T)"
+            .to_owned(),
+    }
 }
 
 /// Band windows in words, a part per row of the view: `20–200 Hz LZeq 60 min, night 74 …
@@ -109,29 +122,43 @@ pub fn preset_source(p: BandLeqPreset) -> String {
     )
 }
 
-/// One band of a transfer: `63 Hz 18.2 dB`, `40 Hz ≥ 35.0 dB (under the background)`.
-pub fn transfer_band_text(nominal_hz: f64, b: &BandTransferBand) -> String {
-    let hz = format!("{} Hz", band_label(nominal_hz));
+/// One band's attenuation in dB without its unit (`18.2`, `≥ 35.0`, `—`) and how it was
+/// measured (`clean`, `no background`, …): a row of the step's table, a part of
+/// [`transfer_band_text`].
+pub fn transfer_band_parts(b: &BandTransferBand) -> (String, String) {
     match *b {
         BandTransferBand::Unchecked { attenuation } => {
-            format!("{hz} {} dB (no background)", format::level(attenuation.0))
+            (format::level(attenuation.0), "no background".to_owned())
         }
         BandTransferBand::Clean { attenuation } => {
-            format!("{hz} {} dB", format::level(attenuation.0))
+            (format::level(attenuation.0), "clean".to_owned())
         }
         BandTransferBand::Corrected {
             attenuation,
             margin,
-        } => format!(
-            "{hz} {} dB (background subtracted, {} dB over it)",
+        } => (
             format::level(attenuation.0),
-            format::level(margin.0)
+            format!(
+                "background subtracted, {} dB over it",
+                format::level(margin.0)
+            ),
         ),
-        BandTransferBand::Unusable { at_least } => format!(
-            "{hz} ≥ {} dB (under the background: a bound)",
-            format::level(at_least.0)
+        BandTransferBand::Unusable { at_least } => (
+            format!("≥ {}", format::level(at_least.0)),
+            "under the background: a bound".to_owned(),
         ),
-        BandTransferBand::Missing => format!("{hz} not measured"),
+        BandTransferBand::Missing => (format::NO_VALUE.to_owned(), "not measured".to_owned()),
+    }
+}
+
+/// One band of a transfer: `63 Hz 18.2 dB`, `40 Hz ≥ 35.0 dB (under the background)`.
+pub fn transfer_band_text(nominal_hz: f64, b: &BandTransferBand) -> String {
+    let hz = format!("{} Hz", band_label(nominal_hz));
+    let (value, status) = transfer_band_parts(b);
+    match b {
+        BandTransferBand::Clean { .. } => format!("{hz} {value} dB"),
+        BandTransferBand::Missing => format!("{hz} {status}"),
+        _ => format!("{hz} {value} dB ({status})"),
     }
 }
 
@@ -178,3 +205,6 @@ pub fn transfer_summary(t: Option<&BandTransferSet>, shown: &[usize]) -> String 
     .collect();
     format!("transfer from {place}, {bands}: {}", parts.join(", "))
 }
+
+#[cfg(test)]
+mod tests;

@@ -48,7 +48,7 @@ pub(crate) fn request_name(r: &Request) -> String {
         Request::ExportLeqLog { info, .. } => format!("export {} log", info.name),
         Request::BandLogGet(_) => "band log".into(),
         Request::DynamicsEnvelope { .. } => "dynamics envelope".into(),
-        Request::BandTransfer { .. } => "band transfer".into(),
+        Request::BandTransfer { .. } | Request::BandEstimate(_) => "band transfer".into(),
         Request::Topics(_) => "subscribe".into(),
         Request::DisplayPeriod(_) => "display rate".into(),
         Request::TracePeaks(_) => "peaks".into(),
@@ -583,6 +583,18 @@ pub(super) fn handle(
                     .and_then(
                         |r| expect_body!("spl.band_transfer", r, ReplyBody::Measurement(m) => m),
                     )
+                    .map(Box::new)
+                    .map_err(|e| e.to_string());
+                o.send(ConnEvent::BandTransfer(result));
+            });
+        }
+        Request::BandEstimate(cmd) => {
+            let (c, o) = (client.clone(), out.clone());
+            tokio::spawn(async move {
+                let result = c
+                    .call(*cmd)
+                    .await
+                    .and_then(|r| expect_body!("meas.update", r, ReplyBody::Measurement(m) => m))
                     .map(Box::new)
                     .map_err(|e| e.to_string());
                 o.send(ConnEvent::BandTransfer(result));

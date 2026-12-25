@@ -167,6 +167,39 @@ impl BandTransferSet {
     /// Longest place name, characters.
     pub const MAX_PLACE_CHARS: usize = 40;
 
+    /// The transfer of attenuations typed at `now` (`None`: the band has none, so no limit
+    /// at FOH): each band unchecked, the origin saying so; or why they are no estimate.
+    pub fn estimated(
+        typed: &[Option<f64>; BAND_COUNT],
+        now: WallNs,
+        place: &str,
+    ) -> Result<Self, String> {
+        Self::check_place(place)?;
+        if typed.iter().all(Option::is_none) {
+            return Err(format!(
+                "no attenuation typed: how much quieter {place} is than FOH, in one band at \
+                 least"
+            ));
+        }
+        for (a, hz) in typed.iter().zip(BAND_NOMINAL_HZ) {
+            let Some(a) = a else { continue };
+            if *a < 0.0 {
+                return Err(format!(
+                    "{hz} Hz: attenuation {a} dB; {place} is not louder than FOH (≥ 0 dB)"
+                ));
+            }
+        }
+        Ok(Self {
+            place: place.to_owned(),
+            measured_at: now,
+            origin: TransferOrigin::Estimated,
+            bands: typed.map(|a| match a {
+                Some(a) => BandTransferBand::Unchecked { attenuation: Db(a) },
+                None => BandTransferBand::Missing,
+            }),
+        })
+    }
+
     /// Why `place` cannot name a transfer's place, if it cannot.
     pub fn check_place(place: &str) -> Result<(), String> {
         if place.trim().is_empty() || place.trim() != place {

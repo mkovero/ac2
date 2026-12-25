@@ -4,6 +4,10 @@ Items moved here from `backlog.md` when they land, newest first, one line each w
 commit; `git show <commit>` and the linked design notes have the rest.
 
 - Sweep crosstalk: a leak ahead of the driven input's sound reads at its level, and the curve is corrected for both inputs' mics: the driven one's curve at the run or put on later, the undriven one's in use at the run (b4635a79a, PROTO 154, session format 65; `sweep-distortion.md` *Crosstalk inputs*).
+- Band transfer step: each span's band averages and the attenuations are a table, and an estimated attenuation is typed there as with `ac2 spl bands estimate` (2026-12-25).
+- The ‹ › of the band and Leq windows' columns keep their place whatever the value's width (2026-12-25).
+- `ac2 spl bands set --warn z:60min@63hz=3db` sets one window's warn margin, a range each band's (2026-12-25).
+- Band Leq: the predicted LAeq's length, day and night limits and warn margin are a row of the SPL / Leq page and `ac2 spl bands set --predicted …` (2026-12-25).
 - `ac2-core`'s Band Leq comments say *place*, as the app and the CLI do (2026-12-25).
 - `ac2-zmq`'s test binary links with GNU ld, x86_64 and cross-built for aarch64: libzmq, libsodium and the C++ runtime go on the link line in dependency order (2026-12-25).
 - A calibration on an input that clipped in the last 2 s is refused, now with a test, acoustic and electrical (`calibration/clipped.rs`; 2026-12-25).

@@ -99,7 +99,7 @@ fn hold(d: &mut Driver, what: &str, t: Duration) -> R {
 /// windows — →→ turns it on with the STM 545/2015 low-frequency preset (a window per band
 /// 20 … 200 Hz), ↓ to its first window, Shift+Insert opens the range row, → / ← make it
 /// 50 … 80 Hz LAeq 15 min, Enter adds a window per band, ↓ Tab… type a 20 dB limit for the
-/// 63 Hz one, ↓ → a +5 dB impulse correction — Enter sends it, and the daemon keeps it.
+/// 63 Hz one, ↓ to the predicted LAeq's night limit, 28 dB typed, ↓ → a +5 dB impulse correction — Enter sends it, and the daemon keeps it.
 /// With pink noise playing, the daemon's own band Leq puts 63 Hz LAeq 15 min over its
 /// 20 dB limit; G goes on to the bands, which draw the hour's windows as one row and the
 /// quarter's as another. Then the band transfer step on the meter's clock: FOH with the
@@ -112,12 +112,12 @@ fn slow_band_leq_from_an_empty_daemon() -> R {
     use ac2_ui::leq_dialog::{BandCol, BandFocus, BandMeter, Focus, RangeCol};
     let (_daemon, mut d, cli, meas) = spl_meter_from_an_empty_daemon()?;
 
-    // Shift+L, ↑ five times: from the preset row up past the wrap, the cue fold, the rig
-    // scope and the band meter's two corrections to its own row.
+    // Shift+L, ↑ six times: from the preset row up past the wrap, the cue fold, the rig
+    // scope, the band meter's two corrections and the predicted window to its own row.
     d.key("Shift+L");
     d.send(Msg::Text("L".into()));
     d.until("the Leq dialog", |s| s.overlay.leq().is_some())?;
-    for _ in 0..5 {
+    for _ in 0..6 {
         d.key("ArrowUp");
     }
     d.key("ArrowRight");
@@ -173,18 +173,26 @@ fn slow_band_leq_from_an_empty_daemon() -> R {
         d.key("Tab");
     }
     d.send(Msg::Text("20".into()));
+    // ↓↓ to the predicted window (the 63 Hz limit's column: its night limit), 28 typed; ↓ to
+    // the impulse correction, → to +5 dB.
     d.key("ArrowDown");
+    d.key("ArrowDown");
+    d.send(Msg::Text("28".into()));
     d.key("ArrowDown");
     d.key("ArrowRight");
     let x = leq(&d.st).ok_or("the dialog")?;
     assert_eq!(x.bands.rows[12].name(), "63 Hz band LAeq 15 min");
     assert_eq!(x.bands.rows[12].limit, "20");
+    assert_eq!(x.bands.predicted.night, "28");
     assert_eq!(x.bands.impulse, ImpulseCorrection::Plus5);
     d.key("Enter");
     d.until("the band meter set", |s| {
         s.overlay == Overlay::None
             && bands_of(s, meas).is_some_and(|b| {
                 b.correction.impulse == ImpulseCorrection::Plus5
+                    && b.predicted
+                        .as_ref()
+                        .is_some_and(|p| p.night == Some(DbSpl(28.0)))
                     && b.windows.len() == 14
                     && b.windows[12].limit == Some(DbSpl(20.0))
                     && b.windows[12].day_offset.is_none()
@@ -300,9 +308,10 @@ fn slow_band_leq_from_an_empty_daemon() -> R {
 /// background with it off. Enter stores the transfer in the meter: every band clean, 63 Hz
 /// 30 dB down.
 fn band_transfer_step(d: &mut Driver, cli: &Cli, lease: StimulusLease, meas: MeasId) -> R {
-    use ac2_proto::model::BandTransferBand;
+    use ac2_proto::model::{BandTransferBand, TransferOrigin};
+    use ac2_proto::units::Db;
     use ac2_scene::band_transfer::{SpanRole, SpanState};
-    use ac2_ui::leq_dialog::TransferStep;
+    use ac2_ui::leq_dialog::{StepRow, TransferStep};
     fn step_of(s: &AppState) -> Option<&TransferStep> {
         s.overlay.leq().and_then(|d| d.transfer.as_ref())
     }
@@ -316,7 +325,7 @@ fn band_transfer_step(d: &mut Driver, cli: &Cli, lease: StimulusLease, meas: Mea
     d.key("T");
     d.send(Msg::Text("t".into()));
     assert!(
-        step_of(&d.st).is_some_and(|t| t.focus == SpanRole::Foh),
+        step_of(&d.st).is_some_and(|t| t.at == StepRow::Span(SpanRole::Foh)),
         "the band transfer step"
     );
     d.key("ArrowUp");
@@ -326,7 +335,7 @@ fn band_transfer_step(d: &mut Driver, cli: &Cli, lease: StimulusLease, meas: Mea
     d.send(Msg::Text("flat 4".into()));
     d.key("ArrowDown");
     assert!(
-        step_of(&d.st).is_some_and(|t| t.place == "flat 4" && !t.on_place),
+        step_of(&d.st).is_some_and(|t| t.place == "flat 4" && t.at == StepRow::Span(SpanRole::Foh)),
         "the place named"
     );
     let next = step_of(&d.st)
@@ -400,8 +409,12 @@ fn band_transfer_step(d: &mut Driver, cli: &Cli, lease: StimulusLease, meas: Mea
         "{}",
         t.next_step()
     );
-    let lines = t.result_lines();
-    assert_eq!(lines[0], "transfer from flat 4, 20–200 Hz: 11 clean");
+    assert_eq!(
+        t.result().as_deref(),
+        Some("transfer from flat 4, 20–200 Hz: 11 clean")
+    );
+    let table = t.table();
+    assert_eq!((table.len(), table[5].status.as_str()), (11, "clean"));
     let stored = bands_of(&d.st, meas)
         .and_then(|b| b.transfer.clone())
         .ok_or("stored")?;
@@ -411,6 +424,51 @@ fn band_transfer_step(d: &mut Driver, cli: &Cli, lease: StimulusLease, meas: Mea
         return Err(format!("63 Hz not clean: {:?}", stored.bands).into());
     };
     assert!((attenuation.0 - 30.0).abs() < 2.0, "{attenuation:?}");
+
+    // The place out of reach after all: ↑ to the first row, → estimated, ↓↓ to 20 Hz, 25 dB
+    // typed there and 30.5 at 25 Hz. Enter stores that in place of the measured one, and the
+    // page's own Enter then applies on it.
+    for _ in 0..4 {
+        d.key("ArrowUp");
+    }
+    d.key("ArrowRight");
+    d.key("ArrowDown");
+    d.key("ArrowDown");
+    d.send(Msg::Text("25".into()));
+    d.key("ArrowDown");
+    d.send(Msg::Text("30.5".into()));
+    d.key("Enter");
+    d.until("the estimate stored", |s| {
+        step_of(s).is_some_and(|t| t.stored.is_some())
+            && bands_of(s, meas)
+                .and_then(|b| b.transfer.as_ref())
+                .is_some_and(|t| t.origin == TransferOrigin::Estimated)
+    })?;
+    let set = bands_of(&d.st, meas)
+        .and_then(|b| b.transfer.clone())
+        .ok_or("the estimate")?;
+    assert_eq!(set.place, "flat 4");
+    assert_eq!(
+        set.bands[..3],
+        [
+            BandTransferBand::Unchecked {
+                attenuation: Db(25.0)
+            },
+            BandTransferBand::Unchecked {
+                attenuation: Db(30.5)
+            },
+            BandTransferBand::Missing
+        ]
+    );
+    d.key("Escape");
+    d.key("Enter");
+    assert_eq!(d.st.overlay, Overlay::None);
+    hold(d, "the page applied", Duration::from_millis(800))?;
+    assert_eq!(d.st.overlay, Overlay::None, "not refused as changed since");
+    assert_eq!(
+        bands_of(&d.st, meas).and_then(|b| b.transfer.clone()),
+        Some(set)
+    );
     Ok(())
 }
 

@@ -64,7 +64,8 @@ impl Request {
             | Self::DetectLoopback(_)
             | Self::CreateMeas { .. }
             | Self::MaxLevel { .. }
-            | Self::BandTransfer { .. } => false,
+            | Self::BandTransfer { .. }
+            | Self::BandEstimate(_) => false,
         }
     }
 }

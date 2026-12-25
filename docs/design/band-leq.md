@@ -318,6 +318,4 @@ Decisions and why:
 - The living-room preset keeps its eleven windows without limits: the bars are what the
   operator looks at while the predicted LAeq is what is judged.
 
-Not built: typing an estimated attenuation in the app (the CLI does it), setting the
-predicted window other than by a preset, band history in the view, a recorder's file-time
-marks in the transfer step.
+Not built: band history in the view, a recorder's file-time marks in the transfer step.

@@ -9,7 +9,7 @@ use super::CellCtx;
 use crate::app::App;
 use crate::caret::{Caret, Shown};
 use crate::leq_dialog::{
-    BandCol, BandField, BandFocus, Col, CueCol, Extra, Focus, LeqDialog, RangeCol,
+    BandCol, BandField, BandFocus, Col, CueCol, Extra, Focus, LeqDialog, PredictedCol, RangeCol,
 };
 use crate::state::{LeqMsg, Msg, Overlay};
 use crate::theme::Chrome;
@@ -30,6 +30,10 @@ fn band_title(ui: &mut egui::Ui, title: RichText) {
         },
     );
 }
+
+/// Widths of a window's length and weighting cells, in every table of the page.
+const LENGTH_WIDTH: f32 = 140.0;
+const WEIGHTING_WIDTH: f32 = 66.0;
 
 /// A choice cell: ‹ value › — clicking the value steps forward.
 fn choice(
@@ -55,6 +59,37 @@ fn choice(
     if ui.small_button("›").clicked() {
         *msg = Some(LeqMsg::Cycle(at, 1));
     }
+}
+
+/// A choice cell of a table: [`choice`] filling `w`, so ‹ and › stand in one place in every
+/// row whatever the value's width.
+fn choice_cell(
+    ui: &mut egui::Ui,
+    w: f32,
+    text: String,
+    focused: bool,
+    at: Focus,
+    msg: &mut Option<LeqMsg>,
+    ch: &Chrome,
+) {
+    cell(ui, w, &mut |ui| {
+        let back = ui.small_button("‹");
+        if back.clicked() {
+            *msg = Some(LeqMsg::Cycle(at, -1));
+        }
+        // What the two arrows and the gaps leave.
+        let gap = ui.spacing().item_spacing.x;
+        let value = egui::vec2(w - 2.0 * (back.rect.width() + gap), 20.0);
+        let t = RichText::new(&text).color(ch.text);
+        let r = ui.add_sized(value, egui::Button::selectable(focused, t));
+        if focused {
+            // The keys move the focus: the page follows it.
+            super::settings::reveal_focused(&r);
+        }
+        if r.clicked() || ui.small_button("›").clicked() {
+            *msg = Some(LeqMsg::Cycle(at, 1));
+        }
+    });
 }
 
 /// A section heading with its +: a window added at the section's end.
@@ -91,21 +126,17 @@ fn text_cell(
     sized_text_cell(ui, 90.0, text, selected, empty, cell);
 }
 
-/// [`text_cell`] `width` wide.
-fn sized_text_cell(
+/// A typed cell as drawn: its text (`empty` when there is none), the caret at its end in
+/// focus, selected text inverted.
+pub(super) fn typed_cell(
     ui: &mut egui::Ui,
     width: f32,
     text: &str,
     selected: bool,
     empty: &str,
-    cell: CellCtx<'_, Focus, LeqMsg>,
-) {
-    let CellCtx {
-        focused,
-        at,
-        msg,
-        ch,
-    } = cell;
+    focused: bool,
+    ch: &Chrome,
+) -> egui::Response {
     let sel = focused && selected && !text.is_empty();
     let shown = if sel {
         text.to_owned()
@@ -124,7 +155,25 @@ fn sized_text_cell(
     } else {
         t.color(ch.text)
     };
-    let r = ui.add_sized([width, 20.0], egui::Button::selectable(focused, t));
+    ui.add_sized([width, 20.0], egui::Button::selectable(focused, t))
+}
+
+/// [`text_cell`] `width` wide.
+fn sized_text_cell(
+    ui: &mut egui::Ui,
+    width: f32,
+    text: &str,
+    selected: bool,
+    empty: &str,
+    cell: CellCtx<'_, Focus, LeqMsg>,
+) {
+    let CellCtx {
+        focused,
+        at,
+        msg,
+        ch,
+    } = cell;
+    let r = typed_cell(ui, width, text, selected, empty, focused, ch);
     if focused {
         super::settings::reveal_focused(&r);
     }
@@ -266,27 +315,12 @@ pub(super) fn leq_page(ui: &mut egui::Ui, d: &LeqDialog, ch: &Chrome) -> Option<
             for (row, r) in d.rows.iter().enumerate() {
                 let at = |col| Focus::Window { row, col };
                 let fo = |col| d.focus == at(col);
-                ui.horizontal(|ui| {
-                    ui.set_min_width(190.0);
-                    choice(
-                        ui,
-                        r.cell(Col::Length),
-                        fo(Col::Length),
-                        at(Col::Length),
-                        &mut msg,
-                        ch,
-                    );
-                });
-                ui.horizontal(|ui| {
-                    choice(
-                        ui,
-                        r.cell(Col::Weighting),
-                        fo(Col::Weighting),
-                        at(Col::Weighting),
-                        &mut msg,
-                        ch,
-                    );
-                });
+                for (col, w) in [
+                    (Col::Length, LENGTH_WIDTH),
+                    (Col::Weighting, WEIGHTING_WIDTH),
+                ] {
+                    choice_cell(ui, w, r.cell(col), fo(col), at(col), &mut msg, ch);
+                }
                 text_cell(
                     ui,
                     &r.limit,
@@ -536,6 +570,8 @@ fn band_section(ui: &mut egui::Ui, d: &LeqDialog, msg: &mut Option<LeqMsg>, ch: 
             "Off: + adds a band window and turns the band meter on; + range… one per band.".into(),
         );
         ui.add_space(4.0);
+        predicted_row(ui, d, msg, ch);
+        ui.add_space(4.0);
         field(ui, BandField::Impulse, msg);
         field(ui, BandField::Tonal, msg);
         return;
@@ -543,23 +579,12 @@ fn band_section(ui: &mut egui::Ui, d: &LeqDialog, msg: &mut Option<LeqMsg>, ch: 
     // Fixed widths keep the columns aligned row to row.
     const COLS: [(BandCol, f32); 6] = [
         (BandCol::Band, 104.0),
-        (BandCol::Length, 140.0),
-        (BandCol::Weighting, 66.0),
+        (BandCol::Length, LENGTH_WIDTH),
+        (BandCol::Weighting, WEIGHTING_WIDTH),
         (BandCol::Limit, 92.0),
         (BandCol::DayOffset, 96.0),
         (BandCol::Margin, 92.0),
     ];
-    let cell = |ui: &mut egui::Ui, w: f32, add: &mut dyn FnMut(&mut egui::Ui)| {
-        ui.allocate_ui_with_layout(
-            egui::vec2(w, 20.0),
-            egui::Layout::left_to_right(egui::Align::Center),
-            |ui| {
-                ui.set_min_width(w);
-                ui.set_max_width(w);
-                add(ui);
-            },
-        );
-    };
     if let Some(r) = &b.range {
         let at = |c| Focus::Band(BandFocus::Range(c));
         ui.horizontal(|ui| {
@@ -567,15 +592,13 @@ fn band_section(ui: &mut egui::Ui, d: &LeqDialog, msg: &mut Option<LeqMsg>, ch: 
             for (c, w, before) in [
                 (RangeCol::From, 104.0, None),
                 (RangeCol::To, 104.0, Some("to")),
-                (RangeCol::Length, 140.0, None),
-                (RangeCol::Weighting, 66.0, None),
+                (RangeCol::Length, LENGTH_WIDTH, None),
+                (RangeCol::Weighting, WEIGHTING_WIDTH, None),
             ] {
                 if let Some(t) = before {
                     ui.label(RichText::new(t).color(ch.dim));
                 }
-                cell(ui, w, &mut |ui| {
-                    choice(ui, r.cell(c), d.focus == at(c), at(c), msg, ch);
-                });
+                choice_cell(ui, w, r.cell(c), d.focus == at(c), at(c), msg, ch);
             }
             if ui
                 .button(RichText::new("Add").strong())
@@ -606,26 +629,28 @@ fn band_section(ui: &mut egui::Ui, d: &LeqDialog, msg: &mut Option<LeqMsg>, ch: 
         let fo = |col| d.focus == at(col);
         ui.horizontal(|ui| {
             for (col, w) in COLS {
-                cell(ui, w, &mut |ui| match col {
+                let empty = match col {
                     BandCol::Band | BandCol::Length | BandCol::Weighting => {
-                        choice(ui, r.cell(col), fo(col), at(col), msg, ch);
+                        choice_cell(ui, w, r.cell(col), fo(col), at(col), msg, ch);
+                        continue;
                     }
-                    BandCol::Limit | BandCol::DayOffset | BandCol::Margin => text_cell(
+                    BandCol::Limit => "no limit",
+                    BandCol::DayOffset => "day = night",
+                    BandCol::Margin => "0",
+                };
+                cell(ui, w, &mut |ui| {
+                    text_cell(
                         ui,
                         &r.cell(col),
                         d.selected,
-                        match col {
-                            BandCol::Limit => "no limit",
-                            BandCol::DayOffset => "day = night",
-                            _ => "0",
-                        },
+                        empty,
                         CellCtx {
                             focused: fo(col),
                             at: at(col),
                             msg: &mut *msg,
                             ch,
                         },
-                    ),
+                    );
                 });
             }
             remove_button(ui, at(BandCol::Band), msg);
@@ -634,6 +659,9 @@ fn band_section(ui: &mut egui::Ui, d: &LeqDialog, msg: &mut Option<LeqMsg>, ch: 
     if b.rows.is_empty() {
         note(ui, "No band windows: + adds one.".into());
     }
+    ui.add_space(4.0);
+    predicted_row(ui, d, msg, ch);
+    note(ui, b.predicted_note());
     ui.add_space(4.0);
     field(ui, BandField::Impulse, msg);
     field(ui, BandField::Tonal, msg);
@@ -648,6 +676,78 @@ fn band_section(ui: &mut egui::Ui, d: &LeqDialog, msg: &mut Option<LeqMsg>, ch: 
         note(ui, per_band.join(" · "));
     }
     note(ui, b.transfer_hint().into());
+}
+
+/// A cell `w` wide of a row: fixed widths keep the columns aligned row to row.
+fn cell(ui: &mut egui::Ui, w: f32, add: &mut dyn FnMut(&mut egui::Ui)) {
+    ui.allocate_ui_with_layout(
+        egui::vec2(w, 20.0),
+        egui::Layout::left_to_right(egui::Align::Center),
+        |ui| {
+            ui.set_min_width(w);
+            ui.set_max_width(w);
+            add(ui);
+        },
+    );
+}
+
+/// The predicted window's row: off or on, then (on) its length, day and night limits and
+/// warn margin under their headings.
+fn predicted_row(ui: &mut egui::Ui, d: &LeqDialog, msg: &mut Option<LeqMsg>, ch: &Chrome) {
+    let width = |c| match c {
+        PredictedCol::On => WEIGHTING_WIDTH,
+        PredictedCol::Length => LENGTH_WIDTH,
+        PredictedCol::Day | PredictedCol::Night | PredictedCol::Margin => 92.0,
+    };
+    let cells: &[PredictedCol] = if d.bands.has_predicted() {
+        &PredictedCol::ALL
+    } else {
+        &[PredictedCol::On]
+    };
+    if cells.len() > 1 {
+        ui.horizontal(|ui| {
+            band_title(ui, RichText::new(""));
+            ui.add_space(12.0);
+            for &c in cells {
+                cell(ui, width(c), &mut |ui| {
+                    ui.label(RichText::new(c.title()).small().color(ch.dim));
+                });
+            }
+        });
+    }
+    ui.horizontal(|ui| {
+        let on_row = matches!(d.focus, Focus::Band(BandFocus::Predicted(_)));
+        let title = RichText::new("Predicted LAeq").color(if on_row { ch.text } else { ch.dim });
+        band_title(ui, title);
+        ui.add_space(12.0);
+        for &c in cells {
+            let at = Focus::Band(BandFocus::Predicted(c));
+            let focused = d.focus == at;
+            let text = d.bands.predicted_text(c);
+            let empty = match c {
+                PredictedCol::On | PredictedCol::Length => {
+                    choice_cell(ui, width(c), text, focused, at, msg, ch);
+                    continue;
+                }
+                PredictedCol::Day | PredictedCol::Night => "no limit",
+                PredictedCol::Margin => "0",
+            };
+            cell(ui, width(c), &mut |ui| {
+                text_cell(
+                    ui,
+                    &text,
+                    d.selected,
+                    empty,
+                    CellCtx {
+                        focused,
+                        at,
+                        msg: &mut *msg,
+                        ch,
+                    },
+                );
+            });
+        }
+    });
 }
 
 /// The confirmation before a new SPL log: what ends, what starts over, what is kept.

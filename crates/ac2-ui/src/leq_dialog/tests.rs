@@ -250,7 +250,7 @@ fn refusals_name_the_window() {
 #[test]
 fn the_band_meter_rows() {
     let mut d = LeqDialog::new(&meter(), true, false).expect("spl");
-    d.move_cell(-5);
+    d.move_cell(-6);
     let meter_row = Focus::Band(BandFocus::Field(BandField::Meter));
     assert_eq!(d.focus, meter_row);
     d.cycle(2);
@@ -298,7 +298,8 @@ fn the_band_meter_rows() {
     assert_eq!(d.bands.range, None);
     assert_eq!(d.bands.rows.len(), 23);
     d.focus = w(22, BandCol::Margin);
-    d.move_row(1);
+    // ↓ past the predicted window's row.
+    d.move_row(2);
     assert_eq!(d.focus, Focus::Band(BandFocus::Field(BandField::Impulse)));
     d.cycle(1);
     let MeasKind::Spl { config } = d.meas_config().expect("valid").kind else {
@@ -327,14 +328,20 @@ fn the_band_meter_rows() {
 fn peak_limits_and_the_position_correction() {
     let mut d = LeqDialog::new(&meter(), true, false).expect("spl");
     // ↑ from the preset row wraps to the rig's rows (the cues' fold, the scope), then the
-    // band meter (off: its two corrections under it); above it the peaks' correction.
+    // band meter (off: the predicted window and the two corrections under it); above it the
+    // peaks' correction.
     d.move_row(-1);
     assert_eq!(d.focus, Focus::CueFold);
     d.move_row(-1);
     assert_eq!(d.focus, Focus::Scope);
-    for f in [BandField::Tonal, BandField::Impulse, BandField::Meter] {
+    for f in [
+        BandFocus::Field(BandField::Tonal),
+        BandFocus::Field(BandField::Impulse),
+        BandFocus::Predicted(PredictedCol::On),
+        BandFocus::Field(BandField::Meter),
+    ] {
         d.move_row(-1);
-        assert_eq!(d.focus, Focus::Band(BandFocus::Field(f)));
+        assert_eq!(d.focus, Focus::Band(f));
     }
     d.move_row(-1);
     assert_eq!(d.focus, Focus::Extra(Extra::PositionPeak));

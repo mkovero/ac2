@@ -6,8 +6,9 @@ use clap::{Args, Subcommand, ValueEnum};
 
 use super::{CalSpl, MeasRef, TimeWeightArg, WeightArg};
 use ac2_scene::unit_text::{
-    BandLimitArg, BandSourceArg, BandWindowArg, DayOffsetArg, Gain, InputChannel, LeqLimitArg,
-    LeqWindowArg, PeakLimitArg, PositionArg, Time, TimeRef,
+    BandLimitArg, BandSourceArg, BandWarnArg, BandWindowArg, DayOffsetArg, Gain, InputChannel,
+    LeqLimitArg, LeqWindowArg, PeakLimitArg, PositionArg, PredictedArg, PredictedLimitArg, Time,
+    TimeRef, WarnMarginArg,
 };
 
 /// `spl …`.
@@ -118,8 +119,8 @@ pub enum TonalArg {
 /// `spl bands set`.
 #[derive(Debug, Args)]
 #[command(group(clap::ArgGroup::new("what").required(true).multiple(true)
-    .args(["preset", "windows", "limits", "day_offsets", "impulse", "tonal", "warn",
-        "off"])))]
+    .args(["preset", "windows", "limits", "day_offsets", "predicted", "predicted_day",
+        "predicted_night", "predicted_warn", "impulse", "tonal", "warn", "off"])))]
 pub struct BandsSet {
     #[command(flatten)]
     pub meter: MeterRef,
@@ -145,18 +146,35 @@ pub struct BandsSet {
     /// repeatable.
     #[arg(long = "day-offset", value_name = "WINDOW=DB")]
     pub day_offsets: Vec<DayOffsetArg>,
+    /// The predicted window: the LAeq at the transfer's place over this length, e.g.
+    /// `60min`; `none` turns the prediction off. A new one has no limits and warns within
+    /// 3 dB; one kept keeps its own.
+    #[arg(long, value_name = "LENGTH")]
+    pub predicted: Option<PredictedArg>,
+    /// The predicted LAeq's limit by day (07–22), dB SPL at the place: `35db`; `none`
+    /// removes it.
+    #[arg(long, value_name = "LIMIT")]
+    pub predicted_day: Option<PredictedLimitArg>,
+    /// The predicted LAeq's limit at night (22–07): `25db`; `none` removes it.
+    #[arg(long, value_name = "LIMIT")]
+    pub predicted_night: Option<PredictedLimitArg>,
+    /// Warn margin of the predicted LAeq: near when this close below its limit, e.g. `3db`.
+    #[arg(long, value_name = "DB")]
+    pub predicted_warn: Option<WarnMarginArg>,
     /// §13 impulse correction in force from now: `none`, `5` or `10` dB.
     #[arg(long, value_enum)]
     pub impulse: Option<ImpulseArg>,
     /// §13 narrowband correction in force from now: `none`, `3` or `6` dB.
     #[arg(long, value_enum)]
     pub tonal: Option<TonalArg>,
-    /// Warn margin of every band window: near when this close below a limit, e.g. `3db`.
-    #[arg(long, value_name = "DB")]
-    pub warn: Option<Gain>,
+    /// A band window's warn margin: near when this close below its limit:
+    /// `z:60min@63hz=3db` (a range sets each band's window); repeatable.
+    #[arg(long = "warn", value_name = "WINDOW=DB")]
+    pub warn: Vec<BandWarnArg>,
     /// Turn the band meter off (its configuration and transfer go).
     #[arg(long, conflicts_with_all = ["preset", "windows", "limits", "day_offsets",
-        "impulse", "tonal", "warn"])]
+        "predicted", "predicted_day", "predicted_night", "predicted_warn", "impulse", "tonal",
+        "warn"])]
     pub off: bool,
 }
 

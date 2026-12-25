@@ -4,7 +4,7 @@
 use eframe::egui::Key;
 
 use super::*;
-use crate::leq_dialog::{Ask, TransferStep};
+use crate::leq_dialog::{Ask, StepMsg, TransferStep};
 
 impl AppState {
     /// The wall time of SPL meter `meas`'s newest frame: the meter's clock, which its band
@@ -43,7 +43,8 @@ impl AppState {
         let mut meters = vec![own];
         meters.extend(band_meters.into_iter().filter(|(id, _)| *id != d.meas));
         d.error = None;
-        d.transfer = TransferStep::new(meters, d.bands.place(), d.bands.shown());
+        d.transfer =
+            TransferStep::new(meters, d.bands.place(), d.bands.shown(), d.bands.transfer());
     }
 
     /// A key on the band transfer step.
@@ -60,31 +61,24 @@ impl AppState {
             Key::Num9 => Some(9),
             _ => None,
         };
-        let focused = self
-            .overlay
-            .leq()
-            .and_then(|d| d.transfer.as_ref())
-            .map(|t| t.span(t.focus).clone());
-        let Some(span) = focused else {
+        let Some(step) = self.overlay.leq().and_then(|d| d.transfer.as_ref()) else {
             return;
         };
-        let now = self.meter_now(span.meas);
+        if chord.key == Key::Enter && step.estimated {
+            self.store_estimate(out);
+            return;
+        }
+        let (meas, meter) = step.focused_meter();
+        let meter = meter.to_owned();
+        let now = self.meter_now(meas);
         let Some(t) = self.overlay.leq_mut().and_then(|d| d.transfer.as_mut()) else {
             return;
         };
         let no_clock = || {
-            format!(
-                "no readings from {} yet: start it (a span is timed on the meter's clock)",
-                span.meter
-            )
+            format!("no readings from {meter} yet: start it (a span is timed on the meter's clock)")
         };
-        // On the place's name the keys that type are its text (`settings_text`).
-        let typing = t.on_place
-            && (minutes.is_some()
-                || matches!(
-                    chord.key,
-                    Key::Space | Key::Delete | Key::ArrowLeft | Key::ArrowRight
-                ));
+        // On a text row the keys that type are its text (`settings_text`).
+        let typing = t.typing() && (minutes.is_some() || chord.key == Key::Space);
         let asked = match (chord.key, minutes) {
             _ if typing => None,
             (Key::ArrowUp, _) => {
@@ -100,11 +94,11 @@ impl AppState {
                 None
             }
             (Key::ArrowLeft, _) => {
-                t.cycle_meter(-1);
+                t.step(-1);
                 None
             }
             (Key::ArrowRight, _) => {
-                t.cycle_meter(1);
+                t.step(1);
                 None
             }
             (Key::Delete, _) => {
@@ -122,7 +116,7 @@ impl AppState {
                 .ok_or_else(no_clock)
                 .and_then(|now| t.last_minutes(n, now))
             {
-                Ok(a) => Some(a),
+                Ok(a) => a,
                 Err(e) => {
                     t.error = Some(e);
                     None
@@ -150,6 +144,55 @@ impl AppState {
         }
     }
 
+    /// Enter on typed attenuations: the estimate into the meter, whose configuration is
+    /// otherwise as it is (the page's own edits wait for its Enter).
+    fn store_estimate(&mut self, out: &mut Vec<Request>) {
+        let Some(t) = self.overlay.leq_mut().and_then(|d| d.transfer.as_mut()) else {
+            return;
+        };
+        let (meas, set) = match t.estimate(super::sessions_impl::wall_now()) {
+            Ok(set) => (t.meas, set),
+            Err(e) => {
+                t.error = Some(e);
+                return;
+            }
+        };
+        let config = self.meas(meas).map(|m| m.config.clone()).and_then(|mut c| {
+            let MeasKind::Spl { config } = &mut c.kind else {
+                return None;
+            };
+            config.bands.as_mut()?.transfer = Some(set);
+            Some(c)
+        });
+        let update = config.map(|c| self.meas_update(meas, c));
+        let Some(t) = self.overlay.leq_mut().and_then(|d| d.transfer.as_mut()) else {
+            return;
+        };
+        match update {
+            Some(cmd) => {
+                t.error = None;
+                t.storing = true;
+                out.push(Request::BandEstimate(Box::new(cmd)));
+            }
+            None => {
+                t.error = Some(format!(
+                    "{} has no band meter now: Esc, turn it on and apply it first",
+                    t.meter
+                ));
+            }
+        }
+    }
+
+    /// The mouse on the band transfer step.
+    pub(super) fn band_step_msg(&mut self, m: StepMsg) {
+        if let Some(t) = self.overlay.leq_mut().and_then(|d| d.transfer.as_mut()) {
+            match m {
+                StepMsg::Focus(row) => t.focus_on(row),
+                StepMsg::Method(d) => t.set_method(d),
+            }
+        }
+    }
+
     /// A span read back.
     pub(super) fn band_log_answered(
         &mut self,
@@ -161,8 +204,8 @@ impl AppState {
         }
     }
 
-    /// `spl.band_transfer` answered: the step shows what was stored, and the dialog keeps
-    /// it (its Enter would otherwise put back the transfer it opened with).
+    /// `spl.band_transfer`, or the update with an estimate, answered: the step shows what was
+    /// stored, and the dialog keeps it.
     pub(super) fn band_transfer_answered(&mut self, result: Result<Box<Measurement>, String>) {
         match result {
             Ok(m) => {
@@ -181,11 +224,7 @@ impl AppState {
                 if let Some(d) = self.overlay.leq_mut()
                     && d.meas == m.id
                 {
-                    d.bands.set_transfer(set.clone());
-                    if let Some(t) = &mut d.transfer {
-                        t.storing = false;
-                        t.stored = set.clone();
-                    }
+                    d.take_transfer(&m);
                 }
                 self.toast(format!(
                     "{}: band transfer stored · {}",

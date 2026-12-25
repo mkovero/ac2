@@ -24,6 +24,7 @@ use egui_kittest::{Harness, SnapshotOptions};
 mod dialog_rows;
 mod drag;
 mod eq;
+mod leq_page;
 mod overlays;
 mod pane_menu;
 mod traces;
