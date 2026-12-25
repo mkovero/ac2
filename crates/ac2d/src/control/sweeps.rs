@@ -87,7 +87,7 @@ impl Control {
             .chain(&req.crosstalk_inputs)
             .copied()
             .collect();
-        let inputs = self.run_inputs(rt, reference, &recorded, |i| {
+        let mut take = self.run_inputs(rt, reference, &recorded, |i| {
             if req.crosstalk_inputs.contains(&i) {
                 "crosstalk"
             } else {
@@ -154,20 +154,9 @@ impl Control {
             repeats: req.repeats,
             levels,
         };
-        let mut recorder = jobs::sweep::Recorder::new(
-            id,
-            inputs.reference,
-            inputs.recorded,
-            layout,
-            self.s.to_self.clone(),
-        );
-        if inputs.joined {
-            // The joined feed hands on audio held back by the link offset, older than any
-            // sample the train can reach: the recording starts where the capture stands
-            // now, before the train is handed to the output.
-            let from = rt.fanout.latest.load(std::sync::atomic::Ordering::Acquire);
-            recorder = recorder.joined(from, inputs.remote);
-        }
+        let joined = take.joined;
+        Self::take_from_now(&mut take, rt);
+        let recorder = jobs::sweep::Recorder::new(id, take, layout, self.s.to_self.clone());
         let train = SweepTrain::new(sweeps, timing.sweep_samples(), timing.post_roll_samples(fs));
         let job = self.fire_run(Fire {
             kind: RunKind::Sweep,
@@ -176,7 +165,7 @@ impl Control {
             client,
             lease,
             job: Box::new(recorder),
-            joined: inputs.joined,
+            joined,
             source: Box::new(train),
             // The loudest level is what the output plays at most.
             level: crate::stimulus::fixed_level(top, crest),

@@ -113,7 +113,7 @@ impl Control {
         // measurement louder than the maximum is kept between the runs the maximum is raised for.
         let top = programme.highest_dbfs();
         self.check_max_level("", top)?;
-        let inputs = self.run_inputs(
+        let mut take = self.run_inputs(
             rt,
             req.reference_input,
             &req.measurement_inputs,
@@ -141,7 +141,7 @@ impl Control {
         )?;
 
         let id = self.ids.dynamics();
-        let analyser = core::Analyser::new(&programme, inputs.recorded.len());
+        let analyser = core::Analyser::new(&programme, take.recorded.len());
         let titles = req
             .measurement_inputs
             .iter()
@@ -150,22 +150,16 @@ impl Control {
                 ac2_scene::not_measured::input_title(&self.input_name(i), remote)
             })
             .collect();
-        let mut job = jobs::dynamics::Recorder::new(
+        let joined = take.joined;
+        Self::take_from_now(&mut take, rt);
+        let job = jobs::dynamics::Recorder::new(
             id,
-            inputs.reference,
-            inputs.recorded,
+            take,
             titles,
             analyser,
             release,
             self.s.to_self.clone(),
         );
-        if inputs.joined {
-            // The joined feed hands on audio held back by the link offset, older than any
-            // sample the programme can reach: the analysis starts where the capture stands
-            // now, before the programme is handed to the output, as on this rig's own feed.
-            let from = rt.fanout.latest.load(std::sync::atomic::Ordering::Acquire);
-            job = job.joined(from, inputs.remote);
-        }
         let carrier = Hz(programme.carrier_hz());
         let level = crate::stimulus::fixed_level(top, generator.crest_factor());
         let job = self.fire_run(Fire {
@@ -175,7 +169,7 @@ impl Control {
             client,
             lease,
             job: Box::new(job),
-            joined: inputs.joined,
+            joined,
             source: Box::new(CoreSource(generator)),
             level,
             // The highest level is the generator's: what the output plays at its loudest.

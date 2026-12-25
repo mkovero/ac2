@@ -171,32 +171,24 @@ impl Control {
                 f.0
             )));
         }
-        let inputs = self.run_inputs(
+        let take = self.run_inputs(
             rt,
             req.reference_input,
             &req.measurement_inputs,
             |_| "measured",
         )?;
         self.check_run_outputs(&req.outputs, req.reference_input)?;
-        let remote_inputs: Vec<u16> = inputs
+        let remote_inputs: Vec<u16> = take
             .remote
             .iter()
-            .filter_map(|(c, _)| inputs.recorded.iter().position(|i| i == c))
+            .filter_map(|(c, _)| take.recorded.iter().position(|i| i == c))
             .map(|p| req.measurement_inputs[p])
             .collect();
 
         let id = self.ids.level_steps();
-        let mut job = Stepper::new(
-            id,
-            fs,
-            n,
-            inputs.reference,
-            inputs.recorded,
-            self.s.to_self.clone(),
-        );
-        if inputs.joined {
-            job = job.joined(inputs.remote);
-        }
+        // Each step states the sample it is read from: the take itself has no start.
+        let joined = take.joined;
+        let job = Stepper::new(id, fs, n, take, self.s.to_self.clone());
         let plan: Vec<LevelStep> = played
             .iter()
             .flat_map(|&freq| {
@@ -214,7 +206,7 @@ impl Control {
             client,
             lease,
             job: Box::new(job),
-            joined: inputs.joined,
+            joined,
             source,
             level,
             plays: Plays::Run {

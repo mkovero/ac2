@@ -2,18 +2,20 @@
 //! checks before it plays, how its job is attached and its source fired, what is under way,
 //! and how it stops. A kind's own module holds what only it plays, reads and stores.
 
+use std::sync::atomic::Ordering;
 use std::time::Instant;
 
 use ac2_proto::ProtoError;
 use ac2_proto::model::{
-    CalState, DynamicsRun, GenAction, GenKey, LevelStepsRun, MeasKind, SweepFailure, SweepRun,
-    SweepStatus, TraceKind, TraceMeta, TraceOwner, TraceSource,
+    CalState, GenAction, GenKey, MeasKind, SweepFailure, SweepRun, SweepStatus, TraceKind,
+    TraceMeta, TraceOwner, TraceSource,
 };
-use ac2_proto::units::{LeaseToken, MeasId, Rev, RigId, Seconds, TraceId, WallNs};
+use ac2_proto::units::{Dbfs, LeaseToken, MeasId, Rev, RigId, Seconds, TraceId, WallNs};
 use ac2_traces::meta;
 
 use super::gen_model::Plays;
 use super::{Control, GridId, block_index, dbfs_to_rms};
+use crate::jobs::take::Take;
 use crate::jobs::{self, Analysis, JobHandle};
 use crate::route::Peer;
 use crate::stream::Runtime;
@@ -55,17 +57,6 @@ pub(super) struct Asked<C> {
     pub(super) name: String,
 }
 
-/// The columns a run's job reads.
-pub(super) struct RunInputs {
-    pub(super) reference: usize,
-    /// One per recorded input, in the order asked.
-    pub(super) recorded: Vec<usize>,
-    /// Those that carry another rig's audio, with their names.
-    pub(super) remote: Vec<(usize, String)>,
-    /// Whether they are the joined feed's.
-    pub(super) joined: bool,
-}
-
 /// A checked run about to play.
 pub(super) struct Fire<'a> {
     pub(super) kind: RunKind,
@@ -99,35 +90,27 @@ pub(super) struct UnderWay {
 
 impl UnderWay {
     pub(super) fn sweep(r: &SweepRun) -> Self {
+        let inputs = [&r.measurement_inputs[..], &r.crosstalk_inputs].concat();
         Self {
-            kind: RunKind::Sweep,
-            meas: r.meas,
-            loudest: r.levels.iter().map(|l| l.0).fold(f64::NAN, f64::max),
             recorded: r.status == SweepStatus::Analysing,
-            clocks_lost: r.clocks_lost,
-            inputs: [&r.measurement_inputs[..], &r.crosstalk_inputs].concat(),
+            ..Self::new(RunKind::Sweep, r.meas, &r.levels, r.clocks_lost, &inputs)
         }
     }
 
-    fn dynamics(r: &DynamicsRun) -> Self {
+    fn new(
+        kind: RunKind,
+        meas: MeasId,
+        levels: &[Dbfs],
+        clocks_lost: Option<RigId>,
+        inputs: &[u16],
+    ) -> Self {
         Self {
-            kind: RunKind::Dynamics,
-            meas: r.meas,
-            loudest: r.bursts.iter().map(|l| l.0).fold(f64::NAN, f64::max),
+            kind,
+            meas,
+            loudest: levels.iter().map(|l| l.0).fold(f64::NAN, f64::max),
             recorded: false,
-            clocks_lost: r.clocks_lost,
-            inputs: r.measurement_inputs.clone(),
-        }
-    }
-
-    fn level_steps(r: &LevelStepsRun) -> Self {
-        Self {
-            kind: RunKind::LevelSteps,
-            meas: r.meas,
-            loudest: r.levels.iter().map(|l| l.0).fold(f64::NAN, f64::max),
-            recorded: false,
-            clocks_lost: r.clocks_lost,
-            inputs: r.measurement_inputs.clone(),
+            clocks_lost,
+            inputs: inputs.to_vec(),
         }
     }
 }
@@ -136,11 +119,27 @@ impl Control {
     /// The run under way; there is one at a time ([`Self::check_run_free`]).
     pub(super) fn run_under_way(&self) -> Option<UnderWay> {
         let sweep = self.sweep.as_ref().map(|a| UnderWay::sweep(&a.run));
-        let dynamics = self.dynamics.as_ref().map(|a| UnderWay::dynamics(&a.run));
-        let steps = self.level_steps.as_ref();
-        sweep
-            .or(dynamics)
-            .or_else(|| steps.map(|a| UnderWay::level_steps(&a.run)))
+        let dynamics = self.dynamics.as_ref().map(|a| {
+            let (r, kind) = (&a.run, RunKind::Dynamics);
+            UnderWay::new(
+                kind,
+                r.meas,
+                &r.bursts,
+                r.clocks_lost,
+                &r.measurement_inputs,
+            )
+        });
+        let steps = self.level_steps.as_ref().map(|a| {
+            let (r, kind) = (&a.run, RunKind::LevelSteps);
+            UnderWay::new(
+                kind,
+                r.meas,
+                &r.levels,
+                r.clocks_lost,
+                &r.measurement_inputs,
+            )
+        });
+        sweep.or(dynamics).or(steps)
     }
 
     /// A run of `meas` asked for by `client` under its lease; `config` picks the settings of
@@ -258,25 +257,36 @@ impl Control {
         reference: u16,
         recorded: &[u16],
         role: impl Fn(u16) -> &'static str,
-    ) -> Result<RunInputs, ProtoError> {
+    ) -> Result<Take, ProtoError> {
         let joined = self.job_map(rt, recorded, false)?;
         let map = joined.as_deref().unwrap_or(&rt.input_map);
         let idx = |map: &[u16], input: u16, what: &str| {
             block_index(map, input).ok_or_else(|| self.not_captured(what, input))
         };
-        Ok(RunInputs {
-            reference: idx(&rt.input_map, reference, "reference")?,
-            recorded: recorded
-                .iter()
-                .map(|&i| idx(map, i, role(i)))
-                .collect::<Result<_, _>>()?,
-            remote: self
-                .clock_placed(recorded)?
-                .into_iter()
-                .map(|(ch, name)| idx(map, ch, role(ch)).map(|i| (i, name)))
-                .collect::<Result<_, _>>()?,
+        let reference = idx(&rt.input_map, reference, "reference")?;
+        let columns = recorded
+            .iter()
+            .map(|&i| idx(map, i, role(i)))
+            .collect::<Result<_, _>>()?;
+        let remote = self
+            .clock_placed(recorded)?
+            .into_iter()
+            .map(|(ch, name)| idx(map, ch, role(ch)).map(|i| (i, name)))
+            .collect::<Result<_, _>>()?;
+        Ok(Take {
+            remote,
             joined: joined.is_some(),
+            ..Take::new(reference, columns)
         })
+    }
+
+    /// Starts `take` where the capture stands now, before its source is handed to the
+    /// output: the joined feed hands on audio held back by the link offset, older than any
+    /// sample the run can reach. This rig's own feed starts there by itself.
+    pub(super) fn take_from_now(take: &mut Take, rt: &Runtime) {
+        if take.joined {
+            take.from = rt.fanout.latest.load(Ordering::Acquire);
+        }
     }
 
     /// Plays a checked run: its job hears the capture before the source is handed to the
