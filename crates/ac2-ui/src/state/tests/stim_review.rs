@@ -80,7 +80,7 @@ fn a_sweep_run_sent_again_goes_on_the_stored_edit_rev() {
     let mut t = sweep_live();
     assert!(levels(&bar(&mut t, BarMsg::Level(-1))).is_empty());
     t.key("Enter");
-    let meas = t.st.rig.sweep.plan.as_ref().expect("a plan").meas;
+    let meas = t.st.rig.armed_run.as_ref().expect("a plan").meas;
     stim(
         &mut t,
         StimEvent::SweepStored {

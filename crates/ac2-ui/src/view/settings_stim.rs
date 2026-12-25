@@ -18,7 +18,7 @@ pub(super) fn stim_rows(
     msg: &mut Option<Msg>,
 ) {
     let st = &app.state;
-    let level = st.rig.stimulus.level;
+    let level = st.rig.level_now();
     for row in StimRow::ALL {
         let focused = s.signal.app == Some(row);
         ui.horizontal(|ui| {

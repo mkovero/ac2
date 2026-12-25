@@ -606,7 +606,7 @@ impl Run {
         let named = asked.or_else(|| bar_name(&bar));
         let settled = shown_too && self.sim.linked && self.sim.due.is_empty();
         // A sweep's level changed while armed is its measurement's only once Enter plays it.
-        let armed_sweep = self.t.st.rig.sweep.plan.is_some();
+        let armed_sweep = self.t.st.rig.armed_sweep().is_some();
         let r = self.t.key(key);
         let acts: Vec<(GenRef, bool)> = r
             .iter()

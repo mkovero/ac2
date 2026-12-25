@@ -124,7 +124,7 @@ fn a_sweep_run_refused_for_a_changed_measurement_disarms() {
         t.last_toast(),
         ac2_scene::stim_rows::plan_changed("Sweep 1")
     );
-    assert!(t.st.rig.sweep.plan.is_none());
+    assert!(t.st.rig.armed_run.is_none());
     let r = t.key("Enter");
     assert!(
         !r.iter().any(|x| matches!(x, Request::Sweep { .. })),

@@ -7,24 +7,15 @@
 //! sweep's.
 
 use crate::state::*;
-use ac2_proto::model::{LevelStepsConfig, LevelStepsStatus, TraceOwner};
+use ac2_proto::model::{LevelStepsStatus, TraceOwner};
 use ac2_proto::units::LevelStepsId;
 use ac2_scene::distortion::StepsLook;
 use ac2_scene::missing::Missing;
 use ac2_scene::stim_bar::RunStop;
 
-/// A level-steps run armed (or arming): Enter plays it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct StepsPlan {
-    pub meas: MeasId,
-    pub name: String,
-    pub config: LevelStepsConfig,
-}
-
 /// Level-steps runs as this client runs them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StepsRunUi {
-    pub plan: Option<StepsPlan>,
     /// The run this client started, followed until it is stored or fails.
     pub run: Option<LevelStepsId>,
     /// The last status of that run acted on.
@@ -78,13 +69,6 @@ impl AppState {
         .then_some(Missing::RunPlays)
     }
 
-    /// A sweep, dynamics or level-steps run is set up.
-    pub fn run_planned(&self) -> bool {
-        self.rig.sweep.plan.is_some()
-            || self.rig.dynamics_run.plan.is_some()
-            || self.rig.steps_run.plan.is_some()
-    }
-
     /// What Space arms on a dynamics or level-steps pane with nothing set up: the
     /// measurement, its first tone, its loudest level and its outputs. The bar shows it
     /// there before and after a run, whoever armed or plays it, as it shows a sweep's.
@@ -93,18 +77,8 @@ impl AppState {
             return None;
         }
         let m = self.bar_meas()?;
-        let (freq, level, outputs) = match &m.config.kind {
-            MeasKind::Dynamics { config: c } => {
-                let top = c.bursts.iter().map(|b| b.0).reduce(f64::max)?;
-                (c.carrier, Dbfs(top), &c.outputs)
-            }
-            MeasKind::LevelSteps { config: c } => {
-                (*c.frequencies.first()?, c.highest()?, &c.outputs)
-            }
-            _ => return None,
-        };
-        let on_bin = false;
-        Some((m, Signal::Sine { freq, on_bin }, level, outputs))
+        let (signal, level, outputs) = armed_run::run_tone(&m.config.kind)?;
+        Some((m, signal, level, outputs))
     }
 
     /// The level-steps measurement pane `pane` shows, if that is what it shows.
@@ -265,7 +239,7 @@ impl AppState {
             &self.stream_input_names(),
             &self.stream_output_names(),
         )
-        .play_on(&self.rig.stimulus.outputs);
+        .play_on(self.rig.outputs_now());
         let f = self.as_last_used(f);
         self.overlay = Overlay::Form(Box::new(f));
         if self.rig.devices.is_none() {
@@ -277,7 +251,7 @@ impl AppState {
     /// refused: the run plays on the rig shown.
     pub(super) fn space_steps(&mut self, out: &mut Vec<Request>) {
         if self.rig.steps_run.run.is_some()
-            || (self.rig.steps_run.plan.is_some() && self.rig.stimulus.phase != StimPhase::Idle)
+            || (self.run_planned() && self.rig.stimulus.phase != StimPhase::Idle)
         {
             return;
         }
@@ -286,10 +260,10 @@ impl AppState {
             self.warn("this pane shows another rig's measurement: a run plays on the rig shown");
             return;
         }
-        let Some(m) = self
+        let Some(meas) = self
             .bar_meas()
             .filter(|m| matches!(m.config.kind, MeasKind::LevelSteps { .. }))
-            .cloned()
+            .map(|m| m.id)
         else {
             return;
         };
@@ -305,76 +279,7 @@ impl AppState {
             ));
             return;
         }
-        self.arm_steps(&m, out);
-    }
-
-    /// Arms the generator for a run of `m`.
-    fn arm_steps(&mut self, m: &Measurement, out: &mut Vec<Request>) {
-        let MeasKind::LevelSteps { config } = &m.config.kind else {
-            return;
-        };
-        let (Some(top), Some(freq)) = (config.highest(), config.frequencies.first().copied())
-        else {
-            return;
-        };
-        self.run_again(m.id);
-        if let Some(c) = self.ceiling()
-            && top.0 > c.0
-        {
-            let why = ac2_scene::stim_rows::steps_above_max(
-                &m.config.name,
-                top.0,
-                c,
-                ac2_scene::stim_rows::BurstFix::RaiseMaxOrEdit,
-            );
-            self.run_refused(m.id, &why);
-            self.warn(why);
-            return;
-        }
-        match self.rig.stimulus.phase {
-            StimPhase::Firing | StimPhase::FireRequested => {
-                self.warn(format!(
-                    "the stimulus is firing: {STOP_ANYWHERE} stops it, then arm the run"
-                ));
-                return;
-            }
-            StimPhase::Stopping => {
-                self.warn("the stimulus is stopping: Space again once it has stopped");
-                return;
-            }
-            _ => {}
-        }
-        // A sweep or dynamics run set up before gives way to this run.
-        self.rig.sweep.plan = None;
-        self.rig.dynamics_run.plan = None;
-        self.rig.stimulus.signal = ac2_proto::model::Signal::Sine {
-            freq,
-            on_bin: false,
-        };
-        self.borrow_stimulus(top, config.outputs.clone());
-        self.rig.steps_run.plan = Some(StepsPlan {
-            meas: m.id,
-            name: m.config.name.clone(),
-            config: config.clone(),
-        });
-        self.follow_shown_gen();
-        self.send_arm_meas(m.id, None, out);
-        self.toast(ac2_scene::distortion::level_steps::armed_text(
-            &m.config.name,
-            &format::dbfs(top.0),
-        ));
-    }
-
-    /// Enter while armed with a level-steps run: `level_steps.run` of its measurement.
-    pub(super) fn fire_steps(&mut self, out: &mut Vec<Request>) {
-        let Some(p) = &self.rig.steps_run.plan else {
-            return;
-        };
-        let meas = p.meas;
-        self.run_again(meas);
-        self.run_asked(meas);
-        self.rig.stimulus.phase = StimPhase::FireRequested;
-        out.push(Request::LevelStepsRun { meas });
+        self.arm_run(meas, None, out);
     }
 
     /// The run's progress for the title of a pane showing its measurement: any client's

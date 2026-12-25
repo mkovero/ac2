@@ -393,11 +393,7 @@ fn a_measurement_with_runs_asks_whether_to_replay_one_s_rests() {
         t.last_toast()
     );
     assert_eq!(
-        t.st.rig
-            .dynamics_run
-            .plan
-            .as_ref()
-            .and_then(|p| p.rests_from),
+        t.st.rig.armed_run.as_ref().and_then(|r| r.rests_from),
         Some(TraceId(14))
     );
 }
@@ -566,8 +562,8 @@ fn a_dynamics_run_hands_the_generator_its_level_back() {
     let (mut t, _) = pane_with_run();
     t.pink_at(-30.0);
     let mut out = Vec::new();
-    t.st.arm_dynamics(MEAS, None, &mut out);
-    assert_eq!(t.st.rig.stimulus.level, Dbfs(-14.0));
+    t.st.arm_run(MEAS, None, &mut out);
+    assert_eq!(t.st.rig.level_now(), Dbfs(-14.0));
     t.conn(ConnEvent::Stimulus(StimEvent::Armed(armed_reply())));
     let b = t.st.stim_bar();
     assert!(!b.signal.editable && b.second.is_some_and(|(_, f)| !f.editable));
@@ -619,7 +615,7 @@ fn before_and_after_a_run_the_bar_shows_the_dynamics_measurements_settings() {
     };
     check(&t, "before");
     let mut out = Vec::new();
-    t.st.arm_dynamics(MEAS, None, &mut out);
+    t.st.arm_run(MEAS, None, &mut out);
     t.st.end_sweep_mode();
     t.st.rig.stimulus.phase = StimPhase::Idle;
     check(&t, "after");

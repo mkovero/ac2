@@ -600,7 +600,7 @@ impl AppState {
     pub(super) fn stimulus_ticks_now(&mut self, out: &mut Vec<Request>) {
         let open_outputs = self.open_stream().map(|o| o.config.output_channels);
         let labels = self.daemon().map(|s| s.outputs.clone()).unwrap_or_default();
-        let borrowed = self.rig.stimulus.own.is_some();
+        let planned = self.run_planned();
         // The bar shows a measurement's stored stimulus: these are the rig's own.
         let meas = (self.rig.stimulus.meas_owned())
             .then(|| self.bar_meas().map(|m| m.config.name.clone()))
@@ -639,7 +639,7 @@ impl AppState {
         // after it.
         d.notice = Some(match &meas {
             Some(m) => ac2_scene::stim_rows::outputs_rig_own(&names, m),
-            None if borrowed => ac2_scene::stim_rows::outputs_after_run(&names),
+            None if planned => ac2_scene::stim_rows::outputs_after_run(&names),
             None => ac2_scene::stim_rows::outputs_plain(&names),
         });
         if let Some(dev) = device {
@@ -649,7 +649,7 @@ impl AppState {
             );
             // Sent to the daemon, the outputs are kept once its state shows them taken; the
             // rig's own set aside are sent nowhere, so kept at once.
-            if meas.is_some() || borrowed || !sent {
+            if meas.is_some() || planned || !sent {
                 self.prefs
                     .outputs
                     .insert((self.rig.id, dev.clone()), ticked.clone());

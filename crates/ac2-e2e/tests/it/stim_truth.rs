@@ -170,8 +170,7 @@ fn stops(r: &Request) -> bool {
 /// The measurement whose generator the bar shows; `None`: this client's own.
 fn shown(s: &AppState) -> Option<MeasId> {
     let r = &s.rig;
-    r.sweep
-        .plan
+    r.armed_run
         .as_ref()
         .map(|p| p.meas)
         .or_else(|| {
@@ -207,7 +206,7 @@ fn phase_in(s: &AppState, d: &State) -> StimPhase {
 
 /// The phase, the bar and its keys say `truth`.
 fn agrees(s: &AppState, truth: StimPhase) -> bool {
-    let run = s.rig.sweep.plan.is_some() || s.rig.sweep.run.is_some();
+    let run = s.rig.armed_run.is_some() || s.rig.sweep.run.is_some();
     let (bar, keys) = match truth {
         StimPhase::Firing if run => (StimState::Firing, StimKeys::Run),
         StimPhase::Firing => (StimState::Firing, StimKeys::Playing),
@@ -222,7 +221,7 @@ fn agrees(s: &AppState, truth: StimPhase) -> bool {
 
 /// The daemon is seen by the app to play the shown generator, and not in a run.
 fn seen_playing(s: &AppState) -> bool {
-    s.rig.sweep.plan.is_none()
+    s.rig.armed_run.is_none()
         && s.rig.sweep.run.is_none()
         && s.daemon()
             .is_some_and(|d| phase_in(s, d) == StimPhase::Firing)

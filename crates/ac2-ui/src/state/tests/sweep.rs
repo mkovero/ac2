@@ -209,7 +209,7 @@ fn sweep_from_the_dialog_to_the_distortion_pane() {
     );
     assert!(t.shown(PaneKind::Distortion));
     assert_eq!(t.focus_kind(), PaneKind::Distortion);
-    assert!(t.st.rig.sweep.plan.is_none());
+    assert!(t.st.rig.armed_run.is_none());
     assert_eq!(t.st.rig.stimulus.signal, Signal::Pink);
     assert!(
         t.last_toast().contains("Space runs it again"),
@@ -466,7 +466,7 @@ fn space_on_the_sweep_view_during_a_stop_waits_for_it() {
     t.go(PaneKind::Distortion);
     // Nothing armed into the lease being released, nor queued behind its stop.
     assert!(t.key("Space").is_empty());
-    assert!(t.st.rig.sweep.plan.is_none());
+    assert!(t.st.rig.armed_run.is_none());
     assert!(
         t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)))
             .is_empty()
@@ -835,7 +835,7 @@ fn space_on_the_live_views_drives_the_generator() {
         [Request::StimStopGen(_)]
     ));
     t.conn(ConnEvent::Stimulus(StimEvent::Stopped(None)));
-    assert!(t.st.rig.sweep.plan.is_none());
+    assert!(t.st.rig.armed_run.is_none());
     let r = t.key("Space");
     assert!(
         r.iter().any(|x| matches!(

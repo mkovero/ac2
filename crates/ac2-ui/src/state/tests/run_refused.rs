@@ -9,14 +9,14 @@ use ac2_proto::model::{
 };
 use ac2_proto::samples::OneGen;
 
-const KINDS: [StimCall; 3] = [
+pub(super) const KINDS: [StimCall; 3] = [
     StimCall::SweepRun,
     StimCall::DynamicsRun,
     StimCall::LevelStepsRun,
 ];
 
 /// A second measurement of the same kind, to choose instead.
-const OTHER: MeasId = MeasId(40);
+pub(super) const OTHER: MeasId = MeasId(40);
 
 fn measured(call: StimCall) -> (Measurement, PaneKind) {
     match call {
@@ -27,7 +27,7 @@ fn measured(call: StimCall) -> (Measurement, PaneKind) {
 }
 
 /// A pane on the measurement whose run `call` is, focused.
-fn shown(call: StimCall) -> (T, PaneId, MeasId) {
+pub(super) fn shown(call: StimCall) -> (T, PaneId, MeasId) {
     let mut t = T::new();
     let (m, kind) = measured(call);
     let id = m.id;
@@ -44,7 +44,7 @@ fn shown(call: StimCall) -> (T, PaneId, MeasId) {
     (t, p, id)
 }
 
-fn show(t: &mut T, p: PaneId, kind: PaneKind, m: MeasId) {
+pub(super) fn show(t: &mut T, p: PaneId, kind: PaneKind, m: MeasId) {
     let v = t.st.layout.view_mut(p).expect("a pane");
     v.kind = kind;
     v.meas = Some(m);
@@ -142,14 +142,14 @@ fn a_refusal_answered_late_reaches_its_own_pane() {
 
 /// How a run ended before its programme did.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum End {
+pub(super) enum End {
     StreamClosed,
     LeaseExpired,
     Stopped,
 }
 
 /// A run of `meas`, the daemon's `n`th, that ended so.
-fn ended(s: &mut State, call: StimCall, meas: MeasId, n: u32, end: End, msg: &str) {
+pub(super) fn ended(s: &mut State, call: StimCall, meas: MeasId, n: u32, end: End, msg: &str) {
     use ac2_proto::model::SweepFailure;
     let msg = msg.to_owned();
     match call {
@@ -237,7 +237,7 @@ fn playing(call: StimCall) -> (T, PaneId, MeasId) {
 }
 
 /// This app's run `n` of `id` starts, the stimulus with it.
-fn starts(t: &mut T, call: StimCall, id: MeasId, n: u32) {
+pub(super) fn starts(t: &mut T, call: StimCall, id: MeasId, n: u32) {
     let ev = match call {
         StimCall::SweepRun => {
             let mut r = sweep_run(SweepStatus::Playing {
@@ -516,7 +516,7 @@ fn the_settings_a_refused_run_stored_itself_leave_it_said() {
     };
     t.key("Space");
     answer(&mut t, StimEvent::Armed(armed_reply()));
-    t.st.rig.stimulus.level = Dbfs(-47.0);
+    t.st.rig.armed_run.as_mut().expect("a run").level = Dbfs(-47.0);
     t.key("Enter");
     let edit_rev = t.st.meas(id).expect("it").edit_rev;
     t.conn(ConnEvent::Stimulus(StimEvent::SweepStored {

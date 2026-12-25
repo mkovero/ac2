@@ -160,14 +160,6 @@ impl AppState {
         self.rig.run_refused.remove(&meas);
     }
 
-    /// The measurement whose run is set up.
-    pub(super) fn planned_meas(&self) -> Option<MeasId> {
-        let r = &self.rig;
-        (r.sweep.plan.as_ref().map(|p| p.meas))
-            .or_else(|| r.dynamics_run.plan.as_ref().map(|p| p.meas))
-            .or_else(|| r.steps_run.plan.as_ref().map(|p| p.meas))
-    }
-
     /// The daemon refused `call`, which `meas`'s run needs: its arm, the run itself, or its
     /// settings stored before it.
     pub(super) fn run_call_refused(&mut self, meas: MeasId, why: StimRefusal, msg: &str) {
@@ -179,34 +171,13 @@ impl AppState {
             StimRefusal::MeasChanged => {
                 // The change this names is still to come when the mirror shows the settings
                 // the run was set up with.
-                behind = self.planned_kind(meas).is_none_or(|k| k == m.config.kind);
+                let run = self.rig.armed_run.as_ref().filter(|r| r.meas == meas);
+                behind = run.is_none_or(|r| r.kind == m.config.kind);
                 ac2_scene::stim_rows::plan_changed(&m.config.name)
             }
             _ => self.stim_refusal(why, msg),
         };
         self.keep_refused(meas, ac2_scene::dynamics::refused_text(&text), behind);
-    }
-
-    /// The settings the run of `meas` was set up with.
-    fn planned_kind(&self, meas: MeasId) -> Option<MeasKind> {
-        let r = &self.rig;
-        let sweep = r.sweep.plan.as_ref().filter(|p| p.meas == meas);
-        let dynamics = r.dynamics_run.plan.as_ref().filter(|p| p.meas == meas);
-        let steps = r.steps_run.plan.as_ref().filter(|p| p.meas == meas);
-        sweep
-            .map(|p| MeasKind::Sweep {
-                config: p.config.clone(),
-            })
-            .or_else(|| {
-                dynamics.map(|p| MeasKind::Dynamics {
-                    config: p.config.clone(),
-                })
-            })
-            .or_else(|| {
-                steps.map(|p| MeasKind::LevelSteps {
-                    config: p.config.clone(),
-                })
-            })
     }
 
     /// What a run says in the heading of a pane showing its measurement: any client's

@@ -289,16 +289,16 @@ pub enum StimPhase {
     Stopping,
 }
 
-/// Stimulus settings chosen by the operator.
+/// Stimulus settings chosen by the operator: the generator's own, which a run set up
+/// ([`super::ArmedRun`]) neither shows nor changes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stimulus {
     /// Never empty: a rig starts at [`ac2_scene::stim_bar::DEFAULT_LEVEL`], or at its max
     /// level when that is lower, so the bar always says what Space would play.
     pub level: Dbfs,
-    /// What is armed or would be: the generator's choice, or a sweep while one is set up.
+    /// The generator's choice as last sent or to be sent.
     pub signal: Signal,
-    /// What the operator chose for the live views. A sweep set-up borrows `signal` and
-    /// gives it back from here, so a chosen sine outlives a sweep run.
+    /// What the operator chose for the live views.
     pub generator: SignalKind,
     /// The sine as set (typed frequency, bin lock), kept while a noise is chosen.
     pub sine: SineSetting,
@@ -329,17 +329,11 @@ pub struct Stimulus {
     /// The operator set the level (typed, stepped, or remembered from a run before): the
     /// loopback detection offers it, never the default.
     pub level_set: bool,
-    /// The generator's own level and outputs while a sweep or dynamics run set up borrows
-    /// the stimulus with its measurement's: back once that set-up ends, so the next Space
-    /// on a live view plays what the bar showed before the run.
-    pub own: Option<(Dbfs, Vec<u16>)>,
     /// The sample rate the sine and the band were last checked against: a value typed with
     /// no stream open, or remembered from another rate, may not fit under this one's half.
     pub checked_rate: Option<u32>,
     /// The rate a misfit was said at while armed or playing: said once, applied at idle.
     pub rate_warned: Option<u32>,
-    /// A run's borrowed level was lowered by the max level, not by the operator.
-    pub clamped: bool,
     /// When the wheel last raised the level (`now_s`): raising is rate-limited in time, so
     /// a trackpad's momentum cannot sweep a sounding level up.
     pub wheel_raised_at: Option<f64>,
@@ -381,10 +375,8 @@ impl Default for Stimulus {
             remembered_for: None,
             sounding_since: None,
             level_set: false,
-            own: None,
             checked_rate: None,
             rate_warned: None,
-            clamped: false,
             wheel_raised_at: None,
             arms_due: 0,
             bound: None,

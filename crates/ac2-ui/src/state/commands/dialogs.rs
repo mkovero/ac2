@@ -460,11 +460,7 @@ impl AppState {
             StreamMsg::RemoveRemote(slot) => return self.remove_remote(slot, out),
             _ => {}
         }
-        let level = self
-            .rig
-            .stimulus
-            .level_set
-            .then_some(self.rig.stimulus.level);
+        let level = self.rig.stimulus.level_set.then_some(self.rig.level_now());
         let ceiling = self.ceiling();
         let Overlay::Settings(s) = &mut self.overlay else {
             return;

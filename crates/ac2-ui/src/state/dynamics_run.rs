@@ -5,26 +5,12 @@
 //! the loudest the programme plays.
 
 use crate::state::*;
-use ac2_proto::model::{DynamicsConfig, DynamicsFailure, DynamicsStatus, TraceKind, TraceOwner};
+use ac2_proto::model::{DynamicsFailure, DynamicsStatus, TraceKind, TraceOwner};
 use ac2_proto::units::DynamicsId;
-
-/// A dynamics run armed (or arming): Enter plays it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct DynamicsPlan {
-    pub meas: MeasId,
-    pub name: String,
-    pub config: DynamicsConfig,
-    /// The run whose rests are replayed; `None`: adaptive rests.
-    pub rests_from: Option<TraceId>,
-    /// The measurement's `edit_rev` `config` was read at: the run is sent on it, and the
-    /// daemon refuses it once the measurement changed.
-    pub edit_rev: ac2_proto::units::Rev,
-}
 
 /// Dynamics runs as this client runs them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DynamicsRunUi {
-    pub plan: Option<DynamicsPlan>,
     /// The run this client started, followed until it is stored or fails.
     pub run: Option<DynamicsId>,
     /// The last status of that run acted on.
@@ -57,7 +43,7 @@ impl AppState {
             &self.stream_input_names(),
             &self.stream_output_names(),
         )
-        .play_on(&self.rig.stimulus.outputs);
+        .play_on(self.rig.outputs_now());
         let f = self.as_last_used(f);
         self.overlay = Overlay::Form(Box::new(f));
         if self.rig.devices.is_none() {
@@ -86,11 +72,17 @@ impl AppState {
         v
     }
 
+    /// The name of run `trace` of `meas`.
+    pub(super) fn dynamics_run_name(&self, meas: MeasId, trace: TraceId) -> Option<String> {
+        let mut runs = self.dynamics_runs_of(meas).into_iter();
+        runs.find(|(id, _)| *id == trace).map(|(_, name)| name)
+    }
+
     /// Space on a Dynamics pane: its lead measurement armed for a run. One of another rig
     /// is refused: the run plays on the rig shown.
     pub(super) fn space_dynamics(&mut self, keymap: &Keymap, out: &mut Vec<Request>) {
         if self.rig.dynamics_run.run.is_some()
-            || (self.rig.dynamics_run.plan.is_some() && self.rig.stimulus.phase != StimPhase::Idle)
+            || (self.run_planned() && self.rig.stimulus.phase != StimPhase::Idle)
         {
             return;
         }
@@ -120,7 +112,7 @@ impl AppState {
         }
         let runs = self.dynamics_runs_of(m.id);
         if runs.is_empty() {
-            self.arm_dynamics(m.id, None, out);
+            self.arm_run(m.id, None, out);
             return;
         }
         let names: Vec<&str> = runs.iter().map(|(_, n)| n.as_str()).collect();
@@ -148,94 +140,14 @@ impl AppState {
         i: usize,
         out: &mut Vec<Request>,
     ) {
+        // The question may have outlived its measurement: after a restart or a session loaded
+        // meanwhile the same id can be a sweep or level steps, which it never asked about.
+        let dynamics = |m: &Measurement| matches!(m.config.kind, MeasKind::Dynamics { .. });
+        if !self.meas(meas).is_some_and(dynamics) {
+            return;
+        }
         let rests_from = i.checked_sub(1).and_then(|n| runs.get(n).copied());
-        self.arm_dynamics(meas, rests_from, out);
-    }
-
-    /// Arms the generator for a run of `meas`.
-    pub(super) fn arm_dynamics(
-        &mut self,
-        meas: MeasId,
-        rests_from: Option<TraceId>,
-        out: &mut Vec<Request>,
-    ) {
-        let Some(m) = self.meas(meas).cloned() else {
-            return;
-        };
-        let MeasKind::Dynamics { config } = &m.config.kind else {
-            return;
-        };
-        let Some(top) = config.bursts.iter().map(|b| b.0).reduce(f64::max) else {
-            return;
-        };
-        self.run_again(meas);
-        if let Some(c) = self.ceiling()
-            && top > c.0
-        {
-            let why = ac2_scene::stim_rows::burst_above_max(
-                &m.config.name,
-                top,
-                c,
-                ac2_scene::stim_rows::BurstFix::RaiseMaxOrEdit,
-            );
-            self.run_refused(meas, &why);
-            self.warn(why);
-            return;
-        }
-        match self.rig.stimulus.phase {
-            StimPhase::Firing | StimPhase::FireRequested => {
-                self.warn(format!(
-                    "the stimulus is firing: {STOP_ANYWHERE} stops it, then arm the run"
-                ));
-                return;
-            }
-            StimPhase::Stopping => {
-                self.warn("the stimulus is stopping: Space again once it has stopped");
-                return;
-            }
-            _ => {}
-        }
-        // A sweep set up before gives way to this run.
-        self.rig.sweep.plan = None;
-        self.rig.stimulus.signal = ac2_proto::model::Signal::Sine {
-            freq: config.carrier,
-            on_bin: false,
-        };
-        self.borrow_stimulus(Dbfs(top), config.outputs.clone());
-        let from_name = rests_from.and_then(|t| {
-            self.dynamics_runs_of(meas)
-                .into_iter()
-                .find(|(id, _)| *id == t)
-                .map(|(_, n)| n)
-        });
-        self.rig.dynamics_run.plan = Some(DynamicsPlan {
-            meas,
-            name: m.config.name.clone(),
-            config: config.clone(),
-            rests_from,
-            edit_rev: m.edit_rev,
-        });
-        // The measurement's own generator: the daemon plays the run as the measurement
-        // holds it, its carrier at the loudest burst.
-        self.follow_shown_gen();
-        self.send_arm_meas(meas, None, out);
-        self.toast(ac2_scene::dynamics::armed_text(
-            &m.config.name,
-            &format::dbfs(top),
-            from_name.as_deref(),
-        ));
-    }
-
-    /// Enter while armed with a dynamics run: `dynamics.run` of its measurement.
-    pub(super) fn fire_dynamics(&mut self, out: &mut Vec<Request>) {
-        let Some(p) = &self.rig.dynamics_run.plan else {
-            return;
-        };
-        let (meas, rests_from) = (p.meas, p.rests_from);
-        self.run_again(meas);
-        self.run_asked(meas);
-        self.rig.stimulus.phase = StimPhase::FireRequested;
-        out.push(Request::DynamicsRun { meas, rests_from });
+        self.arm_run(meas, rests_from, out);
     }
 
     /// The run's progress for the title of a Dynamics pane showing its measurement: any

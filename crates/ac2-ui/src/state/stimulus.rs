@@ -10,10 +10,8 @@ impl AppState {
         text: &str,
         out: &mut Vec<Request>,
     ) -> Result<(), String> {
-        self.rig.stimulus.level = ac2_scene::stim_bar::parse_level(text, self.ceiling())?;
-        self.level_chosen();
-        self.remember_stimulus();
-        self.resend_stimulus(out);
+        let level = ac2_scene::stim_bar::parse_level(text, self.ceiling())?;
+        self.choose_level(level, out);
         Ok(())
     }
 
@@ -23,12 +21,9 @@ impl AppState {
         self.rig.stimulus.choice().signal()
     }
 
-    /// Makes the stimulus' signal the generator's as chosen now, unless a sweep is
-    /// set up (which keeps its own). `true` when that changed it.
+    /// Makes the stimulus' signal the generator's as chosen now. `true` when that changed
+    /// it.
     pub(super) fn sync_generator_signal(&mut self) -> bool {
-        if self.run_planned() {
-            return false;
-        }
         let signal = self.generator_signal();
         let changed = self.rig.stimulus.signal != signal;
         self.rig.stimulus.signal = signal;
@@ -83,7 +78,7 @@ impl AppState {
     }
 
     pub(super) fn step_level(&mut self, db: f64, out: &mut Vec<Request>) {
-        let l = self.rig.stimulus.level;
+        let l = self.rig.level_now();
         let ceiling = self.ceiling();
         let v = ac2_scene::stim_bar::stepped_level(l, db, ceiling).0;
         if v == l.0 {
@@ -92,10 +87,7 @@ impl AppState {
             }
             return;
         }
-        self.rig.stimulus.level = Dbfs(v);
-        self.level_chosen();
-        self.remember_stimulus();
-        self.resend_stimulus(out);
+        self.choose_level(Dbfs(v), out);
     }
 
     /// The sweep view (the sweep pane focused, maximised or not, or a sweep walk's pane):
@@ -128,8 +120,8 @@ impl AppState {
                 level,
             })
         };
-        let next = match &self.rig.sweep.plan {
-            Some(p) => sweep(&p.config, self.rig.stimulus.level),
+        let next = match self.rig.armed_sweep() {
+            Some((run, c)) => sweep(c, run.level),
             None => self.bar_sweep().and_then(|c| sweep(c, c.top_level())),
         };
         let asks = key == NextKey::Space && self.sweep_view();
@@ -180,7 +172,7 @@ impl AppState {
         };
         // Armed with a sweep, Enter plays the sweep; Space on a live view re-arms the
         // generator, so there the off reminder is the one that holds.
-        if armed && self.rig.sweep.plan.is_none() {
+        if armed && self.rig.armed_sweep().is_none() {
             Drive::Armed {
                 fire: key(CommandId::StimulusFire),
             }
@@ -256,17 +248,23 @@ impl AppState {
     }
 
     /// The generator as the live views play it: the operator's choice, never a sweep; on a
-    /// dynamics or level-steps pane the carrier its run arms.
+    /// dynamics or level-steps pane the carrier its run arms, and with such a run armed its.
     pub(super) fn generator_stimulus(&self) -> NextStimulus {
-        let s = &self.rig.stimulus;
+        let rig = &self.rig;
         let (signal, level, outputs) = self.idle_run().map_or_else(
-            || (self.generator_signal(), s.level, s.outputs.clone()),
-            |(_, signal, level, outputs)| (signal, level, outputs.to_vec()),
+            || {
+                let run = rig.armed_run.as_ref();
+                let signal = run
+                    .and_then(|r| armed_run::run_tone(&r.kind))
+                    .map_or_else(|| self.generator_signal(), |(signal, ..)| signal);
+                (signal, rig.level_now(), rig.outputs_now())
+            },
+            |(_, signal, level, outputs)| (signal, level, outputs),
         );
         NextStimulus::Generator {
             signal,
             level,
-            outputs,
+            outputs: outputs.to_vec(),
             labels: self.daemon().map(|s| s.outputs.clone()).unwrap_or_default(),
         }
     }
@@ -288,22 +286,13 @@ impl AppState {
     pub(super) fn space_sweep(&mut self, keymap: &Keymap, out: &mut Vec<Request>) {
         // Already set up with a sweep (arming, armed, playing, or queued behind a stop).
         if self.rig.sweep.run.is_some()
-            || (self.rig.sweep.plan.is_some()
+            || (self.rig.armed_sweep().is_some()
                 && (self.rig.stimulus.phase != StimPhase::Idle || self.rig.sweep.arm_after_stop))
         {
             return;
         }
-        let Some(plan) = self.bar_meas().and_then(|m| match &m.config.kind {
-            MeasKind::Sweep { config } => Some(SweepPlan {
-                meas: m.id,
-                name: m.config.name.clone(),
-                config: config.clone(),
-                sent: None,
-                stored: None,
-                edit_rev: m.edit_rev,
-            }),
-            _ => None,
-        }) else {
+        let sweep = self.bar_sweep().and(self.bar_meas());
+        let Some(run) = sweep.and_then(|m| ArmedRun::of(m, None)) else {
             self.open_sweep_dialog(keymap, out);
             return;
         };
@@ -319,16 +308,11 @@ impl AppState {
             return;
         }
         // The level was typed for the measurement; the ceiling may have come down since.
-        if let Some(c) = self.ceiling()
-            && plan.config.top_level().0 > c.0
-        {
-            let why = ac2_scene::stim_rows::sweep_above_max(&plan.name, plan.config.top_level(), c);
-            self.run_refused(plan.meas, &why);
-            self.warn(why);
+        if self.refused_above_max(&run) {
             return;
         }
         let stopping = self.rig.stimulus.phase == StimPhase::Stopping;
-        self.arm_sweep(plan, out);
+        self.arm_sweep(run, out);
         if stopping {
             self.toast(ac2_scene::stim_bar::RESWEEP_AFTER_STOP);
         }
@@ -456,137 +440,14 @@ impl AppState {
             &mics,
             // A sweep plays at full length through the system: its level is the operator's,
             // never the bar's default.
-            self.rig
-                .stimulus
-                .level_set
-                .then_some(self.rig.stimulus.level),
+            self.rig.stimulus.level_set.then_some(self.rig.level_now()),
         )
-        .play_on(&self.rig.stimulus.outputs);
+        .play_on(self.rig.outputs_now());
         let f = self.as_last_used(f);
         self.overlay = Overlay::Form(Box::new(f));
         if self.rig.devices.is_none() {
             out.push(Request::Devices);
         }
-    }
-
-    /// A run of the sweep measurement becomes the stimulus: its generator armed (in place
-    /// of what was armed); Enter then plays it.
-    pub(super) fn arm_sweep(&mut self, plan: SweepPlan, out: &mut Vec<Request>) {
-        // A dynamics run set up before gives way to this sweep: Enter plays what the bar says.
-        self.rig.dynamics_run.plan = None;
-        self.rig.steps_run.plan = None;
-        self.rig.steps_run.plan = None;
-        self.run_again(plan.meas);
-        let r = &plan.config;
-        self.borrow_stimulus(r.top_level(), r.outputs.clone());
-        let meas = plan.meas;
-        self.rig.sweep.plan = Some(plan);
-        // The keys read the sweep's generator from here on.
-        self.follow_shown_gen();
-        match self.rig.stimulus.phase {
-            // An arm while armed puts the measurement's generator in place of what was.
-            StimPhase::Idle | StimPhase::Arming | StimPhase::Armed => {
-                self.send_arm_meas(meas, None, out);
-            }
-            StimPhase::Firing | StimPhase::FireRequested => {
-                self.warn(format!(
-                    "the stimulus is firing: {STOP_ANYWHERE} stops it, then arm the sweep"
-                ));
-                self.rig.sweep.plan = None;
-                self.restore_stimulus();
-            }
-            // The stop before it is still on its way (stop, then the lease given back): the
-            // sweep arms once it has landed, not into the lease that stop is releasing.
-            StimPhase::Stopping => self.rig.sweep.arm_after_stop = true,
-        }
-    }
-
-    /// Enter while armed with a sweep: `sweep.run` of its measurement. A level or outputs
-    /// changed while armed become the measurement's settings first: the run plays what the
-    /// stimulus bar named, and the next run the same. Whether they changed is read from the
-    /// measurement as the daemon holds it: an update refused before leaves it as it was, so
-    /// the next Enter sends it again.
-    pub(super) fn fire_sweep(&mut self, out: &mut Vec<Request>) {
-        let Some(plan) = &self.rig.sweep.plan else {
-            return;
-        };
-        // The max came down under the measurement's level while armed: the run would store
-        // a level nobody chose, so it waits for the operator to choose one.
-        if self.rig.stimulus.clamped
-            && let Some(c) = self.ceiling()
-        {
-            let meas = plan.meas;
-            let why = ac2_scene::stim_rows::sweep_above_max(&plan.name, plan.config.top_level(), c);
-            self.run_refused(meas, &why);
-            self.warn(why);
-            return;
-        }
-        let mut c = plan.config.clone();
-        // The bar shows one level: a run of one plays the bar's, a run of several the list
-        // its measurement holds, which only the sweep dialog edits.
-        if let [one] = c.levels.as_mut_slice() {
-            *one = self.rig.stimulus.level;
-        }
-        c.outputs = self.rig.stimulus.outputs.clone();
-        let held = self.meas(plan.meas).and_then(|m| match &m.config.kind {
-            MeasKind::Sweep { config } => Some(config),
-            _ => None,
-        });
-        // Taken before and not mirrored yet (its run refused): stored already, so the run
-        // goes on the edit rev that update made, which the mirror will show.
-        // Sent and never answered, they may not be: they are sent again.
-        let taken = plan.sent.as_ref() == Some(&c) && plan.stored.is_some();
-        let update = (!taken && held != Some(&c)).then(|| {
-            Box::new(ac2_proto::model::MeasConfig {
-                name: plan.name.clone(),
-                kind: MeasKind::Sweep { config: c.clone() },
-                scope: ac2_proto::model::MeasScope::Session,
-                stimulus: None,
-            })
-        });
-        if !taken {
-            self.rig.run_sent = update.as_ref().map(|u| run_refused::SentWithRun {
-                meas: plan.meas,
-                settings: u.kind.clone(),
-                stored: false,
-            });
-        }
-        let base = match (taken, self.meas(plan.meas)) {
-            (true, m) => plan
-                .stored
-                .into_iter()
-                .chain(m.map(|m| m.edit_rev))
-                .max()
-                .unwrap_or(plan.edit_rev),
-            _ => plan.edit_rev,
-        };
-        let (meas, label) = (plan.meas, plan.name.clone());
-        // Taken once the mirror shows it (`follow_plan_config`): a refused run then leaves
-        // the sweep armed with what the daemon holds, not "changed".
-        if let Some(p) = &mut self.rig.sweep.plan {
-            if update.is_some() {
-                p.stored = None;
-            }
-            p.sent = (taken || update.is_some()).then_some(c);
-        }
-        self.run_again(meas);
-        self.run_asked(meas);
-        self.rig.stimulus.phase = StimPhase::FireRequested;
-        out.push(Request::Sweep {
-            meas,
-            label,
-            base,
-            update,
-        });
-    }
-
-    /// Nothing set up survives the lease it was armed into (a link lost or found again, a
-    /// daemon restarted, an arm refused): no plan, no run followed, no arm waiting, and the
-    /// generator's own level and outputs back.
-    pub(super) fn end_any_plan(&mut self) {
-        self.rig.sweep.arm_after_stop = false;
-        self.rig.sweep.releasing = false;
-        self.end_sweep_mode();
     }
 
     /// The first mirror after the link came back, once it names this client: a run this
@@ -628,129 +489,30 @@ impl AppState {
         }
     }
 
-    /// A run set up whose measurement changed (another client, or an edit here) or went
-    /// since Space: Enter would play what the daemon holds, not what the bar shows, so the
-    /// set-up ends and the stimulus disarms as a stop does. Only before Enter: a fire sends
-    /// the bar's settings as the measurement's own.
-    pub(super) fn follow_plan_config(&mut self, out: &mut Vec<Request>) {
-        // The settings Enter sent, now the measurement's as the daemon holds them: what the
-        // set-up stands for from here on.
-        let taken = self.rig.sweep.plan.as_ref().and_then(|p| {
-            let sent = p.sent.as_ref()?;
-            self.meas(p.meas)
-                .is_some_and(
-                    |m| matches!(&m.config.kind, MeasKind::Sweep { config } if config == sent),
-                )
-                .then(|| sent.clone())
-        });
-        if let Some(c) = taken {
-            let rev = self
-                .rig
-                .sweep
-                .plan
-                .as_ref()
-                .and_then(|p| self.meas(p.meas))
-                .map(|m| m.edit_rev);
-            if let Some(p) = &mut self.rig.sweep.plan {
-                p.config = c;
-                p.sent = None;
-                p.stored = None;
-                p.edit_rev = rev.unwrap_or(p.edit_rev);
-            }
-        }
-        if !matches!(
-            self.rig.stimulus.phase,
-            StimPhase::Arming | StimPhase::Armed
-        ) {
-            return;
-        }
-        let changed = if let Some(p) = &self.rig.sweep.plan {
-            let same = self.meas(p.meas).is_some_and(
-                |m| matches!(&m.config.kind, MeasKind::Sweep { config } if *config == p.config),
-            );
-            (!same).then(|| p.name.clone())
-        } else if let Some(p) = &self.rig.dynamics_run.plan {
-            let same = self.meas(p.meas).is_some_and(
-                |m| matches!(&m.config.kind, MeasKind::Dynamics { config } if *config == p.config),
-            );
-            (!same).then(|| p.name.clone())
-        } else if let Some(p) = &self.rig.steps_run.plan {
-            let same = self.meas(p.meas).is_some_and(
-                |m| matches!(&m.config.kind, MeasKind::LevelSteps { config } if *config == p.config),
-            );
-            (!same).then(|| p.name.clone())
+    /// The operator chose the level: the run's set up, else the generator's own.
+    fn choose_level(&mut self, level: Dbfs, out: &mut Vec<Request>) {
+        if let Some(run) = &mut self.rig.armed_run {
+            run.level = level;
+            run.lowered = false;
         } else {
-            None
-        };
-        let Some(name) = changed else {
-            return;
-        };
-        self.end_any_plan();
-        self.stop_shown(out);
-        self.warn(ac2_scene::stim_rows::plan_changed(&name));
-    }
-
-    /// The operator chose the level: the generator's own when nothing borrows it, else the
-    /// run's (which is no longer the max's doing).
-    fn level_chosen(&mut self) {
-        let s = &mut self.rig.stimulus;
-        s.clamped = false;
-        if s.own.is_none() {
-            s.level_set = true;
+            self.rig.stimulus.level = level;
+            self.rig.stimulus.level_set = true;
         }
+        self.remember_stimulus();
+        self.resend_stimulus(out);
     }
 
     /// The rig's own outputs (the stream dialog's, a new output device's): they belong to
     /// the device. While the bar shows a measurement's stored stimulus, idle or live, the
     /// rig's own are set aside and take them there: the measurement's stay as stored and
-    /// the generator is not touched. Otherwise the generator's; while a run borrows the
-    /// stimulus they are what it gives back, so the run's outputs are not touched and
-    /// nothing unticked returns. Says whether the generator's outputs changed.
+    /// the generator is not touched. Otherwise the generator's; a run set up plays on its
+    /// own. Says whether the generator's outputs changed.
     pub(super) fn set_generator_outputs(&mut self, outputs: Vec<u16>) -> bool {
         if self.rig.stimulus.meas_owned() && self.own_outputs_to(outputs.clone()) {
             return false;
         }
-        let s = &mut self.rig.stimulus;
-        match &mut s.own {
-            Some((_, own)) => *own = outputs,
-            None => s.outputs = outputs,
-        }
+        self.rig.stimulus.outputs = outputs;
         true
-    }
-
-    /// A stop ends the sweep set-up: the next arm is the generator's chosen signal again.
-    pub(super) fn end_sweep_mode(&mut self) {
-        let dynamics =
-            self.rig.dynamics_run.plan.take().is_some() | self.rig.steps_run.plan.take().is_some();
-        if self.rig.sweep.plan.take().is_some() || dynamics {
-            self.sync_generator_signal();
-        }
-        self.restore_stimulus();
-    }
-
-    /// A run set up takes the stimulus with its measurement's level and outputs; the
-    /// generator's own wait aside (from the first set-up, when one replaces another).
-    pub(super) fn borrow_stimulus(&mut self, level: Dbfs, outputs: Vec<u16>) {
-        let s = &mut self.rig.stimulus;
-        if s.own.is_none() {
-            s.own = Some((s.level, std::mem::take(&mut s.outputs)));
-        }
-        s.level = level;
-        s.outputs = outputs;
-        s.clamped = false;
-    }
-
-    /// The generator's own level and outputs back once a run's set-up ends, under the max
-    /// level as it is now.
-    pub(super) fn restore_stimulus(&mut self) {
-        self.rig.stimulus.clamped = false;
-        if let Some((level, outputs)) = self.rig.stimulus.own.take() {
-            let lease = &mut self.rig.due.lease;
-            lease.run_until = lease.newest.as_ref().map(|g| g.rev);
-            self.rig.stimulus.level = level;
-            self.rig.stimulus.outputs = outputs;
-        }
-        self.clamp_stim_level();
     }
 
     /// Acts on the run this client started as the mirror reports it: stored → the pane
@@ -943,7 +705,8 @@ impl AppState {
     /// measurement running and this app holds the lease, armed or playing: the noise is there to excite
     /// transfer functions, and with none left measuring it only makes the room loud. SPL,
     /// spectrum and RTA read whatever plays and need no stimulus of their own, so they keep
-    /// nothing playing; a sweep is its own measurement and is never cut by this. The stop is
+    /// nothing playing; a sweep, dynamics or level-steps run, armed or playing, is its own
+    /// measurement and is never cut by this. The stop is
     /// the one Esc sends (faded out, disarmed, the lease released); another client's stimulus
     /// is never stopped this way. Says whether it stopped.
     pub(super) fn stop_stimulus_with(
@@ -954,8 +717,10 @@ impl AppState {
         let transfer = |m: &Measurement| matches!(m.config.kind, MeasKind::Transfer { .. });
         if !transfer(stopping)
             || !stopping.running
+            || self.run_planned()
             || self.rig.sweep.run.is_some()
-            || self.rig.sweep.plan.is_some()
+            || self.rig.dynamics_run.run.is_some()
+            || self.rig.steps_run.run.is_some()
         {
             return false;
         }

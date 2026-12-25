@@ -137,6 +137,9 @@ pub struct RigState {
     /// only once its daemon answers.
     pub(super) folds_of: Option<RigId>,
     pub stimulus: Stimulus,
+    /// The run set up: Enter plays it. Gone with a stop and once the run it started has
+    /// ended.
+    pub armed_run: Option<ArmedRun>,
     pub sweep: SweepUi,
     /// Dynamics runs as this client runs them.
     pub dynamics_run: super::dynamics_run::DynamicsRunUi,
@@ -255,6 +258,7 @@ impl RigState {
             unfolded: BTreeSet::new(),
             folds_of: None,
             stimulus: Stimulus::default(),
+            armed_run: None,
             sweep: SweepUi::default(),
             dynamics_run: super::dynamics_run::DynamicsRunUi::default(),
             steps_run: super::steps_run::StepsRunUi::default(),
