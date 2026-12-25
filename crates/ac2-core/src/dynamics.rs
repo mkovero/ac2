@@ -21,6 +21,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 mod analyse;
+pub mod judge;
 
 pub use analyse::{Analyser, max_envelope_points};
 
