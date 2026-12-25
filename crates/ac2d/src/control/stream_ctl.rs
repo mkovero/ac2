@@ -98,6 +98,7 @@ impl Control {
         self.end_waits(|_| true, super::gen_wait::WaitEnd::StreamClosed);
         self.s.outbox.clear(b"d/");
         self.s.outbox.clear(b"bins/");
+        self.s.outbox.clear(b"hold/");
         self.s.outbox.clear(b"timing");
         self.s.outbox.clear(b"stream/levels");
     }
@@ -174,6 +175,7 @@ impl Control {
             self.health.stream_closed();
             self.s.outbox.clear(b"d/");
             self.s.outbox.clear(b"bins/");
+            self.s.outbox.clear(b"hold/");
             self.s.outbox.clear(b"timing");
             self.s.outbox.clear(b"stream/levels");
             let epoch = StreamEpoch(self.epoch().0 + 1);

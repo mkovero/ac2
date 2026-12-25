@@ -15,7 +15,7 @@ use ac2_proto::model::{LevelScale, RtaConfig};
 use ac2_proto::topic::{Stream, Topic};
 use ac2_proto::units::{Hz, MeasId, Rev};
 
-use super::{Analysis, Due, Emitter, Flush, JobCmd, LevelsMeter, Pace, StampArgs, channel_f64};
+use super::{Analysis, Emitter, Flush, JobCmd, LevelsMeter, Pace, StampArgs, channel_f64};
 use crate::calstore::InputCal;
 use crate::conv;
 use crate::fanout::Block;
@@ -258,10 +258,8 @@ impl Analysis for Rta {
         let due = self
             .pace
             .due(e, topic, self.generation, &stamp, std::time::Instant::now());
-        if due == Due::Send
-            && let Some(f) = self.frame()
-            && !e.send(stamp, FrameData::Rta(f))
-        {
+        let form = || Some((stamp, FrameData::Rta(self.frame()?)));
+        if e.curve(due, self.generation, form) == Some(false) {
             self.pace.unsent();
         }
         self.levels.send(e, self.meas, stamp);

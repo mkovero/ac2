@@ -424,6 +424,43 @@ fn spectrum_cpu() {
     run(&[spectrum("spec")], 10.0);
 }
 
+/// What the holds of a transfer, a default spectrum and a short one add, printed: bytes and
+/// CPU without them, with the peak holds, and with the bands too (`--ignored --nocapture`).
+#[test]
+#[ignore = "measurement, not a check"]
+fn hold_cost() {
+    use ac2_proto::Topic;
+    use ac2_proto::model::PeakMode;
+    use ac2_proto::topic::HoldKind;
+    for kinds in [&[][..], &[HoldKind::Peak], &HoldKind::ALL] {
+        eprintln!("holds {kinds:?}");
+        let mut meas = [transfer("tf"), spectrum("spec"), short_spectrum("short")];
+        let mut prefixes = vec![b"d/".to_vec()];
+        for (i, m) in meas.iter_mut().enumerate() {
+            let meas = MeasId(i as u32 + 1);
+            prefixes.extend(
+                kinds
+                    .iter()
+                    .map(|&hold| Topic::Hold { meas, hold }.to_bytes()),
+            );
+            if !kinds.is_empty() {
+                *m.kind.peak_mut().unwrap() = PeakMode::Hold;
+            }
+        }
+        run_with(
+            &Setup {
+                meas: &meas,
+                inputs: vec![0, 1, 2],
+                stimulus: true,
+                prefixes,
+                fps: None,
+                starved: false,
+            },
+            20.0,
+        );
+    }
+}
+
 fn short_spectrum(name: &str) -> MeasConfig {
     let mut config = SpectrumConfig::on_input(2);
     config.resolution = ac2_proto::model::SpecResolution::Fixed { fft_len: 4096 };

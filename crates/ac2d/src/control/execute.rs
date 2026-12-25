@@ -323,6 +323,8 @@ impl Control {
                 ack(self.commit(Change::Measurement(Patch::Set(m))))
             }
 
+            Command::MeasHoldClear(args) => self.clear_hold(args),
+
             Command::DelayFind { .. } => Err(internal("delay.find is answered asynchronously")),
             Command::DelayInsert(DelayInsertArgs { meas, pick }) => {
                 self.transfer_delay(meas)?;

@@ -45,6 +45,7 @@ impl Rig {
         pull.bind(&endpoint).expect("bind");
         let (tx, frames) = frame_channel();
         let env = JobEnv {
+            hold: None,
             ctx: ctx.clone(),
             endpoint,
             incarnation: DaemonIncarnation(1),

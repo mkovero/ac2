@@ -63,6 +63,7 @@ mod gen_model;
 mod gen_slots;
 mod gen_wait;
 mod generator;
+mod holds;
 mod ids;
 mod kept;
 mod leq;
@@ -357,6 +358,8 @@ pub(crate) struct Control {
     kept: kept::Kept,
     /// How spatial averages reach their running members.
     probes: Arc<Probes>,
+    /// The holds over the live curves of the measurements, running or not.
+    holds: holds::Holds,
     timing_job: Option<JobHandle>,
     /// Capture-only meters of a device before a stream opens on it.
     preview: Option<Preview>,
@@ -817,6 +820,9 @@ impl Control {
         // After the commit: the timeline keeps the measurement as committed, `edit_rev`
         // included.
         self.note_for_recording(&ev.change);
+        if lock_inputs {
+            self.holds_follow();
+        }
         if levels {
             self.sync_levels_policy();
         }
