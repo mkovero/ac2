@@ -282,12 +282,21 @@ impl Transfers {
     }
 
     /// A complete upload's file name and whole content: for a trace file, whose readers
-    /// take it whole.
+    /// take it whole. One over [`TransferLimits::trace_file`] is refused unread and dropped.
     pub(crate) fn upload_bytes(
         &mut self,
         client: &Peer,
         id: TransferId,
     ) -> Result<(String, Vec<u8>), ProtoError> {
+        let max = self.limits.trace_file;
+        if let Kind::Upload { bytes, .. } = self.complete(client, id)?.kind
+            && bytes > max
+        {
+            self.remove(id);
+            return Err(invalid(format!(
+                "the trace file is {bytes} bytes; at most {max} are accepted"
+            )));
+        }
         match &mut self.complete(client, id)?.kind {
             Kind::Upload {
                 file, spool, bytes, ..

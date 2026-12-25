@@ -47,6 +47,9 @@ pub struct TransferLimits {
     /// is nearly full must still be able to hand its session off
     /// ([`TransferLimits::PACK_RESERVE`]).
     pub pack_reserve: u64,
+    /// Largest trace file `trace.import` reads ([`TransferLimits::TRACE_FILE`]): it is held
+    /// in memory whole, several times over once parsed.
+    pub trace_file: u64,
     /// How free space is read.
     pub free_space: FreeSpace,
 }
@@ -59,6 +62,10 @@ impl TransferLimits {
     pub const RESERVE: u64 = 1 << 30;
     /// 64 MiB.
     pub const PACK_RESERVE: u64 = 64 << 20;
+    /// 256 MiB. The largest trace files are exports of dynamics runs, about 70 bytes for
+    /// each point of an envelope: this holds over three million, ten times a long run's. An
+    /// impulse response of 8 channels at 96 kHz may last a minute.
+    pub const TRACE_FILE: u64 = 256 << 20;
 }
 
 impl Default for TransferLimits {
@@ -67,6 +74,7 @@ impl Default for TransferLimits {
             lifetime: Self::LIFETIME,
             reserve: Self::RESERVE,
             pack_reserve: Self::PACK_RESERVE,
+            trace_file: Self::TRACE_FILE,
             free_space: FreeSpace::host(),
         }
     }

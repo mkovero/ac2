@@ -503,3 +503,32 @@ fn a_trace_import_asking_for_options_keeps_its_upload() {
     assert_eq!(spooled(dir.path()), Vec::<String>::new());
     h.shutdown();
 }
+
+/// A trace file is read into memory whole, so one over its limit is refused unread, and the
+/// upload goes with it: no other options would make it smaller.
+#[test]
+fn a_trace_file_over_its_limit_is_refused_and_its_upload_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let h = start("spool-trace-limit", dir.path(), &plenty(), |c| {
+        c.transfers.trace_file = 64;
+    });
+    let (mut c, _sub) = connect(&h, &[]);
+    let mut import = |content: &[u8]| {
+        c.import(Import {
+            file_name: "curve.txt".into(),
+            format: ImportFormat::Auto,
+            role: ImportRole::Trace,
+            ir: None,
+            content: Blob(content.to_vec()),
+            owner: TraceOwner::Imported,
+        })
+    };
+    let mut text = b"100 0\n1000 1\n10000 2\n".to_vec();
+    text.resize(64, b'\n');
+    import(&text).unwrap();
+    text.push(b'\n');
+    let e = code(import(&text), ErrorCode::Invalid);
+    assert_eq!(e.msg, "the trace file is 65 bytes; at most 64 are accepted");
+    assert!(spooled(dir.path()).is_empty());
+    h.shutdown();
+}
