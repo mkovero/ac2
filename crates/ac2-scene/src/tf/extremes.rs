@@ -40,13 +40,14 @@ pub(super) fn tracked(traces: &[TfTrace<'_>]) -> Option<usize> {
         .or_else(|| (!traces.is_empty()).then_some(0))
 }
 
-/// Finds, tracks and marks the extremes of the tracked curve's displayed magnitude (smoothed
-/// as served, offset, coherence-blanked columns left out) in the magnitude view `plot`.
+/// Finds, tracks and marks the extremes of the tracked curve's magnitude as drawn (`drawn`,
+/// the curves the cursor and the mark read: smoothed as served, offset, coherence-blanked
+/// columns left out) in the magnitude view `plot`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn extremes(
     c: &mut Canvas,
     traces: &[TfTrace<'_>],
-    shown: &[DisplayTrace],
+    drawn: &[DisplayTrace],
     cache: &DisplayCache,
     plot: Rect,
     xm: &crate::axis::Mapping,
@@ -55,7 +56,7 @@ pub(super) fn extremes(
     temp_c: f64,
     theme: &Theme,
 ) -> Option<TfExtremes> {
-    let d = shown.get(tracked(traces)?)?;
+    let d = drawn.get(tracked(traces)?)?;
     // The displayed magnitude is NaN wherever the curve is not drawn (invalid or
     // coherence-blanked columns), so no mark lands on what is not shown; where the line
     // joins bins across empty columns, each bin's neighbours are the bins beside it.

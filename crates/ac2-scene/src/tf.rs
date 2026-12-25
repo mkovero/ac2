@@ -908,7 +908,7 @@ pub fn transfer_scene(
         Some(p) => extremes::extremes(
             &mut c,
             traces,
-            &shown,
+            drawn,
             cache,
             p.plot,
             &xm,
