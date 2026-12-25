@@ -378,9 +378,9 @@ fn run_with(setup: &Setup<'_>, seconds: f64) -> (Sizes, Option<Starved>) {
     (sizes, starved)
 }
 
-/// Bytes of one live IR frame (4 096 points, `ir_linear` and `ir_etc`): about 13 kB with a
-/// stimulus and 15 kB on the rig's noise alone; 22.8 kB with the linear IR in f32.
-const IR_FRAME_BUDGET: u64 = 17_000;
+/// Bytes of one live IR frame (6 144 points, `ir_linear` and `ir_etc`): about 19.5 kB with a
+/// stimulus and 22.5 kB on the rig's noise alone; 34 kB with the linear IR in f32.
+const IR_FRAME_BUDGET: u64 = 25_500;
 
 fn spectrum(name: &str) -> MeasConfig {
     MeasConfig {
@@ -575,7 +575,7 @@ fn slow_tuning_session_fits_a_remote_link() {
     // periods near one display frame (about 60 a second each), so the eye sees sound as it
     // happens: that, not the link, sets the rate (2.7 Mbit/s here on Linux, 2.9 on Windows).
     assert!(mbit(false) < 3.2, "{:.2} Mbit/s", mbit(false));
-    // The IR view adds its own topic at the transfer functions' rate (4.8 Mbit/s on Linux).
+    // The IR view adds its own topic, 12 frames a second (4.2 Mbit/s on Linux).
     assert!(
         mbit(true) < 6.0,
         "{:.2} Mbit/s with the IR view",

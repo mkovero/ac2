@@ -296,8 +296,8 @@ fn transfer_capture_keeps_its_ir() {
     });
     let ir = data(c, raw.id).ir.expect("captured with an IR");
     assert_eq!(ir.sample_rate_hz, Hz(fs));
-    assert_eq!(ir.ir.linear.len(), 4096);
-    assert_eq!(ir.ir.etc_db.len(), 4096);
+    assert_eq!(ir.ir.linear.len(), 6144);
+    assert_eq!(ir.ir.etc_db.len(), 6144);
     // Live `ir_linear` goes as 16-bit mantissas of one power of two per frame
     // (docs/protocol.md §5.2); the capture comes from the analysis and keeps every f32.
     let peak = ir
@@ -313,7 +313,7 @@ fn transfer_capture_keeps_its_ir() {
         .filter(|x| (f64::from(**x) / step).fract() != 0.0)
         .count();
     assert!(
-        off_grid > 4096 / 2,
+        off_grid > 6144 / 2,
         "the capture lost precision: {off_grid}"
     );
     assert!((ir.ir.dt.0 - 1.0 / fs).abs() < 1e-15);

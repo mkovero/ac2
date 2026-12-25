@@ -782,7 +782,7 @@ fn codec_cost() {
         parts.iter().map(Vec::len).sum::<usize>()
     );
 
-    // A live IR: 4096 points, a direct sound and a decaying noise tail over a −60 dB floor.
+    // A live IR at 48 kHz: 6144 points, a direct sound and a decaying noise tail over a −60 dB floor.
     let mut f = samples::frames()
         .into_iter()
         .find(|f| matches!(f.data, FrameData::Ir(_)))
@@ -790,7 +790,7 @@ fn codec_cost() {
     let FrameData::Ir(ir) = &mut f.data else {
         unreachable!()
     };
-    let n = 4096usize;
+    let n = 6144usize;
     ir.linear = (0..n)
         .map(|i| {
             let after = i.saturating_sub(n / 2) as f32;
@@ -820,7 +820,7 @@ fn codec_cost() {
     }
     let dec = t0.elapsed() / rounds;
     println!(
-        "ir 4096 points: {} B on the wire, encode {enc:?}, decode {dec:?}",
+        "ir {n} points: {} B on the wire, encode {enc:?}, decode {dec:?}",
         parts.iter().map(Vec::len).sum::<usize>()
     );
 }

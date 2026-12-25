@@ -111,9 +111,8 @@ in the linear, log and ETC displays, at two inserted delays and two zooms: their
 drawn, and the title, origin line, cursor, mark and arrival list against the curve; a capture
 compared at another inserted delay by its Δt and its level re the lead's peak. The sweep's IR
 views (`truth_sweep.rs`): two arrivals, the cursor, and the H2 and H3 marks on their impulses.
-Not right: the live IR is estimated through one 4096-sample Hann window, so an arrival far
-from the inserted delay is drawn low: 20 ms after it (48 kHz) 3.3 dB (**R3**, not said in the
-view; at 3 ms under 0.1 dB).
+Arrivals 10, 20 and 50 ms after the inserted delay are drawn within 0.3 dB of the path at 48
+and 96 kHz: the live IR has its own 341 ms window, whose loss is divided out.
 
 ### 2.3 Alignment
 

@@ -358,8 +358,8 @@ pub fn stored_ir_scene(d: &TraceData, color: Color, ctx: &IrCtx) -> Option<IrSce
     Some(draw(&frame, color, None, tag, ctx, None, &Extra::default()))
 }
 
-/// Points above which an IR line is drawn [`per_pixel`]: a live IR (4096 points) is drawn
-/// through every sample, a long stored or imported one through its pixel extremes.
+/// Points above which an IR line is drawn [`per_pixel`]: a live IR (6144 points at 48 kHz,
+/// 12288 at 96 kHz) is drawn through every sample, a long stored or imported one through its pixel extremes.
 const THIN_ABOVE: usize = 16_384;
 
 /// The polyline through `xs`/`ys` (pixels, `xs` ascending) with at most two points per pixel

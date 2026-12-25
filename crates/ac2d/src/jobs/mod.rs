@@ -41,6 +41,7 @@ pub(crate) mod dynamics;
 pub(crate) mod finder;
 pub(crate) mod fresh;
 pub(crate) mod level_steps;
+mod live_ir;
 mod loudness;
 pub(crate) mod math;
 pub(crate) mod meters;

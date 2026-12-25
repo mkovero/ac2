@@ -3636,6 +3636,16 @@ is playing — Space arms, Enter starts the stimulus` (or `armed — …`, or `n
 the loopback`), `no signal: …`; a pane whose pick is no transfer measurement says `no
 transfer measurement — Ctrl+M makes one`.
 
+**What the live IR spans.** It shows from 43 ms before the inserted delay to 85 ms after it,
+at every sample rate, and draws an echo anywhere in that span at its level: to 0.2 dB out to
+50 ms, to about 0.5 dB at the end. An arrival outside the span is not shown. It has an
+analysis window of its own, a third of a second (0.34 s at 48 and 96 kHz), and averages as
+long as the transfer curve's top band but at least four blocks, 0.6 s: the first picture
+comes a third of a second after a start or a restart, about 12 follow a second, and a
+sudden change is settled after about half a second. An IR captured by an earlier version keeps its shorter
+span and reads late echoes low: at 48 kHz 0.8 dB at 10 ms and 3.3 dB at 20 ms, at 96 kHz
+3.2 dB and 14 dB. Measure again rather than compare late echoes with such a capture.
+
 **A stored IR.** A transfer capture keeps the IR shown at that moment (every sample, t = 0
 at the trace's inserted delay), unless there was none (no reference). The IR views draw the
 IR of every stored trace the magnitude view draws (its lead's group, and those ticked in with
