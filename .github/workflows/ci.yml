@@ -11,7 +11,8 @@ on:
         type: boolean
         default: false
   # `gh workflow run ci.yml --ref <branch> -f all_os=true` runs the macOS/Windows jobs on demand;
-  # `-f full=true` runs the full test tier on Linux only. A push runs the quick tier.
+  # `-f full=true` runs the full test tier on Linux only. A push runs the quick tier, and one
+  # that changes only documentation just the short jobs (see `changes`).
   # `-f soak_minutes=60` adds the Windows job (if all_os did not) and runs its FlexASIO
   # stream that long, sampled once a minute (tools/release/windows-asio.ps1).
   workflow_dispatch:
@@ -45,6 +46,37 @@ env:
   CARGO_NET_RETRY: "10"
 
 jobs:
+  # A push that changes only documentation leaves out the long jobs (test, clippy, crosscheck);
+  # skipped jobs count as passed. They run unless this job says `true`, so also when it fails.
+  # A docs push saves no cache on main and needs none: the keys come from Cargo.lock, the
+  # manifests and the toolchain, which it does not change, so main's caches stay valid.
+  changes:
+    name: what changed
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.decide.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v5
+        # Only a push to a branch in this workflow itself can be docs-only: requests, pull
+        # requests and the release workflow (a tag push) always run everything.
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - id: decide
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        env:
+          BEFORE: ${{ github.event.before }}
+          GH_TOKEN: ${{ github.token }}
+        # The comparison is with the commit pushed before, and only if its own run passed: a
+        # newer push cancels a branch's run, and a docs push after a cancelled or failed run
+        # must not leave that code untested or hide the failure. Runs of a public repository
+        # need no `actions` permission, which a call from the release workflow could not grant.
+        run: |
+          passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$BEFORE&event=push&status=success" --jq .total_count || true)
+          [ "$passed" -gt 0 ] 2>/dev/null || { echo "no passed run on $BEFORE"; BEFORE=; }
+          echo "docs_only=$(tools/release/ci-docs-only.sh "$BEFORE" "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
+
   fmt:
     name: rustfmt
     runs-on: ubuntu-latest
@@ -62,6 +94,8 @@ jobs:
   # `test`): it is not the critical path there and macOS minutes are the expensive ones.
   clippy:
     name: clippy (${{ matrix.os }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -109,6 +143,8 @@ jobs:
 
   test:
     name: test (${{ matrix.os }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -377,6 +413,8 @@ jobs:
   # ac2 build hash is provenance, never compared.
   crosscheck:
     name: crosscheck (host DUT)
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
