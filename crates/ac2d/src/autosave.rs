@@ -52,7 +52,7 @@ use ac2_proto::model::{PlanSpec, SetAsideCause, StateFile, TraceMeta, WalkState}
 use ac2_proto::units::MeasId;
 use ac2_traces::session::{
     self, MANIFEST, Manifest, PREV_MANIFEST, SavedMeasurement, SavedSplLogFile,
-    Session as SessionData, SessionError, SplLogOnDisk,
+    Session as SessionData, SessionError, SplLogOnDisk, TraceNames,
 };
 use ac2_traces::session::{Dropped, DroppedKind};
 
@@ -97,15 +97,16 @@ fn sibling(dir: &Path, prefix: &str, suffix: &str) -> PathBuf {
 
 /// Writes `data` as the current autosave in `dir`, naming the `linked` SPL log files; the
 /// current manifest becomes the previous one (read with `reads` for the files it names).
-/// Returns the manifest written.
+/// `names` are the trace files' names from the writes before. Returns the manifest written.
 pub(crate) fn write(
     dir: &Path,
     data: &SessionData,
     linked: &[SavedSplLogFile],
     reads: &session::upgrade::Steps,
+    names: &mut TraceNames,
 ) -> Result<Manifest, SessionError> {
     let keep = unmoved::keep(dir, (MANIFEST, PREV_MANIFEST))?;
-    let m = session::save_autosave(dir, data, linked, &keep, reads)?;
+    let m = session::save_autosave(dir, data, linked, &keep, reads, names)?;
     #[cfg(unix)]
     if let Some(parent) = dir.parent()
         && let Ok(d) = fs::File::open(parent)
@@ -741,6 +742,7 @@ impl Writer {
                 // again itself; the autosave's control thread asks again.
                 let retries = done.is_none();
                 let mut kept: Option<Kept> = None;
+                let mut names = TraceNames::default();
                 loop {
                     let due = files
                         .due()
@@ -774,7 +776,7 @@ impl Writer {
                             files.apply(logs);
                             files.append_all();
                             let linked = files.linked(&data.meters());
-                            let written = data.write(&dir, &linked, reads);
+                            let written = data.write(&dir, &linked, reads, &mut names);
                             if written.is_ok() {
                                 tracing::debug!("saved to {}", dir.display());
                             }

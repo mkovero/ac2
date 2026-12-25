@@ -17,7 +17,7 @@ use std::time::Instant;
 use ac2_proto::units::{MeasId, WallNs};
 use ac2_traces::rig_logs;
 use ac2_traces::session::upgrade::Steps;
-use ac2_traces::session::{self, Manifest, SavedSplLogFile, Session as SessionData};
+use ac2_traces::session::{self, Manifest, SavedSplLogFile, Session as SessionData, TraceNames};
 
 use super::RETRY;
 use super::spl_files::SplFiles;
@@ -40,15 +40,16 @@ impl Saving {
     }
 
     /// Writes it into `dir`, naming the `linked` log files; a previous session manifest is
-    /// read with `reads`.
+    /// read with `reads`; `names` as in [`super::write`].
     pub(super) fn write(
         &self,
         dir: &Path,
         linked: &[SavedSplLogFile],
         reads: &Steps,
+        names: &mut TraceNames,
     ) -> Result<OnDisk, String> {
         match self {
-            Self::Session(d) => super::write(dir, d, linked, reads)
+            Self::Session(d) => super::write(dir, d, linked, reads, names)
                 .map(OnDisk::Session)
                 .map_err(|e| e.to_string()),
             Self::RigLogs(meters) => super::rig_logs::write(dir, linked)
@@ -213,7 +214,9 @@ impl Kept {
                 if let Saving::Session(s) = d {
                     s.saved_at = WallNs(crate::util::wall_ns());
                 }
-                d.write(dir, &linked, reads).map(Some)
+                // Only the rig logs' thread comes here, and they hold no traces to name.
+                d.write(dir, &linked, reads, &mut TraceNames::default())
+                    .map(Some)
             }
             // Rewritten in place: what is wanted is what is on disk again.
             Want::Manifest(m) => m.rewrite(dir, linked, reads).map(|()| None),

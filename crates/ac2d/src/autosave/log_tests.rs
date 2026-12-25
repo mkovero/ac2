@@ -3,7 +3,7 @@
 //! high-water mark lies beside the log after a clean stop; a log of another version is set
 //! aside under its own name, never deleted.
 
-use super::tests::{band_row, data, meter, row, spec, with_meter};
+use super::tests::{band_row, data, meter, row, spec, with_meter, write};
 use super::*;
 use crate::leq_log::{LeqLog, SharedLog};
 use ac2_proto::model::{BandPeriod, LogClock, LogGap};

@@ -221,6 +221,7 @@ fn session_round_trip_and_generations() {
 fn autosave_in_place_writes_only_what_changed() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().join("autosave");
+    let mut names = session::TraceNames::default();
     let mut s = session_sample();
     let log = s.spl_logs.pop().unwrap();
     std::fs::create_dir_all(dir.join(session::SPL_DIR)).unwrap();
@@ -234,7 +235,9 @@ fn autosave_in_place_writes_only_what_changed() {
         file: rel.clone(),
         bands: None,
     }];
-    let first = session::save_autosave(&dir, &s, &linked, &[], &session::upgrade::STEPS).unwrap();
+    let first =
+        session::save_autosave(&dir, &s, &linked, &[], &session::upgrade::STEPS, &mut names)
+            .unwrap();
     assert!(!dir.join(session::PREV_MANIFEST).exists());
     let stamp = |f: &str| {
         let m = std::fs::metadata(dir.join(f)).unwrap();
@@ -245,7 +248,9 @@ fn autosave_in_place_writes_only_what_changed() {
 
     // The same content again: the same files, untouched.
     s.saved_at = WallNs(s.saved_at.0 + 1);
-    let second = session::save_autosave(&dir, &s, &linked, &[], &session::upgrade::STEPS).unwrap();
+    let second =
+        session::save_autosave(&dir, &s, &linked, &[], &session::upgrade::STEPS, &mut names)
+            .unwrap();
     assert_eq!(
         first.traces.iter().map(|t| &t.file).collect::<Vec<_>>(),
         second.traces.iter().map(|t| &t.file).collect::<Vec<_>>()
@@ -265,7 +270,9 @@ fn autosave_in_place_writes_only_what_changed() {
     // files are kept for it.
     s.saved_at = WallNs(s.saved_at.0 + 1);
     s.traces[0].meta.edit.name = "renamed".into();
-    let third = session::save_autosave(&dir, &s, &linked, &[], &session::upgrade::STEPS).unwrap();
+    let third =
+        session::save_autosave(&dir, &s, &linked, &[], &session::upgrade::STEPS, &mut names)
+            .unwrap();
     assert_ne!(third.traces[0].file, second.traces[0].file);
     assert_eq!(third.traces[1].file, second.traces[1].file);
     assert!(dir.join(&second.traces[0].file).exists());
@@ -273,7 +280,7 @@ fn autosave_in_place_writes_only_what_changed() {
     assert_eq!(old.traces[0].meta.edit.name, first.traces[0].meta.edit.name);
     // One save later the file only the oldest manifest named is gone.
     s.saved_at = WallNs(s.saved_at.0 + 1);
-    session::save_autosave(&dir, &s, &linked, &[], &session::upgrade::STEPS).unwrap();
+    session::save_autosave(&dir, &s, &linked, &[], &session::upgrade::STEPS, &mut names).unwrap();
     assert!(!dir.join(&second.traces[0].file).exists());
 
     let (back, on_disk) = session::load_named(&dir, session::MANIFEST).unwrap();
@@ -356,11 +363,12 @@ fn a_replaced_manifest_that_does_not_read_sweeps_nothing() {
     let dir = tmp.path().join("autosave");
     let mut s = session_sample();
     let steps = &session::upgrade::STEPS;
-    let first = session::save_autosave(&dir, &s, &[], &[], steps).unwrap();
+    let mut names = session::TraceNames::default();
+    let first = session::save_autosave(&dir, &s, &[], &[], steps, &mut names).unwrap();
     std::fs::write(dir.join(session::MANIFEST), b"{ torn").unwrap();
     s.saved_at = WallNs(s.saved_at.0 + 1);
     s.traces[0].meta.edit.name = "renamed".into();
-    let second = session::save_autosave(&dir, &s, &[], &[], steps).unwrap();
+    let second = session::save_autosave(&dir, &s, &[], &[], steps, &mut names).unwrap();
     assert_ne!(second.traces[0].file, first.traces[0].file);
     assert!(dir.join(&first.traces[0].file).exists());
 }

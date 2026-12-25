@@ -59,7 +59,10 @@ use crate::log_files;
 use crate::text::{export_csv, read_stored};
 use ac2_proto::spl_log::{self, SplLogInfo};
 
+mod trace_names;
 pub mod upgrade;
+
+pub use trace_names::TraceNames;
 
 /// `format` of every manifest.
 pub const FORMAT: &str = "ac2-session";
@@ -403,20 +406,23 @@ pub fn save(dir: &Path, s: &Session) -> Result<Manifest, SessionError> {
             return Err(SessionError::NotASession(dir.to_owned()));
         }
     }
-    save_into(dir, s, &Mode::Whole)
+    save_into(dir, s, &Mode::Whole, &mut TraceNames::default())
 }
 
 /// Saves `s` into the autosave directory `dir` in place: the SPL logs are the `linked`
 /// files the caller appends to (`s.spl_logs` are written whole as usual), the manifest
 /// replaced becomes [`PREV_MANIFEST`], and only files neither manifest names are removed;
 /// the previous manifest is read with `reads`, and when it does not read nothing is removed.
-/// A save of what is already there writes the manifest and nothing else.
+/// A save of what is already there writes the manifest and nothing else. `names` is what the
+/// caller's earlier saves into `dir` named (empty at first): only changed traces and those
+/// whose file is gone are turned into text.
 pub fn save_autosave(
     dir: &Path,
     s: &Session,
     linked: &[SavedSplLogFile],
     keep: &[String],
     reads: &upgrade::Steps,
+    names: &mut TraceNames,
 ) -> Result<Manifest, SessionError> {
     if dir.exists() && !dir.is_dir() {
         return Err(SessionError::NotASession(dir.to_owned()));
@@ -429,10 +435,16 @@ pub fn save_autosave(
             keep,
             reads,
         },
+        names,
     )
 }
 
-fn save_into(dir: &Path, s: &Session, mode: &Mode<'_>) -> Result<Manifest, SessionError> {
+fn save_into(
+    dir: &Path,
+    s: &Session,
+    mode: &Mode<'_>,
+    names: &mut TraceNames,
+) -> Result<Manifest, SessionError> {
     let traces_dir = dir.join(TRACE_DIR);
     fs::create_dir_all(&traces_dir).map_err(io(&traces_dir))?;
     let spl_dir = dir.join(SPL_DIR);
@@ -469,17 +481,24 @@ fn save_into(dir: &Path, s: &Session, mode: &Mode<'_>) -> Result<Manifest, Sessi
     }
     let mut saved = Vec::with_capacity(s.traces.len());
     for t in &s.traces {
-        let csv = export_csv(t);
-        let file = format!(
-            "{TRACE_DIR}/{}-{:016x}.csv",
-            t.meta.id.0,
-            content_hash(csv.as_bytes())
-        );
-        let p = dir.join(&file);
         // A file of that name was renamed into place whole, with this content.
-        if !p.is_file() {
-            write_atomic(&p, csv.as_bytes())?;
-        }
+        let there = |file: &str| dir.join(file).is_file();
+        let file = match names.of(t).filter(|f| there(f)) {
+            Some(f) => f.to_owned(),
+            None => {
+                let csv = export_csv(t);
+                let file = format!(
+                    "{TRACE_DIR}/{}-{:016x}.csv",
+                    t.meta.id.0,
+                    content_hash(csv.as_bytes())
+                );
+                if !there(&file) {
+                    write_atomic(&dir.join(&file), csv.as_bytes())?;
+                }
+                names.put(t, &file);
+                file
+            }
+        };
         saved.push(SavedTrace {
             meta: t.meta.clone(),
             grid: t.grid.clone(),
@@ -487,6 +506,7 @@ fn save_into(dir: &Path, s: &Session, mode: &Mode<'_>) -> Result<Manifest, Sessi
             mic_curve_points: t.mic_curve.as_ref().map(crate::mic::points),
         });
     }
+    names.keep_only(&s.traces);
     let m = Manifest {
         format: FORMAT.into(),
         version: VERSION,
