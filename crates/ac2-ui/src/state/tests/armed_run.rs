@@ -608,3 +608,23 @@ fn a_sweep_waiting_on_a_stop_arms_once_it_lands_or_not_at_all() {
         still_armed(&t, id, StimCall::SweepRun, "after the stop");
     }
 }
+
+/// The dynamics question of the rests open while its measurement's id came to name another
+/// kind (a restart, a session loaded by another client): its answer arms nothing.
+#[test]
+fn a_rests_answer_arms_no_other_kind_of_run() {
+    for call in [StimCall::SweepRun, StimCall::LevelStepsRun] {
+        let (mut t, _) = dynamics::pane_with_run();
+        t.key("Space");
+        assert!(matches!(t.st.overlay, Overlay::Choose(_)));
+        let (other, _, id) = shown(call);
+        let kind = other.st.meas(id).expect("it").config.kind.clone();
+        t.remirror(|s| {
+            let m = s.measurements.iter_mut().find(|m| m.id == dynamics::MEAS);
+            m.expect("it").config.kind = kind;
+        });
+        let r = t.st.apply(Msg::Choose(Some(1)), &t.keys.clone());
+        assert!(!sounds(&r), "{call:?}: {r:?}");
+        assert!(!t.st.run_planned(), "{call:?}");
+    }
+}

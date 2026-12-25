@@ -140,6 +140,12 @@ impl AppState {
         i: usize,
         out: &mut Vec<Request>,
     ) {
+        // The question may have outlived its measurement: after a restart or a session loaded
+        // meanwhile the same id can be a sweep or level steps, which it never asked about.
+        let dynamics = |m: &Measurement| matches!(m.config.kind, MeasKind::Dynamics { .. });
+        if !self.meas(meas).is_some_and(dynamics) {
+            return;
+        }
         let rests_from = i.checked_sub(1).and_then(|n| runs.get(n).copied());
         self.arm_run(meas, rests_from, out);
     }
