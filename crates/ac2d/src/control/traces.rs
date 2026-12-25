@@ -203,7 +203,7 @@ fn no_trace(id: TraceId) -> ProtoError {
 }
 
 impl Control {
-    fn trace_meta(&self, id: TraceId) -> Result<&TraceMeta, ProtoError> {
+    pub(super) fn trace_meta(&self, id: TraceId) -> Result<&TraceMeta, ProtoError> {
         self.store
             .state()
             .traces
@@ -615,32 +615,6 @@ impl Control {
             )));
         }
         Ok(ReplyBody::TraceData(Box::new(t.data(peaks))))
-    }
-
-    pub(super) fn dynamics_table(&self, id: TraceId) -> Result<ReplyBody, ProtoError> {
-        self.trace_meta(id)?;
-        let d = self
-            .traces
-            .dynamics
-            .get(&id)
-            .ok_or_else(|| invalid(format!("trace {id} is not a dynamics trace")))?;
-        Ok(ReplyBody::DynamicsTable(Box::new(d.table())))
-    }
-
-    pub(super) fn dynamics_envelope(
-        &self,
-        id: TraceId,
-        input: u16,
-        step: u32,
-    ) -> Result<ReplyBody, ProtoError> {
-        self.trace_meta(id)?;
-        let d = self
-            .traces
-            .dynamics
-            .get(&id)
-            .ok_or_else(|| invalid(format!("trace {id} is not a dynamics trace")))?;
-        let e = d.envelope(input, step).map_err(invalid)?;
-        Ok(ReplyBody::DynamicsEnvelope(Box::new(e)))
     }
 
     pub(super) fn trace_update(

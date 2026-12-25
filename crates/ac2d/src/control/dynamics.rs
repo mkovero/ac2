@@ -63,6 +63,30 @@ fn onset(o: DynamicsOnset) -> Onset {
 }
 
 impl Control {
+    pub(super) fn dynamics_table(&self, id: TraceId) -> Result<ReplyBody, ProtoError> {
+        self.trace_meta(id)?;
+        let d = self
+            .traces
+            .dynamics(id)
+            .ok_or_else(|| invalid(format!("trace {id} is not a dynamics trace")))?;
+        Ok(ReplyBody::DynamicsTable(Box::new(d.table())))
+    }
+
+    pub(super) fn dynamics_envelope(
+        &self,
+        id: TraceId,
+        input: u16,
+        step: u32,
+    ) -> Result<ReplyBody, ProtoError> {
+        self.trace_meta(id)?;
+        let d = self
+            .traces
+            .dynamics(id)
+            .ok_or_else(|| invalid(format!("trace {id} is not a dynamics trace")))?;
+        let e = d.envelope(input, step).map_err(invalid)?;
+        Ok(ReplyBody::DynamicsEnvelope(Box::new(e)))
+    }
+
     pub(super) fn dynamics_run(
         &mut self,
         client: &Peer,
