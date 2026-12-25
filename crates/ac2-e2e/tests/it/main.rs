@@ -55,5 +55,6 @@ mod transfer;
 mod truth_louder;
 mod truth_rta;
 mod truth_spectrum;
+mod truth_transfer;
 mod walk;
 mod window;

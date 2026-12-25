@@ -79,7 +79,7 @@ Elements: 1.1 10, 1.3 4, 1.4 4, 1.5 4 — **22**.
 | element | quantity / unit | value from | processing | risk |
 |---|---|---|---|---|
 | magnitude curve | dB re reference | `scene/tf.rs:596` `transfer_scene`, `scene/tf/line.rs` `trace_line`; stored `ac2-traces/src/columns.rs` `display_columns` | daemon smoothing `ac2d/src/jobs/tf_smooth.rs` (power average of \|H\|²); offset added; kept on grid `scene/tf/bins.rs` `kept_on_grid` | smoothing named in legend (`tf.rs:255`) and caption (`tf.rs:278`); not on cursor or extremes (R3). Averaging never named in legend or tree (R3). |
-| phase curve | °, unwrapped °, group delay ms | `scene/tf.rs:597-602`; span `scene/trace/display.rs` `group_delay_span` | smoothed only in MagPhase mode; wrap gap > 180° | OK. |
+| phase curve | °, unwrapped °, group delay ms | `scene/tf.rs:597-602`; span `scene/trace/display.rs` `group_delay_span` | smoothed only in MagPhase mode; wrap gap > 180° | OK: proved with the magnitude and coherence (below). |
 | coherence | γ² | `scene/tf.rs:603, 672` | never smoothed (`ac2-core/src/smoothing.rs:37`) | R3 minor: unsmoothed beside a smoothed magnitude, not said. A mask is: the legend reads `γ² < 0.50 hidden`. |
 | hold line | dB | `scene/tf.rs:655`, `scene/trace/display.rs:340` | from `t.hold` + offset | named on the legend row (`peak hold`). **R2**: cursor has no hold row; whether hold is of smoothed data — *unverified*. |
 | min/max band | dB | `scene/tf.rs:621` | grid columns | named on the legend row (`min/max`); cursor does not read it (R2 minor). |
@@ -90,7 +90,11 @@ Elements: 1.1 10, 1.3 4, 1.4 4, 1.5 4 — **22**.
 | mark Δ | dB, Hz, ° | `scene/readout.rs` `mark_readout` | difference | OK. |
 
 TF readouts all read the same served (smoothed) columns as the curve: no raw-vs-smoothed
-mismatch in the scene (`scene/trace.rs:3`: the scene does no DSP).
+mismatch in the scene (`scene/trace.rs:3`: the scene does no DSP). Proved on the real daemon
+by `ac2-e2e/tests/it/truth_transfer.rs`: a known comb unsmoothed and at 1/3, 1/6 and 1/24
+octave, the curve against the analytic power average, and the cursor plate (magnitude, every
+phase view, coherence in its own view and over the magnitude), the tracked peaks and dips with
+their marks, and the legend against the curve.
 
 ### 2.2 IR: linear / log / ETC (also the sweep's IR views, `scene/distortion/sweep_ir.rs`, *unverified* that it reuses all of this)
 
