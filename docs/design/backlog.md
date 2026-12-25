@@ -13,6 +13,16 @@ left. Only the other rig's measurements seem affected: the owner finds that ketu
 worked on from ketunkolo, keep their changes. Cause not looked into. Closed when these same
 clicks, on a measurement of the other rig, bring back what was left.
 
+## Sweep crosstalk curve, two small errors (owner agreed 2026-12-25)
+
+- **A leak that arrives before the driven input's sound reads low.** Crosstalk is read through the
+  driven input's window, which fades in before the arrival (`lin_pre` in `ac2-core`
+  `sweep/analyse.rs`). Measured 0.38 dB low at 2 ms early on an 80 Hz–8 kHz, 1 s sweep. By
+  calculation, 20 Hz–20 kHz: 0.87 dB at 1 s, 0.21 dB at 2 s, 0.03 dB at 5 s.
+  `sweep-distortion.md` says a leak inside the window "reads whole", which is wrong within the fade.
+- **A mic curve applied after the capture leaves crosstalk as it was** (`correct_sweep` in
+  `ac2-traces` `mic.rs`). Read from the code, not tested. Matters only for an acoustic sweep.
+
 ## Display truth (2026-12-22): every number on screen trusted, in every view
 
 Owner, on a smoothed spectrum of a 1 kHz sine where the plate read H1 −20.4 dBFS, the marks
