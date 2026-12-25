@@ -30,7 +30,7 @@ Folded in (each a display-truth defect):
 - Spectrum tone under smoothing drawn ~15 dB low; raw bin peak up to ~1.4 dB under the
   plate's between-bins estimate (Hann). Decided shape: tones and harmonics drawn from the
   plate's estimate, the floor between them from the bins, smoothed as set.
-- Smoothing against readouts in the other views (transfer, RTA, …): never checked.
+- Smoothing against readouts in the RTA: never checked (the transfer is, `truth_transfer.rs`).
 - Cursor between column centres reads ~0.6 dB off.
 - Dynamics `drift` with peak onset reads −0.8…−2.6 dB where the recording shows −0.15 dB
   (noted 2026-11-20, never in this backlog).
@@ -47,9 +47,8 @@ friction, after display truth:
 - Sweep durations: no 10 s step (6 s, then 12 s).
 Need a design choice first: a silent loopback between generator runs reads only "needs a
 stimulus" and the app shows nothing; no view shows whether a spare input is fed; "below the
-input's own floor" when the noise equals an unused input's floor (item 17); a sweep on a
-remote mic takes its curve from this rig's input table. To check on the rig: the capture-key
-hint (now built from the key table).
+input's own floor" when the noise equals an unused input's floor (item 17). To check on the
+rig: the capture-key hint (now built from the key table).
 
 Where it stands, 2026-12-22 ~04:00 UTC:
 - **On main 44c6eddcc, Linux CI running, not yet deployed:** batch 7 (app navigation: Ctrl+K
@@ -123,11 +122,6 @@ dynamics, save, on ketunkolo out 5/6 → rack → pupu in 5/6.
 
 ## Remote outputs, left after review round 3 (2026-12-20)
 
-- A session load while an audio reopen attempt is in flight (recovery `Phase::Opening`) loses
-  the output sources it adds: the attempt installs the config it cloned before the load.
-- A rig whose name begins with `outN` prints (`Display`, `remote_name`) unquoted, so the printed
-  name reads back as an output plus another input; a `"` inside a space-separated list part is
-  not refused.
 - Tests: refusals read from the recovery stream (load while stopped); the stopped-load test
   relies on the first 1 s backoff not elapsing.
 
@@ -139,8 +133,6 @@ Items found by measuring the master rack across two rigs; the fixes landed in ba
 - **Held as features:** (the generator signal as a reference without a cable, and a
   measurement's stimulus playing on a paired rig: now `remote-outputs.md`); absolute level in dBu from a known input
   full scale; dynamic range readout; polarity self-check of a rig's own DA→AD path.
-- **A sweep on a remote mic reads its calibration curve from this rig's own input table**
-  (`control/sweeps.rs`), so its level is not to be trusted yet.
 - **Sweep and dynamics on a remote input: placement by the clock is checked at the start
   only.** A relation lost during the run ends it only when it shows as a gap, slip or switch
   of the column. Not proven with sound: the fake rigs share no air, so the tests show the
