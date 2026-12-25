@@ -880,7 +880,7 @@ fn shift_tab_steps_back_on_the_band_transfer_step() {
                 .leq()
                 .and_then(|d| d.transfer.as_ref())
                 .expect("the step");
-        (s.on_place, s.focus)
+        s.at
     };
     let first = at(&t);
     t.key("Tab");

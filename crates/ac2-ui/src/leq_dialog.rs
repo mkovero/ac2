@@ -28,7 +28,7 @@ pub use bands::{
 };
 pub use cues::{CueCol, CueEdit, CueRow};
 pub use predicted::{PredictedCol, PredictedRow};
-pub use transfer::{Ask, Sources, Span, TransferStep};
+pub use transfer::{Ask, BANDS_DOWN, Sources, Span, StepMsg, StepRow, TransferStep};
 
 /// Window lengths offered, shortest first (→ longer). A length outside the list (from the
 /// CLI) is kept until changed.
@@ -738,6 +738,29 @@ impl LeqDialog {
         self.base_stimulus = m.config.stimulus.clone();
         self.name = m.config.name.clone();
         self.notice = Some(ac2_scene::osc::CHANGED_ELSEWHERE.to_owned());
+    }
+
+    /// A transfer stored in the meter from the band transfer step: the dialog's too, else
+    /// its Enter would put back the one it opened with. When nothing else changed since the
+    /// dialog was made, its edits are now on the configuration that has it.
+    pub(crate) fn take_transfer(&mut self, m: &Measurement) {
+        let MeasKind::Spl { config } = &m.config.kind else {
+            return;
+        };
+        let set = config.bands.as_ref().and_then(|b| b.transfer.clone());
+        self.bands.set_transfer(set.clone());
+        if let Some(t) = &mut self.transfer {
+            t.storing = false;
+            t.stored = set.clone();
+        }
+        let mut own = self.base.clone();
+        if let Some(b) = &mut own.bands {
+            b.transfer = set;
+        }
+        if own == *config && self.name == m.config.name {
+            self.base = own;
+            self.base_rev = m.edit_rev;
+        }
     }
 
     /// The `meas.update` Enter sends: on the rev the dialog was opened on, with the scope

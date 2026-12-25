@@ -735,6 +735,11 @@ impl BandSection {
         ac2_scene::band_leq::place_of(self.transfer.as_ref())
     }
 
+    /// The transfer in force, or stored since the dialog opened.
+    pub fn transfer(&self) -> Option<&BandTransferSet> {
+        self.transfer.as_ref()
+    }
+
     /// A transfer stored since the dialog opened: kept from now.
     pub fn set_transfer(&mut self, t: Option<BandTransferSet>) {
         self.transfer = t;
@@ -745,7 +750,7 @@ impl BandSection {
         "Without a transfer the limits are judged at the mic as typed. To judge at FOH the \
          limits of a place you cannot stay in, T on a band row opens the band transfer step (a \
          steady test signal at FOH, then the same level with the mic at the place, then the \
-         place with the system silent). Or `ac2 spl bands transfer`."
+         place with the system silent), or takes an estimate you type."
     }
 
     /// The transfer per shown band, when there is one.

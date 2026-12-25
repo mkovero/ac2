@@ -30,7 +30,7 @@ mod summary;
 pub use draw::{BandLeqScene, BandLeqView, band_leq_scene, bar_range};
 pub use summary::{
     limits_summary, predicted_note, predicted_summary, predicted_text, preset_source,
-    preset_summary, transfer_band_text, transfer_summary, windows_summary,
+    preset_summary, transfer_band_parts, transfer_band_text, transfer_summary, windows_summary,
 };
 
 /// A band window's name, as a Leq window's: `LZeq 60 min`.

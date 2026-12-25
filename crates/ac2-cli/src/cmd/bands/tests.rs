@@ -1,4 +1,5 @@
 use super::*;
+use ac2_proto::model::{BandTransferBand, TransferOrigin};
 use ac2_scene::unit_text::TimeRef;
 use clap::Parser;
 
@@ -341,7 +342,7 @@ fn a_span_writes_a_levels_file_and_a_guess_is_an_estimate() {
     assert_eq!(e.place, BandTransferSet::DEFAULT_PLACE);
     let mut typed = [None; ac2_proto::model::BAND_COUNT];
     typed[5] = Some(25.0);
-    let set = estimated_set(&typed, WallNs(1), "flat 4").expect("set");
+    let set = BandTransferSet::estimated(&typed, WallNs(1), "flat 4").expect("set");
     assert_eq!(set.place, "flat 4");
     assert_eq!(set.origin, TransferOrigin::Estimated);
     assert_eq!(
@@ -352,12 +353,18 @@ fn a_span_writes_a_levels_file_and_a_guess_is_an_estimate() {
     );
     assert_eq!(set.bands[0], BandTransferBand::Missing);
     typed[6] = Some(-3.0);
-    let e = estimated_set(&typed, WallNs(1), "flat 4").expect_err("negative");
+    let e = BandTransferSet::estimated(&typed, WallNs(1), "flat 4").expect_err("negative");
     assert!(
         e.starts_with("80 Hz: attenuation -3 dB; flat 4 is not louder"),
         "{e}"
     );
-    assert!(estimated_set(&typed, WallNs(1), "").is_err());
+    assert!(BandTransferSet::estimated(&typed, WallNs(1), "").is_err());
+    let none = [None; ac2_proto::model::BAND_COUNT];
+    let e = BandTransferSet::estimated(&none, WallNs(1), "flat 4").expect_err("nothing");
+    assert!(
+        e.starts_with("no attenuation typed: how much quieter flat 4 is"),
+        "{e}"
+    );
 }
 
 #[test]

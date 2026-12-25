@@ -3,15 +3,19 @@
 //! three spans of band logs named while the meters run — the test signal at FOH, the same
 //! signal with the mic at the place, the place with the system silent — each by a start
 //! and a stop key or as the last minutes, read back with `spl.band_log_get`, then
-//! `spl.band_transfer` from them into the dialog's meter. Times are the meter's clock (its
+//! `spl.band_transfer` from them into the dialog's meter. Where the place cannot be measured
+//! the attenuations are typed instead, stored as an estimate. Times are the meter's clock (its
 //! newest frame), so a span lines up with its log on a daemon elsewhere. Pure data: the
 //! reducer gives it the times and the answers.
 
 use ac2_proto::model::{
-    BAND_NOMINAL_HZ, BandLevelSource, BandLogAverage, BandTransferSet, SplBandLog,
+    BAND_COUNT, BAND_NOMINAL_HZ, BandLevelSource, BandLogAverage, BandTransferBand,
+    BandTransferSet, SplBandLog, TransferOrigin,
 };
 use ac2_proto::units::{MeasId, WallNs};
 use ac2_scene::band_transfer::{Phase, SpanRole, SpanState};
+
+use super::number_text;
 
 const NS: u64 = 1_000_000_000;
 
@@ -62,6 +66,29 @@ pub struct Ask {
 /// The transfer to compute: FOH, the place, background.
 pub type Sources = (BandLevelSource, BandLevelSource, Option<BandLevelSource>);
 
+/// A row of the step, top to bottom: how the attenuation is had, the place's name, then the
+/// spans it is measured with or the bands it is typed for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepRow {
+    /// Measured with spans, or estimated.
+    Method,
+    Place,
+    Span(SpanRole),
+    /// The typed attenuation of a band (index into [`BAND_NOMINAL_HZ`]).
+    Band(usize),
+}
+
+/// What the mouse does on the step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepMsg {
+    Focus(StepRow),
+    /// ‹/› on the method.
+    Method(i32),
+}
+
+/// Bands of a column of the typed attenuations: the 28 in four columns.
+pub const BANDS_DOWN: usize = 7;
+
 /// The open step.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TransferStep {
@@ -72,16 +99,20 @@ pub struct TransferStep {
     pub meters: Vec<(MeasId, String)>,
     /// The place the limits are for, typed.
     pub place: String,
-    /// The focus is on the place's name (above the spans): typing edits it.
-    pub on_place: bool,
+    /// The attenuations are typed, not measured.
+    pub estimated: bool,
+    /// The attenuation typed per band, dB; empty: none.
+    pub typed: [String; BAND_COUNT],
+    /// The focused band's text is selected: typing replaces it.
+    pub selected: bool,
     /// The bands the meter shows (indices into [`BAND_NOMINAL_HZ`]): the result lists them.
     pub shown: Vec<usize>,
-    pub focus: SpanRole,
+    pub at: StepRow,
     /// In [`SpanRole::ALL`] order.
     pub spans: [Span; 3],
     /// Why the last key did nothing.
     pub error: Option<String>,
-    /// `spl.band_transfer` sent, not answered.
+    /// The transfer sent, not answered.
     pub storing: bool,
     /// The transfer this step stored.
     pub stored: Option<BandTransferSet>,
@@ -89,18 +120,34 @@ pub struct TransferStep {
 
 impl TransferStep {
     /// `meters` lists the SPL meters with a band meter; the dialog's meter is first and
-    /// every span starts on it (one mic moved). `place` is the place's name as last given.
-    pub fn new(meters: Vec<(MeasId, String)>, place: &str, shown: Vec<usize>) -> Option<Self> {
+    /// every span starts on it (one mic moved). `place` is the place's name as last given,
+    /// `current` the transfer in force: an estimate opens to be edited.
+    pub fn new(
+        meters: Vec<(MeasId, String)>,
+        place: &str,
+        shown: Vec<usize>,
+        current: Option<&BandTransferSet>,
+    ) -> Option<Self> {
         let first = meters.first()?.clone();
         let span = Span::new(&first);
+        let estimate = current.filter(|t| t.origin == TransferOrigin::Estimated);
         Some(Self {
             meas: first.0,
             meter: first.1,
             meters,
             place: place.to_owned(),
-            on_place: false,
+            estimated: estimate.is_some(),
+            typed: std::array::from_fn(|b| match estimate.map(|t| t.bands[b]) {
+                Some(BandTransferBand::Unchecked { attenuation }) => number_text(attenuation.0),
+                _ => String::new(),
+            }),
+            selected: false,
             shown,
-            focus: SpanRole::Foh,
+            // Not on a text row: the key that opened the step would be typed there.
+            at: match estimate {
+                Some(_) => StepRow::Method,
+                None => StepRow::Span(SpanRole::Foh),
+            },
             spans: [span.clone(), span.clone(), span],
             error: None,
             storing: false,
@@ -118,19 +165,70 @@ impl TransferStep {
             .find(|r| matches!(self.span(*r).state, SpanState::Marking { .. }))
     }
 
-    /// ↑/↓: the place's name, then the spans.
-    pub fn move_focus(&mut self, d: i32) {
-        let at = if self.on_place {
-            0
+    /// The rows, top to bottom.
+    pub fn rows(&self) -> Vec<StepRow> {
+        let mut v = vec![StepRow::Method, StepRow::Place];
+        if self.estimated {
+            v.extend((0..BAND_COUNT).map(StepRow::Band));
         } else {
-            self.focus.index() as i32 + 1
-        };
-        let i = (at + d).clamp(0, 3);
-        self.on_place = i == 0;
-        if i > 0 {
-            self.focus = SpanRole::ALL[i as usize - 1];
+            v.extend(SpanRole::ALL.map(StepRow::Span));
         }
+        v
+    }
+
+    /// The focused span.
+    fn role(&self) -> Option<SpanRole> {
+        match self.at {
+            StepRow::Span(r) => Some(r),
+            _ => None,
+        }
+    }
+
+    /// The meter whose clock a key of the focused row reads.
+    pub fn focused_meter(&self) -> (MeasId, &str) {
+        self.role().map_or((self.meas, self.meter.as_str()), |r| {
+            let s = self.span(r);
+            (s.meas, s.meter.as_str())
+        })
+    }
+
+    /// The focus on `row`, a band's text selected.
+    pub fn focus_on(&mut self, row: StepRow) {
+        self.at = row;
+        self.selected = matches!(row, StepRow::Band(_));
         self.error = None;
+    }
+
+    /// ↑/↓: a row up or down.
+    pub fn move_focus(&mut self, d: i32) {
+        let rows = self.rows();
+        let i = rows.iter().position(|r| *r == self.at).unwrap_or(0) as i32;
+        let next = (i + d).clamp(0, rows.len() as i32 - 1) as usize;
+        self.focus_on(rows[next]);
+    }
+
+    /// ←/→: the method, the focused span's meter, or the band a column over.
+    pub fn step(&mut self, d: i32) {
+        match self.at {
+            StepRow::Method => self.set_method(d),
+            StepRow::Place => {}
+            StepRow::Span(r) => self.cycle_meter(r, d),
+            StepRow::Band(b) => {
+                let to = b as i32 + d * BANDS_DOWN as i32;
+                if (0..BAND_COUNT as i32).contains(&to) {
+                    self.focus_on(StepRow::Band(to as usize));
+                }
+            }
+        }
+    }
+
+    /// The method: → estimated, ← measured. The other's spans or numbers stay.
+    pub fn set_method(&mut self, d: i32) {
+        self.focus_on(StepRow::Method);
+        if self.estimated != (d > 0) {
+            self.estimated = d > 0;
+            self.stored = None;
+        }
     }
 
     /// The place's name as typed, trimmed; [`BandTransferSet::DEFAULT_PLACE`] when empty.
@@ -141,28 +239,46 @@ impl TransferStep {
         }
     }
 
-    /// Typed text on the place's name.
-    pub fn type_place(&mut self, t: &str) {
-        if self.on_place {
-            self.place.push_str(t);
-            self.stored = None;
-            self.error = None;
-        }
+    /// The focused row takes text: digits, space and Backspace are its.
+    pub fn typing(&self) -> bool {
+        matches!(self.at, StepRow::Place | StepRow::Band(_))
     }
 
-    /// Backspace on the place's name.
-    pub fn backspace_place(&mut self) {
-        if self.on_place {
-            self.place.pop();
-            self.error = None;
+    /// The focused text, emptied first when `replace` and it is selected.
+    fn text_mut(&mut self, replace: bool) -> Option<&mut String> {
+        let selected = std::mem::take(&mut self.selected) && replace;
+        let t = match self.at {
+            StepRow::Place => &mut self.place,
+            StepRow::Band(b) => &mut self.typed[b],
+            StepRow::Method | StepRow::Span(_) => return None,
+        };
+        if selected {
+            t.clear();
         }
-    }
-
-    /// ←/→: the meter whose log the focused span reads (another mic, another rig). The FOH
-    /// span is always the dialog's meter: the transfer is from its mic.
-    pub fn cycle_meter(&mut self, d: i32) {
+        self.stored = None;
         self.error = None;
-        if self.focus == SpanRole::Foh {
+        Some(t)
+    }
+
+    /// Typed text on the place's name or a band's attenuation.
+    pub fn type_text(&mut self, t: &str) {
+        if let Some(x) = self.text_mut(true) {
+            x.push_str(t);
+        }
+    }
+
+    /// Backspace on the place's name or a band's attenuation (a selected one goes whole).
+    pub fn backspace(&mut self) {
+        if let Some(x) = self.text_mut(true) {
+            x.pop();
+        }
+    }
+
+    /// ←/→ on a span: the meter whose log it reads (another mic, another rig). The FOH span
+    /// is always the dialog's meter: the transfer is from its mic.
+    fn cycle_meter(&mut self, role: SpanRole, d: i32) {
+        self.error = None;
+        if role == SpanRole::Foh {
             if self.meters.len() > 1 {
                 self.error = Some(format!(
                     "the FOH span is {}'s, the meter that takes the transfer",
@@ -172,7 +288,7 @@ impl TransferStep {
             return;
         }
         let n = self.meters.len() as i32;
-        let s = &mut self.spans[self.focus.index()];
+        let s = &mut self.spans[role.index()];
         let i = self
             .meters
             .iter()
@@ -184,8 +300,8 @@ impl TransferStep {
         }
     }
 
-    fn marked(&mut self, from: WallNs, until: WallNs) -> Ask {
-        let s = &mut self.spans[self.focus.index()];
+    fn marked(&mut self, role: SpanRole, from: WallNs, until: WallNs) -> Ask {
+        let s = &mut self.spans[role.index()];
         s.state = SpanState::Marked { from, until };
         s.average = None;
         s.error = None;
@@ -199,7 +315,7 @@ impl TransferStep {
             .into_iter()
             .find(|r| self.span(*r).state == SpanState::Unmarked)
         {
-            self.focus = r;
+            self.at = StepRow::Span(r);
         }
         self.stored = None;
         ask
@@ -209,12 +325,15 @@ impl TransferStep {
     /// log is to be read back.
     pub fn toggle(&mut self, now: WallNs) -> Result<Option<Ask>, String> {
         self.error = None;
-        match self.span(self.focus).state {
+        let Some(role) = self.role() else {
+            return Ok(None);
+        };
+        match self.span(role).state {
             SpanState::Marking { from } => {
                 if now.0 < from.0 + NS {
                     return Err("a span takes at least a second: Space again a little later".into());
                 }
-                Ok(Some(self.marked(from, now)))
+                Ok(Some(self.marked(role, from, now)))
             }
             SpanState::Unmarked | SpanState::Marked { .. } => {
                 if let Some(r) = self.marking() {
@@ -223,7 +342,7 @@ impl TransferStep {
                         r.title(self.place_name()).to_lowercase()
                     ));
                 }
-                let s = &mut self.spans[self.focus.index()];
+                let s = &mut self.spans[role.index()];
                 s.state = SpanState::Marking { from: now };
                 s.average = None;
                 s.error = None;
@@ -234,10 +353,13 @@ impl TransferStep {
     }
 
     /// 1–9: the focused span is the last `minutes` before `now`.
-    pub fn last_minutes(&mut self, minutes: u32, now: WallNs) -> Result<Ask, String> {
+    pub fn last_minutes(&mut self, minutes: u32, now: WallNs) -> Result<Option<Ask>, String> {
         self.error = None;
+        let Some(role) = self.role() else {
+            return Ok(None);
+        };
         if let Some(r) = self.marking()
-            && r != self.focus
+            && r != role
         {
             return Err(format!(
                 "the {} is still running: stop it first",
@@ -245,12 +367,22 @@ impl TransferStep {
             ));
         }
         let from = WallNs(now.0.saturating_sub(u64::from(minutes) * 60 * NS));
-        Ok(self.marked(from, now))
+        Ok(Some(self.marked(role, from, now)))
     }
 
-    /// Delete: the focused span is unmarked.
+    /// Delete: the focused span is unmarked, the focused band's attenuation emptied.
     pub fn clear(&mut self) {
-        let s = &mut self.spans[self.focus.index()];
+        let role = match self.at {
+            StepRow::Span(r) => r,
+            StepRow::Band(b) => {
+                self.typed[b].clear();
+                self.stored = None;
+                self.error = None;
+                return;
+            }
+            StepRow::Method | StepRow::Place => return,
+        };
+        let s = &mut self.spans[role.index()];
         *s = Span {
             state: SpanState::Unmarked,
             average: None,
@@ -321,148 +453,46 @@ impl TransferStep {
         Ok((foh, at_place, background))
     }
 
+    /// Enter while the attenuations are typed: the estimate made at `now`, or what is wrong
+    /// with it.
+    pub fn estimate(&self, now: WallNs) -> Result<BandTransferSet, String> {
+        let mut typed = [None; BAND_COUNT];
+        for (b, t) in self.typed.iter().enumerate() {
+            if t.trim().is_empty() {
+                continue;
+            }
+            let v = ac2_scene::unit_text::in_field::<ac2_scene::unit_text::Gain>(t, "db")
+                .map_err(|e| format!("{} Hz: {e}", BAND_NOMINAL_HZ[b]))?;
+            typed[b] = Some(v.0.0);
+        }
+        BandTransferSet::estimated(&typed, now, self.place_name())
+    }
+
     /// What to do next.
     pub fn next_step(&self) -> String {
-        ac2_scene::band_transfer::next_step(
-            self.phases(),
-            self.stored.is_some(),
-            &self.meter,
-            self.place_name(),
+        let stored = self.stored.is_some();
+        if self.estimated {
+            return ac2_scene::band_transfer::estimate_step(stored, &self.meter, self.place_name());
+        }
+        ac2_scene::band_transfer::next_step(self.phases(), stored, &self.meter, self.place_name())
+    }
+
+    /// The shown bands with each span's averages and the stored attenuations.
+    pub fn table(&self) -> Vec<ac2_scene::band_transfer::TransferRow> {
+        ac2_scene::band_transfer::transfer_table(
+            SpanRole::ALL.map(|r| self.span(r).average.as_ref()),
+            self.stored.as_ref(),
+            &self.shown,
         )
     }
 
-    /// The stored transfer: a summary, then the shown bands with their status and
-    /// attenuation.
-    pub fn result_lines(&self) -> Vec<String> {
-        let Some(t) = &self.stored else {
-            return Vec::new();
-        };
-        let mut out = vec![ac2_scene::band_leq::transfer_summary(Some(t), &self.shown)];
-        out.extend(self.shown.iter().filter_map(|&b| {
-            t.bands
-                .get(b)
-                .map(|x| ac2_scene::band_leq::transfer_band_text(BAND_NOMINAL_HZ[b], x))
-        }));
-        out
+    /// The stored transfer in a line.
+    pub fn result(&self) -> Option<String> {
+        self.stored
+            .as_ref()
+            .map(|t| ac2_scene::band_leq::transfer_summary(Some(t), &self.shown))
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use ac2_proto::units::Seconds;
-
-    fn t(s: u64) -> WallNs {
-        WallNs(1_790_000_000 * NS + s * NS)
-    }
-
-    fn step() -> TransferStep {
-        TransferStep::new(
-            vec![
-                (MeasId(1), "FOH SPL".into()),
-                (MeasId(2), "Flat 4 SPL".into()),
-            ],
-            "receiving room",
-            (0..ac2_proto::model::LF_BAND_COUNT).collect(),
-        )
-        .expect("a meter")
-    }
-
-    #[test]
-    fn spans_mark_in_order_and_name_their_sources() {
-        let mut s = step();
-        assert!(s.next_step().starts_with("Play a steady test signal"));
-        assert_eq!(s.toggle(t(0)), Ok(None));
-        assert!(s.next_step().starts_with("Marking the FOH span"));
-        assert!(s.toggle(t(0)).is_err(), "less than a second");
-        let a = s.toggle(t(60)).expect("stops").expect("an ask");
-        assert_eq!(
-            a,
-            Ask {
-                meas: MeasId(1),
-                from: t(0),
-                until: t(60)
-            }
-        );
-        assert_eq!(s.focus, SpanRole::Place, "on to the place");
-        assert!(s.next_step().starts_with("Move the mic to receiving room"));
-        // The place named: every line says it.
-        s.move_focus(-1);
-        s.move_focus(-1);
-        assert!(s.on_place);
-        s.type_place("x");
-        assert_eq!(s.place, "receiving roomx");
-        s.place.clear();
-        s.type_place("flat 4");
-        s.move_focus(1);
-        s.move_focus(1);
-        assert_eq!(s.focus, SpanRole::Place);
-        assert!(s.next_step().starts_with("Move the mic to flat 4 and"));
-        // The place from the last two minutes; Enter still wants the place first.
-        assert_eq!(
-            s.sources(),
-            Err("mark the flat 4 span first (same test signal and level, mic in flat 4)".into())
-        );
-        let b = s.last_minutes(2, t(300)).expect("marked");
-        assert_eq!((b.from, b.until), (t(180), t(300)));
-        assert_eq!(s.focus, SpanRole::Background);
-        let (foh, at_place, background) = s.sources().expect("sources");
-        assert_eq!(
-            foh,
-            BandLevelSource::Log {
-                meas: MeasId(1),
-                from: t(0),
-                until: t(60)
-            }
-        );
-        assert!(matches!(at_place, BandLevelSource::Log { from, .. } if from == t(180)));
-        assert_eq!(background, None);
-        // The background on the second meter.
-        s.cycle_meter(1);
-        assert_eq!(s.span(SpanRole::Background).meter, "Flat 4 SPL");
-        s.toggle(t(400)).expect("starts");
-        assert!(s.sources().is_err(), "still running");
-        s.move_focus(-2);
-        assert!(s.toggle(t(410)).is_err(), "one span at a time");
-        s.cycle_meter(1);
-        assert!(s.error.is_some(), "FOH stays the meter's own");
-        s.move_focus(2);
-        let c = s.toggle(t(460)).expect("stops").expect("an ask");
-        assert_eq!(c.meas, MeasId(2));
-        assert!(s.sources().expect("sources").2.is_some());
-        assert_eq!(
-            s.next_step(),
-            "Enter computes the band transfer and stores it in FOH SPL."
-        );
-        // An answer for the span as it is lands; one for an older span does not.
-        let reply = |avg: u32| SplBandLog {
-            meas: c.meas,
-            from: c.from,
-            until: c.until,
-            step: None,
-            average: BandLogAverage {
-                seconds: avg,
-                measured: Seconds(f64::from(avg)),
-                uncalibrated: 0,
-                levels: None,
-            },
-            rows: Vec::new(),
-        };
-        s.answered(c, Ok(reply(60)));
-        assert_eq!(
-            s.span(SpanRole::Background).average.map(|a| a.seconds),
-            Some(60)
-        );
-        s.answered(Ask { until: t(999), ..c }, Ok(reply(1)));
-        assert_eq!(
-            s.span(SpanRole::Background).average.map(|a| a.seconds),
-            Some(60)
-        );
-        s.answered(a, Err("gone".into()));
-        assert_eq!(s.span(SpanRole::Foh).error.as_deref(), Some("gone"));
-        s.move_focus(-2);
-        s.clear();
-        assert_eq!(s.span(SpanRole::Foh).state, SpanState::Unmarked);
-        assert!(s.sources().is_err());
-    }
-}
+mod tests;

@@ -3,9 +3,8 @@
 use ac2_client::expect_body;
 use ac2_proto::model::{
     BAND_NOMINAL_HZ, BandCorrection, BandLeqConfig, BandLeqPreset, BandLevelSource,
-    BandTransferBand, BandTransferSet, BandWindow, ImpulseCorrection, LeqWindow, MeasConfig,
-    MeasKind, Measurement, PredictedWindow, SplBandLog, SplConfig, State, TonalCorrection,
-    TransferOrigin, Weighting,
+    BandTransferSet, BandWindow, ImpulseCorrection, LeqWindow, MeasConfig, MeasKind, Measurement,
+    PredictedWindow, SplBandLog, SplConfig, State, TonalCorrection, Weighting,
 };
 use ac2_proto::units::{Db, DbSpl, Hz, Seconds, WallNs};
 use ac2_proto::{Command, ReplyBody};
@@ -564,7 +563,7 @@ async fn estimate(cli: &Cli, e: &BandsEstimate, out: &mut Out<'_>) -> Result<(),
         .map_err(|err| CliError::Usage(format!("{}: {err}", e.attenuation.display())))?;
     let typed = ac2_traces::band_levels::parse(&text)
         .map_err(|err| CliError::Usage(format!("{}: {err}", e.attenuation.display())))?;
-    let set = estimated_set(&typed, watch::now_wall(), &e.place)
+    let set = BandTransferSet::estimated(&typed, watch::now_wall(), &e.place)
         .map_err(|err| CliError::Usage(format!("{}: {err}", e.attenuation.display())))?;
     let c = connect(cli, false).await?;
     let st = state(&c).await?;
@@ -616,35 +615,6 @@ fn transfer_text(name: &str, set: Option<&BandTransferSet>, shown: &[usize]) -> 
         }
     }
     text
-}
-
-/// Typed attenuations as an estimated transfer: each band unchecked at its attenuation, a
-/// band without one missing (no limit at FOH).
-pub(crate) fn estimated_set(
-    typed: &[Option<f64>; ac2_proto::model::BAND_COUNT],
-    now: WallNs,
-    place: &str,
-) -> Result<BandTransferSet, String> {
-    BandTransferSet::check_place(place)?;
-    if let Some((i, a)) = typed
-        .iter()
-        .enumerate()
-        .find_map(|(i, a)| a.filter(|a| *a < 0.0).map(|a| (i, a)))
-    {
-        return Err(format!(
-            "{} Hz: attenuation {a} dB; {place} is not louder than FOH (≥ 0 dB)",
-            band_leq::band_label(BAND_NOMINAL_HZ[i])
-        ));
-    }
-    Ok(BandTransferSet {
-        place: place.to_owned(),
-        measured_at: now,
-        origin: TransferOrigin::Estimated,
-        bands: typed.map(|a| match a {
-            Some(a) => BandTransferBand::Unchecked { attenuation: Db(a) },
-            None => BandTransferBand::Missing,
-        }),
-    })
 }
 
 #[cfg(test)]

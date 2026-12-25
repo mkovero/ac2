@@ -308,9 +308,10 @@ fn slow_band_leq_from_an_empty_daemon() -> R {
 /// background with it off. Enter stores the transfer in the meter: every band clean, 63 Hz
 /// 30 dB down.
 fn band_transfer_step(d: &mut Driver, cli: &Cli, lease: StimulusLease, meas: MeasId) -> R {
-    use ac2_proto::model::BandTransferBand;
+    use ac2_proto::model::{BandTransferBand, TransferOrigin};
+    use ac2_proto::units::Db;
     use ac2_scene::band_transfer::{SpanRole, SpanState};
-    use ac2_ui::leq_dialog::TransferStep;
+    use ac2_ui::leq_dialog::{StepRow, TransferStep};
     fn step_of(s: &AppState) -> Option<&TransferStep> {
         s.overlay.leq().and_then(|d| d.transfer.as_ref())
     }
@@ -324,7 +325,7 @@ fn band_transfer_step(d: &mut Driver, cli: &Cli, lease: StimulusLease, meas: Mea
     d.key("T");
     d.send(Msg::Text("t".into()));
     assert!(
-        step_of(&d.st).is_some_and(|t| t.focus == SpanRole::Foh),
+        step_of(&d.st).is_some_and(|t| t.at == StepRow::Span(SpanRole::Foh)),
         "the band transfer step"
     );
     d.key("ArrowUp");
@@ -334,7 +335,7 @@ fn band_transfer_step(d: &mut Driver, cli: &Cli, lease: StimulusLease, meas: Mea
     d.send(Msg::Text("flat 4".into()));
     d.key("ArrowDown");
     assert!(
-        step_of(&d.st).is_some_and(|t| t.place == "flat 4" && !t.on_place),
+        step_of(&d.st).is_some_and(|t| t.place == "flat 4" && t.at == StepRow::Span(SpanRole::Foh)),
         "the place named"
     );
     let next = step_of(&d.st)
@@ -408,8 +409,12 @@ fn band_transfer_step(d: &mut Driver, cli: &Cli, lease: StimulusLease, meas: Mea
         "{}",
         t.next_step()
     );
-    let lines = t.result_lines();
-    assert_eq!(lines[0], "transfer from flat 4, 20–200 Hz: 11 clean");
+    assert_eq!(
+        t.result().as_deref(),
+        Some("transfer from flat 4, 20–200 Hz: 11 clean")
+    );
+    let table = t.table();
+    assert_eq!((table.len(), table[5].status.as_str()), (11, "clean"));
     let stored = bands_of(&d.st, meas)
         .and_then(|b| b.transfer.clone())
         .ok_or("stored")?;
@@ -419,6 +424,51 @@ fn band_transfer_step(d: &mut Driver, cli: &Cli, lease: StimulusLease, meas: Mea
         return Err(format!("63 Hz not clean: {:?}", stored.bands).into());
     };
     assert!((attenuation.0 - 30.0).abs() < 2.0, "{attenuation:?}");
+
+    // The place out of reach after all: ↑ to the first row, → estimated, ↓↓ to 20 Hz, 25 dB
+    // typed there and 30.5 at 25 Hz. Enter stores that in place of the measured one, and the
+    // page's own Enter then applies on it.
+    for _ in 0..4 {
+        d.key("ArrowUp");
+    }
+    d.key("ArrowRight");
+    d.key("ArrowDown");
+    d.key("ArrowDown");
+    d.send(Msg::Text("25".into()));
+    d.key("ArrowDown");
+    d.send(Msg::Text("30.5".into()));
+    d.key("Enter");
+    d.until("the estimate stored", |s| {
+        step_of(s).is_some_and(|t| t.stored.is_some())
+            && bands_of(s, meas)
+                .and_then(|b| b.transfer.as_ref())
+                .is_some_and(|t| t.origin == TransferOrigin::Estimated)
+    })?;
+    let set = bands_of(&d.st, meas)
+        .and_then(|b| b.transfer.clone())
+        .ok_or("the estimate")?;
+    assert_eq!(set.place, "flat 4");
+    assert_eq!(
+        set.bands[..3],
+        [
+            BandTransferBand::Unchecked {
+                attenuation: Db(25.0)
+            },
+            BandTransferBand::Unchecked {
+                attenuation: Db(30.5)
+            },
+            BandTransferBand::Missing
+        ]
+    );
+    d.key("Escape");
+    d.key("Enter");
+    assert_eq!(d.st.overlay, Overlay::None);
+    hold(d, "the page applied", Duration::from_millis(800))?;
+    assert_eq!(d.st.overlay, Overlay::None, "not refused as changed since");
+    assert_eq!(
+        bands_of(&d.st, meas).and_then(|b| b.transfer.clone()),
+        Some(set)
+    );
     Ok(())
 }
 

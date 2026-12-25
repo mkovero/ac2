@@ -5481,17 +5481,19 @@ All three spans are on the **same meter at different times**, at the same test l
 1. Shift+L, ↑ to a band row, **T**: the band transfer step opens on this meter (its band
    meter on and applied first).
 2. Play the test signal, mic at FOH. **Space** starts the FOH span, **Space** stops it (or
-   **1–9**: the last 1–9 minutes). Its per-band average reads back, with how many seconds
-   were logged.
+   **1–9**: the last 1–9 minutes). How many seconds were logged reads back, and its
+   per-band averages (unweighted, dB SPL) fill the FOH column of the table.
 3. Name the place on the **Limits are for** row (↑, type). Move the mic there, same level:
    **Space**, **Space** for the place's span.
 4. Silence the system, mic still there: **Space**, **Space** for the background (or skip:
    every band unchecked).
-5. **Enter** computes the transfer and stores it in the meter; **Esc** goes back.
+5. **Enter** computes the transfer and stores it in the meter: the table's last columns are
+   each band's attenuation and how it was measured. **Esc** goes back.
 
-Keys in the step: **↑/↓** place and spans, **Space** start / stop, **1–9** last minutes,
-**←/→** the meter of the place's or background span, **Delete** clears a span, **Enter**
-stores, **Esc** back. Spans of one meter must not overlap (one mic cannot be in two places).
+Keys in the step: **↑/↓** rows, **Space** start / stop, **1–9** last minutes, **←/→** the
+meter of the place's or background span, or on the **Attenuation** row measured /
+[estimated](#5-no-access-an-estimate), **Delete** clears a span, **Enter** stores, **Esc**
+back; a click picks a row. Spans of one meter must not overlap (one mic cannot be in two places).
 In the terminal:
 
 ```
@@ -5555,8 +5557,11 @@ ac2 spl bands transfer --foh "FOH SPL@21:00:00..21:02:00" \
 
 ##### 5. No access: an estimate
 
-If the place cannot be measured at all, type an **estimated** attenuation per band (a file
-of `<Hz> <dB>` lines, ≥ 0 dB; a band left out has no limit at FOH):
+If the place cannot be measured at all, type an **estimated** attenuation per band: in the
+band transfer step (**T**), **→** on the **Attenuation** row (**estimated, typed**), then
+**↑/↓** to a band (**←/→** a column over) and its dB, ≥ 0; **Delete** clears it, **Enter**
+stores the estimate. A band left empty has no limit at FOH and is left out of the predicted
+LAeq. In the terminal, from a file of `<Hz> <dB>` lines:
 
 ```
 ac2 spl bands estimate --attenuation guess.txt --place "flat 4 bedroom"

@@ -4,10 +4,10 @@
 //! place with the system silent — their averages, and what to do next. The app's step and
 //! `ac2 spl bands log` say it the same way.
 
-use ac2_proto::model::{BAND_NOMINAL_HZ, BandLogAverage};
+use ac2_proto::model::{BAND_NOMINAL_HZ, BandLogAverage, BandTransferSet};
 use ac2_proto::units::WallNs;
 
-use crate::band_leq::band_label;
+use crate::band_leq::{band_label, transfer_band_parts};
 use crate::format;
 use crate::leq::clock;
 
@@ -132,25 +132,63 @@ pub fn coverage_text(a: &BandLogAverage, from: WallNs, until: WallNs) -> String 
     t
 }
 
-/// One band's average: `63 Hz 80.0 dB`; `63 Hz —` without energy.
-pub fn average_text(nominal_hz: f64, level: Option<f64>) -> String {
-    let hz = band_label(nominal_hz);
-    match level {
-        Some(l) => format!("{hz} Hz {} dB", format::level(l)),
-        None => format!("{hz} Hz {}", format::NO_VALUE),
-    }
+/// A row of the step's table: a band, its average over each span ([`SpanRole::ALL`]) and,
+/// once stored, its attenuation and how that was measured. `—` where there is none yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TransferRow {
+    /// `63 Hz`.
+    pub band: String,
+    pub levels: [String; 3],
+    pub attenuation: String,
+    pub status: String,
 }
 
-/// The averages of the shown bands (indices, low to high) in a line, dB SPL; `None`
-/// without a dB SPL average.
-pub fn averages_text(a: &BandLogAverage, shown: &[usize]) -> Option<String> {
-    let levels = a.levels?;
-    let parts: Vec<String> = shown
+/// The table's column headings: the band, the spans, the attenuation, its status.
+pub fn table_head(place: &str) -> [String; 6] {
+    [
+        "Band".into(),
+        "FOH".into(),
+        capitalized(place),
+        "Background".into(),
+        "Attenuation".into(),
+        String::new(),
+    ]
+}
+
+/// What the table's numbers are.
+pub const TABLE_NOTE: &str = "unweighted levels per band in dB SPL, attenuation in dB";
+
+/// The shown bands (indices, low to high) with each span's averages (in [`SpanRole::ALL`]
+/// order) and the transfer stored from them; empty before any span has a dB SPL average.
+pub fn transfer_table(
+    averages: [Option<&BandLogAverage>; 3],
+    stored: Option<&BandTransferSet>,
+    shown: &[usize],
+) -> Vec<TransferRow> {
+    let levels = averages.map(|a| a.and_then(|a| a.levels));
+    if stored.is_none() && levels.iter().all(Option::is_none) {
+        return Vec::new();
+    }
+    let none = || format::NO_VALUE.to_owned();
+    shown
         .iter()
-        .filter(|&&b| b < levels.len())
-        .map(|&b| average_text(BAND_NOMINAL_HZ[b], levels[b].map(|l| l.0)))
-        .collect();
-    Some(format!("{} SPL", parts.join(" · ")))
+        .filter(|&&b| b < BAND_NOMINAL_HZ.len())
+        .map(|&b| {
+            let (attenuation, status) = stored.map_or_else(
+                || (none(), String::new()),
+                |t| transfer_band_parts(&t.bands[b]),
+            );
+            TransferRow {
+                band: format!("{} Hz", band_label(BAND_NOMINAL_HZ[b])),
+                levels: levels.map(|l| {
+                    l.and_then(|l| l[b])
+                        .map_or_else(none, |l| format::level(l.0))
+                }),
+                attenuation,
+                status,
+            }
+        })
+        .collect()
 }
 
 /// Where the step stands, for [`next_step`].
@@ -212,9 +250,40 @@ pub fn next_step(spans: [Phase; 3], stored: bool, meter: &str, place: &str) -> S
     }
 }
 
+/// How the attenuation is had, the step's first row: measured from spans, or typed.
+pub fn method_text(estimated: bool) -> &'static str {
+    if estimated {
+        "estimated, typed"
+    } else {
+        "measured with spans"
+    }
+}
+
+/// What to do next while the attenuation is typed, as [`next_step`] while it is measured.
+pub fn estimate_step(stored: bool, meter: &str, place: &str) -> String {
+    if stored {
+        return format!(
+            "Estimated transfer stored in {meter}: the band limits of {place} now apply at FOH \
+             with each band's typed attenuation, not measured. Esc goes back to the Leq settings."
+        );
+    }
+    format!(
+        "Type how much quieter {place} is than FOH in each band, in dB: an estimate, for a place \
+         that cannot be measured. A band left empty has no limit at FOH and is left out of the \
+         predicted LAeq. Enter stores it in {meter}."
+    )
+}
+
 /// The step's keys, for its footer.
-pub const KEYS: &str = "↑/↓ place, span · Space start / stop · 1–9 the last minutes · \
-                        ←/→ meter · Delete clears · Enter stores the band transfer · Esc back";
+pub fn keys(estimated: bool) -> &'static str {
+    if estimated {
+        "↑/↓ rows, bands · ←/→ measured / estimated, bands across · Delete clears · Enter stores \
+         the estimate · Esc back"
+    } else {
+        "↑/↓ rows · ←/→ measured / estimated, a span's meter · Space start / stop · 1–9 the last \
+         minutes · Delete clears · Enter stores the band transfer · Esc back"
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -260,7 +329,7 @@ mod tests {
     }
 
     #[test]
-    fn coverage_and_averages() {
+    fn coverage_says_what_is_missing() {
         let (from, until) = (WallNs(0), WallNs(120 * S));
         assert_eq!(
             coverage_text(&average(118, 117.8, 0), from, until),
@@ -283,15 +352,86 @@ mod tests {
             coverage_text(&average(3, 3.0, 0), from, WallNs(2_400_000_000)),
             "3 of 3 s logged"
         );
-        let lf: Vec<usize> = (0..LF_BAND_COUNT).collect();
-        let t = averages_text(&average(118, 118.0, 0), &lf).unwrap_or_default();
-        assert!(t.starts_with("20 Hz 80.0 dB · 25 Hz 79.0 dB · 31.5 Hz 78.0 dB · 40 Hz — ·"));
-        assert!(t.ends_with("200 Hz 70.0 dB SPL"), "{t}");
+    }
+
+    #[test]
+    fn the_table_has_the_spans_side_by_side_then_the_attenuation() {
+        use ac2_proto::model::{BandTransferBand, TransferOrigin};
+        use ac2_proto::units::Db;
+        let row = |band: &str, levels: [&str; 3], attenuation: &str, status: &str| TransferRow {
+            band: band.into(),
+            levels: levels.map(String::from),
+            attenuation: attenuation.into(),
+            status: status.into(),
+        };
+        let shown = [2, 3, 17];
+        assert_eq!(transfer_table([None; 3], None, &shown), []);
+        let foh = average(118, 118.0, 0);
+        let bad = average(118, 118.0, 3);
         assert_eq!(
-            averages_text(&average(118, 118.0, 0), &[5, 17]).as_deref(),
-            Some("63 Hz 75.0 dB · 1000 Hz — SPL")
+            transfer_table([Some(&bad), None, None], None, &shown),
+            [],
+            "no dB SPL average"
         );
-        assert_eq!(averages_text(&average(118, 118.0, 3), &lf), None);
+        assert_eq!(
+            transfer_table([Some(&foh), None, None], None, &shown),
+            [
+                row("31.5 Hz", ["78.0", "—", "—"], "—", ""),
+                row("40 Hz", ["—", "—", "—"], "—", ""),
+                row("1000 Hz", ["—", "—", "—"], "—", ""),
+            ]
+        );
+        let mut set = BandTransferSet {
+            place: "flat 4 bedroom".into(),
+            measured_at: WallNs(1),
+            origin: TransferOrigin::Measured,
+            bands: [BandTransferBand::Missing; BAND_COUNT],
+        };
+        set.bands[2] = BandTransferBand::Corrected {
+            attenuation: Db(18.25),
+            margin: Db(5.5),
+        };
+        set.bands[3] = BandTransferBand::Unusable { at_least: Db(35.0) };
+        let t = transfer_table([Some(&foh), Some(&foh), None], Some(&set), &shown);
+        assert_eq!(
+            t[0].status, "background subtracted, 5.5 dB over it",
+            "{t:?}"
+        );
+        assert_eq!(t[0].levels, ["78.0", "78.0", "—"]);
+        assert_eq!(
+            t[1],
+            row(
+                "40 Hz",
+                ["—", "—", "—"],
+                "≥ 35.0",
+                "under the background: a bound"
+            )
+        );
+        assert_eq!(
+            (t[2].attenuation.as_str(), t[2].status.as_str()),
+            ("—", "not measured")
+        );
+        assert_eq!(
+            table_head("flat 4 bedroom"),
+            [
+                "Band",
+                "FOH",
+                "Flat 4 bedroom",
+                "Background",
+                "Attenuation",
+                ""
+            ]
+        );
+    }
+
+    #[test]
+    fn an_estimate_is_called_one() {
+        let t = estimate_step(false, "FOH SPL", "flat 4");
+        assert!(t.starts_with("Type how much quieter flat 4 is than FOH in each band, in dB"));
+        assert!(t.contains("A band left empty has no limit at FOH"), "{t}");
+        assert!(t.ends_with("Enter stores it in FOH SPL."), "{t}");
+        assert!(estimate_step(true, "FOH SPL", "flat 4").contains("not measured"));
+        assert_eq!(method_text(true), "estimated, typed");
     }
 
     #[test]

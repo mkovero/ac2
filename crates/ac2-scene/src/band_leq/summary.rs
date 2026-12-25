@@ -122,29 +122,43 @@ pub fn preset_source(p: BandLeqPreset) -> String {
     )
 }
 
-/// One band of a transfer: `63 Hz 18.2 dB`, `40 Hz ≥ 35.0 dB (under the background)`.
-pub fn transfer_band_text(nominal_hz: f64, b: &BandTransferBand) -> String {
-    let hz = format!("{} Hz", band_label(nominal_hz));
+/// One band's attenuation in dB without its unit (`18.2`, `≥ 35.0`, `—`) and how it was
+/// measured (`clean`, `no background`, …): a row of the step's table, a part of
+/// [`transfer_band_text`].
+pub fn transfer_band_parts(b: &BandTransferBand) -> (String, String) {
     match *b {
         BandTransferBand::Unchecked { attenuation } => {
-            format!("{hz} {} dB (no background)", format::level(attenuation.0))
+            (format::level(attenuation.0), "no background".to_owned())
         }
         BandTransferBand::Clean { attenuation } => {
-            format!("{hz} {} dB", format::level(attenuation.0))
+            (format::level(attenuation.0), "clean".to_owned())
         }
         BandTransferBand::Corrected {
             attenuation,
             margin,
-        } => format!(
-            "{hz} {} dB (background subtracted, {} dB over it)",
+        } => (
             format::level(attenuation.0),
-            format::level(margin.0)
+            format!(
+                "background subtracted, {} dB over it",
+                format::level(margin.0)
+            ),
         ),
-        BandTransferBand::Unusable { at_least } => format!(
-            "{hz} ≥ {} dB (under the background: a bound)",
-            format::level(at_least.0)
+        BandTransferBand::Unusable { at_least } => (
+            format!("≥ {}", format::level(at_least.0)),
+            "under the background: a bound".to_owned(),
         ),
-        BandTransferBand::Missing => format!("{hz} not measured"),
+        BandTransferBand::Missing => (format::NO_VALUE.to_owned(), "not measured".to_owned()),
+    }
+}
+
+/// One band of a transfer: `63 Hz 18.2 dB`, `40 Hz ≥ 35.0 dB (under the background)`.
+pub fn transfer_band_text(nominal_hz: f64, b: &BandTransferBand) -> String {
+    let hz = format!("{} Hz", band_label(nominal_hz));
+    let (value, status) = transfer_band_parts(b);
+    match b {
+        BandTransferBand::Clean { .. } => format!("{hz} {value} dB"),
+        BandTransferBand::Missing => format!("{hz} {status}"),
+        _ => format!("{hz} {value} dB ({status})"),
     }
 }
 

@@ -200,6 +200,7 @@ impl AppState {
             LeqMsg::AddRange => d.add_range(),
             LeqMsg::CloseRange => d.close_range(),
             LeqMsg::Cancel => self.overlay = Overlay::None,
+            LeqMsg::Step(m) => self.band_step_msg(m),
             LeqMsg::Submit => {}
         }
     }

@@ -263,6 +263,9 @@ pub enum Request {
         /// The place the limits are for.
         place: String,
     },
+    /// The `meas.update` that stores typed attenuations in an SPL meter
+    /// ([`ConnEvent::BandTransfer`]).
+    BandEstimate(Box<Command>),
     /// The measurement streams to receive: what the visible panes draw and what the
     /// reducer folds (an IR nobody shows is never computed, since the daemon derives it
     /// only for subscribers). Kept across reconnects.
@@ -752,7 +755,7 @@ async fn wait_retry(
                         result: Err("not connected".into()),
                     });
                 }
-                Some(Ctl::Req(Request::BandTransfer { .. })) => {
+                Some(Ctl::Req(Request::BandTransfer { .. } | Request::BandEstimate(_))) => {
                     out.send(ConnEvent::BandTransfer(Err("not connected".into())));
                 }
                 // Answered per curve, as a capture the daemon refused: the slot's toast and

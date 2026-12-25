@@ -126,21 +126,17 @@ fn text_cell(
     sized_text_cell(ui, 90.0, text, selected, empty, cell);
 }
 
-/// [`text_cell`] `width` wide.
-fn sized_text_cell(
+/// A typed cell as drawn: its text (`empty` when there is none), the caret at its end in
+/// focus, selected text inverted.
+pub(super) fn typed_cell(
     ui: &mut egui::Ui,
     width: f32,
     text: &str,
     selected: bool,
     empty: &str,
-    cell: CellCtx<'_, Focus, LeqMsg>,
-) {
-    let CellCtx {
-        focused,
-        at,
-        msg,
-        ch,
-    } = cell;
+    focused: bool,
+    ch: &Chrome,
+) -> egui::Response {
     let sel = focused && selected && !text.is_empty();
     let shown = if sel {
         text.to_owned()
@@ -159,7 +155,25 @@ fn sized_text_cell(
     } else {
         t.color(ch.text)
     };
-    let r = ui.add_sized([width, 20.0], egui::Button::selectable(focused, t));
+    ui.add_sized([width, 20.0], egui::Button::selectable(focused, t))
+}
+
+/// [`text_cell`] `width` wide.
+fn sized_text_cell(
+    ui: &mut egui::Ui,
+    width: f32,
+    text: &str,
+    selected: bool,
+    empty: &str,
+    cell: CellCtx<'_, Focus, LeqMsg>,
+) {
+    let CellCtx {
+        focused,
+        at,
+        msg,
+        ch,
+    } = cell;
+    let r = typed_cell(ui, width, text, selected, empty, focused, ch);
     if focused {
         super::settings::reveal_focused(&r);
     }
