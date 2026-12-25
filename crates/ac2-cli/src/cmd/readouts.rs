@@ -102,7 +102,7 @@ pub(crate) async fn timing(cli: &Cli, live: bool, out: &mut Out<'_>) -> Result<(
 }
 
 async fn dump(c: &Client, out: &mut Out<'_>) -> Result<(), CliError> {
-    let snap = c.snapshot().await?;
+    let snap = c.snapshot_as_is().await?;
     // A dump is JSON in both modes.
     let s = serde_json::to_string_pretty(&snap).map_err(std::io::Error::other)?;
     writeln!(out.w, "{s}")?;

@@ -792,6 +792,15 @@ fn autosave_off_for_this_run_is_trouble() {
     );
 }
 
+/// A daemon still reading its stored session says so.
+#[test]
+fn a_restoring_rig_says_so() {
+    let mut st = lone(vec![0]);
+    st.autosave.state = AutosaveState::Restoring;
+    let t = page("pupu", &st, false);
+    assert!(t.contains("AUTOSAVE   restoring the session…"), "{t}");
+}
+
 /// A rig meter whose log folder was held at start reads as without a log this run.
 #[test]
 fn a_rig_meter_without_a_log_this_run_is_trouble() {

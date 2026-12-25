@@ -48,7 +48,7 @@ mod walk;
 use std::time::Duration;
 
 use ac2_client::{Client, ClientConfig, ClientError, Endpoints, KeyDir, Retry};
-use ac2_proto::model::{Measurement, State, TraceMeta};
+use ac2_proto::model::{Measurement, State, Stream, TraceMeta};
 
 use crate::args::{Cli, Cmd, MeasRef, StreamCmd};
 use crate::output::Out;
@@ -180,6 +180,14 @@ pub(crate) async fn connect_with(
         Err(ClientError::Timeout { .. }) => Err(CliError::NotRunning(silent)),
         Err(e) => Err(e.into()),
     }
+}
+
+/// The state and its stream for a status, which a daemon still restoring its session has too
+/// and says so.
+pub(crate) async fn state_as_is(c: &Client) -> Result<(State, Stream), CliError> {
+    let st = c.snapshot_as_is().await?.state;
+    let stream = st.stream.clone();
+    Ok((st, stream))
 }
 
 pub(crate) async fn state(c: &Client) -> Result<State, CliError> {

@@ -389,6 +389,7 @@ impl Inner {
             stream_epoch: Some(self.state.stream.epoch),
             rev: REV,
             state: Some(Arc::clone(&self.state)),
+            restoring: false,
             last_ka: Some(now),
             connected: now,
             generator: Some(GenSummary {

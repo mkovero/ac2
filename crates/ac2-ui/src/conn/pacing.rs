@@ -44,6 +44,7 @@ pub fn mirror_differs(a: &MirrorView, b: &MirrorView) -> bool {
     };
     state
         || a.phase != b.phase
+        || a.restoring != b.restoring
         || a.incarnation != b.incarnation
         || a.stream_epoch != b.stream_epoch
         || a.rev != b.rev

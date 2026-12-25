@@ -46,10 +46,12 @@ pub enum BarLink<'a> {
         error: &'a str,
         down: RigDown,
     },
-    /// `responding`: its heartbeat is fresh; `synced`: the mirrored state has caught up;
+    /// `responding`: its heartbeat is fresh; `restoring`: it is still reading its stored
+    /// session; `synced`: the mirrored state has caught up;
     /// `view_only`: the rig authorized this app's key as a viewer.
     Connected {
         responding: bool,
+        restoring: bool,
         synced: bool,
         view_only: bool,
     },
@@ -272,6 +274,13 @@ pub fn bar(i: &BarInputs<'_>) -> Bar {
         BarLink::Connected {
             responding: false, ..
         } => Some((LinkTone::Fault, format!("{place} · not responding"), None)),
+        BarLink::Connected {
+            restoring: true, ..
+        } => Some((
+            LinkTone::Warn,
+            format!("{place} · {}", crate::autosave::RESTORING),
+            None,
+        )),
         BarLink::Connected { synced: false, .. } => {
             Some((LinkTone::Warn, format!("{place} · syncing"), None))
         }
