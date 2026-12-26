@@ -756,3 +756,28 @@ fn several_windows_match_brute_force() {
         }
     }
 }
+
+/// A log younger than the window: the seconds placed end where the meter restarts. Slots past
+/// it would be gaps that have not happened, and push the logged seconds out too early.
+#[test]
+fn a_log_younger_than_the_window_is_placed_without_seconds_to_come() {
+    const NS: u64 = 1_000_000_000;
+    let level = |db: f64| {
+        let mut l = [f64::NEG_INFINITY; BANDS];
+        l[8] = db;
+        BandSecond::from_levels(&l, 1.0)
+    };
+    let rows = (0..4u64).rev().map(|s| (s * NS, level(0.0), Period::Day));
+    let placed = Placed::new(rows, 4 * NS, 10);
+    assert_eq!(placed.seconds(|_| Period::Night).count(), 4);
+
+    // Four loud seconds, then six silent ones: all four are still in the ten.
+    let mut w = BandWindows::new(10, &[8], Weighting::Z, 5);
+    w.refill(placed.seconds(|_| Period::Night));
+    for _ in 0..6 {
+        w.push(level(f64::NEG_INFINITY), Period::Day);
+    }
+    let leq = w.windows().value(0).leq_dbfs;
+    let want = 10.0 * 0.4f64.log10();
+    assert!((leq - want).abs() < 1e-9, "{leq}, want {want}");
+}

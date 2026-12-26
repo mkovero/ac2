@@ -519,13 +519,17 @@ impl Placed {
     ) -> Self {
         let cap = u64::from(seconds.max(1));
         let span_start_ns = now_ns.saturating_sub(cap * Self::NS);
-        let mut slots: Vec<Option<(BandSecond, Period)>> = vec![None; cap as usize];
+        // A span that would begin before time zero (a log's second index younger than the
+        // window) is shorter: slots past `now_ns` would be gaps that have not happened,
+        // ageing what was logged by the difference.
+        let len = ((now_ns - span_start_ns) / Self::NS).min(cap);
+        let mut slots: Vec<Option<(BandSecond, Period)>> = vec![None; len as usize];
         for (start, s, p) in newest_first {
             let Some(off) = (start + Self::NS / 2).checked_sub(span_start_ns) else {
                 break;
             };
             let k = off / Self::NS;
-            if k >= cap {
+            if k >= len {
                 continue;
             }
             let slot = &mut slots[k as usize];

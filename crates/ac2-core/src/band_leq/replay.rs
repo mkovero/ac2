@@ -246,11 +246,11 @@ mod tests {
 
     /// A log from `t0` on: lost seconds, stops of 40 and 200 s (one of them a restart into
     /// a window that began in the other), one of 700 s, partial seconds, two minutes
-    /// without a known time of day, a correction switched on, silence.
-    fn log(t0: u32) -> Vec<LoggedBand> {
+    /// without a known time of day, a correction switched on, silence. Its first second is
+    /// `from`: 0, or later when the meter had logged before and all of it aged out.
+    fn log(t0: u32, from: u64) -> Vec<LoggedBand> {
         let mut rows = Vec::new();
-        // Past the longest window: the meter had logged before, all of it aged out.
-        let mut second = 86_400u64;
+        let mut second = from;
         for k in 0..2600u64 {
             let stop = match k {
                 500 => 40,
@@ -365,8 +365,17 @@ mod tests {
     #[test]
     fn replay_matches_the_band_meter_second_by_second() {
         for t0 in [T0, Period::NIGHT_UNTIL_S - 600] {
-            let rows = log(t0);
-            for (seconds, day_night) in [(10, true), (60, false), (300, true), (600, true)] {
+            let cases = [
+                (10, true),
+                (60, false),
+                (300, true),
+                (600, true),
+                (1800, true),
+            ];
+            for ((seconds, day_night), from) in
+                cases.into_iter().flat_map(|c| [(c, 86_400), (c, 0)])
+            {
+                let rows = log(t0, from);
                 let w = window(seconds, day_night);
                 let want = job(&w, t0, &rows);
                 let mut r = BandReplay::new(w, true);
@@ -421,7 +430,7 @@ mod tests {
     /// of a log beginning there.
     #[test]
     fn an_unknown_gap_starts_the_window_over() {
-        let mut rows = log(T0);
+        let mut rows = log(T0, 86_400);
         rows[700].apart = true;
         rows[700].restarted = true;
         let w = window(300, true);
@@ -439,7 +448,7 @@ mod tests {
     /// Without a sensitivity the level is dBFS and nothing is judged.
     #[test]
     fn an_uncalibrated_second_is_not_judged() {
-        let mut rows = log(T0);
+        let mut rows = log(T0, 86_400);
         rows[5].sensitivity_db = None;
         let mut r = BandReplay::new(window(60, false), true);
         let p: Vec<_> = rows[..7].iter().map(|x| r.push(x)).collect();
@@ -452,7 +461,7 @@ mod tests {
     /// window of rows.
     #[test]
     fn begun_part_way_it_settles_within_the_window() {
-        let rows = log(T0);
+        let rows = log(T0, 86_400);
         let w = window(300, true);
         let want = job(&w, T0, &rows);
         let mut r = BandReplay::new(w, false);
