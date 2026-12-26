@@ -104,7 +104,9 @@ impl Page {
     /// Whose the page's settings are, as its header says; `None` where each group says its own.
     pub fn whose(self) -> Option<&'static str> {
         Some(match self {
-            Page::AudioIo => "the rig — all clients · stimulus outputs and signal: this app",
+            Page::AudioIo => {
+                "the rig — all clients · default inputs, stimulus outputs and signal: this app"
+            }
             Page::Calibration | Page::Leq | Page::Rig => THE_RIG,
             Page::Recording => "the limit: this app · the folder: the rig — all clients",
             Page::Display => THIS_APP,
@@ -125,7 +127,7 @@ impl Page {
                 return format!(
                     "↑↓ move · ←→ backend / input / output device, a mic's curve · type the rate \
                      or buffer · Space in stream · R reference · M mic · L line · A digital · \
-                     {pair} pair · N name (the mic, the pair or an output) · S stimulus output, \
+                     {pair} pair · N name (the mic, the pair or an output) · I default input · S stimulus output, \
                      a source too · D detects the loopback · P opens the driver's settings (ASIO panel, Audio \
                      MIDI Setup) · Delete on a remote input removes it (twice) · on the \
                      stimulus signal: ←→ change, type the sine's frequency, Enter · on Stop \

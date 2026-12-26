@@ -90,7 +90,7 @@ impl StreamDialog {
         }
     }
 
-    /// R / M / L / A / Shift+P / S on the focused row.
+    /// R / M / L / A / Shift+P / I / S on the focused row.
     pub fn assign(&mut self, key: RoleKey) {
         self.error = None;
         self.notice = None;
@@ -100,6 +100,14 @@ impl StreamDialog {
             (Row::Input(i), k) if k.kind().is_some() => {
                 if let Some(k) = k.kind() {
                     self.set_kind(i, k);
+                }
+            }
+            (Row::Input(i), RoleKey::DefaultInput) => {
+                if let Some(r) = self.inputs.get_mut(i)
+                    && !self.default_inputs.remove(&r.channel)
+                {
+                    self.default_inputs.insert(r.channel);
+                    r.in_stream = true;
                 }
             }
             (Row::Output(o), RoleKey::Stimulus) => {
@@ -112,8 +120,8 @@ impl StreamDialog {
             }
             (Row::Output(_), _) => {
                 self.notice = Some(
-                    "R, M, L, A and Shift+P mark inputs: the loopback return (R), the kind \
-                     (mic, line, digital) and a pair"
+                    "R, M, L, A, Shift+P and I mark inputs: the loopback return (R), the kind \
+                     (mic, line, digital), a pair and a default input (I)"
                         .into(),
                 );
             }

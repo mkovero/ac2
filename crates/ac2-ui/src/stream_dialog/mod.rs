@@ -17,6 +17,8 @@
 //! - **Shift+P — pair**: two line or two digital inputs read as one left/right row, the
 //!   lower input left. *pair* (or Shift+P) on one input picks it, on a second makes the
 //!   pair; on a paired row it unpairs. N on a paired row names the pair.
+//! - **I — Default input**: an input a new measurement starts on (any number), kept at once
+//!   for the rig and input device; the stream itself does not depend on it.
 //! - **S — Stimulus**: an output that feeds the speakers and the loopback. The stream also
 //!   captures what it plays, as input `out N`: a measurement may take it as its reference or
 //!   input (`docs/design/remote-outputs.md`).
@@ -26,7 +28,7 @@
 //! Outputs carry the rig's labels (`Main L`), kept by the daemon for every client; N on an
 //! output row names it.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ac2_proto::cal::MAX_MIC_NAME;
 use ac2_proto::model::{
@@ -62,6 +64,8 @@ pub enum RoleKey {
     Digital,
     /// Shift+P: picks the input for a pair, pairs it with the input picked, or unpairs it.
     Pair,
+    /// I: a new measurement starts on this input.
+    DefaultInput,
     /// S: a stimulus output, which is a source too.
     Stimulus,
 }
@@ -73,7 +77,7 @@ impl RoleKey {
             Self::Mic => Some(KindPref::Mic),
             Self::Line => Some(KindPref::Line),
             Self::Digital => Some(KindPref::Digital),
-            Self::Reference | Self::Pair | Self::Stimulus => None,
+            Self::Reference | Self::Pair | Self::DefaultInput | Self::Stimulus => None,
         }
     }
 }
@@ -269,6 +273,8 @@ pub struct StreamDialog {
     pub pairs: Vec<Pair>,
     /// The input picked for a pair, waiting for the second pick.
     pub pair_pick: Option<u16>,
+    /// The device's inputs marked as what a new measurement starts on, ascending.
+    pub default_inputs: BTreeSet<u16>,
     pub outputs: Vec<OutputRow>,
     /// Output channels of the stream: outputs `0 .. out_count`.
     pub out_count: u16,
@@ -356,6 +362,7 @@ impl StreamDialog {
             spares: 0,
             pairs: Vec::new(),
             pair_pick: None,
+            default_inputs: BTreeSet::new(),
             outputs: Vec::new(),
             out_count: 0,
             rate: c

@@ -132,6 +132,18 @@ pub fn default_outputs(names: &str) -> String {
     format!("new measurements play on {names}")
 }
 
+/// Inputs marked I in Settings: a new measurement starts on them. `now`: the ones the open
+/// audio I/O captures; `later`: the ones it does not.
+pub fn default_inputs(now: &str, later: &str) -> String {
+    let waits = |l: &str| format!("not captured until the audio I/O opens with it: {l}");
+    match (now, later) {
+        ("", "") => "no default input: new measurements start on the inputs last used".into(),
+        (n, "") => format!("new measurements start on {n}"),
+        ("", l) => format!("default input {}", waits(l)),
+        (n, l) => format!("new measurements start on {n} · {}", waits(l)),
+    }
+}
+
 /// Outputs named in a list before the rest are counted, and the most their readers' names
 /// take: the line stands beside the Enter button, on one line.
 const SOURCES_NAMED: usize = 4;

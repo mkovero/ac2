@@ -501,6 +501,9 @@ impl AppState {
                 if k == crate::stream_dialog::RoleKey::Stimulus {
                     self.stimulus_ticks_now();
                 }
+                if k == crate::stream_dialog::RoleKey::DefaultInput {
+                    self.default_inputs_now();
+                }
             }
             StreamMsg::EditMic(r) => {
                 s.on_max = false;

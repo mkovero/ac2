@@ -276,6 +276,7 @@ impl StreamDialog {
         self.edit = None;
         let Some(d) = self.device_info().cloned() else {
             self.inputs.clear();
+            self.default_inputs.clear();
             self.outputs.clear();
             self.out_count = 0;
             return;
@@ -286,6 +287,8 @@ impl StreamDialog {
         };
         let n_in = d.input.as_ref().map_or(0, |i| i.max_channels);
         self.pair_pick = None;
+        let marked = prefs.default_inputs_for(&d.id.0).unwrap_or_default();
+        self.default_inputs = marked.iter().copied().collect();
         self.inputs = (0..n_in)
             .map(|channel| InputRow {
                 channel,

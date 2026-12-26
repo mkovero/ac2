@@ -23,7 +23,8 @@ impl AppState {
     }
 
     /// New dialog `f` on what was last used for its kind on this rig, when anything was: its
-    /// levels never, its channels when they were picked on the devices open now.
+    /// levels never, its channels when they were picked on the devices open now. The default
+    /// inputs, where any is marked, stand over the inputs last used.
     pub(in crate::state) fn as_last_used(&self, f: Form) -> Form {
         let used = self.prefs.dialogs.get(&self.rig.id);
         let open = self.open_stream();
@@ -37,8 +38,27 @@ impl AppState {
             ),
             None => f,
         };
+        f.measure_on(&self.default_inputs());
         f.play_reference();
         f
+    }
+
+    /// The inputs marked for a new measurement on the open input device, ascending, without
+    /// the ones the stream does not capture.
+    fn default_inputs(&self) -> Vec<u16> {
+        let Some(o) = self.open_stream() else {
+            return Vec::new();
+        };
+        let marked = self
+            .prefs
+            .default_inputs_for(self.rig.id, &o.input_device.0);
+        let mut v: Vec<u16> = (marked.unwrap_or_default().iter().copied())
+            .filter(|c| o.config.input_channels.contains(c))
+            .collect();
+        // The file may be edited by hand.
+        v.sort_unstable();
+        v.dedup();
+        v
     }
 
     /// What the next dialog of the kind of `kind` opens on once this one is made, with the

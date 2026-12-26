@@ -200,7 +200,7 @@ pub(super) fn channels_section(
         return;
     }
     let (meters, cal) = channel_data(app, d);
-    super::settings::section(ui, "Inputs", "", ch);
+    super::settings::section(ui, "Inputs", "default inputs: this app", ch);
     input_grid(ui, d, focus, &meters, &cal, ch, msg);
     if d.max_spares() > 0 {
         spares_row(ui, d, focus == Some(Row::Spares), ch, msg);
@@ -567,6 +567,15 @@ fn input_grid(
                         .clicked()
                     {
                         *msg = Some(StreamMsg::Role(row, RoleKey::Reference));
+                    }
+                    let default = d.default_inputs.contains(&r.channel);
+                    if chip(ui, default, "default", ch.armed, ch)
+                        .on_hover_text(
+                            "I: new measurements start on this input, unless it is their reference",
+                        )
+                        .clicked()
+                    {
+                        *msg = Some(StreamMsg::Role(row, RoleKey::DefaultInput));
                     }
                     // The kind: one word, the same as the Inputs list says it.
                     let k = r.kind_pref();
