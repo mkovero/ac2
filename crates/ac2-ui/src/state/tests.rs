@@ -804,6 +804,8 @@ mod leq_chrome;
 
 mod leq_strip;
 
+mod band_strip;
+
 mod leq_scale;
 
 mod pane_export;

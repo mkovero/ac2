@@ -87,7 +87,10 @@ fn keys_walk_the_strip_and_fetch_what_is_not_held() {
         "{a}..{b} for {from}..{to}"
     );
     assert!(step >= 1 && f64::from(step) <= (to - from) / 100.0);
-    assert!(t.st.strip_view(pane, MeasId(4), None).loading);
+    assert!(
+        t.st.strip_view(pane, StripSource::leq(MeasId(4)), None)
+            .loading
+    );
     // The same span again: already asked.
     assert_eq!(span_asked(&t.key("Ctrl+ArrowRight")), None);
     // Its reply: the strip draws it.
@@ -97,7 +100,7 @@ fn keys_walk_the_strip_and_fetch_what_is_not_held() {
         ask,
         result: Ok(Box::new(span_reply(b as u64, step, n))),
     });
-    let v = t.st.strip_view(pane, MeasId(4), None);
+    let v = t.st.strip_view(pane, StripSource::leq(MeasId(4)), None);
     assert!(!v.loading);
     assert_eq!(v.points.map(|p| p.step()), Some(step));
     // Ctrl+← moves a tenth of the span back.
@@ -113,7 +116,7 @@ fn keys_walk_the_strip_and_fetch_what_is_not_held() {
     t.key("Home");
     assert!(!t.st.leq_panes.strips.contains_key(&pane));
     assert_eq!(t.last_toast(), "Leq history: live");
-    let v = t.st.strip_view(pane, MeasId(4), None);
+    let v = t.st.strip_view(pane, StripSource::leq(MeasId(4)), None);
     assert_eq!(v.span.span, None);
 }
 
@@ -199,11 +202,16 @@ fn a_click_places_the_strip_cursor_and_the_cursor_keys_move_it() {
     let (mut t, pane) = browsing();
     let m = |m| Msg::LeqStrip(pane, m);
     let shown = (49_000.0, 50_000.0);
-    assert_eq!(t.st.strip_view(pane, MeasId(4), None).cursor, None);
+    assert_eq!(
+        t.st.strip_view(pane, StripSource::leq(MeasId(4)), None)
+            .cursor,
+        None
+    );
     t.st.apply(m(StripMsg::Cursor(49_700.0)), &t.keys);
     assert_eq!(t.st.leq_panes.cursors.get(&pane), Some(&49_700.0));
     assert_eq!(
-        t.st.strip_view(pane, MeasId(4), None).cursor,
+        t.st.strip_view(pane, StripSource::leq(MeasId(4)), None)
+            .cursor,
         Some(49_700.0)
     );
     // The pointer on a plate and off it, a pan: the cursor stays where it was put.
@@ -243,7 +251,11 @@ fn a_click_places_the_strip_cursor_and_the_cursor_keys_move_it() {
     // Shift+T: off, then on at the middle of what is shown.
     t.key("Shift+T");
     assert!(t.st.leq_panes.cursors.is_empty());
-    assert_eq!(t.st.strip_view(pane, MeasId(4), None).cursor, None);
+    assert_eq!(
+        t.st.strip_view(pane, StripSource::leq(MeasId(4)), None)
+            .cursor,
+        None
+    );
     t.key("Shift+T");
     assert_eq!(t.st.leq_panes.cursors[&pane], (a + b) / 2.0);
     assert_eq!(t.st.view.cursor_hz, hz, "the frequency cursor is another");
@@ -258,7 +270,9 @@ fn a_click_places_the_strip_cursor_and_the_cursor_keys_move_it() {
         &t.keys,
     );
     assert_eq!(
-        t.st.strip_view(pane, MeasId(4), None).plate.at,
+        t.st.strip_view(pane, StripSource::leq(MeasId(4)), None)
+            .plate
+            .at,
         Some([0.25, 0.5])
     );
     // Without the strip the keys are the frequency cursor's again.

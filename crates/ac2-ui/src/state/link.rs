@@ -278,6 +278,12 @@ impl AppState {
             ConnEvent::LeqSpan { meas, ask, result } => {
                 self.leq_span_fetched(meas, ask, result);
             }
+            ConnEvent::BandHistory {
+                meas,
+                window,
+                ask,
+                result,
+            } => self.band_history_fetched(meas, window, ask, result),
             ConnEvent::BandLog { ask, result } => self.band_log_answered(ask, result),
             ConnEvent::BandTransfer(result) => self.band_transfer_answered(result),
             ConnEvent::Sessions(o) => self.session_outcome(*o, out),
@@ -335,8 +341,8 @@ impl AppState {
             }
             ConnEvent::Data(d) => {
                 let fold = self.folding();
-                for meas in self.rig.fold_data(d, &fold, out) {
-                    self.forget_leq_strips(meas);
+                for (meas, gone) in self.rig.fold_data(d, &fold, out) {
+                    self.forget_leq_strips(meas, gone);
                 }
                 self.level_axes.data_in = true;
                 self.fit_first_shows();

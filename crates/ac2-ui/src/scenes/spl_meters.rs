@@ -3,15 +3,16 @@
 
 use ac2_client::TopicFrame;
 use ac2_proto::frame::BandLeqFrame;
-use ac2_proto::model::{MeasKind, Measurement};
+use ac2_proto::model::{BandLeqConfig, BandWindowId, MeasKind, Measurement, SplConfig};
 use ac2_proto::topic::Stream;
 use ac2_proto::units::MeasId;
 use ac2_proto::{Frame, FrameData};
 use ac2_scene::band_leq::{
-    BandLeqScene, BandLeqView, band_leq_scene, band_leq_text, not_corrected,
+    BandLeqScene, BandLeqText, BandLeqView, BandStripView, band_leq_scene, band_leq_text,
+    not_corrected,
 };
 use ac2_scene::format;
-use ac2_scene::leq::{LeqScene, LeqView, leq_scene, leq_tiles};
+use ac2_scene::leq::{HistoryStrip, LeqScene, LeqView, leq_scene, leq_tiles};
 use ac2_scene::meter_leq::{MeterLeqScene, meter_leq_scene};
 use ac2_scene::primitives::{Scene, Viewport};
 use ac2_scene::spl::{SplReadout, SplScene, cal_text, spl_readout, spl_scene};
@@ -19,7 +20,7 @@ use ac2_scene::theme::Theme;
 use ac2_scene::time::{ClockOffset, Freshness};
 use ac2_scene::view::SplMode;
 
-use crate::state::{AppState, PaneId};
+use crate::state::{AppState, PaneId, StripSource};
 
 use super::{Now, frame, freshness, status, status_no_frame};
 
@@ -104,13 +105,16 @@ fn easing_from<'a>(st: &'a AppState, tf: &TopicFrame, now: Now) -> Option<(&'a F
     ac2_scene::bar_ease::easing(since).then_some((from.as_ref(), since))
 }
 
-/// What the band view of pane `pane` shows of meter `m`, with its `band_leq` frame.
-fn band_view<'a>(
+/// Meter `m`'s configuration, its band meter's and its newest `band_leq` frame.
+fn band_frame<'a>(
     st: &'a AppState,
-    pane: PaneId,
-    m: &Measurement,
-    now: Now,
-) -> Option<(BandLeqView, &'a TopicFrame)> {
+    m: &'a Measurement,
+) -> Option<(
+    &'a SplConfig,
+    &'a BandLeqConfig,
+    &'a TopicFrame,
+    &'a BandLeqFrame,
+)> {
     let tf = frame(st, m.id, Stream::BandLeq)?;
     let FrameData::BandLeq(f) = &tf.frame.data else {
         return None;
@@ -118,7 +122,58 @@ fn band_view<'a>(
     let MeasKind::Spl { config } = &m.config.kind else {
         return None;
     };
-    let bands = config.bands.as_deref()?;
+    Some((config, config.bands.as_deref()?, tf, f))
+}
+
+/// The SPL meter whose band meter pane `pane` shows: the one it shows, once it has a
+/// `band_leq` frame.
+pub fn band_meter(st: &AppState, pane: PaneId) -> Option<MeasId> {
+    let m = pane_meter(st, pane)?;
+    band_frame(st, m).map(|_| m.id)
+}
+
+/// The band meter pane `pane` shows: its meter, its configuration and what it says.
+pub fn band_text(st: &AppState, pane: PaneId) -> Option<(MeasId, &BandLeqConfig, BandLeqText)> {
+    let m = pane_meter(st, pane)?;
+    let (_, bands, _, f) = band_frame(st, m)?;
+    let text = band_leq_text(bands, f, st.pane_modes(pane).chrome);
+    Some((m.id, bands, text))
+}
+
+/// The history strip of the band view of pane `pane`, with the band it shows of `text`.
+fn band_strip<'a>(
+    st: &'a AppState,
+    pane: PaneId,
+    m: MeasId,
+    cfg: &BandLeqConfig,
+    text: &BandLeqText,
+    keymap: Option<&crate::keys::Keymap>,
+) -> Option<BandStripView<'a>> {
+    if !st.pane_modes(pane).leq.history {
+        return None;
+    }
+    let shown = st.band_shown(pane, text)?;
+    let of = StripSource {
+        meas: m,
+        band: Some(shown.id),
+    };
+    Some(BandStripView {
+        history: &st.rig.leq.band(m, shown.id)?.points,
+        live_s: ac2_scene::leq::band_history_span(cfg),
+        look: st.strip_view(pane, of, live_key(keymap)),
+        shown,
+    })
+}
+
+/// What the band view of pane `pane` shows of meter `m`, with its `band_leq` frame.
+fn band_view<'a>(
+    st: &'a AppState,
+    pane: PaneId,
+    m: &'a Measurement,
+    keymap: Option<&crate::keys::Keymap>,
+    now: Now,
+) -> Option<(BandLeqView<'a>, &'a TopicFrame)> {
+    let (config, bands, tf, f) = band_frame(st, m)?;
     let stale = match freshness(st, tf) {
         Freshness::Stale { age_s } => Some(format!("STALE {}", format::age(age_s))),
         Freshness::Stopped { .. } => Some("STOPPED".into()),
@@ -136,6 +191,7 @@ fn band_view<'a>(
             b.drawn_db = drawn.get(b.window).copied();
         }
     }
+    let strip = band_strip(st, pane, m.id, bands, &text, keymap);
     Some((
         BandLeqView {
             meter: m.config.name.clone(),
@@ -145,20 +201,23 @@ fn band_view<'a>(
             stale,
             chrome,
             stage: st.stage_view(),
+            strip,
         },
         tf,
     ))
 }
 
-/// The band meter of the SPL meter the pane shows.
+/// The band meter of the SPL meter the pane shows. `keymap` names the key back to live on
+/// a strip looking back.
 pub fn band_leq(
     st: &AppState,
     pane: PaneId,
+    keymap: Option<&crate::keys::Keymap>,
     theme: &Theme,
     size: Viewport,
     now: Now,
 ) -> Option<BandLeqScene> {
-    let (v, tf) = band_view(st, pane, pane_meter(st, pane)?, now)?;
+    let (v, tf) = band_view(st, pane, pane_meter(st, pane)?, keymap, now)?;
     let status = status(st, &[tf], None, now);
     Some(band_leq_scene(&v, &status, theme, size))
 }
@@ -274,7 +333,7 @@ fn leq_view<'a>(
         }),
         stage: st.stage_view(),
         chrome: st.pane_modes(pane).chrome,
-        strip: st.strip_view(pane, m.id, live_key(keymap)),
+        strip: st.strip_view(pane, StripSource::leq(m.id), live_key(keymap)),
         shared: ac2_scene::leq::shared_range(&st.spl_scales, f.meta.scale),
     })
 }
@@ -451,7 +510,7 @@ pub fn meter_leq(
     Some(meter_leq_scene(&r, &v, &status, theme, size))
 }
 
-/// Where an SPL pane's Leq history strip is drawn and the time it spans (daemon wall
+/// Where an SPL pane's history strip is drawn and the time it spans (daemon wall
 /// clock, s, left edge to right): what the mouse on it moves.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StripPlace {
@@ -460,8 +519,8 @@ pub struct StripPlace {
     pub to: f64,
 }
 
-fn strip_place(s: &LeqScene) -> Option<StripPlace> {
-    s.history.as_ref().map(|h| StripPlace {
+fn strip_place(s: Option<&HistoryStrip>) -> Option<StripPlace> {
+    s.map(|h| StripPlace {
         plot: h.plot,
         from: h.from,
         to: h.to,
@@ -474,6 +533,8 @@ fn strip_place(s: &LeqScene) -> Option<StripPlace> {
 pub struct SplPaneScene {
     pub scene: Scene,
     pub strip: Option<StripPlace>,
+    /// Each band's bar and window, which a click shows in the strip; none without a strip.
+    pub picks: Vec<(ac2_scene::primitives::Rect, BandWindowId)>,
     pub plates: Vec<ac2_scene::plate::PlateBox>,
 }
 
@@ -489,19 +550,28 @@ pub fn spl_pane(
     now: Now,
 ) -> Option<SplPaneScene> {
     let leq = |s: LeqScene| SplPaneScene {
-        strip: strip_place(&s),
+        strip: strip_place(s.history.as_ref()),
+        picks: Vec::new(),
         plates: s.plates(),
         scene: s.scene,
     };
     let plain = |scene: Scene| SplPaneScene {
         scene,
         strip: None,
+        picks: Vec::new(),
         plates: Vec::new(),
     };
     match st.pane_modes(pane).spl {
         SplMode::Meter => spl(st, pane, keymap, theme, size, now).map(|s| plain(s.scene)),
         SplMode::Leq => leq_keyed(st, pane, Some(keymap), theme, size, now).map(leq),
-        SplMode::Bands => band_leq(st, pane, theme, size, now).map(|s| plain(s.scene)),
+        SplMode::Bands => {
+            band_leq(st, pane, Some(keymap), theme, size, now).map(|s| SplPaneScene {
+                strip: strip_place(s.history.as_ref()),
+                plates: s.plates(),
+                picks: s.picks,
+                scene: s.scene,
+            })
+        }
         SplMode::MeterLeq => meter_leq(st, pane, keymap, theme, size, now)
             .map(|s| leq(s.leq))
             .or_else(|| spl(st, pane, keymap, theme, size, now).map(|s| plain(s.scene)))

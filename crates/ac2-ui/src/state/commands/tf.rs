@@ -270,7 +270,8 @@ impl AppState {
                     };
                 }
             }
-            // Either shows the windows (a layout change is about them) and is remembered.
+            // Either shows the windows (a layout change is about them) and is remembered; the
+            // band view draws the strip too, so the strip's command stays there.
             C::SplLeqStyle | C::SplLeqHistory => {
                 // Only the SPL pane draws the windows: from another pane's focus (the
                 // palette) the command goes to the SPL pane, as the other SPL commands do,
@@ -278,7 +279,9 @@ impl AppState {
                 if self.focus_kind(PaneKind::Spl) {
                     self.toggle_leq_layout(self.layout.focus, c == C::SplLeqHistory);
                     let m = self.modes_mut();
-                    m.spl = m.spl.with_leq();
+                    if c == C::SplLeqStyle || m.spl != SplMode::Bands {
+                        m.spl = m.spl.with_leq();
+                    }
                 }
             }
             C::SplLogExport => self.ask_leq_export(false),

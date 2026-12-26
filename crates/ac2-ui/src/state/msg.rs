@@ -282,6 +282,8 @@ impl Overlay {
 pub(super) struct LeqLogSeen {
     /// The windows it was rebuilt for.
     pub(super) config: ac2_proto::model::LeqConfig,
+    /// The band meter its band windows were rebuilt for.
+    pub(super) bands: Option<Box<ac2_proto::model::BandLeqConfig>>,
     /// Rows logged as of the newest `leq` frame: a new log numbers its rows from 0 again.
     pub(super) logged: u64,
     /// The log held a second (the `spl_log` entity's `started_at`): `spl.log_new` empties it.
@@ -567,7 +569,7 @@ pub enum Msg {
     IrNav(PaneId, IrNavMsg),
     /// The mouse on a 3D spectrograph: its camera.
     Cam3d(PaneId, super::Cam3dMsg),
-    /// The mouse on an SPL pane's Leq history strip.
+    /// The mouse on an SPL pane's history strip, or on the band bars it shows one of.
     LeqStrip(PaneId, StripMsg),
     /// The mouse on the plan view of the walk setup or the plan editor.
     Plan(crate::walk_setup::PlanMsg),

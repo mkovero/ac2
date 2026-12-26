@@ -45,6 +45,7 @@ pub(crate) fn request_name(r: &Request) -> String {
         Request::NewWalk { name, .. } => format!("new walk {name}"),
         Request::LeqBackfill { .. } => "SPL history".into(),
         Request::LeqSpan { .. } => "SPL history span".into(),
+        Request::BandHistory { .. } => "band history".into(),
         Request::ExportLeqLog { info, .. } => format!("export {} log", info.name),
         Request::BandLogGet(_) => "band log".into(),
         Request::AlignOverlap { .. } => "alignment overlap".into(),
@@ -476,41 +477,8 @@ pub(super) fn handle(
         Request::LevelStepsRun { meas } => {
             let _ = stim.send(StimOp::LevelSteps { meas });
         }
-        Request::LeqBackfill { meas, ask } => {
-            let (c, o) = (client.clone(), out.clone());
-            tokio::spawn(async move {
-                let result = c
-                    .call(Command::SplHistoryGet {
-                        meas,
-                        span: ac2_proto::model::HistorySpan::Newest {
-                            seconds: ac2_scene::leq::HISTORY_S as u32,
-                        },
-                    })
-                    .await
-                    .and_then(|r| expect_body!("spl.history_get", r, ReplyBody::SplHistory(h) => h))
-                    .map_err(|e| e.to_string());
-                o.send(ConnEvent::LeqBackfill { meas, ask, result });
-            });
-        }
-        Request::LeqSpan {
-            meas,
-            from,
-            to,
-            step_s,
-            ask,
-        } => {
-            let (c, o) = (client.clone(), out.clone());
-            tokio::spawn(async move {
-                let result = c
-                    .call(Command::SplHistoryGet {
-                        meas,
-                        span: ac2_proto::model::HistorySpan::Range { from, to, step_s },
-                    })
-                    .await
-                    .and_then(|r| expect_body!("spl.history_get", r, ReplyBody::SplHistory(h) => h))
-                    .map_err(|e| e.to_string());
-                o.send(ConnEvent::LeqSpan { meas, ask, result });
-            });
+        Request::LeqBackfill { .. } | Request::LeqSpan { .. } | Request::BandHistory { .. } => {
+            history::fetch(client, out, r);
         }
         Request::ExportLeqLog { info, log, path } => {
             let (c, o) = (client.clone(), out.clone());

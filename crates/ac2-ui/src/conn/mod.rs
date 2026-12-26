@@ -21,9 +21,10 @@ use ac2_client::{
     expect_body,
 };
 use ac2_proto::model::{
-    BackendInfo, BackendKind, DelayFinding, DelayPick, DeviceId, FinderBand, Generator,
-    GeneratorSettings, ImportFormat, ImportRole, InputSetup, LoopbackDetection, MeasConfig,
-    Measurement, OwnedTraces, Preview, SplHistory, StreamConfig, TraceData, TraceMeta,
+    BackendInfo, BackendKind, BandWindowId, DelayFinding, DelayPick, DeviceId, FinderBand,
+    Generator, GeneratorSettings, HistorySpan, ImportFormat, ImportRole, InputSetup,
+    LoopbackDetection, MeasConfig, Measurement, OwnedTraces, Preview, SplBandHistory, SplHistory,
+    StreamConfig, TraceData, TraceMeta,
 };
 use ac2_proto::topic::{Stream, Topic};
 use ac2_proto::units::{ClientId, MeasId, RigId, Seconds, TraceId};
@@ -33,6 +34,7 @@ use tokio::sync::mpsc;
 mod align;
 mod event;
 mod fetch;
+mod history;
 mod max_level;
 mod meas_edit;
 mod missed;
@@ -238,6 +240,13 @@ pub enum Request {
         from: u64,
         to: u64,
         step_s: u32,
+        ask: u64,
+    },
+    /// `spl.band_history_get` of one window of a meter ([`ConnEvent::BandHistory`]).
+    BandHistory {
+        meas: MeasId,
+        window: BandWindowId,
+        span: HistorySpan,
         ask: u64,
     },
     /// Every row of one of SPL meter `info.meas`'s logs (`spl.log_get`, paged), written as
@@ -752,13 +761,11 @@ async fn wait_retry(
                 Some(Ctl::Req(Request::Topics(t))) => wants.topics = t,
                 Some(Ctl::Req(Request::TracePeaks(p))) => wants.trace_peaks = p,
                 Some(Ctl::Req(Request::DisplayPeriod(p))) => wants.period = p,
-                // Asked again once connected: the history follows the daemon's log.
-                Some(Ctl::Req(Request::LeqBackfill { .. })) => {}
-                Some(Ctl::Req(Request::LeqSpan { meas, ask, .. })) => out.send(ConnEvent::LeqSpan {
-                    meas,
-                    ask,
-                    result: Err("not connected".into()),
-                }),
+                Some(Ctl::Req(
+                    r @ (Request::LeqBackfill { .. }
+                    | Request::LeqSpan { .. }
+                    | Request::BandHistory { .. }),
+                )) => history::not_connected(out, r),
                 Some(Ctl::Req(Request::BandLogGet(ask))) => out.send(ConnEvent::BandLog {
                     ask,
                     result: Err("not connected".into()),

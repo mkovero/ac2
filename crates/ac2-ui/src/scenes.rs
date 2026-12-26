@@ -44,8 +44,8 @@ pub use spectrum_pane::{
     PaneSkylines, spectrograph, spectrograph_3d, spectrum, spectrum_jump, spectrum_scale,
 };
 pub use spl_meters::{
-    LocalZone, SplPaneScene, StripPlace, band_leq, has_band_meter, leq, leq_keyed, leq_meter,
-    meter_leq, refresh_spl_scales, spl, spl_pane, spl_placeholder,
+    LocalZone, SplPaneScene, StripPlace, band_leq, band_meter, band_text, has_band_meter, leq,
+    leq_keyed, leq_meter, meter_leq, refresh_spl_scales, spl, spl_pane, spl_placeholder,
 };
 pub use sweep_pane::{SweepPane, sweep, sweep_jump};
 pub use walk::{walk, walk_controls};

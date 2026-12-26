@@ -27,6 +27,7 @@ impl Request {
             | Self::Meters(_)
             | Self::LeqBackfill { .. }
             | Self::LeqSpan { .. }
+            | Self::BandHistory { .. }
             | Self::ExportLeqLog { .. }
             | Self::BandLogGet(_)
             | Self::DynamicsEnvelope { .. }

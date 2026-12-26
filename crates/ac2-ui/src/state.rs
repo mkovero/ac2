@@ -85,7 +85,7 @@ mod rig_host;
 mod rigs;
 mod system_time;
 pub use leq::export::{EXPORT_DIR, export_path, leq_export_name};
-pub use leq::strip::{LeqSpan, STRIP_MIN_S, StripMsg};
+pub use leq::strip::{LeqSpan, STRIP_MIN_S, StripMsg, StripSource};
 pub use panes::pane_export::{PaneExport, pane_export_name};
 use rig::Folding;
 pub use rig::{FoldedAt, NextFrame, RigState, UNKNOWN_RIG};
@@ -499,6 +499,9 @@ impl AppState {
         }
         self.want_dynamics_envelopes(&mut out);
         self.want_align_band(&mut out);
+        if !tick {
+            self.want_band_history(&mut out);
+        }
         // Starting or stopping a generator changes what the plot shows; it is no work on the
         // plot, so the level axis may follow the new signal at once.
         let generator_key = self.history.ran_command.is_some_and(|c| {

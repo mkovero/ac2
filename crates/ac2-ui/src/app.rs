@@ -163,6 +163,8 @@ pub(crate) struct CachedScene {
     pub harmonics_note: Option<String>,
     /// Where the scene drew each legend row and whose curve it names: a click selects it.
     pub legend_hits: Vec<ac2_scene::legend::LegendHit>,
+    /// Each band's bar and window, which a click shows in the history strip under them.
+    pub band_picks: Vec<(ac2_scene::primitives::Rect, ac2_proto::model::BandWindowId)>,
     /// Where a Dynamics pane's Steps view drew each cell and its step: a click picks it.
     pub dynamics_cells: Vec<(
         ac2_scene::primitives::Rect,

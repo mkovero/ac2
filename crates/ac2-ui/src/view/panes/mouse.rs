@@ -276,6 +276,9 @@ pub(super) fn navigate(
         return;
     }
     if pane == PaneKind::Spl {
+        if free && !naked && pick_band(app, ui, resp, id, plot_rect) {
+            return;
+        }
         navigate_strip(app, ui, resp, id, plot_rect, axes.strip, free, !naked);
         return;
     }
@@ -667,7 +670,38 @@ pub(super) fn navigate_ir(
     }
 }
 
-/// The mouse on an SPL pane's Leq history strip, as on the other graphs' time axes: the
+/// A click on a band's bar while the history strip is on: the strip shows that band
+/// (again: the worst). Whether it was one.
+fn pick_band(
+    app: &mut App,
+    ui: &egui::Ui,
+    resp: &egui::Response,
+    id: PaneId,
+    plot_rect: egui::Rect,
+) -> bool {
+    let bar = |p: egui::Pos2| {
+        let p = p - plot_rect.min;
+        let picks = &app.scenes.get(&id)?.band_picks;
+        picks
+            .iter()
+            .find(|(r, _)| p.x >= r.x && p.x < r.right() && p.y >= r.y && p.y < r.bottom())
+            .map(|(_, w)| *w)
+    };
+    if resp.hover_pos().and_then(bar).is_some() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    let Some(w) = resp
+        .interact_pointer_pos()
+        .filter(|_| resp.clicked())
+        .and_then(bar)
+    else {
+        return false;
+    };
+    app.dispatch(Msg::LeqStrip(id, StripMsg::Band(w)));
+    true
+}
+
+/// The mouse on an SPL pane's history strip, as on the other graphs' time axes: the
 /// wheel zooms time about the pointer, a drag pans it, a click puts the cursor at its
 /// time (unless `cursor` is false: a pane drawn naked shows none). Off the strip it does
 /// nothing; nor on a plate (`free` false), whose clicks and drags are the plate's.

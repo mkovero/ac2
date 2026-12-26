@@ -341,8 +341,7 @@ pub(super) fn leq_data_of(
     leq: f32,
     flags: ac2_proto::frame::LeqFlags,
 ) -> ConnEvent {
-    use ac2_client::{Latest, TopicFrame};
-    use ac2_proto::frame::{Frame, FrameData, LeqFrame, LeqMeta, LeqRun};
+    use ac2_proto::frame::{FrameData, LeqFrame, LeqMeta, LeqRun};
     let n = 5;
     let data = FrameData::Leq(Box::new(LeqFrame {
         meas,
@@ -381,6 +380,13 @@ pub(super) fn leq_data_of(
         over_in: vec![f32::NAN; n],
         flags: vec![flags; n],
     }));
+    one_frame(seq, at_s, data)
+}
+
+/// `data` alone as the link delivers it, captured at wall second `at_s`.
+pub(super) fn one_frame(seq: u64, at_s: u64, data: ac2_proto::FrameData) -> ConnEvent {
+    use ac2_client::{Latest, TopicFrame};
+    use ac2_proto::frame::Frame;
     let mut stamp = ac2_proto::samples::stamp(None);
     stamp.seq = seq;
     stamp.capture_wall_ns = WallNs(at_s * 1_000_000_000);

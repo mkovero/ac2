@@ -109,6 +109,14 @@ pub enum ConnEvent {
         ask: u64,
         result: Result<Box<SplHistory>, String>,
     },
+    /// The history of one window of a meter's band meter ([`Request::BandHistory`] number
+    /// `ask`).
+    BandHistory {
+        meas: MeasId,
+        window: BandWindowId,
+        ask: u64,
+        result: Result<Box<SplBandHistory>, String>,
+    },
     /// A dynamics trace's step table (`dynamics.table`), fetched as the trace is listed.
     DynamicsTable(TraceId, Box<ac2_proto::model::DynamicsTable>),
     /// Where two transfer curves overlap ([`Request::AlignOverlap`]).

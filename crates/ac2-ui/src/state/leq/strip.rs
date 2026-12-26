@@ -2,11 +2,12 @@
 //! mouse and the navigation keys move (the wheel zooms time about the pointer, a drag pans,
 //! I / O zoom, ← / → pan, Home returns to live), the spans of each meter's log fetched at
 //! the strip's resolution (`spl.history_get` with a range), and each strip's cursor: a
-//! time a click or the cursor keys put it at, as on every plot. The values are the
+//! time a click or the cursor keys put it at, as on every plot. The strip under the band
+//! meter's bars is the same strip over one of its windows ([`super::band`]). The values are the
 //! daemon's: this only picks which span to ask for and where the cursor reads it.
 
 use crate::state::*;
-use ac2_proto::model::{LeqConfig, SplHistory};
+use ac2_proto::model::{BandWindowId, HistorySpan, SplHistory};
 use ac2_proto::units::WallNs;
 use ac2_scene::leq::{LeqHistory, LeqStripView, StripSpan};
 
@@ -23,9 +24,25 @@ const STEPS: [u32; 16] = [
 /// a reply's [`SplHistory::MAX_POINTS`], leaving room for a span either side.
 const RESOLUTION_PX: f32 = 1200.0;
 
+/// What a strip draws the history of.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StripSource {
+    pub meas: MeasId,
+    /// The window of its band meter; `None`: its Leq windows.
+    pub band: Option<BandWindowId>,
+}
+
+impl StripSource {
+    pub fn leq(meas: MeasId) -> Self {
+        Self { meas, band: None }
+    }
+}
+
 /// A span of a meter's log fetched at a resolution.
 #[derive(Clone, Debug)]
 pub struct LeqSpan {
+    /// The band window it is of; `None`: the Leq windows.
+    pub band: Option<BandWindowId>,
     /// Daemon wall clock, s.
     pub from: f64,
     pub to: f64,
@@ -45,11 +62,19 @@ impl LeqSpan {
 /// A fetch under way.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SpanAsk {
-    meas: MeasId,
+    pub(super) of: StripSource,
     from: f64,
     to: f64,
     step: u32,
     ask: u64,
+}
+
+impl SpanAsk {
+    /// Whether its answer draws `[from, to]` of `of` at `step` or finer.
+    pub(super) fn serves(&self, of: StripSource, (from, to, step): (f64, f64, u32)) -> bool {
+        let slack = f64::from(self.step);
+        self.of == of && self.step <= step && self.from <= from + slack && self.to >= to - slack
+    }
 }
 
 /// The mouse on an SPL pane's history strip. `shown` is the span the strip was drawn with
@@ -72,6 +97,8 @@ pub enum StripMsg {
     },
     /// Click: the cursor goes to a time (s).
     Cursor(f64),
+    /// Click on a band's bar: its strip shows that window; again, the worst band.
+    Band(BandWindowId),
 }
 
 /// The commands that move a strip when its pane is focused.
@@ -100,53 +127,77 @@ fn step_for(raw: f64) -> u32 {
         .unwrap_or(1)
 }
 
-/// The strip a zoom or pan moves: pane `pane`'s, of meter `meas` with `cfg`, `width_px`
-/// wide (0 or less: the width last seen).
+/// The strip a zoom or pan moves: pane `pane`'s, of `of`, `live_s` long while live,
+/// `width_px` wide (0 or less: the width last seen).
 #[derive(Clone, Copy)]
-struct StripTarget<'a> {
+struct StripTarget {
     pane: PaneId,
-    meas: MeasId,
-    cfg: &'a LeqConfig,
+    of: StripSource,
+    live_s: f64,
     width_px: f32,
 }
 
 impl AppState {
-    /// The SPL meter pane `pane`'s Leq view shows and its windows.
-    pub(crate) fn strip_meter(&self, pane: PaneId) -> Option<(MeasId, LeqConfig)> {
+    /// What pane `pane`'s strip draws the history of, and its length while live, s.
+    pub(crate) fn strip_source(&self, pane: PaneId) -> Option<(StripSource, f64)> {
+        if self.pane_modes(pane).spl == SplMode::Bands {
+            return self.band_strip_source(pane);
+        }
         let id = crate::scenes::leq_meter(self, pane)?;
         self.measurements()
             .iter()
             .find(|m| m.id == id)
             .and_then(|m| match &m.config.kind {
-                MeasKind::Spl { config } => Some((id, config.leq.clone())),
+                MeasKind::Spl { config } => Some((
+                    StripSource::leq(id),
+                    ac2_scene::leq::history_span(&config.leq),
+                )),
                 _ => None,
             })
     }
 
-    /// The span a live strip of meter `meas` shows: its windows' span up to the newest
-    /// second received.
-    fn strip_live_span(&self, meas: MeasId, cfg: &LeqConfig) -> Option<(f64, f64)> {
-        let newest = self.rig.leq.history.get(&meas)?.1.newest()?;
-        Some((newest - ac2_scene::leq::history_span(cfg), newest))
+    /// What was received live of `of`, over what was rebuilt from its log.
+    fn strip_live(&self, of: StripSource) -> Option<&LeqHistory> {
+        match of.band {
+            None => self.rig.leq.history.get(&of.meas).map(|(_, h)| h),
+            Some(id) => self.rig.leq.band(of.meas, id).map(|b| &b.points),
+        }
     }
 
-    /// The meter pane `pane`'s strip shows and the span it shows.
-    pub(crate) fn strip_shown(&self, pane: PaneId) -> Option<(MeasId, LeqConfig, (f64, f64))> {
-        let (meas, cfg) = self.strip_meter(pane)?;
+    /// The span a live strip of `of` shows: `live_s` up to the newest second received.
+    fn strip_live_span(&self, of: StripSource, live_s: f64) -> Option<(f64, f64)> {
+        let newest = self.strip_live(of)?.newest()?;
+        Some((newest - live_s, newest))
+    }
+
+    /// What pane `pane`'s strip draws, its length while live and the span it shows.
+    pub(crate) fn strip_shown(&self, pane: PaneId) -> Option<(StripSource, f64, (f64, f64))> {
+        let (of, live_s) = self.strip_source(pane)?;
         let span = match self.leq_panes.strips.get(&pane) {
             Some(s) => *s,
-            None => self.strip_live_span(meas, &cfg)?,
+            None => self.strip_live_span(of, live_s)?,
         };
-        Some((meas, cfg, span))
+        Some((of, live_s, span))
     }
 
-    /// The whole log of meter `meas`: its oldest kept second's start to its newest's end
-    /// (the `leq` frame's run), else what was received.
-    fn log_extent(&self, meas: MeasId) -> Option<(f64, f64)> {
-        if let Some(r) = self.leq_run(meas) {
-            return Some((r.started_at.0 as f64 / 1e9, r.until.0 as f64 / 1e9));
+    /// The whole log `of` is computed from: its oldest kept second's start to its newest's
+    /// end (of the Leq windows the `leq` frame's run), else what was received.
+    fn log_extent(&self, of: StripSource) -> Option<(f64, f64)> {
+        let h = self.strip_live(of);
+        match of.band {
+            None => {
+                if let Some(r) = self.leq_run(of.meas) {
+                    return Some((r.started_at.0 as f64 / 1e9, r.until.0 as f64 / 1e9));
+                }
+            }
+            Some(id) => {
+                if let Some(l) = self.rig.leq.band(of.meas, id).and_then(|b| b.log) {
+                    let newest = h.and_then(LeqHistory::newest).unwrap_or(l.until);
+                    return Some((l.from, l.until.max(newest)));
+                }
+            }
         }
-        let h = &self.rig.leq.history.get(&meas)?.1;
+        let h = h?;
         Some((h.oldest()?, h.newest()?))
     }
 
@@ -156,7 +207,10 @@ impl AppState {
         if self.layout.kind(pane) != PaneKind::Spl || !self.pane_modes(pane).leq.history {
             return None;
         }
-        if !matches!(self.pane_modes(pane).spl, SplMode::Leq | SplMode::MeterLeq) {
+        if !matches!(
+            self.pane_modes(pane).spl,
+            SplMode::Leq | SplMode::MeterLeq | SplMode::Bands
+        ) {
             return None;
         }
         self.strip_shown(pane).map(|_| pane)
@@ -170,7 +224,7 @@ impl AppState {
         out: &mut Vec<Request>,
     ) {
         use CommandId as C;
-        let Some((meas, cfg, (from, to))) = self.strip_shown(pane) else {
+        let Some((of, live_s, (from, to))) = self.strip_shown(pane) else {
             return;
         };
         let span = to - from;
@@ -193,8 +247,8 @@ impl AppState {
                 self.zoom_strip(
                     StripTarget {
                         pane,
-                        meas,
-                        cfg: &cfg,
+                        of,
+                        live_s,
                         width_px: px,
                     },
                     (from, to),
@@ -206,8 +260,8 @@ impl AppState {
             C::PanLeft => self.move_strip(
                 StripTarget {
                     pane,
-                    meas,
-                    cfg: &cfg,
+                    of,
+                    live_s,
                     width_px: px,
                 },
                 from - span / 10.0,
@@ -217,8 +271,8 @@ impl AppState {
             C::PanRight => self.move_strip(
                 StripTarget {
                     pane,
-                    meas,
-                    cfg: &cfg,
+                    of,
+                    live_s,
                     width_px: px,
                 },
                 from + span / 10.0,
@@ -226,7 +280,10 @@ impl AppState {
                 out,
             ),
             C::ResetView if self.leq_panes.strips.remove(&pane).is_some() => {
-                self.toast("Leq history: live");
+                self.toast(match of.band {
+                    None => "Leq history: live",
+                    Some(_) => "Band history: live",
+                });
             }
             C::ToggleCursor => match self.leq_panes.cursors.remove(&pane) {
                 Some(_) => {}
@@ -258,6 +315,7 @@ impl AppState {
         out: &mut Vec<Request>,
     ) {
         match m {
+            StripMsg::Band(id) => self.pick_band(pane, id),
             StripMsg::Cursor(t) => {
                 if t.is_finite() {
                     self.leq_panes.cursors.insert(pane, t);
@@ -269,12 +327,12 @@ impl AppState {
                 factor,
                 width_px,
             } => {
-                if let Some((meas, cfg)) = self.strip_meter(pane) {
+                if let Some((of, live_s)) = self.strip_source(pane) {
                     self.zoom_strip(
                         StripTarget {
                             pane,
-                            meas,
-                            cfg: &cfg,
+                            of,
+                            live_s,
                             width_px,
                         },
                         shown,
@@ -289,12 +347,12 @@ impl AppState {
                 by,
                 width_px,
             } => {
-                if let Some((meas, cfg)) = self.strip_meter(pane) {
+                if let Some((of, live_s)) = self.strip_source(pane) {
                     self.move_strip(
                         StripTarget {
                             pane,
-                            meas,
-                            cfg: &cfg,
+                            of,
+                            live_s,
                             width_px,
                         },
                         shown.0 + by,
@@ -308,7 +366,7 @@ impl AppState {
 
     fn zoom_strip(
         &mut self,
-        t: StripTarget<'_>,
+        t: StripTarget,
         (from, to): (f64, f64),
         about: f64,
         factor: f64,
@@ -327,20 +385,20 @@ impl AppState {
     /// Pane `pane`'s strip looks at `[from, to]`, kept within the log (a span no wider
     /// than the log or the live span, none of it after the newest second) and at least
     /// [`STRIP_MIN_S`]; then the span is fetched if what is held does not cover it.
-    fn move_strip(&mut self, t: StripTarget<'_>, from: f64, to: f64, out: &mut Vec<Request>) {
+    fn move_strip(&mut self, t: StripTarget, from: f64, to: f64, out: &mut Vec<Request>) {
         let StripTarget {
             pane,
-            meas,
-            cfg,
+            of,
+            live_s,
             width_px,
         } = t;
         if !(from.is_finite() && to.is_finite()) {
             return;
         }
-        let Some((lo, hi)) = self.log_extent(meas) else {
+        let Some((lo, hi)) = self.log_extent(of) else {
             return;
         };
-        let widest = (hi - lo).max(ac2_scene::leq::history_span(cfg));
+        let widest = (hi - lo).max(live_s);
         let span = (to - from).clamp(STRIP_MIN_S, widest * 1.05);
         // A little room before the log's first second shows where it starts.
         let to = to.min(hi).max(lo - 0.05 * span + span);
@@ -348,7 +406,7 @@ impl AppState {
         if width_px > 1.0 {
             self.leq_panes.strip_px = width_px;
         }
-        self.want_span(pane, meas, out);
+        self.want_span(pane, of, out);
     }
 
     /// The step pane `pane`'s strip wants: about a point per pixel, on [`STEPS`].
@@ -357,12 +415,12 @@ impl AppState {
         step_for((to - from) / px)
     }
 
-    /// What pane `pane`'s strip looking back needs of meter `meas`'s log, held: the span
+    /// What pane `pane`'s strip looking back needs of `of`'s log, held: the span
     /// within the log, by the seconds received (a point a second, the newest hours) or by
     /// a span fetched at least as finely as the strip resolves.
-    fn strip_need(&self, pane: PaneId, meas: MeasId) -> Option<(f64, f64, u32)> {
+    pub(super) fn strip_need(&self, pane: PaneId, of: StripSource) -> Option<(f64, f64, u32)> {
         let (from, to) = *self.leq_panes.strips.get(&pane)?;
-        let (lo, hi) = self.log_extent(meas)?;
+        let (lo, hi) = self.log_extent(of)?;
         let (from, to) = (from.max(lo), to.min(hi));
         if to <= from {
             return None;
@@ -371,49 +429,43 @@ impl AppState {
     }
 
     /// The fetched span that draws `[from, to]` at `step` or finer, the finest first.
-    fn covering_span(&self, meas: MeasId, from: f64, to: f64, step: u32) -> Option<&LeqSpan> {
+    fn covering_span(&self, of: StripSource, from: f64, to: f64, step: u32) -> Option<&LeqSpan> {
         self.rig
             .leq
             .spans
-            .get(&meas)?
+            .get(&of.meas)?
             .iter()
-            .filter(|s| s.step <= step && s.covers(from, to))
+            .filter(|s| s.band == of.band && s.step <= step && s.covers(from, to))
             .min_by_key(|s| s.step)
     }
 
-    /// Whether the seconds received hold `[from, ...]` of meter `meas`.
-    fn live_covers(&self, meas: MeasId, from: f64) -> bool {
-        self.rig
-            .leq
-            .history
-            .get(&meas)
-            .and_then(|(_, h)| h.oldest())
+    /// Whether the seconds received hold `[from, ...]` of `of`.
+    fn live_covers(&self, of: StripSource, from: f64) -> bool {
+        self.strip_live(of)
+            .and_then(LeqHistory::oldest)
             .is_some_and(|o| o <= from + 1.0)
     }
 
     /// Asks for the span pane `pane`'s strip shows, at its resolution, with a span either
     /// side for panning, unless it is held or already asked for.
-    fn want_span(&mut self, pane: PaneId, meas: MeasId, out: &mut Vec<Request>) {
-        let Some((from, to, step)) = self.strip_need(pane, meas) else {
+    pub(super) fn want_span(&mut self, pane: PaneId, of: StripSource, out: &mut Vec<Request>) {
+        let Some((from, to, step)) = self.strip_need(pane, of) else {
             return;
         };
-        if self.live_covers(meas, from) || self.covering_span(meas, from, to, step).is_some() {
+        if self.live_covers(of, from) || self.covering_span(of, from, to, step).is_some() {
             return;
         }
         if let Some(p) = self.rig.leq.span_pending
-            && p.meas == meas
-            && p.step <= step
-            && p.from <= from + f64::from(p.step)
-            && p.to >= to - f64::from(p.step)
+            && p.serves(of, (from, to, step))
         {
             return;
         }
-        let Some((lo, hi)) = self.log_extent(meas) else {
+        let Some((lo, hi)) = self.log_extent(of) else {
             return;
         };
         // The log is asked by second index, which keeps to the wall clock's distance
         // within a run and across a known gap: counted back from the newest index named.
-        let Some(&(last, until)) = self.rig.leq.index_at.get(&meas) else {
+        let Some((last, until)) = self.rig.leq.index_at(of) else {
             return;
         };
         let index = |t: f64| (last as f64 - (until - t)).max(0.0);
@@ -425,18 +477,31 @@ impl AppState {
         self.rig.leq.span_ask += 1;
         let ask = self.rig.leq.span_ask;
         self.rig.leq.span_pending = Some(SpanAsk {
-            meas,
+            of,
             from: a,
             to: b,
             step,
             ask,
         });
-        out.push(Request::LeqSpan {
-            meas,
-            from: index(a).floor() as u64,
-            to: index(b).ceil() as u64,
-            step_s: step,
-            ask,
+        let (from, to) = (index(a).floor() as u64, index(b).ceil() as u64);
+        out.push(match of.band {
+            None => Request::LeqSpan {
+                meas: of.meas,
+                from,
+                to,
+                step_s: step,
+                ask,
+            },
+            Some(window) => Request::BandHistory {
+                meas: of.meas,
+                window,
+                span: HistorySpan::Range {
+                    from,
+                    to,
+                    step_s: step,
+                },
+                ask,
+            },
         });
     }
 
@@ -447,25 +512,13 @@ impl AppState {
         ask: u64,
         result: Result<Box<SplHistory>, String>,
     ) {
-        let asked = self.rig.leq.span_pending.filter(|p| p.ask == ask);
-        if asked.is_some() {
-            self.rig.leq.span_pending = None;
-        }
+        let asked = self.span_answered(ask);
         match result {
             Ok(h) => {
                 self.rig.leq.note_index(meas, &h);
-                let Some(a) = asked else {
-                    return;
-                };
-                let spans = self.rig.leq.spans.entry(meas).or_default();
-                spans.push(LeqSpan {
-                    from: a.from,
-                    to: a.to,
-                    step: h.step_s.max(1),
-                    points: LeqHistory::from_span(&h),
-                });
-                let over = spans.len().saturating_sub(SPANS_KEPT);
-                spans.drain(..over);
+                if let Some(a) = asked {
+                    self.keep_span(a, h.step_s, LeqHistory::from_span(&h));
+                }
             }
             Err(e) if asked.is_some() => {
                 self.fault(format!("Leq history: {e}"));
@@ -474,16 +527,54 @@ impl AppState {
         }
     }
 
-    /// The strips on the active rig's meter `meas` go back to live, their cursors with
-    /// them: a cursor is a time in the log they looked at.
-    pub(in crate::state) fn forget_leq_strips(&mut self, meas: MeasId) {
+    /// The fetch under way, when `ask` is its number: it is answered.
+    pub(super) fn span_answered(&mut self, ask: u64) -> Option<SpanAsk> {
+        self.rig.leq.span_pending.take_if(|p| p.ask == ask)
+    }
+
+    /// Keeps a span fetched, the oldest of its strip beyond [`SPANS_KEPT`] dropped.
+    pub(super) fn keep_span(&mut self, a: SpanAsk, step_s: u32, points: LeqHistory) {
+        let spans = self.rig.leq.spans.entry(a.of.meas).or_default();
+        spans.push(LeqSpan {
+            band: a.of.band,
+            from: a.from,
+            to: a.to,
+            step: step_s.max(1),
+            points,
+        });
+        let mut over = spans
+            .iter()
+            .filter(|s| s.band == a.of.band)
+            .count()
+            .saturating_sub(SPANS_KEPT);
+        spans.retain(|s| {
+            let drop = over > 0 && s.band == a.of.band;
+            over -= usize::from(drop);
+            !drop
+        });
+    }
+
+    /// The strips on the active rig's meter `meas` that `gone` is about go back to live,
+    /// their cursors with them: a cursor is a time in the log they looked at.
+    pub(in crate::state) fn forget_leq_strips(&mut self, meas: MeasId, gone: SpansGone) {
         let panes: Vec<PaneId> = self
             .leq_panes
             .strips
             .keys()
             .chain(self.leq_panes.cursors.keys())
             .copied()
-            .filter(|p| self.strip_meter(*p).is_some_and(|(m, _)| m == meas))
+            .filter(|p| {
+                let bands = self.pane_modes(*p).spl == SplMode::Bands;
+                let of = |m: Option<MeasId>| m == Some(meas);
+                match gone {
+                    SpansGone::Log => {
+                        of(crate::scenes::leq_meter(self, *p))
+                            || of(crate::scenes::band_meter(self, *p))
+                    }
+                    SpansGone::Leq => !bands && of(crate::scenes::leq_meter(self, *p)),
+                    SpansGone::Bands => bands && of(crate::scenes::band_meter(self, *p)),
+                }
+            })
             .collect();
         for p in panes {
             self.leq_panes.strips.remove(&p);
@@ -491,12 +582,12 @@ impl AppState {
         }
     }
 
-    /// How pane `pane`'s strip of meter `meas` is drawn: live or the span it looks at, the
+    /// How pane `pane`'s strip of `of` is drawn: live or the span it looks at, the
     /// points that cover it, its cursor and the cursor values' plate. `live_key` names the key back to live.
     pub(crate) fn strip_view(
         &self,
         pane: PaneId,
-        meas: MeasId,
+        of: StripSource,
         live_key: Option<String>,
     ) -> LeqStripView<'_> {
         let offset = |t: f64| self.local_zone.offset_s(WallNs((t.max(0.0) * 1e9) as u64));
@@ -512,12 +603,7 @@ impl AppState {
             .filter(|(p, _)| *p == pane)
             .map(|(_, h)| h);
         let Some(&(from, to)) = self.leq_panes.strips.get(&pane) else {
-            let newest = self
-                .rig
-                .leq
-                .history
-                .get(&meas)
-                .and_then(|(_, h)| h.newest());
+            let newest = self.strip_live(of).and_then(LeqHistory::newest);
             return LeqStripView {
                 span: StripSpan {
                     span: None,
@@ -533,19 +619,18 @@ impl AppState {
             span: Some((from, to)),
             utc_offset_s: offset((from + to) / 2.0),
         };
-        let need = self.strip_need(pane, meas);
+        let need = self.strip_need(pane, of);
         let (points, loading) = match need {
-            Some((a, _, _)) if self.live_covers(meas, a) => (None, false),
-            Some((a, b, step)) => match self.covering_span(meas, a, b, step) {
+            Some((a, _, _)) if self.live_covers(of, a) => (None, false),
+            Some((a, b, step)) => match self.covering_span(of, a, b, step) {
                 Some(s) => (Some(&s.points), false),
                 None => {
                     // Meanwhile the newest span fetched that reaches into it, if any.
-                    let near = self
-                        .rig
-                        .leq
-                        .spans
-                        .get(&meas)
-                        .and_then(|v| v.iter().rev().find(|s| s.from < b && s.to > a));
+                    let near = self.rig.leq.spans.get(&of.meas).and_then(|v| {
+                        v.iter()
+                            .rev()
+                            .find(|s| s.band == of.band && s.from < b && s.to > a)
+                    });
                     (near.map(|s| &s.points), self.rig.leq.span_pending.is_some())
                 }
             },
@@ -563,13 +648,41 @@ impl AppState {
     }
 }
 
-impl RigState {
-    /// A new log of meter `meas` (or new windows): its fetched spans are of the old one.
-    pub(in crate::state) fn forget_leq_spans(&mut self, meas: MeasId) {
-        self.leq.spans.remove(&meas);
-        self.leq.index_at.remove(&meas);
-        if self.leq.span_pending.is_some_and(|p| p.meas == meas) {
-            self.leq.span_pending = None;
+/// Which fetched spans of a meter are no longer of what it logs or computes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::state) enum SpansGone {
+    /// A new log, or one not yet asked about: all.
+    Log,
+    /// Its Leq windows changed.
+    Leq,
+    /// Its band meter changed.
+    Bands,
+}
+
+impl SpansGone {
+    fn takes(self, band: Option<BandWindowId>) -> bool {
+        match self {
+            Self::Log => true,
+            Self::Leq => band.is_none(),
+            Self::Bands => band.is_some(),
         }
+    }
+}
+
+impl RigState {
+    /// Forgets meter `meas`'s fetched spans that `gone` is about.
+    pub(in crate::state) fn forget_leq_spans(&mut self, meas: MeasId, gone: SpansGone) {
+        if let Some(v) = self.leq.spans.get_mut(&meas) {
+            v.retain(|s| !gone.takes(s.band));
+            if v.is_empty() {
+                self.leq.spans.remove(&meas);
+            }
+        }
+        if gone.takes(None) {
+            self.leq.index_at.remove(&meas);
+        }
+        let hit = |p: &mut SpanAsk| p.of.meas == meas && gone.takes(p.of.band);
+        self.leq.span_pending.take_if(hit);
+        self.leq.span_refused.take_if(hit);
     }
 }

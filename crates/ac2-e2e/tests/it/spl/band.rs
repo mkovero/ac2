@@ -77,6 +77,7 @@ fn band_view(d: &mut Driver, meas: MeasId) -> R<(ac2_scene::band_leq::BandLeqSce
     let scene = ac2_ui::scenes::band_leq(
         &d.st,
         crate::common::pane(&d.st, PaneKind::Spl),
+        None,
         &Theme::dark(),
         ac2_scene::primitives::Viewport::new(1200.0, 700.0),
         ac2_ui::scenes::Now {
@@ -300,6 +301,87 @@ fn slow_band_leq_from_an_empty_daemon() -> R {
     }
 
     band_transfer_step(&mut d, &cli, lease, meas)
+}
+
+/// The history strip under the bars, against a daemon that has metered for some seconds: from
+/// the palette on the band view it draws the worst band with what the daemon rebuilt from
+/// its band log, the frames go on it, and a bar clicked shows that band.
+#[test]
+fn slow_the_band_view_shows_a_band_over_time() -> R {
+    use ac2_proto::Command;
+    use ac2_proto::model::{BandWindow, Weighting};
+    use ac2_proto::units::{DbSpl, Hz};
+    use ac2_ui::keys::CommandId;
+    use ac2_ui::state::StripMsg;
+    let (_daemon, mut d, cli, meas) = spl_meter_from_an_empty_daemon()?;
+    let meter = d.st.meas(meas).ok_or("the meter")?;
+    let (base, mut config) = (meter.edit_rev, meter.config.clone());
+    let MeasKind::Spl { config: spl } = &mut config.kind else {
+        return Err("an SPL meter".into());
+    };
+    let windows: Vec<BandWindow> = [50.0, 63.0, 80.0]
+        .map(|b| {
+            let mut w = BandWindow::minutes(Hz(b), 15, Weighting::Z);
+            w.limit = Some(DbSpl(if b == 63.0 { 20.0 } else { 120.0 }));
+            w
+        })
+        .into();
+    let (b63, b80) = (windows[1].id(), windows[2].id());
+    spl.bands = Some(Box::new(BandLeqConfig {
+        windows,
+        predicted: None,
+        correction: Default::default(),
+        transfer: None,
+    }));
+    cli.call(Command::MeasUpdate { meas, base, config })?;
+    let _noise = cli.lease(pink(-20.0))?;
+    d.key("G");
+    band_view(&mut d, meas)?;
+    // Seconds only the daemon's log holds: the strip is not on yet.
+    hold(&mut d, "4 s of band log", Duration::from_secs(4))?;
+    d.send(Msg::Command(CommandId::SplLeqHistory));
+    let span = |s: &ac2_scene::band_leq::BandLeqScene| {
+        let l = &s.history.as_ref()?.lines[0];
+        let x: Vec<f32> = l
+            .points
+            .iter()
+            .map(|p| p[0])
+            .filter(|x| x.is_finite())
+            .collect();
+        Some((l.name.clone(), x.last()? - x.first()?))
+    };
+    let shown = |d: &mut Driver, name: &str, seconds: f32| -> R {
+        let end = Instant::now() + DEADLINE;
+        loop {
+            let (scene, texts) = band_view(d, meas)?;
+            let px_s = scene
+                .history
+                .as_ref()
+                .map_or(1.0, |h| h.plot.w / (h.to - h.from) as f32);
+            if span(&scene).is_some_and(|(n, w)| n == name && w > (seconds - 0.5) * px_s) {
+                return Ok(());
+            }
+            if Instant::now() > end {
+                return Err(format!("{name}: {:?} in {texts:?}", span(&scene)).into());
+            }
+            d.pump();
+        }
+    };
+    shown(&mut d, "63 Hz band LZeq 15 min", 4.0)?;
+    let (scene, texts) = band_view(&mut d, meas)?;
+    assert!(
+        texts
+            .iter()
+            .any(|t| t == "63 Hz band LZeq 15 min · worst band"),
+        "{texts:?}"
+    );
+    let ids: Vec<_> = scene.picks.iter().map(|(_, id)| *id).collect();
+    assert_eq!(ids[1..], [b63, b80]);
+    let pane = crate::common::pane(&d.st, PaneKind::Spl);
+    d.send(Msg::LeqStrip(pane, StripMsg::Band(b80)));
+    shown(&mut d, "80 Hz band LZeq 15 min", 4.0)?;
+    // The frames go on what was rebuilt.
+    shown(&mut d, "80 Hz band LZeq 15 min", 8.0)
 }
 
 /// The band transfer step, on from the Leq dialog's band rows (T): ↑ to the place's name,

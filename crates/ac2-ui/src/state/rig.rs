@@ -294,7 +294,7 @@ impl RigState {
         d: Arc<DataSnapshot>,
         fold: &Folding,
         out: &mut Vec<Request>,
-    ) -> Vec<MeasId> {
+    ) -> Vec<(MeasId, super::leq::strip::SpansGone)> {
         if fold.spectrograph_shown {
             self.fold_spectrographs(&d, fold.spec_ease);
         }

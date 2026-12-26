@@ -81,7 +81,9 @@ impl Touches {
             Msg::Conn(_, e) => match **e {
                 ConnEvent::Data(_) => Self::Data,
                 ConnEvent::Mirror(_) => Self::Mirror,
-                ConnEvent::LeqBackfill { .. } | ConnEvent::LeqSpan { .. } => Self::Spl,
+                ConnEvent::LeqBackfill { .. }
+                | ConnEvent::LeqSpan { .. }
+                | ConnEvent::BandHistory { .. } => Self::Spl,
                 _ => Self::All,
             },
             _ => Self::All,

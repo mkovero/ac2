@@ -1,5 +1,6 @@
 //! The SPL meter and Leq: weightings, folding their frames, the Leq dialog, logs and alarms.
 
+pub(super) mod band;
 pub(super) mod export;
 pub(super) mod strip;
 
@@ -15,9 +16,13 @@ pub struct LeqUi {
     pub history: BTreeMap<MeasId, (Option<FoldedAt>, ac2_scene::leq::LeqHistory)>,
     /// Spans of each meter's log fetched for strips looking back, oldest first.
     pub spans: BTreeMap<MeasId, Vec<strip::LeqSpan>>,
+    /// Band windows over time, each kept from when a strip first showed it.
+    pub(super) bands: Vec<band::BandHistory>,
+    /// The span of a band window the daemon last refused: not asked for again by itself.
+    pub(super) span_refused: Option<strip::SpanAsk>,
     /// The span fetch under way.
     pub(super) span_pending: Option<strip::SpanAsk>,
-    /// Number of the newest span fetch.
+    /// Number of the newest span fetch or band history rebuild.
     pub(super) span_ask: u64,
     /// Each meter's newest second index a history reply named, with that second's end
     /// (daemon wall clock, s): where a span looked at by time is asked for by index.
@@ -52,6 +57,9 @@ pub struct LeqPanes {
     /// Each history strip's cursor, where a click or its keys put it (daemon wall clock,
     /// s); a pane not here has none.
     pub cursors: BTreeMap<PaneId, f64>,
+    /// The band window each pane's strip shows in the band view, where the operator picked
+    /// one or is looking back; a pane not here follows the worst band.
+    pub(super) bands: BTreeMap<PaneId, band::BandShown>,
     /// Width of the strip last moved by the mouse, px: the resolution fetched at.
     pub strip_px: f32,
     /// The SPL / Leq page's cue fold as the operator last set it, for the app's run: Apply,
@@ -64,6 +72,7 @@ impl Default for LeqPanes {
         Self {
             strips: BTreeMap::new(),
             cursors: BTreeMap::new(),
+            bands: BTreeMap::new(),
             strip_px: 600.0,
             cues_shown: false,
         }
@@ -129,8 +138,8 @@ impl AppState {
     /// [`RigState::follow_leq_logs`] on the active rig; the strips on a meter with a new log
     /// go back to live.
     pub(super) fn follow_leq_logs(&mut self, data: Option<&DataSnapshot>, out: &mut Vec<Request>) {
-        for meas in self.rig.follow_leq_logs(data, out) {
-            self.forget_leq_strips(meas);
+        for (meas, gone) in self.rig.follow_leq_logs(data, out) {
+            self.forget_leq_strips(meas, gone);
         }
     }
 
@@ -379,6 +388,7 @@ impl RigState {
             })
             .collect();
         self.leq.history.retain(|k, _| cfgs.contains_key(k));
+        self.fold_bands(d);
         for tf in d.latest.frames.values() {
             let FrameData::Leq(f) = &tf.frame.data else {
                 continue;
@@ -402,19 +412,24 @@ impl RigState {
     /// (from this app or any other client: the log empties, or its row count starts over);
     /// a new log first clears the history. The frames received go on folding in meanwhile.
     ///
-    /// Returns the meters whose fetched spans were forgotten: the strips looking back at
-    /// them follow live again.
+    /// A change of its band meter forgets what was rebuilt of its band windows; they are
+    /// asked for when a strip shows them.
+    ///
+    /// Returns the meters whose fetched spans were forgotten, and which: the strips looking
+    /// back at them follow live again.
     #[must_use]
     pub(super) fn follow_leq_logs(
         &mut self,
         data: Option<&DataSnapshot>,
         out: &mut Vec<Request>,
-    ) -> Vec<MeasId> {
+    ) -> Vec<(MeasId, strip::SpansGone)> {
         use ac2_proto::FrameData;
+        use strip::SpansGone;
         let mut forgot = Vec::new();
         let Some(st) = self.daemon() else {
             // Resyncing: the daemon may have restarted with other logs; ask again once synced.
             self.leq.logs.clear();
+            self.leq.bands.iter_mut().for_each(|b| b.ask = None);
             return forgot;
         };
         let mut logged: BTreeMap<MeasId, u64> = BTreeMap::new();
@@ -425,13 +440,15 @@ impl RigState {
                 }
             }
         }
-        let meters: Vec<(MeasId, ac2_proto::model::LeqConfig, Option<bool>)> = st
+        type Bands = Option<Box<ac2_proto::model::BandLeqConfig>>;
+        let meters: Vec<(MeasId, ac2_proto::model::LeqConfig, Bands, Option<bool>)> = st
             .measurements
             .iter()
             .filter_map(|m| match &m.config.kind {
                 MeasKind::Spl { config } => Some((
                     m.id,
                     config.leq.clone(),
+                    config.bands.clone(),
                     st.spl_logs
                         .iter()
                         .find(|l| l.meas == m.id)
@@ -443,7 +460,10 @@ impl RigState {
         self.leq
             .logs
             .retain(|k, _| meters.iter().any(|(id, ..)| id == k));
-        for (meas, config, started) in meters {
+        self.leq
+            .bands
+            .retain(|b| meters.iter().any(|(id, ..)| *id == b.meas));
+        for (meas, config, bands, started) in meters {
             let logged = logged.get(&meas).copied();
             let seen = self.leq.logs.get(&meas);
             let new_log = seen.is_some_and(|s| {
@@ -452,20 +472,37 @@ impl RigState {
             if new_log && let Some((_, h)) = self.leq.history.get_mut(&meas) {
                 h.clear();
             }
+            if new_log {
+                self.leq.bands.retain(|b| b.meas != meas);
+            }
+            if let Some(s) = self.leq.logs.get_mut(&meas)
+                && s.bands != bands
+            {
+                s.bands.clone_from(&bands);
+                self.leq.bands.retain(|b| b.meas != meas);
+                self.forget_leq_spans(meas, SpansGone::Bands);
+                forgot.push((meas, SpansGone::Bands));
+            }
             match self.leq.logs.get_mut(&meas) {
                 Some(s) if !new_log && s.config == config => {
                     s.logged = logged.unwrap_or(s.logged).max(s.logged);
                     s.started = started.unwrap_or(s.started);
                 }
-                _ => {
-                    self.forget_leq_spans(meas);
-                    forgot.push(meas);
+                seen => {
+                    let gone = if new_log || seen.is_none() {
+                        SpansGone::Log
+                    } else {
+                        SpansGone::Leq
+                    };
+                    self.forget_leq_spans(meas, gone);
+                    forgot.push((meas, gone));
                     self.leq.backfill_ask += 1;
                     let ask = self.leq.backfill_ask;
                     self.leq.logs.insert(
                         meas,
                         LeqLogSeen {
                             config,
+                            bands,
                             logged: logged.unwrap_or(0),
                             started: started.unwrap_or(false),
                             ask,

@@ -62,7 +62,7 @@ struct Axes {
     time: Option<Mapping>,
     /// An IR picture: which one, its time axis and its value axis.
     ir: Option<(IrPane, Mapping, Mapping)>,
-    /// An SPL pane's Leq history strip: where and over what time.
+    /// An SPL pane's history strip: where and over what time.
     strip: Option<scenes::StripPlace>,
     /// A 3D spectrograph's picture as a click picks a spike on it.
     pick3d: Option<ac2_scene::spectrograph_3d::PickFrame>,
@@ -144,6 +144,7 @@ fn build_scene(
     let mut harmonics_note = None;
     let mut legend_hits = Vec::new();
     let mut dynamics_cells = Vec::new();
+    let mut band_picks = Vec::new();
     let mut plot_px = None;
     let (scene, axes) = match pane {
         PaneKind::Transfer if view.shows_ir() => {
@@ -275,6 +276,7 @@ fn build_scene(
         PaneKind::Spl => {
             let s = scenes::spl_pane(st, id, &app.keymap, theme, vp, now)?;
             plates = s.plates;
+            band_picks = s.picks;
             (
                 s.scene,
                 Axes {
@@ -348,6 +350,7 @@ fn build_scene(
             harmonics_note,
             legend_hits,
             dynamics_cells,
+            band_picks,
         },
     );
     Some((scene, axes))
