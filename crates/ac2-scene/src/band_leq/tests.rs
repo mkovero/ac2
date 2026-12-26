@@ -62,12 +62,8 @@ pub(super) fn cfg() -> BandLeqConfig {
 }
 
 /// The text of `f` as the daemon sends it, its windows placed from the worst on.
-pub(super) fn band_leq_text(
-    c: &BandLeqConfig,
-    f: &BandLeqFrame,
-    chrome: PlotChrome,
-) -> BandLeqText {
-    super::band_leq_text(c, &crate::served_tests::placed(f), chrome)
+pub(super) fn band_leq_text(c: &BandLeqConfig, f: &BandLeqFrame, t: PlotChrome) -> BandLeqText {
+    super::band_leq_text(c, &crate::served_tests::placed(f), t)
 }
 
 /// The frame's column of band `i` (into the 11) of row `row` of [`cfg`]: the quarter's

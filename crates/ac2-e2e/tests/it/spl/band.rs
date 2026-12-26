@@ -335,7 +335,12 @@ fn slow_the_band_view_shows_a_band_over_time() -> R {
     }));
     cli.call(Command::MeasUpdate { meas, base, config })?;
     let _noise = cli.lease(pink(-20.0))?;
+    d.until("the band meter", |s| bands_of(s, meas).is_some())?;
     d.key("G");
+    assert_eq!(
+        d.st.kind_modes(PaneKind::Spl).spl,
+        ac2_scene::view::SplMode::Bands
+    );
     band_view(&mut d, meas)?;
     // Seconds only the daemon's log holds: the strip is not on yet.
     hold(&mut d, "4 s of band log", Duration::from_secs(4))?;

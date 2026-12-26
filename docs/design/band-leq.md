@@ -301,7 +301,9 @@ section and transfer step; `ac2 spl bands set|watch|transfer|log|estimate`).
   the arithmetic and the over / back latch of the live windows, on rows copied out of the log
   so the meter never waits for it. The view's strip is the Leq strip (`ac2_scene::leq`), on
   one band window: the one clicked, else the worst. The app fetches a window when a strip
-  first shows it, and the frames go on it.
+  first shows it, and the frames go on it. A new log under a running meter leaves the live
+  windows one second that the band log does not hold; until it has left a window, that
+  window's frames and its history differ by it.
 
 Decisions and why:
 - A past second is judged against the limits and the transfer configured now, for its own time of

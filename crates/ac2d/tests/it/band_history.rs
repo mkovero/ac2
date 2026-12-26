@@ -207,6 +207,10 @@ async fn slow_the_history_reads_what_the_frames_said() {
         window(63.0, 20.0, None, None),
     ];
     let ids: Vec<BandWindowId> = windows.iter().map(BandWindow::id).collect();
+    let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
+    // Calibrated first: a calibration under a running meter starts its log anew, with a
+    // second in the live windows that the band log does not hold.
+    calibrate(&c, &lease).await;
     c.call(Command::MeasCreate {
         config: meter(Some(banded(windows))),
     })
@@ -214,8 +218,6 @@ async fn slow_the_history_reads_what_the_frames_said() {
     .unwrap();
     c.call(Command::MeasStart { meas: M }).await.unwrap();
     c.subscribe(Subscription::Meas(M)).unwrap();
-    let lease = c.acquire_lease(OnDrop::Release).await.unwrap();
-    calibrate(&c, &lease).await;
     let mut frames = Vec::new();
     let mut last = 0;
     // The tone up and down again, so every second reads differently.
@@ -226,7 +228,7 @@ async fn slow_the_history_reads_what_the_frames_said() {
             let f = frame_until(&c, (M, Stream::BandLeq), poll, "a new second", |f| {
                 let at = f.frame.stamp.capture_wall_ns.0;
                 match &f.frame.data {
-                    FrameData::BandLeq(b) if at > last && b.meta.scale == LevelScale::DbSpl => {
+                    FrameData::BandLeq(b) if at > last && b.leq[0].is_finite() => {
                         Some((at, (**b).clone()))
                     }
                     _ => None,
@@ -240,11 +242,8 @@ async fn slow_the_history_reads_what_the_frames_said() {
     let r = ask(&c, ids, HistorySpan::Newest { seconds: 60 })
         .await
         .unwrap();
-    // The calibration starts a new log, and the frame sent on it is of no second of it yet.
-    let start = r.log_start.unwrap().0;
-    let logged: Vec<_> = frames.iter().filter(|f| f.0 > start + NS / 2).collect();
-    assert!(logged.len() + 1 >= frames.len());
-    for (at, f) in logged {
+    assert_eq!(r.scale, LevelScale::DbSpl);
+    for (at, f) in &frames {
         let k = (0..r.at.len())
             .min_by_key(|k| r.at[*k].0.abs_diff(*at))
             .unwrap();
