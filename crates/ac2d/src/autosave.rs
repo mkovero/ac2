@@ -516,7 +516,13 @@ where
     // A link stays: the folder it leads to is set aside where it lies.
     let damaged_aside = || match linked_folder(dir) {
         true => set_aside(dir, "damaged"),
-        false => ac2_paths::set_aside_damaged(dir).map_or(SetAside::Held, SetAside::Moved),
+        false => match ac2_paths::set_aside_damaged(dir) {
+            Ok(to) => SetAside::Moved(to),
+            Err(e) => {
+                tracing::warn!("cannot set {} aside: {e}", dir.display());
+                SetAside::Held
+            }
+        },
     };
     let unreadable = |e: &dyn std::fmt::Display| match damaged_aside() {
         SetAside::Moved(to) => Read {
