@@ -305,7 +305,6 @@ impl Control {
                         "a math trace holds no averages of its own; reset its operands",
                     ));
                 }
-                self.check_dynamics_idle(meas)?;
                 if let Some(j) = self.jobs.get(&meas) {
                     j.send(JobCmd::Reset);
                     return ack(self.store.rev());
@@ -609,7 +608,6 @@ impl Control {
             return Err(stale_meas(meas, m.edit_rev));
         }
         self.check_stimulus_set(m.config.stimulus.as_ref(), &config)?;
-        self.check_dynamics_idle(meas)?;
         self.check_meas_owner(Some(meas), &config.kind)?;
         self.check_operand_update(meas, &config.kind)?;
         self.check_walk_meas_update(meas, &config.kind)?;

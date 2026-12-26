@@ -379,7 +379,8 @@ arm claims exactly the outputs its run lists, and stopping, arming, editing or f
 other generator leaves the run playing. One run plays at a time: `sweep.run` /
 `dynamics.run` is `refused`, naming the run, while another sweep or dynamics run is under
 way; a second run may be armed meanwhile. A run's generator is armed again only once its
-run has ended (`refused` while it plays). An arm is `refused`
+run has ended (`refused` while it plays). A `meas.update` of its measurement meanwhile is stored
+for the next run: a run, of any kind, plays and records the settings it started with. An arm is `refused`
 without an open stream; a spec with no routes, or a `trim`
 above 0 dB or not finite, is `invalid`. A run is checked at the arm as at its run: its level
 under the maximum, its outputs those of the stream, and, when its reference input is the

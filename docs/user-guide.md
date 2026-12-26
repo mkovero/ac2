@@ -4397,7 +4397,7 @@ onset, pilot, burst levels and lengths, longest rest, name. Pilot and bursts hav
 they depend on the processor's threshold. A burst holds at least 3 periods of the carrier
 (3 ms at 1 kHz). A loudest burst above the max level is kept, with a
 note: its run is refused until the max level is raised. **Edit** on its row opens the same
-form; a change while a run plays is refused. **Space** on the pane arms its measurement (the carrier at the
+form; a change made while a run plays is for the next run. **Space** on the pane arms its measurement (the carrier at the
 loudest burst; a measurement with runs first asks whether to adapt the rests or replay a
 run's), **Enter** plays, **Esc** stops and discards it. The pane title shows the step and
 phase while it plays; a run refused or failed raises a banner with the reason, and the pane

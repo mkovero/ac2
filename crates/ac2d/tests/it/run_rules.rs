@@ -6,7 +6,7 @@
 use std::time::{Duration, Instant};
 
 use ac2_proto::model::{
-    DynamicsConfig, DynamicsFailure, DynamicsOnset, DynamicsStatus, EssSpec, GenWhich,
+    DynamicsConfig, DynamicsFailure, DynamicsOnset, DynamicsStatus, EssSpec, GenKind, GenWhich,
     LevelStepsConfig, LevelStepsFailure, LevelStepsStatus, MeasConfig, MeasKind, MeasScope,
     SweepConfig, SweepFailure, SweepStatus,
 };
@@ -337,6 +337,54 @@ fn a_run_edited_past_a_limit_after_its_arm_is_refused() {
         );
         armed(&mut r);
         silent(&mut r, what);
+        r.shutdown();
+    }
+}
+
+/// The measurement edited while its run plays: taken, for the next run. This one plays on
+/// with the levels and outputs it started with, and the next plays the new ones.
+#[test]
+fn an_edit_while_a_run_plays_is_for_the_next_run() {
+    for what in KINDS {
+        let mut r = start(&format!("rules-edit-playing-{what:?}"));
+        let l = acquire(&mut r.b);
+        let meas = what.create(&mut r.b, vec![0, 1]);
+        r.b.arm_meas(l.token, meas);
+        what.run(&mut r.b, l, meas).unwrap();
+        run(&mut r.d, 0.3);
+        let under_way = |r: &mut Rig| {
+            let st = r.b.state();
+            let first = (
+                st.sweep.map(|s| (s.id, s.levels, s.outputs)),
+                st.dynamics.map(|d| (d.id, d.bursts, d.outputs)),
+                st.level_steps.map(|s| (s.id, s.levels, s.outputs)),
+            );
+            (first, st.generator.generators)
+        };
+        let before = under_way(&mut r);
+
+        let mut config = r.b.meas(meas).config;
+        config.kind = what.config(vec![0]);
+        let quieter = Dbfs(LOUDEST - 2.0);
+        match &mut config.kind {
+            MeasKind::Sweep { config } => config.levels = vec![quieter],
+            MeasKind::Dynamics { config } => config.bursts[1] = quieter,
+            MeasKind::LevelSteps { config } => config.levels[1] = quieter,
+            other => panic!("{other:?}"),
+        }
+        r.b.update(meas, config).unwrap();
+        assert_eq!(under_way(&mut r), before, "{what:?}");
+        run(&mut r.d, 0.3);
+        let s = state_of(&mut r.b, key(meas)).unwrap();
+        assert!(s.firing, "{what:?}: {s:?}");
+        stop(&mut r.b, key(meas));
+        r.until_ended();
+
+        r.b.arm_meas(l.token, meas);
+        what.run(&mut r.b, l, meas).unwrap();
+        let s = state_of(&mut r.b, key(meas)).unwrap();
+        assert_eq!(outputs(&s), vec![0], "{what:?}");
+        assert_eq!(s.kind, GenKind::Run { level: quieter }, "{what:?}");
         r.shutdown();
     }
 }

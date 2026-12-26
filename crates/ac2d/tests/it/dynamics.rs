@@ -54,6 +54,14 @@ fn config() -> DynamicsConfig {
     }
 }
 
+/// [`config`] with other burst levels.
+fn edited() -> DynamicsConfig {
+    DynamicsConfig {
+        bursts: vec![Dbfs(-24.0), Dbfs(-22.0), Dbfs(-20.5)],
+        ..config()
+    }
+}
+
 fn meas_config(config: DynamicsConfig) -> MeasConfig {
     MeasConfig {
         scope: ac2_proto::model::MeasScope::Session,
@@ -195,10 +203,8 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
         })
         .unwrap_err();
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
-    // Its settings hold too: the analysis reads the programme it was started with.
-    let e = c.update(meas, meas_config(config())).unwrap_err();
-    assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
-    assert!(e.msg.contains("playing"), "{}", e.msg);
+    // New settings are for the next run: this one plays and stores what it was started with.
+    c.update_ok(meas, meas_config(edited()));
     let st = c.state();
     assert!(st.generator.firing());
     let e = c
@@ -238,6 +244,7 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
         TraceSource::Dynamics { meas: m, number: 1, .. } if *m == meas
     ));
     let dyn_data = data.dynamics.clone().expect("dynamics data");
+    assert_eq!(dyn_data.info.bursts, config().bursts);
     assert_eq!(dyn_data.info.steps.len(), 2);
     assert_eq!(dyn_data.info.period, 48);
     assert_eq!(dyn_data.inputs.len(), 1);
@@ -281,7 +288,7 @@ fn slow_dynamics_run_stores_one_trace_that_exports_and_imports() {
         let e = c.call(bad).unwrap_err();
         assert_eq!(e.code, ErrorCode::Invalid, "{}", e.msg);
     }
-    // Ended, the measurement takes new settings again.
+    // The replay below is of the first run's programme.
     c.update_ok(meas, meas_config(config()));
 
     // Exported and imported back, it is the same trace.
@@ -527,57 +534,6 @@ fn a_programme_above_the_global_maximum_is_kept_and_refused_when_run() {
     assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
     assert!(e.msg.contains("-20.0 dBFS"), "{}", e.msg);
     assert!(e.msg.contains("-30.0 dBFS"), "{}", e.msg);
-}
-
-/// While its run plays, a measurement refuses every update: one that changes nothing (it
-/// is not a stimulus-only change, which commits without the job's checks) and one that
-/// sets a stimulus on a kind that plays its own.
-#[test]
-fn every_update_is_refused_while_its_run_plays() {
-    init_log();
-    let backend = rig();
-    let h = Daemon::start(common::config(backend.clone(), inproc("dynamics-update"))).unwrap();
-    let (mut c, _sub) = connect(&h, &[b"evt"]);
-    c.ok(Command::Hello {
-        client: "dynamics test".into(),
-    });
-    c.ok(Command::StreamOpen {
-        config: stream(true),
-    });
-    let token = c.acquire();
-    let meas = create(&mut c, config());
-    arm(&mut c, token, meas);
-    let r = c
-        .call(Command::DynamicsRun(ac2_proto::DynamicsRunArgs {
-            lease_token: token,
-            meas,
-            name: None,
-            rests_from: None,
-        }))
-        .unwrap()
-        .dynamics();
-    assert!(r.active(), "{:?}", r.status);
-    let e = c.update(meas, meas_config(config())).unwrap_err();
-    assert_eq!(e.code, ErrorCode::Refused, "{}", e.msg);
-    assert!(e.msg.contains("playing"), "{}", e.msg);
-    let with_stimulus = MeasConfig {
-        stimulus: Some(ac2_proto::model::StimSpec {
-            signal: ac2_proto::model::StimSignal::Noise {
-                colour: ac2_proto::model::NoiseColour::Pink,
-                band: None,
-                level: Dbfs(-30.0),
-            },
-            routes: vec![ac2_proto::model::Route::unity(0)],
-        }),
-        ..meas_config(config())
-    };
-    let e = c.update(meas, with_stimulus).unwrap_err();
-    assert_eq!(e.code, ErrorCode::Invalid, "{}", e.msg);
-    assert!(e.msg.contains("keeps a stimulus"), "{}", e.msg);
-    c.ok(Command::GenStop {
-        which: ac2_proto::model::GenWhich::All,
-    });
-    h.shutdown();
 }
 
 /// The largest programme a dynamics measurement may hold: every measured input, every level,

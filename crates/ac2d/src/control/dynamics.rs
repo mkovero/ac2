@@ -531,19 +531,3 @@ fn edges(points: &[core::EnvelopePoint]) -> DynamicsEdges {
     }
     e
 }
-
-impl Control {
-    /// A measurement whose run is playing keeps its settings until the run ends: the run's
-    /// analysis reads the programme it was started with.
-    pub(super) fn check_dynamics_idle(&self, meas: MeasId) -> Result<(), ProtoError> {
-        if self
-            .run_under_way()
-            .is_some_and(|r| r.kind == RunKind::Dynamics && r.meas == meas)
-        {
-            return Err(refused(
-                "its dynamics run is playing: change it once the run has ended",
-            ));
-        }
-        Ok(())
-    }
-}

@@ -518,19 +518,14 @@ pub(crate) fn spawn(
     let results = Arc::new(AtomicU64::new(0));
     let r = Arc::clone(&results);
     let per_period = analysis.frame_hop();
-    let thread = std::thread::Builder::new()
-        .name(name.clone())
-        .spawn(move || {
-            let outbox = match Outbox::connect(&env.ctx, &env.endpoint, 64) {
-                Ok(o) => o,
-                Err(e) => {
-                    tracing::error!("{name}: cannot reach the I/O thread: {e}");
-                    return;
-                }
-            };
-            let em = Emitter::new(outbox, env);
-            run(&mut *analysis, &rx, &q, &em, &r);
-        })?;
+    // Connected before the thread starts, so a job that could never send a result is refused
+    // here, before its caller plays anything for it to measure.
+    let outbox = Outbox::connect(&env.ctx, &env.endpoint, 64)
+        .map_err(|e| std::io::Error::other(format!("cannot reach the I/O thread: {e}")))?;
+    let thread = std::thread::Builder::new().name(name).spawn(move || {
+        let em = Emitter::new(outbox, env);
+        run(&mut *analysis, &rx, &q, &em, &r);
+    })?;
     let feed = JobFeed {
         tx: tx.clone(),
         queue,
