@@ -135,6 +135,17 @@ Targets: laptops with integrated GPUs on battery, and a Pi 4 class daemon for SP
 
 ## Parked
 
+- **Live data and raw audio over QUIC** (owner 2026-12-26: parked). Measured in a sandbox:
+  `tools/experiments/quic-data/README.md` has the tables, the frame layouts, the method and the
+  limits. In short, against ZeroMQ over TCP as today:
+  - Clean LAN, both ways: a fixed binary frame alone saves 6 % (curves) to 14 % (audio), QUIC
+    alone 10–13 %, both 17–19 %, with about 30 % less CPU. Nobody would see a difference.
+  - Emulated poor Wi-Fi: the age of a curve (99 %) falls from 671 to 37 ms. 8 audio channels lose
+    33 % of their blocks today, 10 % over QUIC with CUBIC, none with BBR.
+  - After an outage QUIC with CUBIC can take up to 6 s to recover, with BBR about 0.1 s.
+  - Not tested: real Wi-Fi, two machines, TCP with BBR (which may give part of the gain).
+  - To take up again: the fixed audio header and live frame at the next wire change that touches
+    them, then TCP with BBR on a lossy link, and QUIC only if rigs or phones on Wi-Fi need it.
 - **Genelec 1083 on pupu: 2–6 kHz dip of −5…−9.5 dB** (`docs/rigs/pupu.md`). Same within
   ±1.2 dB at 102 and 94 cm, no distortion above 0.15 % with it, confirmed in the direct sound
   by an independent JACK + numpy capture: most likely woofer–tweeter interference off the
