@@ -80,6 +80,7 @@ impl Command {
             Self::SplLogNew { .. } => "spl.log_new",
             Self::SplBandTransfer { .. } => "spl.band_transfer",
             Self::SplBandLogGet { .. } => "spl.band_log_get",
+            Self::SplBandHistoryGet(_) => "spl.band_history_get",
             Self::SplHistoryGet { .. } => "spl.history_get",
             Self::SweepRun(_) => "sweep.run",
             Self::DynamicsRun(_) => "dynamics.run",
@@ -166,6 +167,7 @@ impl Command {
             | Self::CalList
             | Self::SplLogGet { .. }
             | Self::SplBandLogGet { .. }
+            | Self::SplBandHistoryGet(_)
             | Self::SplHistoryGet { .. }
             | Self::DynamicsTable { .. }
             | Self::DynamicsEnvelope(_)

@@ -1037,6 +1037,18 @@ def requests():
             "align.overlap",
             {"a": {"type": "meas", "meas": 1}, "b": {"type": "trace", "trace": 7}},
         ),
+        req(
+            126,
+            "spl.band_history_get",
+            {
+                "meas": 4,
+                "windows": [
+                    {"band": 63.0, "duration": 3600.0, "weighting": "z"},
+                    {"band": 1000.0, "duration": 60.0, "weighting": "a"},
+                ],
+                "span": {"type": "newest", "seconds": 7200},
+            },
+        ),
     ]
 
 

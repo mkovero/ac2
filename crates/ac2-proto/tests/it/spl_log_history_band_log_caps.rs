@@ -1,8 +1,8 @@
-//! `spl.log_get`, `spl.history_get` and `spl.band_log_get` at their documented caps fit
+//! `spl.log_get`, `spl.history_get`, `spl.band_log_get` and `spl.band_history_get` at their documented caps fit
 //! one ctrl message: a page the daemon may send is never answered `too_large` instead.
 
 use ac2_proto::model::{
-    LeqConfig, LogClock, LogGap, SplBandLog, SplHistory, SplLogPage, SplLogRow,
+    LeqConfig, LogClock, LogGap, SplBandHistory, SplBandLog, SplHistory, SplLogPage, SplLogRow,
 };
 use ac2_proto::samples;
 use ac2_proto::units::{RequestId, WallNs};
@@ -98,6 +98,25 @@ fn a_full_spl_history_fits_a_ctrl_message() {
         "spl history",
         reply_bytes(ReplyBody::SplHistory(Box::new(h))),
     );
+}
+
+/// `spl.band_history_get` with the most windows a request asks for, over the longest span.
+#[test]
+fn a_full_band_history_fits_a_ctrl_message() {
+    let mut h: SplBandHistory = *sample(|b| match b {
+        ReplyBody::SplBandHistory(h) => Some(h),
+        _ => None,
+    });
+    let (n, points) = (SplBandHistory::MAX_WINDOWS, SplHistory::MAX_POINTS as usize);
+    h.windows = vec![h.windows[0]; n];
+    h.second = (0..points).map(|i| u64::MAX - i as u64).collect();
+    h.at = (0..points).map(|i| WallNs(u64::MAX - i as u64)).collect();
+    h.leq = vec![vec![-123.456_f32; points]; n];
+    h.limit = vec![vec![97.5_f32; points]; n];
+    h.over = vec![vec![true; points]; n];
+    let bytes = reply_bytes(ReplyBody::SplBandHistory(Box::new(h)));
+    println!("largest band history: {bytes} B");
+    fits("band history", bytes);
 }
 
 /// `spl.band_log_get` at [`SplBandLog::MAX_ROWS`], every band of every row present.

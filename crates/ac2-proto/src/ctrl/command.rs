@@ -21,7 +21,7 @@ pub use meas::{
 };
 pub use run::{DynamicsEnvelopeArgs, DynamicsRunArgs, LevelStepsRunArgs, SweepRunArgs};
 pub use sim::{SimFitArgs, SimMapArgs, SimRunArgs};
-pub use spl::SplBandLogGetArgs;
+pub use spl::{SplBandHistoryGetArgs, SplBandLogGetArgs};
 pub use walk::{
     WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkNewArgs, WalkRedoArgs, WalkSkipArgs,
     WalkSwapArgs, WalkUpdateArgs,
@@ -622,6 +622,10 @@ pub enum Command {
     /// A span of an SPL meter's band log ([`SplBandLogGetArgs`]).
     #[serde(rename = "spl.band_log_get")]
     SplBandLogGet(SplBandLogGetArgs),
+    /// Band windows of an SPL meter over a span of its current band log, as the meter's job
+    /// computed them and its `band_leq` frames carried them ([`SplBandHistoryGetArgs`]).
+    #[serde(rename = "spl.band_history_get")]
+    SplBandHistoryGet(SplBandHistoryGetArgs),
 
     // -- sweep --------------------------------------------------------------------------
     /// Run a sweep measurement ([`SweepRunArgs`]).

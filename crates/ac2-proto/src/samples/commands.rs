@@ -581,6 +581,11 @@ pub fn commands() -> Vec<Command> {
             a: Operand::Meas { meas: MeasId(1) },
             b: Operand::Trace { trace: TraceId(7) },
         },
+        Command::SplBandHistoryGet(crate::SplBandHistoryGetArgs {
+            meas: MeasId(4),
+            windows: super::spl::spl_band_history().windows,
+            span: HistorySpan::Newest { seconds: 7200 },
+        }),
     ])
     .collect()
 }

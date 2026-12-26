@@ -23,7 +23,7 @@ pub mod units;
 
 /// The one protocol version this build speaks. Peers on any other version are refused
 /// (`version_mismatch`); there is no negotiation and no fallback.
-pub const PROTO_VERSION: u16 = 157;
+pub const PROTO_VERSION: u16 = 158;
 
 pub use ctrl::{
     CalCurveImportArgs, CalSplElectricalArgs, Command, CtrlError, DelayFindArgs, DelayInsertArgs,
@@ -32,10 +32,10 @@ pub use ctrl::{
     LevelStepsRunArgs, MAX_CTRL_BYTES, MeasCoherenceMaskArgs, MeasHoldClearArgs,
     MeasPhaseReferenceArgs, MeasPolarityArgs, MeasVisibleArgs, MicCurveFileReason,
     OutputSourceRefusal, ProtoError, Reply, ReplyBody, Request, SimFitArgs, SimMapArgs, SimRunArgs,
-    SourceNotCaptured, SplBandLogGetArgs, SweepRunArgs, TraceImportArgs, TraceTargetArgs,
-    WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkNewArgs, WalkRedoArgs, WalkSkipArgs,
-    WalkSwapArgs, WalkUpdateArgs, Warning, Welcome, decode_reply, decode_request, encode_reply,
-    encode_request, op_allowed, peek_envelope, peek_id, peek_op,
+    SourceNotCaptured, SplBandHistoryGetArgs, SplBandLogGetArgs, SweepRunArgs, TraceImportArgs,
+    TraceTargetArgs, WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkNewArgs, WalkRedoArgs,
+    WalkSkipArgs, WalkSwapArgs, WalkUpdateArgs, Warning, Welcome, decode_reply, decode_request,
+    encode_reply, encode_request, op_allowed, peek_envelope, peek_id, peek_op,
 };
 pub use event::{
     Change, Event, EventError, Patch, SnapshotTransfer, StateSnapshot, decode_event,

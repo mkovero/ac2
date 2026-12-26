@@ -121,6 +121,8 @@ pub enum ReplyBody {
     SplHistory(Box<SplHistory>),
     /// `spl.band_log_get`.
     SplBandLog(Box<crate::model::SplBandLog>),
+    /// `spl.band_history_get`.
+    SplBandHistory(Box<crate::model::SplBandHistory>),
     /// `state.snapshot`, when it fits a ctrl message.
     Snapshot(Box<StateSnapshot>),
     /// `state.snapshot`, when it does not: the snapshot's bytes as a download.

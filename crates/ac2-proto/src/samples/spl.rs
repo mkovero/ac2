@@ -209,6 +209,35 @@ pub(super) fn spl_history() -> SplHistory {
     }
 }
 
+pub(super) fn spl_band_history() -> SplBandHistory {
+    let id = |band, seconds, weighting| BandWindowId {
+        band: Hz(band),
+        duration: Seconds(seconds),
+        weighting,
+    };
+    SplBandHistory {
+        meas: MeasId(4),
+        windows: vec![
+            id(63.0, 3600.0, Weighting::Z),
+            id(1000.0, 60.0, Weighting::A),
+        ],
+        scale: LevelScale::DbSpl,
+        step_s: 1,
+        first_second: Some(0),
+        last_second: Some(121),
+        log_start: Some(WallNs(1_790_000_000_000_000_000)),
+        log_until: Some(WallNs(1_790_000_122_000_000_000)),
+        second: vec![120, 121],
+        at: vec![
+            WallNs(1_790_000_121_000_000_000),
+            WallNs(1_790_000_122_000_000_000),
+        ],
+        leq: vec![vec![91.5, 92.25], vec![70.0, 70.5]],
+        limit: vec![vec![97.0, 92.0], vec![f32::NAN, f32::NAN]],
+        over: vec![vec![false, true], vec![false, false]],
+    }
+}
+
 pub(super) fn spl_band_log() -> SplBandLog {
     let mut levels = [None; BAND_COUNT];
     levels[0] = Some(71.25);

@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 157`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 158`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -297,6 +297,7 @@ from the store.
 | `spl.history_get` | `meas`, `span: HistorySpan` | `spl_history` | read |
 | `spl.band_transfer` | `meas`, `foh`, `at_place: BandLevelSource`, `background: BandLevelSource \| nil`, `place: str` | `measurement` (as `meas.update`) | |
 | `spl.band_log_get` | `meas`, `from`, `until: WallNs`, `step: u32 \| nil` | `spl_band_log` | read |
+| `spl.band_history_get` | `meas`, `windows: [BandWindowId]`, `span: HistorySpan` | `spl_band_history` | read |
 | `sweep.run` | `lease_token`, `meas` (a sweep measurement), `name: string \| nil` | `sweep` (the run as started) | L (held for the run), armed |
 | `dynamics.run` | `lease_token`, `meas` (a dynamics measurement), `name: string \| nil`, `rests_from: TraceId \| nil` | `dynamics` (the run as started) | L (held for the run), armed |
 | `level_steps.run` | `lease_token`, `meas` (a level-steps measurement), `name: string \| nil` | `level_steps` (the run as started) | L (held for the run), armed |
@@ -1690,6 +1691,20 @@ unknown one `not_found`. A replayed recording's meter logs at the replay's wall 
 `realtime` pace file second t is the replay's start + t, so its spans are addressable; at
 `fast` pace they are not.
 
+`spl.band_history_get` returns `spl_band_history` = `SplBandHistory` {`meas`, `windows`:
+[`BandWindowId`] (as asked), `scale`, `step_s`, `first_second`, `last_second`, `log_start`,
+`log_until` (of the band log), `second`, `at`, `leq`: [[f32]], `limit`: [[f32]], `over`:
+[[bool]]}: the band windows named in `windows` over a span of the meter's current band log,
+as its `band_leq` frames carried them. A `BandWindowId` is {`band`: Hz, `duration`: Seconds,
+`weighting`}; each must be a window of the meter and named once, at least one and at most
+`SplBandHistory::MAX_WINDOWS` (16), else `invalid`. `span`, its bounds, the points, the
+buckets of a `range` and the treatment of lost seconds, stops, unknown gaps and changes of
+unit are those of `spl.history_get`. `limit[w][k]` is the limit at the mic window `w` was
+judged against at that second (in a bucket: at the second of the highest Leq), which steps
+when the window enters or leaves the night; NaN when it was not judged (no limit, not
+calibrated, time of day unknown). The limits are those configured now, over the whole span.
+A meter without a band meter is `invalid`.
+
 The `band_leq` frame (§5.4), once a second while subscribed: one column per window, in
 the configuration's order (n = the windows): `leq` (in `scale`, weighted, correction included; NaN before anything was
 measured), `limit` (at the mic; NaN: none), `allowed` (headroom; NaN: none), `recover`
@@ -3034,7 +3049,7 @@ other kinds).
 `loopback_detection`, `stream`,
 `lease`, `generator`, `measurement`, `delay`, `delay_finding`, `trace`, `traces`, `trace_data`,
 `dynamics_table`, `dynamics_envelope`, `align_overlap`, `calibration`, `line_calibration`, `calibrations`, `mic`, `inputs`, `outputs`, `server`, `source_state`,
-`spl_log_page`, `spl_history`, `spl_band_log`,
+`spl_log_page`, `spl_history`, `spl_band_log`, `spl_band_history`,
 `snapshot`, `snapshot_transfer`, `events`,
 `grid`, `session_file`, `sessions`, `transfer`, `chunk`, `salvage`, `sweep`, `dynamics`, `level_steps`, `recording`,
 `recordings`, `plan`, `plans`, `walk`, `sim`.
@@ -3083,7 +3098,7 @@ the key's data connections (§5.8 `rejoin`), so the client says `hello` again an
   the output may stop it): `hello`, `state.snapshot`, `state.since`, `grid.get`,
   `stream.status`, `trace.list`, `trace.get`, `trace.export`, `dynamics.table`,
   `dynamics.envelope`, `align.overlap`, `cal.list`, `spl.log_get`, `spl.history_get`, `spl.band_log_get`,
-  `file.list`, `rec.list`, `plan.list`, `server.info`, `gen.stop`,
+  `spl.band_history_get`, `file.list`, `rec.list`, `plan.list`, `server.info`, `gen.stop`,
   `file.download_chunk`, `file.download_begin` with a nil `session` (the working state),
   `file.download_end` with a nil `saved_as`. Snapshot transfers (§4.2) count against none of
   the transfer limits below. A viewer holds one transfer at a time, a

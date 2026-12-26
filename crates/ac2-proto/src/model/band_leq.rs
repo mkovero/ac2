@@ -4,7 +4,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{LeqWindow, Weighting};
+use super::{LeqWindow, LevelScale, Weighting};
 use crate::units::{Db, DbSpl, Hz, MeasId, Seconds, WallNs};
 
 /// Bands integrated: 1/3 octaves 20 Hz … 10 kHz ([`BAND_NOMINAL_HZ`]).
@@ -382,6 +382,15 @@ impl BandWindow {
         }
     }
 
+    /// Which window it is.
+    pub fn id(&self) -> BandWindowId {
+        BandWindowId {
+            band: self.band,
+            duration: self.duration,
+            weighting: self.weighting,
+        }
+    }
+
     /// Length in whole seconds, when it is one in range.
     pub fn seconds(&self) -> Option<u32> {
         whole_seconds(self.duration)
@@ -399,6 +408,64 @@ impl BandWindow {
             && self.duration == other.duration
             && self.weighting == other.weighting
     }
+}
+
+/// Which band window of a meter: two windows of one never share all three
+/// ([`BandWindow::same_as`]).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BandWindowId {
+    /// Its band's nominal centre.
+    pub band: Hz,
+    /// Length.
+    pub duration: Seconds,
+    /// Weighting.
+    pub weighting: Weighting,
+}
+
+/// Band windows of an SPL meter second by second (or bucket by bucket), as its `band_leq`
+/// frames carried them (`spl.band_history_get`), computed by the daemon from the meter's
+/// current band log. The points are those of [`crate::model::SplHistory`]: `leq`, `limit`
+/// and `over` hold one series per window, each as long as `second` and `at`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SplBandHistory {
+    /// SPL measurement.
+    pub meas: MeasId,
+    /// The windows the series are of, as asked.
+    pub windows: Vec<BandWindowId>,
+    /// Unit of `leq` and `limit`: the meter's as of the newest second returned (the series
+    /// start after the last change of unit).
+    pub scale: LevelScale,
+    /// Seconds per point: 1, or the `step_s` of a [`crate::model::HistorySpan::Range`].
+    pub step_s: u32,
+    /// Index of the oldest second the band log holds; `None` for an empty log.
+    pub first_second: Option<u64>,
+    /// Index of the newest second the band log holds; `None` for an empty log.
+    pub last_second: Option<u64>,
+    /// Wall start of the oldest second held, as logged.
+    pub log_start: Option<WallNs>,
+    /// Wall end of the newest second held, as logged.
+    pub log_until: Option<WallNs>,
+    /// Index of each second (of each bucket's last row, with `step_s` > 1), oldest first.
+    pub second: Vec<u64>,
+    /// Wall end of each point's second, as logged.
+    pub at: Vec<WallNs>,
+    /// Per window, its weighted Leq (the highest in the bucket); NaN when nothing was
+    /// measured in the window.
+    pub leq: Vec<Vec<f32>>,
+    /// Per window, the limit at the mic it was judged against (at the bucket's highest
+    /// Leq), which steps when the window enters or leaves the night; NaN when it was not
+    /// judged: no limit, not calibrated, or the time of day unknown.
+    pub limit: Vec<Vec<f32>>,
+    /// Per window, whether it was over that limit (in any second of the bucket).
+    pub over: Vec<Vec<bool>>,
+}
+
+impl SplBandHistory {
+    /// Most windows one request asks for: at [`crate::model::SplHistory::MAX_POINTS`]
+    /// points their series still fit one ctrl message.
+    pub const MAX_WINDOWS: usize = 16;
 }
 
 fn whole_seconds(d: Seconds) -> Option<u32> {

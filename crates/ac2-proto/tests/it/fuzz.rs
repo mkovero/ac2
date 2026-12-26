@@ -285,6 +285,15 @@ proptest! {
                     }
                 },
             },
+            Command::SplBandHistoryGet(ac2_proto::SplBandHistoryGetArgs {
+                meas: m,
+                windows: vec![ac2_proto::model::BandWindowId {
+                    band: ac2_proto::units::Hz(delay),
+                    duration: Seconds(delay),
+                    weighting: ac2_proto::model::Weighting::C,
+                }],
+                span: HistorySpan::Newest { seconds: u32::from(idx) },
+            }),
         ];
         for cmd in cmds {
             let req = Request::new(RequestId(u64::from(meas)), cmd);

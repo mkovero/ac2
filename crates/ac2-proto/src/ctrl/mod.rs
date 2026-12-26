@@ -15,9 +15,9 @@ pub use command::{
     DelayNudgeArgs, DelaySetArgs, DelayTrackArgs, DynamicsEnvelopeArgs, DynamicsRunArgs,
     GenArmArgs, GenMaxLevelArgs, GenSettingsArgs, LevelStepsRunArgs, MeasCoherenceMaskArgs,
     MeasHoldClearArgs, MeasPhaseReferenceArgs, MeasPolarityArgs, MeasVisibleArgs, SimFitArgs,
-    SimMapArgs, SimRunArgs, SplBandLogGetArgs, SweepRunArgs, TraceImportArgs, TraceTargetArgs,
-    WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkNewArgs, WalkRedoArgs, WalkSkipArgs,
-    WalkSwapArgs, WalkUpdateArgs, op_allowed,
+    SimMapArgs, SimRunArgs, SplBandHistoryGetArgs, SplBandLogGetArgs, SweepRunArgs,
+    TraceImportArgs, TraceTargetArgs, WalkCaptureArgs, WalkDeleteArgs, WalkGotoArgs, WalkNewArgs,
+    WalkRedoArgs, WalkSkipArgs, WalkSwapArgs, WalkUpdateArgs, op_allowed,
 };
 pub use error::{
     ErrorCode, ErrorDetail, ImportProblem, MicCurveFileReason, OutputSourceRefusal, ProtoError,

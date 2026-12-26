@@ -34,6 +34,7 @@ const VIEWER_OPS: &[&str] = &[
     "cal.list",
     "spl.log_get",
     "spl.history_get",
+    "spl.band_history_get",
     "spl.band_log_get",
     "file.list",
     "rec.list",
@@ -93,6 +94,7 @@ impl Command {
             | Self::SplLogGet { .. }
             | Self::SplHistoryGet { .. }
             | Self::SplBandLogGet { .. }
+            | Self::SplBandHistoryGet(_)
             | Self::FileList
             | Self::RecList
             | Self::PlanList

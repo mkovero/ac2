@@ -37,6 +37,7 @@ pub fn body_name(b: &ReplyBody) -> &'static str {
         ReplyBody::SplLogPage(_) => "spl_log_page",
         ReplyBody::SplHistory(_) => "spl_history",
         ReplyBody::SplBandLog(_) => "spl_band_log",
+        ReplyBody::SplBandHistory(_) => "spl_band_history",
         ReplyBody::Snapshot(_) => "snapshot",
         ReplyBody::SnapshotTransfer(_) => "snapshot_transfer",
         ReplyBody::Events(_) => "events",

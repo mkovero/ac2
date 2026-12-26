@@ -1,9 +1,7 @@
 //! Replay of a band meter's logged seconds into one band window as its job computed it.
 
 use super::{Period, weighting_db};
-use crate::leq::{
-    Judgement, Latch, LogReplay, RollingLeq, Slot, judge_window, mean_square,
-};
+use crate::leq::{Judgement, Latch, LogReplay, RollingLeq, Slot, judge_window, mean_square};
 use crate::weighting::Weighting;
 
 const NS: u64 = 1_000_000_000;
@@ -194,8 +192,8 @@ impl BandReplay {
             && self
                 .cant_tell
                 .is_some_and(|c| r.second + 1 - c <= u64::from(w.seconds));
-        let limit_db = if night { w.night } else { w.day }
-            .filter(|_| r.sensitivity_db.is_some() && !unknown);
+        let limit_db =
+            if night { w.night } else { w.day }.filter(|_| r.sensitivity_db.is_some() && !unknown);
         let over = match limit_db {
             Some(l) => self
                 .latch
@@ -333,8 +331,8 @@ mod tests {
                 headroom: None,
             }];
             bw.judge(&limits, 120.0, w.margin_db, Period::Day, &mut st);
-            let unknown = w.day_night
-                && cant_tell.is_some_and(|c| r.second + 1 - c <= u64::from(w.seconds));
+            let unknown =
+                w.day_night && cant_tell.is_some_and(|c| r.second + 1 - c <= u64::from(w.seconds));
             let limit_db = st[0].limit_db.filter(|_| !unknown);
             let over = match limit_db {
                 Some(l) => latch

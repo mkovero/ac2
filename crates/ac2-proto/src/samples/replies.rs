@@ -367,6 +367,7 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
         Ok(ReplyBody::SplLogPage(spl_log_page())),
         Ok(ReplyBody::SplHistory(Box::new(spl_history()))),
         Ok(ReplyBody::SplBandLog(Box::new(spl_band_log()))),
+        Ok(ReplyBody::SplBandHistory(Box::new(spl_band_history()))),
         Ok(ReplyBody::Snapshot(Box::new(StateSnapshot {
             state: state(),
             rev: Rev(42),

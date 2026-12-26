@@ -8,7 +8,7 @@ use ac2_proto::units::{RequestId, RigId, TransferId};
 use ac2_proto::{Command, Request, encode_request, op_allowed, peek_id, peek_op};
 
 /// What a viewer may send, by wire name: reads that do not act on the rig, and `gen.stop`.
-const VIEWER: [&str; 23] = [
+const VIEWER: [&str; 24] = [
     "hello",
     "state.snapshot",
     "state.since",
@@ -23,6 +23,7 @@ const VIEWER: [&str; 23] = [
     "cal.list",
     "spl.log_get",
     "spl.history_get",
+    "spl.band_history_get",
     "spl.band_log_get",
     "file.list",
     "rec.list",
