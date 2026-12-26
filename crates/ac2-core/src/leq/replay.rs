@@ -1,6 +1,6 @@
 //! Replay of an SPL meter's logged seconds into the same windows the job computed.
 
-use super::{NS, RollingLeq, Second, Sum, WindowSpec, w_index};
+use super::{NS, RollingLeq, Second, Slot, Sum, WindowSpec, w_index};
 use crate::spectrum::power_dbfs;
 use crate::weighting::Weighting;
 
@@ -16,14 +16,17 @@ use crate::weighting::Weighting;
 /// either way, so only the elapsed time changes ([`RollingLeq::forget_before`]); a stretch
 /// longer than the longest window empties the windows.
 #[derive(Debug, Clone)]
-pub struct LogReplay {
-    ring: RollingLeq,
+pub struct LogReplay<S: Slot = Second> {
+    ring: RollingLeq<S>,
     /// Start of the previous row, ns.
     prev: Option<u64>,
     /// Slots pushed since the replay began (never reset).
     slot: u64,
     /// Slot numbers of the rows within the newest capacity slots, oldest first.
     rows: std::collections::VecDeque<u64>,
+    /// The slot the windows count as elapsed from: a refill's oldest row, or the first after
+    /// they were emptied.
+    from: u64,
     /// The windows no longer depend on anything before the first row replayed.
     settled: bool,
 }
@@ -32,42 +35,59 @@ impl LogReplay {
     /// Windows `specs` with headroom over `horizon` s, as [`RollingLeq::new`].
     /// `from_log_start`: the first row given is the log's first, so nothing came before it.
     pub fn new(specs: &[WindowSpec], horizon: u32, from_log_start: bool) -> Self {
-        Self {
-            ring: RollingLeq::new(specs, horizon),
-            prev: None,
-            slot: 0,
-            rows: std::collections::VecDeque::new(),
-            settled: from_log_start,
-        }
+        Self::of_ring(RollingLeq::new(specs, horizon), from_log_start)
     }
 
     /// Adds the log's next row: a second that started at `start_ns` (wall time).
     pub fn push(&mut self, start_ns: u64, s: Second) {
+        self.push_after(start_ns, s, true);
+    }
+}
+
+impl<S: Slot> LogReplay<S> {
+    /// On the windows of `ring`, empty; `from_log_start` as [`Self::new`].
+    pub(crate) fn of_ring(ring: RollingLeq<S>, from_log_start: bool) -> Self {
+        Self {
+            ring,
+            prev: None,
+            slot: 0,
+            rows: std::collections::VecDeque::new(),
+            from: 0,
+            settled: from_log_start,
+        }
+    }
+
+    /// Adds the log's next row, a second that started at `start_ns`; seconds without a row
+    /// before it are where the job stopped and started again (`restarted`), or were lost
+    /// while it ran: gaps in windows that go on.
+    pub(crate) fn push_after(&mut self, start_ns: u64, s: S, restarted: bool) {
         let cap = u64::from(self.ring.capacity());
         if let Some(prev) = self.prev {
             // Rows are a second apart; a longer step is seconds without a row.
             let step = ((start_ns.saturating_sub(prev) + NS / 2) / NS).max(1);
             let missing = step - 1;
-            if missing >= cap {
+            if missing >= cap && restarted {
                 // Nothing logged within the longest window before this row: the job that
                 // logged it started on empty windows.
                 self.ring.clear();
                 self.rows.clear();
                 self.slot += missing;
+                self.from = self.slot;
                 self.settled = true;
             } else if missing > 0 {
-                for _ in 0..missing {
-                    self.ring.push(Second::GAP);
+                for _ in 0..missing.min(cap) {
+                    self.ring.push(S::GAP);
                 }
                 self.slot += missing;
-                // The job restarted here and refilled its windows from the rows within
-                // its span; the slots before the oldest of them are gaps.
                 let span_start = self.slot.saturating_sub(cap);
                 while self.rows.front().is_some_and(|&r| r < span_start) {
                     self.rows.pop_front();
                 }
-                if let Some(&first) = self.rows.front() {
+                // The job restarted here and refilled its windows from the rows within
+                // its span; the slots before the oldest of them are gaps.
+                if restarted && let Some(&first) = self.rows.front() {
                     self.ring.forget_before(self.slot - first);
+                    self.from = first;
                 }
             }
         }
@@ -83,8 +103,19 @@ impl LogReplay {
         self.prev = Some(start_ns);
     }
 
+    /// Slots pushed since the replay began: the newest row's slot is one less.
+    pub(crate) fn slots(&self) -> u64 {
+        self.slot
+    }
+
+    /// The oldest slot the longest window holds.
+    pub(crate) fn oldest_slot(&self) -> u64 {
+        self.from
+            .max(self.slot.saturating_sub(u64::from(self.ring.capacity())))
+    }
+
     /// The windows as of the newest row.
-    pub fn windows(&self) -> &RollingLeq {
+    pub fn windows(&self) -> &RollingLeq<S> {
         &self.ring
     }
 

@@ -246,6 +246,15 @@ impl Period {
             Period::Day
         }
     }
+
+    /// Seconds from `local_seconds_of_day` back to the newest night second at or before it
+    /// (0 in the night).
+    pub fn since_night(local_seconds_of_day: u32) -> u32 {
+        match Self::at(local_seconds_of_day) {
+            Period::Night => 0,
+            Period::Day => local_seconds_of_day - Self::NIGHT_UNTIL_S + 1,
+        }
+    }
 }
 
 /// Per-band limits of each period, dB SPL (`None`: the band has no limit).
@@ -771,6 +780,9 @@ impl Transfer {
         }
     }
 }
+
+mod replay;
+pub use replay::{BandHistoryPoint, BandHistoryWindow, BandReplay, LoggedBand};
 
 #[cfg(test)]
 mod tests;
