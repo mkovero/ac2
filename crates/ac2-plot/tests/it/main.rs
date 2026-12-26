@@ -2,6 +2,7 @@
 //! links the whole dependency graph, so one link replaces one per file. A single area:
 //! `cargo nextest run -p ac2-plot -E 'test(/^golden::/)'` or `cargo test -p ac2-plot --test it golden::`.
 
+mod band_view;
 mod common;
 mod dynamics_view;
 mod embers;
