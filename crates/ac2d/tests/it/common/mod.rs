@@ -590,6 +590,7 @@ reply_kinds! {
     sim: ReplyBody::Sim(v) => v, ac2_proto::model::SimState;
     recordings: ReplyBody::Recordings(v) => v, Vec<ac2_proto::model::RecordingFile>;
     spl_band_log: ReplyBody::SplBandLog(v) => *v, ac2_proto::model::SplBandLog;
+    spl_band_history: ReplyBody::SplBandHistory(v) => *v, ac2_proto::model::SplBandHistory;
     events: ReplyBody::Events(v) => v, Vec<Event>;
     ack: ReplyBody::Ack { rev } => rev, Rev;
     backends: ReplyBody::Backends(v) => v, Vec<ac2_proto::model::BackendInfo>;

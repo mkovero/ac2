@@ -7,7 +7,10 @@
 //! control thread, which keeps the `spl_log` entity. Reset is a display operation of
 //! the meter: the log and the windows carry on through it.
 
+#[cfg(test)]
+mod band_history_tests;
 mod bands;
+pub(crate) use bands::limits_at_mic;
 #[cfg(test)]
 mod drift_tests;
 mod frames;

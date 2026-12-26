@@ -460,6 +460,11 @@ impl Control {
                 until,
                 step,
             }) => self.spl_band_log_get(meas, from, until, step),
+            Command::SplBandHistoryGet(ac2_proto::SplBandHistoryGetArgs {
+                meas,
+                windows,
+                span,
+            }) => self.spl_band_history_get(meas, &windows, span),
 
             Command::SweepRun(ac2_proto::SweepRunArgs {
                 lease_token,

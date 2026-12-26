@@ -7,8 +7,9 @@ use std::sync::{Arc, Mutex};
 
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
-    BAND_COUNT, BandLevelSource, BandTransferSet, HistorySpan, LeqAlarm, LeqAlarmKind, LeqConfig,
-    LeqJudgement, MeasKind, MeasScope, Measurement, PeakQuantity, SplHistory, SplLog, SplLogWhich,
+    BAND_COUNT, BandLevelSource, BandTransferSet, BandWindowId, HistorySpan, LeqAlarm,
+    LeqAlarmKind, LeqConfig, LeqJudgement, MeasKind, MeasScope, Measurement, PeakQuantity, SplLog,
+    SplLogWhich,
 };
 use ac2_proto::spl_log::SplLogInfo;
 use ac2_proto::units::{MeasId, Rev, WallNs};
@@ -17,6 +18,7 @@ use ac2_traces::session::{SavedSplLog, SplLogOnDisk};
 
 use super::Control;
 use crate::autosave::{LogSpec, Resume};
+use crate::band_history;
 use crate::jobs::spl::LeqSetup;
 use crate::leq_history;
 use crate::leq_log::{self, Basis, LeqLog, LogHead, LogInput, NewLog, SharedLog};
@@ -274,17 +276,11 @@ impl Control {
         let MeasKind::Spl { config } = &m.config.kind else {
             return Err(internal("SPL meter without its config"));
         };
+        leq_history::check_span("spl.history_get", &span).map_err(invalid)?;
         let log = self.logs.live.get(&meas);
         let extent = log.and_then(|l| leq_log::lock(l).extent());
         let mut h = match span {
             HistorySpan::Newest { seconds } => {
-                if seconds > SplHistory::MAX_POINTS {
-                    return Err(invalid(format!(
-                        "spl.history_get newest: {seconds} s, at most {}: take a range with \
-                         a larger step_s",
-                        SplHistory::MAX_POINTS
-                    )));
-                }
                 let (rows, from_log_start) = match log {
                     Some(l) => {
                         leq_log::lock(l).tail(leq_history::rows_needed(&config.leq, seconds))
@@ -294,21 +290,6 @@ impl Control {
                 leq_history::history(meas, &config.leq, &rows, from_log_start, seconds)
             }
             HistorySpan::Range { from, to, step_s } => {
-                if step_s == 0 || to < from {
-                    return Err(invalid(
-                        "spl.history_get range: `to` must not be before `from` and `step_s` \
-                         at least 1",
-                    ));
-                }
-                let step = u64::from(step_s);
-                let points = to / step - from / step + 1;
-                if points > u64::from(SplHistory::MAX_POINTS) {
-                    return Err(invalid(format!(
-                        "spl.history_get range: {points} points of {step_s} s, at most \
-                         {}: take a larger step_s",
-                        SplHistory::MAX_POINTS
-                    )));
-                }
                 // The first second wanted is computed over the longest window before it.
                 let back = leq_history::rows_needed(&config.leq, 0) as u64;
                 let (rows, from_log_start) = match log {
@@ -668,6 +649,46 @@ impl Control {
         ac2_traces::band_log::span_reply(meas, from, until, step, &rows)
             .map(|r| ReplyBody::SplBandLog(Box::new(r)))
             .map_err(invalid)
+    }
+
+    /// `spl.band_history_get`: chosen band windows over a span of the current band log,
+    /// replayed from rows copied out of it (the job goes on logging).
+    pub(super) fn spl_band_history_get(
+        &self,
+        meas: MeasId,
+        ids: &[BandWindowId],
+        span: HistorySpan,
+    ) -> Result<ReplyBody, ProtoError> {
+        let m = self.spl_meter(meas)?;
+        let MeasKind::Spl { config } = &m.config.kind else {
+            return Err(internal("SPL meter without its config"));
+        };
+        let Some(bands) = &config.bands else {
+            return Err(invalid(format!("{} has no band meter", m.config.name)));
+        };
+        leq_history::check_span("spl.band_history_get", &span).map_err(invalid)?;
+        let windows = band_history::chosen(bands, ids).map_err(invalid)?;
+        let back = windows.iter().map(|w| w.seconds).max().unwrap_or(1);
+        let (extent, (rows, from_log_start)) = match self.logs.live.get(&meas) {
+            Some(l) => {
+                let l = leq_log::lock(l);
+                let rows = match span {
+                    HistorySpan::Newest { seconds } => l.band_tail((seconds + back) as usize),
+                    // The first second wanted is computed over the longest window before it.
+                    HistorySpan::Range { from, to, .. } => {
+                        l.band_rows_at(from.saturating_sub(u64::from(back)), to)
+                    }
+                };
+                (l.band_extent(), rows)
+            }
+            None => (None, (Vec::new(), true)),
+        };
+        let mut h = band_history::history(meas, ids, &windows, &rows, from_log_start, span);
+        h.first_second = extent.map(|e| e.first);
+        h.last_second = extent.map(|e| e.last);
+        h.log_start = extent.map(|e| e.start);
+        h.log_until = extent.map(|e| e.until);
+        Ok(ReplyBody::SplBandHistory(Box::new(h)))
     }
 
     /// `spl.band_transfer`: the transfer computed and stored in the band meter's

@@ -3,8 +3,10 @@
 //! connected (an app restarted, another machine) gets what the `leq` frames it missed
 //! carried (`docs/design/leq.md`, *The history strip*).
 
+use std::ops::Range;
+
 use ac2_core::leq::{Judgement, Latch, LogReplay, WindowSpec, judge_window};
-use ac2_proto::model::{LeqConfig, LevelScale, LogGap, SplHistory, SplLogRow};
+use ac2_proto::model::{HistorySpan, LeqConfig, LevelScale, LogGap, SplHistory, SplLogRow};
 use ac2_proto::units::{MeasId, WallNs};
 
 use crate::conv;
@@ -46,9 +48,7 @@ pub(crate) fn history(
 ) -> SplHistory {
     let mut h = replay(meas, cfg, rows, from_log_start);
     if let Some(newest) = h.second.last().copied() {
-        let from = h
-            .second
-            .partition_point(|s| s + u64::from(seconds) <= newest);
+        let from = newest_from(&h.second, newest, seconds);
         h.second.drain(..from);
         h.at.drain(..from);
         h.leq.iter_mut().for_each(|v| drop(v.drain(..from)));
@@ -98,15 +98,7 @@ pub(crate) fn range_history(
         }
         return h;
     }
-    let step = u64::from(step_s);
-    let mut k = lo;
-    while k < hi {
-        // Buckets on whole multiples of the step stay put as a client pans.
-        let bucket = full.second[k] / step;
-        let mut j = k;
-        while j < hi && full.second[j] / step == bucket {
-            j += 1;
-        }
+    for Range { start: k, end: j } in buckets(&full.second, lo..hi, step_s) {
         h.second.push(full.second[j - 1]);
         h.at.push(full.at[j - 1]);
         for i in 0..n {
@@ -118,9 +110,56 @@ pub(crate) fn range_history(
             h.leq[i].push(worst);
             h.over[i].push(full.over[i][k..j].iter().any(|o| *o));
         }
-        k = j;
     }
     h
+}
+
+/// Where the newest `seconds` indices up to `newest` begin in `second`.
+pub(crate) fn newest_from(second: &[u64], newest: u64, seconds: u32) -> usize {
+    second.partition_point(|s| s + u64::from(seconds) <= newest)
+}
+
+/// The buckets of `within` (positions in `second`): runs of indices with the same
+/// `second / step_s`. On whole multiples of the step they stay put as a client pans.
+pub(crate) fn buckets(second: &[u64], within: Range<usize>, step_s: u32) -> Vec<Range<usize>> {
+    let step = u64::from(step_s.max(1));
+    let mut out = Vec::new();
+    let mut k = within.start;
+    while k < within.end {
+        let bucket = second[k] / step;
+        let n = second[k..within.end].partition_point(|s| s / step == bucket);
+        out.push(k..k + n);
+        k += n;
+    }
+    out
+}
+
+/// Refuses a span that is not one or has more points than a reply carries; `command` names
+/// the request.
+pub(crate) fn check_span(command: &str, span: &HistorySpan) -> Result<(), String> {
+    const MAX: u32 = SplHistory::MAX_POINTS;
+    match *span {
+        HistorySpan::Newest { seconds } if seconds > MAX => Err(format!(
+            "{command} newest: {seconds} s, at most {MAX}: take a range with a larger step_s"
+        )),
+        HistorySpan::Newest { .. } => Ok(()),
+        HistorySpan::Range { from, to, step_s } => {
+            if step_s == 0 || to < from {
+                return Err(format!(
+                    "{command} range: `to` must not be before `from` and `step_s` at least 1"
+                ));
+            }
+            let step = u64::from(step_s);
+            let points = (to / step - from / step).saturating_add(1);
+            if points > u64::from(MAX) {
+                return Err(format!(
+                    "{command} range: {points} points of {step_s} s, at most {MAX}: take a \
+                     larger step_s"
+                ));
+            }
+            Ok(())
+        }
+    }
 }
 
 /// Each window of `cfg` second by second over every row of `rows` (see [`history`]), the

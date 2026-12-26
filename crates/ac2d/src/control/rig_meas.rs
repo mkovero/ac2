@@ -292,6 +292,7 @@ impl Control {
             | Command::SplLogNew { .. }
             | Command::SplBandTransfer { .. }
             | Command::SplBandLogGet(_)
+            | Command::SplBandHistoryGet(_)
             | Command::SplHistoryGet { .. }
             | Command::SweepRun(..)
             | Command::DynamicsRun(..)

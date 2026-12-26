@@ -35,6 +35,7 @@
 mod authlog;
 mod autosave;
 mod backend;
+mod band_history;
 mod batch_pool;
 mod burst;
 mod cadence;

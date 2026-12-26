@@ -165,6 +165,28 @@ fn grow<T>(rows: &mut VecDeque<T>) {
     }
 }
 
+/// The newest `n` of the rows held of a log of `total`, oldest first, and whether the first
+/// of them is the log's first row.
+fn newest<T: Copy>(held: &VecDeque<T>, total: u64, n: usize) -> (Vec<T>, bool) {
+    let skip = held.len().saturating_sub(n);
+    let first = total - held.len() as u64 + skip as u64;
+    (held.iter().skip(skip).copied().collect(), first == 0)
+}
+
+/// The rows held whose index (`second`) lies in `from ..= to`, as [`newest`].
+fn indexed<T: Copy>(
+    held: &VecDeque<T>,
+    total: u64,
+    second: impl Fn(&T) -> u64,
+    from: u64,
+    to: u64,
+) -> (Vec<T>, bool) {
+    let lo = held.partition_point(|r| second(r) < from);
+    let hi = held.partition_point(|r| second(r) <= to);
+    let first = total - held.len() as u64 + lo as u64;
+    (held.range(lo..hi.max(lo)).copied().collect(), first == 0)
+}
+
 /// Now on the wall clock to the millisecond: a log's start, which its file's header holds
 /// at that resolution, so a log read back keeps the identity it was served under.
 fn started_now() -> WallNs {
@@ -442,21 +464,34 @@ impl LeqLog {
     /// The newest `n` rows held (or all), oldest first, and whether the first of them is
     /// the log's first row (nothing was logged before it).
     pub(crate) fn tail(&self, n: usize) -> (Vec<SplLogRow>, bool) {
-        let skip = self.rows.len().saturating_sub(n);
-        let first = self.total - self.rows.len() as u64 + skip as u64;
-        (self.rows.iter().skip(skip).copied().collect(), first == 0)
+        newest(&self.rows, self.total, n)
     }
 
     /// The rows held whose index lies in `from ..= to`, oldest first, and whether the
     /// first of them is the log's first row.
     pub(crate) fn rows_in(&self, from: u64, to: u64) -> (Vec<SplLogRow>, bool) {
-        let lo = self.rows.partition_point(|r| r.second < from);
-        let hi = self.rows.partition_point(|r| r.second <= to);
-        let first = self.total - self.rows.len() as u64 + lo as u64;
-        (
-            self.rows.range(lo..hi.max(lo)).copied().collect(),
-            first == 0,
-        )
+        indexed(&self.rows, self.total, |r| r.second, from, to)
+    }
+
+    /// The newest `n` band rows, as [`Self::tail`].
+    pub(crate) fn band_tail(&self, n: usize) -> (Vec<BandLogRow>, bool) {
+        newest(&self.bands, self.band_total, n)
+    }
+
+    /// The band rows whose index lies in `from ..= to`, as [`Self::rows_in`].
+    pub(crate) fn band_rows_at(&self, from: u64, to: u64) -> (Vec<BandLogRow>, bool) {
+        indexed(&self.bands, self.band_total, |r| r.second, from, to)
+    }
+
+    /// The oldest and newest band second held; `None` without one.
+    pub(crate) fn band_extent(&self) -> Option<Extent> {
+        let (a, z) = (self.bands.front()?, self.bands.back()?);
+        Some(Extent {
+            first: a.second,
+            last: z.second,
+            start: a.start,
+            until: WallNs(z.start.0 + NS),
+        })
     }
 
     /// The oldest and newest second held; `None` while empty.

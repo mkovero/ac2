@@ -35,7 +35,7 @@ async fn connect(h: &Handle) -> Client {
 }
 
 /// A clock whose local time of day is `at_s` (s after midnight) now.
-fn clock_at(at_s: u32) -> LocalClock {
+pub(super) fn clock_at(at_s: u32) -> LocalClock {
     let now = (wall_now_ns() / 1_000_000_000 % 86_400) as i64;
     // Within ±12 h, as a zone's offset is: the band log refuses one beyond ±18 h.
     let east = (i64::from(at_s) - now + 43_200).rem_euclid(86_400) - 43_200;
@@ -44,7 +44,7 @@ fn clock_at(at_s: u32) -> LocalClock {
     }
 }
 
-fn tone(freq: f64, level: f64) -> GeneratorSettings {
+pub(super) fn tone(freq: f64, level: f64) -> GeneratorSettings {
     GeneratorSettings {
         signal: Signal::Sine {
             freq: Hz(freq),
@@ -80,7 +80,7 @@ fn b63(f: &BandLeqFrame) -> (f64, Option<f64>, LeqJudgement) {
     cell(f, B63)
 }
 
-fn meter(bands: Option<BandLeqConfig>) -> MeasConfig {
+pub(super) fn meter(bands: Option<BandLeqConfig>) -> MeasConfig {
     MeasConfig {
         scope: ac2_proto::model::MeasScope::Session,
         name: "FOH SPL".into(),
@@ -104,7 +104,7 @@ fn meter(bands: Option<BandLeqConfig>) -> MeasConfig {
     }
 }
 
-async fn start(clock: LocalClock) -> (Handle, Client, tempfile::TempDir) {
+pub(super) async fn start(clock: LocalClock) -> (Handle, Client, tempfile::TempDir) {
     init_log();
     let dir = tempfile::tempdir().unwrap();
     let mut cfg = config(realtime_rig(), local_ipc());
@@ -142,7 +142,7 @@ async fn log_until(c: &Client, what: &str, ok: impl Fn(&SplLog) -> bool) -> SplL
     .await
 }
 
-async fn calibrate(c: &Client, lease: &StimulusLease) {
+pub(super) async fn calibrate(c: &Client, lease: &StimulusLease) {
     play(lease, tone(1000.0, -20.0)).await.unwrap();
     let deadline = Instant::now() + WAIT;
     loop {

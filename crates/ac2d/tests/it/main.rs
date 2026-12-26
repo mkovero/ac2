@@ -4,6 +4,7 @@
 
 mod artnet;
 mod autosave;
+mod band_history;
 mod band_leq;
 mod big_state;
 mod bin_lock;

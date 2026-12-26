@@ -133,14 +133,21 @@ fn alarm_kind(prev: LeqJudgement, j: LeqJudgement) -> Option<LeqAlarmKind> {
     }
 }
 
-/// The core's limits of a window, dB SPL, on the 28 bands: its own band's alone.
-fn limits_of(w: &BandWindow, band: usize) -> BandLimits {
+/// The core's limits of a window at the mic, dB SPL, on the 28 bands: its own band's
+/// alone, moved there by `transfer`. A band whose attenuation the transfer does not know has
+/// none at the mic.
+pub(crate) fn limits_at_mic(
+    w: &BandWindow,
+    band: usize,
+    transfer: Option<&Transfer>,
+) -> BandLimits {
     let mut night = [None; BANDS];
     night[band] = w.limit.map(|l| l.0);
-    match w.day_offset {
+    let own = match w.day_offset {
         Some(o) => BandLimits::night_and_offset_day(night, o.0),
         None => BandLimits::always(night),
-    }
+    };
+    transfer.map_or(own, |t| t.foh_limits(&own))
 }
 
 impl BandMeter {
@@ -164,7 +171,6 @@ impl BandMeter {
                 return None;
             }
         };
-        // A band without a transfer has no limit at the mic: its attenuation is unknown.
         let transfer = cfg.transfer.as_ref().map(conv::band_transfer);
         let wins = cfg
             .windows
@@ -174,7 +180,6 @@ impl BandMeter {
                 let band = spec.index()?;
                 let windows =
                     BandWindows::new(seconds, &[band], conv::weighting(spec.weighting), horizon);
-                let own = limits_of(spec, band);
                 let empty = BandState {
                     value: windows.windows().value(0),
                     level_db: f64::NAN,
@@ -186,7 +191,7 @@ impl BandMeter {
                     spec: spec.clone(),
                     seconds,
                     band,
-                    limits: transfer.as_ref().map_or(own, |t| t.foh_limits(&own)),
+                    limits: limits_at_mic(spec, band, transfer.as_ref()),
                     windows,
                     states: vec![empty],
                     latch: Latch::default(),
