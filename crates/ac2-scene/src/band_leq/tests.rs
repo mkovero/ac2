@@ -48,7 +48,7 @@ fn transfer(place: &str) -> BandTransferSet {
 /// The 545 low-frequency preset (an LZeq 60 min window per band 20 … 200 Hz, night and
 /// day limits) plus an LAeq 15 min window per band, added high to low, only 63 Hz's with
 /// a limit (one day and night), the limits moved from `flat 4` through a measured transfer.
-fn cfg() -> BandLeqConfig {
+pub(super) fn cfg() -> BandLeqConfig {
     let mut c = BandLeqPreset::Finland545Lf.apply(None);
     for i in (0..LF_BAND_COUNT).rev() {
         let mut w = BandWindow::minutes(Hz(BAND_NOMINAL_HZ[i]), 15, Weighting::A);
@@ -62,7 +62,11 @@ fn cfg() -> BandLeqConfig {
 }
 
 /// The text of `f` as the daemon sends it, its windows placed from the worst on.
-fn band_leq_text(c: &BandLeqConfig, f: &BandLeqFrame, chrome: PlotChrome) -> BandLeqText {
+pub(super) fn band_leq_text(
+    c: &BandLeqConfig,
+    f: &BandLeqFrame,
+    chrome: PlotChrome,
+) -> BandLeqText {
     super::band_leq_text(c, &crate::served_tests::placed(f), chrome)
 }
 
@@ -79,7 +83,7 @@ fn col(row: usize, i: usize) -> usize {
 /// The LZeq hour full at night: 63 Hz 3.2 dB over and cooling down for 412 s, 50 Hz near
 /// and on course, the rest well under, 200 Hz without a limit. The LAeq quarter half full:
 /// 63 Hz under its limit, the rest without one.
-fn frame() -> BandLeqFrame {
+pub(super) fn frame() -> BandLeqFrame {
     let n = LF_BAND_COUNT;
     let state = |i: usize, duration: f64, weighting, elapsed: f64| BandWindowState {
         band: Hz(BAND_NOMINAL_HZ[i]),
@@ -483,7 +487,7 @@ fn presets_and_transfer_read_in_words() {
     );
 }
 
-fn view(c: &BandLeqConfig, f: &BandLeqFrame) -> BandLeqView {
+pub(super) fn view(c: &BandLeqConfig, f: &BandLeqFrame) -> BandLeqView<'static> {
     BandLeqView {
         meter: "FOH SPL".into(),
         cal: "M30 · calibrated".into(),
@@ -492,12 +496,13 @@ fn view(c: &BandLeqConfig, f: &BandLeqFrame) -> BandLeqView {
         stale: None,
         chrome: PlotChrome::Full,
         stage: false,
+        strip: None,
     }
 }
 
 const SIZE: Viewport = Viewport::new(1200.0, 700.0);
 
-fn texts(s: &BandLeqScene) -> Vec<String> {
+pub(super) fn texts(s: &BandLeqScene) -> Vec<String> {
     s.scene
         .layers
         .iter()

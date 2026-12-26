@@ -7,11 +7,12 @@
 
 use std::collections::VecDeque;
 
-use ac2_proto::frame::{LeqFlags, LeqFrame, LeqPeak};
+use ac2_proto::frame::{BandLeqFrame, LeqFlags, LeqFrame, LeqPeak};
 use ac2_proto::model::{
-    LeqAlarm, LeqAlarmKind, LeqConfig, LeqJudgement, LeqWindow, LevelScale, PeakQuantity,
-    PositionCorrection, SplHistory, Weighting,
+    BandLeqConfig, LeqAlarm, LeqAlarmKind, LeqConfig, LeqJudgement, LeqWindow, LevelScale,
+    PeakQuantity, PositionCorrection, SplBandHistory, SplHistory, Weighting,
 };
+use ac2_proto::units::{Seconds, WallNs};
 
 use crate::axis::{self, Axis, Mapping, Range, Scale, Steps};
 use crate::banner::{BannerRow, Status};
@@ -36,13 +37,16 @@ pub use columns::{
     ABOVE_LIMIT_DB, BELOW_LIMIT_DB, Behind, FREE_SPAN_DB, LeqColumn, LeqColumns, NAME_RATIO,
     VALUE_RATIO, ValueLabel, column_colors, column_range, shared_range,
 };
-use draw::{columns, draw_history, draw_tile, tile_below};
+pub(crate) use draw::{DrawnStrip, StripOf, draw_strip, split_strip};
+use draw::{columns, draw_tile, tile_below};
 pub use history::{
     HISTORY_S, HistoryLine, HistoryPoint, HistoryStrip, LeqHistory, LeqStripView, ReadoutRow,
-    StripReadout, StripSpan, history_caption, history_span, history_strip, strip_readout,
+    StripReadout, StripSpan, band_history_span, history_caption, history_span, history_strip,
+    strip_readout,
 };
+pub(crate) use history::{StripWindow, series_key};
 #[cfg(test)]
-use history::{decimate, lay_out_strip};
+use history::{decimate, lay_out_strip, leq_windows};
 pub use run::{LeqRunText, NewLogConfirm, new_log_confirm, run_text};
 use tiles::TILE_INSTRUCTION_EM;
 pub use tiles::{CANT_TELL, LeqTile, TileKind, TileState, leq_tiles, tile_colors, time_to};
@@ -258,25 +262,14 @@ pub(crate) fn leq_scene_under<T>(
         (size.height - top - cap.height - pad).max(1.0),
     );
     let (area, extra) = head(&mut c, area);
-    // The strip takes a third of a tall pane; a short one is all windows.
-    let show_history =
-        v.layout.history && v.history.is_some() && area.h >= 300.0 && area.w >= 300.0;
-    let (tiles_area, hist_area) = if show_history {
-        let hh = (area.h * 0.34).min(260.0);
-        // The strip's margins hold its axis labels; bare on the stage it has none.
-        let m = canvas::Margins::naked(naked);
-        let inset = if naked { 0.0 } else { m.left - pad };
-        (
-            Rect::new(area.x, area.y, area.w, area.h - hh - pad),
-            Some(Rect::new(
-                area.x + inset,
-                area.bottom() - hh + m.top,
-                area.w - inset,
-                hh - m.top - m.bottom,
-            )),
-        )
+    let split = if v.layout.history && v.history.is_some() {
+        split_strip(area, naked, pad)
     } else {
-        (area, None)
+        None
+    };
+    let (tiles_area, hist_area) = match split {
+        Some((tiles, strip)) => (tiles, Some(strip)),
+        None => (area, None),
     };
     let mut rects = Vec::new();
     let mut cols = None;
@@ -399,39 +392,22 @@ pub(crate) fn leq_scene_under<T>(
         .tiles
         .iter()
         .any(|t| matches!(t.state, TileState::Ok | TileState::Near | TileState::Over));
-    let mut strip_caption = None;
-    let mut readout = None;
-    let mut readout_box = None;
-    let history = match (hist_area, v.history) {
-        (Some(r), Some(h)) => {
-            let pts = v.strip.points.unwrap_or(h);
-            let s = history_strip(v.cfg, pts, judged, r, theme, v.strip.span);
-            draw_history(&mut c, &s, shared.as_deref(), v.chrome, theme);
-            let off = v.strip.span.utc_offset_s;
-            if v.strip.span.span.is_some() && v.chrome.caption() {
-                let text = history_caption(
-                    s.from,
-                    s.to,
-                    off,
-                    v.strip.live_key.as_deref(),
-                    v.strip.loading,
-                );
-                draw::history_note(&mut c, &s, &text, theme);
-                strip_caption = Some(text);
-            }
-            if v.chrome.cursor()
-                && let Some(t) = v.strip.cursor.filter(|t| *t >= s.from && *t <= s.to)
-            {
-                // The line stays where the cursor was put, also over a gap in the log,
-                // where there is nothing to read.
-                readout = strip_readout(v.cfg, pts, judged, t, off);
-                let area = Rect::new(0.0, top, size.width, (size.height - top).max(1.0));
-                readout_box =
-                    draw::history_cursor(&mut c, &s, t, readout.as_ref(), &v.strip, area, theme);
-            }
-            Some(s)
-        }
-        _ => None,
+    let drawn = hist_area.zip(v.history).map(|(r, h)| {
+        let of = StripOf {
+            windows: &history::leq_windows(v.cfg, judged),
+            live_s: history_span(v.cfg),
+            history: h,
+            view: &v.strip,
+            shared: shared.as_deref(),
+            note: None,
+            fitted: false,
+            pane: Rect::new(0.0, top, size.width, (size.height - top).max(1.0)),
+        };
+        draw_strip(&mut c, &of, r, v.chrome, theme)
+    });
+    let (history, strip_caption, readout, readout_box) = match drawn {
+        Some(d) => (Some(d.strip), d.caption, d.readout, d.readout_box),
+        None => (None, None, None, None),
     };
     let scene = LeqScene {
         scene: c.into_scene(size),

@@ -388,6 +388,7 @@ fn hours_of_history_draw_a_few_points_per_column_and_are_laid_out_once_per_frame
         assert!(r.len() >= 2);
     }
     // The same inputs reuse the strip; a new frame lays it out again.
+    let windows = leq_windows(&c, true);
     assert_eq!(
         history_strip(&c, &h, true, plot, &th, StripSpan::default()),
         s
@@ -397,11 +398,25 @@ fn hours_of_history_draw_a_few_points_per_column_and_are_laid_out_once_per_frame
     assert_ne!(s2, s);
     assert_eq!(
         s2,
-        lay_out_strip(&c, &h, true, plot, &th, StripSpan::default())
+        lay_out_strip(
+            &windows,
+            history_span(&c),
+            &h,
+            plot,
+            &th,
+            StripSpan::default()
+        )
     );
     let wider = Rect::new(40.0, 10.0, 700.0, 160.0);
     assert_eq!(
         history_strip(&c, &h, true, wider, &th, StripSpan::default()),
-        lay_out_strip(&c, &h, true, wider, &th, StripSpan::default())
+        lay_out_strip(
+            &windows,
+            history_span(&c),
+            &h,
+            wider,
+            &th,
+            StripSpan::default()
+        )
     );
 }

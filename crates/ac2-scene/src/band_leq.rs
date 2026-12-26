@@ -13,8 +13,8 @@
 use ac2_proto::frame::BandLeqFrame;
 use ac2_proto::model::{
     BAND_NOMINAL_HZ, BandLeqConfig, BandLeqPreset, BandLimitPlace, BandPeriod, BandTransferBand,
-    BandTransferSet, BandWindow, LeqJudgement, LevelScale, PositionCorrection, PredictedLeq,
-    PredictedWindow, TransferOrigin, Weighting, band_index,
+    BandTransferSet, BandWindow, BandWindowId, LeqJudgement, LevelScale, PositionCorrection,
+    PredictedLeq, PredictedWindow, TransferOrigin, Weighting, band_index,
 };
 
 use crate::banner::{BannerRow, Status};
@@ -26,8 +26,12 @@ use crate::theme::Theme;
 use crate::view::PlotChrome;
 
 mod draw;
+mod strip;
+#[cfg(test)]
+mod strip_tests;
 mod summary;
 pub use draw::{BandLeqScene, BandLeqView, band_leq_scene, bar_range};
+pub use strip::{BandStripView, ShownBand, shown_band};
 pub use summary::{
     limits_summary, predicted_note, predicted_summary, predicted_text, preset_source,
     preset_summary, transfer_band_parts, transfer_band_text, transfer_summary, windows_summary,
@@ -92,6 +96,7 @@ pub fn place_of(t: Option<&BandTransferSet>) -> &str {
 pub struct BandBar {
     /// The window: its index in the frame and the configuration.
     pub window: usize,
+    pub id: BandWindowId,
     pub nominal_hz: f64,
     /// `63`.
     pub label: String,
@@ -346,6 +351,11 @@ fn bar(f: &BandLeqFrame, k: usize, chrome: PlotChrome) -> BandBar {
     let limit_db = limit.filter(|_| is_judged);
     BandBar {
         window: k,
+        id: BandWindowId {
+            band: st.band,
+            duration: st.duration,
+            weighting: st.weighting,
+        },
         nominal_hz: nominal,
         label: band_label(nominal),
         name: band_window_name(nominal, duration, st.weighting),

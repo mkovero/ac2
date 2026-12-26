@@ -13,13 +13,41 @@ pub struct HistoryPoint {
     /// Leq (NaN: nothing measured).
     pub leq: f32,
     pub over: bool,
+    /// The limit it was judged against, where that changes over time (a band window's steps
+    /// between day and night); `None`: the strip's window has the one limit, or none.
+    pub limit: Option<f32>,
+}
+
+/// A window as a strip draws it, of a Leq or a band meter.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct StripWindow {
+    pub(crate) key: SeriesKey,
+    pub(crate) name: String,
+    /// Its one judged limit over the whole strip, if it has one.
+    pub(crate) limit: Option<f64>,
+}
+
+/// A series' window: its length (s) and weighting.
+pub(crate) type SeriesKey = (u64, Weighting);
+
+/// The windows of a Leq meter as its strip draws them; `judged`: the limits are in force (a
+/// calibrated meter).
+pub(super) fn leq_windows(cfg: &LeqConfig, judged: bool) -> Vec<StripWindow> {
+    cfg.windows
+        .iter()
+        .map(|w| StripWindow {
+            key: key(w),
+            name: window_name(w),
+            limit: w.limit.filter(|_| judged).map(|l| l.0),
+        })
+        .collect()
 }
 
 /// Each window's value over time, as received (one point per `leq` frame), keyed by the
 /// window's length and weighting so a changed configuration keeps the windows it kept.
 #[derive(Clone, Debug, Default)]
 pub struct LeqHistory {
-    series: Vec<((u64, Weighting), VecDeque<HistoryPoint>)>,
+    series: Vec<(SeriesKey, VecDeque<HistoryPoint>)>,
     scale: Option<LevelScale>,
     /// The columns' scale as of the newest frame ([`column_range`] keeps it while the
     /// levels allow).
@@ -45,8 +73,8 @@ struct StripKey {
     generation: u64,
     span: Option<(f64, f64)>,
     utc_offset_s: i32,
-    windows: Vec<LeqWindow>,
-    judged: bool,
+    windows: Vec<StripWindow>,
+    live_s: f64,
     plot: Rect,
     theme: Theme,
 }
@@ -68,8 +96,33 @@ impl std::fmt::Debug for StripCache {
     }
 }
 
-fn key(w: &LeqWindow) -> (u64, Weighting) {
-    (w.duration.0.round() as u64, w.weighting)
+fn key(w: &LeqWindow) -> SeriesKey {
+    series_key(w.duration, w.weighting)
+}
+
+pub(crate) fn series_key(duration: Seconds, w: Weighting) -> SeriesKey {
+    (duration.0.round() as u64, w)
+}
+
+/// The points of a series the daemon rebuilt: `limit` per point where it changes over time.
+fn rebuilt<'a>(
+    at: &'a [WallNs],
+    leq: &'a [f32],
+    over: &'a [bool],
+    limit: Option<&'a [f32]>,
+) -> impl Iterator<Item = HistoryPoint> + 'a {
+    at.iter()
+        .zip(leq.iter().zip(over))
+        .enumerate()
+        .map(move |(i, (t, (l, o)))| HistoryPoint {
+            t: t.0 as f64 / 1e9,
+            leq: *l,
+            over: *o,
+            limit: limit
+                .and_then(|l| l.get(i))
+                .copied()
+                .filter(|l| l.is_finite()),
+        })
 }
 
 impl LeqHistory {
@@ -79,42 +132,73 @@ impl LeqHistory {
         if f.leq.len() != cfg.windows.len() || f.flags.len() != cfg.windows.len() {
             return;
         }
-        if self.scale != Some(f.meta.scale) {
-            self.series.clear();
-            self.scale = Some(f.meta.scale);
-            self.range = None;
-        }
-        self.generation += 1;
+        self.in_unit(f.meta.scale);
         let (limits, values) = scale_inputs(cfg, f);
         self.range = Some(column_range(&limits, &values, f.meta.scale, self.range));
         for (i, w) in cfg.windows.iter().enumerate() {
-            let k = key(w);
-            let at = match self.series.iter().position(|(sk, _)| *sk == k) {
-                Some(p) => p,
-                None => {
-                    self.series.push((k, VecDeque::new()));
-                    self.series.len() - 1
-                }
-            };
-            let s = &mut self.series[at].1;
-            if s.back().is_some_and(|p| p.t >= t) {
-                continue;
-            }
             let p = HistoryPoint {
                 t,
                 leq: f.leq[i],
                 over: f.flags[i].contains(LeqFlags::OVER),
+                limit: None,
             };
-            // Frames come a second apart: one within half a second of the newest point is
-            // of the same second (that point rebuilt from the log, stamped at the second's
-            // end, or a frame sent again after a change of windows).
-            match s.back_mut() {
-                Some(b) if t - b.t < 0.5 => *b = p,
-                _ => s.push_back(p),
+            self.add(key(w), p);
+        }
+    }
+
+    /// Adds window `k` of a `band_leq` frame received at daemon wall time `t` (s), the one
+    /// window of this history.
+    pub fn push_band(&mut self, f: &BandLeqFrame, k: usize, t: f64) {
+        let (Some(w), Some(leq), Some(limit), Some(flags)) = (
+            f.meta.windows.get(k),
+            f.leq.get(k),
+            f.limit.get(k),
+            f.flags.get(k),
+        ) else {
+            return;
+        };
+        self.in_unit(f.meta.scale);
+        let p = HistoryPoint {
+            t,
+            leq: *leq,
+            over: flags.contains(LeqFlags::OVER),
+            limit: Some(*limit).filter(|_| flags.contains(LeqFlags::JUDGED)),
+        };
+        self.add(series_key(w.duration, w.weighting), p);
+    }
+
+    /// The next points are in `scale`: another unit starts over.
+    fn in_unit(&mut self, scale: LevelScale) {
+        if self.scale != Some(scale) {
+            self.series.clear();
+            self.scale = Some(scale);
+            self.range = None;
+        }
+        self.generation += 1;
+    }
+
+    /// Adds a received point to series `k`.
+    fn add(&mut self, k: SeriesKey, p: HistoryPoint) {
+        let at = match self.series.iter().position(|(sk, _)| *sk == k) {
+            Some(p) => p,
+            None => {
+                self.series.push((k, VecDeque::new()));
+                self.series.len() - 1
             }
-            while s.front().is_some_and(|p| p.t < t - HISTORY_S) {
-                s.pop_front();
-            }
+        };
+        let (s, t) = (&mut self.series[at].1, p.t);
+        if s.back().is_some_and(|b| b.t >= t) {
+            return;
+        }
+        // Frames come a second apart: one within half a second of the newest point is
+        // of the same second (that point rebuilt from the log, stamped at the second's
+        // end, or a frame sent again after a change of windows).
+        match s.back_mut() {
+            Some(b) if t - b.t < 0.5 => *b = p,
+            _ => s.push_back(p),
+        }
+        while s.front().is_some_and(|p| p.t < t - HISTORY_S) {
+            s.pop_front();
         }
     }
 
@@ -130,49 +214,65 @@ impl LeqHistory {
     /// the frames received since are in another unit (the meter's calibration changed
     /// meanwhile).
     pub fn backfill(&mut self, h: &SplHistory) {
-        let Some(newest) = h.at.last().map(|t| t.0 as f64 / 1e9) else {
-            return;
-        };
-        if self.scale.is_some_and(|s| s != h.scale) && !self.is_empty() {
-            return;
-        }
-        self.scale = Some(h.scale);
-        self.generation += 1;
         for (i, w) in h.windows.iter().enumerate() {
             let (Some(leq), Some(over)) = (h.leq.get(i), h.over.get(i)) else {
                 continue;
             };
-            let k = key(w);
-            let live: Vec<HistoryPoint> = match self.series.iter().find(|(sk, _)| *sk == k) {
-                // A frame is stamped a little after the end of its second: one within half
-                // a second of the newest rebuilt point is that point.
-                Some((_, s)) => s.iter().filter(|p| p.t > newest + 0.5).copied().collect(),
-                None => Vec::new(),
-            };
-            let rebuilt =
-                h.at.iter()
-                    .zip(leq.iter().zip(over))
-                    .map(|(t, (l, o))| HistoryPoint {
-                        t: t.0 as f64 / 1e9,
-                        leq: *l,
-                        over: *o,
-                    });
-            let mut s: VecDeque<HistoryPoint> = rebuilt.chain(live).collect();
-            if let Some(n) = s.back().map(|p| p.t) {
-                while s.front().is_some_and(|p| p.t < n - HISTORY_S) {
-                    s.pop_front();
-                }
+            self.put_under(key(w), h.scale, rebuilt(&h.at, leq, over, None));
+        }
+    }
+
+    /// Puts window `i` of a band history the daemon rebuilt (`spl.band_history_get`) under
+    /// what was received live, as [`Self::backfill`].
+    pub fn backfill_band(&mut self, h: &SplBandHistory, i: usize) {
+        let (Some(w), Some(leq), Some(over)) = (h.windows.get(i), h.leq.get(i), h.over.get(i))
+        else {
+            return;
+        };
+        let limit = h.limit.get(i).map(Vec::as_slice);
+        let k = series_key(w.duration, w.weighting);
+        self.put_under(k, h.scale, rebuilt(&h.at, leq, over, limit));
+    }
+
+    fn put_under(
+        &mut self,
+        k: SeriesKey,
+        scale: LevelScale,
+        rebuilt: impl Iterator<Item = HistoryPoint>,
+    ) {
+        let mut s: VecDeque<HistoryPoint> = rebuilt.collect();
+        let Some(newest) = s.back().map(|p| p.t) else {
+            return;
+        };
+        if self.scale.is_some_and(|s| s != scale) && !self.is_empty() {
+            return;
+        }
+        self.scale = Some(scale);
+        self.generation += 1;
+        let live: Vec<HistoryPoint> = match self.series.iter().find(|(sk, _)| *sk == k) {
+            // A frame is stamped a little after the end of its second: one within half
+            // a second of the newest rebuilt point is that point.
+            Some((_, s)) => s.iter().filter(|p| p.t > newest + 0.5).copied().collect(),
+            None => Vec::new(),
+        };
+        s.extend(live);
+        if let Some(n) = s.back().map(|p| p.t) {
+            while s.front().is_some_and(|p| p.t < n - HISTORY_S) {
+                s.pop_front();
             }
-            match self.series.iter_mut().find(|(sk, _)| *sk == k) {
-                Some((_, old)) => *old = s,
-                None => self.series.push((k, s)),
-            }
+        }
+        match self.series.iter_mut().find(|(sk, _)| *sk == k) {
+            Some((_, old)) => *old = s,
+            None => self.series.push((k, s)),
         }
     }
 
     /// Points of window `w`, oldest first.
     pub fn points(&self, w: &LeqWindow) -> Option<&VecDeque<HistoryPoint>> {
-        let k = key(w);
+        self.series_of(key(w))
+    }
+
+    fn series_of(&self, k: SeriesKey) -> Option<&VecDeque<HistoryPoint>> {
         self.series.iter().find(|(sk, _)| *sk == k).map(|(_, s)| s)
     }
 
@@ -211,24 +311,41 @@ impl LeqHistory {
             .iter()
             .enumerate()
             .map(|(i, w)| {
-                let pts =
-                    h.at.iter()
-                        .zip(h.leq.get(i).into_iter().flatten())
-                        .zip(h.over.get(i).into_iter().flatten())
-                        .map(|((t, l), o)| HistoryPoint {
-                            t: t.0 as f64 / 1e9,
-                            leq: *l,
-                            over: *o,
-                        })
-                        .collect();
-                (key(w), pts)
+                let (leq, over) = (h.leq.get(i), h.over.get(i));
+                let pts = rebuilt(
+                    &h.at,
+                    leq.map_or(&[], Vec::as_slice),
+                    over.map_or(&[], Vec::as_slice),
+                    None,
+                );
+                (key(w), pts.collect())
             })
             .collect();
+        Self::fetched(series, h.scale, h.step_s)
+    }
+
+    /// Window `i` of a span of the band log as the daemon computed it, as
+    /// [`Self::from_span`].
+    pub fn from_band_span(h: &SplBandHistory, i: usize) -> Self {
+        let mut s = Self::fetched(Vec::new(), h.scale, h.step_s);
+        if let (Some(w), Some(leq), Some(over)) = (h.windows.get(i), h.leq.get(i), h.over.get(i)) {
+            let limit = h.limit.get(i).map(Vec::as_slice);
+            let pts = rebuilt(&h.at, leq, over, limit).collect();
+            s.series.push((series_key(w.duration, w.weighting), pts));
+        }
+        s
+    }
+
+    fn fetched(
+        series: Vec<(SeriesKey, VecDeque<HistoryPoint>)>,
+        scale: LevelScale,
+        step_s: u32,
+    ) -> Self {
         Self {
             series,
-            scale: Some(h.scale),
+            scale: Some(scale),
             range: None,
-            step: h.step_s.max(1),
+            step: step_s.max(1),
             generation: 1,
             strip: StripCache::default(),
         }
@@ -256,7 +373,16 @@ fn scale_inputs(cfg: &LeqConfig, f: &LeqFrame) -> (Vec<f64>, Vec<f64>) {
 
 /// Time span the strip shows: twice the longest window, between 2 min and 2 h.
 pub fn history_span(cfg: &LeqConfig) -> f64 {
-    let longest = cfg.windows.iter().map(|w| w.duration.0).fold(0.0, f64::max);
+    span_of(cfg.windows.iter().map(|w| w.duration))
+}
+
+/// [`history_span`] of a band meter's windows.
+pub fn band_history_span(cfg: &BandLeqConfig) -> f64 {
+    span_of(cfg.windows.iter().map(|w| w.duration))
+}
+
+fn span_of(windows: impl Iterator<Item = Seconds>) -> f64 {
+    let longest = windows.map(|d| d.0).fold(0.0, f64::max);
     (2.0 * longest).clamp(120.0, 7200.0)
 }
 
@@ -281,6 +407,9 @@ pub struct HistoryLine {
     pub over: Vec<Vec<[f32; 2]>>,
     /// y of the limit line, when the window has a judged limit in view.
     pub limit_y: Option<f32>,
+    /// The limit line of a window whose limit changes over time: level while one is in
+    /// force, NaN where none was.
+    pub limits: Vec<[f32; 2]>,
 }
 
 /// The history strip as drawn.
@@ -305,12 +434,25 @@ pub fn history_strip(
     theme: &Theme,
     look: StripSpan,
 ) -> HistoryStrip {
+    let windows = leq_windows(cfg, judged);
+    strip_of(&windows, history_span(cfg), h, plot, theme, look)
+}
+
+/// [`history_strip`] of `windows`, `live_s` seconds long while live.
+pub(crate) fn strip_of(
+    windows: &[StripWindow],
+    live_s: f64,
+    h: &LeqHistory,
+    plot: Rect,
+    theme: &Theme,
+    look: StripSpan,
+) -> HistoryStrip {
     let key = StripKey {
         generation: h.generation,
         span: look.span,
         utc_offset_s: look.utc_offset_s,
-        windows: cfg.windows.clone(),
-        judged,
+        windows: windows.to_vec(),
+        live_s,
         plot,
         theme: theme.clone(),
     };
@@ -320,7 +462,7 @@ pub fn history_strip(
     {
         return s.clone();
     }
-    let s = lay_out_strip(cfg, h, judged, plot, theme, look);
+    let s = lay_out_strip(windows, live_s, h, plot, theme, look);
     *cache = Some((key, s.clone()));
     s
 }
@@ -376,9 +518,9 @@ pub(super) fn decimate(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
 }
 
 pub(super) fn lay_out_strip(
-    cfg: &LeqConfig,
+    windows: &[StripWindow],
+    live_s: f64,
     h: &LeqHistory,
-    judged: bool,
     plot: Rect,
     theme: &Theme,
     look: StripSpan,
@@ -386,7 +528,7 @@ pub(super) fn lay_out_strip(
     let step = f64::from(h.step());
     let (from, to, x, to_x): (f64, f64, Axis, Box<dyn Fn(f64) -> f64>) = match look.span {
         None => {
-            let span = history_span(cfg);
+            let span = live_s;
             let now = h.newest().unwrap_or(0.0);
             let in_minutes = span > 180.0;
             let unit = if in_minutes { 60.0 } else { 1.0 };
@@ -425,19 +567,23 @@ pub(super) fn lay_out_strip(
     // y from what is in view: values and limits, at least 20 dB, on 5 dB steps.
     let mut lo = f64::INFINITY;
     let mut hi = f64::NEG_INFINITY;
-    for w in &cfg.windows {
-        if let Some(ps) = h.points(w) {
+    for w in windows {
+        if let Some(ps) = h.series_of(w.key) {
             for p in since(ps, from).take_while(|p| p.t <= to + step) {
                 let v = f64::from(p.leq);
                 if v.is_finite() {
                     lo = lo.min(v);
                     hi = hi.max(v);
                 }
+                if let Some(l) = p.limit.map(f64::from) {
+                    lo = lo.min(l);
+                    hi = hi.max(l);
+                }
             }
         }
-        if judged && let Some(l) = w.limit {
-            lo = lo.min(l.0);
-            hi = hi.max(l.0);
+        if let Some(l) = w.limit {
+            lo = lo.min(l);
+            hi = hi.max(l);
         }
     }
     if !lo.is_finite() {
@@ -455,8 +601,7 @@ pub(super) fn lay_out_strip(
     // carry them.
     let unit = h.scale.map_or("", LevelScale::unit);
     let y = axis::linear_axis(Range::new(ylo, yhi), plot.bottom(), plot.y, unit);
-    let lines = cfg
-        .windows
+    let lines = windows
         .iter()
         .enumerate()
         .map(|(i, w)| {
@@ -465,8 +610,9 @@ pub(super) fn lay_out_strip(
             let mut over: Vec<Vec<[f32; 2]>> = Vec::new();
             let mut run: Vec<[f32; 2]> = Vec::new();
             let mut last_t: Option<f64> = None;
+            let mut limits: Vec<[f32; 2]> = Vec::new();
             for p in h
-                .points(w)
+                .series_of(w.key)
                 .into_iter()
                 .flat_map(|ps| since(ps, from - step))
                 .take_while(|p| p.t <= to + 2.0 * step)
@@ -481,6 +627,13 @@ pub(super) fn lay_out_strip(
                     }
                     run.clear();
                 }
+                let x_of = |t: f64| x.mapping.to_px(to_x(t));
+                let since = last_t.filter(|lt| p.t - lt <= 2.5 * step);
+                step_limit(
+                    &mut limits,
+                    [x_of(since.unwrap_or(p.t)), x_of(p.t)],
+                    p.limit.map(|l| y.mapping.to_px(f64::from(l))),
+                );
                 last_t = Some(p.t);
                 let v = f64::from(p.leq);
                 if !v.is_finite() {
@@ -518,11 +671,12 @@ pub(super) fn lay_out_strip(
                 pts.pop();
             }
             HistoryLine {
-                name: window_name(w),
+                name: w.name.clone(),
                 color,
                 points: decimate(&pts),
                 over: over.iter().map(|r| decimate(r)).collect(),
-                limit_y: w.limit.filter(|_| judged).map(|l| y.mapping.to_px(l.0)),
+                limit_y: w.limit.map(|l| y.mapping.to_px(l)),
+                limits,
             }
         })
         .collect();
@@ -533,6 +687,28 @@ pub(super) fn lay_out_strip(
         x,
         y,
         lines,
+    }
+}
+
+/// Continues the limit line of a window over a point's time, from `x[0]` to `x[1]`, at `y`
+/// (`None`: no limit in force, the line breaks). A changed limit steps straight up or down;
+/// an unchanged one lengthens the segment it is on.
+fn step_limit(line: &mut Vec<[f32; 2]>, [from, to]: [f32; 2], y: Option<f32>) {
+    let Some(y) = y else {
+        if line.last().is_some_and(|q| q[0].is_finite()) {
+            line.push([f32::NAN, f32::NAN]);
+        }
+        return;
+    };
+    match line.last_mut() {
+        Some(q) if q[1] == y && q[0] >= from => q[0] = to,
+        last => {
+            // After lost time the line breaks, as the level's does.
+            if last.is_some_and(|q| q[0].is_finite() && q[0] < from) {
+                line.push([f32::NAN, f32::NAN]);
+            }
+            line.extend([[from, y], [to, y]]);
+        }
     }
 }
 
@@ -639,12 +815,22 @@ pub fn strip_readout(
     t: f64,
     utc_offset_s: i32,
 ) -> Option<StripReadout> {
+    readout_of(&leq_windows(cfg, judged), h, t, utc_offset_s)
+}
+
+/// [`strip_readout`] of `windows`.
+pub(crate) fn readout_of(
+    windows: &[StripWindow],
+    h: &LeqHistory,
+    t: f64,
+    utc_offset_s: i32,
+) -> Option<StripReadout> {
     let step = f64::from(h.step());
     let scale = h.scale?;
     let mut at = None;
     let mut rows = Vec::new();
-    for (i, w) in cfg.windows.iter().enumerate() {
-        let Some(ps) = h.points(w) else {
+    for (i, w) in windows.iter().enumerate() {
+        let Some(ps) = h.series_of(w.key) else {
             continue;
         };
         // A point stands for the time up to it: the first at or after `t`.
@@ -655,13 +841,13 @@ pub fn strip_readout(
         at.get_or_insert(p.t);
         let v = f64::from(p.leq);
         let mut value = format::scaled_level(v, scale);
-        if judged && let Some(l) = w.limit {
-            value.push_str(&format!(" · limit {}", format::spl(l.0)));
+        if let Some(l) = p.limit.map(f64::from).or(w.limit) {
+            value.push_str(&format!(" · limit {}", format::spl(l)));
             if p.over {
                 value.push_str(" · over");
             }
         }
-        let text = crate::readout::row(&[window_name(w), value]);
+        let text = crate::readout::row(&[w.name.clone(), value]);
         rows.push(ReadoutRow {
             window: i,
             text,

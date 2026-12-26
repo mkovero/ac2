@@ -155,13 +155,105 @@ pub(super) fn draw_tile(
     c.overlay.labels.push(unit);
 }
 
-pub(super) fn draw_history(
+/// Splits a history strip off the bottom of `area`: what is left above it, and its plot.
+/// The strip takes a third of a tall pane; one too short or too narrow for it (`None`) is
+/// all windows.
+pub(crate) fn split_strip(area: Rect, naked: bool, pad: f32) -> Option<(Rect, Rect)> {
+    if area.h < 300.0 || area.w < 300.0 {
+        return None;
+    }
+    let hh = (area.h * 0.34).min(260.0);
+    // The strip's margins hold its axis labels; bare on the stage it has none.
+    let m = canvas::Margins::naked(naked);
+    let inset = if naked { 0.0 } else { m.left - pad };
+    Some((
+        Rect::new(area.x, area.y, area.w, area.h - hh - pad),
+        Rect::new(
+            area.x + inset,
+            area.bottom() - hh + m.top,
+            area.w - inset,
+            hh - m.top - m.bottom,
+        ),
+    ))
+}
+
+/// A strip as drawn, with what its caption, cursor and the cursor's plate say.
+pub(crate) struct DrawnStrip {
+    pub(crate) strip: HistoryStrip,
+    pub(crate) caption: Option<String>,
+    pub(crate) readout: Option<StripReadout>,
+    pub(crate) readout_box: Option<PlateBox>,
+}
+
+/// What a strip is drawn from.
+pub(crate) struct StripOf<'a> {
+    pub(crate) windows: &'a [StripWindow],
+    /// Its length while live, s.
+    pub(crate) live_s: f64,
+    /// The history received.
+    pub(crate) history: &'a LeqHistory,
+    pub(crate) view: &'a LeqStripView<'a>,
+    /// The weighting the names leave to the pane's caption.
+    pub(crate) shared: Option<&'a str>,
+    /// Said after the last window's name in the legend.
+    pub(crate) note: Option<&'a str>,
+    /// The caption is cut to what the legend leaves of the strip's width.
+    pub(crate) fitted: bool,
+    /// The pane under its banners, where the plate may be put.
+    pub(crate) pane: Rect,
+}
+
+/// Draws a strip in `plot`: its lines and limits, its caption while it looks back, and its
+/// cursor with what it reads.
+pub(crate) fn draw_strip(
     c: &mut Canvas,
-    s: &HistoryStrip,
-    shared: Option<&str>,
+    of: &StripOf<'_>,
+    plot: Rect,
     chrome: crate::view::PlotChrome,
     theme: &Theme,
-) {
+) -> DrawnStrip {
+    let view = of.view;
+    let pts = view.points.unwrap_or(of.history);
+    let s = history::strip_of(of.windows, of.live_s, pts, plot, theme, view.span);
+    let legend_end = draw_history(c, &s, of, chrome, theme);
+    let off = view.span.utc_offset_s;
+    let mut caption = None;
+    if view.span.span.is_some() && chrome.caption() {
+        let text = history_caption(s.from, s.to, off, view.live_key.as_deref(), view.loading);
+        let text = if of.fitted {
+            let room = s.plot.right() - 6.0 - legend_end;
+            crate::spl::cut(&text, room.max(0.0), theme.small_font_size)
+        } else {
+            text
+        };
+        history_note(c, &s, &text, theme);
+        caption = Some(text);
+    }
+    let (mut readout, mut readout_box) = (None, None);
+    if chrome.cursor()
+        && let Some(t) = view.cursor.filter(|t| *t >= s.from && *t <= s.to)
+    {
+        // The line stays where the cursor was put, also over a gap in the log, where there
+        // is nothing to read.
+        readout = history::readout_of(of.windows, pts, t, off);
+        readout_box = history_cursor(c, &s, t, readout.as_ref(), view, of.pane, theme);
+    }
+    DrawnStrip {
+        strip: s,
+        caption,
+        readout,
+        readout_box,
+    }
+}
+
+/// The strip's grid, lines and legend; where the legend ends, px.
+fn draw_history(
+    c: &mut Canvas,
+    s: &HistoryStrip,
+    of: &StripOf<'_>,
+    chrome: crate::view::PlotChrome,
+    theme: &Theme,
+) -> f32 {
     canvas::pane_frame(
         c,
         s.plot,
@@ -172,21 +264,22 @@ pub(super) fn draw_history(
         Style { chrome, theme },
     );
     for l in &s.lines {
+        let limit = Stroke {
+            color: l.color,
+            width: 1.2,
+            dash: Some(Dash {
+                on: 6.0,
+                off: 4.0,
+                offset: 0.0,
+            }),
+        };
         if let Some(y) = l.limit_y {
-            canvas::hline(
-                c,
-                s.plot,
-                y,
-                Stroke {
-                    color: l.color,
-                    width: 1.2,
-                    dash: Some(Dash {
-                        on: 6.0,
-                        off: 4.0,
-                        offset: 0.0,
-                    }),
-                },
-            );
+            canvas::hline(c, s.plot, y, limit);
+        }
+        if l.limits.len() > 1 {
+            c.data
+                .polylines
+                .push(Polyline::clipped(l.limits.clone(), limit, s.plot));
         }
         if l.points.len() > 1 {
             c.data.polylines.push(Polyline::clipped(
@@ -206,21 +299,26 @@ pub(super) fn draw_history(
     // Legend: each window's name in its colour, along the top of the strip, after the
     // axis's unit.
     let mut x = s.plot.x + 6.0 + canvas::text_width(&s.y.title, theme.small_font_size) + 12.0;
-    for l in &s.lines {
-        let name = shown_name(&l.name, shared);
+    for (i, l) in s.lines.iter().enumerate() {
+        let mut name = shown_name(&l.name, of.shared).to_string();
+        if let Some(note) = of.note.filter(|_| i + 1 == s.lines.len()) {
+            name.push_str(&format!(" · {note}"));
+        }
+        let name_w = canvas::text_width(&name, theme.small_font_size);
         c.overlay.labels.push(label(
-            name.to_string(),
+            name,
             [x, s.plot.y + 4.0],
             anchor(HAlign::Left, VAlign::Top),
             theme.small_font_size,
             l.color,
         ));
-        x += canvas::text_width(name, theme.small_font_size) + 12.0;
+        x += name_w + 12.0;
     }
+    x
 }
 
 /// The caption of a strip looking back, along its top right in the dim text.
-pub(super) fn history_note(c: &mut Canvas, s: &HistoryStrip, text: &str, theme: &Theme) {
+fn history_note(c: &mut Canvas, s: &HistoryStrip, text: &str, theme: &Theme) {
     c.overlay.labels.push(label(
         text.to_string(),
         [s.plot.right() - 6.0, s.plot.y + 4.0],
@@ -236,7 +334,7 @@ pub(super) fn history_note(c: &mut Canvas, s: &HistoryStrip, text: &str, theme: 
 /// hangs from the strip's right edge under its caption; dragged, it sits where it was
 /// dropped in `area` (the pane under its banners). Its box, for the mouse; `None` with
 /// nothing read there.
-pub(super) fn history_cursor(
+fn history_cursor(
     c: &mut Canvas,
     s: &HistoryStrip,
     t: f64,

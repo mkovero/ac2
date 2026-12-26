@@ -2,6 +2,8 @@
 //! window.
 
 use super::*;
+use crate::leq::{HistoryStrip, StripReadout, split_strip};
+use crate::plate::PlateBox;
 use crate::view::Style;
 
 // ---------------------------------------------------------------------------------------
@@ -9,7 +11,7 @@ use crate::view::Style;
 
 /// What the band view shows.
 #[derive(Clone, Debug, PartialEq)]
-pub struct BandLeqView {
+pub struct BandLeqView<'a> {
     /// `FOH SPL`.
     pub meter: String,
     /// Calibration text, with the mic.
@@ -26,6 +28,8 @@ pub struct BandLeqView {
     /// Drawn on the stage (full screen, the pane alone): at traces only the bars take the
     /// caption's and the notes' room there ([`PlotChrome::naked`]).
     pub stage: bool,
+    /// The history strip of one band under the bars; `None`: off.
+    pub strip: Option<BandStripView<'a>>,
 }
 
 /// The band view as drawn.
@@ -39,6 +43,23 @@ pub struct BandLeqScene {
     /// Per row, the bar scale, dB (bottom, top).
     pub ranges: Vec<(f64, f64)>,
     pub banners: Vec<BannerRow>,
+    /// The history strip, when it is on and there is room for it.
+    pub history: Option<HistoryStrip>,
+    /// While the strip is drawn: each bar's column and window, which a click shows in it.
+    pub picks: Vec<(Rect, BandWindowId)>,
+    /// The strip's caption while it looks back (`history · 14:02–15:10 · Home: live`).
+    pub strip_caption: Option<String>,
+    /// What the strip's cursor reads, as on its plate.
+    pub strip_readout: Option<StripReadout>,
+    /// The cursor values' plate as drawn.
+    pub readout_box: Option<PlateBox>,
+}
+
+impl BandLeqScene {
+    /// The plates the operator moves.
+    pub fn plates(&self) -> Vec<PlateBox> {
+        self.readout_box.into_iter().collect()
+    }
 }
 
 /// Below the lowest limit…
@@ -75,9 +96,9 @@ pub fn bar_range(bars: &[BandBar]) -> (f64, f64) {
 /// Lays the band view out in `size`: the meter and calibration on one line, the headline
 /// large, the limits' place and the prediction under it, then one row of columns per
 /// length and weighting, stacked in the order of their first windows, each under its
-/// caption and key.
+/// caption and key; the history strip under them when it is on and the pane is tall enough.
 pub fn band_leq_scene(
-    v: &BandLeqView,
+    v: &BandLeqView<'_>,
     status: &Status,
     theme: &Theme,
     size: Viewport,
@@ -197,7 +218,11 @@ pub fn band_leq_scene(
 
     // The rows, stacked: each its caption and key, then its columns.
     let n_win = t.rows.len().max(1);
-    let section_h = ((size.height - y - pad) / n_win as f32).max(1.0);
+    let below = Rect::new(pad, y, w, (size.height - y - pad).max(1.0));
+    let split = v.strip.as_ref().zip(split_strip(below, naked, pad));
+    let rows_h = split.map_or(below.h, |(_, (bars, _))| bars.h);
+    let shown = split.map(|(s, _)| s.shown.window);
+    let section_h = (rows_h / n_win as f32).max(1.0);
     let mut columns = Vec::with_capacity(t.rows.len());
     let mut ranges = Vec::with_capacity(t.rows.len());
     for (wi, win) in t.rows.iter().enumerate() {
@@ -213,7 +238,7 @@ pub fn band_leq_scene(
             &mut c,
             naked,
             win,
-            worst,
+            Marked { worst, shown },
             range,
             section,
             pad,
@@ -226,13 +251,47 @@ pub fn band_leq_scene(
         columns.push(cols);
         ranges.push(range);
     }
+    let pane = Rect::new(
+        0.0,
+        strip.rect.bottom(),
+        size.width,
+        (size.height - strip.rect.bottom()).max(1.0),
+    );
+    let drawn = split.map(|(s, (_, plot))| s.draw(&mut c, plot, pane, v.chrome, theme));
+    let picks = if drawn.is_some() {
+        t.rows
+            .iter()
+            .zip(&columns)
+            .flat_map(|(r, cols)| r.bars.iter().zip(cols))
+            .map(|(b, r)| (*r, b.id))
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let (history, strip_caption, strip_readout, readout_box) = match drawn {
+        Some(d) => (Some(d.strip), d.caption, d.readout, d.readout_box),
+        None => (None, None, None, None),
+    };
     BandLeqScene {
+        history,
+        picks,
+        strip_caption,
+        strip_readout,
+        readout_box,
         scene: c.into_scene(size),
         columns,
         headline,
         ranges,
         banners: strip.rows,
     }
+}
+
+/// The bars set apart in a row: the worst by its place in the row, and the one whose history
+/// the strip draws by its window.
+#[derive(Clone, Copy)]
+struct Marked {
+    worst: Option<usize>,
+    shown: Option<usize>,
 }
 
 /// One row's caption, key and columns in the section `(top, height)`; its columns. `naked`
@@ -242,7 +301,7 @@ fn draw_window(
     c: &mut Canvas,
     naked: bool,
     t: &BandRowText,
-    worst: Option<usize>,
+    Marked { worst, shown }: Marked,
     range: (f64, f64),
     (top, height): (f32, f32),
     pad: f32,
@@ -398,7 +457,13 @@ fn draw_window(
             [x + cw / 2.0, area.bottom() + 4.0],
             anchor(HAlign::Center, VAlign::Top),
             label_fs,
-            if worst { theme.text } else { theme.axis_text },
+            if shown == Some(b.window) {
+                theme.trace_color(0)
+            } else if worst {
+                theme.text
+            } else {
+                theme.axis_text
+            },
         ));
         if let Some(u) = &b.under {
             c.overlay.labels.push(label(
