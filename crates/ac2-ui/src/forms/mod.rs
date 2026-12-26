@@ -467,7 +467,7 @@ impl Form {
         }
     }
 
-    /// Picks input `channel` in channel field `id` (tests).
+    /// Picks input `channel` in channel field `id`; false when the field does not list it.
     pub fn set_channel(&mut self, id: FieldId, channel: u16) -> bool {
         if let Some(Value::Channel {
             channels, index, ..

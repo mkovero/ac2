@@ -9,7 +9,7 @@
 //! records every input, each measurement input into its own trace and each crosstalk input
 //! as a curve on the measurement input's.
 
-use ac2_proto::model::{OpenStream, SweepConfig};
+use ac2_proto::model::{DynamicsConfig, LevelStepsConfig, OpenStream, SweepConfig};
 
 use super::{Field, FieldId, Form, FormKind, Value};
 
@@ -312,6 +312,37 @@ impl Form {
         };
         self.set_sweep_outputs(&[*first]);
         self
+    }
+
+    /// The measured inputs become the default ones (`marked`, ascending: the I marks of
+    /// Settings › Audio I/O): the lowest in a dialog that measures one, else all of them up
+    /// to the most a run of the kind records. The dialog's reference is never among them;
+    /// with no other marked the inputs stay as they are.
+    pub(crate) fn measure_on(&mut self, marked: &[u16]) {
+        let reference = self.channel(FieldId::Reference);
+        let mut picks: Vec<u16> = (marked.iter().copied())
+            .filter(|c| Some(*c) != reference)
+            .collect();
+        let Some(&first) = picks.first() else {
+            return;
+        };
+        if !self.has_rows() {
+            self.set_channel(FieldId::Measurement, first);
+            self.set_channel(FieldId::Input, first);
+            return;
+        }
+        picks.truncate(match self.kind {
+            FormKind::Dynamics => DynamicsConfig::MAX_INPUTS,
+            FormKind::LevelSteps => LevelStepsConfig::MAX_INPUTS,
+            _ => Rows::Measurement.max(),
+        });
+        self.set_sweep_inputs(&picks);
+        // Crosstalk is read against exactly one measured input, and is none itself.
+        if self.kind == FormKind::Sweep {
+            let mut crosstalk = self.sweep_crosstalk();
+            crosstalk.retain(|c| picks == [first] && *c != first);
+            self.set_sweep_crosstalk(&crosstalk);
+        }
     }
 
     /// The reference is an own output, and the only one played on.

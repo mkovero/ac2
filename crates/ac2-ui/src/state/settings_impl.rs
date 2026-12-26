@@ -556,6 +556,12 @@ impl AppState {
                     self.stimulus_ticks_now();
                 }
             }
+            Key::I if plain => {
+                d.assign(RoleKey::DefaultInput);
+                if matches!(d.focus, Row::Input(_)) {
+                    self.default_inputs_now();
+                }
+            }
             Key::N | Key::F2 if plain => {
                 let started = if matches!(d.focus, Row::Output(_)) {
                     d.start_label_edit()
@@ -636,6 +642,43 @@ impl AppState {
                 .insert((self.rig.id, dev), ticked);
             self.prefs_dirty = true;
         }
+    }
+
+    /// I on an input: from now on a new measurement starts on the marked ones of the device
+    /// shown. Nothing that exists, is armed or plays changes.
+    pub(super) fn default_inputs_now(&mut self) {
+        let open = self
+            .open_stream()
+            .map(|o| (o.input_device.clone(), o.config.input_channels.clone()));
+        let Overlay::Settings(s) = &mut self.overlay else {
+            return;
+        };
+        let d = &mut s.stream;
+        let Some(device) = d.device_info().map(|x| x.id.clone()) else {
+            return;
+        };
+        let captured = |c: u16| {
+            open.as_ref()
+                .is_some_and(|(id, inputs)| *id == device && inputs.contains(&c))
+        };
+        let names = |now: bool| {
+            d.inputs
+                .iter()
+                .filter(|r| d.default_inputs.contains(&r.channel) && captured(r.channel) == now)
+                .map(|r| ac2_scene::meter::channel_choice(r.channel, &r.label()))
+                .collect::<Vec<_>>()
+                .join(", ")
+        };
+        let said = ac2_scene::stim_rows::default_inputs(&names(true), &names(false));
+        let marked: Vec<u16> = d.default_inputs.iter().copied().collect();
+        d.notice = Some(said);
+        let key = (self.rig.id, device.0);
+        if marked.is_empty() {
+            self.prefs.default_inputs.remove(&key);
+        } else {
+            self.prefs.default_inputs.insert(key, marked);
+        }
+        self.prefs_dirty = true;
     }
 
     /// Enter on the max level row.

@@ -1,7 +1,7 @@
 //! UI preferences kept between runs (`ui.toml` in the ac2 config directory): the stimulus
 //! outputs last used on each output device (decision K4), the stimulus bar's level and
 //! signal per rig, what a new measurement starts from (`[stimulus_defaults."<rig id>"]`,
-//! `[default_outputs]`), the settings each kind of measurement was last made with per rig
+//! `[default_outputs]`, `[default_inputs]`), the settings each kind of measurement was last made with per rig
 //! (`[[dialogs."<rig id>"]]`), the stream dialog's choices
 //! per device — which inputs and outputs were in the stream, their roles and the mic
 //! names — the Leq view's layout, whether the panes show their key hints, how long the SPL
@@ -25,6 +25,9 @@
 //!
 //! [default_outputs]
 //! "000000000000fa4e/hw:UMC1820" = [1]
+//!
+//! [default_inputs]
+//! "000000000000fa4e/hw:UMC1820" = [2, 3]
 //!
 //! [sessions."000000000000fa4e/coreaudio/hw:UMC1820"]
 //! inputs = [1, 2, 3]
@@ -274,6 +277,11 @@ impl RigPrefs<'_> {
         self.prefs.default_outputs_for(self.rig, device)
     }
 
+    /// The inputs a new measurement measures, marked for input `device`.
+    pub fn default_inputs_for(&self, device: &str) -> Option<&[u16]> {
+        self.prefs.default_inputs_for(self.rig, device)
+    }
+
     /// The stream dialog choices remembered for `key` ([`UiPrefs::device_key`]).
     pub fn roles_for(&self, key: &str) -> Option<&DeviceRoles> {
         self.prefs.roles_for(self.rig, key)
@@ -364,6 +372,9 @@ pub struct UiPrefs {
     /// The outputs a new measurement plays on, keyed as `outputs`: the S marks of Settings ›
     /// Audio I/O.
     pub default_outputs: BTreeMap<(RigId, String), Vec<u16>>,
+    /// The inputs a new measurement measures, ascending, per rig and input device id: the I
+    /// marks of Settings › Audio I/O. A device with none has no entry.
+    pub default_inputs: BTreeMap<(RigId, String), Vec<u16>>,
     /// The level and signal a new measurement starts from, per rig: set in Settings › Audio
     /// I/O alone.
     pub stimulus_defaults: BTreeMap<RigId, StimPrefs>,
@@ -509,6 +520,7 @@ impl Default for UiPrefs {
             outputs: BTreeMap::new(),
             stimulus: BTreeMap::new(),
             default_outputs: BTreeMap::new(),
+            default_inputs: BTreeMap::new(),
             stimulus_defaults: BTreeMap::new(),
             dialogs: BTreeMap::new(),
             sessions: BTreeMap::new(),

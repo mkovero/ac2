@@ -542,7 +542,7 @@ once).
 
 | Page | What | Opened also by |
 |---|---|---|
-| Audio I/O | backend, input and output device, rate, buffer; inputs and outputs by name, roles, mics, the stimulus outputs, the reference; what a **new measurement** starts with (**Default signal**, **Default sine frequency**, **Default level**); this app's **Stop transfers with the stimulus** (on/off); the **max level**; Enter opens the audio I/O | **Shift+O** (on the input device), palette *Input setup…* (on the first input) |
+| Audio I/O | backend, input and output device, rate, buffer; inputs and outputs by name, roles, mics, the default inputs, the stimulus outputs, the reference; what a **new measurement** starts with (**Default signal**, **Default sine frequency**, **Default level**); this app's **Stop transfers with the stimulus** (on/off); the **max level**; Enter opens the audio I/O | **Shift+O** (on the input device), palette *Input setup…* (on the first input) |
 | Calibration | mics, curves, sensitivity calibrations ([below](#the-calibrations-view)) | palette *Calibrations…* |
 | SPL / Leq | the SPL meter's Leq windows, limits and band meter ([below](#leq-windows-and-limits)) | **Shift+L** |
 | Recording | how long the record toggle records (this app); where the daemon records (the rig) | |
@@ -937,7 +937,8 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   until a line calibration (see *Calibrating a line input*) makes it read dBu; a digital
   input always reads dBFS of its full scale.
 - **Roles**: **R** *reference* (the loopback return, one input; a line or digital input, so
-  **R** on a mic row drops the mic name); **S** *stimulus* (the outputs a new
+  **R** on a mic row drops the mic name); **I** *default input* (the inputs a new
+  measurement starts on, see below); **S** *stimulus* (the outputs a new
   measurement plays on; this app's choice, remembered per rig and device; on JACK connected to the playback ports when Enter opens the stream, at no other
   moment). An output marked **S** is a *source* too, the loopback's output included: the stream
   also captures what it plays, as the input *out N* (see *An output opened as a source*
@@ -957,9 +958,9 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   unpairs it. **N** on a paired row names the pair (`Main`, `AES 1`). A pair is two inputs
   of one kind (two mics, two line or two digital inputs) and the kind keys apply to both
   rows of a pair. The Inputs list shows a pair as one row with two meters.
-- The mouse works too: boxes, the *reference* / *mic* / *line* / *digital* / *pair* chips,
+- The mouse works too: boxes, the *reference* / *default* / *mic* / *line* / *digital* / *pair* chips,
   double click on a name. The foot of the page lists the keys:
-  `M mic · L line · A digital · Shift+P pair · N name · S stimulus output, a source too`.
+  `M mic · L line · A digital · Shift+P pair · N name · I default input · S stimulus output, a source too`.
 - **Output names**: **N** on an output names it for the whole rig (`Main L`; empty clears
   it); the stimulus bar names the stimulus outputs by it (`Main L, Main R`).
 - **Reference (loopback)**: names the reference pair in words (`Loop return (input 1) is the
@@ -984,6 +985,22 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   - The outputs marked **S** are the default outputs. They are also what the stream opens for
     the stimulus: a mark made on open audio counts for new measurements at once, but on JACK
     the output is connected at the next opening.
+- **Default inputs** (this app's, per rig and input device): the inputs marked **I** are what a
+  new measurement starts on. Mark any number; none is marked until you do. A mark counts for
+  new measurements at once, without reopening the audio I/O, and changes nothing that exists, is
+  armed or plays. **I** also ticks the row, so that the next **Enter** opens the stream with it.
+  - A dialog that measures one input (transfer, spectrum, RTA, SPL) opens on the lowest
+    marked one; a sweep, a dynamics run and level steps on all of them, in channel order, up to
+    the most the run records (16; dynamics and level steps 8).
+  - The marks stand over the inputs you last used. The dialog's reference stays as it would be
+    without them and is never measured: a mark on it is passed over, and so is one on an input
+    the open stream does not capture. A spectrum, an RTA and an SPL meter have no reference, so
+    they do start on a marked loopback input.
+  - A sweep keeps the crosstalk inputs you last used only while one input is measured, and not
+    one that is marked.
+  - With no mark that counts, a dialog opens on the inputs last used on the device, else on the
+    first mic. An output opened as a source and another rig's input have no mark. Existing
+    measurements, walks and the Programme meter do not follow the marks.
 - **Driver control panel…** (**P**, ASIO devices): opens the driver's own settings
   window (sample rate, buffer size, clock source, routing). On a Core Audio device the same
   key is **Audio MIDI Setup…**: it brings up macOS's Audio MIDI Setup, where the device's
@@ -1655,7 +1672,7 @@ generator's signal as the wire spells it), the outputs per device: at once while
 is armed, and while armed or playing once the daemon shows the change taken, so a refused
 level is never remembered. The defaults
 of **Settings › Audio I/O** are kept beside them (`[stimulus_defaults."<rig id>"]`,
-`[default_outputs]`).
+`[default_outputs]`, `[default_inputs]`).
 
 **Bin lock.** Beside a sine's frequency the bar shows its **bin lock**; click it (or run
 *Lock sine to FFT bins* from the palette or a spectrum pane's right-click menu) to turn it
@@ -4063,7 +4080,8 @@ RTA, SPL, dynamics and level-steps dialogs. **A level is never remembered**, in 
 the file: a sweep opens on the **Default level** of Settings › Audio I/O, a dynamics or level-steps
 dialog with its level rows empty. Inputs and outputs are remembered with the input and output
 device they were picked on; on another device the dialog has that device's own (*Output 2* at
-*none*). Every value is in its row, the name is a new one, and nothing plays: **Enter** makes
+*none*). The **default inputs** (the **I** rows of Settings › Audio I/O), where you marked any,
+stand over the measured inputs last used. Every value is in its row, the name is a new one, and nothing plays: **Enter** makes
 the measurement, as always. What the daemon refuses opens the dialog again as typed,
 with the reason, new or edited, and is not remembered. In a low window the rows of a dialog scroll (the wheel, or
 **↑**/**↓** onto a row) while its title, buttons and any refusal stay where they show. An input or output the audio I/O does not have now stays on its
@@ -4073,10 +4091,10 @@ another or reopen the audio I/O with it.
 | Field | Choices |
 |---|---|
 | reference | the stream's loopback input; without a loopback mapping it reads "choose the reference" and nothing is made until one is picked |
-| measurement | by name: the first mic |
+| measurement | by name: the first **default input** (the **I** rows of Settings › Audio I/O), else the one last used, else the first mic |
 | output | by name: the first **default output** (the **S** rows of Settings › Audio I/O). *Output 2* starts at *none* unless your last sweep on this output device had one: a second output would play the same sweep unseen, so further outputs are yours to add. While the reference is the loopback's input, its output must be among them: **Enter** without it is refused, naming the output to add |
 | output 2, 3 … | further outputs the same play drives. *Measurement 2* and *Output 2* are always there, after the dialog's other rows; the rows a pick adds (measurement 3 …, crosstalk 2 …, output 3 …) come below them, so a pick shifts none of the rows always there: after the last an empty row (*none*) adds the next; **←/→** to *none* drops one. **Space** lists every output on every output row, one that another row plays on marked with it (*out 6 · on Output 2*): picked, it moves here, that row taking this one's output, and a toast says what moved (**←/→** steps over those). On JACK **←/→** on an output row steps only over the outputs connected at open (stimulus outputs and the loopback's); **Space** lists every output |
-| measurement 2, 3 … | further mics the same play records, each into its own trace: once a mic is picked an empty row (*none*) follows to add the next; **←/→** to *none* drops one. No input twice, none the reference; at most 16 |
+| measurement 2, 3 … | further mics the same play records, each into its own trace, the other **default inputs** already in them: once a mic is picked an empty row (*none*) follows to add the next; **←/→** to *none* drops one. No input twice, none the reference; at most 16 |
 | crosstalk, crosstalk 2 … | *none* by default. An input you state no output drives (the other channel of a stereo path, a neighbouring channel of the rack): the same play records it and the run reads it as **crosstalk** re the measurement input, a curve on the measurement's trace, not a trace of its own and no distortion figures for it. A pick adds the next empty row; **←/→** to *none* drops one. No input twice, none the reference, none a measurement input; it needs exactly one measurement input (each of these is refused at **Enter** in words). Nothing is detected from level: what you name is read |
 | **level** | typed; opens on the **Default level** of Settings › Audio I/O, never the last sweep's. Several, comma-separated (`-40, -30, -20`, at most 16): one run plays each in the order typed, a trace per level |
 | from, to | typed, 20 Hz and 20 kHz by default |
@@ -5808,7 +5826,7 @@ Everything in the app is reachable from the keyboard.
   Display and palette commands.
 - Keys are scoped: the focused pane's keys apply first, then the global ones.
 - Settings pages have letter keys of their own, listed under each page (Audio I/O: **R**,
-  **M**, **S**, **N**, **D**, **P** the driver's settings; Calibration: **N**, **I**, **R**,
+  **M**, **I**, **S**, **N**, **D**, **P** the driver's settings; Calibration: **N**, **I**, **R**,
   **C**, **E**).
 - The defaults avoid `[ ] + - =` and other keys that need AltGr or a dead key on Nordic and
   other European layouts.

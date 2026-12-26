@@ -790,6 +790,7 @@ mod run_refused;
 
 mod new_meas;
 
+mod default_inputs;
 mod dialog_refused;
 mod dialog_rows;
 mod form_list;

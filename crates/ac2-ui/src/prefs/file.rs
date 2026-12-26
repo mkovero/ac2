@@ -79,6 +79,9 @@ struct File {
     /// What a new measurement plays on, as `stimulus_outputs`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     default_outputs: BTreeMap<String, Vec<u32>>,
+    /// What a new measurement measures, one-based inputs per `<rig id>/<input device id>`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    default_inputs: BTreeMap<String, Vec<u32>>,
     /// What a new measurement starts from, as `stimulus`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     stimulus_defaults: BTreeMap<String, toml::Value>,
@@ -581,9 +584,9 @@ impl AdviceFile {
     }
 }
 
-/// Zero-based outputs per rig and output device from the file's one-based ones; `what` names
+/// Zero-based channels per rig and device from the file's one-based ones; `what` names
 /// them when they are not channels.
-fn read_outputs(
+fn read_channels(
     f: BTreeMap<String, Vec<u32>>,
     what: &str,
 ) -> Result<BTreeMap<(RigId, String), Vec<u16>>, String> {
@@ -599,7 +602,7 @@ fn read_outputs(
     Ok(out)
 }
 
-fn write_outputs(o: &BTreeMap<(RigId, String), Vec<u16>>) -> BTreeMap<String, Vec<u32>> {
+fn write_channels(o: &BTreeMap<(RigId, String), Vec<u16>>) -> BTreeMap<String, Vec<u32>> {
     o.iter().map(|(k, o)| (rig_key(k), ones(o))).collect()
 }
 
@@ -614,6 +617,13 @@ impl UiPrefs {
     /// The outputs a new measurement of `rig` plays on, chosen for `device`.
     pub fn default_outputs_for(&self, rig: RigId, device: &str) -> Option<&[u16]> {
         self.default_outputs
+            .get(&(rig, device.to_owned()))
+            .map(Vec::as_slice)
+    }
+
+    /// The inputs a new measurement of `rig` measures, marked for input `device`.
+    pub fn default_inputs_for(&self, rig: RigId, device: &str) -> Option<&[u16]> {
+        self.default_inputs
             .get(&(rig, device.to_owned()))
             .map(Vec::as_slice)
     }
@@ -647,8 +657,9 @@ impl UiPrefs {
         for key in f.unknown.keys() {
             tracing::warn!("ui.toml: unknown setting `{key}` ignored");
         }
-        let outputs = read_outputs(f.stimulus_outputs, "stimulus outputs")?;
-        let default_outputs = read_outputs(f.default_outputs, "default outputs")?;
+        let outputs = read_channels(f.stimulus_outputs, "stimulus outputs")?;
+        let default_outputs = read_channels(f.default_outputs, "default outputs")?;
+        let default_inputs = read_channels(f.default_inputs, "default inputs")?;
         let mut sessions = BTreeMap::new();
         for (device, r) in f.sessions {
             let roles = r.parse().ok_or_else(|| {
@@ -707,6 +718,7 @@ impl UiPrefs {
             outputs,
             stimulus: super::stim_file::read(&f.stimulus, "stimulus"),
             default_outputs,
+            default_inputs,
             stimulus_defaults: super::stim_file::read(&f.stimulus_defaults, "stimulus_defaults"),
             dialogs: super::dialog_file::read(&f.dialogs),
             sessions,
@@ -814,9 +826,10 @@ impl UiPrefs {
                 y: w.pos.map(|p| p.1),
             }),
             recent_sessions: self.recent_sessions.clone(),
-            stimulus_outputs: write_outputs(&self.outputs),
+            stimulus_outputs: write_channels(&self.outputs),
             stimulus: super::stim_file::write(&self.stimulus),
-            default_outputs: write_outputs(&self.default_outputs),
+            default_outputs: write_channels(&self.default_outputs),
+            default_inputs: write_channels(&self.default_inputs),
             stimulus_defaults: super::stim_file::write(&self.stimulus_defaults),
             dialogs: super::dialog_file::write(&self.dialogs),
             sessions: self
