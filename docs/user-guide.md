@@ -5194,7 +5194,8 @@ the time before.
 - Settings › Display › **Leq history strip** (palette *Leq history*): each
   window over time against its limit (dashed), red where over; live, it shows twice the
   longest window (2 min … 2 h) up to the newest second, its last 4 hours rebuilt by the
-  daemon for a restarted or second app. A new log clears it.
+  daemon for a restarted or second app. A new log clears it. In the bands view it shows one
+  band ([Band Leq](#band-leq-band-limits-at-a-neighbours)).
 - **The strip as a graph**, over the whole log the daemon keeps (48 hours): the **wheel**
   zooms time about the pointer, a **drag** pans it, **I** / **O** zoom and **Ctrl+←** / **Ctrl+→** pan
   the focused pane's strip. Looking back, the caption at its top right says
@@ -5440,6 +5441,14 @@ transfer's summary).
   transfer", or estimated), a correction in force, and **"predicted LAeq 60 min in flat 4
   bedroom 23.6 dB SPL · at most 26.1 dB SPL · limit 25.0 dB SPL · NEAR"** ("at most" counts bound bands
   at their bound).
+- With **Leq history strip** on (Settings › Display, palette *Leq history*), **one band
+  window over time** is drawn under the bars against its limit (dashed, stepping where day
+  and night change), red where over. It shows the **worst band** and says so (`63 Hz band
+  LZeq 60 min · worst band`); **click a bar** to keep to that band, click it again for the
+  worst. Zoom, pan, cursor and **Home** are the Leq strip's (*The strip as a graph* above);
+  while you look back it stays on one band. The daemon computes the past from the band log
+  (48 hours) with the limits and the transfer **set now**: after a change of limits the whole
+  strip is judged by the new ones. A pane under about 300 px of room has no strip.
 - Uncalibrated, bands read dBFS and nothing is judged. Going over or back toasts like a
   window.
 

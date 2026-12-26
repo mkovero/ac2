@@ -47,8 +47,7 @@ to `backlog-done.md` as one line with the commit. No status reports here: what i
 
 ## Band Leq (design `band-leq.md`)
 
-- **Band history view** (per-band Leq over time from the band log); a recorder's file-time marks
-  for transfer spans; spans of a fast-pace replay.
+- A recorder's file-time marks for transfer spans; spans of a fast-pace replay.
 
 ## Protocol tidy-up
 

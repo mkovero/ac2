@@ -295,8 +295,22 @@ section and transfer step; `ac2 spl bands set|watch|transfer|log|estimate`).
   one row of bars, low band to high ("LZeq 60 min · night limits (22–07)"); the headline
   follows the worst band; it says nothing about a transfer (that is configuration, shown in
   the dialog and `ac2 spl bands set`).
+- **History**: `spl.band_history_get` returns chosen windows over time (at most
+  `SplBandHistory::MAX_WINDOWS` = 16 a request, points and spans bounded as
+  `spl.history_get`'s), replayed from the band log by `ac2_core::band_leq::BandReplay` with
+  the arithmetic and the over / back latch of the live windows, on rows copied out of the log
+  so the meter never waits for it. The view's strip is the Leq strip (`ac2_scene::leq`), on
+  one band window: the one clicked, else the worst. The app fetches a window when a strip
+  first shows it, and the frames go on it.
 
 Decisions and why:
+- A past second is judged against the limits and the transfer configured now, for its own time of
+  day: the log holds band levels, not limits, and one strip against one set of limits is
+  comparable from end to end. Each point carries its limit, as day and night differ.
+- While the strip looks back it stays on the band it showed: the worst band of the moment
+  says nothing about the past looked at.
+- The band picked is the pane's for the app's run, not stored: the worst band is the default
+  after a restart.
 - The transfer lives in the meter's configuration, not the calibration store: it belongs to
   a FOH position and a place, not to a mic, and travels with the session and autosave.
 - The measuring-position correction is not applied to the band meter: it is set on A/C
@@ -318,4 +332,4 @@ Decisions and why:
 - The living-room preset keeps its eleven windows without limits: the bars are what the
   operator looks at while the predicted LAeq is what is judged.
 
-Not built: band history in the view, a recorder's file-time marks in the transfer step.
+Not built: a recorder's file-time marks in the transfer step.
