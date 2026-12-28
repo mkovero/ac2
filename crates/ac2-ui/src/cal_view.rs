@@ -10,7 +10,7 @@
 //! - N names the mic on an input; I imports a curve file for the focused mic (path);
 //!   R renames the focused curve; Delete deletes the focused curve or sensitivity
 //!   calibration (pressed twice);
-//! - Enter ends a typed edit; Esc closes.
+//! - Enter ends a typed edit, and starts one on the electrical uncertainty; Esc closes.
 //!
 //! Another rig's input in the stream is listed read-only, as the Audio I/O page's remote
 //! rows read it: its kind, curve and calibration are that rig's (calibrated on its device,
@@ -22,6 +22,8 @@
 
 use ac2_proto::cal;
 use ac2_proto::model::{CalKey, CurveChoice, InputKind, InputSetup, LineCalKey, MicCurveId, State};
+
+use ac2_proto::units::Db;
 
 use crate::acoustic_dialog::AcousticDialog;
 use crate::electrical_dialog::ElectricalDialog;
@@ -39,11 +41,13 @@ pub enum CalLine {
     Sensitivity(CalKey),
     /// A line calibration.
     Line(LineCalKey),
+    /// The uncertainty this app states with an electrical calibration.
+    Uncertainty,
 }
 
 /// The lines of `s`: inputs (the open stream's captured inputs, remote ones included, and
 /// every input with a mic name; no output opened as a source), then the mic library curve by curve, then the sensitivity
-/// calibrations.
+/// calibrations, last this app's electrical uncertainty.
 pub fn lines(s: &State) -> Vec<CalLine> {
     let mut inputs: Vec<u16> = s
         .inputs
@@ -82,6 +86,7 @@ pub fn lines(s: &State) -> Vec<CalLine> {
             .iter()
             .map(|e| CalLine::Line(e.key.clone())),
     );
+    v.push(CalLine::Uncertainty);
     v
 }
 
@@ -94,6 +99,8 @@ pub enum EditKind {
     ImportPath { mic: String, input: Option<u16> },
     /// A new label for a curve.
     Rename(MicCurveId),
+    /// The electrical uncertainty.
+    Uncertainty,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -113,6 +120,8 @@ pub enum CalAction {
         mic: String,
         input: Option<u16>,
     },
+    /// The uncertainty of this app's next electrical calibrations.
+    Uncertainty(Db),
     /// `cal.curve_rename`.
     Rename(MicCurveId, String),
     /// `cal.curve_delete`.
@@ -293,7 +302,7 @@ impl CalView {
             ),
             Some(CalLine::Curve(id)) => (Some(id.mic), None),
             Some(CalLine::Sensitivity(k)) => (Some(k.mic), None),
-            Some(CalLine::Line(_)) | None => (None, None),
+            Some(CalLine::Line(_) | CalLine::Uncertainty) | None => (None, None),
         };
         let Some(mic) = mic else {
             self.notice = Some("name the mic first (N), then I imports its curve".into());
@@ -304,6 +313,18 @@ impl CalView {
             text: String::new(),
         });
         true
+    }
+
+    /// Enter on the electrical uncertainty: types it, from the one set.
+    pub fn start_uncertainty(&mut self, s: &State, now: Db) {
+        if self.focused(s) != Some(CalLine::Uncertainty) {
+            return;
+        }
+        self.clear();
+        self.edit = Some(CalEdit {
+            kind: EditKind::Uncertainty,
+            text: now.0.to_string(),
+        });
     }
 
     /// Typing goes to a typed edit or a calibration dialog.
@@ -523,6 +544,9 @@ impl CalView {
             EditKind::Rename(id) => {
                 cal::check_label(&text).map(|()| CalAction::Rename(id.clone(), text))
             }
+            EditKind::Uncertainty => {
+                ac2_scene::cal::typed_uncertainty(&text).map(CalAction::Uncertainty)
+            }
         };
         match r {
             Ok(a) => {
@@ -546,6 +570,7 @@ impl CalView {
                 "New label for {}",
                 ac2_scene::cal::curve_name(&id.mic, &id.label)
             ),
+            EditKind::Uncertainty => format!("{} (± dB)", ac2_scene::cal::UNCERTAINTY_ROW),
         })
     }
 }
@@ -564,11 +589,13 @@ pub struct LineText {
     pub warn: bool,
 }
 
-/// The text of every line of `s`; `now` and `offset` age the calibrations.
+/// The text of every line of `s`; `now` and `offset` age the calibrations, `uncertainty` is
+/// this app's.
 pub fn line_texts(
     s: &State,
     now: ac2_proto::units::WallNs,
     offset: ac2_scene::time::ClockOffset,
+    uncertainty: Db,
 ) -> Vec<LineText> {
     use ac2_proto::cal::CurveUse;
     lines(s)
@@ -630,6 +657,13 @@ pub fn line_texts(
                     line,
                 }
             }
+            CalLine::Uncertainty => LineText {
+                title: ac2_scene::cal::UNCERTAINTY_ROW.to_owned(),
+                detail: ac2_scene::cal::uncertainty(uncertainty),
+                extra: ac2_scene::cal::UNCERTAINTY_HINT.to_owned(),
+                warn: false,
+                line,
+            },
             CalLine::Line(k) => {
                 let e = s.line_calibrations.iter().find(|e| e.key == *k);
                 LineText {

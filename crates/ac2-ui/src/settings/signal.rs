@@ -1,8 +1,8 @@
 //! The stimulus rows of the Audio I/O page (the signal's, then this app's stop and level):
-//! which row has the focus and the sine frequency or the level being typed.
+//! which row has the focus and the value being typed.
 
 use ac2_scene::stim_rows::StimRow;
-use ac2_scene::stimulus::SignalRow;
+use ac2_scene::stimulus::{SignalKind, SignalRow};
 
 use super::{Page, Settings};
 
@@ -13,7 +13,7 @@ pub struct SignalRows {
     pub focus: Option<SignalRow>,
     /// The focused row of this app's stimulus settings after the signal rows.
     pub app: Option<StimRow>,
-    /// The frequency or the level being typed; empty shows the one set.
+    /// The value being typed; empty shows the one set.
     pub text: String,
     pub error: Option<String>,
 }
@@ -26,9 +26,9 @@ pub enum StimFocus {
 }
 
 impl StimFocus {
-    /// The rows, top to bottom.
-    pub fn rows() -> Vec<StimFocus> {
-        SignalRow::ALL
+    /// The rows with `kind` the default signal, top to bottom.
+    pub fn rows(kind: SignalKind) -> Vec<StimFocus> {
+        SignalRow::shown(kind)
             .into_iter()
             .map(StimFocus::Signal)
             .chain(StimRow::ALL.map(StimFocus::App))
@@ -57,22 +57,22 @@ impl SignalRows {
         }
     }
 
-    /// The focused row takes typed text: the sine's frequency or the level.
+    /// The focused row takes typed text.
     pub fn typed(&self) -> bool {
-        self.focus == Some(SignalRow::Frequency) || self.app == Some(StimRow::Level)
+        self.focus.is_some_and(SignalRow::typed) || self.app == Some(StimRow::Level)
     }
 
-    /// Enter on the frequency row: the frequency typed, or the reason it is refused.
-    /// `rate_hz`: the open stream's sample rate.
-    pub fn enter(&mut self, rate_hz: Option<u32>) -> Option<ac2_proto::units::Hz> {
-        match ac2_scene::stimulus::typed_sine_freq(&self.text, rate_hz) {
-            Ok(hz) => {
+    /// Enter on a typed signal row: the value `read` takes from the text typed, or the
+    /// reason it is refused.
+    pub fn enter<T>(&mut self, read: impl FnOnce(&str) -> Result<T, String>) -> Option<T> {
+        match read(&self.text) {
+            Ok(v) => {
                 *self = Self {
                     focus: self.focus,
                     app: self.app,
                     ..Self::default()
                 };
-                Some(hz)
+                Some(v)
             }
             Err(e) => {
                 self.error = Some(e);

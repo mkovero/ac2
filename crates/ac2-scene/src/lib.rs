@@ -87,6 +87,7 @@ pub mod sacn;
 pub mod scroll_clock;
 pub mod sessions;
 pub mod settle;
+pub mod sim_rows;
 pub mod spectrograph;
 pub mod spectrograph_3d;
 pub mod spectrum;

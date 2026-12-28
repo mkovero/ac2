@@ -299,6 +299,7 @@ impl AppState {
         swallow: Option<char>,
         out: &mut Vec<Request>,
     ) {
+        use ac2_proto::cal::DEFAULT_ELECTRICAL_UNCERTAINTY;
         use eframe::egui::Key;
         let Some(st) = self.rig.mirror.as_ref().and_then(|m| m.state.clone()) else {
             self.overlay = Overlay::None;
@@ -307,6 +308,7 @@ impl AppState {
         let Overlay::Settings(s) = &mut self.overlay else {
             return;
         };
+        let uncertainty = self.prefs.electrical_uncertainty;
         let v = &mut s.cal;
         if let Some(d) = &mut v.acoustic {
             if let Some(a) = crate::acoustic_dialog::key(d, &chord) {
@@ -335,7 +337,10 @@ impl AppState {
         let plain = !(chord.command || chord.alt);
         let action = match chord.key {
             Key::Enter if v.edit.is_some() => v.finish(&st),
-            Key::Enter => None,
+            Key::Enter => {
+                v.start_uncertainty(&st, uncertainty.unwrap_or(DEFAULT_ELECTRICAL_UNCERTAINTY));
+                None
+            }
             Key::ArrowUp => {
                 v.move_focus(&st, -1);
                 None
@@ -385,6 +390,9 @@ impl AppState {
             }
             Key::E if plain => {
                 if v.start_electrical(&st) {
+                    if let Some(d) = &mut v.electrical {
+                        d.uncertainty = uncertainty;
+                    }
                     self.swallow_text = typed_char(&chord);
                 }
                 None
@@ -415,6 +423,10 @@ impl AppState {
             }),
             CalAction::Import { path, mic, input } => {
                 out.push(Request::ImportCurve { path, mic, input })
+            }
+            CalAction::Uncertainty(u) => {
+                self.prefs.electrical_uncertainty = Some(u);
+                self.prefs_dirty = true;
             }
             CalAction::Rename(id, label) => out.push(Request::Call {
                 what: format!(

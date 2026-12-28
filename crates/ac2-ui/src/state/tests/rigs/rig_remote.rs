@@ -375,10 +375,15 @@ fn remote_declared(t: &mut T, kind: Option<InputKind>, cal: CalStatus, audio: Re
 /// The Calibration page's line of pupu's input, and the meter row's label.
 fn remote_cal_line(t: &T) -> (crate::cal_view::LineText, String) {
     let st = t.st.daemon().cloned().expect("state");
-    let line = crate::cal_view::line_texts(&st, WallNs(3 * 3_600_000_000_000), Default::default())
-        .into_iter()
-        .find(|l| l.line == crate::cal_view::CalLine::Input(REMOTE_BASE))
-        .expect("the remote input is listed");
+    let line = crate::cal_view::line_texts(
+        &st,
+        WallNs(3 * 3_600_000_000_000),
+        Default::default(),
+        ac2_proto::units::Db(1.0),
+    )
+    .into_iter()
+    .find(|l| l.line == crate::cal_view::CalLine::Input(REMOTE_BASE))
+    .expect("the remote input is listed");
     let label =
         t.st.stream_inputs()
             .into_iter()
@@ -491,10 +496,15 @@ fn a_remote_channel_not_in_the_stream_names_no_rig() {
         }
     });
     let st = t.st.daemon().cloned().expect("state");
-    let l = crate::cal_view::line_texts(&st, WallNs(0), Default::default())
-        .into_iter()
-        .find(|l| l.line == crate::cal_view::CalLine::Input(gone))
-        .expect("the channel is listed");
+    let l = crate::cal_view::line_texts(
+        &st,
+        WallNs(0),
+        Default::default(),
+        ac2_proto::units::Db(1.0),
+    )
+    .into_iter()
+    .find(|l| l.line == crate::cal_view::CalLine::Input(gone))
+    .expect("the channel is listed");
     assert_eq!(l.title, "remote input 2");
     assert_eq!(l.detail, words::NOT_IN_STREAM);
     assert_eq!(l.extra, ac2_scene::format::NO_VALUE);

@@ -339,15 +339,16 @@ fn leq_faults() -> Vec<String> {
 /// The Audio I/O page's stimulus rows for each signal, and its device rows for each device.
 fn audio_io_faults() -> Vec<String> {
     use crate::settings::StimFocus;
+    use ac2_scene::stimulus::{DEFAULT_PERIOD, DEFAULT_SINE};
     let mut out = Vec::new();
-    // The page's rows of the stimulus do not depend on the signal: every one is drawn.
+    // The keys walk the stimulus rows the page draws for the signal.
     for kind in ac2_scene::stimulus::SignalKind::ALL {
         let drawn: Vec<StimFocus> =
-            ac2_scene::stimulus::signal_rows(kind, ac2_scene::stimulus::DEFAULT_SINE)
+            ac2_scene::stimulus::signal_rows(kind, DEFAULT_SINE, None, DEFAULT_PERIOD, None)
                 .iter()
                 .map(|r| StimFocus::Signal(r.row))
                 .collect();
-        if !StimFocus::rows().starts_with(&drawn) || drawn.len() != 2 {
+        if !StimFocus::rows(kind).starts_with(&drawn) {
             out.push(format!("Audio I/O, {kind:?}: {drawn:?}"));
         }
     }

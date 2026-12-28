@@ -69,6 +69,13 @@ struct File {
     theme: Option<ThemeFile>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     record_limit_min: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    record_max_bytes: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    electrical_uncertainty_db: Option<f64>,
+    /// Written only when not the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    simulation: Option<super::sim_file::SimFile>,
     /// One-based channels per `<rig id>/<device id>` ([`rig_key`]).
     #[serde(default)]
     stimulus_outputs: BTreeMap<String, Vec<u32>>,
@@ -687,6 +694,22 @@ impl UiPrefs {
                 RECORD_LIMIT_MIN.end()
             ));
         }
+        if let Some(b) = f.record_max_bytes
+            && b < ac2_scene::recording::MIN_SIZE_LIMIT
+        {
+            return Err(format!(
+                "ui.toml: record_max_bytes must be at least {}",
+                ac2_scene::recording::MIN_SIZE_LIMIT
+            ));
+        }
+        let (lo, hi) = ac2_proto::cal::ELECTRICAL_UNCERTAINTY_RANGE;
+        if let Some(u) = f.electrical_uncertainty_db
+            && !(lo..=hi).contains(&u)
+        {
+            return Err(format!(
+                "ui.toml: electrical_uncertainty_db must be {lo} … {hi}"
+            ));
+        }
         let window = match f.window {
             Some(w) if w.width >= WindowPrefs::MIN.0 && w.height >= WindowPrefs::MIN.1 => {
                 Some(WindowPrefs {
@@ -768,6 +791,9 @@ impl UiPrefs {
             window,
             theme: f.theme.map(ThemeFile::name),
             record_limit_min: f.record_limit_min,
+            record_max_bytes: f.record_max_bytes,
+            electrical_uncertainty: f.electrical_uncertainty_db.map(ac2_proto::units::Db),
+            simulation: f.simulation.map(|s| s.setup()).unwrap_or_default(),
             recent_sessions: {
                 let mut r = f.recent_sessions;
                 r.truncate(MAX_RECENT_SESSIONS);
@@ -817,6 +843,9 @@ impl UiPrefs {
             advice: AdviceFile::from_prefs(&self.advice),
             theme: self.theme.map(ThemeFile::of),
             record_limit_min: self.record_limit_min,
+            record_max_bytes: self.record_max_bytes,
+            electrical_uncertainty_db: self.electrical_uncertainty.map(|u| u.0),
+            simulation: super::sim_file::SimFile::of(&self.simulation),
             layout: (self.layout != LayoutPrefs::default())
                 .then(|| LayoutFile::from_prefs(&self.layout)),
             window: self.window.map(|w| WindowFile {

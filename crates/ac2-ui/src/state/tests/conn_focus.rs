@@ -136,6 +136,7 @@ fn a_calibration_added_above_leaves_delete_on_its_line() {
     t.conn(mirror(st.clone()));
     t.st.apply(Msg::Command(CommandId::Calibrations), &t.keys);
     t.key("End");
+    t.key("ArrowUp");
     let asked = st.calibrations[0].key.clone();
     assert_eq!(
         cal_view(&t).focused(&st),

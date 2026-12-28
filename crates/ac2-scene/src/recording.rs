@@ -59,6 +59,40 @@ pub fn bytes(b: u64) -> String {
     }
 }
 
+/// The smallest size limit typed: below it a recording of many inputs ends as it starts.
+pub const MIN_SIZE_LIMIT: u64 = 1_000_000;
+
+/// The size limit's row in Settings.
+pub fn size_limit_row(limit: Option<u64>) -> String {
+    match limit {
+        Some(b) => format!("… or once the file reaches {}", bytes(b)),
+        None => "none".to_owned(),
+    }
+}
+
+/// The hint line under the row.
+pub const SIZE_LIMIT_HINT: &str =
+    "Type a size (500MB, 2GB) or none, then Enter. The first limit reached stops it.";
+
+/// The size limit typed: a size with its unit, or `none`.
+pub fn typed_size_limit(text: &str) -> Result<Option<u64>, String> {
+    let text = text.trim();
+    if text.eq_ignore_ascii_case("none") {
+        return Ok(None);
+    }
+    text.parse::<crate::unit_text::ByteSize>()
+        .ok()
+        .map(|b| b.0)
+        .filter(|b| *b >= MIN_SIZE_LIMIT)
+        .map(Some)
+        .ok_or_else(|| {
+            format!(
+                "type a size of at least {} with its unit (e.g. 2GB), or none",
+                bytes(MIN_SIZE_LIMIT)
+            )
+        })
+}
+
 fn shorten(s: &str, max: usize) -> String {
     if s.chars().count() <= max {
         s.to_owned()

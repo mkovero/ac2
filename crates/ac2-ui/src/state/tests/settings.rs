@@ -725,6 +725,8 @@ fn up_down_walk_device_channels_then_the_max_level() {
     t.key("ArrowDown");
     assert_eq!(at(&t), (false, Some(SignalRow::Frequency), None));
     t.key("ArrowDown");
+    assert_eq!(at(&t), (false, Some(SignalRow::Band), None), "a noise's");
+    t.key("ArrowDown");
     assert_eq!(
         app(&t),
         Some(StimRow::StopTransfers),
@@ -741,13 +743,13 @@ fn up_down_walk_device_channels_then_the_max_level() {
     assert!(at(&t).0, "↑ from the backend: the max level row");
     t.key("ArrowUp");
     assert_eq!(app(&t), Some(StimRow::Level));
-    t.key("ArrowUp");
-    t.key("ArrowUp");
-    t.key("ArrowUp");
+    for _ in 0..4 {
+        t.key("ArrowUp");
+    }
     assert_eq!(at(&t), (false, Some(SignalRow::Signal), None));
     t.key("ArrowUp");
     assert_eq!(at(&t), (false, None, want.last().copied()));
-    // A sine chosen puts no row in: its frequency is where it was.
+    // A sine chosen takes the noise's band out; its frequency is where it was.
     t.key("ArrowDown");
     t.key("ArrowLeft");
     assert_eq!(t.st.rig.stimulus.generator, SignalKind::Sine);

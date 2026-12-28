@@ -74,11 +74,11 @@ fn the_frequency_row_reads_a_frequency() {
     assert!(typed_sine_freq("2000k", None).is_err());
 }
 
-/// The rows of the choice in Settings are the same for every signal.
+/// The rows of the choice in Settings: a noise adds its band, the periodic one its period.
 #[test]
-fn every_signal_has_the_same_rows() {
+fn a_signal_has_the_rows_it_uses() {
     let rows = |kind| -> Vec<(&'static str, String)> {
-        signal_rows(kind, DEFAULT_SINE)
+        signal_rows(kind, DEFAULT_SINE, None, DEFAULT_PERIOD, Some(48_000))
             .into_iter()
             .map(|r| (r.title, r.value))
             .collect()
@@ -88,6 +88,7 @@ fn every_signal_has_the_same_rows() {
         [
             ("Default signal", "pink noise".to_owned()),
             ("Default sine frequency", "1000 Hz".to_owned()),
+            ("Default noise band", "full band".to_owned()),
         ]
     );
     assert_eq!(
@@ -95,6 +96,8 @@ fn every_signal_has_the_same_rows() {
         [
             ("Default signal", "periodic pink noise".to_owned()),
             ("Default sine frequency", "1000 Hz".to_owned()),
+            ("Default noise band", "full band".to_owned()),
+            ("Default noise period", "65536 samples · 1.37 s".to_owned()),
         ]
     );
     assert_eq!(
@@ -102,6 +105,7 @@ fn every_signal_has_the_same_rows() {
         [
             ("Default signal", "white noise".to_owned()),
             ("Default sine frequency", "1000 Hz".to_owned()),
+            ("Default noise band", "full band".to_owned()),
         ]
     );
     assert_eq!(
@@ -329,4 +333,11 @@ fn space_names_what_arms() {
             "Space: sweep…".into()
         )
     );
+}
+
+#[test]
+fn the_noise_rows_hints_are_one_short_line() {
+    for r in [SignalRow::Band, SignalRow::Period] {
+        assert!(r.settings_hint().chars().count() <= 80, "{r:?}");
+    }
 }
