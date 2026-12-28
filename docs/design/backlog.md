@@ -22,8 +22,6 @@ only with a test against a known signal, or a check on the rig.
 - **3D spikes stand at the oldest edge of their row**, the cursor reads its middle: half a row late,
   0.15 s at a 30 s span, about 0.6 s at 120 s. Within rule 8's one row. Moving them puts the
   newest slightly in front of the *now* line and needs the shader and its images changed.
-- **Dynamics, THD at the attack** hides a real distortion after bursts up to about 50 ms, as the
-  settled one did: its window runs into the burst's end (-80 dB reads `< floor+6 dB` at 40 ms).
 - **Dynamics, release times with a loud thump** (-15 to -22 dB re the burst, 4 kHz carrier): up to
   5 carrier periods off, for the moving DC leaks into the one-period gain average: recovery
   103.4 ms for 102.0. Nothing says so. A longer average costs time resolution.

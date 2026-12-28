@@ -456,7 +456,7 @@ pub struct WindowHarmonics {
 /// The harmonic windows of a step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HarmonicWindow {
-    /// The first 50 ms of the burst.
+    /// The first 50 ms of the burst, short of what its end edge reaches.
     Attack,
     /// The last 10 % of the burst, short of what its end edge reaches.
     Settled,

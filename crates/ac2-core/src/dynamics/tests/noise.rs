@@ -237,3 +237,46 @@ fn a_short_bursts_settled_distortion_is_still_stated() {
         );
     }
 }
+
+/// A steady distortion is stated at a burst's start however far under the burst's end edge it
+/// lies, where that edge comes within the attack's 50 ms too.
+#[test]
+fn a_low_attack_distortion_is_stated() {
+    for (carrier, onset, bursts) in [
+        (1000.0, Onset::Zero, [0.012, 0.04, 0.052]),
+        (4000.0, Onset::Peak, [0.003, 0.01, 0.05]),
+    ] {
+        for burst in bursts {
+            let mut cfg = config(carrier, onset, &[-10.0], &[burst], 2.0);
+            cfg.pilot_dbfs = -46.0;
+            let prog = programme(&cfg, FS);
+            let x = played(&prog);
+            for h2 in [-70.0, -80.0, -90.0] {
+                let y = noisy(&squared(&x, h2), 1e-6, 1);
+                let thd = analyse(&prog, &x, &y).rows[0].harmonics[0].thd;
+                // The noise lies 10 dB or more under the least of them.
+                assert!(
+                    matches!(thd, Reading::Db(v) if (v - h2).abs() < 1.0),
+                    "{carrier} Hz {onset:?}, {burst} s: {thd:?}, it is {h2} dB"
+                );
+            }
+        }
+    }
+}
+
+/// A burst with few centres clear of its edges keeps them all, and still states a distortion
+/// over its end edge's floor.
+#[test]
+fn a_short_bursts_attack_distortion_is_still_stated() {
+    for periods in [7.0, 11.0] {
+        let cfg = config(1000.0, Onset::Zero, &[-10.0], &[periods / 1000.0], 2.0);
+        let prog = programme(&cfg, FS);
+        let x = played(&prog);
+        let r = analyse(&prog, &x, &squared(&x, -50.0));
+        let thd = r.rows[0].harmonics[0].thd;
+        assert!(
+            matches!(thd, Reading::Db(v) if (v + 50.0).abs() < 0.1),
+            "{periods} periods: {thd:?}"
+        );
+    }
+}
