@@ -215,6 +215,26 @@ fn dropped_output_frames_shift_offset_by_minus_k_without_flags() {
 }
 
 #[test]
+fn a_muted_output_is_silent_and_comes_back_in_its_place() {
+    let (mut s, mut d, _g) = noise_rig(FakeConfig {
+        paths: vec![FakePath::loopback(0, 1, 500)],
+        faults: vec![FakeFault::MuteOutput {
+            at_output_sample: 10_000,
+            frames: 10_000,
+        }],
+        ..FakeConfig::default()
+    });
+    d.run_seconds(1.0);
+    let blocks = drain(&mut s);
+    let (start, cap) = channel(&blocks, 1);
+    let heard = |from: u64| &cap[(from - start) as usize..][..5000];
+    assert_eq!(heard(5000), &hist(&s, 4500, 5000)[..]);
+    assert!(heard(12_000).iter().all(|&v| v == 0.0));
+    assert_eq!(heard(20_500), &hist(&s, 20_000, 5000)[..]);
+    assert_eq!(d.stats().dac_underreads, 0);
+}
+
+#[test]
 fn repeated_output_frames_shift_offset_by_plus_k() {
     let (mut s, mut d, _g) = noise_rig(FakeConfig {
         paths: vec![FakePath::loopback(0, 1, 500)],
