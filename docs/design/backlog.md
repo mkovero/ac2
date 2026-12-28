@@ -15,8 +15,7 @@ to `backlog-done.md` as one line with the commit. No status reports here: what i
 - **Not yet covered by a truth test in `ac2-e2e`** (`truth_*.rs` has one per pane family):
   - Dynamics attack and release times, overshoot and thump: the fake cables have no memory, so a
     device with a stated time constant needs one in the fake backend first.
-  - A dynamics run through a reference loop with noise; the THD of a plain cable at the attack
-    and after the burst.
+  - A dynamics run through a reference loop with noise.
   - Programme's over and CLIP counts, loudness range; the band Leq and the Leq
     history strip; the 3D spectrograph.
 - **Rig check**: one screenshot per view on ketunkolo, the situations the owner saw set up again.

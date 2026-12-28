@@ -8,6 +8,7 @@ use super::analyse::{NO_REFERENCE_SECONDS, THUMP_MIN_PERIODS};
 use super::*;
 use crate::generator::{BandLimit, Generator, GeneratorConfig, Signal};
 
+mod noise;
 mod paths;
 mod silent;
 use paths::Converter;

@@ -428,7 +428,8 @@ pub enum Time {
 pub enum Reading {
     /// dB.
     Db(f64),
-    /// Not 6 dB above its floor.
+    /// Not 6 dB above its floor (a harmonic's: the moving fundamental's leakage and the input's
+    /// noise).
     BelowFloor,
     /// Not measurable here.
     CantTell,

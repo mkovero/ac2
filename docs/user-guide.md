@@ -4376,7 +4376,8 @@ ac2 trace export "Run 1" --csv vca.csv
   `recov 0.5`, `THD set`. `--wide` prints every column: `step`, those, `attack 2dB`,
   `settle 0.5`, `overshoot`, `recov 2dB`, `THD atk`, `thump end`, `gain drift`. A time reads
   `≤ 1 period`, `can't tell` or `no GR` where there is nothing to time; a level not
-  6 dB above its floor reads `< floor+6 dB`, as in the pane. `GR` counts gain taken away
+  6 dB above its floor (what a moving gain leaks into it, and the input's noise) reads
+  `< floor+6 dB`, as in the pane. `GR` counts gain taken away
   (`7.5 dB` is a gain of −7.5 dB); `gain drift` is the gain at the end of the step's rest
   against the pilot's at the start, so `−0.15 dB` there is a path that has become quieter. It
   reads wherever it was measured; where no time says how fast the processor recovers, the app's

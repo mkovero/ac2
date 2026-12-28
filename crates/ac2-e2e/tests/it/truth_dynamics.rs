@@ -182,8 +182,12 @@ fn slow_a_dynamics_run_reads_the_gain_each_level_loses() -> R {
         reads(&what, &rows[2][gr], reduction(l));
         reads(&what, &rows[0][column("THD atk")?], thd(l));
         reads(&what, &rows[0][set], thd(l));
-        // The cable has none, and none is stated.
-        assert_eq!(rows[1][set], "< floor+6 dB");
+        // The cable has none, and its input's noise is not stated as any; at the pilot, after
+        // the burst, the device's lies under the noise too.
+        for name in ["THD atk", "THD set", "THD rel"] {
+            assert_eq!(rows[1][column(name)?], "< floor+6 dB", "{name} at {what}");
+        }
+        assert_eq!(rows[0][column("THD rel")?], "< floor+6 dB");
         for row in &rows[..2] {
             reads(&what, &row[column("ovs")?], 0.0);
             reads(&what, &row[column("gain drift")?], 0.0);
