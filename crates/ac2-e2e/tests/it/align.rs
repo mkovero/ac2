@@ -1,11 +1,11 @@
 //! The alignment aid from an empty daemon: two transfer curves aligned in their overlap.
 
-use super::harness::{R, measuring_kept};
+use super::harness::{DEADLINE, Driver, R, measuring_kept};
 use ac2_proto::model::{MathExpr, MeasKind};
 use ac2_scene::theme::Theme;
 use ac2_ui::forms::{FieldId, FormKind};
-use ac2_ui::state::{AppState, Overlay, PaneKind, TransferView};
-use std::time::Instant;
+use ac2_ui::state::{AppState, Msg, Overlay, PaneKind, TransferView};
+use std::time::{Duration, Instant};
 
 /// The readout of the alignment view the focused pane shows.
 fn readout(s: &AppState) -> Option<ac2_scene::align::Readout> {
@@ -15,6 +15,26 @@ fn readout(s: &AppState) -> Option<ac2_scene::align::Readout> {
     };
     let size = ac2_scene::primitives::Viewport::new(1200.0, 700.0);
     ac2_ui::scenes::alignment(s, s.layout.focus, &Theme::dark(), size, now).readout
+}
+
+/// Waits for the open dialog's band, with the app's frame ticks: its clock, which paces the
+/// questions to the daemon, runs on them.
+fn band_prefilled(d: &mut Driver) -> R {
+    let start = Instant::now();
+    loop {
+        d.send(Msg::Tick {
+            now_s: start.elapsed().as_secs_f64(),
+            dt_s: 0.02,
+        });
+        d.pump();
+        match &d.st.overlay {
+            Overlay::Form(f) if !f.text(FieldId::AlignFrom).is_empty() => return Ok(()),
+            o if start.elapsed() > DEADLINE => {
+                return Err(format!("no band prefilled: {o:?}").into());
+            }
+            _ => std::thread::sleep(Duration::from_millis(20)),
+        }
+    }
 }
 
 /// From an empty daemon: a transfer measurement and its capture (Ctrl+1) are two curves of
@@ -42,10 +62,7 @@ fn alignment_from_an_empty_daemon() -> R {
     d.tf_frames(live, 336)?;
 
     d.key("Alt+M");
-    d.until(
-        "the band prefilled",
-        |s| matches!(&s.overlay, Overlay::Form(f) if !f.text(FieldId::AlignFrom).is_empty()),
-    )?;
+    band_prefilled(&mut d)?;
     let Overlay::Form(f) = &d.st.overlay else {
         return Err(format!("{:?}", d.st.overlay).into());
     };
@@ -90,4 +107,21 @@ fn alignment_from_an_empty_daemon() -> R {
     );
     assert!(r.lines[0].contains("summation"), "{r:?}");
     d.stop()
+}
+
+/// The dialog opened on a live curve that has just begun again and has no result yet: the
+/// daemon's first answer is empty, and the band is filled in once the curve is there.
+#[test]
+fn the_band_is_prefilled_once_the_live_curve_has_begun() -> R {
+    let (_daemon, mut d) = measuring_kept()?;
+    let live = d.st.selected_meas().map(|m| m.id).ok_or("measurement")?;
+    d.tf_frames(live, 336)?;
+    d.key("Ctrl+1");
+    d.until("the capture's curve", |s| !s.rig.traces.is_empty())?;
+    d.arm()?;
+    d.play()?;
+    d.tf_frames(live, 336)?;
+    d.key("R");
+    d.key("Alt+M");
+    band_prefilled(&mut d)
 }

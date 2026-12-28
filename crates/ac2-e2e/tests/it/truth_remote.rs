@@ -137,7 +137,7 @@ fn slow_another_rigs_mic_reads_its_level_when_it_was() -> R {
         let d = &p.pupu.d;
         let s = ac2_ui::scenes::spl(&d.st, pane, &d.keys, &theme, SIZE, now());
         let texts = scene_texts(&s.ok_or("no meter")?.scene);
-        let i = texts.iter().position(|t| t == "LAF · dB SPL");
+        let i = texts.iter().position(|t| t == "LAF · dB SPL · held 0.5 s");
         let laf = i.and_then(|i| number(&texts[i - 1])).ok_or("no level")?;
         assert!(
             (laf - spl(level)).abs() <= TOLERANCE_DB,

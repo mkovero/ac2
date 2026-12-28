@@ -38,6 +38,7 @@ fn readout(f: &SplFrame, cal: &str, age: Option<f64>) -> SplReadout {
     spl_readout(
         f,
         f.meta.level,
+        0.5,
         cal.into(),
         age.map(Freshness::from_age),
         SINCE.into(),
@@ -70,6 +71,7 @@ fn readout_strings() {
     assert_eq!(r.value, "94.0");
     assert_eq!(r.unit, "dB SPL");
     assert_eq!(r.caption, "LAF · dB SPL");
+    assert_eq!(r.held, "held 0.5 s");
     assert_eq!(r.corrected, None);
     // A measuring-position correction is in every level: the caption says so.
     let mut fc = frame(LevelScale::DbSpl);
@@ -98,10 +100,16 @@ fn readout_strings() {
     let r = spl_readout(
         &f,
         -23.4,
+        1.0,
         "uncalibrated".into(),
         Some(Freshness::from_age(3.24)),
         SINCE.into(),
     );
+    assert_eq!(r.held, "held 1 s");
+    // Over full scale reads signed, as every dBFS level.
+    let mut over = f.clone();
+    over.meta.level = 2.0;
+    assert_eq!(readout(&over, "", None).value, "+2.0");
     assert_eq!(r.unit, "dBFS");
     assert_eq!(r.caption, "LCS · dBFS");
     assert_eq!(r.stats[1].label, "LZpeak");
@@ -109,15 +117,22 @@ fn readout_strings() {
     assert_eq!(r.stale.as_deref(), Some("STALE 3.2 s"));
     // A stopped meter's number is no current level either, but nothing is late.
     let stopped = Some(Freshness::Stopped { age_s: 23.0 });
-    let r2 = spl_readout(&f, -23.4, String::new(), stopped, SINCE.into());
+    let r2 = spl_readout(&f, -23.4, 1.0, String::new(), stopped, SINCE.into());
     assert_eq!(r2.stale.as_deref(), Some("STOPPED"));
     // While the audio is stopped the banner says why; the number only says so, no age.
     let out = Some(Freshness::AudioStopped { age_s: 4.8 });
-    let r3 = spl_readout(&f, -23.4, String::new(), out, SINCE.into());
+    let r3 = spl_readout(&f, -23.4, 1.0, String::new(), out, SINCE.into());
     assert_eq!(r3.stale.as_deref(), Some("AUDIO STOPPED"));
     // The bar follows the live level, not the held one: −23.4 dBFS on −100 … 0.
     assert!((r.bar.fill - 0.766).abs() < 1e-4, "{}", r.bar.fill);
-    let r = spl_readout(&f, f64::NEG_INFINITY, String::new(), None, SINCE.into());
+    let r = spl_readout(
+        &f,
+        f64::NEG_INFINITY,
+        1.0,
+        String::new(),
+        None,
+        SINCE.into(),
+    );
     assert_eq!(r.bar.fill, 0.0);
     assert_eq!(metric_name(Weighting::Z, TimeWeighting::Impulse), "LZI");
 }
@@ -184,7 +199,7 @@ fn scene_carries_the_strings() {
     assert_eq!(s.area, Rect::new(12.0, 12.0, 376.0, 176.0));
     let t = texts(&s.scene);
     for want in [
-        "LAF · dB SPL",
+        "LAF · dB SPL · held 0.5 s",
         "94.0",
         "LAeq 92.1",
         "LCpeak 110.3",
@@ -346,7 +361,10 @@ fn meter_never_overlaps_at_any_size() {
                 }
                 let texts: Vec<&str> = boxes.iter().map(|(t, _)| *t).collect();
                 assert!(texts.contains(&"LZeq 92.1"), "{w}×{h}: {texts:?}");
-                assert!(texts.contains(&"LZF · dB SPL"), "{w}×{h}: {texts:?}");
+                assert!(
+                    texts.iter().any(|t| t.starts_with("LZF · dB SPL")),
+                    "{w}×{h}: {texts:?}"
+                );
                 let heading = boxes
                     .iter()
                     .find(|(t, _)| t.starts_with("meter since"))

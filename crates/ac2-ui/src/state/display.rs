@@ -620,6 +620,7 @@ impl AppState {
                 .collect();
             let q = ac2_scene::meas_list::delete_choices(
                 &m,
+                crate::scenes::meas_freshness(self, &m),
                 owned.len(),
                 maths.len(),
                 &keep_blocked,
@@ -641,7 +642,7 @@ impl AppState {
         let (target, confirm) = if users.is_empty() {
             (
                 DeleteTarget::Meas(m.id),
-                ac2_scene::meas_list::delete_confirm(&m),
+                ac2_scene::meas_list::delete_confirm(&m, crate::scenes::meas_freshness(self, &m)),
             )
         } else {
             (

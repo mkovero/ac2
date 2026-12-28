@@ -24,7 +24,7 @@ fn figures(rig: &Rig, pane: PaneId) -> R<Vec<(String, Option<f64>)>> {
     let s = ac2_ui::scenes::spl(&rig.d.st, pane, &rig.d.keys, &Theme::dark(), size, now());
     let texts = scene_texts(&s.ok_or("no meter")?.scene);
     let mut v = Vec::new();
-    if let Some(i) = texts.iter().position(|t| t == "LAF · dB SPL") {
+    if let Some(i) = texts.iter().position(|t| t == "LAF · dB SPL · held 0.5 s") {
         v.push(("LAF".to_owned(), number(&texts[i - 1])));
     }
     for name in ["LAFmax", "LAFmin", "LAeq", "LCpeak"] {

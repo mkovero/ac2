@@ -145,6 +145,11 @@ const MAX_ORDER: usize = 6;
 /// designed at the full rate.
 pub const LATENCY_SLACK: f64 = 0.1;
 
+/// After how many of its delays ([`BandFraction::delay_cycles`]) a band passes a steady sound
+/// at its level. The envelope of an order-3 band rises like the step answer of its low-pass:
+/// below the level until 1.9 delays, then up to 0.7 dB over it, within 0.15 dB from 3 on.
+const FILL_DELAYS: f64 = 3.0;
+
 /// Deepest decimation stage (2^16 is far below any audio band at audio rates).
 const MAX_STAGE: u32 = 16;
 
@@ -266,6 +271,8 @@ pub struct OctaveFilterBank {
     bands: Vec<Band>,
     stages: Vec<Stage>,
     samples: u64,
+    /// Samples filtered before the current averaging interval since the filters were clear.
+    before: u64,
 }
 
 impl OctaveFilterBank {
@@ -371,6 +378,7 @@ impl OctaveFilterBank {
             bands,
             stages,
             samples: 0,
+            before: 0,
         })
     }
 
@@ -437,6 +445,14 @@ impl OctaveFilterBank {
         self.samples
     }
 
+    /// Whether band `i`'s filter had filled when the current averaging interval began, so that
+    /// its power is the sound's and not still rising to it. The narrower and lower a band,
+    /// the longer it takes: 0.37 s at 25 Hz in third octaves, eight times that in 1/24.
+    pub fn filled(&self, i: usize) -> bool {
+        let fill_s = FILL_DELAYS * self.fraction.delay_cycles() / self.bands[i].info.centre_hz;
+        self.before as f64 >= fill_s * self.fs
+    }
+
     /// Mean square of band `band` since the last reset; its previous interval's when its
     /// rate has produced no output yet.
     fn power(&self, band: &Band) -> f64 {
@@ -478,6 +494,7 @@ impl OctaveFilterBank {
             }
             s.samples = 0;
         }
+        self.before += self.samples;
         self.samples = 0;
     }
 
@@ -495,6 +512,7 @@ impl OctaveFilterBank {
         for b in &mut self.bands {
             b.last_power = f64::NAN;
         }
+        self.before = 0;
         self.samples = 0;
     }
 }

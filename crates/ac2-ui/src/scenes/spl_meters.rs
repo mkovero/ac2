@@ -448,7 +448,15 @@ fn spl_readout_of<'a>(
         |t| st.local_zone.offset_s(t),
         reset.as_deref(),
     );
-    let r = spl_readout(held, f.meta.level, cal, Some(freshness(st, tf)), since);
+    let hold_s = st.spl_display_period_s(held.meta.time_weighting);
+    let r = spl_readout(
+        held,
+        f.meta.level,
+        hold_s,
+        cal,
+        Some(freshness(st, tf)),
+        since,
+    );
     Some((r, tf))
 }
 

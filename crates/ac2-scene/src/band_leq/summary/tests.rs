@@ -10,11 +10,14 @@ fn the_predicted_window_reads_its_length_and_limits() {
         warn_margin: Db(3.0),
         cue: None,
     };
-    assert_eq!(predicted_summary(&p), "predicted LAeq 15 min day ≤ 35.5 dB");
+    assert_eq!(
+        predicted_summary(&p),
+        "predicted LAeq 15 min day ≤ 35.5 dB SPL"
+    );
     p.night = Some(DbSpl(25.0));
     assert_eq!(
         predicted_summary(&p),
-        "predicted LAeq 15 min day ≤ 35.5 dB, night ≤ 25 dB"
+        "predicted LAeq 15 min day ≤ 35.5 dB SPL, night ≤ 25.0 dB SPL"
     );
     (p.day, p.night) = (None, None);
     assert_eq!(predicted_summary(&p), "predicted LAeq 15 min no limits");

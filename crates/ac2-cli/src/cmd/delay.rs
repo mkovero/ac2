@@ -4,7 +4,6 @@ use ac2_client::expect_body;
 use ac2_proto::model::*;
 use ac2_proto::{Command, ReplyBody};
 use ac2_proto::{DelayFindArgs, DelayInsertArgs, DelayNudgeArgs, DelaySetArgs, DelayTrackArgs};
-use ac2_scene::remote_inputs::StreamInputNames;
 use serde_json::json;
 
 use super::{connect, find_meas, rate, state};
@@ -169,7 +168,7 @@ pub(crate) async fn delay(cli: &Cli, cmd: &DelayCmd, out: &mut Out<'_>) -> Resul
                 if let Some(d) = &inserted {
                     t.push_str(&format!(
                         "\ninserted: {}",
-                        output::measurement(m, Some(d), &StreamInputNames::of(&s))
+                        output::measurement(m, Some(d), Some(&s))
                     ));
                 }
                 t
@@ -186,9 +185,7 @@ pub(crate) async fn delay(cli: &Cli, cmd: &DelayCmd, out: &mut Out<'_>) -> Resul
                 }),
             )
             .await?;
-            out.emit(&d, || {
-                output::measurement(m, Some(&d), &StreamInputNames::of(&s))
-            })?;
+            out.emit(&d, || output::measurement(m, Some(&d), Some(&s)))?;
         }
         DelayCmd::Set { meas, delay, temp } => {
             let m = transfer(&s, meas)?;
@@ -197,9 +194,7 @@ pub(crate) async fn delay(cli: &Cli, cmd: &DelayCmd, out: &mut Out<'_>) -> Resul
                 .seconds(rate(&s), *temp)
                 .map_err(|e| CliError::Usage(e.0))?;
             let d = delay_call(&c, Command::DelaySet(DelaySetArgs { meas: id, delay: d })).await?;
-            out.emit(&d, || {
-                output::measurement(m, Some(&d), &StreamInputNames::of(&s))
-            })?;
+            out.emit(&d, || output::measurement(m, Some(&d), Some(&s)))?;
         }
         DelayCmd::Nudge { meas, by, temp } => {
             let m = transfer(&s, meas)?;
@@ -208,9 +203,7 @@ pub(crate) async fn delay(cli: &Cli, cmd: &DelayCmd, out: &mut Out<'_>) -> Resul
                 .seconds(rate(&s), *temp)
                 .map_err(|e| CliError::Usage(e.0))?;
             let d = delay_call(&c, Command::DelayNudge(DelayNudgeArgs { meas: id, by })).await?;
-            out.emit(&d, || {
-                output::measurement(m, Some(&d), &StreamInputNames::of(&s))
-            })?;
+            out.emit(&d, || output::measurement(m, Some(&d), Some(&s)))?;
         }
         DelayCmd::Track { meas, state: on } => {
             let m = transfer(&s, meas)?;
@@ -223,9 +216,7 @@ pub(crate) async fn delay(cli: &Cli, cmd: &DelayCmd, out: &mut Out<'_>) -> Resul
                 }),
             )
             .await?;
-            out.emit(&d, || {
-                output::measurement(m, Some(&d), &StreamInputNames::of(&s))
-            })?;
+            out.emit(&d, || output::measurement(m, Some(&d), Some(&s)))?;
         }
     }
     Ok(())

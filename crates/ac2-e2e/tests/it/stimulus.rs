@@ -124,6 +124,13 @@ fn audio_stopped_comes_and_goes_by_itself() -> R {
     })?;
     let legend = legend_texts(&d.st);
     assert!(!legend.iter().any(|t| t.contains("STALE")), "{legend:?}");
+    d.send(Msg::SelectMeas(meas));
+    d.key("Delete");
+    let ac2_ui::state::Overlay::Delete(asked) = &d.st.overlay else {
+        return Err(format!("no question: {:?}", d.st.overlay).into());
+    };
+    assert_eq!(asked.confirm.lines[0], "transfer function · audio stopped");
+    d.key("Escape");
 
     rig.restore();
     d.until("the banner gone and the stream back", |s| {

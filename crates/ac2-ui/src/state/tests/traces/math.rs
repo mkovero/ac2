@@ -575,6 +575,57 @@ fn edit_meas_sets_a_fixed_spectrum_to_density() {
     );
 }
 
+/// A pair the daemon finds no overlap for yet (a live curve whose averaging has just begun
+/// has no result), or does not answer for, is asked for again while the dialog is open, a
+/// second later and one question at a time; a band typed meanwhile stays.
+#[test]
+fn an_overlap_not_found_is_asked_for_again() {
+    use crate::conn::Request;
+    use crate::forms::FieldId;
+    use ac2_proto::model::AlignBand;
+    use ac2_proto::units::Hz;
+    let asked = |r: Vec<Request>| {
+        r.into_iter().find_map(|r| match r {
+            Request::AlignOverlap { a, b } => Some((a, b)),
+            _ => None,
+        })
+    };
+    let tick = |now_s: f64| Msg::Tick { now_s, dt_s: 0.02 };
+    for typed in [false, true] {
+        let mut t = T::new();
+        t.conn(with_traces(vec![stored(4, Some(2), 2)]));
+        let pair = asked(t.key("Alt+M")).expect("asked at once");
+        let mut now = 0.0;
+        for result in [Ok(None), Err("no answer".to_owned())] {
+            let r = t.st.apply(tick(now + 5.0), &t.keys);
+            assert_eq!(asked(r), None, "still waiting for the answer");
+            now += 5.0;
+            assert_eq!(
+                asked(t.conn(ConnEvent::AlignOverlap { pair, result })),
+                None
+            );
+            let r = t.st.apply(tick(now + 0.5), &t.keys);
+            assert_eq!(asked(r), None, "not yet");
+            now += 1.1;
+            assert_eq!(asked(t.st.apply(tick(now), &t.keys)), Some(pair));
+        }
+        if typed {
+            t.key("Down");
+            t.text("60");
+        }
+        t.conn(ConnEvent::AlignOverlap {
+            pair,
+            result: Ok(Some(AlignBand {
+                lo_hz: Hz(65.0),
+                hi_hz: Hz(130.0),
+            })),
+        });
+        let want = if typed { "60" } else { "65 Hz" };
+        assert_eq!(form(&t).text(FieldId::AlignFrom), want);
+        assert_eq!(asked(t.st.apply(tick(now + 60.0), &t.keys)), None, "found");
+    }
+}
+
 /// Alt+M: the math dialog with its operator on align, A what the pane shows; the band is
 /// asked (no curves drawn yet), and Enter makes the alignment. Made, it opens on a screen
 /// of its own, its one pane in the alignment view.

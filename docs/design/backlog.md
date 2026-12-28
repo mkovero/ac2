@@ -37,17 +37,12 @@ only with a test against a known signal, or a check on the rig.
 - **Dynamics with a second, slower detector** (programme-dependent release) is not tested.
 - **Audit of 2026-12-28, read from the code, not measured.** Of the matrix's 21 risks, 13 are
   fixed or no longer apply. Open:
-  - `running` from the flag alone, whatever the audio does: the delete dialogs (`asks.rs`), the Rig
-    monitor line (`osc.rs`) and the `ac2` CLI rows (`output.rs`).
   - A measurement no pane draws gets no frames, so its row in the list cannot say `STALE` or name
     a missing operand.
   - Electrical and line calibrations take the level with no check of the noise under the tone; the
     acoustic one refuses under 20 dB.
-  - Impulse response, log and ETC: the curve stops at the axis floor, the cursor reads on below
-    it (risk 9).
-  - RTA: low bands read low after a start or reset and nothing says so (suspicion).
-  - Wording: SPL number held beside a live bar (7), averaging not named for a transfer (11), align
-    figures weighted (12), `day ≤` unrounded (18), dB signs (19), flying peak unlabelled (21).
+  - Wording: align figures weighted (12); the flying peak and the goniometer's auto-gain are said
+    in the guide only (21, a choice of look).
   - Not judged: RTA band-edge split, cursor against line in pixels, sweep smoothing at the floor,
     target / EQ / stitch curves, room simulation marks, refusals shown only as a toast, remote
     rigs' clocks, walk stamps.
@@ -56,8 +51,7 @@ only with a test against a known signal, or a check on the rig.
   5.0 ms and the capture reads low in the highs (-14.34 for -14.00 dB at 12 kHz). Documented in
   `protocol.md`. Owner's choice: proposed, a delay typed before any arrival was found is taken as
   the arrival.
-- **Not tested on screen against known answers:** room parameters per octave band (the broadband
-  column is), a coherence-weighted average, a walk with one mic moved between captures.
+- **Not tested on screen against known answers:** a walk with one mic moved between captures.
 - **Delay without the stated device latency, between two rigs**: which latency is in the delay is
   read from the code and tested on simulated devices only. Check on the rack.
 - **Rig check**: one screenshot per view on ketunkolo, the situations the owner saw set up again.
@@ -146,9 +140,6 @@ Targets: laptops with integrated GPUs on battery, and a Pi 4 class daemon for SP
 
 ## Flaky tests
 
-- **ac2-e2e `align::alignment_from_an_empty_daemon`**: 3 of 200 runs time out on *the band
-  prefilled* or on the -6 dB path. Read, not proven: the dialog asks the daemon for the overlap
-  once per pair, so an empty or failed answer leaves the band blank, for a user too.
 - **ac2-ui `measurement_tree_and_delete_choices` on macOS CI**: the `measurement_delete_choices`
   snapshot differed by 14 573 px once (a680dcd); passed on rerun. The live curves behind the
   dialog are not pinned.

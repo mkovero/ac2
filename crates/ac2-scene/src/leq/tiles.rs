@@ -186,7 +186,7 @@ fn peak_tile(
     LeqTile {
         kind: TileKind::Peak(q),
         name: q.name().to_owned(),
-        value: format::level(p.level),
+        value: format::level_on(p.level, scale),
         unit: scale.unit().to_owned(),
         weighted_unit: weighted_unit(scale, q.weighting(), corrected.is_some()),
         state,
@@ -296,7 +296,7 @@ pub fn leq_tiles(cfg: &LeqConfig, f: &LeqFrame) -> Vec<LeqTile> {
             LeqTile {
                 kind: TileKind::Window,
                 name: window_name(w),
-                value: format::level(leq),
+                value: format::level_on(leq, f.meta.scale),
                 unit: unit.to_string(),
                 weighted_unit: weighted_unit(f.meta.scale, w.weighting, corrected.is_some()),
                 state,

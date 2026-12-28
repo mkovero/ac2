@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ac2_proto::model::{
     CueState, Delay, MeasKind, Measurement, Resolution, Rig, SpecAveraging, SpecResolution,
-    SweepRun, TraceMeta, TraceOwner, TraceSource, TransferResolution,
+    SweepRun, TraceMeta, TraceOwner, TraceSource, TransferConfig, TransferResolution,
 };
 use ac2_proto::units::{MeasId, TraceId};
 
@@ -56,24 +56,24 @@ pub fn has_live_curve(k: &MeasKind) -> bool {
     )
 }
 
-/// `running`, `stopped`.
-pub fn state_word(m: &Measurement) -> &'static str {
-    if m.running { "running" } else { "stopped" }
+/// The state of measurement `m`, wherever it is said: `running`, or why it is not current.
+pub fn state_text(m: &Measurement, freshness: Option<Freshness>) -> String {
+    not_current(m, freshness).unwrap_or_else(|| "running".to_owned())
 }
 
-/// Why the curve of measurement `item` is not current, in the words its pane tags
-/// it with ([`Freshness::tag`]): `stopped`, `audio stopped`, `STALE 3.2 s`. `None`: nothing.
-fn not_current(item: &MeasItem<'_>) -> Option<String> {
-    if !item.meas.running {
-        return Some(state_word(item.meas).to_owned());
+/// Why measurement `m` is not current, in the words its pane tags its curve with
+/// ([`Freshness::tag`]): `stopped`, `audio stopped`, `STALE 3.2 s`. `None`: nothing.
+pub fn not_current(m: &Measurement, freshness: Option<Freshness>) -> Option<String> {
+    if !m.running {
+        return Some("stopped".to_owned());
     }
-    item.freshness.as_ref().and_then(Freshness::tag)
+    freshness.as_ref().and_then(Freshness::tag)
 }
 
 /// A math trace's state: `math (live)`, `math · stopped`, `math · no result · 1 of 2
 /// operands`, `math (live) · average · 3 of 4 positions`.
 fn math_state(item: &MeasItem<'_>) -> String {
-    if let Some(tag) = not_current(item) {
+    if let Some(tag) = not_current(item.meas, item.freshness) {
         return format!("math · {tag}");
     }
     match item.math.as_ref().and_then(MathStatus::incomplete) {
@@ -136,6 +136,17 @@ pub struct MeasRow {
     pub gen_tone: Option<crate::top_bar::Tone>,
 }
 
+/// ` · avg FIFO 16 blocks`: a transfer's averaging, said as its resolution is, where it is
+/// not the one a new transfer has.
+pub fn tf_averaging_note(config: &TransferConfig) -> String {
+    let default = TransferConfig::with_inputs(0, 0).averaging;
+    if config.averaging == default {
+        String::new()
+    } else {
+        format!(" · avg {}", format::tf_averaging(config.averaging))
+    }
+}
+
 /// The row of `item`. `selected`: the selected measurement; `active`: the keys act on the
 /// measurement (no stored trace was selected after it).
 pub fn meas_row(item: &MeasItem<'_>, selected: Option<MeasId>, active: bool) -> MeasRow {
@@ -144,7 +155,7 @@ pub fn meas_row(item: &MeasItem<'_>, selected: Option<MeasId>, active: bool) -> 
         "{}  {}\n     {}",
         kind_tag(&m.config.kind),
         m.config.name,
-        not_current(item).unwrap_or_else(|| state_word(m).to_owned())
+        state_text(m, item.freshness)
     );
     // Right after the state: a curve missing from the panes must not read as a fault.
     if item.hidden {
@@ -180,8 +191,11 @@ pub fn meas_row(item: &MeasItem<'_>, selected: Option<MeasId>, active: bool) -> 
         text.push_str(&format!(" · resolution {r}"));
     }
     match &m.config.kind {
-        MeasKind::Transfer { config } if config.smoothing.is_some() => {
-            text.push_str(&format!(" · {}", format::smoothing(config.smoothing)));
+        MeasKind::Transfer { config } => {
+            text.push_str(&tf_averaging_note(config));
+            if config.smoothing.is_some() {
+                text.push_str(&format!(" · {}", format::smoothing(config.smoothing)));
+            }
         }
         MeasKind::Spectrum { config } => {
             // One FFT is the default and its size is in the dialog; multi-resolution
@@ -670,7 +684,7 @@ pub fn tree_rows(input: &TreeInput<'_>) -> Vec<TreeRow> {
         if let Some(item) = header_item.filter(|i| has_live_curve(&i.meas.config.kind)) {
             let m = item.meas;
             // Only a curve that moves is called live, in its name too.
-            let tag = not_current(item);
+            let tag = not_current(item.meas, item.freshness);
             let (name, curve) = match tag {
                 None => (
                     crate::math::live_operand_label(&m.config.name),

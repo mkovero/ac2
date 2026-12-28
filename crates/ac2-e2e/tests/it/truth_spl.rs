@@ -69,7 +69,11 @@ fn an_uncalibrated_meter_reads_the_weighted_level_in_dbfs() -> R {
     for (pane, metric, gain) in panes {
         let texts = meter(&rig, pane)?;
         let want = -20.0 + 20.0 * 0.5f64.log10() + gain;
-        reads(metric, level(&texts, &format!("{metric} · dBFS"))?, want);
+        reads(
+            metric,
+            level(&texts, &format!("{metric} · dBFS · held 0.5 s"))?,
+            want,
+        );
         assert!(!texts.iter().any(|t| t.contains("SPL")), "{texts:?}");
     }
     Ok(())
@@ -90,7 +94,7 @@ fn slow_a_calibrated_meter_reads_db_spl_and_holds_its_maximum() -> R {
     rig.cli.block_on(lease.settings(sine(1000.0, -14.0)))?;
     rig.wait(Duration::from_millis(2500));
     let texts = meter(&rig, pane)?;
-    let unit = "LAF · dB SPL";
+    let unit = "LAF · dB SPL · held 0.5 s";
     reads("LAF", level(&texts, unit)?, 100.0);
     reads("LAFmax", stat(&texts, "LAFmax")?, 100.0);
     reads("LCpeak", stat(&texts, "LCpeak")?, 100.0 + CREST_DB);

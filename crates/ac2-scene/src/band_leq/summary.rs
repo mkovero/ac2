@@ -38,11 +38,12 @@ pub fn preset_summary(p: BandLeqPreset) -> String {
     format!("{}: {}", p.name(), parts.join("; "))
 }
 
-/// The predicted window in words: `predicted LAeq 60 min day ≤ 35 dB, night ≤ 30 dB`.
+/// The predicted window in words: `predicted LAeq 60 min day ≤ 35.0 dB SPL,
+/// night ≤ 30.0 dB SPL`.
 pub fn predicted_summary(p: &PredictedWindow) -> String {
     let limits: Vec<String> = [("day", p.day), ("night", p.night)]
         .into_iter()
-        .filter_map(|(set, l)| l.map(|l| format!("{set} ≤ {} dB", l.0)))
+        .filter_map(|(set, l)| l.map(|l| format!("{set} ≤ {}", format::spl(l.0))))
         .collect();
     let limits = if limits.is_empty() {
         "no limits".to_owned()

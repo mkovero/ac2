@@ -468,6 +468,15 @@ pub fn level(v: f64) -> String {
     fixed(v, 1)
 }
 
+/// [`level`] of a reading whose unit stands elsewhere: signed on a digital scale, as
+/// [`scaled_level`] writes it.
+pub fn level_on(v: f64, scale: ac2_proto::model::LevelScale) -> String {
+    match scale {
+        ac2_proto::model::LevelScale::Dbfs => signed(v, 1),
+        ac2_proto::model::LevelScale::DbSpl => level(v),
+    }
+}
+
 /// A digital level, signed so a level above full scale cannot read as one below it:
 /// `−40.0 dBFS`, `+3.0 dBFS`, `0.0 dBFS`.
 pub fn dbfs(v: f64) -> String {

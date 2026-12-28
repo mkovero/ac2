@@ -100,7 +100,7 @@ fn spl(rig: &Rig, pane: PaneId) -> R<f64> {
     let texts = scene_texts(&s.ok_or("no meter")?.scene);
     let i = texts
         .iter()
-        .position(|t| t == "LZF · dB SPL")
+        .position(|t| t.starts_with("LZF · dB SPL"))
         .ok_or_else(|| format!("no level in {texts:?}"))?;
     number(&texts[i - 1]).ok_or_else(|| format!("{texts:?}").into())
 }

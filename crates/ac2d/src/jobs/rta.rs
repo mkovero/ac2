@@ -149,7 +149,7 @@ impl Rta {
     }
 
     /// The averaged band levels; `None` before the first interval.
-    fn frame(&self) -> Option<RtaFrame> {
+    pub(super) fn frame(&self) -> Option<RtaFrame> {
         let shown = self.shown.as_ref()?;
         let off = self.cal.sensitivity.unwrap_or(0.0);
         let corr = self.corr.as_deref();
@@ -163,8 +163,11 @@ impl Rta {
             .collect();
         let validity = level
             .iter()
-            .map(|v| {
-                if v.is_finite() {
+            .zip(shown)
+            .map(|(v, p)| {
+                if p.is_nan() {
+                    ValidityMask::SETTLING
+                } else if v.is_finite() {
                     ValidityMask::NONE
                 } else {
                     ValidityMask::BELOW_FLOOR
@@ -253,6 +256,13 @@ impl Analysis for Rta {
         if self.bank.samples() > 0 {
             self.generation += 1;
             self.bank.band_powers(&mut self.powers);
+            // A filter still filling passes less than the sound has: no level of it, and
+            // nothing for an average or a hold to keep.
+            for (i, p) in self.powers.iter_mut().enumerate() {
+                if !self.bank.filled(i) {
+                    *p = f64::NAN;
+                }
+            }
             self.shown = Some(self.avg.push(&self.powers, interval_s).to_vec());
         }
         self.bank.reset_powers();
@@ -274,6 +284,9 @@ impl Analysis for Rta {
 
     fn capture(&mut self) -> Option<(StampArgs, FrameData)> {
         let end = self.end?;
-        Some((self.stamp(end), FrameData::Rta(self.frame()?)))
+        // Before the first band has filled there is no result to keep.
+        let filling = |f: &RtaFrame| f.validity.iter().all(|v| *v == ValidityMask::SETTLING);
+        let f = self.frame().filter(|f| !filling(f))?;
+        Some((self.stamp(end), FrameData::Rta(f)))
     }
 }

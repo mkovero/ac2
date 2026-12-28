@@ -34,8 +34,10 @@ pub struct PowerAverager {
     /// FIFO: the slot of the oldest stored interval, and how many are stored.
     head: usize,
     len: usize,
-    /// FIFO: Σ duration·power per band, and Σ duration, over the stored intervals.
+    /// FIFO: Σ duration·power per band over the stored intervals that have one, Σ duration of
+    /// those, and Σ duration of all.
     sum: Vec<f64>,
+    known_s: Vec<f64>,
     sum_s: f64,
     /// FIFO: pushes since the sums were last rebuilt from the stored intervals.
     since_resum: usize,
@@ -43,8 +45,8 @@ pub struct PowerAverager {
     state: Vec<f64>,
     /// An interval arrived since the last reset.
     started: bool,
-    /// Exponential: time averaged so far.
-    elapsed_s: f64,
+    /// Exponential: time averaged so far, per band.
+    elapsed_s: Vec<f64>,
     /// The newest interval's duration.
     newest_s: f64,
     out: Vec<f64>,
@@ -73,11 +75,12 @@ impl PowerAverager {
             head: 0,
             len: 0,
             sum: vec![0.0; bands],
+            known_s: vec![0.0; bands],
             sum_s: 0.0,
             since_resum: 0,
             state: vec![0.0; if exponential { bands } else { 0 }],
             started: false,
-            elapsed_s: 0.0,
+            elapsed_s: vec![0.0; if exponential { bands } else { 0 }],
             newest_s: 0.0,
             out: vec![0.0; bands],
         })
@@ -88,10 +91,11 @@ impl PowerAverager {
         self.head = 0;
         self.len = 0;
         self.sum.fill(0.0);
+        self.known_s.fill(0.0);
         self.sum_s = 0.0;
         self.since_resum = 0;
         self.started = false;
-        self.elapsed_s = 0.0;
+        self.elapsed_s.fill(0.0);
     }
 
     /// The average as the last [`PowerAverager::push`] returned it; `None` before the
@@ -117,7 +121,8 @@ impl PowerAverager {
     }
 
     /// Adds an interval of `duration_s` (> 0) whose mean power per band is `powers`, and
-    /// returns the average.
+    /// returns the average. A band without a power in it (NaN) is averaged over the intervals
+    /// that have one, and is NaN until the first.
     ///
     /// - Off: the interval itself.
     /// - FIFO of N: the duration-weighted mean of the last N intervals.
@@ -144,8 +149,12 @@ impl PowerAverager {
                     let old = self.head;
                     self.head = (self.head + 1) % frames;
                     let d = self.durations[old];
-                    for (s, o) in self.sum.iter_mut().zip(&self.slots[old * bands..][..bands]) {
-                        *s -= d * o;
+                    let slot = &self.slots[old * bands..][..bands];
+                    for ((s, k), o) in self.sum.iter_mut().zip(&mut self.known_s).zip(slot) {
+                        if !o.is_nan() {
+                            *s -= d * o;
+                            *k -= d;
+                        }
                     }
                     self.sum_s -= d;
                     old
@@ -155,8 +164,11 @@ impl PowerAverager {
                 };
                 self.durations[slot] = dt;
                 self.slots[slot * bands..][..bands].copy_from_slice(powers);
-                for (s, p) in self.sum.iter_mut().zip(powers) {
-                    *s += dt * p;
+                for ((s, k), p) in self.sum.iter_mut().zip(&mut self.known_s).zip(powers) {
+                    if !p.is_nan() {
+                        *s += dt * p;
+                        *k += dt;
+                    }
                 }
                 self.sum_s += dt;
                 self.since_resum += 1;
@@ -165,38 +177,46 @@ impl PowerAverager {
                     // subtract/add rounding cannot drift without bound.
                     self.since_resum = 0;
                     self.sum.fill(0.0);
+                    self.known_s.fill(0.0);
                     self.sum_s = 0.0;
                     for i in 0..self.len {
                         let k = (self.head + i) % frames;
                         let d = self.durations[k];
-                        for (s, v) in self.sum.iter_mut().zip(&self.slots[k * bands..][..bands]) {
-                            *s += d * v;
+                        let slot = &self.slots[k * bands..][..bands];
+                        for ((s, t), v) in self.sum.iter_mut().zip(&mut self.known_s).zip(slot) {
+                            if !v.is_nan() {
+                                *s += d * v;
+                                *t += d;
+                            }
                         }
                         self.sum_s += d;
                     }
                 }
                 if self.sum_s > 0.0 {
-                    for (o, s) in self.out.iter_mut().zip(&self.sum) {
-                        *o = s / self.sum_s;
+                    for ((o, s), k) in self.out.iter_mut().zip(&self.sum).zip(&self.known_s) {
+                        // Far under any interval: what rounding leaves of none.
+                        *o = if *k > 1e-9 { s / k } else { f64::NAN };
                     }
                 } else {
                     self.out.copy_from_slice(powers);
                 }
             }
             Averaging::Exponential { time_constant_s } => {
-                self.elapsed_s += dt;
-                if self.started {
-                    let start = if self.elapsed_s > 0.0 {
-                        dt / self.elapsed_s
-                    } else {
-                        0.0
-                    };
-                    let a = (1.0 - (-dt / time_constant_s).exp()).max(start);
-                    for (x, p) in self.state.iter_mut().zip(powers) {
-                        *x += a * (p - *x);
+                let settled = 1.0 - (-dt / time_constant_s).exp();
+                for ((x, t), p) in self.state.iter_mut().zip(&mut self.elapsed_s).zip(powers) {
+                    if p.is_nan() {
+                        if !self.started {
+                            *x = f64::NAN;
+                        }
+                        continue;
                     }
-                } else {
-                    self.state.copy_from_slice(powers);
+                    *t += dt;
+                    if !self.started || x.is_nan() {
+                        *x = *p;
+                    } else {
+                        let start = if *t > 0.0 { dt / *t } else { 0.0 };
+                        *x += settled.max(start) * (p - *x);
+                    }
                 }
                 self.out.copy_from_slice(&self.state);
             }
@@ -363,6 +383,38 @@ mod tests {
             // The intervals' dB mean reads several dB low.
             let db_mean = db_sum[i] / n;
             assert!(db(*w) - db_mean > 3.0, "band {i}: dB mean {db_mean:.2}");
+        }
+    }
+
+    /// A band without a power in an interval is averaged over those that have one: the same
+    /// as a band that began when it did, and NaN until then.
+    #[test]
+    fn a_band_is_averaged_from_its_first_power_on() {
+        for averaging in [
+            Averaging::Off,
+            Averaging::Fifo { frames: 3 },
+            Averaging::Exponential {
+                time_constant_s: 0.5,
+            },
+        ] {
+            let mut late = PowerAverager::new(averaging, 2).expect("valid");
+            let mut own = PowerAverager::new(averaging, 1).expect("valid");
+            for i in 0..4 {
+                let out = late.push(&[1.0, f64::NAN], 0.1);
+                assert!(
+                    out[0] == 1.0 && out[1].is_nan(),
+                    "{averaging:?} {i}: {out:?}"
+                );
+            }
+            for i in 0..9 {
+                let p = f64::from(i * i % 5);
+                let want = own.push(&[p], 0.1)[0];
+                let got = late.push(&[1.0, p], 0.1)[1];
+                assert!(
+                    (got - want).abs() < 1e-12,
+                    "{averaging:?} {i}: {got}, {want}"
+                );
+            }
         }
     }
 }

@@ -93,6 +93,7 @@ pub fn spectrum_scene(
         crate::unresolved::marks(crate::unresolved::Source::Steps(&b.unresolved), first, None)
     });
     unresolved.extend(super::mic_marks(traces, view));
+    unresolved.extend(super::settling_marks(traces, view));
     crate::unresolved::draw(&mut c, plot, &xm, &unresolved, theme);
     let foot = crate::stitch::draw(&mut c, plot, &xm, &stitches, theme);
 

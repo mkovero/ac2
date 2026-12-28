@@ -13,6 +13,7 @@ use ac2_proto::{SourceNotCaptured, Warning};
 
 use crate::primitives::Color;
 use crate::theme::Theme;
+use crate::time::Freshness;
 
 /// The scope toggle of an SPL meter, as its row in the limit editor reads.
 pub const KEEP_ON_RIG: &str = "Keep on rig (survives session loads)";
@@ -449,9 +450,14 @@ pub fn rig_details(meters: usize, rig: &Rig) -> Vec<String> {
     vec![long, n]
 }
 
-/// A rig meter's line on the Rig monitor page: `FOH SPL · running · OVER`.
-pub fn meter_line(m: &Measurement, state: Option<CueState>) -> String {
-    let run = if m.running { "running" } else { "stopped" };
+/// A rig meter's line on the Rig monitor page: `FOH SPL · running · OVER`; how current it is
+/// as the measurement list says it.
+pub fn meter_line(
+    m: &Measurement,
+    freshness: Option<Freshness>,
+    state: Option<CueState>,
+) -> String {
+    let run = crate::meas_list::state_text(m, freshness);
     match state {
         Some(s) => format!("{} · {run} · {}", m.config.name, state_word(s)),
         None => format!("{} · {run} · no cue", m.config.name),
@@ -542,9 +548,9 @@ pub fn plain_warning(w: &Warning) -> Option<String> {
         Warning::LineLevelUnusual { full_scale } => {
             let (lo, hi) = ac2_proto::cal::LINE_DBU_FS_USUAL;
             Some(format!(
-                "line full scale {:+.1} dBu stored, outside the usual {lo:+} … {hi:+} dBu: check \
+                "line full scale {} dBu stored, outside the usual {lo:+} … {hi:+} dBu: check \
                  the volts typed (V, not mV) and the input's gain or pad",
-                full_scale.0
+                crate::format::signed(full_scale.0, 1)
             ))
         }
         Warning::ArtnetNotConforming { from_port, reason } => {
@@ -785,7 +791,7 @@ mod tests {
         };
         assert_eq!(
             reply_warning(&w, &[]),
-            "line full scale -12.0 dBu stored, outside the usual +4 … +30 dBu: check the volts \
+            "line full scale −12.0 dBu stored, outside the usual +4 … +30 dBu: check the volts \
              typed (V, not mV) and the input's gain or pad"
         );
     }
@@ -916,6 +922,20 @@ mod tests {
         rig.cues.push(cue(1, CueSubject::Meter, CueState::Ok));
         assert_eq!(meter_state(&rig, MeasId(1)), Some(CueState::Ok));
         assert_eq!(state_word(CueState::Over), "OVER");
+    }
+
+    /// A rig meter's line says how current it is in the list's words.
+    #[test]
+    fn a_meter_line_says_that_the_audio_stopped() {
+        let mut m = crate::meas_list::tests::tf(1, "FOH");
+        let out = Some(Freshness::AudioStopped { age_s: 0.0 });
+        let late = Some(Freshness::Stale { age_s: 3.2 });
+        let ok = Some(CueState::Ok);
+        assert_eq!(meter_line(&m, None, ok), "FOH · running · OK");
+        assert_eq!(meter_line(&m, out, ok), "FOH · audio stopped · OK");
+        assert_eq!(meter_line(&m, late, None), "FOH · STALE 3.2 s · no cue");
+        m.running = false;
+        assert_eq!(meter_line(&m, out, None), "FOH · stopped · no cue");
     }
 
     #[test]

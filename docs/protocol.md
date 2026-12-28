@@ -3980,7 +3980,8 @@ Undefined bits refuse the frame.
 `validity` (0 = valid): `THINNED` 1, `OUT_OF_BAND` 2, `SETTLING` 4, `NO_REFERENCE` 8,
 `NO_MEASUREMENT` 16, `PROTECTED` 32, `BELOW_FLOOR` 64, `INSUFFICIENT_RESOLUTION` 128,
 `ABOVE_NYQUIST` 256, `FEW_OPERANDS` 512 (a math trace without the usable operands its
-expression needs).
+expression needs). An RTA band is `SETTLING`, its level NaN, until its filter has filled after
+a start or a gap in the audio (three of its delays); its average begins there.
 
 `protection`: `NO_REFERENCE` 1, `NO_SIGNAL` 2, `CLIP` 4, `WEAK_REFERENCE` 8,
 `DISCONTINUITY` 16 (averages restarted after a stream gap), `CHECK_ROUTING` 32 (reference

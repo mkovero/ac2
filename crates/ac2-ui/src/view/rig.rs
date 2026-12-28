@@ -21,15 +21,16 @@ pub(super) fn cue_chip(ui: &mut egui::Ui, s: CueState, theme: &Theme) -> egui::R
     ui.add(egui::Label::new(t).selectable(false))
 }
 
-/// The page for the daemon's `state` (`None` before its first state: the defaults).
+/// The page for the daemon's state in `st` (before its first state: the defaults).
 pub(super) fn rig_page(
     ui: &mut egui::Ui,
     s: &Settings,
-    state: Option<&ac2_proto::model::State>,
+    st: &crate::state::AppState,
     theme: &Theme,
     ch: &Chrome,
     msg: &mut Option<Msg>,
 ) {
+    let state = st.daemon();
     let fallback = Rig::default();
     let rig = state.map_or(&fallback, |d| &d.rig);
     let open = state.is_some_and(|d| d.stream.open.is_some());
@@ -183,10 +184,17 @@ pub(super) fn rig_page(
     for m in meters {
         let state = osc::meter_state(rig, m.id);
         ui.horizontal(|ui| {
-            if let Some(st) = state {
-                cue_chip(ui, st, theme);
+            if let Some(cue) = state {
+                cue_chip(ui, cue, theme);
             }
-            ui.label(RichText::new(osc::meter_line(m, state)).color(ch.text));
+            ui.label(
+                RichText::new(osc::meter_line(
+                    m,
+                    crate::scenes::meas_freshness(st, m),
+                    state,
+                ))
+                .color(ch.text),
+            );
         });
     }
 }

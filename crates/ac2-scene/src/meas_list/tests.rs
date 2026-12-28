@@ -15,9 +15,7 @@ pub(crate) fn tf(id: u32, name: &str) -> Measurement {
                 config: TransferConfig {
                     reference_input: 0,
                     measurement_input: 1,
-                    averaging: TfAveraging::Exponential {
-                        time_constant: Seconds(1.0),
-                    },
+                    averaging: TfAveraging::Fifo { blocks: 8 },
                     resolution: Resolution::FortyEighth.into(),
                     smoothing: None,
                     depth: DepthPolicy::EqualConfidence,
@@ -148,6 +146,19 @@ fn tf_rows_say_a_resolution_other_than_the_default() {
     assert_eq!(
         meas_row(&item(&m), None, true).text,
         format!("TF  Room\n     running · resolution 1/96 oct · {smoothing}")
+    );
+}
+
+#[test]
+fn tf_rows_say_an_averaging_other_than_the_default() {
+    let mut m = tf(4, "Room");
+    let MeasKind::Transfer { config } = &mut m.config.kind else {
+        unreachable!()
+    };
+    config.averaging = TfAveraging::Fifo { blocks: 16 };
+    assert_eq!(
+        meas_row(&item(&m), None, true).text,
+        "TF  Room\n     running · avg FIFO 16 blocks"
     );
 }
 
@@ -294,7 +305,7 @@ fn rows_name_the_state_and_say_hidden() {
 #[test]
 fn delete_asks_and_a_math_operand_refuses() {
     let m = tf(2, "TF 2");
-    let c = delete_confirm(&m);
+    let c = delete_confirm(&m, Some(Freshness::from_age(0.1)));
     assert_eq!(c.title, "Delete measurement TF 2?");
     assert_eq!(
         c.lines,
@@ -303,6 +314,14 @@ fn delete_asks_and_a_math_operand_refuses() {
             "Its live curve and settings go; it owns no stored traces."
         ]
     );
+    let line = |m: &Measurement, f| delete_confirm(m, f).lines[0].clone();
+    let out = Some(Freshness::AudioStopped { age_s: 0.0 });
+    assert_eq!(line(&m, out), "transfer function · audio stopped");
+    let late = Some(Freshness::Stale { age_s: 3.2 });
+    assert_eq!(line(&m, late), "transfer function · STALE 3.2 s");
+    let mut halted = m.clone();
+    halted.running = false;
+    assert_eq!(line(&halted, out), "transfer function · stopped");
     assert_eq!(c.hint, "Delete or Backspace deletes it · Esc or N keeps it");
     assert!(!c.refused);
     let r = delete_refused(&m, &["Avg".to_owned()]);

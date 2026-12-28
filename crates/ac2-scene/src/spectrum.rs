@@ -10,7 +10,7 @@ use ac2_proto::frame::{RtaFrame, SpecBands, SpecFrame, ValidityMask};
 use ac2_proto::model::{
     BandFraction, CalStatus, FreqRange, LevelScale, SmoothingFraction, SpecLevel, Weighting, Window,
 };
-use ac2_proto::units::WallNs;
+use ac2_proto::units::{Hz, WallNs};
 
 use crate::axis::{self, Axis};
 use crate::banner::{BannerRow, Status};
@@ -399,6 +399,18 @@ impl<'a> SpectrumTrace<'a> {
         }
     }
 
+    /// The bands whose filters have not filled yet since the start or the last gap: they have
+    /// no level.
+    fn settling(&self) -> Option<FreqRange> {
+        let on = |m: &ValidityMask| m.contains(ValidityMask::SETTLING);
+        let v = self.validity?;
+        let (first, last) = (v.iter().position(on)?, v.iter().rposition(on)?);
+        Some(FreqRange {
+            lo_hz: Hz(self.edges.get(first)?.0),
+            hi_hz: Hz(self.edges.get(last)?.1),
+        })
+    }
+
     fn value(&self, i: usize) -> f64 {
         let ok = self
             .validity
@@ -609,6 +621,29 @@ pub(crate) fn mic_marks(
                 t.mic_range?,
                 t.freqs.first().copied()?,
                 t.freqs.last().copied()?,
+            ))
+        })
+        .unwrap_or_default()
+}
+
+/// Where the selected RTA's bands are still filling, else the first of the pane's own that
+/// has such: one curve's, as for the other marks.
+pub(crate) fn settling_marks(
+    traces: &[SpectrumTrace<'_>],
+    view: &ViewState,
+) -> Vec<crate::unresolved::RangeMark> {
+    if !view.marks() {
+        return Vec::new();
+    }
+    let with = || traces.iter().filter(|t| t.settling().is_some());
+    with()
+        .find(|t| t.selected)
+        .or_else(|| with().find(|t| !t.compared))
+        .and_then(|t| {
+            Some(crate::unresolved::settling_marks(
+                t.settling()?,
+                t.edges.first()?.0,
+                t.edges.last()?.1,
             ))
         })
         .unwrap_or_default()

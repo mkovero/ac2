@@ -81,6 +81,24 @@ impl Freshness {
         }
     }
 
+    /// Of a measurement's newest frame, `stale` as the client judges its stream. A measurement
+    /// that does not run is due no frame; one that is late while the stream's audio stopped
+    /// is late for that.
+    pub fn of_frame(running: bool, audio_stopped: bool, stale: bool, age_s: f64) -> Self {
+        match (running, stale, audio_stopped) {
+            (false, ..) => Self::Stopped { age_s },
+            (true, true, true) => Self::AudioStopped { age_s },
+            (true, true, false) => Self::Stale { age_s },
+            (true, false, _) => Self::Fresh { age_s },
+        }
+    }
+
+    /// Of a running measurement no frame is received of: the stream alone says that its audio
+    /// stopped, nothing else is known.
+    pub fn of_no_frame(audio_stopped: bool) -> Option<Self> {
+        audio_stopped.then_some(Self::AudioStopped { age_s: 0.0 })
+    }
+
     /// The data is not current (a fault, or the audio stopped): drawn dimmed.
     pub fn is_stale(&self) -> bool {
         matches!(self, Self::Stale { .. } | Self::AudioStopped { .. })
