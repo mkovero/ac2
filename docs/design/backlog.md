@@ -30,12 +30,13 @@ only with a test against a known signal, or a check on the rig.
 - **Audit of 2026-12-28, read from the code, not measured.** Of the matrix's 21 risks, 13 are
   fixed or no longer apply. Open:
   - SPL, Leq windows, Lmax and Lmin go on across a change of mic curve, so one figure mixes
-    audio with and without it (`ac2d` `jobs/spl.rs`; a sensitivity change starts over). Needs the
-    owner's decision. Band Leq not traced.
+    audio with and without it (`ac2d` `jobs/spl.rs`; a sensitivity change starts over). Owner
+    2026-12-28: start over there too. Band Leq not traced.
   - Tree rows say `running` / `live` for a stopped measurement's curve, stopped audio, stale data
     and a math trace whose operands do not run (`ac2-scene` `meas_list.rs`; risk 20).
   - Acoustic calibration does not compare the tone with the room's noise: noise 10 dB under it
-    leaves every later SPL 0.4 dB low, 20 dB under 0.04 dB (`control/cal.rs`). Needs a decision.
+    leaves every later SPL 0.4 dB low, 20 dB under 0.04 dB (`control/cal.rs`). Owner
+    2026-12-28: refuse under 20 dB.
   - Impulse response, log and ETC: the curve stops at the axis floor, the cursor reads on below
     it (risk 9).
   - Leq history with a step over 1 s: the step's highest value stands at its newest second.
