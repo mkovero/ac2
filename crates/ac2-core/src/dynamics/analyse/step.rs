@@ -118,6 +118,15 @@ impl Bounds {
     fn tail(&self) -> u64 {
         self.burst_len().div_ceil(10).max(1)
     }
+
+    /// The sample after the settled harmonics' last centre, at carrier period `p`. The floor's
+    /// reconstruction, a one-period average, holds some of the burst's end over its last half
+    /// period: a window that reaches it reads a floor the input does not have. Those centres are
+    /// left out where the last 10 % holds others (bursts over 25 periods).
+    fn settled_end(&self, p: u64) -> u64 {
+        let reach = 2 * p + p / 2;
+        self.e - if self.tail() > reach { reach } else { 0 }
+    }
 }
 
 /// What a step's analysis needs to know of the run.
@@ -458,7 +467,7 @@ impl StepJob {
             next_point: 0,
             windows: [
                 (b.s, (b.s + ctx.secs(ATTACK_WINDOW_SECONDS)).min(b.e)),
-                (b.e - tail, b.e),
+                (b.e - tail, b.settled_end(ctx.p())),
                 (b.e, (b.e + ctx.secs(RELEASE_WINDOW_SECONDS)).min(b.end)),
                 (
                     b.end.saturating_sub(ctx.secs(REST_WINDOW_SECONDS)).max(b.e),

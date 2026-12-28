@@ -183,3 +183,57 @@ fn two_lost_samples_are_refused_through_the_noise() {
         }
     }
 }
+
+/// `x` through the gain of a half and a square term whose second harmonic at a burst of
+/// −10 dBFS lies `h2` dB re the fundamental.
+fn squared(x: &[f32], h2: f64) -> Vec<f32> {
+    // c·x² gives the second harmonic c·A/2 of a fundamental of peak A.
+    let c = 2.0 * 10f64.powf((h2 + 10.0) / 20.0);
+    x.iter()
+        .map(|&v| (GAIN * (f64::from(v) + c * f64::from(v).powi(2))) as f32)
+        .collect()
+}
+
+/// A steady distortion is stated at a burst's end however far under the burst's own edge it
+/// lies: only the input's noise and arithmetic hide it.
+#[test]
+fn a_low_settled_distortion_is_stated() {
+    for (carrier, onset) in [(1000.0, Onset::Zero), (4000.0, Onset::Peak)] {
+        // 26 periods are the shortest burst whose last 10 % reaches back past the edge's
+        // smear in the floor.
+        for (burst, seeds) in [(26.0 / carrier, 1), (0.1, 3), (0.3, 3)] {
+            let mut cfg = config(carrier, onset, &[-16.0, -10.0], &[burst], 2.0);
+            cfg.pilot_dbfs = -46.0;
+            let prog = programme(&cfg, FS);
+            let x = played(&prog);
+            for h2 in [-70.0, -80.0, -90.0] {
+                let y = squared(&x, h2);
+                for seed in 1..=seeds {
+                    let thd = analyse(&prog, &x, &noisy(&y, 1e-6, seed)).rows[1].harmonics[1].thd;
+                    // The noise lies 20 dB under the least of them.
+                    assert!(
+                        matches!(thd, Reading::Db(v) if (v - h2).abs() < 1.0),
+                        "{carrier} Hz {onset:?}, {burst} s: {thd:?}, it is {h2} dB"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// A burst whose last 10 % lies wholly within the reach of its edge still states a distortion
+/// over that edge's floor.
+#[test]
+fn a_short_bursts_settled_distortion_is_still_stated() {
+    for periods in [21.0, 25.0] {
+        let cfg = config(1000.0, Onset::Zero, &[-10.0], &[periods / 1000.0], 2.0);
+        let prog = programme(&cfg, FS);
+        let x = played(&prog);
+        let r = analyse(&prog, &x, &squared(&x, -40.0));
+        let thd = r.rows[0].harmonics[1].thd;
+        assert!(
+            matches!(thd, Reading::Db(v) if (v + 40.0).abs() < 0.1),
+            "{periods} periods: {thd:?}"
+        );
+    }
+}
