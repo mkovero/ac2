@@ -101,6 +101,57 @@ pub struct FakePath {
     pub nonlinearity: Vec<f64>,
     /// A diffuse room tail added after the FIR; `None` = none.
     pub reverb: Option<FakeReverb>,
+    /// A compressor whose gain takes time to follow the level; `None` = none. Its gain is on
+    /// what the FIR leaves, so the nonlinearity's harmonics keep their level re the
+    /// fundamental.
+    pub compressor: Option<FakeCompressor>,
+}
+
+/// A feed-forward compressor whose attack, release, overshoot and thump on a sine follow from
+/// these numbers in closed form.
+///
+/// The detector reads the output's peak level from three samples of a sine of `detector_hz`,
+/// `ω = 2π·detector_hz/fs` and `n` the sample that arrives at the input:
+/// `level² = x[n]² + ((x[n+1] − x[n−1]) / (2·sin ω))²`, exact on a steady sine and
+/// free of ripple, so it adds no distortion; only the samples right before and at a step mix the
+/// two sides of it. It asks for
+/// `G = (1 − 1/ratio)·max(0, level − threshold)` dB of gain reduction, and the reduction
+/// follows that by one pole in dB: `gr[n] = gr[n−1] + (G − gr[n−1])·(1 − e^{−1/(τ·fs)})`, with
+/// `τ` the attack while `G` is above it and the release otherwise. From a step on,
+/// `gr(t) = G·(1 − e^{−t/attack})`; after a burst that ended at `g`, `gr(t) = g·e^{−t/release}`.
+///
+/// The thump is `thump_per_db` of DC for each dB of `gr`, through a coupling capacitor of time
+/// constant `thump_decay_s` (a one-pole high-pass).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FakeCompressor {
+    /// Where it sets in: the level of a sine, 0 dBFS peaking at full scale at the output.
+    pub threshold_dbfs: f64,
+    /// Input dB per output dB above the threshold, 1 or more.
+    pub ratio: f64,
+    /// Attack time constant, seconds.
+    pub attack_s: f64,
+    /// Release time constant, seconds.
+    pub release_s: f64,
+    /// Frequency of the sine the detector reads, Hz.
+    pub detector_hz: f64,
+    /// DC added per dB of gain reduction, full scale 1; 0 = no thump.
+    pub thump_per_db: f64,
+    /// Time constant the DC decays with, seconds.
+    pub thump_decay_s: f64,
+}
+
+impl FakeCompressor {
+    fn valid(&self, sample_rate: u32) -> bool {
+        let positive = |x: f64| x.is_finite() && x > 0.0;
+        self.threshold_dbfs.is_finite()
+            && self.ratio >= 1.0
+            && positive(self.attack_s)
+            && positive(self.release_s)
+            && positive(self.detector_hz)
+            && 2.0 * self.detector_hz < f64::from(sample_rate)
+            && self.thump_per_db.is_finite()
+            && positive(self.thump_decay_s)
+    }
 }
 
 /// A diffuse room tail: a Schroeder reverberator (eight parallel feedback combs, then four
@@ -126,6 +177,7 @@ impl FakePath {
             noise_rms: 0.0,
             nonlinearity: Vec::new(),
             reverb: None,
+            compressor: None,
         }
     }
 
@@ -145,6 +197,7 @@ impl FakePath {
             noise_rms,
             nonlinearity: Vec::new(),
             reverb: None,
+            compressor: None,
         }
     }
 
@@ -474,6 +527,12 @@ impl FakeConfig {
                 || p.nonlinearity.iter().any(|c| !c.is_finite())
             {
                 return Err(FakeConfigError::BadNumber("path noise_rms / fir"));
+            }
+            // The detector reads one sample ahead of the path.
+            if p.compressor
+                .is_some_and(|c| p.delay_frames == 0 || !c.valid(self.sample_rate))
+            {
+                return Err(FakeConfigError::BadNumber("path compressor"));
             }
         }
         if self

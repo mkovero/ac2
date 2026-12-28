@@ -56,6 +56,7 @@ fn device() -> R<Arc<dyn ac2_audio::Backend>> {
             noise_rms: NOISE_RMS,
             nonlinearity: vec![C2],
             reverb: None,
+            compressor: None,
         }],
         ..FakeConfig::default()
     })?;
