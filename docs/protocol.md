@@ -2771,7 +2771,11 @@ Each input chooses which of its mic's curves applies (`InputSetup.curve`).
   Hz (the tone read), `measured`: Dbfs, `calibrated_at`}} with `method` `acoustic`
   {`calibrator_level`: DbSpl}. It is `refused` below −80 dBFS, when the input clipped in
   the last 2 s, and while the level is not steady (0.2 s and 1 s readings have not stayed
-  within 0.05 dB of each other through the last second of audio). It sets the input's mic name to `mic` (the name is typed once, at
+  within 0.05 dB of each other through the last second of audio). It is `refused` too when, in
+  that second, the tone within 3 % of the stated frequency stands less than 20 dB over
+  everything else up to half the sample rate but its harmonics 2–10, an offset included: the
+  message gives the figure, or the frequency of another tone heard instead, or says that no
+  tone stands out. It sets the input's mic name to `mic` (the name is typed once, at
   calibration time). It replaces any calibration of the key, electrical ones included.
 - `cal.spl_electrical` reads the level `L` the same way while the operator measures
   `volts` (RMS) at the input, and stores `sensitivity = 20·lg(V_FS / (S · 20 µPa))` with

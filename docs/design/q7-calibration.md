@@ -48,7 +48,17 @@ them, and recalibrating after a gain change is the operator's job.
   within 0.05 dB through the last second of audio, without a gap, which bounds the
   reading's settling error to 0.05 dB (about 5.5 s after the calibrator goes on; the
   operator is told to retry). Agreement at one instant is not enough: after a thump and a
-  pause the two cross while both are still far below the tone.
+  pause the two cross while both are still far below the tone. Refused too when the
+  calibrator's tone stands less than 20 dB over everything else in the last second of audio
+  (`ac2_core::cal_tone`): what is beside the tone is in the reading, which is then
+  `10·lg(1 + 10^(−r/10))` high and every later level that much low, 0.043 dB at r = 20 dB and
+  0.41 dB at 10 dB. The tone is looked for within 3 % of the stated frequency (IEC 60942
+  allows class 2 ±2 %); its harmonics 2–10 are the calibrator's own and not counted, hum,
+  noise and an offset are. Another tone over 10 dB above it that holds most of the signal is
+  named by its frequency. The refusal carries the figure. Noise close to the tone's level
+  keeps the reading from ever settling, so it is also said before "not steady" when the
+  second's quarters are within 1 dB, i.e. the tone did not only just go on. The electrical
+  and line calibrations read without this check.
 - `cal.curve_import {mic, label?, file_name, content, input?}` parses the file (§4) and
   stores it as `mic`'s curve `label` (default from the file, §10; a curve of that label is
   replaced). With `input`, the input's mic name becomes `mic` as `cal.spl` does, and the

@@ -27,8 +27,6 @@ only with a test against a known signal, or a check on the rig.
   fixed or no longer apply. Open:
   - Tree rows say `running` / `live` for a stopped measurement's curve, stopped audio, stale data
     and a math trace whose operands do not run (`ac2-scene` `meas_list.rs`; risk 20).
-  - Acoustic calibration does not compare the tone with the room's noise: noise 10 dB under it
-    leaves every later SPL 0.4 dB low, 20 dB under 0.04 dB (`control/cal.rs`). Needs a decision.
   - Impulse response, log and ETC: the curve stops at the axis floor, the cursor reads on below
     it (risk 9).
   - Leq history with a step over 1 s: the step's highest value stands at its newest second.

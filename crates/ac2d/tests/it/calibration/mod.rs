@@ -28,6 +28,7 @@ mod clipped;
 mod curves;
 mod electrical;
 mod end_to_end;
+mod noise;
 
 const CURVE: &str = "* test mic\n20 0\n1000 0\n4000 0\n8000 6\n24000 6\n";
 

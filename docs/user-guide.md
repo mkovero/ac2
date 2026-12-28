@@ -4854,7 +4854,14 @@ again**. SPL is computed from the raw input level with it.
 
 The app's acoustic dialog shows the input's level live and takes the mic name (prefilled),
 the calibrator's level (←/→ 94 / 114 dB) and tone (1 kHz / 250 Hz). Enter reads and stores;
-while the level is settling it says so and Enter tries again. A calibration made with
+while the level is settling it says so and Enter tries again. The reading is of everything the
+mic hears, so the calibrator's tone must stand 20 dB over the rest (noise, hum, an offset; not
+the calibrator's own harmonics): noise 20 dB under it leaves every later level 0.04 dB low,
+10 dB under 0.4 dB. With less it is refused with the figure (*the noise is only 12 dB under the
+calibrator's tone on input 2 (20 dB needed)*): seat the calibrator on the mic, quiet the room
+or remove the hum. A calibrator set to another frequency than the one chosen is named (*the
+tone on input 2 is 250 Hz, not the 1000 Hz chosen*); 3 % off still counts as the one chosen.
+The CLI says the same. A calibration made with
 another mic or on another input is not used. An acoustic calibration replaces an
 electrical one, never the other way round unless you say so.
 

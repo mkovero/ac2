@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use ac2_core::cal_tone::{self, CalTone, TONE_OVER_REST_DB};
 use ac2_core::mic_curve::{MicCurve, file_info};
 use ac2_proto::cal;
 use ac2_proto::model::{
@@ -53,6 +54,32 @@ fn set_input_mic(inputs: &[InputSetup], channel: u16, mic: &str) -> Vec<InputSet
 /// Input `channel` as printed on the interface: 1-based.
 fn nth(channel: u16) -> u32 {
     u32::from(channel) + 1
+}
+
+/// Why input `n` is no place to calibrate on a calibrator at `nominal` Hz, by what it heard.
+fn tone_refusal(t: &CalTone, n: u32, nominal: f64) -> Option<String> {
+    if t.over_rest_db >= TONE_OVER_REST_DB {
+        return None;
+    }
+    if let Some(other) = t.other {
+        return Some(format!(
+            "the tone on input {n} is {other:.0} Hz, not the {nominal} Hz chosen for the \
+             calibrator: choose the frequency it plays, or check that it is on"
+        ));
+    }
+    if t.over_rest_db < 0.0 {
+        return Some(format!(
+            "no {nominal} Hz tone stands out of the noise on input {n}: check that the \
+             calibrator is on and seated on the mic, and retry"
+        ));
+    }
+    // Rounded down: a tone just short of the limit never reads as at it.
+    Some(format!(
+        "the noise is only {:.0} dB under the calibrator's tone on input {n} \
+         ({TONE_OVER_REST_DB:.0} dB needed): seat the calibrator on the mic, quiet the room or \
+         remove the hum, and retry",
+        t.over_rest_db.floor()
+    ))
 }
 
 /// The fields of `cal.spl_electrical`.
@@ -212,19 +239,23 @@ impl Control {
         &self,
         input: u16,
         tone: &str,
+        calibrator: Option<Hz>,
     ) -> Result<(ac2_proto::model::DeviceId, f64), ProtoError> {
         self.mic_input(input, "a sensitivity calibration")?;
-        self.steady_level(input, tone)
+        self.steady_level(input, tone, calibrator)
     }
 
     /// The steady, uncorrected broadband level of `input` (τ = 1 s) for a calibration,
     /// with the device it is tied to. Refused without a stream, without signal (below
     /// −80 dBFS), when the input reached full scale in the last 2 s (a clipped tone reads
-    /// low) and while the level is not steady. `tone` names the signal in the refusals.
+    /// low) and while the level is not steady. `tone` names the signal in the refusals. With
+    /// `calibrator`, the frequency of an acoustic calibrator, refused as well when its tone
+    /// does not stand far enough over everything else in the reading ([`cal_tone`]).
     fn steady_level(
         &self,
         input: u16,
         tone: &str,
+        calibrator: Option<Hz>,
     ) -> Result<(ac2_proto::model::DeviceId, f64), ProtoError> {
         let n = nth(input);
         let device = self.cal_target(input)?;
@@ -251,8 +282,20 @@ impl Control {
                  the level or the gain and retry"
             )));
         }
+        let settled = rt.fanout.meters.settled(idx, f64::from(rt.sample_rate));
+        if let Some(nominal) = calibrator {
+            let x = rt.fanout.meters.recording(idx);
+            // Noise near the tone's level never lets the reading settle, and waiting would not
+            // help: said as what it is, unless the tone only just went on.
+            if settled || cal_tone::even(&x) {
+                let t = cal_tone::judge(&x, f64::from(rt.sample_rate), nominal.0);
+                if let Some(why) = tone_refusal(&t, n, nominal.0) {
+                    return Err(refused(why));
+                }
+            }
+        }
         // About 5.5 s after a tone went on in silence.
-        if !rt.fanout.meters.settled(idx, f64::from(rt.sample_rate)) {
+        if !settled {
             return Err(refused(format!(
                 "the {tone} level on input {n} is not steady yet; keep it on and retry in \
                  a few seconds"
@@ -290,7 +333,7 @@ impl Control {
                 "calibrator level and frequency must be finite, the frequency above 0 Hz",
             ));
         }
-        let (device, measured) = self.cal_reading(input, "calibrator")?;
+        let (device, measured) = self.cal_reading(input, "calibrator", Some(calibrator_freq))?;
         // A calibrator measures the whole chain, capsule included: it replaces an electrical
         // calibration of the key without asking.
         let entry = CalEntry {
@@ -409,7 +452,7 @@ impl Control {
                 a.mic, calibrator_level.0
             )));
         }
-        let (_, measured) = self.cal_reading(input, "tone")?;
+        let (_, measured) = self.cal_reading(input, "tone", None)?;
         if measured > cal::ELECTRICAL_MAX_DBFS {
             return Err(refused(format!(
                 "input {n} reads {measured:.1} dBFS, too close to full scale for a \
@@ -714,7 +757,7 @@ impl Control {
                 volts.0
             )));
         }
-        let (device, measured) = self.steady_level(channel, "tone")?;
+        let (device, measured) = self.steady_level(channel, "tone", None)?;
         if !(cal::ELECTRICAL_MIN_DBFS..=cal::ELECTRICAL_MAX_DBFS).contains(&measured) {
             return Err(refused(format!(
                 "input {} reads {measured:.1} dBFS, outside {} … {} dBFS for a \

@@ -132,7 +132,7 @@ fn a_stopped_fanout_reads_no_pass() {
 /// block; after each block `f` gets the seconds into the last step (below 0 before it),
 /// the τ = 1 s and τ = 0.2 s levels and whether the reading counts as settled.
 fn meter_run(rate: f64, frames: u32, steps: &[(f64, f64)], mut f: impl FnMut(f64, f64, f64, bool)) {
-    let meters = InputMeters::new(1);
+    let meters = InputMeters::new(1, rate as u32);
     let mut ms = [(0.0, 0.0)];
     let mut block = Block::new(
         0,
@@ -231,7 +231,7 @@ fn a_tone_in_silence_settles_within_six_seconds() {
 #[test]
 fn lost_audio_and_an_input_without_signal_leave_no_settled_reading() {
     let rate = 48_000.0;
-    let meters = InputMeters::new(1);
+    let meters = InputMeters::new(1, rate as u32);
     let mut ms = [(0.0, 0.0)];
     let mut feed = |level: f64, seconds: f64, first: BlockFlags| {
         let mut b = Block::new(0, 480, 1, first, 0, vec![0.0; 480]);
@@ -246,4 +246,28 @@ fn lost_audio_and_an_input_without_signal_leave_no_settled_reading() {
     assert!(feed(TONE, 8.0, BlockFlags::NONE));
     assert!(!feed(TONE, 0.9, BlockFlags::XRUN));
     assert!(feed(TONE, 0.2, BlockFlags::NONE));
+}
+
+/// The kept recording is the newest second of each channel in order, through the ring's end,
+/// for blocks shorter and longer than it, and what there is before a second was captured.
+#[test]
+fn the_recording_is_the_newest_second_of_each_channel() {
+    let sample = |ch: usize, i: usize| (i * 2 + ch) as f32;
+    for frames in [30, 100, 250] {
+        let mut r = Recent::new(2, 100);
+        assert_eq!(r.of(0), Vec::<f64>::new());
+        for n in 1..8 {
+            let block: Vec<f32> = ((n - 1) * frames..n * frames)
+                .flat_map(|i| [sample(0, i), sample(1, i)])
+                .collect();
+            r.push(&block);
+            let end = n * frames;
+            for ch in [0, 1] {
+                let want: Vec<f64> = (end.saturating_sub(100)..end)
+                    .map(|i| f64::from(sample(ch, i)))
+                    .collect();
+                assert_eq!(r.of(ch), want, "{frames} × {n}, channel {ch}");
+            }
+        }
+    }
 }
