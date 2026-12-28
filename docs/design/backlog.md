@@ -12,6 +12,21 @@ to `backlog-done.md` as one line with the commit. No status reports here: what i
 
 ## Display truth (rules and proof: `display-truth.md`)
 
+**Not proven yet: do not call display truth done while anything stands here.** An entry leaves
+only with a test against a known signal, or a check on the rig.
+
+- **Wrong, being fixed (2026-12-28):** VU reads 3 dB low; dynamics states input noise as THD at
+  attack and release, and refuses a good run when the reference has slight noise; the
+  spectrograph shows an event about 1 s late at the default FFT length (branches `bl-truth2`,
+  `bl-spectime`).
+- **No test against a known signal:** dynamics attack and release times, overshoot and thump (the
+  fake backend needs a device with a time constant first); band Leq and the Leq history strip;
+  the 3D spectrograph; Programme loudness range, over and CLIP counts.
+- **Programme cuts the unit** at 100 dB SPL and above in a narrow pane (`103.0 dB S…`).
+- **The 21 risks of `display-truth-matrix.md`**: most carry no word on whether they were fixed.
+  A fresh audit of the whole app is running; its findings go here, each with its state.
+- **Delay without the stated device latency, between two rigs**: which latency is in the delay is
+  read from the code and tested on simulated devices only. Check on the rack.
 - **Pane families without a truth test in `ac2-e2e`** (`truth_*.rs` covers spectrum, transfer,
   live impulse response, sweep, and a stored RTA's weighting): live RTA, spectrograph, SPL / Leq,
   Programme, dynamics, level steps.
