@@ -174,6 +174,45 @@ fn edit_prefills() {
     assert_eq!(got.kind, MeasKind::Math { config: c });
 }
 
+/// A transfer's math smooths the magnitude only when asked to, and an edit shows it. The row
+/// is a transfer's: levels have no phase.
+#[test]
+fn a_transfers_math_can_keep_its_phase() {
+    let mut f = Form::math(candidates(), None, TraceOwner::Imported).expect("two candidates");
+    let mode = |f: &Form| f.field(FieldId::SmoothingMode).map(Field::display);
+    assert_eq!(mode(&f).as_deref(), Some("magnitude and phase"));
+    focus(&mut f, FieldId::Smoothing);
+    f.cycle(2);
+    assert_eq!(
+        math_of(&f).smoothing,
+        Some(Smoothing::of(SmoothingFraction::Sixth))
+    );
+    focus(&mut f, FieldId::SmoothingMode);
+    f.cycle(1);
+    let kept = Some(Smoothing {
+        fraction: SmoothingFraction::Sixth,
+        mode: SmoothingMode::Magnitude,
+    });
+    assert_eq!(math_of(&f).smoothing, kept);
+    // Another operator keeps it, and so does an edit of something else.
+    focus(&mut f, FieldId::Operator);
+    f.cycle(1);
+    assert_eq!(math_of(&f).smoothing, kept);
+    let mut m = tf(9, "Math");
+    m.config.kind = MeasKind::Math {
+        config: math_of(&f),
+    };
+    let mut e = Form::edit_math(&m, candidates()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(mode(&e).as_deref(), Some("magnitude only"));
+    e.set_text(FieldId::Name, "Renamed");
+    assert_eq!(math_of(&e), math_of(&f));
+    let levels = candidates()
+        .into_iter()
+        .filter(|c| c.domain != MathDomain::Transfer);
+    let f = Form::math(levels.collect(), None, TraceOwner::Imported).expect("two spectra");
+    assert_eq!(mode(&f), None);
+}
+
 /// A spectrum × or ÷ takes B among the stored transfer traces (a speaker's IR): a level
 /// through a filter, or with it removed.
 #[test]

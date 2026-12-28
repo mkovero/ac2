@@ -12,7 +12,7 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::MeasId;
 
-use crate::forms::{Field, FieldId, Form, FormKind, Value};
+use crate::forms::{Field, FieldId, Form, FormKind, Value, smoothing_mode_field};
 
 mod align;
 pub use align::Pair;
@@ -199,7 +199,7 @@ pub struct MathForm {
     /// The name the dialog last filled in: while the name field still holds it, it follows
     /// the expression.
     auto_name: String,
-    /// The smoothing mode kept from the math trace being edited.
+    /// What a transfer's smoothing takes, also while the dialog is on another kind.
     mode: SmoothingMode,
     /// Where the pairs picked for an alignment overlap: what its band is prefilled from.
     bands: align::Bands,
@@ -544,6 +544,7 @@ impl Form {
             p.choice = ops[0].1;
             p.domain = domain;
         }
+        m.mode = self.smoothing_mode().unwrap_or(m.mode);
         let mut fields = Vec::new();
         let entering_average = !self
             .fields
@@ -680,6 +681,9 @@ impl Form {
                 )
             }
         });
+        if transfer && smooths(domain, p.choice) {
+            fields.push(smoothing_mode_field(m.mode));
+        }
         let expr = match p.choice {
             Choice::Binary(op) => p.a.zip(p.b).map(|(a, b)| MathExpr::Binary { a, op, b }),
             Choice::Align => p.a.zip(p.b).map(|(a, b)| MathExpr::Align {
@@ -797,7 +801,7 @@ impl Form {
         config.smoothing = p.smoothing.map(|fraction| Smoothing {
             fraction,
             mode: if domain == MathDomain::Transfer {
-                m.mode
+                self.smoothing_mode().unwrap_or(m.mode)
             } else {
                 SmoothingMode::Magnitude
             },
