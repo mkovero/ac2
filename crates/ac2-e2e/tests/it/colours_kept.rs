@@ -212,14 +212,24 @@ fn colours_stay(rta: bool, mode: SpectrumMode) -> R {
     d.synced()?;
     still(&mut d, m, mode, want, "keys on the pane")?;
 
-    if rta {
-        edit(&mut d, m, FieldId::Fraction)?;
-        still(&mut d, m, mode, want, "its dialog")?;
-        edit(&mut d, m, FieldId::Colour)?;
-        d.until("the dialog's colour", |s| kept(s, m).1 != want.1)?;
-        want.1 = kept(&d.st, m).1;
-        still(&mut d, m, mode, want, "its colour by the dialog")?;
-    }
+    let was = d.st.meas(m).ok_or("Desk")?.config.clone();
+    edit(
+        &mut d,
+        m,
+        if rta {
+            FieldId::Fraction
+        } else {
+            FieldId::Smoothing
+        },
+    )?;
+    d.until("the dialog's setting", |s| {
+        s.meas(m).is_some_and(|m| m.config != was)
+    })?;
+    still(&mut d, m, mode, want, "its dialog")?;
+    edit(&mut d, m, FieldId::Colour)?;
+    d.until("the dialog's colour", |s| kept(s, m).1 != want.1)?;
+    want.1 = kept(&d.st, m).1;
+    still(&mut d, m, mode, want, "its colour by the dialog")?;
 
     let pane = d.st.layout.focus;
     d.drop_meas(pane, tf);
