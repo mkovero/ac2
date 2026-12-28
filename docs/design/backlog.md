@@ -21,14 +21,9 @@ only with a test against a known signal, or a check on the rig.
   timing and 3D placement are tested in core and scene, not end to end.
 - **Leq and band history strips stamp a point at the end of its second**, so an event stands up to
   1 s later than in the spectrograph (read, not measured).
-- **Dynamics hides a settled distortion under about -76 to -80 dB** after 100-300 ms bursts: the last
-  half period before an edge holds some of that edge and lifts the floor, so it reads
-  `< floor+6 dB`. Leave that half period out where the burst is long enough for it; shorter bursts keep
-  today's window.
 - **Dynamics tables stored before 2026-12-28** may state input noise as THD, and times off by up to
   2 samples for a zero onset; nothing marks them.
-- **No test against a known signal:** dynamics attack and release times, overshoot and thump (the
-  fake backend needs a device with a time constant first); band Leq and the Leq history strip;
+- **No test against a known signal:** band Leq and the Leq history strip;
   the 3D spectrograph; Programme loudness range, over and CLIP counts.
 - **Audit of 2026-12-28, read from the code, not measured.** Of the matrix's 21 risks, 13 are
   fixed or no longer apply. Open:
