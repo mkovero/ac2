@@ -292,10 +292,10 @@ fn the_operator_and_the_name_never_shift() {
 #[test]
 fn alignment_prefills_the_band() {
     let mut f = Form::math(candidates(), None, TraceOwner::Imported).expect("two candidates");
-    assert_eq!(f.ask_overlap(), None, "no alignment yet");
+    assert_eq!(f.ask_overlap(0.0), None, "no alignment yet");
     f.choose_align();
-    let pair = f.ask_overlap().expect("a pair to ask about");
-    assert_eq!(f.ask_overlap(), None, "asked once");
+    let pair = f.ask_overlap(0.0).expect("a pair to ask about");
+    assert_eq!(f.ask_overlap(0.0), None, "asked once");
     assert_eq!(
         pair,
         (

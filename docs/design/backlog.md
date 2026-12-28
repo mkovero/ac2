@@ -136,9 +136,6 @@ Targets: laptops with integrated GPUs on battery, and a Pi 4 class daemon for SP
 
 ## Flaky tests
 
-- **ac2-e2e `align::alignment_from_an_empty_daemon`**: 3 of 200 runs time out on *the band
-  prefilled* or on the -6 dB path. Read, not proven: the dialog asks the daemon for the overlap
-  once per pair, so an empty or failed answer leaves the band blank, for a user too.
 - **ac2-ui `measurement_tree_and_delete_choices` on macOS CI**: the `measurement_delete_choices`
   snapshot differed by 14 573 px once (a680dcd); passed on rerun. The live curves behind the
   dialog are not pinned.

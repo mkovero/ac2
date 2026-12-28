@@ -18,7 +18,13 @@ pub(super) struct Bands {
     asked: Vec<Pair>,
     /// Where they overlap.
     found: Vec<(Pair, AlignBand)>,
+    /// When a pair without an answer may be asked about again, on the app's clock (s).
+    again_s: f64,
 }
+
+/// How long after no answer the dialog asks again: a live curve whose averaging has just
+/// begun has its first columns within a second or so.
+const ASK_AGAIN_S: f64 = 1.0;
 
 /// The band row's hint, when the band is prefilled.
 pub const PREFILLED: &str = "where both curves are alike: check it";
@@ -92,17 +98,26 @@ impl MathForm {
 }
 
 impl Form {
-    /// The pair whose overlap the rows want and nobody asked the daemon for yet; from now
-    /// on it counts as asked.
-    pub(crate) fn ask_overlap(&mut self) -> Option<Pair> {
+    /// The pair whose overlap the rows want and nobody asked the daemon for yet at `now_s`;
+    /// from now on it counts as asked.
+    pub(crate) fn ask_overlap(&mut self, now_s: f64) -> Option<Pair> {
         let p = self.picks()?;
         let pair = p.a.zip(p.b).filter(|_| p.choice == Choice::Align)?;
-        let asked = &mut self.math.as_mut()?.bands.asked;
-        if asked.contains(&pair) {
+        let bands = &mut self.math.as_mut()?.bands;
+        if bands.asked.contains(&pair) || now_s < bands.again_s {
             return None;
         }
-        asked.push(pair);
+        bands.asked.push(pair);
         Some(pair)
+    }
+
+    /// The daemon found no overlap of `pair`, or did not answer: asked again a while after
+    /// `now_s`.
+    pub(crate) fn overlap_not_found(&mut self, pair: Pair, now_s: f64) {
+        if let Some(m) = self.math.as_mut() {
+            m.bands.asked.retain(|p| *p != pair);
+            m.bands.again_s = now_s + ASK_AGAIN_S;
+        }
     }
 
     /// The daemon found `pair` overlapping in `band`.

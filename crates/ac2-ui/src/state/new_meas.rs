@@ -237,26 +237,31 @@ impl AppState {
         Ok(f)
     }
 
-    /// Asks the daemon where the two curves picked in an open alignment dialog overlap: once
-    /// a pair.
+    /// Asks the daemon where the two curves picked in an open alignment dialog overlap,
+    /// until it says.
     pub(super) fn want_align_band(&mut self, out: &mut Vec<Request>) {
         if let Overlay::Form(f) = &mut self.overlay
-            && let Some((a, b)) = f.ask_overlap()
+            && let Some((a, b)) = f.ask_overlap(self.now_s)
         {
             out.push(Request::AlignOverlap { a, b });
         }
     }
 
-    /// Where a pair overlaps arrived, or why not: then the dialog's band stays asked.
+    /// Where a pair overlaps arrived, or why not: then the dialog's band stays asked
+    /// and the daemon is asked again.
     pub(super) fn align_band_arrived(
         &mut self,
         pair: crate::math_dialog::Pair,
         result: Result<Option<ac2_proto::model::AlignBand>, String>,
     ) {
-        match (result, &mut self.overlay) {
-            (Ok(Some(band)), Overlay::Form(f)) => f.overlap_found(pair, band),
-            (Ok(_), _) => {}
-            (Err(msg), _) => tracing::debug!("align.overlap {pair:?}: {msg}"),
+        if let Err(msg) = &result {
+            tracing::debug!("align.overlap {pair:?}: {msg}");
+        }
+        if let Overlay::Form(f) = &mut self.overlay {
+            match result {
+                Ok(Some(band)) => f.overlap_found(pair, band),
+                Ok(None) | Err(_) => f.overlap_not_found(pair, self.now_s),
+            }
         }
     }
 
