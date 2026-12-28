@@ -4,15 +4,7 @@
 
 use super::*;
 use ac2_proto::model::LevelStepsConfig;
-use ac2_scene::format::fixed;
 use ac2_scene::unit_text::{Freq, LevelDbfs, in_field};
-
-/// The dwell choices, seconds: each step is read this long.
-const DWELLS: [f64; 4] = [1.0, 2.0, 4.0, 8.0];
-
-fn dwell_labels() -> [String; 4] {
-    DWELLS.map(|d| format!("{} s", fixed(d, 0)))
-}
 
 impl Form {
     pub(crate) fn is_level_steps(&self) -> bool {
@@ -29,11 +21,7 @@ impl Form {
     ) -> Self {
         let sweep = Self::sweep(open, 0, inputs, outputs, &[], None);
         let pick = |id: FieldId| sweep.channel(id);
-        let labels = dwell_labels();
-        let dwell = DWELLS
-            .iter()
-            .position(|d| *d == LevelStepsConfig::DEFAULT_DWELL)
-            .unwrap_or(1);
+        let mut steps = steps::Steps::default();
         let fields = vec![
             Field::channel(
                 FieldId::Reference,
@@ -63,12 +51,7 @@ impl Form {
                 "",
                 "dBFS, required, in play order (-40, -30, -20, -10)",
             ),
-            Field::choice(
-                FieldId::Dwell,
-                "Dwell",
-                &labels.each_ref().map(String::as_str),
-                dwell,
-            ),
+            steps.dwell(Seconds(LevelStepsConfig::DEFAULT_DWELL)),
             Field::text(
                 FieldId::Name,
                 "Name",
@@ -77,6 +60,7 @@ impl Form {
             ),
         ];
         let mut f = Self::new(FormKind::LevelSteps, fields);
+        f.steps = steps;
         let first: Vec<u16> = f.channel(FieldId::Measurement).into_iter().collect();
         f.set_sweep_inputs(&first);
         f.set_sweep_outputs(&sweep.sweep_outputs());
@@ -128,12 +112,7 @@ impl Form {
                 }
                 (FieldId::Frequencies, Value::Text(t)) => *t = typed::hertz(&c.frequencies),
                 (FieldId::Level, Value::Text(t)) => *t = typed::levels(&c.levels),
-                (FieldId::Dwell, Value::Choice { index, .. }) => {
-                    *index = DWELLS
-                        .iter()
-                        .position(|d| (d - c.dwell.0).abs() < 1e-9)
-                        .unwrap_or(1);
-                }
+                (FieldId::Dwell, _) => *field = f.steps.dwell(c.dwell),
                 (FieldId::Name, Value::Text(t)) => *t = name.to_owned(),
                 _ => {}
             }
@@ -162,14 +141,13 @@ impl Form {
         if levels.is_empty() {
             return Err("type the levels (dBFS) in play order, e.g. -40, -30, -20, -10".into());
         }
-        let dwell = DWELLS[self.choice_index(FieldId::Dwell).unwrap_or(1).min(3)];
         let mut c = LevelStepsConfig {
             reference_input: reference,
             measurement_inputs: self.sweep_inputs(),
             outputs: Vec::new(),
             frequencies,
             levels,
-            dwell: Seconds(dwell),
+            dwell: self.dwell(),
         };
         self.new_inputs_captured(open)?;
         c.check_inputs()?;

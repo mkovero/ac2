@@ -7,6 +7,7 @@ use ac2_proto::units::{Hz, WallNs};
 use super::*;
 use ac2_proto::model::SmoothingMode;
 
+mod edits;
 mod sweep_crosstalk;
 mod sweep_levels;
 mod sweep_outputs;

@@ -10,9 +10,7 @@ pub(super) const DURATIONS: [(&str, f64); 5] = [
     ("10 s", 10.0),
     ("12 s", 12.0),
 ];
-/// The CLI's default duration, 3 s.
-pub(super) const DEFAULT_DURATION: usize = 1;
-pub(super) const REPEATS: [(&str, u8); 4] = [("1", 1), ("2", 2), ("4", 4), ("8", 8)];
+pub(super) const REPEATS: [u8; 4] = [1, 2, 4, 8];
 /// Silence after each sweep, shortest first: the room parameters need the decay and some
 /// noise after it inside it (a hall's 2 s decay needs about 4 s).
 pub(super) const TAILS: [(&str, f64); 4] = [
@@ -21,6 +19,13 @@ pub(super) const TAILS: [(&str, f64); 4] = [
     ("4 s (halls)", 4.0),
     ("8 s (large halls, churches)", 8.0),
 ];
+/// What a sweep made without `--tail` has.
+pub(super) const SHORTEST_TAIL: &str = "shortest the analysis needs";
+/// Under a sweep's Gate.
+pub const SWEEP_GATE_HINT: &str =
+    "off, or a length (ms) after the arrival: keeps later reflections out";
+/// A sweep's Gate without one.
+pub(super) const GATE_OFF: &str = "off";
 /// Harmonic windows at a sweep's lowest columns, the CLI's `--lf-harmonics` values.
 pub(super) const LF_HARMONICS: [(&str, LfHarmonics); 2] = [
     ("standard", LfHarmonics::Standard),
@@ -165,8 +170,39 @@ pub(super) const SPEC_LEVELS: [(&str, SpecLevel); 2] = [
 ];
 pub(super) const DEPTH: [&str; 2] = [
     "equal confidence (every frequency alike)",
-    "fast LF (low stages settle within 1 s)",
+    "fast LF (low stages settle within the time below)",
 ];
+/// Under a transfer's Fast LF settle.
+pub const FAST_LF_HINT: &str = "with fast LF: the longest time the low stages average over";
+/// FIFO lengths of a transfer's averaging, shortest first. From two blocks on: over one,
+/// coherence is 1 whatever the input.
+pub(super) const TF_BLOCKS: [u32; 7] = [2, 4, 8, 16, 32, 64, 128];
+/// Under a transfer's Averaging.
+pub const TF_AVERAGING_HINT: &str = "mean of the last blocks: more is steadier, slower to follow";
+/// What smoothing takes with the magnitude, the default first.
+pub(crate) const SMOOTHING_MODES: [(&str, SmoothingMode); 2] = [
+    ("magnitude and phase", SmoothingMode::MagnitudePhase),
+    ("magnitude only", SmoothingMode::Magnitude),
+];
+/// Under the Smoothing mode choice.
+pub const SMOOTHING_MODE_HINT: &str =
+    "magnitude only: the phase stays as measured; nothing with smoothing off";
+
+/// The Smoothing mode field of a transfer dialog, live or math.
+pub(crate) fn smoothing_mode_field(mode: SmoothingMode) -> Field {
+    Field {
+        hint: SMOOTHING_MODE_HINT.into(),
+        ..Field::choice(
+            FieldId::SmoothingMode,
+            "Smoothing mode",
+            &SMOOTHING_MODES.map(|m| m.0),
+            SMOOTHING_MODES
+                .iter()
+                .position(|m| m.1 == mode)
+                .unwrap_or(0),
+        )
+    }
+}
 /// Longest transfer window, in [`LfWindow`] order.
 pub(super) const LF_WINDOW: [(&str, LfWindow); 2] = [
     ("1 s (1/48 octave from 68 Hz)", LfWindow::Standard),
