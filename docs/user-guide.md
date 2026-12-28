@@ -2682,7 +2682,12 @@ spectrum FIFO holds at most 511 frames at 65 536 points; an RTA's at most 65 536
 
 - **New spectrum** / **New RTA** have an *Averaging* field (**←/→**); *Edit measurement…*
   changes it, the input, name and smoothing or bands, and keeps the rest. A CLI setting the
-  list does not offer shows as it is.
+  list does not offer shows as it is, in its place among the others.
+- An RTA's dialogs also set its lowest and highest band (*From*, *To*: 20 Hz and 20 kHz by
+  default) and its *Weighting* (**Z (flat)** by default, A or C); `ac2 meas new rta`:
+  `--from`, `--to`, `--weight`.
+- **New transfer** / *Edit measurement…* have an *Averaging* field too: the mean of the last
+  2 … 128 blocks, `FIFO 8 blocks` by default. More blocks are steadier and slower to follow.
 - A spectrum's dialogs also pick *FFT length* (64 … 65 536 points, or multi-resolution
   1/12 … 1/96 oct) and *Window* (Hann, Blackman-Harris, flat-top, rectangular); the hint
   says what it gives at the stream's rate (`0.73 Hz bins · 1365 ms window · 5.7 updates/s`;
@@ -2909,6 +2914,9 @@ on a sweep).
   window for the bottom octaves, for subwoofers: 1/48 is then marked only below about 17 Hz
   (1/24 below 8.5 Hz). Those columns need four times as long to settle, so keep **1 s** for
   aligning by phase and use 4 s to see detail below 68 Hz.
+- **Fast LF settle** (New / Edit dialog, `--fast-lf 1s`): with *Depth* on **fast LF**, the
+  longest time the low stages average over, 1 s by default. Shorter follows a change sooner
+  and is less steady; with equal confidence it does nothing.
 - **Outside the mic curve**: where a transfer, spectrum or RTA curve runs below the lowest
   or above the highest point of the mic's curve file it is not corrected for the mic. The
   same shade marks it, and the cursor says `outside the mic curve`.
@@ -2941,7 +2949,8 @@ differ.
   columns before averaging, so a wrap never drags it toward 0°. That needs the delay set: a
   residual delay of more than about 34 periods (3.4 ms at 10 kHz) turns the phase more than
   half a turn between columns, beyond unwrapping — set the delay (**X**, **D**) first.
-  `ac2 meas new tf … --smooth 6 --smooth-magnitude-only` smooths magnitude only (`mag only`).
+  *Smoothing mode* in the transfer and math dialogs (`--smooth-magnitude-only`) set to
+  **magnitude only** leaves the phase as measured (`mag only`).
 - **Shift+P** steps the focused pane's phase view: **wrapped → unwrapped → group delay →
   wrapped**; another transfer pane keeps its own.
 - **Group delay** is the slope of a coherence-weighted line fit to the
@@ -4101,6 +4110,7 @@ another or reopen the audio I/O with it.
 | duration | 1 s quick look, 3 s default; 6 s, 10 s and 12 s lower the noise floor |
 | repeats | each doubling lowers the floor by 3 dB |
 | silence after | 1, 2, 4, 8 s: must hold the room's decay ([room parameters](#room-parameters-iso-3382-1)) |
+| gate | off by default, or a length after the arrival in ms (`5` or `5ms`): keeps later reflections out of the response, and limits its low end ([resolution marker](#resolution-and-the-resolution-marker)) |
 | LF harmonics | standard (default) or fine: [low-frequency harmonics](#low-frequency-harmonics-lf-harmonics-fine) |
 | resolution | 1/12, 1/24, 1/48 (default), 1/96 oct: [resolution](#resolution-and-the-resolution-marker) |
 | name | |
