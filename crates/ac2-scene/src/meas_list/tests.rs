@@ -214,6 +214,19 @@ fn spectrum_and_rta_rows_say_their_averaging() {
         format::spec_averaging(SpecAveraging::Fifo { frames: 1 }),
         "FIFO 1 frame"
     );
+    use ac2_proto::model::TfAveraging;
+    for (averaging, text) in [
+        (TfAveraging::Fifo { blocks: 1 }, "FIFO 1 block"),
+        (TfAveraging::Fifo { blocks: 8 }, "FIFO 8 blocks"),
+        (
+            TfAveraging::Exponential {
+                time_constant: Seconds(1.5),
+            },
+            "exp τ 1.5 s",
+        ),
+    ] {
+        assert_eq!(format::tf_averaging(averaging), text);
+    }
 }
 
 /// A running transfer function's row says whether its average settled, as `ac2 tf run`.

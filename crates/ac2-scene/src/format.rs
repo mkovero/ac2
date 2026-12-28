@@ -362,6 +362,18 @@ pub fn spec_averaging(a: ac2_proto::model::SpecAveraging) -> String {
     }
 }
 
+/// Transfer averaging: `FIFO 8 blocks`, `exp τ 2 s`, as [`spec_averaging`] says a spectrum's.
+pub fn tf_averaging(a: ac2_proto::model::TfAveraging) -> String {
+    use ac2_proto::model::{SpecAveraging, TfAveraging};
+    match a {
+        TfAveraging::Fifo { blocks: 1 } => "FIFO 1 block".into(),
+        TfAveraging::Fifo { blocks } => format!("FIFO {blocks} blocks"),
+        TfAveraging::Exponential { time_constant } => {
+            spec_averaging(SpecAveraging::Exponential { time_constant })
+        }
+    }
+}
+
 /// An FFT length as the measurement list and `ac2 meas list` state it: `65536 pt`.
 pub fn fft_len(n: u32) -> String {
     format!("{n} pt")
