@@ -1444,6 +1444,16 @@ Without signal on the reference the transfer pane shows **NO REFERENCE**, with a
 | this app's generator playing, but not on the output the reference records | `the stimulus plays on out 6, not out 5` |
 | the reference an own output or another rig's channel, with nothing on it while the stimulus plays | `reference silent: no signal on out 5` |
 
+When the programme pauses, the curve stays: what was measured is still worth reading. Once
+the pause is longer than the averages span (about 4 s with the default depth; the gaps
+between words or beats never count) the curve is dimmed and its legend row says how old it
+is, *STALE 12 s*. When sound returns, each part of the curve stays dimmed until its average
+holds nothing from before the pause. The highs are new within a fraction of a second, the
+lows after two or three seconds more: the row says where, *STALE 14 s below 350 Hz*, a dashed
+line marks the edge, and the cursor's row says the age at a stale frequency. The impulse
+response is old or new as a whole. A curve that is stopped, late or without audio says only
+that. Stopping ac2's own generator is no pause: it restarts the averages.
+
 A **new** transfer, sweep, level-steps or dynamics measurement whose reference is an own
 output (*out 5*, opened as a source) starts with exactly that output in its generator
 settings, so the bar plays what the reference records. With an input as the reference again,
@@ -3827,6 +3837,11 @@ unsmoothed.
   its current settings)`.
 - A transfer curve captured before its averages were full, just after a new delay say, is
   marked *unsettled* in the tree.
+- A transfer curve captured while part of it was stale (see *Reference wiring and loopback*) keeps the
+  mark: *stale 12 s at capture*, with *below 350 Hz* when it was only the lows, in the tree,
+  the legend and at the cursor, with that part dimmed. Averages and math made from it keep
+  it too, as do saved sessions and ac2 CSV exports. A walk does not capture a stale curve:
+  *no current result to capture*.
 - The tree lists every trace under its owner: name, kind (*capture*, *sweep run*,
   *imported*, *average*, *A ÷ B*, *target* …), slot, *hidden*, colour dot. Within a
   measurement slotted traces come first by slot, then the rest oldest first. A click selects
