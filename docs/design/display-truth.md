@@ -30,6 +30,10 @@ pane and view keeps, and how they are proved.
 7. **State is visible.** A stopped, stale, refused, not-yet-measured or held value says so
    where it is shown; a refused run is shown on the pane it was meant for, not only in a
    toast.
+8. **An event is where it happened.** On a time axis, a sound stands at the time it was heard,
+   within the row or point spacing: a value made from a stretch of audio is placed at that
+   stretch's effective centre, not at its end or at its arrival in the app. The same event
+   stands at the same time in every view with a clock.
 
 ## How it is proved
 
