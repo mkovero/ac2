@@ -6,8 +6,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
-use ac2_audio::fake::{FakeDrive, FakePath, Pace};
-use ac2_audio::{FakeBackend, FakeConfig, FakeDriver};
+use ac2_audio::fake::{FakeDrive, Pace};
+use ac2_audio::{FakeBackend, FakeDriver};
 use ac2_proto::flow::{DATA_WINDOW_DEFAULT, FLOW_TOPIC, frame_charge, outside_window};
 use ac2_proto::frame::{Frame, FrameData};
 use ac2_proto::model::{
@@ -26,6 +26,7 @@ use ac2d::{DaemonConfig, Handle, Listen};
 mod drive;
 mod generator;
 mod restored;
+mod rigs;
 mod slots;
 // Test binaries that never drive the backend by hand, or play through a client lease,
 // share this module.
@@ -33,6 +34,8 @@ mod slots;
 pub use drive::*;
 #[allow(unused_imports)]
 pub use generator::*;
+#[allow(unused_imports)]
+pub use rigs::*;
 #[allow(unused_imports)]
 pub use slots::*;
 
@@ -64,25 +67,6 @@ pub fn init_log() {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
         )
         .try_init();
-}
-
-/// The fake rig: output 0 feeds a loopback cable into input 0 and an acoustic path (delay,
-/// gain, a little noise) into input 1.
-pub fn rig(drive: FakeDrive) -> FakeBackend {
-    FakeBackend::new(FakeConfig {
-        sample_rate: FS,
-        block_frames: BLOCK,
-        inputs: 4,
-        outputs: 2,
-        drive,
-        seed: 7,
-        paths: vec![
-            FakePath::loopback(0, 0, LOOP_DELAY),
-            FakePath::acoustic(0, 1, LOOP_DELAY + ACOUSTIC_DELAY, vec![ACOUSTIC_GAIN], 1e-5),
-        ],
-        ..FakeConfig::default()
-    })
-    .unwrap()
 }
 
 pub fn manual_rig() -> FakeBackend {

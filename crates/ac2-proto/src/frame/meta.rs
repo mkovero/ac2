@@ -5,15 +5,16 @@ use serde::{Deserialize, Serialize};
 use crate::grid::GridId;
 use crate::model::{
     BackendKind, Ballistic, BandFraction, BinRange, CalStatus, Detector, DeviceId, FreqRange,
-    LeqJudgement, LevelScale, MathDomain, MathExpr, MathOp, MeterFace, Operand, Pair,
-    PeakWeighting, PhaseBasis, PositionCorrection, PreviewInput, Smoothing, SmoothingFraction,
-    SpecLevel, TimeWeighting, TimingState, TimingStatus, Unresolved, Weighting, Window,
+    LeqJudgement, LevelScale, MeterFace, Pair, PeakWeighting, PositionCorrection, PreviewInput,
+    Smoothing, SmoothingFraction, SpecLevel, StaleAge, StaleRange, TimeWeighting, TimingState,
+    TimingStatus, Unresolved, Weighting, Window,
 };
 use crate::units::{
     DaemonIncarnation, Db, Dbfs, Dbtp, Hz, Lufs, Rev, SampleIndex, Samples, Seconds, StreamEpoch,
     WallNs,
 };
 
+use super::math_meta::MathState;
 use super::{ArrayDesc, FrameKind, NoTone, ProtectionFlags, SpecHarmonics, SpecNoise};
 
 /// TF metadata.
@@ -52,6 +53,11 @@ pub struct TfMeta {
     /// low stages fill last). `None` once every stage is full; for a math trace the span
     /// over its included live operands.
     pub settling: Option<FreqRange>,
+    /// The columns whose averages hold audio from before a pause of the stimulus, ascending
+    /// and disjoint; empty: every column is of now. For a math trace: every column stale in
+    /// an included operand, dated by the oldest (a running operand's before a stored
+    /// trace's, whose age stands still).
+    pub stale: Vec<StaleRange>,
     /// How full the averages behind this frame are, 0 to 1: the least full analysis stage's
     /// accumulated blocks over the blocks it needs. Blocks, not elapsed time, so blocks that
     /// protection refused add nothing and a measurement that never averaged never reads 1.
@@ -78,104 +84,6 @@ pub struct MedianCoherence {
     pub median: Option<f64>,
 }
 
-/// What the values of a math trace's result are.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MathQuantity {
-    /// The operands' own quantity: a response, or a level in the frame's scale.
-    Operands,
-    /// One level less another, dB, or a combination of stored ones: the reference of the scale cancels, so the value is in
-    /// neither dBFS nor dB SPL, and is per no bin and per no hertz.
-    LevelDifference,
-}
-
-impl MathQuantity {
-    /// What `expr` in `domain` gives of levels or responses. Levels are subtracted in dB; transfer functions are
-    /// subtracted as complex numbers, which leaves a transfer function.
-    pub fn of(expr: &MathExpr, domain: MathDomain) -> Self {
-        match (expr, domain) {
-            (
-                MathExpr::Binary {
-                    op: MathOp::Subtract,
-                    ..
-                },
-                MathDomain::Spectrum | MathDomain::Rta,
-            ) => MathQuantity::LevelDifference,
-            _ => MathQuantity::Operands,
-        }
-    }
-}
-
-/// What a math trace's frame combined.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MathState {
-    /// Every operand of the expression, in expression order, with whether it went in.
-    pub operands: Vec<OperandState>,
-    /// What the result's values are.
-    pub quantity: MathQuantity,
-    /// What the result's phase is relative to.
-    pub phase: PhaseBasis,
-    /// An alignment's fit and its view's curves; `None` for every other expression.
-    pub align: Option<Box<crate::model::AlignState>>,
-    /// An average's range across positions (its band in the transfer frame's range
-    /// arrays); `None` for every other expression and for level averages.
-    pub range: Option<crate::model::RangeSpread>,
-}
-
-impl MathState {
-    /// Operands that went into the frame.
-    pub fn included(&self) -> usize {
-        self.operands
-            .iter()
-            .filter(|m| m.status == OperandStatus::Included)
-            .count()
-    }
-}
-
-/// One operand of a math trace in a frame.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct OperandState {
-    /// The operand.
-    pub operand: Operand,
-    /// Whether it went in, and why not.
-    pub status: OperandStatus,
-}
-
-/// Whether an operand went into a math trace's frame. An operand is left out rather than
-/// let it mislead the result (PLAN principle 8).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
-pub enum OperandStatus {
-    /// Went in.
-    Included,
-    /// Not running (or deleted).
-    Stopped,
-    /// Running without a usable result yet: no valid column, or not answering.
-    Settling,
-    /// Its own frame shows a fault banner (clip, no reference, check routing, no signal).
-    Refused {
-        /// The operand's protection flags.
-        protection: ProtectionFlags,
-    },
-    /// Its result cannot be combined with the others: another level scale, bin grid or band
-    /// layout.
-    Mismatch,
-}
-
-impl OperandStatus {
-    /// Protection flags that leave an operand out: the ones that raise a fault banner on
-    /// its own frame. A weak reference or a recent discontinuity only hold or restart the
-    /// operand's averaging, which its validity mask already reports per column.
-    pub const REFUSING: ProtectionFlags = ProtectionFlags(
-        ProtectionFlags::CLIP.0
-            | ProtectionFlags::NO_REFERENCE.0
-            | ProtectionFlags::CHECK_ROUTING.0
-            | ProtectionFlags::NO_SIGNAL.0,
-    );
-}
-
 /// IR metadata: point `i` is at `t0 + i · dt` relative to the inserted delay.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -190,6 +98,9 @@ pub struct IrMeta {
     pub inserted_delay: Seconds,
     /// The peaks of this frame's samples and envelope, as they are decoded.
     pub peak: crate::model::IrPeak,
+    /// Its average holds audio from before a pause of the stimulus: every sample is formed
+    /// from the whole average, so all of it is as old.
+    pub stale: Option<StaleAge>,
 }
 
 /// RTA metadata.

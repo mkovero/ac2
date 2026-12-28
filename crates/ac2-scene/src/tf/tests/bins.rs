@@ -140,6 +140,7 @@ impl Fx {
                 bins: Some(Box::new(layout())),
                 settling: None,
                 filled: 1.0,
+                stale: Vec::new(),
             },
             stamp: stamp(T, 5),
             stages: (0..3).map(|b| (stamp(T, 5), stage(b))).collect(),

@@ -219,6 +219,7 @@ fn the_ir_pane_says_why_there_is_no_ir() {
                 t0: Seconds(-0.0005),
                 dt: Seconds(0.0001),
                 inserted_delay: Seconds(0.0125),
+                stale: None,
             },
             linear,
             etc: None,

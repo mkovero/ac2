@@ -138,6 +138,8 @@ pub struct TfTrace<'a> {
     /// Where the averages behind the curve are still filling
     /// ([`crate::unresolved::settling_marks`]); `None`: settled, or a stored curve.
     pub settling: Option<ac2_proto::model::FreqRange>,
+    /// Its parts averaged from before a pause of the signal ([`crate::stale`]).
+    pub stale: Vec<crate::stale::Part>,
     /// An average's range across positions ([`crate::range_band`]); `None` for every other
     /// curve.
     pub range: Option<crate::range_band::Source<'a>>,
@@ -231,6 +233,7 @@ impl<'a> TfTrace<'a> {
                 .map(|u| crate::unresolved::Source::Joined(u)),
             mic_range: frame.meta.mic_range,
             settling: frame.meta.settling,
+            stale: crate::stale::live(&frame.meta.stale, stamp.capture_wall_ns, freshness),
             range: frame
                 .meta
                 .math
@@ -303,6 +306,11 @@ impl<'a> TfTrace<'a> {
             compared: false,
             mic_range: None,
             settling: None,
+            stale: m
+                .stale
+                .as_deref()
+                .map(crate::stale::stored)
+                .unwrap_or_default(),
             unresolved: data
                 .sweep
                 .as_ref()

@@ -7,7 +7,7 @@ use super::{
     Averaging, ColumnInfo, ColumnSource, ConfigError, DelayChange, DepthPolicy,
     KEEP_MIN_WINDOW_CORRELATION, Layout, Mtw, MtwConfig, MtwFrame, NeffMemo, OverlapModel,
     PairDecimator, PushError, PushOutcome, SampleGate, StageAveraging, StageBins, StageDepth,
-    StageRuntime, StageSpectra, Validity, align, column_plan, keep_lag, split_delay,
+    StageRuntime, StageSpec, StageSpectra, Validity, align, column_plan, keep_lag, split_delay,
     stage_averaging,
 };
 
@@ -39,6 +39,7 @@ impl Mtw {
                 averaging,
                 capped,
                 spec: spec.clone(),
+                hold: super::held::Hold::default(),
             })
             .collect();
         let plan = column_plan(&layout, &config.grid);
@@ -65,6 +66,7 @@ impl Mtw {
             deint_r: Vec::new(),
             deint_m: Vec::new(),
             neff_memo: Vec::new(),
+            stale_after: u64::MAX,
         };
         m.restart();
         Ok(m)
@@ -231,6 +233,7 @@ impl Mtw {
                 s.est.rotate_averages(delta * per_bin);
             } else {
                 s.est.reset_averages(s.averaging);
+                s.hold.clear();
                 s.est.begin_segment(whole);
             }
             s.est.set_block_rotation(frac * per_bin);
@@ -267,6 +270,7 @@ impl Mtw {
             s.averaging = a;
             s.capped = capped;
             s.est.reset_averages(a);
+            s.hold.clear();
         }
         self.neff_memo.clear();
         Ok(())
@@ -276,6 +280,7 @@ impl Mtw {
     pub fn reset_averages(&mut self) {
         for s in &mut self.stages {
             s.est.reset_averages(s.averaging);
+            s.hold.clear();
         }
         self.neff_memo.clear();
     }
@@ -290,6 +295,7 @@ impl Mtw {
                 d.reset();
             }
             s.est.reset_stream(s.averaging, whole);
+            s.hold.clear();
             s.est
                 .set_block_rotation(frac / (s.spec.factor * s.spec.nfft) as f64);
         }
@@ -395,7 +401,10 @@ impl Mtw {
                 s.est.reject(lo, hi);
             }
         }
+        let origin = self.aligner.origin();
+        let bound = self.stale_after;
         for s in &mut self.stages {
+            let was = s.hold.old();
             let (x, y): (&[f64], &[f64]) = match &mut s.decimator {
                 Some(d) => {
                     self.dec_x.clear();
@@ -405,10 +414,18 @@ impl Mtw {
                 }
                 None => (&self.pair_x, &self.pair_y),
             };
-            s.est.feed(x, y, |fate, _| match fate {
-                BlockFate::Accumulated => out.blocks_accumulated += 1,
+            let (spec, hold, full) = (&s.spec, &mut s.hold, s.averaging.full_blocks());
+            s.est.feed(x, y, |fate, block| match fate {
+                BlockFate::Accumulated => {
+                    out.blocks_accumulated += 1;
+                    if let Some(origin) = origin {
+                        hold.block(block_end(origin, spec, block), bound, full);
+                    }
+                }
                 BlockFate::Rejected => out.blocks_rejected += 1,
             });
+            s.hold.at((start + len as i64) as u64, bound);
+            out.stale_changed |= s.hold.old() != was;
         }
         out
     }
@@ -416,10 +433,7 @@ impl Mtw {
     /// One past the newest measurement input index stage `s`'s newest block depends on.
     pub(super) fn stage_block_end(&self, s: &StageRuntime) -> Option<u64> {
         let start = s.est.last_block_start?;
-        let origin = self.aligner.origin()?;
-        let m = s.spec.factor as u64;
-        let newest_pair = (start + s.spec.nfft as u64 - 1) * m + s.spec.filter_len() as u64 - 1;
-        Some((origin + newest_pair as i64 + 1) as u64)
+        Some(block_end(self.aligner.origin()?, &s.spec, start))
     }
 
     /// H1 = Gxy / Gxx per bin of stage `stage` into `out` (0 where the reference has no
@@ -594,6 +608,14 @@ impl Mtw {
             eff_avg,
         })
     }
+}
+
+/// One past the newest measurement input index that the block starting at stage sample
+/// `block` depends on, its stream's pair 0 at input index `origin`.
+fn block_end(origin: i64, spec: &StageSpec, block: u64) -> u64 {
+    let m = spec.factor as u64;
+    let newest_pair = (block + spec.nfft as u64 - 1) * m + spec.filter_len() as u64 - 1;
+    (origin + newest_pair as i64 + 1) as u64
 }
 
 struct ColumnEstimate {

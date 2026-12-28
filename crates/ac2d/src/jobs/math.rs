@@ -24,13 +24,13 @@ use std::time::{Duration, Instant};
 use ac2_core::spectrum::{column_max, column_mean};
 use ac2_proto::frame::{BinsFrame, FrameData, OperandStatus, ProtectionFlags};
 use ac2_proto::grid::{GridDef, GridId};
-use ac2_proto::model::{LevelScale, MathConfig, Operand, SpecLevel, Weighting};
+use ac2_proto::model::{LevelScale, MathConfig, Operand, SpecLevel, StaleRange, Weighting};
 use ac2_proto::topic::Topic;
 use ac2_proto::units::{MeasId, Rev, StreamEpoch};
 use ac2_traces::columns::Columns;
 
 use super::bins::OperandBins;
-use super::fresh::{Freshness, Verdict};
+use super::fresh::{self, Freshness};
 use super::{
     Analysis, Due, Emitter, Flush, JobCmd, JobCtx, Live, Pace, Probes, SmoothingChange, StampArgs,
 };
@@ -62,6 +62,8 @@ pub(crate) struct Held {
     pub(crate) level_difference: bool,
     /// A mic curve is in its columns.
     pub(crate) mic_curve: bool,
+    /// Its columns that were stale when it was captured.
+    pub(crate) stale: Vec<StaleRange>,
 }
 
 /// A live operand's request in flight (`Ok`), or a stored operand's columns (`Err`).
@@ -332,7 +334,8 @@ impl MathJob {
 }
 
 /// The first operand combined into `c` whose own capture would be refused as no longer
-/// renewed. One left out gave the result nothing, however old it is.
+/// renewed. One left out gave the result nothing, however old it is; one that states which
+/// of its columns are old has passed that on in `c`.
 fn stale_operand(c: &FrameData, answers: &[Answer]) -> Option<Freshness> {
     let state = match c {
         FrameData::Tf(f) => f.meta.math.as_deref(),
@@ -349,7 +352,7 @@ fn stale_operand(c: &FrameData, answers: &[Answer]) -> Option<Freshness> {
             Answer::Result(l) => l.fresh,
             _ => None,
         })
-        .find(|f| f.verdict() != Verdict::Current)
+        .find(|f| fresh::refusal("", f).is_some())
 }
 
 impl Analysis for MathJob {

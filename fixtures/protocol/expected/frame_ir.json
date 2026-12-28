@@ -36,6 +36,10 @@
     "peak": {
      "amplitude": 1.0,
      "etc": 0.0
+    },
+    "stale": {
+     "type": "since",
+     "newest": 1789999988000000000
     }
    }
   }

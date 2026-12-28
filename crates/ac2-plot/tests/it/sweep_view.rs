@@ -94,6 +94,7 @@ fn run() -> TraceData {
             eq_in: Vec::new(),
             position: None,
             captured_unsettled: false,
+            stale: None,
             superseded: false,
         },
         mag_db: f

@@ -79,13 +79,21 @@ pub fn traces(t_: &[TraceMeta]) -> String {
             tr.edit.slot.map(|s| s.to_string()).unwrap_or_default(),
             tr.edit.name.clone(),
             kind_text(tr.kind),
-            source_text(&tr.source),
+            std::iter::once(source_text(&tr.source))
+                .chain(stale_text(tr))
+                .collect::<Vec<_>>()
+                .join(" · "),
             format::delay(tr.delay.0),
             time_base(&tr.source).to_owned(),
             yes(tr.edit.visible),
         ]);
     }
     t.to_string()
+}
+
+/// What was old in a transfer result when it was captured, if anything was.
+fn stale_text(t: &TraceMeta) -> Option<String> {
+    t.stale.as_deref().and_then(ac2_scene::stale::captured_text)
 }
 
 fn time_base(s: &TraceSource) -> &'static str {
@@ -139,6 +147,7 @@ pub fn trace_meta(t: &TraceMeta) -> String {
         Some(LfWindow::Standard) => "1 s",
         Some(LfWindow::Long) => "4 s",
     };
+    let stale = stale_text(t).map_or_else(String::new, |s| format!("\n  signal      {s}"));
     let spectrum = t
         .spectrum
         .as_deref()
@@ -195,7 +204,7 @@ pub fn trace_meta(t: &TraceMeta) -> String {
         _ => String::new(),
     };
     format!(
-        "trace {} {:?}{}\n  under       {}\n  kind        {}\n  source      {}\n  time base   {}{epoch}\n  delay       {}{reference}\n  from arrival {}\n  polarity    {}\n  offset      {}\n  smoothing   {smoothing}\n  depth       {depth}\n  LF window   {lf_window}{spectrum}\n  cal         {cal}\n  mic         {mic}\n  shown       {}{}\n  created     {} UTC{notes}",
+        "trace {} {:?}{}\n  under       {}\n  kind        {}\n  source      {}\n  time base   {}{epoch}\n  delay       {}{reference}\n  from arrival {}\n  polarity    {}\n  offset      {}\n  smoothing   {smoothing}\n  depth       {depth}\n  LF window   {lf_window}{stale}{spectrum}\n  cal         {cal}\n  mic         {mic}\n  shown       {}{}\n  created     {} UTC{notes}",
         t.id,
         t.edit.name,
         t.edit

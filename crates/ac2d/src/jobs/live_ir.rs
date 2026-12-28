@@ -10,26 +10,34 @@ use ac2_proto::frame::{IrFrame, IrMeta};
 use ac2_proto::model::IrPeak;
 use ac2_proto::units::{Hz, MeasId, Seconds};
 
+use super::stale::{At, Dates};
+
 pub(super) struct IrStage {
     est: LiveIr,
     fs: f64,
     /// Advances whenever the response may have changed. Its blocks are longer than the
     /// curve's, so it changes less often.
     generation: u64,
+    dates: Dates,
 }
 
 impl IrStage {
-    /// Beside a transfer curve of `curve` averaging, whose full-rate stage is `stage`.
+    /// Beside a transfer curve of `curve` averaging, whose full-rate stage is `stage`; its
+    /// average is stale once it has stood still for `stale_after` samples.
     pub(super) fn new(
         fs: f64,
         curve: Averaging,
         stage: &StageSpec,
         delay_samples: f64,
+        stale_after: u64,
     ) -> Result<Self, String> {
+        let mut est = LiveIr::new(fs, curve, stage, delay_samples).map_err(|e| e.to_string())?;
+        est.set_stale_after(stale_after);
         Ok(Self {
-            est: LiveIr::new(fs, curve, stage, delay_samples).map_err(|e| e.to_string())?,
+            est,
             fs,
             generation: 0,
+            dates: Dates::default(),
         })
     }
 
@@ -45,7 +53,7 @@ impl IrStage {
     pub(super) fn push(&mut self, start: u64, r: &[f32], m: &[f32], gate: SampleGate) {
         // The curve's push of the same block reports the only error there is.
         if let Ok(o) = self.est.push(start, r, m, gate)
-            && (o.blocks_accumulated > 0 || o.restarted)
+            && (o.blocks_accumulated > 0 || o.restarted || o.stale_changed)
         {
             self.touch();
         }
@@ -67,9 +75,10 @@ impl IrStage {
     }
 
     /// The `ir` frame, time zero at the inserted delay `delay_s`; `None` before the first
-    /// block.
-    pub(super) fn frame(&mut self, meas: MeasId, delay_s: f64) -> Option<IrFrame> {
+    /// block. `at`: where the job is.
+    pub(super) fn frame(&mut self, meas: MeasId, delay_s: f64, at: At) -> Option<IrFrame> {
         let fs = self.fs;
+        let stale = self.dates.age(self.est.stale_newest(), at);
         let r = self.est.response()?;
         let mut f = IrFrame {
             meas,
@@ -82,6 +91,7 @@ impl IrStage {
                     amplitude: None,
                     etc: None,
                 },
+                stale,
             },
             linear: r.linear.iter().map(|v| *v as f32).collect(),
             etc: Some(r.envelope.iter().map(|v| amp_db(*v) as f32).collect()),

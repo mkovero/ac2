@@ -229,6 +229,24 @@
      "lo_hz": 7.8125,
      "hi_hz": 68.0
     },
+    "stale": [
+     {
+      "lo_hz": 31.25,
+      "hi_hz": 500.0,
+      "age": {
+       "type": "since",
+       "newest": 1789999988000000000
+      }
+     },
+     {
+      "lo_hz": 500.0,
+      "hi_hz": 1000.0,
+      "age": {
+       "type": "at_capture",
+       "age": 12.5
+      }
+     }
+    ],
     "filled": 0.625,
     "coherence": {
      "median": 0.8125

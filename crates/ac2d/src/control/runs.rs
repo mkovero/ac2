@@ -397,6 +397,7 @@ impl Control {
             eq_in: Vec::new(),
             position: None,
             captured_unsettled: false,
+            stale: None,
             superseded: false,
         }
     }

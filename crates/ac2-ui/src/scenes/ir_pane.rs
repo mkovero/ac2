@@ -64,6 +64,7 @@ pub fn ir(
                 frame: f.as_ref(),
                 color: colours.trace(d.meta.id),
                 freshness: None,
+                stale: f.as_ref().and_then(ac2_scene::ir::overlay::stored_age),
                 selected: st.rig.selected_trace == Some(d.meta.id),
                 tracks,
                 without_latency: None,
@@ -125,6 +126,10 @@ pub fn ir(
                 frame: Some(f),
                 color: meas_color(st, theme, m.id),
                 freshness: Some(freshness(st, ir)),
+                stale: f.meta.stale.and_then(|age| {
+                    let captured = ir.frame.stamp.capture_wall_ns;
+                    ac2_scene::stale::Age::live(age, captured, freshness(st, ir))
+                }),
                 selected: false,
                 tracks,
                 without_latency: st.delay(m.id).and_then(|d| {

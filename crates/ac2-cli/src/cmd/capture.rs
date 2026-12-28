@@ -90,6 +90,8 @@ pub(crate) struct Fill {
     stale: bool,
     /// An ambiguous arrival waits for the operator's pick, so tracking is paused.
     awaiting_pick: bool,
+    /// Part of it is averaged from before a pause of the signal.
+    old_part: bool,
 }
 
 impl Fill {
@@ -106,6 +108,7 @@ impl Fill {
             current: tf.frame.stamp.config_rev >= want.rev,
             stale: tf.stale || tf.broken,
             awaiting_pick: want.awaiting_pick,
+            old_part: !f.meta.stale.is_empty(),
         })
     }
 
@@ -118,6 +121,7 @@ impl Fill {
             current: self.current,
             stale: self.stale,
             awaiting_pick: self.awaiting_pick,
+            old_part: self.old_part,
         }
     }
 

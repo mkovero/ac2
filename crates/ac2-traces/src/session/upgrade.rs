@@ -180,6 +180,10 @@ pub static STEPS: Steps = Steps::new(
             from: 64,
             apply: crosstalk_mics_of_64,
         },
+        Step {
+            from: 65,
+            apply: stale_captures_of_65,
+        },
     ],
 );
 
@@ -638,6 +642,14 @@ fn crosstalk_mics_of_64(m: &mut Map<String, Value>) -> Result<(), String> {
         t.entry("crosstalk_mic_points")
             .or_insert_with(|| Value::Array(Vec::new()));
     }
+    Ok(())
+}
+
+/// 65 → 66: a transfer trace may state which part of it was averaged from before a pause of
+/// the signal. No trace of format 65 could be captured in that state, and a trace without
+/// the statement has no such part: nothing of a format-65 manifest changes.
+#[allow(clippy::unnecessary_wraps)]
+fn stale_captures_of_65(_: &mut Map<String, Value>) -> Result<(), String> {
     Ok(())
 }
 

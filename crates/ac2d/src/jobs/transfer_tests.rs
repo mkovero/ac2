@@ -239,12 +239,11 @@ fn a_silent_reference_ages_the_result() {
         Verdict::Old { age_s } => assert!((age_s - 30.0).abs() < 0.5, "{age_s}"),
         v => panic!("{v:?}"),
     }
-    // The refusal names the cause.
-    let why = fresh::refusal("TF 1", &job.freshness().expect("fed")).expect("refused");
-    assert!(
-        why.starts_with("TF 1: reference silent, no current result to capture"),
-        "{why}"
-    );
+    // Its frames mark all of it, so a capture takes it.
+    assert_eq!(fresh::refusal("TF 1", &job.freshness().expect("fed")), None);
+    let stale = job.mtw.stale();
+    let (first, last) = (stale.first().expect("stale"), stale.last().expect("stale"));
+    assert!(first.lo_hz < 30.0 && last.hi_hz > 16_000.0, "{stale:?}");
     // So does a delay find refused now: the silent reference comes first.
     job.command(JobCmd::Find {
         token: 7,
@@ -273,6 +272,10 @@ fn a_silent_reference_ages_the_result() {
     // Live again: current at once.
     feed(&mut job, 2, true);
     assert_eq!(job.freshness().expect("fed").verdict(), Verdict::Current);
+    // But its lows still hold audio from before the silence.
+    let stale = job.mtw.stale();
+    assert!(stale.iter().any(|s| s.lo_hz < 30.0), "{stale:?}");
+    assert!(stale.iter().all(|s| s.hi_hz < 2000.0), "{stale:?}");
     // The stimulus changed: nothing counts until audio after it goes in, and the averages
     // fill again from it, so a settle never reads blocks of the earlier stimulus as full.
     assert!(job.mtw.fill() > 0.0);

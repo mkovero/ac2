@@ -281,6 +281,12 @@ pub fn export_csv(t: &StoredTrace) -> String {
         }
         .into(),
     );
+    if let Some(c) = &m.stale {
+        line(
+            "stale_at_capture",
+            serde_json::to_string(c).unwrap_or_else(|_| "null".into()),
+        );
+    }
     if let Some(sc) = &m.spectrum {
         line(
             "spectrum",

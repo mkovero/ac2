@@ -10,9 +10,9 @@ use ac2_proto::frame::{Frame, MathQuantity, MathState, OperandStatus};
 use ac2_proto::model::{
     AverageMethod, CalState, DelayReference, ExportFormat, ImportFormat, ImportRole, IrImport,
     MathConfig, MathExpr, MeasKind, Measurement, MicCurveId, MicState, NamedOperand, Operand,
-    Smoothing, SmoothingMode, SpectrumCapture, SweepData, TargetCurve, TraceData, TraceEdit,
-    TraceIr, TraceKind, TraceMeta, TraceMicCurve, TraceOwner, TracePosition, TraceSource,
-    TransferIr,
+    Smoothing, SmoothingMode, SpectrumCapture, StaleRange, SweepData, TargetCurve, TraceData,
+    TraceEdit, TraceIr, TraceKind, TraceMeta, TraceMicCurve, TraceOwner, TracePosition,
+    TraceSource, TransferIr,
 };
 use ac2_proto::units::{Hz, MeasId, Seconds, TraceId, TransferId, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, FrameData, GridDef, ImportProblem, ProtoError, ReplyBody};
@@ -23,7 +23,7 @@ use ac2_traces::ops::{self, Derived, OpError};
 use ac2_traces::text::{self, ImportError};
 
 use super::Control;
-use crate::jobs::fresh;
+use crate::jobs::{fresh, stale};
 use crate::route::Peer;
 use crate::util::{internal, invalid, missing, perr, perr_detail, refused, wall_ns};
 
@@ -230,14 +230,25 @@ impl Control {
             }
         };
         // A kept result is judged as it was when its job stopped.
-        if let Some(why) = captured
-            .fresh
-            .as_ref()
-            .and_then(|f| fresh::refusal(&m.config.name, f))
-        {
+        let super::Captured {
+            frame,
+            ir,
+            fresh: age,
+            ..
+        } = captured;
+        let wall = frame.stamp.capture_wall_ns;
+        let old: &[StaleRange] = match &frame.data {
+            FrameData::Tf(f) => &f.meta.stale,
+            _ => &[],
+        };
+        let why = match (&position, &age) {
+            // A walk's points are measured as it stands there.
+            (Some(_), f) => fresh::walk_refusal(&m.config.name, f.as_ref(), old, wall),
+            (None, f) => f.as_ref().and_then(|f| fresh::refusal(&m.config.name, f)),
+        };
+        if let Some(why) = why {
             return Err(invalid(why));
         }
-        let super::Captured { frame, ir, .. } = captured;
         if frame.stamp.stream_epoch != self.epoch() {
             return Err(invalid("the newest result is from an earlier stream epoch"));
         }
@@ -290,6 +301,8 @@ impl Control {
                 ));
             }
         };
+        let ir_age = ir.as_ref().and_then(|f| f.meta.stale);
+        let stale = stale::at_capture(old, ir_age, wall);
         let ready = settled(&m, self.delay_of(m.id), &frame);
         let (cal, mic) = match &at_stop {
             Some(a) => (a.cal.clone(), a.mic.clone()),
@@ -353,6 +366,7 @@ impl Control {
                 FrameData::Tf(f) => f.meta.filled < 1.0 || (position.is_some() && !ready),
                 _ => false,
             },
+            stale,
             position,
             superseded: false,
         };
@@ -435,6 +449,16 @@ impl Control {
                 m.config.name
             )));
         }
+        let stale = match &frame.data {
+            FrameData::Tf(f) => stale::at_capture(&f.meta.stale, None, frame.stamp.capture_wall_ns),
+            // A level's frame states none: what a stored response filtered it with was.
+            _ => stale::of_traces(self.store.state().traces.iter().filter_map(|t| {
+                let o = Operand::Trace { trace: t.id };
+                t.stale
+                    .as_deref()
+                    .filter(|_| included.iter().any(|n| n.operand == o))
+            })),
+        };
         let id = self.traces.alloc();
         // Filed where the math trace is listed: under the measurement it was made on.
         let mut edit = meta::new_edit(id, name, slot, config.owner);
@@ -468,6 +492,7 @@ impl Control {
             },
             position: None,
             captured_unsettled: matches!(&frame.data, FrameData::Tf(f) if f.meta.filled < 1.0),
+            stale,
             superseded: false,
         };
         tracing::info!("trace {id} captured from math trace {}", m.id);
@@ -591,6 +616,7 @@ impl Control {
             eq_in: Vec::new(),
             position: None,
             captured_unsettled: false,
+            stale: stale::of_traces(inputs.iter().filter_map(|t| t.meta.stale.as_deref())),
             superseded: false,
         };
         Ok(self.add_trace(t, d.grid, d.columns, None, None, None))
@@ -701,6 +727,7 @@ impl Control {
             eq_in: Vec::new(),
             position: None,
             captured_unsettled: false,
+            stale: imp.stale,
             superseded: false,
         };
         tracing::info!("trace {id} imported ({} rows)", imp.rows);
@@ -738,6 +765,7 @@ impl Control {
             eq_in: Vec::new(),
             position: None,
             captured_unsettled: false,
+            stale: None,
             superseded: false,
         };
         tracing::info!("trace {id}: target curve generated ({curve:?})");
@@ -850,7 +878,7 @@ impl Control {
 }
 
 /// Whether `frame` of `m` (with its delay `d`) is a settled average: every stage full, no
-/// fault refusing its blocks, computed under the current configuration and delay (a frame
+/// fault refusing its blocks and none holding audio from before a pause, computed under the current configuration and delay (a frame
 /// of an older stamp was averaged at another arrival) and no ambiguous arrival waiting for
 /// the operator's pick.
 fn settled(m: &Measurement, d: Option<&ac2_proto::model::Delay>, frame: &Frame) -> bool {
@@ -862,4 +890,5 @@ fn settled(m: &Measurement, d: Option<&ac2_proto::model::Delay>, frame: &Frame) 
         && frame.stamp.protection.0 & OperandStatus::REFUSING.0 == 0
         && frame.stamp.config_rev == current
         && !d.is_some_and(|d| d.awaiting_pick)
+        && f.meta.stale.is_empty()
 }

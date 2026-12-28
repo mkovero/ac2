@@ -304,6 +304,55 @@ fn captures_carry_positions_and_a_delay_step_restarts_filled() {
     r.shutdown();
 }
 
+/// A point's curve is of that point: while its reference is silent, and while part of the
+/// average is from before the silence, a walk's capture is refused with the age, though a
+/// plain capture would store it marked.
+#[test]
+fn a_walk_does_not_capture_a_stale_result() {
+    let at = 20.0;
+    let mut r = rig("walk-stale", pausing_rig(at as u64, 15));
+    let w = r.new_walk(&["P1", "P2"]);
+    r.fill();
+    let ran_to = |r: &mut Rig, s: f64| {
+        let ran = r.d.blocks() as f64 * f64::from(BLOCK) / f64::from(FS);
+        run(&mut r.d, s - ran);
+        r.c.ok(Command::GenRefresh { lease_token: r.tok });
+        let rev = r.meas(MeasId(1)).config_rev.0;
+        r.frame(0.05, rev);
+    };
+    let refused = |r: &mut Rig| {
+        let e =
+            r.c.call(Command::WalkCapture(WalkCaptureArgs { walk: w.id }))
+                .unwrap_err();
+        assert_eq!(e.code, ErrorCode::Invalid, "{e:?}");
+        e.msg
+    };
+    ran_to(&mut r, at + 10.0);
+    let silent = "main: reference silent, no current result to capture (the newest is ";
+    let msg = refused(&mut r);
+    assert!(msg.starts_with(silent), "{msg}");
+    // Sounding again: the highs are new, the lows not yet.
+    ran_to(&mut r, at + 15.0);
+    let msg = (0..40)
+        .map(|_| {
+            let rev = r.meas(MeasId(1)).config_rev.0;
+            r.frame(0.1, rev);
+            refused(&mut r)
+        })
+        .find(|m| !m.starts_with(silent))
+        .expect("sounding again");
+    assert!(
+        msg.starts_with("main: no current result to capture (part of it is ")
+            && msg.ends_with(" s old)"),
+        "{msg}"
+    );
+    ran_to(&mut r, at + 25.0);
+    let w = r.walk(Command::WalkCapture(WalkCaptureArgs { walk: w.id }));
+    let t = r.trace(captured(&w, 0));
+    assert_eq!((t.stale, t.captured_unsettled), (None, false));
+    r.shutdown();
+}
+
 #[test]
 fn redo_and_skip_supersede_and_the_average_follows() {
     let mut r = rig("walk-redo", manual_rig());

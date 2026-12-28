@@ -159,6 +159,20 @@ pub fn tf_frame() -> Frame {
                     })),
                     range: Some(RangeSpread::Percentiles { positions: 8 }),
                 })),
+                stale: vec![
+                    StaleRange {
+                        lo_hz: Hz(31.25),
+                        hi_hz: Hz(500.0),
+                        age: StaleAge::Since {
+                            newest: WallNs(1_789_999_988_000_000_000),
+                        },
+                    },
+                    StaleRange {
+                        lo_hz: Hz(500.0),
+                        hi_hz: Hz(1000.0),
+                        age: StaleAge::AtCapture { age: Seconds(12.5) },
+                    },
+                ],
             },
             // On the wire's grids (hundredths of a dB and degree, ten-thousandths of γ²), so
             // they decode to themselves.
@@ -344,6 +358,9 @@ pub fn frames() -> Vec<Frame> {
                         amplitude: Some(1.0),
                         etc: Some(Db(0.0)),
                     },
+                    stale: Some(StaleAge::Since {
+                        newest: WallNs(1_789_999_988_000_000_000),
+                    }),
                 },
                 linear: vec![0.0, 0.5, -1.0, 0.3, 1.0e-3, -0.0],
                 etc: Some(vec![-60.0, -6.0, 0.0, -12.0, -200.0, -200.0]),

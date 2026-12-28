@@ -701,6 +701,7 @@ fn big_dynamics_csv() -> Vec<u8> {
             eq_in: Vec::new(),
             position: None,
             captured_unsettled: false,
+            stale: None,
             superseded: false,
         },
         grid,

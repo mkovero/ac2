@@ -106,6 +106,7 @@ fn trace<'a>(c: &'a Cols, meas: u32, color: usize, delay: f64) -> TfTrace<'a> {
         compared: false,
         mic_range: None,
         settling: None,
+        stale: Vec::new(),
         unresolved: None,
     }
 }
@@ -137,6 +138,44 @@ fn transfer_golden(name: &str, view: ViewState, status: Status, first: &str) {
     assert_eq!(s.banners[0].text, first);
     // The strip sits above every pane.
     assert!(s.panes.iter().all(|p| p.plot.y > s.strip.bottom()));
+    let mut r = renderer(gpu);
+    let img = render_on(gpu, &mut r, &s.scene, 1.0, theme.background);
+    golden(name, &img, TEXT);
+}
+
+/// The lows of a curve are from before a pause and its highs new, beside a coherence dip at
+/// 5 kHz that fades it too: which part is old is told from which part is poor.
+#[test]
+fn transfer_view_stale_lows() {
+    let name = "transfer_view_stale_lows";
+    let Some(gpu) = gpu(name) else {
+        return;
+    };
+    let mut a = cols(0.0, 0.000_1);
+    for (f, g) in a.freqs.iter().zip(&mut a.coh) {
+        let x = (f / 5000.0).log2();
+        *g *= (1.0 - 0.8 * (-x * x * 8.0).exp()) as f32;
+    }
+    let mut t = trace(&a, 1, 0, 0.010);
+    t.stale = vec![ac2_scene::stale::Part {
+        lo_hz: 7.8,
+        hi_hz: 350.0,
+        age: ac2_scene::stale::Age::Now(12.2),
+    }];
+    let view = ViewState {
+        cursor_hz: Some(100.0),
+        ..ViewState::default()
+    };
+    let theme = Theme::dark();
+    let s = ac2_scene::tf::transfer_scene(
+        &[t],
+        &ac2_scene::trace::DisplayCache::default(),
+        &Status::default(),
+        &view,
+        &theme,
+        Viewport::new(760.0, 520.0),
+    );
+    assert_eq!(s.legend[0].text, "Meas 1 · ref · STALE 12 s below 350 Hz");
     let mut r = renderer(gpu);
     let img = render_on(gpu, &mut r, &s.scene, 1.0, theme.background);
     golden(name, &img, TEXT);

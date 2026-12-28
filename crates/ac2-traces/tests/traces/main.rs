@@ -78,6 +78,7 @@ fn meta(id: u32, source: TraceSource, delay: f64, kind: TraceKind, g: &GridDef) 
         eq_in: Vec::new(),
         position: None,
         captured_unsettled: false,
+        stale: None,
         superseded: false,
     }
 }

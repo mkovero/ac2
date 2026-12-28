@@ -180,6 +180,14 @@ pub enum FakeFault {
         /// Frames repeated.
         frames: u32,
     },
+    /// Output frames `at_output_sample .. +frames` are played as silence, in their place:
+    /// programme that pauses. No flag is raised.
+    MuteOutput {
+        /// First output index muted.
+        at_output_sample: u64,
+        /// Frames muted.
+        frames: u32,
+    },
     /// The host reports an xrun before block `at_block`, but the frame counter stays
     /// contiguous (a late JACK cycle).
     XrunFlag {
@@ -634,7 +642,14 @@ impl FakeConfig {
 pub(super) struct OutputFault {
     pub(super) at: u64,
     pub(super) frames: u32,
-    pub(super) repeat: bool,
+    pub(super) kind: OutputFaultKind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum OutputFaultKind {
+    Drop,
+    Repeat,
+    Mute,
 }
 
 pub(super) fn output_faults(faults: &[FakeFault]) -> Vec<OutputFault> {
@@ -647,7 +662,7 @@ pub(super) fn output_faults(faults: &[FakeFault]) -> Vec<OutputFault> {
             } => Some(OutputFault {
                 at: at_output_sample,
                 frames,
-                repeat: false,
+                kind: OutputFaultKind::Drop,
             }),
             FakeFault::RepeatOutputFrames {
                 at_output_sample,
@@ -655,7 +670,15 @@ pub(super) fn output_faults(faults: &[FakeFault]) -> Vec<OutputFault> {
             } => Some(OutputFault {
                 at: at_output_sample,
                 frames,
-                repeat: true,
+                kind: OutputFaultKind::Repeat,
+            }),
+            FakeFault::MuteOutput {
+                at_output_sample,
+                frames,
+            } => Some(OutputFault {
+                at: at_output_sample,
+                frames,
+                kind: OutputFaultKind::Mute,
             }),
             _ => None,
         })

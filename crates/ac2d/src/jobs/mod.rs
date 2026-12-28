@@ -58,6 +58,7 @@ pub(crate) mod routing;
 pub(crate) mod rta;
 pub(crate) mod spectrum;
 pub(crate) mod spl;
+pub(crate) mod stale;
 pub(crate) mod sweep;
 pub(crate) mod take;
 pub(crate) mod tf_smooth;

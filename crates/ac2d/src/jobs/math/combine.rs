@@ -14,7 +14,7 @@ use ac2_proto::grid::{GridDef, GridId};
 use ac2_proto::model::{
     AlignCurves, AlignNoFit, AlignOutcome, AlignState, AverageMethod, BandFraction, BinRange,
     CalStatus, FreqRange, LevelScale, MathConfig, MathDomain, MathExpr, MathOp, MathReference,
-    PhaseBasis, SpecLevel, Weighting, Window,
+    PhaseBasis, SpecLevel, StaleRange, Weighting, Window,
 };
 use ac2_proto::units::{Hz, MeasId, Seconds, StreamEpoch};
 use ac2_traces::columns::Columns;
@@ -100,6 +100,8 @@ struct Value {
     /// ([`super::Live::column_hz`]); `None` for a stored operand, whose columns are taken at
     /// their centres.
     column_hz: Option<Arc<[f64]>>,
+    /// Its columns from before a pause ([`TfMeta::stale`]).
+    stale: Vec<StaleRange>,
     frame: Option<FrameData>,
 }
 
@@ -177,6 +179,7 @@ fn value(a: &Answer, f: Option<&Frame>, epoch: StreamEpoch) -> Option<Value> {
             settling: None,
             unresolved: None,
             column_hz: None,
+            stale: h.stale.clone(),
             frame: None,
         });
     }
@@ -186,12 +189,14 @@ fn value(a: &Answer, f: Option<&Frame>, epoch: StreamEpoch) -> Option<Value> {
     let mut settling = None;
     let mut unresolved = None;
     let mut mic_range = None;
+    let mut stale = Vec::new();
     let (delay, validity, scale, level, mic_curve) = match &f.data {
         FrameData::Tf(t) => {
             filled = t.meta.filled;
             settling = t.meta.settling;
             unresolved.clone_from(&t.meta.unresolved);
             mic_range = t.meta.mic_range;
+            stale.clone_from(&t.meta.stale);
             (
                 t.meta.delay.0,
                 Some(t.validity.clone()),
@@ -237,6 +242,7 @@ fn value(a: &Answer, f: Option<&Frame>, epoch: StreamEpoch) -> Option<Value> {
             Answer::Result(l) => l.column_hz.clone(),
             _ => None,
         },
+        stale,
         frame: Some(f.data.clone()),
     })
 }
@@ -540,6 +546,8 @@ pub(crate) fn combine(
             lo_hz: Hz(a.lo_hz.0.min(b.lo_hz.0)),
             hi_hz: Hz(a.hi_hz.0.max(b.hi_hz.0)),
         });
+    let stale: Vec<&[StaleRange]> = included.iter().map(|(_, v)| &v.stale[..]).collect();
+    let stale = crate::jobs::stale::union(&stale);
     // Known only when every included operand states its ranges.
     let unresolved = included
         .iter()
@@ -578,6 +586,7 @@ pub(crate) fn combine(
                 bins,
                 settling,
                 filled,
+                stale,
             },
             mag,
             phase: phase_deg.unwrap_or_else(nan),

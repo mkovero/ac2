@@ -64,6 +64,7 @@ pub(crate) fn trace(id: u32, name: &str, owner: TraceOwner, source: TraceSource)
         eq_in: Vec::new(),
         position: None,
         captured_unsettled: false,
+        stale: None,
         superseded: false,
     }
 }

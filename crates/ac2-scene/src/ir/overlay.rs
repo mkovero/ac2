@@ -8,8 +8,11 @@
 
 use ac2_proto::frame::IrFrame;
 
+use ac2_proto::model::StaleAge;
+
 use super::{Extra, IrCtx, IrScene, draw};
 use crate::primitives::Color;
+use crate::stale::Age;
 use crate::tf::LegendEntry;
 use crate::time::Freshness;
 use crate::trace::TraceKey;
@@ -29,6 +32,9 @@ pub struct IrCurve<'a> {
     pub color: Color,
     /// A live curve's: its tag (`stopped`, `STALE 3.2 s`) and whether it is dimmed.
     pub freshness: Option<Freshness>,
+    /// Its average is from before a pause of the signal: how old. One state for the whole
+    /// impulse response, which has one average of its own.
+    pub stale: Option<Age>,
     pub selected: bool,
     /// Its measurement's peak mode tracks (P): as the lead, its arrivals are marked.
     pub tracks: bool,
@@ -37,7 +43,25 @@ pub struct IrCurve<'a> {
     pub without_latency: Option<String>,
 }
 
+/// The age of a stored trace's impulse response ([`super::stored_frame`]) at its capture,
+/// when it was stale then.
+pub fn stored_age(f: &IrFrame) -> Option<Age> {
+    match f.meta.stale? {
+        StaleAge::AtCapture { age } => Some(Age::AtCapture(age.0)),
+        StaleAge::Since { .. } => None,
+    }
+}
+
 impl IrCurve<'_> {
+    fn state(&self) -> impl Iterator<Item = String> + use<> {
+        let late = self.freshness.and_then(|f| f.tag());
+        late.into_iter().chain(self.stale.map(Age::tag))
+    }
+
+    fn dim(&self) -> bool {
+        self.stale.is_some() || self.freshness.is_some_and(|f| f.is_stale())
+    }
+
     /// Its legend row; `lead_delay`: the lead curve's inserted delay, against which a
     /// later or earlier time base is said as the magnitude view says one (`Δt +0.50 ms`).
     fn entry(&self, lead_delay: Option<f64>) -> LegendEntry {
@@ -53,7 +77,7 @@ impl IrCurve<'_> {
             }
             (Some(_), None) => {}
         }
-        tags.extend(self.freshness.and_then(|f| f.tag()));
+        tags.extend(self.state());
         let mut text = self.name.clone();
         for t in &tags {
             text.push_str(" · ");
@@ -64,7 +88,7 @@ impl IrCurve<'_> {
             name: self.name.clone(),
             tags,
             text,
-            stale: self.frame.is_none() || self.freshness.is_some_and(|f| f.is_stale()),
+            stale: self.frame.is_none() || self.dim(),
             selected: self.selected,
         }
     }
@@ -86,18 +110,17 @@ pub fn ir_overlay_scene(
     let frame = l.frame?;
     let tag = match l.key {
         TraceKey::Stored(_) => Some(l.name.clone()),
-        TraceKey::Live(_) => l.freshness.and_then(|f| f.tag()),
+        TraceKey::Live(_) => None,
     };
+    let said: Vec<String> = tag.into_iter().chain(l.state()).collect();
+    let tag = (!said.is_empty()).then(|| said.join(" · "));
     let mut extra = if curves.len() > 1 {
         Extra {
             lines: curves
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| *i != lead)
-                .filter_map(|(_, c)| {
-                    let stale = c.freshness.is_some_and(|f| f.is_stale());
-                    Some((c.frame?, c.color, stale))
-                })
+                .filter_map(|(_, c)| Some((c.frame?, c.color, c.dim())))
                 .collect(),
             legend: curves
                 .iter()
@@ -115,7 +138,7 @@ pub fn ir_overlay_scene(
     };
     extra.tracks = l.tracks;
     extra.without_latency = l.without_latency.clone();
-    Some(draw(frame, l.color, l.freshness, tag, ctx, between, &extra))
+    Some(draw(frame, l.color, l.dim(), tag, ctx, between, &extra))
 }
 
 #[cfg(test)]
@@ -153,6 +176,7 @@ mod tests {
                 t0: Seconds(-(at as f64) * dt),
                 dt: Seconds(dt),
                 inserted_delay: Seconds(delay),
+                stale: None,
             },
             linear,
             etc: None,
@@ -199,9 +223,33 @@ mod tests {
             frame: f,
             color,
             freshness: None,
+            stale: None,
             selected: false,
             tracks: false,
             without_latency: None,
+        }
+    }
+
+    /// An average from before a pause: its row says how old and its line is dimmed, live or
+    /// as captured.
+    #[test]
+    fn a_stale_impulse_response_is_dimmed_with_its_age() {
+        let f = frame(48_000.0, 0.5);
+        let mut live = curve(TraceKey::Live(MeasId(1)), "TF 1", Some(&f), RED);
+        live.freshness = Some(Freshness::Fresh { age_s: 0.1 });
+        live.stale = Some(Age::Now(12.2));
+        let mut kept = curve(TraceKey::Stored(TraceId(4)), "TF 1 S1", Some(&f), BLUE);
+        kept.stale = Some(Age::AtCapture(6.0));
+        let s = scene(&[live, kept], None).expect("drawn");
+        let texts: Vec<&str> = s.legend.iter().map(|e| e.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            ["TF 1 · STALE 12 s", "TF 1 S1 · stale 6.0 s at capture"]
+        );
+        assert!(s.legend.iter().all(|e| e.stale));
+        let dim = Theme::dark().stale_alpha;
+        for l in &s.scene.layers[1].polylines {
+            assert!((l.stroke.color.a - dim).abs() < 1e-6, "{:?}", l.stroke);
         }
     }
 

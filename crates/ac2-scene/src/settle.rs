@@ -18,6 +18,8 @@ pub struct Average {
     pub stale: bool,
     /// An ambiguous arrival waits for the operator's pick, so tracking is paused.
     pub awaiting_pick: bool,
+    /// Part of it is averaged from before a pause of the signal.
+    pub old_part: bool,
 }
 
 /// The word a settled average reads.
@@ -32,7 +34,12 @@ impl Average {
 
     /// The average is full and nothing holds it: settled.
     pub fn full(self) -> bool {
-        self.known() && self.filled >= 1.0 && !self.settling && !self.refused && !self.awaiting_pick
+        self.known()
+            && self.filled >= 1.0
+            && !self.settling
+            && !self.refused
+            && !self.awaiting_pick
+            && !self.old_part
     }
 
     /// What keeps the average from counting as full, besides its fill.
@@ -49,6 +56,8 @@ impl Average {
             Some("an ambiguous arrival waits for a pick (ac2 delay)")
         } else if self.filled >= 1.0 && self.settling {
             Some("low frequencies still settling")
+        } else if self.old_part {
+            Some("part of it is from before a pause")
         } else {
             None
         }
@@ -97,6 +106,7 @@ mod tests {
             current: true,
             stale: false,
             awaiting_pick: false,
+            old_part: false,
         }
     }
 
@@ -112,6 +122,15 @@ mod tests {
         assert_eq!(
             settling.state().as_deref(),
             Some("average full (low frequencies still settling)")
+        );
+        let renewing = Average {
+            old_part: true,
+            ..avg(1.0)
+        };
+        assert!(!renewing.full());
+        assert_eq!(
+            renewing.state().as_deref(),
+            Some("average full (part of it is from before a pause)")
         );
         let refused = Average {
             refused: true,

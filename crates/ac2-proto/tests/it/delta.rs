@@ -291,6 +291,7 @@ fn tf(n_mag: Vec<(f32, f32)>, phase: Vec<(f32, f32)>, coh: Vec<(f32, f32)>, firs
                 settling: None,
                 filled: if first { 0.5 } else { 0.625 },
                 coherence: None,
+                stale: Vec::new(),
             },
             mag: pick(&n_mag),
             phase: pick(&phase),

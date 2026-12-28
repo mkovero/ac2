@@ -124,6 +124,14 @@ pub(super) fn trace_meta() -> TraceMeta {
         eq_in: Vec::new(),
         position: Some(super::state::trace_position()),
         captured_unsettled: true,
+        stale: Some(Box::new(StaleCapture {
+            columns: vec![AgedRange {
+                lo_hz: Hz(31.25),
+                hi_hz: Hz(500.0),
+                age: Seconds(12.5),
+            }],
+            ir: Some(Seconds(12.25)),
+        })),
         superseded: false,
     }
 }

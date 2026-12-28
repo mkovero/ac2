@@ -30,6 +30,7 @@ impl AppState {
             current: f.frame.stamp.config_rev >= rev,
             stale: f.stale || f.broken,
             awaiting_pick: d.is_some_and(|d| d.awaiting_pick),
+            old_part: !x.meta.stale.is_empty(),
         })
     }
 

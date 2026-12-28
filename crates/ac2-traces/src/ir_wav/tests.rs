@@ -27,6 +27,7 @@ fn meta(imp: &Imported) -> TraceMeta {
         eq_in: Vec::new(),
         position: None,
         captured_unsettled: false,
+        stale: None,
         superseded: false,
     }
 }

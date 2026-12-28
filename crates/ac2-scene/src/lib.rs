@@ -92,6 +92,7 @@ pub mod spectrograph;
 pub mod spectrograph_3d;
 pub mod spectrum;
 pub mod spl;
+pub mod stale;
 pub mod standing;
 pub mod stim_bar;
 pub mod stim_rows;

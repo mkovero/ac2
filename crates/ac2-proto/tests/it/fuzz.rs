@@ -57,6 +57,7 @@ fn tf_strategy() -> impl Strategy<Value = Frame> {
                         settling: None,
                         filled: 1.0,
                         coherence: None,
+                        stale: Vec::new(),
                     },
                     mag,
                     phase,

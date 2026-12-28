@@ -470,6 +470,7 @@ pub(super) fn stored(id: u32, slot: Option<u8>, epoch: u32) -> TraceMeta {
         eq_in: Vec::new(),
         position: None,
         captured_unsettled: false,
+        stale: None,
         superseded: false,
     }
 }

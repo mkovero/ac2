@@ -520,6 +520,7 @@ impl Control {
                 continue;
             };
             let t = self.stored(*trace)?;
+            let stale: Vec<_> = t.meta.stale.iter().flat_map(|s| s.ranges()).collect();
             if is_filter(c) && operands.get(1) == Some(o) {
                 // The filter's gain on the level's columns; it has no level scale.
                 let mag_db = ac2_traces::math::filter_gain_on_grid(&t, &grid, &freqs);
@@ -536,6 +537,7 @@ impl Control {
                     weighting: None,
                     level_difference: false,
                     mic_curve: false,
+                    stale,
                 })));
                 continue;
             }
@@ -562,6 +564,7 @@ impl Control {
                 weighting,
                 level_difference: t.meta.level_difference(),
                 mic_curve,
+                stale,
             })));
         }
         let display = match c.domain {

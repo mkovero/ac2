@@ -14,6 +14,7 @@ pub fn ir_frame(d: &TraceData) -> Option<ac2_proto::frame::IrFrame> {
             dt: s.ir.dt,
             inserted_delay: s.info.arrival,
             peak: d.ir_peak?,
+            stale: None,
         },
         linear: s.ir.linear.clone(),
         etc: Some(s.ir.etc_db.clone()),

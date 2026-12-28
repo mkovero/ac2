@@ -204,6 +204,7 @@ fn stored(id: u32, freqs: &[f64]) -> TraceData {
             eq_in: Vec::new(),
             position: None,
             captured_unsettled: false,
+            stale: None,
             superseded: false,
         },
         mag_db: (0..n)
@@ -274,6 +275,7 @@ fn transfer_view_with_a_live_trace_and_eight_stored() {
         compared: false,
         mic_range: None,
         settling: None,
+        stale: Vec::new(),
         unresolved: None,
     };
     let traces: Vec<TfTrace<'_>> = std::iter::once(live)

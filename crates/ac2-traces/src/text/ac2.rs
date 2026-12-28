@@ -136,6 +136,7 @@ fn import_dynamics(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
         level_steps: None,
         ir: None,
         spectrum: None,
+        stale: None,
         notes: Vec::new(),
         ir_file: None,
         level_difference: false,
@@ -166,6 +167,7 @@ fn import_level_steps(lines: &[(usize, &str)]) -> Result<Imported, ImportError> 
         level_steps: Some(Box::new(d)),
         ir: None,
         spectrum: None,
+        stale: None,
         notes: Vec::new(),
         ir_file: None,
         level_difference: false,
@@ -254,6 +256,7 @@ fn import_current(lines: &[(usize, &str)], origin: Origin) -> Result<Imported, I
     let mut ir_head: Option<(usize, IrAnnounce)> = None;
     let mut mic_curve = false;
     let mut spectrum = None;
+    let mut stale = None;
     let mut header = None;
     let bad = |no: usize, what: &str, e: &dyn std::fmt::Display| {
         fail(Some(no), ImportProblem::BadHeader, format!("{what}: {e}"))
@@ -317,6 +320,10 @@ fn import_current(lines: &[(usize, &str)], origin: Origin) -> Result<Imported, I
                 let c = serde_json::from_value(v).map_err(|e| bad(no, "spectrum", &e))?;
                 crate::check::spectrum_capture(&c).map_err(|e| bad(no, "spectrum", &e))?;
                 spectrum = Some(Box::new(c));
+            } else if let Some(v) = m.strip_prefix("stale_at_capture: ") {
+                let c = serde_json::from_str(v).map_err(|e| bad(no, "stale_at_capture", &e))?;
+                crate::check::stale_capture(&c).map_err(|e| bad(no, "stale_at_capture", &e))?;
+                stale = Some(Box::new(c));
             } else if m.starts_with("mic_curve: ") {
                 mic_curve = true;
             }
@@ -545,6 +552,7 @@ fn import_current(lines: &[(usize, &str)], origin: Origin) -> Result<Imported, I
         level_steps: None,
         ir: transfer_ir,
         spectrum: spectrum.filter(|_| matches!(kind, TraceKind::Spectrum { .. })),
+        stale,
         notes,
         ir_file: None,
         level_difference,

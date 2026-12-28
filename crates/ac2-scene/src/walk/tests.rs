@@ -150,18 +150,19 @@ fn the_step_reads_from_foh_facing_the_stage() {
 
 #[test]
 fn ready_states_read_as_the_note_says() {
-    assert_eq!(Ready::of(Some(0.6), false).text(), "settling");
-    assert_eq!(Ready::of(Some(0.6), false).bar(), Some(0.6));
-    // One block short of full is not ready.
-    assert_eq!(Ready::of(Some(0.999), false).text(), "settling");
-    assert_eq!(Ready::of(Some(1.0), false).text(), "ready");
-    assert_eq!(Ready::of(Some(1.0), false).bar(), Some(1.0));
-    assert_eq!(Ready::of(Some(0.2), true).bar(), None);
-    assert_eq!(Ready::of(None, false).bar(), None);
-    // A pick waits for the operator, full or not.
-    assert_eq!(Ready::of(Some(1.0), true).text(), "arrival: pick one");
-    assert_eq!(Ready::of(Some(0.2), true), Ready::Pick);
-    assert_eq!(Ready::of(None, false).text(), "waiting for the measurement");
+    // One block short of full is not ready; nor is a full average that still holds audio
+    // from before a pause. A pick waits for the operator, full or not.
+    for (filled, old, pick, text, bar) in [
+        (Some(0.999), false, false, "settling", Some(0.999)),
+        (Some(1.0), false, false, "ready", Some(1.0)),
+        (Some(1.0), true, false, "settling", Some(1.0)),
+        (Some(1.0), false, true, "arrival: pick one", None),
+        (Some(0.2), false, true, "arrival: pick one", None),
+        (None, false, false, "waiting for the measurement", None),
+    ] {
+        let r = Ready::of(filled, old, pick);
+        assert_eq!((r.text().as_str(), r.bar()), (text, bar), "{filled:?}");
+    }
 }
 
 #[test]

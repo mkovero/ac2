@@ -43,6 +43,7 @@ mod bins;
 mod engine;
 pub mod estimator;
 pub mod fir;
+mod held;
 pub mod layout;
 
 use num_complex::Complex64;
@@ -52,6 +53,7 @@ pub use bins::DrawnBins;
 pub use estimator::{Averaging, DepthPolicy, MIN_FAST_LF_BLOCKS, OverlapModel, StageAveraging};
 use estimator::{StageEstimator, matched_alpha, matched_fifo_blocks};
 pub use fir::{FirDesign, PairDecimator};
+pub use held::StaleSpan;
 pub use layout::{Crossover, Ladder, Layout, LayoutError, StageSpec};
 
 /// Engine configuration.
@@ -208,6 +210,8 @@ pub struct PushOutcome {
     pub blocks_rejected: usize,
     /// The input did not continue the previous push's sample index, so the ladder restarted.
     pub restarted: bool,
+    /// What [`Mtw::stale`] says changed.
+    pub stale_changed: bool,
 }
 
 /// Why a column has no value, or that it has one.
@@ -355,6 +359,7 @@ struct StageRuntime {
     capped: bool,
     decimator: Option<PairDecimator>,
     est: StageEstimator,
+    hold: held::Hold,
 }
 
 /// The MTW engine. Pure and push-based: no threads, no clocks.
@@ -374,6 +379,8 @@ pub struct Mtw {
     /// Per stage: per-bin model effective averages already worked out for the stage's
     /// current block count.
     neff_memo: Vec<NeffMemo>,
+    /// Input samples an average may stand still before it is stale.
+    stale_after: u64,
 }
 
 /// The effective-averages model costs a few dozen `powf`, yet it depends only on the stage's

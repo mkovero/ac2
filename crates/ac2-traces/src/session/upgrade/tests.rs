@@ -558,3 +558,16 @@ fn a_manifest_of_format_62_or_63_is_unchanged() {
         assert_eq!(new, old);
     }
 }
+
+/// A trace of format 65 says nothing of a stale part and reads as having none.
+#[test]
+fn a_trace_of_format_65_is_unchanged() {
+    let mut old = manifest(65);
+    old["traces"] = serde_json::json!([
+        { "meta": { "id": 1 }, "file": "traces/1.csv", "crosstalk_mic_points": [] },
+    ]);
+    let mut new = STEPS.upgrade_value(65, old.clone()).unwrap();
+    assert_eq!(new["version"], Value::from(VERSION));
+    new["version"] = Value::from(65);
+    assert_eq!(new, old);
+}

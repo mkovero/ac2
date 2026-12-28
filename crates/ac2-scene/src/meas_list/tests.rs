@@ -253,6 +253,7 @@ fn a_transfer_row_says_averaging_then_settled() {
         current: true,
         stale: false,
         awaiting_pick: false,
+        old_part: false,
     };
     let row = |a| {
         meas_row(

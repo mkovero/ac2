@@ -10,6 +10,7 @@ use crate::output::{OutputRenderer, OutputStamp};
 use crate::rng::Rng;
 
 use super::analog::{Reverb, SINC_HALF, SINC_PHASES, shape, sinc_table};
+use super::config::OutputFaultKind;
 use super::config::{FakeConfig, FakeFault, InputContent, OutputFault, output_faults, signature};
 use super::noise::TrueTimeNoise;
 use super::tones::Tones;
@@ -166,7 +167,7 @@ impl Sim {
         let output_faults = output_faults(&cfg.faults);
         let repeats: u64 = output_faults
             .iter()
-            .filter(|f| f.repeat)
+            .filter(|f| f.kind == OutputFaultKind::Repeat)
             .map(|f| u64::from(f.frames))
             .sum();
         let max_delay = cfg.paths.iter().map(|p| p.delay_frames).max().unwrap_or(0);
@@ -206,7 +207,9 @@ impl Sim {
             .filter(|f| {
                 !matches!(
                     f,
-                    FakeFault::DropOutputFrames { .. } | FakeFault::RepeatOutputFrames { .. }
+                    FakeFault::DropOutputFrames { .. }
+                        | FakeFault::RepeatOutputFrames { .. }
+                        | FakeFault::MuteOutput { .. }
                 )
             })
             .collect();
@@ -396,11 +399,12 @@ impl Sim {
             }
         }
         let fault = self.output_faults.get(self.output_fault_cursor).copied();
-        let inside = fault.is_some_and(|f| index >= f.at);
-        if inside && fault.is_some_and(|f| !f.repeat) {
+        let inside = fault.filter(|f| index >= f.at).map(|f| f.kind);
+        if inside == Some(OutputFaultKind::Drop) {
             self.stats.output_frames_dropped += 1;
             return;
         }
+        let frame = frame.filter(|_| inside != Some(OutputFaultKind::Mute));
         let w = self.stats.dac_frames;
         let base = ((w & self.dac_mask) as usize) * self.device_outputs;
         for c in 0..self.device_outputs {
@@ -411,7 +415,7 @@ impl Sim {
         }
         self.stats.dac_frames += 1;
         if let Some(f) = fault
-            && f.repeat
+            && f.kind == OutputFaultKind::Repeat
             && index == f.at + u64::from(f.frames) - 1
         {
             // Replay the last `frames` DAC frames once more.

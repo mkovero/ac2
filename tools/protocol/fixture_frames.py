@@ -192,6 +192,11 @@ def tf_frame():
             ],
             "bins": BIN_LAYOUT,
             "settling": {"lo_hz": 7.8125, "hi_hz": 68.0},
+            "stale": [
+                {"lo_hz": 31.25, "hi_hz": 500.0,
+                 "age": {"type": "since", "newest": 1_789_999_988_000_000_000}},
+                {"lo_hz": 500.0, "hi_hz": 1000.0, "age": {"type": "at_capture", "age": 12.5}},
+            ],
             "filled": 0.625,
             "coherence": {"median": 0.8125},
             "peaks": {"max": [[1002.5, 2], [125.25, 1]], "min": [[500.0, 0]], "comb": 996.75},
@@ -314,7 +319,8 @@ def frames():
             "ir",
             None,
             {"sample_rate_hz": 48000.0, "t0": -0.005, "dt": 1.0 / 12000.0, "inserted_delay": 0.0125,
-             "peak": {"amplitude": 1.0, "etc": 0.0}},
+             "peak": {"amplitude": 1.0, "etc": 0.0},
+             "stale": {"type": "since", "newest": 1_789_999_988_000_000_000}},
             [
                 (
                     arr("ir_linear", "full_scale"),
