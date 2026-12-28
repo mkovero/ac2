@@ -22,7 +22,6 @@ only with a test against a known signal, or a check on the rig.
 - **No test against a known signal:** dynamics attack and release times, overshoot and thump (the
   fake backend needs a device with a time constant first); band Leq and the Leq history strip;
   the 3D spectrograph; Programme loudness range, over and CLIP counts.
-- **Programme cuts the unit** at 100 dB SPL and above in a narrow pane (`103.0 dB S…`).
 - **Audit of 2026-12-28, read from the code, not measured.** Of the matrix's 21 risks, 13 are
   fixed or no longer apply. Open:
   - SPL, Leq windows, Lmax and Lmin go on across a change of mic curve, so one figure mixes
