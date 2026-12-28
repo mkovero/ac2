@@ -19,6 +19,12 @@
 //! spl_hold_ms = 250
 //! theme = "light"
 //! record_limit_min = 90
+//! record_max_bytes = 2000000000
+//! electrical_uncertainty_db = 0.5
+//!
+//! [simulation]
+//! rays = 50000
+//! map_band_hz = 1000.0
 //!
 //! [stimulus_outputs]
 //! "000000000000fa4e/hw:UMC1820" = [1, 2]
@@ -102,6 +108,7 @@ mod file;
 mod layout;
 mod rig_file;
 mod roles_file;
+mod sim_file;
 mod stim_file;
 mod view_name;
 pub use dialog_file::{Devices, LastUsed, Remembered};
@@ -449,6 +456,13 @@ pub struct UiPrefs {
     /// How long the record toggle records before it stops by itself, minutes (`None`: an
     /// hour, [`crate::state::RECORD_MAX_S`]).
     pub record_limit_min: Option<u32>,
+    /// The file size the record toggle stops at, bytes (`None`: no limit but the time).
+    pub record_max_bytes: Option<u64>,
+    /// The uncertainty stated with this app's electrical calibrations (`None`: the daemon's
+    /// default, [`ac2_proto::cal::DEFAULT_ELECTRICAL_UNCERTAINTY`]).
+    pub electrical_uncertainty: Option<ac2_proto::units::Db>,
+    /// How the simulations started from this app run (Settings › Display).
+    pub simulation: ac2_scene::sim_rows::SimSetup,
     /// Session files and folders on this machine the app opened or exported, most recent
     /// first, at most [`MAX_RECENT_SESSIONS`].
     pub recent_sessions: Vec<RecentSession>,
@@ -547,6 +561,9 @@ impl Default for UiPrefs {
             window: None,
             theme: None,
             record_limit_min: None,
+            record_max_bytes: None,
+            electrical_uncertainty: None,
+            simulation: ac2_scene::sim_rows::SimSetup::default(),
             recent_sessions: Vec::new(),
             daemon: DaemonPrefs::default(),
             app_daemon_dropped: false,

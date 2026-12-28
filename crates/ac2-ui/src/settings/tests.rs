@@ -210,22 +210,36 @@ fn display_and_recording_texts() {
     for q in ac2_scene::spectrograph_3d::Quality::ALL {
         assert_eq!(quality_3d_text(q, None), "unavailable on this GPU");
     }
-    let rows = recording_rows(60, None);
+    let rows = recording_rows(60, None, None);
     assert_eq!(rows[0].1, "the record toggle stops by itself after 60 min");
-    assert_eq!(rows[1].1, "asking the daemon…");
+    assert_eq!(rows[1].1, "none");
+    assert_eq!(rows[2].1, "asking the daemon…");
     let s = ac2_proto::samples::server_info();
     assert_eq!(
-        recording_rows(60, Some(&s))[1].1,
+        recording_rows(60, Some(2_000_000_000), Some(&s))[2].1,
         "/home/fohtech/.local/share/ac2/recordings (ac2d --recordings)"
     );
     let mut r = RecordingPage {
         text: "90 min".into(),
         ..RecordingPage::default()
     };
-    assert_eq!(r.enter(), Some(90));
+    assert_eq!(r.enter(), Some(RecordingSet::Minutes(90)));
     r.text = "0".into();
     assert_eq!(r.enter(), None);
     assert_eq!(r.error.as_deref(), Some("type whole minutes, 1 … 480"));
+    r.move_focus(1);
+    for bad in ["", "2", "10kB", "lots"] {
+        r.text = bad.into();
+        assert_eq!(r.enter(), None, "{bad}");
+        assert_eq!(
+            r.error.as_deref(),
+            Some("type a size of at least 1.0 MB with its unit (e.g. 2GB), or none")
+        );
+    }
+    r.text = "2 GB".into();
+    assert_eq!(r.enter(), Some(RecordingSet::Bytes(Some(2_000_000_000))));
+    r.text = "None".into();
+    assert_eq!(r.enter(), Some(RecordingSet::Bytes(None)));
 }
 
 #[test]

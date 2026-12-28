@@ -423,3 +423,70 @@ fn m_expr(m: &Measurement) -> MathExpr {
         _ => panic!(),
     }
 }
+
+/// A phase reference the dialog did not set (`ac2 math --ref-delay`) stays through an edit
+/// of something else, whatever the operator; its row offers it beside the operands' delays.
+#[test]
+fn an_edit_keeps_a_typed_reference_delay() {
+    let fixed = MathReference::Fixed {
+        delay: ac2_proto::units::Seconds(0.0042),
+    };
+    let (a, b) = (
+        Operand::Meas { meas: MeasId(1) },
+        Operand::Meas { meas: MeasId(2) },
+    );
+    let exprs = [MathOp::Divide, MathOp::Add]
+        .map(|op| MathExpr::Binary { a, op, b })
+        .into_iter()
+        .chain([MathExpr::Average {
+            of: vec![a, b],
+            method: AverageMethod::Power,
+        }]);
+    for expr in exprs {
+        let row = !matches!(
+            expr,
+            MathExpr::Binary {
+                op: MathOp::Divide,
+                ..
+            }
+        );
+        let mut m = tf(9, "Math");
+        let mut config = MathConfig::of(TraceOwner::Imported, MathDomain::Transfer, expr);
+        config.reference = fixed;
+        m.config.kind = MeasKind::Math { config };
+        let mut f = Form::edit_math(&m, candidates()).unwrap_or_else(|e| panic!("{e}"));
+        f.set_text(FieldId::Name, "Renamed");
+        focus(&mut f, FieldId::Smoothing);
+        f.cycle(1);
+        assert_eq!(math_of(&f).reference, fixed);
+        if row {
+            // An operand's delay chosen instead, and back.
+            focus(&mut f, FieldId::PhaseRef);
+            f.cycle(-1);
+            assert_eq!(math_of(&f).reference, MathReference::Operand { operand: b });
+            f.cycle(1);
+            assert_eq!(math_of(&f).reference, fixed);
+            let Some(Value::Choice { options, index }) =
+                f.field(FieldId::PhaseRef).map(|f| f.value.clone())
+            else {
+                panic!("a phase reference row")
+            };
+            assert_eq!(options[index], "4.2 ms");
+        }
+    }
+    // B's delay under an operator without the row is kept the same way.
+    let mut m = tf(9, "Math");
+    let mut config = MathConfig::of(
+        TraceOwner::Imported,
+        MathDomain::Transfer,
+        MathExpr::Binary {
+            a,
+            op: MathOp::Divide,
+            b,
+        },
+    );
+    config.reference = MathReference::Operand { operand: b };
+    m.config.kind = MeasKind::Math { config };
+    let f = Form::edit_math(&m, candidates()).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(math_of(&f).reference, MathReference::Operand { operand: b });
+}

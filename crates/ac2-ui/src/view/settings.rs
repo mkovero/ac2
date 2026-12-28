@@ -342,23 +342,30 @@ fn max_level_section(
 }
 
 /// The stimulus signal rows of the Audio I/O page: what a new measurement plays, a sine's
-/// frequency, each with its hint line.
+/// frequency, a noise's band and period, each with its hint line.
 fn signal_section(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &mut Option<Msg>) {
     use ac2_scene::stimulus as text;
-    use text::SignalRow;
     let st = &app.state;
     let stim = st.stimulus_default();
     section(ui, text::SIGNAL_SECTION, crate::settings::THIS_APP, ch);
-    for text::SignalRowText { row, title, value } in text::signal_rows(stim.signal, stim.sine) {
+    let rate = st.open_stream().map(|o| o.sample_rate_hz);
+    let rows = text::signal_rows(
+        stim.signal,
+        stim.sine,
+        stim.band.as_ref(),
+        stim.period,
+        rate,
+    );
+    for text::SignalRowText { row, title, value } in rows {
         let focused = s.signal.focus == Some(row);
         let hint = row.settings_hint();
         ui.horizontal(|ui| {
             let marker = if focused { "▸" } else { " " };
             ui.label(RichText::new(marker).color(ch.focus).monospace());
             title_cell(ui, title, focused, ch);
-            if row == SignalRow::Frequency {
+            if row.typed() {
                 let shown = if focused {
-                    format!("{value}   new frequency: {}▏", s.signal.text)
+                    format!("{value}   {}: {}▏", row.new_value(), s.signal.text)
                 } else {
                     value
                 };
@@ -415,24 +422,28 @@ fn recording_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome) {
         .record_limit_min
         .unwrap_or((crate::state::RECORD_MAX_S / 60.0) as u32);
     let server = s.connection.server.as_ref().and_then(|r| r.as_ref().ok());
-    for (row, value) in recording_rows(limit, server) {
+    for (row, value) in recording_rows(limit, app.state.prefs.record_max_bytes, server) {
         let focused = s.recording.focus == row;
-        let (title, whose) = match row {
-            RecordingRow::Limit => ("Record limit", crate::settings::THIS_APP),
-            RecordingRow::Folder => ("Folder", crate::settings::THE_RIG),
+        let whose = match row {
+            RecordingRow::Limit | RecordingRow::Size => crate::settings::THIS_APP,
+            RecordingRow::Folder => crate::settings::THE_RIG,
         };
         ui.horizontal(|ui| {
             let marker = if focused { "▸" } else { " " };
             ui.label(RichText::new(marker).color(ch.focus).monospace());
-            title_cell(ui, title, focused, ch);
-            let shown = if focused && row == RecordingRow::Limit && !s.recording.text.is_empty() {
-                format!("{}▏ min", s.recording.text)
-            } else {
-                value
+            title_cell(ui, row.title(), focused, ch);
+            let typed = focused.then(|| s.recording.typing_text()).flatten();
+            // Monospace while typed: the caret is its glyph.
+            let shown = match typed {
+                Some(t) => RichText::new(t).monospace(),
+                None => RichText::new(value),
             };
-            ui.label(RichText::new(shown).color(ch.text));
+            ui.label(shown.color(ch.text));
             ui.label(RichText::new(format!("· {whose}")).small().color(ch.dim));
         });
+        if let Some(hint) = row.hint() {
+            ui.label(RichText::new(hint).small().color(ch.dim));
+        }
     }
     if let Some(e) = &s.recording.error {
         ui.label(RichText::new(e).color(ch.fault));
@@ -475,8 +486,8 @@ fn display_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &m
         st.prefs.advice,
     );
     for (row, value) in rows {
-        let focused = s.display == row;
-        ui.horizontal(|ui| {
+        let focused = s.sim.focus.is_none() && s.display == row;
+        let line = ui.horizontal(|ui| {
             let marker = if focused { "▸" } else { " " };
             ui.label(RichText::new(marker).color(ch.focus).monospace());
             title_cell(ui, row.title(), focused, ch);
@@ -500,6 +511,54 @@ fn display_page(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &m
                     .color(ch.dim),
             );
         });
+        if focused {
+            reveal_focused(&line.response);
+        }
+    }
+    sim_section(app, ui, s, ch, msg);
+}
+
+/// The simulation rows of the Display page: how the simulations started from this app run,
+/// each with its hint line.
+fn sim_section(app: &App, ui: &mut egui::Ui, s: &Settings, ch: &Chrome, msg: &mut Option<Msg>) {
+    use ac2_scene::sim_rows::{SIM_SECTION, SimRow};
+    section(ui, SIM_SECTION, crate::settings::THIS_APP, ch);
+    let setup = &app.state.prefs.simulation;
+    for row in SimRow::ALL {
+        let focused = s.sim.focus == Some(row);
+        let value = setup.value(row);
+        let line = ui.horizontal(|ui| {
+            let marker = if focused { "▸" } else { " " };
+            ui.label(RichText::new(marker).color(ch.focus).monospace());
+            title_cell(ui, row.title(), focused, ch);
+            if row.typed() {
+                let shown = if focused {
+                    format!("{value}   new value: {}▏", s.sim.text)
+                } else {
+                    value
+                };
+                let color = if focused { ch.focus } else { ch.text };
+                let t = RichText::new(shown).monospace().color(color);
+                if ui.add(egui::Button::selectable(focused, t)).clicked() {
+                    *msg = Some(Msg::Settings(SettingsMsg::Sim(row, 0)));
+                }
+            } else {
+                if ui.small_button("‹").clicked() {
+                    *msg = Some(Msg::Settings(SettingsMsg::Sim(row, -1)));
+                }
+                ui.label(RichText::new(value).color(ch.text));
+                if ui.small_button("›").clicked() {
+                    *msg = Some(Msg::Settings(SettingsMsg::Sim(row, 1)));
+                }
+            }
+        });
+        let mut shown = ui.label(RichText::new(row.hint()).small().color(ch.dim));
+        if focused {
+            if let Some(e) = &s.sim.error {
+                shown = shown.union(ui.label(RichText::new(e).color(ch.fault)));
+            }
+            reveal_focused(&line.response.union(shown));
+        }
     }
 }
 

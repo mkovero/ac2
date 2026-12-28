@@ -106,10 +106,26 @@ pub fn connection(c: ElectricalConnection) -> &'static str {
     }
 }
 
-/// A stated uncertainty: `±1 dB`, `±0.5 dB`.
+/// A stated uncertainty, with every decimal stated: `±1 dB`, `±0.5 dB`, `±0.25 dB`.
 pub fn uncertainty(db: Db) -> String {
-    let t = format::fixed(db.0, 1);
-    format!("±{} dB", t.strip_suffix(".0").unwrap_or(&t))
+    format!("±{} dB", db.0)
+}
+
+/// The Calibration page's row of the uncertainty stated with the next electrical calibration.
+pub const UNCERTAINTY_ROW: &str = "Electrical uncertainty";
+/// What the row applies to.
+pub const UNCERTAINTY_HINT: &str =
+    "for the next electrical calibration from this app; stored ones keep theirs";
+
+/// The row's typed uncertainty: `0.5`, `0.5 dB`, or why it is refused.
+pub fn typed_uncertainty(text: &str) -> Result<Db, String> {
+    let (lo, hi) = ac2_proto::cal::ELECTRICAL_UNCERTAINTY_RANGE;
+    let text = text.trim().trim_start_matches('±');
+    crate::unit_text::in_field::<crate::unit_text::Gain>(text, "db")
+        .ok()
+        .map(|g| g.0)
+        .filter(|u| (lo..=hi).contains(&u.0))
+        .ok_or_else(|| format!("type an uncertainty from {lo} to {hi} dB (e.g. 0.5)"))
 }
 
 /// A mic sensitivity: `15.0 mV/Pa`.
@@ -757,6 +773,16 @@ mod tests {
         };
         assert_eq!(basis(&acoustic), "cal 114 dB");
         assert_eq!(uncertainty(Db(1.0)), "±1 dB");
+        assert_eq!(uncertainty(Db(0.25)), "±0.25 dB");
+        assert_eq!(typed_uncertainty("0.5"), Ok(Db(0.5)));
+        assert_eq!(typed_uncertainty("±0.05 dB"), Ok(Db(0.05)));
+        for bad in ["", "0", "-1", "6.1", "much"] {
+            assert_eq!(
+                typed_uncertainty(bad),
+                Err("type an uncertainty from 0.05 to 6 dB (e.g. 0.5)".to_owned())
+            );
+        }
+        assert!(UNCERTAINTY_HINT.chars().count() <= 80);
         assert_eq!(format::volts(0.000_25), "250.0 µV");
         assert_eq!(format::volts(1.228), "1.228 V");
     }

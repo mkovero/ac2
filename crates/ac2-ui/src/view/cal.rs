@@ -30,7 +30,12 @@ pub(super) fn cal_page(app: &App, ui: &mut egui::Ui, v: &CalView, ch: &Chrome) {
                 o.clamp(i128::from(i64::MIN), i128::from(i64::MAX)) as i64
             }),
     );
-    let rows = line_texts(st, now.wall, offset);
+    let uncertainty = app
+        .state
+        .prefs
+        .electrical_uncertainty
+        .unwrap_or(ac2_proto::cal::DEFAULT_ELECTRICAL_UNCERTAINTY);
+    let rows = line_texts(st, now.wall, offset, uncertainty);
     let focus = v
         .focus
         .index(&rows.iter().map(|r| r.line.clone()).collect::<Vec<_>>());
@@ -46,6 +51,7 @@ pub(super) fn cal_page(app: &App, ui: &mut egui::Ui, v: &CalView, ch: &Chrome) {
                     CalLine::Curve(_) => "Mic library",
                     CalLine::Sensitivity(_) => "Sensitivity calibrations",
                     CalLine::Line(_) => "Line calibrations",
+                    CalLine::Uncertainty => "This app",
                 };
                 if title != section {
                     section = title;
@@ -71,7 +77,7 @@ pub(super) fn cal_page(app: &App, ui: &mut egui::Ui, v: &CalView, ch: &Chrome) {
                 }
             }
         });
-    if rows.is_empty() {
+    if rows.iter().all(|r| r.line == CalLine::Uncertainty) {
         ui.label(
             RichText::new(
                 "Nothing stored and no stream open: open a stream (Audio I/O page), name the mic \

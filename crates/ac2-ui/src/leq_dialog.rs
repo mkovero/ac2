@@ -71,8 +71,12 @@ impl Col {
 pub enum Extra {
     /// The LCpeak limit.
     LcPeak,
+    /// How far under the LCpeak limit is near.
+    LcPeakMargin,
     /// The LAFmax limit.
     LafMax,
+    /// How far under the LAFmax limit is near.
+    LafMaxMargin,
     /// The measuring-position correction of the energy levels.
     Position,
     /// The measuring-position correction of the peak levels.
@@ -81,9 +85,11 @@ pub enum Extra {
 
 impl Extra {
     /// Top to bottom.
-    pub const ALL: [Extra; 4] = [
+    pub const ALL: [Extra; 6] = [
         Extra::LcPeak,
+        Extra::LcPeakMargin,
         Extra::LafMax,
+        Extra::LafMaxMargin,
         Extra::Position,
         Extra::PositionPeak,
     ];
@@ -91,9 +97,11 @@ impl Extra {
     fn index(self) -> usize {
         match self {
             Extra::LcPeak => 0,
-            Extra::LafMax => 1,
-            Extra::Position => 2,
-            Extra::PositionPeak => 3,
+            Extra::LcPeakMargin => 1,
+            Extra::LafMax => 2,
+            Extra::LafMaxMargin => 3,
+            Extra::Position => 4,
+            Extra::PositionPeak => 5,
         }
     }
 
@@ -101,7 +109,9 @@ impl Extra {
     pub fn title(self) -> &'static str {
         match self {
             Extra::LcPeak => "LCpeak limit (dB)",
+            Extra::LcPeakMargin => "LCpeak warn within (dB)",
             Extra::LafMax => "LAFmax limit (dB)",
+            Extra::LafMaxMargin => "LAFmax warn within (dB)",
             Extra::Position => "Position correction (dB)",
             Extra::PositionPeak => "… for peaks (dB)",
         }
@@ -111,6 +121,7 @@ impl Extra {
     pub fn empty(self) -> &'static str {
         match self {
             Extra::LcPeak | Extra::LafMax => "no limit",
+            Extra::LcPeakMargin | Extra::LafMaxMargin => "3",
             Extra::Position => "none",
             Extra::PositionPeak => "as above",
         }
@@ -121,6 +132,12 @@ impl Extra {
         match self {
             Extra::LcPeak => "over when a second's C-weighted peak exceeds it (held 10 s)",
             Extra::LafMax => "over when a second's A-weighted Fast level exceeds it (held 10 s)",
+            Extra::LcPeakMargin => {
+                "near when this close under this meter's LCpeak limit, 0 … 20 dB"
+            }
+            Extra::LafMaxMargin => {
+                "near when this close under this meter's LAFmax limit, 0 … 20 dB"
+            }
             Extra::Position => {
                 "added to every level: from the mic to where the limit applies (FOH → \
                  loudest audience spot); the log keeps what was measured"
@@ -129,11 +146,22 @@ impl Extra {
         }
     }
 
+    /// The quantity whose limit the field is.
     fn quantity(self) -> Option<PeakQuantity> {
         match self {
             Extra::LcPeak => Some(PeakQuantity::LcPeak),
             Extra::LafMax => Some(PeakQuantity::LafMax),
-            Extra::Position | Extra::PositionPeak => None,
+            Extra::LcPeakMargin | Extra::LafMaxMargin | Extra::Position | Extra::PositionPeak => {
+                None
+            }
+        }
+    }
+
+    /// The fields of `q`: its limit and its warn margin.
+    fn of_peak(q: PeakQuantity) -> (Extra, Extra) {
+        match q {
+            PeakQuantity::LcPeak => (Extra::LcPeak, Extra::LcPeakMargin),
+            PeakQuantity::LafMax => (Extra::LafMax, Extra::LafMaxMargin),
         }
     }
 }
@@ -251,7 +279,7 @@ pub struct LeqDialog {
     /// Index into [`LeqPreset::ALL`], or `None`: "keep these windows".
     pub preset: Option<usize>,
     /// Typed settings under the windows, in [`Extra::ALL`] order.
-    pub extra: [String; 4],
+    pub extra: [String; 6],
     /// The band meter.
     pub bands: BandSection,
     /// The windows and peak limits before the preset row was first changed: back at "none"
@@ -311,6 +339,10 @@ impl LeqDialog {
                 .get(q)
                 .map_or_else(String::new, |l| number_text(l.limit.0))
         };
+        let margin = |q: PeakQuantity| {
+            let l = config.leq.peaks.get(q);
+            number_text(l.map_or(LeqWindow::DEFAULT_WARN_MARGIN_DB, |l| l.warn_margin.0))
+        };
         let (position, position_peak) = match config.position {
             Some(p) if p.peak == p.level => (number_text(p.level.0), String::new()),
             Some(p) => (number_text(p.level.0), number_text(p.peak.0)),
@@ -325,7 +357,9 @@ impl LeqDialog {
             preset: None,
             extra: [
                 peak(PeakQuantity::LcPeak),
+                margin(PeakQuantity::LcPeak),
                 peak(PeakQuantity::LafMax),
+                margin(PeakQuantity::LafMax),
                 position,
                 position_peak,
             ],
@@ -420,8 +454,8 @@ impl LeqDialog {
     pub fn cue_rows(&self) -> Vec<CueRow> {
         let mut v = vec![CueRow::Meter];
         v.extend((0..self.rows.len()).map(CueRow::Window));
-        for (k, q) in PeakQuantity::ALL.into_iter().enumerate() {
-            if !self.extra[k].trim().is_empty() {
+        for q in PeakQuantity::ALL {
+            if !self.extra[Extra::of_peak(q).0.index()].trim().is_empty() {
                 v.push(CueRow::Peak(q));
             }
         }
@@ -642,7 +676,8 @@ impl LeqDialog {
                 let cur = self.preset.map_or(0, |i| i + 1);
                 let next = step(cur, n);
                 self.preset = next.checked_sub(1);
-                let peaks_now = [self.extra[0].clone(), self.extra[1].clone()];
+                let peaks_now =
+                    [Extra::LcPeak, Extra::LafMax].map(|e| self.extra[e.index()].clone());
                 let before = self
                     .before_preset
                     .get_or_insert_with(|| (self.rows.clone(), peaks_now))
@@ -651,8 +686,8 @@ impl LeqDialog {
                     Some(p) => {
                         self.rows = LeqPreset::windows_of(&[*p]).iter().map(Row::of).collect();
                         let peaks = p.peaks();
-                        for (k, q) in PeakQuantity::ALL.into_iter().enumerate() {
-                            self.extra[k] = peaks
+                        for q in PeakQuantity::ALL {
+                            self.extra[Extra::of_peak(q).0.index()] = peaks
                                 .get(q)
                                 .map_or_else(String::new, |l| number_text(l.limit.0));
                         }
@@ -660,8 +695,8 @@ impl LeqDialog {
                     None => {
                         let (rows, [lc, laf]) = before;
                         self.rows = rows;
-                        self.extra[0] = lc;
-                        self.extra[1] = laf;
+                        self.extra[Extra::LcPeak.index()] = lc;
+                        self.extra[Extra::LafMax.index()] = laf;
                         self.before_preset = None;
                     }
                 }

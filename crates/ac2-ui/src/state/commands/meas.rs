@@ -213,7 +213,7 @@ impl AppState {
                                         .record_limit_min
                                         .map_or(RECORD_MAX_S, |m| f64::from(m) * 60.0),
                                 ),
-                                max_bytes: None,
+                                max_bytes: self.prefs.record_max_bytes,
                             },
                         },
                         "recording started".into(),

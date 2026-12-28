@@ -114,6 +114,15 @@ pub fn parse_band(text: &str, rate_hz: Option<u32>) -> Result<Option<BandLimit>,
     }))
 }
 
+/// The band's text when Enter takes it in Settings: corners or `full` ([`parse_band`]);
+/// nothing typed is no band, not the full one.
+pub fn typed_band(text: &str, rate_hz: Option<u32>) -> Result<Option<BandLimit>, String> {
+    if text.trim().is_empty() {
+        return Err(BAND_FORMS.to_owned());
+    }
+    parse_band(text, rate_hz)
+}
+
 /// What a band is typed as, said when it cannot be read.
 pub const BAND_FORMS: &str = "type corners as 100-10k, 100- or -10k, or full";
 

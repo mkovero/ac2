@@ -1,6 +1,7 @@
 //! The reducer's side of Settings › Display: its keys, what ←/→ change on each line, and
 //! the toggles its palette commands share with the page.
 
+use ac2_scene::sim_rows::{SimRow, SimSetup};
 use ac2_scene::view::{CoherencePlacement, DistortionUnit, LeqStyle};
 use eframe::egui::Key;
 
@@ -9,15 +10,25 @@ use crate::keys::Chord;
 use crate::settings::{DisplayRow, step_hold, step_theme};
 
 impl AppState {
-    pub(super) fn display_key(&mut self, chord: Chord) {
+    pub(super) fn display_key(&mut self, chord: Chord, swallow: Option<char>) {
         let Overlay::Settings(s) = &mut self.overlay else {
             return;
         };
         let row = s.display;
+        let sim = s.sim.focus;
         match chord.key {
             Key::ArrowUp => s.display_move(-1),
             Key::Tab if chord.shift => s.display_move(-1),
             Key::ArrowDown | Key::Tab => s.display_move(1),
+            key if sim.is_some_and(|r| r.typed()) => match key {
+                Key::Enter => self.sim_row_enter(),
+                _ => self.swallow_text = swallow,
+            },
+            Key::ArrowLeft | Key::ArrowRight | Key::Space | Key::Enter if sim.is_some() => {
+                if let Some(row) = sim {
+                    self.sim_row_step(row, if chord.key == Key::ArrowLeft { -1 } else { 1 });
+                }
+            }
             Key::ArrowLeft => self.display_change(row, -1),
             Key::ArrowRight | Key::Space => self.display_change(row, 1),
             Key::Enter => self.display_change(row, 0),
@@ -25,10 +36,37 @@ impl AppState {
         }
     }
 
+    /// ‹/› (`d`) on a simulation row; `0` only focuses it.
+    pub(super) fn sim_row_step(&mut self, row: SimRow, d: i32) {
+        if let Overlay::Settings(s) = &mut self.overlay {
+            s.focus_sim(row);
+        }
+        let mut setup = self.prefs.simulation;
+        setup.step(row, d);
+        self.set_simulation(setup);
+    }
+
+    /// Enter on a typed simulation row.
+    fn sim_row_enter(&mut self) {
+        let now = self.prefs.simulation;
+        if let Overlay::Settings(s) = &mut self.overlay
+            && let Some(setup) = s.sim.enter(now)
+        {
+            self.set_simulation(setup);
+        }
+    }
+
+    fn set_simulation(&mut self, setup: SimSetup) {
+        if self.prefs.simulation != setup {
+            self.prefs.simulation = setup;
+            self.prefs_dirty = true;
+        }
+    }
+
     /// ←/→ (`d`) or Enter (`0`) on a line of the Display page: changes it at once.
     pub(super) fn display_change(&mut self, row: DisplayRow, d: i32) {
         if let Overlay::Settings(s) = &mut self.overlay {
-            s.display = row;
+            s.focus_display(row);
         }
         match row {
             DisplayRow::Theme if d != 0 => {

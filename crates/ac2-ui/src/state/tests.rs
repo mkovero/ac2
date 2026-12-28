@@ -893,6 +893,7 @@ mod meas_display;
 mod min_max;
 mod pane_display;
 mod pane_extras;
+mod settings_values;
 
 mod acted_row;
 mod compared_row;

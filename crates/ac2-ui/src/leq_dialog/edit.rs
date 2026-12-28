@@ -283,8 +283,8 @@ impl LeqDialog {
             .map(|(i, r)| r.window(i + 1))
             .collect::<Result<Vec<_>, _>>()?;
         let mut peaks = PeakLimits::default();
-        for e in [Extra::LcPeak, Extra::LafMax] {
-            let Some(q) = e.quantity() else { continue };
+        for q in PeakQuantity::ALL {
+            let (e, margin) = Extra::of_peak(q);
             let t = self.extra[e.index()].trim();
             if t.is_empty() {
                 continue;
@@ -299,10 +299,22 @@ impl LeqDialog {
                     "{name}: a limit is 60 … 170 dB SPL (empty for none)"
                 ));
             }
-            // A margin set before (from the CLI) stays; a new limit warns 3 dB under.
-            let before = self.base.leq.peaks.get(q);
-            let warn_margin =
-                before.map_or(Db(LeqWindow::DEFAULT_WARN_MARGIN_DB), |l| l.warn_margin);
+            let before = self.base.leq.peaks.get(q).map(|l| l.warn_margin);
+            let warn_margin = match self.extra[margin.index()].trim() {
+                "" => Db(LeqWindow::DEFAULT_WARN_MARGIN_DB),
+                // The field shows one decimal: as it was, the exact margin stays.
+                t => match before.filter(|b| number_text(b.0) == t) {
+                    Some(exact) => exact,
+                    None => {
+                        ac2_scene::unit_text::in_field::<ac2_scene::unit_text::Gain>(t, "db")
+                            .map_err(|err| format!("{name} warn margin: {err}"))?
+                            .0
+                    }
+                },
+            };
+            if !(0.0..=20.0).contains(&warn_margin.0) {
+                return Err(format!("{name}: the warn margin is 0 … 20 dB"));
+            }
             *peaks.get_mut(q) = Some(PeakLimit {
                 cue: self.peak_cues[peak_index(q)].checked(name)?,
                 limit: DbSpl(v),

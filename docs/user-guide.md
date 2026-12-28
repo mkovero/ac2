@@ -542,11 +542,11 @@ once).
 
 | Page | What | Opened also by |
 |---|---|---|
-| Audio I/O | backend, input and output device, rate, buffer; inputs and outputs by name, roles, mics, the default inputs, the stimulus outputs, the reference; what a **new measurement** starts with (**Default signal**, **Default sine frequency**, **Default level**); this app's **Stop transfers with the stimulus** (on/off); the **max level**; Enter opens the audio I/O | **Shift+O** (on the input device), palette *Input setup…* (on the first input) |
-| Calibration | mics, curves, sensitivity calibrations ([below](#the-calibrations-view)) | palette *Calibrations…* |
+| Audio I/O | backend, input and output device, rate, buffer; inputs and outputs by name, roles, mics, the default inputs, the stimulus outputs, the reference; what a **new measurement** starts with (**Default signal**, **Default sine frequency**, a noise's **band** and **period**, **Default level**); this app's **Stop transfers with the stimulus** (on/off); the **max level**; Enter opens the audio I/O | **Shift+O** (on the input device), palette *Input setup…* (on the first input) |
+| Calibration | mics, curves, sensitivity calibrations ([below](#the-calibrations-view)); the uncertainty stated with this app's next electrical calibration | palette *Calibrations…* |
 | SPL / Leq | the SPL meter's Leq windows, limits and band meter ([below](#leq-windows-and-limits)) | **Shift+L** |
-| Recording | how long the record toggle records (this app); where the daemon records (the rig) | |
-| Display | theme, key hints, warning toasts, how long the SPL number holds, the goniometer's ember decay and glow, Leq windows / history strip / bars / scale, what the spectrum and sweep panes show, spectrum glide, 3D quality, 3D spike count, invert vertical drag (3D), distortion unit, coherence placement, resolution marker, plate background (see-through / solid), level axes | |
+| Recording | how long the record toggle records and at what file size it stops (this app); where the daemon records (the rig) | |
+| Display | theme, key hints, warning toasts, how long the SPL number holds, the goniometer's ember decay and glow, Leq windows / history strip / bars / scale, what the spectrum and sweep panes show, spectrum glide, 3D quality, 3D spike count, invert vertical drag (3D), distortion unit, coherence placement, resolution marker, plate background (see-through / solid), level axes; how the room simulations this app starts run | |
 | Connection | the daemon, whether the app starts and stops this computer's `ac2d`, this client's id and key, reconnect, another daemon; the daemon's mode, mDNS name, authorized clients (each an *operator*, a *viewer* or a *rig*; **←/→** twice changes an app's role) and refused keys; *Paired rigs* and *Pair with rig…* (**Enter**), unpairing (**Delete** twice), a stated shared clock (a row under each rig) | |
 | Rig monitor | where the rig's OSC cues and DMX universe (Art-Net, sACN) go, whether it meters at start (the rig); how its programme meters read: *Programme meters read*, *Loudness target* (−23 LUFS by default, −36 … −5 in 1 LU steps; past either end the row says the range), *Correlation window*, *An over is above*, *Correlation gate* — **←/→** steps a value and sends each step ([Programme pane](#programme-pane)) | |
 
@@ -980,6 +980,10 @@ Sessions › New) opens, or reopens, the audio I/O as shown; **Esc** closes with
   - **Default signal** (**←/→**): *pink noise*, *periodic pink*, *white noise* or *sine*.
   - **Default sine frequency**: 1 kHz until you type another (`997`, `1k`, `1.5 kHz`) and
     press **Enter**.
+  - **Default noise band**, shown while the default signal is a noise: full until you type
+    corners (`100-10k`, `100-`, `-10k`) and press **Enter**; `full` puts it back.
+  - **Default noise period**, shown while it is *periodic pink*: 65536 samples until you type
+    another power of two, 1024 … 16777216.
   - **Default level**: −50 dBFS (or the max level, if lower) until you type another. One above
     the max level is refused; if the max level is lowered later, the default is used at the max.
   - The outputs marked **S** are the default outputs. They are also what the stream opens for
@@ -3348,7 +3352,7 @@ palette (**Ctrl+K**) offers *Simulate room* (every speaker marker of the walk's 
 the walk's points), *Fit simulation to walk* (a sweep walk: the absorption per octave band is
 fitted so the simulated T20 matches the measured; with several speakers it asks which one the
 walk measured), *Coverage map* (the direct and early energy of every speaker over the plan's
-zones on a 1 m grid) and *Cancel simulation*. The daemon simulates on a worker; the walk pane
+zones, on a 1 m grid unless set otherwise) and *Cancel simulation*. The daemon simulates on a worker; the walk pane
 reads how far it is (*Simulation: simulating · ray tracing 40 %*), then what it assumed. Results
 are always labelled *simulated*, valid only above the Schroeder frequency the legends name, and
 never become traces or math operands.
@@ -3363,7 +3367,11 @@ never become traces or math operands.
 - The sweep pane's **Room** view shows the simulated room table under the measured one.
 
 **T** hides the overlay and the map with the other plot hints; Settings › Display › Simulation
-overlays turns them off (on by default). `ac2 sim run|fit|map|status|cancel` does the same from
+overlays turns them off (on by default). Settings › Display › **Simulation** sets how the next
+one runs, for this app: rays per octave band (20000), reflection order (3), time budget (10 s
+per pass) and seed (0) of a simulation or fit; the grid spacing (1 m), octave band (all summed),
+energy window after the direct sound (50 ms) and reflection order (2) of a coverage map.
+`ac2 sim run|fit|map|status|cancel` does the same from
 the CLI.
 
 #### Spatial walk (CLI)
@@ -4763,7 +4771,8 @@ compression, no outputs ([raw-capture.md](design/raw-capture.md)).
 ### Recording
 
 - **App:** palette *Record* (type `rec`) records every input and every output opened as
-  a source, so the stimulus outputs too; it stops by itself after the time on Settings › Recording (1 h default, up to 8 h). The top bar shows `REC 1:23 ·
+  a source, so the stimulus outputs too; it stops by itself after the time on Settings › Recording (1 h default, up to 8 h), or at the file size there if you set one
+  (**Size limit**: `2GB`; `none` by default), whichever comes first. The top bar shows `REC 1:23 ·
   23.0 MB` (audio time in the file), then `recorded show · 1:23 · 23.0 MB (time limit)` or
   the failure.
 - **CLI:** `ac2 rec start --max 10min [--in 1,2] [--max-size 2GB] [--name show]` (`--max`
@@ -4956,7 +4965,9 @@ Example: 15.0 mV at −40.0 dBFS → 0 dBFS = 1.500 V; at 15.0 mV/Pa that is 100
 - It counts as a calibration everywhere and is labelled as such
   (*electrical cal (in-line, data sheet 15.0 mV/Pa) ±1 dB · 2 h ago*).
 - The ±1 dB is mostly the data sheet's (capsule tolerance typically ±0.5…1 dB; with an
-  individual calibration sheet state `--uncertainty 0.5db`); the meter adds a little.
+  individual calibration sheet state `--uncertainty 0.5db`, or in the app Settings ›
+  Calibration › **Electrical uncertainty**, **Enter**, ±0.05 … ±6 dB: it goes with this app's
+  next ones, a stored calibration keeps its own); the meter adds a little.
 - A later acoustic calibration replaces it; it replaces an acoustic one only when you say
   so (`--replace-acoustic`, or Enter twice in the app).
 - Give the mic's output impedance and the preamp's input impedance too
@@ -5302,8 +5313,8 @@ over it: the save then has the new log only.
 
 **Shift+L** (palette *Leq settings…*) opens Settings › SPL / Leq: window lengths
 and weightings (←/→), limits and warn margins typed in dB (empty: no limit), a **preset**
-row and the headroom horizon, and under the windows the **LCpeak** and **LAFmax** limits and
-the **position correction**.
+row and the headroom horizon, and under the windows the **LCpeak** and **LAFmax** limits,
+each with its own warn margin (3 dB, 0 … 20 dB), and the **position correction**.
 
 | Key | Does |
 |---|---|

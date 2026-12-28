@@ -543,9 +543,14 @@ fn input_setup_view_steps_curves_and_manages_the_library() {
         "{:?}",
         lines(&st)
     );
-    // The lines: inputs 1 and 2, the two curves, the calibration.
-    assert_eq!(lines(&st).len(), 5);
-    let rows = crate::cal_view::line_texts(&st, WallNs(3 * 3_600_000_000_000), Default::default());
+    // The lines: inputs 1 and 2, the two curves, the calibration, the uncertainty.
+    assert_eq!(lines(&st).len(), 6);
+    let rows = crate::cal_view::line_texts(
+        &st,
+        WallNs(3 * 3_600_000_000_000),
+        Default::default(),
+        ac2_proto::units::Db(1.0),
+    );
     assert_eq!(rows[1].title, "in 2 · MM1 34804");
     assert_eq!(rows[1].detail, "curve 0°");
     assert_eq!(

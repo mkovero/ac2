@@ -319,19 +319,58 @@ impl SignalChoice {
 pub enum SignalRow {
     /// Pink noise, white noise or a sine: ←/→.
     Signal,
-    /// The sine's frequency, typed. Shown with a sine.
+    /// The sine's frequency, typed.
     Frequency,
+    /// A noise's band, typed.
+    Band,
+    /// The periodic noise's period, typed.
+    Period,
 }
 
 impl SignalRow {
-    /// The rows, top to bottom. The sine's frequency is there whatever the signal: it is
-    /// what the next sine plays, and choosing one moves no row below it.
-    pub const ALL: [SignalRow; 2] = [SignalRow::Signal, SignalRow::Frequency];
+    /// Every row, top to bottom ([`Self::shown`] of the default signal are drawn).
+    pub const ALL: [SignalRow; 4] = [
+        SignalRow::Signal,
+        SignalRow::Frequency,
+        SignalRow::Band,
+        SignalRow::Period,
+    ];
+
+    /// The rows with `kind` the default signal. The sine's frequency is there whatever the
+    /// signal: it is what the next sine plays. A noise's band and period are there with the
+    /// signals that use them.
+    pub fn shown(kind: SignalKind) -> Vec<SignalRow> {
+        Self::ALL
+            .into_iter()
+            .filter(|r| match r {
+                SignalRow::Signal | SignalRow::Frequency => true,
+                SignalRow::Band => kind.noise(),
+                SignalRow::Period => kind == SignalKind::PeriodicPink,
+            })
+            .collect()
+    }
+
+    /// The row takes typed text; the signal steps with ←/→.
+    pub fn typed(self) -> bool {
+        self != SignalRow::Signal
+    }
+
+    /// What is typed, as the focused row asks for it.
+    pub fn new_value(self) -> &'static str {
+        match self {
+            SignalRow::Signal => "new signal",
+            SignalRow::Frequency => "new frequency",
+            SignalRow::Band => "new band",
+            SignalRow::Period => "new period",
+        }
+    }
 
     pub fn title(self) -> &'static str {
         match self {
             SignalRow::Signal => SIGNAL_ROW,
             SignalRow::Frequency => SINE_FREQ_ROW,
+            SignalRow::Band => NOISE_BAND_ROW,
+            SignalRow::Period => NOISE_PERIOD_ROW,
         }
     }
 
@@ -340,6 +379,8 @@ impl SignalRow {
         match self {
             SignalRow::Signal => SIGNAL_ROW_HINT,
             SignalRow::Frequency => SINE_FREQ_HINT,
+            SignalRow::Band => NOISE_BAND_HINT,
+            SignalRow::Period => NOISE_PERIOD_HINT,
         }
     }
 }
@@ -352,9 +393,16 @@ pub struct SignalRowText {
     pub value: String,
 }
 
-/// The rows of the signal choice for `kind` and the sine as set.
-pub fn signal_rows(kind: SignalKind, sine: SineSetting) -> Vec<SignalRowText> {
-    SignalRow::ALL
+/// The rows of the signal choice for `kind`, with the sine, the noise's band and its period
+/// as set. `rate_hz`: the open stream's sample rate, which gives a period its seconds.
+pub fn signal_rows(
+    kind: SignalKind,
+    sine: SineSetting,
+    band: Option<&ac2_proto::model::BandLimit>,
+    period: u32,
+    rate_hz: Option<u32>,
+) -> Vec<SignalRowText> {
+    SignalRow::shown(kind)
         .into_iter()
         .map(|row| SignalRowText {
             row,
@@ -362,6 +410,8 @@ pub fn signal_rows(kind: SignalKind, sine: SineSetting) -> Vec<SignalRowText> {
             value: match row {
                 SignalRow::Signal => kind.name().to_owned(),
                 SignalRow::Frequency => format::freq_exact(sine.freq.0),
+                SignalRow::Band => crate::stim_bar::band_text(band),
+                SignalRow::Period => crate::stim_bar::period_text(period, rate_hz),
             },
         })
         .collect()
@@ -377,6 +427,13 @@ pub const SIGNAL_ROW_HINT: &str = "What a new measurement starts with. The measu
 pub const SINE_FREQ_ROW: &str = "Default sine frequency";
 pub const SINE_FREQ_HINT: &str =
     "What a new sine plays. Type a frequency (997, 1k, 1.5 kHz), then Enter.";
+/// The noise's rows.
+pub const NOISE_BAND_ROW: &str = "Default noise band";
+pub const NOISE_BAND_HINT: &str =
+    "A new noise's band. Type corners (100-10k, 100-, -10k) or full, then Enter.";
+pub const NOISE_PERIOD_ROW: &str = "Default noise period";
+pub const NOISE_PERIOD_HINT: &str =
+    "A new periodic noise's period. Type samples, a power of two, then Enter.";
 pub const SINE_FREQ_EMPTY: &str = "type the sine's frequency (e.g. 1k), then Enter";
 
 /// A signal by name, a sine with its frequency to the hundredth of a hertz as the

@@ -349,9 +349,10 @@ fn peak_limits_and_the_position_correction() {
     assert_eq!(d.focus, Focus::Extra(Extra::Position));
     assert!(d.selected);
     d.type_text("4 dB");
-    // Shift+Tab twice: LCpeak's limit.
-    d.move_cell(-1);
-    d.move_cell(-1);
+    // Shift+Tab past LAFmax's fields and LCpeak's margin: LCpeak's limit.
+    for _ in 0..4 {
+        d.move_cell(-1);
+    }
     assert_eq!(d.focus, Focus::Extra(Extra::LcPeak));
     d.type_text("130");
     let MeasKind::Spl { config } = d.meas_config().expect("valid").kind else {
@@ -427,4 +428,58 @@ fn peak_limits_and_the_position_correction() {
         ),
         ("-2.5".to_owned(), String::new())
     );
+}
+
+/// The warn margin of a peak limit: typed beside it, and as it was when not touched.
+#[test]
+fn a_peak_limits_warn_margin_is_typed_beside_it() {
+    let mut m = meter();
+    if let MeasKind::Spl { config } = &mut m.config.kind {
+        config.leq.peaks.lcpeak = Some(PeakLimit {
+            limit: DbSpl(135.0),
+            warn_margin: Db(4.25),
+            cue: None,
+        });
+        config.leq.peaks.lafmax = None;
+    }
+    let mut d = LeqDialog::new(&m, true, false).expect("spl");
+    let margins = |d: &LeqDialog| {
+        d.leq_config().map(|c| {
+            let m = |l: &Option<PeakLimit>| l.as_ref().map(|l| l.warn_margin.0);
+            (m(&c.peaks.lcpeak), m(&c.peaks.lafmax))
+        })
+    };
+    assert_eq!(d.extra_text(Extra::LafMaxMargin), "3");
+    // The limit changed: the margin set stays to its last decimal.
+    let set = |d: &mut LeqDialog, e: Extra, t: &str| {
+        d.focus = Focus::Extra(e);
+        d.select_all();
+        d.type_text(t);
+    };
+    set(&mut d, Extra::LcPeak, "140");
+    assert_eq!(margins(&d), Ok((Some(4.25), None)));
+    set(&mut d, Extra::LcPeakMargin, "6");
+    set(&mut d, Extra::LafMax, "125");
+    set(&mut d, Extra::LafMaxMargin, "0 dB");
+    assert_eq!(margins(&d), Ok((Some(6.0), Some(0.0))));
+    // Cleared: the default.
+    d.select_all();
+    d.backspace();
+    assert_eq!(margins(&d), Ok((Some(6.0), Some(3.0))));
+    for bad in ["-1", "20.5"] {
+        set(&mut d, Extra::LafMaxMargin, bad);
+        assert_eq!(
+            margins(&d),
+            Err("LAFmax: the warn margin is 0 … 20 dB".to_owned())
+        );
+    }
+    set(&mut d, Extra::LafMaxMargin, "wide");
+    assert!(
+        margins(&d)
+            .expect_err("a word")
+            .starts_with("LAFmax warn margin:")
+    );
+    // Without its limit a margin applies to nothing.
+    set(&mut d, Extra::LafMax, " ");
+    assert_eq!(margins(&d), Ok((Some(6.0), None)));
 }

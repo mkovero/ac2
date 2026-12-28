@@ -7,7 +7,7 @@ use ac2_proto::model::{
     MarkerKind, PlanSpec, SimFitRequest, SimMapRequest, SimReceivers, SimRequest, SimSettings,
     SimStatus, WalkKind, WalkState,
 };
-use ac2_proto::units::{Seconds, WalkId};
+use ac2_proto::units::WalkId;
 use ac2_proto::{SimFitArgs, SimMapArgs, SimRunArgs};
 
 /// The speaker markers of `plan`, by name: the sources a simulation of it has.
@@ -76,7 +76,7 @@ impl AppState {
                     plan,
                     sources,
                     receivers: SimReceivers::Walk { walk },
-                    settings: SimSettings::default(),
+                    settings: self.prefs.simulation.run,
                 },
             }),
             what,
@@ -130,30 +130,32 @@ impl AppState {
                 request: SimFitRequest {
                     walk,
                     source,
-                    settings: SimSettings::default(),
+                    settings: self.prefs.simulation.run,
                 },
             }),
             format!("fit the simulation to {name}"),
         );
     }
 
-    /// *Coverage map*: every speaker of the walk's plan over its zones, at the defaults.
+    /// *Coverage map*: every speaker of the walk's plan over its zones, as Settings ›
+    /// Display has it.
     pub(super) fn sim_map(&mut self, out: &mut Vec<Request>) {
         let (_, plan, sources) = match self.sim_subject() {
             Ok(s) => s,
             Err(e) => return self.warn(e),
         };
         let what = format!("map coverage of {plan}");
+        let with = self.prefs.simulation;
         self.call(
             out,
             Command::SimMap(SimMapArgs {
                 request: SimMapRequest {
                     plan,
                     sources,
-                    spacing: SimMapRequest::DEFAULT_SPACING_M,
-                    band: None,
-                    window: Seconds(SimMapRequest::DEFAULT_WINDOW_S),
-                    image_order: SimMapRequest::DEFAULT_IMAGE_ORDER,
+                    spacing: with.map_spacing,
+                    band: with.map_band,
+                    window: with.map_window,
+                    image_order: with.map_order,
                 },
             }),
             what,

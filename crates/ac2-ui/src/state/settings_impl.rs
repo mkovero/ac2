@@ -11,7 +11,7 @@ use crate::conn::Request;
 use crate::keys::{Chord, CommandId, Keymap, Scope};
 use crate::leq_dialog::{Focus, LeqDialog};
 use crate::settings::{
-    DisplayRow, Page, RecordingRow, RigPage, RigRow, SERVER_INFO_EVERY_S, Settings,
+    DisplayRow, Page, RecordingSet, RigPage, RigRow, SERVER_INFO_EVERY_S, Settings,
 };
 use crate::stream_dialog::{Edit, RoleKey, Row, StreamDialog};
 use ac2_scene::stimulus::SignalRow;
@@ -33,6 +33,8 @@ pub enum SettingsMsg {
     Stim(ac2_scene::stim_rows::StimRow, i32),
     /// ‹/› on a line of the Display page (0: the line's action).
     Display(DisplayRow, i32),
+    /// A simulation row of the Display page: focused, and ‹/› on a choice row.
+    Sim(ac2_scene::sim_rows::SimRow, i32),
     /// A line of the Connection page: focused and acted on.
     Connection(usize),
     /// ‹/› on a line of the Connection page: focused, and stepped as ←/→ step it.
@@ -396,7 +398,7 @@ impl AppState {
             Page::Calibration => self.cal_view_key(chord, swallow, out),
             Page::Leq => self.leq_key(chord, swallow, out),
             Page::Recording => self.recording_key(chord, swallow),
-            Page::Display => self.display_key(chord),
+            Page::Display => self.display_key(chord, swallow),
             Page::Connection => self.connection_key(chord, swallow, out),
             Page::Rig => self.rig_key(chord, swallow, out),
         }
@@ -442,14 +444,29 @@ impl AppState {
             return;
         };
         match chord.key {
-            // Two rows: back (↑, Shift+Tab) and on (↓, Tab) both reach the other one.
-            Key::ArrowUp | Key::ArrowDown | Key::Tab => s.recording_move(),
+            Key::ArrowUp => s.recording.move_focus(-1),
+            Key::Tab if chord.shift => s.recording.move_focus(-1),
+            Key::ArrowDown | Key::Tab => s.recording.move_focus(1),
             Key::Enter => {
-                if let Some(m) = s.recording.enter() {
-                    self.prefs.record_limit_min = Some(m);
-                    self.prefs_dirty = true;
-                    self.toast(format!("the record toggle now stops after {m} min"));
-                }
+                let said = match s.recording.enter() {
+                    None => return,
+                    Some(RecordingSet::Minutes(m)) => {
+                        self.prefs.record_limit_min = Some(m);
+                        format!("the record toggle now stops after {m} min")
+                    }
+                    Some(RecordingSet::Bytes(b)) => {
+                        self.prefs.record_max_bytes = b;
+                        match b {
+                            Some(b) => format!(
+                                "the record toggle now stops at {}",
+                                ac2_scene::recording::bytes(b)
+                            ),
+                            None => "the record toggle has no size limit".to_owned(),
+                        }
+                    }
+                };
+                self.prefs_dirty = true;
+                self.toast(said);
             }
             _ => self.swallow_text = swallow,
         }
@@ -466,34 +483,35 @@ impl AppState {
         if self.remote_key(chord, out) {
             return;
         }
+        let kind = self.stimulus_default().signal;
         let Overlay::Settings(s) = &mut self.overlay else {
             return;
         };
         if s.on_max {
             match chord.key {
                 Key::Enter => self.apply_max_level(out),
-                Key::ArrowUp => s.io_move(-1),
-                Key::Tab if chord.shift => s.io_move(-1),
-                Key::ArrowDown | Key::Tab => s.io_move(1),
+                Key::ArrowUp => s.io_move(-1, kind),
+                Key::Tab if chord.shift => s.io_move(-1, kind),
+                Key::ArrowDown | Key::Tab => s.io_move(1, kind),
                 _ => self.swallow_text = swallow,
             }
             return;
         }
         if let Some(row) = s.signal.app {
             match chord.key {
-                Key::ArrowUp => s.io_move(-1),
-                Key::Tab if chord.shift => s.io_move(-1),
-                Key::ArrowDown | Key::Tab => s.io_move(1),
+                Key::ArrowUp => s.io_move(-1, kind),
+                Key::Tab if chord.shift => s.io_move(-1, kind),
+                Key::ArrowDown | Key::Tab => s.io_move(1, kind),
                 _ => self.stim_row_key(row, chord, swallow),
             }
             return;
         }
         if let Some(row) = s.signal.focus {
-            let typed = row == SignalRow::Frequency;
+            let typed = row.typed();
             match chord.key {
-                Key::ArrowUp => s.io_move(-1),
-                Key::Tab if chord.shift => s.io_move(-1),
-                Key::ArrowDown | Key::Tab => s.io_move(1),
+                Key::ArrowUp => s.io_move(-1, kind),
+                Key::Tab if chord.shift => s.io_move(-1, kind),
+                Key::ArrowDown | Key::Tab => s.io_move(1, kind),
                 Key::Enter if typed => self.signal_row(row, 0),
                 _ if typed => self.swallow_text = swallow,
                 Key::ArrowLeft => self.signal_row(row, -1),
@@ -522,7 +540,7 @@ impl AppState {
             }
             Key::ArrowUp | Key::ArrowDown | Key::Tab => {
                 let back = chord.key == Key::ArrowUp || (chord.key == Key::Tab && chord.shift);
-                s.io_move(if back { -1 } else { 1 });
+                s.io_move(if back { -1 } else { 1 }, kind);
             }
             Key::ArrowLeft | Key::ArrowRight if d.edit.is_none() => {
                 let forward = chord.key == Key::ArrowRight;
@@ -719,14 +737,14 @@ impl AppState {
                 }
             }
             Page::Recording => {
-                if s.recording.focus == RecordingRow::Limit {
+                if s.recording.focus.typed() {
                     s.recording.text.push_str(t);
                     s.recording.error = None;
                 }
             }
             Page::Connection => s.connection.type_text(t),
             Page::Rig => s.rig.type_text(t),
-            Page::Display => {}
+            Page::Display => s.sim.type_text(t),
         }
     }
 
@@ -765,7 +783,9 @@ impl AppState {
                 }
             }
             Page::Rig => s.rig.backspace(),
-            Page::Display => {}
+            Page::Display => {
+                s.sim.text.pop();
+            }
         }
     }
 
@@ -784,8 +804,8 @@ impl AppState {
                     if s.signal.focus != Some(row) {
                         s.focus_signal(row);
                     }
-                    // A click on the frequency row only focuses it: it is typed.
-                    if row == SignalRow::Frequency {
+                    // A click on a typed row only focuses it.
+                    if row.typed() {
                         return;
                     }
                 }
@@ -799,6 +819,7 @@ impl AppState {
                 self.apply_max_level(out);
             }
             SettingsMsg::Display(row, d) => self.display_change(row, d),
+            SettingsMsg::Sim(row, d) => self.sim_row_step(row, d),
             SettingsMsg::Connection(i) => {
                 let a = match &mut self.overlay {
                     Overlay::Settings(s) => {

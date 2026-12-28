@@ -72,6 +72,9 @@ pub struct ElectricalDialog {
     pub acoustic: Option<String>,
     /// Enter was pressed once on an input with an acoustic calibration.
     pub confirm_replace: bool,
+    /// The uncertainty stated with the calibration (Settings › Calibration); `None`: the
+    /// daemon's default.
+    pub uncertainty: Option<ac2_proto::units::Db>,
     /// A request is out.
     pub pending: Option<String>,
     pub error: Option<String>,
@@ -143,6 +146,7 @@ impl ElectricalDialog {
             no_data_sheet,
             acoustic,
             confirm_replace: false,
+            uncertainty: None,
             pending: None,
             error: None,
             notice: None,
@@ -342,7 +346,7 @@ impl ElectricalDialog {
             freq,
             mic_sensitivity,
             loading,
-            uncertainty: None,
+            uncertainty: self.uncertainty,
             replace_acoustic,
         }))
     }

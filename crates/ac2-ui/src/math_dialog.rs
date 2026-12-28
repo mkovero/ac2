@@ -205,6 +205,12 @@ pub struct MathForm {
     mode: SmoothingMode,
     /// Where the pairs picked for an alignment overlap: what its band is prefilled from.
     bands: align::Bands,
+    /// An edited math trace's phase reference as its rows last had it: what an operator
+    /// without the reference's row keeps.
+    reference: Option<MathReference>,
+    /// The delay an edited math trace's phase refers to when it names no operand's: offered
+    /// after theirs.
+    fixed: Option<ac2_proto::units::Seconds>,
     /// The band the dialog last prefilled: while the rows still hold it, it follows A and B.
     auto_band: (String, String),
     /// Made from the New measurement chooser's Spatial average row: the average opens in a
@@ -222,7 +228,7 @@ struct Picks {
     /// Operands ticked into an average, in candidate order.
     of: Vec<Operand>,
     method: AverageMethod,
-    reference: Option<Operand>,
+    reference: Option<MathReference>,
     smoothing: Option<SmoothingFraction>,
     /// An alignment's overlap band and max delay, as typed.
     band: (String, String),
@@ -319,6 +325,8 @@ impl Form {
             auto_name: String::new(),
             mode: SmoothingMode::MagnitudePhase,
             bands: align::Bands::default(),
+            reference: None,
+            fixed: None,
             auto_band: Default::default(),
             own_pane: false,
         }));
@@ -359,6 +367,8 @@ impl Form {
             auto_name: String::new(),
             mode: SmoothingMode::MagnitudePhase,
             bands: align::Bands::default(),
+            reference: None,
+            fixed: None,
             auto_band: Default::default(),
             own_pane: false,
         }));
@@ -414,10 +424,7 @@ impl Form {
             b,
             of,
             method,
-            reference: match config.reference {
-                MathReference::Operand { operand } => Some(operand),
-                MathReference::Fixed { .. } => None,
-            },
+            reference: Some(config.reference),
             smoothing: config.smoothing.map(|s| s.fraction),
             band,
             max_delay,
@@ -435,6 +442,11 @@ impl Form {
                 .smoothing
                 .map_or(SmoothingMode::MagnitudePhase, |s| s.mode),
             bands: align::Bands::default(),
+            reference: Some(config.reference),
+            fixed: match config.reference {
+                MathReference::Fixed { delay } => Some(delay),
+                MathReference::Operand { .. } => None,
+            },
             auto_band: Default::default(),
             own_pane: false,
         }));
@@ -514,7 +526,13 @@ impl Form {
             Choice::Binary(_) | Choice::Align => [a, b].into_iter().flatten().collect(),
             Choice::Average => of.clone(),
         };
-        let reference = choice_of(FieldId::PhaseRef).and_then(|(i, _)| in_expr.get(i).copied());
+        let reference = match (choice_of(FieldId::PhaseRef), m.fixed) {
+            (Some((i, n)), Some(delay)) if i + 1 == n => Some(MathReference::Fixed { delay }),
+            (Some((i, _)), _) => in_expr
+                .get(i)
+                .map(|o| MathReference::Operand { operand: *o }),
+            (None, _) => m.reference,
+        };
         Some(Picks {
             domain,
             a,
@@ -649,15 +667,23 @@ impl Form {
             p.choice,
             Choice::Average | Choice::Binary(MathOp::Add | MathOp::Subtract)
         );
+        if m.edit.is_some() {
+            m.reference = p.reference;
+        }
         if transfer && rereferred && !in_expr.is_empty() {
-            let names: Vec<String> = in_expr
+            let mut names: Vec<String> = in_expr
                 .iter()
                 .map(|o| format!("{}'s delay", m.name_of(*o)))
                 .collect();
-            let ri = p
-                .reference
-                .and_then(|r| in_expr.iter().position(|o| *o == r))
-                .unwrap_or(0);
+            names.extend(m.fixed.map(align::ms_text));
+            let ri = match p.reference {
+                Some(MathReference::Operand { operand }) => {
+                    in_expr.iter().position(|o| *o == operand)
+                }
+                Some(MathReference::Fixed { .. }) => names.len().checked_sub(1),
+                None => None,
+            }
+            .unwrap_or(0);
             let mut f = Field::choice(
                 FieldId::PhaseRef,
                 "Phase reference",
@@ -819,8 +845,11 @@ impl Form {
             _ => self.listed_under().unwrap_or(m.owner),
         };
         let mut config = MathConfig::of(owner, domain, expr);
-        if let Some(r) = p.reference {
-            config.reference = MathReference::Operand { operand: r };
+        match p.reference {
+            Some(MathReference::Operand { operand })
+                if !config.expr.operands().contains(&operand) => {}
+            Some(r) => config.reference = r,
+            None => {}
         }
         config.smoothing = p.smoothing.map(|fraction| Smoothing {
             fraction,

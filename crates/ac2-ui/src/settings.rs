@@ -17,8 +17,6 @@
 //! lines and texts come from the mirrored state on every call, and the reducer turns the
 //! actions into requests.
 
-use ac2_proto::model::{Recordings, ServerInfo};
-
 use crate::cal_view::CalView;
 use crate::leq_dialog::LeqDialog;
 use crate::stream_dialog::StreamDialog;
@@ -28,8 +26,10 @@ mod display;
 mod max_level;
 mod network;
 mod pairing;
+mod recording;
 mod rig;
 mod signal;
+mod sim;
 pub use connection::{
     ClientKey, ConnAction, ConnEdit, ConnLine, ConnectionPage, RefusedId, SERVER_INFO_EVERY_S,
     app_lines, conn_line_text, conn_lines, daemon_line, start_local_text, stop_on_quit_text,
@@ -45,8 +45,10 @@ pub use display::{
 pub use max_level::{MaxLevelEdit, RaiseConfirm};
 pub use network::{IfacePick, NetPicks, Switch, read_only_row, switch};
 pub use pairing::{PairOffer, PairedRow, Pairing};
+pub use recording::{RecordingPage, RecordingRow, RecordingSet, recording_rows};
 pub use rig::{RigPage, RigRow, levels_set};
 pub use signal::{SignalRows, StimFocus};
+pub use sim::SimRows;
 
 /// Whose a setting is: this computer's app alone.
 pub const THIS_APP: &str = "this app";
@@ -67,9 +69,9 @@ pub enum Page {
     Calibration,
     /// The SPL meter's Leq windows and limits.
     Leq,
-    /// The record toggle's limit, where recordings go.
+    /// The record toggle's limits, where recordings go.
     Recording,
-    /// Theme, key hints, how each pane kind draws, the level axes.
+    /// Theme, key hints, how each pane kind draws, the level axes, how simulations run.
     Display,
     /// The daemon link, this client's key, the server's mode and keys.
     Connection,
@@ -107,8 +109,9 @@ impl Page {
             Page::AudioIo => {
                 "the rig — all clients · default inputs, stimulus outputs and signal: this app"
             }
-            Page::Calibration | Page::Leq | Page::Rig => THE_RIG,
-            Page::Recording => "the limit: this app · the folder: the rig — all clients",
+            Page::Calibration => "the rig — all clients · the electrical uncertainty: this app",
+            Page::Leq | Page::Rig => THE_RIG,
+            Page::Recording => "the limits: this app · the folder: the rig — all clients",
             Page::Display => THIS_APP,
             Page::Connection => return None,
         })
@@ -130,7 +133,7 @@ impl Page {
                      {pair} pair · N name (the mic, the pair or an output) · I default input · S stimulus output, \
                      a source too · D detects the loopback · P opens the driver's settings (ASIO panel, Audio \
                      MIDI Setup) · Delete on a remote input removes it (twice) · on the \
-                     stimulus signal: ←→ change, type the sine's frequency, Enter · on Stop \
+                     stimulus signal: ←→ change, type a frequency, band or period, Enter · on Stop \
                      transfers with the stimulus: ←→ · on the stimulus level and the max \
                      level: type dBFS, Enter (a raised max level twice) · Enter opens the stream (on Add an input from \
                      another rig…: picks one) · Esc closes"
@@ -139,7 +142,8 @@ impl Page {
             Page::Calibration => {
                 "↑↓ move (PgUp/PgDn, Home/End) · ←→ mic curve of an input · N names the mic · I \
                  imports a curve file · R renames a curve · C calibrates with a calibrator · E \
-                 calibrates electrically · Delete deletes (twice) · Esc closes"
+                 calibrates electrically · Enter types the electrical uncertainty · Delete deletes \
+                 (twice) · Esc closes"
             }
             Page::Leq => {
                 let range = crate::keys::Chord::shift(eframe::egui::Key::Insert).label_in(style);
@@ -151,8 +155,11 @@ impl Page {
                      band row: band transfer · Esc closes"
                 );
             }
-            Page::Recording => "↑↓ move · type minutes, Enter applies · Esc closes",
-            Page::Display => "↑↓ move · ←→ change · Enter resets the level axes · Esc closes",
+            Page::Recording => "↑↓ move · type minutes or a size, Enter applies · Esc closes",
+            Page::Display => {
+                "↑↓ move · ←→ change · Enter resets the level axes · under Simulation: type the \
+                 value, Enter · Esc closes"
+            }
             Page::Connection => {
                 "↑↓ move · Enter acts on the line · ←→ changes it (a client's role: twice) · \
                  Delete twice revokes a client or unpairs a rig · Esc closes"
@@ -178,77 +185,6 @@ impl Page {
     }
 }
 
-/// A line of the Recording page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RecordingRow {
-    Limit,
-    Folder,
-}
-
-/// The Recording page.
-#[derive(Clone, Debug, PartialEq)]
-pub struct RecordingPage {
-    pub focus: RecordingRow,
-    /// Minutes being typed; empty shows the limit in force.
-    pub text: String,
-    pub error: Option<String>,
-}
-
-impl Default for RecordingPage {
-    fn default() -> Self {
-        Self {
-            focus: RecordingRow::Limit,
-            text: String::new(),
-            error: None,
-        }
-    }
-}
-
-impl RecordingPage {
-    /// Enter on the limit: the new limit, minutes, or why not.
-    pub fn enter(&mut self) -> Option<u32> {
-        self.error = None;
-        if self.focus != RecordingRow::Limit {
-            return None;
-        }
-        let t = self.text.trim().to_ascii_lowercase();
-        let t = t.strip_suffix("min").unwrap_or(&t).trim().to_owned();
-        match t.parse::<u32>() {
-            Ok(m) if crate::prefs::RECORD_LIMIT_MIN.contains(&m) => {
-                self.text.clear();
-                Some(m)
-            }
-            _ => {
-                self.error = Some(format!(
-                    "type whole minutes, {} … {}",
-                    crate::prefs::RECORD_LIMIT_MIN.start(),
-                    crate::prefs::RECORD_LIMIT_MIN.end()
-                ));
-                None
-            }
-        }
-    }
-}
-
-/// The Recording page's lines: title, value, whose.
-pub fn recording_rows(limit_min: u32, server: Option<&ServerInfo>) -> Vec<(RecordingRow, String)> {
-    let folder = match server {
-        None => "asking the daemon…".to_owned(),
-        Some(s) => match &s.recordings {
-            Recordings::Dir { dir } => format!("{dir} (ac2d --recordings)"),
-            Recordings::Kept => "on the rig's host".to_owned(),
-            Recordings::Off => "this daemon does not record".to_owned(),
-        },
-    };
-    vec![
-        (
-            RecordingRow::Limit,
-            format!("the record toggle stops by itself after {limit_min} min"),
-        ),
-        (RecordingRow::Folder, folder),
-    ]
-}
-
 /// The Settings view's own state.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Settings {
@@ -267,6 +203,8 @@ pub struct Settings {
     /// The Leq windows of the SPL pane's meter; `None`: there is no SPL meter.
     pub leq: Option<LeqDialog>,
     pub display: DisplayRow,
+    /// The simulation rows under the Display page's.
+    pub sim: SimRows,
     pub recording: RecordingPage,
     pub connection: ConnectionPage,
     pub rig: RigPage,
@@ -298,6 +236,7 @@ impl Settings {
             cal,
             leq,
             display: DisplayRow::Theme,
+            sim: SimRows::default(),
             recording: RecordingPage::default(),
             connection: ConnectionPage::default(),
             rig: RigPage::default(),
@@ -382,8 +321,8 @@ impl Settings {
             Page::AudioIo => self.stream.text_focus(),
             Page::Calibration => self.cal.typing(),
             Page::Leq => self.leq.is_some(),
-            Page::Recording => self.recording.focus == RecordingRow::Limit,
-            Page::Display => false,
+            Page::Recording => self.recording.focus.typed(),
+            Page::Display => self.sim.typed(),
             Page::Connection => self.connection.typing(),
             Page::Rig => self.rig.typing(),
         }
@@ -422,10 +361,10 @@ impl Settings {
     }
 
     /// ↑/↓ on the Audio I/O page: the device rows, the channel rows, the stimulus rows
-    /// then the max level row, wrapping.
-    pub fn io_move(&mut self, d: i32) {
+    /// then the max level row, wrapping. `kind`: the default signal, whose rows are shown.
+    pub fn io_move(&mut self, d: i32, kind: ac2_scene::stimulus::SignalKind) {
         let rows = self.stream.rows();
-        let stim = StimFocus::rows();
+        let stim = StimFocus::rows(kind);
         if self.on_max {
             self.on_max = false;
             self.max_level.confirm = None;
@@ -467,26 +406,6 @@ impl Settings {
             self.stream.detect_cancel();
             self.stream.move_focus(d);
         }
-    }
-
-    /// ↑/↓ on the Display page.
-    pub fn display_move(&mut self, d: i32) {
-        let n = DisplayRow::ALL.len() as i32;
-        let i = DisplayRow::ALL
-            .iter()
-            .position(|r| *r == self.display)
-            .unwrap_or(0) as i32;
-        self.display = DisplayRow::ALL[(i + d).rem_euclid(n) as usize];
-    }
-
-    /// ↑/↓ on the Recording page.
-    pub fn recording_move(&mut self) {
-        self.recording.focus = match self.recording.focus {
-            RecordingRow::Limit => RecordingRow::Folder,
-            RecordingRow::Folder => RecordingRow::Limit,
-        };
-        self.recording.text.clear();
-        self.recording.error = None;
     }
 }
 
