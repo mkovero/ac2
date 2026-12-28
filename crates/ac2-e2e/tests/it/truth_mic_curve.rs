@@ -17,7 +17,7 @@ use ac2_proto::units::{Dbfs, Hz, Seconds, TraceId};
 use ac2_scene::primitives::Viewport;
 use ac2_scene::theme::Theme;
 use ac2_ui::scenes::SweepPane;
-use ac2_ui::state::{PaneId, PaneKind, TransferView};
+use ac2_ui::state::{PaneId, TransferView};
 use std::time::Duration;
 
 /// The curve file: flat around every frequency read, so a band, a smoothing window or a tone
@@ -274,21 +274,7 @@ fn slow_a_sweep_and_its_harmonic_read_without_the_mic() -> R {
         lf_harmonics: LfHarmonics::Standard,
         resolution: Resolution::FortyEighth,
     };
-    let meas = rig.measure("Sweep", MeasKind::Sweep { config }, false)?;
-    let pane = rig.d.st.layout.focus;
-    let view = rig.d.st.layout.view_mut(pane).ok_or("no pane")?;
-    view.kind = PaneKind::Distortion;
-    rig.d.drop_meas(pane, meas);
-    let lease = rig.cli.armed_meas_lease(meas)?;
-    rig.cli.call(Command::SweepRun(ac2_proto::SweepRunArgs {
-        lease_token: lease.token(),
-        meas,
-        name: None,
-    }))?;
-    rig.d.until("the sweep stored", |s| {
-        s.rig.traces.values().any(|(t, _)| t.sweep.is_some())
-    })?;
-    let trace = *rig.d.st.rig.traces.keys().next().ok_or("no trace")?;
+    let (pane, trace) = rig.sweep(config)?;
     for applied in [true, false] {
         if !applied {
             rig.cli

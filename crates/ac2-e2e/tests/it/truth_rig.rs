@@ -7,14 +7,16 @@ use ac2_audio::fake::{FakeConfig, FakeDrive, FakePath, Pace};
 use ac2_e2e::{Setup, SimDaemon, sim_daemon_with};
 use ac2_proto::model::{
     CurveChoice, DepthPolicy, GeneratorSettings, InputKind, InputSetup, MeasConfig, MeasKind,
-    MeasScope, Resolution, Signal, TfAveraging, TransferConfig,
+    MeasScope, Resolution, Signal, SweepConfig, TfAveraging, TransferConfig,
 };
 use ac2_proto::units::{DbSpl, Dbfs, Hz, MeasId, Seconds, TraceId, Volts};
 use ac2_proto::{Command, ReplyBody};
+use ac2_scene::axis::Mapping;
 use ac2_scene::meas_list::TreeKey;
 use ac2_scene::pane_edit::Edge;
+use ac2_scene::primitives::Scene;
 use ac2_ui::scenes::Now;
-use ac2_ui::state::PaneId;
+use ac2_ui::state::{PaneId, PaneKind};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -25,7 +27,7 @@ pub const FS: f64 = 48_000.0;
 pub struct Rig {
     pub d: Driver,
     pub cli: Cli,
-    _daemon: SimDaemon,
+    _daemon: Box<dyn std::any::Any>,
 }
 
 /// A cable of `gain` from output 1 to input `input` (zero-based), one block's worth of
@@ -105,6 +107,34 @@ pub fn now() -> Now {
     }
 }
 
+/// What is drawn at pixel column `x`, read through the level axis `y`: the value of every
+/// curve, top to bottom, and the edges (low, high) of every shaded band.
+pub fn drawn_at(s: &Scene, y: &Mapping, x: f32) -> (Vec<f64>, Vec<(f64, f64)>) {
+    let mut curves: Vec<f64> = s
+        .layers
+        .iter()
+        .flat_map(|l| &l.polylines)
+        // The marks and the grid are a few points each.
+        .filter(|l| l.points.len() > 20)
+        .filter_map(|l| {
+            let at = l.points.iter().filter(|p| (p[0] - x).abs() <= 0.5);
+            at.map(|p| p[1])
+                .filter(|v| v.is_finite())
+                .min_by(f32::total_cmp)
+        })
+        .map(|v| y.from_px(v))
+        .collect();
+    curves.sort_by(|a, b| b.total_cmp(a));
+    let bands = s
+        .layers
+        .iter()
+        .flat_map(|l| &l.bands)
+        .filter_map(|b| b.points.iter().find(|p| (p.x - x).abs() <= 0.5))
+        .map(|p| (y.from_px(p.y0), y.from_px(p.y1)))
+        .collect();
+    (curves, bands)
+}
+
 /// The number a scene writes at the start of `text` (its minus sign `−`).
 pub fn number(text: &str) -> Option<f64> {
     super::truth_spectrum::number_after(text, "")
@@ -136,7 +166,7 @@ impl Rig {
         Ok(Self {
             d,
             cli,
-            _daemon: daemon,
+            _daemon: Box::new(daemon),
         })
     }
 
@@ -208,11 +238,38 @@ impl Rig {
             ..TransferConfig::with_inputs(0, input)
         };
         let meas = self.measure(name, MeasKind::Transfer { config }, true)?;
+        // Tracking keeps a typed delay's distance from the arrival it finds: it would move
+        // this one to the arrival and as much again.
+        self.cli
+            .call(Command::DelayTrack(ac2_proto::DelayTrackArgs {
+                meas,
+                enabled: false,
+            }))?;
         self.cli.call(Command::DelaySet(ac2_proto::DelaySetArgs {
             meas,
             delay: Seconds(f64::from(frames) / FS),
         }))?;
         Ok(meas)
+    }
+
+    /// `config` swept once, shown in the focused pane, its trace stored.
+    pub fn sweep(&mut self, config: SweepConfig) -> R<(PaneId, TraceId)> {
+        let meas = self.measure("Sweep", MeasKind::Sweep { config }, false)?;
+        let pane = self.d.st.layout.focus;
+        // A transfer pane would keep its kind and draw the sweep's response alone.
+        self.d.st.layout.view_mut(pane).ok_or("no pane")?.kind = PaneKind::Distortion;
+        self.d.drop_meas(pane, meas);
+        let lease = self.cli.armed_meas_lease(meas)?;
+        self.cli.call(Command::SweepRun(ac2_proto::SweepRunArgs {
+            lease_token: lease.token(),
+            meas,
+            name: None,
+        }))?;
+        self.d.until("the sweep stored", |s| {
+            s.rig.traces.values().any(|(t, _)| t.sweep.is_some())
+        })?;
+        let trace = *self.d.st.rig.traces.keys().next().ok_or("no trace")?;
+        Ok((pane, trace))
     }
 
     /// `file` imported as curve `label` of input `channel`'s mic, as `ac2 cal curve import`
