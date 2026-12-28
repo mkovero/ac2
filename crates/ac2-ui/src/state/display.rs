@@ -470,6 +470,16 @@ impl AppState {
         }));
     }
 
+    /// What the list calls `owner`'s group.
+    pub(super) fn group_name(&self, owner: TraceOwner) -> String {
+        match owner {
+            TraceOwner::Meas { meas } => self
+                .meas(meas)
+                .map_or_else(|| format!("measurement {meas}"), |m| m.config.name.clone()),
+            TraceOwner::Imported => "Imported".to_owned(),
+        }
+    }
+
     /// The answer to the open question (`None`: cancel).
     pub(super) fn choose(&mut self, pick: Option<usize>, out: &mut Vec<Request>) {
         let Overlay::Choose(c) = &self.overlay else {
@@ -526,12 +536,7 @@ impl AppState {
                 let Some(owner) = c.owners.get(i).copied() else {
                     return;
                 };
-                let place = match owner {
-                    TraceOwner::Meas { meas } => self
-                        .meas(meas)
-                        .map_or_else(|| format!("measurement {meas}"), |m| m.config.name.clone()),
-                    TraceOwner::Imported => "Imported".to_owned(),
-                };
+                let place = self.group_name(owner);
                 self.unfold_to(owner);
                 match what {
                     MoveWhat::Trace(id) => {

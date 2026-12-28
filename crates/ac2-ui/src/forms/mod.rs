@@ -14,12 +14,14 @@ use ac2_proto::model::{
     SpecAveraging, SpecLevel, SpecResolution, SpectrumConfig, SplConfig, SweepConfig,
     TimeWeighting, TransferConfig, TransferResolution, Weighting, Window,
 };
-use ac2_proto::units::{Dbfs, Hz, MeasId, Seconds};
+use ac2_proto::units::{Dbfs, Hz, MeasId, Seconds, TraceId};
 
 mod build;
 mod typed;
 pub(crate) use build::form_kind;
+pub(crate) mod colour;
 mod dynamics;
+pub(crate) mod filing;
 mod level_steps;
 mod list;
 mod options;
@@ -65,6 +67,8 @@ pub enum FormKind {
     RtaEdit,
     /// A transfer measurement's settings edited (its averaging restarts).
     TransferEdit,
+    /// A stored trace's name and where it is listed ([`filing`]).
+    Trace,
     /// A WAV / RF64 file imported as an impulse response ([`crate::ir_import_dialog`]).
     IrImport,
     /// A house tilt target curve ([`crate::target_dialog`]).
@@ -95,6 +99,7 @@ impl FormKind {
             FormKind::SpectrumEdit => "Edit spectrum",
             FormKind::RtaEdit => "Edit RTA",
             FormKind::TransferEdit => "Edit transfer measurement (averaging restarts)",
+            FormKind::Trace => "Edit trace",
             FormKind::IrImport => "Import impulse response",
             FormKind::TargetTilt => ac2_scene::target_curve::tilt::TITLE,
             FormKind::TargetLoudness => ac2_scene::target_curve::loudness::TITLE,
@@ -123,7 +128,8 @@ impl FormKind {
             | FormKind::LevelStepsEdit
             | FormKind::SpectrumEdit
             | FormKind::RtaEdit
-            | FormKind::TransferEdit => "Enter applies",
+            | FormKind::TransferEdit
+            | FormKind::Trace => "Enter applies",
             _ => "Enter creates and starts",
         }
     }
@@ -147,7 +153,8 @@ impl FormKind {
             | FormKind::LevelStepsEdit
             | FormKind::SpectrumEdit
             | FormKind::RtaEdit
-            | FormKind::TransferEdit => "Apply",
+            | FormKind::TransferEdit
+            | FormKind::Trace => "Apply",
             _ => "Create and start",
         }
     }
@@ -266,6 +273,10 @@ pub enum FieldId {
     CorrelationWindow,
     OverThreshold,
     CorrelationGate,
+    /// A measurement's colour ([`colour`]).
+    Colour,
+    /// What a trace is listed under ([`filing`]).
+    ListedUnder,
     /// The goniometer's fade: this app's (Settings › Display), not the rig's.
     EmberDecay,
     /// How bright a goniometer point lands: this app's too.
@@ -410,6 +421,12 @@ pub struct Form {
     pub sweep_edit: Option<MeasId>,
     /// The transfer, spectrum, RTA or sweep this dialog edits: what the fields don't show stays its own.
     pub meas_edit: Option<Box<Measurement>>,
+    /// The colour row's choices.
+    pub(crate) colour: Option<colour::ColourRow>,
+    /// The listed-under row's choices.
+    pub(crate) filing: Option<filing::Filing>,
+    /// The stored trace this dialog edits.
+    trace_edit: Option<TraceId>,
     /// The file the impulse-response import dialog reads.
     pub ir_import: Option<Box<crate::ir_import_dialog::IrTarget>>,
     /// The programme meter dialog's own state ([`crate::meter_dialog`]).

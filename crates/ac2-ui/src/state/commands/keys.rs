@@ -466,22 +466,6 @@ impl AppState {
                         Ok(())
                     })
             }
-            PromptKind::TraceRename(id) => {
-                let name = text.trim();
-                if name.is_empty() {
-                    Err("type a name".to_string())
-                } else {
-                    self.trace_meta(id).map(|t| {
-                        let mut edit = t.edit.clone();
-                        edit.name = name.to_string();
-                        let what = format!("{} renamed to {name}", t.edit.name);
-                        out.push(Request::Call {
-                            cmd: Command::TraceUpdate { trace: id, edit },
-                            what,
-                        });
-                    })
-                }
-            }
             PromptKind::LeqExport { meas, previous } => {
                 self.leq_export_entered(meas, previous, &text, out)
             }

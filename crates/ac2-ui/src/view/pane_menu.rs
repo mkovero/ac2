@@ -55,7 +55,11 @@ pub(super) fn context_menu(
     if !resp.secondary_clicked() && !egui::Popup::is_id_open(&resp.ctx, id) {
         return;
     }
-    let groups = menu(&app.keymap, scope);
+    let extras = match target {
+        Target::Pane(p) => app.state.pane_extras(p),
+        Target::Input(_) => Vec::new(),
+    };
+    let groups = menu(&app.keymap, scope, &extras);
     let palette_key = app.keymap.label(CommandId::Palette, Scope::Global);
     let mut run = None;
     let ctx = resp.ctx.clone();
@@ -113,6 +117,7 @@ pub(super) fn context_menu(
             let all = MenuEntry {
                 command: CommandId::Palette,
                 title: ALL_COMMANDS,
+                state: None,
                 key: palette_key,
             };
             row(ui, &all, ch, &mut run);
@@ -127,11 +132,13 @@ pub(super) fn context_menu(
     }
 }
 
-/// One command: its title, its key at the right in the palette's style.
+/// One command: its title, what it is set to and its key at the right in the palette's
+/// style.
 fn row(ui: &mut egui::Ui, e: &MenuEntry, ch: &Chrome, run: &mut Option<CommandId>) {
     let mut b = egui::Button::new(RichText::new(e.title).color(ch.text));
-    if let Some(k) = &e.key {
-        b = b.shortcut_text(RichText::new(k).monospace().color(ch.dim));
+    let right: Vec<&str> = (e.state.iter().chain(&e.key)).map(String::as_str).collect();
+    if !right.is_empty() {
+        b = b.shortcut_text(RichText::new(right.join("  ")).monospace().color(ch.dim));
     }
     if ui.add(b).clicked() {
         *run = Some(e.command);

@@ -274,18 +274,22 @@ fn the_selected_trace_is_renamed() {
     t.key("F2");
     assert!(matches!(
         &t.st.overlay,
-        Overlay::Prompt(p) if p.kind == PromptKind::TraceRename(TraceId(13)) && p.text == "t13"
+        Overlay::Form(f) if f.trace_edit() == Some(TraceId(13)) && f.text(crate::forms::FieldId::Name) == "t13"
     ));
-    let r = prompt_text(&mut t, CommandId::TraceRename, "  1083 on axis ");
+    // Typing replaces the name it opened with.
+    t.text("  1083 on axis ");
+    let r = t.key("Enter");
     let (id, edit, what) = trace_update(&r);
     assert_eq!((id, edit.name.as_str()), (TraceId(13), "1083 on axis"));
     assert_eq!(what, "t13 renamed to 1083 on axis");
-    // An empty name is refused in the prompt.
-    let r = prompt_text(&mut t, CommandId::TraceRename, "   ");
+    // An empty name is refused in the dialog.
+    t.key("F2");
+    t.text("   ");
+    let r = t.key("Enter");
     assert!(r.is_empty());
     assert!(matches!(
         &t.st.overlay,
-        Overlay::Prompt(p) if p.error.as_deref() == Some("type a name")
+        Overlay::Form(f) if f.error.as_deref() == Some("type a name")
     ));
     t.key("Escape");
     // Double click on another row: selected, and its name asked for.
@@ -293,7 +297,7 @@ fn the_selected_trace_is_renamed() {
     assert_eq!(t.st.rig.selected_trace, Some(TraceId(10)));
     assert!(matches!(
         &t.st.overlay,
-        Overlay::Prompt(p) if p.kind == PromptKind::TraceRename(TraceId(10)) && p.text == "t10"
+        Overlay::Form(f) if f.trace_edit() == Some(TraceId(10)) && f.text(crate::forms::FieldId::Name) == "t10"
     ));
 }
 

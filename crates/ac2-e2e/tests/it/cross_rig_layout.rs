@@ -4,7 +4,9 @@
 use crate::cross_rig::{config, device, net_endpoints, rig, stream};
 use crate::harness::{NAME, R};
 use ac2_client::Client;
-use ac2_proto::model::{MeasConfig, MeasKind, MeasScope, PaneLayout, RigPeer, SpectrumConfig};
+use ac2_proto::model::{
+    MeasConfig, MeasKind, MeasScope, PaneLayout, RigPeer, SpectrumConfig, SpectrumDisplay,
+};
 use ac2_proto::units::{MeasId, RigId};
 use ac2_proto::{Command, ReplyBody};
 use ac2_scene::meas_list::TreeKey;
@@ -310,5 +312,49 @@ fn slow_a_closed_own_pane_stays_closed_on_either_rig() -> R {
             );
         }
     }
+    Ok(())
+}
+
+/// `meas`'s display settings as `rig`'s daemon has them.
+fn display(s: &AppState, rig: RigId, meas: MeasId) -> Option<SpectrumDisplay> {
+    let d = s.find_rig(rig)?.daemon()?;
+    let m = d.measurements.iter().find(|m| m.id == meas)?;
+    m.config.kind.display().copied()
+}
+
+/// The colour map set on a spectrograph of the rig not shown is that measurement's: other
+/// settings, another row and its own rig shown leave it, and no other measurement takes it.
+#[test]
+fn a_spectrographs_colours_stay_on_the_rig_not_shown() -> R {
+    let mut t = two()?;
+    let (rig, [x, y], away, z) = (t.pupu, t.pupus, t.kettu, t.kettus[0]);
+    let was = [(rig, y), (away, z)].map(|(r, m)| display(&t.app.st, r, m));
+    t.app.click(away, z);
+    t.app.key("N");
+    let below = *t.app.st.visible_panes().last().ok_or("a pane")?;
+    t.app.drop_row(rig, x, below);
+    t.app.send(Msg::FocusPane(below));
+    assert_eq!(t.app.st.active(), away, "the other rig stays shown");
+    t.app.key("G");
+    assert!(t.app.st.layout.focused().shows_spectrograph());
+    let plain = SpectrumDisplay::default();
+    t.app.key("Shift+C");
+    t.app.until("its colour map", |s| {
+        display(s, rig, x).is_some_and(|d| d.spectrograph_colours != plain.spectrograph_colours)
+    })?;
+    let set = display(&t.app.st, rig, x).ok_or("its display")?;
+    t.app.key("Shift+B");
+    t.app.until("its time span", |s| {
+        display(s, rig, x).is_some_and(|d| d.spectrograph_span_s != plain.spectrograph_span_s)
+    })?;
+    let now = display(&t.app.st, rig, x).ok_or("its display")?;
+    assert_eq!(now.spectrograph_colours, set.spectrograph_colours);
+    for (r, m) in [(rig, y), (rig, x), (away, z), (rig, x)] {
+        t.app.click(r, m);
+        t.app.rest(0.2);
+        assert_eq!(display(&t.app.st, rig, x), Some(now));
+    }
+    let others = [(rig, y), (away, z)].map(|(r, m)| display(&t.app.st, r, m));
+    assert_eq!(others, was, "the others keep theirs");
     Ok(())
 }

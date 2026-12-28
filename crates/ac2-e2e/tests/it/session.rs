@@ -80,7 +80,7 @@ fn a_stream_plays_on_another_device_than_it_captures_from() -> R {
 }
 
 /// A stand-alone daemon on the simulated rig with an autosave directory.
-fn autosaving_daemon(dir: &std::path::Path) -> R<(ac2d::Handle, Endpoints)> {
+pub(crate) fn autosaving_daemon(dir: &std::path::Path) -> R<(ac2d::Handle, Endpoints)> {
     let listen = local_pair(dir);
     let audio = ac2d::backend(ac2d::BackendChoice::Fake)?;
     let mut config = ac2d::DaemonConfig::new(audio, listen);

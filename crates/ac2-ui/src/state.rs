@@ -108,6 +108,7 @@ mod form_list;
 mod programme;
 pub use programme::{MAX_METERED, Metered, ProgrammeUi, ballistic};
 mod meas_edits;
+mod menu;
 mod meter_form;
 mod new_meas;
 mod panes;
@@ -677,7 +678,7 @@ impl AppState {
                 {
                     self.open_eq_on(meas, set);
                 } else if let Ok(t) = self.trace_meta(id) {
-                    self.prompt(PromptKind::TraceRename(id), t.edit.name.clone());
+                    self.edit_trace(&t);
                 }
             }
             Msg::EditRow(key) => self.edit_row(key, out),

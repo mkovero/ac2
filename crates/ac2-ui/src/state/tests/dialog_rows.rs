@@ -223,6 +223,7 @@ pub(super) fn dialogs(kind: FormKind) -> Vec<Form> {
         | FormKind::DynamicsEdit
         | FormKind::LevelStepsEdit
         | FormKind::MathEdit => Vec::new(),
+        FormKind::Trace => vec![Form::trace(&stored(10, None, 2), &[])],
         FormKind::IrImport => vec![crate::ir_import_dialog::form(
             crate::ir_import_dialog::IrTarget {
                 path: "ir.wav".into(),

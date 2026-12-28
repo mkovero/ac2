@@ -494,6 +494,13 @@ impl AppState {
         }
     }
 
+    /// Straight to F's last step, every pane of the layout alone full screen; F leaves it.
+    pub(in crate::state) fn show_panes_only(&mut self) {
+        self.fullscreen = true;
+        self.panes_only = true;
+        self.layout.maximized = false;
+    }
+
     /// The stage view: the focused pane alone with the window full screen, so the screen
     /// holds only the pane's picture (no top bar, list or pane frame; a plot keeps one slim
     /// line naming it, the SPL meter and its Leq windows read across a room). At traces

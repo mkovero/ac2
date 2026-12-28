@@ -143,6 +143,7 @@ impl Section {
             | C::Redo
             | C::PlotChrome
             | C::Fullscreen
+            | C::PanesOnly
             | C::CycleTheme => Section::Panes,
             _ => Section::App,
         }

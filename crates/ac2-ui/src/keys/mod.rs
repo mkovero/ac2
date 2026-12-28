@@ -155,6 +155,7 @@ commands! {
     BetweenRigs => "between_rigs", "Paired rigs", [Global];
     Quit => "quit", "Quit", [Global];
     Fullscreen => "fullscreen", "Full screen", [Global];
+    PanesOnly => "panes_only", "Panes only, full screen", [Global];
     KeyHints => "key_hints", "Key hints", [Global];
     WarningToasts => "warning_toasts", "Warning toasts", [Global];
 

@@ -277,7 +277,7 @@ impl AppState {
     /// The measurements C lists on graph pane `pane`: its lead first, then every other
     /// measurement of the pane's rig whose group the pane's kind draws, in list order. A
     /// math trace comes with its owner's group.
-    fn tick_rows(&self, pane: PaneId) -> Vec<MeasId> {
+    pub(in crate::state) fn tick_rows(&self, pane: PaneId) -> Vec<MeasId> {
         let Some(v) = self.layout.view(pane) else {
             return Vec::new();
         };
