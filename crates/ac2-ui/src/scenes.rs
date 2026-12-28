@@ -154,6 +154,21 @@ pub fn freshness(st: &AppState, tf: &TopicFrame) -> Freshness {
     }
 }
 
+/// Freshness of measurement `m`'s curve, for a list: its newest frame's. One that no pane
+/// draws sends none; of it the stream alone says that its audio stopped.
+pub(crate) fn meas_freshness(st: &AppState, m: &Measurement) -> Option<Freshness> {
+    match frame(st, m.id, m.config.kind.stream()?) {
+        Some(tf) => Some(freshness(st, tf)),
+        None => (m.running && st.daemon()?.stream.stopped.is_some())
+            .then_some(Freshness::AudioStopped { age_s: 0.0 }),
+    }
+}
+
+/// What math trace `m`'s newest frame combined, for a list.
+pub(crate) fn meas_math(st: &AppState, m: &Measurement) -> Option<MathStatus> {
+    math_status(st, m, &frame(st, m.id, m.config.kind.stream()?)?.frame.data)
+}
+
 /// The frame's measurement is listed and not running: its last frame is its final result.
 /// Read as this app has the measurement, as the pane drawing the frame does: a stop the
 /// daemon has answered is committed before the mirror catches up with it.

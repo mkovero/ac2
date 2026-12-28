@@ -55,6 +55,8 @@ fn item(m: &Measurement) -> MeasItem<'_> {
         cue: None,
         generator: (false, false),
         settle: None,
+        freshness: None,
+        math: None,
     }
 }
 

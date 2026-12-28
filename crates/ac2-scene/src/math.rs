@@ -295,30 +295,32 @@ impl MathStatus {
             .join(" · ")
     }
 
+    /// What the result is when an operand is left out, and whether that is a fault (there
+    /// is no result): `average · 3 of 4 positions`, `no average · 1 of 4 positions`, `no
+    /// result · 1 of 2 operands`. `None` when every operand is in.
+    pub fn incomplete(&self) -> Option<(bool, String)> {
+        if self.left_out.is_empty() {
+            return None;
+        }
+        let fault = !self.has_value();
+        let (what, of) = match (self.method, fault) {
+            (Some(_), false) => ("average", "positions"),
+            (Some(_), true) => ("no average", "positions"),
+            (None, _) => ("no result", "operands"),
+        };
+        let (n, all) = (self.included, self.operands);
+        Some((fault, format!("{what} · {n} of {all} {of}")))
+    }
+
     /// Banner text and detail when an operand is left out: an average's
     /// `AVERAGE · 3 OF 4 POSITIONS` (warning) or, below two, `NO AVERAGE · 1 OF 4
     /// POSITIONS` (fault); a binary operator's `NO RESULT · 1 OF 2 OPERANDS` (fault). The
     /// detail names what was left out and why. `None` when every operand is in.
     pub fn banner(&self, name: &str) -> Option<(bool, String, String)> {
-        if self.left_out.is_empty() {
-            return None;
-        }
-        let fault = !self.has_value();
-        let text = match self.method {
-            Some(_) => format!(
-                "{} · {} OF {} POSITIONS",
-                if fault { "NO AVERAGE" } else { "AVERAGE" },
-                self.included,
-                self.operands
-            ),
-            None => format!(
-                "NO RESULT · {} OF {} OPERANDS",
-                self.included, self.operands
-            ),
-        };
+        let (fault, text) = self.incomplete()?;
         Some((
             fault,
-            text,
+            text.to_uppercase(),
             format!("{name}: left out {}", self.left_out.join(" · ")),
         ))
     }

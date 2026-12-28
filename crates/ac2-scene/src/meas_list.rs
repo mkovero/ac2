@@ -13,7 +13,9 @@ use ac2_proto::model::{
 use ac2_proto::units::{MeasId, TraceId};
 
 use crate::format;
+use crate::math::MathStatus;
 use crate::primitives::Color;
+use crate::time::Freshness;
 use crate::trace_list::{self, TraceItem};
 
 /// The short tag a row starts with: `TF`, `FFT`, `RTA`, `SPL`, `MATH`, `SWEEP`, `DYN`,
@@ -59,6 +61,28 @@ pub fn state_word(m: &Measurement) -> &'static str {
     if m.running { "running" } else { "stopped" }
 }
 
+/// Why the curve of measurement `item` is not current, in the words its pane tags
+/// it with ([`Freshness::tag`]): `stopped`, `audio stopped`, `STALE 3.2 s`. `None`: nothing.
+fn not_current(item: &MeasItem<'_>) -> Option<String> {
+    if !item.meas.running {
+        return Some(state_word(item.meas).to_owned());
+    }
+    item.freshness.as_ref().and_then(Freshness::tag)
+}
+
+/// A math trace's state: `math (live)`, `math · stopped`, `math · no result · 1 of 2
+/// operands`, `math (live) · average · 3 of 4 positions`.
+fn math_state(item: &MeasItem<'_>) -> String {
+    if let Some(tag) = not_current(item) {
+        return format!("math · {tag}");
+    }
+    match item.math.as_ref().and_then(MathStatus::incomplete) {
+        Some((true, why)) => format!("math · {why}"),
+        Some((false, why)) => format!("math (live) · {why}"),
+        None => "math (live)".to_owned(),
+    }
+}
+
 /// One measurement as the list gets it: the measurement and this app's display of it.
 #[derive(Clone, Debug)]
 pub struct MeasItem<'a> {
@@ -83,6 +107,11 @@ pub struct MeasItem<'a> {
     /// A running transfer function's average as its newest frame says it: the row says
     /// whether it settled ([`crate::settle::Average::state`]).
     pub settle: Option<crate::settle::Average>,
+    /// How current its newest frame is, as the pane drawing it tags it; `None` when no frame
+    /// is received (no pane draws it) and nothing else says its curve stands.
+    pub freshness: Option<Freshness>,
+    /// What a math trace's newest frame combined.
+    pub math: Option<MathStatus>,
 }
 
 /// What the list highlights on a row.
@@ -115,7 +144,7 @@ pub fn meas_row(item: &MeasItem<'_>, selected: Option<MeasId>, active: bool) -> 
         "{}  {}\n     {}",
         kind_tag(&m.config.kind),
         m.config.name,
-        state_word(m)
+        not_current(item).unwrap_or_else(|| state_word(m).to_owned())
     );
     // Right after the state: a curve missing from the panes must not read as a fault.
     if item.hidden {
@@ -640,17 +669,26 @@ pub fn tree_rows(input: &TreeInput<'_>) -> Vec<TreeRow> {
         let header_item = g.meas().and_then(|id| items.get(&id).copied());
         if let Some(item) = header_item.filter(|i| has_live_curve(&i.meas.config.kind)) {
             let m = item.meas;
-            let state = if item.hidden {
-                "live · hidden"
-            } else {
-                "live"
+            // Only a curve that moves is called live, in its name too.
+            let tag = not_current(item);
+            let (name, curve) = match tag {
+                None => (
+                    crate::math::live_operand_label(&m.config.name),
+                    "live curve",
+                ),
+                Some(_) => (m.config.name.clone(), "curve"),
             };
+            let mut state = tag.unwrap_or_else(|| "live".to_owned());
+            if item.hidden {
+                state.push_str(" · hidden");
+            }
             children.push(TreeRow {
                 key: TreeKey::Live(m.id),
                 depth: 1,
                 last: false,
-                name: format!("{} (live)", m.config.name),
-                details: vec![state.to_owned()],
+                name,
+                describe: format!("{curve} · {state}"),
+                details: vec![state],
                 collapsed: None,
                 hidden: item.hidden,
                 mark: if live_selected && input.selected == Some(m.id) {
@@ -661,7 +699,6 @@ pub fn tree_rows(input: &TreeInput<'_>) -> Vec<TreeRow> {
                 dot: Some((item.color, !item.hidden)),
                 chip: None,
                 gen_tone: None,
-                describe: format!("live curve · {state}"),
             });
         }
         let owned = members.traces(g);
@@ -687,12 +724,8 @@ pub fn tree_rows(input: &TreeInput<'_>) -> Vec<TreeRow> {
         }
         for item in members.maths(g).iter().filter_map(|id| items.get(id)) {
             let m = item.meas;
-            let state = if m.running {
-                "math (live)"
-            } else {
-                "math · stopped"
-            };
-            let mut long = state.to_owned();
+            let state = math_state(item);
+            let mut long = state.clone();
             if item.hidden {
                 long.push_str(" · hidden");
             }
@@ -702,7 +735,7 @@ pub fn tree_rows(input: &TreeInput<'_>) -> Vec<TreeRow> {
             }
             details.push(long.clone());
             if long != state {
-                details.push(state.to_owned());
+                details.push(state);
             }
             children.push(TreeRow {
                 key: TreeKey::Math(m.id),

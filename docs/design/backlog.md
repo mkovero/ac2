@@ -28,8 +28,6 @@ only with a test against a known signal, or a check on the rig.
   - SPL, Leq windows, Lmax and Lmin go on across a change of mic curve, so one figure mixes
     audio with and without it (`ac2d` `jobs/spl.rs`; a sensitivity change starts over). Needs the
     owner's decision. Band Leq not traced.
-  - Tree rows say `running` / `live` for a stopped measurement's curve, stopped audio, stale data
-    and a math trace whose operands do not run (`ac2-scene` `meas_list.rs`; risk 20).
   - Acoustic calibration does not compare the tone with the room's noise: noise 10 dB under it
     leaves every later SPL 0.4 dB low, 20 dB under 0.04 dB (`control/cal.rs`). Needs a decision.
   - Impulse response, log and ETC: the curve stops at the axis floor, the cursor reads on below
