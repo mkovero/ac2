@@ -341,6 +341,7 @@ fn spectrograph_3d_view_with_a_full_history() {
         seq += 1;
         let l = level(i);
         h.push(&SpectrographFrame {
+            times: &[],
             seq,
             at_ns: t0 + i * slot_ns + slot_ns / 2,
             grid: g.id(),

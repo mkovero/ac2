@@ -279,8 +279,20 @@ fn an_unchanged_result_is_only_refreshed() {
         .filter(|f| matches!(f.data, FrameData::Spec(_)))
         .collect();
     assert_eq!(refreshed.len(), 1);
-    // Same result, newer stamp.
-    assert_eq!(refreshed[0].data, old.data);
+    // Same result, newer stamp: of the same audio, now further back.
+    let split = |f: &Frame| {
+        let FrameData::Spec(mut s) = f.data.clone() else {
+            unreachable!()
+        };
+        let [c] = std::mem::take(&mut s.meta.centres)[..] else {
+            panic!("one FFT, one time")
+        };
+        let end = (f.stamp.audio_sample.0 + 1) as f64 / f64::from(FS);
+        (s, end - c.age.0)
+    };
+    let ((again, again_at), (first, first_at)) = (split(&refreshed[0]), split(&old));
+    assert_eq!(again, first);
+    assert!((again_at - first_at).abs() < 1e-9);
     assert_eq!(refreshed[0].stamp.audio_sample.0 + 1, at);
     assert!(refreshed[0].stamp.seq > old.stamp.seq);
 

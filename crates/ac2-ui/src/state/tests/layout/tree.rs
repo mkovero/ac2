@@ -66,6 +66,7 @@ fn tree_dots_have_the_colours_of_their_curves() {
         data: FrameData::Spec(SpecFrame {
             meas: MeasId(2),
             meta: SpecMeta {
+                centres: Vec::new(),
                 peaks: None,
                 window: Window::Hann,
                 scale: LevelScale::Dbfs,

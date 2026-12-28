@@ -179,10 +179,12 @@ fn spectrograph_from_an_empty_daemon() -> R {
     // Its colours span the pane's level axis, the one the level keys move.
     let r = crate::common::spectrum_level(&d.st);
     assert_eq!(history.range, [r.lo as f32, r.hi as f32]);
-    // The rig's noise at 1 kHz, just now.
+    // The rig's noise at 1 kHz, a second ago: the spectra centred on the last half window
+    // are still to come.
+    let top_s = s.times.ok_or("a time axis")?.top_s;
     d.send(Msg::SpectrographCursor {
         hz: 1000.0,
-        before_s: 0.1,
+        at_s: top_s - 1.0,
     });
     let s = ac2_ui::scenes::spectrograph(
         &d.st,
@@ -194,7 +196,7 @@ fn spectrograph_from_an_empty_daemon() -> R {
     let lines = s.cursor.ok_or("cursor")?.lines;
     assert!(
         lines[0] == "1.00 kHz"
-            && lines[1].starts_with("0.1 s ago  ")
+            && lines[1].starts_with("1.0 s ago  ")
             && lines[1].ends_with(" dBFS (tone)"),
         "{lines:?}"
     );
@@ -538,8 +540,16 @@ fn two_spectrographs_side_by_side_from_an_empty_daemon() -> R {
             .get(&id)
             .is_some_and(|h| h.ring().iter().flatten().count() >= n)
     };
-    d.until("both spectrographs filling", |s| {
-        filled(s, s1, 30) && filled(s, s2, 30)
+    // The loop return is silent: it has frames, but no level to draw in them.
+    let silent = |s: &AppState, id: MeasId| {
+        s.rig
+            .folded
+            .spectrographs
+            .get(&id)
+            .is_some_and(|h| h.newest_end_s().is_some() && h.ring().iter().all(Option::is_none))
+    };
+    d.until("both spectrographs running", |s| {
+        filled(s, s1, 30) && silent(s, s2)
     })?;
     assert_eq!(shown(&d.st), both, "once the daemon has the layouts");
 
@@ -597,8 +607,8 @@ fn two_spectrographs_side_by_side_from_an_empty_daemon() -> R {
     }
     // Spectrum 2's own screen shows its spectrum, not its spectrograph, so its history
     // starts again once the split is back.
-    d.until("both spectrographs filling again", |s| {
-        filled(s, s1, 30) && filled(s, s2, 30)
+    d.until("both spectrographs running again", |s| {
+        filled(s, s1, 30) && silent(s, s2)
     })?;
     Ok(())
 }

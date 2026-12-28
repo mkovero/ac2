@@ -720,6 +720,7 @@ fn bench_frame_cost() {
             .map(|i| -1.0 + 0.5 * jitter(i, slot as u32, 7))
             .collect();
         hist.push(&SpectrographFrame {
+            times: &[],
             seq,
             at_ns: T0 + slot * SLOT_NS + SLOT_NS / 2,
             grid: grid_id,

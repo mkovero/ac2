@@ -4,8 +4,7 @@
 use super::*;
 
 /// The tracked peaks (P) of curve `key` on a spectrograph shown alone: no level axis to
-/// put them on, so each is a peak's box at its frequency on the newest row (the plot's top
-/// edge), listed on the peak list's plate as every pane lists them;
+/// put them on, so each is a peak's box at its frequency at the plot's top edge, listed on the peak list's plate as every pane lists them;
 /// traces only (T) hides marks and list. Its peaks, the list and its plate.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn tracked_marks(
@@ -49,7 +48,8 @@ pub(super) fn tracked_marks(
 }
 
 /// The cursor on the history of `s`: put (`cursor_hz`, the view's `cursor_at_s`) within
-/// the `span` shown, it reads the picture in the pixel it stands on.
+/// the `span` shown, it reads the picture in the pixel it stands on. Its age counts from
+/// the picture's top edge, where its line is drawn.
 pub(super) fn history_cursor(
     s: &SpectrographInput<'_>,
     cursor_hz: Option<f64>,
@@ -58,19 +58,20 @@ pub(super) fn history_cursor(
     xm: &crate::axis::Mapping,
 ) -> Option<SpectrographCursor> {
     let hz = cursor_hz?;
-    let before = (s.history.newest_end_s()? - view.spectrum.spectrograph.cursor_at_s?).max(0.0);
+    let at_s = view.spectrum.spectrograph.cursor_at_s?;
+    let before = (s.history.axis_s(s.lead_slots)? - at_s).max(0.0);
     if before > f64::from(span) {
         return None;
     }
     let x = xm.to_px(hz);
     let v = s
         .history
-        .value_under(hz, (xm.from_px(x - 0.5), xm.from_px(x + 0.5)), before)
+        .value_under(hz, (xm.from_px(x - 0.5), xm.from_px(x + 0.5)), at_s)
         .map_or(f64::NAN, |v| f64::from(v) + s.offset_db);
     Some(SpectrographCursor {
         freq_hz: hz,
         before_s: before,
-        lines: cursor_lines(hz, before, &s.history.level_noted(v, before)),
+        lines: cursor_lines(hz, before, &s.history.level_noted(v, at_s)),
     })
 }
 

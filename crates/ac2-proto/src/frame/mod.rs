@@ -33,6 +33,7 @@ mod meta;
 mod noise;
 mod per_frame;
 mod schema;
+mod spec_bands;
 mod wire;
 
 pub use audio::{
@@ -60,9 +61,10 @@ pub use meta::{
     GenSummary, GonioMeta, GonioPairMeta, IrMeta, KaMeta, LeqMeta, LeqPeak, LeqRun, LevelAbsence,
     LevelsMark, LevelsMeta, LoadOwner, LoudnessSource, LoudnessSourceMeta, MathQuantity, MathState,
     MedianCoherence, MeterPair, OperandState, OperandStatus, PairLevels, PreviewLevelsMeta,
-    QuietSide, RemoteLevelState, RemoteLevels, RtaMeta, SourceLevelsMeta, SourceLoudness, SpecBand,
-    SpecBands, SpecMeta, SplMeta, StreamLevelsMeta, TfMeta, ThreadLoad, TimingMeta, TimingWindow,
+    QuietSide, RemoteLevelState, RemoteLevels, RtaMeta, SourceLevelsMeta, SourceLoudness, SpecMeta,
+    SplMeta, StreamLevelsMeta, TfMeta, ThreadLoad, TimingMeta, TimingWindow,
 };
 pub use noise::{NOISE_DB_MIN, NoiseReading, SpecNoise};
 pub use schema::{ArrayDesc, ArrayName, ArrayPer, Elem, FrameKind, Unit};
+pub use spec_bands::{AudioCentre, ColumnTime, RtaCentre, SpecBand, SpecBands};
 pub use wire::{DeltaFrame, Form, WireFrame, decode_frame, decode_wire, encode_delta, encode_key};

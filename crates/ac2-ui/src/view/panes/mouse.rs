@@ -349,7 +349,7 @@ pub(super) fn navigate(
             {
                 app.dispatch(Msg::SpectrographCursor {
                     hz: at.hz,
-                    before_s: at.before_s,
+                    at_s: at.at_s,
                 });
             }
         }
@@ -382,6 +382,7 @@ pub(super) fn navigate(
     {
         let y = p.y - plot_rect.min.y;
         let in_time = axes.time.filter(|t| {
+            let t = t.mapping;
             let (a, b) = (t.px_lo.min(t.px_hi), t.px_lo.max(t.px_hi));
             let x = p.x - plot_rect.min.x;
             (a..=b).contains(&y) && (m.px_lo..=m.px_hi).contains(&x)
@@ -389,7 +390,7 @@ pub(super) fn navigate(
         match in_time {
             Some(t) => app.dispatch(Msg::SpectrographCursor {
                 hz: hz_at(p),
-                before_s: t.from_px(y).max(0.0),
+                at_s: t.at_s(y),
             }),
             None => app.dispatch(Msg::CursorAt(Some(hz_at(p)))),
         }

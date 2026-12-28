@@ -2,7 +2,7 @@
 //! click on the spike the pointer was marking, it stays on that frame, moving back with its
 //! row as newer ones arrive, and reads on the cursor values' plate as on every view.
 
-use super::pick::{cell_at, spike};
+use super::pick::{cell_at, row_age, spike};
 use super::scene::Projector;
 use super::*;
 
@@ -40,7 +40,9 @@ pub(super) fn cursor_cell(
     view: &ViewState,
 ) -> Option<Cursor3d> {
     let sk = s.skyline;
-    let (hz, before_s, (col, j)) = cursor_at(sk, view)?;
+    let (hz, at_s, (col, j)) = cursor_at(sk, view)?;
+    let front_s = s.history.axis_s(s.history.lead_slots(s.axis_s))?;
+    let before_s = (front_s - at_s).max(0.0);
     let v = sk
         .row_back(j)
         .and_then(|r| r.get(col).copied())
@@ -51,7 +53,7 @@ pub(super) fn cursor_cell(
         f64::NAN
     };
     let lines =
-        crate::spectrograph::cursor_lines(hz, before_s, &s.history.level_noted(shown, before_s));
+        crate::spectrograph::cursor_lines(hz, before_s, &s.history.level_noted(shown, at_s));
     let pj = Projector::new(f.view_proj, f.plot);
     let (a, b) = ends(f, sk, (col, j), v, &pj);
     let colour = cursor_colour();
@@ -90,17 +92,19 @@ pub(super) fn cursor_cell(
     })
 }
 
-/// The cursor of `view` on skyline `sk`: its frequency, its age (seconds before the newest
-/// frame) and its cell. `None` without a cursor, or off the skyline (outside its span, or
-/// its frame older than the history).
+/// The cursor of `view` on skyline `sk`: its frequency, its audio time (s) and its cell.
+/// `None` without a cursor, or off the skyline (outside its span, or its time older than
+/// the history).
 pub(super) fn cursor_at(sk: &Skyline, view: &ViewState) -> Option<(f64, f64, (usize, usize))> {
     let hz = view.cursor_hz?;
-    // Put on frequency alone (Shift+T), the cursor reads the newest row.
-    let before_s = match view.spectrum.spectrograph.cursor_at_s {
-        Some(at) => (sk.newest_end_s()? - at).max(0.0),
-        None => 0.0,
-    };
-    Some((hz, before_s, cell_at(sk, hz, before_s)?))
+    let end = sk.newest_end_s()?;
+    if let Some(at) = view.spectrum.spectrograph.cursor_at_s {
+        return Some((hz, at, cell_at(sk, hz, (end - at).max(0.0))?));
+    }
+    // Put on frequency alone (Shift+T), the cursor reads the newest level there.
+    let (col, _) = cell_at(sk, hz, 0.0)?;
+    let j = sk.newest_level(col).map_or(0, |(j, _)| j);
+    Some((hz, end - row_age(sk, j), (col, j)))
 }
 
 /// The spike the pointer is on (`at`, picked from this picture): a light line along it and

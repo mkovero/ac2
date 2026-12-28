@@ -1,4 +1,4 @@
-//! Tracked peaks (P) in the 3D view: the measurement's peaks on the skyline's newest row,
+//! Tracked peaks (P) in the 3D view: the measurement's peaks on the skyline's newest levels,
 //! each a box in screen space with its frequency and level on an axis label's plate.
 
 use super::scene::{Projector, label_box, plate, thin};
@@ -12,7 +12,7 @@ pub struct PeakPoint3d {
     pub freq_hz: f64,
     /// The peak's displayed level (offset included): what its label says.
     pub level: f64,
-    /// Where it stands on the floor's grid: world x, height and depth (the newest row's).
+    /// Where it stands on the floor's grid: world x, height and depth (its newest spike's).
     pub world: [f64; 3],
     /// Its box's centre on screen.
     pub pos: [f32; 2],
@@ -25,11 +25,11 @@ const BOX_HALF: f32 = 4.0;
 
 /// The points of `peaks` (loudest first, levels as stored) of a curve offset by `offset_db`
 /// and read as `quantity` in `scale`, on skyline `sk` (its rows drawn as `front`) within level range
-/// `range`. A peak outside the frequency span, under the level range, over a cell the newest
-/// row has no level in, or behind the eye gets none; one above the range top stands on its
+/// `range`. A peak outside the frequency span, under the level range, over a column without a
+/// level, or behind the eye gets none; one above the range top stands on its
 /// spike, which keeps growing there. Its label is its row of the spectrum's peak list (rank,
-/// frequency, level), so a rank names the same peak in every view. Its height is its level clamped to its cell's spike on
-/// the newest row (a cell is a coarser grid than the peak's bin); the label keeps its own.
+/// frequency, level), so a rank names the same peak in every view. Its height is its level clamped to the newest spike in
+/// its column (a cell is a coarser grid than the peak's bin); the label keeps its own.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn peak_points(
     c: &mut Canvas,
@@ -43,20 +43,20 @@ pub(super) fn peak_points(
     plot: Rect,
     small: f32,
 ) -> Vec<PeakPoint3d> {
-    let (Some((lo, hi)), Some(newest)) = (sk.span_hz(), sk.row_back(0)) else {
+    let Some((lo, hi)) = sk.span_hz() else {
         return Vec::new();
     };
     let cols = sk.cols();
     if cols == 0 || sk.rows() == 0 || !range.is_valid() {
         return Vec::new();
     }
-    // The newest row glides back with the rows ([`Skyline::drawn`]), as the renderer
-    // places it, each spike where in its cell the renderer stands it.
-    let foot = |col| {
+    // The rows glide back ([`Skyline::drawn`]), each spike where in its cell the renderer
+    // stands it.
+    let foot = |cell| {
         spike_foot(
             cols,
             sk.rows(),
-            (col, 0),
+            cell,
             f64::from(front.phase),
             front.newest_id,
         )
@@ -69,12 +69,12 @@ pub(super) fn peak_points(
         }
         let col =
             (((p.freq_hz / lo).ln() / (hi / lo).ln() * cols as f64).floor() as usize).min(cols - 1);
-        let Some(top) = newest.get(col).copied().filter(|v| v.is_finite()) else {
+        let Some((j, top)) = sk.newest_level(col) else {
             continue;
         };
         let shown = level.min(f64::from(top) + offset_db);
         let n = super::spike_height(shown, range.lo, range.hi);
-        let [x, _, z] = foot(col);
+        let [x, _, z] = foot((col, j));
         let world = [x, MAX_HEIGHT * n, z];
         let Some(pos) = pj.point(world).filter(|q| pj.inside(*q)) else {
             continue;

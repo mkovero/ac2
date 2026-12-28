@@ -1,7 +1,7 @@
 {
  "topic": "d/3/rta",
  "header": {
-  "v": 158,
+  "v": 159,
   "kind": "rta",
   "seq": 1234,
   "audio_sample": 172800000,
@@ -46,6 +46,11 @@
      "hi_hz": 20000.0
     },
     "math": null,
+    "centre": {
+     "age": 0.0085,
+     "cycles": 3.125,
+     "hop": 0.0170625
+    },
     "peaks": {
      "max": [
       [

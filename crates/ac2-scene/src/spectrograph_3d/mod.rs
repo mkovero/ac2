@@ -298,10 +298,9 @@ impl Skyline {
         let k = self.k;
         let first_slot = new.saturating_sub(n - 1);
         let (b_lo, b_hi) = (first_slot / k, new / k);
-        // Slots written since the last fold are those after the newest then (and the newest
-        // itself, which a second frame in its slot raises).
-        let from = match self.newest {
-            Some(old) if old <= new && new - old < n => (old / k).max(b_lo),
+        // A frame goes in at the middle of its audio, behind the slots it opens at the end.
+        let from = match (self.newest, self.revision.and_then(|r| h.changed_since(r))) {
+            (Some(old), Some(s)) if old <= new && new - old < n => (s.min(old) / k).max(b_lo),
             _ => b_lo,
         };
         let len = self.ring.len() as u64;
@@ -428,6 +427,15 @@ impl Skyline {
     /// Length of one row, seconds.
     pub fn row_s(&self) -> f64 {
         self.k as f64 * self.slot_s
+    }
+
+    /// How many rows back column `col` has its newest level: a frame stands at the middle of
+    /// its audio, so the rows in front of it are still empty. `None` in a column without any.
+    pub fn newest_level(&self, col: usize) -> Option<(usize, f32)> {
+        (0..self.rows()).find_map(|j| {
+            let v = *self.row_back(j)?.get(col)?;
+            v.is_finite().then_some((j, v))
+        })
     }
 
     /// The row at `j` rows before the newest: `None` outside the ring or without data.

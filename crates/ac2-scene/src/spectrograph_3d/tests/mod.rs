@@ -54,6 +54,7 @@ impl Feed {
     ) {
         self.seq += 1;
         h.push(&SpectrographFrame {
+            times: &[],
             seq: self.seq,
             at_ns: T0 + slot * SLOT_NS + SLOT_NS / 2,
             grid: self.grid,
@@ -70,6 +71,7 @@ impl Feed {
         self.seq += 1;
         let l = vec![level; self.edges.len()];
         h.push(&SpectrographFrame {
+            times: &[],
             seq: self.seq,
             at_ns,
             grid: self.grid,
@@ -661,3 +663,4 @@ mod points;
 mod scene;
 mod scroll;
 mod spike_count;
+mod times;

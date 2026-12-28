@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::*;
 use crate::jobs::{Live, Probe};
 
+mod centre;
 mod column_hz;
 mod stale;
 
@@ -516,6 +517,7 @@ fn job(cfg: MathConfig, stored: Vec<Option<Arc<Held>>>, probes: Arc<Probes>) -> 
             config_rev: Rev(1),
             epoch: EPOCH,
         },
+        48_000,
         Grids {
             grid: grid(),
             display: None,

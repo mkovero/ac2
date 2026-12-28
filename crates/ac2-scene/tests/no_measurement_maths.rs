@@ -234,13 +234,13 @@ const ALLOWED: &[(&str, Form, usize, &str)] = &[
     ),
     ("spectrum/line.rs", Named, 1, "a point of the drawn line"),
     (
-        "spectrograph.rs",
+        "spectrograph/history.rs",
         Decibel,
         2,
         "columns that share a row of pixels",
     ),
     (
-        "spectrograph.rs",
+        "spectrograph/history.rs",
         Extreme,
         2,
         "columns that share a row of pixels",

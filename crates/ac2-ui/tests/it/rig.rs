@@ -836,6 +836,7 @@ fn spec_frame(grid: &GridDef, meas: u32) -> SpecFrame {
     SpecFrame {
         meas: MeasId(meas),
         meta: SpecMeta {
+            centres: Vec::new(),
             peaks: None,
             window: Window::Hann,
             scale: LevelScale::Dbfs,

@@ -78,6 +78,7 @@ fn live_traces_carry_the_calibration_in_their_caption() {
     let rta = RtaFrame {
         meas: MeasId(1),
         meta: RtaMeta {
+            centre: None,
             peaks: None,
             fraction: BandFraction::Third,
             weighting: Some(Weighting::A),
@@ -110,6 +111,7 @@ fn live_traces_carry_the_calibration_in_their_caption() {
     let spec = SpecFrame {
         meas: MeasId(2),
         meta: SpecMeta {
+            centres: Vec::new(),
             peaks: None,
             window: Window::Hann,
             scale: LevelScale::DbSpl,

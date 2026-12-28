@@ -1,11 +1,16 @@
+use std::sync::Arc;
+
 use super::*;
 use crate::canvas::MARGINS;
 use crate::primitives::Colormap;
 use crate::view::FreqRange;
-use ac2_proto::GridDef;
+use ac2_proto::frame::ValidityMask;
+use ac2_proto::model::LevelScale;
 use ac2_proto::units::Hz;
+use ac2_proto::{GridDef, GridId};
 
 pub(crate) mod plates;
+mod times;
 
 /// Frames 1/30 s apart, as a short FFT publishes them.
 const FRAME_NS: u64 = 33_333_334;
@@ -58,6 +63,7 @@ impl Feed {
     ) -> bool {
         self.seq += 1;
         h.push(&SpectrographFrame {
+            times: &[],
             seq: self.seq,
             at_ns,
             grid: self.grid,
@@ -70,9 +76,18 @@ impl Feed {
     }
 }
 
+fn slot_ns(h: &SpectrographHistory) -> u64 {
+    (h.slot_s() * 1e9).round() as u64
+}
+
+/// The audio time of the middle of the slot `back` before the newest, s.
+fn back_s(h: &SpectrographHistory, back: usize) -> Option<f64> {
+    Some(h.newest_end_s()? - (back as f64 + 0.5) * h.slot_s())
+}
+
 /// The level shown `back` slots before the newest at 1 kHz.
 fn at(h: &SpectrographHistory, back: usize) -> Option<f32> {
-    h.value_at(1000.0, (back as f64 + 0.5) * h.slot_s())
+    h.value_at(1000.0, back_s(h, back)?)
 }
 
 #[test]
@@ -163,7 +178,7 @@ fn frames_scroll_through_a_bounded_ring() {
     assert_eq!(at(&h, 0), Some(9.0));
     assert_eq!(at(&h, 9), Some(0.0));
     // The newest is drawn at the top: the oldest ring position follows it.
-    let newest = (T0 + 9 * FRAME_NS) / h.slot_ns;
+    let newest = (T0 + 9 * FRAME_NS) / slot_ns(&h);
     let n = h.slots();
     assert_eq!(u64::from(h.scroll()), (newest + 1) % n as u64);
     // A full history later the first frames are gone and memory stays `n` columns.
@@ -172,10 +187,14 @@ fn frames_scroll_through_a_bounded_ring() {
     }
     assert_eq!(h.ring().len(), n);
     assert!(at(&h, n - 1).is_some_and(|v| v >= 19.0));
-    assert_eq!(h.value_at(1000.0, 31.0), None);
+    assert_eq!(
+        h.value_at(1000.0, h.newest_end_s().expect("frames") - 31.0),
+        None
+    );
     // The same frame delivered again changes nothing.
     let level = vec![99.0; f.edges.len()];
     assert!(!h.push(&SpectrographFrame {
+        times: &[],
         seq: f.seq,
         at_ns: T0,
         grid: f.grid,
@@ -232,7 +251,7 @@ fn breaks_show_as_gaps() {
 fn frames_in_one_slot_keep_the_highest_level() {
     let mut h = SpectrographHistory::new(30);
     let mut f = Feed::new(&third_octaves());
-    let t0 = 1_000 * h.slot_ns;
+    let t0 = 1_000 * slot_ns(&h);
     f.push(&mut h, t0, -50.0);
     f.push(&mut h, t0 + 1, -60.0);
     assert_eq!(at(&h, 0), Some(-50.0));
@@ -261,20 +280,28 @@ fn scene_of(h: &SpectrographHistory, view: &ViewState) -> SpectrographScene {
     scene_coloured(h, view, Colormap::default())
 }
 
-fn scene_coloured(
-    h: &SpectrographHistory,
-    view: &ViewState,
-    colours: Colormap,
-) -> SpectrographScene {
-    let input = SpectrographInput {
+/// `h` as a pane shows it, its rows at their places.
+fn input(h: &SpectrographHistory) -> SpectrographInput<'_> {
+    SpectrographInput {
         key: crate::trace::TraceKey::Live(ac2_proto::units::MeasId(1)),
         history: h,
         name: "Main".into(),
         range: Range::new(-100.0, 0.0),
         offset_db: 0.0,
         freshness: None,
-        colours,
+        colours: Colormap::default(),
         lead_slots: 0.0,
+    }
+}
+
+fn scene_coloured(
+    h: &SpectrographHistory,
+    view: &ViewState,
+    colours: Colormap,
+) -> SpectrographScene {
+    let input = SpectrographInput {
+        colours,
+        ..input(h)
     };
     spectrograph_scene(
         &[],
@@ -726,6 +753,7 @@ fn a_density_reads_per_hertz_and_a_level_change_starts_over() {
     let f = Feed::new(&log_bins());
     let l = vec![-90.0f32; f.edges.len()];
     let frame = |seq: u64, at: u64, quantity| SpectrographFrame {
+        times: &[],
         seq,
         at_ns: at,
         grid: f.grid,
@@ -756,9 +784,10 @@ fn a_sine_starting_keeps_the_history_and_each_slot_its_own_label() {
     let mut h = SpectrographHistory::new(30);
     let f = Feed::new(&log_bins());
     let l = vec![-90.0f32; f.edges.len()];
-    let slot_ns = (h.slot_s() * 1e9) as u64;
+    let slot_ns = slot_ns(&h);
     let push = |h: &mut SpectrographHistory, k: u64, quantity| {
         h.push(&SpectrographFrame {
+            times: &[],
             seq: k,
             at_ns: T0 + k * slot_ns,
             grid: f.grid,
@@ -776,13 +805,13 @@ fn a_sine_starting_keeps_the_history_and_each_slot_its_own_label() {
     );
     push(&mut h, 3, Quantity::SmoothedFloor(Sixth));
     assert_eq!(h.ring().iter().flatten().count(), 3);
-    let read = |back: f64| h.level_noted(-90.0, back * h.slot_s());
+    let read = |back: usize| h.level_noted(-90.0, back_s(&h, back).expect("frames"));
     assert_eq!(
-        read(0.5),
+        read(0),
         "−90.0 dBFS (generator's tones unsmoothed, rest 1/6 oct smoothed)"
     );
     // The slot between held what the one before it showed.
-    for back in [1.5, 2.5] {
+    for back in [1, 2] {
         assert_eq!(read(back), "−90.0 dBFS (tone, 1/6 oct smoothed)");
     }
     assert_eq!(

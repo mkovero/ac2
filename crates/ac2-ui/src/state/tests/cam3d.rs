@@ -156,7 +156,7 @@ fn cursor_steps_are_inert_compare_opens_and_the_cursor_toggles() {
     t.st.apply(
         Msg::SpectrographCursor {
             hz: 1000.0,
-            before_s: 4.0,
+            at_s: 4.0,
         },
         &t.keys,
     );

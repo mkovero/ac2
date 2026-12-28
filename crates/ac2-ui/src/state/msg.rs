@@ -444,11 +444,11 @@ pub enum Msg {
     /// A measurement row's edit button clicked in the list: the row selected as a click
     /// selects it, and the form that edits its measurement opened.
     EditRow(ac2_scene::meas_list::TreeKey),
-    /// A click in the spectrograph (the focused pane): the cursor at `hz`, on the frame
-    /// `before_s` seconds before the newest.
+    /// A click in the spectrograph (the focused pane): the cursor at `hz`, on
+    /// audio time `at_s`.
     SpectrographCursor {
         hz: f64,
-        before_s: f64,
+        at_s: f64,
     },
     /// A click in a pane: focuses it and selects the measurement it shows.
     FocusPane(PaneId),
