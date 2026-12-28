@@ -79,12 +79,22 @@ fn the_stale_part_is_dimmed_edged_and_named_in_every_pane() {
     let rows = |s: &TfScene| s.cursor.as_ref().expect("cursor").rows[0].stale.clone();
     assert_eq!(rows(&s).as_deref(), Some("STALE 12 s"));
     let labels = &s.scene.layers[2].labels;
-    assert!(
-        labels.iter().any(|l| l.text.ends_with("  STALE 12 s")),
-        "the cursor's row says it"
-    );
+    let row = labels.iter().find(|l| l.text.ends_with("  STALE 12 s"));
+    let row = row.expect("the cursor's row says it");
+    assert_eq!(row.color.a, 1.0, "said in words, the value stays readable");
     let s = drawn(lows_stale(&c, Age::Now(12.2)), &at(1000.0));
     assert_eq!(rows(&s), None);
+}
+
+/// Old and of low coherence at once, the curve fades no further than for the coherence alone.
+#[test]
+fn a_stale_part_of_low_coherence_stays_in_sight() {
+    let mut c = cols(97);
+    c.coh[10] = 0.0;
+    let s = drawn(lows_stale(&c, Age::Now(12.2)), &ViewState::default());
+    let mag = &s.scene.layers[1].polylines[0];
+    assert_eq!(mag.alpha[10], 0.15);
+    assert_eq!(mag.alpha[11], Theme::dark().stale_alpha);
 }
 
 #[test]

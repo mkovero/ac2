@@ -886,12 +886,11 @@ pub fn transfer_scene(
             .chain(cr.rows.iter().filter_map(|r| {
                 let t = drawn.iter().find(|t| t.key == r.key)?;
                 let mut text = readout::row(&[&r.name, &r.magnitude, &r.phase, &r.coherence]);
-                let mut color = trace_stroke(t, false, theme).color;
+                // Said in words, not dimmed: an old value is still there to be read.
                 if let Some(stale) = &r.stale {
                     text = readout::row(&[&text, stale]);
-                    color = color.with_alpha(theme.stale_alpha);
                 }
-                Some((text, color))
+                Some((text, trace_stroke(t, false, theme).color.with_alpha(1.0)))
             }))
             .collect();
         // Under the plates: the line runs behind the legend, never through its text.

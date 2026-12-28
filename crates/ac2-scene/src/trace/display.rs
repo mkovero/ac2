@@ -69,8 +69,9 @@ impl DisplayTrace {
         columns.filter(|(_, v)| v.is_finite()).map(|(f, _)| *f)
     }
 
-    /// The opacity of columns `cols`: that of coherence when `by_coherence`, times
-    /// `stale_alpha` where the column is stale. `None`: every column is opaque.
+    /// The opacity of columns `cols`: that of coherence when `by_coherence`, and at most
+    /// `stale_alpha` where the column is stale. Not the product of both: a stale column of
+    /// low coherence would vanish. `None`: every column is opaque.
     pub fn opacity(
         &self,
         cols: std::ops::Range<usize>,
@@ -81,7 +82,7 @@ impl DisplayTrace {
             cols.map(|i| {
                 let a = if by_coherence { self.alpha[i] } else { 1.0 };
                 let old = crate::stale::at(&self.stale, self.freqs[i]).is_some();
-                if old { a * stale_alpha } else { a }
+                if old { a.min(stale_alpha) } else { a }
             })
             .collect()
         })
