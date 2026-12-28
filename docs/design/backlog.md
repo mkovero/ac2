@@ -23,8 +23,28 @@ only with a test against a known signal, or a check on the rig.
   fake backend needs a device with a time constant first); band Leq and the Leq history strip;
   the 3D spectrograph; Programme loudness range, over and CLIP counts.
 - **Programme cuts the unit** at 100 dB SPL and above in a narrow pane (`103.0 dB S…`).
-- **The 21 risks of `display-truth-matrix.md`**: most carry no word on whether they were fixed.
-  A fresh audit of the whole app is running; its findings go here, each with its state.
+- **Audit of 2026-12-28, read from the code, not measured.** Of the matrix's 21 risks, 13 are
+  fixed or no longer apply. Open:
+  - SPL, Leq windows, Lmax and Lmin go on across a change of mic curve, so one figure mixes
+    audio with and without it (`ac2d` `jobs/spl.rs`; a sensitivity change starts over). Needs the
+    owner's decision. Band Leq not traced.
+  - Tree rows say `running` / `live` for a stopped measurement's curve, stopped audio, stale data
+    and a math trace whose operands do not run (`ac2-scene` `meas_list.rs`; risk 20).
+  - Acoustic calibration does not compare the tone with the room's noise: noise 10 dB under it
+    leaves every later SPL 0.4 dB low, 20 dB under 0.04 dB (`control/cal.rs`). Needs a decision.
+  - Impulse response, log and ETC: the curve stops at the axis floor, the cursor reads on below
+    it (risk 9).
+  - Leq history with a step over 1 s: the step's highest value stands at its newest second.
+  - RTA: low bands read low after a start or reset and nothing says so (suspicion).
+  - Wording: SPL number held beside a live bar (7), averaging not named for a transfer (11), align
+    figures weighted (12), `day ≤` unrounded (18), dB signs (19), flying peak unlabelled (21).
+  - Not judged: RTA band-edge split, cursor against line in pixels, sweep smoothing at the floor,
+    target / EQ / stitch curves, room simulation marks, refusals shown only as a toast, remote
+    rigs' clocks, walk stamps.
+- **No analytic test on screen, from the same audit, most important first:** a mic curve through
+  SPL, RTA, transfer and sweep; SPL across a calibration change; align delay, polarity and sum;
+  math trace values; room parameters; peak hold and min/max; walk averages; remote rigs' levels
+  and times.
 - **Delay without the stated device latency, between two rigs**: which latency is in the delay is
   read from the code and tested on simulated devices only. Check on the rack.
 - **Pane families without a truth test in `ac2-e2e`** (`truth_*.rs` covers spectrum, transfer,
