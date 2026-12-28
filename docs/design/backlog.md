@@ -19,6 +19,9 @@ only with a test against a known signal, or a check on the rig.
   with exponential averaging a sound starts on time and trails off late, for it has no true middle;
   at multi-resolution a click between two bands stands up to 57 ms off. FIFO averaging and the
   RTA's timing are tested in core and scene, not end to end.
+- **3D spikes stand at the oldest edge of their row**, the cursor reads its middle: half a row late,
+  0.15 s at a 30 s span, about 0.6 s at 120 s. Within rule 8's one row. Moving them puts the
+  newest slightly in front of the *now* line and needs the shader and its images changed.
 - **Dynamics hides a settled distortion under about -76 to -80 dB** after 100-300 ms bursts: the last
   half period before an edge holds some of that edge and lifts the floor, so it reads
   `< floor+6 dB`. Leave that half period out where the burst is long enough for it; shorter bursts keep
