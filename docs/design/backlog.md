@@ -34,8 +34,13 @@ to `backlog-done.md` as one line with the commit. No status reports here: what i
 - **Sweep and dynamics on a remote input are not proven with sound**: the fake rigs share no air,
   so the tests show window and alignment on a local input read through the joined feed
   (`remote_runs.rs`). Needs the rigs.
-- **Trace capture refuses after a long pause**: with programme as the reference, a pause longer
-  than the averaging span refuses the capture (`bound` in `ac2d` `jobs/fresh.rs`).
+- **A stale transfer curve is shown and captured as stale** (owner 2026-12-28): with the reference
+  silent past the averaging span the held curve stays, dimmed, tagged `STALE` with its age, in
+  the IR and the readouts too. Per frequency range: each part of the curve stays marked until its
+  own average holds no audio from before the pause, so a returning programme clears the highs
+  first. `trace.capture` stores such a curve with the mark and age per part, shown wherever
+  the trace is; a guided walk still refuses it. Today capture refuses (`bound` in `ac2d`
+  `jobs/fresh.rs`) and the held curve is drawn as live under NO REFERENCE.
 - **JACK ports are taken by position among all physical ports** (`physical` in `jack_host.rs`): a
   second client with physical ports would shift "output k". Not live on the rigs (only `system`
   has them).
