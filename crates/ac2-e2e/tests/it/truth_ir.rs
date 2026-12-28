@@ -154,7 +154,7 @@ fn read_tol(mode: IrMode, v: f64) -> f64 {
 }
 
 /// The cursor plate of `sc`, asked at `t` ms, reads the lead's curve as drawn at the nearest
-/// sample; where the curve runs along the axis' floor, a value at it or under it.
+/// sample; where the curve runs along the axis' floor, that floor and nothing under it.
 pub(super) fn cursor_reads(sc: &IrScene, mode: IrMode, t: f64) -> R {
     let c = sc.cursor.as_ref().ok_or("no cursor")?;
     assert!(
@@ -176,7 +176,7 @@ pub(super) fn cursor_reads(sc: &IrScene, mode: IrMode, t: f64) -> R {
     assert!(c.value.ends_with(unit), "{mode:?}: {}", c.value);
     let read = number_after(c.value.trim_start_matches("< "), "").ok_or("no value")?;
     if on_floor {
-        assert!(read <= floor + DB, "{mode:?}, {t} ms: {}", c.value);
+        assert!((read - floor).abs() <= DB, "{mode:?}, {t} ms: {}", c.value);
     } else {
         assert!(
             (read - drawn).abs() <= read_tol(mode, drawn),

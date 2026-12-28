@@ -511,11 +511,20 @@ fn the_cursor_reads_time_and_value_in_every_mode() {
         draw(IrMode::Etc).cursor.expect("etc").text(),
         "0.4 ms · −9.0 dB"
     );
+    // Under the axis the curve stands on its floor: the cursor reads no level of its own there.
+    let mut low = f.clone();
+    low.linear[9] = 1e-6;
+    low.etc.as_mut().expect("etc")[9] = -120.0;
+    for mode in [IrMode::Log, IrMode::Etc] {
+        let y = drawn_y_range(&low, [], mode, &axes);
+        let read = cursor_reading(&low, mode, &axes, y).expect("reading").value;
+        assert_eq!(read, "< −60.0 dB", "{mode:?}");
+    }
     // An envelope held at its lowest level, −200 dB re full scale, is −190 dB re this
     // peak of −10 dB: under that nothing is said.
     let mut silent = f.clone();
     silent.etc.as_mut().expect("etc")[9] = -200.0;
-    let read = cursor_reading(&silent, IrMode::Etc, &axes).expect("etc");
+    let read = cursor_reading(&silent, IrMode::Etc, &axes, Range::new(-200.0, 3.0)).expect("etc");
     assert_eq!(read.value, "< −190.0 dB");
     // A silent sample in the log view has no level; beyond the IR the cursor stays on
     // its last sample.
@@ -524,7 +533,9 @@ fn the_cursor_reads_time_and_value_in_every_mode() {
             cursor_ms: Some(t),
             ..IrAxes::default()
         };
-        cursor_reading(&f, mode, &a).expect("reading").text()
+        cursor_reading(&f, mode, &a, y_range(&f, mode, &a))
+            .expect("reading")
+            .text()
     };
     assert_eq!(at(-0.5, IrMode::Log), "−0.5 ms · —");
     assert_eq!(at(9.0, IrMode::Linear), "1.5 ms · −0.250 FS");

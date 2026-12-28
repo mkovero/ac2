@@ -172,16 +172,17 @@ fn level_re(a: f64, peak: f64) -> f64 {
     }
 }
 
-/// A level of `mode`, dB re the peak, as read: `−12.0 dB`, `< −140.0 dB` where the frame
-/// has none. The envelope is held at [`format::MEASURED_DB_MIN`] re full scale, so re a peak
+/// A level of `mode`, dB re the peak, as read on an axis from `bottom`: `−12.0 dB`, `< −60.0 dB`
+/// at or under what the axis or the frame reaches. The dB views draw a level under the axis on
+/// its floor, so the curve says no more there than that. The envelope is held at [`format::MEASURED_DB_MIN`] re full scale, so re a peak
 /// under full scale its lowest value stands higher by the peak's level.
-fn level_text(frame: &IrFrame, mode: IrMode, db: f64) -> String {
+fn level_text(frame: &IrFrame, mode: IrMode, bottom: f64, db: f64) -> String {
     let least = format::MEASURED_DB_MIN;
     let floor = match (mode, peak_ref(frame, mode)) {
         (IrMode::Etc, Some(peak)) => least.max(least - peak),
         _ => least,
     };
-    format::over_floor(db, floor, format::db_readout)
+    format::over_floor(db, floor.max(bottom), format::db_readout)
 }
 
 /// The linear view's amplitude range when none was chosen: symmetric, 10 % over the peak,
@@ -263,8 +264,8 @@ pub fn time_range(frame: &IrFrame, axes: &IrAxes) -> Range {
 }
 
 /// The cursor's reading at `axes.cursor_ms`, at the nearest sample of the values `mode`
-/// draws.
-pub fn cursor_reading(frame: &IrFrame, mode: IrMode, axes: &IrAxes) -> Option<IrCursor> {
+/// draws on the value axis `y` ([`drawn_y_range`]).
+pub fn cursor_reading(frame: &IrFrame, mode: IrMode, axes: &IrAxes, y: Range) -> Option<IrCursor> {
     let t = axes.cursor_ms?;
     let e = extent(frame);
     let i = e.nearest(t)?;
@@ -274,7 +275,7 @@ pub fn cursor_reading(frame: &IrFrame, mode: IrMode, axes: &IrAxes) -> Option<Ir
         .unwrap_or(f64::NAN);
     let value = match mode {
         IrMode::Linear => format::amplitude_readout(v),
-        IrMode::Log | IrMode::Etc => level_text(frame, mode, v),
+        IrMode::Log | IrMode::Etc => level_text(frame, mode, y.lo, v),
     };
     Some(IrCursor {
         t_ms,
@@ -600,7 +601,7 @@ fn draw(
     let cursor = values
         .as_ref()
         .filter(|_| chrome.cursor())
-        .and_then(|_| cursor_reading(frame, mode, axes));
+        .and_then(|_| cursor_reading(frame, mode, axes, yrange));
     let (legend_box, legend_hits) = if extra.legend.is_empty() {
         (None, Vec::new())
     } else {
