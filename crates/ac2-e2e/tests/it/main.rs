@@ -39,6 +39,7 @@ mod lost_answers;
 mod math;
 mod network;
 mod panes;
+mod paused;
 mod recorded;
 mod reference_output;
 mod refused_dialogs;
