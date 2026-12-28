@@ -68,11 +68,15 @@ impl Bench {
         }
     }
 
-    /// The live curve settled in `w`: its caption on the pane says so.
+    /// The live curve settled in `w`: its caption on the pane says so, and no band is still
+    /// filling.
     fn weighted(&mut self, w: &str) -> R {
         let p = self.pane;
         let caption = format!("1/3 oct · {w}");
-        self.d.until(w, |s| scene(s, p).caption.contains(&caption))
+        self.d.until(w, |s| {
+            let s = scene(s, p);
+            s.caption.contains(&caption) && s.unresolved.is_empty()
+        })
     }
 
     /// A running math trace of `expr`, shown alone on the pane.

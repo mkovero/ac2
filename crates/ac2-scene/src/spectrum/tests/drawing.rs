@@ -728,3 +728,29 @@ fn compared_layers_stack_in_compare_order_and_lighten() {
     assert_eq!(data.polylines[1].stroke.color.r, 1.0, "own line on top");
     assert!(layer_alpha(1) < 1.0 && layer_alpha(9) >= 0.45 && layer_alpha(0) == 1.0);
 }
+
+/// The bands of an RTA that have not filled yet stand shaded with nothing drawn in them, and
+/// the cursor there says why, in the transfer view's words.
+#[test]
+fn bands_still_filling_are_shaded_and_named() {
+    let centres = [25.0, 31.6, 39.8, 50.1, 63.1];
+    let edges: Vec<(f64, f64)> = centres.iter().map(|c| (c * 0.89, c * 1.12)).collect();
+    let level = [f32::NAN, f32::NAN, -20.0, -20.0, -20.0];
+    let mut validity = [ValidityMask::NONE; 5];
+    validity[0] = ValidityMask::SETTLING;
+    validity[1] = ValidityMask::SETTLING;
+    let mut t = rta_trace(&centres, &edges, &level, LevelScale::Dbfs);
+    t.validity = Some(&validity);
+    let view = ViewState {
+        cursor_hz: Some(25.0),
+        ..ViewState::default()
+    };
+    let draw = |t| spectrum_scene(&[t], &Status::default(), &view, &Theme::dark(), SIZE);
+    let s = draw(t.clone());
+    assert_eq!(s.unresolved.len(), 1);
+    assert_eq!(s.unresolved[0].text, "below 35 Hz: still averaging");
+    let c = s.cursor.expect("cursor");
+    assert!(c.freq.ends_with(" · still averaging"), "{}", c.freq);
+    t.validity = None;
+    assert!(draw(t).unresolved.is_empty());
+}

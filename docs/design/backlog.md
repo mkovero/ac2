@@ -36,7 +36,6 @@ only with a test against a known signal, or a check on the rig.
     a missing operand.
   - Electrical and line calibrations take the level with no check of the noise under the tone; the
     acoustic one refuses under 20 dB.
-  - RTA: low bands read low after a start or reset and nothing says so (suspicion).
   - Wording: SPL number held beside a live bar (7), averaging not named for a transfer (11), align
     figures weighted (12), `day ≤` unrounded (18), dB signs (19), flying peak unlabelled (21).
   - Not judged: RTA band-edge split, cursor against line in pixels, sweep smoothing at the floor,

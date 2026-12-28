@@ -56,6 +56,8 @@ pub(crate) mod programme;
 pub(crate) mod record;
 pub(crate) mod routing;
 pub(crate) mod rta;
+#[cfg(test)]
+mod rta_tests;
 pub(crate) mod spectrum;
 pub(crate) mod spl;
 pub(crate) mod stale;

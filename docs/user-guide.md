@@ -2954,7 +2954,9 @@ on a sweep).
 - **Still averaging**: after a start, a reset or a delay change the low end of a transfer
   curve fills last (its windows are the longest; with the 4 s LF window it takes four
   times as long). The same shade marks the part still filling until it has its full
-  depth, and the cursor says `still averaging`. Where several of these apply the cursor
+  depth, and the cursor says `still averaging`. An RTA's low bands have no level at all
+  until their filters have filled after a start or a gap in the audio, under the same shade:
+  0.4 s in third octaves, 3.7 s in 1/24; its averages and holds begin after that. Where several of these apply the cursor
   lists them all.
 - **Sweep**: the window is the gate (or the response up to the noise); its edge is about
   69/W Hz at 1/48 (138/W at 1/96) for W seconds: an ungated room response marks at most the
