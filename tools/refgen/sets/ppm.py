@@ -46,7 +46,7 @@ FIT = {
 }
 
 VU_TAU_S = 0.3 / np.log(100.0)  # 99 % of a steady tone in 300 ms
-VU_SINE_SCALE = np.pi / (2.0 * np.sqrt(2.0))  # mean|sin| = 2/π of the peak → RMS
+VU_SINE_SCALE = np.pi / 2.0  # mean|sin| = 2/π of the peak → peak
 
 # BS.1770-5 Annex 2, order-48 4-phase interpolating FIR; column p row m = h[4m + p].
 TRUE_PEAK_PHASES = np.array([
@@ -197,19 +197,18 @@ def gen_ppm_vu_step() -> g.VectorSet:
     vs = g.VectorSet(
         name="ppm_vu_step",
         description="IEC 60268-17 VU: first-order mean of |x| (99 % in 300 ms) scaled so a "
-                    "steady sine reads its RMS; a 1 kHz tone switched on at t = 0, the state "
+                    "steady sine reads its peak; a 1 kHz tone switched on at t = 0, the state "
                     "after every 10 ms block for 1 s.",
         function="gen_ppm_vu_step",
         parameters={
             "fs_hz": fs, "tone_hz": 1000.0, "amplitude_fs": amp,
             "tau_s": float(VU_TAU_S), "tau": "0.3 / ln 100",
             "detector": "y[n] = y[n-1] + alpha (|x[n]| - y[n-1]), alpha = 1 - exp(-1/(fs tau)); "
-                        "reading = y * pi / (2 sqrt 2)",
+                        "reading = y * pi / 2",
             "block_samples": block,
         },
         references=["IEC 60268-17 (300 ms to 99 %)"],
     )
-    vs.scalars["rms"] = amp / np.sqrt(2.0)
     vs.add("period", x[:48], unit="FS", description="one period of the tone (48 samples)")
     vs.add("reading", sampled, unit="FS", description="VU reading after each 10 ms block",
            tolerance=g.db_tol(0.05, -80.0))

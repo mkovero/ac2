@@ -194,7 +194,8 @@ fn slow_a_pair_reads_its_peaks_loudness_and_correlation() -> R {
 
 /// A line input told its tone is 1.2277 V reads it as +4 dBu, a mic input told its tone is
 /// 94 dB SPL as that: the peak reading of a mic is the sine's crest above it. Both move by
-/// what the tone moves, under every peak ballistic, since a steady tone holds each at its
+/// what the tone moves, under every peak ballistic: a steady tone holds each detector at its
+/// peak, and 0 VU is +4 dBu on one. The mic has no volt for a VU and says so with its true
 /// peak.
 #[test]
 fn slow_calibrated_inputs_read_in_their_own_unit() -> R {
@@ -219,7 +220,7 @@ fn slow_calibrated_inputs_read_in_their_own_unit() -> R {
     let (a, b) = (show(&mut rig, 1), show(&mut rig, 2));
     for (step, dbfs) in [(0.0, -20.0), (6.0, -14.0)] {
         rig.cli.block_on(lease.settings(sine(1000.0, dbfs)))?;
-        for ballistic in [Ballistic::TruePeak, Ballistic::Type1, Ballistic::Type2] {
+        for ballistic in Ballistic::PEAK {
             let base = rig.d.st.daemon().ok_or("the daemon")?.rig.rev;
             rig.cli.call(Command::LevelsSet {
                 base,
@@ -230,12 +231,18 @@ fn slow_calibrated_inputs_read_in_their_own_unit() -> R {
                 loudness_target: None,
             })?;
             rig.wait(Duration::from_millis(1500));
-            let word = ballistic.word();
             for (pane, name, want, unit) in [
                 (a, "Input 2", 4.0 + step, "dBu"),
                 (b, "Truth mic", 94.0 + CREST_DB + step, "dB SPL"),
             ] {
-                assert!(rig.d.st.pane_title(pane).starts_with(word));
+                let fallback = ballistic == Ballistic::Vu && unit != "dBu";
+                let word = if fallback {
+                    Ballistic::TruePeak.word()
+                } else {
+                    ballistic.word()
+                };
+                let title = rig.d.st.pane_title(pane);
+                assert!(title.starts_with(word), "{name} is titled {title}");
                 let t = texts(&rig, pane)?;
                 // The scale is headed by the unit; beside the number a narrow bar cuts it.
                 assert!(t.iter().any(|x| x == unit), "no {unit} scale: {t:?}");

@@ -2,11 +2,10 @@
 //! (Type I, Type II), the IEC 60268-17 VU mean, and the BS.1770-5 Annex 2 true peak.
 //! Over detection and max hold are the daemon's; this module only reads the signal.
 //!
-//! Every reading is linear (full scale = 1). The quasi-peak and true-peak readings are peaks:
-//! `20·log10` of them is dBFS / dBTP ([`dbtp`], [`crate::protection::peak_dbfs`]). The VU
-//! reading is scaled so a steady sine reads its RMS: convert with
-//! [`crate::spectrum::rms_dbfs`], the convention of the `rms` meter field, and a full-scale
-//! sine reads 0 dBFS in every ballistic.
+//! Every reading is linear (full scale = 1) and `20·log10` of it is dBFS / dBTP ([`dbtp`],
+//! [`crate::protection::peak_dbfs`]): a steady sine reads its peak in every ballistic, the VU
+//! mean scaled to it, so an input's calibration holds whichever is chosen and a full-scale
+//! sine reads 0 dBFS.
 
 use crate::protection::peak_dbfs;
 
@@ -127,8 +126,9 @@ impl QuasiPeak {
 }
 
 /// IEC 60268-17 VU: a first-order mean of `|x|` reaching 99 % of a steady tone in 300 ms
-/// (τ = 0.3 s / ln 100), scaled by π/(2√2) so a steady sine reads its RMS (the mean of
-/// `|sin|` is 2/π of the peak).
+/// (τ = 0.3 s / ln 100), scaled by π/2 so a steady sine reads its peak (the mean of
+/// `|sin|` is 2/π of it): 0 VU is +4 dBu on a steady sine, and that is the level the input's
+/// calibration gives a sine.
 #[derive(Debug, Clone)]
 pub struct Vu {
     alpha: f64,
@@ -156,7 +156,7 @@ impl Vu {
     }
 
     pub fn reading(&self) -> f32 {
-        (self.mean * std::f64::consts::PI / (2.0 * std::f64::consts::SQRT_2)) as f32
+        (self.mean * std::f64::consts::FRAC_PI_2) as f32
     }
 }
 

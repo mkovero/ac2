@@ -17,7 +17,7 @@ to `backlog-done.md` as one line with the commit. No status reports here: what i
     device with a stated time constant needs one in the fake backend first.
   - A dynamics run through a reference loop with noise; the THD of a plain cable at the attack
     and after the burst.
-  - Programme's VU ballistic, over and CLIP counts, loudness range; the band Leq and the Leq
+  - Programme's over and CLIP counts, loudness range; the band Leq and the Leq
     history strip; the 3D spectrograph.
 - **Rig check**: one screenshot per view on ketunkolo, the situations the owner saw set up again.
   Needs the rig. Include the level axis left on the floor after pink → sine (not reproduced off
