@@ -41,6 +41,10 @@ only with a test against a known signal, or a check on the rig.
     a missing operand.
   - Electrical and line calibrations take the level with no check of the noise under the tone; the
     acoustic one refuses under 20 dB.
+  - The impulse response's arrival list gives levels under the axis floor; `ac2` tables write a
+    hyphen for minus, and one `ac2 leq` limit is unrounded and says `dB` alone.
+  - RTA bands stay blank after a start until their filter has filled (about 0.4 s at 25 Hz in
+    thirds, up to 3.7 s at 1/24 octave), shaded as still averaging; before, they read low.
   - Wording: align figures weighted (12); the flying peak and the goniometer's auto-gain are said
     in the guide only (21, a choice of look).
   - Not judged: RTA band-edge split, cursor against line in pixels, sweep smoothing at the floor,
