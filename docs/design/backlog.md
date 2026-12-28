@@ -15,10 +15,14 @@ to `backlog-done.md` as one line with the commit. No status reports here: what i
 **Not proven yet: do not call display truth done while anything stands here.** An entry leaves
 only with a test against a known signal, or a check on the rig.
 
-- **Wrong, being fixed (2026-12-28):** VU reads 3 dB low; dynamics states input noise as THD at
-  attack and release, and refuses a good run when the reference has slight noise; the
-  spectrograph shows an event about 1 s late at the default FFT length (branches `bl-truth2`,
-  `bl-spectime`).
+- **Wrong, being fixed (2026-12-28):** the spectrograph shows an event about 1 s late at the
+  default FFT length (branch `bl-spectime`).
+- **Dynamics hides a settled distortion under about -76 to -80 dB** after 100-300 ms bursts: the last
+  half period before an edge holds some of that edge and lifts the floor, so it reads
+  `< floor+6 dB`. Leave that half period out where the burst is long enough for it; shorter bursts keep
+  today's window.
+- **Dynamics tables stored before 2026-12-28** may state input noise as THD, and times off by up to
+  2 samples for a zero onset; nothing marks them.
 - **No test against a known signal:** dynamics attack and release times, overshoot and thump (the
   fake backend needs a device with a time constant first); band Leq and the Leq history strip;
   the 3D spectrograph; Programme loudness range, over and CLIP counts.
@@ -47,9 +51,6 @@ only with a test against a known signal, or a check on the rig.
   and times.
 - **Delay without the stated device latency, between two rigs**: which latency is in the delay is
   read from the code and tested on simulated devices only. Check on the rack.
-- **Pane families without a truth test in `ac2-e2e`** (`truth_*.rs` covers spectrum, transfer,
-  live impulse response, sweep, and a stored RTA's weighting): live RTA, spectrograph, SPL / Leq,
-  Programme, dynamics, level steps.
 - **Rig check**: one screenshot per view on ketunkolo, the situations the owner saw set up again.
   Needs the rig. Include the level axis left on the floor after pink → sine (not reproduced off
   the rig) and the hint that names the capture keys.

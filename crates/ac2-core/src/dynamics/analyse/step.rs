@@ -6,7 +6,7 @@ use num_complex::Complex64;
 
 use super::dsp::{
     Boxcar, CARRIER_PERIODS, HARMONICS, HannBank, Mixers, Signal, butterworth_lowpass_8,
-    carries_carrier, cascade, centred_at,
+    carries_carrier, cascade, centred_at, noise_reach,
 };
 use super::times::{GrTrace, first_at_most, last_at_least};
 use crate::dynamics::{
@@ -172,47 +172,77 @@ const NO_THUMP: Thump = Thump {
     rms: Reading::CantTell,
 };
 
-/// One harmonic window's sums of per-sample power ratios re the fundamental.
+/// One sample's powers re the fundamental's.
+#[derive(Debug, Clone, Copy)]
+struct Powers {
+    h: [f64; HARMONICS],
+    leak: [f64; HARMONICS],
+    noise: [f64; HARMONICS],
+}
+
+/// One harmonic window's sums of [`Powers`].
 #[derive(Debug, Clone, Copy, Default)]
 struct HarmonicSums {
     h: [f64; HARMONICS],
-    floor: [f64; HARMONICS],
+    /// What the moving fundamental leaks into each harmonic.
+    leak: [f64; HARMONICS],
+    /// The input's noise halfway above each harmonic.
+    noise: [f64; HARMONICS],
     n: u64,
 }
 
 impl HarmonicSums {
-    fn add(&mut self, h: &[f64; HARMONICS], floor: &[f64; HARMONICS]) {
+    fn add(&mut self, s: &Powers) {
         for k in 0..HARMONICS {
-            self.h[k] += h[k];
-            self.floor[k] += floor[k];
+            self.h[k] += s.h[k];
+            self.leak[k] += s.leak[k];
+            self.noise[k] += s.noise[k];
         }
         self.n += 1;
     }
 
+    /// The window's reading, of carrier period `p` samples. A harmonic's floor is the leakage
+    /// and the noise together, the noise being the mean of what lies on either side of it
+    /// (under the second harmonic lies the fundamental, whose sidebands are not noise). The
+    /// few samples a short window or an envelope point averages can put noise far over its
+    /// own estimate: what noise reaches there ([`noise_reach`]) can't be told from it.
+    ///
     /// Harmonics that together outweigh the fundamental are not its distortion (a sine
     /// clipped to a square wave has −8 dB of H2 to H5): the carrier is missing from part of
     /// the window, and the window can't tell.
-    fn reading(&self) -> WindowHarmonics {
+    fn reading(&self, p: u64) -> WindowHarmonics {
         if self.n == 0 {
             return NO_HARMONICS;
         }
         let n = self.n as f64;
-        let read = |h: f64, f: f64| {
-            if h < f * 10f64.powf(FLOOR_MARGIN_DB / 10.0) {
+        // Powers under a 4-period Hann are independent about two periods apart.
+        let own = 1.0 + (n - 1.0) / (2 * p) as f64;
+        let all = HARMONICS as f64;
+        let floor: [f64; HARMONICS] = std::array::from_fn(|k| {
+            self.leak[k] + (self.noise[k.saturating_sub(1)] + self.noise[k]) / 2.0
+        });
+        let noise = self.noise.iter().sum::<f64>() / all;
+        // `count` harmonics of power `h` together.
+        let read = |h: f64, floor: f64, leak: f64, count: f64| {
+            if h < floor * 10f64.powf(FLOOR_MARGIN_DB / 10.0) {
                 Reading::BelowFloor
+            } else if h < leak + count * noise * noise_reach(count * own, all * own) {
+                Reading::CantTell
             } else {
-                Reading::Db(10.0 * h.log10())
+                Reading::Db(10.0 * (h / n).log10())
             }
         };
         let thd = read(
-            self.h.iter().sum::<f64>() / n,
-            self.floor.iter().sum::<f64>() / n,
+            self.h.iter().sum(),
+            floor.iter().sum(),
+            self.leak.iter().sum(),
+            all,
         );
         if matches!(thd, Reading::Db(v) if v >= 0.0) {
             return NO_HARMONICS;
         }
         WindowHarmonics {
-            h: std::array::from_fn(|k| read(self.h[k] / n, self.floor[k] / n)),
+            h: std::array::from_fn(|k| read(self.h[k], floor[k], self.leak[k], 1.0)),
             thd,
         }
     }
@@ -220,15 +250,15 @@ impl HarmonicSums {
 
 /// An envelope point's harmonics and their total, dB (NaN: no reading): a window of the one
 /// sample, read as a row's window is.
-fn point_levels(h: &[f64; HARMONICS], floor: &[f64; HARMONICS]) -> ([f32; HARMONICS], f32) {
+fn point_levels(s: &Powers, p: u64) -> ([f32; HARMONICS], f32) {
     // At a single sample harmonics can outweigh the fundamental and still be under their
     // floor together: none is its distortion then either.
-    if h.iter().sum::<f64>() >= 1.0 {
+    if s.h.iter().sum::<f64>() >= 1.0 {
         return ([f32::NAN; HARMONICS], f32::NAN);
     }
     let mut one = HarmonicSums::default();
-    one.add(h, floor);
-    let read = one.reading();
+    one.add(s);
+    let read = one.reading(p);
     let db = |r: Reading| match r {
         Reading::Db(v) => v as f32,
         Reading::BelowFloor | Reading::CantTell => f32::NAN,
@@ -603,13 +633,22 @@ impl StepJob {
                 && self.silent_at.is_none_or(|x| x + 4 * p < u)
             {
                 let (yk, fk) = (hy.value(ctx.mx), hf.value(ctx.mx));
-                let rh = yk.map(|v| v * v / y1);
-                let rf = fk.map(|v| (v * v / y1).max(arith));
+                let (yh, fh) = (hy.between(ctx.mx), hf.between(ctx.mx));
+                let powers = Powers {
+                    h: yk.map(|v| v * v / y1),
+                    leak: fk.map(|v| (v * v / y1).max(arith)),
+                    // A moving fundamental's sidebands reach halfway too. The reconstruction
+                    // takes them out, but near an edge ahead it holds some of that edge
+                    // itself, and adds what the input has not.
+                    noise: std::array::from_fn(|k| {
+                        yh[k].norm_sqr().min((yh[k] - fh[k]).norm_sqr()) / y1
+                    }),
+                };
                 for w in (0..4).filter(|&w| in_window[w]) {
-                    self.sums[w].add(&rh, &rf);
+                    self.sums[w].add(&powers);
                 }
                 if point.is_some() {
-                    (h_db, thd_db) = point_levels(&rh, &rf);
+                    (h_db, thd_db) = point_levels(&powers, p);
                 }
             }
             if let Some(q) = point {
@@ -761,7 +800,7 @@ impl StepJob {
         let recovery_0_5db = last_at_least(rest, 0.5, r_from, te, fs);
         let drift = self.end_gr(ctx, r, y, b.e, ctx.rest_end(b)).map(|g| -g);
         // Without its carrier a stretch has no harmonics either.
-        let mut harmonics = self.sums.map(|s| s.reading());
+        let mut harmonics = self.sums.map(|s| s.reading(p));
         if gr_end.is_none() {
             harmonics[..3].fill(NO_HARMONICS);
         }
@@ -905,29 +944,42 @@ mod tests {
     #[test]
     fn a_points_thd_is_its_windows() {
         let h = [1e-6; HARMONICS];
+        let powers = |h, leak| Powers {
+            h,
+            leak,
+            noise: [0.0; HARMONICS],
+        };
         let floor = [1e-9, 0.26e-6, 0.26e-6, 0.26e-6];
         let mut window = HarmonicSums::default();
         for _ in 0..100 {
-            window.add(&h, &floor);
+            window.add(&powers(h, floor));
         }
-        let row = window.reading();
+        let row = window.reading(48);
         assert!(matches!(row.h[0], Reading::Db(_)));
         assert_eq!(row.h[1..], [Reading::BelowFloor; 3]);
         let Reading::Db(thd) = row.thd else {
             panic!("{row:?}")
         };
         assert!((thd - (10.0 * 4e-6f64.log10())).abs() < 1e-9, "{thd}");
-        let (h_db, thd_db) = point_levels(&h, &floor);
+        let (h_db, thd_db) = point_levels(&powers(h, floor), 48);
         assert!((h_db[0] + 60.0).abs() < 1e-3 && h_db[1..].iter().all(|v| v.is_nan()));
         assert!(
             (f64::from(thd_db) - thd).abs() < 1e-3,
             "point {thd_db} dB, row {thd} dB"
         );
         // Together under their floors, or more than the fundamental: no total.
-        assert!(point_levels(&h, &[0.26e-6; HARMONICS]).1.is_nan());
-        assert!(point_levels(&[0.3; HARMONICS], &floor).1.is_nan());
         assert!(
-            point_levels(&[0.3; HARMONICS], &[0.2; HARMONICS])
+            point_levels(&powers(h, [0.26e-6; HARMONICS]), 48)
+                .1
+                .is_nan()
+        );
+        assert!(
+            point_levels(&powers([0.3; HARMONICS], floor), 48)
+                .1
+                .is_nan()
+        );
+        assert!(
+            point_levels(&powers([0.3; HARMONICS], [0.2; HARMONICS]), 48)
                 .1
                 .is_nan()
         );

@@ -28,6 +28,7 @@ mod watch;
 pub(super) use step::THUMP_MIN_PERIODS;
 
 use std::collections::VecDeque;
+use std::f64::consts::TAU;
 
 use num_complex::Complex64;
 
@@ -567,19 +568,24 @@ impl Analyser {
         Ok(())
     }
 
-    /// The crossing of the exact midpoint between the levels two periods either side of a
-    /// coarse crossing `xc`. A zero-onset step's centred envelope is nearly flat at its
-    /// midpoint (both ends of the window sit on zero crossings of the carrier), so a
-    /// threshold from the nominal levels can land samples off; the midpoint of the levels
-    /// actually there is crossed exactly at the edge.
+    /// The edge at a coarse crossing `xc`, from the envelope around it.
+    ///
+    /// A peak-onset step's centred envelope is steepest at its midpoint (both ends of the
+    /// window sit on peaks of the carrier): the edge is the crossing of the midpoint between
+    /// the levels two periods either side, those actually there and not the nominal ones.
+    ///
+    /// A zero-onset step's is flat there (both ends sit on zero crossings): `d` periods from
+    /// the edge it has moved 26·d³ of the step, so noise a ten-thousandth of the step moves
+    /// the crossing by 1.6 % of a period, most of a sample at 1 kHz. Its whole rise is read
+    /// instead ([`Self::fit_zero_onset`]).
     ///
     /// The envelope read is the phasor's component in phase with the louder plateau, not its
     /// magnitude. A reference path that is not flat around the carrier (an AC-coupled
     /// converter's high-pass) adds to a zero-onset step a slowly decaying offset, itself a
     /// step whose carrier content is partly in quadrature with the carrier. The in-phase
-    /// component is linear in the step, so that transient moves every edge's midpoint by the
-    /// same fraction of a period whatever the two levels are, and the grid's calibration on
-    /// the 6 dB edge cancels it. The magnitude adds the quadrature part in proportion to the
+    /// component is linear in the step, so that transient moves every edge by the same
+    /// fraction of a period whatever the two levels are, and the grid's calibration on the
+    /// 6 dB edge cancels it. The magnitude adds the quadrature part in proportion to the
     /// step's size over the level beside it (`√(x² + y²)`), which differs between the 6 dB
     /// edge and a 28 dB burst edge: on the flat midpoint of a 100 Hz zero-onset edge through
     /// a 5 Hz high-pass that was 2.7 samples.
@@ -596,6 +602,9 @@ impl Analyser {
         }
         let unit = loud.conj() / loud.norm();
         let along = |z: Complex64| (z * unit).re;
+        if self.prog.onset == Onset::Zero {
+            return self.fit_zero_onset(xc, along);
+        }
         let th = (along(a) + along(b)) / 2.0;
         let mut prev: Option<(u64, f64)> = None;
         for (u, v) in self
@@ -617,6 +626,57 @@ impl Analyser {
             prev = Some((u, v));
         }
         xc
+    }
+
+    /// The edge of a zero-onset step near `xc`: where its known rise fits the envelope `along`
+    /// best, whatever the two levels. A step `d` periods from the window's centre holds the
+    /// share ½ + d − sin(4πd)/4π of the carrier's power there, so that is the rise, with the
+    /// slope 1 − cos(4πd). Least squares by Gauss-Newton over the period the rise takes: the
+    /// samples on its two slopes, where the time is, weigh most, and the flat midpoint nothing.
+    fn fit_zero_onset(&self, xc: f64, along: impl Fn(Complex64) -> f64) -> f64 {
+        /// Each pass leaves a few per cent of the error; the crossing is within a fifth of a
+        /// period.
+        const PASSES: usize = 8;
+        let p = self.p as f64;
+        let Some(first) = self.hist.front().map(|q| q.0) else {
+            return xc;
+        };
+        let mut x = xc;
+        for _ in 0..PASSES {
+            let from = (x.round() as u64).saturating_sub(self.h());
+            let Some(skip) = from.checked_sub(first) else {
+                return xc;
+            };
+            // Value, rise and slope of each sample, then each less its mean.
+            let mut rows: Vec<[f64; 3]> = self
+                .hist
+                .iter()
+                .skip(skip as usize)
+                .take(self.p as usize + 1)
+                .map(|&(u, z)| {
+                    let d = ((u as f64 - x) / p).clamp(-0.5, 0.5);
+                    let (sin, cos) = (2.0 * TAU * d).sin_cos();
+                    [along(z), 0.5 + d - sin / (2.0 * TAU), 1.0 - cos]
+                })
+                .collect();
+            if rows.len() <= self.p as usize {
+                return xc;
+            }
+            for k in 0..3 {
+                let mean = rows.iter().map(|r| r[k]).sum::<f64>() / rows.len() as f64;
+                rows.iter_mut().for_each(|r| r[k] -= mean);
+            }
+            let dot = |i: usize, j: usize| rows.iter().map(|r| r[i] * r[j]).sum::<f64>();
+            let step = dot(0, 1) / dot(1, 1);
+            if step == 0.0 {
+                return xc;
+            }
+            x -= p * (dot(0, 2) / step - dot(1, 2)) / dot(2, 2);
+            if x.is_nan() || (x - xc).abs() >= p {
+                return xc;
+            }
+        }
+        x
     }
 
     fn edge_step(&mut self, c: u64, env: f64) -> Result<bool, DynamicsError> {

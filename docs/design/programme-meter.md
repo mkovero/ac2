@@ -177,7 +177,7 @@ per type to the table by least squares, the constants are frozen in both the gen
 against the table (acceptance) separately. The detector input is the full-wave rectified
 sample; on a steady sine the reading is the sine's peak (the release is far slower than a
 period), so the wire carries dBFS of the peak as `true_peak` does. VU: a first-order mean of |x| with the stated settling,
-symmetric. True peak: the BS.1770-5
+symmetric, times π/2, so a steady sine reads its peak there too and one calibration serves every ballistic. True peak: the BS.1770-5
 Annex 2 interpolator (the 48-tap, 4-phase FIR the annex prints), max |x| per block, in dBTP;
 4× at every sample rate (at 96 kHz that is more than the annex asks and costs eight
 channels about two percent of a Pi core, which buys one code path and one set of vectors).

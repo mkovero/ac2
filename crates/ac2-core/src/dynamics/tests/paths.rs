@@ -130,7 +130,7 @@ fn edges_through_an_ac_coupled_reference_loop() {
     // One period longer than the programme says, and one period shorter.
     for (played, analysed, want) in [
         (0.04, 0.03, "step 1's burst did not end after 3 periods"),
-        (0.03, 0.04, "step 1's end is -960"),
+        (0.03, 0.04, "step 1's end is -959.9"),
     ] {
         let played = field(100.0, Onset::Zero, &[played, 0.3]);
         let analysed = field(100.0, Onset::Zero, &[analysed, 0.3]);

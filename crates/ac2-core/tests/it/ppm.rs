@@ -207,17 +207,18 @@ fn vu_step_matches_golden() {
 }
 
 #[test]
-fn vu_reaches_99_percent_in_300_ms_and_reads_rms() {
-    let rms = 0.5 / std::f64::consts::SQRT_2;
+fn vu_reaches_99_percent_in_300_ms_and_reads_a_sines_level() {
+    // The level of every ballistic: a steady sine reads its peak, so one calibration serves all.
+    let level = 0.5;
     let mut vu = Vu::new(FS);
     let at_300ms = f64::from(vu.process(&sine(FS, 1000.0, 0.5, (0.3 * FS) as usize)));
     assert!(
-        (at_300ms / rms - 0.99).abs() < 0.005,
-        "VU at 300 ms reads {:.4} of the RMS, want 0.99",
-        at_300ms / rms
+        (at_300ms / level - 0.99).abs() < 0.005,
+        "VU at 300 ms reads {:.4} of the level, want 0.99",
+        at_300ms / level
     );
     let settled = f64::from(vu.process(&sine(FS, 1000.0, 0.5, (2.0 * FS) as usize)));
-    assert!((peak_dbfs(settled) - peak_dbfs(rms)).abs() < 0.05);
+    assert!((peak_dbfs(settled) - peak_dbfs(level)).abs() < 0.05);
 }
 
 #[test]

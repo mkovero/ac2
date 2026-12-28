@@ -145,6 +145,10 @@ impl Boxcar {
 /// sums: one at `k·f_c` and one a quarter of the carrier on either side. A Hann of 4 periods
 /// puts the fundamental 4 bins from harmonic 2 and every other harmonic, on its zeros: a
 /// steady fundamental leaks nothing, and a moving one far less than through a boxcar.
+///
+/// Halfway between two harmonics the same window is two bins from either, on the zeros of
+/// both: what a steady tone and its harmonics leave there is nothing, and what is left is the
+/// input's noise, in the bandwidth and at the time the harmonics are read in.
 #[derive(Debug, Clone)]
 pub(super) struct HannBank {
     u: u64,
@@ -153,8 +157,14 @@ pub(super) struct HannBank {
     /// Table index of each mixer at `u − 2P`, which is also its index at `u + 2P`: the two
     /// samples entering and leaving the window are 4P apart, a whole period of every mixer.
     idx: [[usize; 3]; HARMONICS],
+    /// The sums and indices the points halfway need besides ([`HALFWAY`]).
+    halfway: [(Complex64, usize); HARMONICS + 1],
     since: u32,
 }
+
+/// Steps through the table of the points halfway above harmonics 2 … 5, `4k + 2`, and of the
+/// last one's upper neighbour; the other neighbours are the harmonics' own.
+const HALFWAY: [usize; HARMONICS + 1] = [10, 14, 18, 22, 23];
 
 /// The mixers' steps through the table per sample: `4k`, `4k − 1`, `4k + 1`.
 const fn steps(j: usize) -> [usize; 3] {
@@ -168,6 +178,7 @@ impl HannBank {
             u,
             sums: [[Complex64::new(0.0, 0.0); 3]; HARMONICS],
             idx: [[0; 3]; HARMONICS],
+            halfway: [(Complex64::new(0.0, 0.0), 0); HARMONICS + 1],
             since: 0,
         };
         b.sync(s, mx);
@@ -178,14 +189,16 @@ impl HannBank {
         let two_p = 2 * mx.p as u64;
         let n = mx.tab.len() as u64;
         let first = self.u - two_p;
+        let last = self.u + two_p;
+        let index = |q: usize| ((q as u64 * (first % n)) % n) as usize;
+        let sum = |q: usize| (first..last).map(|v| mx.at(q, v) * s.get(v)).sum();
         for j in 0..HARMONICS {
             for (m, q) in steps(j).into_iter().enumerate() {
-                self.idx[j][m] = ((q as u64 * (first % n)) % n) as usize;
-                self.sums[j][m] = (first..self.u + two_p)
-                    .map(|v| mx.at(q, v) * s.get(v))
-                    .sum();
+                self.idx[j][m] = index(q);
+                self.sums[j][m] = sum(q);
             }
         }
+        self.halfway = HALFWAY.map(|q| (sum(q), index(q)));
         self.since = 0;
     }
 
@@ -197,6 +210,21 @@ impl HannBank {
         let p = mx.p as f64;
         self.sums
             .map(|s| ((0.5 * s[0] + 0.25 * rot * s[1] + 0.25 * rot.conj() * s[2]) / p).norm())
+    }
+
+    /// The complex envelopes at 2½, 3½, 4½ and 5½ times the carrier, on [`Self::value`]'s scale.
+    #[inline]
+    pub(super) fn between(&self, mx: &Mixers) -> [Complex64; HARMONICS] {
+        let rot = mx.at(1, self.u);
+        let p = mx.p as f64;
+        std::array::from_fn(|j| {
+            let below = self.sums[j][2];
+            let above = self
+                .sums
+                .get(j + 1)
+                .map_or(self.halfway[HARMONICS].0, |s| s[1]);
+            (0.5 * self.halfway[j].0 + 0.25 * rot * below + 0.25 * rot.conj() * above) / p
+        })
     }
 
     #[inline]
@@ -211,6 +239,11 @@ impl HannBank {
                 let next = i + q;
                 self.idx[j][m] = if next >= n { next - n } else { next };
             }
+        }
+        for ((sum, i), q) in self.halfway.iter_mut().zip(HALFWAY) {
+            *sum += mx.tab[*i] * d;
+            let next = *i + q;
+            *i = if next >= n { next - n } else { next };
         }
         self.u += 1;
         self.since += 1;
@@ -270,9 +303,24 @@ pub(super) fn rise_centroid(x: Signal<'_>, at: u64, p: u64, mx: &Mixers) -> f64 
     moment / (prev - first)
 }
 
-/// Noise alone passes [`carries_carrier`] with this probability: the false-peak
-/// probability of the delay finder's detection floor (`delay::Tuning::p_fa`).
+/// Noise alone passes [`carries_carrier`] and [`noise_reach`] with this probability: the
+/// false-peak probability of the delay finder's detection floor (`delay::Tuning::p_fa`).
 const CARRIER_FALSE_ALARM: f64 = 1e-3;
+
+/// How many times its own estimate a mean noise power reaches with probability
+/// [`CARRIER_FALSE_ALARM`], where the mean holds `n` independent powers and the estimate `m`.
+/// Each is exponentially distributed, so the ratio of the two means is F-distributed with
+/// `2n` and `2m` degrees of freedom; Paulson's approximation takes the cube root of each mean
+/// for normal, and the ratio's quantile is the root `x³` of the quadratic that leaves.
+pub(super) fn noise_reach(n: f64, m: f64) -> f64 {
+    /// The normal distribution's 1 − 10⁻³ quantile.
+    const Z: f64 = 3.0902;
+    let (a, b) = (1.0 / (9.0 * n), 1.0 / (9.0 * m));
+    let (p, q) = (1.0 - a, 1.0 - b);
+    let lead = q * q - Z * Z * b;
+    let root = p * q + (p * p * q * q - lead * (p * p - Z * Z * a)).sqrt();
+    (root / lead).powi(3)
+}
 
 /// A burst's end and a rest's end are readings of the carrier only where the input holds it
 /// steadily over this many periods up to there. An analogue mute leaves noise, which has a
@@ -394,6 +442,55 @@ mod tests {
                 break;
             }
         }
+    }
+
+    /// Percentage points of the F distribution at 0.1 % (degrees of freedom twice the counts);
+    /// the approximation is up to 9 % high for the fewest.
+    #[test]
+    fn noise_reach_is_the_f_distributions_tail() {
+        for (n, m, table) in [
+            (1.0, 4.0, 18.49),
+            (4.0, 4.0, 12.05),
+            (4.0, 10.0, 5.44),
+            (5.0, 15.0, 4.24),
+            (20.0, 20.0, 2.73),
+        ] {
+            let got = noise_reach(n, m);
+            assert!(
+                (got / table - 1.0).abs() < 0.1,
+                "{n} {m}: {got}, table {table}"
+            );
+        }
+    }
+
+    /// Halfway between the harmonics a tone and its harmonics leave nothing, and white noise
+    /// the power it leaves at the harmonics.
+    #[test]
+    fn halfway_between_harmonics_only_noise_is_left() {
+        let p = 48;
+        let mx = Mixers::new(p);
+        let n = 48_000;
+        let mut tones = vec![0f32; n];
+        for (k, amp) in [(1, 0.5), (2, 0.1), (3, 0.05), (4, 0.02), (5, 0.1), (6, 0.1)] {
+            for (a, b) in tones.iter_mut().zip(tone(p, n, k, amp, k as f64)) {
+                *a += b;
+            }
+        }
+        let dirt = noise(n, 1e-3, 5);
+        let mean = |x: &[f32]| {
+            let s = Signal { x, abs0: 0 };
+            let mut b = HannBank::new(s, &mx, 500);
+            let (mut on, mut off) = (0.0, 0.0);
+            for _ in 500..n - 500 {
+                on += b.value(&mx).iter().map(|v| v * v).sum::<f64>();
+                off += b.between(&mx).iter().map(|z| z.norm_sqr()).sum::<f64>();
+                b.advance(s, &mx);
+            }
+            (on / (n - 1000) as f64, off / (n - 1000) as f64)
+        };
+        assert!(mean(&tones).1 < 1e-14, "{:?}", mean(&tones));
+        let (on, off) = mean(&dirt);
+        assert!((10.0 * (on / off).log10()).abs() < 0.5, "{on} {off}");
     }
 
     /// Uniform noise in ±`amp` from a xorshift seeded with `seed`.

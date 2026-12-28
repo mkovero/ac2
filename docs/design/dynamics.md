@@ -110,6 +110,13 @@ the generator.
   4 periods, and each window gets a leakage floor: the reconstructed fundamental
   `Re(Y_1(t)·e^{j2πf_c t})` pushed through the same mixers. Harmonic `k` reads
   `20·log10(|Y_k| / |Y_1|)`, printed as "< floor+6 dB" where it is not at least 6 dB above that floor.
+  The floor also holds the input's own noise, read by the same window at the same samples halfway
+  between the harmonics (2½, 3½, 4½, 5½ times the carrier), where a steady tone and its harmonics
+  leave nothing; what the moving fundamental leaves there is taken out with the reconstruction.
+  Harmonic `k`'s noise is the mean of its two neighbours (the second harmonic's is the one above
+  it). A window of few periods, or one envelope point, averages so little that noise passes 6 dB
+  over its own mean: what noise reaches there one time in a thousand (the F distribution at the
+  window's count of independent powers) reads "can't tell", and an envelope point is left out.
   Every sample whose 4-period window contains an edge is excluded (the boxcar-reconstructed
   fundamental smears a step differently from the real one, and an ideal limiter then reads
   20–26 dB above the floor), so harmonics are blind for 4 periods after each edge: 4 ms at 1 kHz,
@@ -130,8 +137,12 @@ the generator.
   content is partly in quadrature, and `|R_1|` weighs that by the step's size over the level
   beside it, so the 6 dB edge and a 28 dB burst edge moved differently (2.7 samples at
   100 Hz through a 5 Hz high-pass at 96 kHz); in phase, the shift is the same fraction of a
-  period on every edge and the grid cancels it (0.24 samples left there). Any real mismatch
-  is a whole period off. A mismatch or a capture gap aborts the run as a
+  period on every edge and the grid cancels it. A zero-onset step's rise is flat at its
+  midpoint, where noise of −97 dBFS on the loop moved the crossing by up to two samples from a
+  pilot at −46 dBFS, so its known shape is fitted to the whole rise instead (within 0.02
+  samples there; a peak-onset step is steepest at its midpoint and keeps the crossing). The
+  times of a step are counted from the grid, so an error of the 6 dB edge is an error of every
+  attack and release time, sample for sample. Any real mismatch is a whole period off. A mismatch or a capture gap aborts the run as a
   dropout, as a sweep capture does (`crates/ac2d/src/jobs/sweep.rs`).
 - **Resolution** is one carrier period. A crossing inside the skipped window after an edge reads
   "≤ one period"; one that never happens reads "can't tell"; neither is printed as a number.
