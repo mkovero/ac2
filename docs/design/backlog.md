@@ -20,9 +20,6 @@ to `backlog-done.md` as one line with the commit. No status reports here: what i
   the rig) and the hint that names the capture keys.
 - **Every setting has a visible control**: done for the Connection page (05828de9e); no record of
   the audit of the other settings.
-- Need a design choice first:
-  - No view shows whether a spare input is fed. `ac2 status` names its port only; the backend can
-    already list the port's sources (`spare_links` in `ac2-audio` `jack_host.rs`).
 
 ## Remote outputs (`remote-outputs.md`)
 
