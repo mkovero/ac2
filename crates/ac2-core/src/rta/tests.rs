@@ -516,3 +516,44 @@ fn short_interval_repeats_previous_power() {
     bank.band_powers(&mut p);
     assert_eq!(p[deep], before);
 }
+
+/// The middle of the energy of a band's answer to a click lies where
+/// [`BandFraction::delay_cycles`] says, within the decimators' share of the bank's delay
+/// budget.
+#[test]
+fn a_click_comes_out_of_a_band_as_late_as_stated() {
+    let fs = 48_000.0;
+    for (fraction, fm) in [
+        (BandFraction::Octave, 1000.0),
+        (BandFraction::Third, 100.0),
+        (BandFraction::Third, 1000.0),
+        (BandFraction::Sixth, 1000.0),
+        (BandFraction::TwentyFourth, 1000.0),
+    ] {
+        // The first band from there up: a fraction's centres need not include it.
+        let fm = fraction.centres(fm, 2.1 * fm)[0];
+        let mut bank = OctaveFilterBank::new(fraction, fs, fm * 0.999, fm * 1.001).expect("a band");
+        let stated = fraction.delay_cycles() / bank.band(0).centre_hz;
+        // Read out in steps far shorter than the delay, whole samples of the band's rate.
+        let rate = bank.band(0).decimation as usize;
+        let step = ((stated * fs / 50.0) as usize)
+            .max(1)
+            .next_multiple_of(rate);
+        let mut block = vec![0.0; step];
+        block[0] = 1.0;
+        let (mut sum, mut at, mut p) = (0.0, 0.0, [0.0]);
+        for i in 0..4000 {
+            bank.process(&block);
+            block[0] = 0.0;
+            bank.band_powers(&mut p);
+            bank.reset_powers();
+            sum += p[0];
+            at += p[0] * (i as f64 + 0.5) * step as f64 / fs;
+        }
+        let got = at / sum;
+        assert!(
+            (got / stated - 1.0).abs() < 0.12,
+            "{fraction:?} {fm}: {got} for {stated}"
+        );
+    }
+}

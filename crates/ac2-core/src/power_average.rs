@@ -45,6 +45,8 @@ pub struct PowerAverager {
     started: bool,
     /// Exponential: time averaged so far.
     elapsed_s: f64,
+    /// The newest interval's duration.
+    newest_s: f64,
     out: Vec<f64>,
 }
 
@@ -76,6 +78,7 @@ impl PowerAverager {
             state: vec![0.0; if exponential { bands } else { 0 }],
             started: false,
             elapsed_s: 0.0,
+            newest_s: 0.0,
             out: vec![0.0; bands],
         })
     }
@@ -97,6 +100,22 @@ impl PowerAverager {
         self.started.then_some(self.out.as_slice())
     }
 
+    /// Length of the newest interval, s.
+    pub fn newest_s(&self) -> f64 {
+        self.newest_s
+    }
+
+    /// From the middle of the intervals behind the average to the end of the newest, s: a
+    /// FIFO weighs every moment of its intervals alike. An exponential average takes a
+    /// sound in at once and then lets it decay, so it has no such middle and counts as its
+    /// newest interval.
+    pub fn centre_age_s(&self) -> f64 {
+        match self.averaging {
+            Averaging::Fifo { .. } => self.sum_s / 2.0,
+            Averaging::Off | Averaging::Exponential { .. } => self.newest_s / 2.0,
+        }
+    }
+
     /// Adds an interval of `duration_s` (> 0) whose mean power per band is `powers`, and
     /// returns the average.
     ///
@@ -116,6 +135,7 @@ impl PowerAverager {
         } else {
             0.0
         };
+        self.newest_s = dt;
         match self.averaging {
             Averaging::Off => self.out.copy_from_slice(powers),
             Averaging::Fifo { frames } => {
@@ -225,6 +245,26 @@ mod tests {
         a.push(&[1.0], 3.0);
         let got = a.push(&[0.01], 1.0)[0];
         assert!((got - (3.0 + 0.01) / 4.0).abs() < 1e-12, "{got}");
+    }
+
+    /// A mean of equal weight belongs to the middle of what it holds, anything else to its
+    /// newest interval.
+    #[test]
+    fn the_average_belongs_to_the_middle_of_its_intervals() {
+        let after = |averaging| {
+            let mut a = PowerAverager::new(averaging, 1).expect("valid");
+            for s in [5.0, 3.0, 1.0] {
+                a.push(&[1.0], s);
+            }
+            a.centre_age_s()
+        };
+        assert_eq!(after(Averaging::Off), 0.5);
+        assert_eq!(after(Averaging::Fifo { frames: 2 }), 2.0);
+        assert_eq!(after(Averaging::Fifo { frames: 9 }), 4.5);
+        let exponential = Averaging::Exponential {
+            time_constant_s: 1.0,
+        };
+        assert_eq!(after(exponential), 0.5);
     }
 
     #[test]

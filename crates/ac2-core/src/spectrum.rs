@@ -580,6 +580,23 @@ impl SpectrumAnalyzer {
         (last_end >= self.cfg.n as u64).then(|| self.total - last_end)
     }
 
+    /// How many samples before the newest one the middle of the audio behind
+    /// [`SpectrumAnalyzer::average`] lies; `None` before the first frame since a reset.
+    ///
+    /// The windows are symmetric, so a frame belongs to the middle of its N samples: a
+    /// sound shows most in the frame centred on it. A FIFO weighs its frames alike, so it
+    /// belongs to the middle of their middles, `(frames − 1) / 2` hops further back. An
+    /// exponential average has no such middle: it takes a sound in at once and then lets it
+    /// decay, so it counts as its newest frame, where the sound begins.
+    pub fn centre_age_samples(&self) -> Option<f64> {
+        let since = self.samples_since_frame()?;
+        if self.frames_averaged == 0 {
+            return None;
+        }
+        let averaged = self.fifo_len.saturating_sub(1) as f64 / 2.0 * self.cfg.hop as f64;
+        Some(since as f64 + self.cfg.n as f64 / 2.0 + averaged)
+    }
+
     /// Pushes samples; returns how many frames were analysed during this call.
     pub fn push(&mut self, block: &[f64]) -> usize {
         self.push_with(block, |_| {})
