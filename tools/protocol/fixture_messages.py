@@ -521,6 +521,7 @@ def delay():
         "nudged_samples": 0.25,
         "tracking": True,
         "awaiting_pick": False,
+        "without_stated_latency": {"applied": 0.0045, "arrival": 0.0045 - 0.25 / 48000.0},
     }
 
 

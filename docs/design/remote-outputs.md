@@ -1,6 +1,6 @@
 # Remote outputs: a rig's output as a source
 
-Status: built, steps 1 to 6 (below). Not built: the delay with the stated latency subtracted
+Status: built, steps 1 to 6 (below) and the delay with the stated latency subtracted
 (decision 3).
 
 ## Why
@@ -65,7 +65,15 @@ paired rig, the way an input is: a *remote output* is the twin of a remote input
 2. Wording follows inputs: "out 5" on the rig itself, "ketunkolo out 5" from a paired rig;
    the concept is "remote output". No "virtual loopback" in any text.
 3. Delay is shown both raw and with the device latency the backend states subtracted. Where
-   a backend states none, the raw figure alone.
+   a backend states none, the raw figure alone. What is subtracted is what is in the delay:
+   - reference an output, measured an input of the same rig: that rig's input and output
+     latency;
+   - reference an output of one rig, measured an input of the other, one of them this rig,
+     placed on system time by stamps taken at the converter (JACK): the input and output
+     latency of the rig that plays. The listening rig's stamps have its input latency taken
+     off already, and the output's column is stamped as an input's. Placed on arrival, by
+     other stamps, or with either rig's latency not known: the raw figure alone;
+   - reference an input: nothing, both inputs hold the same latency.
 4. No line or warning about timing not being monitored: the operator is responsible for the
    devices being in one time domain and marked so.
 5. Offered to paired rigs: only outputs opened on the serving rig, delivered on demand, as

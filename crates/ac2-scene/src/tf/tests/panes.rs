@@ -463,6 +463,29 @@ fn a_held_cross_rig_curve_has_a_faint_phase_and_says_its_delay_basis() {
     );
 }
 
+/// The delay without the stated device latency is a line of its own under the delay as
+/// measured, which stays as it is.
+#[test]
+fn the_delay_without_the_stated_latency_is_said_under_the_raw_one() {
+    let c = cols(100);
+    let mut t = trace(&c, TraceKey::Live(MeasId(1)), 0.012_34);
+    t.without_latency = Some("6.34 ms without stated device latency".into());
+    let s = transfer_scene(
+        &[t],
+        &DisplayCache::default(),
+        &Status::default(),
+        &ViewState::default(),
+        &Theme::dark(),
+        SIZE,
+    );
+    let raw = "ref m1 12.34 ms · 4.24 m @ 20 °C";
+    assert_eq!(s.delay.as_deref(), Some(raw));
+    let labels = || s.scene.layers.iter().flat_map(|l| &l.labels);
+    let y = |text: &str| labels().find(|l| l.text == text).map(|l| l.pos[1]);
+    let (above, below) = (y(raw), y("6.34 ms without stated device latency"));
+    assert!(above.is_some() && above < below, "{above:?} {below:?}");
+}
+
 /// Its remote audio placed on arrival, the delay names the network's transit in its place.
 #[test]
 fn a_cross_rig_delay_placed_on_arrival_names_the_network() {

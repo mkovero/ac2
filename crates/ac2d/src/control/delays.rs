@@ -44,8 +44,9 @@ impl Control {
 
     /// Commits `d` and answers with it as stored.
     pub(super) fn reply_delay(&mut self, d: Delay) -> ReplyBody {
+        let meas = d.meas;
         self.commit(Change::Delay(Patch::Set(d.clone())));
-        ReplyBody::Delay(d)
+        ReplyBody::Delay(self.delay_of(meas).cloned().unwrap_or(d))
     }
 
     pub(super) fn commit_finding(&mut self, f: DelayFinding) {

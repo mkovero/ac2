@@ -626,7 +626,7 @@ impl Control {
                 resume: operator,
             });
         }
-        let committed = self.commit(Change::Delay(Patch::Set(d.clone())));
+        let committed = self.commit(Change::Delay(Patch::Set(d)));
         // Not the store's rev by now: a change to a saved session has the autosave turn
         // pending in a commit of its own, right after this one.
         debug_assert!(
@@ -637,7 +637,7 @@ impl Control {
         if source == DelaySource::Typed {
             self.drop_finding(meas);
         }
-        Ok(ReplyBody::Delay(d))
+        Ok(ReplyBody::Delay(self.transfer_delay(meas)?.clone()))
     }
 
     pub(super) fn start_find(

@@ -1,6 +1,6 @@
 use thiserror::Error;
 
-use crate::backend::Direction;
+use crate::backend::{Direction, StaticLatency};
 
 use super::{FAKE_DEVICE_ID, FAKE_INPUT_ID, FAKE_OUTPUT_ID};
 
@@ -283,6 +283,9 @@ pub struct FakeConfig {
     pub stop_after_blocks: Option<u64>,
     /// How far ahead DAC history is kept for drift, in seconds of run time.
     pub drift_horizon_seconds: f64,
+    /// What the device states its latency is. Stated only: the audio's delay is the
+    /// [`Self::paths`]'.
+    pub latency: StaticLatency,
     /// Names of the input channels as listed (one per input); `None`: unnamed, like a device
     /// whose driver names no channels.
     pub input_names: Option<Vec<String>>,
@@ -318,6 +321,7 @@ impl Default for FakeConfig {
             counter_origin: 0,
             stop_after_blocks: None,
             drift_horizon_seconds: 1800.0,
+            latency: StaticLatency::Unknown,
             input_names: None,
             output_names: None,
             endpoints: FakeEndpoints::Duplex,

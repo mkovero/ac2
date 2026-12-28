@@ -110,6 +110,7 @@ mod sim;
 mod spawn;
 mod spool;
 mod standing;
+mod stated_latency;
 mod stimulus;
 mod stream_meters;
 mod sweep;

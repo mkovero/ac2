@@ -130,10 +130,7 @@ pub fn meas_row(item: &MeasItem<'_>, selected: Option<MeasId>, active: bool) -> 
     if let Some(d) = item.delay {
         // One delay and how far it is from the measured arrival, as the legend and the
         // delay toasts say it. Distance stays in the transfer legend's reference line.
-        text.push_str(&format!(
-            " · {}",
-            format::meas_delay(d.applied.0, d.nudged.0)
-        ));
+        text.push_str(&format!(" · {}", format::meas_delay_both(d)));
     }
     if let Some(d) = item.delay {
         if d.tracking && d.awaiting_pick {

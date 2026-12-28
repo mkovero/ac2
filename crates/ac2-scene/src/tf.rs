@@ -833,7 +833,18 @@ pub fn transfer_scene(
             .map_or(top.y, |o: &CoherenceOverlay| o.band.bottom());
         let area_top = block + 16.0;
         let area = Rect::new(top.x, area_top, top.w, (top.bottom() - area_top).max(1.0));
-        let notes: Vec<String> = delay.iter().cloned().chain(mask.map(mask_text)).collect();
+        // A line of its own: the plate cuts one to its width, and the delay above it ends
+        // with what it includes.
+        let without = reference
+            .as_ref()
+            .and_then(|r| traces.iter().find(|t| t.key == r.key))
+            .and_then(|t| t.without_latency.clone());
+        let notes: Vec<String> = delay
+            .iter()
+            .cloned()
+            .chain(without)
+            .chain(mask.map(mask_text))
+            .collect();
         let styles: Vec<RowStyle> = legend
             .iter()
             .zip(&shown)

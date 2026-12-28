@@ -36,11 +36,6 @@ only with a test against a known signal, or a check on the rig.
 - **Every setting has a visible control**: done for the Connection page (05828de9e); no record of
   the audit of the other settings.
 
-## Remote outputs (`remote-outputs.md`)
-
-- **Delay with the stated device latency subtracted**, beside the raw figure (decision 3). Today
-  the stated latency is shown only with the audio I/O, never taken off a delay.
-
 ## Measuring across rigs and on the master rack
 
 - **Held as features:** dBu outside the meters (a line calibration, `ac2 cal line`, reaches the

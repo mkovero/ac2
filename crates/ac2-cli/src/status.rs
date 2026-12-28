@@ -573,6 +573,10 @@ fn measurements(i: &Input<'_>) -> Section {
                 between.basis_short(d.applied.0)
             };
             row = row.more(Line::plain(format!("delay {basis}")));
+            if let Some(w) = d.without_stated_latency {
+                let t = ac2_scene::format::without_stated_latency(w.applied.0);
+                row = row.more(Line::plain(format!("delay {t}")));
+            }
         }
         if i.verbose
             && let Some(b) = ac2_scene::cross_rig::banner(label, x, r, ours)

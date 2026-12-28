@@ -168,8 +168,24 @@ pub struct SourceStream {
     pub replaying: bool,
     /// Its backend stamps each block's capture time (JACK, Core Audio, fake, replay).
     pub capture_stamps: bool,
+    /// What its backend states its device's latency is; `None`: it states no one figure.
+    pub device_latency: Option<DeviceLatency>,
     /// The device inputs it captures, each with what is on it.
     pub inputs: Vec<SourceInput>,
+}
+
+/// The latency an audio backend states for its device, frames at the stream's rate. Stated,
+/// not measured.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeviceLatency {
+    /// From the converter to the buffer ac2 reads.
+    pub input_frames: u32,
+    /// From the buffer ac2 writes to the converter.
+    pub output_frames: u32,
+    /// The capture stamps are the time at the converter, `input_frames` before the buffer
+    /// was read (JACK): audio placed by them has the input latency already taken off.
+    pub stamps_at_converter: bool,
 }
 
 /// A captured input of a source rig.
@@ -178,6 +194,8 @@ pub struct SourceStream {
 pub struct SourceInput {
     /// Device input channel (zero-based).
     pub channel: u16,
+    /// A spare input: what is routed into it need not come from the device's converters.
+    pub spare: bool,
     /// What is on it, as that rig declares it; `None`: undeclared.
     pub setup: Option<InputSetup>,
     /// Which calibration applies there.

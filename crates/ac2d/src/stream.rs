@@ -24,6 +24,8 @@ pub(crate) struct Runtime {
     pub(crate) epoch: StreamEpoch,
     pub(crate) open: OpenStream,
     pub(crate) sample_rate: u32,
+    /// What the backend stated its device's latency is when the stream opened.
+    pub(crate) device_latency: Option<ac2_proto::model::DeviceLatency>,
     /// Stream channel per block channel, this rig's only: its device inputs, then the
     /// outputs opened as sources (`OUT_BASE + n`) ([`block_map`]).
     pub(crate) input_map: Vec<u16>,
@@ -291,6 +293,7 @@ impl Runtime {
             epoch,
             open,
             sample_rate: n.sample_rate,
+            device_latency: conv::device_latency(&n.latency),
             input_map: block_map(cfg),
             output_channels: cfg.output_channels,
             gen_handle,

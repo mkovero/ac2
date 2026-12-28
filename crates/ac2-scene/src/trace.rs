@@ -149,6 +149,9 @@ pub struct TfTrace<'a> {
     /// Its delay includes the offset between their clocks or the network's transit, neither
     /// measured, so its readout says that instead of a distance.
     pub delay_between: Option<crate::cross_rig::DelayBetween>,
+    /// The line under its delay readout: the delay without the stated device latency
+    /// ([`crate::readout::arrival_without_latency`]).
+    pub without_latency: Option<String>,
     /// The highest magnitude each column has reached where the curve is drawn,
     /// column-aligned (`hold/<meas>/peak`), while its measurement's peak mode holds.
     pub hold: Option<&'a [f32]>,
@@ -239,6 +242,7 @@ impl<'a> TfTrace<'a> {
                 }),
             faint_phase: false,
             delay_between: None,
+            without_latency: None,
             hold: None,
             min_max: None,
             tracks: false,
@@ -315,6 +319,7 @@ impl<'a> TfTrace<'a> {
             range: None,
             faint_phase: false,
             delay_between: None,
+            without_latency: None,
             hold: None,
             min_max: None,
             tracks: false,

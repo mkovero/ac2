@@ -115,9 +115,12 @@ impl Caption {
 /// `STALE …` outrank every other (`stopped`, the IR view's time origin, the 3D view's
 /// note). A clipped or stale curve reads as a sound, current one without its tag; a
 /// stopped one still shows what it measured, and the origin and the note say how to read
-/// the axes, which the axis labels partly say too.
+/// the axes, which the axis labels partly say too. A second figure of the delay the origin
+/// names goes first: the first one stands without it.
 pub fn tag_priority(tag: &str) -> u8 {
     if tag == "CLIPPED" || tag.starts_with("STALE") {
+        2
+    } else if !tag.ends_with("without stated device latency") {
         1
     } else {
         0

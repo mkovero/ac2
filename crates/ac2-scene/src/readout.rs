@@ -1,5 +1,8 @@
 //! Readout strings: comparison cursor and delay / distance.
 
+use ac2_proto::model::Delay;
+use ac2_proto::units::Seconds;
+
 use crate::comb::Comb;
 use crate::format;
 use crate::trace::{DisplayTrace, TraceKey};
@@ -26,6 +29,27 @@ pub fn delay_readout(delay_s: f64, temp_c: f64) -> String {
         return format::NO_VALUE.to_string();
     }
     format!("{} · {}", format::delay(delay_s), path_at(delay_s, temp_c))
+}
+
+/// Two delays this close are one: below a tenth of a sample at 192 kHz.
+const SAME_DELAY_S: f64 = 5e-7;
+
+/// The line beside a live curve's arrival (`delay` less `nudged`, as its frame was made
+/// with) where the device's stated latency is in it: `6.34 ms without stated device
+/// latency`. `None` while `d` is not the delay the frame shows (it moved since): the two
+/// figures would belong to different delays.
+pub fn arrival_without_latency(d: &Delay, delay: Seconds, nudged: Seconds) -> Option<String> {
+    let same = (d.applied.0 - delay.0).abs() < SAME_DELAY_S
+        && (d.nudged.0 - nudged.0).abs() < SAME_DELAY_S;
+    let w = d.without_stated_latency.filter(|_| same)?;
+    Some(format::without_stated_latency(w.arrival.0))
+}
+
+/// [`arrival_without_latency`] beside the inserted delay of an impulse response.
+pub fn inserted_without_latency(d: &Delay, inserted: Seconds) -> Option<String> {
+    let same = (d.applied.0 - inserted.0).abs() < SAME_DELAY_S;
+    let w = d.without_stated_latency.filter(|_| same)?;
+    Some(format::without_stated_latency(w.applied.0))
 }
 
 /// A comb read from the spacing of its notches (or peaks): a copy delayed by `τ` summed in
@@ -266,6 +290,29 @@ mod tests {
         assert!((Celsius(0.0).speed_of_sound() - 331.3).abs() < 1e-12);
         // 20 °C: 331.3 · √(293.15 / 273.15) = 343.21 m/s.
         assert!((Celsius(20.0).speed_of_sound() - 343.2146).abs() < 1e-3);
+    }
+
+    #[test]
+    fn the_figure_without_the_stated_latency_is_of_the_delay_shown() {
+        let mut d = Delay::zero(MeasId(1), ac2_proto::units::Rev(1));
+        d.applied = Seconds(0.012_44);
+        d.nudged = Seconds(0.000_1);
+        let frame = |ms: f64| arrival_without_latency(&d, Seconds(ms / 1e3), d.nudged);
+        assert_eq!(frame(12.44), None, "none stated");
+        d.without_stated_latency = Some(ac2_proto::model::WithoutStatedLatency {
+            applied: Seconds(0.006_44),
+            arrival: Seconds(0.006_34),
+        });
+        let frame = |ms: f64| arrival_without_latency(&d, Seconds(ms / 1e3), d.nudged);
+        let arrival = "6.34 ms without stated device latency";
+        assert_eq!(frame(12.44).as_deref(), Some(arrival));
+        // A frame made under another delay.
+        assert_eq!(frame(12.54), None);
+        assert_eq!(
+            inserted_without_latency(&d, d.applied).as_deref(),
+            Some("6.44 ms without stated device latency")
+        );
+        assert_eq!(inserted_without_latency(&d, Seconds(0.01)), None);
     }
 
     #[test]

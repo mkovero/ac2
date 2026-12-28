@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 158`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 159`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -948,7 +948,10 @@ only `audio/<channel>` and `source/levels` frames (§5.1) and the §5.8 notices 
 `clocks` (`Clocks`, with its `stamp_map`), `stream`: `SourceStream` \| nil
 {`incarnation` (`StreamIncarnation` {`daemon`, `epoch`}), `sample_rate_hz`,
 `buffer_frames`, `replaying`, `capture_stamps` (whether its backend stamps capture
-times), `inputs`: [`SourceInput` {`channel`, `setup`: `InputSetup` \| nil,
+times), `device_latency`: `DeviceLatency` \| nil {`input_frames`, `output_frames`,
+`stamps_at_converter`} (what its backend states, not measured; `stamps_at_converter`: the
+capture stamps have `input_frames` taken off already, as JACK's), `inputs`: [`SourceInput`
+{`channel`, `spare` (a spare input: not from the device's converters), `setup`: `InputSetup` \| nil,
 `cal_status`, `calibration`: `CalEntry` \| nil, `curve`: `SourceCurve` \| nil
 {`reference`: `MicCurveRef`, `freq`: [f64], `gain_db`: [f64]}}]}}: all of the stream an
 admitted rig sees. `rig.pair` {`peer`: `RigPeer` {`rig`, `name`, `ctrl` (`tcp://host:port`, port 1 … 65534;
@@ -1927,7 +1930,16 @@ last moved `applied` or `nudged`; for a delay made with its measurement, that me
 `config_rev`), `applied: Seconds`, `applied_samples` (f64: samples at the stream rate,
 fraction included), `nudged: Seconds` and `nudged_samples` (f64; the offset of `applied`
 from the arrival, which `delay.nudge` steps and `delay.set` move), `tracking` (the
-operator's switch), `awaiting_pick`. `delay.track` and a pick commit the delay without
+operator's switch), `awaiting_pick`, `without_stated_latency` (`WithoutStatedLatency`
+{`applied: Seconds`, `arrival: Seconds`}: `applied` and `applied − nudged` with the device
+latency the backend states taken off; a second figure to show, never what is applied. The
+key is absent where the backend states no single figure, where the latency is not in the
+delay and while `applied` is 0). It is in the delay when the reference is an output source:
+the output's rig's stated input and output latency, for a measured input of the same rig
+(spare inputs excepted), and for one of another rig when both rigs' stamps are
+`stamps_at_converter` and the remote input is placed on system time. It follows the
+stream, the measurement and the other rig's statement in commits that do not move `rev`.
+`delay.track` and a pick commit the delay without
 moving `rev`. An `ambiguous` finding sets `awaiting_pick` (decision 1c), committing the
 delay and then the finding at consecutive revs: tracking is paused — it moves nothing —
 until the operator resolves it with `delay.insert` or `delay.set`, or runs `delay.find`

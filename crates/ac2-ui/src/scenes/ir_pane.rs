@@ -66,6 +66,7 @@ pub fn ir(
                 freshness: None,
                 selected: st.rig.selected_trace == Some(d.meta.id),
                 tracks,
+                without_latency: None,
             })
             .collect()
     };
@@ -126,6 +127,9 @@ pub fn ir(
                 freshness: Some(freshness(st, ir)),
                 selected: false,
                 tracks,
+                without_latency: st.delay(m.id).and_then(|d| {
+                    ac2_scene::readout::inserted_without_latency(d, f.meta.inserted_delay)
+                }),
             }),
             _ => None,
         });

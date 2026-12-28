@@ -256,6 +256,22 @@ pub struct Delay {
     /// The last finding is ambiguous and the operator has not picked yet (decision 1c):
     /// tracking is paused until `delay.insert`, `delay.set` or a new `delay.find`.
     pub awaiting_pick: bool,
+    /// The delay with the device latency the audio backend states taken off, where that
+    /// latency is in it (the reference is an output's own samples). A second figure to read:
+    /// the delay applied is `applied`. Absent where the backend states none, where the
+    /// latency is not in the delay, and while no delay is applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub without_stated_latency: Option<WithoutStatedLatency>,
+}
+
+/// A delay less the latency its device is stated (not measured) to have.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WithoutStatedLatency {
+    /// [`Delay::applied`] without it.
+    pub applied: Seconds,
+    /// The arrival (`applied` less `nudged`) without it.
+    pub arrival: Seconds,
 }
 
 impl Delay {
@@ -271,6 +287,7 @@ impl Delay {
             nudged_samples: 0.0,
             tracking: false,
             awaiting_pick: false,
+            without_stated_latency: None,
         }
     }
 }

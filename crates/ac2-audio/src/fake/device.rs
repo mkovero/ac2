@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use crate::backend::{
     Backend, BackendKind, ClockRelation, Delivery, DeviceCaps, DeviceId, DeviceSelector, Direction,
     DirectionCaps, DuplexRequest, FrameRange, IndexExactness, Negotiated, Presence, RateRange,
-    SampleFormat, SparePort, StaticLatency,
+    SampleFormat, SparePort,
 };
 use crate::error::{AudioError, Operation, Unsupported};
 use crate::stream::{DuplexStream, Plumbing, StreamParts};
@@ -197,7 +197,7 @@ impl FakeBackend {
             output_format: Some(SampleFormat::F32),
             clock,
             index: IndexExactness::Exact,
-            latency: StaticLatency::Unknown,
+            latency: c.latency.clone(),
             clock_source: None,
             delivery: Delivery::Stepped,
             spare_ports: request
@@ -294,7 +294,7 @@ impl Backend for FakeBackend {
             output,
             duplex_clock,
             index: IndexExactness::Exact,
-            latency: StaticLatency::Unknown,
+            latency: c.latency.clone(),
             clock_sources: Vec::new(),
             notes: Vec::new(),
         };

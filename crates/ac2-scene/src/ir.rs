@@ -403,6 +403,8 @@ struct Extra<'a> {
     legend: Vec<(crate::tf::LegendEntry, Color)>,
     /// The lead's measurement tracks peaks (P): its arrivals are marked and listed.
     tracks: bool,
+    /// The lead's inserted delay without the stated device latency.
+    without_latency: Option<String>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -464,7 +466,10 @@ fn draw(
     let caption = crate::caption::Caption {
         inputs: status.inputs.clone(),
         details: Vec::new(),
-        tags: std::iter::once(origin.clone()).chain(tag.clone()).collect(),
+        tags: std::iter::once(origin.clone())
+            .chain(extra.without_latency.clone())
+            .chain(tag.clone())
+            .collect(),
     };
     let title_end = plot.x + 6.0 + canvas::text_width(&title, theme.small_font_size) + 4.0;
     let room = crate::caption::room(plot, title_end);

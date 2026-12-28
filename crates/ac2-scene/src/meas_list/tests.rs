@@ -88,6 +88,7 @@ fn rows_say_one_delay_and_its_offset_from_the_arrival() {
         nudged_samples: nudged,
         tracking: false,
         awaiting_pick: false,
+        without_stated_latency: None,
     };
     let m = tf(2, "TF 2");
     let row = |d: Delay| {
@@ -113,6 +114,18 @@ fn rows_say_one_delay_and_its_offset_from_the_arrival() {
     assert_eq!(
         r.text,
         "TF  TF 2\n     running · delay 12.479 ms (−0.021 ms from arrival)"
+    );
+    // Where the backend states a latency that is in it: both figures.
+    let mut d = state(604.8, 4.8);
+    d.without_stated_latency = Some(ac2_proto::model::WithoutStatedLatency {
+        applied: Seconds(0.006_6),
+        arrival: Seconds(0.006_5),
+    });
+    d.tracking = true;
+    assert_eq!(
+        row(d).text,
+        "TF  TF 2\n     running · delay 12.60 ms (+0.10 ms from arrival) · 6.60 ms without \
+         stated device latency · tracking"
     );
     let plain = tf(3, "TF 3");
     assert_eq!(
