@@ -96,7 +96,7 @@ fn field_edits_are_not_held() {
 }
 
 /// The daemon's reply to the `meas.update` in `r`: committed on its base, as it was sent.
-fn commit(t: &mut T, r: &[Request]) -> Vec<Request> {
+pub(super) fn commit(t: &mut T, r: &[Request]) -> Vec<Request> {
     let Some((Command::MeasUpdate { meas, base, config }, what)) = calls(r)
         .into_iter()
         .find(|(c, _)| matches!(c, Command::MeasUpdate { .. }))

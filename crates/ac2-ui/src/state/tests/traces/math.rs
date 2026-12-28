@@ -436,6 +436,7 @@ fn edit_meas_on_a_spectrum_changes_its_averaging_and_keeps_the_rest() {
             ("Window".to_owned(), "Hann".to_owned()),
             ("Level".to_owned(), "tone (dBFS)".to_owned()),
             ("Averaging".to_owned(), "off".to_owned()),
+            ("Colour".to_owned(), "colour 2".to_owned()),
         ]
     );
     // Averaging: off → exp τ 0.5 s → exp τ 1 s.

@@ -204,7 +204,7 @@ fn colours_stay(rta: bool, mode: SpectrumMode) -> R {
         now.0.map(|k| k.spectrograph_colours),
         want.0.map(|k| k.spectrograph_colours)
     );
-    let want = now;
+    let mut want = now;
     still(&mut d, m, mode, want, "other display settings")?;
 
     d.key("Ctrl+2");
@@ -215,6 +215,10 @@ fn colours_stay(rta: bool, mode: SpectrumMode) -> R {
     if rta {
         edit(&mut d, m, FieldId::Fraction)?;
         still(&mut d, m, mode, want, "its dialog")?;
+        edit(&mut d, m, FieldId::Colour)?;
+        d.until("the dialog's colour", |s| kept(s, m).1 != want.1)?;
+        want.1 = kept(&d.st, m).1;
+        still(&mut d, m, mode, want, "its colour by the dialog")?;
     }
 
     let pane = d.st.layout.focus;

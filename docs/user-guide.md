@@ -3767,7 +3767,8 @@ A running transfer measurement's row adds the same average state as its pane tit
   row is marked and **A** hides that curve.
 - **Move to measurement…** (**Shift+F2**) files the selected stored trace or math trace
   under another measurement or Imported (**↑/↓**, **Enter**, **Esc**). Only where it is
-  listed changes (a locked trace moves too).
+  listed changes (a locked trace moves too). *Listed under* in the trace's own dialog
+  (**F2**) does the same.
 - **Colour families**: each measurement's live curve has the family's colour, its captures,
   runs and math results lighter and darker shades of the same hue, alternating between the
   far ends of the range so consecutive curves are easy to tell apart. Imports take colours
@@ -3775,7 +3776,8 @@ A running transfer measurement's row adds the same average state as its pane tit
   its new measurement's colours. Deleting a measurement leaves the others' colours alone.
 - **Shift+C** steps the selected measurement to the next colour no other measurement has
   (grey last; on a pane showing a spectrograph, flat or 3D, it steps that pane's colour map instead); palette *Previous colour* steps back. The daemon keeps it (sessions,
-  autosave), so every app shows it. `ac2 meas set <meas> --colour 1…8|grey|auto`. A math
+  autosave), so every app shows it. *Colour* in the measurement's edit
+  dialog picks among the same colours. `ac2 meas set <meas> --colour 1…8|grey|auto`. A math
   trace takes its measurement's colours.
 
 ### Deleting a measurement that owns traces
@@ -3875,8 +3877,9 @@ as a level difference. A locked trace keeps its offset.
 
 ### Rename, export, delete
 
-- **F2** (palette *Rename trace…*, or a double click) renames the selected
-  trace (with a measurement row selected last, F2 is *Edit measurement…*);
+- **F2** (palette *Rename trace…*, or a double click) opens the selected trace's
+  dialog: its name and the measurement it is listed under (with a measurement row selected
+  last, F2 is *Edit measurement…*);
   `ac2 trace rename <trace> <name>`.
 - Palette *Export trace…* writes it as `ac2 trace
   export --csv` does: a file path, or a folder (named after the trace, `Main L S1.csv`, or
@@ -5810,8 +5813,8 @@ Everything in the app is reachable from the keyboard.
   ones grouped (stimulus; measurements, traces and slots; zoom, axes and cursor; panes and
   window; dialogs and app). The full table is the [keyboard map](#keyboard-map).
 - **Ctrl+K** opens the command palette: every command by name, with its key. With nothing
-  typed it lists the focused pane's commands first, in the order of its right-click menu,
-  then the rest. Typing finds
+  typed it lists the focused pane's own commands first, in the order of its right-click
+  menu, then the rest. Typing finds
   a command by its title, its `keys.toml` name or the words a terse title leaves out
   (`unwrap` finds *Phase view*, `grid` *Plot chrome*, `polarity` *Invert polarity*); those
   words are matched, never shown. It finds the measurement tree's rows by name too, a line
@@ -5825,7 +5828,12 @@ Everything in the app is reachable from the keyboard.
 - **Right-click a pane** to focus it and list its commands, grouped by what they act on
   (measurement, delay, view, cursor, …), runs of presets (target curves, finder bands,
   legend corners, smoothing, colour maps) a submenu each, every row with the key that runs
-  it in that pane: the menu teaches the keys. The IR view and the 3D spectrograph list
+  it in that pane: the menu teaches the keys. Under *View* it also has the commands that
+  work everywhere but act on the clicked pane, each only where it can, with what it is set
+  to now: *Grid & zoom* (plot chrome, reset zoom, fit level), *Compare* (compare, clear),
+  *Selected trace* (its slot, its mic curve; only on a pane drawing the trace) and *Pane &
+  window* (maximise, full screen, panes only, transfer stack, turn split, close). *Panes
+  only* goes straight to the last step of **F**. The IR view and the 3D spectrograph list
   their own. A right-click on an Inputs row picks it and lists its resets. The last row,
   *All commands…*, opens the palette. A key closes the menu; **Esc** closes it and does
   nothing else (it does not stop the stimulus). The [stage view](#one-pane-only-full-screen-w)
@@ -6195,6 +6203,7 @@ Keys as on Linux and Windows; on macOS `Ctrl` is `⌘` and `Alt` is `⌥`. Every
 | Connect a rig… | `connect_rig` |
 | Input from another rig… | `add_remote_input` |
 | Paired rigs | `between_rigs` |
+| Panes only, full screen | `panes_only` |
 | Key hints | `key_hints` |
 | Warning toasts | `warning_toasts` |
 | Stimulus outputs menu | `stimulus_outputs` |

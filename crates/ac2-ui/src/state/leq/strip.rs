@@ -204,16 +204,18 @@ impl AppState {
     /// The focused pane, when it shows a history strip with something in it.
     pub(in crate::state) fn leq_strip_target(&self) -> Option<PaneId> {
         let pane = self.layout.focus;
-        if self.layout.kind(pane) != PaneKind::Spl || !self.pane_modes(pane).leq.history {
-            return None;
-        }
-        if !matches!(
-            self.pane_modes(pane).spl,
-            SplMode::Leq | SplMode::MeterLeq | SplMode::Bands
-        ) {
-            return None;
-        }
-        self.strip_shown(pane).map(|_| pane)
+        self.leq_strip_on(pane).then_some(pane)
+    }
+
+    /// Whether pane `pane` draws a Leq history strip.
+    pub(in crate::state) fn leq_strip_on(&self, pane: PaneId) -> bool {
+        self.layout.kind(pane) == PaneKind::Spl
+            && self.pane_modes(pane).leq.history
+            && matches!(
+                self.pane_modes(pane).spl,
+                SplMode::Leq | SplMode::MeterLeq | SplMode::Bands
+            )
+            && self.strip_shown(pane).is_some()
     }
 
     /// A navigation key ([`is_strip_nav`]) on the focused pane's strip.

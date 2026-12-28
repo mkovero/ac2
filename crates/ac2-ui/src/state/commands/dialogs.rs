@@ -65,6 +65,11 @@ impl AppState {
         };
         let from = out.len();
         self.send_form(out);
+        if self.overlay == Overlay::None
+            && let Some((meas, colour)) = typed.new_colour()
+        {
+            self.set_colour(meas, colour, out);
+        }
         // A Programme pane is this app's own, made whatever the daemon says of its levels.
         if self.overlay == Overlay::None
             && typed.kind != FormKind::Programme
@@ -170,6 +175,10 @@ impl AppState {
             }
             return;
         }
+        if let Some(id) = f.trace_edit() {
+            self.submit_trace(id, out);
+            return;
+        }
         if f.kind == FormKind::IrImport {
             match crate::ir_import_dialog::request(f) {
                 Ok(req) => {
@@ -182,6 +191,8 @@ impl AppState {
         }
         let edit = f.edits();
         let transfer = f.kind == FormKind::Transfer && edit.is_none();
+        let moved = f.listed_under();
+        let moved = moved.filter(|o| f.math.as_ref().is_some_and(|m| m.was_under != *o));
         let own_pane = f.math.as_ref().is_some_and(|m| m.own_pane);
         let mut config = match f.meas_config(open.as_ref()) {
             Ok(c) => c,
@@ -191,10 +202,15 @@ impl AppState {
             }
         };
         let req = match edit {
-            Some(meas) => Request::Call {
-                what: format!("{} changed", config.name),
-                cmd: self.meas_update(meas, config),
-            },
+            Some(meas) => {
+                if let Some(owner) = moved {
+                    self.unfold_to(owner);
+                }
+                Request::Call {
+                    what: format!("{} changed", config.name),
+                    cmd: self.meas_update(meas, config),
+                }
+            }
             None => {
                 if transfer {
                     config.stimulus = self.reference_stimulus(&config.kind);
@@ -214,6 +230,46 @@ impl AppState {
         };
         out.push(req);
         self.overlay = Overlay::None;
+    }
+
+    /// Enter on stored trace `id`'s dialog: its name and where it is listed, in one edit;
+    /// nothing changed sends nothing.
+    fn submit_trace(&mut self, id: TraceId, out: &mut Vec<Request>) {
+        let Overlay::Form(f) = &self.overlay else {
+            return;
+        };
+        let name = f.text(crate::forms::FieldId::Name).trim().to_owned();
+        let owner = f.listed_under();
+        let made = if name.is_empty() {
+            Err("type a name".to_owned())
+        } else {
+            self.trace_meta(id)
+        };
+        let t = match made {
+            Ok(t) => t,
+            Err(e) => {
+                if let Overlay::Form(f) = &mut self.overlay {
+                    f.error = Some(e);
+                }
+                return;
+            }
+        };
+        self.overlay = Overlay::None;
+        let mut edit = t.edit.clone();
+        let mut did = Vec::new();
+        if edit.name != name {
+            did.push(format!("renamed to {name}"));
+            edit.name = name;
+        }
+        if let Some(owner) = owner.filter(|o| *o != edit.owner) {
+            did.push(format!("moved to {}", self.group_name(owner)));
+            edit.owner = owner;
+            self.unfold_to(owner);
+        }
+        if !did.is_empty() {
+            let what = format!("{} {}", t.edit.name, did.join(", "));
+            self.call(out, Command::TraceUpdate { trace: id, edit }, what);
+        }
     }
 
     /// Measurement `m` made: a dialog's is what its kind was last used with, once it is

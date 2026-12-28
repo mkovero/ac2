@@ -112,6 +112,7 @@ fn every_command_is_reachable() {
         CommandId::FinderCustom,
         CommandId::FinderObservation,
         CommandId::TransferStack,
+        CommandId::PanesOnly,
         CommandId::SplFast,
         CommandId::SplSlow,
         CommandId::SplImpulse,

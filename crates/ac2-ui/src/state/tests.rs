@@ -891,9 +891,11 @@ mod freq_zoom;
 mod meas_display;
 mod min_max;
 mod pane_display;
+mod pane_extras;
 
 mod acted_row;
 mod compared_row;
+mod edit_dialogs;
 mod edit_row;
 mod palette_rows;
 mod pane_smoothing;

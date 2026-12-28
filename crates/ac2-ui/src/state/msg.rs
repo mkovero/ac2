@@ -27,7 +27,6 @@ pub enum PromptKind {
     /// The slot a stored trace moves to (`none` frees it).
     TraceSlot(TraceId),
     /// A stored trace's new name.
-    TraceRename(TraceId),
     /// Where a stored trace is exported to.
     TraceExport(TraceId),
     /// Custom delay-finder band edges.
@@ -52,7 +51,6 @@ impl PromptKind {
             PromptKind::TraceSlot(_) => {
                 "Slot for the selected trace: 1 … 9 (its holder gives it up), none frees it"
             }
-            PromptKind::TraceRename(_) => "New name for the selected trace",
             PromptKind::TraceExport(_) => {
                 "Export the selected trace to (file path: .wav writes its impulse response, \
                  anything else ac2 CSV; a folder takes the trace's name)"

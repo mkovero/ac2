@@ -358,6 +358,19 @@ fn prompt(app: &App, ctx: &egui::Context, ch: &Chrome) {
         });
 }
 
+/// The colour a colour row stands on, as the curves are drawn in it.
+fn swatch(ui: &mut egui::Ui, c: ac2_scene::primitives::Color, ch: &Chrome) {
+    let (r, _) = ui.allocate_exact_size(egui::vec2(28.0, 12.0), egui::Sense::hover());
+    let fill = crate::theme::c32(c);
+    ui.painter().rect(
+        r,
+        2.0,
+        fill,
+        egui::Stroke::new(1.0, ch.dim),
+        egui::StrokeKind::Inside,
+    );
+}
+
 /// The new-measurement dialogs: one row per field, the focused row highlighted; inputs by
 /// name with their meters; keys drive it, the mouse can too.
 fn form(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
@@ -366,6 +379,7 @@ fn form(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
     };
     let f = f.clone();
     let meters = app.state.input_meters();
+    let families = app.state.families(&app.state.scene_theme());
     backdrop(ctx);
     let mut msg = None;
     // Where the open list hangs: under its field's value.
@@ -464,6 +478,11 @@ fn form(app: &mut App, ctx: &egui::Context, ch: &Chrome) {
                                             } else {
                                                 FormMsg::Cycle(i, 1)
                                             });
+                                        }
+                                        if field.id == crate::forms::FieldId::Colour
+                                            && let Some(c) = f.colour_now()
+                                        {
+                                            swatch(ui, families.family(c).base, ch);
                                         }
                                         if ui.small_button("›").clicked() {
                                             msg = Some(FormMsg::Cycle(i, 1));

@@ -337,17 +337,26 @@ impl AppState {
             self.warn("every other colour is another measurement's");
             return;
         };
+        self.set_colour(m.id, colour, out);
+    }
+
+    /// Measurement `id` drawn in `colour` from now on.
+    pub(super) fn set_colour(
+        &mut self,
+        id: MeasId,
+        colour: ac2_proto::model::ColourFamily,
+        out: &mut Vec<Request>,
+    ) {
+        let Some(name) = self.meas(id).map(|m| m.config.name.clone()) else {
+            return;
+        };
         self.call(
             out,
             Command::MeasColour {
-                meas: m.id,
+                meas: id,
                 colour: Some(colour),
             },
-            format!(
-                "{}: {}",
-                m.config.name,
-                ac2_scene::format::colour_family(colour)
-            ),
+            format!("{name}: {}", ac2_scene::format::colour_family(colour)),
         );
     }
 
@@ -393,6 +402,7 @@ impl AppState {
             }
             C::Quit => self.request_quit(),
             C::Fullscreen => self.cycle_fullscreen(),
+            C::PanesOnly => self.show_panes_only(),
             C::KeyHints => {
                 self.prefs.key_hints = !self.prefs.key_hints;
                 self.prefs_dirty = true;
@@ -568,7 +578,7 @@ impl AppState {
             },
             C::ExportPanePng => self.ask_pane_export(),
             C::TraceRename => match self.selected_trace_meta().cloned() {
-                Some(t) => self.prompt(PromptKind::TraceRename(t.id), t.edit.name.clone()),
+                Some(t) => self.edit_trace(&t),
                 None => self.warn(self.select_trace_first()),
             },
             // The row selected last, as for Delete: a trace is renamed, else the measurement

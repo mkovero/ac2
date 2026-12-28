@@ -196,6 +196,8 @@ pub struct MathForm {
     pub edit: Option<MeasId>,
     /// Where the math trace is listed: the measurement selected when it was made.
     pub owner: TraceOwner,
+    /// Where it was listed when the dialog opened.
+    pub(crate) was_under: TraceOwner,
     /// The name the dialog last filled in: while the name field still holds it, it follows
     /// the expression.
     auto_name: String,
@@ -313,6 +315,7 @@ impl Form {
             candidates,
             edit: None,
             owner,
+            was_under: owner,
             auto_name: String::new(),
             mode: SmoothingMode::MagnitudePhase,
             bands: align::Bands::default(),
@@ -352,6 +355,7 @@ impl Form {
             candidates,
             edit: None,
             owner,
+            was_under: owner,
             auto_name: String::new(),
             mode: SmoothingMode::MagnitudePhase,
             bands: align::Bands::default(),
@@ -424,6 +428,7 @@ impl Form {
             candidates,
             edit: Some(m.id),
             owner: config.owner,
+            was_under: config.owner,
             // An edited math trace keeps its name unless the operator types another.
             auto_name: String::new(),
             mode: config
@@ -435,6 +440,14 @@ impl Form {
         }));
         f.lay_out(picks, Some(FieldId::OperandA));
         Ok(f)
+    }
+
+    /// Adds the row that says where the edited math trace is listed: under one of `all`, or
+    /// Imported.
+    pub(crate) fn with_filing(mut self, all: &[&Measurement]) -> Self {
+        self.filing = Some(crate::forms::filing::Filing::of(all));
+        self.math_changed();
+        self
     }
 
     /// The Spatial average row's dialog: the operator on the average of several, power
@@ -707,12 +720,19 @@ impl Form {
             p.name.clone()
         };
         fields.push(Field::text(FieldId::Name, "Name", name, ""));
+        // A curve after an EQ set is listed with the set ([`Self::math_config`]).
+        if let Some(filing) = &self.filing
+            && !matches!(p.b, Some(Operand::Eq { .. }))
+        {
+            fields.push(filing.field(m.owner));
+        }
         // Every other row comes and goes with the operator and A's kind: they follow the
         // three that are always there, so a choice shifts none of those.
         fields.sort_by_key(|f| match f.id {
             FieldId::Operator => 0,
             FieldId::Name => 1,
             FieldId::Smoothing => 2,
+            FieldId::ListedUnder => 4,
             _ => 3,
         });
         let focus = focus.or_else(|| self.fields.get(self.focus).map(|f| f.id));
@@ -726,7 +746,11 @@ impl Form {
 
     /// After ←/→: the rows that depend on what changed are laid out again.
     pub(crate) fn math_changed(&mut self) {
+        let owner = self.listed_under();
         if let Some(p) = self.picks() {
+            if let (Some(m), Some(o)) = (self.math.as_mut(), owner) {
+                m.owner = o;
+            }
             self.lay_out(p, None);
         }
     }
@@ -788,7 +812,7 @@ impl Form {
                 b: Operand::Eq { meas, .. },
                 ..
             } => TraceOwner::Meas { meas },
-            _ => m.owner,
+            _ => self.listed_under().unwrap_or(m.owner),
         };
         let mut config = MathConfig::of(owner, domain, expr);
         if let Some(r) = p.reference {

@@ -284,11 +284,13 @@ impl AppState {
                         true => ScreenStep::Alone(focus),
                         false => ScreenStep::AllPanes,
                     }),
-                    C::Fullscreen => PaneEdit::Screen(match (self.fullscreen, self.panes_only) {
-                        (false, _) => ScreenStep::Windowed,
-                        (true, true) => ScreenStep::PanesOnly,
-                        (true, false) => ScreenStep::Window,
-                    }),
+                    C::Fullscreen | C::PanesOnly => {
+                        PaneEdit::Screen(match (self.fullscreen, self.panes_only) {
+                            (false, _) => ScreenStep::Windowed,
+                            (true, true) => ScreenStep::PanesOnly,
+                            (true, false) => ScreenStep::Window,
+                        })
+                    }
                     C::NextInTree | C::PrevInTree => {
                         let item = match self.rig.selected_trace {
                             Some(t) => self.row_name(TreeKey::Trace(t)),

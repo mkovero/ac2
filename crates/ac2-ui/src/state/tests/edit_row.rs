@@ -3,6 +3,7 @@
 use ac2_scene::meas_list::TreeKey;
 
 use super::*;
+use crate::forms::FieldId;
 
 /// The tree of `tree_state` with an SPL meter, which no pane shows.
 fn t() -> T {
@@ -44,7 +45,7 @@ fn f2_edits_a_measurement_and_renames_a_trace() {
     t.key("F2");
     assert!(matches!(
         &t.st.overlay,
-        Overlay::Prompt(p) if p.kind == PromptKind::TraceRename(TraceId(3)) && p.text == "pre-EQ"
+        Overlay::Form(f) if f.trace_edit() == Some(TraceId(3)) && f.text(FieldId::Name) == "pre-EQ"
     ));
     t.st.overlay = Overlay::None;
     // A math trace is a measurement: its dialog.

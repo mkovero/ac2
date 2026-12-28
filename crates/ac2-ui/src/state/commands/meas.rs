@@ -108,7 +108,7 @@ impl AppState {
             }
             MeasKind::Math { config } => {
                 let candidates = self.math_candidates(Some(config.owner));
-                Form::edit_math(m, candidates)
+                Form::edit_math(m, candidates).map(|f| f.with_filing(&self.measurements()))
             }
             MeasKind::Spl { .. } => {
                 let leq = crate::leq_dialog::LeqDialog::new(
@@ -124,9 +124,18 @@ impl AppState {
             }
         };
         match form {
-            Ok(f) => self.overlay = Overlay::Form(Box::new(f)),
+            Ok(f) => {
+                let f = f.with_colour(m.id, &self.measurements());
+                self.overlay = Overlay::Form(Box::new(f));
+            }
             Err(e) => self.warn(e),
         }
+    }
+
+    /// Opens stored trace `t`'s dialog: its name and where it is listed.
+    pub(in crate::state) fn edit_trace(&mut self, t: &ac2_proto::model::TraceMeta) {
+        let f = Form::trace(t, &self.measurements());
+        self.overlay = Overlay::Form(Box::new(f));
     }
 
     /// A measurement's row asked to be edited (its edit button): selected as a click on

@@ -188,7 +188,11 @@ impl AppState {
     /// pane's curves. A trace selected in the list that the pane does not draw is not the
     /// key's business: the pane's own measurement is.
     pub fn focused_trace(&self) -> Option<&TraceMeta> {
-        let f = self.layout.focus;
+        self.selected_trace_on(self.layout.focus)
+    }
+
+    /// The selected stored trace, when pane `f` draws it.
+    pub fn selected_trace_on(&self, f: PaneId) -> Option<&TraceMeta> {
         if self.layout.kind(f) == PaneKind::Distortion {
             // The sweep pane draws runs: its own, and those compared behind it.
             let sel = self.rig.selected_trace?;

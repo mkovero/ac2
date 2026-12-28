@@ -29,6 +29,9 @@ impl Form {
             math: None,
             sweep_edit: None,
             meas_edit: None,
+            colour: None,
+            filing: None,
+            trace_edit: None,
             ir_import: None,
             meter: None,
             list: None,
@@ -384,6 +387,7 @@ impl Form {
             | FormKind::SpectrumEdit
             | FormKind::RtaEdit
             | FormKind::TransferEdit
+            | FormKind::Trace
             | FormKind::IrImport
             | FormKind::TargetTilt
             | FormKind::TargetLoudness
@@ -800,6 +804,7 @@ impl Form {
             FormKind::LevelSteps | FormKind::LevelStepsEdit => {
                 return Err("a level-steps dialog".into());
             }
+            FormKind::Trace => return Err("a trace dialog".into()),
             FormKind::IrImport => return Err("an import dialog".into()),
             FormKind::Programme => {
                 return Err("a programme meter dialog".into());

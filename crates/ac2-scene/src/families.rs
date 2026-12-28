@@ -303,6 +303,21 @@ pub fn step_colour(meas: &[&Measurement], id: MeasId, forward: bool) -> Option<C
         .find(|c| !held(c))
 }
 
+/// The colours measurement `id` can take, those no other measurement holds, in the order
+/// [`step_colour`] steps them, and which of them it has now; `None` for a math trace or an
+/// unlisted `id`.
+pub fn free_colours(meas: &[&Measurement], id: MeasId) -> Option<(Vec<ColourFamily>, usize)> {
+    let fams = family_indices(meas);
+    let current = *fams.get(&id)?;
+    let free: Vec<ColourFamily> = (0..FAMILIES)
+        .map(hue)
+        .chain([ColourFamily::Neutral])
+        .filter(|c| *c == current || !fams.values().any(|f| f == c))
+        .collect();
+    let at = free.iter().position(|c| *c == current)?;
+    Some((free, at))
+}
+
 /// The colours imported traces take in turn, given the measurements' families (see the
 /// module docs for the order). Never empty: the neutral base ends it.
 pub fn import_palette(fams: &Families, hues: &BTreeMap<MeasId, ColourFamily>) -> Vec<Color> {

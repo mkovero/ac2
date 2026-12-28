@@ -185,7 +185,7 @@ impl PaneNode {
     }
 
     /// The node `path` leads to from here.
-    fn at(&self, path: &[Side]) -> Option<&PaneNode> {
+    pub(super) fn at(&self, path: &[Side]) -> Option<&PaneNode> {
         match (path.split_first(), self) {
             (None, n) => Some(n),
             (Some((s, rest)), PaneNode::Split { a, b, .. }) => match s {

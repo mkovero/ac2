@@ -53,6 +53,7 @@ impl CommandId {
             C::SimMap => &["simulation", "coverage", "heat", "map", "spl", "zones"],
             C::SimCancel => &["simulation", "stop", "abort"],
             C::Fullscreen => &["window"],
+            C::PanesOnly => &["stage", "window"],
             C::KeyHints => &["shortcuts", "help"],
             C::WarningToasts => &["notifications", "messages"],
             C::StimulusArm | C::StimulusFire => &[

@@ -100,6 +100,12 @@ fn right_click_menu_runs_a_pane_command() {
     assert!(labels(&h, "Smoothing 1/3").is_empty());
     assert_eq!(labels(&h, "Smoothing").len(), 1);
 
+    // What works everywhere but acts on this pane folds too, or is a row of its own.
+    for start in ["Grid & zoom", "Pane & window", "Compare"] {
+        assert_eq!(labels(&h, start).len(), 1, "{start}");
+    }
+    assert!(labels(&h, "Plot chrome").is_empty());
+
     // Opened in the middle of an 800-point window, the menu moves up to show every row
     // above the last, which is below them all.
     let last = h

@@ -38,6 +38,7 @@ pub fn acts_on_naked(c: CommandId) -> bool {
         | C::BetweenRigs
         | C::Quit
         | C::Fullscreen
+        | C::PanesOnly
         | C::KeyHints
         | C::WarningToasts
         | C::StimulusArm
