@@ -45,13 +45,15 @@ pub enum Ready {
 }
 
 impl Ready {
-    /// From the newest frame's `filled` (`None`: no frame) and the delay finder's
-    /// `awaiting_pick`. A pick waits for the operator whatever the averages say.
-    pub fn of(filled: Option<f32>, awaiting_pick: bool) -> Self {
+    /// From the newest frame's `filled` (`None`: no frame), whether part of it is `old`
+    /// (averaged from before a pause of the signal: full, but not of this position), and
+    /// the delay finder's `awaiting_pick`. A pick waits for the operator whatever the
+    /// averages say.
+    pub fn of(filled: Option<f32>, old: bool, awaiting_pick: bool) -> Self {
         match filled {
             _ if awaiting_pick => Self::Pick,
             None => Self::Waiting,
-            Some(f) if f < 1.0 => Self::Settling(f.max(0.0)),
+            Some(f) if f < 1.0 || old => Self::Settling(f.max(0.0)),
             Some(_) => Self::Ready,
         }
     }

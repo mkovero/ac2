@@ -41,6 +41,8 @@ pub struct DisplayTrace {
     /// ([`crate::unresolved::Source::Joined`]): `None` outside those ranges. Empty when the
     /// curve has none.
     pub joined: Vec<Option<Joined>>,
+    /// See [`TfTrace::stale`].
+    pub stale: Vec<crate::stale::Part>,
 }
 
 /// A column inside a range where a curve joins its estimates
@@ -59,6 +61,30 @@ pub enum Joined {
 impl DisplayTrace {
     pub fn is_stale(&self) -> bool {
         self.freshness.is_some_and(|f| f.is_stale())
+    }
+
+    /// The frequencies of the columns drawn: those with a level.
+    pub fn valued(&self) -> impl Iterator<Item = f64> + Clone + '_ {
+        let columns = self.freqs.iter().zip(&self.magnitude_db);
+        columns.filter(|(_, v)| v.is_finite()).map(|(f, _)| *f)
+    }
+
+    /// The opacity of columns `cols`: that of coherence when `by_coherence`, times
+    /// `stale_alpha` where the column is stale. `None`: every column is opaque.
+    pub fn opacity(
+        &self,
+        cols: std::ops::Range<usize>,
+        by_coherence: bool,
+        stale_alpha: f32,
+    ) -> Option<Vec<f32>> {
+        (by_coherence || !self.stale.is_empty()).then(|| {
+            cols.map(|i| {
+                let a = if by_coherence { self.alpha[i] } else { 1.0 };
+                let old = crate::stale::at(&self.stale, self.freqs[i]).is_some();
+                if old { a * stale_alpha } else { a }
+            })
+            .collect()
+        })
     }
 
     /// Whether column `i` is one the line passes over ([`Joined::Thinned`]).
@@ -272,5 +298,6 @@ pub fn display_trace(
             .stored
             .is_some_and(|d| matches!(d.meta.source, TraceSource::Eq { .. })),
         joined: joined_columns(t, n),
+        stale: t.stale.clone(),
     }
 }

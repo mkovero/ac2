@@ -29,6 +29,7 @@ use super::finder::{Finder, RelockSeen};
 use super::fresh::{self, Freshness, Renewal};
 use super::live_ir::IrStage;
 use super::routing::{Routing, RoutingCheck, RoutingLatch};
+use super::stale::{At, Dates};
 use super::tf_smooth::smoother;
 use super::{
     Analysis, Due, Emitter, Flush, JobCmd, JobCtx, LevelsMeter, Pace, SmoothingChange, StampArgs,
@@ -96,6 +97,7 @@ pub(crate) struct Transfer {
     cross: Option<CrossRig>,
     /// When the averages last took in audio, and why not since.
     renewal: Renewal,
+    dates: Dates,
 }
 
 /// The mic-curve correction at each column, in dB (subtracted from `mag`) and as the linear
@@ -167,7 +169,6 @@ impl Transfer {
             delay_samples,
         })
         .map_err(|e| e.to_string())?;
-        let ir = IrStage::new(fs, averaging, &mtw.layout().stages[0], delay_samples)?;
         let smoother = smoother(grid, cfg.smoothing);
         let grid_id = ac2_proto::grid::GridDef::Log {
             ppo: grid.ppo,
@@ -204,8 +205,15 @@ impl Transfer {
             .map(|s| s.hop_s())
             .fold(0.0, f64::max);
         let samples = |s: f64| (s * fs).ceil() as u64;
+        // One bound for every stage: a shallow stage's own span (0.4 s at 48 kHz) is shorter
+        // than the gaps between words, and a mark on it would come and go with them.
+        let bound = fresh::bound(samples(hop), samples(settle_s(&mtw)));
+        mtw.set_stale_after(bound);
+        let stage = &mtw.layout().stages[0];
+        let ir = IrStage::new(fs, averaging, stage, delay_samples, bound)?;
         Ok(Self {
-            renewal: Renewal::new(fresh::bound(samples(hop), samples(settle_s(&mtw)))),
+            renewal: Renewal::new(bound),
+            dates: Dates::default(),
             unresolved,
             column_hz: mtw.column_hz().into(),
             bins,
@@ -427,6 +435,7 @@ impl Transfer {
                 bins: self.bins.as_ref().map(StageStreams::layout),
                 settling: self.settling(),
                 filled: 0.0,
+                stale: Vec::new(),
             },
             mag: vec![f32::NAN; n],
             phase: vec![f32::NAN; n],
@@ -473,6 +482,7 @@ impl Transfer {
     /// mic curve taken off, display-smoothed when `smooth` and smoothing is on.
     fn tf_frame(&mut self, smooth: bool) -> TfFrame {
         self.mtw.frame_into(&mut self.frame);
+        let stale = self.dates.ranges(&self.mtw, self.at());
         let f = &self.frame;
         let validity: Vec<ValidityMask> = f
             .columns
@@ -530,12 +540,21 @@ impl Transfer {
                 bins: self.bins.as_ref().map(StageStreams::layout),
                 settling: self.settling(),
                 filled: self.mtw.fill() as f32,
+                stale,
             },
             mag,
             phase,
             coh: f.coherence.iter().map(|v| *v as f32).collect(),
             validity,
             align: None,
+        }
+    }
+
+    fn at(&self) -> At {
+        At {
+            end: self.end.unwrap_or(0),
+            wall_ns: self.wall,
+            fs: self.fs,
         }
     }
 
@@ -564,7 +583,11 @@ impl Analysis for Transfer {
                 self.renewal
                     .held(x.held().map(|h| h.stamp.audio_sample + 1), newest, self.fs)
             }
-            None => self.renewal.freshness(newest, self.fs),
+            // Its frame says which columns are old.
+            None => Freshness {
+                marked: true,
+                ..self.renewal.freshness(newest, self.fs)
+            },
         };
         Some(Freshness {
             reference_silent: self.guard.banners().no_reference,
@@ -653,7 +676,7 @@ impl Analysis for Transfer {
         let gate = if counted { SampleGate::Reject } else { gate };
         let mut took = false;
         match self.mtw.push(b.start_sample, &self.rbuf, &self.mbuf, gate) {
-            Ok(o) if o.blocks_accumulated > 0 || o.restarted => {
+            Ok(o) if o.blocks_accumulated > 0 || o.restarted || o.stale_changed => {
                 self.generation += 1;
                 took = o.blocks_accumulated > 0;
                 if o.restarted && !took {
@@ -847,9 +870,10 @@ impl Analysis for Transfer {
             .ir_pace
             .due(e, ir_topic, self.ir.generation(), &stamp, now);
         let stopped = self.cross.as_ref().is_some_and(|x| !x.running());
+        let at = self.at();
         if ir_due == Due::Send
             && !stopped
-            && let Some(ir) = self.ir.frame(self.meas, self.delay_s)
+            && let Some(ir) = self.ir.frame(self.meas, self.delay_s, at)
         {
             let sent = e.send(
                 StampArgs {
@@ -925,7 +949,7 @@ impl Analysis for Transfer {
         if self.cross.as_ref().is_some_and(|x| !x.running()) {
             return None;
         }
-        self.ir.frame(self.meas, self.delay_s)
+        self.ir.frame(self.meas, self.delay_s, self.at())
     }
 }
 

@@ -118,7 +118,7 @@ impl Caption {
 /// the axes, which the axis labels partly say too. A second figure of the delay the origin
 /// names goes first: the first one stands without it.
 pub fn tag_priority(tag: &str) -> u8 {
-    if tag == "CLIPPED" || tag.starts_with("STALE") {
+    if tag == "CLIPPED" || tag.starts_with("STALE") || tag.ends_with("at capture") {
         2
     } else if !tag.ends_with("without stated device latency") {
         1

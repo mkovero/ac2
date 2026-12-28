@@ -186,6 +186,7 @@ impl Control {
                     eq_in: Vec::new(),
                     position: None,
                     captured_unsettled: false,
+                    stale: None,
                     superseded: false,
                 };
                 self.add_trace(t, grid, columns, None, None, None);
@@ -489,6 +490,7 @@ impl Control {
             weighting: None,
             level_difference: false,
             mic_curve: false,
+            stale: Vec::new(),
         })
     }
 

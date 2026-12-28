@@ -156,7 +156,7 @@ impl AppState {
         let Some(m) = self.meas(meas) else {
             return Ready::Waiting;
         };
-        let filled = m
+        let frame = m
             .running
             .then(|| {
                 self.rig
@@ -168,12 +168,18 @@ impl AppState {
                         stream: Stream::Tf,
                     })
                     .and_then(|f| match &f.frame.data {
-                        ac2_proto::FrameData::Tf(t) => Some(t.meta.filled),
+                        ac2_proto::FrameData::Tf(t) => {
+                            Some((t.meta.filled, !t.meta.stale.is_empty()))
+                        }
                         _ => None,
                     })
             })
             .flatten();
-        Ready::of(filled, self.delay(m.id).is_some_and(|d| d.awaiting_pick))
+        Ready::of(
+            frame.map(|(filled, _)| filled),
+            frame.is_some_and(|(_, old)| old),
+            self.delay(m.id).is_some_and(|d| d.awaiting_pick),
+        )
     }
 
     /// How many of `traces` a walk captured before ready.

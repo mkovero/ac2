@@ -99,6 +99,7 @@ pub(crate) fn data() -> TraceData {
             eq_in: Vec::new(),
             position: None,
             captured_unsettled: false,
+            stale: None,
             superseded: false,
         },
         mag_db: vec![-6.0; n],

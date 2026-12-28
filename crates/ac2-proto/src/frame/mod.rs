@@ -29,6 +29,7 @@ mod flags;
 mod harmonics;
 mod hold;
 mod levels;
+mod math_meta;
 mod meta;
 mod noise;
 mod per_frame;
@@ -55,13 +56,14 @@ pub use harmonics::{
     SpecHarmonics, ThdnReading, ThdnUnreadable, Unsteady,
 };
 pub use hold::{HoldFrame, HoldMeta, HoldReading};
+pub use math_meta::{MathQuantity, MathState, OperandState, OperandStatus};
 pub use meta::{
     AudioHealth, BandLeqMeta, BandWindowState, Busiest, DaemonHealth, FrameHeader, FrameMeta,
     GenSummary, GonioMeta, GonioPairMeta, IrMeta, KaMeta, LeqMeta, LeqPeak, LeqRun, LevelAbsence,
-    LevelsMark, LevelsMeta, LoadOwner, LoudnessSource, LoudnessSourceMeta, MathQuantity, MathState,
-    MedianCoherence, MeterPair, OperandState, OperandStatus, PairLevels, PreviewLevelsMeta,
-    QuietSide, RemoteLevelState, RemoteLevels, RtaMeta, SourceLevelsMeta, SourceLoudness, SpecBand,
-    SpecBands, SpecMeta, SplMeta, StreamLevelsMeta, TfMeta, ThreadLoad, TimingMeta, TimingWindow,
+    LevelsMark, LevelsMeta, LoadOwner, LoudnessSource, LoudnessSourceMeta, MedianCoherence,
+    MeterPair, PairLevels, PreviewLevelsMeta, QuietSide, RemoteLevelState, RemoteLevels, RtaMeta,
+    SourceLevelsMeta, SourceLoudness, SpecBand, SpecBands, SpecMeta, SplMeta, StreamLevelsMeta,
+    TfMeta, ThreadLoad, TimingMeta, TimingWindow,
 };
 pub use noise::{NOISE_DB_MIN, NoiseReading, SpecNoise};
 pub use schema::{ArrayDesc, ArrayName, ArrayPer, Elem, FrameKind, Unit};

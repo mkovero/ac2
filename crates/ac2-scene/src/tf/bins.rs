@@ -383,6 +383,7 @@ fn with_bins(
         note: d.note.clone(),
         dashed: d.dashed,
         joined: Vec::new(),
+        stale: d.stale.clone(),
     };
     let joined = !d.joined.is_empty();
     let grid = |out: &mut DisplayTrace, i: usize| {

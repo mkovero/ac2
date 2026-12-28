@@ -121,6 +121,8 @@ pub struct CursorRow {
     /// Phase in the pane's mode: degrees, or group delay in ms.
     pub phase: String,
     pub coherence: String,
+    /// Where the column read is a stale one ([`crate::stale`]), its age: `STALE 12 s`.
+    pub stale: Option<String>,
 }
 
 /// The comparison cursor: one frequency, every trace's values at its nearest column.
@@ -148,6 +150,7 @@ pub fn cursor_readout(traces: &[DisplayTrace], hz: f64, phase: PhaseView) -> Opt
                     magnitude: format::NO_VALUE.to_owned(),
                     phase: format::NO_VALUE.to_owned(),
                     coherence: format::NO_VALUE.to_owned(),
+                    stale: None,
                 };
             };
             let f = t.freqs[i];
@@ -164,6 +167,7 @@ pub fn cursor_readout(traces: &[DisplayTrace], hz: f64, phase: PhaseView) -> Opt
                 magnitude: format::ratio_readout(t.magnitude_db[i]),
                 phase,
                 coherence: format::coherence_readout(t.coherence[i]),
+                stale: crate::stale::at(&t.stale, f).map(|p| p.age.tag()),
             }
         })
         .collect();
@@ -468,6 +472,7 @@ mod tests {
             note: None,
             dashed: false,
             joined: Vec::new(),
+            stale: Vec::new(),
         }
     }
 

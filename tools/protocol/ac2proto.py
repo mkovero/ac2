@@ -336,6 +336,7 @@ _GONIO_PAIR = [("left", None), ("right", None), ("gain_dbfs", None)]
 # A peak or dip goes as `[freq, column]`.
 # The median γ² of a transfer's judged columns; nil inside: none judged.
 _COHERENCE = ("opt", [("median", None)])
+_STALE_AGE = ("tagged", {"since": [("newest", None)], "at_capture": [("age", None)]})
 _PEAKS = ("opt", [("max", None), ("min", None), ("comb", None)])
 META = {
     "tf": [("delay", None), ("nudged", None), ("smoothing", ("opt", _SMOOTHING)), ("mic_curve", None),
@@ -343,7 +344,8 @@ META = {
            ("unresolved", ("opt", ("list", [("lo_hz", None), ("hi_hz", None), ("bin_hz", None)]))),
            ("bins", ("opt", [("stages", ("list", [("first_bin", None), ("bins", None), ("bin_hz", None)])),
                              ("blends", ("list", [("lo_hz", None), ("hi_hz", None)]))])),
-           ("settling", ("opt", [("lo_hz", None), ("hi_hz", None)])), ("filled", None),
+           ("settling", ("opt", [("lo_hz", None), ("hi_hz", None)])),
+           ("stale", ("list", [("lo_hz", None), ("hi_hz", None), ("age", _STALE_AGE)])), ("filled", None),
            ("coherence", _COHERENCE), ("peaks", _PEAKS)],
     "bins": [("stage", None), ("factor", None), ("sample_rate_hz", None), ("bin_hz", None), ("first_bin", None),
              ("hop", None), ("delay", None), ("nudged", None), ("mic_curve", None),
@@ -352,7 +354,7 @@ META = {
              ("reading", ("opt", [("scale", None), ("level", None), ("cal", _CAL), ("mic_curve", None)])),
              ("blank_below", None)],
     "ir": [("sample_rate_hz", None), ("t0", None), ("dt", None), ("inserted_delay", None),
-           ("peak", _IR_PEAK)],
+           ("peak", _IR_PEAK), ("stale", ("opt", _STALE_AGE))],
     "rta": [("fraction", None), ("weighting", None), ("scale", None), ("cal", _CAL), ("mic_curve", None),
             ("mic_range", ("opt", [("lo_hz", None), ("hi_hz", None)])), ("math", _MATH), ("peaks", _PEAKS)],
     "spec": [("window", None), ("scale", None), ("level", None), ("cal", _CAL), ("mic_curve", None),

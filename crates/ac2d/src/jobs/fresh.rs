@@ -1,7 +1,14 @@
 //! How current a job's result is, for `trace.capture`: a stored trace claims to be what the
 //! measurement read at its stamp, so a result the job has stopped renewing (its averages
 //! held while the reference is silent, a remote input is missing or the rigs' clocks part)
-//! must not be stored as if it were current.
+//! must not be stored as if it were current. A transfer's result says itself which of its
+//! columns are old ([`super::stale`]), so it is stored with that mark; a walk's point is not,
+//! since its average is over positions measured now.
+
+use ac2_proto::model::StaleRange;
+use ac2_proto::units::WallNs;
+
+use super::stale;
 
 /// Renewals a running result may miss before a capture refuses it. A live reference with
 /// gaps in it (music, speech) holds the averages for a moment at a time; a few of the
@@ -28,6 +35,8 @@ pub(crate) struct Freshness {
     pub(crate) fs: f64,
     /// The job's reference input is below its floor: why nothing renews the result.
     pub(crate) reference_silent: bool,
+    /// The result states which of its columns are old, so an old one may be stored.
+    pub(crate) marked: bool,
 }
 
 /// What [`Freshness::verdict`] makes of a result.
@@ -73,6 +82,7 @@ pub(crate) fn refusal(name: &str, f: &Freshness) -> Option<String> {
     };
     match f.verdict() {
         Verdict::Current => None,
+        Verdict::Old { .. } if f.marked => None,
         Verdict::Nothing if f.reference_silent => {
             Some(format!("{name}: {why}no result to capture"))
         }
@@ -81,6 +91,34 @@ pub(crate) fn refusal(name: &str, f: &Freshness) -> Option<String> {
             "{name}: {why}no current result to capture (the newest is {age_s:.1} s old)"
         )),
     }
+}
+
+/// A walk's refusal of a point's result: also of one that says it is old, in whole or in
+/// part (`stale`, as of `wall`).
+pub(crate) fn walk_refusal(
+    name: &str,
+    f: Option<&Freshness>,
+    stale: &[StaleRange],
+    wall: WallNs,
+) -> Option<String> {
+    if let Some(f) = f
+        && let Some(why) = refusal(
+            name,
+            &Freshness {
+                marked: false,
+                ..*f
+            },
+        )
+    {
+        return Some(why);
+    }
+    let age_s = stale
+        .iter()
+        .map(|r| stale::age_at(r.age, wall).0)
+        .reduce(f64::max)?;
+    Some(format!(
+        "{name}: no current result to capture (part of it is {age_s:.1} s old)"
+    ))
 }
 
 /// The renewal bookkeeping of a job whose averages a gate can hold.
@@ -117,6 +155,7 @@ impl Renewal {
             bound: self.bound,
             fs,
             reference_silent: false,
+            marked: false,
         }
     }
 
@@ -128,6 +167,7 @@ impl Renewal {
             bound: self.bound,
             fs,
             reference_silent: false,
+            marked: false,
         }
     }
 }

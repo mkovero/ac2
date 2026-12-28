@@ -59,6 +59,11 @@
 //! `# band_level: …`; the import reads the JSON line. A reader of this version that meets a
 //! file without it (written before spectra kept their analysis) reads the trace without.
 //!
+//! A transfer trace captured while part of it was from before a pause of the signal says
+//! which columns, and how old they and its impulse response were, in one JSON header line
+//! (`# stale_at_capture: {…}`, [`StaleCapture`](ac2_proto::model::StaleCapture)); without
+//! the line no part was.
+//!
 //! A line beginning `# impulse response:` stands between the two tables in every export that
 //! has both: they differ in column count, and that line is what a reader splits on.
 //!
@@ -260,6 +265,8 @@ pub struct Imported {
     pub ir: Option<TransferIr>,
     /// A spectrum export's analysis and band levels at capture.
     pub spectrum: Option<Box<ac2_proto::model::SpectrumCapture>>,
+    /// The part of an exported transfer trace averaged from before a pause of the signal.
+    pub stale: Option<Box<ac2_proto::model::StaleCapture>>,
     /// What the file held that the import does not keep.
     pub notes: Vec<ImportNote>,
     /// An impulse-response file's facts ([`crate::ir_wav`]).
@@ -310,6 +317,7 @@ fn import_text(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
         ir: None,
         notes: Vec::new(),
         spectrum: None,
+        stale: None,
         ir_file: None,
         level_difference: false,
     })

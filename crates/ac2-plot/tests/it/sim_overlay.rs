@@ -103,6 +103,7 @@ fn frame() -> IrFrame {
             t0: Seconds(-0.005),
             dt: Seconds(dt),
             inserted_delay: Seconds(0.0),
+            stale: None,
         },
         linear,
         etc: None,

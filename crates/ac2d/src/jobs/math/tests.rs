@@ -70,6 +70,7 @@ fn member(meas: u32, db: f32, arrival: f64, inserted: f64, prot: ProtectionFlags
                 bins: None,
                 settling: None,
                 filled: 1.0,
+                stale: Vec::new(),
             },
             mag: vec![db; f.len()],
             phase,
@@ -105,6 +106,7 @@ fn stored(db: f32, delay: f64, time_base: Option<StreamEpoch>) -> Answer {
         level: None,
         level_difference: false,
         mic_curve: false,
+        stale: Vec::new(),
     }))
 }
 

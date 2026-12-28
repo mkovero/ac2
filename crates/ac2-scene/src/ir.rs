@@ -302,7 +302,8 @@ pub fn ir_scene(
     ctx: &IrCtx,
 ) -> IrScene {
     let tag = freshness.and_then(|f| f.tag());
-    draw(frame, color, freshness, tag, ctx, None, &Extra::default())
+    let dim = freshness.is_some_and(|f| f.is_stale());
+    draw(frame, color, dim, tag, ctx, None, &Extra::default())
 }
 
 /// [`ir_scene`] of a transfer function across two rigs: its inserted delay includes what
@@ -318,7 +319,7 @@ pub fn ir_scene_between(
     draw(
         frame,
         color,
-        freshness,
+        freshness.is_some_and(|f| f.is_stale()),
         tag,
         ctx,
         Some(between),
@@ -338,6 +339,12 @@ pub fn stored_frame(d: &TraceData) -> Option<IrFrame> {
             dt: s.ir.dt,
             inserted_delay: d.meta.delay,
             peak: d.ir_peak?,
+            stale: d
+                .meta
+                .stale
+                .as_ref()
+                .and_then(|s| s.ir)
+                .map(|age| ac2_proto::model::StaleAge::AtCapture { age }),
         },
         linear: s.ir.linear.clone(),
         etc: Some(s.ir.etc_db.clone()),
@@ -349,8 +356,22 @@ pub fn stored_frame(d: &TraceData) -> Option<IrFrame> {
 /// a trace captured without one.
 pub fn stored_ir_scene(d: &TraceData, color: Color, ctx: &IrCtx) -> Option<IrScene> {
     let frame = stored_frame(d)?;
-    let tag = Some(d.meta.edit.name.clone());
-    Some(draw(&frame, color, None, tag, ctx, None, &Extra::default()))
+    let age = overlay::stored_age(&frame);
+    let name = d.meta.edit.name.clone();
+    let tag = std::iter::once(name)
+        .chain(age.map(crate::stale::Age::tag))
+        .collect::<Vec<_>>()
+        .join(" · ");
+    let dim = age.is_some();
+    Some(draw(
+        &frame,
+        color,
+        dim,
+        Some(tag),
+        ctx,
+        None,
+        &Extra::default(),
+    ))
 }
 
 /// Points above which an IR line is drawn [`per_pixel`]: a live IR (6144 points at 48 kHz,
@@ -411,7 +432,7 @@ struct Extra<'a> {
 fn draw(
     frame: &IrFrame,
     color: Color,
-    freshness: Option<Freshness>,
+    dim: bool,
     tag: Option<String>,
     ctx: &IrCtx,
     between: Option<&crate::cross_rig::DelayBetween>,
@@ -569,11 +590,7 @@ fn draw(
             (xs, ys)
         };
         let (points, _) = gapped(&xs, &ys, None, |_, _| false);
-        let dim = if freshness.is_some_and(|f| f.is_stale()) {
-            theme.stale_alpha
-        } else {
-            1.0
-        };
+        let dim = if dim { theme.stale_alpha } else { 1.0 };
         c.data.polylines.push(Polyline::clipped(
             points,
             Stroke::solid(color.with_alpha(dim), (theme.trace_width * 0.75).max(1.0)),

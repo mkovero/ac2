@@ -152,6 +152,7 @@ pub(super) fn eq_trace_meta() -> TraceMeta {
         eq_in: Vec::new(),
         position: None,
         captured_unsettled: false,
+        stale: None,
         superseded: false,
         ..trace_meta()
     }

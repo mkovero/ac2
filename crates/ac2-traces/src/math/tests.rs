@@ -476,6 +476,7 @@ fn level_trace(grid: GridDef, columns: Columns) -> StoredTrace {
             eq_in: Vec::new(),
             position: None,
             captured_unsettled: false,
+            stale: None,
             superseded: false,
         },
         grid,

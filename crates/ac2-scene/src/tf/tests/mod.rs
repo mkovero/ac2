@@ -17,6 +17,7 @@ mod panes;
 mod plates;
 mod range_band;
 mod smoothing;
+mod stale;
 
 const SIZE: Viewport = Viewport::new(960.0, 600.0);
 
@@ -83,6 +84,7 @@ fn trace(c: &Cols, key: TraceKey, delay: f64) -> TfTrace<'_> {
         compared: false,
         mic_range: None,
         settling: None,
+        stale: Vec::new(),
         unresolved: None,
     }
 }

@@ -174,6 +174,7 @@ impl Data {
             compared: false,
             mic_range: None,
             settling: None,
+            stale: Vec::new(),
             unresolved: None,
         }
     }
@@ -484,6 +485,7 @@ fn live_frame(freqs: &[f64], tau: f64, applied: f64, nudged: f64) -> TfFrame {
             bins: None,
             settling: None,
             filled: 1.0,
+            stale: Vec::new(),
         },
         mag: vec![0.0; n],
         phase: measured_phase(freqs, tau, applied),

@@ -27,6 +27,7 @@ impl Analysis for HeldOperand {
             bound: 48_000,
             fs: FS,
             reference_silent: false,
+            marked: false,
         })
     }
     fn result_generation(&self) -> Option<u64> {

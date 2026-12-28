@@ -177,9 +177,12 @@ struct Rig {
 }
 
 fn rig(name: &str) -> Rig {
+    rig_on(name, manual_rig())
+}
+
+fn rig_on(name: &str, backend: ac2_audio::FakeBackend) -> Rig {
     init_log();
     let dir = tempfile::tempdir().unwrap();
-    let backend = manual_rig();
     let mut cfg = config(backend.clone(), inproc(name));
     cfg.lease_expiry = Duration::from_secs(60);
     cfg.session_dir = Some(dir.path().join("sessions"));

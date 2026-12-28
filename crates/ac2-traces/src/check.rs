@@ -295,6 +295,25 @@ pub fn spectrum_capture(c: &ac2_proto::model::SpectrumCapture) -> Result<(), Str
     Ok(())
 }
 
+/// Checks the stale part of a captured transfer trace: ranges from low to high, ages finite
+/// and not negative.
+pub fn stale_capture(c: &ac2_proto::model::StaleCapture) -> Result<(), String> {
+    let age = |s: f64| s.is_finite() && s >= 0.0;
+    for r in &c.columns {
+        let (lo, hi) = (r.lo_hz.0, r.hi_hz.0);
+        if !(lo <= hi && lo.is_finite() && hi.is_finite()) {
+            return Err(format!("a stale range {lo}–{hi} Hz"));
+        }
+        if !age(r.age.0) {
+            return Err(format!("{lo}–{hi} Hz: an age of {} s", r.age.0));
+        }
+    }
+    match c.ir {
+        Some(s) if !age(s.0) => Err(format!("an impulse response {} s old", s.0)),
+        _ => Ok(()),
+    }
+}
+
 /// Checks a mic curve's normalisation frequency: the curve is evaluated there, so it is a
 /// finite frequency above 0 Hz.
 pub fn mic_f_norm(f: f64) -> Result<(), String> {

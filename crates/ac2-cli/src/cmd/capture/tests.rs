@@ -14,6 +14,7 @@ fn fill(seq: u64, filled: f32) -> Fill {
         current: true,
         stale: false,
         awaiting_pick: false,
+        old_part: false,
     }
 }
 
@@ -29,6 +30,7 @@ fn held(filled: f32, stale: bool, broken: bool) -> TopicFrame {
     if let FrameData::Tf(f) = &mut frame.data {
         f.meta.filled = filled;
         f.meta.settling = None;
+        f.meta.stale.clear();
     }
     TopicFrame {
         topic: Topic::Data {
@@ -49,6 +51,22 @@ fn a_live_current_frame_counts() {
     let f = Fill::of(&held(1.0, false, false), WANT).unwrap();
     assert!(f.full(), "{f:?}");
     assert_eq!(f.seq, 1234);
+}
+
+#[test]
+fn a_part_from_before_a_pause_is_not_settled() {
+    let mut h = held(1.0, false, false);
+    let old = ac2_proto::samples::tf_frame();
+    let FrameData::Tf(old) = &old.data else {
+        panic!("a tf sample");
+    };
+    let mut frame = (*h.frame).clone();
+    if let FrameData::Tf(f) = &mut frame.data {
+        f.meta.stale.clone_from(&old.meta.stale);
+    }
+    h.frame = Arc::new(frame);
+    let f = Fill::of(&h, WANT).unwrap();
+    assert!(f.known() && !f.full(), "{f:?}");
 }
 
 #[test]

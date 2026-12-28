@@ -36,6 +36,7 @@ pub(super) fn ir_event(meas: u32) -> ConnEvent {
                 t0: Seconds(-0.0005),
                 dt: Seconds(0.0001),
                 inserted_delay: Seconds(0.0125),
+                stale: None,
             },
             linear,
             etc: None,

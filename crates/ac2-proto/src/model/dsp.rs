@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::units::{Hz, Seconds, TraceId};
+use crate::units::{Hz, Seconds, TraceId, WallNs};
 
 /// Fractional-octave band designator for RTA bands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -284,6 +284,72 @@ pub struct FreqRange {
     pub lo_hz: Hz,
     /// Upper edge.
     pub hi_hz: Hz,
+}
+
+/// How old the audio behind a value is that its average still holds from before a pause: the
+/// reference was silent (or clipped, or weak) for longer than an average may stand still.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum StaleAge {
+    /// A running average's: when the newest audio from before the pause was taken in. A
+    /// time and not an age, so it stands while the average does and a delta repeats
+    /// nothing; the reader counts the age.
+    Since {
+        /// Daemon wall-clock time of that audio.
+        newest: WallNs,
+    },
+    /// A stored curve's: its age when it was captured.
+    AtCapture {
+        /// That age.
+        age: Seconds,
+    },
+}
+
+/// Columns of a transfer curve whose averages hold audio from before a pause. A column stays
+/// in one until its own average holds none: the short windows of the high frequencies are
+/// rid of it first, the long ones of the lows last.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StaleRange {
+    /// Lower edge of its lowest column.
+    pub lo_hz: Hz,
+    /// Upper edge of its highest column.
+    pub hi_hz: Hz,
+    /// How old.
+    pub age: StaleAge,
+}
+
+/// What of a stored transfer curve was stale when it was captured.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StaleCapture {
+    /// The stale columns, ascending and disjoint.
+    pub columns: Vec<AgedRange>,
+    /// The age of its impulse response, which is one average as a whole.
+    pub ir: Option<Seconds>,
+}
+
+impl StaleCapture {
+    /// Its columns as a live curve states its own.
+    pub fn ranges(&self) -> impl Iterator<Item = StaleRange> + '_ {
+        self.columns.iter().map(|c| StaleRange {
+            lo_hz: c.lo_hz,
+            hi_hz: c.hi_hz,
+            age: StaleAge::AtCapture { age: c.age },
+        })
+    }
+}
+
+/// A run of a stored curve's columns with their age at capture.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AgedRange {
+    /// Lower edge.
+    pub lo_hz: Hz,
+    /// Upper edge.
+    pub hi_hz: Hz,
+    /// Age at capture.
+    pub age: Seconds,
 }
 
 /// Where a curve stored at `resolution` has columns closer together than its analysis

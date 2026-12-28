@@ -522,6 +522,9 @@ pub struct TraceMeta {
     /// measurement was ready (the delay moved since they restarted, an arrival to pick, or a
     /// fault, too): its row says so. A walk's still counts in the walk's average.
     pub captured_unsettled: bool,
+    /// What of a transfer curve was stale at capture: held from before a pause of the
+    /// stimulus. Averages and math stored from such a trace keep it. `None`: nothing was.
+    pub stale: Option<Box<super::StaleCapture>>,
     /// A redone or skipped walk point's capture: kept and listed, out of the walk's average.
     pub superseded: bool,
 }

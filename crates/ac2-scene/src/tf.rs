@@ -259,6 +259,7 @@ fn legend_entry(
     if let Some(tag) = t.freshness.and_then(|f| f.tag()) {
         tags.push(tag);
     }
+    tags.extend(crate::stale::tags(&t.stale, t.valued()));
     let mut text = t.name.clone();
     for tag in &tags {
         text.push_str(" · ");
@@ -269,7 +270,7 @@ fn legend_entry(
         name: t.name.clone(),
         tags,
         text,
-        stale: t.is_stale(),
+        stale: t.is_stale() || crate::stale::whole(&t.stale, t.valued()),
         selected,
     }
 }
@@ -634,9 +635,11 @@ pub fn transfer_scene(
                 (TfPaneKind::Phase, PhaseView::GroupDelay { .. }) => 1000.0,
                 _ => 1.0,
             };
-            // The coherence trace itself is never faded by coherence.
-            let alpha = (kind != TfPaneKind::Coherence && view.tf.coherence.alpha)
-                .then(|| &t.alpha[cols.clone()]);
+            // The coherence trace itself is never faded by coherence; a stale part of any
+            // is dimmed.
+            let fade = kind != TfPaneKind::Coherence && view.tf.coherence.alpha;
+            let alpha = t.opacity(cols.clone(), fade, theme.stale_alpha);
+            let alpha = alpha.as_deref();
             let wrapped = kind == TfPaneKind::Phase && view.tf.phase == PhaseView::Wrapped;
             let mut stroke = trace_stroke(t, selected == Some(t.key), theme);
             // A held cross-rig result's phase is drawn faint: its magnitude stands, but its
@@ -705,7 +708,7 @@ pub fn transfer_scene(
                     &xs,
                     &t.coherence[cols.clone()],
                     |v| om.to_px(v),
-                    None,
+                    t.opacity(cols.clone(), false, theme.stale_alpha).as_deref(),
                     joined,
                     false,
                     stroke,
@@ -803,6 +806,10 @@ pub fn transfer_scene(
             cr.freq = format!("{} · {note}", cr.freq);
         }
     }
+    if !view.naked() {
+        let plots: Vec<Rect> = panes_at.iter().map(|(_, r)| *r).collect();
+        stale_edge::draw(&mut c, &plots, &xm, traces, drawn, theme);
+    }
     let delay = reference.as_ref().map(|r| {
         let name = shown
             .iter()
@@ -878,8 +885,13 @@ pub fn transfer_scene(
         let lines: Vec<(String, Color)> = std::iter::once((cr.freq.clone(), theme.text))
             .chain(cr.rows.iter().filter_map(|r| {
                 let t = drawn.iter().find(|t| t.key == r.key)?;
-                let text = readout::row(&[&r.name, &r.magnitude, &r.phase, &r.coherence]);
-                Some((text, trace_stroke(t, false, theme).color))
+                let mut text = readout::row(&[&r.name, &r.magnitude, &r.phase, &r.coherence]);
+                let mut color = trace_stroke(t, false, theme).color;
+                if let Some(stale) = &r.stale {
+                    text = readout::row(&[&text, stale]);
+                    color = color.with_alpha(theme.stale_alpha);
+                }
+                Some((text, color))
             }))
             .collect();
         // Under the plates: the line runs behind the legend, never through its text.
@@ -953,6 +965,7 @@ pub mod bins;
 pub(crate) mod extremes;
 mod line;
 mod mark;
+mod stale_edge;
 pub use extremes::{Comb, TfExtremes, tracked};
 pub use mark::jump;
 
