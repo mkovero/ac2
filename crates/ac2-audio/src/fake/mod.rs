@@ -50,8 +50,8 @@ mod tests;
 mod tones;
 
 pub use config::{
-    FakeConfig, FakeConfigError, FakeDrive, FakeEndpoints, FakeFault, FakePath, FakeReverb,
-    InputContent, Pace, StartStampError, signature,
+    FakeCompressor, FakeConfig, FakeConfigError, FakeDrive, FakeEndpoints, FakeFault, FakePath,
+    FakeReverb, InputContent, Pace, StartStampError, signature,
 };
 pub use device::FakeBackend;
 pub use noise::TrueTimeNoise;

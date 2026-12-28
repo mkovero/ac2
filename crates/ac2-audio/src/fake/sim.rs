@@ -9,7 +9,7 @@ use crate::load::LoadTimer;
 use crate::output::{OutputRenderer, OutputStamp};
 use crate::rng::Rng;
 
-use super::analog::{Reverb, SINC_HALF, SINC_PHASES, shape, sinc_table};
+use super::analog::{Compressor, Reverb, SINC_HALF, SINC_PHASES, shape, sinc_table};
 use super::config::OutputFaultKind;
 use super::config::{FakeConfig, FakeFault, InputContent, OutputFault, output_faults, signature};
 use super::noise::TrueTimeNoise;
@@ -95,6 +95,7 @@ struct PathRt {
     poly: Box<[f64]>,
     rng: Rng,
     reverb: Option<Reverb>,
+    compressor: Option<Compressor>,
 }
 
 pub(super) struct Sim {
@@ -195,6 +196,9 @@ impl Sim {
                 poly: p.nonlinearity.clone().into_boxed_slice(),
                 rng: Rng::new(seeds.next_u64()),
                 reverb: p.reverb.map(|r| Reverb::new(r, f64::from(cfg.sample_rate))),
+                compressor: p
+                    .compressor
+                    .map(|c| Compressor::new(c, f64::from(cfg.sample_rate))),
             })
             .collect();
         let input_rngs = (0..device_inputs)
@@ -530,6 +534,15 @@ impl Sim {
                     let x = self.dac_interp(output, pos - t as f64);
                     acc += coef * shape(&self.paths[p].poly, x);
                 }
+            }
+        }
+        if self.paths[p].compressor.is_some() {
+            let x = [-1, 0, 1].map(|k: i64| match self.drift_ratio {
+                None => self.dac_at(output, n as i64 - delay as i64 + k),
+                Some(ratio) => self.dac_interp(output, n as f64 * ratio - delay + k as f64),
+            });
+            if let Some(c) = self.paths[p].compressor.as_mut() {
+                acc = c.tick(x, acc);
             }
         }
         if let Some(r) = self.paths[p].reverb.as_mut() {

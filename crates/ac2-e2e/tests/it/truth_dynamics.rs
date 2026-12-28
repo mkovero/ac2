@@ -1,8 +1,10 @@
 //! What a dynamics run says about two devices whose gain at every level is stated: one that
-//! takes gain away the louder it gets, with the distortion that makes, and a plain cable.
+//! takes gain away the louder it gets, with the distortion that makes, and a plain cable; and
+//! about compressors whose gain takes a stated time to follow the level.
 
 use super::harness::R;
-use super::truth_rig::{Rig, cable, now, number, peak_of};
+use super::truth_rig::{FS, Rig, cable, now, number, peak_of};
+use ac2_audio::fake::FakeCompressor;
 use ac2_proto::model::{DynamicsConfig, DynamicsOnset, MeasKind};
 use ac2_proto::units::{Dbfs, Hz, Seconds};
 use ac2_scene::dynamics::{DynamicsScene, DynamicsView};
@@ -49,7 +51,6 @@ fn reads(what: &str, text: &str, want: f64) {
 
 #[test]
 fn slow_a_dynamics_run_reads_the_gain_each_level_loses() -> R {
-    const PILOT: f64 = -46.0;
     let bursts = [-16.0, -10.0];
     let durations = [0.1, 0.3];
     let mut device = cable(1, 0.5);
@@ -207,4 +208,308 @@ fn slow_a_dynamics_run_reads_the_gain_each_level_loses() -> R {
         }
     }
     Ok(())
+}
+
+/// The compressors' threshold and ratio, and the quiet level every run starts and rests at.
+const THRESHOLD: f64 = -30.0;
+const RATIO: f64 = 4.0;
+const PILOT: f64 = -46.0;
+/// How fast the compressors' DC decays, s.
+const DC_DECAY: f64 = 0.1;
+const NOISE_RMS: f32 = 5e-7;
+/// The most that noise moves a gain read at the pilot over a period of 48 samples, dB: eight
+/// times its deviation √(2/48)·5·10⁻⁷ re the pilot's peak behind the gain of a half. In a burst
+/// the output is at least five times as loud.
+const NOISE_DB: f64 = 0.003;
+/// The compressors' detector sees a step up to two samples early, s.
+const DETECTOR: f64 = 2.0 / FS;
+/// What the 8th-order Butterworth low-pass at 200 Hz the thump is read through delays slow DC by, s:
+/// Σ 1/(Q·ω) of its four pole pairs.
+const LOW_PASS_DELAY: f64 = 5.1258 / (std::f64::consts::TAU * 200.0);
+
+/// A compressor, and what it does at a burst from its law alone ([`FakeCompressor`]).
+#[derive(Clone, Copy)]
+struct Law {
+    attack: f64,
+    release: f64,
+    /// DC per dB of gain reduction.
+    dc: f64,
+    /// `y = x + square·x²` ahead of the gain.
+    square: f64,
+}
+
+/// A burst of `level` lasting `length` s at `carrier` Hz, in a run whose longest is `longest`.
+#[derive(Clone, Copy)]
+struct Burst {
+    level: f64,
+    length: f64,
+    longest: f64,
+    carrier: f64,
+    onset: DynamicsOnset,
+}
+
+impl Law {
+    /// The gain reduction the burst's level ends at if held for good, dB.
+    fn full(b: Burst) -> f64 {
+        (1.0 - 1.0 / RATIO) * (b.level - THRESHOLD)
+    }
+
+    /// The gain reduction `t` into the burst, dB.
+    fn reduction(self, b: Burst, t: f64) -> f64 {
+        Self::full(b) * (1.0 - (-t / self.attack).exp())
+    }
+
+    /// `GR end`: the reduction over a burst's last period, at that period's middle.
+    fn end(self, b: Burst, length: f64) -> f64 {
+        self.reduction(b, length - 0.5 / b.carrier)
+    }
+
+    /// When the reduction passes `x` dB, s into the burst; `None`: not in this burst.
+    fn reaches(self, b: Burst, x: f64) -> Option<f64> {
+        let t = -self.attack * (1.0 - x / Self::full(b)).ln();
+        (t < b.length).then_some(t)
+    }
+
+    /// When it is back under `x` dB, s after the burst.
+    fn recovers(self, b: Burst, x: f64) -> f64 {
+        self.release * (self.reduction(b, b.length) / x).ln()
+    }
+
+    /// What a reduction that nears its goal by `g` dB with time constant `tau` leaves of its DC
+    /// behind the coupling capacitor after `t`.
+    fn dc_of(self, g: f64, tau: f64, t: f64) -> f64 {
+        let (fast, slow) = ((-t / tau).exp(), (-t / DC_DECAY).exp());
+        self.dc * g / tau * (slow - fast) / (1.0 / tau - 1.0 / DC_DECAY)
+    }
+
+    /// The DC `t` into the burst, and `t` after it.
+    fn dc_in(self, b: Burst, t: f64) -> f64 {
+        self.dc_of(Self::full(b), self.attack, t)
+    }
+    fn dc_after(self, b: Burst, t: f64) -> f64 {
+        self.dc_in(b, b.length) * (-t / DC_DECAY).exp()
+            - self.dc_of(self.reduction(b, b.length), self.release, t)
+    }
+
+    /// The highest sample of the burst's output between `from` and `to` s into it.
+    fn peak(self, b: Burst, from: f64, to: f64) -> f64 {
+        let quarter = if b.onset == DynamicsOnset::Peak {
+            0.25
+        } else {
+            0.0
+        };
+        samples(from, to)
+            .map(|t| {
+                let sine = (std::f64::consts::TAU * (b.carrier * t + quarter)).sin();
+                let gain = 0.5 * 10f64.powf(-self.reduction(b, t) / 20.0);
+                (peak_of(b.level) * gain * sine + self.dc_in(b, t)).abs()
+            })
+            .fold(0.0, f64::max)
+    }
+
+    /// `ovs`: the burst's peak over that of the longest burst's last tenth, dB.
+    fn overshoot(self, b: Burst) -> f64 {
+        let settled = self.peak(b, 0.9 * b.longest, b.longest);
+        20.0 * (self.peak(b, 0.0, b.length) / settled).log10()
+    }
+
+    /// The square term's second harmonic re the fundamental, dB: the gain takes both alike.
+    fn thd(self, b: Burst) -> f64 {
+        20.0 * (self.square * peak_of(b.level) / 2.0).log10()
+    }
+
+    /// `thump st` and `thump end`: the most the low-pass lets through in the 200 ms after an
+    /// edge, re the burst's peak, dB. A Butterworth passes DC that moves over milliseconds at
+    /// its height, late by its delay: what comes out first is from before the edge.
+    fn thumps(self, b: Burst) -> [f64; 2] {
+        let most = |dc: &dyn Fn(f64) -> f64| {
+            samples(0.0, 0.2)
+                .map(|t| dc(t - LOW_PASS_DELAY).abs())
+                .fold(0.0, f64::max)
+        };
+        let start = most(&|t| {
+            if t < 0.0 {
+                0.0
+            } else if t < b.length {
+                self.dc_in(b, t)
+            } else {
+                self.dc_after(b, t - b.length)
+            }
+        });
+        let end = most(&|t| {
+            if t < 0.0 {
+                self.dc_in(b, b.length + t)
+            } else {
+                self.dc_after(b, t)
+            }
+        });
+        [start, end].map(|v| 20.0 * (v / self.peak(b, 0.0, b.length)).log10())
+    }
+
+    fn device(self, input: u16, carrier: f64) -> ac2_audio::fake::FakePath {
+        let mut path = cable(input, 0.5);
+        path.noise_rms = NOISE_RMS;
+        path.nonlinearity = vec![self.square];
+        path.compressor = Some(FakeCompressor {
+            threshold_dbfs: THRESHOLD,
+            ratio: RATIO,
+            attack_s: self.attack,
+            release_s: self.release,
+            detector_hz: carrier,
+            thump_per_db: self.dc,
+            thump_decay_s: DC_DECAY,
+        });
+        path
+    }
+}
+
+fn samples(from: f64, to: f64) -> impl Iterator<Item = f64> {
+    ((from * FS).round() as u64..(to * FS).round() as u64).map(|n| n as f64 / FS)
+}
+
+/// The table of a run of `laws` at `carrier`, against what each law gives.
+fn timed_run(laws: [Law; 2], carrier: f64, onset: DynamicsOnset) -> R {
+    let bursts = [-16.0, -10.0];
+    let durations = [0.1, 0.4];
+    let mut reference = cable(0, 1.0);
+    reference.noise_rms = NOISE_RMS;
+    let mut paths = vec![reference];
+    paths.extend(laws.iter().zip(1..).map(|(l, i)| l.device(i, carrier)));
+    let mut rig = Rig::new(3, paths, 0.0)?;
+    let config = DynamicsConfig {
+        reference_input: 0,
+        measurement_inputs: vec![1, 2],
+        outputs: vec![0],
+        carrier: Hz(carrier),
+        onset,
+        pilot: Dbfs(PILOT),
+        bursts: bursts.map(Dbfs).to_vec(),
+        durations: durations.map(Seconds).to_vec(),
+        rest_max: Seconds(6.0),
+    };
+    let id = rig.measure("Compressors", MeasKind::Dynamics { config }, false)?;
+    let pane = rig.show(id);
+    rig.d.key("Space");
+    rig.d
+        .until("armed", |s| s.rig.stimulus.phase == StimPhase::Armed)?;
+    rig.d.key("Enter");
+    rig.d.until("the run stored and selected", |s| {
+        s.rig.selected_trace.is_some() && s.rig.dynamics_run.run.is_none()
+    })?;
+    drawn(&mut rig, pane, |s| !s.cell_texts.is_empty())?;
+    for _ in 0..3 {
+        rig.d.key("G");
+    }
+    let table = scene(&rig, pane).table;
+    let steps = bursts.iter().flat_map(|&level| {
+        durations.iter().map(move |&length| Burst {
+            level,
+            length,
+            longest: durations[1],
+            carrier,
+            onset,
+        })
+    });
+    assert_eq!(table.len(), 1 + 3 * bursts.len() * durations.len());
+    for (rows, b) in table[1..].chunks(3).zip(steps) {
+        for (row, law) in rows.iter().zip(laws) {
+            let Burst { level, length, .. } = b;
+            let cell = |name: &str| {
+                let at = table[0].iter().position(|h| h == name);
+                &row[at.unwrap_or_else(|| panic!("no {name} column: {:?}", table[0]))]
+            };
+            let what = format!("{level} dBFS, {length} s, attack {} s", law.attack);
+            let near = |name: &str, want: f64, tolerance: f64| {
+                let text = cell(name);
+                let read = number(text).filter(|_| text.ends_with(" dB"));
+                assert!(
+                    read.is_some_and(|v| (v - want).abs() <= tolerance),
+                    "{name} at {what} reads {text}, it is {want:.3} dB within {tolerance:.3}"
+                );
+            };
+            // `slope`: how fast the gain passes the point the time is read at, dB/s; `noise`:
+            // the most the input's noise moves the gain there, dB.
+            let time = |name: &str, want: Option<f64>, slope: f64, noise: f64| {
+                let text = cell(name);
+                let Some(want) = want else {
+                    assert_eq!(text, "can't tell", "{name} at {what}");
+                    return;
+                };
+                let (read, rounding) = match number(text) {
+                    Some(v) if text.ends_with(" ms") && v < 10.0 => (v / 1e3, 5e-6),
+                    Some(v) if text.ends_with(" ms") => (v / 1e3, 5e-5),
+                    _ => panic!("{name} at {what} reads {text}, it is {want:.5} s"),
+                };
+                // The one-period average of a gain moving by s per period keeps s/4π of the
+                // carrier's image, which the gain makes good 1/4π of a period sooner or later.
+                let image = 1.0 / (2.0 * std::f64::consts::TAU * carrier);
+                let tolerance = rounding + image + DETECTOR + noise / slope;
+                assert!(
+                    (read - want).abs() <= tolerance,
+                    "{name} at {what} reads {text}, it is {want:.5} s within {tolerance:.5}"
+                );
+            };
+            let (end, settled) = (law.end(b, length), law.end(b, b.longest));
+            near("GR end", end, TOLERANCE_DB);
+            // What the detector's sample or two of a step take off the first crest.
+            let early = Law::full(b) * DETECTOR / law.attack;
+            near("ovs", law.overshoot(b), TOLERANCE_DB + early);
+            if law.dc > 0.0 {
+                // The edge's own low frequencies lie some 30 dB under this DC.
+                for (name, want) in ["thump st", "thump end"].iter().zip(law.thumps(b)) {
+                    near(name, want, TOLERANCE_DB + early);
+                }
+                // DC that moves within a period leaks into the gain, by more than a time's
+                // resolution where it is louder than the pilot: no time is checked here.
+                continue;
+            }
+            for name in ["thump st", "thump end"] {
+                assert_eq!(cell(name), "< floor+6 dB", "{name} at {what}");
+            }
+            for (name, x) in [
+                ("atk τ", 0.63 * settled),
+                ("atk 2dB", settled - 2.0),
+                ("set 0.5", settled - 0.5),
+            ] {
+                let slope = (Law::full(b) - x) / law.attack;
+                time(name, law.reaches(b, x), slope, NOISE_DB / 5.0);
+            }
+            for (name, x) in [("rel τ", 0.37 * end), ("rec 2dB", 2.0), ("rec 0.5", 0.5)] {
+                time(name, Some(law.recovers(b, x)), x / law.release, NOISE_DB);
+            }
+            if law.square > 0.0 {
+                // The noise lies 20 dB or more under it: over the 7 ms a short burst's window
+                // averages it moves the sum by a tenth or two of a dB.
+                near("THD set", law.thd(b), 0.6);
+            } else {
+                assert_eq!(cell("THD set"), "< floor+6 dB", "{what}");
+            }
+        }
+    }
+    Ok(())
+}
+
+const FAST: Law = Law {
+    attack: 0.005,
+    release: 0.03,
+    dc: 0.0,
+    // −74 dB of second harmonic at −10 dBFS, −80 at −16.
+    square: 1.262e-3,
+};
+const SLOW: Law = Law {
+    attack: 0.04,
+    release: 0.25,
+    dc: 0.0,
+    square: 0.0,
+};
+
+#[test]
+fn slow_a_compressors_times_and_overshoot_are_its_own() -> R {
+    timed_run([FAST, SLOW], 1000.0, DynamicsOnset::Zero)
+}
+
+#[test]
+fn slow_a_compressors_thump_is_its_own() -> R {
+    let thumping = |l: Law| Law { dc: 0.0016, ..l };
+    timed_run([FAST, SLOW].map(thumping), 4000.0, DynamicsOnset::Peak)
 }

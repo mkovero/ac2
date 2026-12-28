@@ -95,6 +95,7 @@ fn a_louder_tone_is_shown(
             noise_rms: 1e-5,
             nonlinearity: vec![C2],
             reverb: None,
+            compressor: None,
         }],
         ..FakeConfig::default()
     })?);

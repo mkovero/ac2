@@ -146,6 +146,7 @@ fn device() -> R<Arc<dyn ac2_audio::Backend>> {
         noise_rms: 3e-6,
         nonlinearity,
         reverb: None,
+        compressor: None,
     };
     let mut comb = vec![0.0; ECHO_FRAMES + 1];
     comb[0] = 1.0;

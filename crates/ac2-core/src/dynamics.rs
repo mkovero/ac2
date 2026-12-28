@@ -458,7 +458,7 @@ pub struct WindowHarmonics {
 pub enum HarmonicWindow {
     /// The first 50 ms of the burst.
     Attack,
-    /// The last 10 % of the burst.
+    /// The last 10 % of the burst, short of what its end edge reaches.
     Settled,
     /// The first 1 s after the burst.
     Release,

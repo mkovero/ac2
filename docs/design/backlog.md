@@ -22,14 +22,16 @@ only with a test against a known signal, or a check on the rig.
 - **3D spikes stand at the oldest edge of their row**, the cursor reads its middle: half a row late,
   0.15 s at a 30 s span, about 0.6 s at 120 s. Within rule 8's one row. Moving them puts the
   newest slightly in front of the *now* line and needs the shader and its images changed.
-- **Dynamics hides a settled distortion under about -76 to -80 dB** after 100-300 ms bursts: the last
-  half period before an edge holds some of that edge and lifts the floor, so it reads
-  `< floor+6 dB`. Leave that half period out where the burst is long enough for it; shorter bursts keep
-  today's window.
+- **Dynamics, THD at the attack** hides a real distortion after bursts up to about 50 ms, as the
+  settled one did: its window runs into the burst's end (-80 dB reads `< floor+6 dB` at 40 ms).
+- **Dynamics, release times with a loud thump** (-15 to -22 dB re the burst, 4 kHz carrier): up to
+  5 carrier periods off, for the moving DC leaks into the one-period gain average: recovery
+  103.4 ms for 102.0. Nothing says so. A longer average costs time resolution.
+- **Dynamics THD near the noise reads high**, for it holds the noise too: 1.3 dB on average where it is
+  just shown, 0.4 dB at 10 dB over the noise, nothing from 20 dB.
 - **Dynamics tables stored before 2026-12-28** may state input noise as THD, and times off by up to
   2 samples for a zero onset; nothing marks them.
-- **No test against a known signal:** dynamics attack and release times, overshoot and thump (the
-  fake backend needs a device with a time constant first).
+- **Dynamics with a second, slower detector** (programme-dependent release) is not tested.
 - **Audit of 2026-12-28, read from the code, not measured.** Of the matrix's 21 risks, 13 are
   fixed or no longer apply. Open:
   - `running` from the flag alone, whatever the audio does: the delete dialogs (`asks.rs`), the Rig

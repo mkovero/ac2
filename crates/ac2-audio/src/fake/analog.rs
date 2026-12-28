@@ -1,4 +1,4 @@
-use super::config::FakeReverb;
+use super::config::{FakeCompressor, FakeReverb};
 
 /// Half-width of the drift interpolator, in samples.
 pub(super) const SINC_HALF: usize = 16;
@@ -115,6 +115,56 @@ impl Reverb {
             y = a.allpass(y);
         }
         y * self.level
+    }
+}
+
+/// [`FakeCompressor`] at a sample rate.
+#[derive(Clone)]
+pub(super) struct Compressor {
+    threshold_dbfs: f64,
+    slope: f64,
+    attack: f64,
+    release: f64,
+    /// `1 / (2·sin ω)` of the detector's sine.
+    quadrature: f64,
+    thump_per_db: f64,
+    thump_keep: f64,
+    /// The gain reduction in force, dB.
+    gr: f64,
+    dc: f64,
+}
+
+impl Compressor {
+    pub(super) fn new(c: FakeCompressor, fs: f64) -> Self {
+        let keep = |tau: f64| (-1.0 / (tau * fs)).exp();
+        Self {
+            threshold_dbfs: c.threshold_dbfs,
+            slope: 1.0 - 1.0 / c.ratio,
+            attack: 1.0 - keep(c.attack_s),
+            release: 1.0 - keep(c.release_s),
+            quadrature: 0.5 / (std::f64::consts::TAU * c.detector_hz / fs).sin(),
+            thump_per_db: c.thump_per_db,
+            thump_keep: keep(c.thump_decay_s),
+            gr: 0.0,
+            dc: 0.0,
+        }
+    }
+
+    /// The path's sample `y`, where the output plays `x` = its samples before, at and after.
+    #[inline]
+    pub(super) fn tick(&mut self, x: [f32; 3], y: f32) -> f32 {
+        let [before, at, after] = x.map(f64::from);
+        let level = at.hypot((after - before) * self.quadrature);
+        let asked = (self.slope * (20.0 * level.log10() - self.threshold_dbfs)).max(0.0);
+        let last = self.gr;
+        let k = if asked > last {
+            self.attack
+        } else {
+            self.release
+        };
+        self.gr += (asked - last) * k;
+        self.dc = self.thump_keep * (self.dc + self.thump_per_db * (self.gr - last));
+        (f64::from(y) * 10f64.powf(-self.gr / 20.0) + self.dc) as f32
     }
 }
 

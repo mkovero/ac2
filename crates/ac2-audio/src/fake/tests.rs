@@ -1,6 +1,6 @@
 use crate::backend::{Backend, DeviceId, DeviceSelector, Direction, Presence};
 
-use super::analog::{SINC_HALF, SINC_PHASES, sinc_table};
+use super::analog::{Compressor, SINC_HALF, SINC_PHASES, sinc_table};
 use super::*;
 
 /// The probe sees what a server socket would show: gone while vanished, there while
@@ -116,4 +116,86 @@ fn a_start_up_stamp_error_decays_away() {
         .err(),
         Some(FakeConfigError::BadNumber("start_stamp_error"))
     );
+}
+
+/// The compressor's gain and DC on a sine that steps over its threshold and back are the closed
+/// forms its description states, from the second sample after each step on.
+#[test]
+fn a_compressor_follows_its_law() {
+    let fs = 48_000.0;
+    let law = FakeCompressor {
+        threshold_dbfs: -30.0,
+        ratio: 4.0,
+        attack_s: 0.005,
+        release_s: 0.03,
+        detector_hz: 1000.0,
+        thump_per_db: 0.001,
+        thump_decay_s: 0.1,
+    };
+    let mut c = Compressor::new(law, fs);
+    let (burst, end) = (4800_i64, 9600_i64);
+    let x = |n: i64| {
+        let peak = if (burst..end).contains(&n) {
+            0.3
+        } else {
+            0.005
+        };
+        (peak * (std::f64::consts::TAU * n as f64 / 48.0).sin()) as f32
+    };
+    let full = 0.75 * (20.0 * 0.3f64.log10() + 30.0);
+    let dc = |g: f64, tau: f64, t: f64| {
+        0.001 * g / tau * ((-t / 0.1).exp() - (-t / tau).exp()) / (1.0 / tau - 10.0)
+    };
+    for n in 1..19_200 {
+        // The gain and the DC apart: what a steady 1 comes out as, less what a 0 does.
+        let mut silent = c.clone();
+        let around = [x(n - 1), x(n), x(n + 1)];
+        let offset = f64::from(silent.tick(around, 0.0));
+        let gr = -20.0 * (f64::from(c.tick(around, 1.0)) - offset).log10();
+        let (want_gr, want_dc) = if n < burst - 1 {
+            (0.0, 0.0)
+        } else if n < end {
+            let t = (n - burst + 1) as f64 / fs;
+            (full * (1.0 - (-t / 0.005).exp()), dc(full, 0.005, t))
+        } else {
+            let t = (n - end + 1) as f64 / fs;
+            let left = dc(full, 0.005, 0.1) * (-t / 0.1).exp();
+            (full * (-t / 0.03).exp(), left - dc(full, 0.03, t))
+        };
+        // A step's first sample shows the detector half of it.
+        assert!((gr - want_gr).abs() < 0.05, "{n}: {gr} dB, not {want_gr}");
+        assert!(
+            (offset - want_dc).abs() < 6e-5,
+            "{n}: {offset}, not {want_dc}"
+        );
+    }
+}
+
+/// The compressor's detector reads the output's next sample, which a path without a delay has
+/// not got.
+#[test]
+fn a_compressor_needs_a_delay() {
+    let path = |delay, ratio| FakePath {
+        compressor: Some(FakeCompressor {
+            threshold_dbfs: -30.0,
+            ratio,
+            attack_s: 0.005,
+            release_s: 0.03,
+            detector_hz: 1000.0,
+            thump_per_db: 0.0,
+            thump_decay_s: 0.1,
+        }),
+        ..FakePath::loopback(0, 0, delay)
+    };
+    let refused = |p| {
+        FakeBackend::new(FakeConfig {
+            paths: vec![p],
+            ..FakeConfig::default()
+        })
+        .err()
+    };
+    assert_eq!(refused(path(1, 4.0)), None);
+    let bad = Some(FakeConfigError::BadNumber("path compressor"));
+    assert_eq!(refused(path(0, 4.0)), bad);
+    assert_eq!(refused(path(1, 0.5)), bad);
 }

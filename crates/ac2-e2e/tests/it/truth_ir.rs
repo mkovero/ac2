@@ -72,6 +72,7 @@ fn device() -> R<Arc<dyn ac2_audio::Backend>> {
         noise_rms,
         nonlinearity: Vec::new(),
         reverb: None,
+        compressor: None,
     };
     let taps = |p: &Path| {
         let mut fir = vec![0.0; p.later as usize + 1];
@@ -501,6 +502,7 @@ fn late_arrivals_read_their_level(rate: u32) -> R {
         noise_rms: 1e-5,
         nonlinearity: Vec::new(),
         reverb: None,
+        compressor: None,
     };
     let mut paths = vec![path(0, 0, 1.0), path(1, inserted, DIRECT)];
     paths.extend(LATER_MS.map(|ms| path(1, inserted + ms * per_ms, ECHO)));
