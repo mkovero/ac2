@@ -9,11 +9,11 @@ use ac2_core::power_average::PowerAverager;
 use ac2_core::rta::OctaveFilterBank;
 use ac2_core::spectrum::power_dbfs;
 use ac2_core::weighting::WeightingFilter;
-use ac2_proto::frame::{FrameData, ProtectionFlags, RtaFrame, RtaMeta, ValidityMask};
+use ac2_proto::frame::{FrameData, ProtectionFlags, RtaCentre, RtaFrame, RtaMeta, ValidityMask};
 use ac2_proto::grid::{GridDef, GridId};
 use ac2_proto::model::{LevelScale, RtaConfig};
 use ac2_proto::topic::{Stream, Topic};
-use ac2_proto::units::{Hz, MeasId, Rev};
+use ac2_proto::units::{Hz, MeasId, Rev, Seconds};
 
 use super::{Analysis, Emitter, Flush, JobCmd, LevelsMeter, Pace, StampArgs, channel_f64};
 use crate::calstore::InputCal;
@@ -186,6 +186,11 @@ impl Rta {
                 mic_curve: self.corr.is_some(),
                 mic_range: self.mic_range,
                 math: None,
+                centre: Some(RtaCentre {
+                    age: Seconds(self.avg.centre_age_s()),
+                    cycles: conv::band_fraction(self.cfg.fraction).delay_cycles(),
+                    hop: Seconds(self.avg.newest_s()),
+                }),
             },
             level,
             validity,

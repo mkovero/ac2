@@ -107,6 +107,8 @@ pub(crate) struct MathJob {
     display_id: Option<GridId>,
     freqs: Vec<f64>,
     epoch: StreamEpoch,
+    /// The stream's sample rate, Hz.
+    fs: f64,
     probes: Arc<Probes>,
     /// Every operand, in expression order: `None` for a live one (asked when due).
     stored: Vec<Option<Arc<Held>>>,
@@ -132,6 +134,7 @@ pub(crate) struct MathJob {
 impl MathJob {
     pub(crate) fn new(
         ctx: JobCtx<MathConfig>,
+        fs: u32,
         grids: Grids,
         stored: Vec<Option<Arc<Held>>>,
         probes: Arc<Probes>,
@@ -151,6 +154,7 @@ impl MathJob {
             grids,
             cfg,
             epoch,
+            fs: f64::from(fs),
             probes,
             stored,
             config_rev,
@@ -247,6 +251,7 @@ impl MathJob {
             &self.seen_delay,
             &answers,
         );
+        centre::state(&mut c, &answers, self.end.unwrap_or(0), self.fs);
         self.stale = stale_operand(&c, &answers);
         let frames = match &c {
             FrameData::Tf(tf) if !wanted.is_empty() => stages::frames(
@@ -462,6 +467,7 @@ impl Analysis for MathJob {
     }
 }
 
+mod centre;
 mod combine;
 mod pace;
 mod stages;

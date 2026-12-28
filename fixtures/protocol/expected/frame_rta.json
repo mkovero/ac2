@@ -46,6 +46,11 @@
      "hi_hz": 20000.0
     },
     "math": null,
+    "centre": {
+     "age": 0.0085,
+     "cycles": 3.125,
+     "hop": 0.0170625
+    },
     "peaks": {
      "max": [
       [

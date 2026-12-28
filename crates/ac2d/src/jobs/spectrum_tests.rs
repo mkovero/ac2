@@ -514,3 +514,50 @@ fn noise_on_a_lone_sine_does_not_lift_it_off_the_reading() {
     }
     assert!(lifted > 20, "the noise lifted {lifted} spectra");
 }
+
+/// A frame states the same moment for the middle of its audio however far on the stream is
+/// when it goes out: half a window before the end of the spectrum, and with a FIFO half of
+/// what the FIFO holds further back.
+#[test]
+fn a_frame_says_when_its_audio_was() {
+    let middles = |s: &mut Spectrum| -> Vec<f64> {
+        let (at, data) = s.curve().expect("a spectrum");
+        let FrameData::Spec(f) = data else { panic!() };
+        let end = (at.audio_sample + 1) as f64;
+        let ages = f.meta.centres.iter().map(|c| c.age.0 * f64::from(FS));
+        ages.map(|a| end - a).collect()
+    };
+    let fixed = SpecResolution::Fixed { fft_len: 4096 };
+    let multi = SpecResolution::Multi {
+        grid: Resolution::FortyEighth,
+    };
+    for (resolution, averaging) in [
+        (fixed, SpecAveraging::Off),
+        (fixed, SpecAveraging::Fifo { frames: 8 }),
+        (multi, SpecAveraging::Off),
+    ] {
+        let mut s = spectrum(resolution, SpecLevel::Tone, averaging, InputCal::none());
+        let fed = feed(&mut s, F0, 0, 2.0);
+        let at_once = middles(&mut s);
+        let newest = s.result.expect("a spectrum").0 as f64;
+        let behind = |n: f64| (at_once[0] - (newest - n / 2.0)).abs();
+        match (&s.engine, averaging) {
+            (Engine::Fixed(_), SpecAveraging::Off) => assert!(behind(4096.0) < 1e-6),
+            (Engine::Fixed(e), _) => {
+                let held = 7 * e.analyzer.config().hop;
+                assert!(behind((4096 + held) as f64) < 1e-6);
+            }
+            (Engine::Multi(_), _) => {
+                assert_eq!(at_once.len(), 6);
+                // The longer the window, the further back its middle.
+                assert!(at_once.is_sorted(), "{at_once:?}");
+                assert!((fed as f64 - at_once[5]) < 1024.0, "{at_once:?}");
+            }
+        }
+        // The same spectra sent again under the newest block's stamp.
+        s.fresh = false;
+        for (a, b) in at_once.iter().zip(middles(&mut s)) {
+            assert!((a - b).abs() < 1e-6, "{a} then {b}");
+        }
+    }
+}

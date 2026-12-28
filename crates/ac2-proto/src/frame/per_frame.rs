@@ -6,7 +6,10 @@ use serde::{Deserialize, Serialize, Serializer};
 use crate::model::{AlignState, CurvePeaks, FreqRange, IrPeak};
 use crate::units::Seconds;
 
-use super::{FrameKind, FrameMeta, LevelsMark, MedianCoherence, NoTone, SpecHarmonics, SpecNoise};
+use super::{
+    AudioCentre, FrameKind, FrameMeta, LevelsMark, MedianCoherence, NoTone, RtaCentre,
+    SpecHarmonics, SpecNoise,
+};
 
 /// A `tf` delta's: how full its averages are and where they still fill, the delay the
 /// phase is referred to (a nudge moves it without a new configuration), an alignment's fit,
@@ -47,7 +50,7 @@ pub(super) struct SplPerFrame {
 
 /// A `spec` delta's: the age of each band of a multi-resolution spectrum (one per band of
 /// `bands`, none without), the generator's harmonics read from it or why none are, its
-/// band level and its peaks.
+/// band level, its peaks and when its audio was.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SpecPerFrame {
@@ -56,13 +59,15 @@ pub(super) struct SpecPerFrame {
     no_tone: Option<NoTone>,
     noise: Option<Box<SpecNoise>>,
     peaks: Option<Box<CurvePeaks>>,
+    centres: Vec<AudioCentre>,
 }
 
-/// An `rta` delta's: its peaks.
+/// An `rta` delta's: its peaks and when its audio was.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RtaPerFrame {
     peaks: Option<Box<CurvePeaks>>,
+    centre: Option<RtaCentre>,
 }
 
 /// An `ir` delta's: the peaks of its samples and envelope.
@@ -169,9 +174,11 @@ pub(super) fn of(m: &FrameMeta) -> PerFrame {
             no_tone: s.no_tone,
             noise: s.noise.clone(),
             peaks: s.peaks.clone(),
+            centres: s.centres.clone(),
         }),
         FrameMeta::Rta(r) => PerFrame::Rta(RtaPerFrame {
             peaks: r.peaks.clone(),
+            centre: r.centre,
         }),
         FrameMeta::Ir(i) => PerFrame::Ir(IrPerFrame { peak: i.peak }),
         FrameMeta::StreamGonio(g) | FrameMeta::PreviewGonio(g) => PerFrame::Gonio(GonioPerFrame {
@@ -237,8 +244,12 @@ pub(super) fn with(base: &FrameMeta, p: &PerFrame) -> Option<FrameMeta> {
             s.no_tone = p.no_tone;
             s.noise.clone_from(&p.noise);
             s.peaks.clone_from(&p.peaks);
+            s.centres.clone_from(&p.centres);
         }
-        (FrameMeta::Rta(r), PerFrame::Rta(p)) => r.peaks.clone_from(&p.peaks),
+        (FrameMeta::Rta(r), PerFrame::Rta(p)) => {
+            r.peaks.clone_from(&p.peaks);
+            r.centre = p.centre;
+        }
         (FrameMeta::Ir(i), PerFrame::Ir(p)) => i.peak = p.peak,
         (FrameMeta::StreamGonio(g) | FrameMeta::PreviewGonio(g), PerFrame::Gonio(p)) => {
             if g.pairs.len() != p.gains.len() {

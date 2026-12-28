@@ -551,6 +551,7 @@ fn spectrum_golden_with(
     let spec = SpecFrame {
         meas: MeasId(1),
         meta: SpecMeta {
+            centres: Vec::new(),
             peaks: None,
             window: Window::Hann,
             scale: LevelScale::Dbfs,

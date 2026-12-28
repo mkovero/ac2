@@ -2753,8 +2753,15 @@ keys change the colours.
 - A click puts the cursor; its values are on the cursor values' plate (drag it, size it,
   as every plate): `1.00 kHz` over `4.2 s ago  −32.0 dBFS (tone)`, the level read as the
   spectrum's cursor reads it (a digital level signed: `+1.2 dBFS` is above full scale). The
-  cursor stays on the frame it was put on: live, it moves down with it, its age counting up,
-  until the frame leaves the history.
+  cursor stays on the sound it was put on: live, it moves down with it, its age counting up,
+  until it leaves the history.
+- A sound stands at the time it was made: each row is at the middle of the audio it was made
+  from, frequency by frequency with multi-resolution. So the strip under the top edge is
+  empty: the spectra centred there still need audio to come. It is about half the FFT's
+  window high (0.7 s at 65 536 points and 48 kHz, 0.2 s at 16 384) and longer with FIFO
+  averaging. Exponential averaging starts a sound on time but trails it off later. A long
+  window still blurs a sound over its length: for exact times take a shorter FFT or
+  multi-resolution.
 - The legend plate names the measurement, as in the spectrum. While the
   measurement's peaks track (**P**), each is a box at its frequency on the top (newest)
   edge with its rank under it, listed on the peak list's plate.
@@ -3133,7 +3140,7 @@ comb that is not there.
 
 The spectrograph views of a measurement show its tracked peaks only, no dips: the flat
 spectrograph marks them at the top (newest) edge with a box and rank, the 3D spectrograph
-stands them on its front row, and both list them on the same plate. A stopped curve shows
+stands them on the newest spike at their frequency, and both list them on the same plate. A stopped curve shows
 the marks of its newest frame; before any data there are none. **T** to traces only hides
 every mark and the list, on both panes.
 

@@ -7,7 +7,7 @@ use crate::model::{
     BackendKind, Ballistic, BandFraction, BinRange, CalStatus, Detector, DeviceId, FreqRange,
     LeqJudgement, LevelScale, MeterFace, Pair, PeakWeighting, PositionCorrection, PreviewInput,
     Smoothing, SmoothingFraction, SpecLevel, StaleAge, StaleRange, TimeWeighting, TimingState,
-    TimingStatus, Unresolved, Weighting, Window,
+    TimingStatus, Weighting, Window,
 };
 use crate::units::{
     DaemonIncarnation, Db, Dbfs, Dbtp, Hz, Lufs, Rev, SampleIndex, Samples, Seconds, StreamEpoch,
@@ -15,7 +15,10 @@ use crate::units::{
 };
 
 use super::math_meta::MathState;
-use super::{ArrayDesc, FrameKind, NoTone, ProtectionFlags, SpecHarmonics, SpecNoise};
+use super::{
+    ArrayDesc, AudioCentre, FrameKind, NoTone, ProtectionFlags, RtaCentre, SpecBands,
+    SpecHarmonics, SpecNoise,
+};
 
 /// TF metadata.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -127,6 +130,8 @@ pub struct RtaMeta {
     /// The peaks and dips of these columns ([`Topic::Peaks`](crate::topic::Topic::Peaks));
     /// `None` unless a client asked.
     pub peaks: Option<Box<crate::model::CurvePeaks>>,
+    /// When the audio behind the bands was; `None` for a math trace of stored bands.
+    pub centre: Option<RtaCentre>,
 }
 
 /// Spectrum metadata.
@@ -167,35 +172,10 @@ pub struct SpecMeta {
     /// The peaks and dips of these columns ([`Topic::Peaks`](crate::topic::Topic::Peaks));
     /// `None` unless a client asked.
     pub peaks: Option<Box<crate::model::CurvePeaks>>,
-}
-
-/// The windows of a multi-resolution spectrum as of this frame
-/// (`docs/design/multires-spectrum.md`). Band `b` alone serves the columns at its
-/// `sole` frequency; between two bands' `sole` frequencies a column blends both, so the
-/// columns below the first follow the longest window and those above the last the
-/// shortest.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SpecBands {
-    /// Bands, longest window first.
-    pub bands: Vec<SpecBand>,
-    /// Where the columns are finer than the band serving them resolves.
-    pub unresolved: Unresolved,
-}
-
-/// One window of a multi-resolution spectrum.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct SpecBand {
-    /// Window length.
-    pub window: Seconds,
-    /// Time between the band's spectra: how often the columns it serves change.
-    pub hop: Seconds,
-    /// Where this band is the only estimate.
-    pub sole: Hz,
-    /// From the end of the band's newest spectrum to the end of this frame's
-    /// (`audio_sample`); `None` before its first, when its columns have no value.
-    pub age: Option<Seconds>,
+    /// When the audio behind the columns was: one entry for one FFT, one per band that has
+    /// a spectrum for a multi-resolution one, ascending in frequency
+    /// ([`SpecMeta::column_times`]). Empty for a math trace of stored spectra.
+    pub centres: Vec<AudioCentre>,
 }
 
 /// SPL meter readings; values in `scale`.

@@ -136,7 +136,7 @@ pub(crate) struct CachedScene {
     /// zooming about the pointer.
     pub y_level: Option<ac2_scene::axis::Mapping>,
     /// The spectrograph's time axis, when the spectrum pane shows it.
-    pub time_axis: Option<ac2_scene::axis::Mapping>,
+    pub time_axis: Option<ac2_scene::spectrograph::TimeScale>,
     /// An IR picture's time and value axes, and which picture it is.
     pub ir_axes: Option<(
         ac2_scene::view::IrPane,

@@ -621,6 +621,7 @@ pub(crate) fn combine(
                     harmonics: None,
                     no_tone: None,
                     noise: None,
+                    centres: Vec::new(),
                 },
                 level: mag,
             })
@@ -647,6 +648,7 @@ pub(crate) fn combine(
                     cal,
                     mic_curve,
                     math: state,
+                    centre: None,
                 },
                 level: mag,
                 validity,

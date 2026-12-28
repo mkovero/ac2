@@ -168,6 +168,7 @@ fn the_spike_count_names_the_half_a_limit_holds_back() {
         .collect();
     let level = vec![-20.0; edges.len()];
     narrow.push(&SpectrographFrame {
+        times: &[],
         seq: 1,
         at_ns: 1_000_000_000,
         grid: ac2_proto::GridId(77),

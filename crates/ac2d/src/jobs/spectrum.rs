@@ -26,16 +26,16 @@ use ac2_core::spectrum::{
 };
 use ac2_core::thdn::band;
 use ac2_proto::frame::{
-    FrameData, NOISE_DB_MIN, NoTone, NoiseReading, ProtectionFlags, SpecBand, SpecBands, SpecFrame,
-    SpecHarmonics, SpecMeta, SpecNoise,
+    FrameData, NOISE_DB_MIN, NoTone, NoiseReading, ProtectionFlags, SpecFrame, SpecHarmonics,
+    SpecMeta, SpecNoise,
 };
 use ac2_proto::grid::{BinColumns, GridDef, GridId};
 use ac2_proto::model::{
     FreqRange, LevelScale, Resolution, SmoothingFraction, SpecLevel, SpecResolution,
-    SpectrumConfig as WireConfig, Unresolved,
+    SpectrumConfig as WireConfig,
 };
 use ac2_proto::topic::{Stream, Topic};
-use ac2_proto::units::{Hz, MeasId, Rev, Seconds};
+use ac2_proto::units::{Hz, MeasId, Rev};
 use num_complex::Complex64;
 
 use super::{
@@ -623,39 +623,8 @@ impl Spectrum {
             harmonics,
             no_tone: self.no_tone,
             noise,
+            centres: self.centres(end),
         }
-    }
-
-    /// The multi-resolution bands as of audio ending at `end`; `None` for one FFT.
-    fn bands(&self, end: u64) -> Option<Box<SpecBands>> {
-        let Engine::Multi(e) = &self.engine else {
-            return None;
-        };
-        let fs = self.fs();
-        let now = self.end.unwrap_or(0);
-        let bands = e
-            .analyzer
-            .ladder()
-            .bands
-            .iter()
-            .enumerate()
-            .map(|(b, band)| SpecBand {
-                window: Seconds(band.window_s(fs)),
-                hop: Seconds(band.hop_s(fs)),
-                sole: Hz(band.anchor_hz),
-                age: e.analyzer.samples_since_frame(b).map(|since| {
-                    let band_end = now.saturating_sub(since);
-                    Seconds(end.saturating_sub(band_end) as f64 / fs)
-                }),
-            })
-            .collect();
-        Some(Box::new(SpecBands {
-            bands,
-            unresolved: Unresolved {
-                resolution: e.resolution,
-                ranges: e.unresolved.clone(),
-            },
-        }))
     }
 
     /// Fills the engine's `power` with the averaged tone power or density per bin (per
@@ -971,6 +940,8 @@ impl Analysis for Spectrum {
     }
 }
 
+#[path = "spectrum_bands.rs"]
+mod bands;
 #[path = "spectrum_sine.rs"]
 mod sine;
 #[path = "spectrum_tones.rs"]

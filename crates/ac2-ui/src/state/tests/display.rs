@@ -294,6 +294,7 @@ fn spec_frame_captured(
     let data = FrameData::Spec(SpecFrame {
         meas: MeasId(meas),
         meta: SpecMeta {
+            centres: Vec::new(),
             peaks: None,
             window: Window::Hann,
             scale: LevelScale::Dbfs,

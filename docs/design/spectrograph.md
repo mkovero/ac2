@@ -43,9 +43,12 @@ of the UI, like peak hold, kept only while the spectrograph is shown.
   level, a wide column (a third-octave band, a low single-bin FFT column) fills every row it
   covers. Invalid RTA bands and NaN bins are no value.
 - **Time slots.** 30 a second (`SLOTS_PER_S`, the network publish period), at most 4096
-  (`MAX_SLOTS`, a Pi 4 class GPU's texture side), placed by the audio time the frame
-  ends at (the session's sample clock) — not by arrival, so link jitter does not stretch the
-  picture. Two frames in one slot keep the higher level per row (what a pixel over several
+  (`MAX_SLOTS`, a Pi 4 class GPU's texture side), on the audio's own
+  time (the session's sample clock), not by arrival, so link jitter does not stretch the
+  picture. A frame goes in at the middle of the audio it was made from, which each frame
+  states per band (`SpecMeta.centres`), so a sound stands at the time it was made and a click
+  is level over frequency; the slots between there and the frame's end stay empty until the
+  frames centred on them arrive. Two frames in one slot keep the higher level per row (what a pixel over several
   slots shows too).
 - **A frame stands for the time since the previous one.** A long FFT updates a few times a
   second; and the link does not deliver a frame that draws the same as the previous one (a

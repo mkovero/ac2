@@ -3,17 +3,17 @@
 use super::builders::*;
 use super::state::*;
 use crate::frame::{
-    AudioHealth, BandLeqFrame, BandLeqMeta, BandWindowState, BinLayout, BinStage, BinsFrame,
-    BinsMeta, Busiest, ClipFlags, DaemonHealth, Frame, FrameData, FrameStamp, GONIO_POINTS,
-    GenSummary, GonioFrame, GonioPair, HarmonicLevel, HarmonicReading, HoldFrame, HoldMeta,
-    HoldReading, IrFrame, IrMeta, KaMeta, LeqFlags, LeqFrame, LeqMeta, LeqPeak, LeqRun,
+    AudioCentre, AudioHealth, BandLeqFrame, BandLeqMeta, BandWindowState, BinLayout, BinStage,
+    BinsFrame, BinsMeta, Busiest, ClipFlags, DaemonHealth, Frame, FrameData, FrameStamp,
+    GONIO_POINTS, GenSummary, GonioFrame, GonioPair, HarmonicLevel, HarmonicReading, HoldFrame,
+    HoldMeta, HoldReading, IrFrame, IrMeta, KaMeta, LeqFlags, LeqFrame, LeqMeta, LeqPeak, LeqRun,
     LevelAbsence, LevelsFrame, LevelsMark, LevelsMeta, LoadOwner, LoudnessSource,
     LoudnessSourceMeta, MathQuantity, MathState, MeterPair, NoTone, NoiseReading, OperandState,
     OperandStatus, PairLevels, PreviewLevelsFrame, PreviewLevelsMeta, ProtectionFlags, QuietSide,
-    RemoteLevelState, RemoteLevels, RtaFrame, RtaMeta, SourceLevelsFrame, SourceLevelsMeta,
-    SourceLoudness, SpecBand, SpecBands, SpecFrame, SpecHarmonics, SpecMeta, SpecNoise, SplFrame,
-    SplMeta, StreamLevelsFrame, StreamLevelsMeta, TfFrame, TfMeta, ThdnReading, ThreadLoad,
-    TimingMeta, TimingWindow, ValidityMask,
+    RemoteLevelState, RemoteLevels, RtaCentre, RtaFrame, RtaMeta, SourceLevelsFrame,
+    SourceLevelsMeta, SourceLoudness, SpecBand, SpecBands, SpecFrame, SpecHarmonics, SpecMeta,
+    SpecNoise, SplFrame, SplMeta, StreamLevelsFrame, StreamLevelsMeta, TfFrame, TfMeta,
+    ThdnReading, ThreadLoad, TimingMeta, TimingWindow, ValidityMask,
 };
 use crate::grid::GridDef;
 use crate::model::*;
@@ -390,6 +390,11 @@ pub fn frames() -> Vec<Frame> {
                         hi_hz: crate::units::Hz(20_000.0),
                     }),
                     math: None,
+                    centre: Some(RtaCentre {
+                        age: Seconds(0.0085),
+                        cycles: 3.125,
+                        hop: Seconds(0.0170625),
+                    }),
                 },
                 level: vec![f32::NAN, 74.5, 61.25],
                 validity: vec![
@@ -451,6 +456,11 @@ pub fn frames() -> Vec<Frame> {
                             }],
                         },
                     })),
+                    centres: vec![AudioCentre {
+                        at: Hz(202.875),
+                        age: Seconds(0.3413333333333333),
+                        hop: Seconds(0.0853125),
+                    }],
                     harmonics: Some(Box::new(SpecHarmonics {
                         f0: Hz(1000.0),
                         on_bin: false,

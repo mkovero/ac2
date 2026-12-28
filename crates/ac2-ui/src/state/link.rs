@@ -699,10 +699,12 @@ impl RigState {
     /// Folds the newest spectrum / RTA frames into the spectrograph histories. A stream
     /// that is STALE, or whose measurement is not running, marks a break: the time until
     /// its next frame is a gap in the picture. Frames are placed by their audio time
-    /// (`audio_sample ÷` the stream's rate); with `ease`, each history's time axis follows
+    /// (`audio_sample ÷` the stream's rate) and what they say of when each column's audio
+    /// was; with `ease`, each history's time axis follows
     /// them on the display's clock ([`super::scroll`]).
     pub(super) fn fold_spectrographs(&mut self, d: &DataSnapshot, ease: bool) {
         use ac2_proto::FrameData;
+        use ac2_proto::frame::ColumnTime;
         use ac2_scene::spectrograph::{SpectrographFrame, SpectrographHistory};
         // Each measurement's own span; a history of another span cannot hold its slots.
         let running: BTreeMap<MeasId, (bool, u32)> = self
@@ -767,10 +769,17 @@ impl RigState {
                 continue;
             }
             let cols = ac2_scene::grid::columns(def);
+            let times: Vec<ColumnTime> = match &tf.frame.data {
+                _ if h.has(tf.frame.stamp.seq) => Vec::new(),
+                FrameData::Spec(f) => f.meta.column_times(&cols.freqs),
+                FrameData::Rta(f) => f.meta.column_times(&cols.freqs),
+                _ => Vec::new(),
+            };
             let audio_s = tf.frame.stamp.audio_sample.0 as f64 / rate;
             let moved = h.push(&SpectrographFrame {
                 seq: tf.frame.stamp.seq,
                 at_ns: (audio_s * 1e9) as u64,
+                times: &times,
                 grid,
                 edges: &cols.edges,
                 scale,

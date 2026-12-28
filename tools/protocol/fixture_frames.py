@@ -345,6 +345,7 @@ def frames():
                 "mic_curve": True,
                 "mic_range": {"lo_hz": 20.0, "hi_hz": 20000.0},
                 "math": None,
+                "centre": {"age": 0.0085, "cycles": 3.125, "hop": 0.0170625},
                 "peaks": {"max": [[1002.5, 2], [125.25, 1]], "min": [[500.0, 0]], "comb": None},
             },
             [
@@ -394,6 +395,7 @@ def frames():
                         "ranges": [{"lo_hz": 7.8125, "hi_hz": 101.5}],
                     },
                 },
+                "centres": [{"at": 202.875, "age": 0.3413333333333333, "hop": 0.0853125}],
                 "harmonics": {
                     "f0": 1000.0,
                     "on_bin": False,

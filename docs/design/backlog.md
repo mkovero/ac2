@@ -15,8 +15,12 @@ to `backlog-done.md` as one line with the commit. No status reports here: what i
 **Not proven yet: do not call display truth done while anything stands here.** An entry leaves
 only with a test against a known signal, or a check on the rig.
 
-- **Wrong, being fixed (2026-12-28):** the spectrograph shows an event about 1 s late at the
-  default FFT length (branch `bl-spectime`).
+- **Spectrograph time axis, what stays off** (fixed 2026-12-28 to about 0.02 s at the default FFT):
+  with exponential averaging a sound starts on time and trails off late, for it has no true middle;
+  at multi-resolution a click between two bands stands up to 57 ms off. FIFO averaging, the RTA's
+  timing and 3D placement are tested in core and scene, not end to end.
+- **Leq and band history strips stamp a point at the end of its second**, so an event stands up to
+  1 s later than in the spectrograph (read, not measured).
 - **Dynamics hides a settled distortion under about -76 to -80 dB** after 100-300 ms bursts: the last
   half period before an edge holds some of that edge and lifts the floor, so it reads
   `< floor+6 dB`. Leave that half period out where the burst is long enough for it; shorter bursts keep

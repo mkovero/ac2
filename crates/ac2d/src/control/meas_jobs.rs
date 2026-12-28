@@ -224,6 +224,7 @@ impl Control {
                     .map_or_else(|| grids.grid.clone(), |(g, _)| g.clone());
                 let a = jobs::math::MathJob::new(
                     job_ctx(m, stamp, rt.epoch, config.clone()),
+                    fs,
                     grids,
                     stored,
                     Arc::clone(&self.probes),

@@ -338,6 +338,8 @@ _GONIO_PAIR = [("left", None), ("right", None), ("gain_dbfs", None)]
 _COHERENCE = ("opt", [("median", None)])
 _STALE_AGE = ("tagged", {"since": [("newest", None)], "at_capture": [("age", None)]})
 _PEAKS = ("opt", [("max", None), ("min", None), ("comb", None)])
+_CENTRES = ("list", [("at", None), ("age", None), ("hop", None)])
+_RTA_CENTRE = ("opt", [("age", None), ("cycles", None), ("hop", None)])
 META = {
     "tf": [("delay", None), ("nudged", None), ("smoothing", ("opt", _SMOOTHING)), ("mic_curve", None),
            ("mic_range", ("opt", [("lo_hz", None), ("hi_hz", None)])), ("math", _MATH),
@@ -356,7 +358,8 @@ META = {
     "ir": [("sample_rate_hz", None), ("t0", None), ("dt", None), ("inserted_delay", None),
            ("peak", _IR_PEAK), ("stale", ("opt", _STALE_AGE))],
     "rta": [("fraction", None), ("weighting", None), ("scale", None), ("cal", _CAL), ("mic_curve", None),
-            ("mic_range", ("opt", [("lo_hz", None), ("hi_hz", None)])), ("math", _MATH), ("peaks", _PEAKS)],
+            ("mic_range", ("opt", [("lo_hz", None), ("hi_hz", None)])), ("math", _MATH), ("peaks", _PEAKS),
+            ("centre", _RTA_CENTRE)],
     "spec": [("window", None), ("scale", None), ("level", None), ("cal", _CAL), ("mic_curve", None),
              ("mic_range", ("opt", [("lo_hz", None), ("hi_hz", None)])), ("smoothing", None),
              ("math", _MATH),
@@ -364,7 +367,8 @@ META = {
                                                      ("age", None)])),
                                 ("unresolved", [("resolution", None),
                                                 ("ranges", ("list", [("lo_hz", None), ("hi_hz", None)]))])])),
-             ("harmonics", _HARMONICS), ("no_tone", None), ("noise", _NOISE), ("peaks", _PEAKS)],
+             ("harmonics", _HARMONICS), ("no_tone", None), ("noise", _NOISE), ("peaks", _PEAKS),
+             ("centres", _CENTRES)],
     "spl": [("scale", None), ("weighting", None), ("time_weighting", None), ("peak_weighting", None),
             ("level", None), ("lmax", None), ("lmin", None), ("leq", None), ("lpeak", None),
             ("duration", None), ("cal", _CAL), ("mic_curve", None), ("position", ("opt", _POSITION))],
@@ -424,8 +428,9 @@ DELTA_META = {
     "bins": [("blocks", None), ("eff_avg", None), ("delay", None), ("nudged", None)],
     "spl": [("level", None), ("lmax", None), ("lmin", None), ("leq", None), ("lpeak", None),
             ("duration", None)],
-    "spec": [("ages", None), ("harmonics", _HARMONICS), ("no_tone", None), ("noise", _NOISE), ("peaks", _PEAKS)],
-    "rta": [("peaks", _PEAKS)],
+    "spec": [("ages", None), ("harmonics", _HARMONICS), ("no_tone", None), ("noise", _NOISE), ("peaks", _PEAKS),
+             ("centres", _CENTRES)],
+    "rta": [("peaks", _PEAKS), ("centre", _RTA_CENTRE)],
     "ir": [("peak", _IR_PEAK)],
     "stream_gonio": _GONIO_DELTA,
     "preview_gonio": _GONIO_DELTA,
@@ -469,7 +474,7 @@ def per_frame(kind: str, m: dict):
     if kind == "spec":
         ages = [b["age"] for b in m["bands"]["bands"]] if m["bands"] is not None else []
         return {"ages": ages, "harmonics": m["harmonics"], "no_tone": m["no_tone"], "noise": m["noise"],
-                "peaks": m["peaks"]}
+                "peaks": m["peaks"], "centres": m["centres"]}
     if kind in ("stream_gonio", "preview_gonio"):
         return {"gains": [q["gain_dbfs"] for q in m["pairs"]]}
     return {f: m[f] for f, _ in DELTA_META[kind]}
@@ -499,6 +504,7 @@ def with_per_frame(kind: str, m: dict, pf):
         m["no_tone"] = pf["no_tone"]
         m["noise"] = pf["noise"]
         m["peaks"] = pf["peaks"]
+        m["centres"] = pf["centres"]
     elif kind in ("stream_gonio", "preview_gonio"):
         if len(m["pairs"]) != len(pf["gains"]):
             raise DecodeError("gains of another pair count")

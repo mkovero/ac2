@@ -444,3 +444,39 @@ fn invalid_configs_rejected() {
         Err(SpectrumError::PeakHold)
     ));
 }
+
+/// A click shows most in the average whose stated middle is the click: the powers read at
+/// every hop, placed there, have it as their centre of gravity, at every averaging that
+/// has a middle.
+#[test]
+fn an_average_belongs_to_the_middle_of_its_audio() {
+    let (n, hop, at) = (1024usize, 256usize, 6000usize);
+    for averaging in [Averaging::Off, Averaging::Fifo { frames: 5 }] {
+        let mut a = SpectrumAnalyzer::new(SpectrumConfig {
+            fs: 48_000.0,
+            averaging,
+            hop,
+            n,
+            window: Window::Hann,
+            peak_hold: None,
+        })
+        .expect("a configuration");
+        let mut x = vec![0.0; 16_384];
+        x[at] = 1.0;
+        let (mut sum, mut mid) = (0.0, 0.0);
+        for (i, block) in x.chunks(64).enumerate() {
+            if a.push(block) == 0 {
+                continue;
+            }
+            let p = a.average().expect("a frame").folded()[100];
+            let end = ((i + 1) * 64) as f64;
+            sum += p;
+            mid += p * (end - a.centre_age_samples().expect("a frame"));
+        }
+        assert!(
+            (mid / sum - at as f64).abs() < 8.0,
+            "{averaging:?}: {}",
+            mid / sum
+        );
+    }
+}

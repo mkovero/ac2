@@ -2,18 +2,9 @@
 //! colour field under the spectrum, frequency on the spectrum's own axis (it follows zoom
 //! and pan) and the newest frame at the top.
 //!
-//! The history is display state kept by the UI between frames: the
-//! frames' columns resampled once, when they arrive, onto an even log-frequency grid of
-//! [`ROWS_PER_OCTAVE`], and placed by the audio time they end at (the stream's sample
-//! clock, `audio_sample ÷ rate`) on a time grid of
-//! [`SLOTS_PER_S`] slots a second over the history length ([`slots`]): the slot is as
-//! long at every length, so a spectrum that updates about 30 times a second keeps a row
-//! per update over two minutes as over ten seconds. A frame stands for the time since the previous one, so a
-//! long FFT that updates a few times a second fills its slots, and so does a run of frames
-//! the link left out because they drew the same. Time without frames (the stream went
-//! STALE, the measurement stopped) is a gap, never the last spectrum smeared across it.
-//! The sample clock spaces the frames as the audio did; a capture time on the wall clock
-//! would add the daemon's hand-off jitter to their spacing.
+//! The history is display state kept by the UI between frames ([`history`]): a sound stands
+//! at the time it was made, so the newest rows are a strip under the top edge that the
+//! spectra still to come will fill.
 //!
 //! The picture scrolls on the display's clock, not frame by frame
 //! ([`crate::scroll_clock`]): [`SpectrographHistory::lead_slots`] is how far past
@@ -22,12 +13,6 @@
 //! The renderer keeps the history's columns on the GPU and uploads only the slots a new
 //! frame wrote ([`crate::primitives::Heatmap`]); zoom, pan and the level range change the
 //! drawing, not the texture.
-
-use std::sync::Arc;
-
-use ac2_proto::GridId;
-use ac2_proto::frame::ValidityMask;
-use ac2_proto::model::LevelScale;
 
 use crate::axis::{self, Axis, Range, TickKind};
 use crate::banner::Status;
@@ -40,486 +25,16 @@ use crate::spectrum::{SpectrumTrace, offset_note};
 use crate::theme::Theme;
 use crate::time::Freshness;
 use crate::view::Style;
-use crate::view::{FREQ_LIMIT_HI, FREQ_LIMIT_LO, SpectrumMode, ViewState};
+use crate::view::{SpectrumMode, ViewState};
 
+mod history;
 mod plates;
+pub use history::{
+    LEAD_SLOTS, MAX_ROWS, MAX_SLOTS, ROWS_PER_OCTAVE, RowMap, SLOTS_PER_S, SpectrographFrame,
+    SpectrographHistory, slots,
+};
 pub(crate) use plates::{cursor_lines, legend_over, legend_shows};
 use plates::{history_cursor, tracked_marks};
-
-/// Time slots a second: one per 33 ms, the period frames are published at over the
-/// network, and about the update rate of a spectrum of up to 4096 points at 48 kHz.
-pub const SLOTS_PER_S: u32 = 30;
-/// How far the time axis may stand from the end of the newest slot, slots
-/// ([`SpectrographHistory::lead_slots`]): back to the newest slot's start, and on past it
-/// while the next frame is due, which the axis's own reach bounds
-/// ([`crate::scroll_clock::ScrollClock::reach_s`]); this bound only keeps a picture of a
-/// slow stream from standing far from its data (a quarter second at 30 slots a second).
-pub const LEAD_SLOTS: (f64, f64) = (-1.0, 8.0);
-/// At most this many slots, whatever the history length: the 4096 texels a Pi 4 class GPU
-/// allows per texture side (the ring is one texture). A longer history has longer slots.
-pub const MAX_SLOTS: usize = 4096;
-
-/// Time slots of a history `span_s` seconds long: [`SLOTS_PER_S`] a second, at most
-/// [`MAX_SLOTS`]. 120 s: 3600 slots; of [`MAX_ROWS`] f32 levels each, 29 MB at most (a
-/// 20 Hz – 20 kHz spectrum has under half the rows).
-pub fn slots(span_s: u32) -> usize {
-    (span_s.max(1) as usize * SLOTS_PER_S as usize).min(MAX_SLOTS)
-}
-/// Frequency rows per octave: the spectrum's own display columns per octave, so the
-/// spectrograph resolves what the curve above it shows.
-pub const ROWS_PER_OCTAVE: f64 = 96.0;
-/// At most this many frequency rows (about 21 octaves at [`ROWS_PER_OCTAVE`]).
-pub const MAX_ROWS: usize = 2048;
-
-/// A grid's columns resampled onto rows evenly spaced in log frequency: each row is the
-/// highest level among the columns that overlap it, so a tone in one narrow column keeps
-/// its level, and a wide column (a third-octave band, a low single-bin column) fills every
-/// row it spans.
-#[derive(Clone, Debug, PartialEq)]
-pub struct RowMap {
-    lo_hz: f64,
-    hi_hz: f64,
-    /// Columns `[first, end)` overlapping each row.
-    cols: Vec<(u32, u32)>,
-}
-
-impl RowMap {
-    /// The rows for columns with band `edges` (ascending), from the lowest positive edge to
-    /// the highest; `None` when that is no span (no column above 0 Hz).
-    pub fn new(edges: &[(f64, f64)]) -> Option<Self> {
-        let lo = edges
-            .iter()
-            .flat_map(|e| [e.0, e.1])
-            .find(|f| *f > 0.0)?
-            .max(FREQ_LIMIT_LO);
-        let hi = edges.last()?.1.min(FREQ_LIMIT_HI);
-        if hi.is_nan() || hi <= lo {
-            return None;
-        }
-        let rows = ((hi / lo).log2() * ROWS_PER_OCTAVE)
-            .ceil()
-            .clamp(1.0, MAX_ROWS as f64) as usize;
-        let step = (hi / lo).ln() / rows as f64;
-        let cols = (0..rows)
-            .map(|r| {
-                let a = lo * (step * r as f64).exp();
-                let b = lo * (step * (r + 1) as f64).exp();
-                let first = edges.partition_point(|e| e.1 <= a);
-                let end = edges.partition_point(|e| e.0 < b).max(first);
-                (first as u32, end as u32)
-            })
-            .collect();
-        Some(Self {
-            lo_hz: lo,
-            hi_hz: hi,
-            cols,
-        })
-    }
-
-    pub fn rows(&self) -> usize {
-        self.cols.len()
-    }
-
-    /// Lower edge of the lowest row, Hz.
-    pub fn lo_hz(&self) -> f64 {
-        self.lo_hz
-    }
-
-    /// Upper edge of the highest row, Hz.
-    pub fn hi_hz(&self) -> f64 {
-        self.hi_hz
-    }
-
-    /// The row `hz` falls in; `None` outside the rows.
-    pub fn row_of(&self, hz: f64) -> Option<usize> {
-        if !(hz >= self.lo_hz && hz < self.hi_hz) {
-            return None;
-        }
-        let t = (hz / self.lo_hz).ln() / (self.hi_hz / self.lo_hz).ln();
-        Some(((t * self.rows() as f64) as usize).min(self.rows() - 1))
-    }
-
-    /// One frame's `level` per column (NaN, or a validity flag set, is no value) as rows;
-    /// a row without a value is NaN. A row is the highest of its columns, so a single-bin
-    /// tone keeps its level, or with `mean` (a density) their mean in power, so a noise
-    /// reads its density as the spectrum's own columns do.
-    pub fn resample(
-        &self,
-        level: &[f32],
-        validity: Option<&[ValidityMask]>,
-        mean: bool,
-    ) -> HeatmapColumn {
-        let ok =
-            |i: usize| validity.is_none_or(|v| v.get(i).is_some_and(|m| *m == ValidityMask::NONE));
-        self.cols
-            .iter()
-            .map(|&(a, b)| {
-                let values = (a as usize..(b as usize).min(level.len()))
-                    .filter(|&i| ok(i) && level[i].is_finite())
-                    .map(|i| level[i]);
-                if mean {
-                    let (sum, n) = values.fold((0.0f64, 0u32), |(s, n), l| {
-                        (s + 10f64.powf(f64::from(l) / 10.0), n + 1)
-                    });
-                    if n == 0 {
-                        f32::NAN
-                    } else {
-                        (10.0 * (sum / f64::from(n)).log10()) as f32
-                    }
-                } else {
-                    values.fold(f32::NAN, f32::max)
-                }
-            })
-            .collect()
-    }
-}
-
-/// One spectrum / RTA frame as the history takes it.
-#[derive(Clone, Copy, Debug)]
-pub struct SpectrographFrame<'a> {
-    pub seq: u64,
-    /// The audio time the frame ends at, ns on the stream's sample clock
-    /// (`audio_sample ÷ rate`): frames are placed by when they were measured, not by when
-    /// the link delivered them.
-    pub at_ns: u64,
-    pub grid: GridId,
-    /// Band edges of the grid's columns ([`GridDef::edges`](ac2_proto::GridDef::edges)).
-    pub edges: &'a [(f64, f64)],
-    pub scale: LevelScale,
-    /// What the levels are: a narrowband spectrum's tone level or density, smoothed or
-    /// not, or RTA bands.
-    pub quantity: crate::spectrum::Quantity,
-    pub level: &'a [f32],
-    pub validity: Option<&'a [ValidityMask]>,
-}
-
-/// The spectrograph history of one measurement: a ring of [`slots`] time slots of
-/// resampled frames, newest at `newest`.
-#[derive(Clone, Debug)]
-pub struct SpectrographHistory {
-    span_s: u32,
-    slot_ns: u64,
-    grid: Option<GridId>,
-    scale: Option<LevelScale>,
-    quantity: Option<crate::spectrum::Quantity>,
-    map: Option<Arc<RowMap>>,
-    ring: Vec<Option<HeatmapColumn>>,
-    /// Per ring position, whether its levels have the sine's tones kept out of the
-    /// smoothing ([`Quantity::tones_out`](crate::spectrum::Quantity::tones_out)): the sine
-    /// starts and stops within one history.
-    tones_out: Vec<bool>,
-    /// Absolute slot (audio time / slot length) of the newest frame.
-    newest: Option<u64>,
-    last_seq: Option<u64>,
-    /// The stream had a break (stale, stopped) since the newest frame.
-    broken: bool,
-    /// Counts the times the ring was emptied or rewritten whole, so a picture made of it
-    /// (the 3D spectrograph's skyline) knows to start over rather than fold.
-    generation: u64,
-    /// Counts every change to the ring, so a picture made of it knows when it has nothing
-    /// new to take (a second frame in the newest slot changes the ring, not the slot).
-    revision: u64,
-}
-
-impl SpectrographHistory {
-    /// An empty history `span_s` seconds long.
-    pub fn new(span_s: u32) -> Self {
-        let span_s = span_s.max(1);
-        let n = slots(span_s);
-        Self {
-            span_s,
-            slot_ns: u64::from(span_s) * 1_000_000_000 / n as u64,
-            grid: None,
-            scale: None,
-            quantity: None,
-            map: None,
-            ring: vec![None; n],
-            tones_out: vec![false; n],
-            newest: None,
-            last_seq: None,
-            broken: false,
-            generation: 0,
-            revision: 0,
-        }
-    }
-
-    pub fn span_s(&self) -> u32 {
-        self.span_s
-    }
-
-    /// Time slots in the ring.
-    pub fn slots(&self) -> usize {
-        self.ring.len()
-    }
-
-    /// Length of one time slot, seconds.
-    pub fn slot_s(&self) -> f64 {
-        self.slot_ns as f64 / 1e9
-    }
-
-    /// The level scale of the frames held.
-    pub fn scale(&self) -> Option<LevelScale> {
-        self.scale
-    }
-
-    /// What the levels held are: tone level or density (smoothed or not), or bands.
-    fn quantity(&self) -> crate::spectrum::Quantity {
-        self.quantity.unwrap_or(crate::spectrum::Quantity::Tone)
-    }
-
-    /// The unit of the levels held: `dBFS`, `dB SPL/Hz`, …
-    pub fn unit(&self) -> Option<&'static str> {
-        self.scale
-            .map(|s| crate::spectrum::value_unit(s, self.quantity()))
-    }
-
-    /// Displayed level `v` of the history `before_s` seconds before its newest frame, as
-    /// the spectrum's cursor reads one: `−23.5 dBFS (tone)`, `94.0 dB SPL/Hz (density)`; a
-    /// dash for none, or before the first frame said what the levels are in.
-    pub fn level_noted(&self, v: f64, before_s: f64) -> String {
-        let Some(s) = self.scale else {
-            return format::NO_VALUE.to_string();
-        };
-        let out = self.position(before_s).is_some_and(|at| self.tones_out[at]);
-        crate::spectrum::level_noted(v, s, self.quantity().with_tones_out(out))
-    }
-
-    /// Whether the slots held differ in having the sine's tones kept out of the smoothing.
-    fn tones_differ(&self) -> bool {
-        let mut held = self
-            .ring
-            .iter()
-            .zip(&self.tones_out)
-            .filter_map(|(c, out)| c.as_ref().map(|_| *out));
-        held.next()
-            .is_some_and(|first| held.any(|out| out != first))
-    }
-
-    /// The unit with what the levels are, as the spectrum's cursor reads it:
-    /// `dBFS (tone)`, `dB SPL/Hz (density)`; what holds of every slot while the sine
-    /// started or stopped within them.
-    pub fn unit_noted(&self) -> Option<String> {
-        let note = if self.tones_differ() {
-            crate::spectrum::rest_note(self.quantity())
-        } else {
-            crate::spectrum::quantity_note(self.quantity())
-        };
-        self.unit().map(|u| format!("{u} ({note})"))
-    }
-
-    pub fn rows(&self) -> Option<&RowMap> {
-        self.map.as_deref()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.newest.is_none()
-    }
-
-    /// The ring of slots by ring position.
-    pub fn ring(&self) -> &[Option<HeatmapColumn>] {
-        &self.ring
-    }
-
-    /// Ring position of the oldest slot shown (the bottom of the picture).
-    pub fn scroll(&self) -> u32 {
-        self.newest
-            .map_or(0, |n| ((n + 1) % self.ring.len() as u64) as u32)
-    }
-
-    /// Forgets every frame (the grid and scale are taken again from the next one).
-    pub fn clear(&mut self) {
-        self.ring.iter_mut().for_each(|c| *c = None);
-        self.newest = None;
-        self.broken = false;
-        self.generation += 1;
-        self.revision += 1;
-    }
-
-    /// Changes whenever the ring is emptied or rewritten whole; between two equal values
-    /// frames only ever went in after the newest.
-    pub fn generation(&self) -> u64 {
-        self.generation
-    }
-
-    /// Changes whenever the ring changes at all.
-    pub fn revision(&self) -> u64 {
-        self.revision
-    }
-
-    /// Audio time at the end of the newest frame's slot, seconds: what a cursor's age
-    /// counts back from.
-    pub fn newest_end_s(&self) -> Option<f64> {
-        self.newest.map(|n| (n + 1) as f64 * self.slot_s())
-    }
-
-    /// Absolute slot (audio time ÷ slot length) of the newest frame.
-    pub fn newest_slot(&self) -> Option<u64> {
-        self.newest
-    }
-
-    /// The column at absolute slot `slot`; `None` outside the history or where it has no
-    /// frame.
-    pub fn at_slot(&self, slot: u64) -> Option<&HeatmapColumn> {
-        let newest = self.newest?;
-        let n = self.ring.len() as u64;
-        if slot > newest || newest - slot >= n {
-            return None;
-        }
-        self.ring[(slot % n) as usize].as_ref()
-    }
-
-    /// The stream stopped delivering (STALE, measurement stopped): the time until the next
-    /// frame is a gap.
-    pub fn mark_break(&mut self) {
-        self.broken = true;
-    }
-
-    /// Takes frame `f`; whether the picture changed. A frame seen already (same `seq`) is
-    /// ignored. A new grid, level scale or spectrum level starts over: rows of another grid,
-    /// or levels in another unit, cannot share a colour field.
-    pub fn push(&mut self, f: &SpectrographFrame<'_>) -> bool {
-        if self.last_seq == Some(f.seq) {
-            return false;
-        }
-        self.last_seq = Some(f.seq);
-        if self.grid != Some(f.grid)
-            || self.scale != Some(f.scale)
-            || self.quantity.is_none_or(|q| !q.same_axis(f.quantity))
-            || self.map.is_none()
-        {
-            self.clear();
-            self.grid = Some(f.grid);
-            self.scale = Some(f.scale);
-            self.map = RowMap::new(f.edges).map(Arc::new);
-        }
-        self.quantity = Some(f.quantity);
-        let Some(map) = &self.map else {
-            return false;
-        };
-        let col = map.resample(f.level, f.validity, f.quantity.is_density());
-        let slot = f.at_ns / self.slot_ns;
-        let n = self.ring.len() as u64;
-        let at = |a: u64| (a % n) as usize;
-        match self.newest {
-            // Two frames in one slot: the slot shows the higher level of each row, as a
-            // pixel over several slots does.
-            Some(p) if slot == p => {
-                let merged = match &self.ring[at(p)] {
-                    Some(old) => old.iter().zip(col.iter()).map(|(a, b)| a.max(*b)).collect(),
-                    None => col,
-                };
-                self.ring[at(p)] = Some(merged);
-            }
-            Some(p) if slot > p && slot - p < n => {
-                // Without a break, the slots since the previous frame held what it showed
-                // (the link leaves out frames that draw the same); after one, nothing.
-                let fill = if self.broken {
-                    None
-                } else {
-                    self.ring[at(p)].clone()
-                };
-                let out = self.tones_out[at(p)];
-                for a in p + 1..slot {
-                    self.ring[at(a)] = fill.clone();
-                    self.tones_out[at(a)] = out;
-                }
-                self.ring[at(slot)] = Some(col);
-            }
-            // First frame, more than a history after the last, or the clock went back.
-            _ => {
-                self.ring.iter_mut().for_each(|c| *c = None);
-                self.ring[at(slot)] = Some(col);
-                self.generation += 1;
-            }
-        }
-        self.tones_out[at(slot)] = f.quantity.tones_out();
-        self.newest = Some(slot);
-        self.broken = false;
-        self.revision += 1;
-        true
-    }
-
-    /// How far past the end of the newest slot the time axis stands at audio time `at_s`
-    /// ([`crate::scroll_clock::ScrollClock::position_s`]), in slots, within
-    /// [`LEAD_SLOTS`]: the picture scrolls on by it, its top edge (the 3D view's front
-    /// edge) standing at `at_s`. Negative while the axis is inside the newest slot (its
-    /// later part is not drawn yet); positive while the next frame is due, the newest
-    /// column then standing in for the time since, as the slots between two frames do once
-    /// the next one is in. 0 without frames or a position (drawn at their places).
-    pub fn lead_slots(&self, at_s: Option<f64>) -> f64 {
-        let (Some(n), Some(at)) = (self.newest, at_s.filter(|a| a.is_finite())) else {
-            return 0.0;
-        };
-        (at / self.slot_s() - (n + 1) as f64).clamp(LEAD_SLOTS.0, LEAD_SLOTS.1)
-    }
-
-    /// The audio time, s, the time axis stands at when drawn `lead_slots` past the end of
-    /// the newest slot: [`Self::lead_slots`]'s inverse within its bounds. `None` without
-    /// frames.
-    pub fn axis_s(&self, lead_slots: f64) -> Option<f64> {
-        let n = self.newest?;
-        let lead = if lead_slots.is_finite() {
-            lead_slots
-        } else {
-            0.0
-        };
-        Some(((n + 1) as f64 + lead) * self.slot_s())
-    }
-
-    /// Where this history's rows are drawn with the time axis at audio time `at_s`, s:
-    /// `at_s` within [`LEAD_SLOTS`] of the newest slot's end. A second history drawn beside
-    /// this one (the 3D view's mirror) stands on it, so it is where this one's rows are
-    /// also when they wait past their newest frame. `None` (rows at their places) stays
-    /// `None`; without frames, `at_s` as given.
-    pub fn drawn_axis_s(&self, at_s: Option<f64>) -> Option<f64> {
-        let at = at_s.filter(|a| a.is_finite())?;
-        self.axis_s(self.lead_slots(Some(at))).or(Some(at))
-    }
-
-    /// The level at `hz`, `before_s` seconds before the newest frame; `None` outside the
-    /// history or where there is no value.
-    pub fn value_at(&self, hz: f64, before_s: f64) -> Option<f32> {
-        let at = self.position(before_s)?;
-        let row = self.rows()?.row_of(hz)?;
-        let col = self.ring[at].as_ref()?;
-        col.get(row).copied().filter(|v| v.is_finite())
-    }
-
-    /// The level the picture shows at `hz` in a pixel covering `pixel` (Hz), `before_s`
-    /// seconds before the newest frame: the row holding `hz`, or where a pixel covers
-    /// several rows the highest of them, as the picture draws one (`heatmap.wgsl`).
-    pub fn value_under(&self, hz: f64, pixel: (f64, f64), before_s: f64) -> Option<f32> {
-        let rows = self.rows()?;
-        let row_oct = (rows.hi_hz() / rows.lo_hz()).log2() / rows.rows() as f64;
-        if (pixel.1 / pixel.0).log2() <= row_oct {
-            return self.value_at(hz, before_s);
-        }
-        let last = rows.rows() - 1;
-        let (a, b) = (
-            rows.row_of(pixel.0).unwrap_or(0),
-            rows.row_of(pixel.1).unwrap_or(last),
-        );
-        rows.row_of(hz)?;
-        let col = self.ring[self.position(before_s)?].as_ref()?;
-        col.get(a..=b)?
-            .iter()
-            .copied()
-            .filter(|v| v.is_finite())
-            .reduce(f32::max)
-    }
-
-    /// Ring position of the slot `before_s` seconds before the newest frame; `None` outside
-    /// the history.
-    fn position(&self, before_s: f64) -> Option<usize> {
-        let newest = self.newest?;
-        if before_s.is_nan() || before_s < 0.0 {
-            return None;
-        }
-        let back = (before_s / self.slot_s()).floor() as u64;
-        let n = self.ring.len() as u64;
-        (back < n && back <= newest).then(|| ((newest - back) % n) as usize)
-    }
-}
 
 /// What the spectrograph shows: the history of the pane's measurement and how to read it.
 #[derive(Clone, Debug)]
@@ -545,10 +60,27 @@ pub struct SpectrographInput<'a> {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpectrographCursor {
     pub freq_hz: f64,
+    /// How long before the top edge it stands, s.
     pub before_s: f64,
     /// Its lines on the cursor values' plate ([`cursor_lines`]): the frequency, then
     /// `4.2 s ago  −23.5 dBFS (tone)`.
     pub lines: Vec<String>,
+}
+
+/// The time axis as drawn: where on it a moment stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TimeScale {
+    /// Pixels to seconds before the top edge.
+    pub mapping: axis::Mapping,
+    /// The audio time of the top edge, s.
+    pub top_s: f64,
+}
+
+impl TimeScale {
+    /// The audio time, s, drawn at pixel `y`.
+    pub fn at_s(&self, y: f32) -> f64 {
+        self.top_s - self.mapping.from_px(y).max(0.0)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -561,8 +93,10 @@ pub struct SpectrographScene {
     pub plot: Rect,
     /// Frequency, as the spectrum's (same pixels).
     pub x_axis: Axis,
-    /// Seconds before the newest frame, 0 at the top.
+    /// Seconds before the top edge, 0 there.
     pub time_axis: Axis,
+    /// The time axis for whoever turns a place in the picture into a time.
+    pub times: Option<TimeScale>,
     /// The colour bar and its level axis.
     pub bar: Rect,
     pub bar_axis: Axis,
@@ -967,6 +501,9 @@ pub fn spectrograph_scene(
         banners,
         plot,
         x_axis,
+        times: sg
+            .and_then(|s| s.history.axis_s(s.lead_slots))
+            .map(|top_s| TimeScale { mapping: tm, top_s }),
         time_axis,
         bar,
         bar_axis,

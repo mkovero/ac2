@@ -396,6 +396,15 @@ impl MultiResAnalyzer {
         self.bands[b].samples_since_frame()
     }
 
+    /// Each band's anchor frequency and analysis, longest window first. A column between
+    /// two anchors blends their bands with weights linear in frequency
+    /// ([`MultiResLadder::weights`]), so the middle of the audio behind it moves linearly
+    /// from the one's ([`SpectrumAnalyzer::centre_age_samples`]) to the other's.
+    pub fn bands(&self) -> impl Iterator<Item = (f64, &SpectrumAnalyzer)> {
+        let anchors = self.ladder.bands.iter().map(|b| b.anchor_hz);
+        anchors.zip(&self.bands)
+    }
+
     /// Samples pushed after the end of the newest frame of any band.
     pub fn samples_since_newest(&self) -> Option<u64> {
         self.bands

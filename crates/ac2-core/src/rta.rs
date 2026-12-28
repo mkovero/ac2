@@ -105,6 +105,18 @@ impl BandFraction {
     pub fn edges(self, fm: f64) -> (f64, f64) {
         iec_band_edges(fm, self.b())
     }
+
+    /// How long a band's filter holds a short sound back, in periods of the band's centre:
+    /// the middle of the energy of its answer to a click.
+    ///
+    /// For a Butterworth low-pass of order 3 with its edge at 1 rad/s that is 9/4 s: the
+    /// mean of its group delay (2 s at the centre, more towards the edge) over the energy it
+    /// passes. A band-pass of width B is that low-pass with its edge at πB, so it holds
+    /// back 9 / (4πB), and B is a fixed share of the centre.
+    pub fn delay_cycles(self) -> f64 {
+        let (lo, hi) = self.edges(1.0);
+        9.0 / (4.0 * std::f64::consts::PI * (hi - lo))
+    }
 }
 
 /// One band of the filterbank.

@@ -57,9 +57,9 @@ fn slot(p: PaneId) -> PlotSlot {
 struct Axes {
     x: Option<Mapping>,
     y_level: Option<Mapping>,
-    /// The spectrograph's time axis (seconds before the newest frame), when shown: a
-    /// click there puts the cursor on a time as well as a frequency.
-    time: Option<Mapping>,
+    /// The spectrograph's time axis, when shown: a click there puts the cursor on a time
+    /// as well as a frequency.
+    time: Option<ac2_scene::spectrograph::TimeScale>,
     /// An IR picture: which one, its time axis and its value axis.
     ir: Option<(IrPane, Mapping, Mapping)>,
     /// An SPL pane's history strip: where and over what time.
@@ -239,7 +239,7 @@ fn build_scene(
                 Axes {
                     x: Some(s.x_axis.mapping),
                     y_level: None,
-                    time: Some(s.time_axis.mapping),
+                    time: s.times,
                     ir: None,
                     strip: None,
                     pick3d: None,

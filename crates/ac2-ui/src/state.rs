@@ -721,12 +721,11 @@ impl AppState {
             Msg::PlotWidth { pane, px } => {
                 self.plot_px.insert(pane, px);
             }
-            Msg::SpectrographCursor { hz, before_s } => {
+            Msg::SpectrographCursor { hz, at_s } => {
                 self.view.cursor_hz = Some(hz);
-                // The cursor holds the frame it is put on: its time on the history's clock,
-                // so it moves back with that frame as newer ones arrive.
-                let end = self.spectrograph_end_s(self.layout.focus);
-                self.view.spectrum.spectrograph.cursor_at_s = end.map(|e| e - before_s);
+                // The cursor holds the sound it is put on: its time on the history's clock,
+                // so it moves back with it as newer frames arrive.
+                self.view.spectrum.spectrograph.cursor_at_s = Some(at_s);
             }
             Msg::DistortionUnit { pane, unit } => self.set_distortion_unit(pane, unit),
             Msg::Plate(m) => self.plate_msg(m),
