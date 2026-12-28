@@ -181,6 +181,17 @@ impl LiveIr {
         self.mtw.reset_averages();
     }
 
+    /// See [`Mtw::set_stale_after`].
+    pub fn set_stale_after(&mut self, samples: u64) {
+        self.mtw.set_stale_after(samples);
+    }
+
+    /// The newest input sample from before a pause while the average holds audio from
+    /// before one: every sample of the response is formed from the whole average.
+    pub fn stale_newest(&self) -> Option<u64> {
+        self.mtw.stale_newest()
+    }
+
     /// The response from the averages as they are; `None` before their first block.
     pub fn response(&mut self) -> Option<Response<'_>> {
         if !self.mtw.stage_h1_into(0, &mut self.h) {

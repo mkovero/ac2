@@ -17,6 +17,7 @@ mod golden;
 mod layout;
 mod long_lf;
 mod loopback;
+mod stale;
 mod stream;
 
 // ---------------------------------------------------------------------------------------
