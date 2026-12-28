@@ -10,6 +10,7 @@
 //!   arrive.
 
 // The fake rig and pane helpers of ac2-ui's own tests, shared rather than copied.
+mod colours_kept;
 #[path = "../../../ac2-ui/tests/it/common/mod.rs"]
 mod common;
 mod connect;
