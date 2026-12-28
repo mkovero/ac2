@@ -122,6 +122,7 @@ fn an_unheard_rig_pauses_the_log_and_the_same_calibration_carries_on() {
     let head = LogHead {
         input: 0,
         mic: None,
+        curve: ac2_proto::model::LogCurve::None,
     };
     leq_log::lock(&log).set_basis(basis, head);
     let mut s = spl(&log);
@@ -150,5 +151,39 @@ fn an_unheard_rig_pauses_the_log_and_the_same_calibration_carries_on() {
     s.set_cal(at(110.0));
     assert_eq!(push(&mut s, 2), 5);
     let since = s.spl_frame().meta.duration.0;
+    assert!(since < 2.5, "{since}");
+}
+
+/// The mic curve of an unheard rig stands as its sensitivity does: heard again with the same
+/// one the interval carries on, with another it starts over.
+#[test]
+fn an_unheard_rigs_mic_curve_stands() {
+    let curve = |gain: f64| {
+        let c = ac2_core::mic_curve::MicCurve::from_points(&[(20.0, 0.0), (8000.0, gain)]);
+        InputCal {
+            correction: Some(Arc::new(c.expect("a curve").normalised(20.0))),
+            ..InputCal::none()
+        }
+    };
+    let log: leq_log::SharedLog = Arc::new(Mutex::new(LeqLog::default()));
+    let mut s = spl(&log);
+    let mut n = 0;
+    let mut meter = |s: &mut Spl| {
+        for _ in 0..2 * FS / BLOCK {
+            s.push(&block(u64::from(n * BLOCK), 0.1, false));
+            n += 1;
+        }
+        s.spl_frame().meta.duration.0
+    };
+    s.set_cal(curve(3.0));
+    meter(&mut s);
+    s.set_cal(InputCal::unknown());
+    let long = meter(&mut s);
+    assert!(long > 3.5, "{long}");
+    s.set_cal(curve(3.0));
+    assert!(meter(&mut s) > long);
+    s.set_cal(InputCal::unknown());
+    s.set_cal(curve(4.0));
+    let since = meter(&mut s);
     assert!(since < 2.5, "{since}");
 }

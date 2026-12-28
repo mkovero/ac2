@@ -3,8 +3,8 @@
 //! and every sensitivity calibration. Keyboard-first like the other dialogs:
 //!
 //! - ↑/↓ move between lines, PageUp / PageDown a page, Home / End to the first / last;
-//! - ←/→ on an input steps its mic curve: off → 0° → 90° … (applied at once: the
-//!   correction is a display correction, so averages need no reset);
+//! - ←/→ on an input steps its mic curve: off → 0° → 90° … (applied at once; an
+//!   SPL meter's figures and log start over with it);
 //! - C on an input opens the acoustic calibration dialog ([`crate::acoustic_dialog`]: a
 //!   calibrator on the mic), E the electrical one ([`crate::electrical_dialog`]);
 //! - N names the mic on an input; I imports a curve file for the focused mic (path);

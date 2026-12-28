@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex};
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
     BAND_COUNT, BandLevelSource, BandTransferSet, BandWindowId, HistorySpan, LeqAlarm,
-    LeqAlarmKind, LeqConfig, LeqJudgement, MeasKind, MeasScope, Measurement, PeakQuantity, SplLog,
-    SplLogWhich,
+    LeqAlarmKind, LeqConfig, LeqJudgement, LogCurve, MeasKind, MeasScope, Measurement,
+    PeakQuantity, SplLog, SplLogWhich,
 };
 use ac2_proto::spl_log::SplLogInfo;
 use ac2_proto::units::{MeasId, Rev, WallNs};
@@ -312,9 +312,10 @@ impl Control {
         Ok(ReplyBody::SplHistory(Box::new(h)))
     }
 
-    /// What rows a meter on `input` of the open stream logs now are measured on; `None`
-    /// without a stream or while a remote input's rig is not heard.
-    fn log_basis(&self, input: u16) -> Option<Basis> {
+    /// What rows a meter on `input` of the open stream logs now are measured on, and the
+    /// mic curve they have in them; `None` without a stream or while a remote input's rig is
+    /// not heard.
+    fn log_basis(&self, input: u16) -> Option<(Basis, LogCurve)> {
         let rt = self.stream.as_ref()?;
         let cal = self.input_cal(rt, input);
         if !cal.known {
@@ -326,54 +327,57 @@ impl Control {
         } else {
             LogInput::Own(rt.open.input_device.clone(), input)
         };
-        Some(Basis {
+        let basis = Basis {
             input,
             sensitivity: cal.sensitivity,
-        })
+        };
+        Some((basis, cal.log_curve()))
     }
 
     /// Before SPL meter `m` logs on its input as it is calibrated now: when its rows are of
-    /// another sensitivity or input, ends the log.
+    /// another sensitivity, mic curve or input, ends the log.
     pub(super) fn settle_log(&mut self, m: &Measurement) {
         let MeasKind::Spl { config } = &m.config.kind else {
             return;
         };
-        let Some(basis) = self.log_basis(config.input) else {
+        let Some((basis, curve)) = self.log_basis(config.input) else {
             return;
         };
         let why = self
             .logs
             .live
             .get(&m.id)
-            .and_then(|l| leq_log::lock(l).refuses(&basis));
-        if let Some(why) = why {
-            self.end_log(m, why);
-        }
+            .and_then(|l| leq_log::lock(l).refuses(&basis, &curve));
         let head = LogHead {
             input: config.input,
             mic: self.mic_as_declared(config.input),
+            curve,
         };
+        if let Some(why) = why {
+            self.end_log(m, why, Some((basis.clone(), head.clone())));
+        }
         if let Some(l) = self.logs.live.get(&m.id) {
             leq_log::lock(l).set_basis(basis, head);
         }
     }
 
-    /// Starts SPL meter `m` a new log, unless its log is still empty.
-    pub(super) fn end_log(&mut self, m: &Measurement, why: NewLog) {
+    /// Starts SPL meter `m` a new log, unless its log is still empty; `on` is what the new
+    /// one's rows are measured on, where it is not what the old one's were.
+    pub(super) fn end_log(&mut self, m: &Measurement, why: NewLog, on: Option<(Basis, LogHead)>) {
         if self
             .logs
             .live
             .get(&m.id)
             .is_some_and(|l| !leq_log::lock(l).is_blank())
         {
-            self.new_log(m, why);
+            self.new_log(m, why, on);
         }
     }
 
     /// `spl.log_new`.
     pub(super) fn spl_log_new(&mut self, meas: MeasId) -> Result<ReplyBody, ProtoError> {
         let m = self.spl_meter(meas)?.clone();
-        self.new_log(&m, NewLog::Asked);
+        self.new_log(&m, NewLog::Asked, None);
         Ok(ReplyBody::Ack {
             rev: self.store.rev(),
         })
@@ -382,7 +386,7 @@ impl Control {
     /// The current log becomes the previous one and an empty log starts; the entity's
     /// windows go back to their initial states and the alarms are cleared. A running job
     /// sees the new log at its next second and starts its windows over.
-    fn new_log(&mut self, m: &Measurement, why: NewLog) {
+    fn new_log(&mut self, m: &Measurement, why: NewLog, on: Option<(Basis, LogHead)>) {
         let meas = m.id;
         let MeasKind::Spl { config } = &m.config.kind else {
             return;
@@ -395,7 +399,11 @@ impl Control {
             .clone();
         let ended = {
             let mut l = leq_log::lock(&log);
-            let next = l.next();
+            let mut next = l.next();
+            // Before its file is started, whose header names them.
+            if let Some((basis, head)) = on {
+                next.set_basis(basis, head);
+            }
             let mut ended = std::mem::replace(&mut *l, next);
             // Its rows waiting for their run's anchor are its last.
             ended.detach();
@@ -446,6 +454,7 @@ impl Control {
         if let Some(h) = leq_log::lock(&ended).head() {
             info.input = h.input;
             info.mic.clone_from(&h.mic);
+            info.curve.clone_from(&h.curve);
         }
         let ended = LogSpec::new(info, ended);
         match self.meas_scope(id) {
@@ -504,12 +513,16 @@ impl Control {
         let MeasKind::Spl { config } = &m.config.kind else {
             return None;
         };
-        let started = leq_log::lock(log).started();
+        let (started, curve) = {
+            let l = leq_log::lock(log);
+            (l.started(), l.curve())
+        };
         Some(SplLogInfo {
             meas: m.id,
             name: m.config.name.clone(),
             input: config.input,
             mic: self.log_mic(config.input, log),
+            curve,
             zone: self.log_zone(&self.store.state().rig.zone, started),
             started,
         })

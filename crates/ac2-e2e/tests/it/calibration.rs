@@ -378,7 +378,8 @@ fn slow_electrical_calibration_from_the_app() -> R {
 /// Acoustic calibration (a calibrator on the mic) from an empty daemon with the app: the
 /// calibrations view, C on the mic's input opens the dialog with the input still unnamed,
 /// the mic typed, the calibrator's 94 dB at 1 kHz as offered; Enter reads the input (the
-/// simulated rig's tone stands in for the calibrator), retried in the dialog until steady,
+/// simulated rig's tone stands in for the calibrator), retried in the dialog until steady;
+/// with 250 Hz chosen the dialog names the tone it heard instead, back at 1 kHz it
 /// stores the calibration, names the mic on the input and closes with what to do next; the
 /// SPL meter then reads 94.0 dB SPL with the calibrator named.
 #[test]
@@ -438,6 +439,12 @@ fn slow_acoustic_calibration_from_the_app() -> R {
     assert!(dl.instructions().contains("calibrator"));
     // The focus starts on the unnamed mic: typed there.
     d.send(Msg::Text("MM1 34804".into()));
+    d.key("ArrowDown");
+    d.key("ArrowDown");
+    d.key("ArrowRight");
+    let freq = dialog(&d.st).ok_or("the acoustic dialog")?.freq;
+    assert_eq!(freq, "250 Hz");
+    let mut named = false;
     let end = Instant::now() + DEADLINE;
     loop {
         d.key("Enter");
@@ -448,6 +455,11 @@ fn slow_acoustic_calibration_from_the_app() -> R {
             None => break,
             Some(x) => {
                 let e = x.error.unwrap_or_default();
+                if e.contains("the tone on input 2 is 1000 Hz, not the 250 Hz chosen") {
+                    d.key("ArrowRight");
+                    named = true;
+                    continue;
+                }
                 assert!(
                     e.contains("not steady") || e.contains("no calibrator"),
                     "refused: {e}"
@@ -459,6 +471,7 @@ fn slow_acoustic_calibration_from_the_app() -> R {
         }
         std::thread::sleep(Duration::from_millis(300));
     }
+    assert!(named, "250 Hz was never refused by the tone heard");
     let notice = match d.st.overlay.cal() {
         Some(v) => v.notice.clone().unwrap_or_default(),
         None => String::new(),

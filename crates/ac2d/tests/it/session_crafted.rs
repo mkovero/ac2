@@ -99,6 +99,7 @@ fn a_session_with_crafted_logs_or_trace_data_refuses_to_load() {
                 name: "FOH".into(),
                 input: 0,
                 mic: None,
+                curve: ac2_proto::model::LogCurve::None,
                 zone: "UTC".into(),
                 started: WallNs(1_790_000_000_000_000_000),
             },

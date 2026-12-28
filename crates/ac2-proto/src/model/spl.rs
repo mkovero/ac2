@@ -375,6 +375,27 @@ pub enum SplLogWhich {
     Previous,
 }
 
+/// The mic curve every row of an SPL meter's log was measured with: the rows' levels have it
+/// in them, so a sum over rows of two is a level of neither.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum LogCurve {
+    /// Not known: a log no meter has logged into, or one read back from a file that does
+    /// not say.
+    #[default]
+    NotRecorded,
+    /// None was in force.
+    None,
+    /// A curve was.
+    Applied {
+        /// Its label among the mic's curves when the log started.
+        label: String,
+        /// What the curve corrected, 16 lowercase hex digits: equal for the same correction
+        /// under any label, all zeros for one that is 0 dB everywhere.
+        fingerprint: String,
+    },
+}
+
 /// Rows of an SPL meter's log (`spl.log_get`). Rows are numbered from the first second the
 /// meter logged; the oldest are dropped after [`SplLogPage::RETAINED_ROWS`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -386,6 +407,8 @@ pub struct SplLogPage {
     /// log, a high-water mark lost) starts anew with a new one, and a downloader that sees
     /// it change mid-download starts over.
     pub started_at: WallNs,
+    /// The mic curve its rows were measured with.
+    pub curve: LogCurve,
     /// Number of the first row returned.
     pub from: u64,
     /// Rows logged so far (one past the newest row's number).

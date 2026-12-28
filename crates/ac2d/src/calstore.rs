@@ -19,8 +19,8 @@ use ac2_core::mic_curve::{Correction, MicCurve, MicCurveFileError};
 use ac2_proto::cal::{self, InputUse};
 use ac2_proto::model::StateFile;
 use ac2_proto::model::{
-    CalEntry, CalStatus, DeviceId, InputSetup, LineCalEntry, Mic, MicCurveId, MicCurveRef, Pair,
-    State,
+    CalEntry, CalStatus, DeviceId, InputSetup, LineCalEntry, LogCurve, Mic, MicCurveId,
+    MicCurveRef, Pair, State,
 };
 use ac2_proto::{ErrorCode, ErrorDetail, MicCurveFileReason, ProtoError};
 use serde::{Deserialize, Serialize};
@@ -106,6 +106,24 @@ impl InputCal {
             curve: None,
             known: true,
         }
+    }
+
+    /// The mic curve in force, as an SPL log records it.
+    pub(crate) fn log_curve(&self) -> LogCurve {
+        self.correction
+            .as_ref()
+            .map_or(LogCurve::None, |c| LogCurve::Applied {
+                label: self
+                    .curve
+                    .as_ref()
+                    .map_or_else(String::new, |r| r.label.clone()),
+                fingerprint: format!("{:016x}", c.fingerprint()),
+            })
+    }
+
+    /// The same as one number ([`Correction::fingerprint`]); 0 without a curve.
+    pub(crate) fn curve_key(&self) -> u64 {
+        self.correction.as_ref().map_or(0, |c| c.fingerprint())
     }
 
     /// A remote input's whose rig is not heard.

@@ -322,6 +322,25 @@ impl Correction {
         self.curve.gain_db(f) - self.ref_db
     }
 
+    /// What the correction does, as one number: equal for two of the same points within
+    /// 0.0001 dB (below anything a level is read to), whatever file or name they come from,
+    /// and 0 for one that is 0 dB everywhere, as no correction is. Another normalisation
+    /// frequency shifts every point, so it gives another number unless the curve is as high
+    /// there. FNV-1a 64 over each point's frequency and correction.
+    pub fn fingerprint(&self) -> u64 {
+        let steps = |g: f64| ((g - self.ref_db) * 1e4).round() as i64;
+        if self.curve.gain.iter().all(|&g| steps(g) == 0) {
+            return 0;
+        }
+        let mut h = 0xcbf2_9ce4_8422_2325_u64;
+        for (f, &g) in self.curve.freq.iter().zip(&self.curve.gain) {
+            for b in f.to_le_bytes().into_iter().chain(steps(g).to_le_bytes()) {
+                h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+        h
+    }
+
     /// dB to subtract from a band power over `[lo, hi]`: the power average of the
     /// correction in log-frequency, `−10·lg(mean 10^(−cₙ/10))` (exact for pink noise
     /// filling an ideal band).

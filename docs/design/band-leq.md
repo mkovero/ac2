@@ -57,6 +57,10 @@ judged in (day / night, *Day and night*) and the sensitivity in force. The level
 uncorrected; the correction is a column of its own, so a correction typed later or wrongly
 can be reviewed against the raw record.
 
+The input's mic curve is in them: the bands are integrated from the meter's signal after its
+mic-curve filter, the one its A/C/Z seconds come from, so another curve starts the band
+windows and the band log over with the meter's ([leq.md](leq.md), *A new log*).
+
 ## Windows and judging per band
 
 A **band window** (`BandWindow`) is one of the 28 **bands** with a length (1 s … 24 h in

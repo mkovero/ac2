@@ -32,16 +32,12 @@ only with a test against a known signal, or a check on the rig.
   the 3D spectrograph; Programme loudness range, over and CLIP counts.
 - **Audit of 2026-12-28, read from the code, not measured.** Of the matrix's 21 risks, 13 are
   fixed or no longer apply. Open:
-  - SPL, Leq windows, Lmax and Lmin go on across a change of mic curve, so one figure mixes
-    audio with and without it (`ac2d` `jobs/spl.rs`; a sensitivity change starts over). Owner
-    2026-12-28: start over there too. Band Leq not traced.
-  - Acoustic calibration does not compare the tone with the room's noise: noise 10 dB under it
-    leaves every later SPL 0.4 dB low, 20 dB under 0.04 dB (`control/cal.rs`). Owner
-    2026-12-28: refuse under 20 dB.
   - `running` from the flag alone, whatever the audio does: the delete dialogs (`asks.rs`), the Rig
     monitor line (`osc.rs`) and the `ac2` CLI rows (`output.rs`).
   - A measurement no pane draws gets no frames, so its row in the list cannot say `STALE` or name
     a missing operand.
+  - Electrical and line calibrations take the level with no check of the noise under the tone; the
+    acoustic one refuses under 20 dB.
   - Impulse response, log and ETC: the curve stops at the axis floor, the cursor reads on below
     it (risk 9).
   - Leq history with a step over 1 s: the step's highest value stands at its newest second.

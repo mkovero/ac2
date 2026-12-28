@@ -294,3 +294,27 @@ fn partitioned_convolution_equals_direct() {
         assert!(z.iter().all(|v| *v == 0.0));
     }
 }
+
+/// Equal for the same correction from any file, another for any other one; a flat curve is
+/// no correction.
+#[test]
+fn fingerprint_is_of_the_correction() {
+    let at = |text: &str, f_norm: f64| {
+        let c = MicCurve::parse(text.as_bytes()).expect("a curve");
+        c.normalised(f_norm).fingerprint()
+    };
+    let c = "20 0\n1000 0\n8000 6\n";
+    let k = at(c, 1000.0);
+    assert_ne!(k, 0);
+    assert_eq!(
+        k,
+        at("* other vendor\n20.0,3.0\n1000,3.00\n8000,9.0\n", 1000.0)
+    );
+    assert_eq!(k, at("20 0\n1000 0.00001\n8000 6\n", 1000.0));
+    // 250 Hz reads 0 dB as well: the correction does not move.
+    assert_eq!(k, at(c, 250.0));
+    assert_ne!(k, at(c, 4000.0));
+    assert_ne!(k, at("20 0\n1000 0\n8000 6.01\n", 1000.0));
+    assert_ne!(k, at("20 0\n1000 0\n8001 6\n", 1000.0));
+    assert_eq!(at("20 2\n1000 2\n8000 2\n", 1000.0), 0);
+}

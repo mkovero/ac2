@@ -87,8 +87,15 @@ impl AppState {
             .measurements
             .iter()
             .find(|m| m.id == meas)
-            // The download sets the log's start (`export_leq_log`).
-            .and_then(|m| ac2_client::spl_log::log_info(st, m, ac2_proto::units::WallNs(0)))
+            // The download sets the log's start and curve (`export_leq_log`).
+            .and_then(|m| {
+                ac2_client::spl_log::log_info(
+                    st,
+                    m,
+                    ac2_proto::units::WallNs(0),
+                    Default::default(),
+                )
+            })
             .ok_or("that SPL meter is gone")?;
         out.push(Request::ExportLeqLog {
             info,

@@ -15,8 +15,8 @@ use ac2_core::leq::{LogTotal, PEAK_HOLD_S, RecentPeaks, RollingLeq, Second};
 use ac2_proto::model::BandPeriod;
 use ac2_proto::model::DeviceId;
 use ac2_proto::model::{
-    LeqConfig, LeqJudgement, LeqPeakState, LeqWindow, LeqWindowState, PeakLimit, PeakQuantity,
-    PeakStates, SplLogPage, SplLogRow,
+    LeqConfig, LeqJudgement, LeqPeakState, LeqWindow, LeqWindowState, LogCurve, PeakLimit,
+    PeakQuantity, PeakStates, SplLogPage, SplLogRow,
 };
 use ac2_proto::units::{MeasId, RigId, WallNs};
 use ac2_traces::band_log::BandLogRow;
@@ -39,8 +39,8 @@ pub(crate) enum LogInput {
     Remote(RigId, u16),
 }
 
-/// What every row of a log has in common. A sum over rows of two sensitivities or two
-/// inputs is a level of neither.
+/// What every row of a log has in common, beside the mic curve ([`LogHead::curve`]). A sum
+/// over rows of two sensitivities, two inputs or two curves is a level of neither.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Basis {
     pub(crate) input: LogInput,
@@ -48,11 +48,13 @@ pub(crate) struct Basis {
     pub(crate) sensitivity: Option<f64>,
 }
 
-/// What the header of a log's file names of the input its rows were measured on.
+/// What the header of a log's file names of the input its rows were measured on: read back,
+/// it is all a log knows of its curve.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LogHead {
     pub(crate) input: u16,
     pub(crate) mic: Option<String>,
+    pub(crate) curve: LogCurve,
 }
 
 /// Why a meter's log ended and the next one started.
@@ -62,6 +64,9 @@ pub(crate) enum NewLog {
     Asked,
     FirstCalibration,
     CalibrationChanged,
+    CurveChanged,
+    /// A log read back from a file that does not name its curve.
+    CurveNotRecorded,
     OtherInput,
 }
 
@@ -71,6 +76,8 @@ impl std::fmt::Display for NewLog {
             Self::Asked => "asked for",
             Self::FirstCalibration => "first calibration",
             Self::CalibrationChanged => "calibration changed",
+            Self::CurveChanged => "mic curve changed",
+            Self::CurveNotRecorded => "its mic curve is not recorded",
             Self::OtherInput => "other input",
         })
     }
@@ -84,6 +91,16 @@ pub(crate) fn same_sensitivity(a: Option<f64>, b: Option<f64>) -> bool {
         (None, None) => true,
         (Some(a), Some(b)) => (a - b).abs() <= SAME_SENSITIVITY_DB,
         _ => false,
+    }
+}
+
+/// The correction `c` names, as [`crate::calstore::InputCal::curve_key`] has it; `None` when it is
+/// not recorded.
+fn curve_key(c: &LogCurve) -> Option<u64> {
+    match c {
+        LogCurve::NotRecorded => None,
+        LogCurve::None => Some(0),
+        LogCurve::Applied { fingerprint, .. } => u64::from_str_radix(fingerprint, 16).ok(),
     }
 }
 
@@ -118,7 +135,7 @@ pub(crate) struct LeqLog {
     /// What the rows are measured on; `None` until a job of this process logs into it (a
     /// log read back names its rows' sensitivity, not their device).
     basis: Option<Basis>,
-    /// The input and mic of the rows; `None` until a job logs into it or it is read back.
+    /// The input, mic and curve of the rows; `None` until a job logs into it or it is read back.
     head: Option<LogHead>,
 }
 
@@ -221,8 +238,9 @@ impl LeqLog {
         self.id
     }
 
-    /// Why rows measured on `b` do not belong in this log; `None` when they do.
-    pub(crate) fn refuses(&self, b: &Basis) -> Option<NewLog> {
+    /// Why rows measured on `b` with the mic curve `curve` do not belong in this log; `None`
+    /// when they do.
+    pub(crate) fn refuses(&self, b: &Basis, curve: &LogCurve) -> Option<NewLog> {
         if self.basis.as_ref().is_some_and(|own| own.input != b.input) {
             return Some(NewLog::OtherInput);
         }
@@ -232,7 +250,11 @@ impl LeqLog {
                 .chain(self.basis.as_ref().map(|own| own.sensitivity))
         };
         if had().all(|s| same_sensitivity(s, b.sensitivity)) {
-            None
+            match curve_key(&self.curve()) {
+                None => Some(NewLog::CurveNotRecorded),
+                own if own == curve_key(curve) => None,
+                Some(_) => Some(NewLog::CurveChanged),
+            }
         } else if had().all(|s| s.is_none()) {
             Some(NewLog::FirstCalibration)
         } else {
@@ -240,16 +262,28 @@ impl LeqLog {
         }
     }
 
-    /// Whether a second at `sensitivity` belongs in this log: after a recalibration the
-    /// meter's job may finish one more at the old sensitivity.
-    pub(crate) fn is_at(&self, sensitivity: Option<f64>) -> bool {
-        self.basis
-            .as_ref()
-            .is_none_or(|b| same_sensitivity(b.sensitivity, sensitivity))
+    /// Whether a second at `sensitivity` with the mic curve of key `curve` belongs in this
+    /// log: after a change of either the meter's job may finish one more at the old one.
+    pub(crate) fn is_at(&self, sensitivity: Option<f64>, curve: u64) -> bool {
+        self.basis.as_ref().is_none_or(|b| {
+            same_sensitivity(b.sensitivity, sensitivity) && curve_key(&self.curve()) == Some(curve)
+        })
     }
 
-    /// Names what the rows from now on are measured on.
-    pub(crate) fn set_basis(&mut self, b: Basis, head: LogHead) {
+    /// The mic curve of its rows.
+    pub(crate) fn curve(&self) -> LogCurve {
+        self.head
+            .as_ref()
+            .map_or(LogCurve::NotRecorded, |h| h.curve.clone())
+    }
+
+    /// Names what the rows from now on are measured on. The same curve under another label
+    /// keeps the one it was logged under first, which the log's file names.
+    pub(crate) fn set_basis(&mut self, b: Basis, mut head: LogHead) {
+        let own = self.curve();
+        if curve_key(&own).is_some_and(|k| curve_key(&head.curve) == Some(k)) {
+            head.curve = own;
+        }
         self.basis = Some(b);
         self.head = Some(head);
     }
@@ -280,6 +314,7 @@ impl LeqLog {
             head: Some(LogHead {
                 input: l.info.input,
                 mic: l.info.mic,
+                curve: l.info.curve,
             }),
             ..Self::default()
         };
@@ -370,6 +405,7 @@ impl LeqLog {
             epoch: self.epoch + 1,
             runs: self.runs.fresh(),
             basis: self.basis.clone(),
+            head: self.head.clone(),
             ..Self::default()
         }
     }
@@ -514,6 +550,7 @@ impl LeqLog {
         SplLogPage {
             meas,
             started_at: self.started,
+            curve: self.curve(),
             from,
             total: self.total,
             rows: self.rows.iter().skip(skip).take(n).copied().collect(),

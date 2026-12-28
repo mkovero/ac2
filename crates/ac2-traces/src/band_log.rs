@@ -442,6 +442,7 @@ mod tests {
             name: "FOH SPL".into(),
             input: 1,
             mic: Some("M30".into()),
+            curve: ac2_proto::model::LogCurve::None,
             zone: "Europe/Helsinki".into(),
             started: WallNs(1_790_000_000_000_000_000),
         }

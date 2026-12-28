@@ -4882,7 +4882,14 @@ again**. SPL is computed from the raw input level with it.
 
 The app's acoustic dialog shows the input's level live and takes the mic name (prefilled),
 the calibrator's level (←/→ 94 / 114 dB) and tone (1 kHz / 250 Hz). Enter reads and stores;
-while the level is settling it says so and Enter tries again. A calibration made with
+while the level is settling it says so and Enter tries again. The reading is of everything the
+mic hears, so the calibrator's tone must stand 20 dB over the rest (noise, hum, an offset; not
+the calibrator's own harmonics): noise 20 dB under it leaves every later level 0.04 dB low,
+10 dB under 0.4 dB. With less it is refused with the figure (*the noise is only 12 dB under the
+calibrator's tone on input 2 (20 dB needed)*): seat the calibrator on the mic, quiet the room
+or remove the hum. A calibrator set to another frequency than the one chosen is named (*the
+tone on input 2 is 250 Hz, not the 1000 Hz chosen*); 3 % off still counts as the one chosen.
+The CLI says the same. A calibration made with
 another mic or on another input is not used. An acoustic calibration replaces an
 electrical one, never the other way round unless you say so.
 
@@ -4919,7 +4926,11 @@ magnitude; a sweep's harmonics at their own frequencies, and THD); phase, cohere
 stay as measured. A sweep's analysis works on the raw recordings, so its trace gets the curve
 after capture, normalised as the live measurements are
 ([Mic curve on a stored trace](#mic-curve-on-a-stored-trace)): a sweep and a live transfer of
-the same input read the same. A change applies to running measurements at once (no reset).
+the same input read the same. A change applies to running measurements at once. Transfer,
+spectrum and RTA averages go on, for the curve is taken off after averaging. An SPL meter's
+Leq, Lmax, Lmin, Leq windows and band Leq start over and it gets a new log
+([A new log](#a-new-log)): a level over two curves is right for neither. Choosing the curve
+in use again, renaming it, or a change on another input starts nothing over.
 Every corrected readout names its curve — the sidebar input label, the transfer / spectrum /
 RTA / SPL captions (*mic curve: MM1 34804 90°*), `ac2 cal list`, `ac2 status` — or says why
 there is none (*mic curve off*, *no mic curve stored for MM1 34804*, *mic curve 90° not
@@ -5328,13 +5339,15 @@ nothing there. The ended log can be exported
 
 A new log also starts by itself, with the meter's Leq and Lmax, when the meter's input gets
 another calibration (a first one, a recalibration that gives another sensitivity, another mic
-named on it) or the meter is moved to another input: a level over two sensitivities is right
-for neither. Calibrate before the show. Every ended log is kept whole as a file
+named on it) or another mic curve (one chosen, switched off, or imported anew with other
+values), or the meter is moved to another input: a level over two sensitivities or two curves
+is right for neither. Calibrate and choose the curve before the show. Every ended log is kept whole as a file
 (`autosave.unnamed-files/`, `rig-logs.unnamed-files/`). With autosave off a show meter's ended
 log has no file: it stays as the previous log until another ends or the daemon stops, so export
-it. A restart or the same calibration again carries the log on. So does opening a session, if
-its log was measured with the calibration the input has now; with another, its log ends when
-the meter starts and is kept in that folder. The session file still holds it until you save
+it. A restart, or the same calibration and curve again, carries the log on. So does opening a
+session, if its log was measured with the calibration and curve the input has now; with
+others, or when the log is from before logs named their curve, its log ends when the meter
+starts and is kept in that folder. The session file still holds it until you save
 over it: the save then has the new log only.
 
 #### Setting windows and limits (Shift+L)
@@ -5421,7 +5434,8 @@ seconds: a wall clock stepped back or a power cut changes the times beside them,
 order. Without a calibration the levels are dBFS and the peak (`lcpeak_1s`) reads as on
 screen: 0 for a full-scale sine. (A log whose first line says `v5` has those peaks 3.01 dB
 higher.) The header names the zone the meter's host was in; a host that gives its zone only
-as a rule (a POSIX `TZ` value) is named by the offset in force when the log started. No Leq window reaches back across
+as a rule (a POSIX `TZ` value) is named by the offset in force when the log started. It also names the mic curve in the levels
+(`# mic_curve:` a fingerprint of the correction and the curve's label, or `none`). No Leq window reaches back across
 an `unknown`: after it the windows start over, and they stay so through later restarts.
 Should the disk stop answering, the log holds the last 10 minutes of rows until the meter
 can mark them on disk; older ones are dropped and the log shows a gap there.

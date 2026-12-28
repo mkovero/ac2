@@ -461,3 +461,27 @@ fn sensitivity_and_calibrated_levels() {
 }
 
 mod chain;
+
+/// Started over on another correction, the new interval holds nothing from before: no
+/// decaying detector reads as its Lmax, and the second in progress counts only what followed.
+#[test]
+fn restart_leaves_nothing_of_the_interval_before() {
+    let fs = 48_000.0;
+    let mut m = meter(fs, Weighting::Z, TimeWeighting::Fast, PeakWeighting::C);
+    let loud = sine(1000.0, 1.0, fs, 60_000);
+    let quiet = sine(1000.0, 0.001, fs, 84_000);
+    let mut seconds = Vec::new();
+    m.process_tapped(&loud, |s| seconds.push(s), |_| {});
+    m.restart();
+    m.process_tapped(&quiet, |s| seconds.push(s), |_| {});
+    let i = m.levels();
+    assert!((i.lmax + 60.0).abs() < 0.1, "{}", i.lmax);
+    assert!((i.leq + 60.0).abs() < 0.1, "{}", i.leq);
+    assert_eq!(seconds.len(), 3);
+    // 60 000 samples in, the second one was a quarter gone.
+    assert!((seconds[1].measured - 0.75).abs() < 1e-9);
+    for s in &seconds[1..] {
+        let z = 10.0 * (s.energy[2] / s.measured).log10();
+        assert!((z + 63.01).abs() < 0.1, "{z}");
+    }
+}

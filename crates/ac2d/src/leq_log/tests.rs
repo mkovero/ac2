@@ -1,7 +1,7 @@
 use super::*;
 use ac2_core::leq::WindowSpec;
 use ac2_core::weighting::Weighting;
-use ac2_proto::model::LogClock;
+use ac2_proto::model::{LogClock, LogCurve};
 use ac2_proto::units::{Db, Dbfs, Seconds};
 
 /// A row of run 0 at wall time `t` (ns), its index the whole seconds of `t`.
@@ -233,4 +233,57 @@ fn states_keep_unchanged_windows() {
     assert_eq!(s[3].since, t);
     let s = window_states(&a, Some(&before), &old, false, t);
     assert_eq!(s[3].judgement, LeqJudgement::NotCalibrated);
+}
+
+/// Rows under another mic curve start a new log as those at another sensitivity do; the same
+/// correction under another label goes on, and a log that does not name its curve ends.
+#[test]
+fn a_log_is_of_one_mic_curve() {
+    let applied = |label: &str, fingerprint: &str| LogCurve::Applied {
+        label: label.into(),
+        fingerprint: fingerprint.into(),
+    };
+    let basis = Basis {
+        input: LogInput::Remote(ac2_proto::units::RigId(7), 1),
+        sensitivity: Some(120.0),
+    };
+    let head = |curve: LogCurve| LogHead {
+        input: 1,
+        mic: None,
+        curve,
+    };
+    let a = applied("0°", "00000000000000ff");
+    let mut l = LeqLog::default();
+    l.set_basis(basis.clone(), head(a.clone()));
+    let mut r = row(1, 90.0);
+    r.sensitivity = Some(Db(120.0));
+    l.push(r);
+    assert_eq!(l.refuses(&basis, &a), None);
+    assert_eq!(
+        l.refuses(&basis, &applied("on axis", "00000000000000ff")),
+        None
+    );
+    let b = applied("90°", "00000000000000fe");
+    assert_eq!(l.refuses(&basis, &b), Some(NewLog::CurveChanged));
+    assert_eq!(
+        l.refuses(&basis, &LogCurve::None),
+        Some(NewLog::CurveChanged)
+    );
+    assert!(l.is_at(Some(120.0), 0xff) && !l.is_at(Some(120.0), 0));
+    // The label its file names stays.
+    l.set_basis(basis.clone(), head(applied("on axis", "00000000000000ff")));
+    assert_eq!(l.curve(), a);
+    // The new log, asked for, is of the same curve until its meter says otherwise.
+    assert_eq!(l.next().curve(), a);
+    // A curve that is 0 dB everywhere is none.
+    l.set_basis(basis.clone(), head(LogCurve::None));
+    assert_eq!(
+        l.refuses(&basis, &applied("flat", "0000000000000000")),
+        None
+    );
+
+    let mut old = LeqLog::default();
+    old.set_basis(basis.clone(), head(LogCurve::NotRecorded));
+    old.push(r);
+    assert_eq!(old.refuses(&basis, &a), Some(NewLog::CurveNotRecorded));
 }

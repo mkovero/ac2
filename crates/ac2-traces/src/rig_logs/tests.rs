@@ -17,6 +17,7 @@ fn log_file(dir: &Path, e: &LogFiles) {
         name: "FOH".into(),
         input: 2,
         mic: None,
+        curve: ac2_proto::model::LogCurve::None,
         zone: "UTC".into(),
         started: WallNs(1_790_000_000_000_000_000),
     };

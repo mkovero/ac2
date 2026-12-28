@@ -692,7 +692,7 @@ impl Control {
         m.config = config;
         if other_input {
             self.stop_job(meas);
-            self.end_log(&m, NewLog::OtherInput);
+            self.end_log(&m, NewLog::OtherInput, None);
         }
         m.grid_id = grid.map(|g| self.register_grid(g));
         // The log and the entity follow the new configuration before the job

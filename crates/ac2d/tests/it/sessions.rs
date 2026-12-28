@@ -507,6 +507,7 @@ fn a_set_aside_autosave_salvages_its_band_logs() {
                 name: "lost".into(),
                 input: 1,
                 mic: None,
+                curve: ac2_proto::model::LogCurve::None,
                 zone: "UTC".into(),
                 started: WallNs(1_790_000_000_000_000_000),
             },
@@ -551,6 +552,7 @@ fn salvage_logs(sdir: &Path) -> u64 {
         name: "FOH".into(),
         input: 3,
         mic: None,
+        curve: ac2_proto::model::LogCurve::None,
         zone: "Europe/Helsinki".into(),
         started: WallNs(t0),
     };

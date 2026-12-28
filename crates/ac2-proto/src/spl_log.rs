@@ -2,11 +2,12 @@
 //! SPL meter and what `ac2 spl leq export` writes for compliance records.
 //!
 //! ```text
-//! # ac2 spl log v6
+//! # ac2 spl log v7
 //! # meas: 4
 //! # name: FOH SPL
 //! # input: 2
 //! # mic: M30
+//! # mic_curve: 90b1c2d3e4f50617 90°
 //! # zone: Europe/Helsinki
 //! # started: 2026-10-03T14:50:00.000Z
 //! second,run,start_utc,start_ns,system_time,board_clock,gap,measured_s,unit,laeq_1s,lceq_1s,lzeq_1s,lcpeak_1s,lafmax_1s,sensitivity_db,position_db,position_peak_db
@@ -23,12 +24,18 @@
 //! Levels are written in the unit of their row (dB SPL when a sensitivity was in force,
 //! else dBFS) with four decimals: 10⁻⁴ dB is far below anything a one-second level is read
 //! to, and keeps a day's log near 9 MB. Reading back recovers dBFS by subtracting the
-//! sensitivity. A dBFS row's peak is written as the meter shows it, 0 at a full-scale sine's
-//! peak ([`PEAK_OVER_RMS_DB`] below the row's, which is over 0 dBFS as an RMS level). A log of
-//! version 5 differs only there: it holds the row's own peak. The levels are what was measured: a measuring-position correction in force
+//! sensitivity. `mic_curve` is the correction every row was measured with ([`LogCurve`]):
+//! `none`, or its fingerprint and the curve's label; no such line when it was not recorded,
+//! as in a log of version 6, which differs only there. A dBFS row's peak is written as the
+//! meter shows it, 0 at a full-scale sine's peak ([`PEAK_OVER_RMS_DB`] below the row's, which
+//! is over 0 dBFS as an RMS level). A log of version 5 is one of version 6 but for that: it
+//! holds the row's own peak. The levels are what was measured: a measuring-position
+//! correction in force
 //! is recorded beside them (energy, peak), never added in.
 
-use crate::model::{LogBoardClock, LogClock, LogGap, LogSystemTime, PositionCorrection, SplLogRow};
+use crate::model::{
+    LogBoardClock, LogClock, LogCurve, LogGap, LogSystemTime, PositionCorrection, SplLogRow,
+};
 use crate::units::{Db, Dbfs, MeasId, Seconds, WallNs};
 use thiserror::Error;
 
@@ -38,13 +45,12 @@ mod tests;
 
 pub use read::{LogRead, LogRow, read_log};
 
-/// The version this build writes; it reads [`V5_LINE`]'s too.
-pub const VERSION: u32 = 6;
+/// The version this build writes; it reads those from [`OLDEST_READ`] on.
+pub const VERSION: u32 = 7;
+/// The oldest version this build reads.
+pub const OLDEST_READ: u32 = 5;
 /// First line of every SPL log file.
-pub const HEADER_LINE: &str = "# ac2 spl log v6";
-/// First line of a log of version 5, whose `dBFS` rows hold the peak over 0 dBFS as an RMS
-/// level. Rows of this version never follow it: [`as_current`] first.
-const V5_LINE: &str = "# ac2 spl log v5";
+pub const HEADER_LINE: &str = "# ac2 spl log v7";
 /// What the first line of an SPL log of any version starts with.
 pub const HEADER_PREFIX: &str = "# ac2 spl log v";
 const COLUMNS: &str = "second,run,start_utc,start_ns,system_time,board_clock,gap,measured_s,unit,\
@@ -106,6 +112,8 @@ pub struct SplLogInfo {
     pub input: u16,
     /// The input's mic name, if any.
     pub mic: Option<String>,
+    /// The mic curve its rows were measured with.
+    pub curve: LogCurve,
     /// The host's time zone when the header was written: its IANA name, else `±hh:mm`
     /// ([`crate::model::TimeZone::label`]).
     pub zone: String,
@@ -296,7 +304,32 @@ pub fn header_with(first: &str, info: &SplLogInfo, columns: &str) -> String {
 
 /// The header lines, through the column header, for `info`.
 pub fn header(info: &SplLogInfo) -> String {
-    header_with(HEADER_LINE, info, COLUMNS)
+    let columns = match &info.curve {
+        LogCurve::NotRecorded => COLUMNS.to_owned(),
+        LogCurve::None => format!("# {CURVE_KEY}: {NO_CURVE}\n{COLUMNS}"),
+        LogCurve::Applied { label, fingerprint } => format!(
+            "# {CURVE_KEY}: {fingerprint} {}\n{COLUMNS}",
+            label.replace(['\n', '\r'], " ")
+        ),
+    };
+    header_with(HEADER_LINE, info, &columns)
+}
+
+/// The header's key of [`SplLogInfo::curve`], and its value without a curve.
+const CURVE_KEY: &str = "mic_curve";
+const NO_CURVE: &str = "none";
+
+/// The curve of the header's `mic_curve` value.
+fn parse_curve(v: &str) -> Option<LogCurve> {
+    if v == NO_CURVE {
+        return Some(LogCurve::None);
+    }
+    let (fingerprint, label) = v.split_once(' ').unwrap_or((v, ""));
+    let hex = |b: u8| b.is_ascii_digit() || (b'a'..=b'f').contains(&b);
+    (fingerprint.len() == 16 && fingerprint.bytes().all(hex)).then(|| LogCurve::Applied {
+        label: label.to_owned(),
+        fingerprint: fingerprint.to_owned(),
+    })
 }
 
 /// Appends one row's line, newline included, to `s`.
@@ -361,16 +394,20 @@ impl LogRow for SplLogRow {
     }
 }
 
-/// Whether `bytes` start as a log of version 5 does.
-fn is_v5(bytes: &[u8]) -> bool {
+/// The version of an SPL log this build reads but does not write that `bytes` start as.
+fn older(bytes: &[u8]) -> Option<u32> {
     let first = bytes.split(|b| *b == b'\n').next().unwrap_or_default();
-    first.trim_ascii_end() == V5_LINE.as_bytes()
+    let v = first
+        .trim_ascii_end()
+        .strip_prefix(HEADER_PREFIX.as_bytes())?;
+    let v = std::str::from_utf8(v).ok()?.parse().ok()?;
+    (OLDEST_READ..VERSION).contains(&v).then_some(v)
 }
 
-/// The log of version 5 in `bytes` as this version's file, every whole row kept; `None`
-/// when `bytes` are of any other version.
+/// The log of an older version in `bytes` as this version's file, every whole row kept;
+/// `None` when `bytes` are of this version, or of one this build does not read.
 pub fn as_current(bytes: &[u8]) -> Result<Option<String>, SplLogError> {
-    if !is_v5(bytes) {
+    if older(bytes).is_none() {
         return Ok(None);
     }
     let r = import_csv(bytes)?;
@@ -378,13 +415,10 @@ pub fn as_current(bytes: &[u8]) -> Result<Option<String>, SplLogError> {
 }
 
 /// Reads an SPL log back ([`read_log`]: header, rows, where an append carries on), one of
-/// version 5 with its own peaks.
+/// an older version ([`OLDEST_READ`]) with its own meaning.
 pub fn import_csv(bytes: &[u8]) -> Result<SplLogRead, SplLogError> {
-    let (version, dbfs_peak) = if is_v5(bytes) {
-        (5, 0.0)
-    } else {
-        (VERSION, PEAK_OVER_RMS_DB)
-    };
+    let version = older(bytes).unwrap_or(VERSION);
+    let dbfs_peak = if version == 5 { 0.0 } else { PEAK_OVER_RMS_DB };
     read_log(bytes, HEADER_PREFIX, version, COLUMNS, |l, line| {
         let mut row = parse_row(l, line)?;
         if row.sensitivity.is_none() {

@@ -51,6 +51,7 @@ fn restored(rows: Vec<SplLogRow>, mark: Option<LogMark>) -> LeqLog {
             name: "FOH".into(),
             input: 0,
             mic: None,
+            curve: ac2_proto::model::LogCurve::None,
             zone: "Europe/Helsinki".into(),
             started: WallNs(T0 * NS),
         },

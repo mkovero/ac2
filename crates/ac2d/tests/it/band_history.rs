@@ -80,6 +80,7 @@ fn session(n: u64, bands: BandLeqConfig) -> Session {
                 name: "FOH SPL".into(),
                 input: 1,
                 mic: None,
+                curve: ac2_proto::model::LogCurve::None,
                 zone: "UTC".into(),
                 started: WallNs(t0),
             },

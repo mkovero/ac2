@@ -242,8 +242,10 @@ fn slow_a_peak_limit_and_the_position_correction_from_the_app() -> R {
     };
     assert_eq!(x.focus, Focus::Extra(Extra::Position));
     d.send(Msg::Text("4".into()));
-    d.key("Shift+Tab");
-    d.key("Shift+Tab");
+    // Over the two warn margins, LAFmax and up to LCpeak.
+    for _ in 0..4 {
+        d.key("Shift+Tab");
+    }
     d.send(Msg::Text("95".into()));
     d.key("Enter");
     assert_eq!(d.st.overlay, Overlay::None);

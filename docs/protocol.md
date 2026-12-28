@@ -1464,14 +1464,18 @@ served never names another row.
 The log belongs to the meter: it survives stopping and starting,
 device reopens, config changes and daemon restarts (session files and the autosave carry
 it, §7.2), keeps the newest 48 h, and is kept after `meas.reset` (a display
-operation). `spl.log_get` returns `SplLogPage` {`meas`, `started_at`: WallNs, `from`,
-`total`, `rows`}: `started_at` is the log's start, which changes when the log starts anew
+operation). `spl.log_get` returns `SplLogPage` {`meas`, `started_at`: WallNs, `curve`:
+`LogCurve`, `from`, `total`, `rows`}: `started_at` is the log's start, which changes when the log starts anew
 (`spl.log_new`, or a restart that cannot tell what was served before a cut, §7.4), so a
 client paging it that sees it change starts again; rows are numbered from the meter's first
 logged second; `from` says where the
 returned rows start (later than asked when older rows were dropped), `total` is one past
 the newest row, at most 16000 rows per reply. `invalid` for a measurement that is not an
-SPL meter. `log` (`SplLogWhich`: `current` \| `previous`) picks the log the meter is writing
+SPL meter. `curve` is the mic curve in every row: `{type: "applied", label, fingerprint}`
+(the label it had when the log started; the fingerprint, 16 hex digits, is equal for the same
+correction under any label and all zeros for one that is 0 dB everywhere), `{type: "none"}`,
+or `{type: "not_recorded"}` for a log no meter has logged into or read back from a file that
+does not say. `log` (`SplLogWhich`: `current` \| `previous`) picks the log the meter is writing
 or the one `spl.log_new` ended last; `not_found` when there is no previous log.
 
 `spl.log_new` ends the meter's log and starts an empty one: the windows, their judgements,
@@ -1482,10 +1486,11 @@ or a daemon restart; session files and the autosave carry only the current log),
 client exports it after the reset without losing the seconds in between. `invalid` for a
 measurement that is not an SPL meter.
 
-Every row of a log is of one input at one `sensitivity`. The daemon starts a new log the
-same way, and the meter's interval, when another sensitivity (or none, or a first one) comes
-in force on the meter's input or the meter is moved to another input; a stopped meter's, when
-it starts.
+Every row of a log is of one input at one `sensitivity` with one mic curve. The daemon starts
+a new log the same way, and the meter's interval, when another sensitivity (or none, or a
+first one) or another mic curve (another fingerprint, or none) comes in force on the meter's
+input or the meter is moved to another input; a stopped meter's, when it starts. A log whose
+curve is `not_recorded` ends when its meter starts.
 
 A window of N seconds covers the newest N seconds of time, measured or not; its Leq is over
 the measured time in it (never extrapolated; `elapsed` < N while it fills after the log's
@@ -2770,7 +2775,11 @@ Each input chooses which of its mic's curves applies (`InputSetup.curve`).
   Hz (the tone read), `measured`: Dbfs, `calibrated_at`}} with `method` `acoustic`
   {`calibrator_level`: DbSpl}. It is `refused` below −80 dBFS, when the input clipped in
   the last 2 s, and while the level is not steady (0.2 s and 1 s readings have not stayed
-  within 0.05 dB of each other through the last second of audio). It sets the input's mic name to `mic` (the name is typed once, at
+  within 0.05 dB of each other through the last second of audio). It is `refused` too when, in
+  that second, the tone within 3 % of the stated frequency stands less than 20 dB over
+  everything else up to half the sample rate but its harmonics 2–10, an offset included: the
+  message gives the figure, or the frequency of another tone heard instead, or says that no
+  tone stands out. It sets the input's mic name to `mic` (the name is typed once, at
   calibration time). It replaces any calibration of the key, electrical ones included.
 - `cal.spl_electrical` reads the level `L` the same way while the operator measures
   `volts` (RMS) at the input, and stores `sensitivity = 20·lg(V_FS / (S · 20 µPa))` with
@@ -4415,11 +4424,12 @@ each as `<meter>: no log this run`.
 ### 7.4 SPL log (CSV)
 
 What sessions store and `ac2 spl leq export` writes: the first line is exactly
-`# ac2 spl log v6`, then `# key: value` lines (`meas`, `name`, `input` (1-based), `mic`
+`# ac2 spl log v7`, then `# key: value` lines (`meas`, `name`, `input` (1-based), `mic`
 (only with one), `zone` (the rig's zone: its IANA name when the host gives one, else the
 offset `±hh:mm` in force when the log started; a name is also read from `TZ` when the zone
 database has a file of that name, as `EST5EDT`),
-`started` (the log's `started_at`, ISO 8601 UTC)), then the header
+`started` (the log's `started_at`, ISO 8601 UTC), `mic_curve` (`none`, or the curve's
+fingerprint, a space and its label, §3.2; absent when not recorded)), then the header
 `second,run,start_utc,start_ns,system_time,board_clock,gap,measured_s,unit,laeq_1s,lceq_1s,lzeq_1s,lcpeak_1s,lafmax_1s,sensitivity_db,position_db,position_peak_db`
 and one row per logged second: the index and run (§3.2 *SPL log*), ISO 8601 UTC time of the
 second's start and the same in Unix ns (as read: an annotation), what it rests on as
@@ -4437,7 +4447,7 @@ between rows (a clock set back, a year's end at any offset): nothing is ordered 
 
 A meter's band log (`<name>.bands.csv`, kept and appended beside its SPL log by sessions and
 the autosave, same 48 h retention): first line exactly `# ac2 band log v4`, the same `# key:
-value` lines, then the header
+value` lines without `mic_curve` (the SPL log beside it names it), then the header
 `second,run,start_utc,start_ns,system_time,board_clock,gap,measured_s,unit,utc_offset_s,period,correction_db,sensitivity_db,z20hz,z25hz,…,z10000hz`
 (28 band columns, `z<nominal>hz`) and one row per second with anything measured: the SPL
 log's index, run, start, `system_time`, `board_clock` and gap for the same second, measured time, `dB SPL` or
@@ -4483,9 +4493,9 @@ stretch.
 
 Reading takes every whole line: a last line without its newline (an append cut by a power
 cut), or zeros or garbage after the last newline, is left out and cut off before the next
-append. A version 5 SPL log is read too: it differs only in the `lcpeak_1s` of `dBFS` rows,
-which is the row's own `lcpeak` (3.0103 for a full-scale sine). The autosave rewrites one it
-carries on in as version 6 before the first append, every row kept, renamed into place
+append. SPL logs of versions 5 and 6 are read too: neither has a `mic_curve` line, and in a
+version 5 one the `lcpeak_1s` of a `dBFS` row is the row's own `lcpeak` (3.0103 for a
+full-scale sine). The autosave rewrites one it keeps as version 7 before the first append, every row kept, renamed into place
 complete. An SPL log or band log of any other version is refused naming both versions (`a log of
 version N; this build reads version M`): a session holding one does not load
 (`unsupported`), the autosave sets it aside (§7.3), and `file.salvage` reports it.

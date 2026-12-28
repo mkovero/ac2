@@ -15,9 +15,9 @@
 //! ([`crate::stream_meters`]). The fan-out also watches for configuration changes.
 
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use ac2_audio::timer::{Sleeper, Waker};
@@ -151,6 +151,8 @@ pub(crate) struct InputMeters {
     /// Samples up to the newest block's end over which the two mean squares have
     /// agreed without a break.
     agreed: Box<[AtomicU64]>,
+    /// What the 1 s reading was read from.
+    recent: Mutex<Recent>,
 }
 
 /// Sample magnitude counted as clipping: within 0.01 dB of full scale.
@@ -171,11 +173,12 @@ const METER_SETTLED_S: f64 = 1.0;
 pub(crate) const CAL_FLOOR_DBFS: f64 = -80.0;
 
 impl InputMeters {
-    fn new(channels: usize) -> Self {
+    fn new(channels: usize, rate: u32) -> Self {
         Self {
             ms: (0..channels).map(|_| AtomicU64::new(0)).collect(),
             clip_end: (0..channels).map(|_| AtomicU64::new(0)).collect(),
             agreed: (0..channels).map(|_| AtomicU64::new(0)).collect(),
+            recent: Mutex::new(Recent::new(channels, rate)),
         }
     }
 
@@ -184,6 +187,16 @@ impl InputMeters {
     pub(crate) fn clipped_until(&self, ch: usize) -> Option<u64> {
         let v = self.clip_end.get(ch)?.load(Ordering::Acquire);
         (v > 0).then_some(v)
+    }
+
+    fn recent(&self) -> std::sync::MutexGuard<'_, Recent> {
+        self.recent.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The newest second of block channel `ch`'s samples, oldest first; less when no more
+    /// was captured yet.
+    pub(crate) fn recording(&self, ch: usize) -> Vec<f64> {
+        self.recent().of(ch)
     }
 
     /// Mean square of block channel `ch` (τ = 1 s).
@@ -397,7 +410,7 @@ impl Fanout {
         let (tx, rx) = std::sync::mpsc::channel();
         let (answers, parts) = std::sync::mpsc::channel();
         let (sleeper, waker) = ac2_audio::timer::sleeper()?;
-        let meters = Arc::new(InputMeters::new(channels));
+        let meters = Arc::new(InputMeters::new(channels, sample_rate));
         let latest = Arc::new(AtomicU64::new(0));
         let m = Arc::clone(&meters);
         let l = Arc::clone(&latest);
@@ -943,7 +956,7 @@ fn stamp_arrivals(batch: &mut [Block], rate: f64) {
 
 #[path = "fanout_meters.rs"]
 mod input_meters;
-use input_meters::update_input_meters;
+use input_meters::{Recent, update_input_meters};
 
 #[path = "fanout_breaks.rs"]
 mod capture_breaks;

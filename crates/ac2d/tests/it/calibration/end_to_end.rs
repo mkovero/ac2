@@ -168,8 +168,11 @@ async fn slow_calibration_mic_curve_and_matching_end_to_end() {
     })
     .await;
     assert_eq!(st.calibrations.len(), 1, "the calibration is kept");
-    let m = spl_until(&c, "corrected at 1 kHz", |m| m.mic_curve).await;
-    assert!((m.level - 94.0).abs() < 0.2, "{}", m.level);
+    // The meter starts over with the curve, its level rising from silence.
+    spl_until(&c, "corrected at 1 kHz", |m| {
+        m.mic_curve && (m.level - 94.0).abs() < 0.2
+    })
+    .await;
 
     // 10 kHz: the curve's +6 dB comes off SPL and spectrum; switching it off restores them.
     fire(

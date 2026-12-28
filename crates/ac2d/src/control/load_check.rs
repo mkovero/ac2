@@ -416,6 +416,7 @@ mod tests {
                 name: format!("m{id}"),
                 input: 0,
                 mic: None,
+                curve: ac2_proto::model::LogCurve::None,
                 zone: "UTC".into(),
                 started: WallNs(1),
             },
