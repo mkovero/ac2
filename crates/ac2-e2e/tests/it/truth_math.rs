@@ -5,13 +5,15 @@
 use super::harness::R;
 use super::truth_rig::{
     A_FRAMES, FS, Rig, SYSTEM_A, SYSTEM_B, now, number, pink, sine, two_systems,
+    two_systems_in_noise,
 };
 use ac2_proto::model::{
-    AverageMethod, BandFraction, MathConfig, MathDomain, MathExpr, MathOp, MathReference, MeasKind,
-    Operand, RtaConfig, SpecAveraging, SpecLevel, SpecResolution, SpectrumConfig, TraceOwner,
-    Window,
+    AverageMethod, BandFraction, DepthPolicy, MathConfig, MathDomain, MathExpr, MathOp,
+    MathReference, MeasKind, Operand, RtaConfig, SpecAveraging, SpecLevel, SpecResolution,
+    SpectrumConfig, TfAveraging, TraceOwner, TransferConfig, Window,
 };
 use ac2_proto::units::{MeasId, Seconds};
+use ac2_proto::{Command, DelaySetArgs};
 use ac2_scene::primitives::Viewport;
 use ac2_scene::theme::Theme;
 use ac2_ui::state::{PaneId, TransferView};
@@ -171,6 +173,67 @@ fn slow_transfer_math_is_the_complex_arithmetic_of_the_paths() -> R {
                 }
             }
         }
+    }
+    Ok(())
+}
+
+/// A coherence-weighted average counts each system by γ²/(1 − γ²), which is its signal over
+/// its noise. With the same noise on both inputs that is as the square of the gains, 4 to 1
+/// here, at every frequency.
+#[test]
+fn slow_a_coherence_weighted_average_counts_each_system_by_its_signal_over_noise() -> R {
+    // Enough noise for both weights to stay under the cap at γ² = 0.999, little enough for
+    // the coherence to be read well.
+    const NOISE_RMS: f32 = 0.008;
+    let mut rig = two_systems_in_noise(LATER_FRAMES, NOISE_RMS)?;
+    let _lease = rig.cli.lease(pink())?;
+    let mut systems = Vec::new();
+    for (name, input, frames) in [("A", 1, A_FRAMES), ("B", 2, A_FRAMES + LATER_FRAMES)] {
+        // Long: a weight is only as steady as the coherence it is worked out from.
+        let config = TransferConfig {
+            averaging: TfAveraging::Fifo { blocks: 128 },
+            depth: DepthPolicy::FastLf {
+                max_settle_s: Seconds(1.0),
+            },
+            ..TransferConfig::with_inputs(0, input)
+        };
+        let meas = rig.measure(name, MeasKind::Transfer { config }, true)?;
+        rig.cli.call(Command::DelaySet(DelaySetArgs {
+            meas,
+            delay: Seconds(f64::from(frames) / FS),
+        }))?;
+        systems.push(meas);
+    }
+    rig.wait(Duration::from_millis(12_000));
+    let (a, b) = (systems[0], systems[1]);
+    let expr = average(a, b, AverageMethod::CoherenceWeighted);
+    let pane = math(&mut rig, "weighted", (a, MathDomain::Transfer), expr, None)?;
+    let later = f64::from(LATER_FRAMES) / FS;
+    let (wa, wb) = (SYSTEM_A.powi(2), SYSTEM_B.powi(2));
+    for hz in [1000.0, 1700.0, 2500.0, 4000.0, 6000.0, 9000.0] {
+        rig.d.st.view.cursor_hz = Some(hz);
+        // The noise moves each reading: the mean of many.
+        let (mut sum, mut n, mut want) = (0.0, 0.0, 0.0);
+        for _ in 0..6 {
+            rig.wait(Duration::from_millis(400));
+            let s = ac2_ui::scenes::transfer(&rig.d.st, pane, &Theme::dark(), SIZE, now());
+            let c = s.cursor.ok_or("no cursor")?;
+            let row = c
+                .rows
+                .iter()
+                .find(|r| r.name == "weighted")
+                .ok_or("no row")?;
+            let (re, im) = polar(SYSTEM_B * wb, -TAU * c.freq_hz * later);
+            want = db((SYSTEM_A * wa + re).hypot(im) / (wa + wb));
+            sum += number(&row.magnitude).ok_or("no level")?;
+            n += 1.0;
+        }
+        let is = sum / n;
+        // An average that counts both alike is 1.6 to 8.9 dB lower at these.
+        assert!(
+            (is - want).abs() <= 0.5,
+            "weighted at {hz} Hz reads {is:.2}, it is {want:.2}"
+        );
     }
     Ok(())
 }

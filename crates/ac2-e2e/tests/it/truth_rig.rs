@@ -46,14 +46,25 @@ pub const SYSTEM_B: f64 = -0.4;
 pub const A_FRAMES: u32 = 100;
 
 pub fn two_systems(later: u32) -> R<Rig> {
+    two_systems_in_noise(later, 0.0)
+}
+
+/// [`two_systems`], each with white noise of its own at its input, `noise_rms` (full scale 1).
+pub fn two_systems_in_noise(later: u32, noise_rms: f32) -> R<Rig> {
     let path = |input, gain: f64, delay_frames| FakePath {
         fir: vec![gain as f32],
         ..FakePath::loopback(0, input, delay_frames)
     };
     let paths = vec![
         path(0, 1.0, 0),
-        path(1, SYSTEM_A, A_FRAMES),
-        path(2, SYSTEM_B, A_FRAMES + later),
+        FakePath {
+            noise_rms,
+            ..path(1, SYSTEM_A, A_FRAMES)
+        },
+        FakePath {
+            noise_rms,
+            ..path(2, SYSTEM_B, A_FRAMES + later)
+        },
     ];
     Rig::new(3, paths, 1e-6)
 }

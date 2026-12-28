@@ -46,8 +46,7 @@ only with a test against a known signal, or a check on the rig.
   5.0 ms and the capture reads low in the highs (-14.34 for -14.00 dB at 12 kHz). Documented in
   `protocol.md`. Owner's choice: proposed, a delay typed before any arrival was found is taken as
   the arrival.
-- **Not tested on screen against known answers:** room parameters per octave band (the broadband
-  column is), a coherence-weighted average, a walk with one mic moved between captures.
+- **Not tested on screen against known answers:** a walk with one mic moved between captures.
 - **Delay without the stated device latency, between two rigs**: which latency is in the delay is
   read from the code and tested on simulated devices only. Check on the rack.
 - **Rig check**: one screenshot per view on ketunkolo, the situations the owner saw set up again.
