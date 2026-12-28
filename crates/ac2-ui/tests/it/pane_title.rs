@@ -30,9 +30,7 @@ fn transfer(id: u32, name: &str) -> Measurement {
                 config: TransferConfig {
                     reference_input: 0,
                     measurement_input: 1,
-                    averaging: TfAveraging::Exponential {
-                        time_constant: Seconds(1.0),
-                    },
+                    averaging: TfAveraging::Fifo { blocks: 8 },
                     resolution: Resolution::FortyEighth.into(),
                     smoothing: None,
                     depth: DepthPolicy::EqualConfidence,

@@ -15,9 +15,7 @@ pub(crate) fn tf(id: u32, name: &str) -> Measurement {
                 config: TransferConfig {
                     reference_input: 0,
                     measurement_input: 1,
-                    averaging: TfAveraging::Exponential {
-                        time_constant: Seconds(1.0),
-                    },
+                    averaging: TfAveraging::Fifo { blocks: 8 },
                     resolution: Resolution::FortyEighth.into(),
                     smoothing: None,
                     depth: DepthPolicy::EqualConfidence,
@@ -148,6 +146,19 @@ fn tf_rows_say_a_resolution_other_than_the_default() {
     assert_eq!(
         meas_row(&item(&m), None, true).text,
         format!("TF  Room\n     running · resolution 1/96 oct · {smoothing}")
+    );
+}
+
+#[test]
+fn tf_rows_say_an_averaging_other_than_the_default() {
+    let mut m = tf(4, "Room");
+    let MeasKind::Transfer { config } = &mut m.config.kind else {
+        unreachable!()
+    };
+    config.averaging = TfAveraging::Fifo { blocks: 16 };
+    assert_eq!(
+        meas_row(&item(&m), None, true).text,
+        "TF  Room\n     running · avg FIFO 16 blocks"
     );
 }
 

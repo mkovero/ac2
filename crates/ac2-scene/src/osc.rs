@@ -548,9 +548,9 @@ pub fn plain_warning(w: &Warning) -> Option<String> {
         Warning::LineLevelUnusual { full_scale } => {
             let (lo, hi) = ac2_proto::cal::LINE_DBU_FS_USUAL;
             Some(format!(
-                "line full scale {:+.1} dBu stored, outside the usual {lo:+} … {hi:+} dBu: check \
+                "line full scale {} dBu stored, outside the usual {lo:+} … {hi:+} dBu: check \
                  the volts typed (V, not mV) and the input's gain or pad",
-                full_scale.0
+                crate::format::signed(full_scale.0, 1)
             ))
         }
         Warning::ArtnetNotConforming { from_port, reason } => {
@@ -791,7 +791,7 @@ mod tests {
         };
         assert_eq!(
             reply_warning(&w, &[]),
-            "line full scale -12.0 dBu stored, outside the usual +4 … +30 dBu: check the volts \
+            "line full scale −12.0 dBu stored, outside the usual +4 … +30 dBu: check the volts \
              typed (V, not mV) and the input's gain or pad"
         );
     }

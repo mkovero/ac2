@@ -163,6 +163,8 @@ pub struct SplReadout {
     pub stale: Option<String>,
     /// The live level.
     pub bar: SplBar,
+    /// `held 0.5 s`: how long the number stands, said beside the live bar.
+    pub held: String,
 }
 
 /// Calibration text of a readout (decisions 7a/7b, `docs/design/q7-calibration.md` §3):
@@ -207,12 +209,19 @@ pub fn meter_since(
     }
 }
 
+/// `0.5 s`, `1 s`, `0.25 s`: how long the number is held.
+fn hold_text(s: f64) -> String {
+    let t = format!("{s:.2}");
+    format!("{} s", t.trim_end_matches('0').trim_end_matches('.'))
+}
+
 /// The readout of `held` (the reading the number shows, [`SplHold`]) with the bar at
-/// `live_level`, the newest frame's level in the same scale; `since` heads the statistics
-/// ([`meter_since`]).
+/// `live_level`, the newest frame's level in the same scale; `hold_s` is how long the number
+/// is held; `since` heads the statistics ([`meter_since`]).
 pub fn spl_readout(
     held: &SplFrame,
     live_level: f64,
+    hold_s: f64,
     cal: String,
     freshness: Option<Freshness>,
     since: String,
@@ -222,7 +231,7 @@ pub fn spl_readout(
     let metric = metric_name(m.weighting, m.time_weighting);
     let stat = |label: String, v: f64| SplStat {
         label,
-        value: format::level(v),
+        value: format::level_on(v, m.scale),
     };
     let unit = m.scale.unit().to_string();
     let corrected = m.position.as_ref().map(crate::leq::position_text);
@@ -232,7 +241,7 @@ pub fn spl_readout(
             None => format!("{metric} · {unit}"),
         },
         corrected,
-        value: format::level(m.level),
+        value: format::level_on(m.level, m.scale),
         unit,
         stats: vec![
             stat(format!("L{w}eq"), m.leq),
@@ -252,6 +261,7 @@ pub fn spl_readout(
             _ => None,
         },
         bar: bar(m.scale, live_level),
+        held: format!("held {}", hold_text(hold_s)),
     }
 }
 
@@ -517,8 +527,15 @@ pub(crate) fn draw_number_block(
         main,
     ));
     let caption_y = y0 + 1.25 * s.big + s.gap;
+    // The bar moves on while the number stands: beside it, the number says for how long.
+    let held = format!("{} · {}", r.caption, r.held);
+    let caption = if with_bar && canvas::text_width(&held, s.caption) <= room.w {
+        held
+    } else {
+        r.caption.clone()
+    };
     c.overlay.labels.push(label(
-        r.caption.clone(),
+        caption,
         [cx, caption_y],
         anchor(HAlign::Center, VAlign::Top),
         s.caption,

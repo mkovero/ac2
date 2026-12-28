@@ -439,12 +439,12 @@ fn presets_and_transfer_read_in_words() {
     assert_eq!(
         preset_summary(BandLeqPreset::Finland545Lf),
         "Finland STM 545/2015, low frequencies: 20–200 Hz LZeq 60 min, night 74 … 32 dB, day \
-         5 dB higher; predicted LAeq 60 min night ≤ 25 dB"
+         5 dB higher; predicted LAeq 60 min night ≤ 25.0 dB SPL"
     );
     assert_eq!(
         preset_summary(BandLeqPreset::Finland545LivingRoom),
         "Finland STM 545/2015, living room: 20–200 Hz LZeq 60 min, no limits; predicted LAeq \
-         60 min day ≤ 35 dB, night ≤ 30 dB"
+         60 min day ≤ 35.0 dB SPL, night ≤ 30.0 dB SPL"
     );
     for p in BandLeqPreset::ALL {
         assert!(preset_source(p).contains("not legal advice"), "{p:?}");

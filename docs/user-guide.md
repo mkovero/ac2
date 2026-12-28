@@ -2719,6 +2719,8 @@ spectrum FIFO holds at most 511 frames at 65 536 points; an RTA's at most 65 536
   spectrum. A spectrum named in a math trace keeps its resolution (operands share one bin
   grid); its window changes freely.
 - The list says it: `RTA  Room · running · avg FIFO 2400 frames`; so does `ac2 meas list`.
+  A transfer always averages; its row says how where that is not the default 8 blocks:
+  `avg FIFO 16 blocks`.
 - **R** restarts the average; so does changing it.
 
 ```sh
@@ -5140,7 +5142,8 @@ the windows.
 #### The number
 
 The current time-weighted level, as large as the pane allows. Under it: the name and unit
-(`LAF · dB SPL`, `dBFS` uncalibrated); a slim live bar (30 … 130 dB SPL or −100 … 0 dBFS);
+(`LAF · dB SPL`, `dBFS` uncalibrated) and, beside the live bar, how long the number stands
+(`held 0.5 s`); that slim bar (30 … 130 dB SPL or −100 … 0 dBFS);
 the meter's statistics under *meter since 4:01 · R resets* — `LAeq`, `LCpeak`, `LAFmax`,
 `LAFmin` in its weightings; the calibration. In dB SPL a peak is of the peak pressure, 3 dB
 over a sine's RMS level; in dBFS a full-scale sine's peak reads 0, as on the input meters. The statistics run since the meter's start or

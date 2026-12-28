@@ -330,11 +330,11 @@ pub async fn spl(
             lines.push(format!(
                 "{name} {}   Leq {}   Lmax {}   Lmin {}   L{}peak {}",
                 format::scaled_level(m.level, m.scale),
-                format::level(m.leq),
-                format::level(m.lmax),
-                format::level(m.lmin),
+                format::level_on(m.leq, m.scale),
+                format::level_on(m.lmax, m.scale),
+                format::level_on(m.lmin, m.scale),
                 m.peak_weighting.letter(),
-                format::level(m.lpeak),
+                format::level_on(m.lpeak, m.scale),
             ));
             lines.push(format!(
                 "integrated {}   age {}",

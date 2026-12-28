@@ -75,9 +75,7 @@ fn transfer() -> MeasKind {
         config: TransferConfig {
             reference_input: 0,
             measurement_input: 1,
-            averaging: TfAveraging::Exponential {
-                time_constant: Seconds(1.0),
-            },
+            averaging: TfAveraging::Fifo { blocks: 8 },
             resolution: Resolution::FortyEighth.into(),
             smoothing: None,
             depth: ac2_proto::model::DepthPolicy::EqualConfidence,

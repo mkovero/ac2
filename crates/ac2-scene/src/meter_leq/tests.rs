@@ -40,6 +40,7 @@ fn readout(stale: Option<f64>) -> SplReadout {
     spl_readout(
         &f,
         95.0,
+        0.5,
         "M30 · cal 3 h ago".into(),
         stale.map(Freshness::from_age),
         "meter since 4:01 · R resets".into(),

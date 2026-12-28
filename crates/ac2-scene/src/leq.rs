@@ -59,7 +59,7 @@ pub fn window_name(w: &LeqWindow) -> String {
 /// `corrected +5.0 dB`, or with a peak difference of its own `corrected +5.0 dB, peaks
 /// +1.0 dB`: the measuring-position correction in the levels shown.
 pub fn position_text(p: &PositionCorrection) -> String {
-    let db = |v: f64| format!("{v:+.1} dB");
+    let db = format::db_readout;
     if p.level == p.peak {
         format!("corrected {}", db(p.level.0))
     } else {
@@ -77,7 +77,7 @@ const CORRECTED_MARK: &str = "corr.";
 pub fn alarm_text(meter: &str, a: &LeqAlarm) -> (bool, String) {
     let what = a.subject.to_string();
     let corrected = match a.position {
-        Some(p) => format!(" (corrected {:+.1} dB)", p.0),
+        Some(p) => format!(" (corrected {})", format::db_readout(p.0)),
         None => String::new(),
     };
     match a.kind {

@@ -426,7 +426,7 @@ fn peak_tiles_and_the_correction() {
     );
     assert_eq!(
         position_text(&PositionCorrection::both(-2.0)),
-        "corrected -2.0 dB"
+        "corrected −2.0 dB"
     );
     // Without a correction: plain units, no caption note.
     let (c0, f0) = with_peaks(None);

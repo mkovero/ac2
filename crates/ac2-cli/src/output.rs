@@ -139,9 +139,10 @@ fn spec_averaging(a: ac2_proto::model::SpecAveraging) -> String {
 pub fn meas_kind(k: &MeasKind, names: &StreamInputNames<'_>) -> String {
     match k {
         MeasKind::Transfer { config } => format!(
-            "tf ref {} → meas {}",
+            "tf ref {} → meas {}{}",
             names.name(config.reference_input),
-            names.name(config.measurement_input)
+            names.name(config.measurement_input),
+            ac2_scene::meas_list::tf_averaging_note(config)
         ),
         MeasKind::Spectrum { config } => format!(
             "spectrum in {} ({}{}){}",

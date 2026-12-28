@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use ac2_proto::model::{
     CueState, Delay, MeasKind, Measurement, Resolution, Rig, SpecAveraging, SpecResolution,
-    SweepRun, TraceMeta, TraceOwner, TraceSource, TransferResolution,
+    SweepRun, TraceMeta, TraceOwner, TraceSource, TransferConfig, TransferResolution,
 };
 use ac2_proto::units::{MeasId, TraceId};
 
@@ -136,6 +136,17 @@ pub struct MeasRow {
     pub gen_tone: Option<crate::top_bar::Tone>,
 }
 
+/// ` · avg FIFO 16 blocks`: a transfer's averaging, said as its resolution is, where it is
+/// not the one a new transfer has.
+pub fn tf_averaging_note(config: &TransferConfig) -> String {
+    let default = TransferConfig::with_inputs(0, 0).averaging;
+    if config.averaging == default {
+        String::new()
+    } else {
+        format!(" · avg {}", format::tf_averaging(config.averaging))
+    }
+}
+
 /// The row of `item`. `selected`: the selected measurement; `active`: the keys act on the
 /// measurement (no stored trace was selected after it).
 pub fn meas_row(item: &MeasItem<'_>, selected: Option<MeasId>, active: bool) -> MeasRow {
@@ -180,8 +191,11 @@ pub fn meas_row(item: &MeasItem<'_>, selected: Option<MeasId>, active: bool) -> 
         text.push_str(&format!(" · resolution {r}"));
     }
     match &m.config.kind {
-        MeasKind::Transfer { config } if config.smoothing.is_some() => {
-            text.push_str(&format!(" · {}", format::smoothing(config.smoothing)));
+        MeasKind::Transfer { config } => {
+            text.push_str(&tf_averaging_note(config));
+            if config.smoothing.is_some() {
+                text.push_str(&format!(" · {}", format::smoothing(config.smoothing)));
+            }
         }
         MeasKind::Spectrum { config } => {
             // One FFT is the default and its size is in the dialog; multi-resolution

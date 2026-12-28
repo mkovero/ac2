@@ -398,7 +398,7 @@ fn the_predicted_window_is_set_alone() {
     assert_eq!(p.warn_margin, Db(3.0));
     let text = describe(Some(&c));
     assert!(
-        text.contains("  predicted LAeq 15 min night ≤ 25 dB · warn 3 dB"),
+        text.contains("  predicted LAeq 15 min night ≤ 25.0 dB SPL · warn 3 dB"),
         "{text}"
     );
     // Another length keeps the limits; `none` removes one.
