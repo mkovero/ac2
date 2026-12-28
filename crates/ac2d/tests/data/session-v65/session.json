@@ -1,0 +1,118 @@
+{
+  "format": "ac2-session",
+  "version": 65,
+  "saved_at": "1798480960255322012",
+  "measurements": [
+    {
+      "id": 1,
+      "config": {
+        "name": "main",
+        "kind": {
+          "type": "transfer",
+          "config": {
+            "reference_input": 0,
+            "measurement_input": 1,
+            "averaging": {
+              "type": "fifo",
+              "blocks": 8
+            },
+            "resolution": {
+              "type": "grid",
+              "grid": "twelfth"
+            },
+            "smoothing": null,
+            "depth": {
+              "type": "equal_confidence"
+            },
+            "lf_window": "standard",
+            "peak": "off"
+          }
+        },
+        "scope": "session",
+        "stimulus": null
+      },
+      "running": true,
+      "delay": {
+        "applied": 0.0,
+        "nudged": 0.0,
+        "tracking": false
+      },
+      "colour": null,
+      "layout": null,
+      "offset": 0.0,
+      "polarity": "normal",
+      "coherence_mask": null,
+      "phase_reference": null,
+      "visible": true,
+      "eq": [],
+      "next_run": 1
+    }
+  ],
+  "spl_logs": [],
+  "traces": [
+    {
+      "meta": {
+        "id": 1,
+        "edit": {
+          "name": "before",
+          "colour": {
+            "r": 230,
+            "g": 159,
+            "b": 0
+          },
+          "visible": true,
+          "locked": false,
+          "order": 1,
+          "offset": 0.0,
+          "polarity": "normal",
+          "delay_nudge": 0.0,
+          "slot": null,
+          "smoothing": null,
+          "owner": {
+            "type": "meas",
+            "meas": 1
+          }
+        },
+        "kind": {
+          "type": "transfer"
+        },
+        "source": {
+          "type": "captured",
+          "meas": 1,
+          "meas_name": "main",
+          "epoch": 2,
+          "at_sample": 397055
+        },
+        "grid_id": "689042264861498400",
+        "delay": 0.0,
+        "depth": {
+          "type": "equal_confidence"
+        },
+        "lf_window": "standard",
+        "spectrum": null,
+        "cal": {
+          "type": "uncalibrated"
+        },
+        "mic": null,
+        "mic_curve": null,
+        "created_at": "1798480958755101928",
+        "eq_in": [],
+        "position": null,
+        "captured_unsettled": false,
+        "superseded": false
+      },
+      "grid": {
+        "type": "log",
+        "ppo": 12,
+        "k_min": -84,
+        "k_max": 95
+      },
+      "file": "traces/1-e6a4c23230ac9e34.csv",
+      "mic_curve_points": null,
+      "crosstalk_mic_points": []
+    }
+  ],
+  "walks": [],
+  "plans": [],
+  "remote_inputs": []
+}
