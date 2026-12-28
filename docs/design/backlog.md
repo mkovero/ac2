@@ -23,8 +23,6 @@ to `backlog-done.md` as one line with the commit. No status reports here: what i
 - Need a design choice first:
   - No view shows whether a spare input is fed. `ac2 status` names its port only; the backend can
     already list the port's sources (`spare_links` in `ac2-audio` `jack_host.rs`).
-  - Nothing says that a noise reading is no higher than an unused input's, so it may be the
-    interface's own noise and not the device's.
 
 ## Remote outputs (`remote-outputs.md`)
 
