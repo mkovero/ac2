@@ -213,6 +213,14 @@ impl SecondIntegrator {
         self.pos = 0;
     }
 
+    /// Forgets what the current second holds: the part of it already passed counts as not
+    /// measured, and the grid stays.
+    pub fn discard(&mut self) {
+        self.acc = [0.0; 3];
+        self.max = [0.0; 2];
+        self.measured = 0;
+    }
+
     /// `samples` were lost (a capture discontinuity): the second grid moves on without
     /// energy or measured time; completed seconds go to `emit`.
     pub fn skip(&mut self, samples: u64, mut emit: impl FnMut(Second)) {

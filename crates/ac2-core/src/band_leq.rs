@@ -169,6 +169,14 @@ impl BandIntegrator {
         }
     }
 
+    /// Forgets what the current second holds, with the filters' state: the part of it
+    /// already passed counts as not measured, and the grid stays.
+    pub fn discard(&mut self) {
+        self.bank.reset();
+        self.acc = [0.0; BANDS];
+        self.measured = 0;
+    }
+
     /// `samples` were lost (a capture discontinuity): the second grid moves on without
     /// energy or measured time; completed seconds go to `emit`. The filters start again
     /// from rest, as their state belongs to samples no longer adjacent to the next ones.

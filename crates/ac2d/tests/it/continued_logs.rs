@@ -69,6 +69,7 @@ fn log_texts() -> (String, String) {
         name: "FOH".into(),
         input: 0,
         mic: None,
+        curve: ac2_proto::model::LogCurve::None,
         zone: "Europe/Helsinki".into(),
         started: WallNs(1_795_867_200_000_000_000),
     };
@@ -295,9 +296,10 @@ fn continue_log(name: &str, keep: usize, next: NextBoot) -> Continued {
     let m = ac2_traces::session::read_manifest(&a).unwrap();
     let l = m.spl_logs.iter().find(|l| l.meas == MeasId(1)).unwrap();
     let (spl_file, band_file) = (a.join(&l.file), a.join(l.bands.as_ref().unwrap()));
-    // Six header lines and the column line, then the rows.
     let cut = |text: &str, to: &Path| {
-        let lines: Vec<&str> = text.lines().take(7 + keep).collect();
+        let head = text.lines().take_while(|l| l.starts_with('#')).count();
+        // The column line, then the rows.
+        let lines: Vec<&str> = text.lines().take(head + 1 + keep).collect();
         std::fs::write(to, lines.join("\n") + "\n").unwrap();
     };
     let (spl_text, band_text) = log_texts();

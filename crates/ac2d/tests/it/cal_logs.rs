@@ -23,7 +23,7 @@ const T: Duration = Duration::from_secs(10);
 const M: MeasId = MeasId(1);
 
 /// A sensitivity of `sens` dB SPL at 0 dBFS for `mic` on the fake device's input `ch`.
-fn cal(ch: u16, mic: &str, sens: f64) -> CalEntry {
+pub(crate) fn cal(ch: u16, mic: &str, sens: f64) -> CalEntry {
     CalEntry {
         key: CalKey {
             device: DeviceId("fake".into()),
@@ -54,7 +54,7 @@ fn mic_on(ch: u16, mic: &str) -> InputSetup {
 }
 
 /// The calibration store as the daemon writes it.
-fn store(dir: &Path, cals: &[CalEntry], inputs: &[InputSetup]) {
+pub(crate) fn store(dir: &Path, cals: &[CalEntry], inputs: &[InputSetup]) {
     let json = serde_json::json!({
         "format": "ac2-calibrations",
         "version": 5,
@@ -72,7 +72,7 @@ fn store(dir: &Path, cals: &[CalEntry], inputs: &[InputSetup]) {
 }
 
 /// A meter with a 60 s window limited to 60 dB SPL.
-fn limited(input: u16) -> MeasConfig {
+pub(crate) fn limited(input: u16) -> MeasConfig {
     let mut m = rig_meter("Stage");
     if let MeasKind::Spl { config } = &mut m.kind {
         config.input = input;
@@ -91,11 +91,11 @@ fn limited(input: u16) -> MeasConfig {
     m
 }
 
-struct Up {
+pub(crate) struct Up {
     h: Handle,
-    c: Client,
+    pub(crate) c: Client,
     sub: Sub,
-    d: FakeDriver,
+    pub(crate) d: FakeDriver,
     b: FakeBackend,
 }
 
@@ -105,7 +105,7 @@ impl Up {
     }
 
     /// `meter` runs unless the daemon came up with one.
-    fn with(name: &str, dir: &Path, meter: Option<MeasConfig>) -> Self {
+    pub(crate) fn with(name: &str, dir: &Path, meter: Option<MeasConfig>) -> Self {
         let (h, b) = start(name, dir);
         let (mut c, sub) = connect(&h, &[b"d/1/"]);
         if c.state().measurements.is_empty()
@@ -121,7 +121,7 @@ impl Up {
         Self { h, c, sub, d, b }
     }
 
-    fn log(&mut self, which: SplLogWhich) -> SplLogPage {
+    pub(crate) fn log(&mut self, which: SplLogWhich) -> SplLogPage {
         self.c.spl_log_page(Command::SplLogGet {
             meas: M,
             log: which,
@@ -130,12 +130,12 @@ impl Up {
         })
     }
 
-    fn current(&mut self) -> SplLogPage {
+    pub(crate) fn current(&mut self) -> SplLogPage {
         self.log(SplLogWhich::Current)
     }
 
     /// Meters until the current log holds `rows` rows.
-    fn meter_to(&mut self, rows: u64) {
+    pub(crate) fn meter_to(&mut self, rows: u64) {
         let deadline = Instant::now() + T;
         while self.current().total < rows {
             assert!(Instant::now() < deadline, "the meter never logged");
@@ -143,7 +143,7 @@ impl Up {
         }
     }
 
-    fn frame<T>(&mut self, pick: impl Fn(&FrameData) -> Option<T>) -> T {
+    pub(crate) fn frame<T>(&mut self, pick: impl Fn(&FrameData) -> Option<T>) -> T {
         let deadline = Instant::now() + T_FRAME;
         loop {
             run(&mut self.d, 0.25);
@@ -159,21 +159,21 @@ impl Up {
         }
     }
 
-    fn leq(&mut self, ok: impl Fn(&LeqFrame) -> bool) -> LeqFrame {
+    pub(crate) fn leq(&mut self, ok: impl Fn(&LeqFrame) -> bool) -> LeqFrame {
         self.frame(|d| match d {
             FrameData::Leq(l) if ok(l) => Some((**l).clone()),
             _ => None,
         })
     }
 
-    fn spl(&mut self, ok: impl Fn(&SplFrame) -> bool) -> SplFrame {
+    pub(crate) fn spl(&mut self, ok: impl Fn(&SplFrame) -> bool) -> SplFrame {
         self.frame(|d| match d {
             FrameData::Spl(l) if ok(l) => Some(l.clone()),
             _ => None,
         })
     }
 
-    fn set_mic(&mut self, row: InputSetup) {
+    pub(crate) fn set_mic(&mut self, row: InputSetup) {
         self.c.ok(Command::StreamInputs {
             inputs: vec![row],
             pairs: Vec::new(),
@@ -202,11 +202,11 @@ impl Up {
         });
     }
 
-    fn judgement(&mut self) -> LeqJudgement {
+    pub(crate) fn judgement(&mut self) -> LeqJudgement {
         self.c.state().spl_logs[0].windows[0].judgement
     }
 
-    fn stop(self) {
+    pub(crate) fn stop(self) {
         drop((self.c, self.sub));
         shutdown_driving(self.h, Some(self.d));
     }
@@ -389,6 +389,7 @@ fn as_filed(p: SplLogPage) -> Vec<SplLogRow> {
         name: "Stage".into(),
         input: 1,
         mic: None,
+        curve: ac2_proto::model::LogCurve::None,
         zone: "UTC".into(),
         started: p.started_at,
     };

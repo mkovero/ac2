@@ -57,7 +57,7 @@ impl Control {
     }
 
     /// Hands every running job its input's current calibration and mic curve. The log of
-    /// an SPL meter whose input has another sensitivity ends first; its job starts its
+    /// an SPL meter whose input has another sensitivity or mic curve ends first; its job starts its
     /// interval, windows and states over when it takes the calibration.
     pub(super) fn refresh_cal(&mut self) {
         let meters: Vec<Measurement> = self

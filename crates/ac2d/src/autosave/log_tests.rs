@@ -143,7 +143,7 @@ fn a_log_of_another_version_is_set_aside_by_its_version() {
     write(&dir, &with_meter(1), &files.linked(&[meter().id]), &STEPS).expect("write");
     let path = files.path_of(MeasId(1)).expect("log file");
     files.close_all();
-    let (reads, found) = (spl_log::VERSION, spl_log::VERSION - 2);
+    let (reads, found) = (spl_log::VERSION, spl_log::OLDEST_READ - 1);
     let old = fs::read_to_string(&path).expect("log").replacen(
         spl_log::HEADER_LINE,
         &format!("{}{found}", spl_log::HEADER_PREFIX),

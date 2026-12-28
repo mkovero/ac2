@@ -458,7 +458,7 @@ fn log_csv(
     d: &ac2_client::spl_log::LogDownload,
 ) -> Result<String, CliError> {
     spl_config(m)?;
-    let info = ac2_client::spl_log::log_info(st, m, d.started_at)
+    let info = ac2_client::spl_log::log_info(st, m, d.started_at, d.curve.clone())
         .ok_or_else(|| CliError::Usage(format!("{} is not an SPL meter", m.config.name)))?;
     Ok(ac2_proto::spl_log::export_csv(&info, &d.rows))
 }

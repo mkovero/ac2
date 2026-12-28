@@ -119,6 +119,7 @@ fn run(sensitivity: Option<f64>) -> (SharedLog, Vec<(u64, BandLeqFrame)>) {
             second: at,
             run,
             logged: true,
+            curve: 0,
         };
         let span = (wall(at), wall(at + 1));
         m.second(

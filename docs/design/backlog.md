@@ -25,9 +25,6 @@ only with a test against a known signal, or a check on the rig.
 - **Programme cuts the unit** at 100 dB SPL and above in a narrow pane (`103.0 dB S…`).
 - **Audit of 2026-12-28, read from the code, not measured.** Of the matrix's 21 risks, 13 are
   fixed or no longer apply. Open:
-  - SPL, Leq windows, Lmax and Lmin go on across a change of mic curve, so one figure mixes
-    audio with and without it (`ac2d` `jobs/spl.rs`; a sensitivity change starts over). Needs the
-    owner's decision. Band Leq not traced.
   - Tree rows say `running` / `live` for a stopped measurement's curve, stopped audio, stale data
     and a math trace whose operands do not run (`ac2-scene` `meas_list.rs`; risk 20).
   - Acoustic calibration does not compare the tone with the room's noise: noise 10 dB under it

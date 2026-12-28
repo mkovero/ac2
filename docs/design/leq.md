@@ -122,12 +122,18 @@ the minimal honest form: `ac2 spl leq new --yes --export FILE` writes the ended 
 the reset, whole, with no second lost between an export and the reset; `ac2 spl leq export
 --previous` gets it later. The meter's job sees the new log at its next second (each log has
 an epoch) and starts its windows over; judgement reports from before the reset are dropped.
-A log's rows are all of one input at one sensitivity, since a sum over two is a level of
-neither. So the daemon starts a new log the same way, and the meter's interval, when the
+A log's rows are all of one input at one sensitivity with one mic curve, since a sum over two
+is a level of neither. So the daemon starts a new log the same way, and the meter's interval, when the
 input's calibration in force changes (a first one, a recalibration with another
-sensitivity, another mic named on it, a deleted one) or the meter is moved to another input.
-A meter stopped at that time gets it when it starts. The same calibration again, a restart,
-a loaded session of that calibration or a reconnect carries the log on; sensitivities within 0.0001 dB, the
+sensitivity, another mic named on it, a deleted one), when the correction of its mic curve
+does (a curve chosen, switched off or imported anew with other values), or the meter is moved to
+another input. "Another correction" is judged by a fingerprint of its points as normalised at
+the calibrator's frequency, which the log records (`mic_curve`): the same curve picked again,
+renamed or imported again is the same. The meter's filters and detectors start empty on
+another curve, so nothing of the old one decays into the new Lmax, and the second under way
+counts only what followed.
+A meter stopped at that time gets it when it starts. The same calibration and curve again, a restart,
+a loaded session of both or a reconnect carries the log on; sensitivities within 0.0001 dB, the
 resolution of a log's file, are the same. While a remote input's rig is not heard its
 calibration is not known: no row is logged then, and the log goes on when the rig is back.
 A log that ends, for whatever reason, is handed to the autosave's (or the rig logs') write

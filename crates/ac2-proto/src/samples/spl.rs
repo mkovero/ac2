@@ -276,6 +276,10 @@ pub(super) fn spl_log_page() -> SplLogPage {
     SplLogPage {
         meas: MeasId(4),
         started_at: WallNs(1_790_000_000_000_000_000),
+        curve: LogCurve::Applied {
+            label: "90°".into(),
+            fingerprint: "90b1c2d3e4f50617".into(),
+        },
         from: 120,
         total: 122,
         rows: vec![

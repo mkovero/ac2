@@ -495,6 +495,7 @@ fn the_leq_log_exports_as_csv_in_a_new_folder() -> R {
         name: "FOH SPL".into(),
         input: 1,
         mic: None,
+        curve: ac2_proto::model::LogCurve::None,
         zone: "UTC".into(),
         started: WallNs(t0),
     };

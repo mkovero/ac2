@@ -2,7 +2,9 @@
 //! time, and written as the log CSV (`docs/protocol.md` §7.4). Used by the CLI and the app
 //! alike, so both export the same file.
 
-use ac2_proto::model::{MeasKind, Measurement, SplLogPage, SplLogRow, SplLogWhich, State};
+use ac2_proto::model::{
+    LogCurve, MeasKind, Measurement, SplLogPage, SplLogRow, SplLogWhich, State,
+};
 use ac2_proto::spl_log::SplLogInfo;
 use ac2_proto::units::{MeasId, WallNs};
 use ac2_proto::{Command, ReplyBody};
@@ -14,6 +16,8 @@ use crate::{Client, ClientError, expect_body};
 pub struct LogDownload {
     /// The log's `started_at`: its identity for a client's cache.
     pub started_at: WallNs,
+    /// The mic curve its rows were measured with.
+    pub curve: LogCurve,
     /// Every row, oldest first.
     pub rows: Vec<SplLogRow>,
 }
@@ -54,6 +58,7 @@ pub async fn all_rows(
         if n == 0 || from >= p.total {
             return Ok(LogDownload {
                 started_at: p.started_at,
+                curve: p.curve,
                 rows,
             });
         }
@@ -61,9 +66,14 @@ pub async fn all_rows(
 }
 
 /// The CSV header's facts of SPL meter `m`: its id, name, input, that input's mic, the
-/// rig's zone, and `started`, the log's `started_at` as its download read it
-/// ([`LogDownload::started_at`]); `None` when `m` is not an SPL meter.
-pub fn log_info(st: &State, m: &Measurement, started: WallNs) -> Option<SplLogInfo> {
+/// rig's zone, and of the log itself `started` and `curve`, as its download read them
+/// ([`LogDownload`]); `None` when `m` is not an SPL meter.
+pub fn log_info(
+    st: &State,
+    m: &Measurement,
+    started: WallNs,
+    curve: LogCurve,
+) -> Option<SplLogInfo> {
     let MeasKind::Spl { config } = &m.config.kind else {
         return None;
     };
@@ -76,6 +86,7 @@ pub fn log_info(st: &State, m: &Measurement, started: WallNs) -> Option<SplLogIn
             .iter()
             .find(|i| i.channel == config.input)
             .and_then(|i| i.kind.mic().map(str::to_owned)),
+        curve,
         zone: st.rig.zone.label(),
         started,
     })

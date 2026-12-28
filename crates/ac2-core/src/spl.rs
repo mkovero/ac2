@@ -664,6 +664,20 @@ impl SplMeter {
         self.min_ms = [[f64::INFINITY; 3]; 3];
     }
 
+    /// Starts over on another correction ([`Self::set_correction`]): the detectors' and the
+    /// current second's memory is of the input under the one before, and decaying it would
+    /// read as the new interval's Lmax. The second grid stays; what the current second
+    /// already passed counts as not measured. A filter fed raw samples before and after
+    /// keeps its state: emptied, it would take an offset of the input for a step.
+    pub fn restart(&mut self) {
+        if self.correction.is_some() {
+            self.weight_a.reset();
+            self.weight_c.reset();
+        }
+        self.seconds.discard();
+        self.silence();
+    }
+
     /// Back to the initial state: silent filters and detectors, empty interval.
     pub fn reset(&mut self) {
         self.weight_a.reset();
@@ -672,6 +686,11 @@ impl SplMeter {
         if let Some(c) = &mut self.correction {
             c.reset();
         }
+        self.silence();
+    }
+
+    /// Silent detectors and an empty interval.
+    fn silence(&mut self) {
         for d in self.detectors.iter_mut().flatten() {
             d.reset();
         }

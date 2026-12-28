@@ -108,6 +108,7 @@ pub(super) fn spec(log: &SharedLog, resume: Option<Resume>) -> LogSpec {
             name: "x".into(),
             input: 0,
             mic: None,
+            curve: ac2_proto::model::LogCurve::NotRecorded,
             zone: "UTC".into(),
             started: WallNs(T0),
         },

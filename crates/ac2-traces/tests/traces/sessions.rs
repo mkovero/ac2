@@ -90,6 +90,7 @@ pub(super) fn session_sample() -> Session {
                 name: "FOH SPL".into(),
                 input: 1,
                 mic: None,
+                curve: ac2_proto::model::LogCurve::None,
                 zone: "Europe/Helsinki".into(),
                 started: WallNs(1_789_999_000_000_000_000),
             },

@@ -95,6 +95,10 @@ fn info() -> SplLogInfo {
         name: "FOH SPL".into(),
         input: 1,
         mic: Some("M30".into()),
+        curve: LogCurve::Applied {
+            label: "90°".into(),
+            fingerprint: "90b1c2d3e4f50617".into(),
+        },
         zone: "Europe/Helsinki".into(),
         started: WallNs(1_790_000_000_000_000_000),
     }
@@ -108,14 +112,15 @@ fn round_trip() {
     assert_eq!(lines[4], "# mic: M30");
     assert_eq!(lines[5], "# zone: Europe/Helsinki");
     assert_eq!(lines[6], "# started: 2026-09-21T14:13:20.000Z");
-    assert_eq!(lines[7], COLUMNS);
+    assert_eq!(lines[7], "# mic_curve: 90b1c2d3e4f50617 90°");
+    assert_eq!(lines[8], COLUMNS);
     assert_eq!(
-        lines[8],
+        lines[9],
         "0,0,2026-09-21T14:17:25.000Z,1790000245000000000,corrected,none,known,1,dB SPL,95.1200,\
          98.0200,99.5200,121.2500,101.0000,120.0200,3.0000,2.0000"
     );
     assert_eq!(
-        lines[9],
+        lines[10],
         "1,0,2026-09-21T14:17:26.000Z,1790000246000000000,corrected,none,,0.25,dBFS,-inf,-90.1250,\
          -80.0000,-73.0103,-inf,,,"
     );
@@ -196,18 +201,18 @@ fn refuses_what_it_did_not_write() {
     let bad = format!("{h}1,2,3\n");
     assert!(matches!(
         import_csv(bad.as_bytes()),
-        Err(SplLogError::Line { line: 9, .. })
+        Err(SplLogError::Line { line: 10, .. })
     ));
     let bad = format!("{h}0,0,x,1,corrected,none,known,1,dBFS,1,1,1,1,1,120,,\n");
     assert!(matches!(
         import_csv(bad.as_bytes()),
-        Err(SplLogError::Line { line: 9, .. })
+        Err(SplLogError::Line { line: 10, .. })
     ));
     // A correction is energy and peak together.
     let bad = format!("{h}0,0,x,1,corrected,none,known,1,dB SPL,1,1,1,1,1,120,3,\n");
     assert!(matches!(
         import_csv(bad.as_bytes()),
-        Err(SplLogError::Line { line: 9, .. })
+        Err(SplLogError::Line { line: 10, .. })
     ));
     // A header without its zone or start is not one this build wrote.
     let no_zone = h.replace("# zone: Europe/Helsinki\n", "");
@@ -255,9 +260,13 @@ fn a_full_scale_sines_peak_is_0_dbfs() {
 /// A version 5 log reads with its own dBFS peaks, and converts with nothing else changed.
 #[test]
 fn a_version_5_log_reads_and_converts() {
-    let v6 = export_csv(&info(), &sine_rows());
-    let v5 = v6
-        .replacen(HEADER_LINE, V5_LINE, 1)
+    let unnamed = SplLogInfo {
+        curve: LogCurve::NotRecorded,
+        ..info()
+    };
+    let v7 = export_csv(&unnamed, &sine_rows());
+    let v5 = v7
+        .replacen(HEADER_LINE, "# ac2 spl log v5", 1)
         .replacen(",0.0000,", ",3.0103,", 1);
     assert_eq!(peak_column(&v5), ["3.0103", "123.0103"]);
     let read = import_csv(v5.as_bytes()).expect("v5 reads");
@@ -267,8 +276,48 @@ fn a_version_5_log_reads_and_converts() {
     }
     // A torn last row goes, as it does from any log.
     let torn = format!("{v5}2,0,2026-");
-    assert_eq!(as_current(torn.as_bytes()), Ok(Some(v6.clone())));
-    assert_eq!(as_current(v6.as_bytes()), Ok(None));
+    assert_eq!(as_current(torn.as_bytes()), Ok(Some(v7.clone())));
+    assert_eq!(as_current(v7.as_bytes()), Ok(None));
+}
+
+/// A version 6 log says nothing of its mic curve, and nothing else of it differs.
+#[test]
+fn a_version_6_log_reads_with_its_curve_not_recorded() {
+    let v7 = export_csv(&info(), &sine_rows());
+    let v6: String = v7
+        .replacen(HEADER_LINE, "# ac2 spl log v6", 1)
+        .lines()
+        .filter(|l| !l.starts_with("# mic_curve"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let read = import_csv(v6.as_bytes()).expect("v6 reads");
+    assert_eq!(read.info.curve, LogCurve::NotRecorded);
+    assert_eq!(read.rows, import_csv(v7.as_bytes()).expect("v7 reads").rows);
+}
+
+/// The header says which curve was in force, that none was, or nothing when that is not
+/// known; a value no build writes is damage.
+#[test]
+fn the_curve_of_the_header() {
+    for (curve, line) in [
+        (LogCurve::None, Some("# mic_curve: none")),
+        (LogCurve::NotRecorded, None),
+        (info().curve, Some("# mic_curve: 90b1c2d3e4f50617 90°")),
+    ] {
+        let i = SplLogInfo { curve, ..info() };
+        let csv = export_csv(&i, &rows());
+        let has = csv.lines().find(|l| l.starts_with("# mic_curve"));
+        assert_eq!(has, line);
+        assert_eq!(import_csv(csv.as_bytes()).expect("reads").info, i);
+    }
+    let csv = export_csv(&info(), &rows());
+    for bad in ["90°", "90B1C2D3E4F50617 90°", "90b1 90°"] {
+        let csv = csv.replace("90b1c2d3e4f50617 90°", bad);
+        assert!(
+            matches!(import_csv(csv.as_bytes()), Err(SplLogError::Line { .. })),
+            "{bad}"
+        );
+    }
 }
 
 /// A log of a version before 5 is named as such, never read as this one.
@@ -277,7 +326,7 @@ fn another_version_is_named() {
     let v4 = "# ac2 spl log v4\n# meas: 4\nstart_utc,start_ns,measured_s\n";
     assert_eq!(
         import_csv(v4.as_bytes()),
-        Err(SplLogError::Version { found: 4, reads: 6 })
+        Err(SplLogError::Version { found: 4, reads: 7 })
     );
 }
 
@@ -317,7 +366,7 @@ fn rows_out_of_key_order_are_refused() {
         assert!(
             matches!(
                 import_csv(csv.as_bytes()),
-                Err(SplLogError::Line { line: 10, .. })
+                Err(SplLogError::Line { line: 11, .. })
             ),
             "{bad:?}"
         );

@@ -113,6 +113,8 @@ pub(super) struct Stamp {
     pub(super) run: u32,
     /// Whether the second is logged (the input's calibration is known).
     pub(super) logged: bool,
+    /// The key of the mic curve in it ([`crate::calstore::InputCal::curve_key`]).
+    pub(super) curve: u64,
 }
 
 fn judgement_of(v: Option<Judgement>) -> LeqJudgement {
@@ -303,8 +305,8 @@ impl BandMeter {
         self.fresh = true;
     }
 
-    /// Empties the windows and forgets their states: what they held is of another log or
-    /// another sensitivity.
+    /// Empties the windows and forgets their states: what they held is of another log,
+    /// another sensitivity or another mic curve.
     pub(super) fn start_over(&mut self) {
         self.cant_tell = None;
         for w in &mut self.wins {
@@ -350,7 +352,7 @@ impl BandMeter {
             if s.measured > 0.0
                 && stamp.logged
                 && log.epoch() == self.epoch
-                && log.is_at(sensitivity)
+                && log.is_at(sensitivity, stamp.curve)
             {
                 let mut levels = [0f32; BANDS];
                 for (i, l) in levels.iter_mut().enumerate() {

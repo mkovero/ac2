@@ -1,8 +1,8 @@
 //! Reading either per-second log back (the SPL log here, the band log in `ac2-traces`): the
 //! header lines, the rows in key order, and where a cut write left off.
 
-use super::{SplLogError, SplLogInfo, parse_utc_iso};
-use crate::model::LogGap;
+use super::{CURVE_KEY, SplLogError, SplLogInfo, parse_curve, parse_utc_iso};
+use crate::model::{LogCurve, LogGap};
 use crate::units::{MeasId, WallNs};
 
 /// A row of a per-second log: what its order is checked by.
@@ -30,6 +30,7 @@ struct Head {
     name: Option<String>,
     input: Option<u16>,
     mic: Option<String>,
+    curve: LogCurve,
     zone: Option<String>,
     started: Option<WallNs>,
 }
@@ -55,6 +56,7 @@ impl Head {
                 self.input = Some(i);
             }
             "mic" => self.mic = Some(v.to_owned()),
+            CURVE_KEY => self.curve = parse_curve(v).ok_or_else(|| bad("bad mic_curve"))?,
             "zone" => self.zone = Some(v.to_owned()),
             "started" => {
                 self.started = Some(WallNs(parse_utc_iso(v).ok_or_else(|| bad("bad started"))?));
@@ -74,6 +76,7 @@ impl Head {
             name: self.name.ok_or_else(|| missing("name"))?,
             input: self.input.ok_or_else(|| missing("input"))?,
             mic: self.mic,
+            curve: self.curve,
             zone: self.zone.ok_or_else(|| missing("zone"))?,
             started: self.started.ok_or_else(|| missing("started"))?,
         })

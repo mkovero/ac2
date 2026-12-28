@@ -34,7 +34,7 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-use ac2_proto::model::{LogWriteFailure, MeterLog, SplLogPage};
+use ac2_proto::model::{LogCurve, LogWriteFailure, MeterLog, SplLogPage};
 use ac2_proto::spl_log::{self, SplLogInfo};
 use ac2_proto::units::{MeasId, WallNs};
 use ac2_traces::band_log;
@@ -140,10 +140,11 @@ impl Kind {
 
     /// The whole file's text of what the log holds, and its row count.
     fn whole(self, l: &leq_log::LeqLog, info: &SplLogInfo) -> (String, u64) {
-        // The log's own start: a new log (`spl.log_new`) starts its file before the control
-        // thread hands the thread its new header.
+        // The log's own start and curve: a new log (`spl.log_new`) starts its file before the
+        // control thread hands the thread its new header.
         let info = &SplLogInfo {
             started: l.started(),
+            curve: l.curve(),
             ..info.clone()
         };
         match self {
@@ -217,6 +218,9 @@ struct LogFile {
     /// Rows numbered below this are in the file.
     written: u64,
     rows_in_file: u64,
+    /// The mic curve the file's header names; `None` before one is written or when it was
+    /// written before its rows'.
+    curve: Option<LogCurve>,
     unsynced: bool,
     /// The A/C/Z file's mark as last written, moved with the file when it is rewritten
     /// under a new name.
@@ -235,6 +239,7 @@ impl LogFile {
             file: None,
             written: 0,
             rows_in_file: 0,
+            curve: None,
             unsynced: false,
             mark: None,
         }
@@ -561,6 +566,7 @@ impl SplFiles {
                 f.rel = Some(r.file);
                 f.written = r.rows;
                 f.rows_in_file = r.rows;
+                f.curve = (r.rows > 0).then(|| leq_log::lock(&f.log).curve());
                 true
             }
             Err(e) => {
@@ -624,9 +630,14 @@ impl SplFiles {
     /// Writes the whole log held to `rel` (renamed into place complete) and opens it for
     /// appending.
     fn rewrite(&mut self, f: &mut LogFile, rel: String) {
-        let (id, total, (text, rows)) = {
+        let (id, total, curve, (text, rows)) = {
             let l = leq_log::lock(&f.log);
-            (l.id(), f.kind.total(&l), f.kind.whole(&l, &f.info))
+            (
+                l.id(),
+                f.kind.total(&l),
+                l.curve(),
+                f.kind.whole(&l, &f.info),
+            )
         };
         let p = self.dir.join(&rel);
         let spl_dir = self.dir.join(SPL_DIR);
@@ -650,6 +661,7 @@ impl SplFiles {
                 f.file = Some(file);
                 f.written = total;
                 f.rows_in_file = rows;
+                f.curve = Some(curve);
                 // `write_atomic` synced it.
                 f.unsynced = false;
                 self.succeeded(f);
@@ -725,14 +737,14 @@ impl SplFiles {
     }
 
     fn append(&mut self, meas: MeasId, f: &mut LogFile) {
-        let (id, total, (text, rows)) = {
+        let (id, total, curve, (text, rows)) = {
             let l = leq_log::lock(&f.log);
             let lines = if l.id() == f.id {
                 f.kind.lines_from(&l, f.written)
             } else {
                 (String::new(), 0)
             };
-            (l.id(), f.kind.total(&l), lines)
+            (l.id(), f.kind.total(&l), l.curve(), lines)
         };
         if id != f.id {
             // The log ended and another is in the handle: the ended one, with the rows this
@@ -747,6 +759,14 @@ impl SplFiles {
             return;
         };
         if rows == 0 {
+            return;
+        }
+        // The file was started before the meter ran, when its rows' curve was not known.
+        if f.kind == Kind::Spl
+            && f.curve.as_ref() != Some(&curve)
+            && let Some(rel) = f.rel.clone()
+        {
+            self.rewrite(f, rel);
             return;
         }
         match file.write_all(text.as_bytes()) {

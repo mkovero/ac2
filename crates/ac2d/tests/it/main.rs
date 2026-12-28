@@ -21,6 +21,7 @@ mod clocks;
 mod common;
 mod continued_logs;
 mod converted;
+mod curve_logs;
 mod curve_settings;
 mod dedup;
 mod devices;

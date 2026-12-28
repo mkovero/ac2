@@ -25,7 +25,6 @@ use std::sync::mpsc::Sender;
 use ac2_core::leq::{
     Judgement, Latch, PEAK_HOLD_S, RecentPeaks, RollingLeq, Second, WindowSpec, judge, judge_window,
 };
-use ac2_core::mic_curve::Correction;
 use ac2_core::spl::{SplMeter, SplMeterConfig};
 use ac2_proto::frame::{BandLeqFrame, FrameData, LeqPeak, ProtectionFlags};
 use ac2_proto::model::{
@@ -115,14 +114,6 @@ struct LeqWindows {
     host: SharedHostClock,
 }
 
-fn same_curve(a: Option<&Arc<Correction>>, b: Option<&Arc<Correction>>) -> bool {
-    match (a, b) {
-        (None, None) => true,
-        (Some(a), Some(b)) => Arc::ptr_eq(a, b) || **a == **b,
-        _ => false,
-    }
-}
-
 /// A latch holding what the `spl_log` entity says a window's state is, so a restarted job
 /// carries the hysteresis on rather than reporting a recovery at once.
 fn latch_of(j: LeqJudgement) -> Latch {
@@ -209,7 +200,7 @@ impl LeqWindows {
     }
 
     /// Empties the windows and puts their states and the peak limits' back to their first:
-    /// what they held is of another log or another sensitivity.
+    /// what they held is of another log, another sensitivity or another mic curve.
     fn start_over(&mut self, calibrated: bool) {
         self.ring.clear();
         self.judgements = self
@@ -321,26 +312,60 @@ impl Spl {
     }
 
     fn set_cal(&mut self, cal: InputCal) {
-        if !same_curve(self.cal.correction.as_ref(), cal.correction.as_ref()) {
-            let taps = cal.correction.as_ref().map(|c| c.design_fir(self.fs));
-            self.meter.set_correction(taps.as_deref());
+        // While a remote input's rig is not heard the last sensitivity and mic curve stand.
+        if !cal.known {
+            let (correction, curve) = (self.cal.correction.take(), self.cal.curve.take());
+            self.cal = InputCal {
+                correction,
+                curve,
+                ..cal
+            };
+            return;
         }
-        // An interval or window over two sensitivities is a level of neither. While a
-        // remote input's rig is not heard the last one stands.
-        if cal.known {
-            if self
-                .in_force
-                .is_some_and(|old| !leq_log::same_sensitivity(old, cal.sensitivity))
-            {
-                self.meter.reset_interval();
-                self.leq.start_over(cal.sensitivity.is_some());
-                if let Some(bm) = &mut self.band {
-                    bm.start_over();
-                }
-            }
-            self.in_force = Some(cal.sensitivity);
-        }
+        let other_curve = cal.curve_key() != self.cal.curve_key();
+        let was_known = self.in_force.is_some();
+        let other_sensitivity = self
+            .in_force
+            .is_some_and(|old| !leq_log::same_sensitivity(old, cal.sensitivity));
+        self.in_force = Some(cal.sensitivity);
         self.cal = cal;
+        if other_curve {
+            let taps = self.cal.correction.as_ref().map(|c| c.design_fir(self.fs));
+            self.meter.set_correction(taps.as_deref());
+            self.meter.restart();
+            if let Some(bm) = &mut self.band {
+                bm.integ.discard();
+            }
+        }
+        // An interval or window over two sensitivities, or two curves, is a level of neither.
+        if other_sensitivity {
+            self.meter.reset_interval();
+        }
+        if other_curve || other_sensitivity {
+            self.start_over(was_known);
+        }
+    }
+
+    /// Empties the windows and refills them from the log, which adds nothing when the
+    /// change ended it. Without a calibration known before (`was_known`: a remote input's
+    /// rig is heard for the first time) nothing changed: the log goes on, and so do the
+    /// windows' states read back from it; only the seconds since the start go.
+    fn start_over(&mut self, was_known: bool) {
+        if was_known {
+            self.leq.start_over(self.cal.sensitivity.is_some());
+            if let Some(bm) = &mut self.band {
+                bm.start_over();
+            }
+        }
+        let Some(start) = self.leq.second_start else {
+            return;
+        };
+        let now = self.leq.now_index(start);
+        let l = &mut self.leq;
+        leq_log::lock(&l.log).rebuild(&mut l.ring, &mut l.peaks, now);
+        if let Some(bm) = &mut self.band {
+            bm.rebuild(&l.log, now, l.wall_of(start, self.fs));
+        }
     }
 
     /// Feeds the block to the meter, whose weighted signal also makes the one-second
@@ -468,6 +493,7 @@ impl Spl {
         }
         let per = self.meter.seconds().samples_per_second();
         let seconds = std::mem::take(&mut self.leq.done);
+        let curve = self.cal.curve_key();
         for s in &seconds {
             let start = self.leq.second_start.unwrap_or(0);
             let end = start + per;
@@ -486,7 +512,7 @@ impl Spl {
                 .map(|r| r.second(&mut log, start, wall));
             // Rows are logged with their input's sensitivity: while it is not known the
             // second is a gap.
-            let logged = self.cal.known && log.is_at(self.cal.sensitivity);
+            let logged = self.cal.known && log.is_at(self.cal.sensitivity, curve);
             let row = (s.measured > 0.0 && logged).then(|| SplLogRow {
                 second: placed.map_or(0, |p| p.second),
                 run: placed.map_or(0, |p| p.run),
@@ -540,6 +566,7 @@ impl Spl {
         }
         let per = self.meter.seconds().samples_per_second();
         let mut seconds = std::mem::take(&mut bm.done);
+        let curve = self.cal.curve_key();
         let mut alarms = Vec::new();
         let (mut changed, mut at) = (false, None);
         for s in &seconds {
@@ -554,6 +581,7 @@ impl Spl {
                 second: self.leq.now_index(start),
                 run: self.leq.runs.as_ref().map_or(0, runs::RunIndex::run),
                 logged: self.cal.known,
+                curve,
             };
             changed |= bm.second(
                 s,

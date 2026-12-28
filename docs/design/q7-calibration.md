@@ -350,8 +350,9 @@ palette's **Mic curve on input N…** (`2=90°`) and **Mic curve: next curve on 
 measurement's input**; `ac2 cal use <in> <label|off>`, `ac2 session inputs --curve 2=90°`.
 The daemon hands the running jobs the new correction at once. The correction is a display
 correction of the magnitude (TF, spectrum, RTA) applied after averaging, so averages need
-no reset; the SPL path's correction filter changes with it (its Leq / Lmax then mix the two
-for the interval, as after any calibration change).
+no reset. In an SPL meter the curve is a filter ahead of the averaging, so its figures, its
+windows and its log start over with another correction, as with another sensitivity
+([leq.md](leq.md), *A new log*).
 
 **Always visible.** Every place a corrected readout is shown says which curve is in it, or
 why none is (`ac2-scene::cal`):

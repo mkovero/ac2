@@ -852,9 +852,10 @@ pub(super) async fn export_leq_log(
     let d = ac2_client::spl_log::all_rows(c, info.meas, log)
         .await
         .map_err(|e| e.to_string())?;
-    // The header's start is the log's as read, whatever the request was made with.
+    // The header's start and curve are the log's as read, whatever the request was made with.
     let info = ac2_proto::spl_log::SplLogInfo {
         started: d.started_at,
+        curve: d.curve,
         ..info
     };
     tokio::task::spawn_blocking(move || {
