@@ -5,8 +5,11 @@
 use super::harness::{Cli, DEADLINE, Driver, NAME, R};
 use ac2_audio::fake::{FakeConfig, FakeDrive, FakePath, Pace};
 use ac2_e2e::{Setup, SimDaemon, sim_daemon_with};
-use ac2_proto::model::{GeneratorSettings, MeasConfig, MeasKind, MeasScope, Signal};
-use ac2_proto::units::{DbSpl, Dbfs, Hz, MeasId, Volts};
+use ac2_proto::model::{
+    CurveChoice, DepthPolicy, GeneratorSettings, InputKind, InputSetup, MeasConfig, MeasKind,
+    MeasScope, Resolution, Signal, TfAveraging, TransferConfig,
+};
+use ac2_proto::units::{DbSpl, Dbfs, Hz, MeasId, Seconds, TraceId, Volts};
 use ac2_proto::{Command, ReplyBody};
 use ac2_scene::meas_list::TreeKey;
 use ac2_scene::pane_edit::Edge;
@@ -32,6 +35,25 @@ pub fn cable(input: u16, gain: f32) -> FakePath {
         fir: vec![gain],
         ..FakePath::loopback(0, input, 32)
     }
+}
+
+/// Two systems into two inputs: the first at 0.8 and 100 samples late on input 2, the second
+/// at −0.4 (inverted) and `later` samples after it on input 3; input 1 is the reference.
+pub const SYSTEM_A: f64 = 0.8;
+pub const SYSTEM_B: f64 = -0.4;
+pub const A_FRAMES: u32 = 100;
+
+pub fn two_systems(later: u32) -> R<Rig> {
+    let path = |input, gain: f64, delay_frames| FakePath {
+        fir: vec![gain as f32],
+        ..FakePath::loopback(0, input, delay_frames)
+    };
+    let paths = vec![
+        path(0, 1.0, 0),
+        path(1, SYSTEM_A, A_FRAMES),
+        path(2, SYSTEM_B, A_FRAMES + later),
+    ];
+    Rig::new(3, paths, 1e-6)
 }
 
 /// What a sine at `dbfs` peaks at, full scale 1: 0 dBFS is the RMS of a full-scale sine.
@@ -61,6 +83,14 @@ pub fn sine(hz: f64, dbfs: f64) -> GeneratorSettings {
         level: Dbfs(dbfs),
         band: None,
         outputs: vec![0],
+    }
+}
+
+/// Pink noise at −20 dBFS on output 1.
+pub fn pink() -> GeneratorSettings {
+    GeneratorSettings {
+        signal: Signal::Pink,
+        ..sine(1000.0, -20.0)
     }
 }
 
@@ -165,6 +195,68 @@ impl Rig {
             channel,
             volts: Volts(volts),
         })
+    }
+
+    /// The transfer of input `input` over input 1, its delay set to the path's own `frames`.
+    pub fn transfer(&mut self, name: &str, input: u16, frames: u32) -> R<MeasId> {
+        let config = TransferConfig {
+            resolution: Resolution::FortyEighth.into(),
+            averaging: TfAveraging::Fifo { blocks: 8 },
+            depth: DepthPolicy::FastLf {
+                max_settle_s: Seconds(1.0),
+            },
+            ..TransferConfig::with_inputs(0, input)
+        };
+        let meas = self.measure(name, MeasKind::Transfer { config }, true)?;
+        self.cli.call(Command::DelaySet(ac2_proto::DelaySetArgs {
+            meas,
+            delay: Seconds(f64::from(frames) / FS),
+        }))?;
+        Ok(meas)
+    }
+
+    /// `file` imported as curve `label` of input `channel`'s mic, as `ac2 cal curve import`
+    /// does: the mic's only curve, so in use at once.
+    pub fn import_curve(&mut self, channel: u16, label: &str, file: &str) -> R {
+        self.cli
+            .call(Command::CalCurveImport(ac2_proto::CalCurveImportArgs {
+                mic: "Truth mic".into(),
+                label: Some(label.into()),
+                file_name: format!("{label}.txt"),
+                content: ac2_proto::units::Blob(file.as_bytes().to_vec()),
+                channel: Some(channel),
+            }))?;
+        Ok(())
+    }
+
+    /// The curve input `channel`'s mic uses from now on, as `ac2 cal use` sets it.
+    pub fn use_curve(&mut self, channel: u16, curve: CurveChoice) -> R {
+        self.cli.call(Command::StreamInputs {
+            inputs: vec![InputSetup {
+                channel,
+                kind: InputKind::Mic {
+                    mic: Some("Truth mic".into()),
+                    curve,
+                },
+                pair: None,
+            }],
+            pairs: Vec::new(),
+        })?;
+        Ok(())
+    }
+
+    /// The result measurement `id` shows now, captured as `ac2 trace capture` does.
+    pub fn capture(&mut self, id: MeasId, name: &str) -> R<TraceId> {
+        let c = Command::TraceCapture {
+            meas: id,
+            name: name.into(),
+            slot: None,
+        };
+        let ReplyBody::Trace(t) = self.cli.call(c)? else {
+            return Err("no trace".into());
+        };
+        self.d.until(name, |s| s.rig.traces.contains_key(&t.id))?;
+        Ok(t.id)
     }
 
     /// `command` sent until the tone has been steady for as long as the daemon asks.
