@@ -9,10 +9,12 @@ use ac2_proto::model::{
     Autosave, AutosaveState, Availability, BackendInfo, CalEntry, CalState, CalStatus,
     DelayReference, DepthPolicy, LfWindow, MeasKind, Measurement, Mic, PeakMode, Polarity,
     RecordingEnd, RecordingFile, RecordingRun, SessionFile, SmoothingFraction, SmoothingMode,
-    Stream, TimingState, TimingStatus, TraceData, TraceKind, TraceMeta, TraceSource,
+    State, Stream, TimingState, TimingStatus, TraceData, TraceKind, TraceMeta, TraceSource,
 };
 use ac2_proto::units::{MeasId, WallNs};
 use ac2_scene::format;
+use ac2_scene::meas_list::state_text;
+use ac2_scene::time::Freshness;
 use comfy_table::{Table, presets};
 use serde::Serialize;
 
@@ -241,19 +243,21 @@ pub fn owner_text(o: ac2_proto::model::TraceOwner) -> String {
     }
 }
 
-/// Measurements table, with the transfer measurements' delays.
-pub fn measurements(
-    ms_: &[Measurement],
-    delays: &[ac2_proto::model::Delay],
-    names: &StreamInputNames<'_>,
-) -> String {
-    let mut t = table(&["id", "name", "kind", "running", "delay", "layout", "rev"]);
-    for m in ms_ {
+/// How current measurement `m` is without its frames: what its rig's `state` says of the audio.
+fn freshness(state: Option<&State>) -> Option<Freshness> {
+    Freshness::of_no_frame(state.is_some_and(|s| s.stream.stopped.is_some()))
+}
+
+/// Measurements table of `s`, with the transfer measurements' delays.
+pub fn measurements(s: &State) -> String {
+    let (delays, names) = (&s.delays, &StreamInputNames::of(s));
+    let mut t = table(&["id", "name", "kind", "state", "delay", "layout", "rev"]);
+    for m in &s.measurements {
         t.add_row(vec![
             m.id.to_string(),
             m.config.name.clone(),
             meas_kind(&m.config.kind, names),
-            yes(m.running),
+            state_text(m, freshness(Some(s))),
             delays
                 .iter()
                 .find(|d| d.meas == m.id)
@@ -268,18 +272,20 @@ pub fn measurements(
     t.to_string()
 }
 
-/// One measurement, as a line, with its delay when it is a transfer measurement.
+/// One measurement, as a line, with its delay when it is a transfer measurement. `state` is
+/// its rig's, `None` where neither another rig's input nor the audio's state needs one.
 pub fn measurement(
     m: &Measurement,
     delay: Option<&ac2_proto::model::Delay>,
-    names: &StreamInputNames<'_>,
+    state: Option<&State>,
 ) -> String {
+    let names = &state.map_or_else(|| StreamInputNames::new(&[], None), StreamInputNames::of);
     let mut s = format!(
         "{} {}  {}  {}",
         m.id,
         m.config.name,
         meas_kind(&m.config.kind, names),
-        if m.running { "running" } else { "stopped" }
+        state_text(m, freshness(state))
     );
     if let Some(d) = delay {
         // One delay and its offset from the measured arrival, as the app's row says it.

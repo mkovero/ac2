@@ -15,6 +15,8 @@ use ac2_proto::model::MeasKind;
 use ac2_proto::units::MeasId;
 use ac2_proto::{FrameData, Stream, Subscription, Topic};
 use ac2_scene::format;
+use ac2_scene::meas_list::state_text;
+use ac2_scene::time::Freshness;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
 use crossterm::{cursor, execute, queue, terminal};
 use serde_json::json;
@@ -500,9 +502,10 @@ pub async fn meas_list(c: &Client, out: &mut Out<'_>) -> Result<(), CliError> {
             };
         };
         let names = StreamInputNames::of(state);
-        let mut t = output::table(&["id", "name", "kind", "running", "stream", "age"]);
+        let mut t = output::table(&["id", "name", "kind", "state", "stream", "age"]);
         let mut rows = Vec::new();
         let mut key = vec![view.rev.0, u64::from(latest.responding)];
+        let audio_stopped = state.stream.stopped.is_some();
         for m in &state.measurements {
             // A sweep measurement publishes nothing: its results are its runs.
             let Some(stream) = m.config.kind.stream() else {
@@ -510,7 +513,7 @@ pub async fn meas_list(c: &Client, out: &mut Out<'_>) -> Result<(), CliError> {
                     m.id.to_string(),
                     m.config.name.clone(),
                     output::meas_kind(&m.config.kind, &names),
-                    output::yes(m.running),
+                    state_text(m, Freshness::of_no_frame(audio_stopped)),
                     format::NO_VALUE.to_owned(),
                     format::NO_VALUE.to_owned(),
                 ]);
@@ -521,11 +524,24 @@ pub async fn meas_list(c: &Client, out: &mut Out<'_>) -> Result<(), CliError> {
             let tf = latest.get(&topic);
             key.push(tf.map_or(0, |t| t.frame.stamp.seq));
             key.push(tf.map_or(0, |t| u64::from(t.stale)));
+            let freshness = match tf {
+                Some(t) => {
+                    let since = t.since_new.as_secs_f64();
+                    let age_s = t.age.unwrap_or(since).max(since);
+                    Some(Freshness::of_frame(
+                        m.running,
+                        audio_stopped,
+                        t.stale,
+                        age_s,
+                    ))
+                }
+                None => Freshness::of_no_frame(audio_stopped),
+            };
             t.add_row(vec![
                 m.id.to_string(),
                 m.config.name.clone(),
                 output::meas_kind(&m.config.kind, &names),
-                output::yes(m.running),
+                state_text(m, freshness),
                 topic.to_string(),
                 tf.map_or_else(|| format::NO_VALUE.to_owned(), age_text),
             ]);

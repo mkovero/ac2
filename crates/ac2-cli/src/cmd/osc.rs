@@ -5,6 +5,8 @@ use ac2_client::{Client, ClientError, expect_body};
 use ac2_proto::model::*;
 use ac2_proto::units::{Hz, Rev};
 use ac2_proto::{Command, ErrorCode, ReplyBody, Warning};
+use ac2_scene::meas_list::not_current;
+use ac2_scene::time::Freshness;
 use serde_json::json;
 
 use super::leq::spl_config;
@@ -139,7 +141,9 @@ pub(crate) async fn rig(cli: &Cli, cmd: &RigCmd, out: &mut Out<'_>) -> Result<()
                     s.push_str("rig SPL meters: none (`ac2 meas scope <meter> rig`)");
                 }
                 for (m, cues) in &meters {
-                    let run = if m.running { "" } else { ", stopped" };
+                    let freshness = Freshness::of_no_frame(st.stream.stopped.is_some());
+                    let run =
+                        not_current(m, freshness).map_or_else(String::new, |s| format!(", {s}"));
                     s.push_str(&format!("{} ({}){run}: ", m.config.name, m.id.0));
                     if cues.is_empty() {
                         s.push_str("no cues\n");

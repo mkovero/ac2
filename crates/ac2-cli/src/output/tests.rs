@@ -392,20 +392,52 @@ fn timing_under_a_sweep_names_what_is_from_before() {
 #[test]
 fn a_delay_reads_raw_and_without_the_stated_device_latency() {
     let s = ac2_proto::samples::state();
-    let n = StreamInputNames::of(&s);
     let mut d = s.delays.first().cloned().expect("a sample delay");
     let m = s
         .measurements
         .iter()
         .find(|m| m.id == d.meas)
         .expect("its measurement");
-    let text = measurement(m, Some(&d), &n);
+    let text = measurement(m, Some(&d), Some(&s));
     let both = "delay 12.50 ms (+0.005 ms from arrival) · 600.25 samples · 4.50 ms without \
                 stated device latency, tracking";
     assert!(text.contains(both), "{text}");
-    let table = measurements(std::slice::from_ref(m), std::slice::from_ref(&d), &n);
+    let table = measurements(&s);
     assert!(table.contains("4.50 ms without"), "{table}");
     d.without_stated_latency = None;
-    let text = measurement(m, Some(&d), &n);
+    let text = measurement(m, Some(&d), Some(&s));
     assert!(text.contains("600.25 samples, tracking"), "{text}");
+}
+
+/// A measurement whose stream's audio stopped does not read `running` in the list or in its
+/// own line; one that was stopped says that, whatever the audio does.
+#[test]
+fn a_measurement_row_says_that_the_audio_stopped() {
+    let mut s = ac2_proto::samples::state();
+    assert!(s.stream.stopped.is_some(), "the sample's audio stopped");
+    s.measurements.truncate(1);
+    s.measurements[0].running = true;
+    let row = |s: &State| {
+        let line = measurement(&s.measurements[0], None, Some(s));
+        (measurements(s), line)
+    };
+    let (table, line) = row(&s);
+    assert!(table.contains(" audio stopped "), "{table}");
+    assert!(line.contains("  audio stopped"), "{line}");
+    assert!(!table.contains("running") && !line.contains("running"));
+    s.measurements[0].running = false;
+    let (table, line) = row(&s);
+    assert!(
+        table.contains(" stopped ") && !table.contains("audio"),
+        "{table}"
+    );
+    assert!(
+        line.contains("  stopped") && !line.contains("audio"),
+        "{line}"
+    );
+    s.measurements[0].running = true;
+    s.stream.stopped = None;
+    let (table, line) = row(&s);
+    assert!(table.contains(" running "), "{table}");
+    assert!(line.contains("  running"), "{line}");
 }

@@ -32,8 +32,6 @@ only with a test against a known signal, or a check on the rig.
   fake backend needs a device with a time constant first).
 - **Audit of 2026-12-28, read from the code, not measured.** Of the matrix's 21 risks, 13 are
   fixed or no longer apply. Open:
-  - `running` from the flag alone, whatever the audio does: the delete dialogs (`asks.rs`), the Rig
-    monitor line (`osc.rs`) and the `ac2` CLI rows (`output.rs`).
   - A measurement no pane draws gets no frames, so its row in the list cannot say `STALE` or name
     a missing operand.
   - Electrical and line calibrations take the level with no check of the noise under the tone; the

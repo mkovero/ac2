@@ -131,27 +131,21 @@ pub fn stage_frames(
 pub fn freshness(st: &AppState, tf: &TopicFrame) -> Freshness {
     let since = tf.since_new.as_secs_f64();
     let age = tf.age.unwrap_or(since);
-    if stopped(st, tf) {
-        return Freshness::Stopped {
-            age_s: age.max(since),
-        };
-    }
-    // Late because the audio stopped: the AUDIO STOPPED banner explains it.
-    if tf.stale && st.daemon().is_some_and(|s| s.stream.stopped.is_some()) {
-        return Freshness::AudioStopped {
-            age_s: age.max(since),
-        };
-    }
+    let running = !stopped(st, tf);
     // The client's flag already applies each stream's own threshold (a once-a-second frame
     // is 3 s, the rest 1 s); judging the age again here with the general 1 s would dim a Leq
     // view for a moment whenever a frame arrived a little after its second.
-    if tf.stale {
-        Freshness::Stale {
-            age_s: age.max(since),
-        }
+    let age_s = if running && !tf.stale {
+        age
     } else {
-        Freshness::Fresh { age_s: age }
-    }
+        age.max(since)
+    };
+    Freshness::of_frame(running, audio_is_stopped(st), tf.stale, age_s)
+}
+
+/// The open stream's audio stopped.
+fn audio_is_stopped(st: &AppState) -> bool {
+    st.daemon().is_some_and(|s| s.stream.stopped.is_some())
 }
 
 /// Freshness of measurement `m`'s curve, for a list: its newest frame's. One that no pane
@@ -159,8 +153,7 @@ pub fn freshness(st: &AppState, tf: &TopicFrame) -> Freshness {
 pub(crate) fn meas_freshness(st: &AppState, m: &Measurement) -> Option<Freshness> {
     match frame(st, m.id, m.config.kind.stream()?) {
         Some(tf) => Some(freshness(st, tf)),
-        None => (m.running && st.daemon()?.stream.stopped.is_some())
-            .then_some(Freshness::AudioStopped { age_s: 0.0 }),
+        None => Freshness::of_no_frame(audio_is_stopped(st)).filter(|_| m.running),
     }
 }
 

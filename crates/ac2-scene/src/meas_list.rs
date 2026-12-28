@@ -56,24 +56,24 @@ pub fn has_live_curve(k: &MeasKind) -> bool {
     )
 }
 
-/// `running`, `stopped`.
-pub fn state_word(m: &Measurement) -> &'static str {
-    if m.running { "running" } else { "stopped" }
+/// The state of measurement `m`, wherever it is said: `running`, or why it is not current.
+pub fn state_text(m: &Measurement, freshness: Option<Freshness>) -> String {
+    not_current(m, freshness).unwrap_or_else(|| "running".to_owned())
 }
 
-/// Why the curve of measurement `item` is not current, in the words its pane tags
-/// it with ([`Freshness::tag`]): `stopped`, `audio stopped`, `STALE 3.2 s`. `None`: nothing.
-fn not_current(item: &MeasItem<'_>) -> Option<String> {
-    if !item.meas.running {
-        return Some(state_word(item.meas).to_owned());
+/// Why measurement `m` is not current, in the words its pane tags its curve with
+/// ([`Freshness::tag`]): `stopped`, `audio stopped`, `STALE 3.2 s`. `None`: nothing.
+pub fn not_current(m: &Measurement, freshness: Option<Freshness>) -> Option<String> {
+    if !m.running {
+        return Some("stopped".to_owned());
     }
-    item.freshness.as_ref().and_then(Freshness::tag)
+    freshness.as_ref().and_then(Freshness::tag)
 }
 
 /// A math trace's state: `math (live)`, `math · stopped`, `math · no result · 1 of 2
 /// operands`, `math (live) · average · 3 of 4 positions`.
 fn math_state(item: &MeasItem<'_>) -> String {
-    if let Some(tag) = not_current(item) {
+    if let Some(tag) = not_current(item.meas, item.freshness) {
         return format!("math · {tag}");
     }
     match item.math.as_ref().and_then(MathStatus::incomplete) {
@@ -144,7 +144,7 @@ pub fn meas_row(item: &MeasItem<'_>, selected: Option<MeasId>, active: bool) -> 
         "{}  {}\n     {}",
         kind_tag(&m.config.kind),
         m.config.name,
-        not_current(item).unwrap_or_else(|| state_word(m).to_owned())
+        state_text(m, item.freshness)
     );
     // Right after the state: a curve missing from the panes must not read as a fault.
     if item.hidden {
@@ -670,7 +670,7 @@ pub fn tree_rows(input: &TreeInput<'_>) -> Vec<TreeRow> {
         if let Some(item) = header_item.filter(|i| has_live_curve(&i.meas.config.kind)) {
             let m = item.meas;
             // Only a curve that moves is called live, in its name too.
-            let tag = not_current(item);
+            let tag = not_current(item.meas, item.freshness);
             let (name, curve) = match tag {
                 None => (
                     crate::math::live_operand_label(&m.config.name),

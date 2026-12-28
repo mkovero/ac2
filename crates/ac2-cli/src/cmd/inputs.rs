@@ -120,11 +120,15 @@ pub(crate) async fn state_naming(
     state_if(c, remote).await
 }
 
-/// The state of a measurement's inputs, for naming them ([`state_naming`]).
+/// The state a measurement's line is read against: its inputs' names ([`state_naming`]), and
+/// for a running one whether the stream's audio runs.
 pub(crate) async fn state_naming_meas(
     c: &Client,
     m: &ac2_proto::model::Measurement,
 ) -> Result<Option<State>, CliError> {
+    if m.running {
+        return state_if(c, true).await;
+    }
     state_naming(c, ac2_scene::remote_inputs::meas_channels(&m.config.kind)).await
 }
 

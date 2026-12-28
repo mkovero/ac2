@@ -4,7 +4,8 @@
 
 use ac2_proto::model::{MeasKind, Measurement, TraceOwner};
 
-use super::{kind_name, kind_tag, state_word};
+use super::{kind_name, kind_tag, state_text};
+use crate::time::Freshness;
 use crate::trace_list::DeleteConfirm;
 
 /// What a measurement owns, for the question Delete asks: `3 stored traces`, `2 stored traces and
@@ -59,11 +60,12 @@ pub const DELETE: usize = 1;
 /// Index of "Cancel".
 pub const CANCEL: usize = 2;
 
-/// The question for measurement `m` owning `traces` stored traces and `maths` math
+/// The question for measurement `m`, as current as `freshness` says, owning `traces` stored traces and `maths` math
 /// traces. `keep_blocked` / `delete_blocked`: the math traces that would lose an
 /// operand with that answer (the daemon refuses it).
 pub fn delete_choices(
     m: &Measurement,
+    freshness: Option<Freshness>,
     traces: usize,
     maths: usize,
     keep_blocked: &[String],
@@ -110,7 +112,7 @@ pub fn delete_choices(
             format!(
                 "{} · {} · it has {}.",
                 kind_name(&m.config.kind),
-                state_word(m),
+                state_text(m, freshness),
                 owned_words(traces, maths)
             ),
             format!(
@@ -182,12 +184,16 @@ pub fn move_choices(name: &str, current: TraceOwner, meas: &[&Measurement]) -> M
     }
 }
 
-/// What the confirmation before deleting measurement `m` says.
-pub fn delete_confirm(m: &Measurement) -> DeleteConfirm {
+/// What the confirmation before deleting measurement `m`, as current as `freshness` says, says.
+pub fn delete_confirm(m: &Measurement, freshness: Option<Freshness>) -> DeleteConfirm {
     DeleteConfirm {
         title: format!("Delete measurement {}?", m.config.name),
         lines: vec![
-            format!("{} · {}", kind_name(&m.config.kind), state_word(m)),
+            format!(
+                "{} · {}",
+                kind_name(&m.config.kind),
+                state_text(m, freshness)
+            ),
             "Its live curve and settings go; it owns no stored traces.".to_owned(),
         ],
         hint: "Delete or Backspace deletes it · Esc or N keeps it".to_owned(),

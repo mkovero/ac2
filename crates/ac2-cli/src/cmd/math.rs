@@ -38,8 +38,7 @@ pub(crate) async fn run(cli: &Cli, cmd: &MathCmd, out: &mut Out<'_>) -> Result<(
         }
     };
     let st = super::inputs::state_naming_meas(&c, &m).await?;
-    let names = super::inputs::names(st.as_ref());
-    out.emit(&m, || output::measurement(&m, None, &names))?;
+    out.emit(&m, || output::measurement(&m, None, st.as_ref()))?;
     Ok(())
 }
 

@@ -436,7 +436,7 @@ fn hidden_curves_read_hidden_and_a_sweep_says_it_plays() {
 #[test]
 fn deleting_a_measurement_with_traces_asks_keep_delete_or_cancel() {
     let m = tf(1, "Main L");
-    let c = delete_choices(&m, 3, 0, &[], &[]);
+    let c = delete_choices(&m, None, 3, 0, &[], &[]);
     assert_eq!(c.title, "Delete measurement Main L?");
     assert_eq!(
         c.lines,
@@ -453,7 +453,7 @@ fn deleting_a_measurement_with_traces_asks_keep_delete_or_cancel() {
     );
     assert_eq!(c.default, KEEP);
     assert_eq!(c.hint, "←/→ choose · Enter confirms · Esc cancels");
-    let c = delete_choices(&m, 1, 1, &["pre ÷ Main L".into()], &[]);
+    let c = delete_choices(&m, None, 1, 1, &["pre ÷ Main L".into()], &[]);
     assert_eq!(
         c.lines[0],
         "transfer function · running · it has 1 stored trace and 1 math trace."
@@ -461,6 +461,11 @@ fn deleting_a_measurement_with_traces_asks_keep_delete_or_cancel() {
     assert_eq!(
         c.choices[KEEP].blocked.as_deref(),
         Some("the math trace pre ÷ Main L would lose an operand")
+    );
+    let out = Some(Freshness::AudioStopped { age_s: 0.0 });
+    assert_eq!(
+        delete_choices(&m, out, 1, 0, &[], &[]).lines[0],
+        "transfer function · audio stopped · it has 1 stored trace."
     );
     assert_eq!(c.default, CANCEL, "Keep is refused: Enter cancels");
     assert_eq!(owned_words(0, 2), "2 math traces");

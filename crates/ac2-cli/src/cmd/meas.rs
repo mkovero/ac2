@@ -69,14 +69,11 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
                 Some(st) => Some(st),
                 None => super::inputs::state_naming_meas(&c, &m).await?,
             };
-            let names = super::inputs::names(st.as_ref());
-            out.emit(&m, || output::measurement(&m, None, &names))?;
+            out.emit(&m, || output::measurement(&m, None, st.as_ref()))?;
         }
         MeasCmd::List { .. } => {
             let s = state(&c).await?;
-            out.emit(&s.measurements, || {
-                output::measurements(&s.measurements, &s.delays, &StreamInputNames::of(&s))
-            })?;
+            out.emit(&s.measurements, || output::measurements(&s))?;
         }
         MeasCmd::Set {
             meas,
@@ -155,8 +152,7 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
                 .await?;
             }
             let st = super::inputs::state_naming_meas(&c, &m).await?;
-            let names = super::inputs::names(st.as_ref());
-            out.emit(&m, || output::measurement(&m, None, &names))?;
+            out.emit(&m, || output::measurement(&m, None, st.as_ref()))?;
         }
         MeasCmd::Layout {
             cmd: MeasLayoutCmd::Clear { meas },
@@ -173,8 +169,7 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
             )
             .await?;
             let st = super::inputs::state_naming_meas(&c, &m).await?;
-            let names = super::inputs::names(st.as_ref());
-            out.emit(&m, || output::measurement(&m, None, &names))?;
+            out.emit(&m, || output::measurement(&m, None, st.as_ref()))?;
         }
         MeasCmd::Harmonics {
             meas,
@@ -222,8 +217,7 @@ pub(crate) async fn meas(cli: &Cli, cmd: &MeasCmd, out: &mut Out<'_>) -> Result<
             };
             let m = meas_call(&c, cmd).await?;
             let st = super::inputs::state_naming_meas(&c, &m).await?;
-            let names = super::inputs::names(st.as_ref());
-            out.emit(&m, || output::measurement(&m, None, &names))?;
+            out.emit(&m, || output::measurement(&m, None, st.as_ref()))?;
         }
         MeasCmd::Rm {
             meas,

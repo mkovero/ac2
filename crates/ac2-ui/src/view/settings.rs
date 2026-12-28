@@ -216,7 +216,7 @@ fn page(
             Page::Rig => {
                 let st = &app.state;
                 let theme = ac2_scene::theme::Theme::by_name(st.theme);
-                super::rig::rig_page(ui, s, st.daemon(), &theme, ch, msg);
+                super::rig::rig_page(ui, s, st, &theme, ch, msg);
             }
         });
     if opens {
