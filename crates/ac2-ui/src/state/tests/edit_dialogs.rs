@@ -32,7 +32,8 @@ fn colours(r: &[Request]) -> Vec<(MeasId, Option<ColourFamily>)> {
         .collect()
 }
 
-/// The colour row offers what Shift+C steps to, and only a changed one is sent.
+/// The colour row offers what Shift+C steps to, and only a changed one is sent, without
+/// the settings beside it: sent again they would start the average over.
 #[test]
 fn the_dialog_sets_the_measurements_colour() {
     for id in [MeasId(1), MeasId(2)] {
@@ -41,8 +42,7 @@ fn the_dialog_sets_the_measurements_colour() {
         let next = ac2_scene::families::step_colour(&t.st.measurements(), id, true);
         t.st.apply(Msg::Command(CommandId::EditMeas), &t.keys);
         let r = t.key("Enter");
-        let r = super::meas_chain::commit(&mut t, &r);
-        assert!(colours(&r).is_empty(), "unchanged: {r:?}");
+        assert!(calls(&r).is_empty(), "unchanged: {r:?}");
 
         t.st.apply(Msg::Command(CommandId::EditMeas), &t.keys);
         let shown = step(&mut t, FieldId::Colour);
@@ -50,6 +50,21 @@ fn the_dialog_sets_the_measurements_colour() {
         let r = t.key("Enter");
         assert_eq!(t.st.overlay, Overlay::None);
         assert_eq!(colours(&r), [(id, next)]);
+        assert_eq!(calls(&r).len(), 1, "its settings are not sent again: {r:?}");
+
+        // Changed with another row, both go.
+        let mut t = self::t();
+        t.st.apply(Msg::SelectMeas(id), &t.keys);
+        t.st.apply(Msg::Command(CommandId::EditMeas), &t.keys);
+        step(&mut t, FieldId::Colour);
+        step(&mut t, FieldId::Smoothing);
+        let r = t.key("Enter");
+        assert!(
+            calls(&r)
+                .iter()
+                .any(|(c, _)| matches!(c, Command::MeasUpdate { .. }))
+        );
+        assert_eq!(colours(&r), [(id, next)], "{r:?}");
     }
 }
 
