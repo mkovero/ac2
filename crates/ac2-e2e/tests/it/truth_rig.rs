@@ -4,10 +4,10 @@
 
 use super::harness::{Cli, DEADLINE, Driver, NAME, R};
 use ac2_audio::fake::{FakeConfig, FakeDrive, FakePath, Pace};
-use ac2_e2e::{Setup, SimDaemon, sim_daemon_with};
+use ac2_e2e::{Setup, sim_daemon_with};
 use ac2_proto::model::{
     CurveChoice, DepthPolicy, GeneratorSettings, InputKind, InputSetup, MeasConfig, MeasKind,
-    MeasScope, Resolution, Signal, SweepConfig, TfAveraging, TransferConfig,
+    MeasScope, Resolution, Signal, StreamConfig, SweepConfig, TfAveraging, TransferConfig,
 };
 use ac2_proto::units::{DbSpl, Dbfs, Hz, MeasId, Seconds, TraceId, Volts};
 use ac2_proto::{Command, ReplyBody};
@@ -170,6 +170,24 @@ impl Rig {
         })
     }
 
+    /// A daemon already running, its stream opened as `config`, and an app on it.
+    pub fn on(daemon: ac2d::Handle, config: StreamConfig) -> R<Self> {
+        let at = ac2_client::Endpoints {
+            ctrl: daemon.ctrl_endpoint().into(),
+            data: daemon.data_endpoint().into(),
+        };
+        let cli = Cli::connect(&at)?;
+        cli.call(Command::StreamOpen { config })?;
+        let mut d = Driver::connect(ac2_client::ClientConfig::new(at, NAME), "a rig")?;
+        d.synced()?;
+        d.until("the stream", |s| s.open_stream().is_some())?;
+        Ok(Self {
+            d,
+            cli,
+            _daemon: Box::new(daemon),
+        })
+    }
+
     /// A measurement made as `ac2 meas new` makes it, listed in the app; `start`ed unless
     /// its runs are fired one by one.
     pub fn measure(&mut self, name: &str, kind: MeasKind, start: bool) -> R<MeasId> {
@@ -238,13 +256,6 @@ impl Rig {
             ..TransferConfig::with_inputs(0, input)
         };
         let meas = self.measure(name, MeasKind::Transfer { config }, true)?;
-        // Tracking keeps a typed delay's distance from the arrival it finds: it would move
-        // this one to the arrival and as much again.
-        self.cli
-            .call(Command::DelayTrack(ac2_proto::DelayTrackArgs {
-                meas,
-                enabled: false,
-            }))?;
         self.cli.call(Command::DelaySet(ac2_proto::DelaySetArgs {
             meas,
             delay: Seconds(f64::from(frames) / FS),

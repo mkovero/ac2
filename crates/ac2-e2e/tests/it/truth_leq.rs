@@ -186,14 +186,14 @@ fn slow_a_band_window_reads_the_tone_in_its_band_against_its_limit() -> R {
 }
 
 /// Wall time, s.
-fn wall() -> R<f64> {
+pub(super) fn wall() -> R<f64> {
     Ok(SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)?
         .as_secs_f64())
 }
 
 /// The strip's only line: each point's wall time (s) and level (dB), read off the axes.
-fn line(s: &HistoryStrip) -> R<Vec<(f64, f64)>> {
+pub(super) fn line(s: &HistoryStrip) -> R<Vec<(f64, f64)>> {
     let [l] = s.lines.as_slice() else {
         return Err(format!("{} lines", s.lines.len()).into());
     };
@@ -213,7 +213,7 @@ fn line(s: &HistoryStrip) -> R<Vec<(f64, f64)>> {
 /// When the line passes half way between the energies of `from` and `to` dB, first after `t`.
 /// The second a step falls in holds a share of either: drawn at its middle, the line passes
 /// half way within 0.09 s of the step whatever that share.
-fn passes(line: &[(f64, f64)], (from, to): (f64, f64), t: f64) -> R<f64> {
+pub(super) fn passes(line: &[(f64, f64)], (from, to): (f64, f64), t: f64) -> R<f64> {
     let half = f64::midpoint(energy(from), energy(to));
     let up = to > from;
     line.windows(2)
@@ -287,7 +287,7 @@ impl Shown {
 
 /// A cursor at wall time `t` reads `level` and names the second it is in: written in whole
 /// seconds, up to one before its start.
-fn cursor_reads(what: &str, r: Option<StripReadout>, t: f64, level: f64) -> R {
+pub(super) fn cursor_reads(what: &str, r: Option<StripReadout>, t: f64, level: f64) -> R {
     let r = r.ok_or("nothing read")?;
     let text = &r.rows[0].text;
     let read = text

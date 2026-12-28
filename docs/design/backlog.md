@@ -46,8 +46,6 @@ only with a test against a known signal, or a check on the rig.
   - Not judged: RTA band-edge split, cursor against line in pixels, sweep smoothing at the floor,
     target / EQ / stitch curves, room simulation marks, refusals shown only as a toast, remote
     rigs' clocks, walk stamps.
-- **No analytic test on screen, from the same audit, most important first:** remote rigs' levels
-  and times.
 - **Delay without the stated device latency, between two rigs**: which latency is in the delay is
   read from the code and tested on simulated devices only. Check on the rack.
 - **Rig check**: one screenshot per view on ketunkolo, the situations the owner saw set up again.

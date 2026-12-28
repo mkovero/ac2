@@ -67,6 +67,7 @@ mod truth_louder;
 mod truth_math;
 mod truth_mic_curve;
 mod truth_programme;
+mod truth_remote;
 mod truth_rig;
 mod truth_room;
 mod truth_rta;

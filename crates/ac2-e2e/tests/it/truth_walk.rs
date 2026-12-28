@@ -38,7 +38,8 @@ fn walked(levels: &[f64], range: &str, band: (f64, f64)) -> R {
     let _lease = rig.cli.lease(pink())?;
     let mut meas = Vec::new();
     for i in 0..n {
-        // The walk has the delay tracked: each mic's arrival is the finder's to find.
+        // The walk turns delay tracking on, which keeps a typed delay's distance from the
+        // arrival it finds: with none typed, it is each mic's arrival.
         meas.push(rig.transfer(&format!("Mic {}", i + 1), i as u16 + 1, 0)?);
     }
     rig.cli.call(Command::PlanSave {
