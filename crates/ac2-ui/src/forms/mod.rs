@@ -10,9 +10,9 @@
 
 use ac2_proto::model::{
     BandFraction, DepthPolicy, EssSpec, LfHarmonics, LfWindow, MeasConfig, MeasKind, Measurement,
-    OpenStream, Operand, Resolution, RtaConfig, Smoothing, SmoothingFraction, SpecAveraging,
-    SpecLevel, SpecResolution, SpectrumConfig, SplConfig, SweepConfig, TimeWeighting,
-    TransferConfig, TransferResolution, Weighting, Window,
+    OpenStream, Operand, Resolution, RtaConfig, Smoothing, SmoothingFraction, SmoothingMode,
+    SpecAveraging, SpecLevel, SpecResolution, SpectrumConfig, SplConfig, SweepConfig,
+    TimeWeighting, TransferConfig, TransferResolution, Weighting, Window,
 };
 use ac2_proto::units::{Dbfs, Hz, MeasId, Seconds};
 
@@ -24,14 +24,17 @@ mod level_steps;
 mod list;
 mod options;
 mod rows;
+mod steps;
+mod sweep;
 
 use options::*;
 
 pub use list::{ChannelList, ListRow, OPEN_KEYS};
-pub(crate) use options::resolution_field;
 pub use options::{
-    LF_HARMONICS_HINT, RESOLUTION_HINT, TRANSFER_RESOLUTION_HINT, parse_buffer, parse_rate,
+    FAST_LF_HINT, LF_HARMONICS_HINT, RESOLUTION_HINT, SMOOTHING_MODE_HINT, SWEEP_GATE_HINT,
+    TF_AVERAGING_HINT, TRANSFER_RESOLUTION_HINT, parse_buffer, parse_rate,
 };
+pub(crate) use options::{resolution_field, smoothing_mode_field};
 
 /// Which dialog.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,9 +161,13 @@ pub enum FieldId {
     Measurement,
     Input,
     Smoothing,
-    /// Spectrum / RTA averaging (on power).
+    /// Whether a transfer's smoothing takes the phase too.
+    SmoothingMode,
+    /// Transfer averaging; spectrum / RTA averaging (on power).
     Averaging,
     Depth,
+    /// The longest span a transfer's low stages average over, with fast LF.
+    FastLf,
     /// Longest window of a transfer measurement.
     LfWindow,
     Fraction,
@@ -222,7 +229,8 @@ pub enum FieldId {
     IrChannel,
     /// An imported impulse response's time zero: its peak or the file's start.
     TimeZero,
-    /// An imported impulse response's gate after the peak (`off`: the whole file).
+    /// An imported impulse response's gate after the peak, or a sweep's after the arrival
+    /// (`off`: the whole of it).
     Gate,
     /// An imported impulse response's gate before the peak.
     GatePre,
@@ -400,7 +408,7 @@ pub struct Form {
     pub math: Option<Box<crate::math_dialog::MathForm>>,
     /// The sweep measurement this dialog edits.
     pub sweep_edit: Option<MeasId>,
-    /// The spectrum or RTA this dialog edits: what the fields don't show stays its own.
+    /// The transfer, spectrum, RTA or sweep this dialog edits: what the fields don't show stays its own.
     pub meas_edit: Option<Box<Measurement>>,
     /// The file the impulse-response import dialog reads.
     pub ir_import: Option<Box<crate::ir_import_dialog::IrTarget>>,
@@ -410,8 +418,8 @@ pub struct Form {
     pub list: Option<list::ChannelList>,
     /// A heading drawn above the field it names.
     pub headings: Vec<(FieldId, String)>,
-    /// The averaging field's values, one per option.
-    averaging: Vec<SpecAveraging>,
+    /// The stepped fields' values, one per option.
+    steps: steps::Steps,
     /// The open stream's sample rate and device period: what the FFT size field's hint is
     /// stated at.
     stream: Option<(u32, u32)>,
@@ -451,6 +459,13 @@ impl Form {
     /// The input a channel field has picked.
     pub fn channel(&self, id: FieldId) -> Option<u16> {
         self.field(id).and_then(Field::channel_value)
+    }
+
+    /// The Smoothing mode field's choice; `None` when the dialog has none.
+    pub(crate) fn smoothing_mode(&self) -> Option<SmoothingMode> {
+        self.choice_index(FieldId::SmoothingMode)
+            .and_then(|i| SMOOTHING_MODES.get(i))
+            .map(|m| m.1)
     }
 
     pub(crate) fn choice_index(&self, id: FieldId) -> Option<usize> {
