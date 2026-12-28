@@ -1133,6 +1133,16 @@ separate callbacks stays *not captured*. The load says each one: `added out 2 as
 whose reopen fails, says nothing of the outputs it adds: the stopped stream takes them into
 the inputs it is being reopened with, and they are captured once the audio is back.
 
+The delay of such a transfer holds the interface's own output and input latency as well as the
+path. Where the audio backend states that latency, the delay is read out a second time with it
+taken off: `delay 12.34 ms · 6.34 ms without stated device latency` in the list and the CLI, a
+line under the delay on the transfer plot, and beside time zero of the live impulse response.
+The latency is the backend's word, not a measurement. The first figure is what was measured and
+what is inserted. It stands alone where nothing is stated, where the reference is an input (both
+inputs hold the same latency), and between two rigs unless both state their latency and the
+remote audio is placed on system time; then what is taken off is the latency of the rig that
+plays.
+
 An output source is named by its output everywhere an input is named: `out 6` on its own rig,
 `ketunkolo out 6` on a rig that takes it as a remote input (*Add an input from another rig…*
 lists the outputs the other rig opened as sources, `ketunkolo · out 6`). Every flag that takes

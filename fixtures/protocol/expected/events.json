@@ -485,7 +485,11 @@
     "nudged": 5.208333333333333e-06,
     "nudged_samples": 0.25,
     "tracking": true,
-    "awaiting_pick": false
+    "awaiting_pick": false,
+    "without_stated_latency": {
+     "applied": 0.0045,
+     "arrival": 0.004494791666666666
+    }
    }
   }
  },

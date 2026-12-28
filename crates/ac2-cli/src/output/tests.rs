@@ -386,3 +386,26 @@ fn timing_under_a_sweep_names_what_is_from_before() {
         "timing   not measured while a sweep plays\nreference none while a sweep plays"
     );
 }
+
+/// A transfer measurement's delay, and beside it the one without the device latency the
+/// backend states where the daemon gives it, in the line and in the table alike.
+#[test]
+fn a_delay_reads_raw_and_without_the_stated_device_latency() {
+    let s = ac2_proto::samples::state();
+    let n = StreamInputNames::of(&s);
+    let mut d = s.delays.first().cloned().expect("a sample delay");
+    let m = s
+        .measurements
+        .iter()
+        .find(|m| m.id == d.meas)
+        .expect("its measurement");
+    let text = measurement(m, Some(&d), &n);
+    let both = "delay 12.50 ms (+0.005 ms from arrival) · 600.25 samples · 4.50 ms without \
+                stated device latency, tracking";
+    assert!(text.contains(both), "{text}");
+    let table = measurements(std::slice::from_ref(m), std::slice::from_ref(&d), &n);
+    assert!(table.contains("4.50 ms without"), "{table}");
+    d.without_stated_latency = None;
+    let text = measurement(m, Some(&d), &n);
+    assert!(text.contains("600.25 samples, tracking"), "{text}");
+}

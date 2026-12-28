@@ -48,6 +48,7 @@ fn source() -> Box<SourceState> {
 fn source_of(theirs: u32) -> Box<SourceState> {
     let input = |channel| SourceInput {
         channel,
+        spare: false,
         setup: None,
         cal_status: CalStatus::Uncalibrated,
         calibration: None,
@@ -69,6 +70,7 @@ fn source_of(theirs: u32) -> Box<SourceState> {
             buffer_frames: theirs,
             replaying: false,
             capture_stamps: true,
+            device_latency: None,
             inputs: vec![input(3), input(4)],
         }),
     })

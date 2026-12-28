@@ -66,6 +66,28 @@ pub fn delay_and_offset(applied_s: f64, offset_s: f64) -> String {
     }
 }
 
+/// A delay with the latency its device is stated to have taken off, beside the delay as
+/// measured: `6.34 ms without stated device latency`. *Stated*: the audio backend's word,
+/// which nothing here measured.
+pub fn without_stated_latency(seconds: f64) -> String {
+    format!("{} without stated device latency", delay(seconds))
+}
+
+/// A measurement's delay as [`meas_delay`] says it, then without the stated device latency
+/// where the daemon gives that: `delay 12.34 ms · 6.34 ms without stated device latency`.
+pub fn meas_delay_both(d: &ac2_proto::model::Delay) -> String {
+    format!("delay {}", delay_both(d))
+}
+
+/// [`meas_delay_both`] where a column already says "delay".
+pub fn delay_both(d: &ac2_proto::model::Delay) -> String {
+    let raw = delay_and_offset(d.applied.0, d.nudged.0);
+    match d.without_stated_latency {
+        Some(w) => format!("{raw} · {}", without_stated_latency(w.applied.0)),
+        None => raw,
+    }
+}
+
 /// The toast after a step of a measurement's delay: the step, then the delay it lands on:
 /// `TF 2: delay +0.1 ms → 0.94 ms (+0.02 ms from arrival)`, `TF 2: delay −1 sample → 12.50 ms`.
 pub fn delay_step_toast(name: &str, step: DelayStep, applied_s: f64, offset_s: f64) -> String {

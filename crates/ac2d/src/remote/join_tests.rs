@@ -51,8 +51,10 @@ fn source(map_offset_ns: u64) -> Box<SourceState> {
             buffer_frames: BLOCK,
             replaying: false,
             capture_stamps: true,
+            device_latency: None,
             inputs: vec![SourceInput {
                 channel: 3,
+                spare: false,
                 setup: None,
                 cal_status: CalStatus::Uncalibrated,
                 calibration: None,
@@ -441,6 +443,7 @@ fn a_gap_marks_only_the_input_it_is_in() {
         let first = ss.inputs[0].clone();
         ss.inputs.push(SourceInput {
             channel: 4,
+            spare: false,
             ..first
         });
     }

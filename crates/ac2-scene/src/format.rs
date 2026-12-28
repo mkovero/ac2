@@ -17,8 +17,9 @@ pub const NO_VALUE: &str = "—";
 
 mod delay;
 pub use delay::{
-    DelayStep, arrival_offset, delay, delay_and_offset, delay_entry_ms, delay_step_toast,
-    from_arrival, meas_delay, sample_step, trace_delay, trace_delay_toast, typed_delay_toast,
+    DelayStep, arrival_offset, delay, delay_and_offset, delay_both, delay_entry_ms,
+    delay_step_toast, from_arrival, meas_delay, meas_delay_both, sample_step, trace_delay,
+    trace_delay_toast, typed_delay_toast, without_stated_latency,
 };
 
 /// `v` with exactly `decimals` decimals, typographic minus, no sign on a rounded zero.

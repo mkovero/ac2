@@ -132,7 +132,8 @@ pub struct DriverBuffering {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", tag = "kind")]
 pub enum StaticLatency {
-    /// Port latency ranges of the physical ports used, in frames (JACK).
+    /// Port latency ranges of the physical ports used, in frames (JACK). The capture side is
+    /// taken off the block stamps ([`BlockHeader::capture_ns`](crate::BlockHeader)).
     PortRanges {
         /// Capture side.
         capture: FrameRange,

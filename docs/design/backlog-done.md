@@ -3,6 +3,7 @@
 Items moved here from `backlog.md` when they land, newest first, one line each with the
 commit; `git show <commit>` and the linked design notes have the rest.
 
+- A transfer's delay against an output opened as a source is read out twice: as measured, and without the device latency the backend states (PROTO 159; `remote-outputs.md` decision 3; 2026-12-28).
 - Sweep crosstalk: a leak ahead of the driven input's sound reads at its level, and the curve is corrected for both inputs' mics: the driven one's curve at the run or put on later, the undriven one's in use at the run (b4635a79a, PROTO 154, session format 65; `sweep-distortion.md` *Crosstalk inputs*).
 - Band transfer step: each span's band averages and the attenuations are a table, and an estimated attenuation is typed there as with `ac2 spl bands estimate` (2026-12-25).
 - The ‹ › of the band and Leq windows' columns keep their place whatever the value's width (2026-12-25).

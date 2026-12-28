@@ -268,7 +268,7 @@ fn pupu() -> State {
     let meas = st.measurements[0].id;
     st.measurements[0].config.name = "Reference -> usb-behku".into();
     if let Some(d) = st.delays.iter_mut().find(|d| d.meas == meas) {
-        d.applied = Seconds(-0.145_062);
+        (d.applied, d.without_stated_latency) = (Seconds(-0.145_062), None);
     }
     st.remote = RemoteState {
         peers: Vec::new(),

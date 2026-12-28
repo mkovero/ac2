@@ -96,6 +96,7 @@ mod salvage_logs;
 mod sim;
 mod standing;
 mod startup;
+mod stated_latency;
 mod stream_ctl;
 mod sweeps;
 mod traces;
@@ -796,7 +797,12 @@ impl Control {
 
     // -- plumbing --------------------------------------------------------------------------
 
-    fn commit(&mut self, change: Change) -> Rev {
+    fn commit(&mut self, mut change: Change) -> Rev {
+        self.state_latency(&mut change);
+        let latency_inputs = matches!(
+            change,
+            Change::Measurement(_) | Change::Stream(_) | Change::Remote(_)
+        );
         // What the bin lock reads: the running spectra and their stimuli, the stream, the
         // clocks.
         let lock_inputs = matches!(
@@ -893,8 +899,10 @@ impl Control {
             // sine may have all the same.
             self.sync_tone();
         }
+        let latency = latency_inputs.then(|| self.sync_stated_latency()).flatten();
         deleted
             .and_then(|d| self.drop_phase_references(&d))
+            .or(latency)
             .or(moved)
             .unwrap_or(ev.rev)
     }

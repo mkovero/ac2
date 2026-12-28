@@ -433,6 +433,7 @@ impl Control {
             buffer_frames: rt.open.buffer_frames,
             replaying: rt.open.replay.is_some(),
             capture_stamps: capture_stamps(rt.open.backend),
+            device_latency: rt.device_latency,
             inputs: rt
                 .input_map
                 .iter()
@@ -450,6 +451,7 @@ impl Control {
                     });
                     SourceInput {
                         channel,
+                        spare: rt.open.spare_ports.iter().any(|s| s.input == channel),
                         setup,
                         cal_status: cal.status,
                         calibration: cal.spl_entry,
@@ -714,6 +716,8 @@ impl Control {
             }
         }
         self.remote_publish();
+        // What another rig states is in no entity of its own to commit.
+        self.sync_stated_latency();
     }
 
     /// The `remote` entity from what the links and the joined feed reported; committed when

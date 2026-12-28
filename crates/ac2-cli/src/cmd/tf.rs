@@ -178,7 +178,7 @@ async fn steps(
         "delay",
         &format!(
             "delay   {} inserted ({}, {})",
-            ac2_scene::format::delay(d.applied.0),
+            ac2_scene::format::delay_both(&d),
             sf::outcome_text(&f.outcome),
             sf::confidence_text(&f.confidence)
         ),

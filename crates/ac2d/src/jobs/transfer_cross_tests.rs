@@ -57,6 +57,7 @@ fn rig(delay: usize, tracking: bool, cross: bool) -> Rig {
         nudged_samples: 0.0,
         tracking,
         awaiting_pick: false,
+        without_stated_latency: None,
     };
     let job = Transfer::new(
         JobCtx {
@@ -363,6 +364,7 @@ fn a_slip_moves_the_delay_by_exactly_the_slip() {
         nudged_samples: 0.0,
         tracking: false,
         awaiting_pick: false,
+        without_stated_latency: None,
     };
     let mut job = Transfer::new(
         JobCtx {
@@ -666,6 +668,7 @@ fn a_stopped_cross_rig_job_shows_no_stage_bins() {
             nudged_samples: 0.0,
             tracking: false,
             awaiting_pick: false,
+            without_stated_latency: None,
         },
         tx,
         None,

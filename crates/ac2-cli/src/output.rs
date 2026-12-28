@@ -254,10 +254,10 @@ pub fn measurements(
             m.config.name.clone(),
             meas_kind(&m.config.kind, names),
             yes(m.running),
-            delays.iter().find(|d| d.meas == m.id).map_or_else(
-                || format::NO_VALUE.to_owned(),
-                |d| format::delay_and_offset(d.applied.0, d.nudged.0),
-            ),
+            delays
+                .iter()
+                .find(|d| d.meas == m.id)
+                .map_or_else(|| format::NO_VALUE.to_owned(), format::delay_both),
             m.layout.as_ref().map_or_else(
                 || format::NO_VALUE.to_owned(),
                 |l| format::own_panes(l.panes().len()),
@@ -283,8 +283,11 @@ pub fn measurement(
     );
     if let Some(d) = delay {
         // One delay and its offset from the measured arrival, as the app's row says it.
+        let without = d.without_stated_latency.map_or_else(String::new, |w| {
+            format!(" · {}", format::without_stated_latency(w.applied.0))
+        });
         s.push_str(&format!(
-            "  {} · {} samples{}",
+            "  {} · {} samples{without}{}",
             format::meas_delay(d.applied.0, d.nudged.0),
             format::fixed(d.applied_samples, 2),
             if d.tracking { ", tracking" } else { "" }

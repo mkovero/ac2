@@ -306,3 +306,76 @@ fn slow_two_outputs_reach_the_paired_rig_without_a_left_right_difference() {
     a.h.shutdown();
     b.h.shutdown();
 }
+
+/// A real-time rig whose ports state `capture` and `playback` frames of latency.
+fn stating_rig(capture: u32, playback: u32) -> FakeBackend {
+    let one = |f| ac2_audio::FrameRange { min: f, max: f };
+    FakeBackend::new(FakeConfig {
+        sample_rate: FS,
+        block_frames: BLOCK,
+        inputs: 2,
+        outputs: 2,
+        drive: FakeDrive::Thread(Pace::Realtime),
+        seed: 5,
+        latency: ac2_audio::StaticLatency::PortRanges {
+            capture: one(capture),
+            playback: one(playback),
+        },
+        ..FakeConfig::default()
+    })
+    .unwrap()
+}
+
+/// Between two rigs placed by capture stamps taken at the converter, the delay holds the
+/// stated latency of the rig that plays, both ways, and none of the one that listens.
+#[test]
+fn across_rigs_the_playing_rigs_stated_latency_comes_off() {
+    init_log();
+    let dir = tempfile::tempdir().unwrap();
+    let app = KeyPair::generate().unwrap();
+    let mut b = start(dir.path(), &app, "rig-b", stating_rig(100, 300), SYNCED);
+    let mut a = start(dir.path(), &app, "rig-a", stating_rig(10, 30), SYNCED);
+    b.c.ok(Command::StreamOpen {
+        config: with_sources(),
+    });
+    take(&mut a, &mut b);
+    let mut s = taking(&b, &[OUT_BASE, 0]);
+    s.input_channels.push(OUT_BASE);
+    a.c.ok(Command::StreamOpen { config: s });
+    let (their_out, their_in) = (REMOTE_BASE, REMOTE_BASE + 1);
+    let cases = [
+        ("their out, own in", their_out, 0, Some(400)),
+        ("own out, their in", OUT_BASE, their_in, Some(40)),
+        ("their out and in", their_out, their_in, Some(400)),
+        ("own in, their in", 0, their_in, None),
+    ];
+    let delay = ac2_proto::units::Seconds(0.02);
+    let metered: Vec<_> = cases
+        .iter()
+        .map(|(name, r, m, _)| {
+            let config = tf(name, *r, *m);
+            let id = a.c.measurement(Command::MeasCreate { config }).id;
+            a.c.delay(Command::DelaySet(ac2_proto::DelaySetArgs {
+                meas: id,
+                delay,
+            }));
+            id
+        })
+        .collect();
+    wait_remote(&mut a.c, "placed on system time", |r| {
+        r.inputs.len() == 2
+            && r.inputs
+                .iter()
+                .all(|i| i.anchor == Some(ac2_proto::model::Anchor::SystemTime))
+    });
+    for (id, (name, .., latency)) in metered.into_iter().zip(cases) {
+        let d = a.c.delay_now(id);
+        assert_eq!(d.applied, delay, "{name}");
+        let taken = d
+            .without_stated_latency
+            .map(|w| ((d.applied.0 - w.applied.0) * f64::from(FS)).round() as i64);
+        assert_eq!(taken, latency, "{name}");
+    }
+    a.h.shutdown();
+    b.h.shutdown();
+}

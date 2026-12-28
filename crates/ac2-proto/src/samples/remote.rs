@@ -2,11 +2,11 @@
 
 use crate::model::{
     Anchor, ArrivalReason, CalBasis, CalStatus, CantTellReason, Clocks, CrossRigTransfer,
-    CrossRule, CrossTfState, DelaySlip, GapsSeen, MinuteCount, NotCorrectedWhy, NotLockedReason,
-    PeerClock, PeerRelation, Relock, RelockOutcome, RemoteAudio, RemoteInput, RemoteInputStatus,
-    RemoteLink, RemoteRig, RemoteSide, RemoteState, RigPeer, SourceCurve, SourceInput, SourceState,
-    SourceStream, StampMap, StampSpread, StandingRig, StandingStream, StopWhy, StreamIncarnation,
-    StrictReason, Tracking, TrackingMode, WindowBound,
+    CrossRule, CrossTfState, DelaySlip, DeviceLatency, GapsSeen, MinuteCount, NotCorrectedWhy,
+    NotLockedReason, PeerClock, PeerRelation, Relock, RelockOutcome, RemoteAudio, RemoteInput,
+    RemoteInputStatus, RemoteLink, RemoteRig, RemoteSide, RemoteState, RigPeer, SourceCurve,
+    SourceInput, SourceState, SourceStream, StampMap, StampSpread, StandingRig, StandingStream,
+    StopWhy, StreamIncarnation, StrictReason, Tracking, TrackingMode, WindowBound,
 };
 use crate::units::{DaemonIncarnation, DbSpl, MeasId, RigId, Seconds, StreamEpoch, WallNs};
 
@@ -68,8 +68,14 @@ pub fn source_state() -> SourceState {
             buffer_frames: 256,
             replaying: false,
             capture_stamps: true,
+            device_latency: Some(DeviceLatency {
+                input_frames: 256,
+                output_frames: 512,
+                stamps_at_converter: true,
+            }),
             inputs: vec![SourceInput {
                 channel: 1,
+                spare: false,
                 setup: inputs().inputs.first().cloned(),
                 cal_status: CalStatus::Verified {
                     calibrated_at: WallNs(1_789_000_000_000_000_000),

@@ -150,6 +150,7 @@ impl Data {
             range: None,
             faint_phase: false,
             delay_between: None,
+            without_latency: None,
             key: TraceKey::Live(MeasId(key)),
             name: format!("m{key}"),
             color: Color::WHITE,

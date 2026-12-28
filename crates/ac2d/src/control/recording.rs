@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use ac2_audio::{
     BlockFlags, FrameSource, OpenSource, ReplayBackend, ReplayConfig, ReplayMark, ReplaySpeed,
 };
-use ac2_proto::event::Change;
+use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
     CalEntry, DeviceSelector, DiscontinuityCause, MeasKind, RecordRequest, RecordingEnd,
     RecordingRef, RecordingRun, RecordingStatus, RemoteGaps, ReplayInfo, ReplayPace, StreamConfig,
@@ -31,6 +31,7 @@ use ac2_traces::raw::{
 };
 
 use super::Control;
+use super::stated_latency::recorded;
 use crate::jobs::record::{Progress, QUEUE_S, RecordCmd, Recorder, SharedProgress};
 use crate::jobs::{self, JobHandle, block_index};
 use crate::remote::replay::ReplayMarks;
@@ -257,7 +258,7 @@ impl Control {
             started_by: client.id().clone(),
             initial: Initial {
                 measurements: st.measurements.clone(),
-                delays: st.delays.clone(),
+                delays: st.delays.iter().map(recorded).collect(),
                 generator: st.generator.clone(),
                 inputs: st.inputs.clone(),
                 calibrations: st
@@ -454,7 +455,8 @@ impl Control {
         };
         let note = match change {
             Change::Measurement(p) => TimelineChange::Measurement(Box::new(p.clone())),
-            Change::Delay(p) => TimelineChange::Delay(p.clone()),
+            Change::Delay(Patch::Set(d)) => TimelineChange::Delay(Patch::Set(recorded(d))),
+            Change::Delay(Patch::Deleted(m)) => TimelineChange::Delay(Patch::Deleted(*m)),
             Change::Generator(g) => TimelineChange::Generator(g.clone()),
             Change::Inputs(i) => TimelineChange::Inputs(i.inputs.clone()),
             Change::Calibration(c) => TimelineChange::Calibration(c.clone()),

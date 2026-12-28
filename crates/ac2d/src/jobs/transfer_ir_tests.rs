@@ -44,6 +44,7 @@ fn feed(fs: u32, taps: &[(usize, f32)]) -> Feed {
             nudged_samples: 0.0,
             tracking: false,
             awaiting_pick: false,
+            without_stated_latency: None,
         },
         tx,
         None,

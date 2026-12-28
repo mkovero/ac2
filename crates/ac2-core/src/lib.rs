@@ -14,6 +14,7 @@ pub mod clock_map;
 pub mod clock_rate;
 pub mod coherence;
 pub mod delay;
+pub mod device_latency;
 pub mod dynamics;
 pub mod eq;
 pub mod extremes;

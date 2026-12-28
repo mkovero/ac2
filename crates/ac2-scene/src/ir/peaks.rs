@@ -370,6 +370,7 @@ mod tests {
             freshness: None,
             selected: false,
             tracks,
+            without_latency: None,
         };
         ir_overlay_scene(
             &[curve],

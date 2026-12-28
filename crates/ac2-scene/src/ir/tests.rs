@@ -908,6 +908,7 @@ pub(crate) fn naked_case(stage: bool, mode: Option<IrMode>) -> crate::primitives
         freshness: Some(crate::time::Freshness::from_age(30.0)),
         selected: tracks,
         tracks,
+        without_latency: None,
     };
     let s = ir_overlay_scene(
         &[
@@ -928,4 +929,50 @@ pub(crate) fn naked_case(stage: bool, mode: Option<IrMode>) -> crate::primitives
     )
     .expect("an IR");
     s.scene
+}
+
+/// Beside time zero, where the device states a latency that is in the delay: the figure
+/// without it, on the live lead only. A plot too narrow for it keeps the delay itself.
+#[test]
+fn time_zero_says_the_delay_without_the_stated_latency() {
+    use crate::ir::overlay::{IrCurve, ir_overlay_scene};
+    use crate::trace::TraceKey;
+    let f = frame();
+    let origin = |key, size| {
+        let curve = IrCurve {
+            key,
+            name: "Main".into(),
+            tags: Vec::new(),
+            frame: Some(&f),
+            color: Color::WHITE,
+            freshness: None,
+            selected: false,
+            tracks: false,
+            without_latency: Some("6.34 ms without stated device latency".into()),
+        };
+        let ctx = IrCtx {
+            status: &Status::default(),
+            view: &view(IrMode::Linear),
+            axes: &IrAxes::default(),
+            style: Style {
+                chrome: PlotChrome::Full,
+                theme: &Theme::dark(),
+            },
+            size,
+        };
+        ir_overlay_scene(&[curve], &ctx, None)
+            .expect("an IR")
+            .origin
+    };
+    let live = TraceKey::Live(MeasId(1));
+    let raw = "t = 0 at inserted delay 12.34 ms · 4.24 m @ 20 °C";
+    assert_eq!(
+        origin(live, SIZE),
+        format!("{raw} · 6.34 ms without stated device latency")
+    );
+    let narrow = Viewport {
+        width: 420.0,
+        ..SIZE
+    };
+    assert_eq!(origin(live, narrow), raw);
 }

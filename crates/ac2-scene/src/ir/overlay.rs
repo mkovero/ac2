@@ -32,6 +32,9 @@ pub struct IrCurve<'a> {
     pub selected: bool,
     /// Its measurement's peak mode tracks (P): as the lead, its arrivals are marked.
     pub tracks: bool,
+    /// Its inserted delay without the stated device latency, said beside time zero while it
+    /// leads ([`crate::readout::inserted_without_latency`]).
+    pub without_latency: Option<String>,
 }
 
 impl IrCurve<'_> {
@@ -105,11 +108,13 @@ pub fn ir_overlay_scene(
                 })
                 .collect(),
             tracks: false,
+            without_latency: None,
         }
     } else {
         Extra::default()
     };
     extra.tracks = l.tracks;
+    extra.without_latency = l.without_latency.clone();
     Some(draw(frame, l.color, l.freshness, tag, ctx, between, &extra))
 }
 
@@ -196,6 +201,7 @@ mod tests {
             freshness: None,
             selected: false,
             tracks: false,
+            without_latency: None,
         }
     }
 

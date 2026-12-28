@@ -53,6 +53,7 @@ fn trace(c: &Cols, key: TraceKey, delay: f64) -> TfTrace<'_> {
         range: None,
         faint_phase: false,
         delay_between: None,
+        without_latency: None,
         key,
         name: match key {
             TraceKey::Live(m) => format!("m{}", m.0),

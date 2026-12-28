@@ -26,11 +26,6 @@ to `backlog-done.md` as one line with the commit. No status reports here: what i
   - Nothing says that a noise reading is no higher than an unused input's, so it may be the
     interface's own noise and not the device's.
 
-## Remote outputs (`remote-outputs.md`)
-
-- **Delay with the stated device latency subtracted**, beside the raw figure (decision 3). Today
-  the stated latency is shown only with the audio I/O, never taken off a delay.
-
 ## Measuring across rigs and on the master rack
 
 - **Held as features:** dBu outside the meters (a line calibration, `ac2 cal line`, reaches the

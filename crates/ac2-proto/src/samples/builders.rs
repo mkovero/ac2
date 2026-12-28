@@ -585,6 +585,10 @@ pub(super) fn delay() -> Delay {
         nudged_samples: 0.25,
         tracking: true,
         awaiting_pick: false,
+        without_stated_latency: Some(WithoutStatedLatency {
+            applied: Seconds(0.0045),
+            arrival: Seconds(0.0045 - 0.25 / 48_000.0),
+        }),
     }
 }
 

@@ -624,6 +624,9 @@ fn with_transfer<R>(
                 holds: st.rig.peak_of(l.meas).holds(),
             });
         }
+        t.without_latency = st.delay(l.meas.id).and_then(|d| {
+            ac2_scene::readout::arrival_without_latency(d, f.meta.delay, f.meta.nudged)
+        });
         if let Some((x, r, ours)) = st.cross_rig(l.meas.id) {
             t.faint_phase = ac2_scene::cross_rig::faint_phase(x).is_some();
             t.delay_between = Some(ac2_scene::cross_rig::DelayBetween::new(x, r, &ours));

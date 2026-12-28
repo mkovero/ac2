@@ -30,6 +30,7 @@ fn tf_delay(id: MeasId) -> Delay {
         nudged_samples: 0.0,
         tracking: false,
         awaiting_pick: false,
+        without_stated_latency: None,
     }
 }
 

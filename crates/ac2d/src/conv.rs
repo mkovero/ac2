@@ -352,6 +352,29 @@ pub(crate) fn stated_latency(l: &audio::StaticLatency) -> Option<pm::StatedLaten
     }
 }
 
+/// The one latency a backend states per direction, in frames; `None` when it states none.
+/// Port ranges state one where every port used has the same: over a wider range each path
+/// has its own, and which one an input took is not known. Zero is a port nobody gave a
+/// latency, not a converter without one.
+pub(crate) fn device_latency(l: &audio::StaticLatency) -> Option<pm::DeviceLatency> {
+    match *l {
+        audio::StaticLatency::Frames { input, output, .. } => Some(pm::DeviceLatency {
+            input_frames: input,
+            output_frames: output,
+            stamps_at_converter: false,
+        }),
+        audio::StaticLatency::PortRanges { capture, playback } => {
+            let one = |r: audio::FrameRange| (r.min == r.max && r.max > 0).then_some(r.max);
+            Some(pm::DeviceLatency {
+                input_frames: one(capture)?,
+                output_frames: one(playback)?,
+                stamps_at_converter: true,
+            })
+        }
+        audio::StaticLatency::Unknown => None,
+    }
+}
+
 pub(crate) fn backend_kind(k: audio::BackendKind) -> pm::BackendKind {
     match k {
         audio::BackendKind::Jack => pm::BackendKind::Jack,
