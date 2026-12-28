@@ -464,6 +464,8 @@ impl AppState {
                         .and_then(|(x, ..)| ac2_scene::cross_rig::list_cue(x)),
                     generator: self.meas_gen(m.id),
                     settle: self.tf_settle(m),
+                    freshness: crate::scenes::meas_freshness(self, m),
+                    math: crate::scenes::meas_math(self, m),
                 }
             })
             .collect()

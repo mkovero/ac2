@@ -166,3 +166,36 @@ fn an_absent_remote_input_opens_no_column() {
     assert_eq!(w(vec![line.clone(), gone.clone()]), w(vec![line.clone()]));
     assert_eq!(w(vec![gone, line.clone()]), w(vec![line]));
 }
+
+/// A mic at 100 dB SPL and above keeps its number whole at every width. The unit goes whole
+/// or not at all, by the room and not by the level, and never where one bar has its least
+/// width and the reading stands alone on its row.
+#[test]
+fn a_loud_mic_keeps_its_number_and_its_whole_unit() {
+    let read = |bars: usize, w: f32, dbfs: f32| -> Vec<String> {
+        let mics = (0..bars).map(|_| input("M", SPL, false, dbfs)).collect();
+        let p = pane_of(mics, None, Ballistic::Type1);
+        texts(&scene(&p, PlotChrome::Full, w, 450.0))
+    };
+    let small = crate::theme::Theme::dark().small_font_size;
+    let narrow = scale_w(ScaleKind::DbSpl, small) + BAR_MIN_W + 2.0 * 10.0;
+    for w in [900.0, 400.0, narrow] {
+        let t = read(1, w, -17.0);
+        assert!(t.contains(&"103.3 dB SPL".to_owned()), "{w}: {t:?}");
+    }
+    assert!(read(1, 900.0, -17.0).contains(&"105.3 dB SPL".to_owned()));
+    let whole = |t: &[String]| t.iter().filter(|t| t.ends_with(" dB SPL")).count();
+    for bars in [1, 2, 3, 8] {
+        for w in [900.0, 400.0, 250.0, narrow] {
+            let (loud, quiet) = (read(bars, w, -17.0), read(bars, w, -30.0));
+            assert!(
+                !loud.iter().any(|t| t.ends_with('…')),
+                "{bars} at {w}: {loud:?}"
+            );
+            for n in ["103.3", "105.3"] {
+                assert!(loud.iter().any(|t| t.starts_with(n)), "{bars} at {w}: {n}");
+            }
+            assert_eq!(whole(&loud), whole(&quiet), "{bars} at {w}");
+        }
+    }
+}

@@ -750,3 +750,61 @@ fn the_groups_members_are_those_each_trace_and_math_names() {
         "a trace under a math trace is not listed"
     );
 }
+
+/// A stopped measurement's curve is not called live, in its name or its state; a math trace
+/// says which of its operands are missing, in its banner's words.
+#[test]
+fn rows_that_are_not_current_say_so() {
+    use crate::math::MathStatus;
+    let mut r = rig();
+    r.meas[0].running = false;
+    let tree = |r: &Rig, change: &dyn Fn(&mut MeasItem<'_>)| {
+        let mut meas: Vec<MeasItem<'_>> = r.meas.iter().map(item).collect();
+        meas.iter_mut().for_each(change);
+        tree_rows(&TreeInput {
+            meas,
+            traces: vec![],
+            collapsed: &BTreeSet::new(),
+            selected: None,
+            selected_trace: None,
+            keys_on_trace: false,
+            live_selected: false,
+            sweep: None,
+            compared: Vec::new(),
+            rig: None,
+        })
+    };
+    let t = tree(&r, &|i| i.hidden = true);
+    assert_eq!(t[0].details[0], "stopped · hidden");
+    assert_eq!(
+        (t[1].name.as_str(), t[1].details[0].as_str()),
+        ("Main L", "stopped · hidden")
+    );
+    assert_eq!(t[1].describe, "curve · stopped · hidden");
+
+    let math = |included, method| {
+        let t = tree(&r, &|i| {
+            i.math = Some(MathStatus {
+                expression: "average of 4".into(),
+                method,
+                included,
+                operands: 4,
+                left_out: (included < 4)
+                    .then(|| "Seat 3: stopped".into())
+                    .into_iter()
+                    .collect(),
+                notes: vec![],
+                arrival: None,
+                align: None,
+                unsettled: 0,
+            });
+        });
+        let m = t.iter().find(|x| x.key == TreeKey::Math(MeasId(4)));
+        m.expect("row").details[0].clone()
+    };
+    let power = Some(ac2_proto::model::AverageMethod::Power);
+    assert_eq!(math(4, power), "math (live)");
+    assert_eq!(math(3, power), "math (live) · average · 3 of 4 positions");
+    assert_eq!(math(1, power), "math · no average · 1 of 4 positions");
+    assert_eq!(math(3, None), "math · no result · 3 of 4 operands");
+}

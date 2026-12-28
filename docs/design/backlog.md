@@ -26,17 +26,16 @@ only with a test against a known signal, or a check on the rig.
 - **No test against a known signal:** dynamics attack and release times, overshoot and thump (the
   fake backend needs a device with a time constant first); band Leq and the Leq history strip;
   the 3D spectrograph; Programme loudness range, over and CLIP counts.
-- **Programme cuts the unit** at 100 dB SPL and above in a narrow pane (`103.0 dB S…`).
 - **Audit of 2026-12-28, read from the code, not measured.** Of the matrix's 21 risks, 13 are
   fixed or no longer apply. Open:
   - SPL, Leq windows, Lmax and Lmin go on across a change of mic curve, so one figure mixes
     audio with and without it (`ac2d` `jobs/spl.rs`; a sensitivity change starts over). Owner
     2026-12-28: start over there too. Band Leq not traced.
-  - Tree rows say `running` / `live` for a stopped measurement's curve, stopped audio, stale data
-    and a math trace whose operands do not run (`ac2-scene` `meas_list.rs`; risk 20).
   - Acoustic calibration does not compare the tone with the room's noise: noise 10 dB under it
     leaves every later SPL 0.4 dB low, 20 dB under 0.04 dB (`control/cal.rs`). Owner
     2026-12-28: refuse under 20 dB.
+  - `running` from the flag alone, whatever the audio does: the delete dialogs (`asks.rs`), the Rig
+    monitor line (`osc.rs`) and the `ac2` CLI rows (`output.rs`).
   - Impulse response, log and ETC: the curve stops at the axis floor, the cursor reads on below
     it (risk 9).
   - Leq history with a step over 1 s: the step's highest value stands at its newest second.
@@ -55,8 +54,8 @@ only with a test against a known signal, or a check on the rig.
 - **Rig check**: one screenshot per view on ketunkolo, the situations the owner saw set up again.
   Needs the rig. Include the level axis left on the floor after pink → sine (not reproduced off
   the rig) and the hint that names the capture keys.
-- **Every setting has a visible control**: done for the Connection page (05828de9e); no record of
-  the audit of the other settings.
+- **Settings with no control on purpose or undecided** (audit 2026-12-28, the rest is built): trace
+  lock, per-output trim.
 
 ## Measuring across rigs and on the master rack
 
@@ -66,13 +65,10 @@ only with a test against a known signal, or a check on the rig.
 - **Sweep and dynamics on a remote input are not proven with sound**: the fake rigs share no air,
   so the tests show window and alignment on a local input read through the joined feed
   (`remote_runs.rs`). Needs the rigs.
-- **A stale transfer curve is shown and captured as stale** (owner 2026-12-28): with the reference
-  silent past the averaging span the held curve stays, dimmed, tagged `STALE` with its age, in
-  the IR and the readouts too. Per frequency range: each part of the curve stays marked until its
-  own average holds no audio from before the pause, so a returning programme clears the highs
-  first. `trace.capture` stores such a curve with the mark and age per part, shown wherever
-  the trace is; a guided walk still refuses it. Today capture refuses (`bound` in `ac2d`
-  `jobs/fresh.rs`) and the held curve is drawn as live under NO REFERENCE.
+- **Stale transfer curve, what its mark does not reach yet**: a measurement stopped while part of
+  it is stale says `stopped` alone; an EQ response measured from a stale trace carries no mark;
+  spectrum / RTA math filtered by a stale stored transfer says it only when captured; a result
+  held because two rigs' clocks parted is unmarked.
 - **JACK ports are taken by position among all physical ports** (`physical` in `jack_host.rs`): a
   second client with physical ports would shift "output k". Not live on the rigs (only `system`
   has them).
@@ -141,6 +137,9 @@ Targets: laptops with integrated GPUs on battery, and a Pi 4 class daemon for SP
 
 ## Flaky tests
 
+- **ac2-e2e `align::alignment_from_an_empty_daemon`**: 3 of 200 runs time out on *the band
+  prefilled* or on the -6 dB path. Read, not proven: the dialog asks the daemon for the overlap
+  once per pair, so an empty or failed answer leaves the band blank, for a user too.
 - **ac2-ui `measurement_tree_and_delete_choices` on macOS CI**: the `measurement_delete_choices`
   snapshot differed by 14 573 px once (a680dcd); passed on rerun. The live curves behind the
   dialog are not pinned.

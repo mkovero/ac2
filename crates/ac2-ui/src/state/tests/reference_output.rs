@@ -138,7 +138,10 @@ fn a_transfer_that_exists_keeps_its_outputs() {
     assert!(stored(&r).is_empty(), "{r:?}");
     t.st.apply(Msg::SelectMeas(MeasId(1)), &t.keys.clone());
     t.st.apply(Msg::Command(CommandId::EditMeas), &t.keys.clone());
-    form(&mut t);
+    let f = form(&mut t);
+    let i = f.fields.iter().position(|x| x.id == FieldId::Smoothing);
+    f.focus_field(i.expect("the row"));
+    t.key("Right");
     let r = t.key("Enter");
     assert_eq!(stored(&r), [(MeasId(1), Some(was))]);
 }

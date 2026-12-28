@@ -183,7 +183,16 @@ pub(super) fn bars(c: &mut Canvas, p: &ProgrammePane, area: Rect, style: Style) 
         // Neighbouring columns face each other with a right-aligned value and a left-aligned
         // word; squeezed together they read as one line ("−11.8 dBTP max"). A squeezed block
         // writes its row words once, in its first column, as a table writes a row heading.
-        let full = text_width("max −120.0 dBTP", small);
+        let spl = |scale: ColumnScale| match scale {
+            ColumnScale::Peak { scale, .. } => matches!(scale, super::Scale::DbSpl { .. }),
+            ColumnScale::Lufs => false,
+        };
+        let template = if columns.iter().any(|c| spl(c.scale)) {
+            "max 120.0 dB SPL"
+        } else {
+            "max −120.0 dBTP"
+        };
+        let full = text_width(template, small);
         let squeezed = full + text_width(GUTTER, small) > col_w;
         let word = !squeezed || k == 0 || k == n_peak;
         let block = full.min(col_w - 4.0);
@@ -233,6 +242,7 @@ struct Columns {
     xl: f32,
     xr: f32,
     block: f32,
+    /// The room of a reading that shares its row with the row word.
     value_w: f32,
     /// This column writes the row words ("max"); a squeezed block's later columns leave
     /// them to its first.
@@ -243,9 +253,17 @@ struct Columns {
     small: f32,
 }
 
+/// Whether reading `t` has room for its `unit` in `w`: by the width of an everyday reading
+/// at least (`−11.8`, `103.0`), so the unit does not come and go as a digit does.
+fn unit_fits(t: &str, unit: &str, w: f32, small: f32) -> bool {
+    let everyday = text_width("−11.8 ", small) + text_width(unit, small);
+    text_width(t, small).max(everyday) <= w
+}
+
 impl Columns {
     /// Writes `t` (cut to `w`) at `x`, `y`. Drawn naked only a reading stays, its number
-    /// without the unit it was written with.
+    /// without the unit it was written with. A reading is never cut: one without room for
+    /// its unit is its number alone, the unit at the head of its scale column.
     #[allow(clippy::too_many_arguments)]
     fn put(
         &self,
@@ -264,7 +282,13 @@ impl Columns {
             (true, Text::Word | Text::Note) => return,
         };
         let t = match w {
-            Some(w) => cut_to(t, w, self.small),
+            Some(w) => match kind {
+                Text::Value(unit) if !unit_fits(t, unit, w, self.small) => {
+                    crate::canvas::without_unit(t, unit).to_owned()
+                }
+                Text::Value(_) => t.to_owned(),
+                Text::Word | Text::Note => cut_to(t, w, self.small),
+            },
             None => t.to_owned(),
         };
         let l = label(t, [x, y], anchor(h, VAlign::Top), self.small, color);
@@ -325,7 +349,7 @@ fn peak_text(
     k.put(
         c,
         &input.ppm_text(ballistic),
-        Some(k.value_w),
+        Some(k.block),
         k.xr,
         HAlign::Right,
         theme.text,
@@ -338,7 +362,7 @@ fn peak_text(
         k.put(
             c,
             &input.true_peak_text(),
-            Some(k.value_w),
+            Some(k.block),
             k.xr,
             HAlign::Right,
             theme.text_dim,

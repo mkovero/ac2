@@ -3761,6 +3761,11 @@ Beside the panes, one tree lists every measurement with what it owns
 A running transfer measurement's row adds the same average state as its pane title:
 `running · average 40 % full`, then `running · settled`.
 
+A row says what the pane drawing its curve says: `STALE 3.2 s`, `audio stopped` or `stopped`
+stand in place of `running` and `live`, and the curve's name loses its `(live)`. A math trace
+with operands missing reads `math · no result · 1 of 2 operands`, an average with enough left
+`math (live) · average · 3 of 4 positions`.
+
 - The rig shown is the first root of the tree, even when it is the only one, then each rig
   its daemon is paired with ([Many rigs](#many-rigs-in-one-window)): its heading, the rig's
   name over its stream's rate and clock tag (`96 kHz FREE`; a paired rig's line adds what

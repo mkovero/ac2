@@ -99,17 +99,12 @@ impl AppState {
             match f.sweep_meas(open.as_ref(), ceiling) {
                 Ok(config) => {
                     let edit = f.sweep_edit;
-                    let req = match edit {
-                        Some(meas) => Request::Call {
-                            what: format!("{} changed: its next run uses it", config.name),
-                            cmd: self.meas_update(meas, config),
-                        },
-                        None => {
-                            self.rig.due.pane_on_create = Some(config.name.clone());
-                            Request::CreateMeas { config }
-                        }
-                    };
-                    out.push(req);
+                    if let Some(meas) = edit {
+                        self.send_edit(meas, config, ": its next run uses it", out);
+                    } else {
+                        self.rig.due.pane_on_create = Some(config.name.clone());
+                        out.push(Request::CreateMeas { config });
+                    }
                     self.overlay = Overlay::None;
                     // A sweep is run from the sweep pane. A new one's pane comes with it,
                     // once made: the panes changed now would be stored as the selected
@@ -135,17 +130,12 @@ impl AppState {
                 Ok(config) => {
                     let edit = f.sweep_edit;
                     let above = above_ceiling(&config, ceiling);
-                    let req = match edit {
-                        Some(meas) => Request::Call {
-                            what: format!("{} changed: its next run uses it", config.name),
-                            cmd: self.meas_update(meas, config),
-                        },
-                        None => {
-                            self.rig.due.pane_on_create = Some(config.name.clone());
-                            Request::CreateMeas { config }
-                        }
-                    };
-                    out.push(req);
+                    if let Some(meas) = edit {
+                        self.send_edit(meas, config, ": its next run uses it", out);
+                    } else {
+                        self.rig.due.pane_on_create = Some(config.name.clone());
+                        out.push(Request::CreateMeas { config });
+                    }
                     self.overlay = Overlay::None;
                     if edit.is_some() {
                         self.focus_lead(pane);
@@ -201,15 +191,12 @@ impl AppState {
                 return;
             }
         };
-        let req = match edit {
+        match edit {
             Some(meas) => {
                 if let Some(owner) = moved {
                     self.unfold_to(owner);
                 }
-                Request::Call {
-                    what: format!("{} changed", config.name),
-                    cmd: self.meas_update(meas, config),
-                }
+                self.send_edit(meas, config, "", out);
             }
             None => {
                 if transfer {
@@ -225,11 +212,28 @@ impl AppState {
                 } else {
                     self.rig.due.pane_on_create = Some(config.name.clone());
                 }
-                Request::CreateMeas { config }
+                out.push(Request::CreateMeas { config });
             }
-        };
-        out.push(req);
+        }
         self.overlay = Overlay::None;
+    }
+
+    /// The edit dialog's `config` for `meas`, said as `… changed{then}`. One that is the
+    /// measurement's already is not sent: the daemon would start its average over.
+    fn send_edit(
+        &self,
+        meas: MeasId,
+        config: ac2_proto::model::MeasConfig,
+        then: &str,
+        out: &mut Vec<Request>,
+    ) {
+        let what = format!("{} changed{then}", config.name);
+        let cmd = self.meas_update(meas, config);
+        let same = matches!(&cmd, Command::MeasUpdate { config, .. }
+            if self.meas(meas).is_some_and(|m| m.config == *config));
+        if !same {
+            out.push(Request::Call { what, cmd });
+        }
     }
 
     /// Enter on stored trace `id`'s dialog: its name and where it is listed, in one edit;
