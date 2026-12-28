@@ -66,6 +66,7 @@ mod truth_rig;
 mod truth_rta;
 mod truth_rta_live;
 mod truth_spectrograph;
+mod truth_spectrograph_3d;
 mod truth_spectrum;
 mod truth_spl;
 mod truth_sweep;

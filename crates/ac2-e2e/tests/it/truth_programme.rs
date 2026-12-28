@@ -6,6 +6,7 @@ use super::truth_rig::{Rig, cable, number, sine};
 use ac2_audio::fake::FakePath;
 use ac2_proto::Command;
 use ac2_proto::model::{Ballistic, CorrelationWindow, CurveChoice, InputKind, InputSetup, Pair};
+use ac2_proto::units::Dbtp;
 use ac2_scene::pane_edit::Edge;
 use ac2_scene::primitives::Viewport;
 use ac2_scene::theme::Theme;
@@ -254,5 +255,137 @@ fn slow_calibrated_inputs_read_in_their_own_unit() -> R {
             }
         }
     }
+    Ok(())
+}
+
+/// The loudness range of a pair playing `parts` (LUFS, whole tenths of a second), by EBU
+/// Tech 3342: the short-term loudness every 100 ms; what is over −70 LUFS and within 20 LU
+/// of the mean power of that; from its 10th to its 95th percentile.
+fn range_of(parts: &[(f64, usize)]) -> R<f64> {
+    let tenths: Vec<f64> = parts
+        .iter()
+        .flat_map(|(lufs, n)| std::iter::repeat_n(10f64.powf(lufs / 10.0), *n))
+        .collect();
+    let mut short: Vec<f64> = tenths
+        .windows(30)
+        .map(|w| w.iter().sum::<f64>() / 30.0)
+        .filter(|p| *p >= 10f64.powf(-7.0))
+        .collect();
+    let gate = short.iter().sum::<f64>() / short.len() as f64 / 100.0;
+    short.retain(|p| *p >= gate);
+    short.sort_by(f64::total_cmp);
+    let at = |percent: f64| {
+        let i = ((short.len() - 1) as f64 * percent / 100.0).round() as usize;
+        short.get(i).map(|p| 10.0 * p.log10())
+    };
+    Ok(at(95.0).ok_or("nothing")? - at(10.0).ok_or("nothing")?)
+}
+
+/// Two levels 10 dB apart, then one so far under them that the range leaves it out: 10 LU.
+/// With the last one counted it would be 35.
+#[test]
+fn slow_a_pair_of_known_loudness_range_reads_it() -> R {
+    let mut rig = Rig::new(3, vec![cable(0, 1.0), cable(1, 1.0), cable(2, 1.0)], 0.0)?;
+    rig.cli.call(Command::StreamInputs {
+        inputs: (1..3).map(line).collect(),
+        pairs: vec![pair(1, "Main")],
+    })?;
+    rig.d.until("the pair", |s| {
+        s.daemon().is_some_and(|x| x.pairs.len() == 1)
+    })?;
+    let levels = [-20.0, -30.0, -55.0];
+    let lease = rig.cli.lease(sine(1000.0, levels[0]))?;
+    let pane = show(&mut rig, 1);
+    rig.d.key("G");
+    rig.wait(Duration::from_millis(1500));
+    rig.cli.call(Command::LevelsReset { channels: vec![] })?;
+    rig.wait(Duration::from_millis(1500));
+    assert_eq!(after(&texts(&rig, pane)?, "LRA", 3)?, "waiting");
+    rig.wait(Duration::from_millis(18_500));
+    for level in &levels[1..] {
+        rig.cli.block_on(lease.settings(sine(1000.0, *level)))?;
+        rig.wait(Duration::from_millis(21_000));
+    }
+    // A tone at 1 kHz on both sides of a pair is as many LUFS as dBFS (−3.01 + 3.01).
+    let want = range_of(&[(levels[0], 200), (levels[1], 210), (levels[2], 210)])?;
+    assert!((want - 10.0).abs() < 0.01, "{want}");
+    let t = texts(&rig, pane)?;
+    loudness(&t, "LRA", want)?;
+    assert_eq!(after(&t, "LRA", 2)?, "LU");
+    assert!(
+        !t.iter().any(|x| x == "settling" || x == "waiting"),
+        "{t:?}"
+    );
+    Ok(())
+}
+
+/// An over is one excursion of the true peak above the threshold, ended when it is 1 dB back
+/// under: bursts are counted one each, a dip of half a dB within one is not a second, and a
+/// reset in the middle of one starts from none until the next. An input at full scale says
+/// CLIP while it is there and for a second after; no reset is needed for it.
+#[test]
+fn slow_overs_are_counted_and_a_full_scale_input_says_clip() -> R {
+    const THRESHOLD: f64 = -15.0;
+    const OVER: f64 = -12.0;
+    const UNDER: f64 = -40.0;
+    // Input 3 takes the over 12 dB up: to full scale, where a converter stops.
+    let mut rig = Rig::new(3, vec![cable(0, 1.0), cable(1, 1.0), cable(2, 4.0)], 0.0)?;
+    rig.cli.call(Command::StreamInputs {
+        inputs: (1..3).map(line).collect(),
+        pairs: Vec::new(),
+    })?;
+    rig.wait(Duration::from_millis(300));
+    let base = rig.d.st.daemon().ok_or("the daemon")?.rig.rev;
+    rig.cli.call(Command::LevelsSet {
+        base,
+        ballistic: None,
+        correlation_window: None,
+        over_threshold: Some(Dbtp(THRESHOLD)),
+        correlation_gate: None,
+        loudness_target: None,
+    })?;
+    let lease = rig.cli.lease(sine(1000.0, UNDER))?;
+    let (a, b) = (show(&mut rig, 1), show(&mut rig, 2));
+    rig.wait(Duration::from_millis(1000));
+    rig.cli.call(Command::LevelsReset { channels: vec![] })?;
+    let play = |rig: &mut Rig, level: f64, ms: u64| -> R {
+        rig.cli.block_on(lease.settings(sine(1000.0, level)))?;
+        rig.wait(Duration::from_millis(ms));
+        Ok(())
+    };
+    let said = |rig: &Rig, pane: PaneId| -> R<(Vec<String>, bool)> {
+        let t = texts(rig, pane)?;
+        let overs = t.iter().filter(|x| x.contains("over")).cloned().collect();
+        Ok((overs, t.iter().any(|x| x == "CLIP")))
+    };
+    rig.wait(Duration::from_millis(300));
+    assert_eq!(said(&rig, a)?, (vec![], false));
+    assert_eq!(said(&rig, b)?, (vec![], false));
+    for n in 1..=4 {
+        play(&mut rig, OVER, 300)?;
+        // Half a dB under the threshold: not yet out of this over.
+        play(&mut rig, THRESHOLD - 0.5, 300)?;
+        play(&mut rig, OVER, 300)?;
+        let want = if n == 1 {
+            "1 over".to_owned()
+        } else {
+            format!("{n} overs")
+        };
+        assert_eq!(said(&rig, a)?, (vec![want], false), "burst {n}");
+        assert!(said(&rig, b)?.1, "burst {n}: full scale and no CLIP");
+        play(&mut rig, UNDER, 300)?;
+    }
+    // A second and the way to the screen after the last of it.
+    rig.wait(Duration::from_millis(1200));
+    assert!(!said(&rig, b)?.1, "CLIP still, 1.5 s after");
+
+    play(&mut rig, OVER, 300)?;
+    assert_eq!(said(&rig, a)?.0, ["5 overs"]);
+    rig.cli.call(Command::LevelsReset { channels: vec![] })?;
+    rig.wait(Duration::from_millis(500));
+    assert!(said(&rig, a)?.0.is_empty(), "{:?}", said(&rig, a)?);
+    play(&mut rig, UNDER, 300)?;
+    play(&mut rig, OVER, 300)?;
+    assert_eq!(said(&rig, a)?.0, ["1 over"]);
     Ok(())
 }

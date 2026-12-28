@@ -17,10 +17,8 @@ only with a test against a known signal, or a check on the rig.
 
 - **Spectrograph time axis, what stays off** (fixed 2026-12-28 to about 0.02 s at the default FFT):
   with exponential averaging a sound starts on time and trails off late, for it has no true middle;
-  at multi-resolution a click between two bands stands up to 57 ms off. FIFO averaging, the RTA's
-  timing and 3D placement are tested in core and scene, not end to end.
-- **Leq and band history strips stamp a point at the end of its second**, so an event stands up to
-  1 s later than in the spectrograph (read, not measured).
+  at multi-resolution a click between two bands stands up to 57 ms off. FIFO averaging and the
+  RTA's timing are tested in core and scene, not end to end.
 - **Dynamics hides a settled distortion under about -76 to -80 dB** after 100-300 ms bursts: the last
   half period before an edge holds some of that edge and lifts the floor, so it reads
   `< floor+6 dB`. Leave that half period out where the burst is long enough for it; shorter bursts keep
@@ -28,8 +26,7 @@ only with a test against a known signal, or a check on the rig.
 - **Dynamics tables stored before 2026-12-28** may state input noise as THD, and times off by up to
   2 samples for a zero onset; nothing marks them.
 - **No test against a known signal:** dynamics attack and release times, overshoot and thump (the
-  fake backend needs a device with a time constant first); band Leq and the Leq history strip;
-  the 3D spectrograph; Programme loudness range, over and CLIP counts.
+  fake backend needs a device with a time constant first).
 - **Audit of 2026-12-28, read from the code, not measured.** Of the matrix's 21 risks, 13 are
   fixed or no longer apply. Open:
   - `running` from the flag alone, whatever the audio does: the delete dialogs (`asks.rs`), the Rig
@@ -40,7 +37,6 @@ only with a test against a known signal, or a check on the rig.
     acoustic one refuses under 20 dB.
   - Impulse response, log and ETC: the curve stops at the axis floor, the cursor reads on below
     it (risk 9).
-  - Leq history with a step over 1 s: the step's highest value stands at its newest second.
   - RTA: low bands read low after a start or reset and nothing says so (suspicion).
   - Wording: SPL number held beside a live bar (7), averaging not named for a transfer (11), align
     figures weighted (12), `day ≤` unrounded (18), dB signs (19), flying peak unlabelled (21).
