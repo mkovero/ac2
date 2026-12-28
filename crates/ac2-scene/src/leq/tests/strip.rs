@@ -189,6 +189,33 @@ fn a_live_strip_reads_the_second_under_the_cursor() {
     assert!(s.strip_readout.is_none());
 }
 
+/// A point stands at the middle of the seconds it is of, and the cursor there reads it and
+/// names them: whole buckets, and one a log's end cut short after 25 of its 60 s.
+#[test]
+fn a_point_stands_at_the_middle_of_its_seconds() {
+    let c = cfg();
+    let end_s = START_S + 86_400;
+    let mut h = bucketed(5, end_s, 60);
+    h.second[4] = h.second[3] + 25;
+    h.at[4] = WallNs(h.at[3].0 + 25_000_000_000);
+    let points = LeqHistory::from_span(&h);
+    let look = StripSpan {
+        span: Some(((end_s - 300) as f64, end_s as f64)),
+        utc_offset_s: 0,
+    };
+    let plot = Rect::new(0.0, 0.0, 3000.0, 200.0);
+    let strip = history_strip(&c, &points, true, plot, &Theme::dark(), look);
+    let drawn: Vec<f32> = strip.lines[1].points.iter().map(|p| p[0]).collect();
+    // Ten pixels a second: the buckets end at 60, 120, 180, 240 and 265 s.
+    for (x, want) in drawn.iter().zip([300.0, 900.0, 1500.0, 2100.0, 2525.0]) {
+        assert!((x - want).abs() < 0.5, "{drawn:?}");
+    }
+    let last = (end_s - 300) as f64 + 252.5;
+    let r = strip_readout(&c, &points, true, last, 0).expect("readout");
+    let (a, b) = r.time.split_once('–').expect("a span");
+    assert_eq!((&a[6..], &b[6..8]), ("00", "25"), "{}", r.time);
+}
+
 /// The scene with a 30-minute span looked back at and the cursor in its third bucket.
 fn looking_back<'a>(
     c: &'a LeqConfig,

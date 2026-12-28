@@ -5293,7 +5293,8 @@ the time before.
   **`history · 14:02–15:10 · Home: live`** (local times; seconds under 10 minutes, "loading"
   while the span is fetched) and the axis reads the clock; **Home** returns to live. Older
   spans come from the daemon at the strip's resolution: a point per second when zoomed in,
-  else each point the **highest** of its seconds, red if any of them was over.
+  else each point the **highest** of its seconds, red if any of them was over. A point stands
+  at the middle of its seconds.
 - **A click on the strip** puts its **cursor** there, as on every graph: a line in the
   cursor's colour that stays at that time until it is moved or turned off. **Shift+T**
   turns it off and on (on: at the middle of the span shown), palette *Cursor left* / *Cursor

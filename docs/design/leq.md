@@ -383,7 +383,8 @@ code that made the frames.
 - **Joining live**: the rebuilt points replace the series up to the newest of them; frames
   received after that second continue it. A frame within half a second of the newest point
   is the same second (a point is stamped at the end of its second, a frame a few
-  milliseconds later), so no second appears twice. A history in another unit than the
+  milliseconds later), so no second appears twice. It is drawn at the middle of its second,
+  or of the seconds it is the highest of: the sound that raised it was anywhere in them. A history in another unit than the
   frames received since (calibrated meanwhile) is dropped.
 
 The only difference from the live frames: a stretch of whole seconds lost to capture gaps

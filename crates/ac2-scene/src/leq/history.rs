@@ -5,17 +5,27 @@ use super::*;
 /// Longest history kept, s.
 pub const HISTORY_S: f64 = 4.0 * 3600.0;
 
-/// One second of a window's history.
+/// One second of a window's history, or the highest of several.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HistoryPoint {
-    /// Daemon wall clock, s.
+    /// The end of the newest second it holds, daemon wall clock, s.
     pub t: f64,
+    /// The seconds up to `t` it stands for.
+    pub length_s: f64,
     /// Leq (NaN: nothing measured).
     pub leq: f32,
     pub over: bool,
     /// The limit it was judged against, where that changes over time (a band window's steps
     /// between day and night); `None`: the strip's window has the one limit, or none.
     pub limit: Option<f32>,
+}
+
+impl HistoryPoint {
+    /// Where it is drawn: what raised it was heard anywhere in its seconds, so their middle
+    /// is the nearest one place can be.
+    fn middle(&self) -> f64 {
+        self.t - self.length_s / 2.0
+    }
 }
 
 /// A window as a strip draws it, of a Leq or a band meter.
@@ -104,18 +114,23 @@ pub(crate) fn series_key(duration: Seconds, w: Weighting) -> SeriesKey {
     (duration.0.round() as u64, w)
 }
 
-/// The points of a series the daemon rebuilt: `limit` per point where it changes over time.
+/// The points of a series the daemon rebuilt, of the seconds `second` ending `at`: each the
+/// last second of a bucket of `step_s` indices that begins on a multiple of it. `limit` per
+/// point where it changes over time.
 fn rebuilt<'a>(
-    at: &'a [WallNs],
+    (second, at, step_s): (&'a [u64], &'a [WallNs], u32),
     leq: &'a [f32],
     over: &'a [bool],
     limit: Option<&'a [f32]>,
 ) -> impl Iterator<Item = HistoryPoint> + 'a {
-    at.iter()
+    second
+        .iter()
+        .zip(at)
         .zip(leq.iter().zip(over))
         .enumerate()
-        .map(move |(i, (t, (l, o)))| HistoryPoint {
+        .map(move |(i, ((s, t), (l, o)))| HistoryPoint {
             t: t.0 as f64 / 1e9,
+            length_s: (s % u64::from(step_s.max(1)) + 1) as f64,
             leq: *l,
             over: *o,
             limit: limit
@@ -138,6 +153,7 @@ impl LeqHistory {
         for (i, w) in cfg.windows.iter().enumerate() {
             let p = HistoryPoint {
                 t,
+                length_s: 1.0,
                 leq: f.leq[i],
                 over: f.flags[i].contains(LeqFlags::OVER),
                 limit: None,
@@ -160,6 +176,7 @@ impl LeqHistory {
         self.in_unit(f.meta.scale);
         let p = HistoryPoint {
             t,
+            length_s: 1.0,
             leq: *leq,
             over: flags.contains(LeqFlags::OVER),
             limit: Some(*limit).filter(|_| flags.contains(LeqFlags::JUDGED)),
@@ -218,7 +235,11 @@ impl LeqHistory {
             let (Some(leq), Some(over)) = (h.leq.get(i), h.over.get(i)) else {
                 continue;
             };
-            self.put_under(key(w), h.scale, rebuilt(&h.at, leq, over, None));
+            self.put_under(
+                key(w),
+                h.scale,
+                rebuilt((&h.second, &h.at, h.step_s), leq, over, None),
+            );
         }
     }
 
@@ -231,7 +252,11 @@ impl LeqHistory {
         };
         let limit = h.limit.get(i).map(Vec::as_slice);
         let k = series_key(w.duration, w.weighting);
-        self.put_under(k, h.scale, rebuilt(&h.at, leq, over, limit));
+        self.put_under(
+            k,
+            h.scale,
+            rebuilt((&h.second, &h.at, h.step_s), leq, over, limit),
+        );
     }
 
     fn put_under(
@@ -313,7 +338,7 @@ impl LeqHistory {
             .map(|(i, w)| {
                 let (leq, over) = (h.leq.get(i), h.over.get(i));
                 let pts = rebuilt(
-                    &h.at,
+                    (&h.second, &h.at, h.step_s),
                     leq.map_or(&[], Vec::as_slice),
                     over.map_or(&[], Vec::as_slice),
                     None,
@@ -330,7 +355,7 @@ impl LeqHistory {
         let mut s = Self::fetched(Vec::new(), h.scale, h.step_s);
         if let (Some(w), Some(leq), Some(over)) = (h.windows.get(i), h.leq.get(i), h.over.get(i)) {
             let limit = h.limit.get(i).map(Vec::as_slice);
-            let pts = rebuilt(&h.at, leq, over, limit).collect();
+            let pts = rebuilt((&h.second, &h.at, h.step_s), leq, over, limit).collect();
             s.series.push((series_key(w.duration, w.weighting), pts));
         }
         s
@@ -646,7 +671,7 @@ pub(super) fn lay_out_strip(
                     run.clear();
                     continue;
                 }
-                let xy = [x.mapping.to_px(to_x(p.t)), y.mapping.to_px(v)];
+                let xy = [x_of(p.middle()), y.mapping.to_px(v)];
                 pts.push(xy);
                 if p.over {
                     run.push(xy);
@@ -838,7 +863,7 @@ pub(crate) fn readout_of(
         let Some(p) = ps.get(k).filter(|p| p.t - t < step + 0.5) else {
             continue;
         };
-        at.get_or_insert(p.t);
+        at.get_or_insert((p.t - p.length_s, p.t));
         let v = f64::from(p.leq);
         let mut value = format::scaled_level(v, scale);
         if let Some(l) = p.limit.map(f64::from).or(w.limit) {
@@ -854,12 +879,12 @@ pub(crate) fn readout_of(
             over: p.over,
         });
     }
-    let end = at? + f64::from(utc_offset_s);
+    let (start, end) = at?;
+    let local = |t: f64| hms(t + f64::from(utc_offset_s), true);
     let time = if step > 1.0 {
-        format!("{}–{} · highest", hms(end - step, true), hms(end, true))
+        format!("{}–{} · highest", local(start), local(end))
     } else {
-        // A point is a second's end: the second it stands for starts a second before.
-        hms(end - 1.0, true)
+        local(start)
     };
     Some(StripReadout { time, rows })
 }
