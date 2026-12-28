@@ -126,3 +126,60 @@ fn distortion_over_the_noise_is_stated() {
         }
     }
 }
+
+/// Noise on the reference loop moves no edge off the programme, nor the time everything after
+/// an edge is counted from: the limiter's highest sample lies where a clean loop has it.
+#[test]
+fn noise_on_the_reference_loop_moves_no_edge() {
+    for (carrier, onset, rms) in [
+        (1000.0, Onset::Zero, 1e-5),
+        (1000.0, Onset::Zero, 3e-5),
+        (1000.0, Onset::Peak, 1e-5),
+        (100.0, Onset::Zero, 1e-5),
+        (4000.0, Onset::Zero, 1e-5),
+    ] {
+        let prog = quiet_pilot(carrier, onset);
+        let mut lim = [Limiter::new(&prog, THRESHOLD, 0.010, 0.040)];
+        let clean = run(&prog, &mut lim, 256);
+        let peaks = |r: &InputResult| -> Vec<f64> {
+            let at = |q: &StepRow| q.overshoot.map_or(f64::NAN, |o| o.at * FS);
+            r.rows.iter().map(at).collect()
+        };
+        let want = peaks(&result(&clean).inputs[0]);
+        for seed in 1..=3 {
+            let what = format!("{carrier} Hz {onset:?}, {rms}, seed {seed}");
+            let reference = noisy(&clean.reference, rms, seed);
+            let got = peaks(&analyse(&prog, &reference, &clean.outputs[0]));
+            for (g, w) in got.iter().zip(&want) {
+                assert_near(&what, *g, *w, 1.01);
+            }
+        }
+    }
+}
+
+/// Two samples lost from the recording, or two repeated, put every edge after them two samples
+/// off the programme: refused, whatever the noise.
+#[test]
+fn two_lost_samples_are_refused_through_the_noise() {
+    let prog = quiet_pilot(1000.0, Onset::Zero);
+    let x = played(&prog);
+    // In the pilot, 1 s before the first burst.
+    let at = 777 + (3.0 * FS) as usize;
+    let mut lost = x.clone();
+    lost.drain(at..at + 2);
+    let mut repeated = x.clone();
+    repeated.splice(at..at, [x[at - 2], x[at - 1]]);
+    for rms in [0.0, 1e-5] {
+        for seed in 1..=5 {
+            for (y, off) in [(&lost, "-"), (&repeated, "+")] {
+                let y = noisy(y, rms, seed);
+                let r = Analyser::new(&prog, 1).push(&y, &[&y]);
+                let want = format!("the first burst's start is {off}");
+                assert!(
+                    matches!(&r, Err(DynamicsError::Mismatch(m)) if m.contains(&want)),
+                    "{want}, {rms}, seed {seed}: {r:?}"
+                );
+            }
+        }
+    }
+}

@@ -54,11 +54,13 @@ fn slow_a_dynamics_run_reads_the_gain_each_level_loses() -> R {
     let durations = [0.1, 0.3];
     let mut device = cable(1, 0.5);
     device.nonlinearity = vec![0.0, C3];
-    // The noise of the measured inputs; the loop the edges are read from has none.
     device.noise_rms = 1e-5;
     let mut plain = cable(2, 0.5);
     plain.noise_rms = 1e-5;
-    let mut rig = Rig::new(3, vec![cable(0, 1.0), device, plain], 0.0)?;
+    // The loop the edges are read from has an interface's noise too.
+    let mut reference = cable(0, 1.0);
+    reference.noise_rms = 1e-5;
+    let mut rig = Rig::new(3, vec![reference, device, plain], 0.0)?;
     let config = DynamicsConfig {
         reference_input: 0,
         measurement_inputs: vec![1, 2],
