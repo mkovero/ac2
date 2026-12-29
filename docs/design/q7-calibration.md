@@ -58,7 +58,8 @@ them, and recalibrating after a gain change is the operator's job.
   named by its frequency. The refusal carries the figure. Noise close to the tone's level
   keeps the reading from ever settling, so it is also said before "not steady" when the
   second's quarters are within 1 dB, i.e. the tone did not only just go on. The electrical
-  and line calibrations read without this check.
+  calibration (at its stated frequency) and the line one (the strongest tone, for none is
+  stated) are refused by the same check.
 - `cal.curve_import {mic, label?, file_name, content, input?}` parses the file (§4) and
   stores it as `mic`'s curve `label` (default from the file, §10; a curve of that label is
   replaced). With `input`, the input's mic name becomes `mic` as `cal.spl` does, and the
@@ -434,7 +435,7 @@ finite and above 0, else `invalid`); without it the sensitivity counts none.
 **Command.** `cal.spl_electrical {input, mic, connection: in_line | injected, volts, freq,
 mic_sensitivity?, loading?, uncertainty?, replace_acoustic}`. The level is read exactly as `cal.spl`
 reads it (broadband, uncorrected, τ = 1 s; refused without signal, while the 0.2 s and 1 s
-readings differ by more than 0.05 dB, and when the input reached full scale in the last 2 s —
+readings differ by more than 0.05 dB, when the tone stands less than 20 dB over the rest, and when the input reached full scale in the last 2 s —
 a clipped tone reads low; the last applies to `cal.spl` too). Further refusals, because the
 reading would be poor: above −3 dBFS (compression and the next gain change are near) and
 below −70 dBFS (noise). Invalid: `volts` outside 0.1 mV … 100 V, `S` outside 0.1 … 1000 mV/Pa,

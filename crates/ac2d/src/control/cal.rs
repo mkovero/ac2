@@ -56,30 +56,76 @@ fn nth(channel: u16) -> u32 {
     u32::from(channel) + 1
 }
 
-/// Why input `n` is no place to calibrate on a calibrator at `nominal` Hz, by what it heard.
-fn tone_refusal(t: &CalTone, n: u32, nominal: f64) -> Option<String> {
-    if t.over_rest_db >= TONE_OVER_REST_DB {
-        return None;
+/// The tone a calibration reads.
+#[derive(Clone, Copy)]
+enum ToneOn {
+    /// An acoustic calibrator's, at the frequency chosen for it.
+    Calibrator(Hz),
+    /// One whose voltage is measured at the input, at the frequency stated for it, if one is.
+    Measured(Option<Hz>),
+}
+
+impl ToneOn {
+    /// The signal's name in the refusals.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Calibrator(_) => "calibrator",
+            Self::Measured(_) => "tone",
+        }
     }
-    if let Some(other) = t.other {
-        return Some(format!(
-            "the tone on input {n} is {other:.0} Hz, not the {nominal} Hz chosen for the \
-             calibrator: choose the frequency it plays, or check that it is on"
-        ));
+
+    fn freq(self) -> Option<Hz> {
+        match self {
+            Self::Calibrator(f) => Some(f),
+            Self::Measured(f) => f,
+        }
     }
-    if t.over_rest_db < 0.0 {
-        return Some(format!(
-            "no {nominal} Hz tone stands out of the noise on input {n}: check that the \
-             calibrator is on and seated on the mic, and retry"
-        ));
+
+    /// Why input `n` is no place to calibrate on this tone, by what it heard.
+    fn refusal(self, t: &CalTone, n: u32) -> Option<String> {
+        if t.over_rest_db >= TONE_OVER_REST_DB {
+            return None;
+        }
+        if let (Some(other), Some(Hz(f))) = (t.other, self.freq()) {
+            return Some(match self {
+                Self::Calibrator(_) => format!(
+                    "the tone on input {n} is {other:.0} Hz, not the {f} Hz chosen for the \
+                     calibrator: choose the frequency it plays, or check that it is on"
+                ),
+                Self::Measured(_) => format!(
+                    "the tone on input {n} is {other:.0} Hz, not the {f} Hz stated: state the \
+                     frequency it plays, or check that it is on"
+                ),
+            });
+        }
+        if t.over_rest_db < 0.0 {
+            return Some(match self {
+                Self::Calibrator(Hz(f)) => format!(
+                    "no {f} Hz tone stands out of the noise on input {n}: check that the \
+                     calibrator is on and seated on the mic, and retry"
+                ),
+                Self::Measured(f) => format!(
+                    "no {}tone stands out of the noise on input {n}: check that it is on, and \
+                     retry",
+                    f.map_or(String::new(), |f| format!("{} Hz ", f.0))
+                ),
+            });
+        }
+        // Rounded down: a tone just short of the limit never reads as at it.
+        let under = t.over_rest_db.floor();
+        Some(match self {
+            Self::Calibrator(_) => format!(
+                "the noise is only {under:.0} dB under the calibrator's tone on input {n} \
+                 ({TONE_OVER_REST_DB:.0} dB needed): seat the calibrator on the mic, quiet the \
+                 room or remove the hum, and retry"
+            ),
+            Self::Measured(_) => format!(
+                "the noise is only {under:.0} dB under the tone on input {n} \
+                 ({TONE_OVER_REST_DB:.0} dB needed): raise the tone, or remove the noise or \
+                 hum, and retry"
+            ),
+        })
     }
-    // Rounded down: a tone just short of the limit never reads as at it.
-    Some(format!(
-        "the noise is only {:.0} dB under the calibrator's tone on input {n} \
-         ({TONE_OVER_REST_DB:.0} dB needed): seat the calibrator on the mic, quiet the room or \
-         remove the hum, and retry",
-        t.over_rest_db.floor()
-    ))
 }
 
 /// The fields of `cal.spl_electrical`.
@@ -238,26 +284,23 @@ impl Control {
     fn cal_reading(
         &self,
         input: u16,
-        tone: &str,
-        calibrator: Option<Hz>,
+        on: ToneOn,
     ) -> Result<(ac2_proto::model::DeviceId, f64), ProtoError> {
         self.mic_input(input, "a sensitivity calibration")?;
-        self.steady_level(input, tone, calibrator)
+        self.steady_level(input, on)
     }
 
     /// The steady, uncorrected broadband level of `input` (τ = 1 s) for a calibration,
     /// with the device it is tied to. Refused without a stream, without signal (below
     /// −80 dBFS), when the input reached full scale in the last 2 s (a clipped tone reads
-    /// low) and while the level is not steady. `tone` names the signal in the refusals. With
-    /// `calibrator`, the frequency of an acoustic calibrator, refused as well when its tone
-    /// does not stand far enough over everything else in the reading ([`cal_tone`]).
+    /// low), when the tone does not stand far enough over everything else in the reading
+    /// ([`cal_tone`]) and while the level is not steady.
     fn steady_level(
         &self,
         input: u16,
-        tone: &str,
-        calibrator: Option<Hz>,
+        on: ToneOn,
     ) -> Result<(ac2_proto::model::DeviceId, f64), ProtoError> {
-        let n = nth(input);
+        let (n, tone) = (nth(input), on.name());
         let device = self.cal_target(input)?;
         let Some(rt) = self.stream.as_ref() else {
             return Err(invalid("no open stream"));
@@ -283,15 +326,13 @@ impl Control {
             )));
         }
         let settled = rt.fanout.meters.settled(idx, f64::from(rt.sample_rate));
-        if let Some(nominal) = calibrator {
-            let x = rt.fanout.meters.recording(idx);
-            // Noise near the tone's level never lets the reading settle, and waiting would not
-            // help: said as what it is, unless the tone only just went on.
-            if settled || cal_tone::even(&x) {
-                let t = cal_tone::judge(&x, f64::from(rt.sample_rate), nominal.0);
-                if let Some(why) = tone_refusal(&t, n, nominal.0) {
-                    return Err(refused(why));
-                }
+        let x = rt.fanout.meters.recording(idx);
+        // Noise near the tone's level never lets the reading settle, and waiting would not
+        // help: said as what it is, unless the tone only just went on.
+        if settled || cal_tone::even(&x) {
+            let t = cal_tone::judge(&x, f64::from(rt.sample_rate), on.freq().map(|f| f.0));
+            if let Some(why) = on.refusal(&t, n) {
+                return Err(refused(why));
             }
         }
         // About 5.5 s after a tone went on in silence.
@@ -333,7 +374,7 @@ impl Control {
                 "calibrator level and frequency must be finite, the frequency above 0 Hz",
             ));
         }
-        let (device, measured) = self.cal_reading(input, "calibrator", Some(calibrator_freq))?;
+        let (device, measured) = self.cal_reading(input, ToneOn::Calibrator(calibrator_freq))?;
         // A calibrator measures the whole chain, capsule included: it replaces an electrical
         // calibration of the key without asking.
         let entry = CalEntry {
@@ -452,7 +493,7 @@ impl Control {
                 a.mic, calibrator_level.0
             )));
         }
-        let (_, measured) = self.cal_reading(input, "tone", None)?;
+        let (_, measured) = self.cal_reading(input, ToneOn::Measured(Some(a.freq)))?;
         if measured > cal::ELECTRICAL_MAX_DBFS {
             return Err(refused(format!(
                 "input {n} reads {measured:.1} dBFS, too close to full scale for a \
@@ -757,7 +798,7 @@ impl Control {
                 volts.0
             )));
         }
-        let (device, measured) = self.steady_level(channel, "tone", None)?;
+        let (device, measured) = self.steady_level(channel, ToneOn::Measured(None))?;
         if !(cal::ELECTRICAL_MIN_DBFS..=cal::ELECTRICAL_MAX_DBFS).contains(&measured) {
             return Err(refused(format!(
                 "input {} reads {measured:.1} dBFS, outside {} … {} dBFS for a \

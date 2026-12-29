@@ -1,11 +1,11 @@
-//! A calibrator's tone against everything else its input hears.
+//! A calibration's tone against everything else its input hears.
 
 use super::after_a_thump::tone;
 use crate::common::*;
 use ac2_audio::fake::{FakeConfig, FakeDrive, FakePath};
-use ac2_proto::model::{GeneratorSettings, Signal};
-use ac2_proto::units::{ClientInstance, DbSpl, Hz};
-use ac2_proto::{Command, ErrorCode, ReplyBody};
+use ac2_proto::model::{ElectricalConnection, GeneratorSettings, InputKind, InputSetup, Signal};
+use ac2_proto::units::{ClientInstance, DbSpl, Hz, MvPerPa, Volts};
+use ac2_proto::{CalSplElectricalArgs, Command, ErrorCode, ReplyBody};
 use ac2d::Daemon;
 
 /// The tone's level on input 2: −20 dBFS through the path's gain of ½, and 6 % more from the
@@ -15,6 +15,51 @@ const TONE_DBFS: f64 = -25.51;
 /// What `cal.spl` at `chosen` answers for a sine of `played` Hz on input 2 with white noise
 /// at `noise` dBFS: the level read, or the refusal.
 fn calibrate(name: &str, played: f64, chosen: f64, noise: f64) -> Result<f64, String> {
+    let cmd = Command::CalSpl {
+        channel: 1,
+        mic: "M30".into(),
+        calibrator_level: DbSpl(94.0),
+        calibrator_freq: Hz(chosen),
+    };
+    answer(name, played, noise, None, cmd)
+}
+
+/// [`calibrate`] from a voltage measured at the input: electrically with the tone `stated`,
+/// or as a line input, whose calibration states no frequency.
+fn measured(name: &str, played: f64, stated: Option<f64>, noise: f64) -> Result<f64, String> {
+    let Some(stated) = stated else {
+        let line = InputSetup {
+            kind: InputKind::Line,
+            ..ac2_proto::cal::input_setup(&[], 1)
+        };
+        let cmd = Command::CalLine {
+            channel: 1,
+            volts: Volts(0.5),
+        };
+        return answer(name, played, noise, Some(line), cmd);
+    };
+    let cmd = Command::CalSplElectrical(CalSplElectricalArgs {
+        channel: 1,
+        mic: "M30".into(),
+        connection: ElectricalConnection::InLine,
+        volts: Volts(0.5),
+        freq: Hz(stated),
+        mic_sensitivity: Some(MvPerPa(15.0)),
+        loading: None,
+        uncertainty: None,
+        replace_acoustic: false,
+    });
+    answer(name, played, noise, None, cmd)
+}
+
+/// What `cmd` answers for a sine of `played` Hz on input 2, set up as `input`.
+fn answer(
+    name: &str,
+    played: f64,
+    noise: f64,
+    input: Option<InputSetup>,
+    cmd: Command,
+) -> Result<f64, String> {
     init_log();
     // RMS of a full-scale sine is 1/√2.
     let noise = 10f64.powf(noise / 20.0) / 2f64.sqrt();
@@ -31,6 +76,12 @@ fn calibrate(name: &str, played: f64, chosen: f64, noise: f64) -> Result<f64, St
     c.ok(Command::StreamOpen {
         config: stream(false),
     });
+    if let Some(i) = input {
+        c.ok(Command::StreamInputs {
+            inputs: vec![i],
+            pairs: Vec::new(),
+        });
+    }
     let mut d = driver(&backend);
     let l = c.lease(Command::GenAcquire {
         instance: ClientInstance(1),
@@ -46,18 +97,18 @@ fn calibrate(name: &str, played: f64, chosen: f64, noise: f64) -> Result<f64, St
     c.ok(fire_cmd(l.lease_token, l.lease));
     run(&mut d, 7.0);
     taken(&d);
-    let r = c.call(Command::CalSpl {
-        channel: 1,
-        mic: "M30".into(),
-        calibrator_level: DbSpl(94.0),
-        calibrator_freq: Hz(chosen),
-    });
-    let stored = c.state().calibrations.len();
+    let r = c.call(cmd);
+    let s = c.state();
+    let stored = s.calibrations.len() + s.line_calibrations.len();
     shutdown_driving(h, Some(d));
     match r {
         Ok(ReplyBody::Calibration(e)) => {
             assert_eq!(stored, 1);
             Ok(e.spl.measured.0)
+        }
+        Ok(ReplyBody::LineCalibration(e)) => {
+            assert_eq!(stored, 1);
+            Ok(e.line.measured.0)
         }
         Err(e) if e.code == ErrorCode::Refused => {
             assert_eq!(stored, 0, "a refused calibration is not stored");
@@ -106,5 +157,42 @@ fn noise_without_a_tone_is_no_calibrator() {
         calibrate("cal-no-tone", 1000.0, 1000.0, -15.0).unwrap_err(),
         "no 1000 Hz tone stands out of the noise on input 2: check that the calibrator is on \
          and seated on the mic, and retry"
+    );
+}
+
+/// A voltage measured at the input is no better in noise: the electrical and the line
+/// calibration are refused at the same limit, and taken 21 dB over it.
+#[test]
+fn a_measured_tone_in_noise_is_refused_with_the_figure() {
+    for (name, stated) in [("electrical", Some(1000.0)), ("line", None)] {
+        let at = |under: f64| {
+            let name = format!("cal-{name}-noise-{under}");
+            measured(&name, 1000.0, stated, TONE_DBFS - under)
+        };
+        assert_eq!(
+            at(12.5).unwrap_err(),
+            "the noise is only 12 dB under the tone on input 2 (20 dB needed): raise the tone, \
+             or remove the noise or hum, and retry",
+            "{name}"
+        );
+        let read = at(21.0).unwrap();
+        assert!((read - TONE_DBFS).abs() < 0.15, "{name}: {read}");
+    }
+}
+
+/// An electrical calibration states its tone, so another one is named; a line calibration
+/// states none, so any tone will do, but noise alone will not.
+#[test]
+fn a_measured_tone_at_another_frequency() {
+    assert_eq!(
+        measured("cal-el-other", 400.0, Some(1000.0), -80.0).unwrap_err(),
+        "the tone on input 2 is 400 Hz, not the 1000 Hz stated: state the frequency it plays, \
+         or check that it is on"
+    );
+    measured("cal-el-400", 400.0, Some(400.0), -80.0).unwrap();
+    measured("cal-line-400", 400.0, None, -80.0).unwrap();
+    assert_eq!(
+        measured("cal-line-none", 1000.0, None, -15.0).unwrap_err(),
+        "no tone stands out of the noise on input 2: check that it is on, and retry"
     );
 }

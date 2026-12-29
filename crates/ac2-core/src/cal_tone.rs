@@ -1,4 +1,5 @@
-//! Whether an input hears an acoustic calibrator's tone well enough to be calibrated on it.
+//! Whether an input hears a calibration tone well enough to be calibrated on it: an acoustic
+//! calibrator's, or the one whose voltage is measured at the input.
 //!
 //! The calibration reads the input's broadband level, so everything beside the tone is in the
 //! reading: with the rest `r` dB under the tone it reads 10·lg(1 + 10^(−r/10)) high, and every
@@ -61,8 +62,8 @@ pub fn even(x: &[f64]) -> bool {
 
 /// The tone within [`FREQ_TOLERANCE`] of `nominal` Hz in `x` (samples at `fs`, a second or
 /// more: the bins are 1/duration wide), against everything else in it up to fs/2, an offset
-/// included.
-pub fn judge(x: &[f64], fs: f64, nominal: f64) -> CalTone {
+/// included. Without `nominal`, whose frequency nobody stated: the strongest tone.
+pub fn judge(x: &[f64], fs: f64, nominal: Option<f64>) -> CalTone {
     let p = power_spectrum(x);
     let hz = fs / x.len().max(1) as f64;
     let top = p.len().saturating_sub(1);
@@ -72,8 +73,12 @@ pub fn judge(x: &[f64], fs: f64, nominal: f64) -> CalTone {
     let power = |k: usize| p[lobe(k)].iter().sum::<f64>();
     let total: f64 = p.iter().sum();
 
-    let lo = (nominal * (1.0 - FREQ_TOLERANCE) / hz).floor().max(1.0) as usize;
-    let hi = (nominal * (1.0 + FREQ_TOLERANCE) / hz).ceil() as usize;
+    let (lo, hi) = nominal.map_or((LOBE, top), |f| {
+        (
+            (f * (1.0 - FREQ_TOLERANCE) / hz).floor().max(1.0) as usize,
+            (f * (1.0 + FREQ_TOLERANCE) / hz).ceil() as usize,
+        )
+    });
     let found = strongest(lo, hi);
     let tone = found.map_or(0.0, power);
     // Above an offset's own lobe.
@@ -177,7 +182,7 @@ mod tests {
                     let mut x = mix(&[(f, -30.0)], fs);
                     let n = white(-30.0 - under, x.len());
                     x.iter_mut().zip(&n).for_each(|(x, n)| *x += n);
-                    let t = judge(&x, fs, if f < 500.0 { 250.0 } else { 1000.0 });
+                    let t = judge(&x, fs, Some(if f < 500.0 { 250.0 } else { 1000.0 }));
                     close(t.over_rest_db, under, 0.3, &format!("{fs} {f} {under}"));
                     assert_eq!(t.other, None);
                 }
@@ -192,7 +197,7 @@ mod tests {
         let sum: f64 = hum.iter().map(|(_, l)| 10f64.powf(l / 10.0)).sum();
         let mut parts = vec![(1000.0, -20.0)];
         parts.extend(hum);
-        let t = judge(&mix(&parts, FS), FS, 1000.0);
+        let t = judge(&mix(&parts, FS), FS, Some(1000.0));
         close(t.over_rest_db, -20.0 - 10.0 * sum.log10(), 0.05, "hum");
     }
 
@@ -202,7 +207,12 @@ mod tests {
         let mut x = mix(&[(1000.0, -20.0)], FS);
         let dc = (0.5 * 10f64.powf(-3.5)).sqrt();
         x.iter_mut().for_each(|x| *x += dc);
-        close(judge(&x, FS, 1000.0).over_rest_db, 15.0, 0.05, "offset");
+        close(
+            judge(&x, FS, Some(1000.0)).over_rest_db,
+            15.0,
+            0.05,
+            "offset",
+        );
     }
 
     /// The calibrator's own distortion, here 5 %, is no noise; a clean tone has nothing
@@ -216,7 +226,7 @@ mod tests {
                 (3.0 * f, -50.0),
                 (5.0 * f, -55.0),
             ];
-            let t = judge(&mix(&parts, FS), FS, f);
+            let t = judge(&mix(&parts, FS), FS, Some(f));
             assert!(t.over_rest_db > 75.0, "{f}: {}", t.over_rest_db);
             assert_eq!(t.other, None);
         }
@@ -227,7 +237,7 @@ mod tests {
     #[test]
     fn another_tone_is_named() {
         for f in [980.0, 1020.0] {
-            let t = judge(&mix(&[(f, -20.0)], FS), FS, 1000.0);
+            let t = judge(&mix(&[(f, -20.0)], FS), FS, Some(1000.0));
             assert!(t.over_rest_db > 75.0 && t.other.is_none(), "{f}: {t:?}");
         }
         for (f, nominal) in [
@@ -239,22 +249,38 @@ mod tests {
             let mut x = mix(&[(f, -20.0), (3.0 * f, -50.0)], FS);
             let n = white(-35.0, x.len());
             x.iter_mut().zip(&n).for_each(|(x, n)| *x += n);
-            let t = judge(&x, FS, nominal);
+            let t = judge(&x, FS, Some(nominal));
             close(t.other.expect("another tone"), f, 0.5, "its frequency");
             assert!(t.over_rest_db < 0.0, "{f} for {nominal}: {t:?}");
         }
+    }
+
+    /// With no frequency stated the strongest tone is judged, wherever it lies; noise alone
+    /// has none that stands out.
+    #[test]
+    fn an_unstated_tone_is_the_strongest() {
+        for f in [50.0, 400.0, 997.3, 7000.0] {
+            let mut x = mix(&[(f, -20.0), (3.0 * f, -50.0)], FS);
+            let n = white(-32.0, x.len());
+            x.iter_mut().zip(&n).for_each(|(x, n)| *x += n);
+            let t = judge(&x, FS, None);
+            close(t.over_rest_db, 12.0, 0.3, &format!("{f}"));
+            assert_eq!(t.other, None);
+        }
+        assert!(judge(&white(-30.0, FS as usize), FS, None).over_rest_db < -10.0);
+        assert_eq!(judge(&[], FS, None).over_rest_db, f64::NEG_INFINITY);
     }
 
     /// Without a tone nothing stands out, and no other is claimed; digital silence, a
     /// frequency over half the rate and no audio at all have none either.
     #[test]
     fn no_tone_is_no_tone() {
-        let t = judge(&white(-30.0, FS as usize), FS, 1000.0);
+        let t = judge(&white(-30.0, FS as usize), FS, Some(1000.0));
         assert!(t.over_rest_db < -10.0 && t.other.is_none(), "{t:?}");
-        let t = judge(&white(-30.0, FS as usize), FS, 40_000.0);
+        let t = judge(&white(-30.0, FS as usize), FS, Some(40_000.0));
         assert!(t.over_rest_db < -10.0 && t.other.is_none(), "{t:?}");
         for x in [vec![0.0; 48_000], Vec::new()] {
-            let t = judge(&x, FS, 1000.0);
+            let t = judge(&x, FS, Some(1000.0));
             assert_eq!((t.over_rest_db, t.other), (f64::NEG_INFINITY, None));
         }
     }
@@ -278,7 +304,7 @@ mod tests {
             };
             assert!(!even(&step(-40.0)), "{at}");
             let small = step(-1.0);
-            assert!(judge(&small, FS, 1000.0).over_rest_db > 30.0, "{at}");
+            assert!(judge(&small, FS, Some(1000.0)).over_rest_db > 30.0, "{at}");
         }
     }
 
