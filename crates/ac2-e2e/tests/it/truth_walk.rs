@@ -24,8 +24,9 @@ fn percentile(levels: &[f64], p: f64) -> f64 {
     v[i] + (at - i as f64) * (v[i + 1] - v[i])
 }
 
-/// A mic at every point at once, each hearing its own level and arrival.
-fn walked(levels: &[f64], range: &str, band: (f64, f64)) -> R {
+/// A mic at every point at once, each hearing its own level and arrival, its delay left for
+/// the walk's tracking to find or `typed` right before.
+fn walked(levels: &[f64], range: &str, band: (f64, f64), typed: bool) -> R {
     let n = levels.len();
     let mut paths = vec![cable(0, 1.0)];
     for (i, l) in levels.iter().enumerate() {
@@ -38,9 +39,8 @@ fn walked(levels: &[f64], range: &str, band: (f64, f64)) -> R {
     let _lease = rig.cli.lease(pink())?;
     let mut meas = Vec::new();
     for i in 0..n {
-        // The walk turns delay tracking on, which keeps a typed delay's distance from the
-        // arrival it finds: with none typed, it is each mic's arrival.
-        meas.push(rig.transfer(&format!("Mic {}", i + 1), i as u16 + 1, 0)?);
+        let delay = if typed { 40 * i as u32 } else { 0 };
+        meas.push(rig.transfer(&format!("Mic {}", i + 1), i as u16 + 1, delay)?);
     }
     rig.cli.call(Command::PlanSave {
         plan: ac2_proto::samples::plan(),
@@ -110,7 +110,7 @@ fn walked(levels: &[f64], range: &str, band: (f64, f64)) -> R {
 #[test]
 fn slow_a_walk_of_four_reads_its_power_average_and_whole_range() -> R {
     let levels = [0.0, -3.0, -9.0, -14.0];
-    walked(&levels, "range of 4 positions", (-14.0, 0.0))
+    walked(&levels, "range of 4 positions", (-14.0, 0.0), false)
 }
 
 /// From six positions on the band leaves out the stray seats: the 10th to the 90th
@@ -119,5 +119,13 @@ fn slow_a_walk_of_four_reads_its_power_average_and_whole_range() -> R {
 fn slow_a_walk_of_seven_reads_its_percentiles() -> R {
     let levels = [0.0, -2.0, -3.0, -5.0, -6.0, -8.0, -20.0];
     let band = (percentile(&levels, 0.1), percentile(&levels, 0.9));
-    walked(&levels, "10–90 % of 7 positions", band)
+    walked(&levels, "10–90 % of 7 positions", band, false)
+}
+
+/// A delay typed right before the walk is the arrival, not an offset added to it: doubled, it
+/// would leave the highs low.
+#[test]
+fn slow_a_walk_with_typed_delays_reads_the_same() -> R {
+    let levels = [0.0, -3.0, -9.0, -14.0];
+    walked(&levels, "range of 4 positions", (-14.0, 0.0), true)
 }

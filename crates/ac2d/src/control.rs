@@ -279,6 +279,8 @@ enum DelaySource {
     Nudge,
     /// Tracking agreed on a new delay.
     Tracking,
+    /// A remote input slipped, and the arrival with it.
+    Slip,
 }
 
 /// The generator entity of a fresh daemon: disarmed, no lease, at `max_level` as `by` set it.

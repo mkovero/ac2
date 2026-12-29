@@ -696,7 +696,7 @@ impl Control {
         if !to.is_finite() {
             return Err(invalid("no delay"));
         }
-        self.set_delay(meas, Seconds(to), DelaySource::Tracking)
+        self.set_delay(meas, Seconds(to), DelaySource::Slip)
             .map(|_| ())
     }
 }

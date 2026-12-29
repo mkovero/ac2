@@ -231,6 +231,54 @@ fn moving_to_a_point_resets_each_walk_measurement_and_turns_tracking_on() {
     r.shutdown();
 }
 
+/// A delay typed before ac2 found any stands for the arrival: right or wrong, corrected or
+/// stepped, it is replaced by the arrival the walk's tracking finds, not added to it. What
+/// the operator adds from then on is an offset, and stays.
+#[test]
+fn a_typed_delay_gives_way_to_the_arrival_the_walk_finds() {
+    let mut r = rig("walk-typed-delay", manual_rig());
+    let arrival = f64::from(ACOUSTIC_DELAY);
+    let samples = |s: f64| Seconds(s / f64::from(FS));
+    let set = |r: &mut Rig, s: f64| {
+        r.c.delay(Command::DelaySet(DelaySetArgs {
+            meas: MeasId(1),
+            delay: samples(s),
+        }));
+    };
+    let step = |r: &mut Rig, s: f64| {
+        r.c.delay(Command::DelayNudge(ac2_proto::DelayNudgeArgs {
+            meas: MeasId(1),
+            by: samples(s),
+        }));
+    };
+    let at = |r: &mut Rig| {
+        let d = r.c.delay_now(MeasId(1));
+        (d.applied_samples, d.nudged_samples)
+    };
+    set(&mut r, arrival + 30.0);
+    set(&mut r, arrival - 1.0);
+    step(&mut r, 1.0);
+    assert_eq!(at(&mut r).0, arrival);
+
+    let w = r.new_walk(&["P1", "P2"]);
+    r.fill();
+    r.frame(2.0, 0);
+    let (applied, nudged) = at(&mut r);
+    assert!((applied - arrival).abs() < 0.1, "{applied}, not {arrival}");
+    assert_eq!(nudged, 0.0);
+
+    step(&mut r, 3.0);
+    r.walk(Command::WalkGoto(WalkGotoArgs {
+        walk: w.id,
+        step: 1,
+    }));
+    r.frame(2.0, 0);
+    let (applied, nudged) = at(&mut r);
+    assert!((applied - arrival - 3.0).abs() < 0.1, "{applied}");
+    assert_eq!(nudged, 3.0);
+    r.shutdown();
+}
+
 #[test]
 fn captures_carry_positions_and_a_delay_step_restarts_filled() {
     let mut r = rig("walk-capture", manual_rig());

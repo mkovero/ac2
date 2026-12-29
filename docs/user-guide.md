@@ -3423,7 +3423,8 @@ and no move resets anything. `walk status` prints the room parameters over the p
 
 Moving the mic (a new walk, **next**/**prev**, the advance after a capture or skip, a redo)
 restarts the measurement's averages and turns delay tracking on, so nothing of the carry is
-averaged. Capture when the curve has settled: a capture taken before (averages not yet full,
+averaged. A delay you typed before ac2 had found one applies until tracking finds the real one,
+which then replaces it; typed after that, it is an offset from the real one and stays. Capture when the curve has settled: a capture taken before (averages not yet full,
 the delay moved, an arrival to pick, a fault) is kept and marked *unsettled*. From the second
 capture the walk keeps a power average of its captures, *<walk> · average*, under the
 measurement; a redo or a skip keeps the old capture (superseded) and takes it out of the
@@ -5066,7 +5067,10 @@ Example: a beyerdynamic MM1 (15 mV/Pa, 330 Ω) on an RME Fireface 400 mic input 
    (`--sensitivity 15.0mv/pa` if the curve file has none).
 
    ac2 refuses while the level is not steady (retry after a few seconds), without signal,
-   when the input clipped, above −3 dBFS or below −70 dBFS.
+   when the input clipped, above −3 dBFS or below −70 dBFS, and when the noise or hum is less
+   than 20 dB under the tone (*the noise is only 12 dB under the tone on input 2 (20 dB
+   needed)*): raise the tone or remove the noise. A tone at another frequency than the one
+   stated (1 kHz unless you say otherwise) is named.
 
 In-line, the mic loads the preamp as in use; the loading correction still applies, because
 the data-sheet sensitivity it is paired with is open circuit.
@@ -5105,8 +5109,8 @@ meter. On the input's line of the Calibration page **E** opens the **Line calibr
 dialog: it shows the level the input reads now (dBFS, which must be steady and not
 clipping), takes the voltage you measured (`1.228 V`, `-2 dBu` is not accepted: volts
 only), and **Enter** has the daemon measure the tone's level, as the electrical
-calibration does (a missing, clipping or not yet steady tone is refused, with the reason in
-the dialog), and store the full-scale voltage, `volts / 10^(dBFS / 20)`. Take the tone
+calibration does (a missing, clipping or not yet steady tone, or one less than 20 dB over the
+noise, is refused, with the reason in the dialog), and store the full-scale voltage, `volts / 10^(dBFS / 20)`. Take the tone
 off and keep the gain as it is: changing the input gain afterwards makes the calibration
 wrong, calibrate again. A full scale from −40 to +50 dBu is stored; outside +4 … +30 dBu,
 where line interfaces usually lie, a warning says so (*line full scale −38.0 dBu stored,

@@ -39,8 +39,6 @@ only with a test against a known signal, or a check on the rig.
   fixed or no longer apply. Open:
   - A measurement no pane draws gets no frames, so its row in the list cannot say `STALE` or name
     a missing operand.
-  - Electrical and line calibrations take the level with no check of the noise under the tone; the
-    acoustic one refuses under 20 dB.
   - The impulse response's arrival list gives levels under the axis floor; `ac2` tables write a
     hyphen for minus, and one `ac2 leq` limit is unrounded and says `dB` alone.
   - RTA bands stay blank after a start until their filter has filled (about 0.4 s at 25 Hz in
@@ -50,11 +48,6 @@ only with a test against a known signal, or a check on the rig.
   - Not judged: RTA band-edge split, cursor against line in pixels, sweep smoothing at the floor,
     target / EQ / stitch curves, room simulation marks, refusals shown only as a toast, remote
     rigs' clocks, walk stamps.
-- **A typed delay doubles once a walk turns tracking on**: tracking keeps the typed value's distance
-  from the arrival, and with no arrival found yet that counts as 0, so 2.5 ms typed right becomes
-  5.0 ms and the capture reads low in the highs (-14.34 for -14.00 dB at 12 kHz). Documented in
-  `protocol.md`. Owner's choice: proposed, a delay typed before any arrival was found is taken as
-  the arrival.
 - **Not tested on screen against known answers:** a walk with one mic moved between captures.
 - **Delay without the stated device latency, between two rigs**: which latency is in the delay is
   read from the code and tested on simulated devices only. Check on the rack.

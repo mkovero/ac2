@@ -1917,7 +1917,9 @@ applied delay by `by` (either sign, fractions of a sample allowed) and keeps the
 the arrival apart as `nudged`: the applied delay is the *arrival* plus `nudged`. `delay.insert` sets a new arrival (`nudged` 0); `delay.set`
 keeps the arrival and sets `nudged` to the value's distance from it, and `delay.nudge` adds
 its step to `nudged` (both refused beyond ±10 s from the arrival); tracking compares the
-finder's estimates with the arrival and moves it, keeping `nudged`. A view's shared time
+finder's estimates with the arrival and moves it, keeping `nudged`. A delay set or stepped
+before any arrival was known (`nudged` equal to `applied`: an arrival of 0) stands for the
+arrival: the first one tracking finds replaces it, with `nudged` 0. A view's shared time
 base refers the live curve to the arrival, so a step moves that curve alone, like a
 trace's `delay_nudge` (`docs/design/delay-no-resettle.md`, *What the keys mean on the
 view*). A capture records the applied delay as `TraceMeta.delay` and `nudged` as its
@@ -2779,7 +2781,8 @@ Each input chooses which of its mic's curves applies (`InputSetup.curve`).
   that second, the tone within 3 % of the stated frequency stands less than 20 dB over
   everything else up to half the sample rate but its harmonics 2–10, an offset included: the
   message gives the figure, or the frequency of another tone heard instead, or says that no
-  tone stands out. It sets the input's mic name to `mic` (the name is typed once, at
+  tone stands out. `cal.spl_electrical` (at its `freq`) and `cal.line` (the strongest tone)
+  are refused by the same rule. It sets the input's mic name to `mic` (the name is typed once, at
   calibration time). It replaces any calibration of the key, electrical ones included.
 - `cal.spl_electrical` reads the level `L` the same way while the operator measures
   `volts` (RMS) at the input, and stores `sensitivity = 20·lg(V_FS / (S · 20 µPa))` with
@@ -2819,7 +2822,8 @@ Each input chooses which of its mic's curves applies (`InputSetup.curve`).
 - `cal.line` (`docs/design/programme-meter.md` §1.1) calibrates a `line` input: the
   operator measured `volts` (RMS) of a steady tone at the input; the daemon measures the
   tone's level `L` as `cal.spl_electrical` does (`refused` below −80 dBFS, when the input
-  clipped in the last 2 s, while the level is not steady, and when `L` is outside
+  clipped in the last 2 s, while the level is not steady, when the strongest tone stands less
+  than 20 dB over everything else, and when `L` is outside
   −70 … −3 dBFS) and stores `LineCalEntry` {`key: LineCalKey` {device, channel},
   `line: LineCal` {`v_fs`: Volts (`volts / 10^(L/20)`, the volts at 0 dBFS), `volts`,
   `measured`: Dbfs (`L`), `calibrated_at`}} under the open stream's input device,

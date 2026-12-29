@@ -565,7 +565,8 @@ impl Control {
     /// curve alone: a typed value is the operator's refinement of where this measurement
     /// should sit, the same act as a run of steps, while only the finder knows an arrival.
     /// Tracking moves the arrival and keeps the operator's offset from it: its `delay`
-    /// already includes that offset.
+    /// already includes that offset. A value set while no arrival was known is no offset: it
+    /// stands for the arrival ([`arrival_unknown`]) until tracking finds the real one.
     pub(super) fn set_delay(
         &mut self,
         meas: MeasId,
@@ -581,13 +582,10 @@ impl Control {
         };
         let samples = delay_samples(delay.0, fs);
         let mut d = self.transfer_delay(meas)?.clone();
-        let nudged = match source {
-            DelaySource::Insert => 0.0,
-            DelaySource::Nudge | DelaySource::Typed => {
-                delay_samples((d.nudged_samples + samples - d.applied_samples) / fs, fs)
-            }
-            DelaySource::Tracking => d.nudged_samples,
-        };
+        let nudged = delay_samples(
+            nudged_at(source, d.applied_samples, d.nudged_samples, samples) / fs,
+            fs,
+        );
         if (nudged / fs).abs() > MAX_DELAY_S {
             return Err(invalid(format!(
                 "the delay may be nudged by at most ±{MAX_DELAY_S} s from the arrival"
@@ -601,7 +599,7 @@ impl Control {
         } else {
             d.rev
         };
-        let operator = source != DelaySource::Tracking;
+        let operator = !matches!(source, DelaySource::Tracking | DelaySource::Slip);
         d.rev = rev;
         d.applied = Seconds(samples / fs);
         d.applied_samples = samples;
@@ -723,16 +721,40 @@ impl Control {
         // `samples` is the arrival; the operator's nudge from it stays on top. A move smaller
         // than the tracker's own scatter would only shuffle the fraction's phase rotation
         // back and forth without aligning anything better.
+        let offset = if arrival_unknown(d.applied_samples, d.nudged_samples) {
+            0.0
+        } else {
+            d.nudged_samples
+        };
         if d.tracking
             && ((d.applied_samples - d.nudged_samples) - samples).abs() > TRACK_TOLERANCE_SAMPLES
             && let Err(e) = self.set_delay(
                 meas,
-                Seconds((samples + d.nudged_samples) / fs),
+                Seconds((samples + offset) / fs),
                 DelaySource::Tracking,
             )
         {
             tracing::warn!("tracked delay not applied: {}", e.msg);
         }
+    }
+}
+
+/// The operator set `d` by hand before any arrival was found: all of it is counted as offset
+/// from an arrival at 0. An arrival found at exactly 0 looks the same; tracking that keeps
+/// finding it there reports no move, so an offset from it stays.
+fn arrival_unknown(applied: f64, nudged: f64) -> bool {
+    nudged != 0.0 && applied == nudged
+}
+
+/// The offset from the arrival, samples, once a delay of `applied` with `nudged` of it as
+/// offset is set to `to` by `source`.
+fn nudged_at(source: DelaySource, applied: f64, nudged: f64, to: f64) -> f64 {
+    match source {
+        DelaySource::Insert => 0.0,
+        DelaySource::Nudge | DelaySource::Typed => nudged + to - applied,
+        DelaySource::Tracking if arrival_unknown(applied, nudged) => 0.0,
+        DelaySource::Slip if arrival_unknown(applied, nudged) => to,
+        DelaySource::Tracking | DelaySource::Slip => nudged,
     }
 }
 
@@ -744,5 +766,39 @@ fn job_ctx<C>(m: &Measurement, stamp: Rev, epoch: StreamEpoch, cfg: C) -> jobs::
         cfg,
         config_rev: stamp,
         epoch,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A delay typed with no arrival known stays the stand-in for it through corrections,
+    /// steps and slips, until tracking finds the arrival; an offset from a known one stays.
+    #[test]
+    fn a_value_with_no_arrival_known_is_no_offset() {
+        let (mut applied, mut nudged) = (0.0, 0.0);
+        for (source, to) in [
+            (DelaySource::Typed, 150.0),
+            (DelaySource::Typed, 119.0),
+            (DelaySource::Nudge, 120.0),
+            (DelaySource::Slip, 355.0),
+        ] {
+            nudged = nudged_at(source, applied, nudged, to);
+            applied = to;
+            assert!(arrival_unknown(applied, nudged), "{source:?}");
+        }
+        nudged = nudged_at(DelaySource::Tracking, applied, nudged, 355.0);
+        assert_eq!(nudged, 0.0);
+        for (source, to, want) in [
+            (DelaySource::Typed, 360.0, 5.0),
+            (DelaySource::Slip, 370.0, 5.0),
+            (DelaySource::Tracking, 380.0, 5.0),
+            (DelaySource::Insert, 380.0, 0.0),
+        ] {
+            nudged = nudged_at(source, applied, nudged, to);
+            applied = to;
+            assert_eq!(nudged, want, "{source:?}");
+        }
     }
 }
