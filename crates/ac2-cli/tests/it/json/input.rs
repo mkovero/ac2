@@ -4,7 +4,7 @@ use ac2_proto::model::Signal;
 use ac2_proto::units::Hz;
 use serde_json::{Value, json};
 
-use super::{R, ac2, ac2_at, looped, ok_json};
+use super::{R, ac2, ac2_at, looped, ok_json, set_tone};
 
 /// A 1 kHz calibrator tone at −20 dBFS on every input.
 const CAL_LEVEL: f64 = -20.0;
@@ -42,16 +42,11 @@ async fn input_setup_mic_curve_and_cal_flow() -> R {
         ],
     )
     .await?;
-    let (_c, _lease) = f
-        .tone(
-            Signal::Sine {
-                freq: Hz(1000.0),
-                on_bin: false,
-            },
-            CAL_LEVEL,
-            vec![0],
-        )
-        .await?;
+    let sine = |hz: f64| Signal::Sine {
+        freq: Hz(hz),
+        on_bin: false,
+    };
+    let (_c, lease) = f.tone(sine(1000.0), CAL_LEVEL, vec![0]).await?;
     f.run_for(8.0).await?;
     // No mic name on input 2 yet: cal commands ask for one instead of guessing.
     let r = ac2(
@@ -249,6 +244,9 @@ async fn input_setup_mic_curve_and_cal_flow() -> R {
     assert_eq!(m["uncertainty"], 1.0);
     let s = e["spl"]["sensitivity"].as_f64().unwrap_or_default();
     assert!((s - 113.979_400_086_720_4).abs() < 0.005, "{s}");
+    // At another frequency than 1 kHz, played as stated.
+    set_tone(&lease, sine(400.0), CAL_LEVEL, vec![0]).await?;
+    f.run_for(8.0).await?;
     // The text names the numbers it rests on and what to do with the phantom power.
     let text = ac2(
         &f,
@@ -288,6 +286,8 @@ async fn input_setup_mic_curve_and_cal_flow() -> R {
     ] {
         assert!(text.stdout.contains(want), "{want:?} in\n{}", text.stdout);
     }
+    set_tone(&lease, sine(1000.0), CAL_LEVEL, vec![0]).await?;
+    f.run_for(8.0).await?;
     // The MM1's 330 Ω loaded by a 2 kΩ input: 15 mV/Pa open circuit is 12.88 mV/Pa at the
     // input, so 0 dBFS (150 mV) is 1.327 dB more SPL than unloaded.
     let e = ok_json(
