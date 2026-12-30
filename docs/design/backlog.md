@@ -48,6 +48,10 @@ only with a test against a known signal, or a check on the rig.
   - Not judged: RTA band-edge split, cursor against line in pixels, sweep smoothing at the floor,
     target / EQ / stitch curves, room simulation marks, refusals shown only as a toast, remote
     rigs' clocks, walk stamps.
+- **An arrival found at exactly 0 samples** reads as none found: an offset set from it is dropped if
+  tracking then sees the arrival move. Telling them apart takes a field on the wire and in sessions.
+- **Line calibration on hum:** no frequency is stated, so with the tone off a loud, clean hum passes
+  as the tone. Stating the frequency would close it.
 - **Not tested on screen against known answers:** a walk with one mic moved between captures.
 - **Delay without the stated device latency, between two rigs**: which latency is in the delay is
   read from the code and tested on simulated devices only. Check on the rack.
