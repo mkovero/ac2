@@ -270,7 +270,7 @@ jobs:
       # built them.
       - name: Virtual audio cable (VB-CABLE)
         if: runner.os == 'Windows' && !cancelled()
-        uses: LABSN/sound-ci-helpers@e9d6ba52163a3283714a68412036ddf33f78d49c # main, 2026-06
+        uses: LABSN/sound-ci-helpers@55846af113d30a2e6aa99be178b41a59ea92c759 # main, 2026-06
 
       - name: Windows Audio service
         if: runner.os == 'Windows' && !cancelled()
