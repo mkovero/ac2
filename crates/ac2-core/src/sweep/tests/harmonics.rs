@@ -573,3 +573,36 @@ fn fine_reads_as_standard_above_its_own_windows() {
         "{d_mag:.4} {d_level:.4} {d_floor:.3}"
     );
 }
+
+/// The asked fade-in is played only where no sweep starts lower: from 1 Hz, or in a sweep of
+/// one cycle per rate constant. Everywhere else the lower start's fade takes its place, and
+/// the asked one does no more than have to fit.
+#[test]
+fn the_asked_fade_in_is_played_only_where_no_lower_start_fits() {
+    let played = |f1: f64, f2: f64, t: f64, fade_in_s: f64| {
+        let e = EssConfig {
+            fade_in_s,
+            ..ess(f1, f2, t)
+        };
+        SweepTiming::new(&spec(e)).map(|t| {
+            let n = t.sweep_samples();
+            (0..n).map(|i| t.plan.sample(i)).collect::<Vec<_>>()
+        })
+    };
+    for (f1, f2, t, acts) in [
+        (20.0, 20_000.0, 3.0, false),
+        (20.0, 20_000.0, 0.6, false),
+        (2.0, 20_000.0, 10.0, false),
+        (1.0, 20_000.0, 10.0, true),
+        (20.0, 20_000.0, 0.5, true),
+    ] {
+        let what = format!("{f1} Hz to {f2} Hz in {t} s");
+        let (short, long) = (played(f1, f2, t, 0.0), played(f1, f2, t, 0.1 * t));
+        assert!(short.is_ok(), "{what}: {short:?}");
+        assert_eq!(short != long, acts, "{what}");
+        assert!(
+            played(f1, f2, t, 2.0 * t).is_err(),
+            "{what}: a fade over its length"
+        );
+    }
+}

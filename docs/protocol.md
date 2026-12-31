@@ -2321,9 +2321,11 @@ higher by the window's length over the shared one, and a `post_roll` of at least
 longest window; it changes the recording, so it is a setting of the measurement). The emitted sweep keeps the rate but starts up to two
 octaves below `start` (a whole number of cycles per rate constant, at least 1 Hz) and fades
 in up to `start` in place of `fade_in`, so a path's switch-on transient lies below the
-analysed band; responses are reported from `start`. `fade_in` applies to a sweep run whose
-start cannot be extended lower (a start of about 1 Hz, the lowest emitted
-start); otherwise the onset fade is derived. `name` nil names the trace `Run <number>`. The
+analysed band; responses are reported from `start`. `fade_in` is played only by a run
+whose start cannot be extended lower: a start of about 1 Hz, the lowest emitted start, or a
+sweep so short that it has one cycle per rate constant (`duration / ln(end / start)`; from
+20 Hz to 20 kHz, about half a second). Otherwise the onset fade is derived; `fade_in` and
+`fade_out` together must fit in the sweep either way. `name` nil names the trace `Run <number>`. The
 run plays the measurement as it is when it starts: an edit while its generator is armed is
 what plays.
 

@@ -38,7 +38,12 @@ pub struct EssSpec {
     pub end: Hz,
     /// Requested duration.
     pub duration: Seconds,
-    /// Fade-in.
+    /// Fade-in, played only where no lower start fits. A sweep run starts up to two octaves
+    /// below `start` and fades in up to it, in place of this; `start` is kept, and this fades
+    /// it in, where that sweep would start under 1 Hz or play less than one cycle per rate
+    /// constant (`duration / ln(end / start)`): from about 1 Hz, or in a very short sweep
+    /// (from 20 Hz to 20 kHz, about half a second). With `fade_out` it must fit in the sweep
+    /// either way.
     pub fade_in: Seconds,
     /// Fade-out.
     pub fade_out: Seconds,
