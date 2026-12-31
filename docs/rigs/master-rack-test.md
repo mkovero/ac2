@@ -194,6 +194,8 @@ Pink noise at −20 dBFS, speakers off.
   at its left end.
 - 2026-12-24: EQ pot cleaning started, the strip's front panel is off. The pots' keyed nuts are stuck, probably in part
   by the panel's original glue; a drop of acetone did not loosen them. No pot is reported out or cleaned yet.
+- 2026-12-31: the owner has put the pots back together and measured them electrically, out of the rack (readings not
+  noted here). The strip goes back into the rack in 2027; the EQ left/right measurement with sound waits for that.
 
 ### Against earlier runs
 
