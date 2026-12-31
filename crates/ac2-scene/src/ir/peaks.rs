@@ -112,7 +112,7 @@ pub struct IrPeakRow {
     pub t_ms: f64,
     /// Its level, dB re the peak ([`levels`]).
     pub level_db: f64,
-    /// `1  12.34 ms  −6.0 dB`.
+    /// `1  12.34 ms  −6.0 dB`; `< −60.0 dB` at or under the level axis's lower edge.
     pub text: String,
     /// The box its mark is drawn in; `None` off the plot and at *traces only*.
     pub mark: Option<Rect>,
@@ -177,7 +177,10 @@ pub(super) fn mark_arrivals(c: &mut Canvas, m: &Marking<'_>, theme: &Theme) -> V
                     "{}  {}  {}",
                     k + 1,
                     format::ir_time(p.freq_hz, e.dt_ms),
-                    format::ratio_readout(p.level)
+                    match m.mode {
+                        IrMode::Linear => format::ratio_readout(p.level),
+                        _ => super::level_text(m.frame, m.mode, m.floor, p.level),
+                    }
                 ),
                 mark,
             }
@@ -419,6 +422,23 @@ mod tests {
         // Not tracking: nothing marked or listed.
         let s = scene(false, PlotChrome::Full, IrAxes::default());
         assert!(s.peaks.is_empty() && s.peaks_list.is_none());
+    }
+
+    /// An arrival under the axis is drawn on its floor: its row gives no level there, as the
+    /// cursor gives none.
+    #[test]
+    fn an_arrival_under_the_axis_floor_is_listed_as_under_it() {
+        let axes = |lo| IrAxes {
+            level_db: Range::new(lo, 5.0),
+            ..IrAxes::default()
+        };
+        let row = |lo| {
+            scene(true, PlotChrome::Full, axes(lo)).peaks[1]
+                .text
+                .clone()
+        };
+        assert_eq!(row(-10.0), "2  2.0 ms  < −10.0 dB");
+        assert_eq!(row(-20.0), "2  2.0 ms  −12.0 dB");
     }
 
     #[test]
