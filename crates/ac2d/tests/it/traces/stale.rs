@@ -185,6 +185,72 @@ fn a_pause_marks_the_curve_and_what_is_captured_of_it() {
     let ratio = math_capture(&mut r, clean.id, MathOp::Divide, part.id, "ratio");
     assert_eq!(ratio.stale.as_deref().map(|s| &s.columns), Some(&s.columns));
 
+    // An EQ set filtering with the marked capture: its curve and its prediction are marked
+    // as the capture is, and not once the section is bypassed.
+    let edit = |r: &mut Rig, edit| {
+        let meas = MeasId(1);
+        match r.c.ok(Command::MeasEq { meas, edit }) {
+            ac2_proto::ReplyBody::Measurement(m) => m.eq.last().expect("a set").clone(),
+            other => panic!("{other:?}"),
+        }
+    };
+    let section = |trace: TraceId| EqSection {
+        enabled: true,
+        shape: EqShape::Response { trace },
+    };
+    let set = edit(
+        &mut r,
+        EqEdit::New {
+            name: None,
+            realisation: None,
+            peak_q: None,
+            sections: vec![section(clean.id)],
+        },
+    );
+    let curve = |r: &mut Rig| {
+        let all = traces(&mut r.c);
+        let t = all.into_iter().find(|t| t.id == set.trace);
+        t.expect("the set's curve").stale
+    };
+    assert_eq!(curve(&mut r), None);
+    let put = |r: &mut Rig, base, sections| {
+        let mut body = set.body.clone();
+        body.sections = sections;
+        let set = set.id;
+        edit(r, EqEdit::Put { set, base, body }).rev
+    };
+    let rev = put(&mut r, set.rev, vec![section(part.id)]);
+    assert_eq!(curve(&mut r).map(|s| s.columns), Some(s.columns.clone()));
+    edit(
+        &mut r,
+        EqEdit::Predict {
+            set: set.id,
+            curve: Operand::Trace { trace: clean.id },
+            on: true,
+        },
+    );
+    let predicted = "clean after EQ 1";
+    let all = r.c.state().measurements;
+    let of = all.iter().find(|m| m.config.name == predicted);
+    let of = of.expect("the prediction").id;
+    for _ in 0..2 {
+        run(&mut r.d, 0.5);
+        r.c.ok(Command::GenRefresh { lease_token: r.tok });
+    }
+    let p = r.c.trace(Command::TraceCapture {
+        meas: of,
+        name: predicted.into(),
+        slot: None,
+    });
+    assert_eq!(p.stale.map(|s| s.columns), Some(s.columns.clone()));
+    let bypassed = EqSection {
+        enabled: false,
+        ..section(part.id)
+    };
+    let rev = put(&mut r, rev, vec![bypassed]);
+    assert_eq!(curve(&mut r), None);
+    put(&mut r, rev, vec![section(part.id)]);
+
     // Renewed to the bottom: nothing marked, live or captured.
     for _ in 0..8 {
         settle(&mut r.d, &mut r.c, &r.sub, r.tok, 0);
@@ -213,4 +279,6 @@ fn a_pause_marks_the_curve_and_what_is_captured_of_it() {
         let l = loaded.iter().find(|l| l.id == t.id).expect("saved");
         assert_eq!(l.stale, t.stale, "{}", t.edit.name);
     }
+    // The set's curve is computed again from what was saved.
+    assert_eq!(curve(&mut r).map(|c| c.columns), Some(s.columns));
 }

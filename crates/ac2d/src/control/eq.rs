@@ -4,9 +4,9 @@
 
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
-    CalState, EqBody, EqEdit, EqRealisation, EqSet, EqSnapshot, LogGridSpec, MathConfig,
-    MathDomain, MathExpr, MathOp, MeasConfig, MeasKind, MeasScope, Measurement, Operand, PeakQ,
-    TraceKind, TraceMeta, TraceOwner, TraceSource,
+    CalState, EqBasis, EqBody, EqEdit, EqRealisation, EqSet, EqShape, EqSnapshot, LogGridSpec,
+    MathConfig, MathDomain, MathExpr, MathOp, MeasConfig, MeasKind, MeasScope, Measurement,
+    Operand, PeakQ, StaleCapture, TraceKind, TraceMeta, TraceOwner, TraceSource,
 };
 use ac2_proto::units::{EqSetId, Hz, MeasId, Seconds, TraceId, WallNs};
 use ac2_proto::{Command, GridDef, ProtoError, ReplyBody};
@@ -18,6 +18,7 @@ use num_complex::Complex64;
 
 use super::{Control, static_grid};
 use crate::jobs::math::Held;
+use crate::jobs::stale;
 use crate::route::Peer;
 use crate::util::{invalid, missing, refused, wall_ns};
 
@@ -134,10 +135,34 @@ impl Control {
             .map_err(|e| invalid(e.to_string()))
     }
 
+    /// The stale columns of what `bodies` filter with: those of the measured responses their
+    /// active sections multiply in. Every other section is exact.
+    fn eq_stale<'a>(
+        &self,
+        bodies: impl IntoIterator<Item = &'a EqBody>,
+    ) -> Option<Box<StaleCapture>> {
+        let used: Vec<TraceId> = bodies
+            .into_iter()
+            .filter(|b| b.enabled)
+            .flat_map(|b| b.sections.iter().filter(|s| s.enabled))
+            .filter_map(|s| match s.shape {
+                EqShape::Response { trace } => Some(trace),
+                _ => None,
+            })
+            .collect();
+        let traces = self.store.state().traces.iter();
+        stale::of_traces(
+            traces
+                .filter(|t| used.contains(&t.id))
+                .filter_map(|t| t.stale.as_deref()),
+        )
+    }
+
     /// Stores (or restores) set `set`'s filter curve as its locked trace, under its rev.
     fn eq_store_trace(&mut self, m: &Measurement, set: &EqSet) -> Result<(), ProtoError> {
         let grid = eq_grid(&m.config.kind);
         let columns = self.eq_columns(&set.body, &grid)?;
+        let stale = self.eq_stale([&set.body]);
         let source = TraceSource::Eq {
             meas: m.id,
             set: set.id,
@@ -157,6 +182,7 @@ impl Control {
                     .insert(t.id, grid, columns.into(), None, None, None);
                 t.source = source;
                 t.grid_id = gid;
+                t.stale = stale;
                 t.edit.name.clone_from(&set.body.name);
                 self.commit(Change::Trace(Patch::Set(t)));
             }
@@ -186,7 +212,7 @@ impl Control {
                     eq_in: Vec::new(),
                     position: None,
                     captured_unsettled: false,
-                    stale: None,
+                    stale,
                     superseded: false,
                 };
                 self.add_trace(t, grid, columns, None, None, None);
@@ -479,8 +505,17 @@ impl Control {
         let eq_in = self.eq_in_of(s, curve);
         let freqs = grid.centres();
         let resp = |id| self.eq_response(id, grid, &freqs);
-        let (_, h) =
+        let (basis, h) =
             eq::prediction(s, eq_in.as_ref(), &freqs, &resp).map_err(|e| invalid(e.to_string()))?;
+        // The factor holds what its basis divides or multiplies by; an unchanged set is no
+        // filter at all.
+        let stale = match basis {
+            EqBasis::Whole => self.eq_stale([&s.body]),
+            EqBasis::Change { .. } => {
+                self.eq_stale(std::iter::once(&s.body).chain(eq_in.iter().map(|e| &e.body)))
+            }
+            EqBasis::NoChange { .. } => None,
+        };
         Ok(Held {
             columns: eq::columns(&h),
             delay: 0.0,
@@ -490,7 +525,7 @@ impl Control {
             weighting: None,
             level_difference: false,
             mic_curve: false,
-            stale: Vec::new(),
+            stale: stale.iter().flat_map(|s| s.ranges()).collect(),
         })
     }
 

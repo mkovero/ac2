@@ -1455,8 +1455,11 @@ is, *STALE 12 s*. When sound returns, each part of the curve stays dimmed until 
 holds nothing from before the pause. The highs are new within a fraction of a second, the
 lows after two or three seconds more: the row says where, *STALE 14 s below 350 Hz*, a dashed
 line marks the edge, and the cursor's row says the age at a stale frequency. The impulse
-response is old or new as a whole. A curve that is stopped, late or without audio says only
-that. Stopping ac2's own generator is no pause: it restarts the averages.
+response is old or new as a whole. A curve that is late or without audio says only that; a
+stopped one also says what was stale when it stopped, *stale 12 s at capture*. A spectrum or
+RTA level filtered through a stale transfer curve, live or stored, names that part in its
+legend row the same way, and so does the curve of an EQ whose response section was measured
+stale. Stopping ac2's own generator is no pause: it restarts the averages.
 
 A **new** transfer, sweep, level-steps or dynamics measurement whose reference is an own
 output (*out 5*, opened as a source) starts with exactly that output in its generator
