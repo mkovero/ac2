@@ -63,11 +63,11 @@ fn a_preset_turns_the_meter_on_and_keeps_a_transfer() {
     );
     let text = describe(Some(&d));
     assert!(
-        text.contains("band Leq 20–200 Hz · §13 correction 3 dB"),
+        text.contains("band Leq 20–200 Hz · §13 correction +3 dB"),
         "{text}"
     );
     assert!(
-        text.contains("  63 Hz band LZeq 60 min (z:1h@63hz): no limit · warn 3 dB"),
+        text.contains("  63 Hz band LZeq 60 min (z:1h@63hz): no limit · warn 3.0 dB"),
         "{text}"
     );
     assert!(text.contains("transfer from "), "{text}");
@@ -142,12 +142,12 @@ fn windows_and_limits_are_set_like_leq_windows() {
     assert_eq!(d.windows[1].limit, Some(DbSpl(70.0)));
     let text = describe(Some(&d));
     assert!(
-        text.contains("  63 Hz band LCeq 5 min (c:5min@63hz): 70 dB · warn 2 dB"),
+        text.contains("  63 Hz band LCeq 5 min (c:5min@63hz): 70.0 dB SPL · warn 2.0 dB"),
         "{text}"
     );
     assert!(
         text.contains(
-            "  63 Hz band LZeq 60 min (z:1h@63hz): night 42 dB, day 5 dB higher · warn 3 dB"
+            "  63 Hz band LZeq 60 min (z:1h@63hz): night 42.0 dB SPL, day 5.0 dB higher · warn 3.0 dB"
         ),
         "{text}"
     );
@@ -310,6 +310,15 @@ fn log_parses_and_reads() {
         t.ends_with("dB SPL: 71.2 — — — — 80.5 — — — — — — — — — — — — — — — — — — — — — —"),
         "{t}"
     );
+    // Without a sensitivity the rows are digital levels, signed as everywhere.
+    for r in &mut l.rows {
+        r.sensitivity = None;
+        for v in r.levels.iter_mut().flatten() {
+            *v -= 100.0;
+        }
+    }
+    let t = log_text("FOH SPL", &l, |_| 3 * 3600);
+    assert!(t.contains("dBFS: −28.8 — — — — −19.5 —"), "{t}");
 }
 
 #[test]
@@ -398,7 +407,7 @@ fn the_predicted_window_is_set_alone() {
     assert_eq!(p.warn_margin, Db(3.0));
     let text = describe(Some(&c));
     assert!(
-        text.contains("  predicted LAeq 15 min night ≤ 25.0 dB SPL · warn 3 dB"),
+        text.contains("  predicted LAeq 15 min night ≤ 25.0 dB SPL · warn 3.0 dB"),
         "{text}"
     );
     // Another length keeps the limits; `none` removes one.

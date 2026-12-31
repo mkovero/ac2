@@ -25,6 +25,7 @@ use ac2_audio::{
     SampleFormat, SignalSource, Slot, SourceLevel, StaticLatency, StopOutcome, TransportStats,
 };
 use ac2_core::generator::{BandLimit, Generator, GeneratorConfig, GeneratorError, Signal};
+use ac2_scene::format;
 use serde::Serialize;
 
 pub use loopback::LoopbackReport;
@@ -239,11 +240,13 @@ impl std::fmt::Display for Failure {
             Self::StreamEnded => f.write_str("the stream ended on its own"),
             Self::InputRate { ppm } => write!(
                 f,
-                "capture clock {ppm:+.0} ppm off its rate (limit ±{RATE_TOLERANCE_PPM:.0})"
+                "capture clock {} ppm off its rate (limit ±{RATE_TOLERANCE_PPM:.0})",
+                format::signed(*ppm, 0)
             ),
             Self::OutputRate { ppm } => write!(
                 f,
-                "output clock {ppm:+.0} ppm off its rate (limit ±{RATE_TOLERANCE_PPM:.0})"
+                "output clock {} ppm off its rate (limit ±{RATE_TOLERANCE_PPM:.0})",
+                format::signed(*ppm, 0)
             ),
             Self::LevelLimited { samples } => {
                 write!(f, "{samples} output samples hit the level limit")
@@ -254,12 +257,15 @@ impl std::fmt::Display for Failure {
             }
             Self::LoopbackJumped { count, from, to } => write!(
                 f,
-                "the output→input offset jumped {count} times (first {from} → {to} samples)"
+                "the output→input offset jumped {count} times (first {} → {} samples)",
+                format::fixed(*from as f64, 0),
+                format::fixed(*to as f64, 0)
             ),
             Self::LoopbackLost { count } => write!(f, "the loopback lock was lost {count} times"),
             Self::ClockDrift { ppm } => write!(
                 f,
-                "output and input drift {ppm:+.2} ppm: they are not on one clock"
+                "output and input drift {} ppm: they are not on one clock",
+                format::signed(*ppm, 2)
             ),
         }
     }
@@ -419,7 +425,9 @@ fn level_error(e: GeneratorError) -> SetupError {
             requested_dbfs,
             ceiling_dbfs,
         } => format!(
-            "{requested_dbfs:.1} dBFS is above the self-test maximum of {ceiling_dbfs:.0} dBFS"
+            "{} is above the self-test maximum of {}",
+            format::dbfs(requested_dbfs),
+            format::dbfs(ceiling_dbfs)
         ),
         other => other.to_string(),
     })

@@ -5,7 +5,7 @@ use ac2_proto::model::{
     LeqConfig, LeqPreset, LeqWindow, MeasConfig, MeasKind, Measurement, PeakLimit, PeakQuantity,
     PositionCorrection, SplConfig, SplLogPage, SplLogWhich, State, TimeWeighting, Weighting,
 };
-use ac2_proto::units::{Db, Seconds};
+use ac2_proto::units::{Db, DbSpl, Seconds};
 use ac2_proto::{Command, ReplyBody};
 use serde_json::json;
 
@@ -285,8 +285,8 @@ fn dropped_limits(cur: &LeqConfig, new: &LeqConfig) -> Option<String> {
                 .any(|w| w.duration == o.duration && w.weighting == o.weighting)
         })
         .filter_map(|o| {
-            let l = ac2_scene::format::level(o.limit?.0);
-            Some(format!("{} ≤ {l} dB", ac2_scene::leq::window_name(o)))
+            let l = ac2_scene::format::spl(o.limit?.0);
+            Some(format!("{} ≤ {l}", ac2_scene::leq::window_name(o)))
         })
         .collect();
     let what = if gone.len() == 1 {
@@ -301,20 +301,22 @@ fn dropped_limits(cur: &LeqConfig, new: &LeqConfig) -> Option<String> {
 /// measuring-position correction.
 fn windows_table(cfg: &LeqConfig, position: Option<PositionCorrection>) -> String {
     let mut t = output::table(&["window", "limit", "warn within"]);
-    let db = |v: f64| format!("{} dB", ac2_scene::format::level(v));
+    // A limit is a level, its margin a difference in bare dB.
+    let limit = |l: DbSpl| ac2_scene::format::spl(l.0);
+    let margin = |m: Db| format!("{} dB", ac2_scene::format::level(m.0));
     for w in &cfg.windows {
         t.add_row(vec![
             ac2_scene::leq::window_name(w),
-            w.limit.map_or_else(|| "none".to_owned(), |l| db(l.0)),
-            db(w.warn_margin.0),
+            w.limit.map_or_else(|| "none".to_owned(), limit),
+            margin(w.warn_margin),
         ]);
     }
     for q in PeakQuantity::ALL {
         if let Some(l) = cfg.peaks.get(q) {
             t.add_row(vec![
                 format!("{} (highest second of 10 s)", q.name()),
-                db(l.limit.0),
-                db(l.warn_margin.0),
+                limit(l.limit),
+                margin(l.warn_margin),
             ]);
         }
     }
@@ -671,7 +673,7 @@ mod tests {
         assert_eq!(names(&z), ["LZeq 30 min"]);
         assert_eq!(
             dropped_limits(&cur, &z).as_deref(),
-            Some("limit gone with its window: LAeq 30 min ≤ 99.0 dB")
+            Some("limit gone with its window: LAeq 30 min ≤ 99.0 dB SPL")
         );
         let z = set(Weighting::Z, &["--windows", "30min"]);
         assert_eq!(names(&z), ["LZeq 30 min"]);
@@ -769,6 +771,11 @@ mod tests {
         );
         let table = windows_table(&c, Some(PositionCorrection::both(4.0)));
         assert!(table.contains("LCpeak (highest second of 10 s)"), "{table}");
+        let row = |head: &str| {
+            let l = table.lines().find(|l| l.contains(head));
+            l.unwrap_or_else(|| panic!("{head}: {table}")).to_owned()
+        };
+        assert!(row("LCpeak").contains("135.0 dB SPL"), "{table}");
         assert!(table.contains("position: corrected +4.0 dB"), "{table}");
         let p = apply_position(None, &set_args(&["--position", "4db"])).expect("valid");
         assert_eq!(p, Some(PositionCorrection::both(4.0)));

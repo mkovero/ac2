@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use ac2_client::{Arrival, Latest};
 use ac2_proto::{Subscription, Topic};
+use ac2_scene::format;
 use serde::Serialize;
 
 use crate::CliError;
@@ -300,7 +301,7 @@ const AGE_NOTE: &str = "age = arrival wall clock here − capture_wall_ns on the
 
 fn ms(s: &Option<Spread>, f: impl Fn(&Spread) -> f64) -> String {
     s.as_ref()
-        .map_or_else(|| "—".into(), |s| format!("{:.1}", f(s)))
+        .map_or_else(|| "—".into(), |s| format::fixed(f(s), 1))
 }
 
 /// One line for the running summary.
@@ -365,7 +366,7 @@ fn text(c: &Closing<'_>) -> String {
         ms(a, |x| x.p95),
         ms(a, |x| x.max),
         s.age_drift_ms_per_min
-            .map_or_else(|| "—".into(), |d| format!("{d:+.2}"))
+            .map_or_else(|| "—".into(), |d| format::signed(d, 2))
     );
     let _ = writeln!(
         o,
@@ -384,7 +385,8 @@ fn text(c: &Closing<'_>) -> String {
     if let Some(off) = c.clock_offset_ms {
         let _ = writeln!(
             o,
-            "  clock offset     daemon − local ≈ {off:+.1} ms (keepalive estimate)"
+            "  clock offset     daemon − local ≈ {} ms (keepalive estimate)",
+            format::signed(off, 1)
         );
     }
     let _ = writeln!(o, "  note             {}", c.note);
@@ -567,6 +569,24 @@ mod tests {
         assert!((d - 3498.889).abs() < 0.01, "{d}");
         assert!((s.mbit_s - 11.0 * 1000.0 * 8.0 / 1e6).abs() < 1e-9);
         assert!(line(&s, 1.0).contains("9 frames"));
+
+        // This host's clock behind the daemon's: ages below zero, with a real minus.
+        let mut behind = s;
+        if let Some(a) = behind.age_ms.as_mut() {
+            (a.min, a.p50) = (-3.21, -1.0);
+        }
+        behind.age_drift_ms_per_min = Some(-0.5);
+        let t = text(&Closing {
+            meas: "FOH",
+            topic: "t".into(),
+            note: AGE_NOTE,
+            rate_hz: None,
+            clock_offset_ms: Some(-2.0),
+            summary: &behind,
+        });
+        for want in ["min −3.2 p50 −1.0", "drift −0.50 ms/min", "≈ −2.0 ms"] {
+            assert!(t.contains(want), "{want}: {t}");
+        }
     }
 
     #[test]

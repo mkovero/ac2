@@ -3,12 +3,12 @@
 use ac2_client::expect_body;
 use ac2_proto::model::{
     BAND_NOMINAL_HZ, BandCorrection, BandLeqConfig, BandLeqPreset, BandLevelSource,
-    BandTransferSet, BandWindow, ImpulseCorrection, LeqWindow, MeasConfig, MeasKind, Measurement,
-    PredictedWindow, SplBandLog, SplConfig, State, TonalCorrection, Weighting,
+    BandTransferSet, BandWindow, ImpulseCorrection, LeqWindow, LevelScale, MeasConfig, MeasKind,
+    Measurement, PredictedWindow, SplBandLog, SplConfig, State, TonalCorrection, Weighting,
 };
 use ac2_proto::units::{Db, DbSpl, Hz, Seconds, WallNs};
 use ac2_proto::{Command, ReplyBody};
-use ac2_scene::band_leq;
+use ac2_scene::{band_leq, format};
 
 use super::leq::{meter, spl_config};
 use super::{connect, find_meas, state};
@@ -246,22 +246,26 @@ fn describe(c: Option<&BandLeqConfig>) -> String {
         return "band meter off".to_owned();
     };
     let shown = c.shown();
+    // A limit is a level; a margin or a raise is a difference, in bare dB.
+    let diff = |v: f64| format!("{} dB", format::level(v));
     let mut lines = vec![format!(
         "band Leq {} · §13 correction {} dB",
         band_leq::bands_text(&shown),
-        c.correction.db()
+        format::signed(c.correction.db(), 0)
     )];
     for w in &c.windows {
         let limit = match (w.limit, w.day_offset) {
-            (Some(l), Some(o)) => format!("night {} dB, day {} dB higher", l.0, o.0),
-            (Some(l), None) => format!("{} dB", l.0),
+            (Some(l), Some(o)) => {
+                format!("night {}, day {} higher", format::spl(l.0), diff(o.0))
+            }
+            (Some(l), None) => format::spl(l.0),
             (None, _) => "no limit".to_owned(),
         };
         lines.push(format!(
-            "  {} ({}): {limit} · warn {} dB",
+            "  {} ({}): {limit} · warn {}",
             band_leq::band_window_name(w.band.0, w.duration.0, w.weighting),
             arg_of(w),
-            w.warn_margin.0
+            diff(w.warn_margin.0)
         ));
     }
     if c.windows.is_empty() {
@@ -269,9 +273,9 @@ fn describe(c: Option<&BandLeqConfig>) -> String {
     }
     lines.push(match &c.predicted {
         Some(p) => format!(
-            "  {} · warn {} dB",
+            "  {} · warn {}",
             band_leq::predicted_summary(p),
-            p.warn_margin.0
+            diff(p.warn_margin.0)
         ),
         None => "  no predicted LAeq".to_owned(),
     });
@@ -473,25 +477,26 @@ pub(crate) fn log_text(name: &str, l: &SplBandLog, offset_s: impl Fn(WallNs) -> 
             t.push_str(&format!(
                 "\n  {:>7} Hz  {}",
                 band_leq::band_label(*hz),
-                v.map_or_else(|| "—".into(), |v| format!("{:.1}", v.0))
+                v.map_or_else(|| "—".into(), |v| format::level(v.0))
             ));
         }
     }
     for r in &l.rows {
-        let unit = if r.sensitivity.is_some() {
-            "dB SPL"
+        let scale = if r.sensitivity.is_some() {
+            LevelScale::DbSpl
         } else {
-            "dBFS"
+            LevelScale::Dbfs
         };
         let levels: Vec<String> = r
             .levels
             .iter()
-            .map(|v| v.map_or_else(|| "—".into(), |v| format!("{v:.1}")))
+            .map(|v| v.map_or_else(|| "—".into(), |v| format::level_on(v, scale)))
             .collect();
         t.push_str(&format!(
-            "\n  {} {:.2} s {unit}: {}",
+            "\n  {} {:.2} s {}: {}",
             bt::time_of_day(r.start, offset_s(r.start)),
             r.measured.0,
+            scale.unit(),
             levels.join(" ")
         ));
     }

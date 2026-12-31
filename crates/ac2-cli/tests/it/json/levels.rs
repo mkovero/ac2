@@ -198,7 +198,7 @@ async fn levels_set_shows_the_rig_and_reset_clears_the_holds() -> R {
     let t = ac2(&f, &["levels", "set", "--ballistic", "momentary"]).await?;
     assert!(
         t.stdout.contains("programme meters: Mom loudness;")
-            && t.stdout.contains("loudness target -16 LUFS"),
+            && t.stdout.contains("loudness target −16.0 LUFS"),
         "{}",
         t.stdout
     );

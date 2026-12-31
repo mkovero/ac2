@@ -118,9 +118,12 @@ pub(crate) fn text(m: &StampsMeta) -> String {
         (Some(r), Some(sigma)) => {
             let _ = writeln!(
                 s,
-                "  capture_ns fit   {:+.3} ppm against the stamp clock, residual σ {:.0} ns \
+                "  capture_ns fit   {} ppm against the stamp clock, residual σ {:.0} ns \
                  ({} blocks, {} contiguous stretch(es))",
-                r.ppm, sigma, e.fit.points, e.fit.segments
+                ac2_scene::format::signed(r.ppm, 3),
+                sigma,
+                e.fit.points,
+                e.fit.segments
             );
         }
         _ => {

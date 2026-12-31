@@ -11,6 +11,7 @@ use ac2_proto::units::MeasId;
 use ac2_proto::{Command, ReplyBody};
 use ac2_proto::{WalkCaptureArgs, WalkGotoArgs, WalkRedoArgs, WalkSkipArgs, WalkSwapArgs};
 use ac2_room::pattern::{Preset, suggest};
+use ac2_scene::format::fixed;
 use ac2_scene::room::BandSet;
 
 use super::{connect, find_meas, state};
@@ -322,8 +323,12 @@ fn plan_text(p: &PlanSpec) -> String {
     }
     for m in &p.markers {
         t.push_str(&format!(
-            "  {:?} {}  ({:.1}, {:.1}, {:.1} m)\n",
-            m.kind, m.name, m.at[0], m.at[1], m.at[2]
+            "  {:?} {}  ({}, {}, {} m)\n",
+            m.kind,
+            m.name,
+            fixed(m.at[0], 1),
+            fixed(m.at[1], 1),
+            fixed(m.at[2], 1)
         ));
     }
     t
@@ -389,8 +394,11 @@ fn walk_text(w: &WalkState, s: &State) -> String {
             String::new()
         };
         t.push_str(&format!(
-            "{here} {:<6} ({:5.1}, {:5.1}, {:.2} m)  {state}{mic}\n",
-            p.label, p.at[0], p.at[1], p.at[2]
+            "{here} {:<6} ({:>5}, {:>5}, {} m)  {state}{mic}\n",
+            p.label,
+            fixed(p.at[0], 1),
+            fixed(p.at[1], 1),
+            fixed(p.at[2], 2)
         ));
     }
     if w.step.is_none() {

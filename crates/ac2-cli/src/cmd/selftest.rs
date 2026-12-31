@@ -10,6 +10,8 @@ use ac2_audio::{
     IndexExactness, StaticLatency,
 };
 
+use ac2_scene::format;
+
 use super::devsel;
 use crate::args::{BackendArg, Cli, SelftestCapture, SelftestCmd, SelftestDuplex};
 use crate::output::Out;
@@ -203,8 +205,8 @@ async fn duplex(a: &SelftestDuplex, out: &mut Out<'_>) -> Result<(), CliError> {
     let duration = Duration::from_secs_f64(a.duration.0.0.clamp(0.1, 86_400.0));
     match emit {
         Some(e) => eprintln!(
-            "ac2: emitting pink noise at {:.1} dBFS on output {} for {:.0} s (Ctrl-C fades out)",
-            e.level_dbfs,
+            "ac2: emitting pink noise at {} on output {} for {:.0} s (Ctrl-C fades out)",
+            format::dbfs(e.level_dbfs),
             e.loopback_out + 1,
             duration.as_secs_f64()
         ),
@@ -300,6 +302,14 @@ fn channels(list: &[u16]) -> String {
     ac2_scene::unit_text::channels_text(list)
 }
 
+/// `1: −6.0`, `2: —`: input `ch`'s highest sample, dBFS.
+fn peak_text(ch: u16, peak: Option<f64>) -> String {
+    match peak {
+        Some(db) => format!("{}: {}", ch + 1, format::signed(db, 1)),
+        None => format!("{}: {}", ch + 1, format::NO_VALUE),
+    }
+}
+
 /// The report as text a tester can paste.
 pub(crate) fn text(r: &DuplexReport) -> String {
     let mut s = String::new();
@@ -317,8 +327,8 @@ pub(crate) fn text(r: &DuplexReport) -> String {
         r.seconds,
         match &r.emit {
             Some(e) => format!(
-                "pink noise {:.1} dBFS, output {} → input {}",
-                e.level_dbfs,
+                "pink noise {}, output {} → input {}",
+                format::dbfs(e.level_dbfs),
                 e.loopback_out + 1,
                 e.loopback_in + 1
             ),
@@ -409,10 +419,7 @@ pub(crate) fn text(r: &DuplexReport) -> String {
             .unwrap_or_default()
             .iter()
             .zip(&c.peak_dbfs)
-            .map(|(ch, p)| match p {
-                Some(db) => format!("{}: {db:.1}", ch + 1),
-                None => format!("{}: -inf", ch + 1),
-            })
+            .map(|(ch, p)| peak_text(*ch, *p))
             .collect();
         let _ = writeln!(s, "input peaks  {} dBFS", peaks.join(", "));
     }
@@ -426,11 +433,10 @@ pub(crate) fn text(r: &DuplexReport) -> String {
         let _ = writeln!(s, "play lead    {}", spread_ms(&o.playback_lead));
     }
     let rate = |c: &Option<selftest::ClockRate>| match c {
-        // Adding zero turns a rounded −0 into 0.
         Some(c) => format!(
-            "{:.2} Hz ({:+} ppm over {:.1} s)",
+            "{:.2} Hz ({} ppm over {:.1} s)",
             c.hz,
-            c.ppm.round() + 0.0,
+            format::signed(c.ppm, 0),
             c.span_s
         ),
         None => "—".into(),
@@ -461,7 +467,11 @@ pub(crate) fn text(r: &DuplexReport) -> String {
             s,
             "loopback     offset {}; locks {}, jumps {}, lost {}; windows {} ({} timed)",
             match (l.offset_samples, l.offset_ms) {
-                (Some(o), Some(ms)) => format!("{o} samples ({ms:.3} ms)"),
+                (Some(o), Some(ms)) => format!(
+                    "{} samples ({})",
+                    format::fixed(o as f64, 0),
+                    format::ms(ms / 1e3, 3)
+                ),
                 _ => "none".into(),
             },
             l.locks,
@@ -474,14 +484,17 @@ pub(crate) fn text(r: &DuplexReport) -> String {
             s,
             "drift        {}",
             match (l.drift_ppm, l.drift_span_s) {
-                (Some(p), Some(span)) => format!("{p:+.2} ppm over {span:.0} s"),
+                (Some(p), Some(span)) => {
+                    format!("{} ppm over {span:.0} s", format::signed(p, 2))
+                }
                 _ => "not judged (needs a longer run)".into(),
             }
         );
         if let Some(db) = l.loopback_dbfs {
             let _ = writeln!(
                 s,
-                "loop level   {db:.1} dBFS{}",
+                "loop level   {}{}",
+                format::dbfs(db),
                 l.psr_db
                     .map(|p| format!(", peak-to-sidelobe {p:.1} dB"))
                     .unwrap_or_default()
@@ -570,6 +583,43 @@ mod tests {
             } => a,
             other => panic!("parsed {other:?}"),
         }
+    }
+
+    /// Levels and rates carry the typographic minus; silence reads as no value.
+    #[test]
+    fn the_report_writes_numbers_as_the_app_does() {
+        let r = DuplexReport {
+            pass: false,
+            failures: vec![selftest::Failure::ClockDrift { ppm: -3.456 }],
+            seconds: 5.0,
+            emit: None,
+            opened: None,
+            capture: None,
+            output: None,
+            host_events: None,
+            transport: None,
+            limited_samples: 0,
+            stop: None,
+            loopback: Some(selftest::LoopbackReport {
+                offset_samples: Some(-12),
+                offset_ms: Some(-0.25),
+                drift_ppm: Some(-3.456),
+                drift_span_s: Some(5.0),
+                loopback_dbfs: Some(-40.04),
+                ..Default::default()
+            }),
+        };
+        let t = text(&r);
+        for want in [
+            "−12 samples (−0.250 ms)",
+            "drift        −3.46 ppm over 5 s",
+            "loop level   −40.0 dBFS",
+            "drift −3.46 ppm: they are not on one clock",
+        ] {
+            assert!(t.contains(want), "{want}: {t}");
+        }
+        assert_eq!(peak_text(0, Some(-6.02)), "1: −6.0");
+        assert_eq!(peak_text(1, None), "2: —");
     }
 
     #[test]

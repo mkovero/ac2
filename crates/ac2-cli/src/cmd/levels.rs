@@ -307,9 +307,9 @@ fn inputs_table(st: &State, f: &StreamLevelsFrame) -> String {
                     .map_or(ac2_scene::format::NO_VALUE, kind_word)
                     .to_owned(),
                 reads.word().to_owned(),
-                level_text(f.ppm[i], reads.unit()),
-                level_text(f.true_peak[i], "dBTP"),
-                level_text(f.max[i], reads.unit()),
+                digital_text(f.ppm[i], reads.unit()),
+                digital_text(f.true_peak[i], "dBTP"),
+                digital_text(f.max[i], reads.unit()),
                 f.overs[i].to_string(),
                 clip,
             ],
@@ -319,9 +319,9 @@ fn inputs_table(st: &State, f: &StreamLevelsFrame) -> String {
                     input.text(),
                     "remote".to_owned(),
                     reads.word().to_owned(),
-                    level_text(f.ppm[i], reads.unit()),
-                    level_text(f.true_peak[i], "dBTP"),
-                    level_text(f.max[i], reads.unit()),
+                    digital_text(f.ppm[i], reads.unit()),
+                    digital_text(f.true_peak[i], "dBTP"),
+                    digital_text(f.max[i], reads.unit()),
                     f.overs[i].to_string(),
                     clip,
                 ]
@@ -392,17 +392,16 @@ fn loudness_table(
         "since",
     ]);
     for (m, l) in sources.iter().zip(loudness) {
-        let lufs = |v: f64| level_text(v, "LUFS");
         t.add_row([
             source_name(&m.source, names),
-            lufs(l.momentary.0),
-            lufs(l.short_term.0),
+            lufs_text(l.momentary.0),
+            lufs_text(l.short_term.0),
             l.integrated
-                .map_or_else(|| WAITING.to_owned(), |v| lufs(v.0)),
+                .map_or_else(|| WAITING.to_owned(), |v| lufs_text(v.0)),
             range_text(l),
-            lufs(l.max_momentary.0),
-            lufs(l.max_short_term.0),
-            level_text(l.max_true_peak.0, "dBTP"),
+            lufs_text(l.max_momentary.0),
+            lufs_text(l.max_short_term.0),
+            digital_text(l.max_true_peak.0, "dBTP"),
             ac2_scene::time::local_clock(m.since, captured_at, local_offset_s),
         ]);
     }
@@ -521,19 +520,29 @@ async fn one_frame(
     })
 }
 
-fn level_text(v: impl Into<f64>, unit: &str) -> String {
+/// A digital level, signed: `−3.1 dBFS`, `+0.5 dBTP`, `—`.
+fn digital_text(v: impl Into<f64>, unit: &str) -> String {
     let v: f64 = v.into();
     if v.is_finite() {
-        format!("{v:.1} {unit}")
+        format!("{} {unit}", ac2_scene::format::signed(v, 1))
     } else {
-        "—".to_owned()
+        ac2_scene::format::NO_VALUE.to_owned()
+    }
+}
+
+/// `−23.0 LUFS`, `—`.
+fn lufs_text(v: f64) -> String {
+    if v.is_finite() {
+        format!("{} LUFS", ac2_scene::format::fixed(v, 1))
+    } else {
+        ac2_scene::format::NO_VALUE.to_owned()
     }
 }
 
 /// `+0.87`, or which side is quiet.
 pub(crate) fn correlation_text(r: Option<f32>, quiet: Option<QuietSide>) -> String {
     match (r, quiet) {
-        (Some(r), _) => format!("{r:+.2}"),
+        (Some(r), _) => ac2_scene::format::signed(f64::from(r), 2),
         (None, Some(QuietSide::Left)) => "left quiet".to_owned(),
         (None, Some(QuietSide::Right)) => "right quiet".to_owned(),
         (None, Some(QuietSide::Both)) => "both quiet".to_owned(),
@@ -544,13 +553,13 @@ pub(crate) fn correlation_text(r: Option<f32>, quiet: Option<QuietSide>) -> Stri
 /// The settings as `levels set` and `rig status` say them.
 pub(crate) fn settings_text(l: &LevelsSettings) -> String {
     format!(
-        "programme meters: {}; correlation over {}; over above {} dBTP; gate {} dBFS; \
-         loudness target {} LUFS",
+        "programme meters: {}; correlation over {}; over above {}; gate {}; \
+         loudness target {}",
         l.ballistic.word(),
         l.correlation_window.text(),
-        l.over_threshold.0,
-        l.correlation_gate.0,
-        l.loudness_target.0
+        digital_text(l.over_threshold.0, "dBTP"),
+        digital_text(l.correlation_gate.0, "dBFS"),
+        lufs_text(l.loudness_target.0)
     )
 }
 
@@ -715,6 +724,24 @@ mod tests {
         );
     }
 
+    /// Every negative level carries the typographic minus and a digital one its sign, as the
+    /// Programme pane writes them; a loudness is unsigned above zero there too.
+    #[test]
+    fn levels_are_written_as_the_pane_writes_them() {
+        assert_eq!(digital_text(-3.12_f32, "dBFS"), "−3.1 dBFS");
+        assert_eq!(digital_text(0.52, "dBTP"), "+0.5 dBTP");
+        assert_eq!(digital_text(-0.01, "dBTP"), "0.0 dBTP");
+        assert_eq!(digital_text(f64::NEG_INFINITY, "dBFS"), "—");
+        assert_eq!(lufs_text(-23.04), "−23.0 LUFS");
+        assert_eq!(lufs_text(1.0), "1.0 LUFS");
+        assert_eq!(correlation_text(Some(-0.42), None), "−0.42");
+        assert_eq!(correlation_text(Some(0.874), None), "+0.87");
+        let f = frame(Ballistic::TruePeak, vec![0, 1, 2]);
+        let st = samples::state();
+        let t = inputs_table(&st, &f);
+        assert!(t.contains('−') && !t.contains(" -"), "{t}");
+    }
+
     #[test]
     fn the_settings_line_names_the_loudness_target() {
         let l = LevelsSettings {
@@ -722,7 +749,11 @@ mod tests {
             ..LevelsSettings::default()
         };
         let t = settings_text(&l);
+        assert!(!t.contains(" -"), "{t}");
         assert!(t.starts_with("programme meters: Short loudness;"), "{t}");
-        assert!(t.ends_with("; loudness target -23 LUFS"), "{t}");
+        assert!(
+            t.ends_with("; over above 0.0 dBTP; gate −60.0 dBFS; loudness target −23.0 LUFS"),
+            "{t}"
+        );
     }
 }

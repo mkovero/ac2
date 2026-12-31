@@ -118,11 +118,19 @@ fn role_name(r: Role) -> &'static str {
     }
 }
 
+/// Whole µs. One-way times hold the two hosts' clock offset, so they can be below zero.
+fn us(v: f64) -> String {
+    ac2_scene::format::fixed(v, 0)
+}
+
 fn q(s: &mut String, label: &str, q: &Quantiles) {
     let _ = writeln!(
         s,
-        "  {label:<17}p50 {:.0} µs, p99 {:.0} µs, p99.9 {:.0} µs, max {:.0} µs",
-        q.p50_us, q.p99_us, q.p999_us, q.max_us
+        "  {label:<17}p50 {} µs, p99 {} µs, p99.9 {} µs, max {} µs",
+        us(q.p50_us),
+        us(q.p99_us),
+        us(q.p999_us),
+        us(q.max_us)
     );
 }
 
@@ -199,16 +207,16 @@ pub(crate) fn text(m: &NetMeta) -> String {
         if let Some(sum) = &r.summary {
             let _ = writeln!(
                 s,
-                "  one-way floor    {:.0} µs (arrived − sent; holds the hosts' clock offset)",
-                sum.one_way_min_us
+                "  one-way floor    {} µs (arrived − sent; holds the hosts' clock offset)",
+                ac2_scene::format::fixed(sum.one_way_min_us, 0)
             );
             q(&mut s, "one-way jitter", &sum.one_way);
             q(&mut s, "vs schedule", &sum.vs_schedule);
             q(&mut s, "interval jitter", &sum.interval_jitter);
             let _ = writeln!(
                 s,
-                "  link offset      {:.2} ms (one-way p99.9 + one block)",
-                sum.link_offset_ms
+                "  link offset      {} (one-way p99.9 + one block)",
+                ac2_scene::format::ms(sum.link_offset_ms / 1e3, 2)
             );
         }
     }
