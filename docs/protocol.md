@@ -3212,10 +3212,10 @@ walk's before its measurement was ready as `walk.capture` says),
 `stale` (`StaleCapture` {`columns`: [`AgedRange` {`lo_hz`, `hi_hz`, `age`: s}], `ir`: s \| nil} \| nil:
 the part of a transfer capture averaged from before a pause of the signal, with its age at
 capture; an average, a math capture or a filtered level made of such traces has the ranges of
- all of them, as has the curve of an EQ whose active sections use them),
- `superseded` (a redone or skipped point's capture: kept, out of the walk's average),
- `crosstalk_mic_rev` (u32: counts the changes `trace.mic_curve` made to its crosstalk inputs'
- curves; data got at another count is out of date);
+all of them, as has the curve of an EQ whose active sections use them),
+`superseded` (a redone or skipped point's capture: kept, out of the walk's average),
+`crosstalk_mic_rev` (u32: counts the changes `trace.mic_curve` made to its crosstalk inputs'
+curves; data got at another count is out of date);
 `kind` one of
 `transfer`, `target`, `spectrum`, `rta`, `sweep`, `dynamics`, `level_steps`), `generator` (`rev` (its own revision, above), `leases` ([`LeaseInfo`], the lease held, above; `local`: the holder is a client of the local pair, which has
 no name of its own: show it as an app on this rig),

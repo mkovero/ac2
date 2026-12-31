@@ -4,12 +4,6 @@ Work found in use, not yet scheduled into a phase. Newest first. When an item la
 to `backlog-done.md` as one line with the commit. No status reports here: what is deployed is in
 `docs/rigs/pupu.md` *Deploy log*. Checked entry by entry against the code on 2026-12-25.
 
-## Sweep crosstalk: a mic curve put on the undriven input later
-
-- `trace.mic_curve` addresses a trace's one curve, the driven input's. A crosstalk input keeps the
-  curve that was in use at the run; one imported later cannot be put on it. Needs the input in the
-  command, in `ac2 trace mic` and in the app's *Set trace mic curve…*.
-
 ## Display truth (rules and proof: `display-truth.md`)
 
 **Not proven yet: do not call display truth done while anything stands here.** An entry leaves
@@ -25,34 +19,45 @@ only with a test against a known signal, or a check on the rig.
 - **Dynamics THD at the attack, bursts under 12 carrier periods** (the default 10 ms at 1 kHz too)
   still hide about -70 dB and lower as `< floor+6 dB`: cutting the window there moves right
   readings by 0.3 dB at 10 periods, 2 dB at 7.
-- **Dynamics THD at rest** has the settled one's old fault (the window runs into the next burst). No
-  view shows it; it is on the wire and in stored traces.
 - **Dynamics, release times with a loud thump** (-15 to -22 dB re the burst, 4 kHz carrier): up to
   5 carrier periods off, for the moving DC leaks into the one-period gain average: recovery
   103.4 ms for 102.0. Nothing says so. A longer average costs time resolution.
 - **Dynamics THD near the noise reads high**, for it holds the noise too: 1.3 dB on average where it is
   just shown, 0.4 dB at 10 dB over the noise, nothing from 20 dB.
 - **Dynamics tables stored before 2026-12-28** may state input noise as THD, and times off by up to
-  2 samples for a zero onset; nothing marks them.
-- **Dynamics with a second, slower detector** (programme-dependent release) is not tested.
+  2 samples for a zero onset; those stored before protocol 160 may hide a low THD at rest as below the
+  floor. Nothing marks them.
+- **Dynamics, a slow second detector** (closed-form tests, `two_stage.rs`): the figures match the gain during the
+  burst, but "settled" can come before the final gain (6.94 dB for 7.35 with a 10 %, 5 s part) and "recovered"
+  with 0.2 to 0.4 dB left; the baseline may then read as moved. Nothing says so.
 - **Audit of 2026-12-28, read from the code, not measured.** Of the matrix's 21 risks, 13 are
   fixed or no longer apply. Open:
-  - A measurement no pane draws gets no frames, so its row in the list cannot say `STALE` or name
-    a missing operand.
-  - The impulse response's arrival list gives levels under the axis floor; `ac2` tables write a
-    hyphen for minus, and one `ac2 leq` limit is unrounded and says `dB` alone.
+  - Rows of undrawn measurements say when the daemon or the audio stops and which operands a math trace
+    lacks. Not said: one measurement's job hanging while the daemon lives, a transfer stale only in
+    part (drawn or not), another rig's rows when that rig falls silent.
+  - The impulse response of a result held while two rigs' clocks are apart is not marked stale; the
+    curve is.
   - RTA bands stay blank after a start until their filter has filled (about 0.4 s at 25 Hz in
     thirds, up to 3.7 s at 1/24 octave), shaded as still averaging; before, they read low.
   - Wording: align figures weighted (12); the flying peak and the goniometer's auto-gain are said
     in the guide only (21, a choice of look).
-  - Not judged: RTA band-edge split, cursor against line in pixels, sweep smoothing at the floor,
-    target / EQ / stitch curves, room simulation marks, refusals shown only as a toast, remote
-    rigs' clocks, walk stamps.
+  - Not judged: remote rigs' clocks. In the values proved 2026-12-31 (`truth_curves`, `truth_cursor`,
+    `truth_sim`, `truth_sweep_floor`, `truth_rta_live`, `truth_walk`) not covered: phase and coherence
+    at the cursor, EQ phase, rooms that are no plain box, RTA fractions other than thirds, the walk
+    stamp's time as text.
+- **The RTA has no 20 Hz band** (owner asked 2026-12-31): its exact centre, 19.95 Hz, is under the
+  20 Hz start; the cursor there reads the 25 Hz band.
+- **RTA bands read white noise about 0.2 dB high** (owner asked), the noise bandwidth of third-order
+  filters. Say it in the guide, or correct it and make tones read low.
+- **Spectrum and RTA-line cursor** (owner asked) reads the nearest measured point while its upright
+  stays at the pointer: zoomed in, up to 3 to 6 dB off the drawn segment.
+- **Said once, then gone from the view** (owner asked): clocks lost during a sweep, dynamics or level
+  step run (the stored trace is unmarked), Leq history that could not be read (blank as if no data),
+  which sweep levels are missing, settings not saved for a restart.
 - **An arrival found at exactly 0 samples** reads as none found: an offset set from it is dropped if
   tracking then sees the arrival move. Telling them apart takes a field on the wire and in sessions.
 - **Line calibration on hum:** no frequency is stated, so with the tone off a loud, clean hum passes
   as the tone. Stating the frequency would close it.
-- **Not tested on screen against known answers:** a walk with one mic moved between captures.
 - **Delay without the stated device latency, between two rigs**: which latency is in the delay is
   read from the code and tested on simulated devices only. Check on the rack.
 - **Rig check**: one screenshot per view on ketunkolo, the situations the owner saw set up again.
@@ -69,10 +74,6 @@ only with a test against a known signal, or a check on the rig.
 - **Sweep and dynamics on a remote input are not proven with sound**: the fake rigs share no air,
   so the tests show window and alignment on a local input read through the joined feed
   (`remote_runs.rs`). Needs the rigs.
-- **Stale transfer curve, what its mark does not reach yet**: a measurement stopped while part of
-  it is stale says `stopped` alone; an EQ response measured from a stale trace carries no mark;
-  spectrum / RTA math filtered by a stale stored transfer says it only when captured; a result
-  held because two rigs' clocks parted is unmarked.
 - **JACK ports are taken by position among all physical ports** (`physical` in `jack_host.rs`): a
   second client with physical ports would shift "output k". Not live on the rigs (only `system`
   has them).
@@ -80,13 +81,6 @@ only with a test against a known signal, or a check on the rig.
 ## Band Leq (design `band-leq.md`)
 
 - A recorder's file-time marks for transfer spans; spans of a fast-pace replay.
-
-## Protocol tidy-up
-
-- **`EssSpec.fade_in` is mostly dead on the wire.** The sweep starts below the asked band at
-  a rising level, and that extension is the fade-in; the field may still act only where no
-  lower start fits. Drop it from `EssSpec` or state where it applies, in the same
-  `PROTO_VERSION` bump as the next sweep wire change.
 
 ## Performance and platforms
 
@@ -141,6 +135,9 @@ Targets: laptops with integrated GPUs on battery, and a Pi 4 class daemon for SP
 
 ## Flaky tests
 
+- **ac2d `holds::a_burst_between_two_reads_of_a_slow_client_is_held`**: "a live frame shows the burst", 7 of
+  400 runs with 8 to 30 at once, the same before and after the 2026-12-31 batch; none in 40 alone. Whether
+  the test or the daemon's holding back is at fault is not looked into.
 - **ac2-ui `measurement_tree_and_delete_choices` on macOS CI**: the `measurement_delete_choices`
   snapshot differed by 14 573 px once (a680dcd); passed on rerun. The live curves behind the
   dialog are not pinned.
