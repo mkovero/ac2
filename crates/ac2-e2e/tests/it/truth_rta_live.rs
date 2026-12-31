@@ -4,7 +4,9 @@
 
 use super::harness::R;
 use super::truth_rig::{FS, Rig, cable, now, number, sine, weighting_db};
-use ac2_proto::model::{BandFraction, MeasKind, RtaConfig, SpecAveraging, Weighting};
+use ac2_proto::model::{
+    BandFraction, GeneratorSettings, MeasKind, RtaConfig, Signal, SpecAveraging, Weighting,
+};
 use ac2_proto::units::MeasId;
 use ac2_scene::primitives::Viewport;
 use ac2_scene::spectrum::SpectrumScene;
@@ -152,5 +154,121 @@ fn slow_white_noise_reads_its_density_times_each_band() -> R {
             "{centre:.0} Hz: {text}, the noise there is {want:.2} ± {tolerance:.2}"
         );
     }
+    Ok(())
+}
+
+/// Third-octave bands from `lo` to `hi` by their number re 1 kHz: centre and level read.
+fn bands(rig: &mut Rig, pane: PaneId, lo: i32, hi: i32) -> R<Vec<(f64, f64)>> {
+    let mut v = Vec::new();
+    for k in lo..=hi {
+        let centre = 1000.0 * 10f64.powf(f64::from(k) / 10.0);
+        let s = at(rig, pane, centre);
+        v.push((centre, cursor(&s)?.1));
+    }
+    Ok(v)
+}
+
+/// The powers of `bands` added, dB.
+fn total(bands: &[(f64, f64)]) -> f64 {
+    let p: f64 = bands.iter().map(|b| 10f64.powf(b.1 / 10.0)).sum();
+    10.0 * p.log10()
+}
+
+/// The share of a tone at `hz` that the band about `centre` passes: a third-order
+/// Butterworth band-pass, half the power on either edge (IEC 61260-1 puts the edges at
+/// −3 dB), `1/(1 + x⁶)` with `x` the distance from the centre in half widths.
+fn share(hz: f64, centre: f64) -> f64 {
+    let r = hz / centre;
+    let half = 10f64.powf(0.05);
+    let x = (r - 1.0 / r) / (half - 1.0 / half);
+    1.0 / (1.0 + x.powi(6))
+}
+
+/// A tone exactly on the edge between two bands puts half its power in each, and the bands
+/// add up to the tone.
+#[test]
+fn slow_a_tone_on_a_band_edge_is_split_and_adds_up_to_itself() -> R {
+    const LEVEL: f64 = -20.0;
+    let mut rig = Rig::new(2, vec![cable(0, 1.0), cable(1, 1.0)], 1e-6)?;
+    let lease = rig.cli.lease(sine(1000.0, LEVEL))?;
+    rig.wait(Duration::from_millis(500));
+    let (_, pane) = rta(&mut rig, "Edge", Weighting::Z, 30)?;
+    for (hz, what) in [
+        (1000.0, "a centre"),
+        (1000.0 * 10f64.powf(0.05), "an edge"),
+        (1000.0 * 10f64.powf(-0.95), "a low edge"),
+        (1000.0 * 10f64.powf(0.75), "a high edge"),
+    ] {
+        rig.cli.block_on(lease.settings(sine(hz, LEVEL)))?;
+        rig.wait(Duration::from_millis(2500));
+        let v = bands(&mut rig, pane, -13, 12)?;
+        let sum = total(&v);
+        eprintln!("{what}, {hz:.1} Hz: total {sum:.2} dBFS");
+        let mut want_sum = 0.0;
+        for &(centre, is) in &v {
+            let p = share(hz, centre);
+            want_sum += p;
+            let want = LEVEL + 10.0 * p.log10();
+            // Further down a digital filter's skirts depart from the analog one's.
+            let under = if want > LEVEL - 20.0 { 0.35 } else { 1.5 };
+            if want > LEVEL - 35.0 {
+                eprintln!("  {centre:.0} Hz reads {is}, {want:.2}");
+                assert!(
+                    (is - want).abs() <= under,
+                    "{what}: {centre:.0} Hz: {is}, {want:.2}"
+                );
+            }
+        }
+        let want_sum = LEVEL + 10.0 * want_sum.log10();
+        assert!(
+            (sum - want_sum).abs() <= 0.1,
+            "{what}: {sum:.2}, {want_sum:.2}"
+        );
+        assert!(
+            (sum - LEVEL).abs() <= 0.2,
+            "{what}: {sum:.2} for a tone of {LEVEL}"
+        );
+    }
+    Ok(())
+}
+
+/// White noise added up over the bands is the noise's power between the first band's lower
+/// edge and the last one's upper, and each band is its share. A third-order band passes
+/// `(π/6)/sin(π/6)` of its nominal width: 0.2 dB more than an ideal one.
+#[test]
+fn slow_white_noise_adds_up_over_the_bands() -> R {
+    const LEVEL: f64 = -20.0;
+    // Frames come 60 a second.
+    const FRAMES: u32 = 600;
+    let mut rig = Rig::new(2, vec![cable(0, 1.0), cable(1, 1.0)], 1e-6)?;
+    let _lease = rig.cli.lease(GeneratorSettings {
+        signal: Signal::White,
+        ..sine(1000.0, LEVEL)
+    })?;
+    rig.wait(Duration::from_millis(500));
+    let (_, pane) = rta(&mut rig, "White", Weighting::Z, FRAMES)?;
+    rig.wait(Duration::from_millis(11_500));
+    // 125 Hz … 16 kHz.
+    let v = bands(&mut rig, pane, -9, 12)?;
+    let half = 10f64.powf(0.05);
+    let nominal = |width: f64| LEVEL + 10.0 * (width / (FS / 2.0)).log10();
+    let sixth = std::f64::consts::PI / 6.0;
+    let wider = 10.0 * (sixth / sixth.sin()).log10();
+    for &(centre, is) in &v {
+        let width = centre * (half - 1.0 / half);
+        let bt = width * f64::from(FRAMES) / 60.0;
+        let tolerance = 4.0 * 10.0 / std::f64::consts::LN_10 / bt.sqrt() + 0.1;
+        let over = is - nominal(width);
+        eprintln!("{centre:.0} Hz reads {is}, {over:+.2} dB over its nominal width's");
+        assert!(
+            (over - wider).abs() <= tolerance,
+            "{centre:.0} Hz: {over:+.2} dB"
+        );
+    }
+    let (first, last) = (v[0].0, v[v.len() - 1].0);
+    let sum = total(&v);
+    let over = sum - nominal(last * half - first / half);
+    eprintln!("total {sum:.2} dBFS, {over:+.2} dB over the noise there");
+    assert!((over - wider).abs() <= 0.1, "{over:+.2} dB");
     Ok(())
 }

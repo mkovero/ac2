@@ -134,7 +134,10 @@ pub struct CursorReadout {
     pub rows: Vec<CursorRow>,
 }
 
-/// Values at `hz` for every trace, the same numbers the panes draw. A trace with no column
+/// Values at `hz` for every trace, the same numbers the panes draw: the first at its column
+/// nearest `hz`, where the cursor's line then stands, the others at theirs nearest that
+/// one. Read nearest `hz` itself, a curve with columns the first lacks (a computed one at
+/// low frequencies) would be read beside the frequency the plate names. A trace with no column
 /// to read (none yet, or every one thinned out) keeps its row, its values `—`: a row gone
 /// would read as a curve no longer drawn, and the rows would shift under the eye.
 pub fn cursor_readout(traces: &[DisplayTrace], hz: f64, phase: PhaseView) -> Option<CursorReadout> {
@@ -142,7 +145,7 @@ pub fn cursor_readout(traces: &[DisplayTrace], hz: f64, phase: PhaseView) -> Opt
     let rows = traces
         .iter()
         .map(|t| {
-            let Some(i) = t.nearest_estimate(hz) else {
+            let Some(i) = t.nearest_estimate(snapped.unwrap_or(hz)) else {
                 return CursorRow {
                     key: t.key,
                     name: t.name.clone(),
@@ -474,6 +477,21 @@ mod tests {
             joined: Vec::new(),
             stale: Vec::new(),
         }
+    }
+
+    /// The first curve has no column where the pointer is, the second has one there and one
+    /// where the first is read: both are read where the plate says and the cursor stands.
+    #[test]
+    fn every_row_is_read_at_the_frequency_the_plate_names() {
+        let a = dt(1, vec![500.0, 1000.0, 2000.0], vec![1.0, -3.0, 2.0]);
+        let b = dt(
+            2,
+            vec![500.0, 1000.0, 1040.0, 2000.0],
+            vec![0.0, 5.0, 7.0, 9.0],
+        );
+        let r = cursor_readout(&[a, b], 1040.0, PhaseView::Wrapped).expect("readout");
+        assert_eq!(r.freq_hz, 1000.0);
+        assert_eq!(r.rows[1].magnitude, "+5.0 dB");
     }
 
     #[test]
