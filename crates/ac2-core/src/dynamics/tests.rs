@@ -11,6 +11,7 @@ use crate::generator::{BandLimit, Generator, GeneratorConfig, Signal};
 mod noise;
 mod paths;
 mod silent;
+mod two_stage;
 use paths::Converter;
 
 // ---------------------------------------------------------------------------------------
@@ -150,6 +151,17 @@ impl Limiter {
 // ---------------------------------------------------------------------------------------
 // Harness
 
+/// A device under test, fed the programme block by block.
+trait Device {
+    fn play(&mut self, x: &[f32]) -> Vec<f32>;
+}
+
+impl Device for Limiter {
+    fn play(&mut self, x: &[f32]) -> Vec<f32> {
+        self.process(x)
+    }
+}
+
 const FS: f64 = 48_000.0;
 
 fn config(
@@ -192,7 +204,7 @@ struct Run {
 fn run_with(
     played: &Programme,
     analysed: &Programme,
-    procs: &mut [Limiter],
+    procs: &mut [impl Device],
     block: usize,
     lead: usize,
 ) -> Run {
@@ -206,7 +218,7 @@ type Path<'a> = &'a mut dyn FnMut(&[f32]) -> Vec<f32>;
 fn run_path(
     played: &Programme,
     analysed: &Programme,
-    procs: &mut [Limiter],
+    procs: &mut [impl Device],
     block: usize,
     lead: usize,
     mut path: Option<Path>,
@@ -245,7 +257,7 @@ fn run_path(
         } else {
             buf.fill(0.0);
         }
-        let outs: Vec<Vec<f32>> = procs.iter_mut().map(|p| p.process(&buf)).collect();
+        let outs: Vec<Vec<f32>> = procs.iter_mut().map(|p| p.play(&buf)).collect();
         let views: Vec<&[f32]> = outs.iter().map(Vec::as_slice).collect();
         let reference = match path.as_deref_mut() {
             Some(p) => p(&buf),
@@ -274,7 +286,7 @@ fn run_path(
     run
 }
 
-fn run(prog: &Programme, procs: &mut [Limiter], block: usize) -> Run {
+fn run(prog: &Programme, procs: &mut [impl Device], block: usize) -> Run {
     run_with(prog, prog, procs, block, 777)
 }
 
@@ -875,7 +887,7 @@ fn step_analysis_is_spread_over_the_following_blocks() {
     let mut buf = vec![0f32; block];
     while fed < bound && an.phase() != Phase::Done {
         generator.fill(&mut buf);
-        let outs: Vec<Vec<f32>> = procs.iter_mut().map(|p| p.process(&buf)).collect();
+        let outs: Vec<Vec<f32>> = procs.iter_mut().map(|p| p.play(&buf)).collect();
         let views: Vec<&[f32]> = outs.iter().map(Vec::as_slice).collect();
         if let Err(e) = an.push(&buf, &views) {
             panic!("analysis failed at {fed}: {e}");
