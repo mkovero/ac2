@@ -11,7 +11,8 @@ pub use ac2_core::mic_curve::Correction;
 use ac2_core::mic_curve::MicCurve;
 use ac2_proto::GridDef;
 use ac2_proto::model::{
-    BandFraction, DistortionCurve, MicState, SweepData, TraceKind, TraceMeta, TraceMicCurve,
+    BandFraction, CrosstalkCurve, DistortionCurve, MicState, SweepData, TraceKind, TraceMeta,
+    TraceMicCurve,
 };
 
 use crate::columns::StoredTrace;
@@ -50,10 +51,20 @@ impl std::error::Error for MicCurveError {}
 
 /// Whether the mic curve of `meta` may change.
 pub fn check(meta: &TraceMeta) -> Result<(), MicCurveError> {
+    may_change(meta, meta.mic.as_ref())
+}
+
+/// Whether the mic curve of `x`, a crosstalk input of `meta`, may change: its own columns
+/// may carry one already, whatever the measurement input's do.
+pub fn check_undriven(meta: &TraceMeta, x: &CrosstalkCurve) -> Result<(), MicCurveError> {
+    may_change(meta, x.mic.as_ref())
+}
+
+fn may_change(meta: &TraceMeta, mic: Option<&MicState>) -> Result<(), MicCurveError> {
     if meta.kind == TraceKind::Target {
         return Err(MicCurveError::Target);
     }
-    if let Some(curve) = meta.mic.as_ref().and_then(|m| m.curve.as_ref()) {
+    if let Some(curve) = mic.and_then(|m| m.curve.as_ref()) {
         return Err(MicCurveError::InColumns {
             curve: curve.label.clone(),
         });

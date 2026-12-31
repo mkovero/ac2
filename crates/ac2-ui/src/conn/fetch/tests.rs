@@ -524,6 +524,12 @@ fn a_curve_is_fetched_again_for_peaks_it_came_without() {
     };
     c.follow(std::slice::from_ref(&meta)).unwrap();
     assert_eq!(said(), Some((true, vec![Some(0.6), None])));
+    // A crosstalk input's curve is in the data alone; its count in the metadata moves.
+    meta.crosstalk_mic_rev += 1;
+    c.follow(std::slice::from_ref(&meta)).unwrap();
+    assert_eq!(said(), Some((true, vec![Some(0.6), None])));
+    c.follow(std::slice::from_ref(&meta)).unwrap();
+    assert_eq!(said(), None);
     // A session's worker gone is said, not swallowed.
     drop(rx);
     assert!(c.want_peaks(&one).is_err());

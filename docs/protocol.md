@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 159`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 160`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -268,7 +268,7 @@ from the store.
 | `trace.import` | `transfer` (a complete upload, used up), `format: ac2_csv \| analyzer_text \| ir_wav \| auto`, `role: trace \| target`, `ir: IrImport \| nil`, `owner: TraceOwner` | `trace` | |
 | `trace.target` | `curve: TargetCurve`, `name`, `owner: TraceOwner` | `trace` | |
 | `trace.export` | `trace`, `format: ac2_csv \| ir_wav` | `transfer` (`file_name` the suggested name, `bytes`, `sha256`): fetch with `file.download_chunk`, close with `file.download_end` | acts |
-| `trace.mic_curve` | `trace`, `curve: MicCurveId \| nil` (nil removes) | `trace` | |
+| `trace.mic_curve` | `trace`, `input: u16 \| nil` (nil: the trace's own; else a crosstalk input of a sweep), `curve: MicCurveId \| nil` (nil removes) | `trace` | |
 | `cal.spl` | `channel: u16`, `mic`, `calibrator_level: DbSpl`, `calibrator_freq: Hz` | `calibration` | |
 | `cal.spl_electrical` | `channel: u16`, `mic`, `connection: in_line \| injected`, `volts: Volts`, `freq: Hz`, `mic_sensitivity: MvPerPa \| nil`, `loading: MicLoading \| nil`, `uncertainty: Db \| nil`, `replace_acoustic: bool` | `calibration` | |
 | `cal.curve_import` | `mic`, `label: string \| nil`, `file_name`, `content: bin`, `channel: u16 \| nil` | `mic` | |
@@ -1983,7 +1983,7 @@ display edits and are never applied to the stored data.
   CSV header), and `trace.average` and math traces combine unsmoothed columns. A capture
   starts with the smoothing its measurement had; an average starts with the smoothing its
   inputs share (nil when they differ).
-- **Mic curve after capture.** `trace.mic_curve {trace, curve}` puts the named curve of the
+- **Mic curve after capture.** `trace.mic_curve {trace, input, curve}` puts the named curve of the
   mic library (`MicCurveId` {`mic`, `label`}) on a stored trace, or removes the applied one
   (`curve: nil`; `not_found` when there is none). It is recorded as `TraceMeta.mic_curve` (`TraceMicCurve`: `mic`, `curve:
   MicCurveRef`, `f_norm: Hz`) and is a display edit: `trace.get` subtracts the curve,
@@ -1992,13 +1992,18 @@ display edits and are never applied to the stored data.
   and corrects a sweep's distortion (order n at f by c(f) − c(n·f), floors alike, THD
   re-summed from the corrected orders; crosstalk by +c(f), its floor alike, whatever curve
   its undriven input has (`CrosstalkCurve.mic_curve`, taken off by the same rules: −c(f)); the
-  impulse response untouched). `f_norm` is the
+  impulse response untouched). `input` says whose curve it is: nil, or a sweep's
+  `measurement_input`, the trace's own; an undriven input of the sweep's `crosstalk` that
+  input's, kept as its `CrosstalkCurve.mic_curve`, and `TraceMeta.crosstalk_mic_rev` counts
+  the change, which is how a client knows to get the trace again. Any other input is
+  `invalid`. `f_norm` is the
   normalisation frequency of the trace's sensitivity calibration (the calibrator's; 1 kHz
-  for an electrical one), else of the newest sensitivity calibration of the mic, else 1 kHz. The daemon keeps the curve's points with the trace, so a later change to the
+  for an electrical one), else of the newest sensitivity calibration of the mic, else 1 kHz; for a
+  crosstalk input that of the mic on that input now, as a run takes it, before the newest. The daemon keeps the curve's points with the trace, so a later change to the
   calibration store does not change it. `trace.export` writes the uncorrected columns and
   names the curve in its `# mic:` line (a crosstalk input's in its `# crosstalk_mic:` line); `trace.average` and math traces combine corrected
   columns, and an average's `mic.curve` names the curve its columns now carry. Refused:
-  a trace whose `mic.curve` is set (captured with the curve in its columns: a second
+  a trace (or crosstalk input) whose `mic.curve` is set (captured with the curve in its columns: a second
   correction would count it twice) and a locked trace (`refused`), a target (`invalid`),
   a curve not in the mic library (`not_found`).
 
@@ -2321,9 +2326,11 @@ higher by the window's length over the shared one, and a `post_roll` of at least
 longest window; it changes the recording, so it is a setting of the measurement). The emitted sweep keeps the rate but starts up to two
 octaves below `start` (a whole number of cycles per rate constant, at least 1 Hz) and fades
 in up to `start` in place of `fade_in`, so a path's switch-on transient lies below the
-analysed band; responses are reported from `start`. `fade_in` applies to a sweep run whose
-start cannot be extended lower (a start of about 1 Hz, the lowest emitted
-start); otherwise the onset fade is derived. `name` nil names the trace `Run <number>`. The
+analysed band; responses are reported from `start`. `fade_in` is played only by a run
+whose start cannot be extended lower: a start of about 1 Hz, the lowest emitted start, or a
+sweep so short that it has one cycle per rate constant (`duration / ln(end / start)`; from
+20 Hz to 20 kHz, about half a second). Otherwise the onset fade is derived; `fade_in` and
+`fade_out` together must fit in the sweep either way. `name` nil names the trace `Run <number>`. The
 run plays the measurement as it is when it starts: an edit while its generator is armed is
 what plays.
 
@@ -3205,8 +3212,10 @@ walk's before its measurement was ready as `walk.capture` says),
 `stale` (`StaleCapture` {`columns`: [`AgedRange` {`lo_hz`, `hi_hz`, `age`: s}], `ir`: s \| nil} \| nil:
 the part of a transfer capture averaged from before a pause of the signal, with its age at
 capture; an average, a math capture or a filtered level made of such traces has the ranges of
-all of them, as has the curve of an EQ whose active sections use them),
-`superseded` (a redone or skipped point's capture: kept, out of the walk's average);
+ all of them, as has the curve of an EQ whose active sections use them),
+ `superseded` (a redone or skipped point's capture: kept, out of the walk's average),
+ `crosstalk_mic_rev` (u32: counts the changes `trace.mic_curve` made to its crosstalk inputs'
+ curves; data got at another count is out of date);
 `kind` one of
 `transfer`, `target`, `spectrum`, `rta`, `sweep`, `dynamics`, `level_steps`), `generator` (`rev` (its own revision, above), `leases` ([`LeaseInfo`], the lease held, above; `local`: the holder is a client of the local pair, which has
 no name of its own: show it as an app on this rig),

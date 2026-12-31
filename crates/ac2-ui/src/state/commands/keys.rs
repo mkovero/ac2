@@ -406,7 +406,8 @@ impl AppState {
             PromptKind::CalDelete => self.cal_delete(&text, out),
             PromptKind::TraceMicCurve(id) => {
                 let mics = self.daemon().map(|s| s.mics.clone()).unwrap_or_default();
-                trace_mic_request(&mics, id, &text).map(|r| out.push(r))
+                trace_mic_request(&mics, id, self.rig.traces.get(&id).map(|t| &*t.0), &text)
+                    .map(|r| out.push(r))
             }
             PromptKind::MicCurveInput => parse_input_curve(&text).and_then(|(channel, curve)| {
                 let mut row = self.input_setup(channel);

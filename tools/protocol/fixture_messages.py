@@ -776,7 +776,7 @@ def requests():
                 "level": -30.0,
             },
         ),
-        req(46, "trace.mic_curve", {"trace": 8, "curve": {"mic": "M30 #1234", "label": "0°"}}),
+        req(46, "trace.mic_curve", {"trace": 8, "input": 5, "curve": {"mic": "M30 #1234", "label": "0°"}}),
         req(48, "cal.curve_delete", {"curve": {"mic": "M30 #1234", "label": "0°"}}),
         req(49, "spl.log_new", {"meas": 4}),
         req(

@@ -265,7 +265,7 @@ it by. The peak readout therefore never carries the curve; this is stated in the
 ## 9. Mic curve on a stored trace
 
 A trace captured before the mic had a curve (or with no mic name, or the input's curve
-off) can be corrected afterwards: `trace.mic_curve {trace, curve: {mic, label}}` (CLI
+off) can be corrected afterwards: `trace.mic_curve {trace, input, curve: {mic, label}}` (CLI
 `ac2 trace mic <trace> <mic|none> [--label L]`, the label optional for a mic with one curve;
 UI palette **Mic curve on the selected trace…**, typed as `MM1 34804 90°`).
 

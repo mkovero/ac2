@@ -154,6 +154,7 @@ pub(super) fn eq_trace_meta() -> TraceMeta {
         captured_unsettled: false,
         stale: None,
         superseded: false,
+        crosstalk_mic_rev: 0,
         ..trace_meta()
     }
 }

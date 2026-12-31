@@ -70,7 +70,7 @@ impl PromptKind {
                 "Delete sensitivity calibration of input=mic on this device (e.g. 3=M30)"
             }
             PromptKind::TraceMicCurve(_) => {
-                "Mic curve for the selected trace: mic and curve, e.g. MM1 34804 90° (none removes)"
+                "Mic curve for the selected trace: mic and curve, e.g. MM1 34804 90° (none removes); on crosstalk input 6: 6=MM1 34804 90°"
             }
             PromptKind::FinderBand => "Delay finder band edges (Hz, e.g. 80-800)",
             PromptKind::LeqExport {

@@ -80,6 +80,7 @@ fn meta(id: u32, source: TraceSource, delay: f64, kind: TraceKind, g: &GridDef) 
         captured_unsettled: false,
         stale: None,
         superseded: false,
+        crosstalk_mic_rev: 0,
     }
 }
 

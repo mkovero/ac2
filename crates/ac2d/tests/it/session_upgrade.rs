@@ -590,6 +590,28 @@ fn every_version_from_the_floor_has_a_step_and_a_fixture_that_restores() {
                 assert!((l - want).abs() < 0.3, "{f} Hz: {l:.2} dB");
             }
         }
+        if v == 66 {
+            // Its sweep's crosstalk input keeps the mic curve it had at the run, and lets it
+            // be taken off now.
+            let (trace, input) = (st.traces[0].id, 2);
+            assert_eq!(st.traces[0].crosstalk_mic_rev, 0);
+            let curve = |c: &mut crate::common::Client| {
+                let data = c.trace_data(ac2_proto::Command::TraceGet {
+                    trace,
+                    peaks: Vec::new(),
+                });
+                let x = data.sweep.unwrap().crosstalk.remove(0);
+                assert_eq!(x.input, input);
+                x.mic_curve.map(|m| m.mic)
+            };
+            assert_eq!(curve(&mut c).as_deref(), Some("X"));
+            c.ok(ac2_proto::Command::TraceMicCurve {
+                trace,
+                input: Some(input),
+                curve: None,
+            });
+            assert_eq!(curve(&mut c), None);
+        }
         drop(c);
         h.shutdown();
         assert!(

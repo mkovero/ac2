@@ -16,7 +16,7 @@ pub fn import_note(n: ImportNote) -> &'static str {
         }
         ImportNote::CrosstalkMicCurveNotApplied => {
             "the export showed a mic curve of a crosstalk input; the crosstalk columns are \
-             without it"
+             without it (apply it again: ac2 trace mic --input)"
         }
         ImportNote::IrTruncated => {
             "impulse response longer than the 131072 samples a trace keeps: cut from shortly \
@@ -83,6 +83,32 @@ pub fn crosstalk_mic_text(x: &CrosstalkCurve) -> String {
     match (&x.mic, &x.mic_curve) {
         (None, None) => "— (not corrected for this input's mic)".into(),
         (m, c) => mic_text(m.as_ref(), c.as_deref()),
+    }
+}
+
+/// The input whose mic curve is meant by `text`, on a sweep whose crosstalk is `crosstalk`: a
+/// crosstalk input by its number (1-based) or by its name at the run (`pupu in 6`).
+pub fn crosstalk_input(crosstalk: &[CrosstalkCurve], text: &str) -> Result<u16, String> {
+    let t = text.trim();
+    let number = t.parse::<u16>().ok().and_then(|n| n.checked_sub(1));
+    let found: Vec<u16> = crosstalk
+        .iter()
+        .filter(|x| number.map_or_else(|| x.name.eq_ignore_ascii_case(t), |n| x.input == n))
+        .map(|x| x.input)
+        .collect();
+    match found[..] {
+        [one] => Ok(one),
+        [] if crosstalk.is_empty() => Err(format!("{t:?}: the trace has no crosstalk input")),
+        [] => {
+            let names: Vec<&str> = crosstalk.iter().map(|x| x.name.as_str()).collect();
+            Err(format!(
+                "{t:?} is no crosstalk input of the trace ({})",
+                names.join(", ")
+            ))
+        }
+        _ => Err(format!(
+            "{t:?} names several crosstalk inputs: give the number"
+        )),
     }
 }
 

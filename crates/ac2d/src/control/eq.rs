@@ -214,6 +214,7 @@ impl Control {
                     captured_unsettled: false,
                     stale,
                     superseded: false,
+                    crosstalk_mic_rev: 0,
                 };
                 self.add_trace(t, grid, columns, None, None, None);
             }

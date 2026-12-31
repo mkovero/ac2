@@ -223,6 +223,7 @@ pub fn commands() -> Vec<Command> {
         },
         Command::TraceMicCurve {
             trace: TraceId(8),
+            input: Some(5),
             curve: Some(curve_id()),
         },
         Command::CalCurveRename {

@@ -78,6 +78,17 @@ fn sweep_mic_wording(m: &MicState, a: &TraceMicCurve) {
         crosstalk_mic_text(&s.crosstalk[1]),
         "— (not corrected for this input's mic)"
     );
+    // Which input is meant: its number, or its name.
+    s.crosstalk[0].input = 5;
+    s.crosstalk[1].input = 0x8001;
+    assert_eq!(crosstalk_input(&s.crosstalk, " 6 "), Ok(5));
+    assert_eq!(crosstalk_input(&s.crosstalk, "Pupu in 6"), Ok(0x8001));
+    assert_eq!(
+        crosstalk_input(&s.crosstalk, "2").expect_err("no input 2"),
+        "\"2\" is no crosstalk input of the trace (in 6, pupu in 6)"
+    );
+    assert!(crosstalk_input(&s.crosstalk, "0").is_err());
+    assert!(crosstalk_input(&[], "6").is_err());
     (t.mic, t.mic_curve) = (Some(m.clone()), None);
     let note = |t: &TraceMeta, s: &SweepData| sweep_curve_note(t, Some(s));
     assert_eq!(

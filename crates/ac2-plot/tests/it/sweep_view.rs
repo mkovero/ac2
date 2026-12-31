@@ -96,6 +96,7 @@ fn run() -> TraceData {
             captured_unsettled: false,
             stale: None,
             superseded: false,
+            crosstalk_mic_rev: 0,
         },
         mag_db: f
             .iter()

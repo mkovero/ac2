@@ -184,6 +184,10 @@ pub static STEPS: Steps = Steps::new(
             from: 65,
             apply: stale_captures_of_65,
         },
+        Step {
+            from: 66,
+            apply: crosstalk_mic_rev_of_66,
+        },
     ],
 );
 
@@ -650,6 +654,24 @@ fn crosstalk_mics_of_64(m: &mut Map<String, Value>) -> Result<(), String> {
 /// the statement has no such part: nothing of a format-65 manifest changes.
 #[allow(clippy::unnecessary_wraps)]
 fn stale_captures_of_65(_: &mut Map<String, Value>) -> Result<(), String> {
+    Ok(())
+}
+
+/// 66 → 67: a trace counts the changes made after capture to its crosstalk inputs' mic
+/// curves. Format 66 could not change them.
+fn crosstalk_mic_rev_of_66(m: &mut Map<String, Value>) -> Result<(), String> {
+    let Some(ts) = m.get_mut("traces") else {
+        return Ok(());
+    };
+    let Value::Array(ts) = ts else {
+        return Err("traces is not a list".into());
+    };
+    for (i, t) in ts.iter_mut().enumerate() {
+        let Some(meta) = t.get_mut("meta").and_then(Value::as_object_mut) else {
+            return Err(format!("trace {} has no metadata", i + 1));
+        };
+        meta.insert("crosstalk_mic_rev".into(), Value::from(0));
+    }
     Ok(())
 }
 

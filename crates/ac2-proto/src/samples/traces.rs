@@ -133,6 +133,7 @@ pub(super) fn trace_meta() -> TraceMeta {
             ir: Some(Seconds(12.25)),
         })),
         superseded: false,
+        crosstalk_mic_rev: 0,
     }
 }
 

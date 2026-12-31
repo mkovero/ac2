@@ -214,9 +214,14 @@ pub(super) const STOPPED: &str = "the curve fetcher stopped, reconnecting";
 #[derive(Debug)]
 pub(super) struct WorkerGone;
 
-/// What served columns are made with: the trace's display smoothing and mic curve, and an
-/// EQ curve its set's rev. A new setting means new data.
-type Shown = (Option<Smoothing>, Option<Box<TraceMicCurve>>, Option<u32>);
+/// What served columns are made with: the trace's display smoothing, its mic curve, the count
+/// of its crosstalk inputs' curves, and an EQ curve its set's rev. A new setting means new data.
+type Shown = (
+    Option<Smoothing>,
+    Option<Box<TraceMicCurve>>,
+    u32,
+    Option<u32>,
+);
 
 /// The stored curves this session asked the worker for, each as last asked.
 pub(super) struct Curves {
@@ -247,7 +252,12 @@ impl Curves {
                 TraceSource::Eq { rev, .. } => Some(rev),
                 _ => None,
             };
-            let shown = (t.edit.smoothing, t.mic_curve.clone(), eq_rev);
+            let shown = (
+                t.edit.smoothing,
+                t.mic_curve.clone(),
+                t.crosstalk_mic_rev,
+                eq_rev,
+            );
             let before = self.asked.get(&t.id);
             if before.is_some_and(|(s, _)| *s == shown) {
                 continue;

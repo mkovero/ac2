@@ -487,12 +487,16 @@ pub enum Command {
     TraceTarget(TraceTargetArgs),
     /// Apply a curve of the mic library to a stored trace, or remove the one applied
     /// (`curve: None`). A display edit: the stored columns stay as measured
-    /// ([`TraceMeta::mic_curve`](crate::model::TraceMeta::mic_curve)). Refused for a trace
-    /// whose columns already carry a curve (captured with one) and for targets.
+    /// ([`TraceMeta::mic_curve`](crate::model::TraceMeta::mic_curve), a crosstalk input's
+    /// [`CrosstalkCurve::mic_curve`](crate::model::CrosstalkCurve::mic_curve)). Refused for
+    /// columns that already carry a curve (captured with one) and for targets.
     #[serde(rename = "trace.mic_curve")]
     TraceMicCurve {
         /// Trace.
         trace: TraceId,
+        /// Whose mic: a sweep trace's measurement input or one of its crosstalk inputs;
+        /// `None`: the trace's own input.
+        input: Option<u16>,
         /// The curve to apply; `None` removes.
         curve: Option<MicCurveId>,
     },

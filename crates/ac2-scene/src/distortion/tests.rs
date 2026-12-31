@@ -101,6 +101,7 @@ pub(crate) fn data() -> TraceData {
             captured_unsettled: false,
             stale: None,
             superseded: false,
+            crosstalk_mic_rev: 0,
         },
         mag_db: vec![-6.0; n],
         phase_deg: Some(vec![0.0; n]),

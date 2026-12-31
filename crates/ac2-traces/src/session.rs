@@ -67,7 +67,7 @@ pub use trace_names::TraceNames;
 /// `format` of every manifest.
 pub const FORMAT: &str = "ac2-session";
 /// The manifest version this build writes.
-pub const VERSION: u32 = 66;
+pub const VERSION: u32 = 67;
 /// The oldest manifest version this build reads, upgrading it ([`upgrade::STEPS`]): the
 /// version the hosts last ran. Not `VERSION - 1`: deploys skip versions, so a host meets
 /// the version it last ran, however many bumps ago. Raised to the deployed version at each

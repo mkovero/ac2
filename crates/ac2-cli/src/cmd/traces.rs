@@ -131,14 +131,10 @@ pub(crate) async fn trace(cli: &Cli, cmd: &TraceCmd, out: &mut Out<'_>) -> Resul
                     run_table(&c, &s, &t).await?
                 };
                 let crosstalk = if t.kind == TraceKind::Sweep && !out.json {
-                    let r = c
-                        .call(Command::TraceGet {
-                            trace: t.id,
-                            peaks: Vec::new(),
-                        })
-                        .await?;
-                    let d = expect_body!("trace.get", r, ReplyBody::TraceData(d) => d)?;
-                    d.sweep.as_ref().map(output::crosstalk_mics)
+                    trace_sweep(&c, t.id)
+                        .await?
+                        .as_ref()
+                        .map(output::crosstalk_mics)
                 } else {
                     None
                 };
@@ -439,7 +435,12 @@ pub(crate) async fn trace(cli: &Cli, cmd: &TraceCmd, out: &mut Out<'_>) -> Resul
             let t = expect_body!("trace.update", r, ReplyBody::Trace(t) => t)?;
             out.emit(&t, || output::traces(std::slice::from_ref(&t)))?;
         }
-        TraceCmd::Mic { trace, mic, label } => {
+        TraceCmd::Mic {
+            trace,
+            mic,
+            label,
+            input,
+        } => {
             let s = state(&c).await?;
             let id = find_trace(&s, trace)?.id;
             let curve = if mic.trim().eq_ignore_ascii_case("none") {
@@ -447,12 +448,44 @@ pub(crate) async fn trace(cli: &Cli, cmd: &TraceCmd, out: &mut Out<'_>) -> Resul
             } else {
                 Some(curve_of(&s, mic, label.as_deref())?)
             };
-            let r = c.call(Command::TraceMicCurve { trace: id, curve }).await?;
+            let input = match input {
+                Some(i) => {
+                    let sweep = trace_sweep(&c, id).await?;
+                    let xt = sweep.as_ref().map_or(&[][..], |s| &s.crosstalk);
+                    Some(ac2_scene::trace::crosstalk_input(xt, i).map_err(CliError::Usage)?)
+                }
+                None => None,
+            };
+            let cmd = Command::TraceMicCurve {
+                trace: id,
+                input,
+                curve,
+            };
+            let r = c.call(cmd).await?;
             let t = expect_body!("trace.mic_curve", r, ReplyBody::Trace(t) => t)?;
-            out.emit(&t, || output::trace_meta(&t))?;
+            let crosstalk = match input {
+                Some(_) if !out.json => trace_sweep(&c, id).await?,
+                _ => None,
+            };
+            let crosstalk = crosstalk.map_or_else(String::new, |s| output::crosstalk_mics(&s));
+            out.emit(&t, || output::trace_meta(&t) + &crosstalk)?;
         }
     }
     Ok(())
+}
+
+/// What trace `id` holds of a sweep; `None` for any other trace.
+async fn trace_sweep(
+    c: &ac2_client::Client,
+    id: ac2_proto::units::TraceId,
+) -> Result<Option<ac2_proto::model::SweepData>, CliError> {
+    let r = c
+        .call(Command::TraceGet {
+            trace: id,
+            peaks: Vec::new(),
+        })
+        .await?;
+    Ok(expect_body!("trace.get", r, ReplyBody::TraceData(d) => d)?.sweep)
 }
 
 /// The curve `label` of `mic`; without a label, the mic's only curve.

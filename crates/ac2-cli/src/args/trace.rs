@@ -201,6 +201,10 @@ pub enum TraceCmd {
         /// Which of the mic's curves (e.g. 90°); may be left out when it has only one.
         #[arg(long)]
         label: Option<String>,
+        /// A sweep's crosstalk input whose mic it is, by number (e.g. 6) or by its name in
+        /// `ac2 trace show`; without it, the trace's own input.
+        #[arg(long)]
+        input: Option<String>,
     },
 }
 

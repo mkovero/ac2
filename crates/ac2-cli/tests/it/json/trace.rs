@@ -126,6 +126,7 @@ async fn trace_commands_json() -> R {
             "cal": { "type": "uncalibrated" },
             "mic": null,
             "mic_curve": null,
+            "crosstalk_mic_rev": 0,
             "created_at": null
         })
     );
@@ -279,6 +280,11 @@ async fn trace_commands_json() -> R {
         "{}",
         human.stdout
     );
+    // A trace without that crosstalk input says so.
+    let r = ac2(&f, &["trace", "mic", "a", "M30", "--input", "6", "--json"]).await?;
+    let e = &r.json()?["error"];
+    assert_eq!(e["code"], "usage");
+    assert!(e.to_string().contains("no crosstalk input"), "{e}");
     let off = ok_json(&f, &["trace", "mic", "a", "none", "--json"]).await?;
     assert_eq!(off["mic_curve"], json!(null));
 
