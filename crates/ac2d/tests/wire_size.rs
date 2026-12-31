@@ -145,6 +145,11 @@ struct Starved {
 const STARVED_WINDOW: u32 = 64 * 1024;
 const STARVED_RATE: f64 = 250_000.0;
 
+/// Whether `topic` came without its peer asking for it, as a keepalive does.
+fn unasked<P: AsRef<[u8]>>(topic: &[u8], prefixes: &[P]) -> bool {
+    !prefixes.iter().any(|p| topic.starts_with(p.as_ref()))
+}
+
 /// A peer on a link of [`STARVED_RATE`]: what it reads it holds in a queue and credits only
 /// as the link would have delivered it; a frame's delay is when it leaves that queue less
 /// when the counted peer received it.
@@ -167,14 +172,16 @@ fn starved_peer(
         if let Some(m) = sub.raw(Duration::from_millis(2)) {
             let parts: Vec<&[u8]> = m.iter().map(Vec::as_slice).collect();
             match decode_wire(&parts) {
-                Ok(w) => {
+                // A keepalive, which any peer gets once nothing was sent to it for a while, is
+                // no frame of a topic it asked for and is not held back by the window.
+                Ok(w) if !unasked(parts[0], &prefixes) => {
                     let bytes: usize = parts.iter().map(|p| p.len()).sum();
                     let topic = String::from_utf8_lossy(parts[0]).into_owned();
                     out.topics.insert(topic.clone());
                     link.push_back((ac2_proto::flow::frame_charge(bytes), topic, w.seq()));
                 }
                 // Outside the window: credited at once.
-                Err(_) => sub.credit_some(0, u32::MAX),
+                _ => sub.credit_some(0, u32::MAX),
             }
         }
         allowance =
@@ -299,7 +306,10 @@ fn run_with(setup: &Setup<'_>, seconds: f64) -> (Sizes, Option<Starved>) {
             continue;
         };
         let parts: Vec<&[u8]> = m.iter().map(Vec::as_slice).collect();
-        if let Ok(w) = decode_wire(&parts) {
+        // An idle peer's keepalive (see `starved_peer`) is not one of the counted topics.
+        if let Ok(w) = decode_wire(&parts)
+            && !unasked(parts[0], &setup.prefixes)
+        {
             let topic = String::from_utf8_lossy(parts[0]).into_owned();
             if starved.is_some() {
                 arrivals
