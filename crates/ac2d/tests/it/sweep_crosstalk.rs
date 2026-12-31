@@ -121,8 +121,8 @@ fn slow_crosstalk_inputs_are_curves_on_the_measurement_inputs_trace() {
 /// curve reads −60 + c_M − c_X, and −60 + c_M for an undriven input without one. Each curve is
 /// named on the trace and its columns are stored as measured. Taking the driven input's curve
 /// off leaves −60 − c_X; put on again after the capture it reads as at the capture. So does the
-/// undriven input's: off it leaves −60 + c_M, on again it is 0 dB where the calibration of that
-/// mic on that input was read, not where the mic's newest was, as at the run. A session keeps
+/// undriven input's: off it leaves −60 + c_M. On again, either is 0 dB where the calibration of
+/// that mic on that input was read, not where the mic's newest was, as at the run. A session keeps
 /// both, and so does a daemon that loads it.
 #[test]
 fn slow_crosstalk_is_corrected_by_both_inputs_mic_curves() {
@@ -152,7 +152,12 @@ fn slow_crosstalk_is_corrected_by_both_inputs_mic_curves() {
     here.spl.freq = ac2_proto::units::Hz(250.0);
     let mut later = crate::cal_logs::cal(1, "X", 120.0);
     later.spl.calibrated_at.0 += 1_000_000_000;
-    crate::cal_logs::store(dir.path(), &[here, later], &[]);
+    // So was M, on the driven input at 1 kHz and later at 4 kHz on another one.
+    let driven = crate::cal_logs::cal(1, "M", 120.0);
+    let mut elsewhere = crate::cal_logs::cal(3, "M", 120.0);
+    elsewhere.spl.freq = ac2_proto::units::Hz(4000.0);
+    elsewhere.spl.calibrated_at.0 += 1_000_000_000;
+    crate::cal_logs::store(dir.path(), &[here, later, driven, elsewhere], &[]);
     let mut cfg = config(backend.clone(), inproc("sweep-crosstalk-mic"));
     cfg.cal_store = Some(dir.path().join("calibrations.json"));
     let h = Daemon::start(cfg).unwrap();

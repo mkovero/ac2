@@ -24,13 +24,15 @@ impl Control {
         };
         match input {
             Some(i) if own != Some(i) => self.crosstalk_mic_curve(t, i, curve),
-            _ => self.own_mic_curve(t, curve),
+            _ => self.own_mic_curve(t, own, curve),
         }
     }
 
+    /// `swept`: the measurement input of a sweep's trace.
     fn own_mic_curve(
         &mut self,
         mut t: TraceMeta,
+        swept: Option<u16>,
         curve: Option<MicCurveId>,
     ) -> Result<ReplyBody, ProtoError> {
         let id = t.id;
@@ -50,12 +52,13 @@ impl Control {
                 // Normalised where the trace's level calibration was read (the calibrator
                 // tone was read uncorrected, so 0 dB there counts nothing twice), else where
                 // the mic's newest calibration was, else at 1 kHz — the live rule (Q7 §3).
+                // A sweep's level is no SPL and its trace names no calibration: its input's.
                 let cal = match &t.cal {
                     CalState::Calibrated { key, .. } => {
                         let cals = &self.store.state().calibrations;
                         cals.iter().find(|e| e.key == *key).cloned()
                     }
-                    CalState::Uncalibrated => None,
+                    CalState::Uncalibrated => swept.and_then(|i| self.mic_cal(i, &m)),
                 };
                 let (applied, k) = self.library_curve(&m, cal)?;
                 tracing::info!(
@@ -108,11 +111,7 @@ impl Control {
             Some(m) => {
                 // As a run normalises it: where the calibration of the mic now on that input
                 // was read. The trace's own calibration is the measurement input's.
-                let cal = self
-                    .stream
-                    .as_ref()
-                    .and_then(|rt| self.input_cal(rt, input).spl_entry)
-                    .filter(|e| e.key.mic == m.mic);
+                let cal = self.mic_cal(input, &m);
                 let put = self.library_curve(&m, cal)?;
                 tracing::info!(
                     "{what}: mic curve of {m:?} applied (0 dB at {} Hz)",
@@ -125,6 +124,13 @@ impl Control {
         self.traces.put_crosstalk_mic(id, at, put);
         self.commit(Change::Trace(Patch::Set(t.clone())));
         Ok(ReplyBody::Trace(t))
+    }
+
+    /// The calibration in use on `input`, when it is of the mic whose curve `m` is.
+    fn mic_cal(&self, input: u16, m: &MicCurveId) -> Option<CalEntry> {
+        let rt = self.stream.as_ref()?;
+        let cal = self.input_cal(rt, input).spl_entry?;
+        (cal.key.mic == m.mic).then_some(cal)
     }
 
     /// The curve `m` of the mic library as a trace takes it: 0 dB where `cal` was read, else
