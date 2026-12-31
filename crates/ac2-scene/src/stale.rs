@@ -21,19 +21,21 @@ pub enum Age {
 }
 
 impl Age {
-    /// `age` of a frame captured at `captured` and drawn as `freshness` old; `None` while
-    /// the whole curve is said to be old already (late, stopped, no audio): one reason is
-    /// enough.
+    /// `age` of a frame captured at `captured` and drawn as `freshness` old. A stopped
+    /// curve is a final result whose old part has stopped ageing: as old as at its last
+    /// frame, in a capture's words. `None` while the whole curve is said to be old already
+    /// (late, no audio): one reason is enough.
     pub fn live(age: StaleAge, captured: WallNs, freshness: Freshness) -> Option<Self> {
         match age {
             StaleAge::AtCapture { age } => Some(Self::AtCapture(age.0)),
-            StaleAge::Since { newest } => match freshness {
-                Freshness::Fresh { age_s } => {
-                    let before = captured.0.saturating_sub(newest.0) as f64 / 1e9;
-                    Some(Self::Now(before + age_s))
+            StaleAge::Since { newest } => {
+                let before = captured.0.saturating_sub(newest.0) as f64 / 1e9;
+                match freshness {
+                    Freshness::Fresh { age_s } => Some(Self::Now(before + age_s)),
+                    Freshness::Stopped { .. } => Some(Self::AtCapture(before)),
+                    Freshness::Stale { .. } | Freshness::AudioStopped { .. } => None,
                 }
-                _ => None,
-            },
+            }
         }
     }
 
@@ -219,11 +221,14 @@ mod tests {
         let at = WallNs(111 * S);
         let fresh = Freshness::Fresh { age_s: 1.0 };
         assert_eq!(Age::live(since, at, fresh), Some(Age::Now(12.0)));
+        // A stopped curve is a final result: its old part is as old as it was at the last
+        // frame, however long ago that is.
+        let stopped = Freshness::Stopped { age_s: 3.0 };
+        assert_eq!(Age::live(since, at, stopped), Some(Age::AtCapture(11.0)));
         // A curve already said to be old is not marked twice; a stored operand's age is
         // another fact and stands.
         for f in [
             Freshness::Stale { age_s: 3.0 },
-            Freshness::Stopped { age_s: 3.0 },
             Freshness::AudioStopped { age_s: 3.0 },
         ] {
             assert_eq!(Age::live(since, at, f), None);
