@@ -219,6 +219,9 @@ pub struct SpectrumTrace<'a> {
     /// math trace without a result.
     pub weighting: Option<&'static str>,
     pub freshness: Option<Freshness>,
+    /// The parts of it a stale result went into ([`crate::stale`]): a stored response it was
+    /// filtered with, or its own at capture.
+    pub stale: Vec<crate::stale::Part>,
     /// Display offset, dB, added to the level and the peak hold: traces spread apart to
     /// compare their shapes. The legend and the cursor name every offset trace, so a
     /// spread is never read as a level difference.
@@ -329,6 +332,7 @@ impl<'a> SpectrumTrace<'a> {
             ),
             weighting: Some(rta_weighting(frame.meta.weighting)),
             freshness: Some(freshness),
+            stale: Vec::new(),
             offset_db: 0.0,
             selected: false,
             compared: false,
@@ -385,6 +389,7 @@ impl<'a> SpectrumTrace<'a> {
             ),
             weighting: None,
             freshness: Some(freshness),
+            stale: Vec::new(),
             offset_db: 0.0,
             selected: false,
             compared: false,
@@ -442,8 +447,15 @@ impl<'a> SpectrumTrace<'a> {
         Some(f64::from(*p) + self.offset_db)
     }
 
+    /// Its columns with a level.
+    fn valued(&self) -> impl Iterator<Item = f64> + Clone + '_ {
+        let columns = self.freqs.iter().zip(self.level);
+        columns.filter(|(_, v)| v.is_finite()).map(|(f, _)| *f)
+    }
+
     fn is_stale(&self) -> bool {
         self.freshness.is_some_and(|f| f.is_stale())
+            || (!self.stale.is_empty() && crate::stale::whole(&self.stale, self.valued()))
     }
 }
 

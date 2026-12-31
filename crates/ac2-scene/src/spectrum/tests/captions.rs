@@ -312,6 +312,7 @@ fn tone_unit_names_the_bin_and_fits_narrow_panes() {
         bin_hz: cols.bin_hz,
         caption: "Hann window".into(),
         freshness: None,
+        stale: Vec::new(),
         offset_db: 0.0,
         selected: false,
         compared: false,
@@ -442,6 +443,7 @@ fn density_unit_is_per_hertz_on_any_resolution() {
             bin_hz: c.bin_hz,
             caption: "Hann window".into(),
             freshness: None,
+            stale: Vec::new(),
             offset_db: 0.0,
             selected: false,
             compared: false,
@@ -552,6 +554,7 @@ fn a_long_calibration_caption_leaves_the_unit_room() {
         bin_hz: cols.bin_hz,
         caption: rig.into(),
         freshness: None,
+        stale: Vec::new(),
         offset_db: 0.0,
         selected: false,
         compared: false,
@@ -684,4 +687,32 @@ fn a_stored_curve_names_the_other_mic_it_was_calibrated_with() {
     assert!(!stored_caption(&t, &grid).contains("another mic"));
     t.mic = mic("M30");
     assert!(stored_caption(&t, &grid).starts_with("stored · calibrated with another mic (MM1)"));
+}
+
+/// A curve a stale response went into says which part of it, and is dimmed when that is all
+/// of it.
+#[test]
+fn a_stale_part_is_named_on_the_curves_row() {
+    let g = GridDef::Linear {
+        fs: Hz(48_000.0),
+        n: 480,
+    };
+    let cols = crate::grid::columns(&g);
+    let level = vec![-60.0f32; cols.freqs.len()];
+    let mut t = rta_trace(&cols.freqs, &cols.edges, &level, LevelScale::Dbfs);
+    let mut row = |lo_hz, hi_hz| {
+        t.stale = vec![crate::stale::Part {
+            lo_hz,
+            hi_hz,
+            age: crate::stale::Age::AtCapture(12.0),
+        }];
+        let e = super::super::legend_entry(&t);
+        (e.tags, e.stale)
+    };
+    let part = vec!["stale 12 s at capture below 350 Hz".to_owned()];
+    assert_eq!(row(0.0, 350.0), (part, false));
+    assert_eq!(
+        row(0.0, 24_000.0),
+        (vec!["stale 12 s at capture".into()], true)
+    );
 }

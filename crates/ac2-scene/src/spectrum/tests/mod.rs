@@ -55,6 +55,7 @@ fn rta_trace<'a>(
             weighting_label(Weighting::A)
         ),
         freshness: None,
+        stale: Vec::new(),
         offset_db: 0.0,
         selected: false,
         compared: false,

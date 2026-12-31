@@ -78,7 +78,8 @@ pub(super) fn unit_forms(traces: &[SpectrumTrace<'_>]) -> (Vec<String>, Option<S
 }
 
 /// Legend line of one curve: its name and what sets it apart — `cmp`, `stopped`,
-/// `STALE 3.2 s`, `offset +3.0 dB` (a spread is never read as a level difference).
+/// `STALE 3.2 s`, `offset +3.0 dB` (a spread is never read as a level difference), and
+/// which part a stale response filtered, `stale 12 s at capture below 350 Hz`.
 pub(crate) fn legend_entry(t: &SpectrumTrace<'_>) -> LegendEntry {
     // A compared curve is not of the pane's group: said first, as the transfer legend does.
     let mut tags: Vec<String> = t
@@ -91,6 +92,9 @@ pub(crate) fn legend_entry(t: &SpectrumTrace<'_>) -> LegendEntry {
     }
     if let Some(tag) = t.freshness.and_then(|f| f.tag()) {
         tags.push(tag);
+    }
+    if !t.stale.is_empty() {
+        tags.extend(crate::stale::tags(&t.stale, t.valued()));
     }
     let mut text = t.name.clone();
     for tag in &tags {

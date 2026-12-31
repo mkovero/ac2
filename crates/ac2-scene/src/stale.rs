@@ -129,9 +129,9 @@ pub fn tags(parts: &[Part], freqs: impl Iterator<Item = f64> + Clone) -> Vec<Str
                 of.iter().filter(holds)
             };
             let said = oldest(held())?.tag();
-            // The parts come in order of frequency.
-            let lo = format::freq_rough(held().next()?.lo_hz);
-            let hi = format::freq_rough(held().last()?.hi_hz);
+            // Parts of several operands overlap in any order.
+            let lo = format::freq_rough(held().map(|p| p.lo_hz).reduce(f64::min)?);
+            let hi = format::freq_rough(held().map(|p| p.hi_hz).reduce(f64::max)?);
             let whole = columns[first..=last].iter().all(|s| *s);
             Some(match (whole, first == 0, last + 1 == columns.len()) {
                 (true, true, true) => said,
@@ -197,6 +197,14 @@ mod tests {
                 part(110.0, 360.0, Age::Now(12.0))
             ]),
             ["STALE 14 s below 360 Hz"]
+        );
+        // Two operands': one within the other.
+        assert_eq!(
+            said(&[
+                part(90.0, 1100.0, Age::Now(5.0)),
+                part(300.0, 360.0, Age::Now(9.0))
+            ]),
+            ["STALE 9.0 s 90 Hz–1.1 kHz"]
         );
     }
 

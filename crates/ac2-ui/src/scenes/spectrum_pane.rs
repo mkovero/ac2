@@ -4,8 +4,9 @@ use std::sync::Arc;
 
 use ac2_client::TopicFrame;
 use ac2_proto::FrameData;
+use ac2_proto::frame::{OperandState, OperandStatus};
 use ac2_proto::model::layout::EntryRef;
-use ac2_proto::model::{LevelScale, Measurement, TraceKind};
+use ac2_proto::model::{LevelScale, Measurement, Operand, TraceKind};
 use ac2_proto::topic::HoldKind;
 use ac2_proto::units::MeasId;
 use ac2_scene::banner::Status;
@@ -20,6 +21,7 @@ use ac2_scene::spectrograph_3d::{
 };
 use ac2_scene::spectrum::peaks::Marks;
 use ac2_scene::spectrum::{Quantity, SpectrumScene, SpectrumTrace, spectrum_scene};
+use ac2_scene::stale::Part;
 use ac2_scene::theme::Theme;
 use ac2_scene::time::Freshness;
 use ac2_scene::trace::TraceKey;
@@ -348,6 +350,7 @@ pub(crate) fn with_spectrum<R>(
         // A math trace's caption is its expression and what it means.
         if let Some(m) = math_status(st, c.meas, &c.tf.frame.data) {
             t.caption = m.tag();
+            t.stale = operands_stale(st, &c.tf.frame.data);
             // Operands of one weighting only: the result is in it too.
             if let FrameData::Rta(f) = &c.tf.frame.data {
                 let w = ac2_scene::spectrum::rta_weighting(f.meta.weighting);
@@ -447,6 +450,9 @@ pub(crate) fn with_spectrum<R>(
                 _ => None,
             },
             freshness: None,
+            stale: (data.meta.stale.as_deref())
+                .map(ac2_scene::stale::stored)
+                .unwrap_or_default(),
             offset_db: data.meta.edit.offset.0,
             selected: st.rig.selected_trace == Some(data.meta.id),
             compared,
@@ -513,4 +519,25 @@ pub(crate) fn marks_shown(st: &AppState, pane: PaneId) -> Option<MeasId> {
 /// The tones a stored spectrum was captured with, kept out of its smoothing.
 fn captured_tones(t: &ac2_proto::model::TraceMeta) -> &[ac2_proto::model::CapturedTone] {
     t.spectrum.as_ref().map_or(&[], |s| &s.tones)
+}
+
+/// The stale parts of the stored curves in a math's result: a level filtered by a response
+/// that is old in part is old there too, as its capture then states.
+fn operands_stale(st: &AppState, data: &FrameData) -> Vec<Part> {
+    let math = match data {
+        FrameData::Spec(f) => f.meta.math.as_deref(),
+        FrameData::Rta(f) => f.meta.math.as_deref(),
+        _ => None,
+    };
+    let of = |o: &OperandState| match o.operand {
+        Operand::Trace { trace } if o.status == OperandStatus::Included => {
+            (st.daemon()?.traces.iter()).find(|t| t.id == trace)
+        }
+        _ => None,
+    };
+    math.into_iter()
+        .flat_map(|m| m.operands.iter().filter_map(of))
+        .filter_map(|t| t.stale.as_deref())
+        .flat_map(ac2_scene::stale::stored)
+        .collect()
 }

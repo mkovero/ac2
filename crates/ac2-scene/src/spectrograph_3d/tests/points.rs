@@ -48,6 +48,7 @@ fn trace(peaks: Option<&[Peak]>) -> SpectrumTrace<'_> {
         bin_hz: None,
         caption: String::new(),
         freshness: None,
+        stale: Vec::new(),
         offset_db: 0.0,
         selected: false,
         compared: false,

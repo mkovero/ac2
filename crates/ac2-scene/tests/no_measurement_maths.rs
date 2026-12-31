@@ -120,6 +120,12 @@ const ALLOWED: &[(&str, Form, usize, &str)] = &[
         3,
         "the level range that follows the signal",
     ),
+    (
+        "stale.rs",
+        Extreme,
+        2,
+        "where overlapping stale ranges start and end, for the words",
+    ),
     ("walk/controls.rs", Extreme, 1, "the widest button"),
     (
         "walk/plan_view.rs",
