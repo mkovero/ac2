@@ -59,6 +59,7 @@ mod transfer;
 mod truth_align;
 mod truth_cal_change;
 mod truth_cursor;
+mod truth_curves;
 mod truth_dynamics;
 mod truth_holds;
 mod truth_ir;
