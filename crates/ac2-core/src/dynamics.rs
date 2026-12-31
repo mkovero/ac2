@@ -462,7 +462,7 @@ pub enum HarmonicWindow {
     Settled,
     /// The first 1 s after the burst.
     Release,
-    /// The last second of the rest.
+    /// The last second of the rest, short of what the next burst's edge reaches.
     Rest,
 }
 

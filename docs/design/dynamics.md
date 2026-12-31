@@ -129,6 +129,8 @@ the generator.
   period is a large part of what the edges leave, and leaving it out moves the mean of a distortion
   that changes with the gain (0.7 dB at 8 periods, 2 dB at 7, about 0.2 dB at most from 12): it keeps its
   whole window, and reads "< floor+6 dB" for a distortion under −50 to −70 dB, by length and onset.
+  The rest window ends as far before the next burst, counted from 10 ms before it (half a period
+  where that is longer), where the rest's other readings end: converters ring ahead of the burst.
 
 - **Delay.** The processor's own group delay `δ` would make `R` step before `Y` inside the
   averaging window and fake a gain dip at every burst start (2 samples read about −1.5 dB on a
@@ -206,7 +208,7 @@ Per step and measured input, `t = 0` at the burst's first sample, `t_e` at its l
 | `overshoot` | max \|y\| in the burst over the settled peak (max \|y\| over the last 10 % of the longest settled burst at that level), dB, and its time; from the raw waveform, since an overshoot shorter than a period is averaged away in the envelope. The reference's own overshoot (converter reconstruction ringing, largest at `peak` onset) is reported beside it as the floor |
 | `release_tau` | time after `t_e` for GR to fall to 37 % of `gr_end` (in dB) |
 | `recovery_2db`, `recovery_0_5db` | time after `t_e` until GR stays under 2 dB / 0.5 dB |
-| `h2`…`h5`, THD | per window: attack (first 50 ms of the burst, less the reach of its end), settled (last 10 %, less the reach of the burst's end), release (first 1 s after `t_e`), rest (last second) |
+| `h2`…`h5`, THD | per window: attack (first 50 ms of the burst, less the reach of its end), settled (last 10 %, less the reach of the burst's end), release (first 1 s after `t_e`), rest (last second, less the reach of the next burst) |
 | `thump_peak`, `thump_rms` | in the 200 ms after each edge: the output low-passed at 200 Hz (8th-order Butterworth), dB re burst peak; carrier ≥ 950 Hz only, otherwise "can't tell". Floor: what an ideal gain change alone would put through the same filter, `r(t − δ)·|Y_1|/|R_1|` low-passed the same way (an enveloped sine has low-frequency content of its own: a 1 kHz zero-onset step reads −24 dB re burst peak through the filter with no thump at all); "< floor+6 dB" where not 6 dB above it. The one-period gain envelope cannot follow a gain change shorter than about a period, so the floor under-reads there (an ideal limiter with a 1 ms attack on a 1 kHz carrier reads 9 dB over it): thump at a burst's start is printed only where `attack_tau` is at least 4 carrier periods, and at its end only where `release_tau` is (an ideal limiter at 3 periods, peak onset, reads 3.6 dB over the floor; at 4 periods 2.8 dB), otherwise "can't tell" |
 | `drift` (shown as *gain drift*: a gain, where GR is a reduction) | final gain of the following rest re `g₀` |
 | flags | not settled, not recovered |

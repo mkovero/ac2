@@ -280,3 +280,38 @@ fn a_short_bursts_attack_distortion_is_still_stated() {
         );
     }
 }
+
+/// A steady distortion at the pilot is stated in every rest however far under the next burst's
+/// edge it lies, and in the last one, which no burst ends.
+#[test]
+fn a_low_distortion_at_rest_is_stated() {
+    for (carrier, onset) in [
+        (100.0, Onset::Zero),
+        (1000.0, Onset::Zero),
+        (4000.0, Onset::Peak),
+    ] {
+        for pilot in [-46.0, -60.0] {
+            let mut cfg = config(carrier, onset, &[-10.0, -6.0], &[0.1], 2.0);
+            cfg.pilot_dbfs = pilot;
+            let prog = programme(&cfg, FS);
+            let x = played(&prog);
+            // Converters ring ahead of the next burst, over more periods the faster the carrier.
+            let mut out = Converter::new(0.0);
+            let rung: Vec<f32> = x.iter().chain(&[0.0; 64]).map(|&v| out.next(v)).collect();
+            for (path, x) in [("bare", &x), ("converter", &rung)] {
+                for h2 in [-50.0, -70.0, -80.0] {
+                    // `squared` is told the level at a burst of −10 dBFS.
+                    let y = noisy(&squared(x, h2 - 10.0 - pilot), 1e-8, 1);
+                    let r = analyse(&prog, x, &y);
+                    for (i, row) in r.rows.iter().enumerate() {
+                        let thd = row.harmonics[3].thd;
+                        assert!(
+                            matches!(thd, Reading::Db(v) if (v - h2).abs() < 0.5),
+                            "{carrier} Hz {onset:?}, pilot {pilot}, {path}, step {i}: {thd:?}, it is {h2} dB"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}

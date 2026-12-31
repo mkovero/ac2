@@ -176,6 +176,14 @@ impl Ctx<'_> {
         self.rest_end(b).saturating_sub(self.p() / 2)
     }
 
+    /// The sample after the last centre of the harmonics at rest: the next burst's edge, as a
+    /// burst's own end ([`Bounds::settled_end`]), lies in the floor's reconstruction over the
+    /// half period before the 4-period windows that hold it, and a burst is tens of dB louder
+    /// than the pilot read here. They end by [`Self::rest_end`], clear of converters' ringing.
+    fn rest_harmonics_to(&self, b: Bounds) -> u64 {
+        self.rest_to(b).saturating_sub(2 * self.p())
+    }
+
     /// Samples beyond `[lo, hi)` the per-sample passes read on either side: the Hann's two
     /// periods, the boxcar's half period, and one more for the boxcar under the Hann's edge.
     pub(super) fn margin(&self) -> u64 {
@@ -485,7 +493,7 @@ impl StepJob {
                 (b.e, (b.e + ctx.secs(RELEASE_WINDOW_SECONDS)).min(b.end)),
                 (
                     b.end.saturating_sub(ctx.secs(REST_WINDOW_SECONDS)).max(b.e),
-                    b.end,
+                    ctx.rest_harmonics_to(b),
                 ),
             ],
             banks: None,
