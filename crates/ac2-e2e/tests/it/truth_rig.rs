@@ -155,10 +155,15 @@ impl Rig {
     /// `paths` on a device whose inputs carry white Gaussian noise of `noise_rms` (full
     /// scale 1), the stream open on inputs 1 … `inputs` with input 1 as the reference.
     pub fn new(inputs: u16, paths: Vec<FakePath>, noise_rms: f32) -> R<Self> {
+        Self::wired(inputs, 1, paths, noise_rms)
+    }
+
+    /// [`Self::new`] on a device of `outputs` outputs.
+    pub fn wired(inputs: u16, outputs: u16, paths: Vec<FakePath>, noise_rms: f32) -> R<Self> {
         let dev: Arc<dyn ac2_audio::Backend> = Arc::new(ac2_audio::FakeBackend::new(FakeConfig {
             drive: FakeDrive::Thread(Pace::Realtime),
             inputs,
-            outputs: 1,
+            outputs,
             input_noise_rms: noise_rms,
             paths,
             ..FakeConfig::default()
@@ -167,6 +172,7 @@ impl Rig {
         let cli = Cli::connect(daemon.endpoints())?;
         let mut config = ac2_ui::sim::demo_stream();
         config.input_channels = (0..inputs).collect();
+        config.output_channels = outputs;
         if inputs < 2 {
             config.loopback = None;
         }
