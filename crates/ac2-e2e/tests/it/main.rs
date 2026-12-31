@@ -79,6 +79,7 @@ mod truth_spectrograph_3d;
 mod truth_spectrum;
 mod truth_spl;
 mod truth_sweep;
+mod truth_sweep_floor;
 mod truth_transfer;
 mod truth_walk;
 mod walk;
