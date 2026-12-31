@@ -339,6 +339,11 @@ pub(crate) trait Analysis: Send {
     /// carry it but before display smoothing (a stored trace is re-smoothed); `None` for
     /// analyses without one, or before the first result.
     fn capture(&mut self) -> Option<(StampArgs, FrameData)>;
+    /// [`Analysis::capture`]'s result as a math combines it: a capture is dated by its own
+    /// audio, a math's result by the audio now, so one held from before says how old it is.
+    fn operand(&mut self) -> Option<(StampArgs, FrameData)> {
+        self.capture()
+    }
     /// The curve as its next live frame draws it, for the holds, asked before the audio
     /// after it is taken in; `None` before the first, and for an analysis that forms its
     /// results only as it emits (there is then none between two emits to miss).
@@ -737,7 +742,7 @@ fn captured(a: &mut dyn Analysis, em: &Emitter) -> Option<Captured> {
 
 /// The analysis's current result as a math takes it.
 fn live(a: &mut dyn Analysis, em: &Emitter) -> Option<Live> {
-    a.capture().map(|(s, d)| Live {
+    a.operand().map(|(s, d)| Live {
         frame: em.frame(s, 0, d),
         column_hz: a.column_hz(),
         fresh: a.freshness(),

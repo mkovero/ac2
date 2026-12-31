@@ -102,6 +102,17 @@ pub(crate) fn union(each: &[&[StaleRange]]) -> Vec<StaleRange> {
     out
 }
 
+/// The stale ranges of a result over columns `hz` that was held at `newest` and states
+/// `own`: all of it is at least that old, and what was older then still is.
+pub(super) fn held(own: &[StaleRange], hz: &[f64], newest: WallNs) -> Vec<StaleRange> {
+    let whole = hz.first().zip(hz.last()).map(|(lo, hi)| StaleRange {
+        lo_hz: Hz(*lo),
+        hi_hz: Hz(*hi),
+        age: StaleAge::Since { newest },
+    });
+    union(&[own, whole.as_slice()])
+}
+
 /// An age as of `wall`: a trace stores what it was, not when.
 pub(crate) fn age_at(age: StaleAge, wall: WallNs) -> Seconds {
     match age {

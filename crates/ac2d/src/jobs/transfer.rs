@@ -21,15 +21,15 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-use ac2_proto::units::StreamEpoch;
+use ac2_proto::units::{StreamEpoch, WallNs};
 
 use super::bins::{Shared, StageStreams, send_final};
-use super::cross_rig::{ClockGate, CrossEvent, CrossRig};
+use super::cross_rig::{ClockGate, CrossEvent, CrossRig, Snapshot};
 use super::finder::{Finder, RelockSeen};
 use super::fresh::{self, Freshness, Renewal};
 use super::live_ir::IrStage;
 use super::routing::{Routing, RoutingCheck, RoutingLatch};
-use super::stale::{At, Dates};
+use super::stale::{self, At, Dates};
 use super::tf_smooth::smoother;
 use super::{
     Analysis, Due, Emitter, Flush, JobCmd, JobCtx, LevelsMeter, Pace, SmoothingChange, StampArgs,
@@ -404,14 +404,22 @@ impl Transfer {
         }
     }
 
-    /// A frame of a stopped cross-rig job: the held result, else no curve at all.
-    fn stopped_frame(&self, raw: bool) -> Option<TfFrame> {
+    /// A frame of a stopped cross-rig job: the held result, as old as its audio, else no
+    /// curve at all.
+    fn stopped_frame(&self) -> Option<TfFrame> {
         let x = self.cross.as_ref().filter(|x| !x.running())?;
         Some(match x.held() {
-            Some(h) if raw => h.raw.clone(),
-            Some(h) => h.shown.clone(),
+            Some(h) => self.held_frame(h, &h.shown),
             None => self.blank_frame(),
         })
+    }
+
+    /// `f`, one of the held result `h`'s frames, saying how old it is.
+    fn held_frame(&self, h: &Snapshot, f: &TfFrame) -> TfFrame {
+        let mut f = f.clone();
+        let hz = self.grid.frequencies();
+        f.meta.stale = stale::held(&f.meta.stale, &hz, WallNs(h.stamp.wall_ns));
+        f
     }
 
     /// A frame without a curve: every column settling.
@@ -917,7 +925,7 @@ impl Analysis for Transfer {
 
     fn curve(&mut self) -> Option<(StampArgs, FrameData)> {
         let stamp = self.stamp(self.end?, self.last_prot);
-        let f = match self.stopped_frame(false) {
+        let f = match self.stopped_frame() {
             Some(f) => f,
             None => self.tf_frame(true),
         };
@@ -933,6 +941,15 @@ impl Analysis for Transfer {
         }
         let stamp = self.stamp(end, self.last_prot);
         Some((stamp, FrameData::Tf(self.tf_frame(false))))
+    }
+
+    fn operand(&mut self) -> Option<(StampArgs, FrameData)> {
+        match self.cross.as_ref().filter(|x| !x.running()) {
+            Some(x) => x
+                .held()
+                .map(|h| (h.stamp, FrameData::Tf(self.held_frame(h, &h.raw)))),
+            None => self.capture(),
+        }
     }
 
     fn column_hz(&self) -> Option<Arc<[f64]>> {

@@ -236,8 +236,8 @@ waits (*Measuring clocks…: averaging waits*); when they are *not locked* or th
 *can't tell* (also when no audio comes over a link that is down: nothing it said before counts; a control
 connection gone quiet stops nothing while the audio arrives, for a minute, or as long as it
 lasts where a shared clock is stated),
-averaging stops and the result from before the failure stands, magnitude as
-it was, phase faint under *clocks not locked* / *clocks: can't tell* (nothing is shown if
+averaging stops and the result from before the failure stands, marked *STALE* with its age,
+magnitude as it was, phase faint under *clocks not locked* / *clocks: can't tell* (nothing is shown if
 no result was kept from before it), with why and what to do: *TF 3 stopped: clocks +5.6
 ppm apart · lock both to one reference* (the two rigs' interfaces run on different clocks;
 locking both to one reference, word clock or the like, is the fix). One rig's interface

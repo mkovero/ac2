@@ -4,8 +4,8 @@
 use std::sync::mpsc::{Receiver, channel};
 
 use ac2_audio::BlockFlags;
-use ac2_proto::model::{StopWhy, TransferConfig};
-use ac2_proto::units::{MeasId, Rev, StreamEpoch};
+use ac2_proto::model::{StaleAge, StaleRange, StopWhy, TransferConfig};
+use ac2_proto::units::{MeasId, Rev, StreamEpoch, WallNs};
 
 use super::*;
 use crate::conv::FindBand;
@@ -102,7 +102,8 @@ impl Rig {
             data.push(g * r);
             data.push(g * m);
         }
-        let mut b = Block::new(self.at, BLOCK as u32, 2, BlockFlags::NONE, 0, data);
+        let wall = self.at * 1_000_000_000 / u64::from(FS);
+        let mut b = Block::new(self.at, BLOCK as u32, 2, BlockFlags::NONE, wall, data);
         mark(&mut b.marks);
         self.job.push(&b);
         self.at += BLOCK as u64;
@@ -216,6 +217,30 @@ fn a_stop_holds_the_result_from_before_the_failed_window_or_nothing() {
     // NaN columns compare unequal; their printout does not.
     let shown = r.job.capture().map(|c| format!("{:?}", c.1));
     assert_eq!(shown, Some(format!("{:?}", held.1)));
+
+    // Kept at 20 s and seen 50 s later: the curve and a math's operand say so of every
+    // column. A capture of it is dated by its own audio instead.
+    let stale_of = |r: Option<(StampArgs, FrameData)>| match r.expect("a result").1 {
+        FrameData::Tf(f) => f.meta.stale,
+        d => panic!("{d:?}"),
+    };
+    let own = held.0.wall_ns;
+    let hz = |i: Option<&f64>| Hz(*i.expect("columns"));
+    let f = r.job.grid.frequencies();
+    let whole = vec![StaleRange {
+        lo_hz: hz(f.first()),
+        hi_hz: hz(f.last()),
+        age: StaleAge::Since {
+            newest: WallNs(own),
+        },
+    }];
+    assert_eq!(stale_of(r.job.curve()), whole);
+    assert_eq!(stale_of(r.job.operand()), whole);
+    assert_eq!(stale_of(r.job.capture()), []);
+    // Running again it is a live result: nothing of it is marked.
+    r.gate(ClockGate::Run);
+    r.run(3.0);
+    assert_eq!(stale_of(r.job.curve()), []);
 }
 
 #[test]
