@@ -99,6 +99,12 @@ impl Freshness {
         audio_stopped.then_some(Self::AudioStopped { age_s: 0.0 })
     }
 
+    /// Of a running measurement no frame is received of, its daemon silent for `silence_s`:
+    /// what is said of it was last known then.
+    pub fn of_silent_daemon(silence_s: f64) -> Option<Self> {
+        (silence_s > DAEMON_SILENT_AFTER_S).then_some(Self::Stale { age_s: silence_s })
+    }
+
     /// The data is not current (a fault, or the audio stopped): drawn dimmed.
     pub fn is_stale(&self) -> bool {
         matches!(self, Self::Stale { .. } | Self::AudioStopped { .. })

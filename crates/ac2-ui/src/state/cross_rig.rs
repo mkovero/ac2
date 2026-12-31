@@ -456,6 +456,12 @@ impl AppState {
         !self.prefs.unfolded.get(&r).is_some_and(|u| u.rig)
     }
 
+    /// The measurement list has rows of rig `r`: the shown one's always, another's while it
+    /// is paired and its branch unfolded.
+    pub(crate) fn lists_rows_of(&self, r: RigId) -> bool {
+        r == self.active() || (!self.rig_folded(r) && self.read_rigs().any(|x| x.id == r))
+    }
+
     /// Folds or unfolds rig `r`'s branch of the list as drawn; remembered in the prefs by
     /// rig id.
     pub(super) fn toggle_rig_fold(&mut self, r: RigId) {

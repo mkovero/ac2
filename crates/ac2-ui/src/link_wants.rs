@@ -46,10 +46,36 @@ impl AppState {
     /// - the peaks of the curve a pane in view marks them on (P);
     /// - the goniometer's points while a pane in view draws one;
     /// - each SPL meter's readout and Leq windows always: the held reading, the Leq history
-    ///   and its alarms follow every frame, shown or not.
+    ///   and its alarms follow every frame, shown or not;
+    /// - each running math trace's result while the measurement list is on screen: its row
+    ///   says which of its operands are missing, which only its frames state.
     ///
     /// Per-measurement input levels are never drawn, so never received.
     pub fn wanted_topics(&self) -> HashSet<Topic> {
+        let mut out = self.drawn_topics();
+        out.extend(self.listed_math_topics());
+        out
+    }
+
+    /// The results of the running math traces the measurement list shows a row of.
+    fn listed_math_topics(&self) -> Vec<Topic> {
+        if self.stage_view() || !self.lists_rows_of(self.rig.id) {
+            return Vec::new();
+        }
+        self.measurements()
+            .into_iter()
+            .filter(|m| m.running && matches!(m.config.kind, MeasKind::Math { .. }))
+            .filter_map(|m| {
+                Some(Topic::Data {
+                    meas: m.id,
+                    stream: m.config.kind.stream()?,
+                })
+            })
+            .collect()
+    }
+
+    /// [`Self::wanted_topics`] of what the panes draw and what is folded.
+    fn drawn_topics(&self) -> HashSet<Topic> {
         let visible = self.own_visible_panes();
         // A walk pane reads its measurement's readiness from the transfer frames.
         let shows = |p: PaneKind| {
@@ -212,7 +238,7 @@ impl AppState {
         if kinds.is_empty() {
             // No pane shows this rig: what it folds sets the pace. A spectrograph folds every
             // frame; SPL readings and Leq windows move slower.
-            let spectra = self.wanted_topics().iter().any(|t| {
+            let spectra = self.drawn_topics().iter().any(|t| {
                 matches!(
                     t,
                     Topic::Data {

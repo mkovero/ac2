@@ -148,12 +148,24 @@ fn audio_is_stopped(st: &AppState) -> bool {
     st.daemon().is_some_and(|s| s.stream.stopped.is_some())
 }
 
+/// How long the daemon has been silent: since its last keepalive.
+fn daemon_silence_s(st: &AppState, now: std::time::Instant) -> f64 {
+    let ka = st.rig.mirror.as_ref().and_then(|m| m.last_ka);
+    ka.map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f64())
+}
+
 /// Freshness of measurement `m`'s curve, for a list: its newest frame's. One that no pane
-/// draws sends none; of it the stream alone says that its audio stopped.
+/// draws sends none; of it the stream says that its audio stopped, and the keepalives that
+/// nothing comes from the daemon at all.
 pub(crate) fn meas_freshness(st: &AppState, m: &Measurement) -> Option<Freshness> {
     match frame(st, m.id, m.config.kind.stream()?) {
         Some(tf) => Some(freshness(st, tf)),
-        None => Freshness::of_no_frame(audio_is_stopped(st)).filter(|_| m.running),
+        None if !m.running => None,
+        None => Freshness::of_no_frame(audio_is_stopped(st)).or_else(|| {
+            // As of the frames' own ages.
+            let drained = st.rig.data.as_ref()?.drained;
+            Freshness::of_silent_daemon(daemon_silence_s(st, drained))
+        }),
     }
 }
 
@@ -199,14 +211,7 @@ pub fn status(
     tf_meas: Option<&Measurement>,
     now: Now,
 ) -> Status {
-    let daemon_silence_s = st
-        .rig
-        .mirror
-        .as_ref()
-        .and_then(|m| m.last_ka)
-        .map_or(0.0, |t| {
-            now.instant.saturating_duration_since(t).as_secs_f64()
-        });
+    let daemon_silence_s = daemon_silence_s(st, now.instant);
     // A stopped measurement raises no fault: nothing is due from it, and its last frame's
     // protection flags describe a signal that is no longer measured.
     let live: Vec<&TopicFrame> = shown.iter().copied().filter(|f| !stopped(st, f)).collect();

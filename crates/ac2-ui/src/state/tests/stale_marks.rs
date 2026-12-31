@@ -113,3 +113,63 @@ fn a_level_through_a_stale_response_says_so_live() {
     let without = row(OperandStatus::Settling);
     assert!(!without.contains("stale"), "{without}");
 }
+
+/// The last detail of the row `key`.
+fn detail(t: &T, key: ac2_scene::meas_list::TreeKey) -> String {
+    let rows = t.st.tree_rows();
+    let r = rows.iter().find(|r| r.key == key).expect("a row");
+    r.details.last().expect("text").clone()
+}
+
+/// A math trace's operands are stated by its frames alone: its result comes while the
+/// measurement list shows its row, whatever the panes draw, at no pane's pace.
+#[test]
+fn a_listed_math_trace_is_received_undrawn() {
+    use ac2_proto::topic::{Stream, Topic};
+    let mut s = tree_state();
+    s.measurements.push(meas(5, "SPL", spl_meter()));
+    let mut t = T::new();
+    t.conn(mirror(s));
+    t.go(PaneKind::Spl);
+    t.key("W");
+    let tf = |m| Topic::Data {
+        meas: MeasId(m),
+        stream: Stream::Tf,
+    };
+    let wanted = t.st.wanted_topics();
+    assert!(wanted.contains(&tf(6)), "{wanted:?}");
+    assert!(!wanted.contains(&tf(1)), "{wanted:?}");
+    assert_eq!(t.st.display_period(), crate::link_wants::SPL_ONLY_PERIOD);
+    // Its pane alone on the whole screen: no row to say it on.
+    t.st.fullscreen = true;
+    assert!(t.st.stage_view());
+    assert!(!t.st.wanted_topics().contains(&tf(6)));
+    t.st.fullscreen = false;
+    t.remirror(|s| {
+        let m = s.measurements.iter_mut().find(|m| m.id == MeasId(6));
+        m.expect("the math trace").running = false;
+    });
+    assert!(!t.st.wanted_topics().contains(&tf(6)));
+}
+
+/// No frame of a curve no pane draws is received: once the daemon's keepalives stop, its row
+/// says how long nothing has been known of it, as a drawn curve's does.
+#[test]
+fn an_undrawn_curves_row_says_when_the_daemon_fell_silent() {
+    use ac2_scene::meas_list::TreeKey;
+    let mut t = T::new();
+    t.conn(mirror(tree_state()));
+    let silent = |t: &mut T, s: f64| {
+        let ka = t.st.rig.mirror.as_ref().and_then(|m| m.last_ka);
+        t.conn(ConnEvent::Data(Arc::new(crate::conn::DataSnapshot {
+            latest: ac2_client::Latest::default(),
+            grids: std::collections::BTreeMap::new(),
+            drained: ka.expect("a keepalive") + std::time::Duration::from_secs_f64(s),
+        })));
+    };
+    silent(&mut t, 1.0);
+    assert_eq!(detail(&t, TreeKey::Live(MeasId(1))), "live");
+    silent(&mut t, 3.2);
+    assert_eq!(detail(&t, TreeKey::Live(MeasId(1))), "STALE 3.2 s");
+    assert_eq!(detail(&t, TreeKey::Math(MeasId(6))), "math · STALE 3.2 s");
+}

@@ -6,10 +6,11 @@ use ac2_proto::FrameData;
 use ac2_proto::model::MeasKind;
 use ac2_proto::topic::{Stream, Topic};
 use ac2_proto::units::MeasId;
+use ac2_scene::meas_list::TreeKey;
 use ac2_scene::theme::Theme;
 use ac2_ui::forms::FormKind;
 use ac2_ui::keys::CommandId;
-use ac2_ui::state::{AppState, Msg, Overlay};
+use ac2_ui::state::{AppState, Msg, Overlay, PaneKind};
 use std::time::Instant;
 
 /// The legend text of live measurement `id` on the transfer pane.
@@ -285,6 +286,23 @@ fn math_traces_from_an_empty_daemon() -> R {
         )),
         "{banners:?}"
     );
+
+    // No pane draws it: its row in the list still says what is missing.
+    let only = d.st.layout.focus;
+    if let Some(v) = d.st.layout.view_mut(only) {
+        *v = ac2_ui::state::View::of(PaneKind::Spl);
+    }
+    let kinds = d.st.visible_kinds();
+    assert!(!kinds.contains(&PaneKind::Transfer), "{kinds:?}");
+    let away = Instant::now();
+    d.until("the undrawn ratio's row", |s| {
+        let newest = s.rig.data.as_ref().and_then(|x| x.latest.get(&topic));
+        let rows = s.tree_rows();
+        newest.is_some_and(|f| f.received > away)
+            && (rows.iter().find(|r| r.key == TreeKey::Math(avg)))
+                .and_then(|r| r.details.last())
+                .is_some_and(|t| t == "math · no result · 1 of 2 operands")
+    })?;
     d.stop()?;
     Ok(())
 }
