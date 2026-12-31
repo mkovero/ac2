@@ -74,6 +74,7 @@ mod truth_rig;
 mod truth_room;
 mod truth_rta;
 mod truth_rta_live;
+mod truth_sim;
 mod truth_spectrograph;
 mod truth_spectrograph_3d;
 mod truth_spectrum;
