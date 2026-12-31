@@ -18,7 +18,7 @@ use ac2_proto::units::{Hz, MeasId, Seconds, TraceId, TransferId, WallNs};
 use ac2_proto::{ErrorCode, ErrorDetail, FrameData, GridDef, ImportProblem, ProtoError, ReplyBody};
 use ac2_traces::columns::{Columns, StoredTrace};
 use ac2_traces::meta;
-use ac2_traces::mic::{self, MicCurveError};
+use ac2_traces::mic;
 use ac2_traces::ops::{self, Derived, OpError};
 use ac2_traces::text::{self, ImportError};
 
@@ -27,6 +27,7 @@ use crate::jobs::{fresh, stale};
 use crate::route::Peer;
 use crate::util::{internal, invalid, missing, perr, perr_detail, refused, wall_ns};
 
+mod mic_curve;
 mod store;
 
 pub(super) use store::TraceStore;
@@ -369,6 +370,7 @@ impl Control {
             stale,
             position,
             superseded: false,
+            crosstalk_mic_rev: 0,
         };
         let ir = ir
             .filter(|_| kind == TraceKind::Transfer)
@@ -494,6 +496,7 @@ impl Control {
             captured_unsettled: matches!(&frame.data, FrameData::Tf(f) if f.meta.filled < 1.0),
             stale,
             superseded: false,
+            crosstalk_mic_rev: 0,
         };
         tracing::info!("trace {id} captured from math trace {}", m.id);
         Ok(self.add_trace(t, grid, columns, None, None, None))
@@ -618,6 +621,7 @@ impl Control {
             captured_unsettled: false,
             stale: stale::of_traces(inputs.iter().filter_map(|t| t.meta.stale.as_deref())),
             superseded: false,
+            crosstalk_mic_rev: 0,
         };
         Ok(self.add_trace(t, d.grid, d.columns, None, None, None))
     }
@@ -729,6 +733,7 @@ impl Control {
             captured_unsettled: false,
             stale: imp.stale,
             superseded: false,
+            crosstalk_mic_rev: 0,
         };
         tracing::info!("trace {id} imported ({} rows)", imp.rows);
         self.traces.set_dynamics(id, imp.dynamics);
@@ -767,90 +772,10 @@ impl Control {
             captured_unsettled: false,
             stale: None,
             superseded: false,
+            crosstalk_mic_rev: 0,
         };
         tracing::info!("trace {id}: target curve generated ({curve:?})");
         Ok(self.add_trace(t, grid, columns, None, None, None))
-    }
-
-    /// `trace.mic_curve`: puts the curve the calibration store holds for `mic` on the
-    /// trace (a display edit), or takes the applied one off (`None`).
-    pub(super) fn trace_mic_curve(
-        &mut self,
-        id: TraceId,
-        curve: Option<MicCurveId>,
-    ) -> Result<ReplyBody, ProtoError> {
-        let mut t = self.trace_meta(id)?.clone();
-        mic::check(&t).map_err(|e| {
-            let code = match e {
-                MicCurveError::Target => ErrorCode::Invalid,
-                MicCurveError::InColumns { .. } | MicCurveError::Locked => ErrorCode::Refused,
-            };
-            perr(code, format!("trace {id}: {e}"))
-        })?;
-        let Some(m) = curve else {
-            if t.mic_curve.is_none() {
-                return Err(missing(format!(
-                    "trace {id} has no mic curve applied after capture"
-                )));
-            }
-            t.mic_curve = None;
-            self.traces.set_mic_curve(id, None);
-            self.commit(Change::Trace(Patch::Set(t.clone())));
-            self.restart_maths_naming(Operand::Trace { trace: id });
-            tracing::info!("trace {id}: mic curve removed");
-            return Ok(ReplyBody::Trace(t));
-        };
-        let st = self.store.state();
-        let curve_ref = ac2_proto::cal::curve(&st.mics, &m.mic, &m.label)
-            .ok_or_else(|| {
-                let stored = ac2_proto::cal::mic(&st.mics, &m.mic).map_or_else(
-                    || "none".to_owned(),
-                    |x| {
-                        x.curves
-                            .iter()
-                            .map(|c| c.label.as_str())
-                            .collect::<Vec<_>>()
-                            .join(", ")
-                    },
-                );
-                missing(format!(
-                    "no mic curve {:?} for mic {:?} in the mic library (stored: {stored}; \
-                     import one with `ac2 cal curve import`)",
-                    m.label, m.mic
-                ))
-            })?
-            .clone();
-        let Some(points) = self.cal.curve(&m.mic, &m.label).cloned() else {
-            return Err(internal(format!(
-                "the mic curve {:?} of {:?} has no points",
-                m.label, m.mic
-            )));
-        };
-        // Normalised where the trace's level calibration was read (the calibrator tone was
-        // read uncorrected, so 0 dB there counts nothing twice), else where the mic's newest
-        // calibration was, else at 1 kHz — the live rule (Q7 §3).
-        let trace_cal = match &t.cal {
-            CalState::Calibrated { key, .. } => st.calibrations.iter().find(|e| e.key == *key),
-            CalState::Uncalibrated => None,
-        };
-        let f_norm = crate::calstore::f_norm(trace_cal.or_else(|| {
-            st.calibrations
-                .iter()
-                .filter(|e| e.key.mic == m.mic)
-                .max_by_key(|e| e.spl.calibrated_at)
-        }));
-        t.mic_curve = Some(Box::new(TraceMicCurve {
-            mic: m.mic.clone(),
-            curve: curve_ref,
-            f_norm: Hz(f_norm),
-        }));
-        self.traces
-            .set_mic_curve(id, Some(points.normalised(f_norm)));
-        self.commit(Change::Trace(Patch::Set(t.clone())));
-        // The curve corrects the trace's columns as a math trace combines them.
-        self.restart_maths_naming(Operand::Trace { trace: id });
-        tracing::info!("trace {id}: mic curve of {m:?} applied (0 dB at {f_norm} Hz)");
-        Ok(ReplyBody::Trace(t))
     }
 
     /// The file is offered as a download: a dynamics trace's envelopes alone outgrow one

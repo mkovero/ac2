@@ -859,7 +859,11 @@ fn a_sweep_through_a_corrected_mic_applies_its_curve() {
     );
 
     // Taken off, the trace serves what was measured.
-    c.ok(Command::TraceMicCurve { trace, curve: None });
+    c.ok(Command::TraceMicCurve {
+        trace,
+        input: None,
+        curve: None,
+    });
     let bare = c.trace_data(Command::TraceGet {
         trace,
         peaks: Vec::new(),

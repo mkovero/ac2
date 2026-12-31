@@ -266,6 +266,7 @@ fn mic_curve_on_a_stored_trace() {
     let e = c
         .call(Command::TraceMicCurve {
             trace: raw.id,
+            input: None,
             curve: m30(),
         })
         .unwrap_err();
@@ -279,6 +280,7 @@ fn mic_curve_on_a_stored_trace() {
     }));
     let t = c.trace(Command::TraceMicCurve {
         trace: raw.id,
+        input: None,
         curve: m30(),
     });
     let mc = t.mic_curve.clone().unwrap();
@@ -330,6 +332,7 @@ fn mic_curve_on_a_stored_trace() {
     let e = c
         .call(Command::TraceMicCurve {
             trace: with.id,
+            input: None,
             curve: m30(),
         })
         .unwrap_err();
@@ -353,6 +356,7 @@ fn mic_curve_on_a_stored_trace() {
     // Removed: the served data is the measured one again.
     let off = c.trace(Command::TraceMicCurve {
         trace: raw.id,
+        input: None,
         curve: None,
     });
     assert!(off.mic_curve.is_none());
@@ -363,6 +367,7 @@ fn mic_curve_on_a_stored_trace() {
     let e = c
         .call(Command::TraceMicCurve {
             trace: raw.id,
+            input: None,
             curve: None,
         })
         .unwrap_err();

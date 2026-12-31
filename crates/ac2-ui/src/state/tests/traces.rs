@@ -574,7 +574,12 @@ fn mic_curve_goes_on_the_selected_trace_from_the_palette() {
     let call = |r: &[Request]| {
         r.iter().find_map(|r| match r {
             Request::Call {
-                cmd: Command::TraceMicCurve { trace, curve },
+                cmd:
+                    Command::TraceMicCurve {
+                        trace,
+                        input: None,
+                        curve,
+                    },
                 ..
             } => Some((*trace, curve.clone())),
             _ => None,
@@ -606,6 +611,50 @@ fn mic_curve_goes_on_the_selected_trace_from_the_palette() {
     let r = prompt_text(&mut t, CommandId::TraceMicCurve, " ");
     assert!(call(&r).is_none());
     assert!(matches!(&t.st.overlay, Overlay::Prompt(p) if p.error.is_some()));
+}
+
+/// `6=…` or a crosstalk input's name puts the curve on that input of the sweep; the curve
+/// alone is the driven input's.
+#[test]
+fn a_crosstalk_inputs_mic_curve_is_typed_after_its_input() {
+    use crate::state::types::trace_mic_request;
+    let mut data = ac2_proto::samples::replies()
+        .into_iter()
+        .find_map(|r| match r {
+            Ok(ac2_proto::ReplyBody::TraceData(d)) if d.sweep.is_some() => Some(d),
+            _ => None,
+        })
+        .expect("asked");
+    let x = &mut data.sweep.as_mut().expect("asked").crosstalk;
+    x.truncate(1);
+    (x[0].input, x[0].name) = (5, "pupu in 6".into());
+    let mics = [mm1()];
+    let ask = |data: Option<&_>, text: &str| match trace_mic_request(&mics, TraceId(8), data, text)
+    {
+        Ok(Request::Call {
+            cmd: Command::TraceMicCurve { input, curve, .. },
+            what,
+        }) => Ok((input, curve.map(|c| c.label), what)),
+        Ok(r) => panic!("{r:?}"),
+        Err(e) => Err(e),
+    };
+    let (input, label, what) = ask(Some(&data), "6=MM1 34804 90°").expect("asked");
+    assert_eq!((input, label.as_deref()), (Some(5), Some("90°")));
+    assert!(what.contains("crosstalk input 6"), "{what}");
+    let (input, label, _) = ask(Some(&data), "pupu in 6 = none").expect("asked");
+    assert_eq!((input, label), (Some(5), None));
+    let (input, ..) = ask(Some(&data), "MM1 34804 90°").expect("asked");
+    assert_eq!(input, None);
+    assert!(
+        ask(Some(&data), "2=none")
+            .expect_err("refused")
+            .contains("pupu in 6")
+    );
+    assert!(
+        ask(None, "6=none")
+            .expect_err("refused")
+            .contains("loading")
+    );
 }
 
 mod smoothing;

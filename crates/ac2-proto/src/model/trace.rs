@@ -511,6 +511,10 @@ pub struct TraceMeta {
     /// A mic curve applied after capture (display edit, [`TraceMicCurve`]); never set
     /// while `mic.curve` is (the columns carry that curve already).
     pub mic_curve: Option<Box<TraceMicCurve>>,
+    /// Counts the changes made after capture to the mic curves of its crosstalk inputs
+    /// ([`super::CrosstalkCurve::mic_curve`]), which are kept with the data: data got at
+    /// another count is out of date.
+    pub crosstalk_mic_rev: u32,
     /// When captured / created.
     pub created_at: WallNs,
     /// The EQ sets marked "in the console" when it was captured (one per marked set of its

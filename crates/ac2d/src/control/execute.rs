@@ -395,7 +395,11 @@ impl Control {
                 self.trace_target(curve, name, owner)
             }
             Command::TraceExport { trace, format } => self.trace_export(peer, trace, format),
-            Command::TraceMicCurve { trace, curve } => self.trace_mic_curve(trace, curve),
+            Command::TraceMicCurve {
+                trace,
+                input,
+                curve,
+            } => self.trace_mic_curve(trace, input, curve),
 
             Command::CalSpl {
                 channel: input,

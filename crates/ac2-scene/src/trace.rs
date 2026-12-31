@@ -64,7 +64,8 @@ mod text;
 pub use cache::{DisplayCache, display_traces};
 pub use display::{DisplayTrace, Joined, display_trace};
 pub use text::{
-    crosstalk_mic_text, curve_note, import_note, ir_file_text, mic_text, sweep_curve_note,
+    crosstalk_input, crosstalk_mic_text, curve_note, import_note, ir_file_text, mic_text,
+    sweep_curve_note,
 };
 
 /// Identity of a displayed trace.

@@ -29,6 +29,7 @@ fn meta(imp: &Imported) -> TraceMeta {
         captured_unsettled: false,
         stale: None,
         superseded: false,
+        crosstalk_mic_rev: 0,
     }
 }
 

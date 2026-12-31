@@ -445,6 +445,18 @@ fn without_crosstalk_mics(m: &mut Value) {
         let p = t.as_object_mut().unwrap().remove("crosstalk_mic_points");
         assert_eq!(p, Some(Value::Array(Vec::new())));
     }
+    without_crosstalk_mic_rev(m);
+}
+
+/// Takes off what the step from format 66 gives every trace.
+fn without_crosstalk_mic_rev(m: &mut Value) {
+    for t in m["traces"].as_array_mut().unwrap() {
+        let p = t["meta"]
+            .as_object_mut()
+            .unwrap()
+            .remove("crosstalk_mic_rev");
+        assert_eq!(p, Some(Value::from(0)));
+    }
 }
 
 /// Format 60's captured spectra kept no tones, and an A-weighted band level beside the
@@ -559,15 +571,19 @@ fn a_manifest_of_format_62_or_63_is_unchanged() {
     }
 }
 
-/// A trace of format 65 says nothing of a stale part and reads as having none.
+/// A trace of format 65 says nothing of a stale part and reads as having none, and one of 66
+/// had no crosstalk input's curve changed after its capture.
 #[test]
-fn a_trace_of_format_65_is_unchanged() {
-    let mut old = manifest(65);
-    old["traces"] = serde_json::json!([
-        { "meta": { "id": 1 }, "file": "traces/1.csv", "crosstalk_mic_points": [] },
-    ]);
-    let mut new = STEPS.upgrade_value(65, old.clone()).unwrap();
-    assert_eq!(new["version"], Value::from(VERSION));
-    new["version"] = Value::from(65);
-    assert_eq!(new, old);
+fn a_trace_of_format_65_or_66_counts_no_changed_crosstalk_curve() {
+    for v in [65, 66] {
+        let mut old = manifest(v);
+        old["traces"] = serde_json::json!([
+            { "meta": { "id": 1 }, "file": "traces/1.csv", "crosstalk_mic_points": [] },
+        ]);
+        let mut new = STEPS.upgrade_value(v, old.clone()).unwrap();
+        assert_eq!(new["version"], Value::from(VERSION));
+        without_crosstalk_mic_rev(&mut new);
+        new["version"] = Value::from(v);
+        assert_eq!(new, old);
+    }
 }

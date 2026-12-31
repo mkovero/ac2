@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 
 use ac2_core::mic_curve::Correction;
 use ac2_proto::GridDef;
-use ac2_proto::model::{DynamicsData, LevelStepsData, SweepData, TransferIr};
+use ac2_proto::model::{DynamicsData, LevelStepsData, SweepData, TraceMicCurve, TransferIr};
 use ac2_proto::units::TraceId;
 use ac2_traces::columns::Columns;
 use ac2_traces::shared::Shared;
@@ -84,6 +84,28 @@ impl TraceStore {
         } else {
             self.crosstalk_mics.remove(&id);
         }
+    }
+
+    /// Puts a mic curve on the crosstalk input at `at` of a sweep trace, or takes it off. The
+    /// sweep is replaced, not written in: whoever holds it (a save under way) keeps what it
+    /// had, and the next save sees another one.
+    pub(crate) fn put_crosstalk_mic(
+        &mut self,
+        id: TraceId,
+        at: usize,
+        put: Option<(Box<TraceMicCurve>, Correction)>,
+    ) {
+        let Some(s) = self.sweeps.get_mut(&id) else {
+            return;
+        };
+        let mut new = SweepData::clone(s);
+        let (named, k) = put.unzip();
+        new.crosstalk[at].mic_curve = named;
+        let mut mics = self.crosstalk_mics.remove(&id).unwrap_or_default();
+        mics.resize(new.crosstalk.len(), None);
+        mics[at] = k;
+        *s = new.into();
+        self.set_crosstalk_mics(id, mics);
     }
 
     /// A dynamics trace's step table and envelopes, set after its columns.

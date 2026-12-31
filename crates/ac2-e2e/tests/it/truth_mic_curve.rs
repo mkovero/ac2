@@ -217,6 +217,7 @@ fn slow_a_transfer_reads_the_path_without_the_mic() -> R {
     // Applied to the bare one; the other carries it already and is refused a second time.
     let give = |trace: TraceId| Command::TraceMicCurve {
         trace,
+        input: None,
         curve: Some(MicCurveId {
             mic: "Truth mic".into(),
             label: LABEL.into(),
@@ -277,8 +278,11 @@ fn slow_a_sweep_and_its_harmonic_read_without_the_mic() -> R {
     let (pane, trace) = rig.sweep(config)?;
     for applied in [true, false] {
         if !applied {
-            rig.cli
-                .call(Command::TraceMicCurve { trace, curve: None })?;
+            rig.cli.call(Command::TraceMicCurve {
+                trace,
+                input: None,
+                curve: None,
+            })?;
             rig.wait(Duration::from_millis(500));
         }
         for hz in [120.0, 1000.0, 2000.0, 4000.0] {

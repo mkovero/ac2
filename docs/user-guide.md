@@ -4102,6 +4102,9 @@ afterwards. A **sweep** gets its input's curve this way automatically when store
   one curve); `ac2 trace mic <trace> none` removes it.
 - **App:** select the trace, palette *Set trace mic curve…* (prefilled with its
   mic), add the label (*MM1 34804 90°*).
+- **A crosstalk input of a sweep** has its own mic: name it with `--input 6` (its number, or
+  its name in `ac2 trace show`), in the app before the curve: *6=MM1 34804 90°*, *6=none*.
+  Without it the curve is the measurement input's.
 
 Like smoothing it is a display setting:
 
@@ -4354,8 +4357,8 @@ ac2 ir capture --ref 2 --mic 1 --crosstalk 6,pupu:6 --out 1,2 --level -50dbfs
   ([after capture](#mic-curve-on-a-stored-trace)); export columns stay as measured. A crosstalk
   curve is corrected for both mics: the measurement input's curve and the one in use on the
   crosstalk input at the run. `ac2 trace show`, the pane's caption and the export's
-  `# crosstalk_mic:` lines name it, or say there is none; a sweep stored before this was
-  recorded has none.
+  `# crosstalk_mic:` lines name it, or say there is none. It can be put on, changed or taken
+  off [afterwards](#mic-curve-on-a-stored-trace) too.
 
 ### Arrival
 

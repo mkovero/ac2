@@ -313,6 +313,7 @@ mod tests {
             position: None,
             captured_unsettled: false,
             stale: None,
+            crosstalk_mic_rev: 0,
             superseded: false,
         }
     }

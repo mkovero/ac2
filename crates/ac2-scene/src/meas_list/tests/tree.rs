@@ -66,6 +66,7 @@ pub(crate) fn trace(id: u32, name: &str, owner: TraceOwner, source: TraceSource)
         captured_unsettled: false,
         stale: None,
         superseded: false,
+        crosstalk_mic_rev: 0,
     }
 }
 

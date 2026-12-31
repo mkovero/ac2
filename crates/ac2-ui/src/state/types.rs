@@ -522,13 +522,26 @@ pub fn parse_curve(mics: &[ac2_proto::model::Mic], text: &str) -> Result<MicCurv
 }
 
 /// The `trace.mic_curve` request of the trace mic-curve prompt: a curve of the mic library
-/// (`MM1 34804 90°`), or `none`.
+/// (`MM1 34804 90°`), or `none`; on a crosstalk input of the sweep `data` when one is named
+/// first (`6=MM1 34804 90°`, `pupu in 6=none`).
 pub(super) fn trace_mic_request(
     mics: &[ac2_proto::model::Mic],
     id: TraceId,
+    data: Option<&TraceData>,
     text: &str,
 ) -> Result<Request, String> {
     let t = text.trim();
+    // A mic's own name may hold a `=`.
+    let named = mics.iter().any(|m| t.starts_with(m.name.as_str()));
+    let (input, t) = match t.split_once('=') {
+        Some((i, curve)) if !named => {
+            let data = data.ok_or("the trace's curves are still loading: try again")?;
+            let xt = data.sweep.as_ref().map_or(&[][..], |s| &s.crosstalk);
+            let i = ac2_scene::trace::crosstalk_input(xt, i)?;
+            (Some(i), curve.trim())
+        }
+        _ => (None, t),
+    };
     if t.is_empty() {
         return Err("type the mic and curve, e.g. MM1 34804 90° (none removes the curve)".into());
     }
@@ -538,14 +551,23 @@ pub(super) fn trace_mic_request(
         Some(parse_curve(mics, t)?)
     };
     Ok(Request::Call {
-        what: match &curve {
-            Some(c) => format!(
-                "trace {id}: mic curve {} applied",
-                ac2_scene::cal::curve_name(&c.mic, &c.label)
-            ),
-            None => format!("trace {id}: mic curve removed"),
+        what: {
+            let on = input.map_or_else(String::new, |i| {
+                format!(", crosstalk {}", ac2_proto::model::input_words(i))
+            });
+            match &curve {
+                Some(c) => format!(
+                    "trace {id}{on}: mic curve {} applied",
+                    ac2_scene::cal::curve_name(&c.mic, &c.label)
+                ),
+                None => format!("trace {id}{on}: mic curve removed"),
+            }
         },
-        cmd: Command::TraceMicCurve { trace: id, curve },
+        cmd: Command::TraceMicCurve {
+            trace: id,
+            input,
+            curve,
+        },
     })
 }
 
