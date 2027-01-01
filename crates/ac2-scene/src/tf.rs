@@ -788,14 +788,14 @@ pub fn transfer_scene(
     let mut cursor = view
         .cursor_hz
         .filter(|_| view.chrome.cursor())
-        .and_then(|hz| readout::cursor_readout(drawn, hz, view.tf.phase));
+        .and_then(|hz| readout::cursor_readout(drawn, hz, view.tf.phase, &xm));
     if let Some(cr) = cursor.as_mut() {
         // The form of what the cursor reads, on the curve it snapped to: a bin or a column.
         let at = view.cursor_hz.and_then(|hz| {
             drawn
                 .iter()
                 .enumerate()
-                .find_map(|(i, d)| d.nearest_estimate(hz).map(|c| (i, c)))
+                .find_map(|(i, d)| d.nearest_estimate(hz, &xm).map(|c| (i, c)))
         });
         if let Some(form) =
             at.and_then(|(i, c)| bins::form_note(traces, spliced.as_ref(), i, c, cr.freq_hz))
@@ -895,17 +895,17 @@ pub fn transfer_scene(
             .collect();
         // Under the plates: the line runs behind the legend, never through its text.
         for (_, plot) in &panes_at {
-            canvas::vline(&mut c.data, *plot, xm.to_px(cr.freq_hz), theme.cursor);
+            canvas::upright(&mut c.data, *plot, &xm, cr.freq_hz, theme.cursor);
         }
         plates.readout(&mut c.overlay, &lines, area)
     });
     let mag = panes.iter().find(|p| p.kind == TfPaneKind::Magnitude);
     let mark = cursor
         .as_ref()
-        .and_then(|_| mark::readout(traces, drawn, view));
+        .and_then(|_| mark::readout(traces, drawn, view, &xm));
     let mark_box = mark.as_ref().and_then(|m| {
         let plots: Vec<Rect> = panes_at.iter().map(|(_, r)| *r).collect();
-        mark::line(&mut c, &plots, xm.to_px(m.freq_hz), theme);
+        mark::line(&mut c, &plots, &xm, m.freq_hz, theme);
         Some(plates.mark(&mut c.overlay, &m.lines, readout_area?))
     });
     // The curve the pane follows says whether its peaks and dips are tracked (its

@@ -29,7 +29,7 @@ fn read(s: &AppState) -> (Vec<String>, [Option<String>; 2]) {
     );
     let at = |hz| {
         let view = ac2_scene::view::PhaseView::Wrapped;
-        ac2_scene::readout::cursor_readout(&t.traces, hz, view)?.rows[0]
+        ac2_scene::readout::cursor_readout(&t.traces, hz, view, &t.x_axis.mapping)?.rows[0]
             .stale
             .clone()
     };

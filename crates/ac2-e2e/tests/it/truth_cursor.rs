@@ -92,13 +92,24 @@ struct Seen {
 }
 
 impl Seen {
-    /// `read` at a cursor whose upright is at `x`: a point of the line, the nearest one, or
-    /// the highest where several share the upright's pixel.
-    fn check(&mut self, what: &str, hz: f64, read: f64, v: &[(f32, f64)], x: f32) -> R {
+    /// `read` at a cursor whose upright is at `x` in `plot`: the line's point there, and the
+    /// height the line is drawn at.
+    fn check(
+        &mut self,
+        what: &str,
+        hz: f64,
+        read: f64,
+        v: &[(f32, f64)],
+        (plot, x): (Rect, f32),
+    ) -> R {
         let mut near: Vec<(f32, f64)> = v.to_vec();
         near.sort_by(|a, b| (a.0 - x).abs().total_cmp(&(b.0 - x).abs()));
         let first = near.first().ok_or_else(|| format!("{what}: no line"))?;
         let gap = (first.0 - x).abs();
+        assert!(
+            gap < 2.0,
+            "{what}: upright {x}, the nearest point {first:?}"
+        );
         // Under the upright, or as near as the nearest to a pixel's rounding.
         let off = near
             .iter()
@@ -111,11 +122,19 @@ impl Seen {
         );
         self.read += 1;
         self.point = self.point.max(off);
-        if let Some(l) = between(v, x)
-            && (l - read).abs() > self.line.0
-        {
+        // The height of the line right where the upright crosses it; a point less than two
+        // pixels outside the plot has its upright on the plot's edge.
+        let l = match first.0 {
+            p if p < plot.x || p > plot.x + plot.w => first.1,
+            _ => between(v, x).ok_or_else(|| format!("{what}: no line at {x}"))?,
+        };
+        if (l - read).abs() > self.line.0 {
             self.line = ((l - read).abs(), hz);
         }
+        assert!(
+            (l - read).abs() <= DB,
+            "{what} at {hz:.2} Hz reads {read}, the line at the upright ({x}) is at {l:.2}"
+        );
         Ok(())
     }
 
@@ -127,6 +146,13 @@ impl Seen {
         );
         assert!(self.read >= 30, "{what} {zoom:?}: only {} read", self.read);
     }
+}
+
+/// The farthest a cursor put at `hz` moves to a 48th-octave column, in 96ths: half a
+/// column, and a whole one at the axis's edge, where the nearer one can lie outside.
+fn most(x: &Mapping, hz: f64) -> f64 {
+    let edge = (hz / x.range.lo).log2().min((x.range.hi / hz).log2());
+    if edge * 96.0 < 1.0 { 2.01 } else { 1.01 }
 }
 
 fn zoom(rig: &mut Rig, (lo, hi): (f64, f64)) {
@@ -148,10 +174,8 @@ fn spectrum_reads_its_line(rig: &mut Rig, pane: PaneId, what: &str) -> R {
                 continue;
             };
             let x = upright(&s.scene)?;
-            let put = s.x_axis.mapping.to_px(hz);
-            assert!((x - put).abs() <= 1.0, "{what}: put at {put}, drawn at {x}");
             let v = vertices(&s.scene, s.plot, &s.y_axis.mapping, None);
-            seen.check(what, hz, read, &v, x)?;
+            seen.check(what, hz, read, &v, (s.plot, x))?;
         }
         seen.say(what, z);
     }
@@ -193,11 +217,6 @@ fn slow_the_cursor_reads_the_line_of_a_transfer_a_spectrum_and_an_rta() -> R {
                 |rig: &Rig| ac2_ui::scenes::spectrum(&rig.d.st, pane, &Theme::dark(), SIZE, now());
             let mut seen = Seen::default();
             for hz in pixels(&scene(&rig).x_axis.mapping) {
-                // The lowest band is 25 Hz: 19.95 Hz, the exact centre of the 20 Hz one, is
-                // under the 20 Hz the measurement starts at. No bar stands below its edge.
-                if hz < 25.0 / 10f64.powf(0.05) {
-                    continue;
-                }
                 rig.d.st.view.cursor_hz = Some(hz);
                 let s = scene(&rig);
                 let c = s.cursor.as_ref().ok_or("no cursor")?;
@@ -206,18 +225,9 @@ fn slow_the_cursor_reads_the_line_of_a_transfer_a_spectrum_and_an_rta() -> R {
                 };
                 let x = upright(&s.scene)?;
                 let y = &s.y_axis.mapping;
-                // A band under the axis has no bar.
-                if read < y.range.lo {
-                    continue;
-                }
                 if name == "RTA line" {
                     let v = vertices(&s.scene, s.plot, y, None);
-                    // A line zoomed between two band centres has no point in the plot.
-                    if v.iter()
-                        .any(|p| p.0 >= s.plot.x && p.0 <= s.plot.x + s.plot.w)
-                    {
-                        seen.check(name, hz, read, &v, x)?;
-                    }
+                    seen.check(name, hz, read, &v, (s.plot, x))?;
                     continue;
                 }
                 let rects = s.scene.layers.iter().flat_map(|l| &l.rects).map(|r| r.rect);
@@ -226,20 +236,15 @@ fn slow_the_cursor_reads_the_line_of_a_transfer_a_spectrum_and_an_rta() -> R {
                     .filter(|r| r.w > 5.0 && r.x - 1.5 <= x && x <= r.x + r.w + 1.5)
                     .map(|r| y.from_px(r.y))
                     .collect();
+                // A band under the axis has no bar.
                 assert!(
-                    tops.iter().any(|t| (t - read).abs() <= DB),
+                    tops.iter().any(|t| (t - read).abs() <= DB)
+                        || (read < y.range.lo && tops.is_empty()),
                     "{name} at {hz:.2} Hz reads {read}, the bars there {tops:?}"
                 );
                 seen.read += 1;
             }
-            if name == "RTA bars" {
-                seen.say(name, z);
-            } else {
-                eprintln!(
-                    "{name} {z:?}: {} read, {:.2} dB off the slope",
-                    seen.read, seen.line.0
-                );
-            }
+            seen.say(name, z);
         }
     }
 
@@ -265,22 +270,17 @@ fn slow_the_cursor_reads_the_line_of_a_transfer_a_spectrum_and_an_rta() -> R {
             let moved = (c.freq_hz / hz).log2().abs() * 96.0;
             // Lower down the measured columns are its bins, farther apart.
             assert!(
-                moved <= 1.01 || hz < 250.0,
+                moved <= most(&s.x_axis.mapping, hz) || hz < 250.0,
                 "put at {hz}, reads {}",
                 c.freq_hz
             );
-            // Half a column over the edge: read off the picture, where nothing is drawn.
-            let shown = s.x_axis.mapping.range;
-            if c.freq_hz < shown.lo || c.freq_hz > shown.hi {
-                continue;
-            }
             let x = upright(&s.scene)?;
             let own = s.x_axis.mapping.to_px(c.freq_hz);
-            assert!((x - own).abs() <= 1.0, "reads {own}, drawn at {x}");
+            assert!((x - own).abs() < 2.0, "reads {own}, drawn at {x}");
             let pane = s.panes.iter().find(|p| p.kind == TfPaneKind::Magnitude);
             let pane = pane.ok_or("no magnitude")?;
             let v = vertices(&s.scene, pane.plot, &pane.y_axis.mapping, None);
-            seen.check("transfer", hz, read, &v, x)?;
+            seen.check("transfer", hz, read, &v, (pane.plot, x))?;
         }
         seen.say("transfer", z);
     }
@@ -329,23 +329,20 @@ fn slow_the_cursor_reads_the_line_of_a_sweep() -> R {
                 };
                 let moved = (c.freq_hz / hz).log2().abs() * 96.0;
                 assert!(
-                    moved <= 1.01 || hz < 21.0,
+                    moved <= most(&s.x_axis.mapping, hz) || hz < 21.0,
                     "put at {hz}, reads {}",
                     c.freq_hz
                 );
-                let shown = s.x_axis.mapping.range;
-                if c.freq_hz < shown.lo || c.freq_hz > shown.hi {
-                    continue;
-                }
                 let x = upright(&s.scene)?;
                 let own = s.x_axis.mapping.to_px(c.freq_hz);
-                assert!((x - own).abs() <= 1.0, "reads {own}, drawn at {x}");
+                assert!((x - own).abs() < 2.0, "reads {own}, drawn at {x}");
                 let (plot, y) = if name == "fund" {
                     (s.fundamental, &s.y_fundamental.mapping)
                 } else {
                     (s.plot, &s.y_axis.mapping)
                 };
-                seen.check(name, hz, read, &vertices(&s.scene, plot, y, Some(color)), x)?;
+                let v = vertices(&s.scene, plot, y, Some(color));
+                seen.check(name, hz, read, &v, (plot, x))?;
             }
             seen.say(name, z);
         }

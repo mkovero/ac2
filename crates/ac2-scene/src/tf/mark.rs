@@ -7,9 +7,14 @@ use crate::comb::{self, End};
 use crate::cursor_jump::{self, Landmark, Step};
 use crate::readout::{MarkPoint, MarkReadout, mark_readout};
 
-/// `d` at its column nearest `hz` (returned beside it) and its phase in the pane's mode.
-fn point(d: &DisplayTrace, hz: f64, phase: PhaseView) -> Option<(MarkPoint, End)> {
-    let i = d.nearest_estimate(hz)?;
+/// `d` at the column a cursor at `hz` on `xm` reads (returned beside it) and its phase in the pane's mode.
+fn point(
+    d: &DisplayTrace,
+    hz: f64,
+    phase: PhaseView,
+    xm: &axis::Mapping,
+) -> Option<(MarkPoint, End)> {
+    let i = d.nearest_estimate(hz, xm)?;
     let ph = match phase {
         PhaseView::Wrapped => &d.phase_wrapped_deg,
         PhaseView::Unwrapped { .. } => &d.phase_unwrapped_deg,
@@ -30,6 +35,7 @@ pub(super) fn readout(
     traces: &[TfTrace<'_>],
     shown: &[DisplayTrace],
     view: &ViewState,
+    xm: &axis::Mapping,
 ) -> Option<MarkReadout> {
     let (m, c) = view.cursor_mark_hz.zip(view.cursor_hz)?;
     if !view.chrome.cursor() {
@@ -37,8 +43,8 @@ pub(super) fn readout(
     }
     let d = shown.get(extremes::tracked(traces)?)?;
     let name = (shown.len() > 1).then_some(d.name.as_str());
-    let (mark, m_end) = point(d, m, view.tf.phase)?;
-    let (cursor, c_end) = point(d, c, view.tf.phase)?;
+    let (mark, m_end) = point(d, m, view.tf.phase, xm)?;
+    let (cursor, c_end) = point(d, c, view.tf.phase, xm)?;
     // Over the estimates, as the jumps read them: a peak the jump lands on in a joined
     // range has the bins beside it as neighbours here too.
     let (freqs, values) = d.own_estimates(&d.magnitude_db);
@@ -66,10 +72,10 @@ pub(super) fn readout(
 }
 
 /// The mark's line, dashed so it never reads as the cursor, in every pane of the view.
-pub(super) fn line(c: &mut Canvas, plots: &[Rect], x: f32, theme: &Theme) {
+pub(super) fn line(c: &mut Canvas, plots: &[Rect], xm: &axis::Mapping, hz: f64, theme: &Theme) {
     let stroke = canvas::mark_stroke(theme);
     for p in plots {
-        canvas::vline(&mut c.data, *p, x, stroke);
+        canvas::upright(&mut c.data, *p, xm, hz, stroke);
     }
 }
 

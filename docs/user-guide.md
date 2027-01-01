@@ -2469,8 +2469,12 @@ them (session format 60 and older) shows its tone smoothed with the floor, and s
 The cursor reads a point of the curve, never the slope of the line between two. It reads
 the column it stands in; where columns are about as narrow as a pixel, the highest point
 under the cursor's line, which is the one the pixel draws. Between two far-apart
-low-frequency points it reads the nearer one and changes over halfway (the frequency beside
-it stays the cursor's own). A bar reads its level from edge to edge. The mark's Δ is the
+low-frequency points it reads the nearer one and changes over halfway. The cursor's line
+then stands on the point it reads, not under the pointer, and the frequency beside it is
+that point's, as on a transfer and a sweep; at the edge of a zoomed axis it takes the
+nearest point inside. Zoomed in between two points, with none in view, the values are the
+nearer point's, at the frequency named, and there is no cursor line. A bar reads its level
+from edge to edge, so over bars the line stays where it was put. The mark's Δ is the
 difference of two such readings, and the spectrograph's cursor reads the level its pixel
 shows.
 
