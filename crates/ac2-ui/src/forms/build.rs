@@ -239,7 +239,7 @@ impl Form {
         Ok(DepthPolicy::FastLf { max_settle_s })
     }
 
-    /// An RTA's lowest and highest band centre.
+    /// The frequencies an RTA's lowest and highest band hold.
     fn rta_range(&self, open: Option<&OpenStream>) -> Result<(Hz, Hz), String> {
         let Freq(lo) =
             in_field(self.text(FieldId::From), "hz").map_err(|e| format!("from: {e}"))?;

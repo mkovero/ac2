@@ -13,10 +13,14 @@ pub(super) fn values(t: &SweepView<'_>) -> Vec<f64> {
     (0..t.freqs.len()).map(|i| t.level(i)).collect()
 }
 
-/// The fundamental at its column nearest `hz` (returned beside it), where the cursor
-/// reads it.
-fn point(t: &SweepView<'_>, values: &[f64], hz: f64) -> Option<(MarkPoint, End)> {
-    let i = nearest_column(t.freqs, hz)?;
+/// The fundamental at the column a cursor at `hz` on `xm` reads (returned beside it).
+fn point(
+    t: &SweepView<'_>,
+    values: &[f64],
+    hz: f64,
+    xm: &axis::Mapping,
+) -> Option<(MarkPoint, End)> {
+    let i = nearest_on_axis(t.freqs.iter().copied().enumerate(), hz, xm)?;
     let p = MarkPoint {
         hz: t.freqs[i],
         level_db: values[i],
@@ -28,14 +32,19 @@ fn point(t: &SweepView<'_>, values: &[f64], hz: f64) -> Option<(MarkPoint, End)>
 /// The cursor read against its mark on the fundamental, named when other runs are drawn
 /// beside it (`named`), with the comb evidence of its magnitude as the jumps read the view;
 /// `None` without both, or while the plot's chrome hides the cursor (T).
-pub(super) fn readout(t: &SweepView<'_>, named: bool, view: &ViewState) -> Option<MarkReadout> {
+pub(super) fn readout(
+    t: &SweepView<'_>,
+    named: bool,
+    view: &ViewState,
+    xm: &axis::Mapping,
+) -> Option<MarkReadout> {
     let (m, c) = view.cursor_mark_hz.zip(view.cursor_hz)?;
     if !view.chrome.cursor() {
         return None;
     }
     let v = values(t);
-    let (mark, m_end) = point(t, &v, m)?;
-    let (cursor, c_end) = point(t, &v, c)?;
+    let (mark, m_end) = point(t, &v, m, xm)?;
+    let (cursor, c_end) = point(t, &v, c, xm)?;
     let comb = comb::evidence(
         t.freqs,
         &v,

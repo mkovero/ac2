@@ -54,6 +54,30 @@ fn frames(r: &Rig, a: &mut Rta, at: &mut u64, hz: &[f64], secs: f64) -> Vec<RtaF
         .collect()
 }
 
+/// The default range holds every band any of 20 Hz … 20 kHz lies in, so none of it is
+/// blank; in thirds those are the standard's 31, nominally 20 Hz … 20 kHz.
+#[test]
+fn the_default_range_has_no_blank_at_either_end() {
+    for (fraction, bands) in [
+        (BandFraction::Octave, 11),
+        (BandFraction::Third, 31),
+        (BandFraction::Sixth, 61),
+        (BandFraction::Twelfth, 121),
+        (BandFraction::TwentyFourth, 241),
+    ] {
+        let cfg = RtaConfig::on_input(0, fraction);
+        let grid = super::rta::grid(&cfg, &super::rta::bank(&cfg, FS).expect("bank"));
+        let e = grid.edges();
+        assert_eq!(e.len(), bands, "{fraction:?}");
+        let (first, last) = (e[0], e[e.len() - 1]);
+        assert!(first.0 <= 20.0 && 20.0 < first.1, "{fraction:?}: {first:?}");
+        assert!(
+            last.0 < 20_000.0 && 20_000.0 <= last.1,
+            "{fraction:?}: {last:?}"
+        );
+    }
+}
+
 /// At the default settings a band under a steady tone shows no level before it has it: what
 /// it reads from its first value on is, over whole periods, the tone's; until then it is
 /// marked as settling, the narrow low bands the longest.
@@ -61,13 +85,14 @@ fn frames(r: &Rig, a: &mut Rta, at: &mut u64, hz: &[f64], secs: f64) -> Vec<RtaF
 fn a_band_gives_no_level_before_its_filter_has_filled() {
     let r = Rig::new("rta-fill");
     for (fraction, longest) in [
-        (BandFraction::Octave, 0.15),
-        (BandFraction::Third, 0.4),
+        (BandFraction::Octave, 0.21),
+        (BandFraction::Third, 0.48),
         (BandFraction::TwentyFourth, 3.8),
     ] {
-        let centres = crate::conv::band_fraction(fraction).centres(20.0, 20_000.0);
+        let cfg = RtaConfig::on_input(0, fraction);
+        let centres = super::rta::grid(&cfg, &super::rta::bank(&cfg, FS).expect("bank")).centres();
         let near = |f: f64| *centres.iter().find(|c| **c >= f).expect("a band");
-        let hz = [near(20.0), near(100.0), near(1000.0)];
+        let hz = [centres[0], near(100.0), near(1000.0)];
         let mut a = rta(fraction, SpecAveraging::Off);
         let mut at = 0;
         let got = frames(&r, &mut a, &mut at, &hz, longest + 1.6);
@@ -83,6 +108,7 @@ fn a_band_gives_no_level_before_its_filter_has_filled() {
                 .position(|g| g.validity[i] == ValidityMask::NONE)
                 .expect("a level at last");
             let wait = first as f64 * f64::from(HOP) / f64::from(FS);
+            eprintln!("{fraction:?} {f:.2} Hz: a level after {wait:.3} s");
             assert!(wait <= longest && wait <= before, "{f} Hz waits {wait} s");
             before = wait;
             for g in &got[..first] {
@@ -113,7 +139,7 @@ fn an_average_leaves_out_what_the_filling_bands_gave() {
         },
     ];
     for averaging in averages {
-        let hz = crate::conv::band_fraction(BandFraction::Third).centres(20.0, 32.0);
+        let hz = crate::conv::band_fraction(BandFraction::Third).centres(19.9, 32.0);
         let mut a = rta(BandFraction::Third, averaging);
         let mut at = 0;
         let got = frames(&r, &mut a, &mut at, &hz, 1.0);

@@ -16,7 +16,7 @@ use crate::axis::{self, Axis, Range};
 use crate::banner::{BannerRow, Status};
 use crate::canvas::{self, Canvas, Margins, PANE_GAP, anchor, gapped, label, visible_columns};
 use crate::format;
-use crate::grid::nearest_column;
+use crate::grid::nearest_on_axis;
 use crate::plate::PlateStack;
 use crate::primitives::{
     Band, BandPoint, Color, Dash, HAlign, Polyline, Rect, Scene, Stroke, VAlign, Viewport,
@@ -667,7 +667,7 @@ pub fn distortion_scene(
     // Each value in its curve's colour, as the transfer view's cursor values are.
     let mut row_colors = vec![theme.text];
     let cursor = cursor_hz.zip(sweep).and_then(|(hz, (t, s, said))| {
-        let i = nearest_column(t.freqs, hz)?;
+        let i = nearest_on_axis(t.freqs.iter().copied().enumerate(), hz, &xm)?;
         let f = t.freqs[i];
         let mut rows = vec![(FUNDAMENTAL.to_string(), format::ratio_readout(t.level(i)))];
         row_colors.push(t.color);
@@ -712,9 +712,9 @@ pub fn distortion_scene(
     });
     let mut plates = PlateStack::new(legend_box.as_ref(), view, theme);
     let readout_box = cursor.as_ref().map(|cur| {
-        let x = xm.to_px(cur.freq_hz);
-        canvas::vline(&mut c.overlay, plot, x, theme.cursor);
-        canvas::vline(&mut c.overlay, fundamental, x, theme.cursor);
+        for p in [plot, fundamental] {
+            canvas::upright(&mut c.overlay, p, &xm, cur.freq_hz, theme.cursor);
+        }
         let lines: Vec<(String, Color)> = std::iter::once(cur.freq.clone())
             .chain(cur.rows.iter().map(|(n, v)| crate::readout::row(&[n, v])))
             .zip(row_colors.iter().copied())
@@ -724,11 +724,16 @@ pub fn distortion_scene(
     let mark = cursor
         .as_ref()
         .zip(sweep)
-        .and_then(|(_, (t, _, _))| mark::readout(&t, !compared.is_empty(), view));
+        .and_then(|(_, (t, _, _))| mark::readout(&t, !compared.is_empty(), view, &xm));
     let mark_box = mark.as_ref().map(|m| {
-        let x = xm.to_px(m.freq_hz);
         for p in [plot, fundamental] {
-            canvas::vline(&mut c.overlay, p, x, canvas::mark_stroke(theme));
+            canvas::upright(
+                &mut c.overlay,
+                p,
+                &xm,
+                m.freq_hz,
+                canvas::mark_stroke(theme),
+            );
         }
         plates.mark(&mut c.overlay, &m.lines, plot)
     });

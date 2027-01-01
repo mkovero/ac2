@@ -256,14 +256,27 @@ pub fn spectrum_scene(
 
     let cursor_hz = view.cursor_hz.filter(|_| view.chrome.cursor());
     let cursor = cursor_hz.and_then(|hz| {
-        // The line and the frequency stay where the cursor was put, as on the spectrograph
-        // beside it; each curve reads the point it draws there, glide included.
+        // The upright stands on the point the first line reads, as on a transfer; the
+        // other curves are read there, each at the point it draws, glide included. Over
+        // bars alone it stays where it was put.
         traces.first()?;
-        let f = hz;
+        let drawn: Vec<_> = traces.iter().map(|t| t.drawn_columns(&xm)).collect();
+        let first = drawn
+            .iter()
+            .enumerate()
+            .filter(|(_, d)| !d.is_bars())
+            .find_map(|(k, d)| Some((k, d.read(hz)?)));
+        let f = first.map_or(hz, |(_, (_, f))| f);
         let rows = traces
             .iter()
-            .filter_map(|t| {
-                let s = t.drawn_noted(t.drawn_columns(&xm).at(hz)?);
+            .zip(&drawn)
+            .enumerate()
+            .filter_map(|(k, (t, d))| {
+                let i = match first {
+                    Some((own, (i, _))) if own == k => i,
+                    _ => d.at(f)?,
+                };
+                let s = t.drawn_noted(i);
                 // An offset trace reads its displayed (offset) level, and says so.
                 let name = if t.offset_db != 0.0 {
                     offset_note(&t.name, t.offset_db)
@@ -307,17 +320,18 @@ pub fn spectrum_scene(
     let mut plates = PlateStack::new(legend_box.as_ref(), view, theme);
     let mut readout_box = None;
     if let Some(cur) = &cursor {
-        canvas::vline(&mut c.overlay, plot, xm.to_px(cur.freq_hz), theme.cursor);
+        canvas::upright(&mut c.overlay, plot, &xm, cur.freq_hz, theme.cursor);
         let mut lines = vec![cur.freq.clone()];
         lines.extend(cur.rows.iter().map(|(n, v)| crate::readout::row(&[n, v])));
         let lines: Vec<(String, Color)> = lines.into_iter().map(|l| (l, theme.text)).collect();
         readout_box = Some(plates.readout(&mut c.overlay, &lines, plot));
     }
     let mark_box = mark.as_ref().map(|m| {
-        canvas::vline(
+        canvas::upright(
             &mut c.overlay,
             plot,
-            xm.to_px(m.freq_hz),
+            &xm,
+            m.freq_hz,
             canvas::mark_stroke(theme),
         );
         plates.mark(&mut c.overlay, &m.lines, plot)

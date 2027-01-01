@@ -89,6 +89,30 @@ pub fn nearest_column(freqs: &[f64], hz: f64) -> Option<usize> {
         .map(|(i, _)| i)
 }
 
+/// The column a cursor at `hz` on `axis` reads, of `columns` (index and frequency): the
+/// nearest the axis shows, so that the cursor's line can stand on it. At the edge of a
+/// zoomed axis the nearest of all can lie just outside. The nearest of all where the axis
+/// shows none, and for a cursor off the axis.
+pub(crate) fn nearest_on_axis(
+    columns: impl Iterator<Item = (usize, f64)> + Clone,
+    hz: f64,
+    axis: &crate::axis::Mapping,
+) -> Option<usize> {
+    if hz.is_nan() || hz <= 0.0 {
+        return None;
+    }
+    let off = |f: f64| (f.ln() - hz.ln()).abs();
+    let nearest = |c: &mut dyn Iterator<Item = (usize, f64)>| {
+        c.filter(|(_, f)| *f > 0.0)
+            .min_by(|(_, a), (_, b)| off(*a).total_cmp(&off(*b)))
+            .map(|(i, _)| i)
+    };
+    axis.shows(hz)
+        .then(|| nearest(&mut columns.clone().filter(|(_, f)| axis.shows(*f))))
+        .flatten()
+        .or_else(|| nearest(&mut columns.clone()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,6 +188,25 @@ mod tests {
         let shared = columns(&g);
         assert_eq!(shared.freqs, f);
         assert!(Arc::ptr_eq(&shared, &columns(&g)));
+    }
+
+    #[test]
+    fn a_cursor_reads_a_column_its_axis_shows() {
+        use crate::axis::{Mapping, Range, Scale};
+        let f = [500.0, 1000.0, 2000.0];
+        let at = |lo, hi, hz| {
+            let x = Mapping::new(Range::new(lo, hi), Scale::Log, 0.0, 1000.0);
+            nearest_on_axis(f.iter().copied().enumerate(), hz, &x)
+        };
+        assert_eq!(at(20.0, 20_000.0, 1100.0), Some(1));
+        // 1 kHz is nearer and just outside.
+        assert_eq!(at(1050.0, 2500.0, 1100.0), Some(2));
+        // Less than a pixel outside is at the edge.
+        assert_eq!(at(1000.5, 2500.0, 1100.0), Some(1));
+        // None on the axis, and a cursor that is not on it.
+        assert_eq!(at(1050.0, 1300.0, 1100.0), Some(1));
+        assert_eq!(at(1050.0, 2500.0, 900.0), Some(1));
+        assert_eq!(at(20.0, 20_000.0, 0.0), None);
     }
 
     #[test]

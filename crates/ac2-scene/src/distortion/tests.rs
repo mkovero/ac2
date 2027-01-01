@@ -1,6 +1,7 @@
 #![allow(clippy::unwrap_used)]
 
 use super::*;
+use crate::grid::nearest_column;
 use crate::plate::PlateKind;
 use ac2_proto::GridDef;
 use ac2_proto::model::*;

@@ -63,6 +63,11 @@ pub struct Mapping {
     pub px_hi: f32,
 }
 
+/// How far beyond an end of an axis a point still counts as at that end, pixels. An axis
+/// from a round frequency starts a hair above the exact place of the column of that name
+/// (19.95 Hz for the 20 Hz band, 1.3 pixels on a plot 3800 wide).
+const EDGE_PX: f32 = 1.5;
+
 impl Mapping {
     pub fn new(range: Range, scale: Scale, px_lo: f32, px_hi: f32) -> Self {
         Self {
@@ -97,6 +102,19 @@ impl Mapping {
             Scale::Linear => self.range.lo + t * self.range.span(),
             Scale::Log => self.range.lo * (self.range.hi / self.range.lo).powf(t),
         }
+    }
+
+    /// Whether a line at `v` stands on the axis: inside it, or no more than
+    /// [`EDGE_PX`] beyond an end.
+    pub fn shows(&self, v: f64) -> bool {
+        self.edge_px(self.to_px(v)).is_some()
+    }
+
+    /// Where a line at pixel `px` stands on the axis: `px`, moved onto the end it is at most
+    /// [`EDGE_PX`] beyond; `None` off the axis.
+    pub fn edge_px(&self, px: f32) -> Option<f32> {
+        let (lo, hi) = (self.px_lo.min(self.px_hi), self.px_lo.max(self.px_hi));
+        (px >= lo - EDGE_PX && px <= hi + EDGE_PX).then(|| px.clamp(lo, hi))
     }
 
     /// Length in pixels.

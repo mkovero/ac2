@@ -64,9 +64,14 @@ pub struct AlignCursor {
     pub aligned: String,
 }
 
-/// The cursor's reading of `curves` on `freqs` at `hz`; `None` without a column.
-pub fn cursor_reading(curves: &AlignCurves, freqs: &[f64], hz: f64) -> Option<AlignCursor> {
-    let i = crate::grid::nearest_column(freqs, hz)?;
+/// The cursor's reading of `curves` on `freqs` at `hz` on the frequency axis `axis`; `None` without a column.
+pub fn cursor_reading(
+    curves: &AlignCurves,
+    freqs: &[f64],
+    hz: f64,
+    axis: &crate::axis::Mapping,
+) -> Option<AlignCursor> {
+    let i = crate::grid::nearest_on_axis(freqs.iter().copied().enumerate(), hz, axis)?;
     let at = |v: &[f32]| v.get(i).map_or(f64::NAN, |x| f64::from(*x));
     let row = |name: &str, phase: &[f32], sum: &[f32]| {
         format!(
@@ -297,13 +302,13 @@ pub fn alignment_scene(
     );
     let cursor = shown.and_then(|s| {
         let hz = view.cursor_hz.filter(|_| view.chrome.cursor())?;
-        cursor_reading(s.curves, s.freqs, hz)
+        cursor_reading(s.curves, s.freqs, hz, &x_axis.mapping)
     });
     let readout_box = cursor.as_ref().zip(shown).map(|(cur, s)| {
         // Under the plate: the line runs behind it, never through its text.
-        let x = x_axis.mapping.to_px(cur.freq_hz);
-        canvas::vline(&mut c.data, phase_plot, x, theme.cursor);
-        canvas::vline(&mut c.data, sum_plot, x, theme.cursor);
+        for p in [phase_plot, sum_plot] {
+            canvas::upright(&mut c.data, p, &x_axis.mapping, cur.freq_hz, theme.cursor);
+        }
         // The plate moves over both plots; placed by the scene it hangs under the key.
         let area = Rect::new(
             plot_x,

@@ -1158,6 +1158,10 @@ RtaConfig      { input: u16, fraction: BandFraction, f_lo: Hz, f_hi: Hz,
                  weighting: Weighting, averaging: SpecAveraging, display: SpectrumDisplay }
 ```
 
+An RTA's bands run from the one `f_lo` lies in to the one `f_hi` lies in (20 Hz … 20 kHz in
+thirds: 31 bands, the first centred at 19.95 Hz); those not wholly below half the sample rate
+are left out. The `grid` of its frames lists them.
+
 `MeasConfig` = {`name`, `kind`, `scope`: `MeasScope`, `stimulus`}. `stimulus` is the stimulus a
 live measurement is measured with (transfer, spectrum, RTA and SPL only: any other kind with
 one is `invalid`, since a sweep or dynamics measurement plays its own); nothing plays it until

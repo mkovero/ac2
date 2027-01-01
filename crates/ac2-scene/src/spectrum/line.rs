@@ -7,7 +7,10 @@
 //! frequency rather than at the column's centre, so the line's peak is at the tone, at the
 //! level the daemon drew it from the reading (`ac2d` `spectrum_tones.rs`). The slope between
 //! two points is no measured level: beside a tone it falls tens of dB within a pixel, so
-//! nothing is read off it.
+//! nothing is read off it. The cursor's upright therefore stands on the point it reads and
+//! not where the pointer is, so the line crosses it at the value read; at the edge of a zoomed
+//! axis that is a point inside it. A bar is one level from edge to edge, so there the upright
+//! stays where it was put.
 
 use super::SpectrumTrace;
 use super::units::{noted, offset_level_text};
@@ -42,6 +45,11 @@ pub(crate) struct DrawnColumns<'t, 'a> {
 }
 
 impl DrawnColumns<'_, '_> {
+    /// Whether the curve is drawn as bars, each one level over its column's width.
+    pub(crate) fn is_bars(&self) -> bool {
+        self.bars
+    }
+
     /// The x column `i` is drawn at, pixels; `None` off the axis.
     pub(crate) fn x(&self, i: usize) -> Option<f32> {
         self.xs.get(i.checked_sub(self.cols.start)?).copied()
@@ -72,11 +80,37 @@ impl DrawnColumns<'_, '_> {
         self.x(i).and_then(|x| self.vertex(x.floor())).unwrap_or(i)
     }
 
+    /// The frequency column `i`'s point is drawn at: its centre, or the tone it holds.
+    fn hz(&self, i: usize) -> f64 {
+        let tones = self.t.tone_columns();
+        let tone = tones.iter().find(|(c, _)| *c == i);
+        tone.map_or(self.t.freqs[i], |(_, hz)| *hz)
+    }
+
+    /// What a cursor put at `hz` reads ([`Self::at`]), with where its upright stands: on a
+    /// line at the point read, on bars as put.
+    pub(crate) fn read(&self, hz: f64) -> Option<(usize, f64)> {
+        let i = self.at(hz)?;
+        Some((i, if self.bars { hz } else { self.hz(i) }))
+    }
+
+    /// The point of the line nearest pixel `x` that lies on the axis.
+    fn nearest_inside(&self, x: f32) -> Option<usize> {
+        let (lo, hi) = (self.xm.px_lo, self.xm.px_hi);
+        self.cols
+            .clone()
+            .zip(&self.xs)
+            .filter(|(_, p)| (lo..=hi).contains(*p))
+            .min_by(|(_, a), (_, b)| (*a - x).abs().total_cmp(&(*b - x).abs()))
+            .map(|(i, _)| self.point_of(i))
+    }
+
     /// The column a cursor at `hz` reads: the one whose band holds it (a bar, or a point of
     /// the line however far it stands from it), and where columns are about as narrow as
     /// the cursor's line, the highest point of the curve under that line. A pointer moves in
     /// whole pixels, so a tone's column narrower than one may have no pointer position in
-    /// it at all: the point seen under the cursor is then the one read. `None` in the band of
+    /// it at all: the point seen under the cursor is then the one read. Where that point is off
+    /// the axis the cursor is on, the nearest inside it. `None` in the band of
     /// a column with no place on the axis: 0 Hz on a log one, whose band a short FFT carries
     /// up to where the axis begins (23.4 Hz for 1024 points at 48 kHz).
     pub(crate) fn at(&self, hz: f64) -> Option<usize> {
@@ -87,6 +121,11 @@ impl DrawnColumns<'_, '_> {
             return Some(own);
         }
         let own = Some(own).filter(|i| self.x(*i).is_none_or(f32::is_finite));
+        let on = |px: f32| self.xm.edge_px(px).is_some();
+        let own = own.map(|i| match self.x(i) {
+            Some(px) if !on(px) && on(x) => self.nearest_inside(x).unwrap_or(i),
+            _ => i,
+        });
         let under = [(x - CURSOR_HALF).floor(), (x + CURSOR_HALF).floor()]
             .into_iter()
             .filter_map(|px| self.vertex(px))

@@ -319,6 +319,20 @@ pub(crate) fn vline(layer: &mut Layer, plot: Rect, x: f32, stroke: Stroke) {
     }
 }
 
+/// A cursor's or a mark's line across `plot` at `v` on its axis `xm`, where the point it
+/// reads stands; none off the axis.
+pub(crate) fn upright(
+    layer: &mut Layer,
+    plot: Rect,
+    xm: &crate::axis::Mapping,
+    v: f64,
+    stroke: Stroke,
+) {
+    if let Some(x) = xm.edge_px(xm.to_px(v)) {
+        vline(layer, plot, x, stroke);
+    }
+}
+
 /// The cursor mark's line: the cursor's colour, dashed so the two never read as one
 /// another.
 pub(crate) fn mark_stroke(theme: &Theme) -> Stroke {

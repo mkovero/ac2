@@ -148,6 +148,16 @@ fn cursor(s: &SpectrumScene) -> f64 {
     number(&s.cursor.as_ref().expect("cursor").rows[0].1)
 }
 
+/// Where the cursor's upright is drawn, if it is.
+fn upright(s: &SpectrumScene) -> Option<f32> {
+    let stroke = Theme::dark().cursor;
+    let lines = s.scene.layers.iter().flat_map(|l| &l.polylines);
+    lines
+        .filter(|l| l.stroke == stroke && l.points.len() == 2)
+        .find(|l| l.points[0][0] == l.points[1][0])
+        .map(|l| l.points[0][0])
+}
+
 fn delta(s: &SpectrumScene) -> f64 {
     let m = s.mark.as_ref().expect("mark");
     m.lines[1].split(" · ").nth(1).map(number).expect("Δ level")
@@ -340,7 +350,7 @@ fn a_louder_tone_beside_the_generators_is_not_the_generators() {
 
 /// Every whole pixel of the plot over a ragged curve, on the live columns and on a
 /// capture's every bin: the cursor reads the drawn point under it, else the point of the
-/// column it stands in; never a level between two points.
+/// column it stands in; never a level between two points. Its upright stands on that point.
 #[test]
 fn every_pixel_reads_a_drawn_point() {
     // A ragged floor: a fixed xorshift, 40 dB of spread.
@@ -393,13 +403,35 @@ fn every_pixel_reads_a_drawn_point() {
             let mut x = s.plot.x.ceil();
             while x < s.plot.right() {
                 let hz = xm.from_px(x);
-                let said = cursor(&scene(&t, hz, None, w));
+                let at = scene(&t, hz, None, w);
+                let said = cursor(&at);
+                let up = upright(&at).expect("an upright");
+                let crossed = levels
+                    .iter()
+                    .filter(|(px, _)| {
+                        let edge = up == s.plot.x || up == s.plot.right();
+                        (px - up).abs() < if edge { 1.51 } else { 1e-3 }
+                    })
+                    .any(|(_, v)| (said - v).abs() < 0.051);
+                assert!(crossed, "{w} px, pointer at {x}: {said}, upright {up}");
                 let under = levels
                     .iter()
                     .filter(|(px, _)| (px - x).abs() <= 0.5)
                     .map(|p| p.1)
                     .reduce(f64::max);
                 let own = xm.to_px(f[crate::grid::column_at(&f, &e, hz).expect("a column")]);
+                // Off the axis, the nearest point inside it.
+                let own = if own < s.plot.x - 1.5 || own > s.plot.right() + 1.5 {
+                    let inside = levels
+                        .iter()
+                        .filter(|(px, _)| (s.plot.x..=s.plot.right()).contains(px));
+                    inside
+                        .min_by(|a, b| (a.0 - x).abs().total_cmp(&(b.0 - x).abs()))
+                        .expect("a point")
+                        .0
+                } else {
+                    own
+                };
                 let held = levels
                     .iter()
                     .find(|(px, _)| px.floor() == own.floor())
@@ -417,6 +449,58 @@ fn every_pixel_reads_a_drawn_point() {
             }
         }
     }
+}
+
+/// Third-octave bands as a line, zoomed: the upright and the mark stand on the band read,
+/// inside the axis when it shows one; with none in view the values name the band and no
+/// line is drawn where it is not.
+#[test]
+fn a_zoomed_line_of_bands_is_read_inside_the_axis() {
+    let g = third_octaves();
+    let (f, e) = (g.centres(), g.edges());
+    let level: Vec<f32> = (0..f.len()).map(|i| -30.0 - i as f32).collect();
+    let mut t = rta_trace(&f, &e, &level, LevelScale::Dbfs);
+    t.style = SpectrumStyle::Line;
+    let col = |hz: f64| crate::grid::nearest_column(&f, hz).expect("a column");
+    let zoomed = |lo: f64, hi: f64, hz: f64, mark: Option<f64>| {
+        let v = ViewState {
+            cursor_hz: Some(hz),
+            cursor_mark_hz: mark,
+            chrome: PlotChrome::Full,
+            freq: crate::view::FreqRange { lo, hi },
+            ..ViewState::default()
+        };
+        spectrum_scene(
+            std::slice::from_ref(&t),
+            &Status::default(),
+            &v,
+            &Theme::dark(),
+            Viewport::new(1600.0, 900.0),
+        )
+    };
+    for (lo, hi, hz, reads) in [
+        (20.0, 20_000.0, 1100.0, 1000.0),
+        (1050.0, 4000.0, 1060.0, 1250.0),
+        (300.0, 1200.0, 1190.0, 1000.0),
+        (1050.0, 1200.0, 1100.0, 1000.0),
+    ] {
+        let s = zoomed(lo, hi, hz, None);
+        let i = col(reads);
+        let what = format!("{hz} Hz on {lo}..{hi}");
+        assert!((cursor(&s) - f64::from(level[i])).abs() < 0.051, "{what}");
+        let c = s.cursor.as_ref().expect("cursor");
+        assert_eq!(c.freq_hz, f[i], "{what}");
+        assert_eq!(c.freq, format::freq_readout(f[i]), "{what}");
+        let inside = (lo..=hi).contains(&f[i]);
+        let want = inside.then(|| s.x_axis.mapping.to_px(f[i]));
+        assert_eq!(upright(&s), want, "{what}");
+    }
+    // Two bands up: the frequencies and the levels are those of the two points.
+    let m = zoomed(20.0, 20_000.0, 1700.0, Some(1100.0))
+        .mark
+        .expect("mark");
+    assert_eq!(m.freq_hz, 1000.0);
+    assert_eq!(m.lines[..2], ["mark 1.00 kHz", "Δ +585 Hz · −2.0 dB"]);
 }
 
 /// Bars: at every pixel the cursor reads the bar it stands on, to the bar's edge.

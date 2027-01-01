@@ -121,6 +121,41 @@ fn a_tone_reads_its_weighted_level_in_its_band() -> R {
     Ok(())
 }
 
+/// The band nominally 20 Hz has its centre at 19.95 Hz and runs from 17.8 to 22.4 Hz: a
+/// measurement from 20 Hz up has it, its bar stands at the axis's left end, and the cursor
+/// on it reads it and not the 25 Hz band beside it.
+#[test]
+fn the_20_hz_band_is_drawn_and_read() -> R {
+    let mut rig = Rig::new(2, vec![cable(0, 1.0), cable(1, 1.0)], 1e-5)?;
+    let centre = 1000.0 * 10f64.powf(-1.7);
+    let _lease = rig.cli.lease(sine(centre, -20.0))?;
+    rig.wait(Duration::from_millis(500));
+    let mut config = RtaConfig::on_input(1, BandFraction::Third);
+    config.averaging = SpecAveraging::Fifo { frames: 60 };
+    let id = rig.measure("Sub", MeasKind::Rta { config }, true)?;
+    rig.wait(Duration::from_millis(2500));
+    // The band full first: a pane frames its level axis for what it opens on.
+    let pane = rig.show(id);
+    // Less 30 dB and more one band up: third-order filters, a tone a whole band away.
+    let beside = -20.0 + 10.0 * share(centre, 1000.0 * 10f64.powf(-1.6)).log10();
+    for (hz, want) in [(20.1, -20.0), (21.0, -20.0), (22.3, -20.0), (22.6, beside)] {
+        let s = at(&mut rig, pane, hz);
+        let (_, level, text) = cursor(&s)?;
+        assert!(
+            (level - want).abs() <= 0.35,
+            "{hz} Hz: {text}, want {want:.2}"
+        );
+        let x = s.x_axis.mapping.to_px(hz);
+        let bar = bars(&s).into_iter().find(|b| b.0 <= x && x <= b.1);
+        let drawn = s.y_axis.mapping.from_px(bar.ok_or("no bar")?.2);
+        assert!(
+            (drawn - level).abs() <= 0.06,
+            "{hz} Hz: {text}, bar {drawn:.2}"
+        );
+    }
+    Ok(())
+}
+
 /// White Gaussian noise of RMS σ has the power 2σ² re a full-scale sine's, spread evenly up
 /// to half the sample rate: a third-octave band holds its width's share of it, 10 dB more a
 /// decade up. Bands an octave and more apart, so no two readings share a fluctuation.

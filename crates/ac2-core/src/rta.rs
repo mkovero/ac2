@@ -60,7 +60,7 @@ pub use class1::class1_limits;
 pub use design::butterworth_bandpass;
 pub use half_band::HALF_BAND_STOP_DB;
 
-use crate::grid::{iec_band_centres, iec_band_edges};
+use crate::grid::{iec_band_centres, iec_band_edges, iec_bands_covering};
 use crate::weighting::Biquad;
 use class1::meets_class1;
 use design::{cascade_response, group_delay};
@@ -99,6 +99,11 @@ impl BandFraction {
     /// Exact IEC mid-band frequencies within `[f_lo, f_hi]`.
     pub fn centres(self, f_lo: f64, f_hi: f64) -> Vec<f64> {
         iec_band_centres(self.b(), f_lo, f_hi)
+    }
+
+    /// Exact IEC mid-band frequencies of the bands `[f_lo, f_hi]` lies in, both ends included.
+    pub fn covering(self, f_lo: f64, f_hi: f64) -> Vec<f64> {
+        iec_bands_covering(self.b(), f_lo, f_hi)
     }
 
     /// IEC band edges of the band centred at `fm`.
@@ -279,13 +284,27 @@ impl OctaveFilterBank {
     /// Builds the bands whose exact mid-band frequency lies in `[f_lo, f_hi]` and whose upper
     /// edge is below Nyquist.
     pub fn new(fraction: BandFraction, fs: f64, f_lo: f64, f_hi: f64) -> Result<Self, RtaError> {
+        Self::of_bands(fraction, fs, fraction.centres(f_lo, f_hi))
+    }
+
+    /// Builds the bands `[f_lo, f_hi]` lies in ([`BandFraction::covering`]) whose upper edge
+    /// is below Nyquist.
+    pub fn covering(
+        fraction: BandFraction,
+        fs: f64,
+        f_lo: f64,
+        f_hi: f64,
+    ) -> Result<Self, RtaError> {
+        Self::of_bands(fraction, fs, fraction.covering(f_lo, f_hi))
+    }
+
+    fn of_bands(fraction: BandFraction, fs: f64, centres: Vec<f64>) -> Result<Self, RtaError> {
         if !(fs.is_finite() && fs > 0.0) {
             return Err(RtaError::InvalidRate(fs));
         }
         let b = fraction.b();
         let hb = half_band_coefs();
-        let mut bands: Vec<Band> = fraction
-            .centres(f_lo, f_hi)
+        let mut bands: Vec<Band> = centres
             .into_iter()
             .filter_map(|fm| {
                 let (lower, upper) = fraction.edges(fm);

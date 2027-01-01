@@ -2404,6 +2404,10 @@ A narrowband spectrum's levels are **per FFT bin**, and the axis says how wide a
 
 > **Use an RTA for band levels in dB SPL** (its axis says `(band)`).
 
+An RTA's bands read white or pink noise about 0.2 dB high: each band filter is third-order,
+and its slopes let through a little of the noise beside the band. A tone at a band's centre
+reads its own level, to about 0.1 dB.
+
 A spectrum's **Level** (New and *Edit measurement…* forms, `ac2 meas new spectrum --level
 tone|density`, `ac2 meas set --level`) chooses:
 
@@ -2465,8 +2469,12 @@ them (session format 60 and older) shows its tone smoothed with the floor, and s
 The cursor reads a point of the curve, never the slope of the line between two. It reads
 the column it stands in; where columns are about as narrow as a pixel, the highest point
 under the cursor's line, which is the one the pixel draws. Between two far-apart
-low-frequency points it reads the nearer one and changes over halfway (the frequency beside
-it stays the cursor's own). A bar reads its level from edge to edge. The mark's Δ is the
+low-frequency points it reads the nearer one and changes over halfway. The cursor's line
+then stands on the point it reads, not under the pointer, and the frequency beside it is
+that point's, as on a transfer and a sweep; at the edge of a zoomed axis it takes the
+nearest point inside. Zoomed in between two points, with none in view, the values are the
+nearer point's, at the frequency named, and there is no cursor line. A bar reads its level
+from edge to edge, so over bars the line stays where it was put. The mark's Δ is the
 difference of two such readings, and the spectrograph's cursor reads the level its pixel
 shows.
 
@@ -2711,7 +2719,8 @@ spectrum FIFO holds at most 511 frames at 65 536 points; an RTA's at most 65 536
   changes it, the input, name and smoothing or bands, and keeps the rest. A CLI setting the
   list does not offer shows as it is, in its place among the others.
 - An RTA's dialogs also set its lowest and highest band (*From*, *To*: 20 Hz and 20 kHz by
-  default) and its *Weighting* (**Z (flat)** by default, A or C); `ac2 meas new rta`:
+  default; the bands those two frequencies lie in are the first and the last, so thirds run
+  from the 20 Hz band to the 20 kHz one) and its *Weighting* (**Z (flat)** by default, A or C); `ac2 meas new rta`:
   `--from`, `--to`, `--weight`.
 - **New transfer** / *Edit measurement…* have an *Averaging* field too: the mean of the last
   2 … 128 blocks, `FIFO 8 blocks` by default. More blocks are steadier and slower to follow.
@@ -2961,7 +2970,7 @@ on a sweep).
   times as long). The same shade marks the part still filling until it has its full
   depth, and the cursor says `still averaging`. An RTA's low bands have no level at all
   until their filters have filled after a start or a gap in the audio, under the same shade:
-  0.4 s in third octaves, 3.7 s in 1/24; its averages and holds begin after that. Where several of these apply the cursor
+  0.5 s in third octaves, 3.7 s in 1/24; its averages and holds begin after that. Where several of these apply the cursor
   lists them all.
 - **Sweep**: the window is the gate (or the response up to the noise); its edge is about
   69/W Hz at 1/48 (138/W at 1/96) for W seconds: an ungated room response marks at most the

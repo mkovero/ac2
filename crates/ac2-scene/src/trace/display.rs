@@ -93,23 +93,12 @@ impl DisplayTrace {
         self.joined.get(i) == Some(&Some(Joined::Thinned))
     }
 
-    /// The column nearest `hz` (as [`crate::grid::nearest_column`]) among those the line
-    /// does not pass over: inside a joined range the nearest estimate, so a readout never
-    /// reads a column that has no value while the line runs through it.
-    pub fn nearest_estimate(&self, hz: f64) -> Option<usize> {
-        if hz.is_nan() || hz <= 0.0 {
-            return None;
-        }
-        self.freqs
-            .iter()
-            .enumerate()
-            .filter(|(i, f)| **f > 0.0 && !self.thinned(*i))
-            .min_by(|(_, a), (_, b)| {
-                (a.ln() - hz.ln())
-                    .abs()
-                    .total_cmp(&(b.ln() - hz.ln()).abs())
-            })
-            .map(|(i, _)| i)
+    /// The column a cursor at `hz` on `axis` reads ([`crate::grid::nearest_on_axis`]) among
+    /// those the line does not pass over: inside a joined range the nearest estimate, so a
+    /// readout never reads a column that has no value while the line runs through it.
+    pub fn nearest_estimate(&self, hz: f64, axis: &crate::axis::Mapping) -> Option<usize> {
+        let own = self.freqs.iter().copied().enumerate();
+        crate::grid::nearest_on_axis(own.filter(|(i, _)| !self.thinned(*i)), hz, axis)
     }
 
     /// Where column `col` sits in [`Self::own_estimates`]: the columns before it that the

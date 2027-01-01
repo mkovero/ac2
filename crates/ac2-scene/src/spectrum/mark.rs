@@ -21,11 +21,11 @@ fn values(t: &SpectrumTrace<'_>) -> Vec<f64> {
     (0..t.freqs.len()).map(|j| t.value(j)).collect()
 }
 
-/// `t` where `hz` is: the frequency as put (the spectrum's cursor stays where it was put,
-/// [`SpectrumCursor`]) and the level of the column a cursor there reads (returned beside
-/// it), as drawn: the plate's Δ is the difference of two cursor readings.
+/// What a cursor put at `hz` reads of `t`, as drawn, and where its upright stands
+/// ([`line::DrawnColumns::read`]), with the column: the plate's Δ is the difference of two
+/// cursor readings.
 fn point(t: &SpectrumTrace<'_>, hz: f64, xm: &axis::Mapping) -> Option<(MarkPoint, End)> {
-    let j = t.drawn_columns(xm).at(hz)?;
+    let (j, hz) = t.drawn_columns(xm).read(hz)?;
     let p = MarkPoint {
         hz,
         level_db: t.drawn_value(j),
