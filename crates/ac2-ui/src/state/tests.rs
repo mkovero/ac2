@@ -802,6 +802,7 @@ mod leq;
 
 mod leq_chrome;
 
+mod history_unread;
 mod leq_strip;
 
 mod band_strip;

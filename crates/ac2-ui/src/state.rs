@@ -500,7 +500,7 @@ impl AppState {
         }
         self.want_dynamics_envelopes(&mut out);
         self.want_align_band(&mut out);
-        if !tick {
+        if self.retry_leq_reads(&mut out) || !tick {
             self.want_band_history(&mut out);
         }
         // Starting or stopping a generator changes what the plot shows; it is no work on the

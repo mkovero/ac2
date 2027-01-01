@@ -397,3 +397,35 @@ pub(crate) fn naked_case(stage: bool, style: LeqStyle, history: bool) -> Scene {
     )
     .scene
 }
+
+/// A history the log could not be read for is said in the strip, live and looking back, and
+/// cut to a narrow strip's width: an empty strip alone reads as nothing logged. The bare
+/// picture has no notes.
+#[test]
+fn a_strip_says_its_history_could_not_be_read() {
+    let c = cfg();
+    let f = frame(LevelScale::DbSpl);
+    let empty = LeqHistory::default();
+    let theme = Theme::dark();
+    let said = |v: &LeqView, width: f32| -> Option<(String, f32)> {
+        let s = leq_scene(v, &Status::default(), &theme, size(width, 800.0));
+        let right = s.history.as_ref().expect("strip").plot.right();
+        let mut labels = s.scene.layers.iter().flat_map(|l| &l.labels);
+        let l = labels.find(|l| l.text.starts_with("history could not"))?;
+        let end = l.pos[0] + crate::canvas::text_width(&l.text, theme.small_font_size);
+        Some((l.text.clone(), right - end))
+    };
+    let mut v = view(&c, &f, &empty);
+    assert_eq!(said(&v, 1200.0), None);
+    v.strip.unread = Some("no answer".into());
+    let text = "history could not be read from the log: no answer";
+    assert_eq!(said(&v, 1200.0).expect("live").0, text);
+    v.chrome = crate::view::PlotChrome::Bare;
+    assert_eq!(said(&v, 1200.0), None);
+    v.chrome = crate::view::PlotChrome::Full;
+    v.strip.span.span = Some((0.0, 600.0));
+    assert_eq!(said(&v, 1200.0).expect("looking back").0, text);
+    v.strip.unread = Some("no answer ".repeat(40));
+    let (cut, room) = said(&v, 500.0).expect("narrow");
+    assert!(cut.len() < 400 && room >= 0.0, "{room} px: {cut}");
+}

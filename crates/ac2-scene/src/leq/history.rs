@@ -810,6 +810,12 @@ pub fn history_caption(
     s
 }
 
+/// What a strip says over what is missing of it, when the log could not be read: without
+/// it the gap reads as nothing logged.
+pub fn history_unread(why: &str) -> String {
+    format!("history could not be read from the log: {why}")
+}
+
 /// One window's line of a strip's cursor readout.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ReadoutRow {
@@ -899,6 +905,8 @@ pub struct LeqStripView<'a> {
     pub points: Option<&'a LeqHistory>,
     /// A fetch of the span is under way.
     pub loading: bool,
+    /// Why what is missing of the history could not be read from the log.
+    pub unread: Option<String>,
     /// The cursor, where a click put it: daemon wall clock s.
     pub cursor: Option<f64>,
     /// Where the operator put the cursor values' plate, and the pointer on it.

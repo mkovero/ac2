@@ -11,7 +11,7 @@ use ac2_proto::model::{
 };
 use ac2_proto::units::{Db, DbSpl, Hz};
 
-const METER: MeasId = MeasId(4);
+pub(super) const METER: MeasId = MeasId(4);
 
 fn window(band: f64) -> BandWindow {
     let mut w = BandWindow::minutes(Hz(band), 15, Weighting::Z);
@@ -35,7 +35,7 @@ fn with_bands(windows: Vec<BandWindow>) -> State {
 }
 
 /// A frame of 50 and 63 Hz at second `at_s`, the worst the one of index `worst`.
-fn bands(seq: u64, at_s: u64, worst: usize) -> ConnEvent {
+pub(super) fn bands(seq: u64, at_s: u64, worst: usize) -> ConnEvent {
     let state = |k: usize, w: &BandWindow| BandWindowState {
         band: w.band,
         duration: w.duration,
@@ -74,7 +74,7 @@ fn bands(seq: u64, at_s: u64, worst: usize) -> ConnEvent {
 }
 
 /// What was asked of the band log: window, span and number.
-fn asked(r: &[Request]) -> Vec<(BandWindowId, HistorySpan, u64)> {
+pub(super) fn asked(r: &[Request]) -> Vec<(BandWindowId, HistorySpan, u64)> {
     r.iter()
         .filter_map(|r| match r {
             Request::BandHistory {
@@ -113,7 +113,11 @@ fn reply(id: BandWindowId, end: u64, step: u32, n: u64) -> Box<SplBandHistory> {
     })
 }
 
-fn answer(t: &mut T, (window, _, ask): (BandWindowId, HistorySpan, u64), n: u64) -> Vec<Request> {
+pub(super) fn answer(
+    t: &mut T,
+    (window, _, ask): (BandWindowId, HistorySpan, u64),
+    n: u64,
+) -> Vec<Request> {
     t.conn(ConnEvent::BandHistory {
         meas: METER,
         window,
@@ -123,7 +127,7 @@ fn answer(t: &mut T, (window, _, ask): (BandWindowId, HistorySpan, u64), n: u64)
 }
 
 /// The meter's band view focused, 63 Hz the worst, the strip off.
-fn band_view() -> (T, PaneId) {
+pub(super) fn band_view() -> (T, PaneId) {
     let mut t = T::new();
     t.conn(mirror(with_bands(vec![window(50.0), window(63.0)])));
     t.key("Alt+4");

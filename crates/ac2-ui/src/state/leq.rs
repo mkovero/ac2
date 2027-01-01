@@ -3,6 +3,7 @@
 pub(super) mod band;
 pub(super) mod export;
 pub(super) mod strip;
+pub(super) mod unread;
 
 use super::*;
 
@@ -18,8 +19,8 @@ pub struct LeqUi {
     pub spans: BTreeMap<MeasId, Vec<strip::LeqSpan>>,
     /// Band windows over time, each kept from when a strip first showed it.
     pub(super) bands: Vec<band::BandHistory>,
-    /// The span of a band window the daemon last refused: not asked for again by itself.
-    pub(super) span_refused: Option<strip::SpanAsk>,
+    /// The histories and spans that did not come, until they do.
+    pub(super) unread: Vec<unread::Unread>,
     /// The span fetch under way.
     pub(super) span_pending: Option<strip::SpanAsk>,
     /// Number of the newest span fetch or band history rebuild.
@@ -243,7 +244,9 @@ impl AppState {
         meas: MeasId,
         ask: u64,
         result: Result<Box<ac2_proto::model::SplHistory>, String>,
+        out: &mut Vec<Request>,
     ) {
+        let of = strip::StripSource::leq(meas);
         if self.rig.leq.logs.get(&meas).is_none_or(|s| s.ask != ask) {
             return;
         }
@@ -251,8 +254,14 @@ impl AppState {
             Ok(h) => {
                 self.rig.leq.note_index(meas, &h);
                 self.rig.leq.history.entry(meas).or_default().1.backfill(&h);
+                if self.rig.leq.read(of, false) {
+                    self.want_spans_of(of, out);
+                }
             }
             Err(e) => {
+                if !self.rig.leq.read_failed(of, None, &e, self.now_s) {
+                    return;
+                }
                 let name = self
                     .measurements()
                     .iter()
@@ -429,6 +438,7 @@ impl RigState {
         let Some(st) = self.daemon() else {
             // Resyncing: the daemon may have restarted with other logs; ask again once synced.
             self.leq.logs.clear();
+            self.leq.unread.clear();
             self.leq.bands.iter_mut().for_each(|b| b.ask = None);
             return forgot;
         };
@@ -463,6 +473,9 @@ impl RigState {
         self.leq
             .bands
             .retain(|b| meters.iter().any(|(id, ..)| *id == b.meas));
+        self.leq
+            .unread
+            .retain(|u| meters.iter().any(|(id, ..)| *id == u.meas()));
         for (meas, config, bands, started) in meters {
             let logged = logged.get(&meas).copied();
             let seen = self.leq.logs.get(&meas);
@@ -496,8 +509,6 @@ impl RigState {
                     };
                     self.forget_leq_spans(meas, gone);
                     forgot.push((meas, gone));
-                    self.leq.backfill_ask += 1;
-                    let ask = self.leq.backfill_ask;
                     self.leq.logs.insert(
                         meas,
                         LeqLogSeen {
@@ -505,13 +516,24 @@ impl RigState {
                             bands,
                             logged: logged.unwrap_or(0),
                             started: started.unwrap_or(false),
-                            ask,
+                            ask: 0,
                         },
                     );
-                    out.push(Request::LeqBackfill { meas, ask });
+                    self.ask_leq_rebuild(meas, out);
                 }
             }
         }
         forgot
+    }
+
+    /// Asks the daemon to rebuild meter `meas`'s history from its log; an answer to an
+    /// earlier ask no longer counts.
+    pub(super) fn ask_leq_rebuild(&mut self, meas: MeasId, out: &mut Vec<Request>) {
+        self.leq.backfill_ask += 1;
+        let ask = self.leq.backfill_ask;
+        if let Some(s) = self.leq.logs.get_mut(&meas) {
+            s.ask = ask;
+            out.push(Request::LeqBackfill { meas, ask });
+        }
     }
 }

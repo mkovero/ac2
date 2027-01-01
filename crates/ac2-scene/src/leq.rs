@@ -42,7 +42,7 @@ use draw::{columns, draw_tile, tile_below};
 pub use history::{
     HISTORY_S, HistoryLine, HistoryPoint, HistoryStrip, LeqHistory, LeqStripView, ReadoutRow,
     StripReadout, StripSpan, band_history_span, history_caption, history_span, history_strip,
-    strip_readout,
+    history_unread, strip_readout,
 };
 pub(crate) use history::{StripWindow, series_key};
 #[cfg(test)]
