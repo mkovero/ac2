@@ -35,7 +35,7 @@ use crate::route::Peer;
 
 /// How long after its `n`th failure (from 1) a change that could not be written is tried
 /// again: soon for a moment's trouble, at most a minute apart for a disk that stays so.
-fn write_again(n: u32) -> Duration {
+pub(super) fn write_again(n: u32) -> Duration {
     Duration::from_secs((1u64 << n.saturating_sub(1).min(6)).min(60))
 }
 
@@ -72,7 +72,7 @@ pub(crate) struct ResumeRun {
     write_failures: u32,
     /// A write made within a commit changed what the state should say: published on the
     /// next tick.
-    publish_due: bool,
+    pub(super) publish_due: bool,
     /// Set while a commit runs the rig meters' part: no commit may nest in it.
     pub(crate) in_commit: bool,
     /// Who opened the stream open now.
@@ -169,15 +169,18 @@ impl Control {
             .map(OpenStream::as_opened)
     }
 
-    /// The resume's part of the rig as the state shows it, committed when it changed:
-    /// it is not a setting a client sets, so `rig.rev` stays.
-    fn publish_resume(&mut self) {
+    /// The resume's part of the rig as the state shows it, and whether the monitor's is
+    /// stored, committed when it changed: it is not a setting a client sets, so `rig.rev`
+    /// stays.
+    pub(super) fn publish_resume(&mut self) {
         debug_assert!(!self.rig.resume.in_commit, "a commit nested in a commit");
         let r = &self.rig.resume;
         let stream = r.disk.on.then(|| r.disk.stream.clone()).flatten();
         let (not_stored, progress) = (r.not_stored.clone(), r.progress.clone());
+        let monitor = self.monitor_not_stored();
         let now = &self.store.state().rig;
         if now.resume_stream == stream
+            && now.monitor_not_stored == monitor
             && now.resume_not_stored == not_stored
             && now.resume_progress == progress
         {
@@ -186,26 +189,17 @@ impl Control {
         let mut rig = now.clone();
         rig.resume_stream = stream;
         rig.resume_not_stored = not_stored;
+        rig.monitor_not_stored = monitor;
         rig.resume_progress = progress;
         self.commit(Change::Rig(rig));
     }
 
     /// Writes the rig settings `s`; what the file then holds to resume is what the state
     /// says it holds. Every write of the rig settings goes through here or
-    /// [`Self::persist_rig_in_commit`], or is a level write followed by
-    /// [`Self::rig_written`].
+    /// [`Self::store_monitor_in_commit`], or is followed by [`Self::rig_written`].
     pub(super) fn persist_rig(&mut self, s: &RigSettings) -> Result<(), ProtoError> {
         self.rig.settings.persist(s)?;
         self.rig_written(s);
-        Ok(())
-    }
-
-    /// [`Self::persist_rig`] from within a commit, which must not commit again (a nested
-    /// event would take the rev its caller counted on): the state follows on the next tick.
-    pub(super) fn persist_rig_in_commit(&mut self, s: &RigSettings) -> Result<(), ProtoError> {
-        self.rig.settings.persist(s)?;
-        self.note_written(s);
-        self.rig.resume.publish_due = true;
         Ok(())
     }
 
@@ -231,11 +225,12 @@ impl Control {
     }
 
     /// `s` is on disk: the marker goes once the file holds what is in force.
-    fn note_written(&mut self, s: &RigSettings) {
+    pub(super) fn note_written(&mut self, s: &RigSettings) {
         self.rig.resume.disk = Kept {
             on: s.resume_at_start,
             stream: s.resume_stream.clone(),
         };
+        self.monitor_written();
         self.heal_if_stored();
     }
 

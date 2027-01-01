@@ -55,6 +55,8 @@ pub(crate) struct RigMeas {
     logs: Option<RigLogs>,
     /// The next attempt of the monitor at start to open the audio, and its number.
     pub(super) retry: Option<(Instant, u32)>,
+    /// A change of the meters or the stream that is not in the file.
+    pub(super) unstored: Option<super::monitor_unstored::Unstored>,
 }
 
 impl RigMeas {
@@ -77,6 +79,7 @@ impl RigMeas {
             stream: s.monitor_stream.clone(),
             logs,
             retry: None,
+            unstored: None,
         }
     }
 
@@ -373,18 +376,12 @@ impl Control {
         if next == self.rig.meas.saved {
             return;
         }
-        let s = RigSettings {
-            meters: next.clone(),
-            ..self.rig_settings_now()
-        };
-        self.rig.resume.in_commit = true;
-        let written = self.persist_rig_in_commit(&s);
-        self.rig.resume.in_commit = false;
-        if let Err(e) = written {
-            // The commands checked the store is writable first; this is a failed write.
-            tracing::error!("rig SPL meters not saved: {}", e.msg);
-        }
         self.rig.meas.saved = next;
+        self.rig.resume.in_commit = true;
+        // The commands checked the store is writable first; a write that fails now leaves
+        // the change in force and is made again.
+        self.store_monitor_in_commit();
+        self.rig.resume.in_commit = false;
     }
 
     /// Prepares a session about to replace the working one: refuses a rig meter in it and
@@ -718,14 +715,8 @@ impl Control {
             && self.has_rig_meters()
             && self.rig.meas.stream.as_ref() != Some(&config)
         {
-            let s = RigSettings {
-                monitor_stream: Some(config.clone()),
-                ..self.rig_settings_now()
-            };
-            match self.persist_rig(&s) {
-                Ok(()) => self.rig.meas.stream = Some(config),
-                Err(e) => tracing::warn!("monitor at start: stream not recorded: {}", e.msg),
-            }
+            self.rig.meas.stream = Some(config);
+            self.store_monitor();
         }
         Ok(r)
     }
@@ -816,7 +807,10 @@ impl Control {
     /// When the control loop must wake for an attempt to open the audio at start.
     pub(super) fn rig_due(&self) -> Option<Instant> {
         let monitor = self.rig.meas.retry.map(|(at, _)| at);
-        [monitor, self.resume_due()].into_iter().flatten().min()
+        [monitor, self.resume_due(), self.monitor_write_due()]
+            .into_iter()
+            .flatten()
+            .min()
     }
 
     /// The rig log directory, while its writer runs.
@@ -827,6 +821,7 @@ impl Control {
     /// The next attempt to open the audio at start, when due and no stream came meanwhile.
     pub(super) fn rig_tick(&mut self, now: Instant) {
         self.resume_tick(now);
+        self.monitor_write_tick(now);
         self.note_late_set_asides();
         let Some((at, attempt)) = self.rig.meas.retry else {
             return;

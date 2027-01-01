@@ -75,6 +75,7 @@ mod maths;
 mod max_level;
 mod meas_jobs;
 mod meas_stimulus;
+mod monitor_unstored;
 mod msg;
 pub(crate) mod network;
 mod osc;

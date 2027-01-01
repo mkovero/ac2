@@ -101,6 +101,7 @@ pub(crate) async fn rig(cli: &Cli, cmd: &RigCmd, out: &mut Out<'_>) -> Result<()
                 "sacn_target": st.rig.sacn_target,
                 "artnet_fade": st.rig.artnet_fade,
                 "monitor_at_start": st.rig.monitor_at_start,
+                "monitor_not_stored": st.rig.monitor_not_stored,
                 "resume_stream_at_start": st.rig.resume_stream_at_start,
                 "resume_stream": st.rig.resume_stream,
                 "resume_not_stored": st.rig.resume_not_stored,
