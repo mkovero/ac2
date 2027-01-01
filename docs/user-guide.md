@@ -335,7 +335,10 @@ is never only a colour):
 - **A sweep, dynamics or level-steps run** on another rig's input starts only while its
   clocks allow it. If they stop holding before its result is stored, the result is kept (of a run
   that ended early, what it finished) and the app and the CLI say so: *Run 3: the clocks with ketunkolo did not hold through it · its
-  phase and delay may be off*. The stored trace itself does not carry it.
+  phase and delay may be off*. The stored trace keeps it, in a session or an export too: its
+  list row, and the legend, caption or title of every view that shows it or a math or EQ curve
+  made of it, says *clocks with ketunkolo did not hold*. Traces stored before this was kept do
+  not say it.
 - **Measurement list:** the row's cue (*clocks*, *measuring clocks…*, *delay may have
   moved*, *audio had 5 gaps*, *delay drifting 0.30 ms/min*, *link offset too small*), so it shows with the pane
   closed. The top bar does not say it.
@@ -4211,7 +4214,9 @@ trace per level, named for its level (*Run 1 · −40.0 dBFS*; with several mics
 1*. The sweep pane draws the newest level in full and the run's other levels under it as
 compared runs; **V** / **Shift+V** step through them. A run stopped (**Esc**) or failed
 part-way keeps the levels it finished and says it is incomplete (*Run 1 of Rack L
-incomplete, 2 of 4 levels stored: …*). *Edit
+incomplete, 2 of 4 levels stored: …*). The pane's title keeps saying which levels are
+missing (*Run 1: −30.0 dBFS, −20.0 dBFS not stored*) until the next run, or until the run's
+traces are deleted or ac2d restarts. *Edit
 measurement…* changes the settings for the next run. A run is a stored trace, drawn in the
 transfer pane like any capture.
 
@@ -5197,7 +5202,10 @@ rig meters exist, and opens it again by itself when it starts, capture only (no 
 nothing can be played), so the rig meters meter with no app or terminal connected. Closing
 the stream, or opening another device, while rig meters run is allowed; the reply warns
 (the CLI prints it, the app shows it as a toast even with warning toasts off, the daemon
-logs it) that the rig meters stop metering, or meter the new device's inputs.
+logs it) that the rig meters stop metering, or meter the new device's inputs. A change of the
+rig meters or the device that the settings file cannot take holds for this run; the row in
+Settings › Rig monitor says it could not be stored until the daemon, which keeps trying, has
+stored it.
 
 With **resume stream at start** on (Settings › Rig monitor, beside monitor at start; off by
 default), a restarted daemon reopens the whole stream that was open when it stopped or lost
@@ -5301,7 +5309,9 @@ the time before.
   window over time against its limit (dashed), red where over; live, it shows twice the
   longest window (2 min … 2 h) up to the newest second, its last 4 hours rebuilt by the
   daemon for a restarted or second app. A new log clears it. In the bands view it shows one
-  band ([Band Leq](#band-leq-band-limits-at-a-neighbours)).
+  band ([Band Leq](#band-leq-band-limits-at-a-neighbours)). When the past could not be fetched
+  the strip says *history could not be read from the log: …* and the app asks again by itself
+  (after 5 s, then ever more seldom, at most a minute apart).
 - **The strip as a graph**, over the whole log the daemon keeps (48 hours): the **wheel**
   zooms time about the pointer, a **drag** pans it, **I** / **O** zoom and **Ctrl+←** / **Ctrl+→** pan
   the focused pane's strip. Looking back, the caption at its top right says
