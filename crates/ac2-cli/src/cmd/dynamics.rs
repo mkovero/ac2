@@ -235,7 +235,7 @@ async fn foreground(
                         );
                     }
                     DynamicsStatus::Done { trace } => {
-                        say_clocks_lost(out, raw, &r.name, r.clocks_lost, view.state.as_deref());
+                        say_clocks_lost(out, raw, &r.name, &r.clocks_lost, view.state.as_deref());
                         break Ok(Some(trace));
                     }
                     DynamicsStatus::Failed { reason, msg } => {

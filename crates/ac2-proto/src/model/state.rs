@@ -4,9 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     CalEntry, Clocks, Delay, DelayFinding, DynamicsRun, Generator, InputSetup, LevelStepsRun,
-    LineCalEntry, Measurement, Mic, OutputSetup, Pair, PlanSpec, RecordingRun, RemoteState, Rig,
-    ServerSummary, SimFitKept, SimState, SplLog, Stream, SweepRun, TraceMeta, WalkState,
-    WorkingSession,
+    LineCalEntry, MeasKind, Measurement, Mic, Operand, OutputSetup, Pair, PlanSpec, RecordingRun,
+    RemoteState, Rig, ServerSummary, SimFitKept, SimState, SplLog, Stream, SweepRun, TraceMeta,
+    WalkState, WorkingSession,
 };
 use crate::units::{MeasId, SampleIndex, Samples, Seconds, WallNs};
 
@@ -172,6 +172,44 @@ impl State {
             .binary_search_by_key(&meas, |f| f.meas)
             .ok()
             .map(|i| &self.delay_findings[i])
+    }
+
+    /// The rigs whose clocks did not hold through the recording of a stored trace that goes
+    /// into a combination of `operands` ([`TraceMeta::clocks_lost`]), itself or through a
+    /// math trace or an EQ set among them; each rig once.
+    pub fn clocks_lost_in(&self, operands: impl IntoIterator<Item = Operand>) -> Vec<String> {
+        let mut left: Vec<Operand> = operands.into_iter().collect();
+        let mut seen: Vec<Operand> = Vec::new();
+        let mut rigs: Vec<String> = Vec::new();
+        let meas = |id| self.measurements.iter().find(|m| m.id == id);
+        while let Some(o) = left.pop() {
+            if seen.contains(&o) {
+                continue;
+            }
+            seen.push(o);
+            match o {
+                Operand::Meas { meas: id } => {
+                    if let Some(MeasKind::Math { config }) = meas(id).map(|m| &m.config.kind) {
+                        left.extend(config.expr.operands());
+                    }
+                }
+                Operand::Eq { meas: id, set } => {
+                    let sets = meas(id).into_iter().flat_map(|m| &m.eq);
+                    let used = sets.filter(|s| s.id == set).flat_map(|s| s.body.measured());
+                    left.extend(used.map(|trace| Operand::Trace { trace }));
+                }
+                Operand::Trace { trace } => {
+                    let t = self.traces.iter().filter(|t| t.id == trace);
+                    for rig in t.flat_map(|t| &t.clocks_lost) {
+                        if !rigs.contains(rig) {
+                            rigs.push(rig.clone());
+                        }
+                    }
+                }
+            }
+        }
+        rigs.sort();
+        rigs
     }
 }
 

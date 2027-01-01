@@ -186,7 +186,7 @@ pub struct DynamicsRun {
     /// A remote rig one of its inputs is on whose clocks did not hold through the run: they
     /// stopped allowing it after it started, so its phase and delay may be off. `None`: they
     /// held as far as they were measured, or every input is this rig's.
-    pub clocks_lost: Option<RigId>,
+    pub clocks_lost: Vec<RigId>,
     /// When it started.
     pub started_at: WallNs,
 }

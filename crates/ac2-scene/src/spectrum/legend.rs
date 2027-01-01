@@ -96,6 +96,7 @@ pub(crate) fn legend_entry(t: &SpectrumTrace<'_>) -> LegendEntry {
     if !t.stale.is_empty() {
         tags.extend(crate::stale::tags(&t.stale, t.valued()));
     }
+    tags.extend(t.clocks_lost.clone());
     let mut text = t.name.clone();
     for tag in &tags {
         text.push_str(" · ");

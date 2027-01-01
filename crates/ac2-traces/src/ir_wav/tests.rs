@@ -30,6 +30,7 @@ fn meta(imp: &Imported) -> TraceMeta {
         stale: None,
         superseded: false,
         crosstalk_mic_rev: 0,
+        clocks_lost: Vec::new(),
     }
 }
 

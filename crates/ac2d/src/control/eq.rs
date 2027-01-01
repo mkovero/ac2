@@ -4,9 +4,9 @@
 
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
-    CalState, EqBasis, EqBody, EqEdit, EqRealisation, EqSet, EqShape, EqSnapshot, LogGridSpec,
-    MathConfig, MathDomain, MathExpr, MathOp, MeasConfig, MeasKind, MeasScope, Measurement,
-    Operand, PeakQ, StaleCapture, TraceKind, TraceMeta, TraceOwner, TraceSource,
+    CalState, EqBasis, EqBody, EqEdit, EqRealisation, EqSet, EqSnapshot, LogGridSpec, MathConfig,
+    MathDomain, MathExpr, MathOp, MeasConfig, MeasKind, MeasScope, Measurement, Operand, PeakQ,
+    StaleCapture, TraceKind, TraceMeta, TraceOwner, TraceSource,
 };
 use ac2_proto::units::{EqSetId, Hz, MeasId, Seconds, TraceId, WallNs};
 use ac2_proto::{Command, GridDef, ProtoError, ReplyBody};
@@ -141,15 +141,7 @@ impl Control {
         &self,
         bodies: impl IntoIterator<Item = &'a EqBody>,
     ) -> Option<Box<StaleCapture>> {
-        let used: Vec<TraceId> = bodies
-            .into_iter()
-            .filter(|b| b.enabled)
-            .flat_map(|b| b.sections.iter().filter(|s| s.enabled))
-            .filter_map(|s| match s.shape {
-                EqShape::Response { trace } => Some(trace),
-                _ => None,
-            })
-            .collect();
+        let used: Vec<TraceId> = bodies.into_iter().flat_map(EqBody::measured).collect();
         let traces = self.store.state().traces.iter();
         stale::of_traces(
             traces
@@ -163,6 +155,8 @@ impl Control {
         let grid = eq_grid(&m.config.kind);
         let columns = self.eq_columns(&set.body, &grid)?;
         let stale = self.eq_stale([&set.body]);
+        let measured = set.body.measured().map(|trace| Operand::Trace { trace });
+        let clocks_lost = self.store.state().clocks_lost_in(measured);
         let source = TraceSource::Eq {
             meas: m.id,
             set: set.id,
@@ -183,6 +177,7 @@ impl Control {
                 t.source = source;
                 t.grid_id = gid;
                 t.stale = stale;
+                t.clocks_lost = clocks_lost;
                 t.edit.name.clone_from(&set.body.name);
                 self.commit(Change::Trace(Patch::Set(t)));
             }
@@ -215,6 +210,7 @@ impl Control {
                     stale,
                     superseded: false,
                     crosstalk_mic_rev: 0,
+                    clocks_lost,
                 };
                 self.add_trace(t, grid, columns, None, None, None);
             }

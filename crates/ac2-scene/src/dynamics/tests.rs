@@ -83,6 +83,7 @@ fn curve<'a>(t: &'a DynamicsTable, trace: u32, input: u16, name: &str) -> DynCur
         color: Color::WHITE,
         table: t,
         envelope: None,
+        clocks_lost: &[],
     }
 }
 
@@ -877,4 +878,34 @@ fn silent(mut r: DynamicsRow) -> DynamicsRow {
     r.release_tau = DynamicsTime::CantTell;
     r.recovery_0_5db = DynamicsTime::CantTell;
     r
+}
+
+/// The caption names the run whose clocks did not hold where another drawn beside it is
+/// good, and no run of its own accord where all are.
+#[test]
+fn the_caption_names_only_the_runs_whose_clocks_did_not_hold() {
+    let t = table(row);
+    let rig = ["rig-b".to_owned()];
+    let with = |lost: [bool; 3]| {
+        let c = |k: usize| DynCurve {
+            clocks_lost: if lost[k] { &rig } else { &[] },
+            ..curve(&t, k as u32 + 1, 1, &format!("Run {}", k + 1))
+        };
+        let modes = DynamicsModes {
+            view: DynamicsView::Envelopes,
+            ..DynamicsModes::default()
+        };
+        scene(&[c(0), c(1), c(2)], modes).caption
+    };
+    let says = "clocks with rig-b did not hold";
+    assert!(!with([false; 3]).contains(says));
+    let one = with([false, true, false]);
+    assert!(one.contains(&format!("Run 2: {says}")), "{one}");
+    let two = with([true, true, false]);
+    assert!(two.contains(&format!("2 of 3 curves: {says}")), "{two}");
+    let all = with([true; 3]);
+    assert!(
+        all.contains(says) && !all.contains(&format!(": {says}")),
+        "{all}"
+    );
 }

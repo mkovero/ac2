@@ -1,5 +1,5 @@
 {
-  "proto_version": 160,
+  "proto_version": 161,
   "value": {
     "autosave": {
       "log_failures": [],
@@ -75,6 +75,7 @@
         "over_threshold": 0.0
       },
       "monitor_at_start": false,
+      "monitor_not_stored": null,
       "osc": {
         "last_error": null,
         "sent": 0

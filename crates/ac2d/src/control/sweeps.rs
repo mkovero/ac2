@@ -198,7 +198,7 @@ impl Control {
                 repeat: 1,
             },
             started_at: WallNs(wall_ns()),
-            clocks_lost: None,
+            clocks_lost: Vec::new(),
         };
         tracing::info!(
             target: crate::AUDIT_TARGET,
@@ -358,6 +358,7 @@ impl Control {
                 reason: SweepFailure::Stopped,
                 msg: msg.to_owned(),
                 traces: Vec::new(),
+                missing: a.run.levels.clone(),
             };
             self.commit(Change::Sweep(a.run));
         }
@@ -621,6 +622,11 @@ impl Control {
             return;
         };
         active.stored.sort_by_key(|(level, _)| *level);
+        let missing = (1u8..)
+            .zip(&active.run.levels)
+            .filter(|(n, _)| !active.stored.iter().any(|(level, _)| level == n))
+            .map(|(_, l)| *l)
+            .collect();
         let traces: Vec<_> = std::mem::take(&mut active.stored)
             .into_iter()
             .flat_map(|(_, t)| t)
@@ -637,6 +643,7 @@ impl Control {
                     reason,
                     msg,
                     traces,
+                    missing,
                 };
                 self.commit(Change::Sweep(run));
             }
@@ -689,6 +696,10 @@ impl Control {
             mic_curve: si.mic_curve.as_ref().map(|(m, _)| m.clone()),
             eq_in: self.eq_in_live(run.meas),
             position: si.position.clone(),
+            clocks_lost: self.clocks_lost_on(
+                &run.clocks_lost,
+                &[&[input], &run.crosstalk_inputs[..]].concat(),
+            ),
             ..Self::run_trace(tid, name, run.meas, TraceKind::Sweep, source, grid.id())
         };
         tracing::info!(

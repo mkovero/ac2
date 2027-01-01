@@ -47,7 +47,7 @@ fn say_ended(
         json!({ "run": r.id, "reason": reason, "msg": msg, "trace": trace }),
     );
     if trace.is_some() {
-        say_clocks_lost(out, raw, &r.name, r.clocks_lost, state);
+        say_clocks_lost(out, raw, &r.name, &r.clocks_lost, state);
     }
 }
 
@@ -228,7 +228,7 @@ async fn foreground(
                         );
                     }
                     LevelStepsStatus::Done { trace } => {
-                        say_clocks_lost(out, raw, &r.name, r.clocks_lost, view.state.as_deref());
+                        say_clocks_lost(out, raw, &r.name, &r.clocks_lost, view.state.as_deref());
                         break Ok(Some((trace, false)));
                     }
                     LevelStepsStatus::Failed { reason, ref msg, trace } => {

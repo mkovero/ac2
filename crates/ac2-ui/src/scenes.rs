@@ -364,6 +364,21 @@ fn eq_curve_tags(st: &AppState, meta: &ac2_proto::model::TraceMeta) -> Option<St
     (!tags.is_empty()).then(|| tags.join(" · "))
 }
 
+/// The rigs whose clocks did not hold through the recording of a stored trace in a math's
+/// result, as its tag: the result carries what that did to it.
+fn operands_clocks_lost(st: &AppState, data: &FrameData) -> Option<String> {
+    let math = match data {
+        FrameData::Tf(f) => f.meta.math.as_deref(),
+        FrameData::Spec(f) => f.meta.math.as_deref(),
+        FrameData::Rta(f) => f.meta.math.as_deref(),
+        _ => None,
+    }?;
+    let included = math.operands.iter();
+    let included = included.filter(|o| o.status == ac2_proto::frame::OperandStatus::Included);
+    let rigs = st.daemon()?.clocks_lost_in(included.map(|o| o.operand));
+    ac2_scene::cross_rig::clocks_lost_tag(&rigs)
+}
+
 fn math_status(st: &AppState, m: &Measurement, frame: &FrameData) -> Option<MathStatus> {
     let MeasKind::Math { config } = &m.config.kind else {
         return None;
@@ -618,7 +633,10 @@ fn with_transfer<R>(
         t.polarity = l.meas.polarity;
         t.blank_below = st.rig.blank_below(l.meas.id);
         t.note = eq_prediction_note(st, l.meas)
-            .or_else(|| math_status(st, l.meas, &l.tf.frame.data).map(|a| a.tag()));
+            .or_else(|| math_status(st, l.meas, &l.tf.frame.data).map(|a| a.tag()))
+            .into_iter()
+            .chain(operands_clocks_lost(st, &l.tf.frame.data))
+            .reduce(|note, clocks| format!("{note} · {clocks}"));
         t.compared = st.live_compared_on(PaneKind::Transfer, l.meas, pane);
         t.tracks = tracks;
         if st.rig.peak_of(l.meas).holds() {
@@ -668,7 +686,9 @@ fn with_transfer<R>(
         let read = data.peaks.iter().find(|p| p.blank_below == stored_mask);
         t.peaks = read.or_else(|| data.peaks.first()).map(|p| &p.peaks);
         if let Some(tags) = eq_curve_tags(st, &data.meta) {
-            t.note = Some(tags);
+            t.note = std::iter::once(tags)
+                .chain(t.note.take())
+                .reduce(|tags, note| format!("{tags} · {note}"));
         }
         t.compared = st.trace_compared_on(PaneKind::Transfer, &data.meta, pane);
         // A capture from an earlier epoch is not in this epoch's time base (decision 8a).

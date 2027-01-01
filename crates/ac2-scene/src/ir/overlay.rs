@@ -35,6 +35,9 @@ pub struct IrCurve<'a> {
     /// Its average is from before a pause of the signal: how old. One state for the whole
     /// impulse response, which has one average of its own.
     pub stale: Option<Age>,
+    /// The rigs whose clocks did not hold through a recording it comes from, as a tag
+    /// ([`crate::cross_rig::clocks_lost_tag`]).
+    pub clocks_lost: Option<String>,
     pub selected: bool,
     /// Its measurement's peak mode tracks (P): as the lead, its arrivals are marked.
     pub tracks: bool,
@@ -55,7 +58,8 @@ pub fn stored_age(f: &IrFrame) -> Option<Age> {
 impl IrCurve<'_> {
     fn state(&self) -> impl Iterator<Item = String> + use<> {
         let late = self.freshness.and_then(|f| f.tag());
-        late.into_iter().chain(self.stale.map(Age::tag))
+        let old = self.stale.map(Age::tag);
+        late.into_iter().chain(self.clocks_lost.clone()).chain(old)
     }
 
     fn dim(&self) -> bool {
@@ -116,6 +120,7 @@ pub fn ir_overlay_scene(
     let tag = (!said.is_empty()).then(|| said.join(" · "));
     let mut extra = if curves.len() > 1 {
         Extra {
+            origin: None,
             lines: curves
                 .iter()
                 .enumerate()
@@ -224,6 +229,7 @@ mod tests {
             color,
             freshness: None,
             stale: None,
+            clocks_lost: None,
             selected: false,
             tracks: false,
             without_latency: None,

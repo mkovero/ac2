@@ -462,7 +462,7 @@ async fn foreground(
                         json!({ "run": id }),
                     ),
                     SweepStatus::Done { traces } => {
-                        say_clocks_lost(out, raw, &r.name, r.clocks_lost, view.state.as_deref());
+                        say_clocks_lost(out, raw, &r.name, &r.clocks_lost, view.state.as_deref());
                         break Ok(End::Stored(traces));
                     }
                     SweepStatus::Failed { ref msg, ref traces, .. } if !traces.is_empty() => {
@@ -524,6 +524,7 @@ fn say_incomplete(out: &mut Out<'_>, raw: bool, r: &SweepRun, state: Option<&Sta
         reason,
         msg,
         traces,
+        ..
     } = &r.status
     else {
         return;
@@ -538,7 +539,7 @@ fn say_incomplete(out: &mut Out<'_>, raw: bool, r: &SweepRun, state: Option<&Sta
         ),
         json!({ "run": r.id, "reason": reason, "msg": msg, "traces": traces }),
     );
-    say_clocks_lost(out, raw, &r.name, r.clocks_lost, state);
+    say_clocks_lost(out, raw, &r.name, &r.clocks_lost, state);
 }
 
 /// Stops a playing run of `levels` levels (the daemon discards the level playing and keeps

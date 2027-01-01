@@ -833,6 +833,7 @@ mod rig_sacn;
 // A stopped measurement's frames judged by their rev.
 mod stopped_frames;
 
+mod clocks_lost;
 mod stale_marks;
 // Two rigs in one app: their ids collide, their state never mixes.
 mod rigs;

@@ -4,6 +4,8 @@
 //! columns and grid of every trace live here and leave only by `trace.get`, `trace.export`
 //! and `file.save`.
 
+use std::collections::BTreeSet;
+
 use ac2_core::mic_curve::Correction;
 use ac2_proto::event::{Change, Patch};
 use ac2_proto::frame::{Frame, MathQuantity, MathState, OperandStatus};
@@ -371,6 +373,7 @@ impl Control {
             position,
             superseded: false,
             crosstalk_mic_rev: 0,
+            clocks_lost: Vec::new(),
         };
         let ir = ir
             .filter(|_| kind == TraceKind::Transfer)
@@ -461,6 +464,7 @@ impl Control {
                     .filter(|_| included.iter().any(|n| n.operand == o))
             })),
         };
+        let clocks_lost = (self.store.state()).clocks_lost_in(included.iter().map(|n| n.operand));
         let id = self.traces.alloc();
         // Filed where the math trace is listed: under the measurement it was made on.
         let mut edit = meta::new_edit(id, name, slot, config.owner);
@@ -497,6 +501,7 @@ impl Control {
             stale,
             superseded: false,
             crosstalk_mic_rev: 0,
+            clocks_lost,
         };
         tracing::info!("trace {id} captured from math trace {}", m.id);
         Ok(self.add_trace(t, grid, columns, None, None, None))
@@ -599,6 +604,10 @@ impl Control {
         } else {
             TraceOwner::Imported
         };
+        let clocks_lost: BTreeSet<String> = (inputs.iter())
+            .flat_map(|t| t.meta.clocks_lost.iter().cloned())
+            .collect();
+        let clocks_lost = clocks_lost.into_iter().collect();
         let id = self.traces.alloc();
         let mut edit = meta::new_edit(id, name, None, owner);
         edit.smoothing = smoothing;
@@ -622,6 +631,7 @@ impl Control {
             stale: stale::of_traces(inputs.iter().filter_map(|t| t.meta.stale.as_deref())),
             superseded: false,
             crosstalk_mic_rev: 0,
+            clocks_lost,
         };
         Ok(self.add_trace(t, d.grid, d.columns, None, None, None))
     }
@@ -734,6 +744,7 @@ impl Control {
             stale: imp.stale,
             superseded: false,
             crosstalk_mic_rev: 0,
+            clocks_lost: imp.clocks_lost,
         };
         tracing::info!("trace {id} imported ({} rows)", imp.rows);
         self.traces.set_dynamics(id, imp.dynamics);
@@ -773,6 +784,7 @@ impl Control {
             stale: None,
             superseded: false,
             crosstalk_mic_rev: 0,
+            clocks_lost: Vec::new(),
         };
         tracing::info!("trace {id}: target curve generated ({curve:?})");
         Ok(self.add_trace(t, grid, columns, None, None, None))

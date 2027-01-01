@@ -64,6 +64,9 @@
 //! (`# stale_at_capture: {…}`, [`StaleCapture`](ac2_proto::model::StaleCapture)); without
 //! the line no part was.
 //!
+//! A trace recorded across rigs whose clocks did not hold through it names those rigs in one
+//! JSON header line (`# clocks_lost: ["ketunkolo"]`), and so does what was made of it.
+//!
 //! A line beginning `# impulse response:` stands between the two tables in every export that
 //! has both: they differ in column count, and that line is what a reader splits on.
 //!
@@ -267,6 +270,9 @@ pub struct Imported {
     pub spectrum: Option<Box<ac2_proto::model::SpectrumCapture>>,
     /// The part of an exported transfer trace averaged from before a pause of the signal.
     pub stale: Option<Box<ac2_proto::model::StaleCapture>>,
+    /// The remote rigs whose clocks did not hold through the run that recorded an exported
+    /// trace.
+    pub clocks_lost: Vec<String>,
     /// What the file held that the import does not keep.
     pub notes: Vec<ImportNote>,
     /// An impulse-response file's facts ([`crate::ir_wav`]).
@@ -318,6 +324,7 @@ fn import_text(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
         notes: Vec::new(),
         spectrum: None,
         stale: None,
+        clocks_lost: Vec::new(),
         ir_file: None,
         level_difference: false,
     })

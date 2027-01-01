@@ -149,7 +149,7 @@ mod tests {
             resolution: ac2_proto::model::Resolution::FortyEighth,
             status,
             started_at: WallNs(0),
-            clocks_lost: None,
+            clocks_lost: Vec::new(),
         }
     }
 
@@ -221,6 +221,7 @@ mod tests {
                     reason: SweepFailure::Stopped,
                     msg: String::new(),
                     traces: Vec::new(),
+                    missing: Vec::new(),
                 }),
                 0.0
             ),

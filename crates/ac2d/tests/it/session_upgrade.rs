@@ -569,6 +569,13 @@ fn every_version_from_the_floor_has_a_step_and_a_fixture_that_restores() {
                 assert!(e.thd_db.is_empty());
             }
         }
+        if v == 67 {
+            // Recorded across two rigs; whether their clocks held was not kept, and nothing
+            // is said of it.
+            let source = &st.traces[0].source;
+            assert!(matches!(source, TraceSource::Dynamics { .. }), "{source:?}");
+            assert_eq!(st.traces[0].clocks_lost, Vec::<String>::new());
+        }
         if v == 64 {
             // Its sweep's crosstalk, a true −60 dB run with a curve in use on both inputs,
             // kept the driven one's alone (0 dB at 1 kHz, +6 dB from 4 kHz): it reads

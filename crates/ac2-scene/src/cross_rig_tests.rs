@@ -394,9 +394,19 @@ fn the_delay_says_its_basis() {
 #[test]
 fn a_run_says_its_clocks_did_not_hold() {
     assert_eq!(
-        clocks_lost_text("Run 3", "ketunkolo"),
+        clocks_lost_text("Run 3", &["ketunkolo".into()]),
         "Run 3: the clocks with ketunkolo did not hold through it · its phase and delay may be off"
     );
+    let tag = |r: &[&str]| clocks_lost_tag(&r.iter().map(|r| (*r).to_owned()).collect::<Vec<_>>());
+    assert_eq!(
+        tag(&["ketunkolo"]).as_deref(),
+        Some("clocks with ketunkolo did not hold")
+    );
+    assert_eq!(
+        tag(&["ketunkolo", "pupu"]).as_deref(),
+        Some("clocks with ketunkolo, pupu did not hold")
+    );
+    assert_eq!(tag(&[]), None);
 }
 
 fn input(slot: u16, audio: RemoteAudio) -> (RemoteInput, ac2_proto::model::RemoteInputStatus) {

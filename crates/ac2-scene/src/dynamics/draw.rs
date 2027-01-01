@@ -1,6 +1,8 @@
 //! The Dynamics pane's scene: the caption, the Steps grid and the Table (the two views that
 //! compare A with B), the readout and legend plates; Envelopes and Release are in `plots`.
 
+use std::collections::BTreeSet;
+
 use super::*;
 use crate::banner::Status;
 use crate::canvas::{self, Canvas, Margins, anchor, label};
@@ -213,7 +215,20 @@ pub fn dynamics_scene(
     let caption = crate::caption::Caption {
         inputs: status.inputs.clone(),
         details: vec![crate::caption::line(&[&what, &pick]), what],
-        tags: out.note.iter().cloned().collect(),
+        tags: out
+            .note
+            .iter()
+            .cloned()
+            .chain(clocks_tag(&match frame.modes.view {
+                DynamicsView::Steps | DynamicsView::Table => {
+                    let pair = std::iter::once(ai).chain(compared);
+                    pair.map(|i| &curves[i]).collect::<Vec<_>>()
+                }
+                DynamicsView::Release if !frame.modes.all_levels => curves.iter().collect(),
+                DynamicsView::Release => vec![&curves[ai]],
+                DynamicsView::Envelopes => curves.iter().collect(),
+            }))
+            .collect(),
     };
     // As drawn: traces only (T) draws none.
     out.caption = if view.chrome.caption() {
@@ -289,8 +304,30 @@ pub fn dynamics_scene(
     out
 }
 
-/// A curve's legend row.
+/// What the caption says of the `shown` curves whose runs' clocks did not hold: which curve
+/// it is where another one's held; of several among more, how many, as each one's legend row
+/// says it.
+fn clocks_tag(shown: &[&DynCurve<'_>]) -> Option<String> {
+    let lost: Vec<&&DynCurve<'_>> = (shown.iter())
+        .filter(|c| !c.clocks_lost.is_empty())
+        .collect();
+    let rigs: BTreeSet<&String> = lost.iter().flat_map(|c| c.clocks_lost).collect();
+    let rigs: Vec<String> = rigs.into_iter().cloned().collect();
+    let tag = crate::cross_rig::clocks_lost_tag(&rigs)?;
+    Some(match lost[..] {
+        _ if lost.len() == shown.len() => tag,
+        [one] => format!("{}: {tag}", one.name),
+        _ => format!("{} of {} curves: {tag}", lost.len(), shown.len()),
+    })
+}
+
+/// A curve's legend row, with the rigs whose clocks did not hold through its run.
 pub(super) fn legend_row(c: &DynCurve<'_>, name: String, color: Color) -> LegendEntry {
+    let clocks = crate::cross_rig::clocks_lost_tag(c.clocks_lost);
+    let name = std::iter::once(name)
+        .chain(clocks)
+        .collect::<Vec<_>>()
+        .join(" · ");
     LegendEntry {
         name,
         color,

@@ -196,6 +196,7 @@ impl Sim {
                     reason: ac2_proto::model::SweepFailure::Stopped,
                     msg: stopped(),
                     traces: Vec::new(),
+                    missing: Vec::new(),
                 }
             };
         }

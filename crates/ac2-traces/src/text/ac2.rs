@@ -98,6 +98,34 @@ pub(super) fn kind_from_line(v: &str) -> Option<(TraceKind, bool)> {
     }
 }
 
+/// Most rigs the `clocks_lost` line of a file may name, and characters of each name.
+const MAX_LOST: (usize, usize) = (16, 64);
+
+/// The rigs the header's `clocks_lost` line names; none without the line.
+fn clocks_lost(lines: &[(usize, &str)]) -> Result<Vec<String>, ImportError> {
+    let head = lines.iter().map(|&(no, l)| (no, l.trim()));
+    let mut head = head.take_while(|(_, l)| l.is_empty() || l.starts_with('#'));
+    let Some((no, v)) = head.find_map(|(no, l)| l.strip_prefix("# clocks_lost: ").map(|v| (no, v)))
+    else {
+        return Ok(Vec::new());
+    };
+    let bad = |e: String| {
+        fail(
+            Some(no),
+            ImportProblem::BadHeader,
+            format!("clocks_lost: {e}"),
+        )
+    };
+    let rigs: Vec<String> = serde_json::from_str(v).map_err(|e| bad(e.to_string()))?;
+    if rigs.len() > MAX_LOST.0 {
+        return Err(bad(format!("{} rigs", rigs.len())));
+    }
+    Ok(rigs
+        .iter()
+        .map(|r| ac2_proto::printable::printable(r, MAX_LOST.1))
+        .collect())
+}
+
 /// A dynamics export: its name, `delay_ms` and the dynamics part
 /// ([`super::dynamics`]); it has no frequency rows.
 fn import_dynamics(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
@@ -137,6 +165,7 @@ fn import_dynamics(lines: &[(usize, &str)]) -> Result<Imported, ImportError> {
         ir: None,
         spectrum: None,
         stale: None,
+        clocks_lost: clocks_lost(lines)?,
         notes: Vec::new(),
         ir_file: None,
         level_difference: false,
@@ -168,6 +197,7 @@ fn import_level_steps(lines: &[(usize, &str)]) -> Result<Imported, ImportError> 
         ir: None,
         spectrum: None,
         stale: None,
+        clocks_lost: clocks_lost(lines)?,
         notes: Vec::new(),
         ir_file: None,
         level_difference: false,
@@ -553,6 +583,7 @@ fn import_current(lines: &[(usize, &str)], origin: Origin) -> Result<Imported, I
         ir: transfer_ir,
         spectrum: spectrum.filter(|_| matches!(kind, TraceKind::Spectrum { .. })),
         stale,
+        clocks_lost: clocks_lost(lines)?,
         notes,
         ir_file: None,
         level_difference,

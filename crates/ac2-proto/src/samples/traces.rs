@@ -134,6 +134,7 @@ pub(super) fn trace_meta() -> TraceMeta {
         })),
         superseded: false,
         crosstalk_mic_rev: 0,
+        clocks_lost: vec!["ketunkolo".into()],
     }
 }
 
@@ -226,7 +227,7 @@ pub(super) fn sweep_run() -> SweepRun {
             traces: vec![TraceId(9), TraceId(10)],
         },
         started_at: WallNs(1_790_000_000_000_000_000),
-        clocks_lost: Some(super::remote::ketunkolo()),
+        clocks_lost: vec![super::remote::ketunkolo()],
     }
 }
 

@@ -15,7 +15,7 @@ use ac2_scene::trace::TraceKey;
 
 use super::{
     Now, delay_banner, eq_curve_tags, eq_prediction_note, frame, freshness, math_status,
-    meas_color, pane_tf, status, status_no_frame,
+    meas_color, operands_clocks_lost, pane_tf, status, status_no_frame,
 };
 use crate::state::{AppState, PaneId, PaneKind};
 
@@ -65,6 +65,7 @@ pub fn ir(
                 color: colours.trace(d.meta.id),
                 freshness: None,
                 stale: f.as_ref().and_then(ac2_scene::ir::overlay::stored_age),
+                clocks_lost: ac2_scene::cross_rig::clocks_lost_tag(&d.meta.clocks_lost),
                 selected: st.rig.selected_trace == Some(d.meta.id),
                 tracks,
                 without_latency: None,
@@ -130,6 +131,7 @@ pub fn ir(
                     let captured = ir.frame.stamp.capture_wall_ns;
                     ac2_scene::stale::Age::live(age, captured, freshness(st, ir))
                 }),
+                clocks_lost: tf.and_then(|tf| operands_clocks_lost(st, &tf.frame.data)),
                 selected: false,
                 tracks,
                 without_latency: st.delay(m.id).and_then(|d| {

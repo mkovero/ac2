@@ -91,10 +91,29 @@ pub fn relock_text(x: &CrossRigTransfer, find: &str) -> Option<String> {
     Some(format!("{passage} · {delay}"))
 }
 
-/// What a finished run says when the clocks to `rig` did not hold through it: *Run 3: the
+/// What a finished run says when the clocks to `rigs` did not hold through it: *Run 3: the
 /// clocks with ketunkolo did not hold through it · its phase and delay may be off*.
-pub fn clocks_lost_text(run: &str, rig: &str) -> String {
-    format!("{run}: the clocks with {rig} did not hold through it · its phase and delay may be off")
+pub fn clocks_lost_text(run: &str, rigs: &[String]) -> String {
+    format!(
+        "{run}: the clocks with {} did not hold through it · its phase and delay may be off",
+        rigs.join(", ")
+    )
+}
+
+/// How a caption's tag that [`clocks_lost_tag`] made ends.
+pub(crate) const CLOCKS_LOST: &str = "did not hold";
+
+/// What a stored curve says wherever it is shown when the clocks to `rigs` did not hold
+/// through the run that recorded it, or one it was made of: *clocks with ketunkolo did not
+/// hold*. `None`: none is known of.
+pub fn clocks_lost_tag(rigs: &[String]) -> Option<String> {
+    (!rigs.is_empty()).then(|| format!("clocks with {} {CLOCKS_LOST}", rigs.join(", ")))
+}
+
+/// A curve's legend `note` with [`clocks_lost_tag`] after it.
+pub(crate) fn with_clocks_lost(note: Option<String>, rigs: &[String]) -> Option<String> {
+    let said: Vec<String> = note.into_iter().chain(clocks_lost_tag(rigs)).collect();
+    (!said.is_empty()).then(|| said.join(" · "))
 }
 
 /// The drift cue: *delay drifting 0.30 ms/min*.

@@ -333,6 +333,7 @@ pub fn replies() -> Vec<Result<ReplyBody, ProtoError>> {
                 reason: SweepFailure::Stopped,
                 msg: "the stimulus was stopped".into(),
                 traces: vec![TraceId(9), TraceId(10)],
+                missing: vec![Dbfs(-40.0)],
             },
             ..sweep_run()
         })),

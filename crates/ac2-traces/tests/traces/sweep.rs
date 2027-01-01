@@ -144,7 +144,8 @@ fn room() -> RoomAcoustics {
 /// one CSV.
 #[test]
 fn sweep_csv_and_session_round_trip() {
-    let t = sweep_trace(5);
+    let mut t = sweep_trace(5);
+    t.meta.clocks_lost = vec!["ketunkolo".into(), "pupu, the \"old\" one".into()];
     let csv = export_csv(&t);
     assert!(csv.contains("# kind: sweep"));
     assert!(
@@ -186,6 +187,7 @@ fn sweep_csv_and_session_round_trip() {
     }
     assert!(export_csv(&out).contains("), pupu in 5 re out 5, stream epoch 2\n"));
     let imp = import(csv.as_bytes(), ImportFormat::Ac2Csv, ImportRole::Trace).unwrap();
+    assert_eq!(imp.clocks_lost, t.meta.clocks_lost);
     assert_eq!(imp.kind, TraceKind::Sweep);
     assert_eq!(imp.grid, t.grid);
     assert_eq!(imp.delay, Some(Seconds(0.0033)));
@@ -291,7 +293,8 @@ pub(super) fn transfer_with_ir(id: u32) -> StoredTrace {
 
 #[test]
 fn transfer_ir_csv_and_session_round_trip() {
-    let t = transfer_with_ir(6);
+    let mut t = transfer_with_ir(6);
+    t.meta.clocks_lost = vec!["ketunkolo".into(), "pupu, the \"old\" one".into()];
     let csv = export_csv(&t);
     assert!(csv.starts_with("# ac2 trace export v7\n"));
     assert!(
@@ -327,6 +330,7 @@ fn transfer_ir_csv_and_session_round_trip() {
     let added = csv.len() - plain.len();
     assert!(added < 200_000, "the IR adds {added} bytes");
     let imp = import(csv.as_bytes(), ImportFormat::Ac2Csv, ImportRole::Trace).unwrap();
+    assert_eq!(imp.clocks_lost, t.meta.clocks_lost);
     assert_eq!(imp.kind, TraceKind::Transfer);
     assert_eq!(imp.ir.as_ref(), t.ir.as_deref(), "bit for bit");
     assert!(imp.sweep.is_none());

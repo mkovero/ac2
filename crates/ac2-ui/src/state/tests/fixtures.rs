@@ -151,7 +151,7 @@ pub(super) fn sweep_run(status: SweepStatus) -> SweepRun {
         resolution: ac2_proto::model::Resolution::FortyEighth,
         status,
         started_at: WallNs(0),
-        clocks_lost: None,
+        clocks_lost: Vec::new(),
     }
 }
 
@@ -473,6 +473,7 @@ pub(super) fn stored(id: u32, slot: Option<u8>, epoch: u32) -> TraceMeta {
         stale: None,
         superseded: false,
         crosstalk_mic_rev: 0,
+        clocks_lost: Vec::new(),
     }
 }
 

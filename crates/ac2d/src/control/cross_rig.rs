@@ -11,9 +11,10 @@ use ac2_proto::event::{Change, Patch};
 use ac2_proto::model::{
     Anchor, CantTellReason, Clocks, CrossRigTransfer, CrossTfState, DelayOutcome, DelaySlip,
     GapsSeen, MeasKind, Measurement, NotLockedReason, PeerRelation, Relock, RelockOutcome,
-    RemoteInput, RemoteInputStatus, RemoteSide, SampleClock, StopWhy, remote_slot,
+    RemoteInput, RemoteInputStatus, RemoteSide, SampleClock, StopWhy, TraceMeta, TraceSource,
+    remote_slot,
 };
-use ac2_proto::units::{MeasId, RigId, Seconds, StreamEpoch, WallNs};
+use ac2_proto::units::{MeasId, RigId, Seconds, StreamEpoch, TraceId, WallNs};
 
 use super::runs::{RunKind, UnderWay};
 use super::{Control, DelaySource};
@@ -85,24 +86,30 @@ pub(super) fn runs(rel: &PeerRelation, anchor: Option<Anchor>) -> bool {
 }
 
 impl UnderWay {
-    /// The rig whose clocks fail it now: of its inputs among the stream's remote ones
-    /// (`open`), the first that does not average (`inputs`), `rel` the relation to its rig.
+    /// The rigs whose clocks fail it now and had not before: of its inputs among the stream's
+    /// remote ones (`open`), those that do not average (`inputs`), `rel` the relation to
+    /// their rig.
     fn lost(
         self,
         open: &[RemoteInput],
         inputs: &[RemoteInputStatus],
         rel: &dyn Fn(RigId) -> Option<PeerRelation>,
-    ) -> Option<RigId> {
-        if self.clocks_lost.is_some() {
-            return None;
-        }
-        self.inputs.into_iter().find_map(|ch| {
-            let slot = remote_slot(ch)?;
-            let r = open.iter().find(|r| r.slot == slot)?;
+    ) -> Vec<RigId> {
+        let mut lost = Vec::new();
+        for slot in self.inputs.iter().filter_map(|ch| remote_slot(*ch)) {
+            let Some(r) = open.iter().find(|r| r.slot == slot) else {
+                continue;
+            };
             let averages = inputs.iter().any(|i| i.slot == slot && i.averages);
-            (!averages && (!self.recorded || rel(r.rig).is_some_and(|x| tells_of_recorded(&x))))
-                .then_some(r.rig)
-        })
+            if !averages
+                && (!self.recorded || rel(r.rig).is_some_and(|x| tells_of_recorded(&x)))
+                && !self.clocks_lost.contains(&r.rig)
+                && !lost.contains(&r.rig)
+            {
+                lost.push(r.rig);
+            }
+        }
+        lost
     }
 }
 
@@ -570,29 +577,34 @@ impl Control {
             return;
         };
         let kind = run.kind;
-        let lost = self.stream.as_ref().and_then(|rt| {
-            let rel = |rig| self.remote.watches.get(&rig).map(|w| w.clock.relation);
-            run.lost(&rt.open.config.remote_inputs, inputs, &rel)
-        });
-        let Some(rig) = lost else {
+        let Some(rt) = self.stream.as_ref() else {
             return;
         };
+        let rel = |rig| self.remote.watches.get(&rig).map(|w| w.clock.relation);
+        let lost = run.lost(&rt.open.config.remote_inputs, inputs, &rel);
+        if lost.is_empty() {
+            return;
+        }
         let said = |run: &str| {
-            tracing::warn!("{run}: the clocks between this rig and {rig} did not hold through it");
+            for rig in &lost {
+                tracing::warn!(
+                    "{run}: the clocks between this rig and {rig} did not hold through it"
+                );
+            }
         };
         let change = match kind {
             RunKind::Sweep => self.sweep.as_mut().map(|a| {
-                a.run.clocks_lost = Some(rig);
+                a.run.clocks_lost.extend(&lost);
                 said(&a.run.name);
                 Change::Sweep(a.run.clone())
             }),
             RunKind::Dynamics => self.dynamics.as_mut().map(|a| {
-                a.run.clocks_lost = Some(rig);
+                a.run.clocks_lost.extend(&lost);
                 said(&a.run.name);
                 Change::Dynamics(a.run.clone())
             }),
             RunKind::LevelSteps => self.level_steps.as_mut().map(|a| {
-                a.run.clocks_lost = Some(rig);
+                a.run.clocks_lost.extend(&lost);
                 said(&a.run.name);
                 Change::LevelSteps(a.run.clone())
             }),
@@ -600,6 +612,55 @@ impl Control {
         if let Some(c) = change {
             self.commit(c);
         }
+        if kind == RunKind::Sweep {
+            self.mark_stored_levels();
+        }
+    }
+
+    /// The levels a sweep stored before its clocks were lost are of that run too, and played
+    /// over the same clocks: whether they had already left is not known.
+    fn mark_stored_levels(&mut self) {
+        let Some(a) = self.sweep.as_ref() else {
+            return;
+        };
+        let (lost, crosstalk) = (&a.run.clocks_lost, &a.run.crosstalk_inputs);
+        let stored: Vec<TraceId> = a.stored.iter().flat_map(|(_, t)| t).copied().collect();
+        let traces = self.store.state().traces.iter();
+        let marked: Vec<TraceMeta> = traces
+            .filter(|t| stored.contains(&t.id))
+            .filter_map(|t| {
+                let TraceSource::Sweep {
+                    measurement_input, ..
+                } = t.source
+                else {
+                    return None;
+                };
+                let inputs = [&[measurement_input], &crosstalk[..]].concat();
+                let clocks_lost = self.clocks_lost_on(lost, &inputs);
+                (clocks_lost != t.clocks_lost).then(|| TraceMeta {
+                    clocks_lost,
+                    ..t.clone()
+                })
+            })
+            .collect();
+        for t in marked {
+            self.commit(Change::Trace(Patch::Set(t)));
+        }
+    }
+
+    /// The rigs among `lost` that `inputs` are on, by name: what a trace recorded from them
+    /// keeps ([`TraceMeta::clocks_lost`]). The table of remote inputs outlives the stream,
+    /// so a run whose stream closed under it still names them.
+    pub(super) fn clocks_lost_on(&self, lost: &[RigId], inputs: &[u16]) -> Vec<String> {
+        let mut names: Vec<String> = self
+            .remote_inputs
+            .iter()
+            .filter(|r| lost.contains(&r.rig) && inputs.contains(&r.stream_channel()))
+            .map(|r| r.rig_name.clone())
+            .collect();
+        names.sort();
+        names.dedup();
+        names
     }
 
     /// The remote inputs among `inputs`, each with its name, once every one is placed on this

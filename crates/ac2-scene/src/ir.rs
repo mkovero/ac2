@@ -307,6 +307,22 @@ pub fn ir_scene(
     draw(frame, color, dim, tag, ctx, None, &Extra::default())
 }
 
+/// [`ir_scene`] of a sweep's stored response: `origin` is what its caption says time zero
+/// is, with `tag` after it.
+pub(crate) fn sweep_ir_scene(
+    frame: &IrFrame,
+    color: Color,
+    origin: String,
+    tag: Option<String>,
+    ctx: &IrCtx,
+) -> IrScene {
+    let extra = Extra {
+        origin: Some(origin),
+        ..Extra::default()
+    };
+    draw(frame, color, false, tag, ctx, None, &extra)
+}
+
 /// [`ir_scene`] of a transfer function across two rigs: its inserted delay includes what
 /// lies between them unmeasured, so time zero says that instead of a distance.
 pub fn ir_scene_between(
@@ -360,6 +376,7 @@ pub fn stored_ir_scene(d: &TraceData, color: Color, ctx: &IrCtx) -> Option<IrSce
     let age = overlay::stored_age(&frame);
     let name = d.meta.edit.name.clone();
     let tag = std::iter::once(name)
+        .chain(crate::cross_rig::clocks_lost_tag(&d.meta.clocks_lost))
         .chain(age.map(crate::stale::Age::tag))
         .collect::<Vec<_>>()
         .join(" · ");
@@ -427,6 +444,8 @@ struct Extra<'a> {
     tracks: bool,
     /// The lead's inserted delay without the stated device latency.
     without_latency: Option<String>,
+    /// What time zero is, where it is not the inserted delay.
+    origin: Option<String>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -476,13 +495,15 @@ fn draw(
     // t = 0: where the inserted delay puts the arrival.
     canvas::vline(&mut c.base, plot, xm.to_px(0.0), theme.zero_line);
     let delay = frame.meta.inserted_delay.0;
-    let origin = format!(
-        "t = 0 at inserted delay {}",
-        match between {
-            Some(b) => b.basis(delay),
-            None => readout::delay_readout(delay, view.temperature_c),
-        }
-    );
+    let origin = extra.origin.clone().unwrap_or_else(|| {
+        format!(
+            "t = 0 at inserted delay {}",
+            match between {
+                Some(b) => b.basis(delay),
+                None => readout::delay_readout(delay, view.temperature_c),
+            }
+        )
+    });
     // The caption: the inputs, then where t = 0 is (the time axis reads from it) and the
     // curve's state, both tags a narrow plot keeps whole: the inputs are cut first.
     let caption = crate::caption::Caption {

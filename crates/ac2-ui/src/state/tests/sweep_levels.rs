@@ -67,6 +67,7 @@ fn a_run_stopped_after_one_level_of_two_says_it_is_incomplete() {
         reason: SweepFailure::Stopped,
         msg: "stopped".into(),
         traces: vec![TraceId(7)],
+        missing: vec![Dbfs(-40.0)],
     });
     run.levels = vec![Dbfs(-50.0), Dbfs(-40.0)];
     s.sweep = Some(run);

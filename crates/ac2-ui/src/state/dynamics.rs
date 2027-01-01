@@ -41,6 +41,8 @@ pub struct HeldCurve {
     pub id: CurveId,
     pub name: String,
     pub table: Arc<DynamicsTable>,
+    /// The rigs whose clocks did not hold through its run.
+    pub clocks_lost: Vec<String>,
 }
 
 impl AppState {
@@ -121,6 +123,7 @@ impl AppState {
                     id,
                     name: dynamics::curve_name(&input.name, &t.edit.name, meas.filter(|_| several)),
                     table: table.clone(),
+                    clocks_lost: t.clocks_lost.clone(),
                 });
             }
         }
@@ -144,6 +147,7 @@ impl AppState {
                 color: theme.trace_color(i),
                 table: &h.table,
                 envelope: None,
+                clocks_lost: &h.clocks_lost,
             })
             .collect();
         let steps = dynamics::curve_steps(&dynamics::DynamicsFrame {
@@ -192,6 +196,7 @@ impl AppState {
                     color: ac2_scene::Color::TRANSPARENT,
                     table: &h.table,
                     envelope: None,
+                    clocks_lost: &[],
                 })
                 .collect();
             let steps = dynamics::curve_steps(&dynamics::DynamicsFrame {

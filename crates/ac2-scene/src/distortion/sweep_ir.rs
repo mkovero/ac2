@@ -52,10 +52,15 @@ pub fn sweep_ir_scene(
                 .map_or(0.0, |t| crate::room::table_height(t, theme)),
         ..size
     };
-    let mut sc = crate::ir::ir_scene(
+    let origin = format!(
+        "t = 0 at the arrival {}",
+        crate::readout::delay_readout(s.info.arrival.0, view.temperature_c)
+    );
+    let mut sc = crate::ir::sweep_ir_scene(
         &frame,
         color,
-        None,
+        origin,
+        crate::cross_rig::clocks_lost_tag(&d.meta.clocks_lost),
         &crate::ir::IrCtx {
             status,
             view,
@@ -81,20 +86,6 @@ pub fn sweep_ir_scene(
         sc.scene
             .layers
             .push(crate::room::table_layer(t, rect, theme));
-    }
-    let origin = format!(
-        "t = 0 at the arrival {}",
-        crate::readout::delay_readout(s.info.arrival.0, view.temperature_c)
-    );
-    for layer in sc.scene.layers.iter_mut().filter(|_| !sc.origin.is_empty()) {
-        for l in &mut layer.labels {
-            if l.text == sc.origin {
-                l.text.clone_from(&origin);
-            }
-        }
-    }
-    if !sc.origin.is_empty() {
-        sc.origin = origin;
     }
     let xm = sc.x_axis.mapping;
     let plot = sc.plot;

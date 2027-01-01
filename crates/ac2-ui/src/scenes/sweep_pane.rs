@@ -1,6 +1,7 @@
 //! The sweep pane: a sweep measurement's distortion, IR or room view, and the cursor's jumps
 //! along it.
 
+use ac2_proto::model::Operand;
 use ac2_scene::distortion::{
     DistortionScene, SweepView, distortion_scene, level_steps_scene, sweep_ir_scene,
 };
@@ -96,9 +97,20 @@ pub fn sweep(st: &AppState, pane: PaneId, theme: &Theme, size: Viewport, now: No
             .sim_shown()
             .then(|| sim::room(st, walk, shown.map(|(d, _)| &d.meta)))
             .flatten();
+        let traces = match walk {
+            Some(w) => w.captured_traces(),
+            None => shown.iter().map(|(d, _)| d.meta.id).collect(),
+        };
+        let traces = traces.into_iter().map(|trace| Operand::Trace { trace });
+        let lost = st.daemon().map(|d| d.clocks_lost_in(traces));
+        let clocks = ac2_scene::cross_rig::clocks_lost_tag(&lost.unwrap_or_default());
+        let name = name.map(|n| {
+            let said = std::iter::once(n).chain(clocks.as_deref());
+            said.collect::<Vec<_>>().join(" · ")
+        });
         return SweepPane::Room(Box::new(ac2_scene::room::room_scene_with_sim(
             room,
-            name,
+            name.as_deref(),
             simulated,
             &st.new_sweep_key(),
             &status,

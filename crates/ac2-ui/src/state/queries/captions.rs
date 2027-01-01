@@ -143,7 +143,12 @@ impl AppState {
         let pane = self.layout.kind(id);
         let smoothing = self.smoothing_caption(id);
         let curve = self.mic_curve_caption(id);
-        let trace = self.caption_trace(id).map(trace_label);
+        let trace = self.caption_trace(id).into_iter().flat_map(|t| {
+            let name = trace_label(t);
+            let clocks = ac2_scene::cross_rig::clocks_lost_tag(&t.clocks_lost);
+            let said = clocks.map(|c| format!("{name} · {c}"));
+            said.into_iter().chain([name])
+        });
         let mut v: Vec<String> = Vec::new();
         let parts: Vec<&String> = [&smoothing, &curve].into_iter().flatten().collect();
         if !parts.is_empty() {

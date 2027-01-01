@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 160`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 161`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -585,7 +585,11 @@ disarmed, so the restored measurements run with no client connected), `resume_st
 (`StreamConfig` \| nil: the stream a start reopens, as the rig settings file holds it; nil:
 nothing to resume), `resume_not_stored` (str \| nil: the last change to the stream to
 resume, or to the setting, is in force but could not be written, with the reason; nil when
-the file holds what is in force), `resume_progress` (`ResumeProgress`: this run's attempts
+the file holds what is in force), `monitor_not_stored` (str \| nil: what the monitor at start
+opens and meters, a rig meter or the audio configuration, was changed and could not be written,
+with the reason: a restart meters as before the change; the daemon writes it again 1 s doubling
+to 60 s apart until it can, or never, as for `resume_not_stored`; changes without moving
+`rig.rev`), `resume_progress` (`ResumeProgress`: this run's attempts
 at the stored stream, below), `levels`
 (`LevelsSettings` {`ballistic`: `Ballistic`, `correlation_window`: `CorrelationWindow`,
 `over_threshold`: Dbtp, `correlation_gate`: Dbfs, `loudness_target`: Lufs}: the programme meters' settings, below), `osc`,
@@ -2376,13 +2380,14 @@ what plays.
   `name`,
   `reference_input`, `measurement_inputs`, `crosstalk_inputs`, `outputs`, `levels`, `sweep`, `sweep_duration`
   (actual, of each emitted sweep), `post_roll`, `repeats`, `gate`, `lf_harmonics`, `resolution`, `started_at`,
-  `clocks_lost` (rig \| nil: a remote rig one of its inputs is on whose clocks stopped allowing
-  the run after it started; its audio or link missing only after the recording is complete
-  does not count; its phase and delay may be off), `status` (`SweepStatus`, tagged by
+  `clocks_lost` ([rig]: the remote rigs its inputs are on whose clocks stopped allowing
+  the run after it started; audio or a link missing only after the recording is complete
+  does not count; the phase and delay of what those rigs recorded may be off, and the traces
+  the run stores name them, `TraceMeta.clocks_lost`, §4.1), `status` (`SweepStatus`, tagged by
   `type`): `playing` {`level`, `repeat`, both 1-based} → `analysing` → `done` {`traces`: one per
   level and measurement input, level by level in `levels` order, within a level in
   `measurement_inputs` order} or `failed`
-  {`reason`, `msg`, `traces`}: the run is incomplete. `SweepFailure`: `stopped` (`gen.stop`, `gen.release`, a second acquire),
+  {`reason`, `msg`, `traces`, `missing`: [dBFS]}: the run is incomplete. `SweepFailure`: `stopped` (`gen.stop`, `gen.release`, a second acquire),
   `lease_expired`, `stream_closed`, `dropout` (audio lost while recording), `no_reference`
   (the reference carries no sweep), `analysis`, `no_stimulus` (no measurement input carries the
   sweep above its noise at a level: silent, or no arrival stands above the noise; not
@@ -2390,7 +2395,7 @@ what plays.
   dropout or refused level ends the run
   there: the audio of the level under way is discarded, the levels recorded before it are
   analysed and stored, and `failed.traces` lists them, ordered as `done`'s (empty when it
-  ended in its first level). A `file.load` discards what is not stored yet.
+  ended in its first level), and `failed.missing` the levels not stored, in `levels` order. A `file.load` discards what is not stored yet.
 - `trace.get` of a sweep trace: `mag_db` / `phase_deg` are the fundamental's response (mic re
   reference, phase referred to the arrival; NaN outside the sweep), `coherence` nil, and
   `sweep` (`SweepData`): `harmonics` ([`HarmonicCurve` {`order`, `curve`}], H2…H5), `thd`,
@@ -3213,6 +3218,12 @@ walk's before its measurement was ready as `walk.capture` says),
 the part of a transfer capture averaged from before a pause of the signal, with its age at
 capture; an average, a math capture or a filtered level made of such traces has the ranges of
 all of them, as has the curve of an EQ whose active sections use them),
+`clocks_lost` ([str]: the remote rigs, by name, whose clocks did not hold through the run that
+recorded it: its phase and delay may be off. A sweep's trace names a rig only when its own
+input, or a crosstalk input in it, is on that rig; the levels stored before the clocks were
+lost are marked with the rest. Averages, math captures and filter curves made of such traces
+have the rigs of all of them. Empty: none, or none known, as for a trace stored before session
+format 68),
 `superseded` (a redone or skipped point's capture: kept, out of the walk's average),
 `crosstalk_mic_rev` (u32: counts the changes `trace.mic_curve` made to its crosstalk inputs'
 curves; data got at another count is out of date);

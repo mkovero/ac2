@@ -222,6 +222,9 @@ pub struct SpectrumTrace<'a> {
     /// The parts of it a stale result went into ([`crate::stale`]): a stored response it was
     /// filtered with, or its own at capture.
     pub stale: Vec<crate::stale::Part>,
+    /// The rigs whose clocks did not hold through the recording of a stored response it was
+    /// filtered with, or its own, as a tag ([`crate::cross_rig::clocks_lost_tag`]).
+    pub clocks_lost: Option<String>,
     /// Display offset, dB, added to the level and the peak hold: traces spread apart to
     /// compare their shapes. The legend and the cursor name every offset trace, so a
     /// spread is never read as a level difference.
@@ -333,6 +336,7 @@ impl<'a> SpectrumTrace<'a> {
             weighting: Some(rta_weighting(frame.meta.weighting)),
             freshness: Some(freshness),
             stale: Vec::new(),
+            clocks_lost: None,
             offset_db: 0.0,
             selected: false,
             compared: false,
@@ -390,6 +394,7 @@ impl<'a> SpectrumTrace<'a> {
             weighting: None,
             freshness: Some(freshness),
             stale: Vec::new(),
+            clocks_lost: None,
             offset_db: 0.0,
             selected: false,
             compared: false,

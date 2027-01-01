@@ -32,6 +32,7 @@ fn trace(key: TraceKey, name: &str, compared: bool) -> SpectrumTrace<'static> {
         caption: String::new(),
         freshness: None,
         stale: Vec::new(),
+        clocks_lost: None,
         offset_db: 0.0,
         selected: false,
         compared,

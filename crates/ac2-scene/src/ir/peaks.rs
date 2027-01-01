@@ -373,6 +373,7 @@ mod tests {
             color: Color::WHITE,
             freshness: None,
             stale: None,
+            clocks_lost: None,
             selected: false,
             tracks,
             without_latency: None,

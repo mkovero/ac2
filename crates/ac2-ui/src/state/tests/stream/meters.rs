@@ -291,6 +291,7 @@ fn sweep_progress_strip_counts_steps_and_time_left() {
         reason: SweepFailure::Stopped,
         msg: "stopped".into(),
         traces: Vec::new(),
+        missing: Vec::new(),
     };
     s.sweep = Some(run);
     t.conn(mirror(s));

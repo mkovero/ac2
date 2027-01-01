@@ -207,6 +207,7 @@ fn stored(id: u32, freqs: &[f64]) -> TraceData {
             stale: None,
             superseded: false,
             crosstalk_mic_rev: 0,
+            clocks_lost: Vec::new(),
         },
         mag_db: (0..n)
             .map(|i| ((i as f32) * 0.05 + id as f32).sin() * 6.0)

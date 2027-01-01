@@ -106,6 +106,7 @@ RIG = {
         "stimulus_outputs": [0],
     },
     "resume_not_stored": None,
+    "monitor_not_stored": None,
     "resume_progress": {
         "type": "not_resumed",
         "error": "no device hw:UMC1820",
@@ -1241,7 +1242,7 @@ def events():
                 "resolution": "forty_eighth",
                 "status": {"type": "done", "traces": [9, 10]},
                 "started_at": 1790000000000000000,
-                "clocks_lost": KETUNKOLO_INPUT["rig"],
+                "clocks_lost": [KETUNKOLO_INPUT["rig"]],
             },
         },
         {
@@ -1331,6 +1332,7 @@ def events():
             "payload": {
                 **RIG,
                 "resume_not_stored": "Read-only file system (os error 30)",
+                "monitor_not_stored": "No space left on device (os error 28)",
                 "resume_progress": {
                     "type": "waiting",
                     "window_s": 120,
