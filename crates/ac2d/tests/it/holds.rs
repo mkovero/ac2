@@ -172,6 +172,16 @@ fn a_burst_between_two_reads_of_a_slow_client_is_held() {
     run(&mut r.d, 0.5);
     held_all(&s, [HoldKind::Peak, HoldKind::MinMax], |h| !loud(h));
     s.frame(T, |f| f.topic() == SPEC).expect("a live frame");
+    // A client that always has credit: once it is sent the newest spectrum, so has every
+    // client that may be, and no older one waits in the daemon.
+    let prompt = r.sub(&[SPEC]);
+    let newest = |end: u64| {
+        prompt
+            .frame(T, |f| {
+                f.topic() == SPEC && f.stamp.audio_sample.0 + u64::from(FS) / 4 >= end
+            })
+            .expect("the newest live frame")
+    };
 
     // The smallest window, used up and not credited: the daemon then holds back all but
     // the newest frame of each topic.
@@ -179,6 +189,7 @@ fn a_burst_between_two_reads_of_a_slow_client_is_held() {
     s.auto_credit.set(false);
     loop {
         run(&mut r.d, 0.5);
+        newest(end_sample(&r.d));
         if s.next(Duration::from_millis(100)).is_none() {
             break;
         }
@@ -186,15 +197,16 @@ fn a_burst_between_two_reads_of_a_slow_client_is_held() {
     }
     r.burst();
     let end = end_sample(&r.d);
+    newest(end);
     s.auto_credit.set(true);
     s.credit();
 
-    let (mut seen, mut peak, mut band) = (false, None, None);
+    let (mut live, mut seen, mut peak, mut band) = (Vec::new(), false, None, None);
     while !seen || peak.is_none() || band.is_none() {
         let f = s.frame(T, |_| true).expect("the frames after the stall");
         match &f.data {
             FrameData::Spec(x) => {
-                assert!(top(&x.level) < LEVEL - 40.0, "a live frame shows the burst");
+                live.push(x.level.clone());
                 seen |= f.stamp.audio_sample.0 + u64::from(FS) / 4 >= end;
             }
             FrameData::Hold(h) if loud(h) && h.lo.is_none() => peak = Some(h.clone()),
@@ -209,6 +221,16 @@ fn a_burst_between_two_reads_of_a_slow_client_is_held() {
         .max_by(|a, b| band.hi[*a].total_cmp(&band.hi[*b]))
         .unwrap();
     assert_eq!(peak.hi[at], band.hi[at]);
+    // Read where the burst is: the noise is random and strongest at the lowest columns,
+    // where one of its spectra now and then reaches any level near its own.
+    for level in &live {
+        assert_eq!(level.len(), band.hi.len());
+        let level = f64::from(level[at]);
+        assert!(
+            level < LEVEL - 40.0,
+            "a live frame shows the burst: {level}"
+        );
+    }
     assert!(
         f64::from(band.lo.unwrap()[at]) < LEVEL - 40.0,
         "the quiet before"
