@@ -29,7 +29,7 @@ pub(crate) fn bank(cfg: &RtaConfig, fs: u32) -> Result<OctaveFilterBank, String>
     {
         return Err("f_lo must be positive and below f_hi".into());
     }
-    OctaveFilterBank::new(
+    OctaveFilterBank::covering(
         conv::band_fraction(cfg.fraction),
         f64::from(fs),
         cfg.f_lo.0,

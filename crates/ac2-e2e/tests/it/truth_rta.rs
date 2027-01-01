@@ -6,9 +6,9 @@ use ac2_e2e::{Setup, sim_daemon_with};
 use ac2_proto::model::{
     AverageMethod, BandFraction, DelayReference, ExportFormat, GeneratorSettings, ImportFormat,
     ImportRole, MathConfig, MathDomain, MathExpr, MathOp, MeasConfig, MeasKind, MeasScope, Operand,
-    RtaConfig, Signal, TraceKind, TraceMeta, TraceOwner, Weighting,
+    RtaConfig, SessionRef, Signal, TraceKind, TraceMeta, TraceOwner, Weighting,
 };
-use ac2_proto::units::{Dbfs, MeasId, Seconds, TraceId};
+use ac2_proto::units::{Dbfs, Hz, MeasId, Seconds, TraceId};
 use ac2_proto::{Command, ReplyBody};
 use ac2_scene::primitives::Viewport;
 use ac2_scene::spectrum::SpectrumScene;
@@ -225,5 +225,70 @@ fn a_stored_rta_keeps_and_names_its_weighting() -> R {
                     .is_some_and(|d| d.contains("another level scale, weighting"))
         })
     })?;
+    Ok(())
+}
+
+/// A capture of the thirds from 25 Hz up, the bands every RTA from 20 Hz once had: a session
+/// saved with it loads, and it is drawn and read beside a live RTA that has the 20 Hz band.
+#[test]
+fn a_stored_rta_without_the_20_hz_band_loads_and_draws() -> R {
+    let daemon = sim_daemon_with(Setup::Empty, |_| {})?;
+    let cli = Cli::connect(daemon.endpoints())?;
+    let open = || Command::StreamOpen {
+        config: ac2_ui::sim::demo_stream(),
+    };
+    cli.call(open())?;
+    let from = |hz: f64| {
+        let mut config = RtaConfig::on_input(1, BandFraction::Third);
+        config.f_lo = Hz(hz);
+        session("PA", MeasKind::Rta { config })
+    };
+    let config = from(25.0);
+    cli.call(Command::MeasCreate { config })?;
+    let mut d = Driver::connect(daemon.client_config(NAME), &daemon.describe())?;
+    d.synced()?;
+    d.until("the RTA", |s| s.measurements().len() == 1)?;
+    let meas = d.st.measurements()[0].id;
+    cli.call(Command::MeasStart { meas })?;
+    d.key("Alt+2");
+    let pane = d.st.layout.focus;
+    d.drop_meas(pane, meas);
+    let filled = |s: &AppState, curves: usize| {
+        let s = scene(s, pane);
+        s.legend.len() == curves && s.unresolved.is_empty()
+    };
+    d.until("its bands", |s| filled(s, 1))?;
+    let mut b = Bench { cli, d, pane, meas };
+    let old = b.capture("old")?;
+
+    let at = || SessionRef::Name { name: "old".into() };
+    b.cli.call(Command::FileSave {
+        session: at(),
+        overwrite: true,
+    })?;
+    b.cli.call(Command::FileNew { discard: true })?;
+    b.d.until("an empty session", |s| s.measurements().is_empty())?;
+    b.cli.call(Command::FileLoad {
+        session: at(),
+        discard: true,
+    })?;
+    b.d.until("the trace loaded", |s| {
+        s.trace_rows().iter().any(|r| r.id == old.id)
+    })?;
+    if b.d.st.open_stream().is_none() {
+        b.cli.call(open())?;
+    }
+    let base = b.d.st.meas(meas).ok_or("no RTA")?.edit_rev;
+    let config = from(RtaConfig::DEFAULT_F_LO_HZ);
+    b.cli.call(Command::MeasUpdate { meas, base, config })?;
+    b.cli.call(Command::MeasStart { meas })?;
+    b.d.until("both drawn", |s| filled(s, 2))?;
+
+    b.d.st.view.cursor_hz = Some(1000.0);
+    let rows = scene(&b.d.st, pane).cursor.ok_or("no cursor")?.rows;
+    assert_eq!(rows.len(), 2, "{rows:?}");
+    for (name, text) in rows {
+        assert!(text.ends_with("(band)"), "{name} {text}");
+    }
     Ok(())
 }

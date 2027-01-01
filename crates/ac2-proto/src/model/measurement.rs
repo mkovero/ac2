@@ -106,9 +106,9 @@ pub struct RtaConfig {
     pub input: u16,
     /// Band fraction.
     pub fraction: BandFraction,
-    /// Lowest band centre to include.
+    /// The lowest band is the one this frequency lies in.
     pub f_lo: Hz,
-    /// Highest band centre to include.
+    /// The highest band is the one this frequency lies in.
     pub f_hi: Hz,
     /// Frequency weighting.
     pub weighting: Weighting,

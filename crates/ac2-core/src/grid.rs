@@ -104,6 +104,24 @@ pub fn iec_band_centres(b: u32, f_lo: f64, f_hi: f64) -> Vec<f64> {
         .collect()
 }
 
+/// The IEC 61260-1 mid-band frequencies of the 1/`b`-octave bands that `[f_lo, f_hi]` lies
+/// in, its two ends included: together they leave none of the range out. A limit is meant as
+/// a nominal frequency, and the exact centre of the band of that name can lie on the other
+/// side of it (20 Hz: 19.95 Hz), so a band counts by its edges and not by its centre.
+///
+/// # Panics
+/// If `b` is zero or the range is invalid.
+pub fn iec_bands_covering(b: u32, f_lo: f64, f_hi: f64) -> Vec<f64> {
+    let step = iec_octave_ratio().powf(1.0 / f64::from(b));
+    let mut c = iec_band_centres(b, f_lo / step, f_hi * step);
+    c.retain(|fm| {
+        let (lo, hi) = iec_band_edges(*fm, b);
+        // A limit on an edge, to rounding, is not in the band beyond it.
+        hi > f_lo * (1.0 + 1e-9) && lo < f_hi * (1.0 - 1e-9)
+    });
+    c
+}
+
 /// IEC 61260-1 band edges for a band centred at `fm`, fraction 1/`b`.
 pub fn iec_band_edges(fm: f64, b: u32) -> (f64, f64) {
     let half = iec_octave_ratio().powf(1.0 / (2.0 * f64::from(b)));
@@ -151,6 +169,39 @@ mod tests {
         for (f, n) in c.iter().zip(nominal) {
             assert!((f / n - 1.0).abs() < 0.03, "{f} vs nominal {n}");
         }
+    }
+
+    /// Every fraction's bands tile the range from under its one end to over the other, with
+    /// none to spare; in thirds they are the standard's, nominally 20 Hz … 20 kHz.
+    #[test]
+    fn covering_bands_hold_both_ends() {
+        for b in [1, 3, 6, 12, 24] {
+            for (lo, hi) in [(20.0, 20_000.0), (100.0, 10_000.0), (990.0, 1010.0)] {
+                let c = iec_bands_covering(b, lo, hi);
+                let first = iec_band_edges(c[0], b);
+                let last = iec_band_edges(c[c.len() - 1], b);
+                // An end on an edge (100 Hz at 1/6) is there to rounding.
+                let same = 1.0 + 1e-9;
+                assert!(
+                    first.0 <= lo * same && lo < first.1,
+                    "1/{b} from {lo}: {first:?}"
+                );
+                assert!(
+                    last.0 < hi && hi <= last.1 * same,
+                    "1/{b} to {hi}: {last:?}"
+                );
+                for w in c.windows(2) {
+                    let (a, z) = (iec_band_edges(w[0], b).1, iec_band_edges(w[1], b).0);
+                    assert!((a / z - 1.0).abs() < 1e-9, "1/{b}: {w:?}");
+                }
+            }
+        }
+        let thirds = iec_bands_covering(3, 20.0, 20_000.0);
+        assert_eq!(thirds.len(), 31);
+        assert!((thirds[0] - 19.95).abs() < 0.01 && (thirds[30] - 19_953.0).abs() < 1.0);
+        // From one edge to the next is the band between them.
+        let (lo, hi) = iec_band_edges(1000.0, 3);
+        assert_eq!(iec_bands_covering(3, lo, hi).len(), 1);
     }
 
     #[test]

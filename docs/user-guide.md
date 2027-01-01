@@ -2711,7 +2711,8 @@ spectrum FIFO holds at most 511 frames at 65 536 points; an RTA's at most 65 536
   changes it, the input, name and smoothing or bands, and keeps the rest. A CLI setting the
   list does not offer shows as it is, in its place among the others.
 - An RTA's dialogs also set its lowest and highest band (*From*, *To*: 20 Hz and 20 kHz by
-  default) and its *Weighting* (**Z (flat)** by default, A or C); `ac2 meas new rta`:
+  default; the bands those two frequencies lie in are the first and the last, so thirds run
+  from the 20 Hz band to the 20 kHz one) and its *Weighting* (**Z (flat)** by default, A or C); `ac2 meas new rta`:
   `--from`, `--to`, `--weight`.
 - **New transfer** / *Edit measurement…* have an *Averaging* field too: the mean of the last
   2 … 128 blocks, `FIFO 8 blocks` by default. More blocks are steadier and slower to follow.
@@ -2961,7 +2962,7 @@ on a sweep).
   times as long). The same shade marks the part still filling until it has its full
   depth, and the cursor says `still averaging`. An RTA's low bands have no level at all
   until their filters have filled after a start or a gap in the audio, under the same shade:
-  0.4 s in third octaves, 3.7 s in 1/24; its averages and holds begin after that. Where several of these apply the cursor
+  0.5 s in third octaves, 3.7 s in 1/24; its averages and holds begin after that. Where several of these apply the cursor
   lists them all.
 - **Sweep**: the window is the gate (or the response up to the noise); its edge is about
   69/W Hz at 1/48 (138/W at 1/96) for W seconds: an ungated room response marks at most the
