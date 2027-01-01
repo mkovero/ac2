@@ -2404,6 +2404,10 @@ A narrowband spectrum's levels are **per FFT bin**, and the axis says how wide a
 
 > **Use an RTA for band levels in dB SPL** (its axis says `(band)`).
 
+An RTA's bands read white or pink noise about 0.2 dB high: each band filter is third-order,
+and its slopes let through a little of the noise beside the band. A tone at a band's centre
+reads its own level, to about 0.1 dB.
+
 A spectrum's **Level** (New and *Edit measurement…* forms, `ac2 meas new spectrum --level
 tone|density`, `ac2 meas set --level`) chooses:
 
