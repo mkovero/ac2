@@ -37,7 +37,7 @@ only with a test against a known signal, or a check on the rig.
     part (drawn or not), another rig's rows when that rig falls silent.
   - The impulse response of a result held while two rigs' clocks are apart is not marked stale; the
     curve is.
-  - RTA bands stay blank after a start until their filter has filled (about 0.4 s at 25 Hz in
+  - RTA bands stay blank after a start until their filter has filled (about 0.5 s at 20 Hz in
     thirds, up to 3.7 s at 1/24 octave), shaded as still averaging; before, they read low.
   - Wording: align figures weighted (12); the flying peak and the goniometer's auto-gain are said
     in the guide only (21, a choice of look).
@@ -45,15 +45,12 @@ only with a test against a known signal, or a check on the rig.
     `truth_sim`, `truth_sweep_floor`, `truth_rta_live`, `truth_walk`) not covered: phase and coherence
     at the cursor, EQ phase, rooms that are no plain box, RTA fractions other than thirds, the walk
     stamp's time as text.
-- **The RTA has no 20 Hz band** (owner asked 2026-12-31): its exact centre, 19.95 Hz, is under the
-  20 Hz start; the cursor there reads the 25 Hz band.
-- **RTA bands read white noise about 0.2 dB high** (owner asked), the noise bandwidth of third-order
-  filters. Say it in the guide, or correct it and make tones read low.
-- **Spectrum and RTA-line cursor** (owner asked) reads the nearest measured point while its upright
-  stays at the pointer: zoomed in, up to 3 to 6 dB off the drawn segment.
-- **Said once, then gone from the view** (owner asked): clocks lost during a sweep, dynamics or level
-  step run (the stored trace is unmarked), Leq history that could not be read (blank as if no data),
-  which sweep levels are missing, settings not saved for a restart.
+- **RTA from before 2027-01-02** has no 20 Hz band: one stored then (30 bands in thirds) reads its 25 Hz band at
+  20 to 22.4 Hz, and math of it with a live one from 20 Hz (31 bands) is refused.
+- **Spectrum and RTA-line cursor** stands on the point it reads; with curves on different grids in a pane it
+  fits the first one only, the others read their own nearest point.
+- **Which sweep levels are missing** is said until the session is loaded again or the daemon restarts: the run is
+  not stored, only its traces. **A paired rig's new address that could not be saved** is only in the log.
 - **An arrival found at exactly 0 samples** reads as none found: an offset set from it is dropped if
   tracking then sees the arrival move. Telling them apart takes a field on the wire and in sessions.
 - **Line calibration on hum:** no frequency is stated, so with the tone off a loud, clean hum passes
@@ -135,9 +132,6 @@ Targets: laptops with integrated GPUs on battery, and a Pi 4 class daemon for SP
 
 ## Flaky tests
 
-- **ac2d `holds::a_burst_between_two_reads_of_a_slow_client_is_held`**: "a live frame shows the burst", 7 of
-  400 runs with 8 to 30 at once, the same before and after the 2026-12-31 batch; none in 40 alone. Whether
-  the test or the daemon's holding back is at fault is not looked into.
 - **ac2-ui `measurement_tree_and_delete_choices` on macOS CI**: the `measurement_delete_choices`
   snapshot differed by 14 573 px once (a680dcd); passed on rerun. The live curves behind the
   dialog are not pinned.
