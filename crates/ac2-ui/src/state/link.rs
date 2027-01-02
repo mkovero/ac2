@@ -96,6 +96,9 @@ impl AppState {
                 // Another daemon (restarted, swapped in) numbers its measurements afresh: an
                 // id it has may be another measurement than the one shown.
                 let reborn = incarnation.is_some() && v.incarnation != incarnation;
+                // A link's first keepalives come before its first snapshot: only two states
+                // of one daemon say that what the later one lacks was deleted.
+                let same_ids = !reborn && self.daemon().is_some() && v.state.is_some();
                 let (was_stopped, was_firing) = self.daemon().map_or((true, false), |s| {
                     (s.stream.stopped.is_some(), s.generator.firing())
                 });
@@ -173,7 +176,7 @@ impl AppState {
                     && self.rig.pending.select == self.rig.selected;
                 // A measurement this app made, selected before the daemon lists it, stays.
                 let keep = if waiting { self.rig.selected } else { None };
-                self.park_gone_meas(&names, !reborn, &gone_traces, |id| {
+                self.park_gone_meas(&names, same_ids, &gone_traces, |id| {
                     Some(id) != keep && (reborn || !ids.contains(&id))
                 });
                 if let Some(id) = self.back_again(&self.rig.choice.lost_selection) {
@@ -520,9 +523,10 @@ impl AppState {
     /// daemon keeps numbering as before, so a gone id is one it deleted: it leaves every
     /// pane of this rig, which says what was deleted, and a lead waits for one of its name
     /// (a stream reopened makes them again under new ids). Otherwise (a restart, another
-    /// daemon) each pane that showed one waits for one of that name, and the entries behind
-    /// a lead wait by id. A trace entry the daemon deleted (`gone_traces`) leaves too. The
-    /// selection waits by name too (a stand-in may take its place).
+    /// daemon, no state yet or none before) each pane that showed one waits for one of that
+    /// name, and the entries behind a lead wait by id. A trace entry the daemon deleted
+    /// (`gone_traces`) leaves too. The selection waits by name too (a stand-in may take its
+    /// place).
     fn park_gone_meas(
         &mut self,
         names: &BTreeMap<MeasId, String>,

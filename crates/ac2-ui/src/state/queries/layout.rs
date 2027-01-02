@@ -129,7 +129,8 @@ impl AppState {
     }
 
     /// Entries behind the leads read from `ui.toml` (the daemon's state is known): each
-    /// takes the id of what has its name now, else keeps the id it was stored with.
+    /// keeps the id it was stored with while that still has its name (names may repeat),
+    /// else takes the id of what has its name now, else keeps its id.
     fn restore_with_names(&mut self) {
         let named = std::mem::take(&mut self.rig.pending.with_names);
         for (pane, list) in named {
@@ -138,18 +139,20 @@ impl AppState {
             };
             let now = |p: Pick, name: &str| -> Pick {
                 let what = match p.what {
-                    EntryRef::Group { .. } | EntryRef::Live { .. } => self
+                    EntryRef::Group { meas } | EntryRef::Live { meas } => self
                         .measurements()
                         .iter()
-                        .find(|m| m.config.name == name)
+                        .filter(|m| m.config.name == name)
+                        .min_by_key(|m| m.id != meas)
                         .map(|m| match p.what {
                             EntryRef::Live { .. } => EntryRef::Live { meas: m.id },
                             _ => EntryRef::Group { meas: m.id },
                         }),
-                    EntryRef::Trace { .. } => self
+                    EntryRef::Trace { trace } => self
                         .stored_traces()
                         .into_iter()
-                        .find(|t| t.edit.name == name)
+                        .filter(|t| t.edit.name == name)
+                        .min_by_key(|t| t.id != trace)
                         .map(|t| EntryRef::Trace { trace: t.id }),
                 };
                 Pick {

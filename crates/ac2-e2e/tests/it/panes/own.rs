@@ -690,3 +690,46 @@ fn display_settings_and_compare_lists_live_on_the_daemon_from_an_empty_daemon() 
     drop(daemon);
     Ok(())
 }
+
+/// From an empty daemon, Spectrum 2 ticked into Spectrum 1's spectrograph. The app restarts
+/// on the preferences it saved, the daemon running on: the same pane draws both, with no row
+/// chosen, and the saved layout is unchanged.
+#[test]
+fn a_compared_curve_is_on_screen_after_an_app_restart_from_an_empty_daemon() -> R {
+    use ac2_proto::model::layout::EntryRef;
+    use ac2_ui::prefs::UiPrefs;
+    let (daemon, mut d) = measuring()?;
+    let s2 = new_spectrum(&mut d, true)?;
+    let s1 = new_spectrum(&mut d, false)?;
+    let name = d.st.meas(s2).map(|m| m.config.name.clone());
+    let name = name.ok_or("Spectrum 2")?;
+    d.send(Msg::SelectMeas(s1));
+    let pane = d.st.layout.focus;
+    d.key("G");
+    d.key("C");
+    let Overlay::Choose(c) = &mut d.st.overlay else {
+        return Err(format!("no tick list: {:?}", d.st.overlay).into());
+    };
+    c.index = c
+        .choices
+        .iter()
+        .position(|c| c.label.trim_start().starts_with(&name))
+        .ok_or("the other spectrum in the tick list")?;
+    d.key("Enter");
+    d.key("Escape");
+    let drawn = [EntryRef::Group { meas: s2 }];
+    assert_eq!(d.st.compared_into(pane), drawn);
+    let saved = d.st.prefs.clone();
+    drop(d);
+
+    let mut d = Driver::connect(daemon.client_config(NAME), &daemon.describe())?;
+    d.st.set_prefs(UiPrefs::from_toml(&saved.to_toml())?);
+    d.until("Spectrum 1 on its pane", |s| {
+        s.pane_meas(pane).map(|m| m.id) == Some(s1)
+    })?;
+    assert_eq!(d.st.compared_into(pane), drawn);
+    assert_eq!(d.st.prefs.layout, saved.layout);
+    drop(d);
+    drop(daemon);
+    Ok(())
+}
