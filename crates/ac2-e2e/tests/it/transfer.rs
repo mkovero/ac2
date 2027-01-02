@@ -112,10 +112,10 @@ fn simulated_rig_starts_measuring() -> R {
         Some(ac2_scene::pane_edit::NOTHING_PICKED)
     );
     d.drop_meas(f, m.id);
-    assert_eq!(d.st.empty_hint(f, &d.keys), None);
 
     d.fire()?;
     d.tf_frames(m.id, 336)?;
+    assert_eq!(d.st.empty_hint(f, &d.keys), None);
     d.stop()?;
     Ok(())
 }

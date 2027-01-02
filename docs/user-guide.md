@@ -1861,9 +1861,9 @@ stored traces of the kinds the pane draws. A math trace dropped on a pane draws 
 owner's group. A stopped measurement keeps its last curve, tagged `stopped` in the legend
 and list; **S** starts it again. A pane never borrows another measurement's data: while its
 own has nothing to draw (hidden, stopped before its first frame, or not measured yet) it
-says so (`Spectrum 2: no frames yet`, `FOH SPL hidden — A shows it`), and a spectrum pane
-with no measurement to show says how to make one (`no spectrum or RTA measurement —
-Ctrl+M makes one`, on both spectrographs).
+says so (`Spectrum 2: no frames yet`, `TF 1 stopped — S starts it`, `FOH SPL hidden — A
+shows it`), and a spectrum pane with no measurement to show says how to make one (`no
+spectrum or RTA measurement — Ctrl+M makes one`, on both spectrographs).
 
 | Pane | Draws |
 |---|---|

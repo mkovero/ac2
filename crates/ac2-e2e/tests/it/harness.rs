@@ -455,7 +455,6 @@ pub fn measure_from_empty(d: &mut Driver) -> R {
         "{}",
         m.config.name
     );
-    assert_eq!(d.st.empty_hint(d.st.layout.focus, &d.keys), None);
     let MeasKind::Transfer { config } = &m.config.kind else {
         return Err("not a transfer measurement".into());
     };
@@ -475,6 +474,7 @@ pub fn measure_from_empty(d: &mut Driver) -> R {
 
     d.fire()?;
     d.tf_frames(m.id, 336)?;
+    assert_eq!(d.st.empty_hint(d.st.layout.focus, &d.keys), None);
     d.stop()
 }
 

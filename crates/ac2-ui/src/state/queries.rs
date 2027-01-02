@@ -608,25 +608,26 @@ impl AppState {
                     HintPlace::Centre
                 };
                 return Some(EmptyHint { text, place });
-            } else if kind == PaneKind::Spectrum
-            // The spectrograph says it under its own history.
-            && !self.pane_modes(pane).spectrum.spectrograph()
-            && !self.pane_shows_live(pane)
-            && !self.pane_shows_stored(pane)
-            && let Some(m) = self.pane_meas(pane)
+            } else if self.hint_says_missing(pane)
+                && !self.pane_shows_live(pane)
+                && !self.pane_shows_stored(pane)
+                && let Some(m) = self.pane_meas(pane)
             {
                 // Its own measurement has nothing to draw: say why, never draw another's.
                 use ac2_scene::missing::{Missing, missing_text};
                 let (why, command, scope) = if self.meas_hidden(m) {
                     (Missing::Hidden, CommandId::ToggleSelected, Scope::Global)
                 } else if !m.running {
-                    (Missing::Stopped, CommandId::StartStop, Scope::Spectrum)
+                    (Missing::Stopped, CommandId::StartStop, kind.scope())
+                } else if kind == PaneKind::Transfer && st.stream.stopped.is_some() {
+                    // The AUDIO STOPPED banner says why none come.
+                    return None;
                 } else {
                     let what = Missing::NotYet {
                         what: "frames",
                         after: None,
                     };
-                    (what, CommandId::StartStop, Scope::Spectrum)
+                    (what, CommandId::StartStop, kind.scope())
                 };
                 let key = keymap
                     .first_chord(command, scope)
@@ -641,6 +642,26 @@ impl AppState {
             HintPlace::Centre
         };
         Some(EmptyHint { text, place })
+    }
+
+    /// Whether pane `pane`'s hint is what says why its own measurement draws nothing: a
+    /// spectrum or RTA curve's, and a transfer's magnitude, phase and coherence. The
+    /// spectrograph says it under its history, the IR and alignment views in their plot; a
+    /// sweep on a transfer pane has no live curve to miss.
+    fn hint_says_missing(&self, pane: PaneId) -> bool {
+        let modes = self.pane_modes(pane);
+        match self.layout.kind(pane) {
+            PaneKind::Spectrum => !modes.spectrum.spectrograph(),
+            PaneKind::Transfer => {
+                matches!(
+                    modes.transfer,
+                    TransferView::Magnitude | TransferView::Phase | TransferView::Coherence
+                ) && self
+                    .pane_meas(pane)
+                    .is_some_and(|m| Self::live_drawn_in(m, PaneKind::Transfer))
+            }
+            _ => false,
+        }
     }
 
     /// Why spectrum pane `pane` has no history for its spectrograph to draw, in the words

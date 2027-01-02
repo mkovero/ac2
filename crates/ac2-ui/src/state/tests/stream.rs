@@ -160,7 +160,12 @@ fn empty_hints_guide_to_a_session_then_a_measurement() {
         "{hint}"
     );
     t.conn(mirror(daemon_state()));
-    assert_eq!(t.st.empty_hint(t.pane(PaneKind::Transfer), &t.keys), None);
+    assert_eq!(
+        t.st.empty_hint(t.pane(PaneKind::Transfer), &t.keys)
+            .map(|h| h.text)
+            .as_deref(),
+        Some("Main L: no frames yet")
+    );
     // The hint follows the keymap: the palette entry when Alt+S is unbound.
     let keys = Keymap::from_toml("[global]\nsessions = []").expect("keys");
     t.conn(mirror(no_stream_state()));
@@ -710,3 +715,55 @@ mod pairs;
 mod spares;
 
 mod sources;
+
+/// A transfer view with nothing to draw says why in the words the spectrum panes use, and
+/// names the key that acts there: stopped, hidden, or no frame yet. Not where the IR view or
+/// a banner says it already, nor for a measurement whose live curve no transfer pane draws.
+#[test]
+fn a_transfer_view_with_nothing_to_draw_says_why() {
+    use crate::state::TransferView as V;
+    let mut t = T::new();
+    let pane = t.pane(PaneKind::Transfer);
+    let hint = |t: &T| t.st.empty_hint(pane, &t.keys).map(|h| (h.text, h.place));
+    let centre = |s: &str| Some((s.to_owned(), HintPlace::Centre));
+    let show = |t: &mut T, v: V| t.st.layout.view_mut(pane).expect("pane").modes.transfer = v;
+    assert_eq!(hint(&t), centre("Main L: no frames yet"));
+    let mut s = daemon_state();
+    s.measurements[1].running = false;
+    t.conn(mirror(s.clone()));
+    for v in [V::Magnitude, V::Phase, V::Coherence] {
+        show(&mut t, v);
+        assert_eq!(hint(&t), centre("Main L stopped — S starts it"), "{v:?}");
+    }
+    for v in [V::Ir(ac2_scene::view::IrMode::Log), V::Alignment] {
+        show(&mut t, v);
+        assert_eq!(hint(&t), None, "{v:?} has its own words");
+    }
+    show(&mut t, V::Magnitude);
+    assert!(t.key("S").iter().any(|r| matches!(
+        r,
+        Request::Call { cmd: Command::MeasStart { meas }, .. } if *meas == MeasId(1)
+    )));
+    s.measurements[1].visible = false;
+    t.conn(mirror(s.clone()));
+    assert_eq!(hint(&t), centre("Main L hidden — A shows it"));
+    // Running without audio: the AUDIO STOPPED banner says it.
+    let mut s = daemon_state();
+    s.stream.stopped = Some(ac2_proto::model::AudioStopped {
+        since: WallNs(1),
+        cause: ac2_proto::model::StopCause::NotDelivering { after_ms: 1000 },
+        recovery: ac2_proto::model::Recovery::Waiting {
+            attempt: 1,
+            error: "no device".into(),
+            next_at: WallNs(2),
+        },
+    });
+    t.conn(mirror(s));
+    assert_eq!(hint(&t), None);
+    // Its last curve stays drawn: nothing is missing.
+    let mut s = daemon_state();
+    s.measurements[1].running = false;
+    t.conn(mirror(s));
+    super::meas_display::transfer_frame(&mut t, 1, 0.0, 1.0);
+    assert_eq!(hint(&t), None);
+}
