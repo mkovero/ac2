@@ -53,7 +53,7 @@ pub enum Baseline {
     Steady,
     /// Moved by this drift, dB.
     Moved(f64),
-    /// The rest reached its longest without recovering.
+    /// The rest reached its longest without recovering from the burst's gain reduction.
     NotRecovered,
     /// No time constant at the level to judge by, or no signal at the rest's end.
     CantTell,
@@ -155,7 +155,9 @@ fn baselines(steps: &[JudgedStep], rows: &[JudgedRow]) -> Vec<Baseline> {
             let Some(drift) = r.drift else {
                 return Baseline::CantTell;
             };
-            if !s.recovered {
+            // A burst that took no gain away left nothing to recover from: its rest ran to the
+            // longest because the readings never stood still, not because the gain was away.
+            if !s.recovered && r.release_tau != Time::NoGainReduction {
                 return Baseline::NotRecovered;
             }
             let Some(tau) = tau else {

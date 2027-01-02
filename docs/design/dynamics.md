@@ -337,7 +337,8 @@ level's steps, the second term only where `gr_end` is at least 1 dB (near 0.5 dB
 to zero): `release_tau` alone reads the fast stage of a two-stage release (100 ms then a
 5 s tail would give r ≈ 0.005 dB against a real residual of about 0.25 dB), and a step's baseline **moved** when
 `|drift| > 2r + 0.1 dB` (bench: 0.41 dB at τ = 3.1 s; the card's ch 1 was at −0.85 dB). A step
-that hit `rest_max` reads "not recovered" instead; where neither term of `τ_tail` is a
+that reduced gain and hit `rest_max` reads "not recovered" instead (without gain reduction there
+is nothing to recover from); where neither term of `τ_tail` is a
 number the check reads "can't tell"; the drift itself was measured and is shown, as in the CSV and `--json`. A moved step and the step after it carry a hatched corner in Steps and
 Table, "baseline moved −0.85 dB" in the readout (a measured number, no cause), and Envelopes
 draws the following step's curve dashed. The drift metric in Steps shows the whole picture,

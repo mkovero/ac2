@@ -7,8 +7,8 @@ use ac2_client::{Client, LeaseLost, OnDrop, StimulusLease, expect_body};
 use ac2_core::dynamics::{Onset, Programme, ProgrammeConfig};
 use ac2_proto::model::layout::DynamicsMetric;
 use ac2_proto::model::{
-    DynamicsConfig, DynamicsOnset, DynamicsPhase, DynamicsRow, DynamicsStatus, DynamicsTable,
-    MeasKind, Measurement, State,
+    DynamicsBaseline, DynamicsConfig, DynamicsOnset, DynamicsPhase, DynamicsRow, DynamicsStatus,
+    DynamicsTable, MeasKind, Measurement, State,
 };
 use ac2_proto::units::{DynamicsId, TraceId};
 use ac2_proto::{Command, ReplyBody};
@@ -418,11 +418,17 @@ pub(crate) fn step_table(
         Columns::Narrow => NARROW.to_vec(),
         Columns::Wide => (1..STEP_COLUMNS.len()).collect(),
     };
+    // A rest at its longest is marked in the block of an input the burst took gain from.
+    let unrecovered = |n: usize, k: usize| {
+        let step = d.judged.get(n).and_then(|j| j.steps.get(k));
+        step.is_some_and(|s| s.baseline == DynamicsBaseline::NotRecovered)
+    };
     let header: Vec<String> = shown.iter().map(|c| STEP_COLUMNS[*c].to_owned()).collect();
     let blocks: Vec<Vec<Vec<String>>> = d
         .inputs
         .iter()
-        .map(|input| {
+        .enumerate()
+        .map(|(n, input)| {
             input
                 .rows
                 .iter()
@@ -435,7 +441,11 @@ pub(crate) fn step_table(
                         format!("{}", k + 1),
                         fixed(s.level.0, 1),
                         length_text(s.burst.0),
-                        format!("{:.1} s{}", s.rest.0, if s.recovered { "" } else { "*" }),
+                        format!(
+                            "{:.1} s{}",
+                            s.rest.0,
+                            if unrecovered(n, k) { "*" } else { "" }
+                        ),
                         cell(DynamicsMetric::GrEnd),
                         r.gr_settled
                             .map_or_else(|| CANT_TELL.into(), |g| format!("{} dB", fixed(g.0, 1))),
@@ -514,7 +524,7 @@ pub(crate) fn step_table(
             let _ = writeln!(s, "{}", line(r));
         }
     }
-    if i.steps.iter().any(|s| !s.recovered) {
+    if (0..d.inputs.len()).any(|n| (0..i.steps.len()).any(|k| unrecovered(n, k))) {
         let _ = writeln!(s, "* rest reached its longest without recovering");
     }
     if columns == Columns::Narrow {
@@ -888,6 +898,7 @@ mod tests {
             i.delay = Some(ac2_proto::units::Seconds(-0.123_456));
             i.g0 = Some(ac2_proto::units::Db(-60.0));
         }
+        let t = ac2_traces::dynamics::table(&t.info, &t.inputs);
         let remote = remote();
         let names = ac2_scene::remote_inputs::StreamInputNames::new(&remote, None);
         let text = step_table(TraceId(12_345), &t, &names, Columns::Narrow);
@@ -895,6 +906,32 @@ mod tests {
         assert!(text.contains("10 s"), "{text}");
         let widest = text.lines().map(|l| l.chars().count()).max().unwrap_or(0);
         assert!(widest <= 100, "{widest} columns:\n{text}");
+    }
+
+    /// `*` marks a rest that reached its longest with gain still to come back: none in the
+    /// block of an input that reduced no gain, and no note without one.
+    #[test]
+    fn a_rest_without_gain_reduction_is_not_marked() {
+        let mut r = ac2_proto::samples::dynamics_data().inputs[0].rows[0].clone();
+        r.release_tau = DynamicsTime::Seconds {
+            value: ac2_proto::units::Seconds(0.2),
+        };
+        r.drift = Some(ac2_proto::units::Db(0.0));
+        let mut t = two_inputs(&r, 1);
+        t.info.steps[0].recovered = false;
+        let flat = &mut t.inputs[0].rows[0];
+        flat.release_tau = DynamicsTime::NoGainReduction;
+        let names = ac2_scene::remote_inputs::StreamInputNames::new(&[], None);
+        let text = |t: &DynamicsTable| {
+            let t = ac2_traces::dynamics::table(&t.info, &t.inputs);
+            step_table(TraceId(3), &t, &names, Columns::Narrow)
+        };
+        let both = text(&t);
+        assert_eq!(both.matches(" s*").count(), 1, "{both}");
+        assert!(both.contains("* rest reached its longest"), "{both}");
+        t.inputs.truncate(1);
+        let none = text(&t);
+        assert!(!none.contains('*'), "{none}");
     }
 
     /// `--wide` heads every column but `in`; each input is a block under its own head line,

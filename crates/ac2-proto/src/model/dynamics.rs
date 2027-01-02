@@ -525,7 +525,8 @@ pub enum DynamicsBaseline {
         /// The step's drift.
         drift: Db,
     },
-    /// The rest reached its longest without recovering.
+    /// The rest reached its longest without recovering from the burst's gain reduction (a step
+    /// that reduced no gain never reads so).
     NotRecovered,
     /// No time constant at the level to judge by, or no signal at the rest's end.
     CantTell,

@@ -123,6 +123,25 @@ fn a_baseline_without_evidence_is_not_judged() {
     );
 }
 
+/// A processor that took no gain away has none to give back: a rest that ran to its longest
+/// (the gain's readings never stood still) is not one it failed to recover in.
+#[test]
+fn without_gain_reduction_there_is_nothing_to_recover_from() {
+    let long = JudgedStep {
+        recovered: false,
+        ..step(-8.0, 1.0)
+    };
+    let none = JudgedRow {
+        release_tau: Time::NoGainReduction,
+        recovery_2db: Time::NoGainReduction,
+        recovery_0_5db: Time::NoGainReduction,
+        ..flat()
+    };
+    assert_eq!(judge(&[long], &[none]).steps[0].0, Baseline::CantTell);
+    // Of two inputs in one run, each is judged by its own gain reduction.
+    assert_eq!(judge(&[long], &[row()]).steps[0].0, Baseline::NotRecovered);
+}
+
 #[test]
 fn the_step_after_a_moved_one_is_flagged_too() {
     let steps = [-20.0, -14.0, -8.0, -2.0].map(|l| step(l, 1.0));

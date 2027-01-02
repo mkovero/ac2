@@ -4456,8 +4456,8 @@ ac2 trace export "Run 1" --csv vca.csv
   carrier within about 2 % of a hum frequency (50, 60, 100, 120, 150 Hz …) hum cannot be told from the
   carrier, and a muted input reads numbers: choose another carrier.
 - By default a row has the nine columns that fit a terminal: `dBFS` (burst level), `burst`,
-  `rest` (as played; `*` reached `--rest-max` without recovering), `GR end` and `GR set`
-  (gain reduction at the burst's end and the level's settled value), `attack τ`, `release τ`,
+  `rest` (as played; `*` reached `--rest-max` without recovering from
+  the burst's gain reduction), `GR end` and `GR set` (gain reduction at the burst's end and the level's settled value), `attack τ`, `release τ`,
   `recov 0.5`, `THD set`. `--wide` prints every column: `step`, those, `attack 2dB`,
   `settle 0.5`, `overshoot`, `recov 2dB`, `THD atk`, `thump end`, `gain drift`. A time reads
   `≤ 1 period`, `can't tell` or `no GR` where there is nothing to time; a level not
