@@ -351,6 +351,7 @@ pub(crate) fn with_spectrum<R>(
         if let Some(m) = math_status(st, c.meas, &c.tf.frame.data) {
             t.caption = m.tag();
             t.stale = operands_stale(st, &c.tf.frame.data);
+            t.clocks_lost = super::operands_clocks_lost(st, &c.tf.frame.data);
             // Operands of one weighting only: the result is in it too.
             if let FrameData::Rta(f) = &c.tf.frame.data {
                 let w = ac2_scene::spectrum::rta_weighting(f.meta.weighting);
@@ -453,6 +454,7 @@ pub(crate) fn with_spectrum<R>(
             stale: (data.meta.stale.as_deref())
                 .map(ac2_scene::stale::stored)
                 .unwrap_or_default(),
+            clocks_lost: ac2_scene::cross_rig::clocks_lost_tag(&data.meta.clocks_lost),
             offset_db: data.meta.edit.offset.0,
             selected: st.rig.selected_trace == Some(data.meta.id),
             compared,

@@ -282,6 +282,7 @@ impl<'a> TfTrace<'a> {
             TraceSource::Generated { curve } => crate::target_curve::note(curve).map(str::to_owned),
             _ => None,
         };
+        let note = crate::cross_rig::with_clocks_lost(note, &m.clocks_lost);
         Self {
             key: TraceKey::Stored(m.id),
             name: m.edit.name.clone(),

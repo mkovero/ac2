@@ -278,6 +278,17 @@ pub struct EqBody {
     pub sections: Vec<EqSection>,
 }
 
+impl EqBody {
+    /// The measured responses it filters with: those its active sections multiply in.
+    pub fn measured(&self) -> impl Iterator<Item = TraceId> + '_ {
+        let sections = self.sections.iter().filter(|s| self.enabled && s.enabled);
+        sections.filter_map(|s| match s.shape {
+            EqShape::Response { trace } => Some(trace),
+            _ => None,
+        })
+    }
+}
+
 /// A set as it was when marked "in the console": what the curves measured since contain.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

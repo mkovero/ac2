@@ -579,12 +579,13 @@ impl AppState {
                         self.to_it()
                     )),
                 }
-                self.say_clocks_lost(&r.name, r.clocks_lost);
+                self.say_clocks_lost(&r.name, &r.clocks_lost);
             }
             SweepStatus::Failed {
                 reason,
                 msg,
                 traces,
+                missing: _,
             } if !traces.is_empty() => {
                 self.rig.sweep.run = None;
                 self.release_after_sweep(r.meas, out);
@@ -605,7 +606,7 @@ impl AppState {
                     self.run_failed(r.meas, &msg);
                     self.fault(text);
                 }
-                self.say_clocks_lost(&r.name, r.clocks_lost);
+                self.say_clocks_lost(&r.name, &r.clocks_lost);
             }
             SweepStatus::Failed { reason, msg, .. } => {
                 self.rig.sweep.run = None;
@@ -638,12 +639,13 @@ impl AppState {
 
     /// A stored run whose clocks across the rigs did not hold is said to be so: its trace
     /// looks like any other.
-    pub(super) fn say_clocks_lost(&mut self, run: &str, rig: Option<RigId>) {
-        let Some(rig) = rig else { return };
-        let name = (self.daemon()).map_or_else(String::new, |s| {
-            ac2_scene::between_rigs::name_of(&s.remote, rig)
-        });
-        self.fault(ac2_scene::cross_rig::clocks_lost_text(run, &name));
+    pub(super) fn say_clocks_lost(&mut self, run: &str, rigs: &[RigId]) {
+        let Some(s) = self.daemon().filter(|_| !rigs.is_empty()) else {
+            return;
+        };
+        let name = |r: &RigId| ac2_scene::between_rigs::name_of(&s.remote, *r);
+        let names: Vec<String> = rigs.iter().map(name).collect();
+        self.fault(ac2_scene::cross_rig::clocks_lost_text(run, &names));
     }
 
     /// A dynamics or level-steps run stored: said as a sweep's is, with its measurement and

@@ -479,6 +479,7 @@ fn level_trace(grid: GridDef, columns: Columns) -> StoredTrace {
             stale: None,
             superseded: false,
             crosstalk_mic_rev: 0,
+            clocks_lost: Vec::new(),
         },
         grid,
         columns: columns.into(),

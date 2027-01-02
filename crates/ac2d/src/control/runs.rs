@@ -82,8 +82,8 @@ pub(super) struct UnderWay {
     pub(super) loudest: f64,
     /// Recorded whole: only its analysis runs.
     pub(super) recorded: bool,
-    /// The rig its clocks were lost to already.
-    pub(super) clocks_lost: Option<RigId>,
+    /// The rigs its clocks were lost to already.
+    pub(super) clocks_lost: Vec<RigId>,
     /// The inputs it takes; its reference is always this rig's own.
     pub(super) inputs: Vec<u16>,
 }
@@ -93,7 +93,7 @@ impl UnderWay {
         let inputs = [&r.measurement_inputs[..], &r.crosstalk_inputs].concat();
         Self {
             recorded: r.status == SweepStatus::Analysing,
-            ..Self::new(RunKind::Sweep, r.meas, &r.levels, r.clocks_lost, &inputs)
+            ..Self::new(RunKind::Sweep, r.meas, &r.levels, &r.clocks_lost, &inputs)
         }
     }
 
@@ -101,7 +101,7 @@ impl UnderWay {
         kind: RunKind,
         meas: MeasId,
         levels: &[Dbfs],
-        clocks_lost: Option<RigId>,
+        clocks_lost: &[RigId],
         inputs: &[u16],
     ) -> Self {
         Self {
@@ -109,7 +109,7 @@ impl UnderWay {
             meas,
             loudest: levels.iter().map(|l| l.0).fold(f64::NAN, f64::max),
             recorded: false,
-            clocks_lost,
+            clocks_lost: clocks_lost.to_vec(),
             inputs: inputs.to_vec(),
         }
     }
@@ -125,7 +125,7 @@ impl Control {
                 kind,
                 r.meas,
                 &r.bursts,
-                r.clocks_lost,
+                &r.clocks_lost,
                 &r.measurement_inputs,
             )
         });
@@ -135,7 +135,7 @@ impl Control {
                 kind,
                 r.meas,
                 &r.levels,
-                r.clocks_lost,
+                &r.clocks_lost,
                 &r.measurement_inputs,
             )
         });
@@ -400,6 +400,7 @@ impl Control {
             stale: None,
             superseded: false,
             crosstalk_mic_rev: 0,
+            clocks_lost: Vec::new(),
         }
     }
 }

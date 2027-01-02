@@ -116,6 +116,7 @@ async fn trace_commands_json() -> R {
             "eq_in": [],
             "position": null,
             "captured_unsettled": false,
+            "clocks_lost": [],
             "stale": null,
             "superseded": false,
             "grid_id": null,

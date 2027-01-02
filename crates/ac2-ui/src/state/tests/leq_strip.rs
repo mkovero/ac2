@@ -5,7 +5,7 @@ use crate::state::leq::strip::StripMsg;
 
 /// The meter 4 of `with_spl`, logging 40 000 s up to wall second 50 000, its newest 600 s
 /// rebuilt into the strip; the SPL pane focused on its windows with the strip on.
-fn browsing() -> (T, PaneId) {
+pub(super) fn browsing() -> (T, PaneId) {
     let mut t = T::new();
     let r = t.conn(mirror(with_spl()));
     let (meas, ask) = super::leq::backfill_asked(&r).expect("history asked for");
@@ -29,7 +29,7 @@ fn browsing() -> (T, PaneId) {
     (t, pane)
 }
 
-fn span_asked(r: &[Request]) -> Option<(f64, f64, u32, u64)> {
+pub(super) fn span_asked(r: &[Request]) -> Option<(f64, f64, u32, u64)> {
     r.iter().find_map(|r| match r {
         Request::LeqSpan {
             from,
@@ -44,7 +44,7 @@ fn span_asked(r: &[Request]) -> Option<(f64, f64, u32, u64)> {
 }
 
 /// A history reply of `n` points `step` s apart ending at `end` s.
-fn span_reply(end: u64, step: u32, n: u64) -> SplHistory {
+pub(super) fn span_reply(end: u64, step: u32, n: u64) -> SplHistory {
     let windows = LeqConfig::default_windows(ac2_proto::model::Weighting::A).windows;
     let w = windows.len();
     SplHistory {

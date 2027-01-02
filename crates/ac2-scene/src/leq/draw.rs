@@ -229,6 +229,18 @@ pub(crate) fn draw_strip(
         history_note(c, &s, &text, theme);
         caption = Some(text);
     }
+    if let Some(why) = view.unread.as_ref().filter(|_| chrome.caption()) {
+        // Under the legend, where a narrow strip has its whole width for it.
+        let room = (s.plot.w - 12.0).max(0.0);
+        let text = crate::spl::cut(&history::history_unread(why), room, theme.small_font_size);
+        c.overlay.labels.push(label(
+            text,
+            [s.plot.x + 6.0, s.plot.y + 4.0 + 1.4 * theme.small_font_size],
+            anchor(HAlign::Left, VAlign::Top),
+            theme.small_font_size,
+            theme.text,
+        ));
+    }
     let (mut readout, mut readout_box) = (None, None);
     if chrome.cursor()
         && let Some(t) = view.cursor.filter(|t| *t >= s.from && *t <= s.to)

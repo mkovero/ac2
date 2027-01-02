@@ -540,8 +540,9 @@ fn a_run_cut_short_says_its_clocks_did_not_hold() {
             reason: ac2_proto::model::SweepFailure::Dropout,
             msg: "audio was lost".into(),
             traces: vec![ac2_proto::units::TraceId(9)],
+            missing: Vec::new(),
         };
-        r.clocks_lost = lost;
+        r.clocks_lost = lost.into_iter().collect();
         let mut b = Vec::new();
         say_incomplete(&mut Out::new(false, &mut b), false, &r, Some(&state));
         let said = String::from_utf8(b).expect("utf-8");

@@ -276,12 +276,20 @@ fn sent_text(n: u64) -> String {
     }
 }
 
-/// The monitor-at-start choice as shown.
-pub fn monitor_text(on: bool) -> &'static str {
-    if on {
+/// The monitor-at-start choice as shown, and that a restart would not have the rig meters
+/// or the stream as they are now while the rig settings file could not take them.
+pub fn monitor_text(rig: &Rig) -> String {
+    let what = if rig.monitor_at_start {
         "on: the rig meters run from daemon start, no client needed"
     } else {
         "off: the rig meters run while a client has the audio I/O open"
+    };
+    match &rig.monitor_not_stored {
+        Some(e) => format!(
+            "{what}; a restart takes the rig meters and stream as last stored: the change \
+             could not be stored ({e})"
+        ),
+        None => what.to_owned(),
     }
 }
 
@@ -765,6 +773,17 @@ mod tests {
                  could not be stored (Read-only file system (os error 30))"
                     .to_owned()
             )
+        );
+        assert_eq!(
+            monitor_text(&rig),
+            "off: the rig meters run while a client has the audio I/O open"
+        );
+        rig.monitor_not_stored = Some("No space left on device (os error 28)".into());
+        assert_eq!(
+            monitor_text(&rig),
+            "off: the rig meters run while a client has the audio I/O open; a restart takes \
+             the rig meters and stream as last stored: the change could not be stored (No \
+             space left on device (os error 28))"
         );
         rig.resume_stream = None;
         assert_eq!(

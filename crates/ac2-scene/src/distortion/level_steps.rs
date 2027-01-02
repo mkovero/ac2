@@ -545,7 +545,19 @@ pub fn level_steps_scene(
             legend.push(sample("THD", LegendMark::Line));
             legend.push(sample("THD+N", LegendMark::Dashed));
             if view.chrome.caption() {
-                caption = t.legend_name(t.data.meta.edit.name.clone());
+                let title_end =
+                    fundamental.x + canvas::text_width(GAIN_TITLE, theme.small_font_size) + 6.0;
+                caption = crate::caption::Caption {
+                    inputs: t.edited_name(t.data.meta.edit.name.clone()),
+                    details: Vec::new(),
+                    tags: crate::cross_rig::clocks_lost_tag(&t.data.meta.clocks_lost)
+                        .into_iter()
+                        .collect(),
+                }
+                .fit(
+                    crate::caption::room(fundamental, title_end),
+                    theme.small_font_size,
+                );
             }
             let legend_area = Rect::new(
                 plot.x,
@@ -667,6 +679,9 @@ fn draw_table(c: &mut Canvas, t: SweepView<'_>, d: &LevelStepsData, area: Rect, 
         whole(format!("{}: {}", t.data.meta.edit.name, tab.head)),
         theme.text,
     ));
+    if let Some(clocks) = crate::cross_rig::clocks_lost_tag(&t.data.meta.clocks_lost) {
+        lines.push((whole(clocks), theme.text));
+    }
     for b in &tab.blocks {
         lines.push((whole(b.title.clone()), theme.text));
         if let Some(n) = &b.note {

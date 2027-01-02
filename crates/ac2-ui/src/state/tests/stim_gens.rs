@@ -296,6 +296,7 @@ fn run_fails(t: &mut T) -> Vec<Request> {
             reason: ac2_proto::model::SweepFailure::NoReference,
             msg: "no sweep".into(),
             traces: Vec::new(),
+            missing: Vec::new(),
         };
     })
 }

@@ -528,16 +528,17 @@ fn a_stored_run_whose_clocks_did_not_hold_says_so() {
                         reason: SweepFailure::Dropout,
                         msg: "audio was lost".into(),
                         traces,
+                        missing: Vec::new(),
                     }
                 } else {
                     SweepStatus::Done { traces }
                 });
-                sweep.clocks_lost = lost;
+                sweep.clocks_lost = lost.into_iter().collect();
                 s.sweep = Some(sweep);
                 let mut dynamics = dynamics::run(DynamicsStatus::Done { trace: TraceId(7) });
-                dynamics.clocks_lost = lost;
+                dynamics.clocks_lost = lost.into_iter().collect();
                 s.dynamics = Some(dynamics);
-                steps.clocks_lost = lost;
+                steps.clocks_lost = lost.into_iter().collect();
                 s.level_steps = Some(steps);
             });
             let said: Vec<&str> = (t.st.toasts.list.iter())

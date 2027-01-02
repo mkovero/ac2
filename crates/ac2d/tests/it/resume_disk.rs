@@ -308,3 +308,62 @@ fn a_rig_meter_write_heals_a_close_not_written() {
     drop(c);
     h.shutdown();
 }
+
+const DENIED: &str = "cannot write rig settings: Permission denied (os error 13)";
+
+/// A rig meter made while the file cannot be written meters all the same; the state says a
+/// restart would not have it until the daemon has written it, by itself.
+#[test]
+fn a_rig_meter_not_written_says_so_until_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _backend) = start("monitor-disk-meter", dir.path());
+    let (mut c, _sub) = connect(&h, &[]);
+    let Some(ro) = read_only(dir.path()) else {
+        return;
+    };
+    assert_eq!(c.state().rig.monitor_not_stored, None);
+    c.ok(Command::MeasCreate {
+        config: crate::rig_meas::rig_meter("Stage"),
+    });
+    let st = until(&mut c, "said not stored", |st| {
+        st.rig.monitor_not_stored.is_some()
+    });
+    assert_eq!(st.rig.monitor_not_stored.as_deref(), Some(DENIED));
+    assert_eq!(st.measurements.len(), 1, "it meters");
+    ro.lift();
+    until(&mut c, "the meter written", |st| {
+        st.rig.monitor_not_stored.is_none()
+    });
+    let meters = rig_json_at(dir.path())["meters"].clone();
+    assert_eq!(meters.as_array().map(Vec::len), Some(1), "{meters}");
+    drop(c);
+    h.shutdown();
+}
+
+/// The audio configuration the monitor at start would reopen, opened while the file cannot
+/// be written: said, and written once it can be.
+#[test]
+fn a_monitor_stream_not_written_says_so_until_it_is() {
+    let dir = tempfile::tempdir().unwrap();
+    let (h, _backend) = start("monitor-disk-stream", dir.path());
+    let (mut c, _sub) = connect(&h, &[]);
+    c.ok(Command::MeasCreate {
+        config: crate::rig_meas::rig_meter("Stage"),
+    });
+    let base = c.state().rig.rev;
+    c.ok(Command::RigMonitorAtStart { base, on: true });
+    let Some(ro) = read_only(dir.path()) else {
+        return;
+    };
+    c.ok(Command::StreamOpen { config: full() });
+    let st = c.state();
+    assert_eq!(st.rig.monitor_not_stored.as_deref(), Some(DENIED));
+    assert!(rig_json_at(dir.path())["monitor_stream"].is_null());
+    ro.lift();
+    until(&mut c, "the stream written", |st| {
+        st.rig.monitor_not_stored.is_none()
+    });
+    assert!(!rig_json_at(dir.path())["monitor_stream"].is_null());
+    drop(c);
+    h.shutdown();
+}

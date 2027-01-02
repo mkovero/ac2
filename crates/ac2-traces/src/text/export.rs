@@ -287,6 +287,12 @@ pub fn export_csv(t: &StoredTrace) -> String {
             serde_json::to_string(c).unwrap_or_else(|_| "null".into()),
         );
     }
+    if !m.clocks_lost.is_empty() {
+        line(
+            "clocks_lost",
+            serde_json::to_string(&m.clocks_lost).unwrap_or_else(|_| "[]".into()),
+        );
+    }
     if let Some(sc) = &m.spectrum {
         line(
             "spectrum",

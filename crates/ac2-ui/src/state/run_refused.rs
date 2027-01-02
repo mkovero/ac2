@@ -5,6 +5,7 @@
 
 use super::own_stops::RunId;
 use super::*;
+use ac2_proto::model::SweepRun;
 
 /// A measurement that runs: what plays is a run of its own programme.
 fn runs(k: &MeasKind) -> bool {
@@ -134,23 +135,39 @@ impl AppState {
     }
 
     /// What a run says in the heading of a pane showing its measurement: any client's
-    /// progress, else why this client's last run of it was refused, failed or was stopped.
+    /// progress, else why this client's last run of it was refused, failed or was stopped,
+    /// with the levels a sweep that ended early has no curves of.
     pub(super) fn run_text(&self, pane: PaneId) -> Option<String> {
         self.dynamics_progress(pane)
             .or_else(|| self.steps_progress(pane))
             .or_else(|| {
                 let m = self.pane_meas(pane)?;
-                let playing = self
-                    .daemon()?
-                    .sweep
-                    .as_ref()
-                    .is_some_and(|r| r.meas == m.id && r.active());
-                (!playing)
-                    .then(|| self.rig.run_refused.get(&m.id))
-                    .flatten()
+                let sweep = self.daemon()?.sweep.as_ref().filter(|r| r.meas == m.id);
+                if sweep.is_some_and(SweepRun::active) {
+                    return None;
+                }
+                let why = (self.rig.run_refused.get(&m.id))
                     .filter(|r| !(r.maybe_own).is_some_and(|x| self.rig.own_stop_ended(x, m.id)))
-                    .map(|r| r.text.clone())
+                    .map(|r| r.text.clone());
+                let said: Vec<String> = (why.into_iter())
+                    .chain(sweep.and_then(|r| self.levels_missing(r)))
+                    .collect();
+                (!said.is_empty()).then(|| said.join(" · "))
             })
+    }
+
+    /// The levels `run` did not store, while any curve of it is there to be taken for the
+    /// whole run. From the daemon's state, so it is said whoever ran or stopped it.
+    fn levels_missing(&self, run: &SweepRun) -> Option<String> {
+        let SweepStatus::Failed {
+            traces, missing, ..
+        } = &run.status
+        else {
+            return None;
+        };
+        let stored = &self.daemon()?.traces;
+        (!missing.is_empty() && stored.iter().any(|t| traces.contains(&t.id)))
+            .then(|| ac2_scene::meas_list::levels_missing(&run.name, missing))
     }
 }
 

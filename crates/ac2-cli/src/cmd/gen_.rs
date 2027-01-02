@@ -230,19 +230,24 @@ pub(crate) fn say_clocks_lost(
     out: &mut Out<'_>,
     raw: bool,
     run: &str,
-    rig: Option<RigId>,
+    rigs: &[RigId],
     state: Option<&ac2_proto::model::State>,
 ) {
-    let Some(rig) = rig else { return };
-    let name = state.map_or_else(String::new, |s| {
-        ac2_scene::between_rigs::name_of(&s.remote, rig)
-    });
+    if rigs.is_empty() {
+        return;
+    }
+    let name = |r: &RigId| {
+        state.map_or_else(String::new, |s| {
+            ac2_scene::between_rigs::name_of(&s.remote, *r)
+        })
+    };
+    let names: Vec<String> = rigs.iter().map(name).collect();
     say(
         out,
         raw,
         "clocks_lost",
-        &ac2_scene::cross_rig::clocks_lost_text(run, &name),
-        json!({ "run_name": run, "rig": name }),
+        &ac2_scene::cross_rig::clocks_lost_text(run, &names),
+        json!({ "run_name": run, "rigs": names }),
     );
 }
 

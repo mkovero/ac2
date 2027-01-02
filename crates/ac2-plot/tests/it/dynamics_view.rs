@@ -145,6 +145,7 @@ fn curve<'a>(t: &'a DynamicsTable, trace: u32, color: usize, theme: &Theme) -> D
         color: theme.trace_color(color),
         table: t,
         envelope: None,
+        clocks_lost: &[],
     }
 }
 

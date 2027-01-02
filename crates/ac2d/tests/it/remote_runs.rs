@@ -9,10 +9,11 @@ use std::time::{Duration, Instant};
 use ac2_core::mic_curve::MicCurve;
 use ac2_proto::Command;
 use ac2_proto::model::{
-    DynamicsConfig, DynamicsFailure, DynamicsOnset, DynamicsRun, DynamicsStatus, EssSpec,
-    LfHarmonics, LoopbackRoute, MeasConfig, MeasKind, MeasScope, PeerRelation, REMOTE_BASE,
-    RemoteInput, Resolution, RigPeer, StreamConfig, SweepConfig, SweepFailure, SweepRun,
-    SweepStatus, SystemClock,
+    AverageMethod, DelayReference, DynamicsConfig, DynamicsFailure, DynamicsOnset, DynamicsRun,
+    DynamicsStatus, EssSpec, LevelStepsConfig, LevelStepsStatus, LfHarmonics, LoopbackRoute,
+    MeasConfig, MeasKind, MeasScope, PeerRelation, REMOTE_BASE, RemoteInput, Resolution, RigPeer,
+    StreamConfig, SweepConfig, SweepFailure, SweepRun, SweepStatus, SystemClock, TraceMeta,
+    TraceSource,
 };
 use ac2_proto::units::{Dbfs, Hz, LeaseToken, MeasId, RigId, Seconds};
 use ac2_zmq::{Context, KeyPair};
@@ -137,6 +138,11 @@ fn sweep_meas(c: &mut Client, inputs: Vec<u16>) -> MeasId {
 
 /// [`sweep_meas`], each sweep `seconds` long.
 fn sweep_meas_of(c: &mut Client, inputs: Vec<u16>, seconds: f64) -> MeasId {
+    sweep_meas_at(c, inputs, seconds, vec![Dbfs(-20.0)])
+}
+
+/// [`sweep_meas_of`] at `levels`.
+fn sweep_meas_at(c: &mut Client, inputs: Vec<u16>, seconds: f64, levels: Vec<Dbfs>) -> MeasId {
     c.measurement(Command::MeasCreate {
         config: MeasConfig {
             scope: MeasScope::Session,
@@ -147,7 +153,7 @@ fn sweep_meas_of(c: &mut Client, inputs: Vec<u16>, seconds: f64) -> MeasId {
                     measurement_inputs: inputs,
                     crosstalk_inputs: Vec::new(),
                     outputs: vec![0],
-                    levels: vec![Dbfs(-20.0)],
+                    levels,
                     sweep: EssSpec::with_fades(Hz(100.0), Hz(5000.0), Seconds(seconds)),
                     repeats: 2,
                     gate: None,
@@ -162,7 +168,26 @@ fn sweep_meas_of(c: &mut Client, inputs: Vec<u16>, seconds: f64) -> MeasId {
     .id
 }
 
+/// Rig B's clock `clock` synced, and the remote input placed so that it averages.
+fn held(p: &mut Pair, clock: &ac2d::SettableClock) {
+    clock.set(SYNCED);
+    let t0 = Instant::now();
+    while !remote(&mut p.ca).inputs.first().is_some_and(|i| i.averages) {
+        assert!(
+            t0.elapsed() < Duration::from_secs(180),
+            "{:#?}",
+            remote(&mut p.ca)
+        );
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
 fn dynamics_meas(c: &mut Client, inputs: Vec<u16>) -> MeasId {
+    dynamics_meas_at(c, inputs, vec![Dbfs(-20.0)])
+}
+
+/// [`dynamics_meas`] with `bursts`.
+fn dynamics_meas_at(c: &mut Client, inputs: Vec<u16>, bursts: Vec<Dbfs>) -> MeasId {
     c.measurement(Command::MeasCreate {
         config: MeasConfig {
             scope: MeasScope::Session,
@@ -175,7 +200,7 @@ fn dynamics_meas(c: &mut Client, inputs: Vec<u16>) -> MeasId {
                     carrier: Hz(1000.0),
                     onset: DynamicsOnset::Zero,
                     pilot: Dbfs(-33.0),
-                    bursts: vec![Dbfs(-20.0)],
+                    bursts,
                     durations: vec![Seconds(0.01), Seconds(0.1)],
                     rest_max: Seconds(4.0),
                 },
@@ -483,6 +508,7 @@ fn slow_a_sweep_fails_when_the_remote_input_loses_audio() {
                 "remote input {NAME}: audio was lost during the sweep; play the sweep again"
             ),
             traces: Vec::new(),
+            missing: vec![Dbfs(-20.0)],
         }
     );
     p.a.shutdown();
@@ -491,53 +517,98 @@ fn slow_a_sweep_fails_when_the_remote_input_loses_audio() {
 
 /// The clocks agree when the sweep starts, and the other rig's system clock loses its
 /// reference while it plays, its audio still arriving whole: the run is stored, and marked
-/// with the rig. One whose clocks held is not.
+/// with the rig; so is every trace of it that rig's input recorded, the level stored before
+/// the clocks were lost too, and none of this rig's own. One whose clocks held is not. What
+/// is made of a marked trace, and a session loaded again, keep the mark.
 #[test]
 fn slow_a_sweep_whose_clocks_did_not_hold_is_marked() {
     let clock = ac2d::SettableClock::new(SYNCED);
     let mut p = pair_on(ac2d::SystemClockSource::Settable(clock.clone()));
     // Longer than the other rig's reading of its clock and its report of it take.
-    let meas = sweep_meas_of(&mut p.ca, vec![1, REMOTE_BASE], 8.0);
-    let held = |p: &mut Pair| {
-        clock.set(SYNCED);
-        let t0 = Instant::now();
-        while !remote(&mut p.ca).inputs.first().is_some_and(|i| i.averages) {
-            assert!(
-                t0.elapsed() < Duration::from_secs(180),
-                "{:#?}",
-                remote(&mut p.ca)
-            );
-            std::thread::sleep(Duration::from_millis(500));
-        }
-    };
+    let levels = vec![Dbfs(-26.0), Dbfs(-20.0)];
+    let meas = sweep_meas_at(&mut p.ca, vec![1, REMOTE_BASE], 8.0, levels);
+    let mut kept = Vec::new();
     for loses in [false, true] {
         // Audio held back past its slot on a loaded host fails a run as lost, which says
         // nothing of the clocks: played again.
         let mut tries = 0;
         let run = loop {
-            held(&mut p);
+            held(&mut p, &clock);
             let token = p.ca.acquire();
+            let before = p.ca.state().traces.len();
             let run = sweep_run(&mut p.ca, token, meas).unwrap();
-            assert_eq!(run.clocks_lost, None);
-            if loses {
-                clock.set(SystemClock::Unsynced {
-                    maxerror_us: 16_000_000,
-                });
-            }
+            assert_eq!(run.clocks_lost, []);
             let run = until_ended(
                 &mut p.ca,
                 token,
                 || {},
-                |s| s.sweep.clone().filter(|r| !r.active()),
+                |s| {
+                    // Lost once the first level is stored.
+                    if loses && s.traces.len() > before {
+                        clock.set(SystemClock::Unsynced {
+                            maxerror_us: 16_000_000,
+                        });
+                    }
+                    s.sweep.clone().filter(|r| !r.active())
+                },
             );
             tries += 1;
             if matches!(run.status, SweepStatus::Done { .. }) || tries == 5 {
                 break run;
             }
         };
-        assert!(matches!(run.status, SweepStatus::Done { .. }), "{run:?}");
-        assert_eq!(run.clocks_lost, loses.then_some(p.b_id));
+        let SweepStatus::Done { traces } = &run.status else {
+            panic!("{run:?}");
+        };
+        let lost: Vec<_> = loses.then_some(p.b_id).into_iter().collect();
+        assert_eq!(run.clocks_lost, lost);
+        let st = p.ca.state();
+        assert_eq!(traces.len(), 4);
+        for id in traces {
+            let t = st.traces.iter().find(|t| t.id == *id).unwrap();
+            let TraceSource::Sweep {
+                measurement_input, ..
+            } = t.source
+            else {
+                panic!("{:?}", t.source);
+            };
+            let marked = loses && measurement_input == REMOTE_BASE;
+            let want: &[&str] = if marked { &["rig-b"] } else { &[] };
+            assert_eq!(t.clocks_lost, want, "{}", t.edit.name);
+        }
+        kept.extend_from_slice(traces);
     }
+    // Of the lost run: a level of rig B's input averaged with one whose clocks held.
+    p.ca.ok(Command::TraceAverage {
+        traces: vec![kept[1], kept[5]],
+        method: AverageMethod::Complex,
+        reference: DelayReference::Fixed {
+            delay: Seconds(0.0),
+        },
+        name: "made of it".into(),
+    });
+    let marks = |p: &mut Pair| -> Vec<_> {
+        let st = p.ca.state();
+        let of = |t: &TraceMeta| (t.edit.name.clone(), t.clocks_lost.clone());
+        st.traces.iter().map(of).collect()
+    };
+    let before = marks(&mut p);
+    assert_eq!(
+        before.last().unwrap(),
+        &("made of it".into(), vec!["rig-b".into()])
+    );
+    let session = ac2_proto::model::SessionRef::Name {
+        name: "lost".into(),
+    };
+    p.ca.ok(Command::FileSave {
+        session: session.clone(),
+        overwrite: false,
+    });
+    p.ca.ok(Command::FileLoad {
+        session,
+        discard: true,
+    });
+    assert_eq!(marks(&mut p), before);
     p.a.shutdown();
     p.b.shutdown();
 }
@@ -617,6 +688,97 @@ fn slow_a_dynamics_run_analyses_a_remote_input_and_fails_on_its_loss() {
             msg: format!("remote input {NAME}: audio was lost while recording; run it again"),
         }
     );
+    p.a.shutdown();
+    p.b.shutdown();
+}
+
+/// The trace of a dynamics and of a level-steps run on the other rig's input names that rig
+/// when its clock loses its sync while the run plays, and not when it holds.
+#[test]
+fn slow_a_dynamics_and_a_level_steps_run_keep_that_their_clocks_did_not_hold() {
+    let clock = ac2d::SettableClock::new(SYNCED);
+    let mut p = pair_on(ac2d::SystemClockSource::Settable(clock.clone()));
+    // Both last longer than the other rig's reading of its clock and its report of it take.
+    let levels: Vec<Dbfs> = (0..8).map(|k| Dbfs(-30.0 + 2.0 * f64::from(k))).collect();
+    let dynamics = dynamics_meas_at(&mut p.ca, vec![1, REMOTE_BASE], levels.clone());
+    let config = LevelStepsConfig {
+        reference_input: 0,
+        measurement_inputs: vec![1, REMOTE_BASE],
+        outputs: vec![0],
+        frequencies: vec![Hz(1000.0)],
+        levels,
+        dwell: Seconds(2.0),
+    };
+    let steps = p.ca.measurement(Command::MeasCreate {
+        config: MeasConfig {
+            scope: MeasScope::Session,
+            name: "Steps across".into(),
+            kind: MeasKind::LevelSteps { config },
+            stimulus: None,
+        },
+    });
+    let steps = steps.id;
+    for (meas, loses) in [
+        (dynamics, false),
+        (steps, false),
+        (dynamics, true),
+        (steps, true),
+    ] {
+        // Audio held back past its slot on a loaded host fails a run as lost: played again.
+        let mut tries = 0;
+        let (trace, lost) = loop {
+            held(&mut p, &clock);
+            let token = p.ca.acquire();
+            if meas == dynamics {
+                dynamics_run(&mut p.ca, token, meas).unwrap();
+            } else {
+                p.ca.arm_meas(token, meas);
+                p.ca.ok(Command::LevelStepsRun(ac2_proto::LevelStepsRunArgs {
+                    lease_token: token,
+                    meas,
+                    name: None,
+                }));
+            }
+            if loses {
+                clock.set(SystemClock::Unsynced {
+                    maxerror_us: 16_000_000,
+                });
+            }
+            let ended = until_ended(
+                &mut p.ca,
+                token,
+                || {},
+                |s| {
+                    if meas == dynamics {
+                        let r = s.dynamics.as_ref().filter(|r| !r.active())?;
+                        let trace = match &r.status {
+                            DynamicsStatus::Done { trace } => Some(*trace),
+                            _ => None,
+                        };
+                        Some((trace, r.clocks_lost.clone()))
+                    } else {
+                        let r = s.level_steps.as_ref().filter(|r| !r.active())?;
+                        let trace = match &r.status {
+                            LevelStepsStatus::Done { trace } => Some(*trace),
+                            _ => None,
+                        };
+                        Some((trace, r.clocks_lost.clone()))
+                    }
+                },
+            );
+            tries += 1;
+            if let (Some(trace), lost) = ended {
+                break (trace, lost);
+            }
+            assert!(tries < 5, "never stored: {ended:?}");
+        };
+        let st = p.ca.state();
+        let t = st.traces.iter().find(|t| t.id == trace).unwrap();
+        let want: Vec<String> = loses.then(|| "rig-b".into()).into_iter().collect();
+        assert_eq!(t.clocks_lost, want, "{}", t.edit.name);
+        let run: Vec<RigId> = loses.then_some(p.b_id).into_iter().collect();
+        assert_eq!(lost, run, "{}", t.edit.name);
+    }
     p.a.shutdown();
     p.b.shutdown();
 }

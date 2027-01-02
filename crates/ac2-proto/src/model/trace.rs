@@ -529,6 +529,11 @@ pub struct TraceMeta {
     /// What of a transfer curve was stale at capture: held from before a pause of the
     /// stimulus. Averages and math stored from such a trace keep it. `None`: nothing was.
     pub stale: Option<Box<super::StaleCapture>>,
+    /// The remote rigs, by name, whose clocks did not hold through the run that recorded it
+    /// ([`super::SweepRun::clocks_lost`]): its phase and delay may be off. By name, as it is
+    /// read where the rig may not be known (a loaded session, an exported file). What is made
+    /// of such a trace keeps it. Empty: none did that is known of.
+    pub clocks_lost: Vec<String>,
     /// A redone or skipped walk point's capture: kept and listed, out of the walk's average.
     pub superseded: bool,
 }

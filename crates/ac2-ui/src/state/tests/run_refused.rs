@@ -162,6 +162,7 @@ pub(super) fn ended(s: &mut State, call: StimCall, meas: MeasId, n: u32, end: En
                 },
                 msg,
                 traces: Vec::new(),
+                missing: Vec::new(),
             });
             (r.id, r.meas) = (SweepId(n), meas);
             s.sweep = Some(r);

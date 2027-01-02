@@ -499,6 +499,7 @@ fn a_failed_sweep_says_why_and_disarms() {
         reason: SweepFailure::NoReference,
         msg: "the reference input carries no sweep".into(),
         traces: Vec::new(),
+        missing: Vec::new(),
     }));
     let r = t.conn(mirror(s));
     assert!(

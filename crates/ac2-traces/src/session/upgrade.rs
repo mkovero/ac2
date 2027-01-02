@@ -188,6 +188,10 @@ pub static STEPS: Steps = Steps::new(
             from: 66,
             apply: crosstalk_mic_rev_of_66,
         },
+        Step {
+            from: 67,
+            apply: clocks_lost_of_67,
+        },
     ],
 );
 
@@ -671,6 +675,24 @@ fn crosstalk_mic_rev_of_66(m: &mut Map<String, Value>) -> Result<(), String> {
             return Err(format!("trace {} has no metadata", i + 1));
         };
         meta.insert("crosstalk_mic_rev".into(), Value::from(0));
+    }
+    Ok(())
+}
+
+/// 67 → 68: a trace names the rigs whose clocks did not hold through the run that recorded
+/// it. Format 67 kept nothing of that: its traces name none.
+fn clocks_lost_of_67(m: &mut Map<String, Value>) -> Result<(), String> {
+    let Some(ts) = m.get_mut("traces") else {
+        return Ok(());
+    };
+    let Value::Array(ts) = ts else {
+        return Err("traces is not a list".into());
+    };
+    for (i, t) in ts.iter_mut().enumerate() {
+        let Some(meta) = t.get_mut("meta").and_then(Value::as_object_mut) else {
+            return Err(format!("trace {} has no metadata", i + 1));
+        };
+        meta.insert("clocks_lost".into(), Value::Array(Vec::new()));
     }
     Ok(())
 }

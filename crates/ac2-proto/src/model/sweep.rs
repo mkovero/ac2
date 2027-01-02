@@ -254,6 +254,8 @@ pub enum SweepStatus {
         /// The traces kept, ordered as `Done`'s: whole levels only, none when it ended in
         /// its first level.
         traces: Vec<TraceId>,
+        /// The levels of the run that were not stored, in the order of its `levels`.
+        missing: Vec<Dbfs>,
     },
 }
 
@@ -297,10 +299,11 @@ pub struct SweepRun {
     pub resolution: Resolution,
     /// Status.
     pub status: SweepStatus,
-    /// A remote rig one of its inputs is on whose clocks did not hold through the run: they
-    /// stopped allowing it after it started, so its phase and delay may be off. `None`: they
-    /// held as far as they were measured, or every input is this rig's.
-    pub clocks_lost: Option<RigId>,
+    /// The remote rigs its inputs are on whose clocks did not hold through the run: they
+    /// stopped allowing it after it started, so the phase and delay of what those rigs
+    /// recorded may be off. Empty: they held as far as they were measured, or every input is
+    /// this rig's. The traces it stores name them ([`super::TraceMeta::clocks_lost`]).
+    pub clocks_lost: Vec<RigId>,
     /// When it started.
     pub started_at: WallNs,
 }

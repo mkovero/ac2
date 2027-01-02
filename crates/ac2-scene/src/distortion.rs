@@ -154,9 +154,9 @@ fn y_value(db: f64, unit: DistortionUnit) -> f64 {
 
 /// The sweep's caption: its `inputs`, the repeats × duration that set its noise floor and
 /// the window that shapes every curve (a narrow pane drops the repeats first, then the
-/// window), and CLIPPED, a state tag that stays at every width: it says the result is
-/// wrong.
-fn caption_of(inputs: &str, s: &SweepData) -> crate::caption::Caption {
+/// window), and CLIPPED and clocks that did not hold, state tags that stay at every width:
+/// they say the result is, or may be, wrong.
+fn caption_of(inputs: &str, s: &SweepData, clocks_lost: &[String]) -> crate::caption::Caption {
     let i = &s.info;
     let runs = format!("{} × {} s", i.repeats, format::fixed(i.duration.0, 2));
     let window = format!(
@@ -171,6 +171,7 @@ fn caption_of(inputs: &str, s: &SweepData) -> crate::caption::Caption {
             .clipped
             .then(|| "CLIPPED".to_owned())
             .into_iter()
+            .chain(crate::cross_rig::clocks_lost_tag(clocks_lost))
             .collect(),
     }
 }
@@ -491,7 +492,8 @@ pub fn distortion_scene(
             - canvas::text_width(FUNDAMENTAL_TITLE, theme.small_font_size)
             - 18.0;
         if view.chrome.caption() {
-            caption = caption_of(&status.inputs, s).fit(room, theme.small_font_size);
+            caption = caption_of(&status.inputs, s, &t.data.meta.clocks_lost)
+                .fit(room, theme.small_font_size);
         }
         let cols = visible_columns(t.freqs, xm.range.lo, xm.range.hi);
         let xs: Vec<f32> = t.freqs[cols.clone()].iter().map(|f| xm.to_px(*f)).collect();

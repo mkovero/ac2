@@ -97,6 +97,7 @@ fn run() -> TraceData {
             stale: None,
             superseded: false,
             crosstalk_mic_rev: 0,
+            clocks_lost: Vec::new(),
         },
         mag_db: f
             .iter()

@@ -3,7 +3,7 @@
 use super::*;
 
 /// The first spectrum frame of the wire samples as measurement `meas`'s, its math `ops`.
-fn spec_of(meas: u32, ops: Vec<ac2_proto::frame::OperandState>) -> ConnEvent {
+pub(super) fn spec_of(meas: u32, ops: Vec<ac2_proto::frame::OperandState>) -> ConnEvent {
     use ac2_proto::frame::{FrameData, MathQuantity, MathState};
     let grid = GridDef::Linear {
         fs: Hz(48_000.0),

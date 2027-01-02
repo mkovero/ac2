@@ -10,7 +10,7 @@ use ac2_proto::model::{
     CueState, Delay, MeasKind, Measurement, Resolution, Rig, SpecAveraging, SpecResolution,
     SweepRun, TraceMeta, TraceOwner, TraceSource, TransferConfig, TransferResolution,
 };
-use ac2_proto::units::{MeasId, TraceId};
+use ac2_proto::units::{Dbfs, MeasId, TraceId};
 
 use crate::format;
 use crate::math::MathStatus;
@@ -272,6 +272,13 @@ pub fn sweep_stored(run: &str, levels: usize, traces: usize) -> String {
 /// stopped`.
 pub fn sweep_incomplete(run: &str, stored: usize, levels: usize, why: &str) -> String {
     format!("{run} incomplete, {stored} of {levels} levels stored: {why}")
+}
+
+/// The levels a run that ended early has no curves of, for the heading of its panes:
+/// `Run 1: −30.0 dBFS, −20.0 dBFS not stored`.
+pub fn levels_missing(run: &str, missing: &[Dbfs]) -> String {
+    let levels: Vec<String> = missing.iter().map(|l| format::dbfs(l.0)).collect();
+    format!("{run}: {} not stored", levels.join(", "))
 }
 
 /// A sweep measurement's state: `playing 1/2`, `analysing`, `2 runs`, `no runs yet`.

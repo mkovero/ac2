@@ -720,7 +720,7 @@ fn a_sweep_being_analysed_outlives_its_link() {
     let run = |status| SweepRun {
         status,
         measurement_inputs: vec![open[0].stream_channel()],
-        clocks_lost: None,
+        clocks_lost: Vec::new(),
         ..ac2_proto::samples::state().sweep.expect("a sample sweep")
     };
     let playing = || {
@@ -734,7 +734,20 @@ fn a_sweep_being_analysed_outlives_its_link() {
     };
     let down = CantTellReason::LinkDown;
     let apart = CantTellReason::ClocksDisagree { by: Seconds(0.4) };
-    assert_eq!(lost(&playing(), down), Some(RigId(2)));
-    assert_eq!(lost(&run(SweepStatus::Analysing), down), None);
-    assert_eq!(lost(&run(SweepStatus::Analysing), apart), Some(RigId(2)));
+    assert_eq!(lost(&playing(), down), [RigId(2)]);
+    assert_eq!(lost(&run(SweepStatus::Analysing), down), []);
+    assert_eq!(lost(&run(SweepStatus::Analysing), apart), [RigId(2)]);
+    // A second rig is found lost beside the one already said, once.
+    let other = RemoteInput {
+        slot: 1,
+        rig: RigId(3),
+        ..open[0].clone()
+    };
+    let mut both = playing();
+    both.measurement_inputs.push(other.stream_channel());
+    both.crosstalk_inputs = vec![other.stream_channel()];
+    both.clocks_lost = vec![RigId(2)];
+    let open = [open[0].clone(), other];
+    let rel = |_| Some(PeerRelation::CantTell { reason: down });
+    assert_eq!(UnderWay::sweep(&both).lost(&open, &[], &rel), [RigId(3)]);
 }

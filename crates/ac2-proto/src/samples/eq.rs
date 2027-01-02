@@ -155,6 +155,7 @@ pub(super) fn eq_trace_meta() -> TraceMeta {
         stale: None,
         superseded: false,
         crosstalk_mic_rev: 0,
+        clocks_lost: Vec::new(),
         ..trace_meta()
     }
 }

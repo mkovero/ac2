@@ -48,7 +48,7 @@ pub(super) fn run_meta(id: u32, number: u32) -> TraceMeta {
     }
 }
 
-fn run_data(id: u32, number: u32) -> (Arc<TraceData>, Arc<GridDef>) {
+pub(super) fn run_data(id: u32, number: u32) -> (Arc<TraceData>, Arc<GridDef>) {
     let (d, g) = sweep_data(id);
     let mut d = (*d).clone();
     d.meta = run_meta(id, number);
@@ -71,7 +71,7 @@ pub(super) fn run(status: LevelStepsStatus) -> LevelStepsRun {
         dwell: Seconds(2.0),
         status,
         started_at: WallNs(0),
-        clocks_lost: None,
+        clocks_lost: Vec::new(),
     }
 }
 

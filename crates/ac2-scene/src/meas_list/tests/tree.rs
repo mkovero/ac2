@@ -67,6 +67,7 @@ pub(crate) fn trace(id: u32, name: &str, owner: TraceOwner, source: TraceSource)
         stale: None,
         superseded: false,
         crosstalk_mic_rev: 0,
+        clocks_lost: Vec::new(),
     }
 }
 
@@ -399,7 +400,7 @@ fn hidden_curves_read_hidden_and_a_sweep_says_it_plays() {
             repeat: 1,
         },
         started_at: WallNs(0),
-        clocks_lost: None,
+        clocks_lost: Vec::new(),
     };
     let t = tree_rows(&TreeInput {
         meas: items,

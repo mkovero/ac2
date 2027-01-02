@@ -286,10 +286,20 @@ impl SweepView<'_> {
             .map_or(f64::NAN, |v| f64::from(*v) + self.data.meta.edit.offset.0)
     }
 
-    /// The run's legend name, with its offset and smoothing when it has them (`Run 2 ·
-    /// offset +3.0 dB · 1/6 oct`), as the transfer legend says them: a spread is never read
-    /// as a level difference, nor a smoothed curve as the measured one.
-    pub fn legend_name(&self, mut name: String) -> String {
+    /// The run's legend name as [`Self::edited_name`], then the rigs whose clocks did not
+    /// hold through it.
+    pub fn legend_name(&self, name: String) -> String {
+        let clocks = crate::cross_rig::clocks_lost_tag(&self.data.meta.clocks_lost);
+        std::iter::once(self.edited_name(name))
+            .chain(clocks)
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+
+    /// `name` with the run's offset and smoothing when it has them (`Run 2 · offset +3.0 dB ·
+    /// 1/6 oct`), as the transfer legend says them: a spread is never read as a level
+    /// difference, nor a smoothed curve as the measured one.
+    pub fn edited_name(&self, mut name: String) -> String {
         let edit = &self.data.meta.edit;
         if edit.offset.0 != 0.0 {
             name.push_str(&format!(" · offset {}", format::db_readout(edit.offset.0)));

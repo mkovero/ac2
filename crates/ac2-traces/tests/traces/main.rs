@@ -81,6 +81,7 @@ fn meta(id: u32, source: TraceSource, delay: f64, kind: TraceKind, g: &GridDef) 
         stale: None,
         superseded: false,
         crosstalk_mic_rev: 0,
+        clocks_lost: Vec::new(),
     }
 }
 

@@ -91,6 +91,8 @@ pub struct DynCurve<'a> {
     pub table: &'a DynamicsTable,
     /// The picked step's envelopes, once fetched.
     pub envelope: Option<&'a DynamicsEnvelope>,
+    /// The rigs whose clocks did not hold through its run.
+    pub clocks_lost: &'a [String],
 }
 
 impl DynCurve<'_> {

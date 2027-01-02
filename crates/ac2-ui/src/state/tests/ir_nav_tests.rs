@@ -350,7 +350,11 @@ fn the_distortion_cursor_reads_in_db_and_percent() {
 }
 
 /// A transfer trace of Main L's group, stored with (or without) the IR it was captured with.
-fn stored_tf(id: u32, name: &str, ir: Option<TransferIr>) -> (TraceMeta, Arc<TraceData>) {
+pub(super) fn stored_tf(
+    id: u32,
+    name: &str,
+    ir: Option<TransferIr>,
+) -> (TraceMeta, Arc<TraceData>) {
     let mut m = stored(id, Some(1), 0);
     m.edit.owner = ac2_proto::model::TraceOwner::Meas { meas: MeasId(1) };
     m.edit.slot = (ir.is_some()).then_some(1);
@@ -376,6 +380,21 @@ fn stored_tf(id: u32, name: &str, ir: Option<TransferIr>) -> (TraceMeta, Arc<Tra
     (m, Arc::new(d))
 }
 
+/// A captured impulse response of 64 points, its arrival at the 41st.
+pub(super) fn impulse() -> TransferIr {
+    let mut linear = vec![0.0f32; 64];
+    linear[40] = 0.75;
+    TransferIr {
+        sample_rate_hz: Hz(48_000.0),
+        ir: TraceIr {
+            t0: Seconds(-32.0 / 48_000.0),
+            dt: Seconds(1.0 / 48_000.0),
+            linear,
+            etc_db: vec![-60.0; 64],
+        },
+    }
+}
+
 /// A stopped transfer measurement's IR views keep its last IR, as its response view keeps
 /// its last curve: drawn, tagged `stopped`, the title saying it, the IR keys acting on it;
 /// a selected capture's stored IR leads instead. Started again, the tag is gone.
@@ -384,18 +403,7 @@ fn a_stopped_measurement_keeps_its_last_ir() {
     let mut t = T::new();
     t.conn(ir_event(1));
     t.key("Alt+3");
-    let mut linear = vec![0.0f32; 64];
-    linear[40] = 0.75;
-    let ir = TransferIr {
-        sample_rate_hz: Hz(48_000.0),
-        ir: TraceIr {
-            t0: Seconds(-32.0 / 48_000.0),
-            dt: Seconds(1.0 / 48_000.0),
-            linear,
-            etc_db: vec![-60.0; 64],
-        },
-    };
-    let (with, wd) = stored_tf(5, "Main L pre EQ", Some(ir));
+    let (with, wd) = stored_tf(5, "Main L pre EQ", Some(impulse()));
     let mut s = daemon_state();
     s.traces = vec![with];
     t.conn(mirror(s.clone()));
@@ -464,18 +472,7 @@ fn the_transfer_ir_view_shows_the_selected_stored_ir() {
     let mut t = T::new();
     t.conn(ir_event(1));
     t.key("Alt+3");
-    let mut linear = vec![0.0f32; 64];
-    linear[40] = 0.75;
-    let ir = TransferIr {
-        sample_rate_hz: Hz(48_000.0),
-        ir: TraceIr {
-            t0: Seconds(-32.0 / 48_000.0),
-            dt: Seconds(1.0 / 48_000.0),
-            linear,
-            etc_db: vec![-60.0; 64],
-        },
-    };
-    let (with, wd) = stored_tf(5, "Main L pre EQ", Some(ir));
+    let (with, wd) = stored_tf(5, "Main L pre EQ", Some(impulse()));
     let (bare, bd) = stored_tf(6, "Main L old", None);
     t.conn(with_traces(vec![with, bare]));
     let grid = Arc::new(GridDef::Log {

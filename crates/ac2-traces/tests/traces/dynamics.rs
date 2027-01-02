@@ -152,7 +152,8 @@ fn same(a: &DynamicsData, b: &DynamicsData) {
 
 #[test]
 fn dynamics_csv_and_session_round_trip() {
-    let t = trace(9);
+    let mut t = trace(9);
+    t.meta.clocks_lost = vec!["ketunkolo".into(), "pupu, the \"old\" one".into()];
     let d = t.dynamics.as_deref().unwrap();
     let csv = export_csv(&t);
     assert!(csv.contains("# kind: dynamics\n"), "{}", &csv[..600]);
@@ -169,6 +170,7 @@ fn dynamics_csv_and_session_round_trip() {
         assert!(csv.contains(token), "{token}");
     }
     let back = import(csv.as_bytes(), ImportFormat::Auto, ImportRole::Trace).unwrap();
+    assert_eq!(back.clocks_lost, t.meta.clocks_lost);
     assert_eq!(back.kind, TraceKind::Dynamics);
     assert_eq!(back.grid, t.grid);
     same(d, back.dynamics.as_deref().unwrap());

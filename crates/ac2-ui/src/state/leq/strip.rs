@@ -519,13 +519,17 @@ impl AppState {
             Ok(h) => {
                 self.rig.leq.note_index(meas, &h);
                 if let Some(a) = asked {
+                    self.rig.leq.read(a.of, true);
                     self.keep_span(a, h.step_s, LeqHistory::from_span(&h));
                 }
             }
-            Err(e) if asked.is_some() => {
-                self.fault(format!("Leq history: {e}"));
+            Err(e) => {
+                let of = asked.map(|a| a.of);
+                let now = self.now_s;
+                if of.is_some_and(|of| self.rig.leq.read_failed(of, asked, &e, now)) {
+                    self.fault(format!("Leq history: {e}"));
+                }
             }
-            Err(_) => {}
         }
     }
 
@@ -611,6 +615,7 @@ impl AppState {
                     span: None,
                     utc_offset_s: offset(newest.unwrap_or(0.0)),
                 },
+                unread: self.rig.leq.rebuild_unread(of).map(str::to_owned),
                 cursor,
                 plate,
                 plate_hover,
@@ -638,10 +643,21 @@ impl AppState {
             },
             None => (None, false),
         };
+        let held = need.is_some_and(|(a, b, step)| {
+            self.live_covers(of, a) || self.covering_span(of, a, b, step).is_some()
+        });
+        let leq = &self.rig.leq;
+        let unread = (!held)
+            .then(|| {
+                need.and_then(|n| leq.span_unread(of, n))
+                    .or_else(|| leq.rebuild_unread(of))
+            })
+            .flatten();
         LeqStripView {
             span,
             points,
             loading,
+            unread: unread.map(str::to_owned),
             cursor,
             plate,
             plate_hover,
@@ -685,6 +701,7 @@ impl RigState {
         }
         let hit = |p: &mut SpanAsk| p.of.meas == meas && gone.takes(p.of.band);
         self.leq.span_pending.take_if(hit);
-        self.leq.span_refused.take_if(hit);
+        let hit = |of: StripSource| of.meas == meas && gone.takes(of.band);
+        self.leq.unread.retain(|u| !hit(u.of()));
     }
 }

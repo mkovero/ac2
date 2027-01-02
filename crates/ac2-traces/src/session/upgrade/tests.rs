@@ -457,6 +457,15 @@ fn without_crosstalk_mic_rev(m: &mut Value) {
             .remove("crosstalk_mic_rev");
         assert_eq!(p, Some(Value::from(0)));
     }
+    without_clocks_lost(m);
+}
+
+/// Takes off what the step from format 67 gives every trace.
+fn without_clocks_lost(m: &mut Value) {
+    for t in m["traces"].as_array_mut().unwrap() {
+        let p = t["meta"].as_object_mut().unwrap().remove("clocks_lost");
+        assert_eq!(p, Some(Value::Array(Vec::new())));
+    }
 }
 
 /// Format 60's captured spectra kept no tones, and an A-weighted band level beside the
@@ -586,4 +595,23 @@ fn a_trace_of_format_65_or_66_counts_no_changed_crosstalk_curve() {
         new["version"] = Value::from(v);
         assert_eq!(new, old);
     }
+}
+
+/// A trace of format 67 names no rig whose clocks did not hold, and nothing else of the
+/// manifest moves.
+#[test]
+fn a_trace_of_format_67_names_no_lost_clocks() {
+    let mut old = manifest(67);
+    old["traces"] = serde_json::json!([
+        { "meta": { "id": 1, "crosstalk_mic_rev": 2 }, "file": "traces/1.csv" },
+    ]);
+    let mut new = STEPS.upgrade_value(67, old.clone()).unwrap();
+    assert_eq!(new["version"], Value::from(VERSION));
+    without_clocks_lost(&mut new);
+    new["version"] = Value::from(67);
+    assert_eq!(new, old);
+    let mut bad = manifest(67);
+    bad["traces"] = serde_json::json!([{ "file": "traces/1.csv" }]);
+    let e = STEPS.upgrade_value(67, bad).unwrap_err();
+    assert!(matches!(&e, UpgradeError::Step { from: 67, .. }), "{e:?}");
 }

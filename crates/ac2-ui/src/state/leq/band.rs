@@ -54,6 +54,13 @@ impl LeqUi {
             .find(|b| b.meas == meas && b.window == id)
     }
 
+    /// Window `id` of meter `meas` is asked for again when a strip next shows it.
+    pub(super) fn ask_band_again(&mut self, meas: MeasId, id: BandWindowId) {
+        if let Some(b) = self.band_mut(meas, id) {
+            b.ask = None;
+        }
+    }
+
     /// The newest second index of the log `of` is computed from, with that second's end.
     pub(super) fn index_at(&self, of: StripSource) -> Option<(u64, f64)> {
         match of.band {
@@ -124,16 +131,11 @@ impl AppState {
                 }
             }
             self.want_band(of.meas, id, out);
-            // One fetch at a time, and none again that the daemon refused: only a move of
-            // the strip asks for that.
+            // One fetch at a time, and none that did not come: that has its own time.
             if back
                 && self.rig.leq.span_pending.is_none()
                 && let Some(need) = self.strip_need(pane, of)
-                && !self
-                    .rig
-                    .leq
-                    .span_refused
-                    .is_some_and(|r| r.serves(of, need))
+                && self.rig.leq.span_unread(of, need).is_none()
             {
                 self.want_span(pane, of, out);
             }
@@ -186,11 +188,15 @@ impl AppState {
         if span.is_none() && !rebuild {
             return;
         }
+        let of = StripSource {
+            meas,
+            band: Some(id),
+        };
         let h = match result {
             Ok(h) => h,
             Err(e) => {
-                if span.is_some() {
-                    self.rig.leq.span_refused = span;
+                if !self.rig.leq.read_failed(of, span, &e, self.now_s) {
+                    return;
                 }
                 let name = self
                     .meas(meas)
@@ -203,6 +209,7 @@ impl AppState {
         let Some(i) = h.windows.iter().position(|w| *w == id) else {
             return;
         };
+        self.rig.leq.read(of, span.is_some());
         if let Some(b) = self.rig.leq.band_mut(meas, id) {
             if let (Some(from), Some(until), Some(last)) = (h.log_start, h.log_until, h.last_second)
             {

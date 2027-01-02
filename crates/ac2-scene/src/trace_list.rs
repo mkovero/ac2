@@ -167,6 +167,7 @@ pub fn trace_rows(items: &[TraceItem<'_>], selected: Option<TraceId>) -> Vec<Tra
                 .map(|p| format!("at {}", p.label))
                 .chain(t.captured_unsettled.then(|| "unsettled".to_owned()))
                 .chain(t.stale.as_deref().and_then(crate::stale::captured_text))
+                .chain(crate::cross_rig::clocks_lost_tag(&t.clocks_lost))
                 .chain(t.superseded.then(|| "superseded".to_owned()))
                 .collect();
             // What the levels are: an unmarked spectrum reads tone level (as on a
@@ -314,6 +315,7 @@ mod tests {
             captured_unsettled: false,
             stale: None,
             crosstalk_mic_rev: 0,
+            clocks_lost: Vec::new(),
             superseded: false,
         }
     }

@@ -296,7 +296,7 @@ fn a_run_cut_short_says_its_clocks_did_not_hold() {
             msg: "stopped".into(),
             trace: Some(TraceId(16)),
         };
-        r.clocks_lost = lost;
+        r.clocks_lost = lost.into_iter().collect();
         let mut b = Vec::new();
         say_ended(&mut Out::new(false, &mut b), false, &r, Some(&state));
         let said = String::from_utf8(b).expect("utf-8");

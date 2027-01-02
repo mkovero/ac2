@@ -704,6 +704,7 @@ fn big_dynamics_csv() -> Vec<u8> {
             stale: None,
             superseded: false,
             crosstalk_mic_rev: 0,
+            clocks_lost: Vec::new(),
         },
         grid,
         columns: ac2_traces::text::dynamics::columns().into(),

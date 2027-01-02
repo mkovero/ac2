@@ -64,6 +64,11 @@ pub struct Rig {
     /// file still holds [`Self::resume_stream`] (and the setting as before), and the daemon
     /// writes it again every second until it can. Changes without moving [`Self::rev`].
     pub resume_not_stored: Option<String>,
+    /// What the monitor at start opens and meters (the rig meters, the audio configuration)
+    /// was changed and could not be written, in the system's words: the file still holds
+    /// what was before, and the daemon writes it again until it can. Changes without moving
+    /// [`Self::rev`].
+    pub monitor_not_stored: Option<String>,
     /// This run's resume at start. Changes without moving [`Self::rev`].
     pub resume_progress: ResumeProgress,
     /// The programme meters' ballistic, correlator window, over threshold and correlation
@@ -261,6 +266,7 @@ mod tests {
                 stimulus_outputs: Vec::new(),
             }),
             resume_not_stored: Some("Read-only file system (os error 30)".into()),
+            monitor_not_stored: Some("Read-only file system (os error 30)".into()),
             resume_progress: ResumeProgress::Waiting {
                 window_s: 120,
                 error: "no such device".into(),

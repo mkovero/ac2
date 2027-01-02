@@ -235,7 +235,7 @@ impl Control {
                 phase: DynamicsPhase::Waiting,
             },
             started_at: WallNs(wall_ns()),
-            clocks_lost: None,
+            clocks_lost: Vec::new(),
         };
         tracing::info!(
             target: crate::AUDIT_TARGET,
@@ -427,7 +427,7 @@ impl Control {
         };
         let grid = ac2_traces::text::dynamics::grid(run.carrier);
         let tid = self.traces.alloc();
-        let t = Self::run_trace(
+        let mut t = Self::run_trace(
             tid,
             run.name.clone(),
             run.meas,
@@ -441,6 +441,7 @@ impl Control {
             },
             grid.id(),
         );
+        t.clocks_lost = self.clocks_lost_on(&run.clocks_lost, &run.measurement_inputs);
         tracing::info!(
             "dynamics {} stored as trace {tid}: {} steps, {} inputs",
             run.id.0,

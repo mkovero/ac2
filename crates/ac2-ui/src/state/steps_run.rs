@@ -349,7 +349,7 @@ impl AppState {
         }
         // Said of a trace that is kept, whole or not; a run that kept none has nothing off.
         if stored.is_some() {
-            self.say_clocks_lost(&r.name, r.clocks_lost);
+            self.say_clocks_lost(&r.name, &r.clocks_lost);
         }
     }
 }

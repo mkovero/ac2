@@ -237,6 +237,7 @@ pub fn events() -> Vec<Event> {
             111,
             Change::Rig(Rig {
                 resume_not_stored: Some("Read-only file system (os error 30)".into()),
+                monitor_not_stored: Some("No space left on device (os error 28)".into()),
                 resume_progress: ResumeProgress::Waiting {
                     window_s: 120,
                     error: "no such device".into(),

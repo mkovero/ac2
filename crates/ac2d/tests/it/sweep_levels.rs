@@ -142,12 +142,14 @@ fn slow_a_stop_during_level_two_keeps_level_one() {
         reason,
         msg,
         traces,
+        missing,
     } = ended.status
     else {
         panic!("{:?}", ended.status);
     };
     assert_eq!(reason, SweepFailure::Stopped, "{msg}");
     assert_eq!(traces.len(), 1, "level 1 kept");
+    assert_eq!(missing, [Dbfs(-30.0), Dbfs(-20.0)]);
     let t = c.trace_data(Command::TraceGet {
         trace: traces[0],
         peaks: Vec::new(),
@@ -188,6 +190,7 @@ fn slow_a_level_whose_input_carries_no_sweep_ends_the_run_not_measured() {
         reason,
         msg,
         traces,
+        missing,
     } = ended.status
     else {
         panic!("{:?}", ended.status);
@@ -198,6 +201,7 @@ fn slow_a_level_whose_input_carries_no_sweep_ends_the_run_not_measured() {
         "level 1 (\u{2212}40.0 dBFS): in Input 3 carries no sweep above its noise; not measured"
     );
     assert!(traces.is_empty());
+    assert_eq!(missing, [Dbfs(-40.0), Dbfs(-30.0)]);
     let st = c.state();
     assert!(st.traces.is_empty());
     assert!(!st.generator.firing());
