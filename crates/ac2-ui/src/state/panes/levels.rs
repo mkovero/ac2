@@ -42,6 +42,9 @@ pub(in crate::state) struct LevelAxes {
     /// `Due::frame_traces`) can move the level off an automatically framed range, so only
     /// then is the curve scanned.
     pub(in crate::state) data_in: bool,
+    /// Transfer panes whose live curve lies squeezed on an automatically framed range
+    /// ([`level::squeezed`]), and since when (the app's clock).
+    pub(in crate::state) squeezed: BTreeMap<PaneId, f64>,
     /// How many times a pane's curves were scanned for their levels.
     #[cfg(test)]
     pub(in crate::state) scans: std::sync::atomic::AtomicUsize,
@@ -267,6 +270,7 @@ impl AppState {
         self.level_axes.spectrum_hold.retain(|id, _| kept(id));
         self.level_axes.level_set.retain(|(id, _)| kept(id));
         self.level_axes.framed.retain(|id, _| kept(id));
+        self.level_axes.squeezed.retain(|id, _| kept(id));
     }
 
     /// The ranges the operator set on pane `pane`, as the panes are kept.
@@ -562,19 +566,25 @@ impl AppState {
             if was == Some(&now) {
                 // The same picture, framed automatically: once the level moved off the range
                 // ([`level::left`]: the peak well above the top, or the whole curve below
-                // the bottom) it frames again, as Shift+Home would. A range the operator
-                // set stays held.
-                if let FramedAxis::Level(slot) = now.axis
-                    && data_in
-                    && !self.level_axes.level_set.contains(&(pane, slot))
-                    && self
-                        .level_range(pane)
-                        .is_some_and(|r| level::left(r, self.level_values(pane)))
-                {
-                    self.frame_level(pane);
+                // the bottom) or lies squeezed at its bottom for a while
+                // ([`level::squeezed`]), it frames again, as Shift+Home would. A range the
+                // operator set stays held.
+                let automatic = matches!(now.axis, FramedAxis::Level(slot)
+                    if !self.level_axes.level_set.contains(&(pane, slot)));
+                if !automatic {
+                    self.level_axes.squeezed.remove(&pane);
+                } else if data_in && let Some(r) = self.level_range(pane) {
+                    let values = self.level_values(pane);
+                    if level::left(r, values.iter().copied())
+                        || self.squeezed_long(pane, r, &values)
+                    {
+                        self.level_axes.squeezed.remove(&pane);
+                        self.frame_level(pane);
+                    }
                 }
                 continue;
             }
+            self.level_axes.squeezed.remove(&pane);
             let framed = match now.axis {
                 FramedAxis::Level(slot) => {
                     let set = self.level_axes.level_set.contains(&(pane, slot));
@@ -606,6 +616,28 @@ impl AppState {
                 self.level_axes.framed.remove(&pane);
             }
         }
+    }
+
+    /// Whether transfer pane `pane`, drawing `values` on `r`, has lain squeezed for
+    /// [`level::SQUEEZED_HOLD_S`]. Only while its measurement takes in new sound: a curve
+    /// stopped, late or held over a pause says nothing new of where the level is. A sweep
+    /// pane's curves are results, each framed as it comes.
+    fn squeezed_long(&mut self, pane: PaneId, r: Range, values: &[f64]) -> bool {
+        let measured = self
+            .pane_meas(pane)
+            .filter(|m| m.running)
+            .and_then(|m| crate::scenes::frame(self, m.id, Stream::Tf))
+            .is_some_and(|f| {
+                let new = |tf: &ac2_proto::frame::TfFrame| tf.meta.stale.is_empty();
+                !f.stale && matches!(&f.frame.data, ac2_proto::FrameData::Tf(tf) if new(tf))
+            });
+        if !measured || !level::squeezed(r, values.iter().copied()) {
+            self.level_axes.squeezed.remove(&pane);
+            return false;
+        }
+        let now = self.now_s;
+        let since = *self.level_axes.squeezed.entry(pane).or_insert(now);
+        now - since >= level::SQUEEZED_HOLD_S
     }
 
     /// A frame is in: each spectrum pane showing something it has not framed yet frames it

@@ -486,6 +486,14 @@ fn a_hold_of_an_older_configuration_is_not_drawn() {
 /// Live transfer frames of measurement 1, numbered `seq`: every column at `mag` dB with
 /// coherence `coh`.
 pub(super) fn transfer_frame(t: &mut T, seq: u64, mag: f32, coh: f32) {
+    transfer_frame_with(t, seq, |tf| {
+        tf.coh = vec![coh; tf.mag.len()];
+        tf.mag = vec![mag; tf.mag.len()];
+    });
+}
+
+/// A frame of Main L as `set` makes it, every column valid.
+fn transfer_frame_with(t: &mut T, seq: u64, set: impl FnOnce(&mut ac2_proto::frame::TfFrame)) {
     use ac2_client::{Latest, TopicFrame};
     use ac2_proto::FrameData;
     let mut f = ac2_proto::samples::tf_frame();
@@ -494,8 +502,7 @@ pub(super) fn transfer_frame(t: &mut T, seq: u64, mag: f32, coh: f32) {
         tf.meas = MeasId(1);
         tf.meta.math = None;
         tf.validity = vec![ac2_proto::frame::ValidityMask::NONE; tf.mag.len()];
-        tf.coh = vec![coh; tf.mag.len()];
-        tf.mag = vec![mag; tf.mag.len()];
+        set(tf);
     }
     let f = TopicFrame {
         topic: f.data.topic(),
@@ -642,5 +649,86 @@ fn a_transfer_pane_frames_again_when_the_level_leaves_its_range() {
         "the range is the operator's"
     );
     transfer_frame(&mut t, 4, -60.0, 1.0);
+    assert_eq!(t.level(PaneKind::Transfer), set);
+}
+
+/// A transfer frame of Main L falling in a line from `hi` to `lo` dB over the axis, old
+/// throughout (held over a pause) or new.
+fn falling_frame(t: &mut T, seq: u64, (hi, lo): (f32, f32), old: bool) {
+    transfer_frame_with(t, seq, |tf| {
+        let n = tf.mag.len() as f32;
+        tf.mag = (0..tf.mag.len())
+            .map(|i| hi + (lo - hi) * i as f32 / (n - 1.0))
+            .collect();
+        tf.meta.stale = if old {
+            vec![ac2_proto::model::StaleRange {
+                lo_hz: Hz(7.8),
+                hi_hz: Hz(21_600.0),
+                age: ac2_proto::model::StaleAge::Since { newest: WallNs(1) },
+            }]
+        } else {
+            Vec::new()
+        };
+    });
+}
+
+/// Noise over a silent reference frames a transfer pane far above any response; once the
+/// programme is back its curve lies in the lowest part of the axis, cut off at the bottom.
+/// The axis frames it then, once it has lain there for a while: not for a moment's dip, nor
+/// for a curve held over a pause, and never on a range set by hand.
+#[test]
+fn a_transfer_axis_framed_over_a_silent_reference_frames_the_programme() {
+    const PROGRAMME: (f32, f32) = (-3.0, -32.0);
+    const NOISE: (f32, f32) = (125.0, -5.0);
+    let mut t = T::new();
+    t.tick(0.0);
+    falling_frame(&mut t, 1, NOISE, false);
+    let silent = t.level(PaneKind::Transfer);
+    assert_eq!((silent.lo, silent.hi), (-20.0, 140.0), "as on the screen");
+    let mut seq = 1;
+    // Frames of `curve` each half second from `from` up to `to`.
+    let mut play = |t: &mut T, from: f64, to: f64, curve, old| {
+        let mut at = from;
+        while at <= to {
+            seq += 1;
+            t.tick(at);
+            falling_frame(t, seq, curve, old);
+            at += 0.5;
+        }
+    };
+    // A dip shorter than the wait, and the noise again: nothing moves, then or later.
+    play(&mut t, 1.0, 3.0, PROGRAMME, false);
+    play(&mut t, 3.5, 4.0, NOISE, false);
+    play(&mut t, 4.5, 6.5, PROGRAMME, false);
+    assert_eq!(t.level(PaneKind::Transfer), silent, "only a lasting change");
+    // Held over a pause, however long.
+    play(&mut t, 7.0, 20.0, PROGRAMME, true);
+    assert_eq!(
+        t.level(PaneKind::Transfer),
+        silent,
+        "a held curve is no news"
+    );
+    play(&mut t, 20.5, 24.0, PROGRAMME, false);
+    let framed = t.level(PaneKind::Transfer);
+    assert!(
+        framed.lo <= -32.0 && framed.hi >= -3.0 && framed.span() < 50.0,
+        "{framed:?}"
+    );
+    // The programme wandering by a few dB moves it no more.
+    play(&mut t, 24.5, 30.0, (-9.0, -38.0), false);
+    play(&mut t, 30.5, 36.0, (1.0, -28.0), false);
+    assert_eq!(t.level(PaneKind::Transfer), framed);
+    // Set by hand, a wide range stays.
+    for _ in 0..4 {
+        t.key("Ctrl+O");
+    }
+    let set = t.level(PaneKind::Transfer);
+    play(
+        &mut t,
+        40.0,
+        50.0,
+        (set.lo as f32 + 5.0, set.lo as f32 - 20.0),
+        false,
+    );
     assert_eq!(t.level(PaneKind::Transfer), set);
 }

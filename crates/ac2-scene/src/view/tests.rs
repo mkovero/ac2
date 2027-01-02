@@ -343,6 +343,25 @@ fn level_left_is_the_peak_off_the_plot() {
     assert!(!level::left(fit, v));
 }
 
+/// Squeezed: low on the axis with much room above it. Never on a narrow range, nor one just
+/// framed, a flat curve's included.
+#[test]
+fn level_squeezed_is_the_peak_low_under_much_empty_room() {
+    let silent = Range::new(-20.0, 140.0);
+    assert!(level::squeezed(silent, [-3.0, -32.0, f64::NAN]));
+    assert!(!level::squeezed(silent, [40.0, -32.0]));
+    assert!(!level::squeezed(silent, [f64::NAN, f64::INFINITY]));
+    assert!(!level::squeezed(Range::new(-15.0, 5.0), [-14.0]));
+    for v in [
+        vec![3.0; 10],
+        vec![-75.0, -50.0, -48.0, -90.0],
+        vec![125.0, -5.0],
+    ] {
+        let fit = level::fit(v.clone()).expect("finite");
+        assert!(!level::squeezed(fit, v.clone()), "{fit:?} {v:?}");
+    }
+}
+
 #[test]
 fn level_ticks_are_readable_at_any_span() {
     use crate::axis::{Steps, axis_with_density};

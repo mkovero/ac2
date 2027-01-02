@@ -60,10 +60,6 @@ only with a test against a known signal, or a check on the rig.
 - **Screen check 2027-01-02** (ketunkolo's screen, pupu's session live, silent; the faults on a simulated rig):
   SPL, band Leq, spectrum, spectrograph, 3D, RTA, transfer, impulse response, sweep, level steps, dynamics,
   the stale marks through a pause and in a capture made in it read right. Found, open:
-  - **A transfer level axis can stay wrong after a silent reference.** Noise over a silent reference framed
-    it at −20 to 140 dB; with sound back the curve (−3 to below −20 dB) was cut off at the bottom. The rule
-    frames again only when the peak passes the top by 6 dB or the whole curve is under the bottom. To see it:
-    a transfer running with its reference silent, then programme. Shift+Home or choosing the row again fits it.
   - **A sweep's *max H2* … lines take points from the shaded range**, where the window does not resolve the
     harmonics, and do not say so: *Sweep 4* on pupu reads `max H2 33.2 % at 24.4 Hz`. The cursor says it there.
   - **A stopped transfer measurement with nothing to draw shows an empty plot**; spectrum, RTA, SPL and IR
@@ -75,8 +71,8 @@ only with a test against a known signal, or a check on the rig.
   Not seen on the screen: walk, room, alignment, Programme and goniometer, Leq history strip (with a long
   reason under its cursor box), clocks view, a result held after the clocks parted.
 - **Rig check, with sound**: the situations the owner saw set up again. Needs the rig. Include the level
-  axis left on the floor after pink → sine (not reproduced; the transfer axis above may be related) and
-  the hint that names the capture keys.
+  axis left on the floor after pink → sine (not reproduced; a transfer axis left at 140 dB, since
+  fixed, may be related) and the hint that names the capture keys.
 - **Settings with no control on purpose or undecided** (audit 2026-12-28, the rest is built): trace
   lock, per-output trim.
 

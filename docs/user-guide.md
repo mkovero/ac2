@@ -2137,7 +2137,9 @@ result), and **G** / **Shift+G** fit the view they step to (transfer magnitude, 
 spectrum view, the sweep response, the IR views). A picture with no data yet is framed when
 its first data arrives. A transfer or sweep level axis the app framed frames again once the
 level leaves it: the curve's peak more than 6 dB above the top, or the whole curve below the
-bottom (a range set by hand stays). A level range set by hand in a view stays when **G** comes back to
+bottom. A running transfer's does too once its peak has lain for 3 s in the lowest third of the
+axis with more than 20 dB empty above it, as after noise over a silent reference; a stopped
+curve, or one held over a pause, moves nothing. A range set by hand stays. A level range set by hand in a view stays when **G** comes back to
 it, and until the pane shows another measurement (or the next sweep result). The phase,
 coherence, alignment, room, SPL, programme and dynamics views keep their fixed scales. The
 impulse-response views' axes are shared by kind: one for the transfer panes' IR views, one

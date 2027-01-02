@@ -216,11 +216,34 @@ pub mod level {
     /// below the bottom (the whole curve off the plot). A deep null or a peak inside the
     /// range never does; [`fit`] covers the peak, so a range just framed never has.
     pub fn left(r: Range, values: impl IntoIterator<Item = f64>) -> bool {
-        let peak = values
+        let peak = peak(values);
+        peak.is_finite() && (peak > r.hi + REFRAME_ABOVE_DB || peak < r.lo)
+    }
+
+    /// The empty room above the peak from which a curve low on its axis is squeezed, dB: on a
+    /// range narrower than this the curve is still read well where it lies.
+    pub const SQUEEZED_ROOM_DB: f64 = 20.0;
+
+    /// How long a live curve must lie squeezed before its range frames it again, s: a noisy
+    /// column's peak falls back within a frame or two, and a range that followed it down
+    /// would be sent up again by the next one.
+    pub const SQUEEZED_HOLD_S: f64 = 3.0;
+
+    /// Whether the peak of `values` (dB; NaN and ±∞ ignored) lies in the lowest third of
+    /// automatically framed range `r` with more than [`SQUEEZED_ROOM_DB`] empty above it: the
+    /// range was framed for something far louder. [`fit`] leaves the peak no lower than the
+    /// middle, so a range just framed is never squeezed.
+    pub fn squeezed(r: Range, values: impl IntoIterator<Item = f64>) -> bool {
+        let peak = peak(values);
+        peak.is_finite() && peak < r.lo + r.span() / 3.0 && r.hi - peak > SQUEEZED_ROOM_DB
+    }
+
+    /// The highest finite of `values`; −∞ without one.
+    fn peak(values: impl IntoIterator<Item = f64>) -> f64 {
+        values
             .into_iter()
             .filter(|x| x.is_finite())
-            .fold(f64::NEG_INFINITY, f64::max);
-        peak.is_finite() && (peak > r.hi + REFRAME_ABOVE_DB || peak < r.lo)
+            .fold(f64::NEG_INFINITY, f64::max)
     }
 
     /// A range that frames `values` (dB; NaN and ±∞ ignored): from the lowest percent of
