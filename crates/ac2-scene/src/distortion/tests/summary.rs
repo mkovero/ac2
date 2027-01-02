@@ -75,3 +75,18 @@ fn the_maxima_are_of_resolved_columns_only() {
     let x = line("crosstalk in 6");
     assert!(x.contains("highest −60.0 dB at "), "{x}");
 }
+
+/// THD at a frequency the window does not resolve says so beside its number.
+#[test]
+fn a_thd_value_in_the_unresolved_range_says_so() {
+    let d = with_coarse_lows();
+    let (s, said) = super::super::read(&d).unwrap();
+    let t = summary_text(s, said).readings;
+    let marked: Vec<bool> = t
+        .iter()
+        .filter(|l| l.starts_with("THD at ") && l.contains('%'))
+        .map(|l| l.ends_with(" · not resolved"))
+        .collect();
+    assert_eq!(marked.first(), Some(&true), "100 Hz: {t:#?}");
+    assert!(marked[1..].iter().all(|m| !m), "{t:#?}");
+}

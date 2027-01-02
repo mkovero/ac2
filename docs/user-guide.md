@@ -4263,7 +4263,7 @@ each order's and the reference's highest point, crosstalk inputs), stands on a p
 own (*run summary*) at the plot's bottom left: drag it like the other
 plates; **T** at *traces only* hides it. A highest point is never taken from the range marked
 *coarser than 1/48 oct*; a curve above its noise only there reads *above the noise only where
-not resolved*.
+not resolved*. A THD value taken there ends in *not resolved*.
 
 With no run to show the pane names its sweep and what plays one
 (`Genelec 1 m: no run yet — Space arms the sweep, Enter fires it`); with no sweep

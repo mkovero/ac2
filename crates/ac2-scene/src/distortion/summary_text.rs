@@ -45,14 +45,25 @@ pub fn summary_text(s: &SweepData, said: &SweepReadings) -> SummaryText {
         no_maximum(c.map(|(_, c)| c), margin)
     };
     let reference = s.reference_harmonics.as_deref().unwrap_or_default();
+    // A level there is what leaks into the window's whole cell, not the distortion at `f`.
+    let coarse = |f: f64| {
+        let ranges = s.unresolved.iter().flat_map(|u| &u.harmonics.ranges);
+        ranges
+            .into_iter()
+            .any(|r| (r.lo_hz.0..=r.hi_hz.0).contains(&f))
+    };
     for (f, r) in &sum.thd {
         readings.push(format!(
-            "THD at {:>9}  {:>12}  {}",
+            "THD at {:>9}  {:>12}  {}{}",
             format::freq_readout(*f),
             reading_text(*r, unit),
             match r {
                 Reading::Level(v) => percent_text(*v),
                 _ => String::new(),
+            },
+            match r {
+                Reading::Level(_) if coarse(*f) => " · not resolved",
+                _ => "",
             }
         ));
     }
