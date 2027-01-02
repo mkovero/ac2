@@ -3,13 +3,13 @@
 
 use ac2_core::ir_view::{peak_amplitude, peak_level};
 use ac2_core::sweep::reading::{
-    self, Columns, Limits, REFERENCE_BOUND_DB, Reading, harmonic_arrival_s, highest, lowest_floor,
-    measured, near_reference, reading_at, sample_bound, within_noise,
+    self, Columns, Highest, Limits, REFERENCE_BOUND_DB, Reading, harmonic_arrival_s, highest,
+    lowest_floor, measured, near_reference, reading_at, sample_bound, within_noise,
 };
 use ac2_proto::model::{
     CrosstalkReadings, CurveReadings, DistortionAt, DistortionCurve, DistortionPeak,
     DistortionReading, FreqRange, HarmonicCurve, IrPeak, NearReference, SweepData, SweepReadings,
-    TraceData,
+    TraceData, Unresolved,
 };
 use ac2_proto::units::{Db, Hz, Seconds};
 
@@ -35,7 +35,15 @@ pub fn sweep(freqs: &[f64], s: &SweepData) -> SweepReadings {
     let orders = |h: &[HarmonicCurve]| -> Vec<(u8, Vec<Reading>)> {
         h.iter().map(|h| (h.order, of(&h.curve))).collect()
     };
-    let served = |r: &[Reading]| curve(freqs, r, by);
+    let coarse = |u: Option<&Unresolved>| -> Vec<(f64, f64)> {
+        let ranges = u.map_or(&[][..], |u| &u.ranges);
+        ranges.iter().map(|r| (r.lo_hz.0, r.hi_hz.0)).collect()
+    };
+    let unresolved = s.unresolved.as_ref();
+    let harmonic_cells = coarse(unresolved.map(|u| &u.harmonics));
+    // Crosstalk is read through the response's window.
+    let response_cells = coarse(unresolved.map(|u| &u.response));
+    let served = |r: &[Reading]| curve(freqs, r, by, &harmonic_cells);
     let harmonics = orders(&s.harmonics);
     let reference = orders(s.reference_harmonics.as_deref().unwrap_or_default());
     let thd = of(&s.thd);
@@ -75,7 +83,7 @@ pub fn sweep(freqs: &[f64], s: &SweepData) -> SweepReadings {
                 let r = of(&x.curve);
                 let below = within_noise(freqs, &r);
                 CrosstalkReadings {
-                    curve: served(&r),
+                    curve: curve(freqs, &r, by, &response_cells),
                     at: at(freqs, &r, CROSSTALK_AT_HZ),
                     measured: measured(&r) as u32,
                     below: below.as_ref().map_or(0, |b| b.count) as u32,
@@ -102,14 +110,20 @@ fn columns(freqs: &[f64], c: &DistortionCurve, by: Limits) -> Vec<Reading> {
         .collect()
 }
 
-fn curve(freqs: &[f64], r: &[Reading], by: Limits) -> CurveReadings {
+/// What `r` says, its columns in the `unresolved` ranges finer than its window resolves.
+fn curve(freqs: &[f64], r: &[Reading], by: Limits, unresolved: &[(f64, f64)]) -> CurveReadings {
+    let top = highest(freqs, r, unresolved);
     CurveReadings {
         below: r.iter().map(|r| r.below().map(Db)).collect(),
         sample_bound: sample_bound(r, by).map(Db),
-        highest: highest(freqs, r).map(|(f, l)| DistortionPeak {
-            freq: Hz(f),
-            level: Db(l),
-        }),
+        highest: match top {
+            Highest::At(f, l) => Some(DistortionPeak {
+                freq: Hz(f),
+                level: Db(l),
+            }),
+            Highest::Nowhere | Highest::Unresolved => None,
+        },
+        only_unresolved: top == Highest::Unresolved,
     }
 }
 

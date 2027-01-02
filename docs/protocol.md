@@ -63,7 +63,7 @@ not the socket, keeps a second daemon of the user's out.
 
 ## 2. Version and hello
 
-`PROTO_VERSION = 161`. Every ctrl message of every version is a map containing `v` (u16) and
+`PROTO_VERSION = 162`. Every ctrl message of every version is a map containing `v` (u16) and
 `id` (u64); that is the only layout fixed across versions. A receiver reads those two
 fields first:
 
@@ -2435,7 +2435,9 @@ what plays.
   `CurveReadings` per curve {`below` ([db \| nil] per column: the bound under which the level
   lies within the noise; nil: the column reads its `level_db`, or was not measured where that
   is NaN or +∞), `sample_bound` (the highest of `below` where one of them is what a sample
-  resolves, else nil), `highest` ({`freq`, `level`} of the highest valid point \| nil)};
+  resolves, else nil), `highest` ({`freq`, `level`} of the highest valid point outside
+  the curve's `unresolved` ranges — `harmonics`, for a crosstalk curve `response` — \| nil),
+  `only_unresolved` (valid points lie only inside those ranges, so `highest` is nil)};
   `harmonic_arrivals` ([Seconds], −L·ln k re the arrival, in `harmonics` order); `thd_at`
   ([`DistortionAt` {`at`, `reading`}] at 100 Hz, 1 kHz and 10 kHz; `reading` is `{type:
   not_measured}`, `{type: below_floor, bound}` or `{type: level, level}` of the nearest column

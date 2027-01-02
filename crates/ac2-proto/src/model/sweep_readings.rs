@@ -58,8 +58,11 @@ pub struct CurveReadings {
     pub below: Vec<Option<Db>>,
     /// The highest of `below`, where one of them is what a sample resolves; else `None`.
     pub sample_bound: Option<Db>,
-    /// The highest point that counts; `None` when none does.
+    /// The highest point that counts where the curve's window resolves the columns
+    /// ([`SweepUnresolved`](super::SweepUnresolved)); `None` when none does.
     pub highest: Option<DistortionPeak>,
+    /// Points count, but only where the window does not resolve them: `highest` is `None`.
+    pub only_unresolved: bool,
 }
 
 /// What a crosstalk input says.

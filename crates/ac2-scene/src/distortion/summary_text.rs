@@ -42,7 +42,7 @@ pub fn summary_text(s: &SweepData, said: &SweepReadings) -> SummaryText {
     let margin = s.info.floor_margin.0;
     let harmonic = |all: &[HarmonicCurve], said: &[CurveReadings], k: u8| {
         let c = all.iter().zip(said).find(|(h, _)| h.order == k);
-        in_noise(c.map(|(_, c)| c), margin)
+        no_maximum(c.map(|(_, c)| c), margin)
     };
     let reference = s.reference_harmonics.as_deref().unwrap_or_default();
     for (f, r) in &sum.thd {
@@ -66,7 +66,7 @@ pub fn summary_text(s: &SweepData, said: &SweepReadings) -> SummaryText {
                 format::freq_readout(*f)
             ),
             None => format!(
-                "max {:<3}         {} everywhere",
+                "max {:<3}         {}",
                 order_name(*k),
                 harmonic(&s.harmonics, &said.harmonics, *k)
             ),
@@ -82,14 +82,15 @@ pub fn summary_text(s: &SweepData, said: &SweepReadings) -> SummaryText {
                 format::freq_readout(*f)
             ),
             None => format!(
-                "max {name:<12} {} everywhere",
+                "max {name:<12} {}",
                 harmonic(reference, &said.reference_harmonics, *k)
             ),
         });
     }
     for (x, c) in sum.crosstalk.iter().zip(&said.crosstalk) {
         let in_noise = in_noise(Some(&c.curve), margin);
-        readings.extend(crosstalk_lines(x, &in_noise, margin, unit));
+        let nowhere = no_maximum(Some(&c.curve), margin);
+        readings.extend(crosstalk_lines(x, &in_noise, &nowhere, margin, unit));
     }
     let near_reference = sum
         .near_reference
@@ -120,11 +121,22 @@ fn in_noise(c: Option<&CurveReadings>, margin_db: f64) -> String {
     }
 }
 
+/// What stands for the maximum of a curve without one: within its noise everywhere, or above
+/// it only where its window does not resolve the columns, where no number is the curve's.
+fn no_maximum(c: Option<&CurveReadings>, margin_db: f64) -> String {
+    if c.is_some_and(|c| c.only_unresolved) {
+        "above the noise only where not resolved".to_owned()
+    } else {
+        format!("{} everywhere", in_noise(c, margin_db))
+    }
+}
+
 /// A crosstalk input's lines: its reading at 1 kHz and its highest point, then where it
 /// reads within its noise.
 fn crosstalk_lines(
     x: &CrosstalkSummary,
     in_noise: &str,
+    nowhere: &str,
     margin: f64,
     unit: DistortionUnit,
 ) -> Vec<String> {
@@ -133,7 +145,7 @@ fn crosstalk_lines(
     for (f, r) in &x.at {
         let highest = match x.max {
             Some((hz, db)) => format!(" · highest {} at {}", db_text(db), format::freq_readout(hz)),
-            None => format!(" · {in_noise} everywhere"),
+            None => format!(" · {nowhere}"),
         };
         t.push(format!(
             "{name:<21} at {}  {}{highest}",

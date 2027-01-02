@@ -358,11 +358,13 @@ pub(super) fn sweep_readings() -> SweepReadings {
         below: vec![None; 3],
         sample_bound: None,
         highest: Some(point(500.0, l)),
+        only_unresolved: false,
     };
     let within = CurveReadings {
         below: vec![Some(Db(-74.0)), Some(Db(-72.0)), None],
         sample_bound: None,
         highest: None,
+        only_unresolved: true,
     };
     let at = |hz: f64, reading: DistortionReading| DistortionAt {
         at: Hz(hz),
@@ -381,6 +383,7 @@ pub(super) fn sweep_readings() -> SweepReadings {
             below: vec![Some(Db(-144.4)); 3],
             sample_bound: Some(Db(-144.4)),
             highest: None,
+            only_unresolved: false,
         }],
         near_reference: vec![NearReference {
             order: 2,

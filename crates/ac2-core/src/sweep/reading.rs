@@ -83,13 +83,35 @@ pub fn sample_bound(readings: &[Reading], by: Limits) -> Option<f64> {
         .then(|| bounds().fold(f64::NEG_INFINITY, f64::max))
 }
 
-/// The highest level that counts: its frequency and it. The higher frequency of two alike.
-pub fn highest(freqs: &[f64], readings: &[Reading]) -> Option<(f64, f64)> {
-    freqs
-        .iter()
-        .zip(readings)
-        .filter_map(|(f, r)| Some((*f, r.level()?)))
+/// Where a curve's level is highest.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Highest {
+    /// No column has a level that counts.
+    Nowhere,
+    /// Only columns finer than the window resolves have one.
+    Unresolved,
+    /// At this frequency, this level.
+    At(f64, f64),
+}
+
+/// The highest level that counts, of the columns outside the `unresolved` ranges (Hz, edges
+/// included). The higher frequency of two alike. A column narrower than the window's cell
+/// reads what leaks into the whole cell (the fundamental's skirt, the noise of its
+/// neighbours), which is no level of the harmonic at that frequency.
+pub fn highest(freqs: &[f64], readings: &[Reading], unresolved: &[(f64, f64)]) -> Highest {
+    let levels = || {
+        let all = freqs.iter().zip(readings);
+        all.filter_map(|(f, r)| Some((*f, r.level()?)))
+    };
+    let resolved = |f: f64| !unresolved.iter().any(|(lo, hi)| (*lo..=*hi).contains(&f));
+    match levels()
+        .filter(|(f, _)| resolved(*f))
         .max_by(|a, b| a.1.total_cmp(&b.1))
+    {
+        Some((f, l)) => Highest::At(f, l),
+        None if levels().next().is_some() => Highest::Unresolved,
+        None => Highest::Nowhere,
+    }
 }
 
 /// The reading at `hz`: of the nearest column, within [`NEAR_OCTAVES`] of it.
@@ -246,9 +268,21 @@ mod tests {
     fn the_highest_and_the_nearest_are_of_columns_that_say_so() {
         let f = [0.0, 100.0, 200.0, 400.0];
         let r = [Below(-1.0), Level(-50.0), Level(-40.0), Level(-40.0)];
-        assert_eq!(highest(&f, &r), Some((400.0, -40.0)));
-        assert_eq!(highest(&f, &[Below(-1.0), NotMeasured]), None);
-        assert_eq!(highest(&[], &[]), None);
+        assert_eq!(highest(&f, &r, &[]), Highest::At(400.0, -40.0));
+        assert_eq!(
+            highest(&f, &[Below(-1.0), NotMeasured], &[(0.0, 500.0)]),
+            Highest::Nowhere
+        );
+        assert_eq!(highest(&[], &[], &[]), Highest::Nowhere);
+        // What the window does not resolve is no maximum, and said to be there.
+        assert_eq!(
+            highest(&f, &r, &[(150.0, 500.0)]),
+            Highest::At(100.0, -50.0)
+        );
+        assert_eq!(
+            highest(&f, &r, &[(50.0, 150.0), (150.0, 500.0)]),
+            Highest::Unresolved
+        );
         // A twelfth of an octave is a factor of 1.0595.
         assert_eq!(reading_at(&f, &r, 105.9), Level(-50.0));
         assert_eq!(reading_at(&f, &r, 106.0), NotMeasured);

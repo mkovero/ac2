@@ -60,8 +60,6 @@ only with a test against a known signal, or a check on the rig.
 - **Screen check 2027-01-02** (ketunkolo's screen, pupu's session live, silent; the faults on a simulated rig):
   SPL, band Leq, spectrum, spectrograph, 3D, RTA, transfer, impulse response, sweep, level steps, dynamics,
   the stale marks through a pause and in a capture made in it read right. Found, open:
-  - **A sweep's *max H2* … lines take points from the shaded range**, where the window does not resolve the
-    harmonics, and do not say so: *Sweep 4* on pupu reads `max H2 33.2 % at 24.4 Hz`. The cursor says it there.
   - A hover box stays over a dialog opened by key while the pointer rests where it was.
   - A meter's chip in the list shows its cued limits only: *OK* while a band limit without a cue is near.
   Not seen on the screen: walk, room, alignment, Programme and goniometer, Leq history strip (with a long

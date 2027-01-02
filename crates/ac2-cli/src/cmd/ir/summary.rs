@@ -26,7 +26,8 @@ fn crosstalk_json(r: Reading, margin_db: f64) -> serde_json::Value {
 }
 
 /// An order's highest point as JSON; for one that is nowhere above what a sample resolves,
-/// the bound it is under.
+/// the bound it is under; `only_unresolved` for one above its noise only where the window
+/// does not resolve it.
 fn max_json(
     order: u8,
     peak: Option<(f64, f64)>,
@@ -40,7 +41,9 @@ fn max_json(
     });
     let curve = curves.iter().zip(said).find(|(h, _)| h.order == order);
     let bound = curve.and_then(|(_, c)| c.sample_bound);
-    if let (None, Some(b)) = (peak, bound) {
+    if curve.is_some_and(|(_, c)| c.only_unresolved) {
+        v["only_unresolved"] = json!(true);
+    } else if let (None, Some(b)) = (peak, bound) {
         v["below_floor"] = json!(true);
         v["bound_db"] = json!(b.0);
     }

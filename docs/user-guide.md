@@ -4261,7 +4261,9 @@ noise it is drawn dashed at that floor, as an order is; the cursor reads `xtalk 
 The run's **summary**, the lines `ac2 sweep run` prints when done (arrival and reference, THD,
 each order's and the reference's highest point, crosstalk inputs), stands on a plate of its
 own (*run summary*) at the plot's bottom left: drag it like the other
-plates; **T** at *traces only* hides it.
+plates; **T** at *traces only* hides it. A highest point is never taken from the range marked
+*coarser than 1/48 oct*; a curve above its noise only there reads *above the noise only where
+not resolved*.
 
 With no run to show the pane names its sweep and what plays one
 (`Genelec 1 m: no run yet — Space arms the sweep, Enter fires it`); with no sweep
@@ -4365,9 +4367,9 @@ ac2 ir capture --ref 2 --mic 1 --crosstalk 6,pupu:6 --out 1,2 --level -50dbfs
   level playing is discarded). The command returns once the result is printed, exit status 0,
   or non-zero with the reason on a stopped or failed run. Without `--now` nothing plays
   until Enter, also when stdin is not a terminal.
-- It prints THD at 100 Hz, 1 kHz and 10 kHz and each order's highest point (`--json`: JSON
-  lines), and the octave room table for a mic input; for a line or digital input one line
-  names `ac2 ir metrics <id>` instead.
+- It prints THD at 100 Hz, 1 kHz and 10 kHz and each order's highest point where the
+  window resolves it (`--json`: JSON lines), and the octave room table for a mic input; for a
+  line or digital input one line names `ac2 ir metrics <id>` instead.
 - `ac2 trace export <sweep> --csv out.csv` writes every curve (response, each order and its
   floor, THD), the analysis facts and the IR; its source line names the measured input as
   at the run (`pupu in 5`); a line input's export keeps the room parameters' JSON line
