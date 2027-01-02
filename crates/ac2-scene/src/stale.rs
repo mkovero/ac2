@@ -51,6 +51,11 @@ impl Age {
         matches!(self, Self::AtCapture(_))
     }
 
+    /// Whether the two ages are of one kind and no more than `s` seconds apart.
+    pub(crate) fn within(self, o: Self, s: f64) -> bool {
+        self.at_capture() == o.at_capture() && (self.seconds() - o.seconds()).abs() <= s
+    }
+
     fn seconds(self) -> f64 {
         match self {
             Self::Now(s) | Self::AtCapture(s) => s,

@@ -1457,8 +1457,8 @@ between words or beats never count) the curve is dimmed and its legend row says 
 is, *STALE 12 s*. When sound returns, each part of the curve stays dimmed until its average
 holds nothing from before the pause. The highs are new within a fraction of a second, the
 lows after two or three seconds more: the row says where, *STALE 14 s below 350 Hz*, a dashed
-line marks the edge, and the cursor's row says the age at a stale frequency. The impulse
-response is old or new as a whole. A curve that is late or without audio says only that; a
+line marks the edge (parts within a second of one age are one part), and the cursor's row says
+the age at a stale frequency. The impulse response is old or new as a whole. A curve that is late or without audio says only that; a
 stopped one also says what was stale when it stopped, *stale 12 s at capture*. A spectrum or
 RTA level filtered through a stale transfer curve, live or stored, names that part in its
 legend row the same way, and so does the curve of an EQ whose response section was measured

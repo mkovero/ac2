@@ -121,7 +121,52 @@ fn a_wholly_stale_curve_has_no_edge() {
     assert_eq!((edges(&s).len(), edge_labels(&s).len()), (0, 0));
 }
 
-/// Stages of different ages that touch are one part, named by the oldest.
+/// Two stages paused together, a tenth of a second apart by their block timing and a rounding
+/// error apart on the axis: one part, one edge, one age.
+#[test]
+fn stages_paused_together_have_no_edge_between_them() {
+    let c = cols(97);
+    for (a, b, said) in [
+        (Age::Now(15.1), Age::Now(15.0), "STALE 15 s"),
+        (
+            Age::AtCapture(8.4),
+            Age::AtCapture(8.3),
+            "stale 8.4 s at capture",
+        ),
+    ] {
+        let mut t = lows_stale(&c, a);
+        t.stale.push(Part {
+            lo_hz: 350f64.next_up(),
+            hi_hz: 1500.0,
+            age: b,
+        });
+        let s = drawn(t, &at(100.0));
+        assert_eq!(edges(&s), vec![s.x_axis.mapping.to_px(1500.0); 3]);
+        assert_eq!(edge_labels(&s), [said]);
+    }
+}
+
+/// Averages that hold audio of two different pauses: the edge between them stands, each
+/// side's age beside it.
+#[test]
+fn parts_of_different_ages_keep_the_edge_between_them() {
+    let c = cols(97);
+    for lo_hz in [350.0, 350f64.next_up()] {
+        let mut t = lows_stale(&c, Age::Now(15.0));
+        t.stale.push(Part {
+            lo_hz,
+            hi_hz: 1500.0,
+            age: Age::Now(7.0),
+        });
+        let s = drawn(t, &at(100.0));
+        let x = |hz| s.x_axis.mapping.to_px(hz);
+        let want = [[x(350.0); 3], [x(1500.0); 3]].concat();
+        assert_eq!(edges(&s), want, "{lo_hz}");
+        assert_eq!(edge_labels(&s), ["STALE 15 s", "STALE 7.0 s"]);
+    }
+}
+
+/// Stages of about one age that touch are one part, named by the oldest.
 #[test]
 fn stages_that_touch_share_one_edge() {
     let c = cols(97);
@@ -130,7 +175,7 @@ fn stages_that_touch_share_one_edge() {
     t.stale.push(Part {
         lo_hz: 200.0,
         hi_hz: 800.0,
-        age: Age::Now(12.0),
+        age: Age::Now(13.9),
     });
     let s = drawn(t, &at(100.0));
     assert_eq!(edges(&s), vec![s.x_axis.mapping.to_px(800.0); 3]);

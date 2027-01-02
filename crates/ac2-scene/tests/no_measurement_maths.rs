@@ -206,6 +206,12 @@ const ALLOWED: &[(&str, Form, usize, &str)] = &[
         1,
         "names the windows on both sides of a seam",
     ),
+    (
+        "tf/stale_edge.rs",
+        Neighbour,
+        1,
+        "two parts that touch share the line drawn between them",
+    ),
     ("unit_text/input.rs", Neighbour, 4, "words of a typed line"),
     (
         "room/walk.rs",

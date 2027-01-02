@@ -8,12 +8,30 @@ use crate::stale::Part;
 use crate::theme::Theme;
 use crate::trace::{DisplayTrace, TfTrace};
 
-/// `parts` with those that touch as one, `(lo, hi)` with the oldest one's tag.
+/// Parts of one pause may differ in age by this much, s. An analysis stage's newest block ends
+/// up to a hop before the pause, and a stage takes in no block the pause touches, so stages
+/// stopped by one pause are never further apart than one block: 4096 samples at the slowest
+/// stage's 4 kHz, about 1 s. Parts of two pauses are seconds apart (a pause counts from
+/// about 4 s on).
+const ONE_PAUSE_S: f64 = 1.0;
+
+/// Parts this close on the frequency axis touch (a ratio, half a 1/12 octave): the edges of
+/// neighbouring columns are worked out apart and differ by rounding, and between two stages
+/// a column or two may hold no bin.
+const TOUCH: f64 = 1.03;
+
+/// `parts` with those of one pause that touch as one, `(lo, hi)` with the oldest one's tag.
 fn joined(parts: &[Part]) -> Vec<(f64, f64, String)> {
     let mut out: Vec<Vec<Part>> = Vec::new();
     for p in parts {
         match out.last_mut() {
-            Some(run) if run.last().is_some_and(|l| p.lo_hz <= l.hi_hz) => run.push(*p),
+            Some(run)
+                if run.last().is_some_and(|l| {
+                    p.lo_hz <= l.hi_hz * TOUCH && l.age.within(p.age, ONE_PAUSE_S)
+                }) =>
+            {
+                run.push(*p)
+            }
             _ => out.push(vec![*p]),
         }
     }
@@ -58,9 +76,13 @@ pub(super) fn draw(
     };
     let Some(top) = plots.first() else { return };
     let inside = |x: f32| x > top.x + 0.5 && x < top.right() - 0.5;
-    for (lo, hi, tag) in joined(&d.stale) {
-        let (lo, hi) = (xm.to_px(lo), xm.to_px(hi));
-        for x in [lo, hi].into_iter().filter(|x| inside(*x)) {
+    let parts = joined(&d.stale);
+    for (i, (lo, hi, tag)) in parts.iter().enumerate() {
+        // Two parts that touch share the line between them.
+        let shared = i > 0 && *lo <= parts[i - 1].1 * TOUCH;
+        let (lo, hi) = (xm.to_px(*lo), xm.to_px(*hi));
+        let lines = [(!shared).then_some(lo), Some(hi)];
+        for x in lines.into_iter().flatten().filter(|x| inside(*x)) {
             for p in plots {
                 canvas::vline(&mut c.base, *p, x, stroke);
             }
@@ -75,9 +97,9 @@ pub(super) fn draw(
         } else {
             None
         };
-        if let Some((x, side)) = at.filter(|_| canvas::text_width(&tag, size) + 8.0 <= room) {
+        if let Some((x, side)) = at.filter(|_| canvas::text_width(tag, size) + 8.0 <= room) {
             c.base.labels.push(canvas::label(
-                tag,
+                tag.clone(),
                 [x, top.bottom() - 4.0],
                 anchor(side, VAlign::Bottom),
                 size,
