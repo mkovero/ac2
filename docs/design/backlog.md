@@ -57,9 +57,26 @@ only with a test against a known signal, or a check on the rig.
   as the tone. Stating the frequency would close it.
 - **Delay without the stated device latency, between two rigs**: which latency is in the delay is
   read from the code and tested on simulated devices only. Check on the rack.
-- **Rig check**: one screenshot per view on ketunkolo, the situations the owner saw set up again.
-  Needs the rig. Include the level axis left on the floor after pink → sine (not reproduced off
-  the rig) and the hint that names the capture keys.
+- **Screen check 2027-01-02** (ketunkolo's screen, pupu's session live, silent; the faults on a simulated rig):
+  SPL, band Leq, spectrum, spectrograph, 3D, RTA, transfer, impulse response, sweep, level steps, dynamics,
+  the stale marks through a pause and in a capture made in it read right. Found, open:
+  - **A transfer level axis can stay wrong after a silent reference.** Noise over a silent reference framed
+    it at −20 to 140 dB; with sound back the curve (−3 to below −20 dB) was cut off at the bottom. The rule
+    frames again only when the peak passes the top by 6 dB or the whole curve is under the bottom. To see it:
+    a transfer running with its reference silent, then programme. Shift+Home or choosing the row again fits it.
+  - **A sweep's *max H2* … lines take points from the shaded range**, where the window does not resolve the
+    harmonics, and do not say so: *Sweep 4* on pupu reads `max H2 33.2 % at 24.4 Hz`. The cursor says it there.
+  - **A stopped transfer measurement with nothing to draw shows an empty plot**; spectrum, RTA, SPL and IR
+    panes say *stopped* and the key that starts it.
+  - **The stale edge is drawn where both sides are equally old** (`STALE 15 s | STALE 15 s`).
+  - Dynamics with no gain reduction says *not recovered* and that the rest reached its longest.
+  - A hover box stays over a dialog opened by key while the pointer rests where it was.
+  - A meter's chip in the list shows its cued limits only: *OK* while a band limit without a cue is near.
+  Not seen on the screen: walk, room, alignment, Programme and goniometer, Leq history strip (with a long
+  reason under its cursor box), clocks view, a result held after the clocks parted.
+- **Rig check, with sound**: the situations the owner saw set up again. Needs the rig. Include the level
+  axis left on the floor after pink → sine (not reproduced; the transfer axis above may be related) and
+  the hint that names the capture keys.
 - **Settings with no control on purpose or undecided** (audit 2026-12-28, the rest is built): trace
   lock, per-output trim.
 
